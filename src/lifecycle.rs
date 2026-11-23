@@ -1,5 +1,5 @@
 // [INPUT]: Paths、私有 runtime 信息、host/host_launch、系统进程与本地产物。
-// [OUTPUT]: start/stop/status/doctor/launch/update 与 Runtime 认证 JSON/原始术语文件请求；完整 App 核对后台来源并拒绝单文件升级；宿主 App 经 LaunchServices 启动并保留自身权限归属；host-only 仅准备宿主；显式 --restart-running 沿用宿主重开策略。
+// [OUTPUT]: start/stop/status/doctor/launch/update 与 Runtime 认证 JSON/原始术语文件请求；完整 App 核对后台来源并拒绝单文件升级；宿主 App 经 LaunchServices 启动并保留自身权限归属；host-only 仅准备宿主；显式 --restart-running 启用 CodexHost 时直接重开，退出方式沿用宿主策略。
 // [POS]: CLI 进程管理层，负责复用服务和本地更新回滚；stop_runtime 供完整 App 更新按已核验身份正常停止后台；Dev 设置入口优先使用监督进程地址。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -319,16 +319,11 @@ pub async fn launch(
                 restart_running,
                 "启用 CodexHost 需要重开 Codex；请结束任务后从 Palboo 启动入口应用更改"
             );
-            if !restart_approved(config.host_restart_policy, || {
-                if update {
-                    confirm_restart(crate::i18n::text(
-                        "新版 CodexHost 已安装。是否退出并重开 Codex 以应用更新？请先结束正在执行的任务。",
-                        "A new CodexHost version is installed. Quit and reopen Codex to apply it? Finish running tasks first.",
-                    ))
-                } else {
-                    confirm_codex_host_restart(true)
-                }
-            })? {
+            if !approve_codex_host_launch_restart(
+                config.host_restart_policy,
+                update,
+                confirm_restart,
+            )? {
                 bail!("已取消重开，Codex 保持运行");
             }
             anyhow::ensure!(
@@ -457,35 +452,39 @@ fn confirm_desktop_restart() -> Result<bool> {
     ))
 }
 
+fn approve_codex_host_launch_restart(
+    policy: config::HostRestartPolicy,
+    update: bool,
+    confirm: impl FnOnce(&str) -> Result<bool>,
+) -> Result<bool> {
+    if !update {
+        return Ok(true);
+    }
+    restart_approved(policy, || {
+        confirm(crate::i18n::text(
+            "新版 CodexHost 已安装。是否退出并重开 Codex 以应用更新？请先结束正在执行的任务。",
+            "A new CodexHost version is installed. Quit and reopen Codex to apply it? Finish running tasks first.",
+        ))
+    })
+}
+
 pub(crate) fn approve_codex_host_restart(
     policy: config::HostRestartPolicy,
     keep_enabled: bool,
 ) -> Result<bool> {
     restart_approved(policy, || {
-        if keep_enabled {
-            confirm_restart(crate::i18n::text(
+        confirm_restart(if keep_enabled {
+            crate::i18n::text(
                 "是否重启 Codex？请先保存草稿并结束正在执行的任务。",
                 "Restart Codex? Save drafts and finish running tasks first.",
-            ))
+            )
         } else {
-            confirm_codex_host_restart(false)
-        }
+            crate::i18n::text(
+                "停用 CodexHost 需要退出并重开 Codex。正在执行的任务可能中断。",
+                "Disabling CodexHost requires quitting and reopening Codex. Running tasks may be interrupted.",
+            )
+        })
     })
-}
-
-fn confirm_codex_host_restart(enabled: bool) -> Result<bool> {
-    let message = if enabled {
-        crate::i18n::text(
-            "启用 CodexHost 需要退出并重开 Codex。请先结束正在执行的任务。",
-            "Enabling CodexHost requires quitting and reopening Codex. Finish running tasks first.",
-        )
-    } else {
-        crate::i18n::text(
-            "停用 CodexHost 需要退出并重开 Codex。正在执行的任务可能中断。",
-            "Disabling CodexHost requires quitting and reopening Codex. Running tasks may be interrupted.",
-        )
-    };
-    confirm_restart(message)
 }
 
 fn confirm_restart(message: &str) -> Result<bool> {
@@ -1068,6 +1067,17 @@ int main(void) {
             std::fs::read(paths.root.join("config.json")).unwrap(),
             before
         );
+    }
+
+    #[test]
+    fn codex_host_launch_skips_confirmation_for_activation_and_respects_update_policy() {
+        use config::HostRestartPolicy::{Ask, Force};
+        let no_prompt = |_: &str| panic!("unexpected restart prompt");
+        for policy in [Ask, Force] {
+            assert!(approve_codex_host_launch_restart(policy, false, no_prompt).unwrap());
+        }
+        assert!(!approve_codex_host_launch_restart(Ask, true, |_| Ok(false)).unwrap());
+        assert!(approve_codex_host_launch_restart(Force, true, no_prompt).unwrap());
     }
 
     #[test]

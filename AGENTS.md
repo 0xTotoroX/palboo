@@ -189,7 +189,7 @@ Web 设置只读对齐 ChatGPT.app 的颜色、字体、尺寸与控件状态；
 
 输入框优化入口固定在语音/发送操作旁，不塞入模型名称容器；使用带星光的笔图标，无文字与Tooltip。原生按钮尺寸作为对齐基准，取消/还原同样仅图标。
 
-CodexHost管理迁回main：独立src/codex_host.rs及codex_host子模块、认证/codex-host API和设置“功能 → 兼容集成”独立页面。保留codexHost旧配置及独立revision；开关只保存意愿，显式启动/重启停用经身份校验与ask/force策略。不引入plugins聚合、MCP运行时或恢复官方插件入口。src/host.rs为启动与重连共用只读发现，Dev/显式窗口保持绑定。
+CodexHost管理迁回main：独立src/codex_host.rs及codex_host子模块、认证/codex-host API和设置“功能 → 兼容集成”独立页面。保留codexHost旧配置及独立revision；开关只保存意愿，从启动入口应用启用选择时直接重开 Codex，默认正常退出；重启停用仍按 ask/force 策略确认，所有路径均核验宿主身份。不引入plugins聚合、MCP运行时或恢复官方插件入口。src/host.rs为启动与重连共用只读发现，Dev/显式窗口保持绑定。
 
 外部环境保持上游原样：CodexHost 直接使用官方分发包，已确认的调试缓存与重复安装缺陷由 Palboo 项目维护独立控制器副本，通过上游既有参数加载，不改写官方包；具体校验、更新与回退边界见 src/codex_host/AGENTS.md。各供应商 Agent CLI、模型与登录配置不添加补丁、启动包装、模型别名或协议转换层。外部环境缺少依赖、认证或有未适配的上游兼容问题时，显示真实状态，不自动改写外部环境绕过问题。
 

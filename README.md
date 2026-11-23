@@ -65,7 +65,7 @@ The published v1.2.0 and earlier do not contain this updater. Install the first 
 
 - Desktop windows require macOS 15+; native Liquid Glass requires macOS 26. Windows and Intel Macs are not supported.
 - If macOS blocks the App, confirm you downloaded it from this repository, then choose **System Settings → Privacy & Security → Open Anyway**. Do not disable system security globally.
-- If Codex needs to restart, the default policy asks before quitting and reopening it. Cancel to keep it running. If macOS is still cleaning up the previous instance, Palboo briefly retries opening the app. The optional force-restart policy can interrupt tasks or lose unsaved work.
+- When you open Palboo to activate CodexHost, Palboo restarts the running Codex app without asking. For other restarts, the default policy asks first and lets you cancel. If macOS is still cleaning up the previous instance, Palboo briefly retries opening the app. The optional force-restart policy can interrupt tasks or lose unsaved work.
 - All new releases, including patches, include their own complete App DMG.
 
 </details>
