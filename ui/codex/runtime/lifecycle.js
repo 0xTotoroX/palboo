@@ -2,6 +2,7 @@ import { hostPageKind, hostPageAllowed } from '../page-context.js';
 import { tr } from '../../shared/i18n.js';
 import { measureWork, samplePerformance, stopPerformance } from '../../shared/performance.js';
 import { bridgeCall } from './state.js';
+import { localWork } from '../local-work.js';
 import { gitChatTarget } from '../git-chat-target.js';
 import { installNextDrop } from '../next-drop.js';
 import { installPromptEnhancer } from '../prompt-enhancement.js';
@@ -12,7 +13,7 @@ import { installTerminologyImports } from '../terminology-import.js';
 import { createTypographyTracker } from '../typography.js';
 import { installTerminology } from '../../terminology/host.js';
 /*
- * [INPUT]: 宿主上下文及统一最新轮次身份、独立功能、设置协调、外壳与通知。
+ * [INPUT]: 宿主上下文、本地轮次缓存及失效通知、页面回退、独立功能、设置协调、外壳与通知。
  * [OUTPUT]: 只读 panelAppearance 接口；生成期间维护历史大纲入口，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；术语侧路分别读取聊天身份与显式分析所需的问答；文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
  * [POS]: 模块组合入口；含独立侧边聊天入口，随宿主设置启停归档，统一回收观察器、定时器、订阅与旧浮窗字体资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -55,9 +56,9 @@ import {
   chatRoot,
   bindingSourceReady,
   chatSurfaceReady,
-  contextMatches,
   contextSnapshot,
-  findLatestAssistantMessage,
+  findWorkAssistantMessage,
+  prepareWorkExchange,
   latestConversationTurnIdentity,
   terminologyExchange,
   findPreviousUserText,
@@ -67,6 +68,9 @@ import {
 } from '../context.js';
 import {
   bridgeRequestKey,
+  cancelStepwiseRequest,
+  waitForStepwiseCancellation,
+  verifyStepwiseRequest,
   clearPromptsForNewAssistant,
   requestBridgeStepwise,
   resetStepwiseFeature,
@@ -105,7 +109,6 @@ import {
   shellState,
   stepwiseEnabled,
   stepwiseGenerationMode,
-  stepwiseInputText,
   stepwiseState,
 } from './state.js';
 import {
@@ -181,24 +184,42 @@ function scanCurrent(generation, timerId) {
   const stepwiseActive = stepwiseEnabled();
   const outlineActive = outlineEnabled();
   if (!stepwiseActive && !outlineActive) {
+    localWork.clear();
     renderFloat();
     return;
   }
 
   if (!bindingSourceReady()) {
+    localWork.clear();
+    cancelStepwiseRequest();
     clearOutlineReplyControls();
     setScanStatus('source-unavailable', {});
     renderFloat();
     return;
   }
   const ready = chatSurfaceReady();
+  if (ready) {
+    const read = prepareWorkExchange();
+    if (read) {
+      void read.then(() => {
+        if (isCurrentRuntime(generation)) scheduleScan(0);
+      });
+      return;
+    }
+  } else {
+    localWork.clear();
+    cancelStepwiseRequest();
+  }
   let message;
   if (outlineActive) {
     // 操作入口属于已完成的回答；当前一轮生成不能清掉历史回答的入口。
     // 生成期间只核对轮次身份，不为挂载按钮反复解析全部正文。
-    if (ready) message = findLatestAssistantMessage();
+    if (ready) message = findWorkAssistantMessage();
     else latestConversationTurnIdentity();
-    syncOutlineReplyControls(revealReplyOutline, contextState.latestTurnAnchor?.turnKey || '');
+    syncOutlineReplyControls(
+      revealReplyOutline,
+      message?.turnKey || contextState.latestTurnAnchor?.turnKey || '',
+    );
     if (outlineState.outlineHistorical) syncSelectedOutline();
   } else clearOutlineReplyControls();
   if (!ready) {
@@ -216,7 +237,7 @@ function scanCurrent(generation, timerId) {
     return;
   }
   const followLatest = outlineActive && !outlineState.outlineHistorical;
-  if (!outlineActive) message = findLatestAssistantMessage();
+  if (!outlineActive) message = findWorkAssistantMessage();
   if (contextState.scanBusy) contextState.lastAssistantAt = Date.now();
 
   if (!message) {
@@ -227,20 +248,24 @@ function scanCurrent(generation, timerId) {
     }
     if (followLatest && (outlineState.outlineItems.length || outlineState.outlineMessage))
       invalidateOutline();
-    const statusChanged = setScanStatus('no-assistant-message', {});
+    const busy =
+      localWork.peek(contextState.activeContext.paneRoot, contextState.activeContext.sessionId)
+        ?.busy === true;
+    if (busy) scheduleScan(STREAM_IDLE_MS);
+    const statusChanged = setScanStatus(busy ? 'not-ready' : 'no-assistant-message', { busy });
     if (statusChanged) renderFloat();
     return;
   }
 
   const nextAssistantMessageId = assistantMessageId(message);
   if (contextState.activeContext.assistantMessageId !== nextAssistantMessageId) {
+    cancelStepwiseRequest();
     contextState.activeContext.assistantMessageId = nextAssistantMessageId;
     if (followLatest) invalidateOutline(message);
   }
 
-  const sourceText = normalizeText(message.text);
-  const assistantText = stepwiseInputText(sourceText);
-  const hash = hashText(sourceText);
+  const assistantText = message.markdown ?? normalizeText(message.text);
+  const hash = hashText(assistantText);
   const now = Date.now();
 
   if (hash !== contextState.lastAssistantHash) {
@@ -269,11 +294,13 @@ function scanCurrent(generation, timerId) {
     followLatest &&
     (outlineState.outlineSourceHash !== hash ||
       outlineState.outlineMessage !== message.node ||
+      (message.markdown && outlinePageDirty) ||
       (outlineState.outlineStatus === 'unavailable'
         ? message.node?.isConnected
         : !message.node?.isConnected)) &&
     !outlineState.outlineRefreshPromise
   ) {
+    outlinePageDirty = false;
     void refreshOutline({ message, assistantHash: hash });
   }
   if (!stepwiseActive) {
@@ -286,8 +313,10 @@ function scanCurrent(generation, timerId) {
     return;
   }
 
-  const userText = findPreviousUserText(message);
+  const userText = message.markdown ? message.userText : findPreviousUserText(message);
   const bridgeKey = bridgeRequestKey(userText, assistantText);
+  if (stepwiseState.bridgePendingHash && stepwiseState.bridgePendingHash !== bridgeKey)
+    clearPromptsForNewAssistant(hash);
   const generationMode = stepwiseGenerationMode();
   const manualRequestPending =
     generationMode === 'manual' &&
@@ -318,7 +347,9 @@ function scanCurrent(generation, timerId) {
       stepwiseState.bridgeError = bridgeResult.error || '';
       stepwiseState.promptContext = contextSnapshot();
     } else {
-      requestBridgeStepwise(bridgeKey, userText, assistantText, 'auto');
+      requestBridgeStepwise(bridgeKey, userText, assistantText, 'auto', {
+        local: Boolean(message.markdown),
+      });
     }
   }
   setScanStatus('ready', {
@@ -349,6 +380,8 @@ function scheduleScan(delay = SCAN_DELAY_MS) {
   runtimeState.timer = timer;
 }
 
+let outlinePageDirty = false;
+
 function installObserver() {
   if (!isCurrentRuntime()) return false;
   const root = document.body || document.documentElement;
@@ -373,7 +406,15 @@ function installObserver() {
           !outlineState.outlineMessage.isConnected)
       );
     });
-    if (relevant) scheduleScan();
+    if (relevant) {
+      localWork.pageChanged(mutations);
+      if (
+        outlineState.outlineMessage &&
+        mutations.some((m) => outlineState.outlineMessage.contains(m.target))
+      )
+        outlinePageDirty = true;
+      scheduleScan();
+    }
   });
   runtimeState.observer.observe(root, {
     childList: true,
@@ -383,7 +424,18 @@ function installObserver() {
   return true;
 }
 
+function onWorkNotification(event) {
+  if (localWork.changed(event)) {
+    cancelStepwiseRequest();
+    if (outlineState.outlineHistorical) invalidateOutline();
+    scheduleScan();
+  }
+}
+
 function stopRuntime() {
+  window.removeEventListener('message', onWorkNotification);
+  cancelStepwiseRequest();
+  localWork.clear();
   cancelSettingsOpening();
   stopLauncher();
   stopFeatureHost();
@@ -499,6 +551,7 @@ function activateRuntime() {
   }
   startFeatureHost();
   installContextTracking();
+  window.addEventListener('message', onWorkNotification);
   if (!runtimeState.observer && !installObserver()) {
     const domReadyHandler = () => {
       if (runtimeState.domReadyHandler === domReadyHandler) runtimeState.domReadyHandler = null;
@@ -784,6 +837,8 @@ function install() {
     onSignal('scan', (delay) => scheduleScan(delay)),
     onSignal('runtime', (enabled) => (enabled ? activateRuntime() : stopRuntime())),
     onSignal('bindingUnavailable', () => {
+      cancelStepwiseRequest();
+      localWork.clear();
       stepwiseState.stepwiseEpoch += 1;
       stepwiseState.bridgePendingHash = '';
       stepwiseState.bridgePendingRequestId = 0;
@@ -796,6 +851,7 @@ function install() {
     onSignal('context', () => {
       window.__palbooTypography?.invalidate();
       window.__palbooTerminology?.contextChanged();
+      localWork.clear();
       resetStepwiseFeature('idle', { preserveCache: true });
       resetOutlineFeature();
     }),
@@ -924,12 +980,8 @@ function install() {
         };
       }),
     diagnostics: () => runtimeState.diagnostics.slice(),
-    verifyRequest: (context, answerHash) => {
-      scan();
-      return (
-        contextMatches(context) && contextState.lastAssistantHash === answerHash && !chatBusy()
-      );
-    },
+    verifyRequest: verifyStepwiseRequest,
+    waitForStepwiseCancellation,
   };
 
   void start();

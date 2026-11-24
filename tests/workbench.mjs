@@ -9,6 +9,7 @@ import { showRetainedSettings } from './workbench-actions.mjs';
 import { independentFeatureCases } from './independent-features.mjs';
 import { featureSurfaceCases } from './feature-surfaces.mjs';
 import { chatBindingCases } from './workbench-binding.mjs';
+import { localWorkCases } from './workbench-local-work.mjs';
 import { outlineCases } from './workbench-outline.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -2221,6 +2222,7 @@ const cases = [
   ],
 
   ...chatBindingCases({ mode, settle, chooseLayout, createPopout, project, bundle, output }),
+  ...localWorkCases({ mode }),
   ...outlineCases({ mode, createPopout, project }),
   [
     'arrangement menus tabs focus and hidden reading retain the same business nodes',

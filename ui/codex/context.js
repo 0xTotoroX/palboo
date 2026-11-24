@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，按 DOM 顺序读取并缓存最新问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、含轮次身份的已完成术语问答、完整相邻问答及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、完整相邻问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -26,6 +26,7 @@ import {
   shellState,
   stripOwnUi,
 } from './runtime/state.js';
+import { localWork } from './local-work.js';
 import { emitSignal } from './runtime/signals.js';
 import { pushDiagnostic, rectSummary, visibleElement, visibleRect } from './runtime/diagnostics.js';
 
@@ -401,8 +402,11 @@ function contextMatches(snapshot, { answer = true } = {}) {
   if (!bindingSourceReady() || (!IS_POPOUT && !resolveActiveThreadRoot())) return false;
   const current = contextState.activeContext;
   if (answer && contextState.chatBinding.mode === 'locked') {
-    const message = findLatestAssistantMessage();
-    if (hashText(normalizeText(message?.text || '')) !== contextState.lastAssistantHash)
+    const message = findWorkAssistantMessage();
+    if (
+      hashText(message?.markdown ?? normalizeText(message?.text || '')) !==
+      contextState.lastAssistantHash
+    )
       return false;
   }
   return (
@@ -1174,6 +1178,34 @@ function findLatestAssistantMessage() {
   return latestMessageByDocumentOrder(candidates);
 }
 
+// 本地问答可在整轮虚拟卸载时存在；页面节点只用于该轮的标题增补及点击定位。
+function findWorkAssistantMessage() {
+  const root = chatRoot();
+  const exchange = localWork.peek(root, contextState.activeContext.sessionId);
+  if (exchange === undefined) return findLatestAssistantMessage();
+  if (!exchange || exchange.busy) return null;
+  const selector = `[data-content-search-turn-key="${CSS.escape(exchange.turnKey)}"]`;
+  const replies = Array.from(root.querySelectorAll(selector))
+    .map((turn) => labeledMessageContainer(turn, 'assistant'))
+    .filter(
+      (reply) =>
+        reply?.closest(CONVERSATION_TURN_SELECTOR)?.getAttribute('data-content-search-turn-key') ===
+        exchange.turnKey,
+    );
+  const unique = [...new Set(replies)];
+  return {
+    ...exchange,
+    outlineSource: exchange,
+    node: unique.length === 1 ? unique[0] : null,
+    role: 'assistant',
+  };
+}
+
+function prepareWorkExchange(fresh = false) {
+  const root = chatRoot();
+  return localWork.prepare(root, contextState.activeContext.sessionId, fresh);
+}
+
 // 新回答生成时保留已完成问答供只读旁路分析，不采集未完成的输出。
 function terminologyExchange() {
   const turns = conversationTurns();
@@ -1253,6 +1285,8 @@ export {
   conversationTurnElements,
   disabledButton,
   findLatestAssistantMessage,
+  findWorkAssistantMessage,
+  prepareWorkExchange,
   terminologyExchange,
   findPreviousUserText,
   iconPathData,

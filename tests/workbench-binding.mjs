@@ -39,7 +39,7 @@ async function replaceIdentity(page, id) {
     window.__companionFloatingPanel.scan();
   }, id);
 }
-async function addSecondChat(page) {
+export async function addSecondChat(page) {
   await page.evaluate(() => {
     const root = document.querySelector('#fixture-host-content .thread-scroll-container');
     const second = root.cloneNode(true);

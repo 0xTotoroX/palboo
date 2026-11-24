@@ -1,6 +1,6 @@
 import { tr } from '../shared/i18n.js';
 /*
- * [INPUT]: 回答上下文、独立生成版本、模型桥接与宿主写入接口。
+ * [INPUT]: 本地或页面问答、事件取消与模型阶段复核、独立生成版本、模型桥接与宿主写入接口。
  * [OUTPUT]: 独立常用语填入、建议生成、按聊天/回答/完整用户问题保留的有限内存缓存与普通/快捷词只补齐必要换行并直接追加草稿且不发送；来源失联时禁止生成和填入；空聊天快捷词使用唯一官方编辑器临时身份。
  * [POS]: 下一步与常用语的 Codex 业务协调；不依赖大纲，通过通知请求外壳反馈。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -19,7 +19,8 @@ import {
   bindingSourceReady,
   contextMatches,
   contextSnapshot,
-  findLatestAssistantMessage,
+  findWorkAssistantMessage,
+  prepareWorkExchange,
   findPreviousUserText,
   mainComposerCandidate,
   setScanStatus,
@@ -144,7 +145,7 @@ function payloadPrompts(payload) {
 
 function bridgeRequestKey(userText, assistantText, answerHash = contextState.lastAssistantHash) {
   return hashText(
-    `${contextState.activeContext.sessionId || contextState.activeContext.paneKey}\n${answerHash}\n${userText}\n\n--- assistant ---\n\n${assistantText}`,
+    `${contextState.activeContext.sessionId || contextState.activeContext.paneKey}\n${contextState.activeContext.assistantMessageId}\n${answerHash}\n${userText}\n\n--- assistant ---\n\n${assistantText}`,
   );
 }
 
@@ -154,6 +155,27 @@ function cacheBridgeResult(key, result) {
   stepwiseState.bridgeCache.set(key, result);
   while (stepwiseState.bridgeCache.size > 32)
     stepwiseState.bridgeCache.delete(stepwiseState.bridgeCache.keys().next().value);
+}
+
+// 后台等待本次请求的失效事件；模型阶段与交付另行读取当前问答。
+let activeRequest;
+export function cancelStepwiseRequest() {
+  const request = activeRequest;
+  activeRequest = null;
+  request?.finish();
+}
+
+export function waitForStepwiseCancellation(id) {
+  return activeRequest?.id === id ? activeRequest.cancelled : true;
+}
+
+export function verifyStepwiseRequest(context, hash, id) {
+  return (
+    activeRequest?.id === id &&
+    activeRequest.hash === hash &&
+    contextMatches(context, { answer: false }) &&
+    activeRequest.verify()
+  );
 }
 
 function requestBridgeStepwise(
@@ -183,13 +205,44 @@ function requestBridgeStepwise(
     stepwiseState.bridgePendingRequestId === requestId &&
     stepwiseState.bridgePendingMode === normalizedMode;
   const requestCurrent = () =>
+    activeRequest?.id === requestId &&
     stepwiseEnabled() &&
     stepwiseGenerationMode() === normalizedMode &&
     requestEpoch === stepwiseState.stepwiseEpoch &&
-    contextMatches(requestContext) &&
+    contextMatches(requestContext, { answer: false }) &&
     contextState.activeContext.assistantMessageId === requestAssistantMessageId &&
     stepwiseState.bridgeActiveKey === key &&
     !chatBusy();
+  cancelStepwiseRequest();
+  const local = options.local === true;
+  const pending = {
+    id: requestId,
+    hash: contextState.lastAssistantHash,
+    finish: null,
+    cancelled: null,
+    async verify() {
+      if (!requestOwned() || !requestCurrent()) return false;
+      if (local) await prepareWorkExchange(true);
+      if (!requestOwned() || !requestCurrent()) return false;
+      const message = findWorkAssistantMessage();
+      if (
+        !message ||
+        Boolean(message.markdown) !== local ||
+        assistantMessageId(message) !== requestAssistantMessageId
+      )
+        return false;
+      // 页面回退必须重新读到实际挂载的回答；本地完整记录不要求挂载。
+      return (
+        (local || message.node?.isConnected === true) &&
+        (message.markdown ?? stepwiseInputText(message.text)) === assistantText &&
+        (local ? message.userText : findPreviousUserText(message)) === userText
+      );
+    },
+  };
+  pending.cancelled = new Promise((resolve) => {
+    pending.finish = () => resolve(true);
+  });
+  activeRequest = pending;
   stepwiseState.bridgePendingHash = key;
   stepwiseState.bridgePendingRequestId = requestId;
   stepwiseState.bridgePendingMode = normalizedMode;
@@ -212,6 +265,7 @@ function requestBridgeStepwise(
       pageUrl: location.href,
       sessionId: requestContext.sessionId,
       answerId: requestAssistantMessageId,
+      requestId,
       context: requestContext,
       instanceId: INSTANCE_ID,
       answerHash: contextState.lastAssistantHash,
@@ -220,7 +274,9 @@ function requestBridgeStepwise(
       userInitiated: options.userInitiated === true,
     },
   })
-    .then((payload) => {
+    .then(async (payload) => {
+      if (!requestOwned() || !requestCurrent()) return;
+      if (!payload?.error && !payload?.disabled && !(await pending.verify())) return;
       if (!requestOwned() || !requestCurrent()) return;
       const prompts = payload?.disabled || payload?.error ? [] : payloadPrompts(payload);
       const bridgeStatus = payload?.disabled ? 'disabled' : payload?.error ? 'failed' : 'ok';
@@ -247,6 +303,8 @@ function requestBridgeStepwise(
       stepwiseState.bridgeError = error.message;
     })
     .finally(() => {
+      pending.finish();
+      if (activeRequest === pending) activeRequest = null;
       if (!requestOwned()) return;
       stepwiseState.bridgePendingHash = '';
       stepwiseState.bridgePendingRequestId = 0;
@@ -260,7 +318,7 @@ function requestBridgeStepwise(
     });
 }
 
-function forceRefreshStepwise() {
+async function forceRefreshStepwise() {
   if (!bindingSourceReady() || !stepwiseEnabled()) return false;
   if (IS_POPOUT) {
     void remotePanelAction('generate');
@@ -278,7 +336,21 @@ function forceRefreshStepwise() {
     return;
   }
 
-  const message = findLatestAssistantMessage();
+  const snapshot = contextSnapshot();
+  const epoch = stepwiseState.stepwiseEpoch;
+  const reading = prepareWorkExchange(true);
+  if (reading) {
+    if (!(await reading)) return;
+    if (
+      epoch !== stepwiseState.stepwiseEpoch ||
+      !contextMatches(snapshot, { answer: false }) ||
+      !stepwiseEnabled() ||
+      chatBusy() ||
+      stepwiseState.bridgeStatus === 'pending'
+    )
+      return;
+  }
+  const message = findWorkAssistantMessage();
   if (!message) {
     stepwiseState.bridgeError = tr('未找到可用于生成的回答');
     stepwiseState.prompts = [];
@@ -294,10 +366,9 @@ function forceRefreshStepwise() {
     contextState.activeContext.assistantMessageId = nextAssistantMessageId;
   }
 
-  const sourceText = normalizeText(message.text);
-  const assistantText = stepwiseInputText(sourceText);
-  const answerHash = hashText(sourceText);
-  const userText = findPreviousUserText(message);
+  const assistantText = message.markdown ?? stepwiseInputText(message.text);
+  const answerHash = hashText(assistantText);
+  const userText = message.markdown ? message.userText : findPreviousUserText(message);
   const bridgeKey = bridgeRequestKey(userText, assistantText, answerHash);
   const generationMode = stepwiseGenerationMode();
   stepwiseState.bridgeActiveKey = bridgeKey;
@@ -320,11 +391,13 @@ function forceRefreshStepwise() {
   });
   requestBridgeStepwise(bridgeKey, userText, assistantText, generationMode, {
     userInitiated: true,
+    local: Boolean(message.markdown),
   });
   emitSignal('render', undefined);
 }
 
 function clearPromptsForNewAssistant(hash) {
+  cancelStepwiseRequest();
   stepwiseState.stepwiseEpoch += 1;
   stepwiseState.bridgeActiveKey = '';
   stepwiseState.bridgePendingHash = '';
@@ -447,6 +520,7 @@ function fillComposer(prompt, submit = false, options = {}) {
 }
 
 function resetStepwiseFeature(status = 'idle', { preserveCache = false } = {}) {
+  cancelStepwiseRequest();
   stepwiseState.stepwiseEpoch += 1;
   emitSignal('preview', undefined);
   shellState.promptPreviewIndex = 0;

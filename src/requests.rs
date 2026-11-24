@@ -1,6 +1,6 @@
 // [INPUT]: CDP binding 事件、App 设置与模型服务。
 // [OUTPUT]: 桌面请求分发、当前聊天 Git 历史只读请求、受限快捷指令编辑、角色分明的最近一问一答快照及完整性标记、建议 items 转换及结果回送；生成请求不套用普通设置的字节上限。
-// [POS]: renderer 与独立后台的受限操作边界，生成前后校验上下文。
+// [POS]: renderer 与独立后台的受限操作边界，在途等待页面失效事件，模型阶段及交付时复核问答和配置。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 use crate::{cdp::Client, model::Suggestion, settings::Update, state::App};
@@ -8,11 +8,7 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::{Arc, Weak, atomic::Ordering};
-use tokio::{
-    sync::mpsc,
-    task::JoinSet,
-    time::{Duration, sleep},
-};
+use tokio::{sync::mpsc, task::JoinSet, time::Duration};
 
 #[derive(Deserialize)]
 pub(crate) struct Request {
@@ -219,8 +215,8 @@ pub(crate) async fn dispatch(
 
 async fn current(client: &Client, request: &Value) -> Result<bool> {
     let expression = format!(
-        "(() => {{const panel=window.__companionFloatingPanel; return Boolean(panel && panel.instanceId === {} && panel.verifyRequest({}, {}));}})()",
-        request["instanceId"], request["context"], request["answerHash"]
+        "(() => {{const panel=window.__companionFloatingPanel; return !!panel && panel.instanceId === {} && panel.verifyRequest({}, {}, {});}})()",
+        request["instanceId"], request["context"], request["answerHash"], request["requestId"]
     );
     Ok(client.evaluate(expression).await? == true)
 }
@@ -251,16 +247,13 @@ async fn generate(app: &Arc<App>, client: &Client, request: &Value) -> Result<Va
     }
     let user = request["lastUserMessage"].as_str().unwrap_or_default();
     let input = crate::directions::Exchange::new(user, answer, model.options.max_input_chars);
-    let cancelled = async {
-        loop {
-            sleep(Duration::from_millis(600)).await;
-            if app.generation_revision.load(Ordering::SeqCst) != revision
-                || !current(client, request).await.unwrap_or(false)
-            {
-                return;
-            }
-        }
-    };
+    let cancelled = client.evaluate_with_timeout(
+        format!(
+            "(() => {{const panel=window.__companionFloatingPanel; return panel?.instanceId === {} ? panel.waitForStepwiseCancellation({}) : true;}})()",
+            request["instanceId"], request["requestId"]
+        ),
+        Duration::from_millis(model.options.timeout_ms.saturating_add(5000)),
+    );
     let suggestions = tokio::select! {
         result = app.until_shutdown(model.generate_exchange_checked(&input, || async {
             if !current(client, request).await? || app.generation_revision.load(Ordering::SeqCst) != revision {
