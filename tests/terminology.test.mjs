@@ -1,5 +1,5 @@
 /* [INPUT]: 纯匹配器、真实术语显示模块与合成聊天。
- * [OUTPUT]: 原文不变、跨节点标注、掌握过滤、异步取消和样式截图。
+ * [OUTPUT]: 可见范围增量绘制和遍历计数、历史定位、跨节点标注、掌握过滤、异步取消和样式截图。
  * [POS]: 隔离浏览器验收，不访问真实聊天或模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -125,7 +125,7 @@ test('term navigation targets the latest current-chat range and rejects stale co
       <aside style="height:80px;overflow:auto"><div style="height:500px">另一个面板</div></aside>`);
     const original = await page.locator('main').innerHTML();
     await page.addScriptTag({ content: bundle });
-    await page.waitForFunction(() => CSS.highlights.get('palboo-terms')?.size === 2);
+    await page.waitForFunction(() => CSS.highlights.get('palboo-terms')?.size === 1);
     const locate = (context = 'one', id = 'TERM-1') =>
       page.evaluate(({ context, id }) => window.__palbooTerminology.locate(id, context), {
         context,
@@ -567,6 +567,7 @@ test('hover card follows small scrolls but closes for lost anchors, changed chat
     await page.waitForFunction(() => CSS.highlights.get('palboo-terms')?.size === 1);
     const card = page.getByRole('dialog');
     const open = async () => {
+      await page.waitForFunction(() => CSS.highlights.get('palboo-terms')?.size === 1);
       const p = await page.evaluate(() => {
         const r = [...CSS.highlights.get('palboo-terms')][0].getBoundingClientRect();
         return { x: r.left + 6, y: r.top + r.height / 2 };
@@ -746,7 +747,7 @@ test('completed exchange keeps terminology analysis alive while a new answer str
       ),
       true,
     );
-    assert.equal(await page.evaluate(() => CSS.highlights.get('palboo-terms')?.size), 1);
+    await page.waitForFunction(() => CSS.highlights.get('palboo-terms')?.size === 1);
     assert.equal(
       await page.evaluate(() => window.__palbooTerminology.progress('expired', [])),
       false,
@@ -848,7 +849,7 @@ test('analysis is explicit, deduplicated, retryable and bound to the completed e
     assert.equal(await requests(), 1);
     await reply('公共资料检索失败：请求超时');
     await page.waitForFunction(() => window.__palbooTerminology.lastError.includes('检索失败'));
-    assert.equal(await page.evaluate(() => CSS.highlights.get('palboo-terms')?.size), 1);
+    await page.waitForFunction(() => CSS.highlights.get('palboo-terms')?.size === 1);
     await page.clock.runFor(61000);
     assert.equal(await requests(), 1, 'an error never schedules a model retry');
     assert.equal(await click(), true);
@@ -996,9 +997,12 @@ test('idle, edits, new paragraphs and moving existing nodes reuse unaffected tex
     });
     await page.addScriptTag({ content: bundle });
     const marked = () =>
-      page.evaluate(() => [...CSS.highlights.get('palboo-terms')].map((r) => r.toString()));
-    const settle = () => page.clock.runFor(550);
-    await settle();
+      page.evaluate(() => [...CSS.highlights.get('palboo-terms')].map((r) => r.toString()).sort());
+    const settle = async (count) => {
+      await page.clock.runFor(550);
+      await page.waitForFunction((n) => CSS.highlights.get('palboo-terms')?.size === n, count);
+    };
+    await settle(1);
     assert.deepEqual(await marked(), ['竞态条件']);
     await page.evaluate(() => {
       window.walks = [];
@@ -1013,8 +1017,8 @@ test('idle, edits, new paragraphs and moving existing nodes reuse unaffected tex
         '<p id="first">Race</p><p id="second"><b>Condi</b>tion</p>',
       );
     });
-    await settle();
-    assert.deepEqual(await marked(), ['RaceCondition', '竞态', '竞态条件']);
+    await settle(3);
+    assert.deepEqual(await marked(), ['RaceCondition', '竞态', '竞态条件'].sort());
     assert.ok(!(await page.evaluate(() => window.walks)).includes('stable'));
     await page.evaluate(() => {
       const edit = document.querySelector('#edit');
@@ -1022,7 +1026,7 @@ test('idle, edits, new paragraphs and moving existing nodes reuse unaffected tex
       document.querySelector('main').append(edit);
       document.querySelector('#second').remove();
     });
-    await settle();
+    await settle(2);
     assert.deepEqual(await marked(), ['竞态', '竞态条件']);
     assert.equal(
       await page.evaluate(() => window.__palbooTerminology.locate('TERM-1', 'one')),
@@ -1036,6 +1040,291 @@ test('idle, edits, new paragraphs and moving existing nodes reuse unaffected tex
     );
     assert.equal(await page.evaluate(() => window.exchangeReads), 0);
     await page.evaluate(() => window.__palbooTerminology.destroy());
+  } finally {
+    await browser.close();
+  }
+});
+
+test('long chat indexes local edits and offscreen additions without visiting history or repainting stable rows', async (t) => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    page.setDefaultTimeout(8000);
+    await page.setContent(
+      '<style>main{height:152px;overflow:auto} blockquote,p{margin:0} p{height:24px;line-height:24px}</style><main><blockquote id="rows"></blockquote></main>',
+    );
+    await page.evaluate(() => {
+      const rows = document.querySelector('#rows');
+      rows.innerHTML = Array.from(
+        { length: 1200 },
+        (_, i) => '<p id="row-' + i + '">竞态条件。</p>',
+      ).join('');
+      window.resetCounts = () => {
+        window.counts = {
+          enumerations: 0,
+          visits: 0,
+          rows: new Set(),
+          walks: [],
+          ranges: 0,
+          added: 0,
+          deleted: 0,
+        };
+      };
+      window.resetCounts();
+      const children = Object.getOwnPropertyDescriptor(Node.prototype, 'childNodes').get;
+      for (const node of [document.querySelector('main'), rows]) {
+        Object.defineProperty(node, 'childNodes', {
+          get() {
+            window.counts.enumerations++;
+            return children.call(this);
+          },
+        });
+      }
+      const matches = Element.prototype.matches;
+      Element.prototype.matches = function (selector) {
+        if (this.id.startsWith('row-')) {
+          window.counts.visits++;
+          window.counts.rows.add(this.id);
+        }
+        return matches.call(this, selector);
+      };
+      const walk = document.createTreeWalker.bind(document);
+      document.createTreeWalker = (part, ...args) => {
+        window.counts.walks.push(part.id || part.nodeName);
+        return walk(part, ...args);
+      };
+      const range = document.createRange.bind(document);
+      document.createRange = () => {
+        window.counts.ranges++;
+        return range();
+      };
+      for (const [method, key] of [
+        ['add', 'added'],
+        ['delete', 'deleted'],
+      ]) {
+        const original = Highlight.prototype[method];
+        Highlight.prototype[method] = function (value) {
+          if (CSS.highlights.get('palboo-terms') === this) window.counts[key]++;
+          return original.call(this, value);
+        };
+      }
+      window.reported = () => window.calls.findLast((c) => c.payload.action === 'observe')?.payload;
+      window.marks = () => [...CSS.highlights.get('palboo-terms')];
+    });
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(async () => {
+      window.state.entries.push({
+        ...window.state.entries[0],
+        id: 'history',
+        name: '历史定位词',
+        english: 'History Anchor',
+        aliases: [],
+      });
+      await window.__palbooTerminology.refresh();
+    });
+    await page.waitForFunction(() => window.marks().length === 7);
+    const stats = () => page.evaluate(() => ({ ...window.counts, rows: [...window.counts.rows] }));
+    const checkLocal = (label, metrics, allowed, changed) => {
+      t.diagnostic(label + ' ' + JSON.stringify(metrics));
+      assert.equal(metrics.enumerations, 0);
+      assert.ok(metrics.visits <= 30, 'bounded paragraph visits');
+      assert.ok(metrics.walks.length <= 2 * changed.length, 'bounded paragraph reads');
+      assert.ok(
+        metrics.rows.every((id) => allowed.includes(id)),
+        'only adjacent paragraphs inspected',
+      );
+      assert.ok(
+        metrics.walks.every((id) => changed.includes(id)),
+        'only changed paragraphs read',
+      );
+    };
+    await page.evaluate(() => {
+      window.stable = window.marks().find((r) => r.startContainer.parentElement.id === 'row-0');
+      window.resetCounts();
+      document.querySelector('#row-2').firstChild.deleteData(2, 1);
+    });
+    await page.waitForFunction(() =>
+      window
+        .marks()
+        .some((r) => r.startContainer.parentElement.id === 'row-2' && r.toString() === '竞态'),
+    );
+    const edit = await stats();
+    checkLocal('visible edit', edit, ['row-1', 'row-2', 'row-3'], ['row-2']);
+    assert.deepEqual([edit.ranges, edit.added, edit.deleted], [1, 1, 1]);
+    await page.evaluate(() => {
+      window.resetCounts();
+      document
+        .querySelector('#rows')
+        .insertAdjacentHTML(
+          'beforeend',
+          '<p id="row-1200">History</p>\n<p id="row-1201">Anchor</p>',
+        );
+    });
+    await page.waitForFunction(() => window.reported()?.ids.includes('history'));
+    const append = await stats();
+    checkLocal(
+      'offscreen append',
+      append,
+      ['row-1199', 'row-1200', 'row-1201'],
+      ['row-1200', 'row-1201'],
+    );
+    assert.deepEqual([append.ranges, append.added, append.deleted], [0, 0, 0]);
+    assert.equal(await page.evaluate(() => window.marks().includes(window.stable)), true);
+    await page.evaluate(() => {
+      window.resetCounts();
+      document.querySelector('#row-1200').firstChild.appendData('x');
+    });
+    await page.waitForFunction(() => !window.reported()?.ids.includes('history'));
+    const coldEdit = await stats();
+    checkLocal(
+      'offscreen edit',
+      coldEdit,
+      ['row-1199', 'row-1200', 'row-1201'],
+      ['row-1200', 'row-1201'],
+    );
+    assert.deepEqual([coldEdit.ranges, coldEdit.added, coldEdit.deleted], [0, 0, 0]);
+    await page.evaluate(() => {
+      document.querySelector('#row-1200').firstChild.deleteData(7, 1);
+    });
+    await page.waitForFunction(() => window.reported()?.ids.includes('history'));
+    await page.evaluate(() => {
+      window.resetCounts();
+      document.querySelector('#row-1201').scrollIntoView();
+    });
+    await page.waitForFunction(
+      () =>
+        window.marks().some((r) => r.toString() === 'History\nAnchor') &&
+        !window.marks().includes(window.stable),
+    );
+    const scroll = await stats();
+    checkLocal('viewport entry', scroll, [], []);
+    assert.ok(scroll.ranges > 0 && scroll.ranges < 10);
+    await page.evaluate(async () => {
+      window.state.preferences.mastered = ['history'];
+      await window.__palbooTerminology.refresh();
+      document.querySelector('#row-0').scrollIntoView();
+    });
+    await page.waitForFunction(() =>
+      window.marks().some((r) => r.startContainer.parentElement.id === 'row-0'),
+    );
+    const located = await page.evaluate(() => {
+      window.resetCounts();
+      const ok = window.__palbooTerminology.locate('history', 'one');
+      const [range] = CSS.highlights.get('palboo-terms-located');
+      return {
+        ok,
+        text: range.toString(),
+        start: range.startContainer.parentElement.id,
+        end: range.endContainer.parentElement.id,
+        walks: window.counts.walks,
+        ranges: window.counts.ranges,
+        reads: window.exchangeReads,
+      };
+    });
+    assert.deepEqual(located, {
+      ok: true,
+      text: 'History\nAnchor',
+      start: 'row-1200',
+      end: 'row-1201',
+      walks: [],
+      ranges: 1,
+      reads: 0,
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
+test('scrolling in semantic mode only reveals terms in confirmed quotes', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    page.setDefaultTimeout(8000);
+    await page.setContent(
+      '<main style="height:160px;overflow:auto"><p>竞态条件。</p><div style="height:1000px"></div><p id="first">旧请求覆盖</p>\n<p id="last">新页面。</p><p>未确认的竞态条件和字面词。</p></main>',
+    );
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(async () => {
+      window.state.preferences.semantic = true;
+      window.state.entries.push({
+        ...window.state.entries[0],
+        id: 'literal',
+        name: '字面词',
+        english: '',
+        aliases: [],
+      });
+      await window.__palbooTerminology.refresh();
+      window.__palbooTerminology.startAnalysis('one');
+    });
+    await page.waitForFunction(() => window.semanticReply !== null);
+    await page.evaluate(() =>
+      window.semanticReply({ matches: [{ id: 'TERM-1', quote: '旧请求覆盖 新页面。' }] }),
+    );
+    await page.waitForFunction(() =>
+      window.calls.some((c) => c.payload.contextVerified && c.payload.ids.includes('TERM-1')),
+    );
+    assert.deepEqual(
+      await page.evaluate(() => ({
+        ids: window.calls.findLast((c) => c.payload.action === 'observe').payload.ids,
+        visible: CSS.highlights.get('palboo-terms').size,
+        unconfirmed: window.__palbooTerminology.locate('literal', 'one'),
+      })),
+      { ids: ['TERM-1'], visible: 0, unconfirmed: false },
+    );
+    await page.locator('#last').evaluate((p) => p.scrollIntoView());
+    await page.waitForFunction(() => CSS.highlights.get('palboo-terms')?.size === 1);
+    assert.deepEqual(
+      await page.evaluate(() => [...CSS.highlights.get('palboo-terms')].map((r) => r.toString())),
+      ['旧请求覆盖\n新页面。'],
+    );
+    await page.keyboard.press('Alt+Shift+KeyT');
+    await page.getByRole('dialog', { name: '竞态条件释义' }).waitFor();
+    assert.equal(
+      await page.evaluate(() => window.calls.filter((c) => c.path.endsWith('/analyze')).length),
+      1,
+    );
+  } finally {
+    await browser.close();
+  }
+});
+
+test('removed, hidden and reparented subtrees release old hits and rebuild inline boundaries', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    await page.setContent(
+      '<main><p id="fallback">竞态条件。</p><section id="wrapper"><p id="old">竞态条件。</p></section><ul><li>Ra<b>ce</b></li><li>Con<strong>dit</strong>ion</li></ul></main>',
+    );
+    await page.addScriptTag({ content: bundle });
+    await page.waitForFunction(() => CSS.highlights.get('palboo-terms')?.size === 3);
+    const location = () =>
+      page.evaluate(() => {
+        if (!window.__palbooTerminology.locate('TERM-1', 'one')) return null;
+        const [range] = CSS.highlights.get('palboo-terms-located');
+        return [range.startContainer.parentElement.id, range.toString()];
+      });
+    assert.deepEqual(await location(), ['', 'RaceCondition']);
+    await page.evaluate(() => {
+      window.old = document.querySelector('#old');
+      window.old.remove();
+      document.querySelector('#wrapper').remove();
+      document.querySelector('ul').hidden = true;
+    });
+    assert.deepEqual(await location(), ['fallback', '竞态条件']);
+    await page.evaluate(() => {
+      document.querySelector('main').append(window.old);
+      document.querySelector('ul').hidden = false;
+      document.querySelector('#fallback').setAttribute('aria-hidden', 'true');
+    });
+    await page.waitForFunction(() => CSS.highlights.get('palboo-terms')?.size === 2);
+    assert.deepEqual(await location(), ['old', '竞态条件']);
+    await page.evaluate(() => {
+      const last = document.querySelector('ul').lastElementChild;
+      last.setAttribute('contenteditable', 'true');
+      window.old.remove();
+    });
+    assert.equal(await location(), null);
+    assert.equal(await page.evaluate(() => CSS.highlights.get('palboo-terms').size), 0);
   } finally {
     await browser.close();
   }
