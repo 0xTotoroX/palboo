@@ -1006,6 +1006,107 @@ test('external CLI model picker and draft CLI switcher work through CodexHost DO
     assert.match(composerAfter, /\/tmp\/handoff\.md/);
     assert.match(composerAfter, /请继续完成方案 B/);
     assert.equal(await page.locator('#unrelated-draft').inputValue(), '保留另一条草稿');
+
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(60_000);
+    const delayedSelections = [
+      { step: 'model', name: 'external model selection waits for a cold Host resume' },
+      {
+        step: 'thinking',
+        name: 'model control apply waits for a delayed thinking selection',
+        viaApply: true,
+      },
+      { step: 'thinking', name: 'external selection can be cancelled during resume', cancel: 6000 },
+    ];
+    for (const { step, name, cancel, viaApply } of delayedSelections) {
+      await t.test(name, async () => {
+        const delay = 30_500;
+        const selection = {
+          model: 'gemini-4-neon',
+          reasoning: step === 'model' ? '' : 'xhigh',
+          speed: 'standard',
+        };
+        const before = await page.evaluate(
+          async ({ step, delay, selection, cancel, viaApply }) => {
+            const state = window.__extState;
+            state.agent = 'antigravity';
+            state.phase = 'locked';
+            state.model = step === 'model' ? 'gemini-3-1-pro' : selection.model;
+            state.thinking = 'high';
+            window.__syncExternalDom();
+
+            const control = document.querySelector('[data-codexhost-model-control]');
+            const trigger = control.querySelector('button');
+            const option = document.querySelector(
+              step === 'model'
+                ? `[data-model-id="${selection.model}"]`
+                : `[data-thinking-option-id="${selection.reasoning}"]`,
+            );
+            const click = option.onclick;
+            const stats = { clicks: 0, busyCatalogReads: 0 };
+            const getAttribute = control.getAttribute;
+            control.getAttribute = function (name) {
+              if (name === 'data-catalog-signature' && trigger.getAttribute('aria-busy') === 'true')
+                stats.busyCatalogReads++;
+              return getAttribute.call(this, name);
+            };
+            option.onclick = () => {
+              stats.clicks++;
+              trigger.setAttribute('aria-busy', 'true');
+              setTimeout(() => {
+                click.call(option);
+                trigger.setAttribute('aria-busy', 'false');
+              }, delay);
+            };
+            const controller = new AbortController();
+            if (cancel) setTimeout(() => controller.abort('测试取消'), cancel);
+            window.__delayedExternalStats = stats;
+            const modelControl = window.__palbooModelControl;
+            const before = viaApply ? await modelControl.snapshot(false) : null;
+            const action = before
+              ? modelControl.apply({
+                  target: before.target,
+                  expectedRevision: before.revision,
+                  selection,
+                })
+              : window.__palbooHostCompatibility.selectExternal(
+                  document.querySelector('.ProseMirror'),
+                  selection,
+                  controller.signal,
+                );
+            window.__delayedExternalResult = action
+              .catch((error) => ({ error: error.message }))
+              .finally(() => {
+                delete control.getAttribute;
+              });
+            return before;
+          },
+          { step, delay, selection, cancel, viaApply },
+        );
+        if (viaApply) {
+          assert.equal(before.status, 'ready');
+          assert.equal(before.target.id, 'chat-a');
+          assert.ok(before.revision);
+          assert.deepEqual(before.current, { ...selection, reasoning: 'high' });
+        }
+        assert.equal(await page.evaluate(() => window.__delayedExternalStats.clicks), 1);
+        await page.clock.runFor((cancel ?? delay) + 150);
+        const result = await page.evaluate(() => window.__delayedExternalResult);
+        if (viaApply) {
+          assert.equal(result.status, 'success', result.message);
+          assert.deepEqual(result.snapshot.target, before.target);
+          assert.deepEqual(result.snapshot.current, selection);
+        } else if (cancel) {
+          assert.equal(result.error, '测试取消');
+        } else {
+          assert.deepEqual(result.current, { ...selection, reasoning: 'medium' });
+        }
+        assert.deepEqual(await page.evaluate(() => window.__delayedExternalStats), {
+          clicks: 1,
+          busyCatalogReads: 0,
+        });
+      });
+    }
   } finally {
     await browser.close();
   }
