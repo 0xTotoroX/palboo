@@ -1433,12 +1433,22 @@ const cases = [
   [
     'sidebar recognizes the current split main chat and nested chat tab',
     async (page) => {
+      await page.setViewportSize({ width: 1800, height: 960 });
       await page.evaluate(() => {
         const frame = document.querySelector('.app-shell-main-content-frame');
         const row = document.querySelector('#fixture-dock-row');
         const main = document.querySelector('#fixture-host-content');
         frame.classList.remove('app-shell-main-content-frame');
-        main.dataset.appShellMainContentLayout = 'thread-edge-scroll';
+        const clip = document.createElement('div');
+        clip.id = 'fixture-main-chat-clip';
+        clip.dataset.appShellMainContentLayout = 'thread-edge-scroll';
+        clip.style.cssText =
+          'flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden';
+        main.before(clip);
+        clip.append(main);
+        main.classList.add('@container/app-shell-main-content');
+        main.style.minWidth = '100%';
+        main.style.alignSelf = 'flex-end';
 
         const tabs = document.createElement('aside');
         tabs.id = 'fixture-chat-tabs';
@@ -1460,21 +1470,54 @@ const cases = [
         chrome.append(tabRow);
         tabs.append(chrome);
         row.append(tabs);
+        main.style.width = `${clip.clientWidth}px`;
       });
       const tab = page.locator('[data-app-shell-tab-panel-controller="right"]');
       const editor = tab.locator('.ProseMirror');
       const icon = page.getByRole('button', { name: 'Palboo', exact: true });
       const mainBefore = await box(page, '#fixture-host-content');
       const tabsBefore = await box(page, '#fixture-chat-tabs');
+      const assertMainFits = async () => {
+        const clip = await box(page, '#fixture-main-chat-clip');
+        const body = await box(page, '#fixture-host-content .thread-scroll-container');
+        const form = await box(page, '#fixture-host-content #composer-form');
+        const slot = await box(page, '#fixture-dock-row > [data-palboo-dock]');
+        near(body.x, clip.x, 'message viewport starts at the visible chat edge');
+        near(body.x + body.width, slot.x, 'message viewport ends at the Palboo divider');
+        assert.ok(form.x >= clip.x && form.x + form.width <= slot.x, 'whole composer is visible');
+        assert.deepEqual(await box(page, '#fixture-chat-tabs'), tabsBefore);
+        return slot.width;
+      };
       await mode(page, true);
       const mainSlot = await box(page, '#fixture-dock-row > [data-palboo-dock]');
-      const main = await box(page, '#fixture-host-content');
-      near(main.x + main.width, mainSlot.x, 'main chat yields space to Palboo');
       near(mainSlot.x + mainSlot.width, tabsBefore.x, 'Palboo precedes the host tabs');
-      assert.deepEqual(await box(page, '#fixture-chat-tabs'), tabsBefore);
+      await assertMainFits();
+      const handle = await page.getByRole('separator', { name: '调整工作台宽度' }).boundingBox();
+      const x = handle.x + handle.width / 2;
+      const y = handle.y + handle.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 90, y, { steps: 8 });
+      await settle(page);
+      near(await assertMainFits(), mainSlot.width + 90, 'chat stays visible while widening Palboo');
+      await page.mouse.move(x + 60, y, { steps: 8 });
+      await page.mouse.up();
+      await settle(page);
+      near(
+        await assertMainFits(),
+        mainSlot.width - 60,
+        'chat stays visible after narrowing Palboo',
+      );
       await icon.press('Enter');
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',
+      );
+      assert.equal(
+        await page
+          .locator('#fixture-host-content')
+          .evaluate((node) => getComputedStyle(node).maxWidth),
+        'none',
+        'closing Palboo releases the host width constraint',
       );
       await editor.click();
       await icon.click();
