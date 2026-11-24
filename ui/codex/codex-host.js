@@ -403,6 +403,7 @@
     signal,
     timeoutMs = 4500,
     timeoutMessage = '等待 CodexHost 响应超时',
+    pollIntervalMs = 25,
   ) {
     const deadline = performance.now() + timeoutMs;
     while (performance.now() < deadline) {
@@ -413,7 +414,7 @@
         const timer = setTimeout(() => {
           signal?.removeEventListener('abort', onAbort);
           resolve();
-        }, 25);
+        }, pollIntervalMs);
         const onAbort = () => {
           clearTimeout(timer);
           reject(new Error(String(signal.reason || tr('操作已取消'))));
@@ -447,6 +448,29 @@
     if (!targetModel || !validReasoning || selection?.speed !== 'standard') {
       throw new Error(tr('完整配置不受当前 CLI 支持，未做任何修改'));
     }
+    const checkTarget = () => {
+      if (signal?.aborted) throw new Error(String(signal.reason || tr('操作已取消')));
+      if (!composer.isConnected || !scope?.contains(composer))
+        throw new Error(tr('目标聊天或 DOM 已变化'));
+    };
+    // A click can cold-resume the host session before the configuration write.
+    const waitForSelection = (matches) =>
+      waitCondition(
+        () => {
+          checkTarget();
+          const menu = externalModelDom(scope, cap.composerId);
+          if (!menu || menu.trigger.getAttribute('aria-busy') === 'true') return null;
+          const next = readExternal(composer);
+          if (next.agent && next.agent.current !== cap.agent?.current)
+            throw new Error(tr('无法确认当前 CodexHost Agent'));
+          return matches(next) ? next : null;
+        },
+        signal,
+        35_000,
+        '等待 CodexHost 响应超时',
+        125,
+      );
+    checkTarget();
     if (state.selectedModelId !== selection.model) {
       const btn = ext.submenu?.querySelector(
         `button[data-model-id="${esc(selection.model)}"][role="menuitemradio"]`,
@@ -455,21 +479,11 @@
         throw new Error(tr('当前 CLI 模型选项不可用'));
       }
       btn.click();
-      await waitCondition(
-        () => {
-          const next = readExternal(composer);
-          const liveExt = externalModelDom(scope, cap.composerId);
-          return liveExt?.trigger.getAttribute('aria-busy') !== 'true' &&
-            next.selectedModelId === selection.model &&
-            (selection.reasoning || next.current)
-            ? next
-            : null;
-        },
-        signal,
-        5000,
-        'CLI 模型切换未生效',
+      await waitForSelection(
+        (next) => next.selectedModelId === selection.model && (selection.reasoning || next.current),
       );
     }
+    checkTarget();
     const afterModel = readExternal(composer);
     const refreshedModel = afterModel.models.find((m) => m.id === selection.model);
     if (
@@ -485,21 +499,12 @@
         throw new Error(tr('当前 CLI 思考强度选项不可用'));
       }
       tBtn.click();
-      await waitCondition(
-        () => {
-          const next = readExternal(composer);
-          const nowExt = externalModelDom(scope, cap.composerId);
-          return nowExt?.trigger.getAttribute('aria-busy') !== 'true' &&
-            next.current?.model === selection.model &&
-            next.current?.reasoning === selection.reasoning
-            ? next
-            : null;
-        },
-        signal,
-        5000,
-        'CLI 思考强度切换未生效',
+      await waitForSelection(
+        (next) =>
+          next.current?.model === selection.model && next.current.reasoning === selection.reasoning,
       );
     }
+    checkTarget();
     return readExternal(composer);
   }
 
