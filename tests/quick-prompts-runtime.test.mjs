@@ -210,6 +210,12 @@ function runtimeFixture(draft = '') {
     rootForContext: () => root,
     composerCandidates: () => [activeComposer],
     mainComposerCandidate: () => activeComposer,
+    localWork: {
+      clear() {},
+      peek() {
+        return undefined;
+      },
+    },
     findLatestAssistantMessage: () => ({ text: 'An answer already exists before cold start.' }),
     chatBusy: () => false,
     composerBusy: () => false,
@@ -254,6 +260,7 @@ function runtimeFixture(draft = '') {
     'submitComposerWhenReady',
   ]);
   load(context, 'ui/codex/next.js', ['quickInputTarget', 'fillComposer']);
+  load(context, 'ui/codex/context.js', ['chatRoot', 'findWorkAssistantMessage']);
   load(context, 'ui/codex/runtime/lifecycle.js', ['scanCurrent']);
   load(context, 'ui/codex/runtime/presentation.js', ['panelCommand']);
   context.exportPanelState = () => ({

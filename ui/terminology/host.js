@@ -296,7 +296,7 @@ export function installTerminology({
           if (!term) continue;
           for (const span of semanticSpans(text, hint.quote, term)) {
             if (!hits.some((h) => h.start < span.end && h.end > span.start))
-              hits.push({ ...span, term });
+              hits.push({ ...span, term, semantic: true });
           }
         }
       return hits.sort((a, b) => a.start - b.start);

@@ -55,7 +55,6 @@ import {
   chatBusy,
   chatRoot,
   bindingSourceReady,
-  chatSurfaceReady,
   contextSnapshot,
   findWorkAssistantMessage,
   prepareWorkExchange,
@@ -197,9 +196,11 @@ function scanCurrent(generation, timerId) {
     renderFloat();
     return;
   }
-  const ready = chatSurfaceReady();
+  const root = chatRoot();
+  const busy = Boolean(root && chatBusy(root));
+  const ready = root && !busy;
   if (ready) {
-    const read = prepareWorkExchange();
+    const read = prepareWorkExchange(false, root);
     if (read) {
       void read.then(() => {
         if (isCurrentRuntime(generation)) scheduleScan(0);
@@ -214,7 +215,7 @@ function scanCurrent(generation, timerId) {
   if (outlineActive) {
     // 操作入口属于已完成的回答；当前一轮生成不能清掉历史回答的入口。
     // 生成期间只核对轮次身份，不为挂载按钮反复解析全部正文。
-    if (ready) message = findWorkAssistantMessage();
+    if (ready) message = findWorkAssistantMessage(root);
     else latestConversationTurnIdentity();
     syncOutlineReplyControls(
       revealReplyOutline,
@@ -229,7 +230,6 @@ function scanCurrent(generation, timerId) {
       (outlineState.outlineItems.length || outlineState.outlineMessage)
     )
       invalidateOutline();
-    const busy = chatBusy();
     const statusChanged = setScanStatus('not-ready', { busy });
     if (statusChanged) renderFloat();
     // Local readiness checks also catch a stop button disappearing without a text mutation.
@@ -237,7 +237,7 @@ function scanCurrent(generation, timerId) {
     return;
   }
   const followLatest = outlineActive && !outlineState.outlineHistorical;
-  if (!outlineActive) message = findWorkAssistantMessage();
+  if (!outlineActive) message = findWorkAssistantMessage(root);
   if (contextState.scanBusy) contextState.lastAssistantAt = Date.now();
 
   if (!message) {

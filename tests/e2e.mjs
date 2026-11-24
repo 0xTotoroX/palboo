@@ -801,11 +801,11 @@ try {
       );
       const stageChecks = await desktop.evaluate(() => window.stageChecks);
       assert.ok(stageChecks > 0, 'the model stage verifies its source');
-      await delay(1350);
+      await delay(10_000);
       assert.equal(
         await desktop.evaluate(() => window.stageChecks),
         stageChecks,
-        'no periodic verification while the model is processing',
+        'no periodic verification during ten seconds of generation',
       );
       await patch({ answerOutlineEnabled: false });
     } finally {
