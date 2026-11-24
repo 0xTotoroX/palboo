@@ -1,12 +1,19 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
-/* [INPUT]: Task snapshot, retained draft and the existing revision-checked task command.
- * [OUTPUT]: Task details with explicit save, preserved failures and conflict-safe editing.
+/* [INPUT]: Task snapshot, retained draft, active category columns, and the existing revision-checked task command.
+ * [OUTPUT]: Task details with category selection, explicit save, preserved failures, and conflict-safe editing.
  * [POS]: Board-only presentation; never migrates tasks or writes reminder metadata.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useEffect, useRef, useId } from 'react';
 import { Icon } from '../../shared/icons/react';
-import { dueText, type Fields, type Task } from './api';
+import {
+  columns as defaultColumns,
+  columnTitle,
+  dueText,
+  type BoardColumn,
+  type Fields,
+  type Task,
+} from './api';
 export type TaskDraft = { task: Task; fields: Fields; open: boolean };
 export function priorityLabel(value: number) {
   return value === 0 ? '' : value <= 4 ? tr('高') : value === 5 ? tr('中') : tr('低');
@@ -14,6 +21,7 @@ export function priorityLabel(value: number) {
 export function TaskDetails({
   draft,
   current,
+  columns,
   busy,
   error,
   syncEnabled,
@@ -24,6 +32,7 @@ export function TaskDetails({
 }: {
   draft: TaskDraft;
   current?: Task;
+  columns?: BoardColumn[];
   busy: boolean;
   error: string;
   syncEnabled?: boolean;
@@ -51,6 +60,15 @@ export function TaskDetails({
     !!current.remote?.recurring ||
     current.deleteRequested;
   const fields = draft.fields;
+  const activeColumns = (columns ?? defaultColumns)
+    .filter((col) => col.id !== 'done')
+    .map((col) => ({ ...col, title: columnTitle(col) }));
+  const effectiveColumn =
+    fields.column === 'waiting'
+      ? 'todo'
+      : activeColumns.some((col) => col.id === fields.column)
+        ? fields.column
+        : (activeColumns[0]?.id ?? 'todo');
   const date = dueText(fields.due).slice(0, 10);
   const time = fields.due?.hour == null ? '' : dueText(fields.due).slice(11);
   function updateDue(day: string, clock: string) {
@@ -125,6 +143,31 @@ export function TaskDetails({
               onChange={(e) => change({ ...fields, notes: e.target.value })}
             />
           </label>
+          {activeColumns.length > 0 && (
+            <label htmlFor={`${fieldId}-column`}>
+              <span>{tr('分组')}</span>
+              <select
+                id={`${fieldId}-column`}
+                aria-label={tr('分组')}
+                value={effectiveColumn}
+                disabled={busy || readonly}
+                onChange={(e) => {
+                  const column = e.target.value;
+                  change({
+                    ...fields,
+                    column,
+                    ...(fields.parentId && column !== effectiveColumn ? { parentId: null } : {}),
+                  });
+                }}
+              >
+                {activeColumns.map((col) => (
+                  <option key={col.id} value={col.id}>
+                    {col.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label htmlFor={`${fieldId}-priority`}>
             <span>{tr('优先级')}</span>
             <select

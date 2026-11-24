@@ -1,5 +1,5 @@
 // [INPUT]: Authenticated board commands, local store and EventKit DTO transport.
-// [OUTPUT]: Independent board/sync lifecycle, durable edits, local removal and conflict recovery.
+// [OUTPUT]: Independent board/sync lifecycle, 3-level outline validation/collapse, custom group removal, durable edits and conflict recovery.
 // [POS]: Local task service; no dependency on Codex sessions or model control.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
 mod bridge;
@@ -34,6 +34,42 @@ pub struct Inner {
     pub window: Option<Child>,
     pub lease: String,
     pub reveal: u64,
+}
+fn valid_column(columns: &[BoardColumn], column: &str) -> bool {
+    column == "waiting" || columns.iter().any(|c| c.id == column && c.id != "done")
+}
+fn promote_children(tasks: &mut [Task], parent_id: &str) {
+    for child in tasks {
+        if child.fields.parent_id.as_deref() == Some(parent_id) {
+            child.fields.parent_id = None;
+        }
+    }
+}
+fn validate_and_sync_parent(
+    tasks: &[Task],
+    task_id: Option<&str>,
+    fields: &mut Fields,
+) -> Result<()> {
+    let Some(pid) = fields.parent_id.as_deref() else {
+        return Ok(());
+    };
+    if let Some(id) = task_id {
+        ensure!(pid != id, "任务不能设为自身的子任务");
+        ensure!(
+            !tasks
+                .iter()
+                .any(|t| t.id != id && t.fields.parent_id.as_deref() == Some(id)),
+            "已有子任务的任务不能嵌套到其他任务下"
+        );
+    }
+    let parent = tasks.iter().find(|t| t.id == pid).context("父任务不存在")?;
+    ensure!(!parent.archived, "不能嵌套到已归档任务下");
+    ensure!(
+        parent.fields.parent_id.is_none(),
+        "最多支持三级层级，不能在子任务下继续创建子任务"
+    );
+    fields.column = parent.fields.column.clone();
+    Ok(())
 }
 impl Service {
     pub fn load(paths: &Paths) -> Arc<Self> {
@@ -126,6 +162,8 @@ impl Service {
                 "reorder",
                 "createColumn",
                 "renameColumn",
+                "deleteColumn",
+                "collapse",
                 "sync",
                 "uncertain"
             ]
@@ -263,6 +301,65 @@ impl Service {
                     column.title = title.into();
                 }
             }
+            "deleteColumn" => {
+                ensure!(next.board_enabled, "看板已停用");
+                let id = command["id"].as_str().context("缺少分组 ID")?;
+                ensure!(id != "todo" && id != "done", "默认分组不能删除");
+                let pos = next
+                    .columns
+                    .iter()
+                    .position(|c| c.id == id)
+                    .context("分组不存在")?;
+                let remaining_active = next
+                    .columns
+                    .iter()
+                    .filter(|c| c.id != id && c.id != "done")
+                    .count();
+                ensure!(remaining_active > 0, "至少需要保留一个活动分组");
+                next.columns.remove(pos);
+                let fallback = if next.columns.iter().any(|c| c.id == "todo") {
+                    "todo".to_owned()
+                } else {
+                    next.columns
+                        .iter()
+                        .find(|c| c.id != "done")
+                        .map(|c| c.id.clone())
+                        .context("缺少可用的目标分组")?
+                };
+                for task in &mut next.tasks {
+                    if task.fields.column == id {
+                        task.fields.column = fallback.clone();
+                    }
+                }
+                next.collapsed_columns.retain(|col_id| col_id != id);
+            }
+            "collapse" => {
+                ensure!(next.board_enabled, "看板已停用");
+                let target = command["target"].as_str().context("缺少折叠目标类型")?;
+                let id = command["id"].as_str().context("缺少折叠目标 ID")?;
+                let collapsed = command["collapsed"].as_bool().context("缺少折叠状态")?;
+                let list = match target {
+                    "column" => {
+                        ensure!(
+                            next.columns.iter().any(|c| c.id == id && c.id != "done"),
+                            "看板分组不存在"
+                        );
+                        &mut next.collapsed_columns
+                    }
+                    "task" => {
+                        ensure!(next.tasks.iter().any(|t| t.id == id), "任务不存在");
+                        &mut next.collapsed_tasks
+                    }
+                    _ => bail!("折叠目标无效"),
+                };
+                if collapsed {
+                    if !list.iter().any(|item| item == id) {
+                        list.push(id.to_owned());
+                    }
+                } else {
+                    list.retain(|item| item != id);
+                }
+            }
             "modules" => {
                 if let Some(enabled) = command["boardEnabled"].as_bool() {
                     next.board_enabled = enabled;
@@ -334,14 +431,11 @@ impl Service {
             }
             "create" => {
                 ensure!(next.board_enabled, "看板已停用");
-                let fields: Fields = serde_json::from_value(command["fields"].clone())?;
+                let mut fields: Fields = serde_json::from_value(command["fields"].clone())?;
                 fields.validate()?;
+                validate_and_sync_parent(&next.tasks, None, &mut fields)?;
                 ensure!(
-                    fields.column == "waiting"
-                        || next
-                            .columns
-                            .iter()
-                            .any(|c| c.id == fields.column && c.id != "done"),
+                    valid_column(&next.columns, &fields.column),
                     "看板分组不存在"
                 );
                 next.tasks.push(Task {
@@ -381,20 +475,21 @@ impl Service {
                     next.inflight.as_ref().is_none_or(|i| i.task_id != id),
                     "此任务的远端操作尚待确认，请先同步核对"
                 );
-                let task = next
+                let task_idx = next
                     .tasks
-                    .iter_mut()
-                    .find(|t| t.id == id)
+                    .iter()
+                    .position(|t| t.id == id)
                     .context("任务不存在")?;
                 if let Some(expected) = command.get("expectedTask") {
                     ensure!(
-                        expected == &serde_json::to_value(&task)?,
+                        expected == &serde_json::to_value(&next.tasks[task_idx])?,
                         "此任务已更新，请核对最新内容后重试"
                     );
                 }
                 match op {
                     "remove" => {
                         // Keep identities only: never delete in EventKit or re-import this reminder.
+                        let task = &next.tasks[task_idx];
                         for remote in task
                             .remote
                             .iter()
@@ -405,18 +500,19 @@ impl Service {
                                 next.deleted_reminders.push(identity);
                             }
                         }
+                        next.tasks.remove(task_idx);
+                        promote_children(&mut next.tasks, id);
+                        next.collapsed_tasks.retain(|task_id| task_id != id);
                     }
                     "update" => {
-                        let fields: Fields = serde_json::from_value(command["fields"].clone())?;
+                        let mut fields: Fields = serde_json::from_value(command["fields"].clone())?;
                         fields.validate()?;
+                        validate_and_sync_parent(&next.tasks, Some(id), &mut fields)?;
                         ensure!(
-                            fields.column == "waiting"
-                                || next
-                                    .columns
-                                    .iter()
-                                    .any(|c| c.id == fields.column && c.id != "done"),
+                            valid_column(&next.columns, &fields.column),
                             "看板分组不存在"
                         );
+                        let task = &mut next.tasks[task_idx];
                         if !fields.synced_eq(&task.fields) {
                             ensure!(
                                 !task.remote.as_ref().is_some_and(|r| r.recurring),
@@ -427,15 +523,33 @@ impl Service {
                                 "请先处理任务冲突或恢复记录"
                             );
                         }
+                        let became_archived =
+                            command["archived"].as_bool() == Some(true) && !task.archived;
                         if let Some(archived) = command["archived"].as_bool() {
                             task.archived = archived;
                         }
-                        task.fields = fields;
+                        let old_column = task.fields.column.clone();
+                        task.fields = fields.clone();
+                        if fields.parent_id.is_none() && fields.column != old_column {
+                            for child in &mut next.tasks {
+                                if child.fields.parent_id.as_deref() == Some(id) {
+                                    child.fields.column = fields.column.clone();
+                                }
+                            }
+                        }
+                        if became_archived {
+                            promote_children(&mut next.tasks, id);
+                        }
                     }
                     "archive" => {
-                        task.archived = command["archived"].as_bool().context("缺少归档状态")?;
+                        let archived = command["archived"].as_bool().context("缺少归档状态")?;
+                        next.tasks[task_idx].archived = archived;
+                        if archived {
+                            promote_children(&mut next.tasks, id);
+                        }
                     }
                     "resolve" => {
+                        let task = &mut next.tasks[task_idx];
                         let conflict = task.conflict.take().context("当前任务没有冲突")?;
                         match command["choice"].as_str() {
                             Some("remote") => {
@@ -460,6 +574,7 @@ impl Service {
                         task.remote = Some(conflict.remote);
                     }
                     "restore" | "keepLocal" => {
+                        let task = &mut next.tasks[task_idx];
                         ensure!(task.remote_missing, "此任务不需要恢复");
                         ensure!(
                             command["confirmNew"] == true,
@@ -472,9 +587,6 @@ impl Service {
                         task.archived = op == "keepLocal";
                     }
                     _ => unreachable!(),
-                }
-                if op == "remove" {
-                    next.tasks.retain(|task| task.id != id);
                 }
                 if op == "update"
                     && let Some(before) = command["before"].as_str()

@@ -88,6 +88,7 @@ fn remote(reminder: &EKReminder, bindings: &Bindings) -> Result<Remote> {
                 priority: reminder.priority() as u32,
                 column: "todo".into(),
                 completed: reminder.isCompleted(),
+                parent_id: None,
             },
             recurring: reminder.hasRecurrenceRules(),
         })

@@ -1,18 +1,17 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Independent task API, shared settings controls and action icons.
- * [OUTPUT]: Saved board/list choice and retained board layout/groups with accessible actions; sync authorization and single-list binding UI.
+ * [OUTPUT]: Checklist group management (create/rename/delete custom groups) and Apple Reminders single-list sync UI.
  * [POS]: Task settings do not modify model-control or workbench preferences.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useSettingsListMotion } from './settings-list-motion';
-import { SettingsCollapse } from './settings-collapse';
 import { useState } from 'react';
 import { Button, IconButton } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Switch } from './components/ui/switch';
 import { NativeSelect } from './components/ui/native-select';
 import { Icon } from '../shared/icons/react';
-import { Feedback, Field } from './settings-controls';
+import { Feedback } from './settings-controls';
 import { useFeedbackTarget } from './settings-feedback';
 import {
   useTasks,
@@ -21,8 +20,7 @@ import {
   type Bindings,
   type Calendar,
 } from '../features/board/api';
-// Retain the integration UI for later; no authorization/list controls are mounted today.
-const remindersSettingsVisible = false;
+const remindersSettingsVisible = true;
 export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) {
   useLocale();
   const listRef = useSettingsListMotion();
@@ -34,6 +32,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
   const [bindings, setBindings] = useState<Bindings | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   async function load(op: string) {
+    feedback.capture();
     const result = await command<{ calendars: Calendar[] }>({ op });
     if (result?.calendars) {
       setCalendars(result.calendars);
@@ -51,118 +50,107 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
     (!!hasLinks && !!currentId && !needsRepair);
   return (
     <section id="settings-tasks" className="settings-section space-y-5">
-      <Field label={tr('显示方式')} id="task-display-mode">
-        <NativeSelect
-          id="task-display-mode"
-          aria-label={tr('显示方式')}
-          value={state?.store.displayMode ?? 'board'}
-          disabled={busy || !state}
-          onChange={(event) => {
-            feedback.capture();
-            void command({ op: 'view', displayMode: event.target.value });
-          }}
-        >
-          <option value="board">{tr('看板')}</option>
-          <option value="list">{tr('清单')}</option>
-        </NativeSelect>
-      </Field>
-      <SettingsCollapse
-        open={state?.store.displayMode !== 'list'}
-        ready={!!state}
-        className="space-y-5"
-      >
-        <Field label={tr('看板视图')} id="board-view-mode">
-          <NativeSelect
-            id="board-view-mode"
-            aria-label={tr('看板视图')}
-            value={state?.store.viewMode ?? 'merged'}
-            disabled={busy || !state}
-            onChange={(event) => {
-              feedback.capture();
-              void command({ op: 'view', viewMode: event.target.value });
-            }}
-          >
-            <option value="merged">{tr('合并视图')}</option>
-            <option value="expanded">{tr('完全展开视图')}</option>
-          </NativeSelect>
-        </Field>
-        <section id="board-groups">
-          <h2>{tr('看板分组')}</h2>
-          <div ref={listRef} data-settings-list="board-groups" className="space-y-3">
-            {(state?.store.columns ?? defaultColumns).map((column) => (
-              <form
-                key={column.id}
-                data-settings-list-item={column.id}
-                className="flex items-center gap-3"
-                data-settings-feedback-anchor
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  feedback.capture();
-                  void command({
-                    op: 'renameColumn',
-                    id: column.id,
-                    title: groupNames[column.id],
-                  }).then((result) => {
-                    if (result)
-                      setGroupNames((names) => {
-                        const next = { ...names };
-                        delete next[column.id];
-                        return next;
-                      });
-                  });
-                }}
-              >
-                <Input
-                  aria-label={tr('分组名称：{{value1}}', { value1: columnTitle(column) })}
-                  maxLength={40}
-                  disabled={busy || !state}
-                  value={groupNames[column.id] ?? columnTitle(column)}
-                  onChange={(event) =>
-                    setGroupNames({ ...groupNames, [column.id]: event.target.value })
-                  }
-                />
-                <IconButton
-                  type="submit"
-                  aria-label={tr('保存分组：{{value1}}', { value1: columnTitle(column) })}
-                  disabled={
-                    busy || !groupNames[column.id]?.trim() || groupNames[column.id] === column.title
-                  }
-                >
-                  <Icon name="check" />
-                </IconButton>
-              </form>
-            ))}
+      <section id="board-groups">
+        <h2>{tr('清单分组')}</h2>
+        <div ref={listRef} data-settings-list="board-groups" className="space-y-3">
+          {(state?.store.columns ?? defaultColumns).map((column) => (
             <form
-              data-settings-list-item="add"
+              key={column.id}
+              data-settings-list-item={column.id}
               className="flex items-center gap-3"
               data-settings-feedback-anchor
               onSubmit={(event) => {
                 event.preventDefault();
                 feedback.capture();
-                void command({ op: 'createColumn', title: newGroup }).then((result) => {
-                  if (result) setNewGroup('');
+                void command({
+                  op: 'renameColumn',
+                  id: column.id,
+                  title: groupNames[column.id],
+                }).then((result) => {
+                  if (result)
+                    setGroupNames((names) => {
+                      const next = { ...names };
+                      delete next[column.id];
+                      return next;
+                    });
                 });
               }}
             >
               <Input
-                aria-label={tr('新分组名称')}
-                placeholder={tr('新分组名称')}
+                aria-label={tr('分组名称：{{value1}}', { value1: columnTitle(column) })}
                 maxLength={40}
                 disabled={busy || !state}
-                value={newGroup}
-                onChange={(event) => setNewGroup(event.target.value)}
+                value={groupNames[column.id] ?? columnTitle(column)}
+                onChange={(event) =>
+                  setGroupNames({ ...groupNames, [column.id]: event.target.value })
+                }
               />
               <IconButton
                 type="submit"
-                aria-label={tr('新增分组')}
-                disabled={busy || !state || !newGroup.trim()}
+                aria-label={tr('保存分组：{{value1}}', { value1: columnTitle(column) })}
+                disabled={
+                  busy || !groupNames[column.id]?.trim() || groupNames[column.id] === column.title
+                }
               >
-                <Icon name="plus" />
+                <Icon name="check" />
               </IconButton>
+              {column.id !== 'todo' && column.id !== 'done' ? (
+                <IconButton
+                  type="button"
+                  aria-label={tr('删除分组：{{value1}}', { value1: columnTitle(column) })}
+                  title={tr('删除分组')}
+                  disabled={busy || !state}
+                  onClick={() => {
+                    feedback.capture();
+                    void command({ op: 'deleteColumn', id: column.id }).then((result) => {
+                      if (result)
+                        setGroupNames((names) => {
+                          if (!(column.id in names)) return names;
+                          const next = { ...names };
+                          delete next[column.id];
+                          return next;
+                        });
+                    });
+                  }}
+                >
+                  <Icon name="trash" />
+                </IconButton>
+              ) : (
+                <span aria-hidden="true" className="inline-block size-[32px] shrink-0" />
+              )}
             </form>
-          </div>
-        </section>
-      </SettingsCollapse>
+          ))}
+          <form
+            data-settings-list-item="add"
+            className="flex items-center gap-3"
+            data-settings-feedback-anchor
+            onSubmit={(event) => {
+              event.preventDefault();
+              feedback.capture();
+              void command({ op: 'createColumn', title: newGroup }).then((result) => {
+                if (result) setNewGroup('');
+              });
+            }}
+          >
+            <Input
+              aria-label={tr('新分组名称')}
+              placeholder={tr('新分组名称')}
+              maxLength={40}
+              disabled={busy || !state}
+              value={newGroup}
+              onChange={(event) => setNewGroup(event.target.value)}
+            />
+            <IconButton
+              type="submit"
+              aria-label={tr('新增分组')}
+              disabled={busy || !state || !newGroup.trim()}
+            >
+              <Icon name="plus" />
+            </IconButton>
+            <span aria-hidden="true" className="inline-block size-[32px] shrink-0" />
+          </form>
+        </div>
+      </section>
       {remindersSettingsVisible && (
         <>
           <div className="flex items-center justify-between gap-4">
@@ -173,11 +161,14 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               id="reminders-enabled"
               checked={state?.store.syncEnabled ?? false}
               disabled={busy || !state || !!state.error}
-              onCheckedChange={(syncEnabled) => void command({ op: 'modules', syncEnabled })}
+              onCheckedChange={(syncEnabled) => {
+                feedback.capture();
+                void command({ op: 'modules', syncEnabled });
+              }}
             />
           </div>
           <p role="status" className="text-[14px] text-muted-foreground">
-            {state?.status ?? tr('正在读取任务设置…')}
+            {state?.status ? tr(state.status) : tr('正在读取任务设置…')}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -199,7 +190,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
           </div>
           <p className="text-[14px] text-muted-foreground">
             {tr(
-              '一个列表，只同步标题、备注和完成状态。待办、进行中和归档仅在 Palboo 内管理；归档不会删除提醒事项。',
+              '一个列表，只同步标题、备注和完成状态。分类分组、子任务层级与归档仅在 Palboo 内管理；归档不会删除提醒事项。',
             )}
           </p>
           {!currentId && hasLinks && (
@@ -211,7 +202,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
           )}
           {state?.store.inflight?.action === 'create' && (
             <p className="text-[14px] text-muted-foreground">
-              {tr('此前创建结果尚未确认，请先在看板中核对恢复记录。')}
+              {tr('此前创建结果尚未确认，请先在清单中核对恢复记录。')}
             </p>
           )}
           {calendars.length > 0 && (
@@ -253,14 +244,15 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
                     variant="outline"
                     size="sm"
                     disabled={busy || !confirmed || !chosen.calendarId}
-                    onClick={() =>
+                    onClick={() => {
+                      feedback.capture();
                       void command({
                         op: needsRepair ? 'repairBindings' : 'bindings',
                         bindings: chosen,
                         iCloudConfirmed: true,
                         confirmRepair: needsRepair,
-                      })
-                    }
+                      });
+                    }}
                   >
                     {needsRepair ? tr('保存替代列表') : tr('保存列表')}
                   </Button>

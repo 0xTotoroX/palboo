@@ -27,7 +27,7 @@ const theme = `:host {
 .site-product-body .csw-outline-toolbar{opacity:1;pointer-events:auto;transform:none}
 .site-product-body .board-app.embedded{height:auto}
 .site-product-body .board-main{padding:12px 0}
-.site-product-body .board-grid{overflow:visible}
+.site-product-body .task-list{overflow:visible}
 `;
 
 export function DemoSurface({

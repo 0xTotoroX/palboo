@@ -374,8 +374,8 @@ export function independentFeatureCases({ mode, syncSettings }) {
         const board = page.locator('[data-feature="board"]');
         await board.getByText('保留原任务', { exact: true }).waitFor();
         assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
-        await board.getByRole('button', { name: '新建任务', exact: true }).first().click();
-        await board.getByLabel('新任务标题', { exact: true }).fill('尚未保存的标题');
+        await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+        await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('尚未保存的标题');
         const beforeCollapse = await dock.boundingBox();
         const resizeBox = await widthHandle.boundingBox();
         await page.mouse.move(
@@ -405,9 +405,9 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.waitForFunction(() => !window.__companionFloatingPanel.state.dockOpen);
         assert.equal((await dock.boundingBox()).width, 0, 'collapsed sidebar releases its slot');
         await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
-        await board.getByLabel('新任务标题', { exact: true }).waitFor();
+        await board.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
         assert.equal(
-          await board.getByLabel('新任务标题', { exact: true }).inputValue(),
+          await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
           '尚未保存的标题',
         );
         assert.ok(
@@ -422,7 +422,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
               window.workbenchFixture.features.get('board').placement === 'overlay' &&
               !window.workbenchFixture.features.get('board').pending,
           );
-          await board.getByLabel('新任务标题', { exact: true }).waitFor();
+          await board.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
           assert.equal(await outline.count(), 1);
           if (i === 0) {
             await checkOverlayMotion(page, configureFeature);
@@ -450,7 +450,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
               await page.locator('.csw-feature-menu,select[aria-label="打开功能"]').count(),
               0,
             );
-            await board.getByLabel('新任务标题', { exact: true }).waitFor();
+            await board.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
             assert.equal(
               await page.locator('[data-companion-stepwise-root]').count(),
               1,
@@ -471,13 +471,13 @@ export function independentFeatureCases({ mode, syncSettings }) {
               window.workbenchFixture.features.get('board').placement === 'sidebar' &&
               !window.workbenchFixture.features.get('board').pending,
           );
-          await board.getByLabel('新任务标题', { exact: true }).waitFor();
+          await board.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
           assert.equal(await page.locator('[data-feature="board"]').count(), 1);
           assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
         }
 
         assert.equal(
-          await board.getByLabel('新任务标题', { exact: true }).inputValue(),
+          await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
           '尚未保存的标题',
         );
 
@@ -506,7 +506,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         );
 
         await openFeature('board');
-        await board.getByLabel('新任务标题', { exact: true }).waitFor();
+        await board.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
         assert.equal(
           await page.evaluate(() => window.workbenchFixture.featureActions.length),
           0,

@@ -8,7 +8,12 @@ import type { ModelState } from '../features/model/catalog';
 import type { CodexHostAgentSnapshot } from '../shared/codex-host';
 import { codexHostAgents } from '../settings/codex-host-agents';
 import { createDemoTasks, sampleProjection, sampleTerms } from '../shared/demo-state';
-import { emptyFields, type TaskRequest, type TaskState } from '../features/board/api';
+import {
+  emptyFields,
+  columns as defaultColumns,
+  type TaskRequest,
+  type TaskState,
+} from '../features/board/api';
 import type { BotState } from '../features/bots/view';
 import type { ReplyLoader } from '../features/bots/messages';
 import type { ArchiveSession } from '../settings/chat-archive-sessions';
@@ -411,15 +416,33 @@ export const portfolioTerms = () => [
 ];
 
 const taskExamples = [
-  ['整理三个代表作品', '每个作品保留背景、个人贡献、最终结果和两张关键截图。', 'doing', 1],
-  ['完成首页布局', '简介、三个项目与联系方式；项目卡片直接写明用途和个人职责。', 'doing', 1],
-  ['准备封面与截图', '统一封面比例，检查裁切是否遮挡关键界面，并补充替代文本。', 'doing', 5],
-  ['检查移动端阅读', '检查单列排列、文字换行、图片加载和联系方式，不缩小正文字号。', 'todo', 1],
-  ['核对项目证据', '逐个核对结果描述与截图、链接；未验证的数据先移出正文。', 'todo', 5],
-  ['检查键盘操作', '用 Tab 到达所有项目链接，检查焦点和返回路径。', 'todo', 5],
-  ['确定第一版范围', '保留三个项目；博客和复杂动效放到后续版本。', 'done', 0],
-  ['补全联系方式', '确认邮箱和项目链接有效，并在手机上完成一次点击检查。', 'done', 0],
-  ['整理项目素材', '按三个项目分别保存截图、项目说明和公开链接。', 'done', 0],
+  ['整理三个代表作品', '每个作品保留背景、个人贡献、最终结果和两张关键截图。', 'doing', 1, null],
+  ['完成首页布局', '简介、三个项目与联系方式；项目卡片直接写明用途和个人职责。', 'doing', 1, null],
+  [
+    '准备封面与截图',
+    '统一封面比例，检查裁切是否遮挡关键界面，并补充替代文本。',
+    'doing',
+    5,
+    'portfolio-0',
+  ],
+  [
+    '检查移动端阅读',
+    '检查单列排列、文字换行、图片加载和联系方式，不缩小正文字号。',
+    'todo',
+    1,
+    null,
+  ],
+  [
+    '核对项目证据',
+    '逐个核对结果描述与截图、链接；未验证的数据先移出正文。',
+    'todo',
+    5,
+    'portfolio-3',
+  ],
+  ['检查键盘操作', '用 Tab 到达所有项目链接，检查焦点和返回路径。', 'todo', 5, null],
+  ['确定第一版范围', '保留三个项目；博客和复杂动效放到后续版本。', 'done', 0, null],
+  ['补全联系方式', '确认邮箱和项目链接有效，并在手机上完成一次点击检查。', 'done', 0, null],
+  ['整理项目素材', '按三个项目分别保存截图、项目说明和公开链接。', 'done', 0, null],
 ] as const;
 
 export function createPortfolioTasks(): TaskRequest {
@@ -431,8 +454,11 @@ export function createPortfolioTasks(): TaskRequest {
       viewMode: 'expanded',
       syncEnabled: false,
       bindings: { calendarId: '' },
+      columns: structuredClone(defaultColumns),
+      collapsedColumns: [],
+      collapsedTasks: [],
       inflight: null,
-      tasks: taskExamples.map(([title, notes, column, priority], i) => ({
+      tasks: taskExamples.map(([title, notes, column, priority, parentId], i) => ({
         id: `portfolio-${i}`,
         fields: {
           ...emptyFields(),
@@ -441,6 +467,7 @@ export function createPortfolioTasks(): TaskRequest {
           column: column === 'done' ? 'todo' : column,
           completed: column === 'done',
           priority,
+          parentId,
         },
         archived: false,
         deleteRequested: false,

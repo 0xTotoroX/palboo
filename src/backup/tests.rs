@@ -73,9 +73,12 @@ fn checklist_mode_transfers_with_preferences_and_keeps_target_tasks() {
     let (_target_dir, target) = profile();
     let mut store = serde_json::to_value(crate::tasks::model::Store::default()).unwrap();
     store["displayMode"] = "list".into();
+    store["collapsedColumns"] = json!(["doing"]);
     std::fs::write(source.root.join("tasks.json"), store.to_string()).unwrap();
     store["displayMode"] = "board".into();
-    store["tasks"] = json!([{"id":"existing", "fields":{"title":"保留","column":"todo","notes":"","completed":false,"priority":0},"archived":false,"remoteMissing":false,"deleteRequested":false}]);
+    store["collapsedColumns"] = json!([]);
+    store["collapsedTasks"] = json!(["existing"]);
+    store["tasks"] = json!([{"id":"existing", "fields":{"title":"保留","column":"todo","notes":"","completed":false,"priority":0,"parentId":null},"archived":false,"remoteMissing":false,"deleteRequested":false}]);
     std::fs::write(target.root.join("tasks.json"), store.to_string()).unwrap();
     let archive = snapshot::capture(&source, true, false).unwrap();
     assert!(
@@ -83,9 +86,16 @@ fn checklist_mode_transfers_with_preferences_and_keeps_target_tasks() {
             .get("displayMode")
             .is_none()
     );
+    assert!(
+        archive.sections["data"].files["tasks.json"]
+            .get("collapsedColumns")
+            .is_none()
+    );
     let files = snapshot::build(&target, &archive, &["tasks".into()]).unwrap();
     let restored: Value = serde_json::from_slice(&files["tasks.json"]).unwrap();
     assert_eq!(restored["displayMode"], "list");
+    assert_eq!(restored["collapsedColumns"], json!(["doing"]));
+    assert_eq!(restored["collapsedTasks"], json!(["existing"]));
     assert_eq!(restored["tasks"], store["tasks"]);
 }
 

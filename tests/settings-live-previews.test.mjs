@@ -68,7 +68,7 @@ initialBots.bots[0].preview='本机已有的合成回复';
 const initialFeatures={mainPlacement:'sidebar',features:['board','model','bots','terms','next','prompts'].map(id=>({id,open:true,placement:'sidebar'})),layouts:{sidebar:{axis:'auto',groups:[{ids:['board','model','bots','terms','next','prompts'],active:'board',weight:1}]}}};
 window.network=[];window.commands=[];window.fetch=(...args)=>{window.network.push(args);throw Error('No real transport')};
 function App(){const[page,setPage]=useState('board');const[state,setTasks]=useState(tasks);const[model,setModel]=useState(initialModel);const[bots,setBots]=useState(initialBots);const[features,setFeatures]=useState(initialFeatures);const[dark,setDark]=useState(false);
-const command=async data=>{window.commands.push(data);setTasks(s=>({...s,store:{...s.store,revision:s.store.revision+1,...(data.viewMode?{viewMode:data.viewMode}:{}),...(data.displayMode?{displayMode:data.displayMode}:{})}}));return {}};
+const command=async data=>{window.commands.push(data);setTasks(s=>{const cols=[...s.store.columns];let tasksList=[...s.store.tasks];if(data.op==='createColumn'&&data.title?.trim()){const idx=cols.findIndex(c=>c.id==='done');cols.splice(idx<0?cols.length:idx,0,{id:'custom-'+s.store.revision,title:data.title.trim()});}else if(data.op==='deleteColumn'){tasksList=tasksList.map(t=>t.fields.column===data.id?{...t,fields:{...t.fields,column:'todo'}}:t);const nextCols=cols.filter(c=>c.id!==data.id);return {...s,store:{...s.store,revision:s.store.revision+1,columns:nextCols,tasks:tasksList}};}else if(data.op==='modules'&&typeof data.syncEnabled==='boolean'){return {...s,store:{...s.store,revision:s.store.revision+1,syncEnabled:data.syncEnabled}};}return {...s,store:{...s.store,revision:s.store.revision+1,columns:cols,...(data.viewMode?{viewMode:data.viewMode}:{}),...(data.displayMode?{displayMode:data.displayMode}:{})}};});return {}};
 return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,margin:'auto',padding:24}}>
 <nav>{['board','model-control','bots','surfaces','appearance'].map(id=><button key={id} onClick={()=>setPage(id)}>{id}</button>)}<button onClick={()=>setDark(!dark)}>主题</button><button onClick={()=>setLocale('en')}>English</button></nav>
 <SettingsPreview page={page} tasks={state} model={model} bots={bots} form={{maxItems:2,quickPrompts:[{label:'已保存',prompt:'已保存的指令'}],grokbotEnabled:true}} features={features} surfaces={{preferences:{themes:{},edge:{}}}} view={null} dirty={false} live/>
@@ -120,26 +120,24 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       await page.goto('http://127.0.0.1:49391/');
       const preview = page.locator('.settings-preview');
       const board = preview.locator('[data-settings-feature=board]');
-      await board.getByRole('button', { name: '准备发布', exact: true }).waitFor();
+      await board.getByRole('button', { name: '准备发布（2）', exact: true }).waitFor();
       assert.equal(
         await preview.locator('[data-preview-scene]').count(),
         1,
         'a dedicated page mounts only its first visible preview',
       );
-      assert.equal(await board.locator('.board-column').count(), 1);
-      await page.getByLabel('看板视图', { exact: true }).selectOption('expanded');
-      await board.locator('[data-view-mode=expanded]').waitFor();
-      assert.equal(await board.locator('.board-column').count(), 3);
+      assert.equal(await board.locator('.task-group').count(), 2);
+      assert.equal(await board.locator('[data-level="3"]').count(), 2);
+      assert.equal(await page.locator('#task-display-mode,#board-view-mode').count(), 0);
+      assert.equal(await page.locator('#board-groups').isVisible(), true);
+      assert.equal(await page.locator('#reminders-enabled').isVisible(), true);
       await page.getByRole('button', { name: '启停测试', exact: true }).click();
       await board.getByText('任务看板已停用，请在设置页开启。', { exact: true }).waitFor();
       await page.getByRole('button', { name: '启停测试', exact: true }).click();
-      await board.locator('.board-grid.stacked').waitFor();
-      assert.deepEqual(await page.evaluate(() => window.commands), [
-        { op: 'view', viewMode: 'expanded' },
-      ]);
-      await board.getByRole('button', { name: '新建任务', exact: true }).first().click();
-      await board.getByLabel('新任务标题', { exact: true }).fill('仅预览任务');
-      await board.getByRole('button', { name: '添加', exact: true }).click();
+      await board.locator('[data-view-mode=list]').waitFor();
+      await board.getByRole('button', { name: '在准备发布中添加待办', exact: true }).click();
+      await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('仅预览任务');
+      await board.getByRole('textbox', { name: '添加待办', exact: true }).press('Enter');
       await board.getByText('仅预览任务', { exact: true }).waitFor();
       assert.equal(
         await page.locator('[data-task-count]').textContent(),
@@ -193,49 +191,26 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       assert.equal(await board.getByText('仅预览任务', { exact: true }).count(), 0);
       for (const width of [1080, 390]) {
         await page.setViewportSize({ width, height: 1000 });
-        assert.equal(await board.locator('.board-column').count(), 3);
-        for (const mode of ['merged', 'expanded']) {
-          await page.getByLabel('看板视图', { exact: true }).selectOption(mode);
-          await board.locator(`[data-view-mode=${mode}]`).waitFor();
-          assert.equal(await board.locator('.board-column').count(), mode === 'merged' ? 1 : 3);
-          if (mode === 'expanded') {
-            await board.locator('.board-grid.stacked').waitFor();
-            const columns = await board.locator('.board-column').evaluateAll((nodes) =>
-              nodes.map((node) => {
-                const { x, y, height } = node.getBoundingClientRect();
-                return { x, y, height };
-              }),
-            );
-            assert.ok(
-              columns
-                .slice(1)
-                .every((column, index) => column.y >= columns[index].y + columns[index].height),
-            );
-            assert.ok(columns.every((column) => Math.abs(column.x - columns[0].x) < 1));
-            await board.getByRole('button', { name: '新建任务', exact: true }).last().click();
-            await board.getByLabel('新任务标题').press('Escape');
-            assert.ok(
-              await board.getByRole('button', { name: '搜索任务', exact: true }).isVisible(),
-            );
-          }
-        }
+        assert.equal(await board.locator('.task-group').count(), 2);
+        assert.equal(await board.locator('[data-view-mode=list]').count(), 1);
+        await board.getByRole('button', { name: '搜索任务', exact: true }).click();
+        await board.getByRole('searchbox', { name: '搜索任务', exact: true }).press('Escape');
+        assert.ok(await board.getByRole('button', { name: '搜索任务', exact: true }).isVisible());
         await page.getByRole('button', { name: '主题', exact: true }).click();
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
           false,
         );
       }
-      await page.getByLabel('显示方式', { exact: true }).selectOption('list');
-      await board.locator('[data-view-mode=list]').waitFor();
       const complete = board.getByRole('checkbox', { name: '完成任务：已同步任务', exact: true });
       await complete.click();
       await complete.waitFor({ state: 'detached' });
       assert.equal(await page.locator('[data-task-count]').textContent(), '6');
       await board.getByRole('button', { name: '查看已完成', exact: true }).click();
       await board.getByRole('checkbox', { name: '恢复任务：已同步任务', exact: true }).click();
+      await board.getByRole('button', { name: '返回待办', exact: true }).click();
+      await board.locator('[data-view-mode=list]').waitFor();
       assert.equal(await page.locator('[data-task-count]').textContent(), '6');
-      await page.getByLabel('显示方式', { exact: true }).selectOption('board');
-      await board.locator('[data-view-mode=expanded]').waitFor();
       await page.setViewportSize({ width: 1080, height: 1000 });
       await mkdir('target/reports/settings-live-previews', { recursive: true });
       await preview.screenshot({
@@ -300,7 +275,11 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       );
       await page.getByRole('button', { name: 'English', exact: true }).click();
       await page.getByRole('button', { name: 'board', exact: true }).click();
-      await page.getByLabel('Board view', { exact: true }).waitFor();
+      await page.getByText('Checklist groups', { exact: true }).waitFor();
+      await page.getByLabel('Apple Reminders sync', { exact: true }).waitFor();
+      await page
+        .getByRole('button', { name: 'Authorize and choose a list', exact: true })
+        .waitFor();
       assert.deepEqual(await page.evaluate(() => window.network), []);
       assert.deepEqual(errors, []);
       await writeFile('target/reports/settings-live-previews/fixture.html', html);

@@ -1044,28 +1044,26 @@ test('the real task board can edit and create tasks without leaving the shared f
   try {
     await select(page, 'board');
     const board = panel(page, 'board');
-    assert.equal(await board.locator('.board-column').count(), 3);
-    assert.equal(await board.locator('.task-card').count(), 9);
+    await board.locator('[data-view-mode="list"]').waitFor();
+    assert.equal(await board.locator('.task-group').count(), 2);
+    assert.equal(await board.locator('[data-list-task]').count(), 6);
+    assert.equal(await board.locator('[data-level="3"]').count(), 2);
     const groups = await board
-      .locator('.board-column')
+      .locator('.task-group')
       .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON()));
     assert.ok(
       groups.slice(1).every((g, i) => g.top >= groups[i].bottom),
-      'stacked groups cannot overlap',
+      'outline category groups cannot overlap',
     );
     await board.getByRole('button', { name: '任务详情：整理三个代表作品', exact: true }).click();
     await board.getByRole('textbox', { name: '标题', exact: true }).fill('整理作品与截图');
     await board.getByRole('button', { name: '保存', exact: true }).click();
     await board.getByRole('button', { name: '任务详情：整理作品与截图', exact: true }).waitFor();
-    await board.getByRole('button', { name: '新建任务', exact: true }).first().click();
-    await board.getByLabel('新任务标题').fill('给作品配上介绍');
+    await board.getByRole('button', { name: '在待办中添加待办', exact: true }).click();
+    await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('给作品配上介绍');
     await page.keyboard.press('Enter');
     await select(page, 'model');
     await select(page, 'board');
-    await board.getByRole('button', { name: '任务详情：给作品配上介绍', exact: true }).waitFor();
-    // Switch between board and checklist while sharing the same in-memory tasks and state.
-    await board.getByRole('button', { name: '清单', exact: true }).click();
-    await board.locator('[data-view-mode="list"]').waitFor();
     await board.getByRole('button', { name: '任务详情：给作品配上介绍', exact: true }).waitFor();
     await board.getByRole('checkbox', { name: '完成任务：给作品配上介绍', exact: true }).click();
     await board
@@ -1073,9 +1071,8 @@ test('the real task board can edit and create tasks without leaving the shared f
       .waitFor({ state: 'detached' });
     await board.getByRole('button', { name: '查看已完成', exact: true }).click();
     await board.getByRole('checkbox', { name: '恢复任务：给作品配上介绍', exact: true }).waitFor();
-    await board.getByRole('button', { name: '看板', exact: true }).click();
-    await board.locator('[data-view-mode="expanded"]').waitFor();
-    await board.getByRole('button', { name: '任务详情：给作品配上介绍', exact: true }).waitFor();
+    await board.getByRole('button', { name: '返回待办', exact: true }).click();
+    await board.locator('[data-view-mode="list"]').waitFor();
     await page.screenshot({ path: resolve(reports, 'desktop-board.png') });
   } finally {
     await page.close();

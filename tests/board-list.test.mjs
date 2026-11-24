@@ -18,15 +18,19 @@ import React from 'react';import{createRoot}from'react-dom/client';
 import{mountFeature}from'./ui/surfaces/workspace/mount';
 import{TaskSettings}from'./ui/settings/task-settings';import{useTasks}from'./ui/features/board/api';
 import{setLocale}from'./ui/shared/i18n';import{iconSvg}from'./ui/shared/icons';
-const task=(id,title,column='todo',completed=false,archived=false)=>({id,fields:{title,column,completed,notes:'notes-'+id,priority:3,due:{year:2026,month:12,day:1,hour:9,minute:30,timeZone:'Asia/Shanghai'}},archived,remote:null,remoteMissing:false,conflict:null,deleteRequested:false});
-window.state={status:'ready',store:{revision:1,displayMode:'list',viewMode:'expanded',boardEnabled:true,syncEnabled:false,bindings:{calendarId:''},columns:[{id:'todo',title:'待办'},{id:'doing',title:'进行中'},{id:'custom',title:'自定义分组'},{id:'done',title:'完成'}],tasks:[task('a','整理本周笔记'),task('b','确认 Palboo 更新','doing'),task('c','回复设计反馈','custom'),task('d','合成完成记录','todo',true),task('e','历史归档记录','doing',false,true)],inflight:null},appearance:{theme:'dark',colors:{text:'#eee',muted:'#aaa',accent:'#a67df2','surface-opaque':'#000'}}};
+const task=(id,title,column='todo',completed=false,archived=false,parentId=null)=>({id,fields:{title,column,completed,notes:'notes-'+id,priority:3,due:{year:2026,month:12,day:1,hour:9,minute:30,timeZone:'Asia/Shanghai'},parentId},archived,remote:null,remoteMissing:false,conflict:null,deleteRequested:false});
+window.state={status:'ready',store:{revision:1,displayMode:'list',viewMode:'expanded',boardEnabled:true,syncEnabled:false,bindings:{calendarId:''},columns:[{id:'todo',title:'待办'},{id:'doing',title:'进行中'},{id:'custom',title:'自定义分组'},{id:'done',title:'完成'}],collapsedColumns:[],collapsedTasks:[],tasks:[task('a','整理本周笔记'),task('b','确认 Palboo 更新','doing'),task('c','回复设计反馈','custom'),task('d','合成完成记录','todo',true),task('e','历史归档记录','doing',false,true)],inflight:null},appearance:{theme:'dark',colors:{text:'#eee',muted:'#aaa',accent:'#a67df2','surface-opaque':'#000'}}};
 window.writes=[];window.entry={id:'board',owner:'fixture',open:true,placement:'sidebar',pending:null,reveal:1,view:{},size:[380,460]};
 const snapshot=()=>structuredClone(window.state);
 async function command(data){window.writes.push(structuredClone(data));if(window.waitSave)await new Promise(r=>window.releaseSave=r);if(window.failSave)throw Error('合成保存失败');if(data.revision!==state.store.revision)throw Error('合成修订冲突');
  if(data.op==='view'){if(data.displayMode)state.store.displayMode=data.displayMode;if(data.viewMode)state.store.viewMode=data.viewMode;}
- else if(data.op==='update'){const t=state.store.tasks.find(t=>t.id===data.id);if(JSON.stringify(t)!==JSON.stringify(data.expectedTask))throw Error('合成任务已更新');t.fields=structuredClone(data.fields);if(typeof data.archived==='boolean')t.archived=data.archived;}
- else if(data.op==='create')state.store.tasks.push({...task('new','new'),fields:structuredClone(data.fields)});
- else if(data.op==='remove')state.store.tasks=state.store.tasks.filter(t=>t.id!==data.id);
+ else if(data.op==='collapse'){const key=data.target==='task'?'collapsedTasks':'collapsedColumns';const s=new Set(state.store[key]||[]);if(data.collapsed)s.add(data.id);else s.delete(data.id);state.store[key]=[...s];}
+ else if(data.op==='createColumn'&&data.title?.trim()){const idx=state.store.columns.findIndex(c=>c.id==='done');const col={id:'col-'+state.store.revision,title:data.title.trim()};state.store.columns.splice(idx<0?state.store.columns.length:idx,0,col);}
+ else if(data.op==='renameColumn'&&data.title?.trim()){const col=state.store.columns.find(c=>c.id===data.id);if(!col)throw Error('缺失分组');col.title=data.title.trim();}
+ else if(data.op==='deleteColumn'){if(data.id==='todo'||data.id==='done')throw Error('不能删除内置分组');state.store.columns=state.store.columns.filter(c=>c.id!==data.id);state.store.tasks.forEach(t=>{if(t.fields.column===data.id)t.fields.column='todo';});state.store.collapsedColumns=state.store.collapsedColumns.filter(id=>id!==data.id);}
+ else if(data.op==='update'){const t=state.store.tasks.find(t=>t.id===data.id);if(JSON.stringify(t)!==JSON.stringify(data.expectedTask))throw Error('合成任务已更新');const prevCol=t.fields.column;t.fields=structuredClone(data.fields);if(t.fields.column!==prevCol&&!t.fields.parentId){state.store.tasks.forEach(c=>{if(c.fields.parentId===t.id)c.fields.column=t.fields.column;});}if(typeof data.archived==='boolean'){t.archived=data.archived;if(data.archived)state.store.tasks.forEach(c=>{if(c.fields.parentId===t.id)c.fields.parentId=null;});}}
+ else if(data.op==='create'){const nextFields=structuredClone(data.fields);state.store.tasks.push({...task('new-'+state.store.revision,'new'),fields:nextFields});}
+ else if(data.op==='remove'){state.store.tasks=state.store.tasks.filter(t=>t.id!==data.id);state.store.tasks.forEach(c=>{if(c.fields.parentId===data.id)c.fields.parentId=null;});}
  else throw Error('Unexpected task command');state.store.revision++;return snapshot();}
 const taskRequest=async(path,data)=>data?command(data):snapshot();
 function Settings(){const tasks=useTasks(true,taskRequest);return <TaskSettings tasks={tasks}/>;}createRoot(document.getElementById('settings')).render(<Settings/>);
@@ -79,23 +83,42 @@ async function fixture(t, reducedMotion = 'reduce', options = {}) {
   await page.locator('[data-view-mode="list"]').waitFor();
   return page;
 }
-test('board and list share task identity and saved layout through settings and remount', async (t) => {
+test('unified outline renders categories without kanban switching and settings expose group delete and reminders', async (t) => {
   const page = await fixture(t);
   const before = await page.evaluate(() => structuredClone(state.store.tasks));
   assert.deepEqual(
     await page.locator('[data-list-task]').evaluateAll((ns) => ns.map((n) => n.dataset.listTask)),
     ['a', 'b', 'c'],
   );
-  assert.equal(await page.locator('.stage-tabs,.column-heading,.task-list summary').count(), 0);
-  const select = page.getByLabel('显示方式', { exact: true });
-  await select.selectOption('board');
-  await page.locator('[data-view-mode="expanded"]').waitFor();
-  assert.equal(await page.locator('#board-view-mode').isVisible(), true);
-  await select.selectOption('list');
-  await page.locator('[data-view-mode="list"]').waitFor();
-  assert.equal(await page.locator('#board-view-mode').isVisible(), false);
-  assert.deepEqual(await page.evaluate(() => state.store.tasks), before);
-  assert.equal(await page.evaluate(() => state.store.viewMode), 'expanded');
+  assert.deepEqual(
+    await page.locator('[data-task-group]').evaluateAll((ns) => ns.map((n) => n.dataset.taskGroup)),
+    ['todo', 'doing', 'custom'],
+  );
+  assert.equal(
+    await page
+      .locator('.stage-tabs,.board-grid,.board-column,#task-display-mode,#board-view-mode')
+      .count(),
+    0,
+  );
+  assert.equal(await page.locator('#board-groups').isVisible(), true);
+  assert.equal(await page.locator('#reminders-enabled').isVisible(), true);
+  assert.equal(
+    await page.getByRole('button', { name: '授权并选择列表', exact: true }).isVisible(),
+    true,
+  );
+  assert.equal(await page.getByRole('button', { name: '删除分组：待办', exact: true }).count(), 0);
+  await page.getByRole('button', { name: '删除分组：自定义分组', exact: true }).click();
+  await page.locator('[data-task-group="custom"]').waitFor({ state: 'detached' });
+  assert.equal(
+    await page.evaluate(() => state.store.tasks.find((t) => t.id === 'c').fields.column),
+    'todo',
+  );
+  await page.evaluate((prev) => {
+    state.store.columns.splice(2, 0, { id: 'custom', title: '自定义分组' });
+    state.store.tasks = prev;
+    window.remount();
+  }, before);
+  await page.locator('[data-task-group="custom"]').waitFor();
   await page.getByRole('button', { name: '添加待办', exact: true }).click();
   await page.getByRole('textbox', { name: '添加待办', exact: true }).fill('交接前未提交草稿');
   await page.waitForTimeout(600);
@@ -105,7 +128,7 @@ test('board and list share task identity and saved layout through settings and r
     await page.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
     '交接前未提交草稿',
   );
-  assert.deepEqual(await page.evaluate(() => writes.map((w) => w.op)), ['view', 'view']);
+  assert.deepEqual(await page.evaluate(() => writes.map((w) => w.op)), ['deleteColumn']);
 });
 test('task creation stays locked until the saved revision has returned', async (t) => {
   const page = await fixture(t);
@@ -249,7 +272,7 @@ test('list stays flat, aligned and keyboard accessible in narrow and short actua
     .screenshot({ path: 'target/reports/board-list/list.png' });
 });
 
-test('edge list uses natural content size while retaining the original board size', async (t) => {
+test('edge outline uses natural content size', async (t) => {
   const page = await fixture(t);
   await page.evaluate(() => {
     window.placement = 'edge';
@@ -258,11 +281,6 @@ test('edge list uses natural content size while retaining the original board siz
   await page.locator('[data-view-mode=list]').waitFor();
   const list = await page.evaluate(() => window.measure());
   assert.ok(list.width < 920 && list.height < 620, JSON.stringify(list));
-  await page.getByLabel('显示方式', { exact: true }).selectOption('board');
-  await page.locator('[data-view-mode=expanded]').waitFor();
-  const board = await page.evaluate(() => window.measure());
-  assert.equal(board.width, 920);
-  assert.ok(board.height >= 620);
 });
 
 test('search and task entry open only after an explicit icon action and retain their own handoff state', async (t) => {
@@ -636,4 +654,99 @@ test('task detail actions stay visible while the short drawer body scrolls', asy
     assert.ok(rect.y >= 0 && rect.y + rect.height <= 350, JSON.stringify(rect));
     assert.equal(await save.isVisible(), true);
   }
+});
+
+test('three-level outline supports category/task collapse, subtask creation, Tab/Shift+Tab, and category move', async (t) => {
+  const page = await fixture(t);
+  // Category collapse hides and restores group tasks via collapse op.
+  const todoToggle = page.getByRole('button', { name: '待办（1）', exact: true });
+  await todoToggle.click();
+  await page.locator('[data-list-task="a"]').waitFor({ state: 'detached' });
+  assert.equal(await todoToggle.getAttribute('aria-expanded'), 'false');
+  await todoToggle.click();
+  await page.locator('[data-list-task="a"]').waitFor();
+  assert.equal(await todoToggle.getAttribute('aria-expanded'), 'true');
+
+  // Add a second Level 2 root task inside `todo` using category header hover `+`.
+  await page.getByRole('button', { name: '在待办中添加待办', exact: true }).click();
+  const catInput = page.getByRole('textbox', { name: '添加待办', exact: true });
+  await catInput.fill('同组第二个根任务');
+  await catInput.press('Enter');
+  const secondRootBtn = page.getByRole('button', {
+    name: '任务详情：同组第二个根任务',
+    exact: true,
+  });
+  await secondRootBtn.waitFor();
+
+  // Tab on second root task indents it into Level 3 under `整理本周笔记` and preserves focus.
+  await secondRootBtn.focus();
+  await page.keyboard.press('Tab');
+  await page.locator('[data-list-task="a"] .task-list-subtasks [data-level="3"]').waitFor();
+  assert.equal(
+    await page
+      .locator('[data-list-task="a"] .task-list-subtasks [data-level="3"] .task-list-title')
+      .evaluate((n) => n.getRootNode().activeElement === n),
+    true,
+  );
+
+  // Verify subtask indentation geometry and left 1px guide line.
+  const subStyle = await page.locator('[data-list-task="a"] .task-list-subtasks').evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { paddingLeft: s.paddingLeft, borderLeftWidth: s.borderLeftWidth };
+  });
+  assert.equal(subStyle.paddingLeft, '22px');
+  assert.equal(subStyle.borderLeftWidth, '1px');
+
+  // Trying to indent `整理本周笔记` (which has children) under nothing/sibling cannot exceed 3 levels.
+  const firstRootBtn = page.getByRole('button', { name: '任务详情：整理本周笔记', exact: true });
+  await firstRootBtn.focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator('[data-list-task="a"]').getAttribute('data-level'), '2');
+
+  // Collapse Level 2 task's subtasks and re-expand them.
+  const subToggle = page.getByRole('button', { name: '收起子任务：整理本周笔记', exact: true });
+  await subToggle.click();
+  await page.locator('[data-list-task="a"] .task-list-subtasks').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: '展开子任务：整理本周笔记', exact: true }).click();
+  await page.locator('[data-list-task="a"] .task-list-subtasks').waitFor();
+
+  // Add another Level 3 subtask directly via Level 2 row `+` button.
+  await page.getByRole('button', { name: '添加子任务：整理本周笔记', exact: true }).click();
+  const subInput = page.getByRole('textbox', { name: '添加子任务', exact: true });
+  await subInput.fill('直接添加的子任务');
+  await subInput.press('Enter');
+  await page.getByRole('button', { name: '任务详情：直接添加的子任务', exact: true }).waitFor();
+  assert.equal(
+    await page.locator('[data-list-task="a"] .task-list-subtasks [data-level="3"]').count(),
+    2,
+  );
+
+  // Shift+Tab outdents a Level 3 subtask back to Level 2.
+  const directSubBtn = page.getByRole('button', {
+    name: '任务详情：直接添加的子任务',
+    exact: true,
+  });
+  await directSubBtn.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.waitForFunction(() => {
+    const root = document.querySelector('.csw-feature-content > div').shadowRoot;
+    return (
+      root.querySelectorAll('[data-list-task="a"] .task-list-subtasks [data-level="3"]').length ===
+      1
+    );
+  });
+  assert.equal(await directSubBtn.evaluate((n) => n.getRootNode().activeElement === n), true);
+
+  // Moving a remaining subtask to another category in TaskDetails clears parentId and places it in target category.
+  await page.getByRole('button', { name: '任务详情：同组第二个根任务', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('分组', { exact: true }).selectOption('doing');
+  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await page
+    .locator('[data-task-group="doing"]')
+    .getByRole('button', { name: '任务详情：同组第二个根任务', exact: true })
+    .waitFor();
+  assert.equal(await page.locator('[data-list-task="a"] .task-list-subtasks').count(), 0);
+  const ops = await page.evaluate(() => writes.map((w) => w.op));
+  assert.ok(ops.includes('collapse'));
 });

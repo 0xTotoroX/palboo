@@ -84,7 +84,6 @@ function FeaturePage({
   const played = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [namesOnly, setNamesOnly] = useState(false);
-  const [taskDisplayMode, setTaskDisplayMode] = useState<'board' | 'list'>('board');
   const [modelSelection, setModelSelection] =
     useState<ReturnType<typeof modelExample>['snapshot']['current']>();
   const [promptStep, setPromptStep] = useState<number>();
@@ -189,20 +188,6 @@ function FeaturePage({
             ))}
           </div>
         )}
-        {page.id === 'board' && (
-          <div className="feature-preview-options" role="group" aria-label={tr('任务显示方式')}>
-            {(['board', 'list'] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={taskDisplayMode === value}
-                onClick={() => setTaskDisplayMode(value)}
-              >
-                {tr(value === 'list' ? '清单' : '看板')}
-              </button>
-            ))}
-          </div>
-        )}
         {page.id === 'model' ? (
           <>
             <ModelPreview
@@ -241,12 +226,7 @@ function FeaturePage({
         ) : page.id === 'sites' ? (
           <LocalLibraryPreview />
         ) : (
-          <FeatureContentExample
-            id={page.id}
-            form={form}
-            active={active && inView}
-            taskDisplayMode={taskDisplayMode}
-          />
+          <FeatureContentExample id={page.id} form={form} active={active && inView} />
         )}
       </div>
     </div>

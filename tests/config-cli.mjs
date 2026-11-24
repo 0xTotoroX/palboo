@@ -66,6 +66,11 @@ try {
   ]);
   assert.ok(schemaFor('layout').operations.includes('edge-tabs'));
   assert.ok(schemaFor('terminology').operations.includes('reset-library'));
+  assert.ok(schemaFor('tasks').fields.includes('target'));
+  assert.ok(schemaFor('tasks').fields.includes('collapsed'));
+  assert.ok(schemaFor('tasks').operations.includes('deleteColumn'));
+  assert.ok(schemaFor('tasks').operations.includes('collapse'));
+  assert.ok(schemaFor('tasks').nestedFields.fields.includes('parentId'));
   const help = (await exec(binary, ['config', '--help'])).stdout;
   for (const command of ['catalog', 'import', 'export']) assert.ok(help.includes(command));
   assert.ok(!help.includes('reminders'), 'retired integration stays out of normal discovery');
@@ -302,6 +307,29 @@ try {
     /修订已变化/,
   );
   await assert.rejects(() => set('tasks', { op: 'remove', id: task.id }), /明确确认/);
+  assert.equal((await cli('get', 'tasks')).store.tasks.length, 1);
+  const withCustomCol = await set('tasks', { op: 'createColumn', title: '自定义分组' });
+  const customColId = withCustomCol.current.store.columns.find((c) => c.title === '自定义分组').id;
+  const subCreated = await set('tasks', {
+    op: 'create',
+    fields: { title: 'CLI 子任务', parentId: task.id },
+  });
+  const subTask = subCreated.current.store.tasks.find((t) => t.fields.parentId === task.id);
+  assert.equal(subTask.fields.column, 'todo');
+  await set('tasks', { op: 'update', id: task.id, fields: { column: customColId } });
+  assert.equal(
+    (await cli('get', 'tasks')).store.tasks.find((t) => t.id === subTask.id).fields.column,
+    customColId,
+  );
+  await set('tasks', { op: 'collapse', target: 'column', id: customColId, collapsed: true });
+  await assert.rejects(() => set('tasks', { op: 'deleteColumn', id: customColId }), /明确确认/);
+  const deletedCol = await set('tasks', { op: 'deleteColumn', id: customColId }, '--confirm');
+  assert.deepEqual(deletedCol.current.store.collapsedColumns, []);
+  assert.equal(
+    deletedCol.current.store.tasks.find((t) => t.id === subTask.id).fields.column,
+    'todo',
+  );
+  await set('tasks', { op: 'remove', id: subTask.id }, '--confirm');
   assert.equal((await cli('get', 'tasks')).store.tasks.length, 1);
   await set('terminology', { jumpOnClick: false });
   const surface = await cli('get', 'surfaces');
@@ -658,7 +686,77 @@ try {
   assert.equal((await cli('get', 'model-control')).preferences.showUsage, false);
   assert.equal((await cli('get', 'layout')).edgeTabs.selected, 'board');
   assert.equal((await cli('get', 'terminology')).entries.length, 2);
+  const tasksCli = async (dir, ...args) =>
+    JSON.parse(
+      (await exec(binary, ['--data-dir', dir, 'tasks', ...args], { maxBuffer: 4 * 1024 * 1024 }))
+        .stdout,
+    );
+  const liveList = await tasksCli(data, 'list', '--json');
+  assert.equal(liveList.store.tasks.length, 1);
+  const liveAdded = await tasksCli(data, 'add', '--title', 'Live CLI task', '--json');
+  const liveAddedTask = liveAdded.store.tasks.find((t) => t.fields.title === 'Live CLI task');
+  assert.ok(liveAddedTask);
+  const liveToggled = await tasksCli(data, 'toggle', liveAddedTask.id, '--json');
+  assert.equal(
+    liveToggled.store.tasks.find((t) => t.id === liveAddedTask.id).fields.completed,
+    true,
+  );
+  const liveCollapsed = await tasksCli(
+    data,
+    'collapse',
+    '--target',
+    'column',
+    '--id',
+    'todo',
+    '--collapsed',
+    'true',
+    '--json',
+  );
+  assert.deepEqual(liveCollapsed.store.collapsedColumns, ['todo']);
+  const liveSynced = await tasksCli(data, 'sync', '--json');
+  assert.equal(liveSynced.store.syncEnabled, false);
   await stop();
+  const offlineTasksDir = join(data, 'offline-tasks');
+  await mkdir(offlineTasksDir);
+  const offlineInitial = await tasksCli(offlineTasksDir, 'list', '--json');
+  assert.equal(offlineInitial.store.boardEnabled, false);
+  const offlineParent = await tasksCli(
+    offlineTasksDir,
+    'add',
+    '--title',
+    'Offline Parent',
+    '--column',
+    'doing',
+    '--json',
+  );
+  assert.equal(offlineParent.store.boardEnabled, true);
+  const offlineParentId = offlineParent.store.tasks[0].id;
+  const offlineChild = await tasksCli(
+    offlineTasksDir,
+    'add',
+    '--title',
+    'Offline Child',
+    '--parent',
+    offlineParentId,
+    '--json',
+  );
+  assert.equal(offlineChild.store.tasks[1].fields.parentId, offlineParentId);
+  assert.equal(offlineChild.store.tasks[1].fields.column, 'doing');
+  const offlineToggled = await tasksCli(offlineTasksDir, 'toggle', offlineParentId, '--json');
+  assert.equal(offlineToggled.store.tasks[0].fields.completed, true);
+  const offlineUncompleted = await tasksCli(offlineTasksDir, 'toggle', offlineParentId, '--json');
+  assert.equal(offlineUncompleted.store.tasks[0].fields.completed, false);
+  assert.equal(offlineUncompleted.store.tasks[0].archived, false);
+  const offlineCollapsed = await tasksCli(
+    offlineTasksDir,
+    'collapse',
+    '--target',
+    'task',
+    '--id',
+    offlineParentId,
+    '--json',
+  );
+  assert.deepEqual(offlineCollapsed.store.collapsedTasks, [offlineParentId]);
   // Catalog transport is checked with synthetic responses, never real BDK profiles or a model API.
   const requests = [];
   const catalogServer = createServer(async (req, res) => {

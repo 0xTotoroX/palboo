@@ -131,10 +131,10 @@ export function OutlineDemo({
     </DemoSurface>
   );
 }
-/* ---------- 看板：同一张卡片从原位置滑到新列，完成时轻提示 ---------- */
+/* ---------- 清单：任务在分组间平滑移动，完成时轻提示 ---------- */
 const tourCard = (root: ShadowRoot | null | undefined) =>
-  [...(root?.querySelectorAll<HTMLElement>('.task-card') || [])].find(
-    (card) => card.querySelector('.card-title')?.textContent === tr('整理三个代表作品'),
+  [...(root?.querySelectorAll<HTMLElement>('[data-list-task]') || [])].find(
+    (row) => row.querySelector('.task-list-title')?.textContent === tr('整理三个代表作品'),
   );
 export function BoardDemo({
   tourStatus,

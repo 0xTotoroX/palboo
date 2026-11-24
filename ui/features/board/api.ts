@@ -23,6 +23,7 @@ export type Fields = {
   priority: number;
   column: string;
   completed: boolean;
+  parentId?: string | null;
 };
 export type Remote = { id: string; fields: Fields; recurring: boolean };
 export type Task = {
@@ -54,6 +55,8 @@ export type TaskState = {
     syncEnabled: boolean;
     bindings: Bindings;
     columns?: BoardColumn[];
+    collapsedColumns?: string[];
+    collapsedTasks?: string[];
     tasks: Task[];
     inflight: { taskId: string; action: string } | null;
   };
@@ -94,6 +97,7 @@ export const emptyFields = (): Fields => ({
   priority: 0,
   column: 'todo',
   completed: false,
+  parentId: null,
 });
 export function useTasks(poll = false, request: TaskRequest = localRequest) {
   const [state, setState] = useState<TaskState | null>(null);
@@ -102,11 +106,13 @@ export function useTasks(poll = false, request: TaskRequest = localRequest) {
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const generation = useRef(0);
+  const revisionRef = useRef<number | undefined>(undefined);
   const readState = useCallback(async () => {
     const epoch = ++generation.current;
     try {
       const next = await request<TaskState>('tasks/state');
       if (epoch === generation.current) {
+        revisionRef.current = next?.store?.revision;
         setState(next);
         setReadError(next.error || '');
       }
@@ -139,13 +145,15 @@ export function useTasks(poll = false, request: TaskRequest = localRequest) {
     setError('');
     try {
       const result = await request<T & { presentationError?: string }>('tasks/command', {
-        revision: state?.store.revision,
+        revision: revisionRef.current ?? state?.store.revision,
         ...data,
       });
       if (result.presentationError) setError(result.presentationError);
       return result;
     } catch (e) {
-      setError(errorMessage(e));
+      if (data.op !== 'collapse' || !/Unsupported|Unexpected/i.test(errorMessage(e))) {
+        setError(errorMessage(e));
+      }
       return null;
     } finally {
       // The next edit needs the revision produced by this one.
