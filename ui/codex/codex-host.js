@@ -1,5 +1,5 @@
 /* [INPUT]: CodexHost 0.10.2 的版本化只读探针、输入框附近的 Agent 控件、外部模型菜单、已校验的来源聊天ID与当前聊天上下文。
- * [OUTPUT]: window.__palbooHostCompatibility，按输入框判断官方/外部模型与 Agent 切换能力，仅列出 Codex、就绪 CLI 与当前选择，支持外部 CLI 模型快切、新会话直接切换 CLI，以及已锁定会话新建聊天并携带上下文交接切换 CLI。
+ * [OUTPUT]: window.__palbooHostCompatibility，按输入框判断官方/外部模型与 Agent 切换能力，仅列出 Codex、就绪 CLI 与当前选择。外部模型与完整档位分别回读，支持模型快切、新会话直接切换 CLI，以及已锁定会话新建聊天并携带上下文交接切换 CLI。
  * [POS]: 上游适配边界；接力采集可接收已核验的云端文字历史，缺失或未知协议拒绝写入。
  * [PROTOCOL]: 变更时同步 codex/AGENTS.md。 */
 (() => {
@@ -351,19 +351,19 @@
     const thinkingButtons = ext.menu
       ? [...ext.menu.querySelectorAll('button[data-thinking-option-id][role="menuitemradio"]')]
       : [];
-    const checkedThinkingBtn = thinkingButtons.find(
+    const checkedThinkingButtons = thinkingButtons.filter(
       (btn) => btn.getAttribute('aria-checked') === 'true',
     );
-    const checkedThinkingId = canonicalThinking(
-      checkedThinkingBtn?.getAttribute('data-thinking-option-id'),
-    );
-    let current = null;
-    if (selectedModel) {
-      const reasoning = selectedModel.reasoning.length
-        ? selectedModel.reasoning.includes(checkedThinkingId)
-          ? checkedThinkingId
-          : selectedModel.reasoning[0]
+    const checkedThinkingId =
+      checkedThinkingButtons.length === 1
+        ? canonicalThinking(checkedThinkingButtons[0].getAttribute('data-thinking-option-id'))
         : '';
+    let current = null;
+    if (
+      selectedModel &&
+      (!selectedModel.reasoning.length || selectedModel.reasoning.includes(checkedThinkingId))
+    ) {
+      const reasoning = selectedModel.reasoning.length ? checkedThinkingId : '';
       current = { model: selectedModel.id, reasoning, speed: 'standard' };
     }
     const busy = ext.trigger.getAttribute('aria-busy') === 'true';
@@ -387,7 +387,15 @@
       current,
       busy,
     ]);
-    return { status, message, models, current, stamp, agent: cap.agent };
+    return {
+      status,
+      message,
+      models,
+      current,
+      selectedModelId: selectedModel?.id,
+      stamp,
+      agent: cap.agent,
+    };
   }
 
   async function waitCondition(
@@ -439,7 +447,7 @@
     if (!targetModel || !validReasoning || selection?.speed !== 'standard') {
       throw new Error(tr('完整配置不受当前 CLI 支持，未做任何修改'));
     }
-    if (state.current?.model !== selection.model) {
+    if (state.selectedModelId !== selection.model) {
       const btn = ext.submenu?.querySelector(
         `button[data-model-id="${esc(selection.model)}"][role="menuitemradio"]`,
       );
@@ -452,7 +460,8 @@
           const next = readExternal(composer);
           const liveExt = externalModelDom(scope, cap.composerId);
           return liveExt?.trigger.getAttribute('aria-busy') !== 'true' &&
-            next.current?.model === selection.model
+            next.selectedModelId === selection.model &&
+            (selection.reasoning || next.current)
             ? next
             : null;
         },

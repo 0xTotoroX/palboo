@@ -7,7 +7,7 @@
  * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。
  * 显式 snapshot/apply 附有界阶段诊断，不含目标、聊天正文或 DOM；被动读取不产生诊断。
  * 速度菜单在写入前消失时，复核同一配置后最多重开一次。
- * restore 是调用方恢复意图标记；selection 仍须完整且通过全部校验，无隐式回滚。
+ * restore 是调用方恢复意图标记，无隐式回滚；selection 须通过能力校验。外部模型未公布档位时，空档位由宿主决定。
  * revision 是实例内不透明的乐观并发令牌，包含目标/DOM/能力/可观察配置变化。
  * 未发送的新聊天以当前官方输入区的实例身份作为临时 target；不保存、不继承旧聊天身份。
  *
@@ -1750,9 +1750,10 @@
           op.controller.signal,
         );
         guard(op);
+        // 已锁定的外部会话可能在选中模型后才上报该模型的档位。
         if (
           after?.current?.model !== selection.model ||
-          after?.current?.reasoning !== selection.reasoning
+          (selection.reasoning && after.current.reasoning !== selection.reasoning)
         ) {
           throw new Error(tr('CLI 模型配置与请求不一致'));
         }
