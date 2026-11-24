@@ -1430,6 +1430,72 @@ const cases = [
       assert.equal(await page.locator(slotSelector).count(), 1);
     },
   ]),
+  [
+    'sidebar recognizes the current split main chat and nested chat tab',
+    async (page) => {
+      await page.evaluate(() => {
+        const frame = document.querySelector('.app-shell-main-content-frame');
+        const row = document.querySelector('#fixture-dock-row');
+        const main = document.querySelector('#fixture-host-content');
+        frame.classList.remove('app-shell-main-content-frame');
+        main.dataset.appShellMainContentLayout = 'thread-edge-scroll';
+
+        const tabs = document.createElement('aside');
+        tabs.id = 'fixture-chat-tabs';
+        tabs.dataset.appShellTabs = 'true';
+        tabs.style.cssText = 'flex:0 0 500px;display:flex;flex-direction:column';
+        const chrome = document.createElement('div');
+        chrome.style.cssText = 'flex:1;display:flex;flex-direction:column;min-height:0';
+        const tabRow = document.createElement('div');
+        tabRow.id = 'fixture-chat-tab-row';
+        tabRow.style.cssText = 'flex:1;display:flex;min-width:0';
+        const tab = document.createElement('div');
+        tab.dataset.appShellTabPanelController = 'right';
+        tab.setAttribute('role', 'tabpanel');
+        tab.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column';
+        tab.innerHTML =
+          '<div class="thread-scroll-container" style="flex:1">合成侧聊</div>' +
+          '<div class="ProseMirror" data-codex-composer contenteditable="true">合成草稿</div>';
+        tabRow.append(tab);
+        chrome.append(tabRow);
+        tabs.append(chrome);
+        row.append(tabs);
+      });
+      const tab = page.locator('[data-app-shell-tab-panel-controller="right"]');
+      const editor = tab.locator('.ProseMirror');
+      const icon = page.getByRole('button', { name: 'Palboo', exact: true });
+      const mainBefore = await box(page, '#fixture-host-content');
+      const tabsBefore = await box(page, '#fixture-chat-tabs');
+      await mode(page, true);
+      const mainSlot = await box(page, '#fixture-dock-row > [data-palboo-dock]');
+      const main = await box(page, '#fixture-host-content');
+      near(main.x + main.width, mainSlot.x, 'main chat yields space to Palboo');
+      near(mainSlot.x + mainSlot.width, tabsBefore.x, 'Palboo precedes the host tabs');
+      assert.deepEqual(await box(page, '#fixture-chat-tabs'), tabsBefore);
+      await icon.press('Enter');
+      await page.waitForFunction(
+        () => window.__companionFloatingPanel.state.dockStatus === 'closed',
+      );
+      await editor.click();
+      await icon.click();
+      await page.waitForSelector(
+        '#fixture-chat-tab-row > [data-palboo-dock][data-expanded="true"]:not([data-dock-motion])',
+      );
+      const tabSlot = await box(page, '#fixture-chat-tab-row > [data-palboo-dock]');
+      const tabRow = await box(page, '#fixture-chat-tab-row');
+      const tabChat = await tab.boundingBox();
+      near(tabChat.x + tabChat.width, tabSlot.x, 'chat tab yields space to Palboo');
+      near(tabSlot.x + tabSlot.width, tabRow.x + tabRow.width, 'Palboo stays in the tab');
+      assert.deepEqual(await box(page, '#fixture-chat-tabs'), tabsBefore);
+      assert.deepEqual(await box(page, '#fixture-host-content'), mainBefore);
+      assert.equal(await editor.innerText(), '合成草稿');
+      assert.equal(await page.locator(slotSelector).count(), 1);
+
+      await tab.evaluate((node) => node.setAttribute('aria-hidden', 'true'));
+      await page.waitForSelector('#fixture-dock-row > [data-palboo-dock][data-expanded="true"]');
+      assert.equal(await page.locator(slotSelector).count(), 1);
+    },
+  ],
   ...['new chat', 'Dots'].map((kind) => [
     `sidebar opts into ${kind} independently with one official composer marker and no message list`,
     async (page, baseline) => {

@@ -18,7 +18,7 @@ model.js 的全页 DOM 观察器只在官方菜单事务期间启用，完成、
 读取和操作 Codex 页面，保留必须在浏览器环境执行的逻辑。context/composer 不依赖功能视图；outline/next 协調现有业务状态与受限后台请求，呈现交给 ui/features。
 
 - `plugin-tab.js`：官方 Palboo 插件标签适配；右键设置显式 follow=false 只手动打开，原 Dev 自动跟随试验仍默认停用；身份复用 context 的主聊天标记识别，新版“新标签页”经 contextmenu 打开插件菜单而非创建浏览器页，错误带阶段；兼容统一任务标签条和“显示标签页”入口，先恢复官方分屏，聊天身份稳定750ms后才跟随；空面板走“新建标签页→更多工具”，菜单采用可取消的 Enter 激活，过滤隐藏/离屏/被遮挡同名控件；等待切换中的短暂无身份，并在插件选中后再次确认分屏与连续两次选中状态；手动成功后只在主聊天身份变化时恢复，唯一实际可命中的控件、限时等待、身份复核、切换取消后继续跟随、单聊天失败停止重复尝试及销毁取消；不读正文、不走私有 IPC 或浏览器替代。
-- `page-context.js`：记录最近操作的主聊天或标签页，主聊天兼容 data-app-shell-main-content-layout 容器，识别模态窗口及已验证的独立聊天容器，供停靠与输入目标校验共用；普通非模态注释/编辑浮层不改变停靠目标。
+- `page-context.js`：记录并向停靠层提供最近操作的可见聊天承载，主聊天兼容 data-app-shell-main-content-layout 容器，识别模态窗口及已验证的独立聊天容器，供停靠与输入目标校验共用；普通非模态注释/编辑浮层不改变停靠目标。
 - `message-dom.js`：App 普通 Chat 与内置 Chat 网页共享的只读 DOM 边界；按明确角色定位回答独有子树，排除用户标题，并只接受同轮次唯一后置原生操作栏，不管理路由、运行时或输入框。
 - `context.js`：保留 Work 直接父级识别，App 普通 Chat 经 message-dom 兼容嵌套角色与正文外操作栏；导出 nextLatestTurnAnchor、assistantMessageFromTurnAnchor 与 labeledMessageText 供 Chat 复用只读轮次缓存；mainChatSessionId 复用现有明确聊天标记并拒绝多主聊天歧义，不受阅读锁定影响；聊天/回答/输入目标识别、上下文与流式状态；conversationTurnElements 统一筛选本地/云端带角色的轮次，排除重复正文子单元；latestConversationTurn 统一按 DOM 轮次顺序读取最新身份，latestConversationTurnIdentity 在生成期间只维护身份而不读取正文，ID 仅作相等校验，缓存只在当前聊天记录已确认的前序 ID，最新卸载时不回退旧轮次，无共同轮次的未知窗口须到聊天末尾再接纳；忙碌检查先筛选停止按钮，输入候选循环复用本轮前景快照，不跨调用缓存聊天归属；集中选择器与正文解析，角色优先读取 data-conversation-role，旧标签忽略隐藏打印名称，完整采集相邻用户问题；terminologyExchange 按同一顺序提供最近三轮已完成问答，新回答生成期间排除当前轮，避免仅分析收尾短句而丢失正在讨论的概念。
 - `composer.js`：输入框操作与发送就绪重试；草稿读取保留裸文本/块节点边界、连续及首尾空行，只忽略末尾 BR 光标占位，不裁剪原始文本换行；每次发送重试核对调用意图及聊天身份。
