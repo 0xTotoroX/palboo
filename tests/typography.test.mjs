@@ -139,3 +139,40 @@ test('card and embedded workbench render same visual size; settings receive same
     await browser.close();
   }
 });
+test('stable heartbeat reads reuse all sources and a changed stylesheet is sampled again', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html);
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(() => window.tracker.snapshot());
+    await page.waitForTimeout(230);
+    await page.evaluate(() => window.tracker.snapshot());
+    const result = await page.evaluate(() => {
+      const previous = window.tracker.snapshot();
+      const original = window.getComputedStyle;
+      let reads = 0;
+      window.getComputedStyle = (...args) => {
+        reads++;
+        return original(...args);
+      };
+      try {
+        for (let i = 0; i < 48; i++) {
+          if (window.tracker.snapshot() !== previous) return { stable: false, reads };
+          window.tracker.resolved('sidebar');
+        }
+        return { stable: true, reads };
+      } finally {
+        window.getComputedStyle = original;
+      }
+    });
+    assert.deepEqual(result, { stable: true, reads: 0 });
+    await page.addStyleTag({ content: 'main p { font-size: 23px !important }' });
+    await page.evaluate(() => window.tracker.snapshot());
+    await page.waitForTimeout(230);
+    assert.equal(await page.evaluate(() => window.tracker.snapshot().sources.body.fontSize), 23);
+    await page.evaluate(() => window.tracker.destroy());
+  } finally {
+    await browser.close();
+  }
+});

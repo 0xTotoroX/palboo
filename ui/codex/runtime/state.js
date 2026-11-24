@@ -221,7 +221,6 @@ function createShellState(preferences) {
     handoffPromise: null,
     handoffTarget: null,
     themeObserver: null,
-    typographyObserver: null,
     promptPreviewTimer: 0,
     promptClickTimer: 0,
     lastFaceClick: null,

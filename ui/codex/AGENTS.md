@@ -82,6 +82,6 @@ page-context 共用 contentKind/hostPageKind/hostPageAllowed，区分官方单�
 
 常用语以 quickPromptsEnabled 独立于 Stepwise 运行；contextMatches 的 answer=false 仅用于常用语聊天身份校验，保留运行代次、锁定来源与聊天身份约束，不要求回答哈希。普通建议继续验证回答身份。异步发送同时核对原聊天/输入目标及预设内容，已有草稿只追加。
 
-字体 tracker 的 snapshot 按 body/session/composer 分别防抖缓存并只读投影 sources；resolved 按目标窗口偏好只采对应来源，复用既有生命周期、不新增轮询。字体自定义仅作用于自有节点。
+字体 tracker 复用稳定的 body/session/composer 快照，按目标窗口偏好解析。宿主样式、媒体、已采来源的祖先或聊天切换使缓存失效；仅在缺少来源时由既有页面监听识别新挂载节点。改变的读数经两次一致采样再发布，稳定后桌面心跳不重读。字体自定义仅作用于自有节点。
 
 plugin-tab 的 openWebsiteBrowser 与 openSettingsBrowser 共用可见宿主地址栏流程；前者允许无内嵌凭据的 HTTP(S)，设置包装器仍只接受本机 HTTP。设置优先激活同一聊天内已核对服务地址与路径的现有标签，否则唯一识别新标签；没有创建按钮时，仅复用已选中的空白“新标签页”，同时核对 aria-controls、面板身份、唯一可见地址栏及空输入，不覆盖已有页面或输入草稿；返回 submitted 不代表网页加载完成。
