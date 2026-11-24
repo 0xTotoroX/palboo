@@ -1,6 +1,6 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
-/* [INPUT]: Task API, optional surface header slot and polling policy.
+/* [INPUT]: Task API, optional surface-supplied state, header slot and polling policy.
  * [OUTPUT]: Unified 3-level outline checklist with inline search/add disclosure, retained drafts and existing task identities.
  * [POS]: Task-only application entry; no Codex/model dependencies.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
@@ -39,8 +39,12 @@ export function Board({
   view,
   headerActions,
   poll = true,
+  suppliedState,
+  connectionError,
 }: {
   poll?: boolean;
+  suppliedState?: TaskState | null;
+  connectionError?: string;
   headerActions?: HTMLElement;
   request: TaskRequest;
   embedded?: boolean;
@@ -48,7 +52,13 @@ export function Board({
   view?: BoardView;
 }) {
   useLocale();
-  const { state, error, busy: taskBusy, command } = useTasks(poll, request);
+  const {
+    state,
+    error: taskError,
+    busy: taskBusy,
+    command,
+  } = useTasks(poll, request, suppliedState);
+  const error = taskError || connectionError || '';
   const busy = taskBusy || locked;
   const element = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState(view?.completed ?? false);

@@ -3,7 +3,7 @@ import { setLocale, getLocale } from '../../shared/i18n.js';
 import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Business views, whole-workbench handoff motion, single-flight window switching with retry feedback cleanup, and reopening enabled main views after window closure.
+ * [OUTPUT]: Batched visible projections, business views, whole-workbench handoff motion, single-flight window switching with retry feedback cleanup, and reopening enabled main views after window closure.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
@@ -23,8 +23,15 @@ import { openGitHistory } from '../workspace/git-history-panel.js';
 import { workbenchHeadHtml } from '../workspace/chrome.js';
 let timer = 0,
   epoch = 0,
-  polling = false,
+  polling = null,
   independent = false;
+let stateVersion = 0;
+let collecting = null;
+const refreshers = new Set();
+const subscribeRefresh = (refresh) => {
+  refreshers.add(refresh);
+  return () => refreshers.delete(refresh);
+};
 let state = null,
   dock = null;
 let composition = null;
@@ -45,11 +52,20 @@ const request = async (input) => {
   if (result.error) throw new Error(result.error);
   return result;
 };
+// 仅周期只读请求加入当前批次。初次挂载、显式操作与重新显现直接回读自己的 owner。
+const featureRequest = (input) => {
+  if (collecting && input.op === 'read' && ['outline', 'next', 'prompts'].includes(input.id))
+    return new Promise((resolve, reject) => collecting.push({ input, resolve, reject }));
+  return request(input);
+};
 export const independentFeatures = () => !IS_POPOUT && independent;
 export async function revealFeature(id, placement) {
+  const generation = epoch;
   const result = await request({ op: placement ? 'move' : 'reveal', id, placement });
+  if (epoch !== generation) return;
   selected = id;
   if (!timer) startFeatureHost();
+  stateVersion++;
   render(result);
 }
 export function featurePlacement() {
@@ -86,6 +102,7 @@ export async function reopenMainFeatures() {
     for (const entry of closed) {
       const result = await request({ op: 'reveal', id: entry.id });
       if (generation !== epoch) return false;
+      stateVersion++;
       render(result);
     }
     return true;
@@ -155,6 +172,7 @@ export async function popoutSelectedFeature() {
     try {
       const result = await request({ op: 'main-placement', placement });
       if (generation !== epoch) return;
+      stateVersion++;
       render(result);
       await reopenMainFeatures();
     } catch (e) {
@@ -210,7 +228,7 @@ function frame(container, faceClick) {
       const result = await openSettings({ section: 'layout-presets' });
       if (!result.ok) throw Error(result.message || tr('设置打开已取消。'));
     },
-    refresh: poll,
+    refresh: refreshOwnership,
     isBusy: () =>
       featureTransitioning() ||
       !!root.querySelector(
@@ -316,7 +334,13 @@ function renderState(next) {
   // Older backends omit the flag; retain their existing takeover behavior.
   if (!independent && next.mainManaged === false) return;
   const fingerprint = JSON.stringify(next);
-  if (fingerprint === stateFingerprint) return;
+  if (fingerprint === stateFingerprint) {
+    // 桥繁忙后的来源交接须能在状态完全相同时重试，保留已挂载的工作台。
+    for (const entry of next.features)
+      if (entry.pending && !entry.pending.ready)
+        mounts.get(`${entry.id}:${entry.owner}`)?.mount.update(entry);
+    return;
+  }
   stateFingerprint = fingerprint;
   const previous = state;
   if (
@@ -372,8 +396,11 @@ function renderState(next) {
             entry,
             candidate.owner,
             candidate.placement,
-            request,
-            () => void poll(),
+            featureRequest,
+            refreshOwnership,
+            undefined,
+            undefined,
+            subscribeRefresh,
           ),
         };
         mounts.set(key, item);
@@ -405,26 +432,68 @@ function renderState(next) {
   }
   emitSignal('render', undefined);
 }
-async function poll() {
-  if (polling) return;
-  polling = true;
-  const current = epoch;
-  try {
-    const next = await request({ op: 'state' });
-    if (current === epoch) render(next);
-  } catch {
-    /* Keep live content until its owner changes. */
-  } finally {
-    polling = false;
+// 命令完成后必须看见该次写入；并发命令在旧读取结束后合用下一次读取。
+async function refreshOwnership() {
+  const generation = epoch;
+  if (polling) await polling;
+  if (generation === epoch && timer) await poll();
+}
+function poll(refreshContent = false) {
+  if (polling) return polling;
+  const generation = epoch;
+  const version = stateVersion;
+  const batch = [];
+  if (refreshContent) {
+    collecting = batch;
+    try {
+      for (const refresh of refreshers) refresh();
+    } finally {
+      collecting = null;
+    }
   }
+  polling = (async () => {
+    try {
+      const { projection, ...next } = await request({
+        op: 'state',
+        ...(batch.length && {
+          projections: batch.map(({ input: { id, owner } }) => ({ id, owner })),
+        }),
+      });
+      if (generation !== epoch) throw Error('功能归属已变化');
+      if (version === stateVersion) render(next);
+      for (const [index, { input, resolve, reject }] of batch.entries()) {
+        if (!projection) {
+          // 旧后台忽略可选的投影请求，沿用逐项读取。
+          resolve(request(input));
+          continue;
+        }
+        const placement = projection.placements[index];
+        if (placement)
+          resolve({ snapshot: projection.snapshot, appearance: projection.appearances[placement] });
+        else reject(Error('功能归属已变化'));
+      }
+    } catch (error) {
+      for (const { reject } of batch) reject(error);
+    } finally {
+      if (generation === epoch) polling = null;
+    }
+  })();
+  return polling;
 }
 export function startFeatureHost() {
   if (IS_POPOUT || timer) return;
   void poll();
-  timer = window.setInterval(() => void poll(), 700);
+  let refreshContent = false;
+  timer = window.setInterval(() => {
+    if (polling) return;
+    refreshContent = !refreshContent;
+    if (refreshContent || featureTransitioning() || state?.features.some((entry) => entry.closing))
+      void poll(true);
+  }, 750);
 }
 export function stopFeatureHost() {
   epoch++;
+  polling = null;
   mainReopen = null;
   mainMove = null;
   clearError();
