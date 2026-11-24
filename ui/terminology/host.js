@@ -1,6 +1,6 @@
 import { measureWork } from '../shared/performance.js';
 /* [INPUT]: Palboo 已识别的聊天根节点、一问一答与受限后台请求。
- * [OUTPUT]: 点击发起语义分析，按正文变化更新标注；重扫保留当前有效范围与同语境待展开悬停，离开缓冲与卡片交互共享生命周期，不改变宿主正文。
+ * [OUTPUT]: 点击发起语义分析，增量维护全聊天词条，只为可见匹配绘制标注；重扫保留当前有效范围与同语境待展开悬停，离开缓冲与卡片交互共享生命周期，不改变宿主正文。
  * [POS]: 术语显示旁路；读取聊天身份与采集完整问答分离，异步结果重新核验，不读取草稿或写主聊天。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { readTypography } from '../codex/typography.js';
@@ -33,7 +33,6 @@ export function installTerminology({
     entries: [],
   };
   let annotations = [],
-    locations = [],
     locateTimer = 0,
     active = null,
     session = '',
@@ -43,7 +42,7 @@ export function installTerminology({
     lastReport = '',
     reportQueue = Promise.resolve();
   const cache = new Map();
-  let scanner = createRangeScanner();
+  let scanner = null;
   let matching = null;
   const ACTIVE = HIGHLIGHT + '-active';
   const LOCATED = HIGHLIGHT + '-located';
@@ -154,7 +153,6 @@ export function installTerminology({
   function clear() {
     void hide(true);
     annotations = [];
-    locations = [];
     clearTimeout(locateTimer);
     CSS.highlights?.delete(LOCATED);
     CSS.highlights?.delete(HIGHLIGHT);
@@ -165,7 +163,9 @@ export function installTerminology({
       alive &&
       state.preferences.enabled &&
       root?.isConnected &&
-      root?.contains(a.range.startContainer) &&
+      !a.range.collapsed &&
+      root.contains(a.range.startContainer) &&
+      root.contains(a.range.endContainer) &&
       a.range.toString() === a.text
     );
   }
@@ -275,60 +275,67 @@ export function installTerminology({
     const labels = semantic
       ? confirmed.map((hint) => normalizeQuote(hint.quote))
       : state.entries.flatMap((term) => [term.name, term.english, ...(term.aliases || [])]);
-    const beforeSpace = new Set(
-      labels.flatMap((label) =>
-        Array.from((label || '').toLowerCase().matchAll(/(.) /gu), (match) => match[1]),
-      ),
-    );
+    // 段末能接上名称或引文中空格前的完整词时，保留相邻段落共同匹配。
+    const endings = new Map();
+    for (const label of labels) {
+      for (const word of normalizeQuote(label).toLowerCase().split(' ').slice(0, -1)) {
+        if (!endings.has(word.at(-1))) endings.set(word.at(-1), new Set());
+        endings.get(word.at(-1)).add(word);
+      }
+    }
+    function continues(text) {
+      for (const word of endings.get(text.at(-1)) || []) if (text.endsWith(word)) return true;
+      return false;
+    }
     const literal = semantic ? null : createMatcher(state.entries);
-    function match(index) {
-      const hits = literal ? literal(index.text) : [];
+    function match(text) {
+      const hits = literal ? literal(text) : [];
       if (semantic)
         for (const hint of confirmed) {
           const term = terms.get(hint.id);
           if (!term) continue;
-          for (const span of semanticSpans(index.text, hint.quote, term)) {
+          for (const span of semanticSpans(text, hint.quote, term)) {
             if (!hits.some((h) => h.start < span.end && h.end > span.start))
               hits.push({ ...span, term });
           }
         }
-      return hits
-        .sort((a, b) => a.start - b.start)
-        .flatMap((h) => {
-          const range = index.range(h.start, h.end);
-          return range ? [{ term: h.term, range, text: range.toString() }] : [];
-        });
+      return hits.sort((a, b) => a.start - b.start);
     }
-    return { match, beforeSpace, empty: !labels.length };
+    return { match, continues, beforeSpace: (char) => endings.has(char), empty: !labels.length };
   }
   function scanContent() {
-    const resumeHover = pendingHover;
-    clearTimeout(scanTimer);
-    scanTimer = 0;
-    clearTimeout(hoverTimer);
-    hoverTimer = 0;
-    cancelAnimationFrame(frame);
-    frame = 0;
-    pendingHover = null;
-    if (!alive) return;
     if (!root || root !== getRoot() || !state.preferences.enabled) {
       clear();
       report();
       return;
     }
-    annotations = [];
-    locations = [];
-    clearTimeout(locateTimer);
-    CSS.highlights?.delete(LOCATED);
+    if (locateTimer) {
+      clearTimeout(locateTimer);
+      locateTimer = 0;
+      CSS.highlights?.delete(LOCATED);
+    }
     matching ||= createMatching();
-    if (!matching.empty)
-      locations = scanner.search(root, matching.match, matching.beforeSpace).reverse();
-    const involved = locations.map((h) => h.term.id);
-    annotations = locations
-      .filter((h) => !state.preferences.mastered.includes(h.term.id))
-      .slice(0, 400);
-    if (CSS.highlights && typeof Highlight !== 'undefined')
-      CSS.highlights.set(HIGHLIGHT, new Highlight(...annotations.map((a) => a.range)));
+    scanner.update(matching);
+    paintAnnotations();
+    report(scanner.ids());
+  }
+  function paintAnnotations() {
+    if (!alive || document.hidden || !scanner) return;
+    const next = scanner.annotations(state.preferences.mastered);
+    const previous = annotations;
+    annotations = next;
+    if (previous !== next && CSS.highlights && typeof Highlight !== 'undefined') {
+      let highlight = CSS.highlights.get(HIGHLIGHT);
+      if (!highlight) {
+        highlight = new Highlight();
+        CSS.highlights.set(HIGHLIGHT, highlight);
+      }
+      const retained = new Set(next.map((a) => a.range));
+      for (const a of previous) if (!retained.has(a.range)) highlight.delete(a.range);
+      for (const a of next) if (!highlight.has(a.range)) highlight.add(a.range);
+    }
+    const resumeHover = pendingHover;
+    if (resumeHover) keepOpen();
     if (active) {
       const retained =
         activeContext === contextKey() &&
@@ -362,7 +369,6 @@ export function installTerminology({
         deferClose();
       }
     }
-    report(involved);
   }
   let contentDirty = false;
   function schedule(content = true) {
@@ -501,7 +507,7 @@ export function installTerminology({
     if (!alive || isolated || !context || !state.preferences.enabled || !state.preferences.semantic)
       return false;
     if (context !== contextKey()) return false;
-    if (session !== context) reconcile();
+    reconcile(false);
     const exchange = identity();
     if (!exchange || exchange.context !== context) return false;
     if (pending?.key === exchange.key && pending.root === root) return true;
@@ -513,7 +519,7 @@ export function installTerminology({
     const id = `terms-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     pending = { id, key: exchange.key, context, root };
     phase = 'analyzing';
-    report(locations.map((hit) => hit.term.id));
+    report(scanner?.ids());
     void runAnalysis(id, exchange);
     return true;
   }
@@ -530,7 +536,8 @@ export function installTerminology({
       watchTheme();
       session = nextSession;
       matching = null;
-      scanner = createRangeScanner();
+      scanner?.destroy();
+      scanner = root ? createRangeScanner(root, paintAnnotations) : null;
       resetAnalysis();
       lastReport = '';
       clear();
@@ -547,6 +554,12 @@ export function installTerminology({
   const own =
     '[data-companion-stepwise-root],[data-palboo-features-root],[data-palboo-prompt],[data-palboo-dock],[data-buddy-terms]';
   function mutations(records) {
+    // 同一批可以先拆掉子树内的段落，再移走父容器。优先撤销登记的旧节点，
+    // 即使记录的父节点现在已脱离聊天；未登记的外部子树在入口即跳过。
+    if (scanner)
+      for (const record of records) {
+        for (const node of record.removedNodes) scanner.remove(node);
+      }
     let changed = false;
     for (const record of records) {
       const element =
@@ -560,8 +573,7 @@ export function installTerminology({
       )
         continue;
       if (!root || root.contains(element)) {
-        scanner.invalidate(record.target);
-        for (const node of record.removedNodes) scanner.removed(node);
+        scanner?.change(record);
         changed = true;
       } else schedule(false);
     }
@@ -651,7 +663,8 @@ export function installTerminology({
       root = null;
       session = '';
       matching = null;
-      scanner = createRangeScanner();
+      scanner?.destroy();
+      scanner = null;
       clear();
       document.removeEventListener('pointermove', move);
       document.removeEventListener('keydown', keydown);
@@ -688,12 +701,14 @@ export function installTerminology({
     locate(id, context) {
       if (!alive || !context || context !== contextKey() || !state.preferences.enabled)
         return false;
-      // 重新采集当前根内的范围，拒绝重绘失效节点和其他聊天的旧请求。
+      // 先处理待提交的正文变化，再按索引定位当前聊天最近的有效范围。
       reconcile();
       if (root !== getRoot() || session !== context) return false;
-      const hit = locations.find((a) => a.term.id === id && valid(a));
-      if (!hit || context !== contextKey() || !scrollToRange(hit.range)) return false;
+      const hit = scanner?.locate(id);
+      if (!hit || !valid(hit) || context !== contextKey() || !scrollToRange(hit.range))
+        return false;
       if (CSS.highlights && typeof Highlight !== 'undefined') {
+        clearTimeout(locateTimer);
         CSS.highlights.set(LOCATED, new Highlight(hit.range));
         locateTimer = window.setTimeout(() => CSS.highlights.delete(LOCATED), 1800);
       }
