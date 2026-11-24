@@ -1,5 +1,5 @@
 // [INPUT]: 聊天工作目录、提交数量上限及本机 Git 的工作树和本地分支。
-// [OUTPUT]: snapshot 返回当前检出位置、工作树相对当前 HEAD 的领先/落后数、本地分支及分页提交图。
+// [OUTPUT]: 分页提交图与工作树状态，及有界的提交文件统计和工作树比较。
 // [POS]: 只读 Git 数据采集，不依赖聊天查询或 HTTP。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use serde::Serialize;
@@ -12,6 +12,9 @@ use std::{
     path::Path,
     process::{Command, Stdio},
 };
+
+mod queries;
+pub(crate) use queries::{compare, files};
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -127,7 +130,7 @@ fn set_worktree_counts(root: &Path, current: &str, trees: &mut [Worktree]) {
     }
 }
 
-fn object_id(bytes: &[u8]) -> Option<&str> {
+pub(crate) fn object_id(bytes: &[u8]) -> Option<&str> {
     if matches!(bytes.len(), 40 | 64) && bytes.iter().all(u8::is_ascii_hexdigit) {
         std::str::from_utf8(bytes).ok()
     } else {
@@ -137,6 +140,10 @@ fn object_id(bytes: &[u8]) -> Option<&str> {
 
 fn worktrees(root: &Path) -> Option<Vec<Worktree>> {
     let listing = output(root, &["worktree", "list", "--porcelain", "-z"])?;
+    parse_worktrees(root, &listing, true)
+}
+
+fn parse_worktrees(root: &Path, listing: &[u8], include_prunable: bool) -> Option<Vec<Worktree>> {
     let mut fields = listing.split(|&b| b == 0);
     let mut trees = Vec::new();
     while let Some(start) = fields.next().filter(|field| !field.is_empty()) {
@@ -151,6 +158,7 @@ fn worktrees(root: &Path) -> Option<Vec<Worktree>> {
             behind: None,
         };
         let mut bare = false;
+        let mut prunable = false;
         for field in fields.by_ref().take_while(|field| !field.is_empty()) {
             if let Some(name) = field.strip_prefix(b"branch refs/heads/") {
                 tree.branch = Some(String::from_utf8_lossy(name).into_owned());
@@ -161,9 +169,11 @@ fn worktrees(root: &Path) -> Option<Vec<Worktree>> {
                 }
             } else if field == b"bare" {
                 bare = true;
+            } else if field == b"prunable" || field.starts_with(b"prunable ") {
+                prunable = true;
             }
         }
-        if !bare {
+        if !bare && (include_prunable || !prunable) {
             trees.push(tree);
         }
     }
@@ -590,5 +600,212 @@ mod tests {
             0
         );
         assert!(!repo.join(".git/FETCH_HEAD").exists());
+    }
+
+    #[tokio::test]
+    async fn files_use_empty_tree_and_first_parent_with_raw_paths() {
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path();
+        init(repo);
+        let raw_path = "工具 \t改\n.txt";
+        fs::write(repo.join(raw_path), "line one\nline two\n").unwrap();
+        fs::write(repo.join("image.bin"), b"a\0b").unwrap();
+        run(repo, &["add", "--", "."]);
+        let root = commit(repo, "root");
+        let stats = files(repo, &root).await;
+        assert_eq!(stats["status"], "ready");
+        assert_eq!(stats["truncated"], false);
+        let rows = stats["files"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.contains(&json!({"path":raw_path,"added":2,"deleted":0})));
+        assert!(rows.contains(&json!({"path":"image.bin","added":null,"deleted":null})));
+
+        run(repo, &["checkout", "-qb", "side"]);
+        fs::write(repo.join(raw_path), "line one\nreplacement\nextra\n").unwrap();
+        run(repo, &["add", "--", "."]);
+        commit(repo, "side change");
+        run(repo, &["checkout", "-q", "main"]);
+        fs::write(repo.join("main-only"), "main\n").unwrap();
+        run(repo, &["add", "--", "."]);
+        commit(repo, "main change");
+        run(repo, &["merge", "--no-ff", "-qm", "merge", "side"]);
+        let merge = run(repo, &["rev-parse", "HEAD"]);
+        assert_eq!(
+            files(repo, &merge.to_ascii_uppercase()).await,
+            json!({
+                "status":"ready",
+                "files":[{"path":raw_path,"added":2,"deleted":1}],
+                "truncated":false
+            })
+        );
+        let tree = run(repo, &["rev-parse", "HEAD^{tree}"]);
+        let blob = run(repo, &["rev-parse", "HEAD:main-only"]);
+        run(repo, &["tag", "-am", "annotated", "tag"]);
+        let tag = run(repo, &["rev-parse", "refs/tags/tag"]);
+        for not_a_commit in [tree, blob, tag, "0".repeat(40), "a".repeat(64)] {
+            assert_eq!(files(repo, &not_a_commit).await["status"], "unavailable");
+        }
+    }
+
+    #[tokio::test]
+    async fn file_rows_are_capped() {
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path();
+        init(repo);
+        for index in 0..501 {
+            fs::write(repo.join(format!("file-{index:03}")), "new\n").unwrap();
+        }
+        run(repo, &["add", "--", "."]);
+        let id = commit(repo, "many files");
+        let stats = files(repo, &id).await;
+        assert_eq!(stats["status"], "ready");
+        assert_eq!(stats["files"].as_array().unwrap().len(), 500);
+        assert_eq!(stats["truncated"], true);
+    }
+
+    #[tokio::test]
+    async fn compare_requires_current_and_live_worktree_heads_and_caps_each_side() {
+        let tmp = tempdir().unwrap();
+        let main = tmp.path().join("main");
+        let other = tmp.path().join("other");
+        init(&main);
+        let common = commit(&main, "shared");
+        run(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "--detach",
+                other.to_str().unwrap(),
+                &common,
+            ],
+        );
+        let tree = run(&main, &["rev-parse", "HEAD^{tree}"]);
+        let mut base = common.clone();
+        for index in 1..=52 {
+            base = run(
+                &main,
+                &[
+                    "commit-tree",
+                    &tree,
+                    "-p",
+                    &base,
+                    "-m",
+                    &format!("main {index}"),
+                ],
+            );
+        }
+        run(&main, &["update-ref", "refs/heads/main", &base]);
+        let first = commit(&other, "旁支 \t<&>");
+        let tip = commit(&other, "other tip");
+        let branch_only = run(
+            &main,
+            &["commit-tree", &tree, "-p", &common, "-m", "branch only"],
+        );
+        run(&main, &["branch", "branch-only", &branch_only]);
+
+        let result = compare(&main, &base.to_ascii_uppercase(), &tip).await;
+        assert_eq!(result["status"], "ready");
+        assert_eq!(
+            result["baseOnly"][0],
+            json!({"id":base,"subject":"main 52"})
+        );
+        assert_eq!(result["baseOnly"][49]["subject"], "main 3");
+        assert_eq!(result["baseOnly"].as_array().unwrap().len(), 50);
+        assert_eq!(result["baseMore"], true);
+        assert_eq!(result["otherMore"], false);
+        assert_eq!(
+            result["otherOnly"],
+            json!([{"id":tip,"subject":"other tip"},{"id":first,"subject":"旁支 \t<&>"}])
+        );
+        let reverse = compare(&other, &tip, &base).await;
+        assert_eq!(reverse["baseOnly"], result["otherOnly"]);
+        assert_eq!(reverse["otherOnly"], result["baseOnly"]);
+        assert_eq!(reverse["baseMore"], false);
+        assert_eq!(reverse["otherMore"], true);
+        assert_eq!(
+            compare(&main, &base, &base).await,
+            json!({"status":"ready","baseOnly":[],"otherOnly":[],"baseMore":false,"otherMore":false})
+        );
+
+        for (left, right) in [
+            (&tip, &base),
+            (&common, &tip),
+            (&base, &branch_only),
+            (&base, &first),
+        ] {
+            assert_eq!(compare(&main, left, right).await["status"], "unavailable");
+        }
+        fs::rename(&other, tmp.path().join("moved")).unwrap();
+        assert_eq!(compare(&main, &base, &tip).await["status"], "unavailable");
+    }
+
+    #[tokio::test]
+    async fn details_distinguish_non_repositories() {
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path();
+        let unknown = "a".repeat(40);
+        assert_eq!(files(repo, &unknown).await["status"], "notRepository");
+        assert_eq!(
+            compare(repo, &unknown, &unknown).await["status"],
+            "notRepository"
+        );
+    }
+
+    #[tokio::test]
+    async fn shallow_files_require_the_real_first_parent_but_allow_true_roots() {
+        let tmp = tempdir().unwrap();
+        let origin = tmp.path().join("origin");
+        let shallow = tmp.path().join("shallow");
+        init(&origin);
+        let add = |text| {
+            fs::write(origin.join("file"), text).unwrap();
+            run(&origin, &["add", "file"]);
+        };
+        add("first\n");
+        let original_root = commit(&origin, "original root");
+        add("first\nsecond\n");
+        let boundary = commit(&origin, "shallow boundary");
+        add("first\nsecond\nthird\n");
+        let head = commit(&origin, &"long subject ".repeat(80));
+        let result = git(tmp.path())
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .args(["clone", "-q", "--depth=2", "--no-local", "--"])
+            .arg(&origin)
+            .arg(&shallow)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            run(&shallow, &["rev-parse", "--is-shallow-repository"]),
+            "true"
+        );
+        assert!(
+            !git(&shallow)
+                .args(["cat-file", "-e", &original_root])
+                .status()
+                .unwrap()
+                .success()
+        );
+
+        assert_eq!(
+            files(&shallow, &head).await,
+            json!({"status":"ready","files":[{"path":"file","added":1,"deleted":0}],"truncated":false})
+        );
+        assert_eq!(files(&shallow, &boundary).await["status"], "unavailable");
+        let tree = run(&shallow, &["rev-parse", "HEAD^{tree}"]);
+        let true_root = run(&shallow, &["commit-tree", &tree, "-m", "a true local root"]);
+        assert_eq!(
+            files(&shallow, &true_root).await,
+            json!({"status":"ready","files":[{"path":"file","added":3,"deleted":0}],"truncated":false})
+        );
+        assert_eq!(
+            compare(&shallow, &head, &head).await["status"],
+            "unavailable"
+        );
     }
 }

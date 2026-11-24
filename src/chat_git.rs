@@ -1,5 +1,5 @@
-// [INPUT]: 已认证请求中的宿主/聊天身份和数量、当前 CDP 连接及宿主 thread/read 元数据。
-// [OUTPUT]: 只读当前聊天的 Git 快照，或可区分的 noChat/unavailable 状态。
+// [INPUT]: 已认证请求中的宿主/聊天身份和 Git 操作、当前 CDP 连接及宿主 thread/read 元数据。
+// [OUTPUT]: 当前聊天的 Git 提交图、提交文件统计、工作树比较或可区分的失败状态。
 // [POS]: HTTP 与桌面 binding 共用的身份边界；Git 操作交给 git_history。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -12,11 +12,53 @@ const HOST_READ: &str = include_str!("chat_git_host.js");
 const MAX_LIMIT: usize = 500;
 
 #[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Op {
+    Files,
+    Compare,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Input {
     thread_id: Option<String>,
     host_id: Option<String>,
     limit: Option<usize>,
+    op: Option<Op>,
+    commit: Option<String>,
+    base: Option<String>,
+    other: Option<String>,
+}
+
+enum Query<'a> {
+    List(usize),
+    Files(&'a str),
+    Compare { base: &'a str, other: &'a str },
+}
+
+impl Input {
+    fn query(&self) -> Option<Query<'_>> {
+        let limit = self.limit.unwrap_or(50);
+        if !(1..=MAX_LIMIT).contains(&limit) {
+            return None;
+        }
+        let oid = |value: &str| crate::git_history::object_id(value.as_bytes()).is_some();
+        match (
+            &self.op,
+            self.commit.as_deref(),
+            self.base.as_deref(),
+            self.other.as_deref(),
+        ) {
+            (None, None, None, None) => Some(Query::List(limit)),
+            (Some(Op::Files), Some(commit), None, None) if oid(commit) => {
+                Some(Query::Files(commit))
+            }
+            (Some(Op::Compare), None, Some(base), Some(other)) if oid(base) && oid(other) => {
+                Some(Query::Compare { base, other })
+            }
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn unavailable() -> Value {
@@ -24,7 +66,7 @@ pub(crate) fn unavailable() -> Value {
 }
 
 pub(crate) fn invalid_request() -> Value {
-    json!({"status":"unavailable","code":"invalid_request","message":"聊天身份或读取数量无效。"})
+    json!({"status":"unavailable","code":"invalid_request","message":"聊天身份或 Git 读取参数无效。"})
 }
 
 async fn current(app: &App, client: &Arc<Client>) -> bool {
@@ -49,10 +91,9 @@ async fn host_read(client: &Client, thread: &str, instance: Option<&str>) -> Val
 }
 
 pub(crate) async fn read(app: &App, sender: Option<&Arc<Client>>, input: Input) -> Value {
-    let limit = input.limit.unwrap_or(50);
-    if !(1..=MAX_LIMIT).contains(&limit) {
+    let Some(query) = input.query() else {
         return invalid_request();
-    }
+    };
     let thread = input.thread_id.as_deref().unwrap_or_default();
     if thread.len() > 256 || thread.chars().any(char::is_control) {
         return invalid_request();
@@ -85,8 +126,15 @@ pub(crate) async fn read(app: &App, sender: Option<&Arc<Client>>, input: Input) 
     {
         return unavailable();
     }
-    let snapshot =
-        tokio::task::spawn_blocking(move || crate::git_history::snapshot(&cwd, limit)).await;
+    let mut snapshot = match query {
+        Query::List(limit) => {
+            tokio::task::spawn_blocking(move || crate::git_history::snapshot(&cwd, limit))
+                .await
+                .unwrap_or_else(|_| unavailable())
+        }
+        Query::Files(commit) => crate::git_history::files(&cwd, commit).await,
+        Query::Compare { base, other } => crate::git_history::compare(&cwd, base, other).await,
+    };
     // Git 读取期间，用户可能切换聊天或宿主可能重新连接。
     let binding = host_read(&client, thread, Some(instance)).await;
     if !current(app, &client).await {
@@ -94,18 +142,59 @@ pub(crate) async fn read(app: &App, sender: Option<&Arc<Client>>, input: Input) 
     }
     match binding["status"].as_str() {
         Some("bound") => {
-            let Ok(mut snapshot) = snapshot else {
-                return unavailable();
-            };
             if snapshot["status"] == "unavailable" {
                 return unavailable();
             }
-            if limit == MAX_LIMIT && snapshot["hasMore"] == true {
+            if matches!(query, Query::List(MAX_LIMIT)) && snapshot["hasMore"] == true {
                 snapshot["limitReached"] = json!(true);
             }
             snapshot
         }
         Some("noChat") => json!({"status":"noChat"}),
         _ => unavailable(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_legacy_list_and_bounds_new_request_arguments() {
+        let parse = |value| serde_json::from_value::<Input>(value);
+        let id = "a".repeat(40);
+        let long = "1".repeat(64);
+        let legacy = parse(json!({"threadId":"chat","hostId":"local","limit":5})).unwrap();
+        assert!(matches!(legacy.query(), Some(Query::List(5))));
+        assert!(matches!(
+            parse(json!({})).unwrap().query(),
+            Some(Query::List(50))
+        ));
+
+        let files = parse(json!({"op":"files","commit":id})).unwrap();
+        assert!(matches!(files.query(), Some(Query::Files(commit)) if commit == id));
+        let compare = parse(json!({"op":"compare","base":long,"other":long})).unwrap();
+        assert!(
+            matches!(compare.query(), Some(Query::Compare { base, other }) if base == long && other == long)
+        );
+
+        for input in [
+            json!({"limit":501}),
+            json!({"commit":id}),
+            json!({"op":"files","commit":"HEAD"}),
+            json!({"op":"files","commit":"aaaaaaaa"}),
+            json!({"op":"files","commit":id,"other":id}),
+            json!({"op":"compare","base":id}),
+            json!({"op":"compare","base":id,"other":"--all"}),
+        ] {
+            assert!(parse(input).unwrap().query().is_none());
+        }
+        for input in [
+            json!({"op":"log"}),
+            json!({"op":"files","commit":id,"cwd":"/private"}),
+            json!({"op":"compare","base":id,"other":id,"path":"/private"}),
+        ] {
+            assert!(parse(input).is_err());
+        }
     }
 }

@@ -1,5 +1,5 @@
 /* [INPUT]: 合成 Git 有向无环图、真实工作台样式及跨 document 的 Chromium 渲染。
- * [OUTPUT]: 验证父边/页界、当前工作树、提交详情、刷新分页、键盘和窄栏几何。
+ * [OUTPUT]: 验证父边/页界、工作树对比、二级详情导航、延迟回读、刷新分页和窄栏几何。
  * [POS]: Git 历史展示模块的独立回归；不启动应用，不读取真实仓库或聊天。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md */
 import test, { before, after } from 'node:test';
@@ -154,16 +154,21 @@ async function mount(t, locale = 'en') {
 test('foreign document, scoped CSS, merge details and native keyboard navigation', async (t) => {
   const { page, frame } = await mount(t);
   await page.evaluate((s) => view.update(s), sample);
-  const current = frame.getByText('Current chat', { exact: true });
+  const current = frame.getByRole('button', { name: 'Worktrees · repository · main' });
   assert.ok(await current.isVisible());
-  assert.ok(await frame.getByText('repository / current-checkout').isVisible());
+  assert.ok((await current.getAttribute('aria-description')).includes(treePath));
   const first = frame.locator('[data-commit="other"]');
   const node = frame.locator('[data-commit="merge"]');
   assert.equal(await node.locator('img').count(), 0);
   assert.equal(await node.locator('.drawing path').count(), 4);
   assert.equal(await node.locator('.point.is-merge.is-head').count(), 1);
   assert.ok(await frame.getByTitle('Branch · feature/readability').count());
-  assert.ok(await frame.getByTitle('Worktree · ' + sidePath).count());
+  assert.equal(await frame.locator('[data-commit=side] .ref').count(), 1);
+  const starts = await frame
+    .locator('.commit .subject')
+    .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().left));
+  assert.equal(new Set(starts).size, 1);
+  assert.equal(await frame.locator('.point.is-head').count(), 1);
   assert.equal(
     await node.evaluate(
       (n) =>
@@ -225,7 +230,7 @@ test('narrow log keeps the chat pinned, retains its reading anchor and ends pagi
   await page.evaluate((s) => view.update(s), data);
   const log = frame.locator('.log');
   assert.ok(await log.evaluate((n) => n.scrollWidth <= n.clientWidth + 1));
-  const current = frame.getByText('当前聊天');
+  const current = frame.locator('.context .location');
   const headerY = (await current.boundingBox()).y;
   const anchor = frame.locator('[data-commit="c20"]');
   await anchor.evaluate((n) => n.scrollIntoView({ block: 'start' }));
@@ -304,7 +309,9 @@ test('sparse statuses, detached HEAD, async retry and independent mount lifetime
     window.view = another;
   }, sample);
   assert.equal(await frame.locator('.context').count(), 1);
-  assert.ok(await frame.getByText('当前聊天').isVisible());
+  assert.ok(
+    await frame.getByRole('button', { name: '工作树目录 · repository · main' }).isVisible(),
+  );
 });
 
 test('worktree directory includes off-page checkouts, distinguishes equal basenames and locates loaded HEADs', async (t) => {
@@ -341,7 +348,7 @@ test('worktree directory includes off-page checkouts, distinguishes equal basena
     branches: [...sample.branches, { name: peer.branch, head: peer.head }],
   };
   await page.evaluate((s) => view.update(s), data);
-  const toggle = frame.getByRole('button', { name: '工作树目录 · Palboo' });
+  const toggle = frame.getByRole('button', { name: '工作树目录 · Palboo · main' });
   const directory = frame.getByRole('list', { name: '工作树目录' });
   const head = frame.locator('[data-commit="merge"]');
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
@@ -349,7 +356,7 @@ test('worktree directory includes off-page checkouts, distinguishes equal basena
   assert.equal(await head.getByTitle('分支 · main').count(), 0);
   assert.equal(await head.getByTitle('工作树 · ' + current.path).count(), 0);
   assert.ok(await head.getByTitle('分支 · release').isVisible());
-  assert.ok(await head.getByTitle('工作树 · ' + peer.path).isVisible());
+  assert.equal(await head.locator('.ref').count(), 1);
   await head.click();
   assert.deepEqual(await frame.locator('dt:text-is("工作树") + dd code').allTextContents(), [
     peer.path,
@@ -394,7 +401,7 @@ test('worktree directory includes off-page checkouts, distinguishes equal basena
       );
     }),
   );
-  const englishToggle = frame.getByRole('button', { name: 'Worktrees · Palboo' });
+  const englishToggle = frame.getByRole('button', { name: 'Worktrees · Palboo · main' });
   await englishToggle.press('Space');
   await englishDirectory.getByTitle(peer.path).press('Escape');
   assert.ok(await englishToggle.evaluate((n) => n === n.getRootNode().activeElement));
@@ -403,4 +410,85 @@ test('worktree directory includes off-page checkouts, distinguishes equal basena
   await page.evaluate((s) => view.update(s), { ...data, worktrees: [current] });
   assert.equal(await englishToggle.count(), 0);
   assert.equal(await englishDirectory.count(), 0);
+});
+
+test('secondary pages restore their entry point and ignore superseded file reads', async (t) => {
+  const { page, frame } = await mount(t);
+  await page.evaluate((snapshot) => {
+    view.destroy();
+    window.pages = [];
+    window.reads = [];
+    window.view = historyModule.mountGitHistory(container, snapshot, {
+      locale: 'en',
+      onPageChange: (page) => pages.push(page),
+      onRefresh: () => {},
+      onFiles: (id, signal) => new Promise((resolve) => reads.push({ id, signal, resolve })),
+      onCompare: async (base, other) => ({
+        status: 'ready',
+        baseOnly: [{ id: base, subject: 'Merged into main' }],
+        otherOnly: [{ id: other, subject: 'Only on the feature branch' }],
+        baseMore: false,
+        otherMore: true,
+      }),
+    });
+  }, sample);
+  const current = frame.locator('[data-commit=merge]');
+  const side = frame.locator('[data-commit=side]');
+  await current.click();
+  assert.ok(await frame.locator('.log').isHidden());
+  assert.ok(await frame.locator('.context').isHidden());
+  assert.equal(await frame.locator('.detail [data-action=back]').count(), 0);
+  assert.ok(await frame.getByRole('heading', { name: subject }).isVisible());
+  await page.evaluate(() => view.back());
+  assert.ok(await current.evaluate((n) => n.getRootNode().activeElement === n));
+  assert.equal(await page.evaluate(() => reads[0].signal.aborted), true);
+  await side.press('Enter');
+  await page.evaluate((s) => view.update(s), sample);
+  assert.deepEqual(await page.evaluate(() => reads.map((r) => r.id)), ['merge', 'side']);
+  await page.evaluate(() => {
+    reads[1].resolve({
+      status: 'ready',
+      files: [{ path: 'assets/image.bin', added: null, deleted: null }],
+      truncated: false,
+    });
+    reads[0].resolve({
+      status: 'ready',
+      files: [{ path: 'stale.md', added: 1, deleted: 0 }],
+      truncated: false,
+    });
+  });
+  await frame.getByText('Binary file', { exact: true }).waitFor();
+  assert.equal(await frame.getByText('stale.md', { exact: true }).count(), 0);
+  await page.evaluate(() => {
+    void view.refresh();
+  });
+  await page.evaluate(() =>
+    reads[2].resolve({
+      status: 'ready',
+      files: [{ path: 'src/sidebar.js', added: 4, deleted: 1 }],
+      truncated: false,
+    }),
+  );
+  await frame.getByText('src/sidebar.js', { exact: true }).waitFor();
+  assert.match(await frame.locator('.file-stats').textContent(), /\+4\s+−1/);
+  await frame.locator('.detail').press('Escape');
+  assert.ok(await side.evaluate((n) => n.getRootNode().activeElement === n));
+  await frame.locator('[data-action=trees]').click();
+  const compare = frame.locator('[data-compare]');
+  await compare.press('Enter');
+  await frame.getByText('Only on the feature branch', { exact: true }).waitFor();
+  assert.ok(await frame.getByRole('heading', { name: 'Only in main' }).isVisible());
+  assert.ok(await frame.getByText('Showing a limited number of commits').isVisible());
+  assert.ok(await frame.locator('.log').isHidden());
+  await page.evaluate(() => view.back());
+  assert.ok(await compare.evaluate((n) => n.getRootNode().activeElement === n));
+  assert.deepEqual(await page.evaluate(() => pages), [
+    'list',
+    'detail',
+    'list',
+    'detail',
+    'list',
+    'compare',
+    'list',
+  ]);
 });

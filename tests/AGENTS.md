@@ -7,8 +7,8 @@
 
 - `chat-git-route.mjs`：隔离 Chromium、临时 501 次提交仓库和真实后台的 HTTP/CDP 回归，验证鉴权、拒绝客户端路径、宿主/聊天身份、读取期间切换、无映射与分页上限。构建后运行 `node tests/chat-git-route.mjs`。
 
-- [workbench-git-history.mjs](workbench-git-history.mjs)：从聊天内工作台进入 Git 图，验证换聊、迟到回执及返回焦点。
-- [git-history-graph.test.mjs](git-history-graph.test.mjs)：验证 Git 图的提交关系和节点呈现。
+- [workbench-git-history.mjs](workbench-git-history.mjs)：从聊天内工作台进入 Git 图、提交详情和工作树对比，验证共享标题栏、换聊、迟到回执及返回焦点。
+- [git-history-graph.test.mjs](git-history-graph.test.mjs)：验证提交关系、单列布局、提交详情与工作树对比的返回与异步回读。
 
 - `direct-session-fixture.swift/mjs`：供 Rust `codex_host::direct_session` 显式原生验收使用的独立 App、CDP、Controller 和共享 Host 进程树。通过 `PALBOO_TEST_CLI` 指定当前已构建程序，验证生产协调、后台就绪前不启动 Controller、原生 CLI 入口恢复/退出清理及 Host 启动失败仍保持原生进程/释放官方锁/不改变开关；不读取用户数据、不关闭真实 ChatGPT、无截图。
 - `native-cli-routing.test.mjs`：显式 `PALBOO_TEST_CLI` 的隔离原生 App 分流验收，覆盖桌面主服务、直接/间接及缺失交接环境的原生辅助 app-server、exec-server、版本命令、普通入口继承有效/缺失/损坏及旧别名交接环境、私有入口身份拒绝、二进制 stdin、stdout/stderr、退出码、PID 和 SIGTERM；可通过 `PALBOO_TEST_STOCK_CLI` 在隔离 CODEX_HOME 验官方辅助 app-server 初始化、设置与要求读取。不启动第二个真实 ChatGPT，不替代真实 Computer Use/内置浏览器验收。

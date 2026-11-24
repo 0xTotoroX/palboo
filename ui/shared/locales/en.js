@@ -4,6 +4,9 @@
  * [PROTOCOL]: Keep ui/shared/AGENTS.md in sync. */
 export default {
   'Git 追踪': 'Git History',
+  提交详情: 'Commit details',
+  工作树对比: 'Worktree comparison',
+  '刷新失败，请重试': 'Refresh failed. Try again.',
   工作台菜单: 'Workbench menu',
   返回工作台: 'Back to workbench',
   启停反馈: 'Startup and exit feedback',
