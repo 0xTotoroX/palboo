@@ -2,6 +2,8 @@
 
 > L2 | 父级：[AGENTS.md](../../AGENTS.md)
 
+- [git-history/AGENTS.md](git-history/AGENTS.md)：当前聊天的竖向 Git 提交图、分支和工作树标记、提交详情。
+
 八种功能共用内容实现，只消费业务投影和受限操作。任务拖放、建议预览及模型选择属于功能；外层窗口、位置、分栏、主题与交接由 surfaces 管理。任务保存和提醒事项同步保留在 Rust，必须读取或操作 Codex DOM 的逻辑保留在 codex。
 
 - [board/AGENTS.md](board/AGENTS.md)：卡片、组内创建、悬停删除、同步异常处理与跨组拖动。

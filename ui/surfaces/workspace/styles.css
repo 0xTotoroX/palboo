@@ -940,3 +940,29 @@
   color: var(--csw-danger, var(--csw-text));
   overflow-wrap: anywhere;
 }
+
+.csw-workbench[data-git-history-open] > :not(.csw-git-history-panel, .csw-workbench-resize) {
+  display: none !important;
+}
+.csw-git-history-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  color: var(--csw-text);
+}
+.csw-git-history-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font: inherit;
+  font-weight: 550;
+}
+.csw-git-history-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}

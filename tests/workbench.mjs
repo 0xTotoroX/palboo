@@ -14,6 +14,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { buildPanel } from '../scripts/build-panel.mjs';
+import { gitHistoryInWorkbench } from './workbench-git-history.mjs';
 import { fixtureSettings } from './fixtures.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -433,6 +434,10 @@ async function chooseLayout(page, action) {
 
 const cases = [
   [
+    'Git tracking follows the current chat and discards stale reads',
+    (page) => gitHistoryInWorkbench(page, mode),
+  ],
+  [
     'embedded presets use the shared menu and host settings through the full shell; only overlay headers move the panel',
     async (page) => {
       await mode(page, true);
@@ -501,7 +506,11 @@ const cases = [
         };
       });
       await page.getByRole('button', { name: '添加快捷指令', exact: true }).waitFor();
-      const trigger = page.getByRole('button', { name: '布局预设', exact: true });
+      const trigger = page.getByRole('button', { name: '工作台菜单', exact: true });
+      await trigger.click();
+      await page.getByRole('menuitem', { name: 'Git 追踪' }).click();
+      await page.getByRole('button', { name: '返回工作台' }).click();
+      assert.ok(await trigger.evaluate((node) => document.activeElement === node));
       for (const placement of ['sidebar', 'overlay']) {
         await page.evaluate((placement) => {
           const state = window.workbenchFixture.presets;
@@ -538,7 +547,7 @@ const cases = [
           assert.ok(Math.abs(lineTop - inset - 4) < 1);
           assert.equal(handleTop, '0px');
         }
-        const menuBox = await page.getByRole('menu', { name: '布局预设' }).boundingBox();
+        const menuBox = await page.getByRole('menu', { name: '工作台菜单' }).boundingBox();
         assert.ok(menuBox.x >= 0 && menuBox.x + menuBox.width <= wide.width);
         await page.getByRole('menuitemradio', { name: '阅读', exact: true }).click();
         await page.waitForFunction(
@@ -586,7 +595,7 @@ const cases = [
       await trigger.click();
       await page.getByRole('menuitem', { name: '管理预设…', exact: true }).click();
       await page
-        .getByRole('menu', { name: '布局预设' })
+        .getByRole('menu', { name: '工作台菜单' })
         .getByRole('alert')
         .filter({ hasText: '测试设置入口暂不可用' })
         .waitFor();

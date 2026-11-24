@@ -24,6 +24,7 @@
     '/panel/detach',
     '/panel/return',
     '/features',
+    '/git/history',
     '/web-library/launcher',
     '/tasks/state',
     '/tasks/command',

@@ -1,5 +1,5 @@
 // [INPUT]: App、Runtime、app_mode/app_update、本机认证令牌、target/web 与 ui/panel/popout 资源。
-// [OUTPUT]: 正式/开发后台跟随已关联宿主真实退出并清理自有兼容层；独立 Chat 大纲监督随后台启动/退出； serve、认证任务/宿主字体 API、HTTP/SSE API、设置页、看板和弹出页资源及禁止缓存的阅读器资源；含原生呈现确认的窗口协议及受鉴权的无正文开发状态与仅开发模式开放的工作台唤起接口。
+// [OUTPUT]: 正式/开发后台跟随已关联宿主真实退出并清理自有兼容层；独立 Chat 大纲监督随后台启动/退出； serve、认证任务/宿主字体/当前聊天 Git 历史 API、HTTP/SSE API、设置页、看板和弹出页资源及禁止缓存的阅读器资源；含原生呈现确认的窗口协议及受鉴权的无正文开发状态与仅开发模式开放的工作台唤起接口。
 // [POS]: 仅监听 loopback 的服务入口，认证备份协调器在停止活动后重载App并保留监听地址；公开状态剔除聊天正文并携带设置界面外观快照；认证状态携带 Dev 设置地址供旧入口跳转；更新读取/检查/安装和模型控制、窗口租约共用鉴权；操作锁由对应服务管理。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -249,6 +249,7 @@ fn router(service: Service) -> Router {
         )
         .route("/codex-host/agents", get(codex_host_agents))
         .route("/chat-archive", post(chat_archive))
+        .route("/git/history", post(chat_git_history))
         .route("/surfaces", post(surfaces))
         .route("/tasks/state", get(tasks_state))
         .route("/tasks/command", post(tasks_command))
@@ -1251,6 +1252,25 @@ async fn codex_host_status(State(service): State<Service>) -> Result<Json<Value>
 async fn codex_host_agents(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
     Ok(Json(service.app.codex_host_agents().await?))
 }
+async fn chat_git_history(
+    State(service): State<Service>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+    input: Result<Json<crate::chat_git::Input>, axum::extract::rejection::JsonRejection>,
+) -> (StatusCode, Json<Value>) {
+    let value = match input {
+        Ok(Json(input)) if query.unwrap_or_default().is_empty() => {
+            crate::chat_git::read(&service.app, None, input).await
+        }
+        _ => crate::chat_git::invalid_request(),
+    };
+    let status = match (value["status"].as_str(), value["code"].as_str()) {
+        (_, Some("invalid_request")) => StatusCode::BAD_REQUEST,
+        (Some("unavailable"), _) => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::OK,
+    };
+    (status, Json(value))
+}
+
 async fn chat_archive(
     State(service): State<Service>,
     Json(input): Json<Value>,

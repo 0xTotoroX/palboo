@@ -1,5 +1,5 @@
 // [INPUT]: CDP binding 事件、App 设置与模型服务。
-// [OUTPUT]: 桌面请求分发、受限快捷指令编辑、角色分明的最近一问一答快照及完整性标记、建议 items 转换及结果回送；生成请求不套用普通设置的字节上限。
+// [OUTPUT]: 桌面请求分发、当前聊天 Git 历史只读请求、受限快捷指令编辑、角色分明的最近一问一答快照及完整性标记、建议 items 转换及结果回送；生成请求不套用普通设置的字节上限。
 // [POS]: renderer 与独立后台的受限操作边界，生成前后校验上下文。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -86,6 +86,15 @@ pub(crate) async fn dispatch(
     request: &Request,
 ) -> Result<Value> {
     match request.path.as_str() {
+        "/git/history" => {
+            let Some(client) = client else {
+                return Ok(crate::chat_git::unavailable());
+            };
+            let Ok(input) = serde_json::from_value(request.payload.clone()) else {
+                return Ok(crate::chat_git::invalid_request());
+            };
+            Ok(crate::chat_git::read(app, Some(client), input).await)
+        }
         "/features" | "/tasks/state" | "/tasks/command" | "/web-library/launcher" => {
             let client = client.context("只能从关联的 Codex 使用内嵌看板")?;
             let current = app.desktop_client().await.context("Codex 已断开")?;

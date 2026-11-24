@@ -8,6 +8,9 @@
 - [backup/AGENTS.md](backup/AGENTS.md)：本地配置归档、选择性恢复、本机来源复制与撤销；认证 `/api/backup` 和 `backup` CLI 共享预览/提交边界。server 保留监听地址与凭据，停止旧活动后执行恢复并重建 App；不重启宿主。
 - [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。只对当前桌面投递 CLI 数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。
 
+- [chat_git.rs](chat_git.rs)、[chat_git_host.js](chat_git_host.js)：认证 `POST /api/git/history` 与宿主 binding `/git/history` 共用当前本机聊天核验。只接收 `threadId`、`hostId`、`limit`（默认 50，上限 500）。在关联的 CDP 实例回读宿主身份，经本机 `thread/read` 精确匹配聊天 ID 取得绝对 cwd，Git 返回前再核对聊天和面板。身份不符返回 `noChat`，读取失败返回 `unavailable`。递增 limit 可继续读取，到上限仍有提交时返回 `hasMore: true` 和 `limitReached: true`。
+- [git_history.rs](git_history.rs)：从已验证的聊天目录只读采集 Git 仓库、工作树、分支与提交图；分页边界由多读一条提交确定；各工作树按唯一 HEAD 计算相对当前聊天领先和落后的提交数。
+
 main → lifecycle/server；server → App；App → CDP/模型；panel 管理窗口子进程。业务校验在后台和宿主完成。当前仅实现 macOS arm64 路径，由根 build.rs 拒绝其他目标；不保留未适配的 Windows/Linux 启动、升级和窗口分支。
 
 panel::StartupPreferences 保存 restore/closed/open 与 inside/outside，旧配置默认 restore；save_appearance 仅保存下次启动意愿，不搬动现有窗口或影响生成修订。App::new 统一读取 panel/features/业务开关后应用一次启动状态，初始 View 使用同一有效偏好；重连和页面重载不重复应用。

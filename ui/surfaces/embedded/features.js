@@ -19,6 +19,7 @@ import { emitSignal } from '../../codex/runtime/signals.js';
 import { stopWorkbench } from './legacy.js';
 import { resolveFabExpression } from './shell/shell.js';
 import { cancelMorphAnimations } from './shell/geometry.js';
+import { openGitHistory } from '../workspace/git-history-panel.js';
 import { workbenchHeadHtml } from '../workspace/chrome.js';
 let timer = 0,
   epoch = 0,
@@ -202,6 +203,7 @@ function frame(container, faceClick) {
   layoutMenu = installWindowMenu(root.querySelector('.csw-workbench-controls'), {
     request,
     layout: () => composition.snapshot(),
+    gitHistory: (trigger) => openGitHistory(root, trigger),
     canUndo: () => composition.canUndo(),
     undo: () => composition.undo(),
     settings: async () => {

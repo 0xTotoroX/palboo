@@ -1,0 +1,406 @@
+/* [INPUT]: 合成 Git 有向无环图、真实工作台样式及跨 document 的 Chromium 渲染。
+ * [OUTPUT]: 验证父边/页界、当前工作树、提交详情、刷新分页、键盘和窄栏几何。
+ * [POS]: Git 历史展示模块的独立回归；不启动应用，不读取真实仓库或聊天。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md */
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { layoutGitHistory } from '../ui/features/git-history/graph.js';
+
+const commit = (id, ...parents) => ({
+  id,
+  parents,
+  subject: id,
+  author: 'Ada',
+  timestamp: 1700000000,
+});
+const merge = [
+  commit('other'),
+  commit('merge', 'main', 'side', 'third'),
+  commit('side', 'base'),
+  commit('third', 'base'),
+  commit('main', 'base'),
+  commit('base', 'outside'),
+];
+
+function checkEdges(rows) {
+  const ids = new Set(rows.map((row) => row.commit.id));
+  for (const [index, row] of rows.entries()) {
+    assert.deepEqual(
+      row.outgoing.map((edge) => edge.parent),
+      row.commit.parents,
+    );
+    for (const edge of row.outgoing) {
+      assert.equal(edge.boundary, !ids.has(edge.parent));
+      if (edge.boundary) continue;
+      // 从子提交沿实际轨道追踪，路过的行只能直通，第一处节点必须是指定的父提交。
+      let end;
+      for (const next of rows.slice(index + 1)) {
+        if (next.incoming.some((track) => track.lane === edge.lane && !track.anchor)) {
+          end = next.commit.id;
+          break;
+        }
+        assert.ok(next.passing.some((track) => track.lane === edge.lane && !track.anchor));
+        assert.notEqual(next.lane, edge.lane);
+      }
+      assert.equal(end, edge.parent);
+    }
+  }
+}
+
+test('octopus merge, unrelated tip, common ancestor and page boundary follow actual parent IDs', () => {
+  for (const input of [merge, [...merge].reverse()]) {
+    const { rows } = layoutGitHistory(input, 'merge');
+    checkEdges(rows);
+    const byId = new Map(rows.map((row) => [row.commit.id, row]));
+    assert.equal(byId.get('merge').lane, 0);
+    assert.equal(byId.get('main').lane, 0);
+    assert.equal(byId.get('base').lane, 0);
+    assert.equal(byId.get('base').incoming.length, 3);
+    assert.equal(new Set(byId.get('merge').outgoing.map((edge) => edge.lane)).size, 3);
+    assert.equal(byId.get('other').incoming.length, 0);
+    assert.equal(byId.get('base').outgoing[0].boundary, true);
+    assert.equal(rows.length, input.length);
+  }
+  const { rows } = layoutGitHistory(merge, 'outside');
+  assert.ok(rows.every((r) => ![...r.incoming, ...r.passing].some((track) => track.anchor)));
+  assert.deepEqual(
+    rows.map((r) => r.commit),
+    merge,
+  );
+  checkEdges(layoutGitHistory([...merge, commit('outside')], 'merge').rows);
+});
+
+let browser, bundle, workspaceCss;
+before(async () => {
+  const result = await build({
+    entryPoints: [fileURLToPath(new URL('../ui/features/git-history/view.js', import.meta.url))],
+    bundle: true,
+    format: 'iife',
+    globalName: 'historyModule',
+    write: false,
+  });
+  bundle = result.outputFiles[0].text;
+  workspaceCss = await readFile(
+    new URL('../ui/surfaces/workspace/styles.css', import.meta.url),
+    'utf8',
+  );
+  browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.PALBOO_CHROME_BIN || process.env.CHROME_PATH || undefined,
+  });
+});
+after(async () => browser?.close());
+
+const subject = 'Merge <img src=x onerror=alert(1)>';
+const root = '/tmp/repository';
+const treePath = '/worktrees/current-checkout';
+const sidePath = '/worktrees/other-checkout';
+const sample = {
+  status: 'ready',
+  root,
+  branch: 'main',
+  head: 'merge',
+  hasMore: true,
+  branches: [
+    { name: 'main', head: 'merge' },
+    { name: 'feature/readability', head: 'side' },
+  ],
+  worktrees: [
+    { path: sidePath, branch: 'feature/readability', head: 'side', current: false },
+    { path: treePath, branch: 'main', head: 'merge', current: true },
+  ],
+  commits: merge.map((c) => (c.id === 'merge' ? { ...c, subject } : c)),
+};
+
+async function mount(t, locale = 'en') {
+  const page = await browser.newPage({
+    colorScheme: 'dark',
+    reducedMotion: 'reduce',
+    timezoneId: 'UTC',
+  });
+  t.after(() => page.close());
+  await page.setContent(
+    '<!doctype html><iframe title="Workbench" width="320" height="320"></iframe>',
+  );
+  const frame = page.frames()[1];
+  await frame.setContent(`<!doctype html><style>${workspaceCss}
+    body{margin:0;color-scheme:dark;font:16px system-ui;color:#eee;background:#171717}
+    #box{width:234px;height:202px}.commit{background:lime !important}
+    .csw-git-history-content{--csw-text:#eee;--csw-surface-opaque:#171717}
+    </style><div id="box"><div class="csw-workbench" data-git-history-open>
+    <section class="csw-git-history-panel"><header><button>Back to workbench</button></header>
+    <div class="csw-git-history-content"></div></section></div></div><button class="commit">Sibling</button>`);
+  await page.addScriptTag({ content: bundle });
+  await page.evaluate((locale) => {
+    const doc = document.querySelector('iframe').contentDocument;
+    window.container = doc.querySelector('.csw-git-history-content');
+    window.count = { refresh: 0, more: 0, escape: 0 };
+    container.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') count.escape++;
+    });
+    window.view = historyModule.mountGitHistory(container, {
+      locale,
+      onRefresh: () => count.refresh++,
+      onLoadMore: () => count.more++,
+    });
+  }, locale);
+  return { page, frame };
+}
+
+test('foreign document, scoped CSS, merge details and native keyboard navigation', async (t) => {
+  const { page, frame } = await mount(t);
+  await page.evaluate((s) => view.update(s), sample);
+  const current = frame.getByText('Current chat', { exact: true });
+  assert.ok(await current.isVisible());
+  assert.ok(await frame.getByText('repository / current-checkout').isVisible());
+  const first = frame.locator('[data-commit="other"]');
+  const node = frame.locator('[data-commit="merge"]');
+  assert.equal(await node.locator('img').count(), 0);
+  assert.equal(await node.locator('.drawing path').count(), 4);
+  assert.equal(await node.locator('.point.is-merge.is-head').count(), 1);
+  assert.ok(await frame.getByTitle('Branch · feature/readability').count());
+  assert.ok(await frame.getByTitle('Worktree · ' + sidePath).count());
+  assert.equal(
+    await node.evaluate(
+      (n) =>
+        n.ownerDocument === document && getComputedStyle(n).backgroundColor !== 'rgb(0, 255, 0)',
+    ),
+    true,
+  );
+  assert.equal(
+    await frame
+      .getByRole('button', { name: 'Sibling' })
+      .evaluate((n) => getComputedStyle(n).backgroundColor),
+    'rgb(0, 255, 0)',
+  );
+  await first.focus();
+  await first.press('ArrowDown');
+  assert.ok(await node.evaluate((n) => n === n.getRootNode().activeElement));
+  await node.press('Enter');
+  const back = frame.getByRole('button', { name: 'Commit list' });
+  assert.ok(await back.evaluate((n) => n === n.getRootNode().activeElement));
+  assert.equal(await frame.getByRole('heading').textContent(), subject);
+  assert.deepEqual(await frame.locator('dt:has-text("Parents") + dd code').allTextContents(), [
+    'main',
+    'side',
+    'third',
+  ]);
+  assert.ok(await frame.getByText(treePath, { exact: true }).isVisible());
+  assert.ok(await frame.getByText('Ada', { exact: true }).isVisible());
+  assert.match(await frame.locator('dt:has-text("Commit time") + dd').textContent(), /2023/);
+  await page.evaluate((s) => view.update(s, { locale: 'zh-CN' }), sample);
+  const zhBack = frame.getByRole('button', { name: '提交列表' });
+  assert.ok(await zhBack.evaluate((n) => n === n.getRootNode().activeElement));
+  await zhBack.press('Escape');
+  assert.ok(await node.evaluate((n) => n === n.getRootNode().activeElement));
+  assert.equal(await page.evaluate(() => count.escape), 0);
+  await node.press('Escape');
+  assert.equal(await page.evaluate(() => count.escape), 1);
+  await node.press('End');
+  await frame.locator('[data-commit="base"]').press('Space');
+  assert.ok(await frame.getByText('outside', { exact: true }).isVisible());
+  await frame.getByRole('button', { name: '提交列表' }).click();
+  await page.evaluate(() => view.destroy());
+  assert.equal(await frame.getByRole('button', { name: '刷新' }).count(), 0);
+  assert.ok(await frame.getByRole('button', { name: 'Sibling' }).isVisible());
+});
+
+test('narrow log keeps the chat pinned, retains its reading anchor and ends pagination at the cap', async (t) => {
+  const { page, frame } = await mount(t, 'zh-CN');
+  const commits = Array.from({ length: 40 }, (_, i) => ({
+    ...commit('c' + i, 'c' + (i + 1)),
+    subject: '一个很长的提交主题' + 'without-a-break'.repeat(4) + i,
+  }));
+  const data = {
+    ...sample,
+    commits,
+    head: 'c0',
+    branches: [],
+    worktrees: [{ path: root, branch: 'main', head: 'c0', current: true }],
+  };
+  await page.evaluate((s) => view.update(s), data);
+  const log = frame.locator('.log');
+  assert.ok(await log.evaluate((n) => n.scrollWidth <= n.clientWidth + 1));
+  const current = frame.getByText('当前聊天');
+  const headerY = (await current.boundingBox()).y;
+  const anchor = frame.locator('[data-commit="c20"]');
+  await anchor.evaluate((n) => n.scrollIntoView({ block: 'start' }));
+  const anchorY = (await anchor.boundingBox()).y;
+  assert.equal((await current.boundingBox()).y, headerY);
+  await anchor.click();
+  await page.evaluate((s) => view.update(s), {
+    ...data,
+    commits: [commit('new', 'c0'), ...commits],
+  });
+  await frame.getByRole('button', { name: '提交列表' }).press('Escape');
+  assert.ok(Math.abs((await anchor.boundingBox()).y - anchorY) <= 1);
+  const more = frame.getByRole('button', { name: '加载更多' });
+  await more.click();
+  assert.equal(await page.evaluate(() => count.more), 1);
+  await page.evaluate((s) => view.update(s), {
+    ...data,
+    limitReached: true,
+    commits: [...commits, commit('c40')],
+  });
+  assert.equal(await more.count(), 0);
+  assert.ok(await frame.getByText('已显示最近 41 条提交').isVisible());
+  assert.ok(
+    await frame.locator('[data-commit="c40"]').evaluate((n) => n === n.getRootNode().activeElement),
+  );
+  await frame.getByRole('button', { name: '刷新' }).click();
+  assert.equal(await page.evaluate(() => count.refresh), 1);
+  assert.equal((await current.boundingBox()).y, headerY);
+});
+
+test('sparse statuses, detached HEAD, async retry and independent mount lifetimes', async (t) => {
+  const { page, frame } = await mount(t);
+  for (const [snapshot, text] of [
+    [null, 'Loading…'],
+    [{ status: 'loading' }, 'Loading…'],
+    [{ status: 'empty' }, 'This repository has no commits yet'],
+    [{ status: 'notRepository' }, 'This chat is not linked to a Git repository'],
+    [{ status: 'noChat' }, 'No current chat'],
+    [{ status: 'unavailable' }, 'Git history is unavailable'],
+  ]) {
+    await page.evaluate((s) => view.update(s), snapshot);
+    assert.equal(await frame.getByRole('status').textContent(), text);
+    assert.equal(await frame.locator('[data-commit]').count(), 0);
+  }
+  await page.evaluate(
+    (s) => {
+      view.destroy();
+      window.view = historyModule.mountGitHistory(container, s, {
+        locale: 'en',
+        onRefresh: () =>
+          new Promise((_, reject) => {
+            count.refresh++;
+            window.rejectRefresh = reject;
+          }),
+      });
+    },
+    {
+      ...sample,
+      branch: null,
+      worktrees: [{ path: root, head: 'merge', branch: null, current: true }],
+    },
+  );
+  assert.ok(await frame.getByText('Detached HEAD · merge').isVisible());
+  assert.equal(await frame.getByRole('button', { name: 'Load more' }).count(), 0);
+  const refresh = frame.getByRole('button', { name: 'Refresh' });
+  await refresh.press('Enter');
+  await refresh.press('Enter');
+  assert.equal(await page.evaluate(() => count.refresh), 1);
+  await page.evaluate(() => rejectRefresh(new Error('fixture')));
+  assert.equal(await frame.getByRole('alert').textContent(), 'Refresh failed. Try again.');
+  assert.ok(await refresh.isEnabled());
+  await page.evaluate((s) => {
+    const another = historyModule.mountGitHistory(container, s, { locale: 'zh-CN' });
+    view.destroy();
+    view.update(s);
+    window.view = another;
+  }, sample);
+  assert.equal(await frame.locator('.context').count(), 1);
+  assert.ok(await frame.getByText('当前聊天').isVisible());
+});
+
+test('worktree directory includes off-page checkouts, distinguishes equal basenames and locates loaded HEADs', async (t) => {
+  const { page, frame } = await mount(t, 'zh-CN');
+  const current = { path: '/work/current/Palboo', branch: 'main', head: 'merge', current: true };
+  const peer = { path: '/work/review/Palboo', branch: 'release', head: 'merge', current: false };
+  const old = {
+    path: '/archived/old',
+    branch: 'legacy',
+    head: 'unloaded',
+    current: false,
+    ahead: 7,
+    behind: 13,
+  };
+  const linked = {
+    path: '/work/side',
+    branch: null,
+    head: 'side',
+    current: false,
+    ahead: 2,
+    behind: 1,
+  };
+  const data = {
+    ...sample,
+    root: current.path,
+    worktrees: [
+      old,
+      peer,
+      linked,
+      current,
+      { ...old, path: '/unknown', head: 'none', ahead: null, behind: null },
+      { ...old, path: '/partial', ahead: 0, behind: null },
+    ],
+    branches: [...sample.branches, { name: peer.branch, head: peer.head }],
+  };
+  await page.evaluate((s) => view.update(s), data);
+  const toggle = frame.getByRole('button', { name: '工作树目录 · Palboo' });
+  const directory = frame.getByRole('list', { name: '工作树目录' });
+  const head = frame.locator('[data-commit="merge"]');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await directory.count(), 0);
+  assert.equal(await head.getByTitle('分支 · main').count(), 0);
+  assert.equal(await head.getByTitle('工作树 · ' + current.path).count(), 0);
+  assert.ok(await head.getByTitle('分支 · release').isVisible());
+  assert.ok(await head.getByTitle('工作树 · ' + peer.path).isVisible());
+  await head.click();
+  assert.deepEqual(await frame.locator('dt:text-is("工作树") + dd code').allTextContents(), [
+    peer.path,
+    current.path,
+  ]);
+  assert.deepEqual(await frame.locator('dt:text-is("分支") + dd code').allTextContents(), [
+    'main',
+    'release',
+  ]);
+  await toggle.press('Space');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  const row = (path) => directory.getByTitle(path, { exact: true });
+  assert.ok(await row(current.path).getByText('current/Palboo', { exact: true }).isVisible());
+  assert.ok(await row(peer.path).getByText('review/Palboo', { exact: true }).isVisible());
+  assert.ok(await row(peer.path).getByText('同一提交').isVisible());
+  assert.ok(await row(old.path).getByText('领先 7 · 落后 13').isVisible());
+  assert.equal(await row(old.path).evaluate((n) => n.closest('button')), null);
+  assert.ok(await row('/unknown').getByText('关系未知').isVisible());
+  assert.ok(await row('/partial').getByText('领先 0 · 落后 未知').isVisible());
+  assert.ok(await row(linked.path).getByText('游离 HEAD · side').isVisible());
+  assert.equal(await directory.locator('li').count(), 6);
+  assert.ok(
+    await directory.evaluate((n) => n.clientHeight >= 36 && n.scrollHeight > n.clientHeight),
+  );
+  await row(linked.path).focus();
+  await page.evaluate((s) => view.update(s, { locale: 'en' }), data);
+  const englishDirectory = frame.getByRole('list', { name: 'Worktrees' });
+  const englishRow = englishDirectory.getByTitle(linked.path, { exact: true });
+  assert.ok(await englishRow.evaluate((n) => n === n.getRootNode().activeElement));
+  assert.ok(await englishRow.getByText('Ahead 2 · Behind 1').isVisible());
+  await englishRow.press('Enter');
+  assert.equal(await englishDirectory.count(), 0);
+  const side = frame.locator('[data-commit="side"]');
+  assert.ok(
+    await side.evaluate((n) => {
+      const log = n.closest('.log').getBoundingClientRect(),
+        row = n.getBoundingClientRect();
+      return (
+        n === n.getRootNode().activeElement &&
+        row.top >= log.top - 1 &&
+        row.bottom <= log.bottom + 1
+      );
+    }),
+  );
+  const englishToggle = frame.getByRole('button', { name: 'Worktrees · Palboo' });
+  await englishToggle.press('Space');
+  await englishDirectory.getByTitle(peer.path).press('Escape');
+  assert.ok(await englishToggle.evaluate((n) => n === n.getRootNode().activeElement));
+  assert.equal(await page.evaluate(() => count.escape), 0);
+  await englishToggle.click();
+  await page.evaluate((s) => view.update(s), { ...data, worktrees: [current] });
+  assert.equal(await englishToggle.count(), 0);
+  assert.equal(await englishDirectory.count(), 0);
+});

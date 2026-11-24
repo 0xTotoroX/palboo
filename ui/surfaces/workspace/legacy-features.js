@@ -4,6 +4,7 @@ import { tr } from '../../shared/i18n.js';
  * [POS]: Presentation composition; no task mutations or chat parsing.
  * [PROTOCOL]: Keep workspace/AGENTS.md in sync. */
 import { revealFeature } from '../embedded/features.js';
+import { openGitHistory } from './git-history-panel.js';
 import { mountBoard } from './mount';
 import { IS_POPOUT, POPOUT } from '../../shared/constants.js';
 import { shellState, runtimeState, bridgeCall } from '../../codex/runtime/state.js';
@@ -45,7 +46,9 @@ export function installFeatureControls(root) {
   toolbar.className = 'csw-feature-controls';
   toolbar.innerHTML = `<label>${tr('功能 ')}<select data-feature-picker aria-label="${tr('显示功能')}">${featureViews.map((f) => `<option value="${f.id}">${f.title}</option>`).join('')}</select></label><label>${tr('显示于 ')}<select data-placement-picker aria-label="${tr('功能显示位置')}"><option value="sidebar">${tr('侧栏')}</option><option value="overlay">${tr('页面浮层')}</option><option value="desktop">${tr('桌面窗口')}</option></select></label>`;
   root.querySelector('.csw-workbench-head').after(toolbar);
+  const picker = /** @type {HTMLSelectElement} */ (toolbar.querySelector('[data-feature-picker]'));
   if (!IS_POPOUT) {
+    picker.add(new Option(tr('Git 追踪'), 'git-history'));
     const launch = document.createElement('select');
     launch.setAttribute('aria-label', tr('独立打开功能'));
     launch.innerHTML = `<option value="">${tr('独立打开…')}</option><option value="outline">${tr('大纲')}</option><option value="board">${tr('看板')}</option><option value="next">${tr('下一步')}</option><option value="model">${tr('模型切换')}</option>`;
@@ -56,10 +59,13 @@ export function installFeatureControls(root) {
     };
     toolbar.append(launch);
   }
-  /** @type {HTMLSelectElement} */ (toolbar.querySelector('[data-feature-picker]')).onchange = (
-    event,
-  ) => {
-    const value = /** @type {HTMLSelectElement} */ (event.target).value;
+  picker.onchange = () => {
+    const value = picker.value;
+    if (value === 'git-history') {
+      picker.value = shellState.feature;
+      openGitHistory(root, picker);
+      return;
+    }
     shellState.feature = value === 'outline' || value === 'board' ? value : 'workbench';
     emitSignal('render', undefined);
     saveWorkbench();
