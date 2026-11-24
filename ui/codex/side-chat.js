@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 右侧官方侧边输入区、受限宿主适配、共用草稿操作与 CLI 接力采集器。
+ * [INPUT]: 右侧侧聊面板、回答操作行、受限宿主适配、共用草稿操作与 CLI 接力采集器。
  * [OUTPUT]: 回答行双操作与完整/历史范围命令；原生文本卡片、文字回退和草稿保护，无输入框入口。
  * [POS]: 不发送或调用模型；协调独立主聊天、保留草稿的接力及失败内存恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -19,6 +19,17 @@ const OWN = '[data-companion-stepwise-root],[data-palboo-features-root],[data-pa
 const EDITOR =
   '.ProseMirror[contenteditable="true"],[data-codex-composer][contenteditable="true"],textarea';
 const PANEL = '[role="tabpanel"][data-tab-id^="sidechat:"]';
+const BUTTON = 'button,[role="button"]';
+const REPLY_STRUCTURE =
+  '[data-content-search-turn-key],h4.sr-only,h4[data-conversation-role],.turn-action-controls';
+const CONTROL = [EDITOR, BUTTON, REPLY_STRUCTURE].join(',');
+const touches = (nodes, selector) =>
+  Array.from(nodes).some(
+    (node) =>
+      node instanceof Element &&
+      !node.matches(OWN) &&
+      (node.matches(selector) || (node.childElementCount && node.querySelector(selector))),
+  );
 const visible = (node) =>
   node.isConnected &&
   node.getBoundingClientRect().width > 0 &&
@@ -46,8 +57,8 @@ const unsupportedDraft = (target) =>
     (input) => input.files?.length,
   );
 
-export function sideChatTarget() {
-  const panels = [...document.querySelectorAll(PANEL)].filter(
+export function sideChatTarget(candidates = document.querySelectorAll(PANEL)) {
+  const panels = [...candidates].filter(
     (panel) => visible(panel) && panel.closest('[data-app-shell-focus-area="right-panel"]'),
   );
   const targets = panels.flatMap((panel) => {
@@ -171,7 +182,7 @@ export function installSideChatSwitcher({
         observedPanels.add(panel);
       }
     }
-    const next = getTarget();
+    const next = getTarget(panels);
     if (mounted?.composer !== next?.composer) composing = false;
     mounted = next;
     const disabled =
@@ -451,13 +462,42 @@ export function installSideChatSwitcher({
   const observedPanels = new Set();
   const sizes = new ResizeObserver(scheduleRefresh);
   const observer = new MutationObserver((mutations) => {
-    if (
-      mutations.every(
-        (mutation) => mutation.target instanceof Element && mutation.target.closest(OWN),
+    for (const mutation of mutations) {
+      const target = mutation.target;
+      if (!(target instanceof Element) || target.closest(OWN)) continue;
+      if (mutation.type === 'attributes') {
+        // 标签身份可能刚被移除；祖先的可见性、焦点区变化也会改变已登记面板。
+        if (
+          target.matches(PANEL) ||
+          observedPanels.has(target) ||
+          [...observedPanels].some((panel) => target.contains(panel)) ||
+          (target.closest(PANEL) &&
+            (target.matches(CONTROL) ||
+              target.querySelector(CONTROL) ||
+              mutation.attributeName === 'contenteditable' ||
+              mutation.attributeName === 'data-content-search-turn-key'))
+        )
+          return scheduleRefresh();
+        continue;
+      }
+      const changed = [...mutation.addedNodes, ...mutation.removedNodes];
+      if (touches(changed, PANEL)) return scheduleRefresh();
+      if (
+        target.closest(PANEL) &&
+        (target.closest('button,[role="button"],h4.sr-only,h4[data-conversation-role]') ||
+          touches(changed, CONTROL) ||
+          [...mutation.removedNodes].some(
+            (node) => node instanceof Element && node.matches('[data-palboo-side-chat="reply"]'),
+          ))
       )
-    )
-      return;
-    scheduleRefresh();
+        return scheduleRefresh();
+      if (
+        recovery &&
+        !notice.isConnected &&
+        touches(changed, '[data-app-shell-main-content-layout],main')
+      )
+        return scheduleRefresh();
+    }
   });
   observer.observe(document.body, {
     childList: true,
@@ -474,6 +514,10 @@ export function installSideChatSwitcher({
       'data-app-shell-focus-area',
       'contenteditable',
       'readonly',
+      'role',
+      'inert',
+      'data-content-search-turn-key',
+      'data-conversation-role',
     ],
   });
   const unobserve = observeComposerAction(refresh);

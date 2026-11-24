@@ -120,6 +120,66 @@ test('a retained side chat reply row mounts after becoming visible without a sub
   }
 });
 
+test('streamed main text never refreshes Side Chat; late panel and native controls do', async () => {
+  const page = await fixture();
+  try {
+    await page.evaluate(() => {
+      window.__palbooSideChat.destroy();
+      window.detachedSide = document.querySelector('aside');
+      detachedSide.remove();
+      window.targetReads = 0;
+      window.side.installSideChatSwitcher({
+        getTarget: () => {
+          window.targetReads++;
+          return window.side.sideChatTarget();
+        },
+      });
+    });
+    const stream = () =>
+      page.evaluate(async () => {
+        const line = document.createElement('p');
+        document.querySelector('main').append(line);
+        for (let i = 0; i < 12; i++) {
+          line.textContent += ' text';
+          line.append(document.createElement('em'));
+          await new Promise((resolve) => setTimeout(resolve, 12));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      });
+    await stream();
+    assert.equal(await page.evaluate(() => targetReads), 1, 'only the install read');
+    await page.evaluate(() => document.body.append(detachedSide));
+    await page.waitForFunction(() => targetReads > 1);
+    await page.evaluate(() => {
+      const panel = document.querySelector('[role=tabpanel]');
+      panel.insertAdjacentHTML(
+        'afterbegin',
+        '<div data-content-search-turn-key="one"><div class="group"><h4 class="sr-only">Assistant</h4><p>Answer</p><footer></footer></div></div>',
+      );
+    });
+    await page.waitForTimeout(160);
+    assert.equal(await page.locator('[data-palboo-side-chat=reply]').count(), 0);
+    await page.evaluate(() => {
+      document.querySelector('footer').innerHTML =
+        '<button>Copy</button><button>Like</button><button>Read aloud</button>';
+    });
+    await page.getByRole('button', { name: '带回原主聊天（截至此处）' }).waitFor();
+    await page.evaluate(() =>
+      document.querySelector('[aria-label=Dictate]').setAttribute('aria-label', 'Stop'),
+    );
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-palboo-side-chat=reply]:disabled').length === 2,
+    );
+    await page.evaluate(() => (document.querySelector('[role=tabpanel]').dataset.tabId = 'files'));
+    await page.waitForFunction(() => !document.querySelector('[data-palboo-side-chat=reply]'));
+    const before = await page.evaluate(() => targetReads);
+    await stream();
+    assert.equal(await page.evaluate(() => targetReads), before);
+  } finally {
+    await page.close();
+  }
+});
+
 test('continuous mutations in another chat cannot starve side-chat mounting', async () => {
   const page = await fixture();
   try {

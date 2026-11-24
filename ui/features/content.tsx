@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Feature identity, business envelope, guarded transport, reading state and optional header slot.
- * [OUTPUT]: Seven feature views and guarded business adapters, including Bot full-reply reads and the App shortcut independent of composer availability.
+ * [OUTPUT]: Seven feature views and guarded business adapters, including surface-fed board reads, Bot full-reply reads and the App shortcut independent of composer availability.
  * [POS]: Fixed feature composition; persistence and validation remain in existing services.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useCallback, useRef } from 'react';
@@ -11,7 +11,7 @@ import type { SiteState } from '../shared/web-library';
 import type { BotReply } from './bots/messages';
 import { Board } from './board/app';
 import { TerminologyView, type TermData } from './terminology';
-import type { TaskRequest } from './board/api';
+import type { TaskRequest, TaskState } from './board/api';
 import { ModelView, type ModelState } from './model/view';
 import { ProjectedContent } from './projected';
 import type { PanelSnapshot, PanelCommand, CommandResult } from '../shared/contracts';
@@ -55,8 +55,11 @@ export function FeatureContent({
   execute.current = operation;
   const taskRequest: TaskRequest = useCallback(
     async <T,>(path: string, data?: unknown): Promise<T> => {
-      if (path === 'tasks/state') return call<T>('read');
-      const result = await execute.current(() => call<T>('action', { data }), true);
+      // 看板只在命令收尾通过此处回读修订；和写入一样挡住迟到的被动投影。
+      const result = await execute.current(
+        () => (path === 'tasks/state' ? call<T>('read') : call<T>('action', { data })),
+        true,
+      );
       if (result === null) throw Error(tr('功能正在交接，请稍后重试'));
       return result;
     },
@@ -123,6 +126,8 @@ export function FeatureContent({
       <Board
         headerActions={headerActions}
         locked={locked}
+        suppliedState={value as TaskState | null}
+        connectionError={connected ? undefined : tr('连接已断开，保留上次内容。')}
         request={taskRequest}
         embedded
         view={reading.board ?? (reading.board = { search: '', stage: 'todo', tab: 'board' })}

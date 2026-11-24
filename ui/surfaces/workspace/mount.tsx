@@ -1,4 +1,4 @@
-/* [INPUT]: Surface element, owner, transport, optional header slot and feature intrinsic-size declarations. [OUTPUT]: Shared isolated views, content-based preferred width and bounded detail measurement.
+/* [INPUT]: Surface element, owner, transport, optional shared refresh clock, header slot and feature intrinsic-size declarations. [OUTPUT]: Shared isolated views, content-based preferred width and bounded detail measurement.
  * [POS]: React adapter shared by host and native pages. [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { createRoot } from 'react-dom/client';
 import { FeatureView } from './feature-session';
@@ -63,6 +63,7 @@ export function mountFeature(
   ].includes(initial.id)
     ? document.createElement('span')
     : undefined,
+  subscribeRefresh?: (refresh: () => void) => () => void,
 ) {
   element.dataset.placement = placement;
   const css =
@@ -108,6 +109,7 @@ export function mountFeature(
           registerReload={(handler) => {
             prepareReload = handler;
           }}
+          subscribeRefresh={subscribeRefresh}
           onReady={confirmReady}
           beforeHandoff={motion?.handoff}
           onHandoffError={motion?.failed}

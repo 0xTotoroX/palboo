@@ -127,7 +127,10 @@ import {onSignal} from './ui/codex/runtime/signals';
 import {installStyle} from './ui/surfaces/embedded/shell/install-styles';
 installStyle();shellState.panel=document.querySelector('#panel');
 window.fixture={mainManaged:true,mainPlacement:'overlay',returnPlacement:'overlay',pendingPlacement:null,features:[{id:'prompts',owner:'source',placement:'overlay',open:true,size:[840,620],view:{},reveal:1,pending:null}],appearance:{themes:{}}};
-window.moves=[];window.failNext=false;
+fixture.features.push({...fixture.features[0],id:'outline',owner:'source-outline'});
+fixture.layouts = {overlay:{axis:'vertical',groups:fixture.features.map(e=>({ids:[e.id],active:e.id,weight:1}))}};
+window.snapshot={viewToken:'synthetic',quickPromptToken:'phrases',settings:{answerOutlineEnabled:true, quickPromptsEnabled:true,quickPrompts:[],configurationRevision:1},display:{promptClickMode:'fill'},outlineItems:[],bridgeStatus:'ready',prompts:[]};
+window.readCalls=[];window.batches=[];window.moves=[];window.failNext=false;window.handoffs=0;
 window.__companionDesktopRequest=async(path,input)=>{
  if(input.op==='main-placement'){
   moves.push(input.placement);
@@ -135,15 +138,34 @@ window.__companionDesktopRequest=async(path,input)=>{
   if(window.moveReply)return {error:'功能正在交接，请稍后重试'};
   return new Promise(resolve=>{window.moveReply=()=>{
    fixture.pendingPlacement=input.placement;
-   fixture.features[0].pending={owner:'target-'+moves.length,placement:input.placement,ready:true};
+   for(const entry of fixture.features)entry.pending={
+     owner:entry.id+'-'+moves.length,placement:input.placement,ready:entry.id!=='prompts'||handoffs>0
+   };
    window.moveReply=null;resolve(structuredClone(fixture));
   }});
  }
- if(input.op==='state')return structuredClone(fixture);
- if(input.op==='read')return {snapshot:{viewToken:'synthetic',quickPromptToken:'phrases',settings:{quickPromptsEnabled:true,quickPrompts:[],configurationRevision:1},display:{promptClickMode:'fill'},bridgeStatus:'ready',prompts:[]}};
+ if(input.op==='handoff'){
+   if(++handoffs===1)return {error:'请求较多，请稍后再试'};
+   const pending=fixture.features.find(entry=>entry.id===input.id).pending;
+   if(pending.owner!==input.pendingOwner)return {error:'交接已变化'};
+   pending.ready=true;
+   return {};
+ }
+ if(input.op==='state'){
+   const state=structuredClone(fixture);
+   if(input.projections){
+     batches.push(input.projections);
+     state.projection={placements:input.projections.map(({id,owner})=>{
+       const entry=state.features.find(e=>e.id===id);
+       return entry.owner===owner ? entry.placement : entry.pending?.owner===owner ? entry.pending.placement : null;
+     }),appearances:{overlay:{}},snapshot:window.disconnected?null:structuredClone(snapshot)};
+   }
+   return state;
+ }
+ if(input.op==='read'){readCalls.push(input.id);return {snapshot:structuredClone(snapshot)}}
  return {};
 };
-window.finishMove=()=>{const entry=fixture.features[0];fixture.mainPlacement=fixture.pendingPlacement;fixture.pendingPlacement=null;Object.assign(entry,{owner:entry.pending.owner,placement:entry.pending.placement,pending:null})};
+window.finishMove=()=>{fixture.mainPlacement=fixture.pendingPlacement;fixture.pendingPlacement=null;for(const entry of fixture.features)Object.assign(entry,{owner:entry.pending.owner,placement:entry.pending.placement,pending:null})};
 Object.assign(window,{move:popoutSelectedFeature,moving:featureTransitioning,placement:featurePlacement,independent:independentFeatures,stop:stopFeatureHost,runtime:runtimeState});
 onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
 `,
@@ -165,6 +187,38 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
   );
   await page.addScriptTag({ content: script });
   await page.waitForFunction(() => independent());
+  await page.waitForFunction(() => batches.some((reads) => reads.length === 2));
+  const firstReads = await page.evaluate(() => readCalls.length);
+  const count = await page.evaluate(() => batches.length);
+  await page.evaluate(() => (window.disconnected = true));
+  const offline = page.getByText('连接已断开，保留上次内容。', { exact: true });
+  await offline.first().waitFor({ state: 'attached' });
+  await page.waitForFunction((count) => batches.length >= count + 2, count);
+  assert.equal(
+    await offline.count(),
+    2,
+    'both projected views stay disconnected across identical null reads',
+  );
+  await page.evaluate(() => {
+    window.disconnected = false;
+    snapshot.settings.quickPrompts = [{ label: '后台更新', prompt: '后台更新' }];
+  });
+  await page.getByText('后台更新', { exact: true }).first().waitFor({ state: 'attached' });
+  assert.equal(await offline.count(), 0);
+  assert.equal(
+    await page.evaluate(() => readCalls.length),
+    firstReads,
+    'steady projected reads share the ownership request',
+  );
+  assert.deepEqual(
+    await page.evaluate(() =>
+      batches
+        .at(-1)
+        .map((e) => e.id)
+        .sort(),
+    ),
+    ['outline', 'prompts'],
+  );
   const feedback = page.locator('[data-feature-error]');
   await page.evaluate(async () => {
     failNext = true;
@@ -189,6 +243,7 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
     assert.equal(await page.evaluate(() => moves.length), before + 1);
     assert.equal(await page.evaluate(() => moving()), true);
     assert.equal(await page.getByText('功能正在交接，请稍后重试', { exact: true }).count(), 0);
+    if (target === 'desktop') await page.waitForFunction(() => handoffs === 2);
     await page.evaluate(() => finishMove());
     await page.waitForFunction((target) => placement() === target && !moving(), target);
   }

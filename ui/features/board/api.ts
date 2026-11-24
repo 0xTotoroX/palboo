@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
-/* [INPUT]: Authenticated local task API. [OUTPUT]: Task/group/display DTOs and a refreshable state hook.
+/* [INPUT]: Authenticated local task API. [OUTPUT]: Task/group/display DTOs and a refreshable state hook with optional surface-owned passive reads.
  * [POS]: Shared board/settings task client. [PROTOCOL]: Keep board/AGENTS.md in sync. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../shared/text.js';
 export type TaskRequest = <T = TaskState>(path: string, body?: unknown) => Promise<T>;
 const localRequest: TaskRequest = async (path, body) => {
@@ -99,7 +99,12 @@ export const emptyFields = (): Fields => ({
   completed: false,
   parentId: null,
 });
-export function useTasks(poll = false, request: TaskRequest = localRequest) {
+export function useTasks(
+  poll = false,
+  request: TaskRequest = localRequest,
+  suppliedState?: TaskState | null,
+) {
+  const managed = suppliedState !== undefined;
   const [state, setState] = useState<TaskState | null>(null);
   const [error, setError] = useState('');
   const [readError, setReadError] = useState('');
@@ -107,6 +112,13 @@ export function useTasks(poll = false, request: TaskRequest = localRequest) {
   const writing = useRef(false);
   const generation = useRef(0);
   const revisionRef = useRef<number | undefined>(undefined);
+  // 功能容器负责可见性、外观和首次 ready。命令结束仍立即回读，下一次写入使用新修订。
+  useLayoutEffect(() => {
+    if (!suppliedState) return;
+    revisionRef.current = suppliedState.store.revision;
+    setState(suppliedState);
+    setReadError(suppliedState.error || '');
+  }, [suppliedState]);
   const readState = useCallback(async () => {
     const epoch = ++generation.current;
     try {
@@ -124,6 +136,10 @@ export function useTasks(poll = false, request: TaskRequest = localRequest) {
     if (!writing.current) await readState();
   }, [readState]);
   useEffect(() => {
+    if (managed)
+      return () => {
+        generation.current++;
+      };
     void reload();
     window.addEventListener('focus', reload);
     const interval = poll
@@ -136,7 +152,7 @@ export function useTasks(poll = false, request: TaskRequest = localRequest) {
       window.removeEventListener('focus', reload);
       clearInterval(interval);
     };
-  }, [poll, reload]);
+  }, [managed, poll, reload]);
   async function command<T = TaskState>(data: Record<string, unknown>): Promise<T | null> {
     if (writing.current) return null;
     writing.current = true;

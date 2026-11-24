@@ -34,7 +34,7 @@ async function command(data){window.writes.push(structuredClone(data));if(window
  else throw Error('Unexpected task command');state.store.revision++;return snapshot();}
 const taskRequest=async(path,data)=>data?command(data):snapshot();
 function Settings(){const tasks=useTasks(true,taskRequest);return <TaskSettings tasks={tasks}/>;}createRoot(document.getElementById('settings')).render(<Settings/>);
-const request=async data=>{if(data.op==='read'){if(window.holdBoardRead)await new Promise(r=>window.releaseBoardRead=r);return snapshot();}if(data.op==='action')return command(data.data);if(data.op==='save')entry.view=structuredClone(data.view);return {};};
+window.boardReads=0;const request=async data=>{if(data.op==='read'){boardReads++;if(window.holdBoardRead)await new Promise(r=>window.releaseBoardRead=r);return snapshot();}if(data.op==='action')return command(data.data);if(data.op==='save')entry.view=structuredClone(data.view);return {};};
 document.querySelector('nav button').innerHTML=iconSvg('feature-board');let mounted;window.measure=()=>mounted.measure();window.remount=nextView=>{mounted?.dispose();if(nextView)entry.view=structuredClone(nextView);document.querySelector('.csw-feature-content').innerHTML='<div id="mount" style="height:100%"></div>';mounted=mountFeature(document.getElementById('mount'),entry,'fixture',window.placement||'sidebar',request,()=>{});document.getElementById('actions').replaceChildren(mounted.headerActions);};
 window.language=language=>{state.appearance.language=language;setLocale(language);window.dispatchEvent(new Event('focus'));};window.remount();
 `,
@@ -130,6 +130,27 @@ test('unified outline renders categories without kanban switching and settings e
   );
   assert.deepEqual(await page.evaluate(() => writes.map((w) => w.op)), ['deleteColumn']);
 });
+test('a hidden board pauses passive reads and picks up background changes when reopened', async (t) => {
+  const page = await fixture(t);
+  const main = page.locator('main.csw-workbench');
+  await main.evaluate((node) => {
+    node.hidden = true;
+    node.style.display = 'none';
+  });
+  const before = await page.evaluate(() => window.boardReads);
+  await page.waitForTimeout(2500);
+  assert.equal(await page.evaluate(() => window.boardReads), before);
+  await page.evaluate(() => {
+    state.store.tasks[0].fields.title = '后台修订';
+    state.store.revision++;
+  });
+  await main.evaluate((node) => {
+    node.hidden = false;
+    node.style.display = 'flex';
+  });
+  await page.getByRole('button', { name: '任务详情：后台修订' }).waitFor();
+});
+
 test('task creation stays locked until the saved revision has returned', async (t) => {
   const page = await fixture(t);
   await page.getByRole('button', { name: '添加待办', exact: true }).click();

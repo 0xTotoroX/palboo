@@ -1,5 +1,5 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
-// [OUTPUT]: Embedded legacy workbench adoption, persisted edge navigation, one main placement, checked layout/view handoff and owner-guarded edits and term analysis.
+// [OUTPUT]: Owner-checked batched embedded projections, persisted layout and navigation, checked window handoff, settings edits and manual term analysis.
 // [POS]: Presentation lifecycle only; business validation remains in tasks/codex/model_control.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -260,6 +260,66 @@ impl App {
         state["appearance"] = json!({"language":view.panel_preferences.language,"systemLanguage":crate::i18n::system_locale(),"theme":view.panel_theme,"fontSize":view.panel_font_base,"typography":view.panel_typography,"typographyPreferences":typography,"edgeTypographyPreferences":view.panel_preferences.typography_for("edge"),"colors":view.panel_colors,"themes":surfaces.preferences.themes});
         state
     }
+    async fn projected_panel_snapshot(&self) -> Value {
+        if let Some(c) = self.desktop_client().await {
+            let result = c
+                .evaluate("window.__companionFloatingPanel?.exportPanelState() ?? null".into())
+                .await
+                .unwrap_or(Value::Null);
+            if self
+                .desktop_client()
+                .await
+                .is_some_and(|now| std::sync::Arc::ptr_eq(&now, &c))
+            {
+                result
+            } else {
+                Value::Null
+            }
+        } else {
+            Value::Null
+        }
+    }
+
+    // 同一轮可见的大纲、下一步及常用语共用宿主导出，每项仍须匹配自己的 owner。
+    async fn embedded_projection(&self, features: &Value, reads: &[Value]) -> Result<Value> {
+        ensure!(reads.len() <= 6, "投影请求过多");
+        let mut placements = Vec::new();
+        let mut appearances = serde_json::Map::new();
+        for read in reads {
+            let id = read["id"].as_str().unwrap_or("");
+            let owner = read["owner"].as_str().unwrap_or("");
+            let entry = features
+                .as_array()
+                .and_then(|entries| entries.iter().find(|e| e["id"] == id));
+            let placement = entry
+                .and_then(|e| {
+                    if owner.is_empty() || !matches!(id, "outline" | "next" | "prompts") {
+                        return None;
+                    }
+                    if e["open"] == true && e["owner"] == owner {
+                        e["placement"].as_str()
+                    } else if e["pending"]["ready"] == true && e["pending"]["owner"] == owner {
+                        e["pending"]["placement"].as_str()
+                    } else {
+                        None
+                    }
+                })
+                .filter(|p| matches!(*p, "sidebar" | "overlay"));
+            placements.push(placement);
+            if let Some(p) = placement
+                && !appearances.contains_key(p)
+            {
+                appearances.insert(p.into(), self.surface_appearance(p).await);
+            }
+        }
+        let snapshot = if appearances.is_empty() {
+            Value::Null
+        } else {
+            self.projected_panel_snapshot().await
+        };
+        Ok(json!({"placements":placements, "appearances":appearances, "snapshot":snapshot}))
+    }
+
     pub(crate) async fn task_command(&self, command: Value) -> Result<Value> {
         let window_guard = if command["op"] == "open" {
             Some(self.feature_operation.lock().await)
@@ -332,7 +392,11 @@ impl App {
     pub async fn feature_request(&self, input: Value) -> Result<Value> {
         let op = input["op"].as_str().unwrap_or("state");
         if op == "state" {
-            return Ok(self.feature_state().await);
+            let mut state = self.feature_state().await;
+            if let Some(reads) = input["projections"].as_array() {
+                state["projection"] = self.embedded_projection(&state["features"], reads).await?;
+            }
+            return Ok(state);
         }
         if op == "bots-catalog" {
             let options = self.model.read().await.options.clone();
@@ -475,29 +539,7 @@ impl App {
                 "bots" => self.bot_view(None).await,
                 "sites" => Ok(self.web_library.view()),
                 "model" => self.model_control_state(false).await,
-                _ => {
-                    let snapshot = if let Some(c) = self.desktop_client().await {
-                        let result = c
-                            .evaluate(
-                                "window.__companionFloatingPanel?.exportPanelState() ?? null"
-                                    .into(),
-                            )
-                            .await
-                            .unwrap_or(Value::Null);
-                        if self
-                            .desktop_client()
-                            .await
-                            .is_some_and(|now| std::sync::Arc::ptr_eq(&now, &c))
-                        {
-                            result
-                        } else {
-                            Value::Null
-                        }
-                    } else {
-                        Value::Null
-                    };
-                    Ok(json!({"snapshot":snapshot}))
-                }
+                _ => Ok(json!({"snapshot":self.projected_panel_snapshot().await})),
             }?;
             result["appearance"] = self.surface_appearance(&placement).await;
             return Ok(result);
@@ -1156,6 +1198,39 @@ mod tests {
             .unwrap();
         owner
     }
+    #[tokio::test]
+    async fn embedded_projection_checks_each_owner_and_placement() {
+        let (_dir, app) = app().await;
+        let owner = open(&app, "outline").await;
+        let state = app
+            .feature_request(json!({"op":"state","projections":[
+                {"id":"outline","owner":"stale"}, {"id":"outline","owner":owner},
+                {"id":"next","owner":owner}, {"id":"board","owner":owner}
+            ]}))
+            .await
+            .unwrap();
+        let projection = &state["projection"];
+        assert_eq!(
+            projection["placements"],
+            json!([null, "sidebar", null, null])
+        );
+        assert_eq!(
+            projection["appearances"]["sidebar"],
+            app.surface_appearance("sidebar").await
+        );
+        assert!(projection["snapshot"].is_null()); // 无宿主连接
+        let entries = json!([{"id":"next","owner":"old","open":true,"placement":"desktop",
+            "pending":{"ready":true,"owner":"new","placement":"overlay"}}]);
+        let reads = [
+            json!({"id":"next","owner":"old"}),
+            json!({"id":"next","owner":"new"}),
+        ];
+        assert_eq!(
+            app.embedded_projection(&entries, &reads).await.unwrap()["placements"],
+            json!([null, "overlay"])
+        );
+    }
+
     #[tokio::test]
     async fn layout_survives_reload_rejects_stale_owner_and_resets_from_settings() {
         let (_dir, app) = app().await;

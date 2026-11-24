@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
-/* [INPUT]: Owner lease, business projection, request function and optional surface header slot.
+/* [INPUT]: Owner lease, business projection, request function, optional surface refresh clock and header slot.
  * [OUTPUT]: Business content with shared typography, guarded actions, accessible busy state, errors and draft/reading handoff; the surface owns shared motion and status.
  * [POS]: Shared by native windows and host Shadow DOM surfaces; no host parsing.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
@@ -32,6 +32,7 @@ export function FeatureView({
   onState,
   onReady,
   registerReload,
+  subscribeRefresh,
   beforeHandoff,
   onHandoffError,
   headerActions,
@@ -42,6 +43,7 @@ export function FeatureView({
   request: Request;
   onState: () => void;
   onReady?: () => Promise<void>;
+  subscribeRefresh?: (refresh: () => void) => () => void;
   registerReload?: (handler: () => Promise<boolean>) => void;
   beforeHandoff?: () => Promise<unknown>;
   onHandoffError?: (pendingOwner: string) => void;
@@ -136,17 +138,16 @@ export function FeatureView({
       refreshing = false,
       ready = false,
       fingerprint = '';
-    const refresh = async (initial = false) => {
-      if (stopped || refreshing || gate.current) return;
+    const visibleBody = () => {
       const node = body.current;
-      if (
-        !initial &&
-        ready &&
-        (document.hidden ||
-          !node?.getClientRects().length ||
-          getComputedStyle(node).visibility === 'hidden')
-      )
-        return;
+      return (
+        !document.hidden &&
+        !!node?.getClientRects().length &&
+        getComputedStyle(node).visibility !== 'hidden'
+      );
+    };
+    const refresh = async (initial = false) => {
+      if (stopped || refreshing || gate.current || (!initial && ready && !visibleBody())) return;
       refreshing = true;
       const version = operationVersion.current;
       try {
@@ -156,8 +157,10 @@ export function FeatureView({
           modelErrorTarget.current = null;
           setError('');
         }
-        setConnected(true);
-        const nextFingerprint = JSON.stringify(value);
+        const connected = !['outline', 'next', 'prompts'].includes(entry.id) || !!value.snapshot;
+        setConnected(connected);
+        // 写入后的首次回读即使与上次轮询相同，也要接续命令结果或清除读取错误。
+        const nextFingerprint = version + ':' + JSON.stringify(value);
         if (nextFingerprint === fingerprint) {
           if (!ready) {
             await onReady?.();
@@ -180,9 +183,7 @@ export function FeatureView({
           reading.current.token = token;
           if (body.current) writeWorkbenchScroll(body.current, 0);
         }
-        if (['outline', 'next', 'prompts'].includes(entry.id) && !value.snapshot)
-          setConnected(false);
-        else update(value);
+        if (connected) update(value);
         await onReady?.();
         ready = true;
       } catch {
@@ -191,23 +192,27 @@ export function FeatureView({
         refreshing = false;
       }
     };
+    let initialIntersection = visibleBody();
     void refresh(true);
     const visible = () => void refresh();
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((item) => item.isIntersecting)) visible();
+      if (!initialIntersection && entries.some((item) => item.isIntersecting)) visible();
+      initialIntersection = false;
     });
     if (body.current) observer.observe(body.current);
     document.addEventListener('visibilitychange', visible);
-    const timer = setInterval(() => {
-      if (!gate.current) void refresh();
-    }, 1500);
+    if (entry.id === 'board') window.addEventListener('focus', visible);
+    const unsubscribe = subscribeRefresh?.(visible);
+    const timer = subscribeRefresh ? undefined : setInterval(visible, 1500);
     return () => {
       stopped = true;
+      unsubscribe?.();
       clearInterval(timer);
       observer.disconnect();
       document.removeEventListener('visibilitychange', visible);
+      if (entry.id === 'board') window.removeEventListener('focus', visible);
     };
-  }, [call, entry.id, update]);
+  }, [call, entry.id, update, subscribeRefresh]);
   useEffect(() => {
     const node = body.current;
     if (!node) return;

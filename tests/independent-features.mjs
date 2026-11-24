@@ -147,10 +147,22 @@ export function independentFeatureCases({ mode, syncSettings }) {
                 }
                 result = state();
               }
+            } else if (
+              p.op === 'handoff' &&
+              (entry?.owner !== p.owner || entry?.pending?.owner !== p.pendingOwner)
+            ) {
+              result = { error: '交接已变化' };
             } else if (p.op === 'handoff') {
               entry.view = p.view;
               entry.pending.ready = true;
               result = state();
+            } else if (p.op === 'ready' && entry?.owner === p.owner && !entry.pending) {
+              result = state();
+            } else if (
+              p.op === 'ready' &&
+              (entry?.pending?.owner !== p.owner || !entry.pending.ready)
+            ) {
+              result = { error: '交接尚未就绪或已过期' };
             } else if (p.op === 'ready') {
               entry.pending.targetReady = true;
               const targets = entry.pending.grouped
