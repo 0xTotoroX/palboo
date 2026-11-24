@@ -551,7 +551,7 @@ test('official model adapter refuses external Agent without touching its menus',
   }
 });
 
-test('external CLI model picker and draft CLI switcher work through CodexHost DOM', async () => {
+test('external CLI model picker and draft CLI switcher work through CodexHost DOM', async (t) => {
   const browser = await chromium.launch({
     executablePath: process.env.PALBOO_CHROME_BIN || undefined,
     headless: true,
@@ -633,10 +633,16 @@ test('external CLI model picker and draft CLI switcher work through CodexHost DO
           id,
           label: id,
         }));
+        // CodexHost 0.23.0 scopes ACP thinking capabilities to the selected model.
+        const models = state.models.map(({ supportedThinkingOptionIds, ...model }) =>
+          state.phase !== 'locked' || model.ref.id === state.model
+            ? { ...model, supportedThinkingOptionIds }
+            : model,
+        );
         modelControl.setAttribute(
           'data-catalog-signature',
           JSON.stringify({
-            models: state.models,
+            models,
             thinkingOptions,
             showThinkingSection: thinkingOptions.some((t) => t.id !== 'off'),
             modelLabel: selected?.label || '',
@@ -662,7 +668,9 @@ test('external CLI model picker and draft CLI switcher work through CodexHost DO
           btn.onclick = () => {
             state.model = btn.getAttribute('data-model-id');
             const m = state.models.find((item) => item.ref.id === state.model);
-            if (!m?.supportedThinkingOptionIds?.includes(state.thinking)) {
+            if (state.phase === 'locked' && state.model === 'gemini-4-neon') {
+              state.thinking = 'medium';
+            } else if (!m?.supportedThinkingOptionIds?.includes(state.thinking)) {
               state.thinking = m?.supportedThinkingOptionIds?.[0] || 'off';
             }
             syncExternalDom();
@@ -831,6 +839,63 @@ test('external CLI model picker and draft CLI switcher work through CodexHost DO
       };
       document.body.append(newChatBtn);
     });
+    await t.test('locked Gemini model publishes thinking levels after selection', async () => {
+      await page.evaluate(() => {
+        window.__extState.models.push({
+          ref: { id: 'gemini-4-neon' },
+          label: 'Gemini 4 Neon',
+          supportedThinkingOptionIds: ['low', 'medium', 'high', 'xhigh'],
+        });
+        window.__syncExternalDom();
+      });
+      const applyThinking = (s, reasoning) =>
+        page.evaluate(
+          ({ snapshot, reasoning }) =>
+            window.__palbooModelControl.apply({
+              target: snapshot.target,
+              expectedRevision: snapshot.revision,
+              selection: { model: 'gemini-4-neon', reasoning, speed: 'standard' },
+            }),
+          { snapshot: s, reasoning },
+        );
+      const before = await page.evaluate(() => window.__palbooModelControl.snapshot(false));
+      assert.deepEqual(before.models.find(({ id }) => id === 'gemini-4-neon').reasoning, []);
+      const unsupported = await applyThinking(before, 'xhigh');
+      assert.equal(unsupported.status, 'failed');
+      assert.deepEqual(unsupported.snapshot.current, before.current);
+
+      const switched = await applyThinking(before, '');
+      assert.deepEqual(switched.snapshot.current, {
+        model: 'gemini-4-neon',
+        reasoning: 'medium',
+        speed: 'standard',
+      });
+      assert.equal(switched.status, 'success', switched.message);
+      assert.deepEqual(
+        switched.snapshot.models.find(({ id }) => id === 'gemini-4-neon').reasoning,
+        ['low', 'medium', 'high', 'xhigh'],
+      );
+      assert.deepEqual(
+        switched.snapshot.models.find(({ id }) => id === 'gemini-3-1-pro').reasoning,
+        [],
+      );
+      const unknown = await page.evaluate(() => {
+        window.__extState.thinking = '';
+        window.__syncExternalDom();
+        const model = document.querySelector('[data-model-id="gemini-4-neon"]');
+        model.onclick = () => {
+          window.__unexpectedModelSelection = true;
+        };
+        return window.__palbooModelControl.snapshot(false);
+      });
+      assert.equal(unknown.status, 'waiting');
+      assert.equal(unknown.current, null);
+      const explicit = await applyThinking(unknown, 'xhigh');
+      assert.equal(explicit.status, 'success', explicit.message);
+      assert.equal(explicit.snapshot.current.reasoning, 'xhigh');
+      assert.equal(await page.evaluate(() => !!window.__unexpectedModelSelection), false);
+    });
+
     const lockedSnap = await page.evaluate(() => window.__palbooModelControl.snapshot(false));
     assert.equal(lockedSnap.agent.locked, true);
     assert.equal(lockedSnap.agent.options.find((option) => option.id === 'codex').available, true);
