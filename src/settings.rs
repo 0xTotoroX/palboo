@@ -1,5 +1,5 @@
 // [INPUT]: App、有效模型配置与私有配置/密钥文件。
-// [OUTPUT]: 三种方向来源/库/位置/Jev 设置、只读内置目录及独立密钥保存、并发保存版本与有效生成版本；常用语独立开关/点击模式/仅名称显示，短名称选填，快捷指令编辑只接受列表和必填修订号；Codex模型目录复用宿主快切。
+// [OUTPUT]: 持久批量归档开关与预览撤销、三种方向来源/库/位置/Jev 设置、只读内置目录及独立密钥保存、并发保存版本与有效生成版本；常用语独立开关/点击模式/仅名称显示，短名称选填，快捷指令编辑只接受列表和必填修订号；Codex模型目录复用宿主快切。
 // [POS]: 设置事务边界；共享连接和各功能请求分域取消；无关大纲开关与常用提示词修改不取消生成；maxInputChars=0 表示完整最近一问一答，旧正数上限保留。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -26,6 +26,7 @@ pub struct Options {
     pub answer_outline_enabled: bool,
     pub prompt_enhancement_enabled: bool,
     pub token_meter_enabled: bool,
+    pub chat_archive_enabled: bool,
     pub grokbot_enabled: bool,
     pub grokbot_auto_sync: bool,
     pub generation_mode: String,
@@ -468,6 +469,7 @@ impl Default for Options {
             answer_outline_enabled: true,
             prompt_enhancement_enabled: true,
             token_meter_enabled: true,
+            chat_archive_enabled: true,
             grokbot_enabled: false,
             grokbot_auto_sync: true,
             generation_mode: "manual".into(),
@@ -505,6 +507,7 @@ pub struct Update {
     pub answer_outline_enabled: Option<bool>,
     pub prompt_enhancement_enabled: Option<bool>,
     pub token_meter_enabled: Option<bool>,
+    pub chat_archive_enabled: Option<bool>,
     pub grokbot_enabled: Option<bool>,
     pub grokbot_auto_sync: Option<bool>,
     pub generation_mode: Option<String>,
@@ -657,6 +660,9 @@ impl App {
         if let Some(value) = patch.grokbot_auto_sync {
             options.grokbot_auto_sync = value;
         }
+        if let Some(value) = patch.chat_archive_enabled {
+            options.chat_archive_enabled = value;
+        }
         if let Some(value) = patch.token_meter_enabled {
             options.token_meter_enabled = value;
         }
@@ -784,6 +790,12 @@ impl App {
             self.paths
                 .save_keys(old_key.as_deref(), old_jev_key.as_deref())?;
             return Err(error);
+        }
+        if config.stepwise.chat_archive_enabled != next.stepwise.chat_archive_enabled {
+            self.chat_archive_access
+                .lock()
+                .unwrap()
+                .set_enabled(next.stepwise.chat_archive_enabled);
         }
         let model = Model::load(&next).with_key(key).with_jev_key(jev_key);
         {

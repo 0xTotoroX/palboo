@@ -55,6 +55,7 @@ function editable(value: Settings): EditableSettings {
     enabled,
     answerOutlineEnabled,
     promptEnhancementEnabled,
+    chatArchiveEnabled = true,
     tokenMeterEnabled,
     quickPromptsEnabled,
     quickPromptClickMode,
@@ -82,6 +83,7 @@ function editable(value: Settings): EditableSettings {
     enabled,
     answerOutlineEnabled,
     promptEnhancementEnabled,
+    chatArchiveEnabled,
     tokenMeterEnabled,
     quickPromptsEnabled,
     quickPromptClickMode,
@@ -345,26 +347,24 @@ function App() {
                     onChange={(value) => editor.change('promptEnhancementEnabled', value)}
                   />
                 </div>
-                <div className="settings-row settings-feature-switch">
-                  <a
-                    className="settings-feature-link"
-                    href="#settings-chat-archive"
-                    data-settings-navigation
-                    onClick={(event) => {
-                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                      event.preventDefault();
-                      openFeature('chat-archive');
-                    }}
-                  >
-                    {pageTitles['chat-archive']}
-                    <Icon name="chevron-right" />
-                  </a>
+                <div>
+                  <FeatureSwitch
+                    name={pageTitles['chat-archive']}
+                    featurePage="chat-archive"
+                    checked={editor.form?.chatArchiveEnabled ?? true}
+                    disabled={!live || !editor.form}
+                    onChange={(value) => editor.change('chatArchiveEnabled', value)}
+                  />
                 </div>
                 <div ref={setHostEnablement} />
               </section>
               <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
                 <ChatArchiveSettings
-                  disabled={!connected || page !== 'chat-archive'}
+                  enabled={
+                    editor.saved?.chatArchiveEnabled !== false &&
+                    editor.form?.chatArchiveEnabled !== false
+                  }
+                  disabled={!connected || !editor.saved || page !== 'chat-archive'}
                   targetId={view?.connection.targetId ?? null}
                   notify={notify}
                 />

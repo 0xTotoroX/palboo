@@ -652,3 +652,185 @@ createRoot(document.querySelector('main')).render(
   });
   assert.deepEqual(narrow, { overflowX: false, footerVisible: true });
 });
+
+test('archive feature off discards lists, late previews and open confirmations across re-enablement', async (t) => {
+  const {
+    outputFiles: [script],
+  } = await build({
+    stdin: {
+      resolveDir: process.cwd(),
+      loader: 'tsx',
+      contents: `
+import React from 'react'; import {createRoot} from 'react-dom/client'; import {flushSync} from 'react-dom';
+import {ChatArchiveSettings} from './ui/settings/chat-archive-settings';
+import {FeatureDetailsContext} from './ui/settings/settings-controls';
+import {setLocale} from './ui/shared/i18n.js';
+setLocale('en');
+const root = createRoot(document.querySelector('main'));
+const props = { enabled:false, disabled:false, targetId:'fixture', notify:(text) => window.notices.push(text) };
+window.notices = []; window.destinations = [];
+window.change = (patch) => flushSync(() => {
+  Object.assign(props, patch);
+  root.render(<React.StrictMode>
+    <FeatureDetailsContext.Provider value={(page) => window.destinations.push(page)}>
+      <ChatArchiveSettings {...props}/>
+    </FeatureDetailsContext.Provider>
+  </React.StrictMode>);
+});
+window.change({});
+`,
+    },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    jsx: 'automatic',
+    define: { 'import.meta.url': '"https://archive.test/settings.js"' },
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const calls = [];
+  let gate;
+  function hold(op) {
+    const started = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    gate = { op, started, resume };
+    return { started: started.promise, release: resume.resolve };
+  }
+  const inventory = { total: 1, groups: [{ cli: 'codex', count: 1 }] };
+  let previewCount = 0;
+  await page.route('https://archive.test/**', async (route) => {
+    if (new URL(route.request().url()).pathname !== '/api/chat-archive') {
+      return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
+    }
+    const body = route.request().postDataJSON();
+    calls.push(body);
+    const result =
+      body.op === 'list'
+        ? inventory
+        : body.op === 'apply'
+          ? { archived: 1, failed: 0, skipped: 0 }
+          : {
+              ...inventory,
+              id: 'plan-' + ++previewCount,
+              cli: body.cli,
+              count: 1,
+              running: 0,
+              scheduled: 0,
+              sessions: [
+                {
+                  id: 'session',
+                  cli: 'codex',
+                  title: 'Example local chat',
+                  project: null,
+                  projectLabel: null,
+                  created: null,
+                  updated: null,
+                  active: false,
+                  scheduled: false,
+                },
+              ],
+            };
+    if (gate?.op === body.op) {
+      const { started, resume } = gate;
+      gate = null;
+      started.resolve();
+      await resume.promise;
+    }
+    await route.fulfill({ json: result });
+  });
+  await page.goto('https://archive.test/#token=fixture');
+  await page.addScriptTag({ content: script.text });
+  const change = (patch) => page.evaluate((patch) => window.change(patch), patch);
+  const status = page.getByText('Local chat archive is off.', { exact: true });
+  const preview = page.getByRole('button', { name: 'Preview archive' });
+  const dialog = page.getByRole('dialog');
+  const scope = page.getByRole('combobox', { name: 'Archive scope' });
+  const ops = () => calls.map(({ op }) => op);
+
+  await status.waitFor();
+  const link = page.getByRole('link', { name: 'Feature switches' });
+  assert.equal(await link.getAttribute('href'), '#settings-features');
+  await link.press('Enter');
+  assert.deepEqual(await page.evaluate(() => window.destinations), ['features']);
+  assert.equal(await preview.count(), 0);
+  await change({ enabled: true, disabled: true });
+  assert.equal(await status.count(), 0);
+  assert.ok(await page.getByRole('button', { name: 'Refresh' }).isDisabled());
+  assert.deepEqual(calls, []);
+
+  const firstList = hold('list');
+  await change({ disabled: false });
+  await firstList.started;
+  await change({ enabled: false });
+  await change({ enabled: true });
+  assert.deepEqual(ops(), ['list']);
+  firstList.release();
+  await scope.selectOption('all');
+  assert.deepEqual(ops(), ['list', 'list']);
+
+  const latePreview = hold('preview');
+  await preview.click();
+  await latePreview.started;
+  await change({ enabled: false });
+  await status.waitFor();
+  await change({ enabled: true });
+  latePreview.release();
+  await scope.waitFor();
+  assert.ok(await preview.isEnabled());
+  assert.equal(await dialog.count(), 0);
+  assert.deepEqual(ops(), ['list', 'list', 'preview', 'list']);
+
+  await preview.click();
+  await dialog.waitFor();
+  await dialog.getByRole('button', { name: 'Archive all' }).evaluate((n) => {
+    window.oldConfirm = n;
+  });
+  await change({ enabled: false });
+  await status.waitFor();
+  assert.equal(await page.locator('dialog').count(), 0);
+  await page.evaluate(() => window.oldConfirm.click());
+  await change({ enabled: true });
+  await scope.waitFor();
+  await page.evaluate(() => window.oldConfirm.click());
+  assert.equal(await dialog.count(), 0);
+  assert.deepEqual(ops(), ['list', 'list', 'preview', 'list', 'preview', 'list']);
+
+  // A merely hidden/disconnected page has no feature-off notice and cannot reuse its plan either.
+  await preview.click();
+  await dialog.waitFor();
+  await change({ disabled: true });
+  assert.equal(await status.count(), 0);
+  assert.equal(await dialog.count(), 0);
+  await change({ disabled: false });
+  await scope.waitFor();
+  assert.equal(await dialog.count(), 0);
+
+  await preview.click();
+  const write = hold('apply');
+  await dialog.getByRole('button', { name: 'Archive all' }).click();
+  await write.started;
+  await change({ enabled: false });
+  await change({ enabled: true });
+  assert.equal(ops().at(-1), 'apply');
+  write.release();
+  await scope.waitFor();
+  assert.deepEqual(
+    calls.filter(({ op }) => op === 'apply'),
+    [{ op: 'apply', id: 'plan-4' }],
+  );
+  assert.deepEqual(ops(), [
+    'list',
+    'list',
+    'preview',
+    'list',
+    'preview',
+    'list',
+    'preview',
+    'list',
+    'preview',
+    'apply',
+    'list',
+  ]);
+  assert.deepEqual(await page.evaluate(() => window.notices), []);
+});

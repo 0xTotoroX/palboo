@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: 版本化设置、后台请求与独立功能控制器。
- * [OUTPUT]: 设置保存、同步、低频恢复与含常用语在内的独立功能开关协调；设置打开共享请求、取消及可见结果。
+ * [OUTPUT]: 设置保存、同步、低频恢复与含常用语、归档在内的独立功能开关协调；设置打开共享请求、取消及可见结果。
  * [POS]: 设置协调层；通过通知请求渲染和运行启停。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -89,7 +89,10 @@ async function syncSettings(patch = {}) {
       mode: stepwiseGenerationMode(),
     });
   }
-  if (hasRuntimePatch) {
+  const archiveOnly =
+    typeof normalizedPatch.chatArchiveEnabled === 'boolean' &&
+    Object.keys(normalizedPatch).length === 1;
+  if (hasRuntimePatch || archiveOnly) {
     const hasInFlightSettingsRequest = Boolean(runtimeState.settingsPromise);
     runtimeState.settingsSyncEpoch += 1;
     if (!runtimeState.settingsLoaded || hasInFlightSettingsRequest) {
@@ -100,6 +103,7 @@ async function syncSettings(patch = {}) {
       runtimeState.settingsPromise = null;
       void reloadSettings();
     }
+    if (archiveOnly) return runtimeState.settings;
     if (!runtimeEnabled()) {
       pushDiagnostic('settings:disabled-sync', {});
       if (runtimeState.runtimeActive) emitSignal('runtime', false);

@@ -1,10 +1,19 @@
 /*
- * [INPUT]: 当前连接状态、认证归档接口与共享确认及反馈组件。
- * [OUTPUT]: 进入时自动读取的聊天分组、会话预览、显式确认与结果反馈。
+ * [INPUT]: 功能启停、页面/连接可用状态、设置导航与认证归档接口。
+ * [OUTPUT]: 停用提示与开关导航；启用后读取清单，手动预览并确认当前批次。
  * [POS]: 功能 → 本地聊天归档，不保存配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
-import { useEffect, useRef, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import { tr } from '../shared/i18n.js';
 import { Icon } from '../shared/icons/react';
 import { request } from './api';
@@ -14,7 +23,7 @@ import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { useConfirmation } from './settings-confirmation';
 import { ArchiveSessions, archiveCliLabel, type ArchiveSession } from './chat-archive-sessions';
-import { Field, Toggle } from './settings-controls';
+import { FeatureDetailsContext, Field, Toggle } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
 
 type ArchiveInventory = {
@@ -44,73 +53,128 @@ const initialRule = {
 };
 type RuleDraft = typeof initialRule;
 
-export function ChatArchiveSettings({
-  disabled,
-  targetId,
-  notify,
-}: {
+type ArchivePageProps = {
   disabled: boolean;
   targetId: string | null;
   notify: (text: string, failed?: boolean) => void;
+};
+
+export function ChatArchiveSettings({
+  enabled = true,
+  ...props
+}: ArchivePageProps & { enabled?: boolean }) {
+  const navigate = useContext(FeatureDetailsContext);
+  // 草稿跨切页保留。正在宿主执行的请求也跨启停排队，避免重新开启时碰到忙锁。
+  const pendingRequest = useRef<Promise<unknown> | null>(null);
+  const scope = useState<string>();
+  const rules = useState(initialRule);
+  if (!enabled) {
+    return (
+      <Card id="chat-archive">
+        <p role="status">{tr('本地聊天归档已停用。')}</p>
+        <div className="settings-actions" data-settings-navigation>
+          <Button asChild variant="outline">
+            <a
+              href="#settings-features"
+              onClick={(event) => {
+                if (!navigate || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+                  return;
+                event.preventDefault();
+                navigate('features');
+              }}
+            >
+              {tr('功能开关')}
+            </a>
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+  return (
+    <ArchiveSessionForm
+      key={JSON.stringify([props.targetId, props.disabled])}
+      {...props}
+      pendingRequest={pendingRequest}
+      scope={scope}
+      rules={rules}
+    />
+  );
+}
+
+function ArchiveSessionForm({
+  disabled,
+  targetId,
+  notify,
+  pendingRequest,
+  scope: [cli, setCli],
+  rules: [rule, setRule],
+}: ArchivePageProps & {
+  pendingRequest: RefObject<Promise<unknown> | null>;
+  scope: [string | undefined, Dispatch<SetStateAction<string | undefined>>];
+  rules: [RuleDraft, Dispatch<SetStateAction<RuleDraft>>];
 }) {
   const [listing, setListing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [loaded, setLoaded] = useState<{ targetId: string | null; inventory: ArchiveInventory }>();
-  const [cli, setCli] = useState<string>();
-  const [rule, setRule] = useState(initialRule);
-  const reading = useRef<Promise<void> | null>(null);
-  const current = useRef({ disabled, targetId, notify });
-  current.current = { disabled, targetId, notify };
+  const [inventory, setInventory] = useState<ArchiveInventory>();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const loading = listing || previewing;
   const { confirm, confirmation } = useConfirmation(targetId ?? undefined, disabled || listing);
-  const inventory = loaded?.targetId === targetId ? loaded.inventory : undefined;
   const project = inventory?.projects?.find(({ id }) => id === rule.project);
   const projectMissing = Boolean(rule.project && !project);
   const changeRule = (patch: Partial<RuleDraft>) =>
     setRule((current) => ({ ...current, ...patch }));
+  const latestNotify = useRef(notify);
+  latestNotify.current = notify;
 
   useEffect(() => {
     if (disabled) return;
     let active = true;
     setListing(true);
     // Let an earlier request settle so a quick return does not hit the host's busy lock.
-    const task = Promise.resolve(reading.current).then(async () => {
-      if (!active) return;
-      try {
-        const inventory = await request<ArchiveInventory>('chat-archive', { op: 'list' });
-        if (!active) return;
-        setLoaded({ targetId, inventory });
-        setCli((value) =>
-          value && !inventory.groups.some((group) => group.cli === value) ? undefined : value,
-        );
-      } catch (error) {
-        if (active) current.current.notify((error as Error).message, true);
-      }
-    });
-    reading.current = task;
+    const task = Promise.resolve(pendingRequest.current)
+      .catch(() => {})
+      .then(async () => {
+        if (!active || !mounted.current) return;
+        try {
+          const inventory = await request<ArchiveInventory>('chat-archive', { op: 'list' });
+          if (!active || !mounted.current) return;
+          setInventory(inventory);
+          setCli((value) =>
+            value && !inventory.groups.some((group) => group.cli === value) ? undefined : value,
+          );
+        } catch (error) {
+          if (active && mounted.current) latestNotify.current((error as Error).message, true);
+        }
+      });
+    pendingRequest.current = task;
     void task.finally(() => {
-      if (reading.current === task) reading.current = null;
-      if (active) setListing(false);
+      if (pendingRequest.current === task) pendingRequest.current = null;
+      if (active && mounted.current) setListing(false);
     });
     return () => {
       active = false;
     };
-  }, [disabled, targetId, refresh]);
+  }, [disabled, refresh, pendingRequest, setCli]);
 
   function read(action: () => Promise<void>) {
-    if (disabled || reading.current) return;
+    if (!mounted.current || disabled || pendingRequest.current) return;
     setPreviewing(true);
     const task = action()
       .catch((error: Error) => {
-        if (!current.current.disabled && current.current.targetId === targetId)
-          current.current.notify(error.message, true);
+        if (mounted.current) latestNotify.current(error.message, true);
       })
       .finally(() => {
-        if (reading.current === task) reading.current = null;
-        setPreviewing(false);
+        if (pendingRequest.current === task) pendingRequest.current = null;
+        if (mounted.current) setPreviewing(false);
       });
-    reading.current = task;
+    pendingRequest.current = task;
     return task;
   }
 
@@ -137,7 +201,7 @@ export function ChatArchiveSettings({
         includeSessions: true,
         ...(appliedRules.length ? { filters } : {}),
       });
-      if (current.current.disabled || current.current.targetId !== targetId) return;
+      if (!mounted.current) return;
       if (
         plan.cli !== (cli || null) ||
         appliedRules.some(([key, value]) => plan.filters?.[key] !== value)
@@ -147,7 +211,7 @@ export function ChatArchiveSettings({
       if (!Array.isArray(sessions) || sessions.length !== plan.count) {
         throw Error(tr('当前 Palboo 连接未返回完整的归档会话列表，请重新预览。'));
       }
-      setLoaded({ targetId, inventory: plan });
+      setInventory(plan);
       if (!plan.count) {
         notify(tr('没有符合条件的本地聊天。'));
         return;
@@ -227,8 +291,17 @@ export function ChatArchiveSettings({
         footerNote: tr('可在 ChatGPT 的「设置 → 已归档的聊天」中恢复。'),
         confirmLabel: tr(plan.cli || appliedRules.length ? '确认归档' : '全部归档'),
         action: async () => {
-          const result = await request<ArchiveResult>('chat-archive', { op: 'apply', id: plan.id });
-          setLoaded(undefined);
+          if (!mounted.current || disabled || pendingRequest.current) return;
+          const write = request<ArchiveResult>('chat-archive', { op: 'apply', id: plan.id });
+          pendingRequest.current = write;
+          let result: ArchiveResult;
+          try {
+            result = await write;
+          } finally {
+            if (pendingRequest.current === write) pendingRequest.current = null;
+          }
+          if (!mounted.current) return;
+          setInventory(undefined);
           setRefresh((value) => value + 1);
           const incomplete = result.failed > 0 || result.skipped > 0;
           notify(

@@ -15,7 +15,7 @@ import { installTerminology } from '../../terminology/host.js';
 /*
  * [INPUT]: 宿主上下文及统一最新轮次身份、独立功能、设置协调、外壳与通知。
  * [OUTPUT]: 只读 panelAppearance 接口；生成期间维护历史大纲入口，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
- * [POS]: 模块组合入口；含独立侧边聊天入口，统一回收观察器、定时器、订阅与旧浮窗字体资源。
+ * [POS]: 模块组合入口；含独立侧边聊天入口，随宿主设置启停归档，统一回收观察器、定时器、订阅与旧浮窗字体资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import {
@@ -710,7 +710,15 @@ function install() {
     liquidVariant: readLiquidVariant(),
     diagnostics: readDiagnostics(),
   });
+  const archive = IS_POPOUT
+    ? null
+    : createLocalChatArchive({ isCurrent: isCurrentInstance, enabled: false });
   const stopSignals = [
+    onSignal('tools', () =>
+      archive?.setEnabled(
+        runtimeState.settingsLoaded && runtimeState.settings?.chatArchiveEnabled !== false,
+      ),
+    ),
     onSignal('tools', syncTools),
     onSignal('render', (options) =>
       measureWork('render', () => {
@@ -841,9 +849,15 @@ function install() {
     loadSettings,
     openSettings,
     openWebsite,
-    archiveLocalChats: IS_POPOUT
-      ? undefined
-      : createLocalChatArchive({ isCurrent: isCurrentInstance }),
+    archiveLocalChats: archive
+      ? async (...args) => {
+          if (!runtimeState.settingsLoaded && runtimeState.settings?.chatArchiveEnabled !== false) {
+            await ensureSettings();
+            if (!runtimeState.settingsLoaded) throw Error('无法确认本地聊天归档设置，请重试。');
+          }
+          return archive(...args);
+        }
+      : undefined,
     syncSettings,
     setOpen,
     setWorkbench,

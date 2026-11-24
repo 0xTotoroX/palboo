@@ -1,5 +1,5 @@
 // [INPUT]: CDP Client、Config、Model、主界面启动偏好与胶囊状态摘要。
-// [OUTPUT]: 独立 Chat 大纲连接/清理及只读来源偏好；App、View、连接与无正文胶囊状态、共享字体与设置界面外观快照；临时响应超时保留会话，确认页面消失后按原选择策略重连；退出信号取消模型请求，开发模式锁定启动窗口；暂停清理或配置保存失败时恢复完整注入，恢复失败则重建连接。
+// [OUTPUT]: 当前后台待确认的归档预览、独立 Chat 大纲连接/清理及只读来源偏好；App、View、连接与无正文胶囊状态、共享字体与设置界面外观快照；临时响应超时保留会话，确认页面消失后按原选择策略重连；退出信号取消模型请求，开发模式锁定启动窗口；暂停清理或配置保存失败时恢复完整注入，恢复失败则重建连接。
 // [POS]: 持有独立 tasks 服务； 后台业务状态层，为 server、requests 与 panel 提供一致状态；独立维护模型控制条服务及窗口监督。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -71,6 +71,7 @@ pub struct App {
     pub(crate) performance: Mutex<crate::performance::Monitor>,
     pub(crate) surfaces: Mutex<crate::surfaces::Surfaces>,
     pub(crate) chat_outline: Mutex<crate::chat_outline::Connections>,
+    pub(crate) chat_archive_access: std::sync::Mutex<crate::chat_archive::Access>,
     pub(crate) features: Mutex<crate::features::Features>,
     pub(crate) feature_operation: Mutex<()>,
     pub(crate) codex_host_operation: Mutex<()>,
@@ -170,6 +171,9 @@ impl App {
             performance: Mutex::new(crate::performance::Monitor::default()),
             surfaces: Mutex::new(crate::surfaces::Surfaces::load(&paths)),
             features: Mutex::new(features),
+            chat_archive_access: std::sync::Mutex::new(crate::chat_archive::Access::new(
+                config.stepwise.chat_archive_enabled,
+            )),
             feature_operation: Mutex::new(()),
             codex_host_operation: Mutex::new(()),
             terminology_operation: Mutex::new(()),
@@ -668,6 +672,10 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_millis() as u64
 }
+
+#[cfg(test)]
+#[path = "chat_archive_tests.rs"]
+mod chat_archive_tests;
 
 #[cfg(test)]
 mod connection_tests {

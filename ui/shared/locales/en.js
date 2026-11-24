@@ -552,6 +552,7 @@ export default {
   桌面连接: 'Desktop connection',
   本地聊天: 'Local chats',
   本地聊天归档: 'Local chat archive',
+  '本地聊天归档已停用。': 'Local chat archive is off.',
   待归档会话: 'Sessions to archive',
   未命名聊天: 'Untitled chat',
   来源: 'Source',
@@ -638,6 +639,9 @@ export default {
     'Could not verify which CLI owns the CodexHost chats. Try again.',
   '无效的 CLI 归档范围': 'The CLI archive scope is invalid.',
   '正在处理本地聊天归档，请稍候。': 'A local chat archive operation is already in progress.',
+  '批量归档已关闭。': 'Local chat archiving is off.',
+  '归档设置已变化，请重新预览。': 'The archive setting changed. Preview the archive again.',
+  缺少有效的归档预览标识: 'A valid archive preview ID is required.',
   '归档预览已失效，请重新预览。': 'The archive preview expired. Preview the archive again.',
   '未能取得本地聊天归档结果，请在已归档的聊天中核查。':
     'Could not get the archive result. Check Archived chats.',

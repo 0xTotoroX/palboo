@@ -137,6 +137,7 @@ export interface EditableSettings {
   enabled: boolean;
   answerOutlineEnabled: boolean;
   promptEnhancementEnabled: boolean;
+  chatArchiveEnabled: boolean;
   tokenMeterEnabled: boolean;
   grokbotEnabled: boolean;
   grokbotAutoSync: boolean;

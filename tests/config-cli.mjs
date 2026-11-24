@@ -54,6 +54,8 @@ try {
   const schema = await cli('schema');
   assert.equal(schema.length, 10);
   const schemaFor = (scope) => schema.find((item) => item.scope === scope);
+  assert.ok(schemaFor('settings').fields.includes('chatArchiveEnabled'));
+  assert.ok(schemaFor('settings').examples.some((patch) => patch.chatArchiveEnabled === false));
   assert.ok(schemaFor('appearance').nestedFields.ui.includes('promptClickMode'));
   assert.ok(schemaFor('model-control').nestedFields.patch.includes('showUsage'));
   assert.ok(schemaFor('model-control').nestedFields.patch.includes('agentOrganizations'));
@@ -134,6 +136,26 @@ try {
     () => cli('archive-local-chats', '--confirm', 'fedcba98-7654-4321-8123-0123456789ab'),
     /尚未连接 Codex/,
   );
+  const archiveSettings = await cli('get', 'settings');
+  assert.equal(archiveSettings.chatArchiveEnabled, true);
+  await set('settings', { chatArchiveEnabled: false }, '--dry-run');
+  assert.equal((await cli('get', 'settings')).chatArchiveEnabled, true);
+  const archiveOff = await set('settings', {
+    chatArchiveEnabled: false,
+    expectedRevision: archiveSettings.configurationRevision,
+  });
+  assert.equal(archiveOff.current.chatArchiveEnabled, false);
+  assert.equal(archiveOff.current.generationRevision, archiveSettings.generationRevision);
+  for (const args of [[], ['--list'], ['--confirm', 'fedcba98-7654-4321-8123-0123456789ab']]) {
+    await assert.rejects(() => cli('archive-local-chats', ...args), /批量归档已关闭/);
+  }
+  const denied = await api('chat-archive', { op: 'preview' });
+  assert.equal(denied.status, 400);
+  assert.deepEqual(await denied.json(), {
+    ok: false,
+    code: 'request_failed',
+    message: '批量归档已关闭。',
+  });
   const libraryBefore = await cli('get', 'web-library');
   assert.equal(libraryBefore.vault, null);
   assert.ok(Array.isArray((await cli('catalog', 'vaults')).vaults));
@@ -679,6 +701,13 @@ try {
   await stop();
   await start();
   assert.equal((await cli('get', 'appearance')).settingsTheme, 'dark');
+  assert.equal((await cli('get', 'settings')).chatArchiveEnabled, false);
+  await assert.rejects(() => cli('archive-local-chats', '--list'), /批量归档已关闭/);
+  assert.equal(
+    (await set('settings', { chatArchiveEnabled: true })).current.chatArchiveEnabled,
+    true,
+  );
+  await assert.rejects(() => cli('archive-local-chats', '--list'), /尚未连接 Codex/);
   assert.equal((await cli('get', 'settings')).storedApiKey, true);
   assert.equal((await cli('get', 'tasks')).store.tasks[0].fields.priority, 5);
   assert.equal((await cli('get', 'appearance')).language, 'en');
