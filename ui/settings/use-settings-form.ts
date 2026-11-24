@@ -17,6 +17,7 @@ type ControlPatch = {
   quickPromptLabelOnly?: boolean;
   answerOutlineEnabled?: boolean;
   promptEnhancementEnabled?: boolean;
+  chatArchiveEnabled?: boolean;
   tokenMeterEnabled?: boolean;
   grokbotEnabled?: boolean;
   grokbotAutoSync?: boolean;
@@ -198,6 +199,7 @@ export function useSettingsForm(
               'quickPromptLabelOnly',
               'answerOutlineEnabled',
               'promptEnhancementEnabled',
+              'chatArchiveEnabled',
               'tokenMeterEnabled',
               'grokbotEnabled',
               'grokbotAutoSync',
@@ -287,6 +289,7 @@ export function useSettingsForm(
       key === 'quickPromptLabelOnly' ||
       key === 'answerOutlineEnabled' ||
       key === 'promptEnhancementEnabled' ||
+      key === 'chatArchiveEnabled' ||
       key === 'tokenMeterEnabled' ||
       key === 'grokbotEnabled' ||
       key === 'grokbotAutoSync'

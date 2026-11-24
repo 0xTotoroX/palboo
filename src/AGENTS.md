@@ -6,7 +6,8 @@
 0.18/0.19/0.20 兼容接入准备失败时，`native_cli` 转交官方 CLI，协调会话保存真实 native 状态；`direct::native_fallback` 只向同一数据目录返回仍存活且身份/端点匹配的原生桌面。`lifecycle::launch` 复用该桌面，CodexHost 状态页显示原错误，不重复重启或伪报兼容运行；不改写启用意愿和官方配置。
 
 - [backup/AGENTS.md](backup/AGENTS.md)：本地配置归档、选择性恢复、本机来源复制与撤销；认证 `/api/backup` 和 `backup` CLI 共享预览/提交边界。server 保留监听地址与凭据，停止旧活动后执行恢复并重建 App；不重启宿主。
-- [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。只对当前桌面投递 CLI 数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。
+- [chat_archive_tests.rs](chat_archive_tests.rs)：合成桌面忽略开关同步，验证归档事务、快速关开后的旧确认、查询不替换预览及显式单次执行。
+- [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。`chatArchiveEnabled` 默认开启，关闭时立即递增归档代数并撤销后台签收的单次预览 ID。旧代数的查询和预览回执丢弃，已投递的确认保留宿主实际结果。再次开启须重新预览。只对当前桌面投递 CLI 数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。
 
 - [chat_git.rs](chat_git.rs)、[chat_git_host.js](chat_git_host.js)：认证 `POST /api/git/history` 与宿主 binding `/git/history` 共用当前本机聊天核验。只接收 `threadId`、`hostId`、`limit`（默认 50，上限 500）。在关联的 CDP 实例回读宿主身份，经本机 `thread/read` 精确匹配聊天 ID 取得绝对 cwd，Git 返回前再核对聊天和面板。身份不符返回 `noChat`，读取失败返回 `unavailable`。递增 limit 可继续读取，到上限仍有提交时返回 `hasMore: true` 和 `limitReached: true`。
 - [git_history.rs](git_history.rs)：从已验证的聊天目录只读采集 Git 仓库、工作树、分支与提交图；分页边界由多读一条提交确定；各工作树按唯一 HEAD 计算相对当前聊天领先和落后的提交数。

@@ -119,6 +119,7 @@ export function sampleProjection(explore = false): PanelSnapshot {
       enabled: true,
       answerOutlineEnabled: true,
       promptEnhancementEnabled: true,
+      chatArchiveEnabled: true,
       tokenMeterEnabled: true,
       quickPromptsEnabled: true,
       quickPromptClickMode: null,

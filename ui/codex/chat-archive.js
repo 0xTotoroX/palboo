@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 本机宿主的聊天分页、CodexHost 持久 CLI 归属、运行状态与原生归档接口。
+ * [INPUT]: 本机宿主的聊天分页、CodexHost 持久 CLI 归属、归档开关、运行状态与原生归档接口。
  * [OUTPUT]: 各 CLI 数量、短时归档预览、按需返回的会话资料及实际结果统计。
  * [POS]: 当前桌面连接内的批量归档，不读聊天正文或直接操作宿主存储。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -415,21 +415,29 @@ async function stillEligible(host, current, candidate, filters) {
   return selected.length === 1 && selected[0].updated === candidate.updated;
 }
 
-export function createLocalChatArchive({ isCurrent, resolve = connect }) {
+export function createLocalChatArchive({ isCurrent, resolve = connect, enabled = true }) {
   let pending = null;
   let busy = false;
-  return async (operation, id, cli = null, input, includeSessions = false) => {
+  let generation = 0;
+  async function run(operation, id, cli = null, input, includeSessions = false) {
+    if (!enabled) throw Error('批量归档已关闭。');
     if (!['list', 'preview', 'apply'].includes(operation)) throw unsupported();
     if (busy) throw Error('正在处理本地聊天归档，请稍候。');
     busy = true;
+    const started = generation;
+    const permitted = () => started === generation;
     try {
       if (!isCurrent()) throw changed();
       const previous = pending;
-      if (operation === 'apply' && (previous?.id !== id || Date.now() > previous.expires))
+      if (
+        operation === 'apply' &&
+        (!previous || previous.id !== id || Date.now() > previous.expires)
+      )
         throw Error('归档预览已失效，请重新预览。');
       if (operation !== 'list') pending = null;
       const host = await resolve();
-      const current = () => isCurrent() && host.sameAccount();
+      const current = () => permitted() && isCurrent() && host.sameAccount();
+      if (!current()) throw changed();
       if (operation === 'apply') {
         if (previous.identity.some((value, index) => value !== host.identity[index]))
           throw changed();
@@ -454,6 +462,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect }) {
       }));
       if (operation === 'list') return inventory(chats, metadata);
       const { threads, retained } = await snapshot(host, current, chats, cli, filters);
+      if (!current()) throw changed();
       if (operation === 'preview') {
         const id = crypto.randomUUID();
         const expires = Date.now() + planLifetime;
@@ -490,6 +499,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect }) {
       const successful = [];
       const size = filters.protect ? 1 : batchSize;
       const deadline = Date.now() + 120_000;
+      const send = async (id) => host.archive(id);
       for (let offset = 0; offset < threads.length; offset += size) {
         if (!current() || Date.now() > deadline) break;
         const batch = threads.slice(offset, offset + size);
@@ -498,7 +508,13 @@ export function createLocalChatArchive({ isCurrent, resolve = connect }) {
           !(await stillEligible(host, current, batch[0], filters).catch(() => false))
         )
           break;
-        const results = await Promise.allSettled(batch.map(async ({ id }) => host.archive(id)));
+        const sends = [];
+        for (const { id } of batch) {
+          if (!permitted()) break;
+          sends.push(send(id));
+        }
+        if (!sends.length) break;
+        const results = await Promise.allSettled(sends);
         archived += results.filter(({ status }) => status === 'fulfilled').length;
         failed += results.filter(({ status }) => status === 'rejected').length;
         if (filters.protect) {
@@ -508,6 +524,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect }) {
       }
       const result = { archived, failed, skipped: threads.length - archived - failed };
       if (!filters.protect) return result;
+      if (!current()) return { ...result, verified: false };
       const verification = await verifyProtectedArchive(
         host,
         current,
@@ -519,5 +536,13 @@ export function createLocalChatArchive({ isCurrent, resolve = connect }) {
     } finally {
       busy = false;
     }
+  }
+  run.setEnabled = (next) => {
+    if (enabled && !next) {
+      generation += 1;
+      pending = null;
+    }
+    enabled = next;
   };
+  return run;
 }

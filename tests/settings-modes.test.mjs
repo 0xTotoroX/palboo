@@ -824,7 +824,7 @@ test(
       await category('features');
       assert.equal(await page.locator('.settings-mode').count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
-      assert.equal(await page.getByRole('switch').count(), 10);
+      assert.equal(await page.getByRole('switch').count(), 11);
       const featureLinks = page.locator('.settings-feature-list .settings-feature-link');
       assert.deepEqual(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
@@ -852,10 +852,46 @@ test(
       await page.getByRole('heading', { level: 1, name: '大纲', exact: true }).waitFor();
       assert.equal(writes.length, 0, 'feature list links open details without toggling features');
       await category('features');
+      const archiveEntry = featureLinks.filter({ hasText: '本地聊天归档' });
+      const archiveSwitch = page.getByRole('switch', { name: '启用本地聊天归档', exact: true });
+      assert.equal(await archiveSwitch.isChecked(), true);
+      const switchRight = (control) =>
+        control.evaluate((node) => node.getBoundingClientRect().right);
+      assert.ok(
+        Math.abs(
+          (await switchRight(archiveSwitch)) -
+            (await switchRight(page.getByRole('switch', { name: '启用提示词优化', exact: true }))),
+        ) <= 1,
+      );
+      const toggleArchive = async (enabled) => {
+        const saved = page.waitForResponse(
+          (response) =>
+            response.url().endsWith('/api/settings') &&
+            response.request().method() === 'POST' &&
+            response.request().postDataJSON()?.chatArchiveEnabled === enabled,
+        );
+        await archiveSwitch.click();
+        await (await saved).finished();
+        assert.deepEqual(Object.keys(writes.at(-1).body).sort(), [
+          'chatArchiveEnabled',
+          'expectedRevision',
+        ]);
+        assert.equal(settings.chatArchiveEnabled, enabled);
+      };
+      await toggleArchive(false);
+      await archiveEntry.click();
+      await page.getByRole('heading', { level: 1, name: '本地聊天归档', exact: true }).waitFor();
+      assert.equal(await page.getByRole('combobox', { name: '归档范围', exact: true }).count(), 0);
+      assert.deepEqual(archiveReads, ['list']);
+      await category('features');
+      await toggleArchive(true);
+      assert.deepEqual(archiveReads, ['list'], 'enabling alone does not access any chats');
+      writes.length = 0;
       const archiveReloaded = page.waitForResponse(
         (response) => response.url().endsWith('/api/chat-archive') && response.ok(),
       );
-      await featureLinks.getByText('本地聊天归档', { exact: true }).click();
+      await archiveEntry.focus();
+      await archiveEntry.press('Enter');
       await page.getByRole('heading', { level: 1, name: '本地聊天归档', exact: true }).waitFor();
       await page.getByRole('combobox', { name: '归档范围', exact: true }).waitFor();
       await archiveReloaded;
@@ -1022,7 +1058,7 @@ test(
           assert.equal(await page.locator('.preview-scene[data-active="true"]').count(), 1);
         if (id === 'features') {
           assert.equal(await page.locator('.settings-preview').count(), 0);
-          assert.equal(await page.getByRole('switch').count(), 10);
+          assert.equal(await page.getByRole('switch').count(), 11);
           assert.equal(
             await page.getByRole('button', { name: '模型分组', exact: true }).isVisible(),
             false,
@@ -1836,7 +1872,7 @@ test(
                 0,
                 'common switches have no preview',
               );
-              assert.equal(await page.getByRole('switch').count(), 10);
+              assert.equal(await page.getByRole('switch').count(), 11);
               const top = await page.locator('.settings-body').evaluate((node) => ({
                 body: node.getBoundingClientRect().top,
                 controls: node.querySelector('.settings-form-column').getBoundingClientRect().top,

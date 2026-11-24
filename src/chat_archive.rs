@@ -1,4 +1,4 @@
-// [INPUT]: 本机认证设置或 CLI 的计数、范围预览、确认请求及当前桌面连接。
+// [INPUT]: 已保存的批量归档开关、后台签收的预览 ID、本机认证设置或 CLI 的计数、范围预览、确认请求及当前桌面连接。
 // [OUTPUT]: 当前宿主负责的 CLI 分组数量、短时预览、可选会话资料和批量结果。
 // [POS]: 仅允许固定归档操作，不接收脚本、聊天 ID 列表或宿主路径。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -11,6 +11,31 @@ use std::{sync::Arc, time::Duration};
 
 pub(crate) const PATH: &str = "chat-archive";
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(180);
+
+// 只在短临界区记录许可；宿主负责执行中的忙状态及分批停用。
+pub(crate) struct Access {
+    enabled: bool,
+    generation: u64,
+    preview: Option<String>,
+}
+
+impl Access {
+    pub(crate) fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            generation: 0,
+            preview: None,
+        }
+    }
+
+    pub(crate) fn set_enabled(&mut self, enabled: bool) {
+        if self.enabled && !enabled {
+            self.generation += 1;
+            self.preview = None;
+        }
+        self.enabled = enabled;
+    }
+}
 
 #[derive(Args, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -86,7 +111,7 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
         }
         Some("apply") => {
             let id = input["id"].as_str().context("缺少有效的归档预览标识")?;
-            ensure!(uuid::Uuid::parse_str(id).is_ok(), "缺少有效的归档预览标识");
+            uuid::Uuid::parse_str(id).context("缺少有效的归档预览标识")?;
             ("apply", Some(id), None)
         }
         _ => bail!("未知的本地聊天归档操作"),
@@ -104,7 +129,20 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
         Some(Value::Bool(value)) if operation == "preview" => *value,
         _ => bail!("会话列表只能随归档预览读取"),
     };
-    let client = app.desktop_client().await.context("尚未连接 Codex")?;
+    let client = app.desktop_client().await;
+    let (client, generation) = {
+        let mut access = app.chat_archive_access.lock().unwrap();
+        ensure!(access.enabled, "批量归档已关闭。");
+        let client = client.context("尚未连接 Codex")?;
+        if operation == "apply" {
+            ensure!(
+                access.preview.as_deref() == id,
+                "归档预览已失效，请重新预览。"
+            );
+            access.preview = None;
+        }
+        (client, access.generation)
+    };
     let expression = format!(
         r#"(async () => {{
           const run = window.__companionFloatingPanel?.archiveLocalChats;
@@ -142,5 +180,17 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
         result.is_object(),
         "未能取得本地聊天归档结果，请在已归档的聊天中核查。"
     );
+    if operation != "apply" {
+        let mut access = app.chat_archive_access.lock().unwrap();
+        ensure!(
+            access.generation == generation,
+            "归档设置已变化，请重新预览。"
+        );
+        if operation == "preview" {
+            let id = result["id"].as_str().context("缺少有效的归档预览标识")?;
+            uuid::Uuid::parse_str(id).context("缺少有效的归档预览标识")?;
+            access.preview = Some(id.to_owned());
+        }
+    }
     Ok(result)
 }
