@@ -1,5 +1,5 @@
-/* [INPUT]: 承载元素或 ShadowRoot、当前 Git 快照、语言及刷新/分页回调。
- * [OUTPUT]: mountGitHistory；实例以 update 更新完整快照，以 destroy 卸载。
+/* [INPUT]: 承载元素或 ShadowRoot、当前 Git 快照、语言、导航和按需读取回调。
+ * [OUTPUT]: mountGitHistory；实例支持刷新、逐级返回、更新快照和卸载。
  * [POS]: 工作台可复用的纯 DOM 入口；交互、滚动与焦点只属于本次挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md */
 import { layoutGitHistory } from './graph.js';
@@ -8,9 +8,11 @@ import {
   action,
   commitDetails,
   commitRow,
+  comparisonContent,
   contextInfo,
   contextRow,
   element,
+  fileChanges,
   gutter,
   refsByCommit,
   translate,
@@ -27,7 +29,7 @@ const emptyText = {
 
 /**
  * 支持 (container, options) 先挂载加载态，或 (container, snapshot, options) 直接显示。
- * update(snapshot, options?) 接收累计快照。locale/onRefresh/onLoadMore 可原位替换。
+ * update(snapshot, options?) 接收累计快照，可同时更新语言和回调。
  */
 export function mountGitHistory(container, snapshot = null, options = {}) {
   if (snapshot && !('status' in snapshot)) {
@@ -49,6 +51,8 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   const list = element(doc, 'ol');
   const footer = element(doc, 'div');
   const detail = element(doc, 'div', 'scroll detail');
+  detail.tabIndex = -1;
+  detail.setAttribute('role', 'region');
   const empty = element(doc, 'p', 'empty');
   empty.setAttribute('role', 'status');
   listPane.append(list, footer);
@@ -57,18 +61,28 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   container.append(host);
 
   let locale, t, info, refs, selected, savedAnchor, moreButton, refreshButton, request;
+  let compared, pageRead, pageData, pageName;
   let commits = new Map();
   let buttons = new Map();
   let alive = true;
 
-  function readAnchor() {
+  function readAnchor(selectedId) {
     const top = listPane.scrollTop;
     const left = listPane.scrollLeft;
     const viewportTop = listPane.getBoundingClientRect().top;
+    const selectedRow = buttons.get(selectedId);
+    if (selectedRow) {
+      return {
+        top,
+        left,
+        id: selectedId,
+        offset: selectedRow.getBoundingClientRect().top - viewportTop,
+      };
+    }
     if (top > 0) {
       for (const [id, button] of buttons) {
         const rect = button.getBoundingClientRect();
-        if (rect.bottom > viewportTop) return { top, left, id, offset: rect.top - viewportTop };
+        if (rect.bottom > viewportTop + 1) return { top, left, id, offset: rect.top - viewportTop };
       }
     }
     return { top, left };
@@ -91,7 +105,9 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     directory.hidden = !open;
     if (open) {
       directory.setAttribute('aria-label', t('工作树目录'));
-      directory.replaceChildren(worktreeDirectory(doc, snapshot.worktrees, info.head, commits, t));
+      directory.replaceChildren(
+        worktreeDirectory(doc, snapshot.worktrees, info.head, commits, t, !!options.onCompare),
+      );
     } else {
       directory.replaceChildren();
     }
@@ -100,8 +116,8 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   function locateHead(head) {
     const button = buttons.get(head);
     if (!button) return;
+    if (selected || compared) backToList();
     toggleDirectory(false);
-    if (selected) backToList();
     const top = button.getBoundingClientRect().top - listPane.getBoundingClientRect().top;
     if (top < 0 || top + button.offsetHeight > listPane.clientHeight) {
       listPane.scrollTop += top - Math.max(0, (listPane.clientHeight - button.offsetHeight) / 2);
@@ -109,25 +125,128 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     button.focus({ preventScroll: true });
   }
 
-  function showDetail(id, focus) {
-    selected = id;
+  function clearPageRead() {
+    pageRead?.controller.abort();
+    pageRead = null;
+  }
+
+  function setPage(name) {
+    const embedded = !!options.onPageChange;
+    header.hidden = embedded && name !== 'list';
+    if (name !== pageName) {
+      pageName = name;
+      options.onPageChange?.(name);
+    }
+  }
+
+  function comparedTree() {
+    return snapshot?.worktrees?.find((tree) => tree.path === compared);
+  }
+
+  function renderPageData() {
+    if (!pageData) return;
+    const result = pageRead?.value ?? null;
+    const content = selected
+      ? fileChanges(doc, result, t)
+      : comparisonContent(doc, info, comparedTree(), result, t);
+    pageData.replaceChildren(content);
+  }
+
+  async function readPage(force = false) {
+    if (!pageData) return;
+    const key = selected ? [selected] : [info.head, comparedTree().head];
+    const existing = pageRead;
+    if (
+      !force &&
+      existing &&
+      existing.key.length === key.length &&
+      key.every((id, i) => id === existing.key[i])
+    ) {
+      renderPageData();
+      return;
+    }
+    clearPageRead();
+    const job = { key, controller: new AbortController(), value: null };
+    pageRead = job;
+    renderPageData();
+    try {
+      job.value = selected
+        ? await options.onFiles(selected, job.controller.signal)
+        : await options.onCompare(key[0], key[1], job.controller.signal);
+    } catch {
+      job.value = { status: 'unavailable' };
+    }
+    if (alive && pageRead === job) {
+      job.value ||= { status: 'unavailable' };
+      renderPageData();
+    }
+  }
+
+  function showPage(focus) {
+    const embedded = !!options.onPageChange;
     listPane.hidden = true;
-    detail.replaceChildren(commitDetails(doc, commits.get(id), refs.get(id) || [], locale, t));
     detail.hidden = false;
+    detail.setAttribute('aria-label', t(selected ? '提交详情' : '工作树对比'));
+    pageData = null;
+    if (selected) {
+      detail.replaceChildren(
+        commitDetails(doc, commits.get(selected), refs.get(selected) || [], locale, t, {
+          embeddedBack: embedded,
+        }),
+      );
+      if (options.onFiles) {
+        pageData = element(doc, 'div', 'page-data');
+        detail.querySelector('dl').before(pageData);
+      }
+    } else {
+      detail.replaceChildren();
+      if (!embedded) {
+        detail.append(
+          action(doc, 'back', 'back', t('提交列表'), 'back'),
+          element(doc, 'h3', '', t('工作树比较')),
+        );
+      }
+      pageData = element(doc, 'div', 'page-data');
+      detail.append(pageData);
+    }
+    setPage(selected ? 'detail' : 'compare');
+    void readPage();
     if (focus) {
       detail.scrollTop = 0;
-      detail.firstElementChild.focus();
+      (embedded ? detail : detail.firstElementChild).focus({ preventScroll: true });
     }
   }
 
   function backToList() {
+    const previousTree = compared;
     const button = buttons.get(selected);
+    clearPageRead();
     selected = null;
+    compared = null;
+    pageData = null;
     detail.hidden = true;
     detail.replaceChildren();
     listPane.hidden = false;
+    setPage('list');
+    if (previousTree) toggleDirectory(true);
     restoreAnchor(savedAnchor);
-    button?.focus({ preventScroll: true });
+    const parent = previousTree
+      ? Array.from(directory.querySelectorAll('[data-compare]')).find(
+          (row) => row.dataset.compare === previousTree,
+        )
+      : button;
+    parent?.focus({ preventScroll: true });
+  }
+
+  function back() {
+    if (!directory.hidden) {
+      toggleDirectory(false);
+      header.querySelector('[data-action="trees"]')?.focus();
+      return true;
+    }
+    if (!selected && !compared) return false;
+    backToList();
+    return true;
   }
 
   function syncActions() {
@@ -146,7 +265,10 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     notice.hidden = true;
     syncActions();
     try {
+      const pageAtStart = pageRead;
       await callback();
+      if (!alive || request !== ticket) return;
+      if (name === 'refresh' && pageAtStart && pageRead === pageAtStart) await readPage(true);
     } catch {
       if (alive && request === ticket) {
         notice.textContent = t(name === 'refresh' ? '刷新失败，请重试' : '加载失败，请重试');
@@ -165,8 +287,16 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     if (!button || button.getAttribute('aria-disabled') === 'true') return;
     if (button.dataset.commit) {
       if (!directory.hidden) toggleDirectory(false);
-      savedAnchor = readAnchor();
-      showDetail(button.dataset.commit, true);
+      selected = button.dataset.commit;
+      savedAnchor = readAnchor(selected);
+      compared = null;
+      showPage(true);
+    } else if (button.dataset.compare) {
+      if (!selected && !compared) savedAnchor = readAnchor();
+      compared = button.dataset.compare;
+      selected = null;
+      toggleDirectory(false);
+      showPage(true);
     } else if (button.dataset.tree) {
       locateHead(button.dataset.head);
     } else if (button.dataset.action === 'trees') {
@@ -179,17 +309,9 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   });
 
   panel.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !directory.hidden) {
+    if (event.key === 'Escape' && back()) {
       event.preventDefault();
       event.stopPropagation();
-      toggleDirectory(false);
-      header.querySelector('[data-action="trees"]').focus();
-      return;
-    }
-    if (event.key === 'Escape' && selected) {
-      event.preventDefault();
-      event.stopPropagation();
-      backToList();
       return;
     }
     const button = event.target.closest('[data-commit]');
@@ -212,7 +334,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     if (!alive) return;
     const nextInfo = contextInfo(next);
     const sameTree = info && info.root === nextInfo.root && info.path === nextInfo.path;
-    const anchor = sameTree && (selected ? savedAnchor : readAnchor());
+    const anchor = sameTree && (selected || compared ? savedAnchor : readAnchor());
     const active = shadow.activeElement?.dataset;
     const detailScroll = detail.scrollTop;
     const previousIds = active?.action === 'more' ? buttons : null;
@@ -224,6 +346,8 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     info = nextInfo;
     if (!sameTree) {
       selected = null;
+      compared = null;
+      clearPageRead();
       savedAnchor = null;
       request = null;
     }
@@ -233,7 +357,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     const directoryScroll = directory.scrollTop;
     header.replaceChildren(contextRow(doc, info, t, hasDirectory ? expanded : null));
     refreshButton = null;
-    if (options.onRefresh) {
+    if (options.onRefresh && !options.onPageChange) {
       refreshButton = action(doc, 'icon', 'refresh', t('刷新'), 'refresh');
       header.append(refreshButton);
     }
@@ -286,11 +410,18 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     empty.textContent = data.length
       ? ''
       : t(emptyText[status === 'ready' ? 'empty' : status] || emptyText.unavailable);
-    if (selected && commits.has(selected)) {
-      showDetail(selected, false);
+    if (
+      (selected && commits.has(selected)) ||
+      (compared && info.head && comparedTree()?.head && comparedTree().head !== info.head)
+    ) {
+      showPage(false);
       detail.scrollTop = detailScroll;
     } else {
       selected = null;
+      compared = null;
+      clearPageRead();
+      pageData = null;
+      setPage('list');
       detail.hidden = true;
       detail.replaceChildren();
       listPane.hidden = !data.length;
@@ -306,9 +437,18 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
           header.querySelector('[data-action="trees"]') ||
           refreshButton;
       }
+      if (active.compare) {
+        focus =
+          Array.from(directory.querySelectorAll('[data-compare]')).find(
+            (row) => row.dataset.compare === active.compare,
+          ) || header.querySelector('[data-action="trees"]');
+      }
       if (active.action === 'refresh') focus = refreshButton;
       if (active.action === 'back')
-        focus = selected ? detail.firstElementChild : list.querySelector('button') || refreshButton;
+        focus =
+          selected || compared
+            ? detail.firstElementChild
+            : list.querySelector('button') || refreshButton;
       if (active.action === 'more') {
         focus =
           Array.from(buttons).find(([id]) => !previousIds.has(id))?.[1] ||
@@ -322,8 +462,11 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   update(snapshot);
   return {
     update,
+    back,
+    refresh: () => invoke('refresh'),
     destroy() {
       alive = false;
+      clearPageRead();
       host.remove();
       shadow.replaceChildren();
       buttons.clear();
