@@ -24,7 +24,6 @@ terminology 内容字号继承共享 feature-session；独立窗口中的点击�
 
 独立常用语由 quick-prompts.js 管理点击与投影，复用 next/quick-prompts 编辑器与临时草稿；content通过owner保护的quick-prompts action保存列表及expectedRevision，projected只适配回调与禁用状态。保存回读同步当前投影的设置和 quickPromptToken，立即可用；不恢复旧聊天快照。
 
-- [token-meter/AGENTS.md](token-meter/AGENTS.md)：独立可插拔测速读数；组合层通过ModelView可选footer接入，不参与模型操作或持久化。
 
 - `bots/view.tsx`：Palboo 的 Grok Bot 选择与当前聊天调用状态；后台提供动态名单、已保存侧栏结构与最新消息摘要；按共享 botGroups 顺序呈现并过滤隐藏项，置顶组不显示标题，其他分组保留名称，简介只在设置中展示；最近消息默认不渲染，既有标题栏右侧的唯一图标按钮切换至集中消息视图（列表图标进入，网格图标返回；名称仅作悬停提示和无障碍标签），按可见Bot顺序展示名称与两行摘要目录，点击摘要进入单个 Bot 全文；详情返回目录并恢复滚动与键盘焦点，目录返回Bot列表，刷新保留主动打开、重新挂载默认收起，不新增持久开关或删除上游内容。选择、追问、查看进度及停止请求均经 owner 保护后填入 Codex 主输入框，无独立输入框。
 - `bots/style.css`：继承容器语义颜色与字号的 Bot 入口、状态和动作样式；消息行明确占满宽度并左对齐，避免共用按钮居中样式挤偏短摘要；头像统一圆形与倾斜白色眼睛，保留真实颜色，未知颜色回退中性灰。

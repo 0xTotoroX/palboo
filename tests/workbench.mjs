@@ -1277,6 +1277,27 @@ const cases = [
       await icon.press('Enter');
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       assert.equal(await page.locator('[data-companion-stepwise-root]').count(), 1);
+      await settle(page);
+      const work = await page.evaluate(async () => {
+        const panel = window.__companionFloatingPanel;
+        const thread = document.querySelector('.thread-scroll-container');
+        panel.samplePerformance();
+        for (let i = 0; i < 20; i++) {
+          thread.append(...Array.from({ length: 10 }, () => document.createElement('span')));
+          await new Promise(requestAnimationFrame);
+        }
+        return panel.samplePerformance().work;
+      });
+      assert.equal(
+        work['dock-layout']?.count ?? 0,
+        0,
+        'changing reply nodes does not move the dock',
+      );
+      assert.equal(
+        work['launcher-rail']?.count ?? 0,
+        0,
+        'changing reply nodes does not rescan the rail',
+      );
       await page.evaluate(() => {
         const rail = document.querySelector('nav');
         rail.querySelector('[data-palboo-launcher]').remove();

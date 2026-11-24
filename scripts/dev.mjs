@@ -334,12 +334,9 @@ function changed(path) {
   if (
     isWebInput(path) ||
     path.startsWith('src/') ||
-    [
-      'ui/codex/model.js',
-      'ui/codex/model-usage.js',
-      'ui/codex/codex-host.js',
-      'ui/codex/codex-host-preview.js',
-    ].includes(path) ||
+    ['ui/codex/model.js', 'ui/codex/codex-host.js', 'ui/codex/codex-host-preview.js'].includes(
+      path,
+    ) ||
     path.startsWith('ui/model-control/') ||
     [
       'ui/shared/tokens.css',

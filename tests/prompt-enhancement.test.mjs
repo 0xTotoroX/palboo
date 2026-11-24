@@ -1,5 +1,5 @@
 /* [INPUT]: Real composer adapter and controlled async model replies in an isolated browser.
- * [OUTPUT]: Explicit optimize/restore, cancellation and draft/session/IME protection with controlled polling time.
+ * [OUTPUT]: Explicit optimize/restore, cancellation, draft/session/IME protection and event-driven remounting.
  * [POS]: Synthetic drafts only; does not send messages or use a paid model.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -13,7 +13,7 @@ const bundle = (
       contents: `
 import {installPromptEnhancer} from './ui/codex/prompt-enhancement.js';import {rawComposerText} from './ui/codex/composer.js';window.readDraft=()=>rawComposerText(document.querySelector('textarea,[contenteditable]'));
 window.calls=[];window.replies=[];window.session='one';window.enabled=true;
-window.setup=()=>installPromptEnhancer({isEnabled:()=>window.enabled,getTarget:()=>({id:window.session,root:document.querySelector('main'),scope:document.querySelector('main'),composer:document.querySelector('textarea,[contenteditable]')}),request:(path,payload)=>{window.calls.push({path,payload});return new Promise(resolve=>window.replies.push(resolve));}});window.setup();
+window.targetReads=0;window.setup=()=>installPromptEnhancer({isEnabled:()=>window.enabled,getTarget:()=>{window.targetReads++;return {id:window.session,root:document.querySelector('main'),scope:document.querySelector('main'),composer:document.querySelector('textarea,[contenteditable]')}} ,request:(path,payload)=>{window.calls.push({path,payload});return new Promise(resolve=>window.replies.push(resolve));}});window.setup();
 `,
     },
     bundle: true,
@@ -21,6 +21,42 @@ window.setup=()=>installPromptEnhancer({isEnabled:()=>window.enabled,getTarget:(
     define: { PALBOO_DEVELOPMENT: 'true' },
   })
 ).outputFiles[0].text;
+
+test('quiet pages and unrelated stream mutations do not recheck the composer', async (t) => {
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(
+    '<article></article><main><div data-codex-composer-root><div contenteditable="true">Draft</div><button aria-label="Send">Send</button></div></main>',
+  );
+  await page.addScriptTag({ content: bundle });
+  const optimize = page.getByRole('button', { name: '优化提示词' });
+  await optimize.waitFor();
+  const reads = await page.evaluate(() => window.targetReads);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 12; i++) {
+      document.querySelector('article').append(document.createElement('p'));
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  await page.waitForTimeout(320);
+  assert.equal(await page.evaluate(() => window.targetReads), reads);
+  await page.evaluate(() => {
+    document.querySelector('[contenteditable]').textContent = '';
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-palboo-prompt]').shadowRoot.querySelector('button').disabled,
+  );
+  await page.evaluate(() => {
+    window.session = 'two';
+    document.querySelector('main').innerHTML =
+      '<div data-codex-composer-root><div contenteditable="true">Next draft</div><button aria-label="Send">Send</button></div>';
+  });
+  await optimize.waitFor();
+  assert.equal(await optimize.isEnabled(), true);
+  assert.equal(await optimize.count(), 1);
+});
 
 test('optimize and restore protect drafts, sessions, IME and cancellation without sending', async () => {
   const browser = await chromium.launch({ headless: true });
@@ -232,17 +268,18 @@ test('disabling prompt enhancement removes its control and invalidates pending r
     await page.addScriptTag({ content: bundle });
     await page.getByLabel('草稿').fill('保留的草稿');
     await page.getByRole('button', { name: '优化提示词', exact: true }).click();
-    await page.evaluate(() => (window.enabled = false));
     assert.equal(
-      await page.evaluate(() =>
-        window.__palbooPromptEnhancer.verify(window.calls[0].payload.requestId),
-      ),
+      await page.evaluate(() => {
+        const previous = window.__palbooPromptEnhancer;
+        previous.destroy();
+        return previous.verify(window.calls[0].payload.requestId);
+      }),
       false,
     );
     await page.waitForFunction(() => !document.querySelector('[data-palboo-prompt]'));
     await page.evaluate(() => window.replies.shift()({ prompt: '已停用的迟到结果' }));
     assert.equal(await page.getByLabel('草稿').inputValue(), '保留的草稿');
-    await page.evaluate(() => (window.enabled = true));
+    await page.evaluate(() => window.setup());
     await page.getByRole('button', { name: '优化提示词', exact: true }).waitFor();
   } finally {
     await browser.close();

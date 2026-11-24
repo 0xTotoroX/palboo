@@ -304,7 +304,7 @@ pub(super) fn schema(scope: Scope) -> Value {
                 "quickPrompts":"独立开关、点击模式与仅名称显示；短名称选填，默认展示内容；模式未设置时沿用原 ui.promptClickMode，编辑不取消建议生成",
                 "maxInputChars":"0 表示完整上下文，正数为字符上限"
             },
-            "examples":[{"chatArchiveEnabled":false},{"tokenMeterEnabled":false,"grokbotAutoSync":false},{"directionSource":"manual","selectedDirections":["advance","explore"]}],
+            "examples":[{"chatArchiveEnabled":false},{"grokbotAutoSync":false},{"directionSource":"manual","selectedDirections":["advance","explore"]}],
         }),
         Scope::Appearance => json!({
             "nestedFields":{
@@ -352,8 +352,8 @@ pub(super) fn schema(scope: Scope) -> Value {
         Scope::ModelControl => json!({
             "nestedFields":{"patch":keys(crate::model_control::Preferences::default()),"patch.presets[]":["id","name","selection","agent","catalogPin"],"patch.agentOrganizations.<agent>":["modelColumnWidth","pinned","modelOrder","groups","modelOverrides","groupOrder","expandedGroups"],"patch.presets[].selection":["model","reasoning","speed"],"patch.groups[]":["id","name"],"patch.modelOverrides.<model-id>":["manufacturer","groupId"]},
             "choices":{"patch.presets[].selection.speed":crate::model_control::Selection::SPEEDS},
-            "notes":{"models":"实际模型/推理档来自 config get model-control 的 snapshot；未连接时可能为空，不使用示例名称代替真实模型 id","showUsage":"账号额度显示开关","collections":"pinned/pinnedAgents/modelOrder/groups/groupOrder/presets/expandedGroups 为完整列表；modelOverrides 与 agentOrganizations 为完整字典，非 Codex 的分组按 CLI 标识独立保存；删除常用、分组、预设需 --confirm"},
-            "examples":[{"patch":{"showUsage":false,"modelColumnWidth":240}}],
+            "notes":{"models":"实际模型/推理档来自 config get model-control 的 snapshot；未连接时可能为空，不使用示例名称代替真实模型 id","showUsage":"旧版额度显示字段，仅用于配置兼容","collections":"pinned/pinnedAgents/modelOrder/groups/groupOrder/presets/expandedGroups 为完整列表；modelOverrides 与 agentOrganizations 为完整字典，非 Codex 的分组按 CLI 标识独立保存；删除常用、分组、预设需 --confirm"},
+            "examples":[{"patch":{"modelColumnWidth":240}}],
         }),
         Scope::Tasks => json!({
             "choices":{"viewMode":["merged","expanded"],"displayMode":["board","list"],"target":["column","task"]},

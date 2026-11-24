@@ -47,7 +47,7 @@ openSettings 信号来自内嵌工作台头部，lifecycle 请求后台按 setti
 
 openSettings 信号可显式携带 web，用于 Option+右键；此时请求 inHostBrowser=true，不读取或修改保存的默认打开方式。
 
-产品设置统一由 settings-sync.openSettings 调用后台 inHostBrowser 路径，并在内置侧边浏览器打开；单飞防止连续点击创建多个标签，runtime generation 变化后不继续导航。头部、眼睛右键和 Option+右键共用该入口，lifecycle 不再调用插件设置工具或按 settingsTarget 分流。
+产品设置统一由 settings-sync.openSettings 调用后台 inHostBrowser 路径，并在内置侧边浏览器打开；单飞合并并发操作，重复打开时复用已核验的设置标签，runtime generation 变化后不继续导航。头部、眼睛右键和 Option+右键共用该入口，lifecycle 不再调用插件设置工具或按 settingsTarget 分流。
 
 lifecycle 统一执行 launcherAction：内在宿主显示/收放，外使用现有整组桌面交接或唤起，设置复用内置浏览器。presentation 接收 cdp 传来的默认动作并刷新入口，不重置业务数据；主功能 owner 与旧窗口分别走现有协议。强调点由已确认的主功能 placement 或旧 detached 状态生成，pending 目标不提前改变强调点；旧侧栏与页面浮层的 detached 变化均刷新入口，默认手势保持原配置。
 
@@ -73,7 +73,6 @@ lifecycle 随下一步开关安装/回收 next-drop；销毁清除拖放监听�
 
 lifecycle 的220ms页面变化防抖和1300ms文本稳定等待仅进行本地读取。宿主回答中每1300ms检查本地忙碌状态，覆盖停止控件单独消失；结束后重新等待文本稳定，再按当前模式和缓存决定是否请求模型，不因轮询重复生成。
 
-聊天测速由 tools 信号按 tokenMeterEnabled 安装/销毁，使用输入目标而非工作台阅读锁定；scan/desktopStatus 复用原调度刷新目标，不新增轮询。正文扫描排除测速根节点。全局销毁移除测速监听与定时器。
 
 Grok Bot 由 grokbotEnabled 独立开启，syncTools 安装/销毁 __palbooBots；runtimeEnabled 包含此开关，允许只启用 Bot 功能。调用记录随宿主实例销毁，不持久化。
 

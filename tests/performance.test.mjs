@@ -166,7 +166,9 @@ test('monitor is inert by default, counts nested work once and releases its obse
   const value = api.samplePerformance();
   assert.equal(value.busyMs, 6);
   assert.equal(value.work.scan.totalMs, 5);
+  assert.equal(value.work.scan.selfMs, 2);
   assert.equal(value.work.render.totalMs, 3);
+  assert.equal(value.work.render.selfMs, 3);
   assert.equal(connected, 1);
   assert.equal(timers.size, 1);
   [...timers.values()][0]();
@@ -438,12 +440,7 @@ test('unchanged host sync does not redraw and disabled tools release timers and 
       await window.__companionFloatingPanel.syncSettings(window.settings);
     });
     assert.equal(
-      await page.evaluate(
-        () =>
-          !!window.__palbooPromptEnhancer ||
-          !!window.__palbooTerminology ||
-          !!window.__palbooTokenMeter,
-      ),
+      await page.evaluate(() => !!window.__palbooPromptEnhancer || !!window.__palbooTerminology),
       false,
     );
     const termsBefore = await page.evaluate(
@@ -462,18 +459,15 @@ test('unchanged host sync does not redraw and disabled tools release timers and 
       });
       await window.__companionFloatingPanel.syncSettings(window.settings);
     });
-    await page.waitForFunction(
-      () =>
-        window.__palbooPromptEnhancer && window.__palbooTerminology && window.__palbooTokenMeter,
-    );
+    await page.waitForFunction(() => window.__palbooPromptEnhancer && window.__palbooTerminology);
+    assert.equal(await page.evaluate(() => '__palbooTokenMeter' in window), false);
     await page.evaluate(() => window.__companionDesktop.destroy());
     assert.equal(
       await page.evaluate(
         () =>
           !!window.__companionFloatingPanel ||
           !!window.__palbooPromptEnhancer ||
-          !!window.__palbooTerminology ||
-          !!window.__palbooTokenMeter,
+          !!window.__palbooTerminology,
       ),
       false,
     );

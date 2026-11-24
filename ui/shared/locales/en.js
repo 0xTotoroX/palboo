@@ -823,7 +823,6 @@ export default {
   大纲: 'Outline',
   下一步: 'Next steps',
   看板: 'Board',
-  聊天测速: 'Chat speed',
   提示词优化: 'Prompt enhancement',
   提示词优化演示: 'Prompt refinement demo',
   '长回答也能轻松找重点。点击目录，直接回到对应段落。':
@@ -838,7 +837,6 @@ export default {
     'Model settings changed in another window and have been reloaded. Review them before saving.',
   模型切换设置: 'Model switching settings',
   模型切换: 'Model switching',
-  额度显示: 'Usage display',
   'Jev API 密钥': 'Jev API key',
   'API 密钥': 'API key',
   '当前使用后台环境变量中的密钥；此处填写仅作为备用。':
@@ -910,9 +908,6 @@ export default {
   恢复自动: 'Restore automatic',
   '示例模型 {{id}}': 'Example model {{id}}',
   模型切换预览: 'Model switching preview',
-  额度暂无数据: 'Usage data unavailable',
-  '周 —': 'Weekly —',
-  '5小时 —': '5-hour —',
   '当前登录未返回候选，可留空沿用当前模型，或直接输入模型 ID。':
     'No models returned for this login. Leave blank to use the current model, or enter an ID.',
   '服务未返回模型列表，可直接输入模型 ID。':
@@ -1225,8 +1220,6 @@ export default {
   联动预览: 'Live preview',
   '模型 厂家 分类 分组 常用 手动 自动': 'model provider category group favorite manual automatic',
   'Grok Bot BDK 机器人 名单 同步': 'Grok Bot BDK bots roster sync',
-  'token tok/s 速度 用量 输出 思考 统计 开关':
-    'token tok/s speed usage output reasoning statistics switch',
   'prompt 优化 改写 增强 开关': 'prompt enhancement rewrite improve switch',
   'CodexHost agent 代理 启动 安装 更新 回退 重启':
     'CodexHost agent launch install update restore restart',
@@ -1483,7 +1476,6 @@ export default {
   点击重命名: 'Click to rename',
   重命名: 'Rename',
   '删除预设 {{value1}}': 'Delete preset {{value1}}',
-  'Codex 剩余额度': 'Codex usage remaining',
   '5小时': '5 hours',
   周: 'Weekly',
   编辑预设: 'Edit preset',
@@ -1515,6 +1507,14 @@ export default {
   '操作未完成，请重试': 'Action incomplete. Please retry.',
   术语范围: 'Term scope',
   当前聊天: 'Current chat',
+  侧栏变化检查: 'Sidebar changes',
+  侧栏布局: 'Sidebar layout',
+  左侧入口: 'Launcher',
+  导航栏定位: 'Navigation rail lookup',
+  桌面状态: 'Desktop status',
+  宿主字体: 'Host typography',
+  设置配色: 'Settings appearance',
+  面板状态投影: 'Panel state',
   已掌握: 'Mastered',
   当前聊天暂无术语: 'No terms in this chat yet',
   请先打开聊天: 'Open a chat first',
@@ -1523,7 +1523,6 @@ export default {
   '正在核对词义…': 'Verifying meanings…',
   '词义核对失败，保留已有结果。': 'Could not verify meanings. Previous results are preserved.',
   等待输出: 'Waiting for output',
-  上次测速: 'Last measured',
   '保留当前模型最近一次有效测速，可能来自其他聊天；新测速到达后更新。':
     'Keeps the latest valid measurement for this model, possibly from another chat, until a new measurement arrives.',
   思考中: 'Thinking',

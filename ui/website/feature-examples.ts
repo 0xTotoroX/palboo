@@ -129,25 +129,9 @@ export function modelExample(): ModelState {
         fast: index === 0 || index === 2,
         ultrafast: index === 0,
       })),
-      usage: [
-        { minutes: 10080, remainingPercent: 72, resetsAt: null },
-        { minutes: 300, remainingPercent: 86, resetsAt: null },
-      ],
-      tokenMeter: {
-        threadId: 'website-example',
-        phase: 'streaming',
-        speed: 38.4,
-        lastSpeed: null,
-        model: 'example-a',
-        fast: false,
-        scope: 'turn',
-        average: null,
-        official: null,
-      },
     },
     preferences: {
       enabled: true,
-      showUsage: true,
       pinned: ['example-a', 'example-b', 'example-c', 'example-k'],
       presets: [
         {

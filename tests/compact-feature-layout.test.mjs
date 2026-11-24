@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 
-test('full feature shells keep term filters in the header and model metrics outside scrolling', async () => {
+test('full feature shells keep term filters in the header and model actions outside scrolling', async () => {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(),
@@ -29,7 +29,7 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
   pane.style.setProperty('--csw-muted',theme==='light'?'#6f6f6f':'#aaa');
   pane.innerHTML='<header class="csw-feature-pane-head"><nav class="csw-workbench-tabs" data-icon-tabs><button aria-label="'+id+'">'+iconSvg('feature-'+id)+'</button></nav><div class="csw-feature-header-actions"></div></header><div class="csw-feature-content"><div class="feature-mount" style="height:100%"></div></div>';document.querySelector('main').append(pane);
   const selection={model:'model-0',reasoning:'high',speed:'standard'};
-  const state=id==='terms'?{entries:[{id:'a',name:'布局',english:'Layout',definition:'合成词义',category:[]},{id:'b',name:'Viewport',english:'Viewport',definition:'合成词义',category:[]}],preferences:{favorites:['b'],mastered:['a']},involved:['a','b'],context:'synthetic',phase:'ready',message:''}:{revision:1,preferences:{enabled:true,pinned:Array.from({length:8},(_,i)=>'model-'+i),presets:Array.from({length:5},(_,i)=>({id:'p'+i,agent:'codex',name:i===0?'用于复杂任务的长预设名称 VeryLongModelPresetNameWithoutSpaces':'Preset '+i,selection:{...selection,reasoning:['high','ultra','low','medium','xhigh'][i],speed:i===0?'fast':'standard'}}))},snapshot:{target:{id:'synthetic'},revision:'one',status:'ready',current:selection,models:Array.from({length:8},(_,i)=>({id:'model-'+i,label:'Model '+i,reasoning:['low','medium','high','xhigh','max','ultra'],fast:true})),usage:[{minutes:10080,remainingPercent:72},{minutes:300,remainingPercent:86}],tokenMeter:{phase:'tool',speed:null,lastSpeed:38.4,average:null,official:null}}};
+  const state=id==='terms'?{entries:[{id:'a',name:'布局',english:'Layout',definition:'合成词义',category:[]},{id:'b',name:'Viewport',english:'Viewport',definition:'合成词义',category:[]}],preferences:{favorites:['b'],mastered:['a']},involved:['a','b'],context:'synthetic',phase:'ready',message:''}:{revision:1,preferences:{enabled:true,pinned:Array.from({length:8},(_,i)=>'model-'+i),presets:Array.from({length:5},(_,i)=>({id:'p'+i,agent:'codex',name:i===0?'用于复杂任务的长预设名称 VeryLongModelPresetNameWithoutSpaces':'Preset '+i,selection:{...selection,reasoning:['high','ultra','low','medium','xhigh'][i],speed:i===0?'fast':'standard'}}))},snapshot:{target:{id:'synthetic'},revision:'one',status:'ready',current:selection,models:Array.from({length:8},(_,i)=>({id:'model-'+i,label:'Model '+i,reasoning:['low','medium','high','xhigh','max','ultra'],fast:true}))}};
   state.appearance={theme,fontSizes:{terms:font,model:font},...(theme==='black'?{surface:{theme:'black'}}:{})};
   const m=mountFeature(pane.querySelector('.feature-mount'),{id,owner:'test',open:true,placement:'sidebar',view:{},size:[width,height],reveal:1,pending:null},'test','sidebar',async()=>state,()=>{});mounts.push(m);pane.querySelector('.csw-feature-header-actions').append(m.headerActions);
  }
@@ -82,7 +82,6 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
       const terms = page.locator('[data-test=terms]'),
         model = page.locator('[data-test=model]');
       await terms.locator('.term-brick').first().waitFor();
-      await model.locator('.token-meter-readout').waitFor();
       const filters = terms.locator('header .palboo-term-filters button');
       assert.equal(await filters.count(), 3);
       assert.deepEqual(
@@ -109,27 +108,26 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
       await filters.nth(1).focus();
       await page.keyboard.press('Enter');
       assert.deepEqual(await terms.locator('.term-brick').allTextContents(), ['Viewport']);
-      const meter = () =>
+      const footer = () =>
         model.evaluate((n) => {
           const s = n.querySelector('.feature-mount').shadowRoot,
             b = s.querySelector('.feature-body').getBoundingClientRect(),
-            m = s.querySelector('.token-meter-readout').getBoundingClientRect(),
-            a = s.querySelector('.model-preset-actions').getBoundingClientRect();
+            actions = s.querySelector('.model-preset-actions').getBoundingClientRect();
           return {
-            top: m.top,
-            bottom: m.bottom,
-            inside: m.top >= b.top && m.bottom <= b.bottom && a.bottom <= b.bottom,
+            top: actions.top,
+            bottom: actions.bottom,
+            inside: actions.top >= b.top && actions.bottom <= b.bottom,
             bodyWidth: s.querySelector('.feature-body').clientWidth,
             scrollWidth: s.querySelector('.feature-body').scrollWidth,
           };
         });
-      const before = await meter();
+      const before = await footer();
       assert.equal(before.inside, true, JSON.stringify({ width, height, before }));
       assert.ok(before.scrollWidth <= before.bodyWidth + 1);
       await model.locator('.model-favorites').evaluate((n) => {
         n.scrollTop = n.scrollHeight;
       });
-      const after = await meter();
+      const after = await footer();
       assert.ok(Math.abs(before.top - after.top) < 1, 'scrolling models does not move the footer');
       const presetGeometry = await model
         .locator('.model-preset-choice:has(.model-preset-reasoning)')

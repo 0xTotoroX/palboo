@@ -6,6 +6,7 @@
  */
 import { setLocale, getLocale, tr } from '../../shared/i18n.js';
 import { quickPromptToken } from '../../shared/quick-prompts.js';
+import { measureWork } from '../../shared/performance.js';
 import { DOCK_MIN_WIDTH } from '../../surfaces/embedded/width.js';
 import { panelAppearance, syncTheme } from '../../surfaces/embedded/shell/panel-appearance.js';
 import { launcherButton } from '../../surfaces/embedded/launcher.js';
@@ -436,6 +437,10 @@ async function setDetached(value, ui = null, presentation = null) {
 
 /** @returns {import("../../shared/contracts").PanelSnapshot|null} */
 function exportPanelState() {
+  return measureWork('panel-state', readPanelState);
+}
+
+function readPanelState() {
   if (IS_POPOUT || !isCurrentRuntime()) return null;
 
   const context = contextSnapshot();

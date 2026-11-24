@@ -903,23 +903,7 @@ test(
         0,
       );
       await category('model-control');
-      const speed = page.getByRole('switch', { name: '启用聊天测速', exact: true });
-      for (const enabled of [false, true]) {
-        const saved = page.waitForResponse(
-          (response) =>
-            response.url().endsWith('/api/settings') && response.request().method() === 'POST',
-        );
-        await speed.click();
-        await (await saved).finished();
-        assert.equal(settings.tokenMeterEnabled, enabled);
-        assert.deepEqual(Object.keys(writes.at(-1).body).sort(), [
-          'expectedRevision',
-          'tokenMeterEnabled',
-        ]);
-        await category('features');
-        await category('model-control');
-        assert.equal(await speed.getAttribute('aria-checked'), String(enabled));
-      }
+      assert.equal(await page.getByRole('switch', { name: /聊天测速|额度显示/ }).count(), 0);
       writes.length = 0;
       await category('prompt-enhancement');
       const promptPreview = page.getByLabel('提示词优化演示', { exact: true });

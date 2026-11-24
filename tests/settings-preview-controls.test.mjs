@@ -25,17 +25,13 @@ import{NativeSelect}from'./ui/settings/components/ui/native-select';
 import{FeatureSwitch}from'./ui/settings/settings-controls';
 const features={mainPlacement:'sidebar',features:[{id:'outline',open:true,placement:'sidebar'}],layouts:{}};
 window.requests=[];window.fetch=(...args)=>{window.requests.push(args);throw Error('No service calls in previews')};
-const tasks=await createDemoTasks().request('tasks/state'); const bots={stale:false,bots:[{id:'review',name:'代码审查'},{id:'research',name:'资料整理'},{id:'general',name:'通用'}]};function App(){const[model,setModel]=useState(null);const[surfaces,setSurfaces]=useState({preferences:{themes:Object.fromEntries(['sidebar','overlay','desktop','edge'].map(id=>[id,{theme:'matte'}])),edge:{edge:'right',position:.5}}});
+const tasks=await createDemoTasks().request('tasks/state'); const bots={stale:false,bots:[{id:'review',name:'代码审查'},{id:'research',name:'资料整理'},{id:'general',name:'通用'}]};function App(){const[surfaces,setSurfaces]=useState({preferences:{themes:Object.fromEntries(['sidebar','overlay','desktop','edge'].map(id=>[id,{theme:'matte'}])),edge:{edge:'right',position:.5}}});
 return <div className="settings-app"><LayoutPreview appearance features={features} surfaces={surfaces} live/>
 <button onClick={()=>setSurfaces(s=>({...s,preferences:{...s.preferences,themes:{...s.preferences.themes,desktop:{theme:'frosted'}}}}))}>更改桌面磨砂</button>
 <button onClick={()=>setSurfaces(s=>({...s,preferences:{...s.preferences,themes:{...s.preferences.themes,desktop:{theme:'native-glass',liquidVariant:'regular'}}}}))}>更改桌面液态</button>
 <button onClick={()=>setSurfaces(s=>({...s,preferences:{...s.preferences,themes:{...s.preferences.themes,desktop:{theme:'native-glass',liquidVariant:'clear'}}}}))}>更改桌面Clear</button>
 <button onClick={()=>setSurfaces(s=>({...s,preferences:{...s.preferences,themes:{...s.preferences.themes,edge:{theme:'black'}}}}))}>更改贴边纯黑</button>
-<div className="preview-demo"><ModelPreview model={model}/></div>
-<button onClick={()=>setModel({preferences:{pinned:[],showUsage:true},snapshot:{models:[],usage:[{minutes:300,remainingPercent:83,resetsAt:null},{minutes:10080,remainingPercent:41,resetsAt:null}]}})}>读取额度</button>
-<button onClick={()=>setModel(s=>({...s,preferences:{...s.preferences,showUsage:!s.preferences.showUsage}}))}>切换额度</button>
-<button onClick={()=>setModel(s=>({...s,snapshot:{...s.snapshot,usage:[{minutes:10080,remainingPercent:38,resetsAt:null}]}}))}>更新额度</button>
-<button onClick={()=>setModel(s=>({...s,snapshot:{...s.snapshot,usage:null}}))}>清空额度</button>
+<div className="preview-demo"><ModelPreview model={null}/></div>
 <SettingsPreview page="board" form={null} tasks={tasks} live/>
 <SettingsPreview page="bots" bots={bots} form={{grokbotEnabled:true}} live/>
 <SettingsPreview page="next" form={{maxItems:2}} live/>
@@ -122,7 +118,6 @@ return <div className="settings-app"><LayoutPreview appearance features={feature
     await page.locator('[data-demo-placement="sidebar"]').waitFor();
     assert.equal((await readMaterial()).color, matte.color);
     const preview = page.getByRole('group', { name: '模型切换预览' });
-    assert.equal(await preview.locator('.model-usage').textContent(), '周 —5小时 —');
     const measurePreview = () =>
       preview.evaluate((node) => {
         const rect = (selector) => node.querySelector(selector).getBoundingClientRect();
@@ -152,17 +147,8 @@ return <div className="settings-app"><LayoutPreview appearance features={feature
       .locator('.model-presets')
       .getByRole('button', { name: '模型 B · High', exact: true });
     await preset.waitFor();
-    await page.getByRole('button', { name: '读取额度', exact: true }).click();
-    assert.equal(await preview.locator('.model-usage').textContent(), '周 41%5小时 83%');
-    await page.getByRole('button', { name: '切换额度', exact: true }).click();
-    assert.equal(await preview.locator('.model-usage').count(), 0);
-    await page.getByRole('button', { name: '切换额度', exact: true }).click();
-    await page.getByRole('button', { name: '更新额度', exact: true }).click();
-    assert.equal(await preview.locator('.model-usage').textContent(), '周 38%');
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
     assert.equal(await preset.count(), 1);
-    await page.getByRole('button', { name: '清空额度', exact: true }).click();
-    assert.equal(await preview.locator('.model-usage').textContent(), '周 —5小时 —');
     assert.equal(await page.locator('.settings-row label').textContent(), '大纲');
     for (const theme of ['light', 'dark']) {
       await page.evaluate((t) => (document.documentElement.dataset.settingsTheme = t), theme);

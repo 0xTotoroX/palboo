@@ -24,9 +24,8 @@ Desktop windows use native macOS traffic-light controls and reuse the existing P
 | **Outline**               | Follow original headings, or use a few paragraph links when headings are absent. Local parsing, with no model calls.                    |
 | **Terminology**           | Explain terms in context; collect favorites and mark terms as mastered.                                                                 |
 | **Task board**            | Three-level collapsible outline (categories, tasks, and subtasks) with `Tab`/`Shift+Tab` indenting, completion strike-through motion, completed history recovery, custom groups, and Apple Reminders sync. |
-| **Model switching**       | Switch Codex models, reasoning levels, and supported speeds, including Ultra Fast. Save presets and see available usage limits.         |
+| **Model switching**       | Switch Codex models, reasoning levels, and supported speeds, including Ultra Fast. Save presets.         |
 | **Prompt enhancement**    | Refine a draft before sending, with the option to restore the original.                                                                 |
-| **Chat speed**            | Keep each model’s latest estimated speed across chats, labeled until a new reading arrives; inspect token usage when Codex provides it. |
 | **Grok Bot**              | Find your Bots and start a consultation in the current chat.                                                                            |
 | **Notes & Web** | Read and edit local Markdown, preview spreadsheets and plain text files, and open saved web pages inside ChatGPT. |
 | **Local chat archive** | Filter local chats by CLI, project, and date, then review matching sessions before archiving. |
@@ -75,7 +74,7 @@ The published v1.2.0 and earlier do not contain this updater. Install the first 
 ## Get started
 
 1. **Open the workbench:** click the eyes in Codex's left rail. Right-click for settings.
-2. **Choose your tools:** turn features on or off in **Features → Feature switches**. Select a feature name for its preview and settings. Chat speed is under **Model switching**. Set placement in **Layout & position**, material in **Appearance & fonts**, and language in **System → General**.
+2. **Choose your tools:** turn features on or off in **Features → Feature switches**. Select a feature name for its preview and settings. Set placement in **Layout & position**, material in **Appearance & fonts**, and language in **System → General**.
 3. **Set up suggestions:** in **System → Model service**, use your Codex CLI login or a model API, then test the connection. Choose manual or automatic generation in **Features → Next steps**.
 
 Common settings appear directly on each page. Library, model group, and layout preset management open in the same settings area; **Back to settings** retains your draft.
@@ -138,7 +137,7 @@ Export includes personal additions, favorites, and mastered terms. Reset deletes
 <details>
 <summary>Models, Bots, and connections</summary>
 
-- **Model switching** controls the current Codex input target, independently of Stepwise's model. Models, reasoning levels, and usage limits come from Codex; only available capabilities are shown.
+- **Model switching** controls the current Codex input target, independently of Stepwise's model. Models, reasoning levels, and speed options come from Codex; only available capabilities are shown.
 - Click the lightning bolt to toggle Standard and Fast. On models that support Ultra Fast, double-click to enter it and click once to return to Standard. Right-click or press Down on the button to choose a speed.
 - With compatible CodexHost controls, Model switching can also select an external CLI and change its model and reasoning level. Choose reasoning levels on the first page. Open the four-dot catalog to switch CLIs and pin models in the matrix. Use the bookmark button to save the current configuration as a preset. After switching, the panel returns to the target CLI’s first page. Each CLI has its own matrix, presets, pins, and manufacturer groups. Switching CLIs from a locked chat saves the visible conversation to a private local Markdown file and prepares a draft in a new chat. Review and send it yourself.
 - With the existing Codex login selected, **System → Model service** uses the same available model catalog as quick switching. Reading the catalog leaves the chat’s model unchanged and works with quick switching disabled. Connection or catalog failures are shown and can be retried.

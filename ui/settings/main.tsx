@@ -56,7 +56,6 @@ function editable(value: Settings): EditableSettings {
     answerOutlineEnabled,
     promptEnhancementEnabled,
     chatArchiveEnabled = true,
-    tokenMeterEnabled,
     quickPromptsEnabled,
     quickPromptClickMode,
     quickPromptLabelOnly,
@@ -84,7 +83,6 @@ function editable(value: Settings): EditableSettings {
     answerOutlineEnabled,
     promptEnhancementEnabled,
     chatArchiveEnabled,
-    tokenMeterEnabled,
     quickPromptsEnabled,
     quickPromptClickMode,
     quickPromptLabelOnly,
@@ -376,16 +374,7 @@ function App() {
                   detailed={page === 'model-control'}
                   enablementTarget={modelEnablement}
                   onSnapshot={setModel}
-                >
-                  <div id="settings-token-meter">
-                    <FeatureSwitch
-                      name={tr('聊天测速')}
-                      checked={editor.form?.tokenMeterEnabled ?? false}
-                      disabled={!live || !editor.form}
-                      onChange={(value) => editor.change('tokenMeterEnabled', value)}
-                    />
-                  </div>
-                </ModelControlSettings>
+                />
               </div>
               <div hidden={page !== 'bots'} className="settings-actions">
                 <BotSetupInstructions hidden={page !== 'bots'} />
