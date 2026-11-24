@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 当前回答的 Markdown DOM 与共享大纲限制。
- * [OUTPUT]: 扫描同一回答的所有正文块，依次回退到正式标题、推断标题和自然段导航，保留原文锚点。
+ * [OUTPUT]: 扫描同一回答的所有正文块，依次回退到正式标题、推断标题和自然段导航，保留原文锚点，允许本机 Markdown 补入页面推断标题。
  * [POS]: Codex 大纲的本地解析器；刷新、身份核验和滚动由 outline.js 负责。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -443,11 +443,14 @@ function outlineCollectParagraphs(roots) {
   return result.length >= 2 ? result : [];
 }
 
-function outlineCollectItems(messageNode) {
+function outlineCollectItems(messageNode, supplement = false) {
   if (!(messageNode instanceof Element)) return [];
   const roots = outlineMarkdownRoots(messageNode);
   const semantic = roots.flatMap(outlineCollectSemanticHeadings);
-  const headings = semantic.length ? semantic : roots.flatMap(outlineCollectPseudoHeadings);
+  const headings =
+    semantic.length && !supplement
+      ? semantic
+      : [...semantic, ...roots.flatMap(outlineCollectPseudoHeadings)];
   const items = headings.length
     ? outlineDedupeItems(outlineSortInDocumentOrder(headings))
     : outlineCollectParagraphs(roots);
@@ -457,4 +460,9 @@ function outlineCollectItems(messageNode) {
   }));
 }
 
-export { outlineCollectItems };
+export {
+  outlineCollectItems,
+  outlineDisplayHeadingTitle,
+  outlineHeadingNumbering,
+  outlineNormalizeDisplayLevels,
+};

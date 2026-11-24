@@ -1,0 +1,266 @@
+/*
+ * [INPUT]: 真实 Work bundle、合成本机 Rspack 模块、已提交 scope 与受控的生成桥。
+ * [OUTPUT]: 核验本地问答、虚拟卸载、历史与页面增补、定位、事件取消和云端交付竞态。
+ * [POS]: workbench 浏览器回归；测试模型与聊天均来自内存夹具。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
+ */
+import assert from 'node:assert/strict';
+import { addSecondChat } from './workbench-binding.mjs';
+
+async function installLocal(page) {
+  await page.evaluate(() => {
+    window.workbenchFixture.deferred = [];
+    const root = document.querySelector('main.thread-scroll-container');
+    const scope = {
+      value: { routeKind: 'local-thread', conversationId: root.dataset.threadId, hostId: 'local' },
+      node: {},
+      scope: {},
+      get() {},
+      set() {},
+    };
+    const fiber = { memoizedProps: { value: scope } };
+    const top = { child: fiber };
+    top.stateNode = { current: top };
+    fiber.return = top;
+    root.__reactFiber$test = fiber;
+    const f = (window.workSource = {
+      reads: 0,
+      scope,
+      id: 'unmounted-latest',
+      text: '# **Local title**\n\n```js\n# ignored\n```\n\nSecond title\n---\n',
+      question: 'complete original question\n    keep indent',
+      status: 'completed',
+      disposals: 0,
+    });
+    f.rpc = {
+      getLatestTurnMessages(id) {
+        f.reads++;
+        if (id !== scope.value.conversationId) throw Error('wrong source');
+        return {
+          turnId: f.id,
+          status: f.status,
+          response: f.text,
+          input: [{ type: 'text', text: f.question }],
+          [Symbol.dispose]: () => {
+            f.disposals++;
+          },
+        };
+      },
+      listThreadTurns(id, options) {
+        if (options.itemsView !== 'notLoaded') throw Error('Unexpected history read');
+        return { response: { data: [{ id: 'turn-0001', status: 'completed' }] } };
+      },
+      listThreadItems(id, key) {
+        if (key !== 'turn-0001') throw Error('Unexpected turn');
+        return {
+          items: [{ type: 'agentMessage', phase: 'final_answer', text: '## Historical Markdown' }],
+        };
+      },
+    };
+    const runtime = () => {};
+    runtime.m = {};
+    runtime.c = { Dgwo: { exports: { V: (s, host) => s === scope && host === 'local' && f.rpc } } };
+    f.runtime = runtime;
+    const src = 'app://-/assets/palboo-work-fixture.js';
+    const map = document.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({
+      imports: {
+        [src]: 'data:text/javascript,export const __webpack_require__=window.workSource.runtime',
+      },
+    });
+    document.head.append(map);
+    const script = document.createElement('script');
+    script.type = 'application/json';
+    script.src = src;
+    document.head.append(script);
+    window.__companionFloatingPanel.scan();
+  });
+}
+
+export function localWorkCases({ mode }) {
+  return [
+    [
+      '本地 Work：锁定与跟随读取屏外 Markdown，定位与历史目录仍属于原轮次',
+      async (page) => {
+        await mode(page, true);
+        await installLocal(page);
+        const state = () =>
+          page.evaluate(() => {
+            const s = window.__companionFloatingPanel.state;
+            return { labels: s.outlineItems.map((i) => i.text), status: s.outlineStatus };
+          });
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel.state.outlineItems.some((i) => i.text === 'Local title'),
+        );
+        assert.deepEqual(await state(), {
+          labels: ['Local title', 'Second title'],
+          status: 'unavailable',
+        });
+        await page.locator('[data-association="lock"]').evaluate((b) => b.click());
+        await page.locator('[data-refresh="next"]').click();
+        await page.waitForFunction(() => window.workbenchFixture.deferred.length === 1);
+        assert.equal(
+          await page.evaluate(async () => {
+            const panel = window.__companionFloatingPanel;
+            const { request: r } = window.workbenchFixture.deferred[0].payload;
+            if (
+              r.lastAssistantMessage !== window.workSource.text ||
+              r.lastUserMessage !== window.workSource.question ||
+              r.answerId !== 'turn:unmounted-latest'
+            )
+              return false;
+            const scans = panel.state.scans;
+            const valid = await panel.verifyRequest(r.context, r.answerHash, r.requestId);
+            return (
+              valid &&
+              panel.state.scans === scans &&
+              window.workSource.disposals === window.workSource.reads
+            );
+          }),
+          true,
+        );
+        // Rust 在请求期间只挂一次此等待。切换聊天的事件必须独立即可唤醒它。
+        await page.evaluate(() => {
+          const r = window.workbenchFixture.deferred[0].payload.request;
+          window.__companionFloatingPanel.waitForStepwiseCancellation(r.requestId).then(() => {
+            window.workSource.cancelled = true;
+          });
+          window.postMessage({
+            type: 'mcp-notification',
+            hostId: 'local',
+            method: 'turn/started',
+            params: { threadId: r.context.sessionId },
+          });
+        });
+        await page.waitForFunction(() => window.workSource.cancelled === true);
+        await page.evaluate(() =>
+          window.__companionDesktop.complete(window.workbenchFixture.deferred[0].id, {
+            items: [{ label: 'obsolete', prompt: 'obsolete' }],
+          }),
+        );
+        await page.locator('[data-palboo-outline-reply="turn-0001"]').click();
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel.state.outlineItems.some(
+            (i) => i.text === 'Historical Markdown',
+          ),
+        );
+        assert.equal(
+          await page.evaluate(() =>
+            window.__companionFloatingPanel.state.prompts.some((p) => p.label === 'obsolete'),
+          ),
+          false,
+        );
+        await page
+          .locator('[data-action="outline-latest"],[data-outline-latest]')
+          .first()
+          .evaluate((b) => b.click());
+        await page.evaluate(() => {
+          const node = document.querySelector('[data-content-search-turn-key]');
+          const latest = node.cloneNode(true);
+          latest.dataset.contentSearchTurnKey = window.workSource.id;
+          latest.querySelector('#answer').innerHTML =
+            '<h2>Local title</h2><p><strong>1. Supplementary title</strong></p><h3>Second title</h3>';
+          node.after(latest);
+          window.__companionFloatingPanel.scan();
+        });
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel.state.outlineItems.some((i) =>
+            i.text.includes('Supplementary'),
+          ),
+        );
+        assert.deepEqual((await state()).labels, [
+          'Local title',
+          '1. Supplementary title',
+          'Second title',
+        ]);
+        const label = page
+          .locator('[data-outline-id]')
+          .filter({ hasText: 'Supplementary title' })
+          .first();
+        await label.click();
+        assert.equal(
+          await page.evaluate(
+            () =>
+              document.querySelector(
+                '[data-content-search-turn-key="unmounted-latest"] .companion-stepwise-outline-target-flash',
+              )?.textContent,
+          ),
+          '1. Supplementary title',
+        );
+        await addSecondChat(page);
+        await page.evaluate(() => {
+          const second = document.querySelector('#chat-b');
+          const id = second.dataset.threadId;
+          const other = {
+            ...window.workSource.scope,
+            value: { routeKind: 'local-thread', conversationId: id, hostId: 'local' },
+          };
+          const fiber = { memoizedProps: { value: other } },
+            top = { child: fiber };
+          top.stateNode = { current: top };
+          fiber.return = top;
+          second.__reactFiber$test = fiber;
+          const module = window.workSource.runtime.c.Dgwo.exports;
+          const previous = module.V;
+          module.V = (s, host) =>
+            s === other && host === 'local'
+              ? {
+                  getLatestTurnMessages: (target) =>
+                    target === id && {
+                      turnId: 'only-in-b',
+                      status: 'completed',
+                      input: [{ type: 'text', text: 'Question B' }],
+                      response: '# B on this Mac',
+                    },
+                }
+              : previous(s, host);
+          window.__companionFloatingPanel.scan();
+        });
+        assert.ok(
+          (await state()).labels.includes('Local title'),
+          'focus in B keeps the locked scope A',
+        );
+        await page.locator('[data-association="follow"]').evaluate((button) => button.click());
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel.state.outlineItems.some(
+            (i) => i.text === 'B on this Mac',
+          ),
+        );
+        assert.deepEqual((await state()).labels, ['B on this Mac']);
+      },
+    ],
+    [
+      '云端 Work：交付前直接改写正文或问题会拒绝迟到建议',
+      async (page) => {
+        await mode(page, true);
+        await page.evaluate(() => {
+          window.workbenchFixture.deferred = [];
+        });
+        await page.locator('[data-refresh="next"]').click();
+        await page.waitForFunction(() => window.workbenchFixture.deferred.length === 1);
+        const ok = await page.evaluate(async () => {
+          const p = window.__companionFloatingPanel,
+            bridge = window.workbenchFixture.deferred[0],
+            r = bridge.payload.request;
+          const verify = () => p.verifyRequest(r.context, r.answerHash, r.requestId);
+          if (!(await verify())) return false;
+          document.querySelector('.user-bubble').textContent += ' changed';
+          const invalid = !(await verify());
+          window.__companionDesktop.complete(bridge.id, {
+            items: [{ label: 'stale', prompt: 'stale' }],
+          });
+          return invalid;
+        });
+        assert.equal(ok, true);
+        await page.waitForFunction(
+          () => window.__companionFloatingPanel.state.bridgeStatus !== 'pending',
+        );
+        assert.equal(
+          await page.evaluate(() => window.__companionFloatingPanel.state.prompts.length),
+          0,
+        );
+      },
+    ],
+  ];
+}

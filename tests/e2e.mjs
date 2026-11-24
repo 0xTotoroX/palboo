@@ -149,6 +149,7 @@ const suggestions = [
 ];
 let apiMode = 'ok';
 let modelDelay = 80;
+let modelGate;
 let lastBody;
 const calls = [];
 const fixture = createServer(async (req, res) => {
@@ -191,6 +192,7 @@ const fixture = createServer(async (req, res) => {
     }
     const mode = apiMode;
     calls.push({ protocol, mode });
+    await modelGate;
     await delay(modelDelay);
     if (mode === 'http') {
       res.writeHead(503);
@@ -779,21 +781,43 @@ try {
       'Outline did not recover independently',
     );
     await switchView('next');
-    modelDelay = 1600;
+    await desktop.evaluate(() => {
+      const panel = window.__companionFloatingPanel;
+      const verify = panel.verifyRequest;
+      window.stageChecks = 0;
+      panel.verifyRequest = (...args) => {
+        window.stageChecks++;
+        return verify(...args);
+      };
+    });
+    const delayedModel = Promise.withResolvers();
+    modelGate = delayedModel.promise;
     const independentRequest = calls.length;
-    await desktop.locator('[data-refresh="next"]').click();
-    await waitFor(
-      () => calls.length > independentRequest,
-      'Independent delayed request did not start',
-    );
-    await patch({ answerOutlineEnabled: false });
+    try {
+      await desktop.locator('[data-refresh="next"]').click();
+      await waitFor(
+        () => calls.length > independentRequest,
+        'Independent delayed request did not start',
+      );
+      const stageChecks = await desktop.evaluate(() => window.stageChecks);
+      assert.ok(stageChecks > 0, 'the model stage verifies its source');
+      await delay(1350);
+      assert.equal(
+        await desktop.evaluate(() => window.stageChecks),
+        stageChecks,
+        'no periodic verification while the model is processing',
+      );
+      await patch({ answerOutlineEnabled: false });
+    } finally {
+      modelGate = undefined;
+      delayedModel.resolve();
+    }
     await waitFor(
       async () => (await panelState()).status === 'ok',
       'Outline toggle cancelled Stepwise generation',
     );
     assert.equal((await panelState()).count, 4);
     assert.equal(calls.length, independentRequest + 1);
-    modelDelay = 80;
     await patch({ answerOutlineEnabled: true });
     await waitFor(async () => (await panelState()).outline.length > 2, 'Outline did not restore');
     const changedToken = await desktop.evaluate(

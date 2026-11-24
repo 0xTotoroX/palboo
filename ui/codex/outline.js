@@ -1,6 +1,6 @@
 import { tr } from '../shared/i18n.js';
 /*
- * [INPUT]: 当前回答 DOM、context 的统一最新轮次身份与上下文、窗口投影和大纲状态。
+ * [INPUT]: 本机 Markdown 与当前回答 DOM、context 的统一最新轮次身份与上下文、窗口投影和大纲状态。
  * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。
  * [POS]: Codex 大纲协调；outline-parser 解析原文，features/outline 渲染列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -30,8 +30,9 @@ import {
   contextSnapshot,
   conversationTurn,
   conversationTurnElements,
-  findLatestAssistantMessage,
+  findWorkAssistantMessage,
   labeledMessageContainer,
+  labeledMessageText,
   latestConversationTurn,
 } from './context.js';
 import {
@@ -43,6 +44,8 @@ import {
   outlineState,
   shellState,
 } from './runtime/state.js';
+import { localWork } from './local-work.js';
+import { workOutlineItems } from './work-outline.js';
 import { outlineCollectItems } from './outline-parser.js';
 import { contentSafeBounds } from './appearance.js';
 import { emitSignal } from './runtime/signals.js';
@@ -59,9 +62,9 @@ const outlineBindings = {
   contextSnapshot,
   conversationTurn,
   conversationTurnElements,
-  findLatestAssistantMessage,
+  findLatestAssistantMessage: findWorkAssistantMessage,
   labeledMessageContainer,
-  latestConversationTurn,
+  latestConversationTurn: () => findWorkAssistantMessage() || latestConversationTurn(),
   contextState:
     /** @type {{ latestTurnAnchor: typeof contextState.latestTurnAnchor, chatBinding: { mode: string } }} */ (
       contextState
@@ -77,6 +80,8 @@ const outlineBindings = {
   IS_POPOUT,
   CONVERSATION_TURN_SELECTOR,
   turnKeyForElement: (turn) => turn.getAttribute('data-content-search-turn-key'),
+  collectItems: (message) => outlineCollectItems(message.node),
+  readHistoricalMarkdown: (root, id, key, current) => Promise.resolve(undefined),
   decorateReplyButton: (button) => {},
   scrollBehavior: () => /** @type {ScrollBehavior} */ ('smooth'),
 };
@@ -107,6 +112,8 @@ function createOutlineController(overrides = {}) {
     CONVERSATION_TURN_SELECTOR,
     turnKeyForElement,
     decorateReplyButton,
+    readHistoricalMarkdown,
+    collectItems,
     scrollBehavior,
   } = { ...outlineBindings, ...overrides };
   const REPLY_ACTION = 'data-palboo-outline-reply';
@@ -117,8 +124,26 @@ function createOutlineController(overrides = {}) {
     return turns.length === 1 ? conversationTurn(turns[0]) : null;
   }
 
-  function selectedOutlineMessage() {
-    return selectedOutlineTurn()?.assistantMessage || null;
+  let historicalSource;
+  let pageHash;
+  function selectedOutlineMessage(turn = selectedOutlineTurn()) {
+    const message = turn?.assistantMessage;
+    if (
+      !message ||
+      !historicalSource ||
+      historicalSource.key !== message.turnKey ||
+      historicalSource.pageText !== message.text
+    )
+      return message || null;
+    if (historicalSource.markdown === null) return null;
+    return historicalSource.markdown
+      ? {
+          ...message,
+          text: historicalSource.markdown,
+          markdown: historicalSource.markdown,
+          outlineSource: historicalSource,
+        }
+      : message;
   }
 
   function clearOutlineReplyControls() {
@@ -204,7 +229,7 @@ function createOutlineController(overrides = {}) {
 
   function syncSelectedOutline() {
     const turn = selectedOutlineTurn();
-    const message = turn?.assistantMessage;
+    const message = selectedOutlineMessage(turn);
     if (message) {
       if (
         outlineState.outlineMessage !== message.node ||
@@ -221,7 +246,7 @@ function createOutlineController(overrides = {}) {
     items.forEach((item, index) => {
       const id = `stepwise-outline-${hashText(`${sourceHash}:${index}:${item.kind}:${item.anchorText}`)}-${index + 1}`;
       item.id = id;
-      item.el.setAttribute(MARK_ATTR, id);
+      item.el?.setAttribute(MARK_ATTR, id);
     });
     return items;
   }
@@ -392,6 +417,7 @@ function createOutlineController(overrides = {}) {
     if (
       !message?.node?.isConnected ||
       assistantMessageId(message) !== outlineState.outlineContext.assistantMessageId ||
+      (message.markdown && hashText(labeledMessageText(message.node)) !== pageHash) ||
       hashText(message.text) !== outlineState.outlineSourceHash
     )
       return null;
@@ -403,7 +429,10 @@ function createOutlineController(overrides = {}) {
     const message = item && outlineCurrentMessage();
     if (!message) return null;
     // 标签可能截断或重复；重挂载后按原回答中的次序和完整锚点文本核验，不猜匹配。
-    const candidate = outlineCollectItems(message.node)[item.anchorIndex];
+    const candidate = outlineCollectItems(
+      message.node,
+      Boolean(message.markdown && item.supplement),
+    )[item.anchorIndex];
     if (!candidate || candidate.kind !== item.kind || candidate.anchorText !== item.anchorText)
       return null;
     candidate.el.setAttribute(MARK_ATTR, id);
@@ -500,17 +529,20 @@ function createOutlineController(overrides = {}) {
   }
 
   function outlineBuild(message, sourceHash) {
-    if (!message?.node) {
+    if (!message?.node && !message?.markdown) {
       outlineClearMarks();
       return { items: [], fingerprint: sourceHash || '', message: null };
     }
     const textLength = message.text.length;
-    const items = outlineCollectItems(message.node);
+    const items = collectItems(message);
+    pageHash = message.markdown && message.node ? hashText(labeledMessageText(message.node)) : null;
     const structuredEnough = items.length >= Math.max(MIN_OUTLINE_ITEMS, 3) && textLength >= 160;
     outlineClearMarks();
     if (
       !items.length ||
-      (items[0].kind !== 'semantic' && textLength < MIN_OUTLINE_TEXT_LEN && !structuredEnough)
+      (!items.some((item) => item.kind === 'semantic' || item.supplement) &&
+        textLength < MIN_OUTLINE_TEXT_LEN &&
+        !structuredEnough)
     ) {
       return { items: [], fingerprint: `${sourceHash}|empty`, message: message.node };
     }
@@ -523,6 +555,7 @@ function createOutlineController(overrides = {}) {
   }
 
   function invalidateOutline(message = null) {
+    historicalSource = null;
     outlineState.outlineEpoch += 1;
     outlineState.outlineRefreshPromise = null;
     outlineState.outlineScrollCleanup?.();
@@ -560,31 +593,58 @@ function createOutlineController(overrides = {}) {
       emitSignal('render', { preserveMorph: true });
 
     const task = Promise.resolve()
-      .then(() => {
+      .then(async () => {
         if (!requestCurrent()) return;
         const selected = historical ? selectedOutlineTurn() : null;
+        const page = selected?.assistantMessage;
+        if (
+          page &&
+          (!historicalSource ||
+            historicalSource.key !== page.turnKey ||
+            historicalSource.pageText !== page.text)
+        ) {
+          const key = outlineState.outlineSelectedTurnKey;
+          const markdown = await readHistoricalMarkdown(
+            chatRoot(),
+            requestContext.sessionId,
+            key,
+            requestCurrent,
+          ).catch(() => undefined);
+          if (
+            !requestCurrent() ||
+            !page.node.isConnected ||
+            selectedOutlineTurn()?.assistantMessage?.text !== page.text
+          )
+            return;
+          historicalSource = { key, pageText: page.text, markdown };
+        }
         const message = historical
-          ? selected?.assistantMessage
+          ? selectedOutlineMessage(selected)
           : options.message || findLatestAssistantMessage();
         const sourceHash =
           (historical ? '' : options.assistantHash) || hashText(message?.text || '');
         const sourceId = historical
           ? `turn:${outlineState.outlineSelectedTurnKey}`
           : assistantMessageId(message);
-        if (historical ? !selected?.assistantMounted : message?.node && !message.node.isConnected) {
+        if (
+          historical
+            ? !selected?.assistantMounted
+            : !message?.node?.isConnected && (message?.markdown || message?.node)
+        ) {
           // 滚动虚拟卸载不等于回答被删除。保留同一来源的目录，禁止用零尺寸节点的空解析覆盖它。
           const cached =
             contextMatches(outlineState.outlineContext, { answer: !historical }) &&
             outlineState.outlineContext.assistantMessageId === sourceId &&
             (!message || outlineState.outlineSourceHash === sourceHash);
           if (!cached) {
-            outlineClearMarks();
-            outlineState.outlineItems = [];
-            outlineState.outlineFingerprint = '';
+            const result = outlineBuild(message?.markdown ? message : null, sourceHash);
+            outlineState.outlineItems = result.items;
+            outlineState.outlineFingerprint = result.fingerprint;
             outlineState.outlineSourceHash = sourceHash;
             outlineState.outlineMessage = message?.node || null;
           }
           outlineState.outlineContext = { ...requestContext, assistantMessageId: sourceId };
+          if (message?.markdown && !message.node) outlineState.outlineMessage = null;
           outlineState.outlineStatus = 'unavailable';
           return;
         }
@@ -625,6 +685,7 @@ function createOutlineController(overrides = {}) {
   }
 
   function resetOutlineFeature() {
+    historicalSource = null;
     outlineState.outlineEpoch += 1;
     outlineState.outlineScrollCleanup?.();
     outlineState.outlineScrollCleanup = null;
@@ -666,7 +727,11 @@ const {
   resetOutlineFeature,
   syncOutlineReplyControls,
   syncSelectedOutline,
-} = createOutlineController();
+} = /* @__PURE__ */ createOutlineController({
+  readHistoricalMarkdown: localWork.historical,
+  collectItems: (message) =>
+    message.markdown ? workOutlineItems(message) : outlineCollectItems(message.node),
+});
 
 export {
   createOutlineController,
