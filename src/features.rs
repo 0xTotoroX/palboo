@@ -1,5 +1,5 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
-// [OUTPUT]: Embedded legacy workbench adoption, persisted edge navigation, one main placement, checked layout/view handoff and owner-guarded settings edits.
+// [OUTPUT]: Embedded legacy workbench adoption, persisted edge navigation, one main placement, checked layout/view handoff and owner-guarded edits and term analysis.
 // [POS]: Presentation lifecycle only; business validation remains in tasks/codex/model_control.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -724,12 +724,30 @@ impl App {
         let data = input["data"].clone();
         match id {
             "terms" => {
-                ensure!(
-                    ["favorite", "unfavorite", "master", "restore", "locate"]
-                        .contains(&data["action"].as_str().unwrap_or("")),
-                    "术语视图不允许此操作"
-                );
-                crate::terminology::command(self, data).await?;
+                if data["action"] == "analyze" {
+                    let context = data["context"]
+                        .as_str()
+                        .filter(|s| !s.is_empty() && s.len() <= 180)
+                        .context("缺少聊天身份")?;
+                    let client = self.desktop_client().await.context("宿主未连接")?;
+                    let accepted = client
+                        .evaluate(format!(
+                            "window.__palbooTerminology?.startAnalysis({}) ?? false",
+                            json!(context)
+                        ))
+                        .await?;
+                    ensure!(
+                        accepted == true,
+                        "请确认当前聊天已开启术语分析，并已有完成的回答"
+                    );
+                } else {
+                    ensure!(
+                        ["favorite", "unfavorite", "master", "restore", "locate"]
+                            .contains(&data["action"].as_str().unwrap_or("")),
+                        "术语视图不允许此操作"
+                    );
+                    crate::terminology::command(self, data).await?;
+                }
                 crate::terminology::command(self, json!({"action":"view"})).await
             }
             "board" => self.tasks.view_command(data).await,

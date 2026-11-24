@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 术语状态、当前聊天涉及编号、窗口阅读状态、受限操作、可选卡片滚动跟随与可见状态。
- * [OUTPUT]: 术语积木、标题栏图标筛选、详情、收藏及已掌握；可选的点击定位通过受限操作回到宿主执行。
+ * [OUTPUT]: 术语积木、标题栏显式语义分析和筛选、详情、收藏及已掌握；可选的点击定位通过受限操作回到宿主执行。
  * [POS]: 仅消费后台投影，不采集或改写宿主聊天。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useState, useRef, useLayoutEffect } from 'react';
@@ -25,6 +25,8 @@ export type TermData = {
   preferences: {
     favorites: string[];
     mastered: string[];
+    enabled?: boolean;
+    semantic?: boolean;
     jumpOnClick?: boolean;
     cardMaterial?: string | null;
     cardStyle?: string;
@@ -122,6 +124,20 @@ export function TerminologyView({
         .palboo-term-filters button:focus-visible{outline:1px solid currentColor;outline-offset:1px;opacity:1}
         .palboo-term-filters svg{display:block;width:18px;height:18px}
       `}</style>
+      {state.preferences.semantic && state.preferences.enabled && (
+        <button
+          type="button"
+          data-refresh="terms"
+          title={tr('分析当前聊天术语')}
+          aria-label={tr('分析当前聊天术语')}
+          disabled={locked || !state.context || state.phase === 'analyzing'}
+          onClick={() => {
+            void action({ action: 'analyze', context: state.context }).catch(() => {});
+          }}
+        >
+          <Icon name="refresh" />
+        </button>
+      )}
       {[
         ['current', tr('当前聊天'), 'connection'],
         ['favorites', tr('收藏'), 'bookmark'],

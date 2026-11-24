@@ -1310,10 +1310,13 @@ export default {
   术语卡片预览: 'Term card preview',
   识别与操作: 'Recognition and actions',
   在聊天中标注术语: 'Highlight terms in chat',
-  结合问答核对词义与识别概念: 'Use the conversation to identify concepts and verify meanings',
-  联网核对并补充缺失术语: 'Look up and complete missing terms online',
-  '语义识别使用已配置模型处理当前问答；联网仅查询术语名。':
-    'Recognition uses your configured model to process the current exchange. Online lookup sends only term names.',
+  允许点击分析聊天术语: 'Allow on-demand term analysis',
+  分析时联网补充新词: 'Look up new terms online during analysis',
+  分析当前聊天术语: 'Analyze terms in this chat',
+  '请确认当前聊天已开启术语分析，并已有完成的回答':
+    'Check that this chat has a completed reply and term analysis is enabled.',
+  '点击术语面板的分析按钮后，最近已完成的问答会发送到已配置的模型。':
+    'Click Analyze in the Terminology panel to send recent completed exchanges to your configured model.',
   点击术语时跳转到上下文: 'Jump to context when clicking a term',
   卡片外观: 'Card appearance',
   背景材质: 'Background material',

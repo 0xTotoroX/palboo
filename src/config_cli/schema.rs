@@ -366,6 +366,8 @@ pub(super) fn schema(scope: Scope) -> Value {
             "choices":{"cardStyle":["plain","frost"],"cardMaterial":["matte","frosted","native-glass","black","custom"],"cardLiquidVariant":["regular","clear"]},
             "notes":{
                 "revision":"settings/favorite/unfavorite/master/restore 使用 preferences.revision；名称/导入/重试/移除/重置使用 imports.revision，CLI 自动读取正确值",
+                "semantic":"开启后可在术语面板点击分析最近已完成的问答；仅点击会调用模型，失败可再次点击",
+                "autoExpand":"显式语义分析时允许联网核对并补充缺失词条",
                 "add-names":"names 为 1–50 个名称；立即进入待处理列表，下次用户主动发送主聊天时由当前 Agent 补全，不由 CLI 发起聊天",
                 "import":"config import terminology --file FILE 原样上传任意格式，最大 8 MB；解析范围由当前聊天 Agent 的文件能力决定",
                 "structured":"set 的 action:manual/import 接受完整 entries，manual 一次一条；category 为空时旧 manual 操作可能调用分类模型，名称补全使用 add-names",

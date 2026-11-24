@@ -106,7 +106,7 @@ export function FeatureContent({
         headerActions={headerActions}
         state={value as unknown as TermData}
         reading={reading}
-        locked={locked}
+        locked={locked || !connected}
         action={(data) =>
           operation(async () => {
             const result = await call<FeatureData>('action', { data });

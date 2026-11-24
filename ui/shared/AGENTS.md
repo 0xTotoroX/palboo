@@ -41,7 +41,7 @@ contracts.ts声明宿主inputTarget只读目标和提示词优化verify/destroy�
 
 codex-host.ts 定义独立后台管理状态、启动更新策略、重启进度及 Agent 预览快照。快照包含真实名单与分组、就绪状态、可添加状态和当前 Agent，不含聊天身份和正文。available 表示 Agent 就绪，不把已锁定会话的禁用按钮当成不可用。contracts 声明上游只读 Agent 探针。
 
-contracts 声明术语实例 locate(id, context)/verify/refresh/destroy、受请求身份校验的 progress 与可选 typography 只读字体快照接口与无正文错误状态；正式词库不放入 shared。
+contracts 声明术语实例 startAnalysis(context)、contextKey()/contextChanged() 与 locate(id, context)/verify/refresh/destroy、受请求身份校验的 progress 与可选 typography 只读字体快照接口与无正文错误状态；正式词库不放入 shared。
 
 EditableSettings.promptEnhancementEnabled是提示词优化独立开关，历史配置由后台默认true；不归入四功能FeatureId或布局。
 

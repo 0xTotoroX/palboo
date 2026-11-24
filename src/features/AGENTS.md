@@ -10,7 +10,7 @@ main_surface::apply_startup 仅由 App::new 调用：沿用上次为旧配置默
 
 features.rs 在监督时按旧面板的侧栏／浮层位置与开合接续尚未登记的内嵌主界面。「下一步」和「常用语」分别按各自开关登记，原分栏作为共享布局的读取回退；不重写旧面板偏好。启动仅在常用语仍开启且无独立偏好时继承旧下一步的位置与开合。共享主界面已登记时只补已启用的缺失成员，保留已有 owner、开合、贴边和布局。旧桌面租约未交回、整组交接或桌面能力不满足时暂缓；旧独立看板仍打开时跳过看板；不可读取的共享偏好不自动覆盖。task_command 复用原任务服务，打开看板与功能开关接入共享界面。
 
-terms 使用同一主窗口与功能owner，业务读取/操作转 terminology，locate 沿用 owner 与交接互斥校验；有私有词库时为已管理主界面补登记，不重开已关闭条目。
+terms 使用同一主窗口与功能owner，业务读取/操作转 terminology，locate 与显式 analyze 沿用 owner 与交接互斥校验。analyze 将点击时的聊天身份交给宿主 startAnalysis，立即返回受理状态，原语义请求通道处理进度与结果；有私有词库时为已管理主界面补登记，不重开已关闭条目。
 
 bots 使用现有主界面与 owner，独立 grokbotEnabled 开关控制；已有设置可恢复缺失成员但不重开已关闭条目。元数据读取和填入由 features.rs::bot_view 委托当前 CDP 的 __palbooBots，连接变化拒绝投影；咨询动作保持主聊天输入，latest-reply 为独立只读动作，不要求 composer。
 

@@ -1208,24 +1208,21 @@ test(
       assert.equal(new URL(page.url()).hash, '#settings-terminology/settings-library');
       await page.getByRole('button', { name: '返回设置', exact: true }).click();
       await page.getByLabel('搜索术语', { exact: true }).waitFor();
-      assert.equal(
-        await page.getByText('结合问答核对词义与识别概念', { exact: true }).isVisible(),
-        true,
-      );
+      assert.equal(await page.getByText('允许点击分析聊天术语', { exact: true }).isVisible(), true);
       await page.getByRole('button', { name: '已掌握：合成术语', exact: true }).click();
       await page.getByRole('button', { name: '恢复提示：合成术语', exact: true }).click();
       await page.getByRole('button', { name: '已掌握：合成术语', exact: true }).waitFor();
       assert.deepEqual(terminology.preferences.mastered, []);
       const termSettings = page.locator('#settings-terminology');
       const termSwitch = page.getByRole('switch', {
-        name: '结合问答核对词义与识别概念',
+        name: '允许点击分析聊天术语',
         exact: true,
       });
       await termSwitch.click();
       await page.waitForFunction(
         () =>
           document
-            .querySelector('[aria-label="结合问答核对词义与识别概念"]')
+            .querySelector('[aria-label="允许点击分析聊天术语"]')
             .getAttribute('aria-checked') === 'true',
       );
       assert.equal(terminology.preferences.semantic, true);
@@ -1233,7 +1230,7 @@ test(
       await page.waitForFunction(
         () =>
           document
-            .querySelector('[aria-label="结合问答核对词义与识别概念"]')
+            .querySelector('[aria-label="允许点击分析聊天术语"]')
             .getAttribute('aria-checked') === 'false',
       );
       await page.getByLabel('术语卡片背景', { exact: true }).selectOption('native-glass');

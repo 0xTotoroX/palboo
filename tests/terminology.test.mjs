@@ -35,8 +35,8 @@ const bundle = (
     stdin: {
       resolveDir: process.cwd(),
       contents: `import {installTerminology} from './ui/terminology/host.js';
-window.state={preferences:{enabled:true,semantic:false,autoExpand:false,cardStyle:'plain',mastered:[],revision:0},entries:[${JSON.stringify(term)}]};window.calls=[];window.session='one';window.answer='这是竞态条件。';window.semanticReply=null;window.busyReads=0;
-window.setup=()=>installTerminology({getRoot:()=>document.querySelector('main'),isBusy:()=>{window.busyReads++;return !!window.busy;},getExchange:()=>({complete:window.complete,sessionId:window.session,title:'合成聊天',question:'旧请求回来覆盖新页面，该怎么处理？',answer:window.answer}),request:async(path,payload)=>{window.calls.push({path,payload});if(path.endsWith('/analyze'))return new Promise(r=>window.semanticReply=r);if(payload.action==='master')window.state.preferences.mastered.push(payload.id);return structuredClone(window.state);}});window.setup();`,
+window.state={preferences:{enabled:true,semantic:false,autoExpand:false,cardStyle:'plain',mastered:[],revision:0},entries:[${JSON.stringify(term)}]};window.calls=[];window.exchangeReads=0;Object.defineProperty(window,'session',{get:()=>document.querySelector('main')?.dataset.sessionId,set:id=>document.querySelector('main').dataset.sessionId=id});window.session='one';window.answer='这是竞态条件。';window.semanticReply=null;window.busyReads=0;
+window.setup=()=>installTerminology({getRoot:()=>document.querySelector('main'),getSessionId:()=>window.session,isBusy:()=>{window.busyReads++;return !!window.busy;},getExchange:()=>(window.exchangeReads++,{complete:window.complete,turnKeys:[window.turnKey || 'one'],title:'合成聊天',question:'旧请求回来覆盖新页面，该怎么处理？',answer:window.answer}),request:async(path,payload)=>{window.calls.push({path,payload});if(path.endsWith('/analyze'))return new Promise(r=>window.semanticReply=r);if(payload.action==='master')window.state.preferences.mastered.push(payload.id);return structuredClone(window.state);}});window.setup();`,
     },
     bundle: true,
     format: 'iife',
@@ -83,6 +83,10 @@ test('hover, style, mastery, navigation and cleanup preserve host content', asyn
       window.state.preferences.semantic = true;
       await window.__palbooTerminology.refresh();
     });
+    assert.equal(
+      await page.evaluate(() => window.__palbooTerminology.startAnalysis(window.session)),
+      true,
+    );
     await page.waitForFunction(() => window.semanticReply !== null);
     const id = await page.evaluate(
       () => window.calls.find((c) => c.path.endsWith('/analyze')).payload.requestId,
@@ -201,8 +205,7 @@ test('dark term marks remain visible and follow the host theme without recolorin
         document.body.style.background = theme === 'dark' ? '#2d2d2d' : '#ffffff';
         document.body.style.color = theme === 'dark' ? '#ffffff' : '#202020';
       }, theme);
-      // 等待已有主题轮询，覆盖打开卡片期间的实时主题切换。
-      await page.waitForTimeout(1100);
+
       const metrics = await page.locator('main p').evaluate((node) => {
         const style = getComputedStyle(node, '::highlight(palboo-terms)');
         const active = getComputedStyle(node, '::highlight(palboo-terms-active)');
@@ -340,6 +343,10 @@ test('semantic response paints a multi-paragraph phrase without a literal term a
       window.state.preferences.semantic = true;
       await window.__palbooTerminology.refresh();
     });
+    assert.equal(
+      await page.evaluate(() => window.__palbooTerminology.startAnalysis(window.session)),
+      true,
+    );
     await page.waitForFunction(() => window.semanticReply !== null);
     await page.evaluate(() =>
       window.semanticReply({
@@ -653,6 +660,10 @@ test('context-approved sense replaces a conflicting literal match and failure do
       window.state.preferences.semantic = true;
       await window.__palbooTerminology.refresh();
     });
+    assert.equal(
+      await page.evaluate(() => window.__palbooTerminology.startAnalysis(window.session)),
+      true,
+    );
     await page.waitForFunction(() => window.semanticReply !== null);
     assert.equal(await page.evaluate(() => CSS.highlights.get('palboo-terms')?.size), 0);
     await page.evaluate(() =>
@@ -680,6 +691,10 @@ test('context-approved sense replaces a conflicting literal match and failure do
       window.answer = '新的界面背景材质问题';
       window.semanticReply = null;
     });
+    assert.equal(
+      await page.evaluate(() => window.__palbooTerminology.startAnalysis(window.session)),
+      true,
+    );
     await page.waitForFunction(() => window.semanticReply !== null);
     await page.evaluate(() => window.semanticReply({ error: '模拟语义服务失败' }));
     await page.waitForFunction(() => window.__palbooTerminology.lastError === '模拟语义服务失败');
@@ -703,9 +718,23 @@ test('completed exchange keeps terminology analysis alive while a new answer str
       window.busyReads = 0;
       await window.__palbooTerminology.refresh();
     });
+    assert.equal(
+      await page.evaluate(() => window.__palbooTerminology.startAnalysis(window.session)),
+      true,
+    );
     await page.waitForFunction(() => window.semanticReply !== null);
     const id = await page.evaluate(
       () => window.calls.find((c) => c.path.endsWith('/analyze')).payload.requestId,
+    );
+    const reads = await page.evaluate(() => window.exchangeReads);
+    assert.equal(
+      await page.evaluate((id) => window.__palbooTerminology.verify(id, false), id),
+      true,
+    );
+    assert.equal(
+      await page.evaluate(() => window.exchangeReads),
+      reads,
+      'the cancellation probe only reads identity',
     );
     await page.waitForTimeout(1100);
     assert.equal(await page.evaluate((id) => window.__palbooTerminology.verify(id), id), true);
@@ -786,57 +815,73 @@ test('context adapter uses the preceding completed turn and never another chat w
   }
 });
 
-test('partial expansion failure preserves confirmed marks, retries and stops after three failures', async () => {
+test('analysis is explicit, deduplicated, retryable and bound to the completed exchange', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
     await page.clock.install();
-    await page.setContent('<main style="margin:80px"><p>这是竞态条件。</p></main>');
+    await page.setContent('<main><p>这是竞态条件。</p></main>');
     await page.addScriptTag({ content: bundle });
     await page.evaluate(async () => {
       window.state.preferences.semantic = true;
+      window.state.preferences.autoExpand = true;
       await window.__palbooTerminology.refresh();
     });
     const requests = () =>
       page.evaluate(() => window.calls.filter((c) => c.path.endsWith('/analyze')).length);
+    const click = () =>
+      page.evaluate(() => window.__palbooTerminology.startAnalysis(window.session));
     const reply = (warning) =>
-      page.evaluate((warning) => {
-        const finish = window.semanticReply;
-        window.semanticReply = null;
-        finish({
-          matches: [{ id: 'TERM-1', quote: '这是竞态条件。' }],
-          ...(warning ? { warning } : {}),
-        });
-      }, warning);
-    await page.clock.runFor(2100);
+      page.evaluate(
+        (warning) =>
+          window.semanticReply({
+            matches: [{ id: 'TERM-1', quote: '这是竞态条件。' }],
+            warning,
+          }),
+        warning,
+      );
+    await page.clock.runFor(31000);
+    assert.equal(await requests(), 0);
+    assert.equal(await page.evaluate(() => window.exchangeReads), 0);
+    assert.equal(await click(), true);
+    assert.equal(await click(), true);
     assert.equal(await requests(), 1);
     await reply('公共资料检索失败：请求超时');
     await page.waitForFunction(() => window.__palbooTerminology.lastError.includes('检索失败'));
     assert.equal(await page.evaluate(() => CSS.highlights.get('palboo-terms')?.size), 1);
-    await page.clock.runFor(29000);
-    assert.equal(await requests(), 1, 'partial failures must respect the retry delay');
-    await page.clock.runFor(2100);
-    assert.equal(await requests(), 2, 'partial result is not cached as completed');
+    await page.clock.runFor(61000);
+    assert.equal(await requests(), 1, 'an error never schedules a model retry');
+    assert.equal(await click(), true);
+    assert.equal(await requests(), 2);
     await reply('');
-    await page.waitForFunction(() => window.__palbooTerminology.lastError === '');
-    await page.clock.runFor(61000);
-    assert.equal(await requests(), 2, 'successful retry stays cached');
-    assert.equal(await page.evaluate(() => CSS.highlights.get('palboo-terms')?.size), 1);
-    // A new exchange gets its own bounded attempts, while old verified marks remain.
+    await page.waitForFunction(() => window.calls.at(-1).payload.phase === 'ready');
+    assert.equal(await click(), true);
+    assert.equal(await requests(), 2, 'the completed unchanged exchange is already cached');
     await page.evaluate(() => {
-      window.answer = '这还是竞态条件。';
+      window.turnKey = 'second';
+      document.querySelector('main').append(document.createElement('p'));
     });
-    await page.clock.runFor(2100);
-    for (let attempt = 0; attempt < 3; attempt++) {
-      assert.equal(await requests(), 3 + attempt);
-      await reply('术语释义生成失败：请求超时');
-      await page.waitForFunction(() =>
-        window.__palbooTerminology.lastError.includes('释义生成失败'),
-      );
-      await page.clock.runFor(31000);
-    }
-    await page.clock.runFor(61000);
-    assert.equal(await requests(), 5, 'repeated partial errors stop after three attempts');
+    await page.clock.runFor(2000);
+    assert.equal(await requests(), 2);
+    assert.equal(await click(), true);
+    assert.equal(await requests(), 3);
+    const id = await page.evaluate(
+      () => window.calls.filter((c) => c.path.endsWith('/analyze')).at(-1).payload.requestId,
+    );
+    await page.evaluate(() => {
+      window.turnKey = 'replacement';
+    });
+    assert.equal(await page.evaluate((id) => window.__palbooTerminology.verify(id), id), false);
+    await reply('过期错误');
+    assert.equal(await page.evaluate(() => window.__palbooTerminology.lastError), '');
+    assert.equal(await click(), true);
+    await page.evaluate(async () => {
+      window.state.preferences.enabled = false;
+      await window.__palbooTerminology.refresh();
+      window.semanticReply({ matches: [{ id: 'TERM-1', quote: '这是竞态条件。' }] });
+    });
+    assert.equal(await click(), false);
+    assert.equal(await page.evaluate(() => CSS.highlights.has('palboo-terms')), false);
     await page.evaluate(() => window.__palbooTerminology.destroy());
   } finally {
     await browser.close();
@@ -861,11 +906,10 @@ test('scheduled rescan preserves pending hover in the same chat and rejects stal
         return { x: r.left + 6, y: r.top + r.height / 2 };
       });
 
-    // 1) Session switches and schedules a 500ms rescan; pointer lands on the term so the rescan fires during the 60ms hoverTimer.
+    // 1) A paragraph edit schedules a rescan during the 60ms hover timer.
     await page.evaluate(() => {
-      window.session = 'another-chat';
+      document.querySelector('main').append(document.createElement('p'));
     });
-    await page.clock.runFor(1000);
     await page.clock.runFor(470);
     const point = await termPoint();
     await page.mouse.move(4, 4);
@@ -928,6 +972,69 @@ test('scheduled rescan preserves pending hover in the same chat and rejects stal
       'disabling terminology during pending hover must not open the hover card',
     );
 
+    await page.evaluate(() => window.__palbooTerminology.destroy());
+  } finally {
+    await browser.close();
+  }
+});
+
+test('idle, edits, new paragraphs and moving existing nodes reuse unaffected text ranges', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    await page.clock.install();
+    await page.setContent(
+      '<main><p id="stable">这是竞态条件。</p><p id="edit">普通文字。</p></main>',
+    );
+    await page.evaluate(() => {
+      const walk = document.createTreeWalker.bind(document);
+      window.walks = [];
+      document.createTreeWalker = (node, ...args) => {
+        window.walks.push(node.id || node.nodeName);
+        return walk(node, ...args);
+      };
+    });
+    await page.addScriptTag({ content: bundle });
+    const marked = () =>
+      page.evaluate(() => [...CSS.highlights.get('palboo-terms')].map((r) => r.toString()));
+    const settle = () => page.clock.runFor(550);
+    await settle();
+    assert.deepEqual(await marked(), ['竞态条件']);
+    await page.evaluate(() => {
+      window.walks = [];
+    });
+    await page.clock.runFor(31000);
+    assert.deepEqual(await page.evaluate(() => window.walks), []);
+    await page.evaluate(() => {
+      document.querySelector('#edit').firstChild.data = '竞态发生。';
+      const main = document.querySelector('main');
+      main.insertAdjacentHTML(
+        'beforeend',
+        '<p id="first">Race</p><p id="second"><b>Condi</b>tion</p>',
+      );
+    });
+    await settle();
+    assert.deepEqual(await marked(), ['RaceCondition', '竞态', '竞态条件']);
+    assert.ok(!(await page.evaluate(() => window.walks)).includes('stable'));
+    await page.evaluate(() => {
+      const edit = document.querySelector('#edit');
+      edit.remove();
+      document.querySelector('main').append(edit);
+      document.querySelector('#second').remove();
+    });
+    await settle();
+    assert.deepEqual(await marked(), ['竞态', '竞态条件']);
+    assert.equal(
+      await page.evaluate(() => window.__palbooTerminology.locate('TERM-1', 'one')),
+      true,
+    );
+    assert.equal(
+      await page.evaluate(
+        () => [...CSS.highlights.get('palboo-terms-located')][0].startContainer.parentElement.id,
+      ),
+      'edit',
+    );
+    assert.equal(await page.evaluate(() => window.exchangeReads), 0);
     await page.evaluate(() => window.__palbooTerminology.destroy());
   } finally {
     await browser.close();

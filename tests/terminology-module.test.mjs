@@ -121,6 +121,15 @@ test('settings default to no jump and card clicks use the saved toggle and curre
     );
     await card.click();
     assert.equal(await page.evaluate(() => window.actions.length), 1);
+    const analyze = page.locator('#sidebar').getByRole('button', { name: '分析当前聊天术语' });
+    assert.equal(await analyze.count(), 0);
+    await page.evaluate(() => window.project({ ...window.initial.preferences, semantic: true }));
+    await analyze.focus();
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await page.evaluate(() => window.actions.at(-1)), {
+      action: 'analyze',
+      context: 'chat-one',
+    });
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
