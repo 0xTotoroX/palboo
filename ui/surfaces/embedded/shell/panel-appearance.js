@@ -194,17 +194,6 @@ function applyTypographyVariables() {
   setPixelVariable(shellState.root, '--csw-icon-font', shellState.hostTypography.iconFontSize);
 }
 
-function installTypographyObserver() {
-  if (IS_POPOUT || shellState.typographyObserver || !document.documentElement) return;
-  shellState.typographyObserver = new MutationObserver(() => syncHostTypography());
-  const options = {
-    attributes: true,
-    attributeFilter: ['class', 'style', 'data-theme', 'data-appearance', 'data-color-mode'],
-  };
-  shellState.typographyObserver.observe(document.documentElement, options);
-  if (document.body) shellState.typographyObserver.observe(document.body, options);
-}
-
 function writeFontSize(value) {
   const parsed = Number(value);
   const requested = clampFontSize(Number.isFinite(parsed) ? parsed : effectiveFontSize());
@@ -469,7 +458,7 @@ function panelAppearance() {
     const value = style?.getPropertyValue(`--csw-${name}`).trim();
     if (value && CSS.supports('color', value)) colors[name] = value;
   }
-  return { theme: IS_POPOUT ? shellState.theme : detectCodexTheme(), colors };
+  return { theme: shellState.theme, colors };
 }
 
 function syncTheme() {
@@ -516,7 +505,14 @@ function installThemeObserver() {
   [document.documentElement, document.body].filter(Boolean).forEach((node) => {
     shellState.themeObserver.observe(node, {
       attributes: true,
-      attributeFilter: ['class', 'style', 'data-theme', 'color-scheme'],
+      attributeFilter: [
+        'class',
+        'style',
+        'data-theme',
+        'color-scheme',
+        'data-appearance',
+        'data-color-mode',
+      ],
     });
   });
 }
@@ -533,7 +529,6 @@ export {
   fontSizeLabel,
   iconSvg,
   installThemeObserver,
-  installTypographyObserver,
   materialButtonLabel,
   materialValueLabel,
   normalizeMaterial,

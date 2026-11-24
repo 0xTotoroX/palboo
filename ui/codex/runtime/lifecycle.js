@@ -357,6 +357,7 @@ function installObserver() {
   const generation = runtimeState.runtimeGeneration;
   runtimeState.observer = new MutationObserver((mutations) => {
     if (!isCurrentRuntime(generation)) return;
+    window.__palbooTypography?.addedSources(mutations);
     const relevant = mutations.some((mutation) => {
       if (
         shellState.root?.contains(mutation.target) ||
@@ -448,8 +449,6 @@ function stopRuntime() {
   runtimeState.observer = null;
   shellState.themeObserver?.disconnect();
   shellState.themeObserver = null;
-  shellState.typographyObserver?.disconnect();
-  shellState.typographyObserver = null;
   disposePopoutFonts();
   clearPromptInteractionTimers();
   clearOutlineReplyControls();
@@ -540,7 +539,13 @@ function destroy() {
   cancelViewAnimation();
   stopRuntime();
   runtimeState.signalCleanup?.();
-  if (window[API_KEY]?.instanceId === INSTANCE_ID) delete window[API_KEY];
+  if (window[API_KEY]?.instanceId === INSTANCE_ID) {
+    if (!IS_POPOUT) {
+      window.__palbooTypography?.destroy();
+      delete window.__palbooTypography;
+    }
+    delete window[API_KEY];
+  }
 }
 
 async function start() {
@@ -789,6 +794,7 @@ function install() {
         outlineState.outlineStatus = outlineState.outlineItems.length ? 'ready' : 'idle';
     }),
     onSignal('context', () => {
+      window.__palbooTypography?.invalidate();
       resetStepwiseFeature('idle', { preserveCache: true });
       resetOutlineFeature();
     }),
@@ -823,6 +829,13 @@ function install() {
       chatRoot,
       () => window.__palbooModelControl?.inputTarget()?.composer,
     );
+  let appliedTypography;
+  let appliedRoot;
+  let settingsRevision = -1;
+  let settingsAppearance;
+  let colorRevision = -1;
+  let colorRoot;
+  let colors;
   window[API_KEY] = {
     version: SCRIPT_VERSION,
     instanceId: INSTANCE_ID,
@@ -859,15 +872,33 @@ function install() {
     renderFloat,
     panelPreferences,
     exportPanelState,
-    panelAppearance,
-    settingsAppearance: () => measureWork('settings-appearance', readSettingsAppearance),
+    panelAppearance: () => {
+      const revision = window.__palbooTypography?.revision();
+      if (revision !== colorRevision || colorRoot !== shellState.root || !colors) {
+        colors = panelAppearance();
+        colorRevision = revision;
+        colorRoot = shellState.root;
+      }
+      return colors;
+    },
+    settingsAppearance: () => {
+      const revision = window.__palbooTypography?.revision();
+      if (revision !== settingsRevision) {
+        settingsAppearance = measureWork('settings-appearance', readSettingsAppearance);
+        settingsRevision = revision;
+      }
+      return settingsAppearance;
+    },
     syncTypography: (value) => window.__palbooTypography?.configure(value),
-    typography: () =>
-      measureWork('desktop-typography', () => {
-        const value = window.__palbooTypography?.snapshot();
+    typography: () => {
+      const value = window.__palbooTypography?.snapshot();
+      if (appliedTypography !== value || appliedRoot !== shellState.root) {
+        appliedTypography = value;
+        appliedRoot = shellState.root;
         syncTheme();
-        return value;
-      }),
+      }
+      return value;
+    },
     panelReadingState,
     panelWindowAnchor,
     blinkHandoff,

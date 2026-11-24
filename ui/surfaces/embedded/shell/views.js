@@ -47,13 +47,7 @@ import {
   switchView,
   usesOutlineExpression,
 } from './shell.js';
-import {
-  applyMaterial,
-  iconSvg,
-  installThemeObserver,
-  installTypographyObserver,
-  syncTheme,
-} from './panel-appearance.js';
+import { applyMaterial, iconSvg, installThemeObserver, syncTheme } from './panel-appearance.js';
 import {
   applyPosition,
   captureViewScroll,
@@ -533,7 +527,6 @@ function installFloat() {
   window.addEventListener('resize', onResize);
   installEyeTracking();
   installThemeObserver();
-  installTypographyObserver();
   syncTheme();
   applyMaterial();
   installResize();
