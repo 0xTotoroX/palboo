@@ -147,6 +147,17 @@ test('settings reuse an existing matching tab by activation without submitting o
       list.append(tab);
     }
     list.firstElementChild.click();
+    list.hidden = true;
+    const show = document.createElement('button');
+    show.setAttribute('aria-label', 'Show tabs');
+    show.textContent = 'Show tabs';
+    show.onclick = () => {
+      show.hidden = true;
+      setTimeout(() => {
+        list.hidden = false;
+      }, 140);
+    };
+    list.before(show);
   });
   for (let i = 0; i < 3; i++) {
     assert.deepEqual(

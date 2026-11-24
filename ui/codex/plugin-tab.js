@@ -369,9 +369,20 @@ async function openBrowser(
     }
   };
   if (localOnly) {
-    const tabs = [...document.querySelectorAll('[role="tab"][aria-controls]')].filter(
-      (node) => panelId(node) && visible(node) && !node.closest(OWN),
-    );
+    const visibleTabs = () =>
+      [...document.querySelectorAll('[role="tab"][aria-controls]')].filter(
+        (node) => panelId(node) && visible(node) && !node.closest(OWN),
+      );
+    let tabs = visibleTabs();
+    // 展开标签栏后，宿主异步恢复当前聊天的标签，创建按钮可能先于旧标签出现。
+    if (showTabs) {
+      for (let i = 0; i < 12; i++) {
+        await pause();
+        check();
+        tabs = visibleTabs();
+        if (tabs.some((tab) => ['Palboo 设置', 'Palboo Settings'].includes(label(tab)))) break;
+      }
+    }
     const selectedAddress = (tab) => {
       if (tab.getAttribute('aria-selected') !== 'true') return null;
       const panel = document.getElementById(tab.getAttribute('aria-controls'));
@@ -395,7 +406,7 @@ async function openBrowser(
         if (tab.matches(':disabled,[aria-disabled="true"]')) continue;
         activate(tab);
         // 等待宿主切换选中标签和地址栏，但不给失效的候选耗尽整个打开预算。
-        for (let i = 0; i < 5 && !selectedAddress(tab); i++) {
+        for (let i = 0; i < 8 && !matchesSettings(tab); i++) {
           await pause();
           check();
         }
