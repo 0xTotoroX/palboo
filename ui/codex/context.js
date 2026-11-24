@@ -821,14 +821,9 @@ function nearbySubmitButton(target, options = {}) {
   return null;
 }
 
-function chatSurfaceReady() {
-  if (!chatRoot()) return false;
-  return !chatBusy();
-}
-
-function chatBusy() {
+function chatBusy(root = null) {
   if (IS_POPOUT) return contextState.scanBusy;
-  const root = chatRoot();
+  root ||= chatRoot();
   if (!root) return false;
 
   // The composer can be a sibling of the transcript. Keep the scope tied to this chat.
@@ -1179,8 +1174,7 @@ function findLatestAssistantMessage() {
 }
 
 // 本地问答可在整轮虚拟卸载时存在；页面节点只用于该轮的标题增补及点击定位。
-function findWorkAssistantMessage() {
-  const root = chatRoot();
+function findWorkAssistantMessage(root = chatRoot()) {
   const exchange = localWork.peek(root, contextState.activeContext.sessionId);
   if (exchange === undefined) return findLatestAssistantMessage();
   if (!exchange || exchange.busy) return null;
@@ -1201,8 +1195,7 @@ function findWorkAssistantMessage() {
   };
 }
 
-function prepareWorkExchange(fresh = false) {
-  const root = chatRoot();
+function prepareWorkExchange(fresh = false, root = chatRoot()) {
   return localWork.prepare(root, contextState.activeContext.sessionId, fresh);
 }
 
@@ -1276,7 +1269,6 @@ export {
   capsuleBoundaryPoint,
   chatBusy,
   chatRoot,
-  chatSurfaceReady,
   composerBusy,
   composerCandidates,
   contextMatches,

@@ -245,7 +245,7 @@ export function installPromptEnhancer({
       records.some((record) => {
         if (insideOwn(record.target)) return false;
         if (mounted && (!mounted.composer.isConnected || !host.isConnected)) return true;
-        if (record.type === 'attributes')
+        if (record.type === 'attributes' && record.target instanceof Element)
           return (
             record.target.matches(SURFACE) || !!(mountedRoot && record.target.contains(mountedRoot))
           );

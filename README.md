@@ -115,6 +115,8 @@ Palboo follows Codex's appearance. Settings use **Follow ChatGPT**, syncing inte
 - **Choose directions:** search twelve built-in directions or your own, then drag to reorder selections (`Alt+Up/Down` also works).
 - **Smart selection:** let Jev assess candidates before your generation model writes suggestions. This experimental option needs separate credentials and consent.
 
+For local Work chats, Stepwise reads the latest completed question and final answer from the linked chat’s local record. It can use the page when that record is unavailable. Follow uses the most recently active chat, and Lock keeps the chat you selected.
+
 New configurations use the complete latest question and answer, with up to three suggestions. Fewer or no suggestions may be returned when appropriate. Existing limits are retained.
 
 Manage directions in **Next steps**. Built-in edits and custom directions stay local; built-in wording can be restored. Choose whether a click fills or sends, or drag a suggestion into its linked composer.

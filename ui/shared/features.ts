@@ -121,6 +121,13 @@ export type LayoutPreset = {
 };
 export type EdgeTabs = { order: string[]; selected: string };
 export type FeatureState = {
+  projection?: {
+    snapshot: import('./contracts').PanelSnapshot | null;
+    placements: ('sidebar' | 'overlay' | null)[];
+    appearances: Partial<
+      Record<'sidebar' | 'overlay', import('../surfaces/theme/appearance').Appearance>
+    >;
+  };
   scopeAllowed?: boolean;
   edgeTabs?: EdgeTabs;
   edgeTabsRevision?: number;

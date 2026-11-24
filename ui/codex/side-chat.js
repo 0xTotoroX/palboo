@@ -57,6 +57,7 @@ const unsupportedDraft = (target) =>
     (input) => input.files?.length,
   );
 
+/** @param {Iterable<Element>} [candidates] */
 export function sideChatTarget(candidates = document.querySelectorAll(PANEL)) {
   const panels = [...candidates].filter(
     (panel) => visible(panel) && panel.closest('[data-app-shell-focus-area="right-panel"]'),
