@@ -188,15 +188,10 @@ return <div className="settings-app"><LayoutPreview appearance features={feature
           `${width}px model controls fit the preview`,
         );
         if (width === 360) {
-          const tabs = page.locator('[data-settings-feature=board] .stage-tabs');
-          await tabs.getByRole('button', { name: '进行中' }).click();
-          const visible = page.locator('[data-settings-feature=board] .board-column:visible');
-          assert.equal(await visible.count(), 1);
-          assert.equal(
-            await tabs.getByRole('button', { name: '进行中' }).getAttribute('aria-pressed'),
-            'true',
-          );
-          assert.match(await visible.textContent(), /完成首页布局/);
+          const doingGroup = page.locator('[data-settings-feature=board] [data-task-group=doing]');
+          await doingGroup.waitFor();
+          assert.match(await doingGroup.textContent(), /完成首页布局/);
+          assert.match(await doingGroup.textContent(), /检查移动端阅读/);
         }
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),

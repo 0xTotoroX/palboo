@@ -16,7 +16,7 @@
 
 - `index.html` / `main.tsx`：英文静态入口、双语无脚本说明及 React 挂载；开发服务的 `?preview=github-buttons` 动态加载按钮对比，正式构建不包含对比控件。
 - `app.tsx`：串联开场、功能展台和下载区；已移除平台与连接说明折叠区，安装帮助由真实发布页和README提供。回到顶部恢复键盘起点，保留演示草稿；减少动态效果立即返回。
-- `feature-showcase.tsx` / `.css`：固定左目录与单页预览，共享设置页的 FeatureChatPreview、ModelPreview、PromptPreview 和 CodexHostPreview；保留各自标题操作与真实内容密度。任务页提供看板/清单共享切换（看板完全展开并沿用窄栏纵向分组），模型页默认固定四项常用模型让首屏直显预设、十二项全目录与超快档均可操作，窄屏闪电入口左对齐并显示共享速度标签；阅读与网页按语言无关的 `data-note-id` 触发一次自动示范；测速与额度同处模型底栏，切页与局部示范相互独立。
+- `feature-showcase.tsx` / `.css`：固定左目录与单页预览，共享设置页的 FeatureChatPreview、ModelPreview、PromptPreview 和 CodexHostPreview；保留各自标题操作与真实内容密度。任务页直接展示三级可折叠大纲清单，模型页默认固定四项常用模型让首屏直显预设、十二项全目录与超快档均可操作，窄屏闪电入口左对齐并显示共享速度标签；阅读与网页按语言无关的 `data-note-id` 触发一次自动示范；测速与额度同处模型底栏，切页与局部示范相互独立。
 - `feature-scroll.ts`：原生滚动进度、点选和键盘共用选中状态，不拦截滚轮或触屏；预览面板内的交互、按钮聚焦、展开动画及列表内方向键产生的自动滚动不切换功能，面板外点击、主动滚轮、触屏或未拦截导航键恢复跟随。尺寸变化先保留当前功能，布局稳定后恢复滚动跟随，包含原生滚动条拖动。闲置不运行循环。
 - `feature-examples.ts`：十一项功能及同一作品集场景的隔离样本：九节正文与大纲、两组建议、七条常用语、十二个术语、九项任务、十二个模型和八种可选思考档位、六个 Bot 及身份校验回复、提示词资料、三条可按 CLI 筛选的合成归档会话和十八项已收录 Agent；访客修改保留在内存，不读取本机配置或轮询。
 - `library-preview.tsx` / `.css`：默认打开完整作品集笔记，侧栏调宽只保存在内存，复用navigation面包屑/尺寸控制与阅读器的NoteTree、NoteMarkdown、NoteEditor、WorkbookView和原CSS；用本页内存适配编辑、文件切换、与真实阅读器一致的多词联合搜索和工作表选择；共享文件/最近标签、公式/图表懒渲染及Shadow DOM本地字体、链接预览、目录/反链信息栏与前进/后退按钮，历史和阅读位置只存示例内存，信息抽屉按示例几何定位。页签切换到隔离网页正文；窄容器收起目录后不保留空白轨道，由正文顶栏目录/搜索打开，正文和控件仍用14px。Shadow DOM只映射尺寸/主题，不引入真实reader API、凭证或文件，草稿跨功能/语言/页签保留。
@@ -32,10 +32,10 @@
 - `media/`：原品牌SVG、MP4和编辑源，以及GitHub标记与许可；来源见README。页面只加载SVG，不打包原预览页或MP4。
 - `workspace-demo.tsx` / `workspace-demo.css`：复用设置页 LayoutPreview、窗口移动和布局控制器；位置／排列／字号／材质操作仅改内存；原生下拉和分段滑块直接复用NativeSelect／SegmentedGroup及其组件CSS，液态Clear共用独立星星，不铺第二套变体按钮；网站显式启用 Studio Display 外壳与支架收起，可选巡览仅改变位置和材质。renderFeature 贯通真实组件的 headerActions；稳定挂载保留各功能状态。宿主侧栏与副屏圆角沿用共享设置场景，600px以下聚焦工作台。材质为网页近似，原生液态边界明确保留。
 - `demos.tsx`：共享功能名称、双眼和带唯一标签的本地输入框，不再维护可切换的第二套聊天演示。
-- `product-demos.tsx`：真实 ProjectedContent、TerminologyView 与 Board 的合成数据适配器；建议刷新和追加、常用语编辑／展开／名称切换、大纲定位、术语收藏／掌握、任务拖动／编辑均沿用产品行为。headerActions 复用所属场景标题槽。
+- `product-demos.tsx`：真实 ProjectedContent、TerminologyView 与 Board 的合成数据适配器；建议刷新和追加、常用语编辑／展开／名称切换、大纲定位、术语收藏／掌握、三级大纲折叠／缩进／编辑均沿用产品行为。headerActions 复用所属场景标题槽。
 - `model-demo.tsx`：开场工作台的真实 ModelView 与 TokenMeterView 适配器，合成目录、额度与预设；模型档位由示例能力限定，实际支持取决于接入环境。
 - `bot-demo.tsx`：开场工作台的真实 BotsView 适配器。咨询／追问／停止仅填入本页草稿，最近消息复用标题操作；详细模式保留有限状态重播和分组。
-- `demo-state.ts`：重导出 shared/demo-state 的合成投影与内存任务适配器。网站看板采用 expanded；不传本地用户快照。
+- `demo-state.ts`：重导出 shared/demo-state 的合成投影与内存任务适配器；不传本地用户快照。
 - `demo-surface.tsx`：Shadow DOM 挂载真实组件及原CSS，只适配尺寸、语义色和正文滚动；功能头部操作通过显式槽回到现有标题行。
 - `demo-focus.ts`：辨认 Shadow DOM 与术语卡片的真实焦点，保护开场编辑位置。
 - `narrative.tsx`：可取消的文字飞入输入框与短暂反馈；取消后不执行迟到写入，减少动态效果直接落定。

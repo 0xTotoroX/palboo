@@ -755,3 +755,288 @@ async fn list_display_preserves_every_task_group_sync_identity_and_board_layout(
         );
     }
 }
+
+#[tokio::test]
+async fn three_level_outline_validation_subtree_move_and_child_promotion() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(Some(dir.path().to_path_buf())).unwrap();
+    let service = Service::load(&paths);
+    service
+        .command(json!({"op":"modules","revision":1,"boardEnabled":true}))
+        .await
+        .unwrap();
+
+    // Create a parent in "doing".
+    let mut parent_fields = fields("Level 2 Parent");
+    parent_fields.column = "doing".into();
+    let state = service
+        .view_command(json!({"op":"create","revision":2,"fields":parent_fields}))
+        .await
+        .unwrap();
+    let parent = state["store"]["tasks"][0].clone();
+    let parent_id = parent["id"].as_str().unwrap().to_owned();
+
+    // Child created with default "todo" automatically inherits parent's "doing" column.
+    let mut child_fields = fields("Level 3 Child");
+    child_fields.parent_id = Some(parent_id.clone());
+    let state = service
+        .view_command(json!({"op":"create","revision":3,"fields":child_fields}))
+        .await
+        .unwrap();
+    let child = state["store"]["tasks"][1].clone();
+    let child_id = child["id"].as_str().unwrap().to_owned();
+    assert_eq!(child["fields"]["parentId"], parent_id);
+    assert_eq!(child["fields"]["column"], "doing");
+
+    // Cannot create Level 4 under a Level 3 child, nor under a missing parent.
+    let mut grandchild = fields("Invalid Level 4");
+    grandchild.parent_id = Some(child_id.clone());
+    assert!(
+        service
+            .view_command(json!({"op":"create","revision":4,"fields":grandchild}))
+            .await
+            .is_err()
+    );
+    let mut missing = fields("Missing parent");
+    missing.parent_id = Some("nonexistent".into());
+    assert!(
+        service
+            .view_command(json!({"op":"create","revision":4,"fields":missing}))
+            .await
+            .is_err()
+    );
+
+    // Create a second root task and verify update validations.
+    let state = service
+        .view_command(json!({"op":"create","revision":4,"fields":fields("Second Root")}))
+        .await
+        .unwrap();
+    let second = state["store"]["tasks"][2].clone();
+    let second_id = second["id"].as_str().unwrap().to_owned();
+
+    // Self-parenting is rejected.
+    let mut self_fields = fields("Self");
+    self_fields.parent_id = Some(second_id.clone());
+    assert!(
+        service
+            .view_command(json!({"op":"update","revision":5,"id":second_id,"fields":self_fields}))
+            .await
+            .is_err()
+    );
+
+    // Demoting a Level 2 parent that currently has children is rejected.
+    let mut demote_parent = parent_fields.clone();
+    demote_parent.parent_id = Some(second_id.clone());
+    assert!(
+        service
+            .view_command(json!({"op":"update","revision":5,"id":parent_id,"fields":demote_parent}))
+            .await
+            .is_err()
+    );
+
+    // Moving Level 2 parent to "todo" moves direct children together.
+    let mut moved_parent = parent_fields.clone();
+    moved_parent.column = "todo".into();
+    let state = service
+        .view_command(json!({"op":"update","revision":5,"id":parent_id,"fields":moved_parent}))
+        .await
+        .unwrap();
+    assert_eq!(state["store"]["tasks"][0]["fields"]["column"], "todo");
+    assert_eq!(state["store"]["tasks"][1]["fields"]["column"], "todo");
+
+    // Archiving a task blocks new children under it, and archiving a parent promotes existing children.
+    let state = service
+        .view_command(json!({"op":"archive","revision":6,"id":second_id,"archived":true}))
+        .await
+        .unwrap();
+    assert_eq!(state["store"]["tasks"][2]["archived"], true);
+    let mut archived_child = fields("Under Archived");
+    archived_child.parent_id = Some(second_id.clone());
+    assert!(
+        service
+            .view_command(json!({"op":"create","revision":7,"fields":archived_child}))
+            .await
+            .is_err()
+    );
+
+    // Removing the parent promotes direct children (clears parentId, keeps column).
+    let state = service
+        .view_command(json!({"op":"remove","revision":7,"id":parent_id}))
+        .await
+        .unwrap();
+    let promoted = state["store"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == child_id)
+        .unwrap();
+    assert!(promoted["fields"]["parentId"].is_null());
+    assert_eq!(promoted["fields"]["column"], "todo");
+}
+
+#[tokio::test]
+async fn delete_column_and_collapse_update_outline_state_safely() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(Some(dir.path().to_path_buf())).unwrap();
+    let service = Service::load(&paths);
+    service
+        .command(json!({"op":"modules","revision":1,"boardEnabled":true}))
+        .await
+        .unwrap();
+
+    // Create a custom column, add a task + subtask inside it, and collapse both.
+    let state = service
+        .view_command(json!({"op":"createColumn","revision":2,"title":"自定义"}))
+        .await
+        .unwrap();
+    let custom_id = state["store"]["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["title"] == "自定义")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mut parent_fields = fields("Custom Parent");
+    parent_fields.column = custom_id.clone();
+    let state = service
+        .view_command(json!({"op":"create","revision":3,"fields":parent_fields}))
+        .await
+        .unwrap();
+    let parent_id = state["store"]["tasks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mut child_fields = fields("Custom Child");
+    child_fields.parent_id = Some(parent_id.clone());
+    service
+        .view_command(json!({"op":"create","revision":4,"fields":child_fields}))
+        .await
+        .unwrap();
+
+    // Collapse column & task via view_command.
+    let state = service
+        .view_command(
+            json!({"op":"collapse","revision":5,"target":"column","id":custom_id,"collapsed":true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(state["store"]["collapsedColumns"], json!([custom_id]));
+    let state = service
+        .view_command(
+            json!({"op":"collapse","revision":6,"target":"task","id":parent_id,"collapsed":true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(state["store"]["collapsedTasks"], json!([parent_id]));
+
+    // Collapse rejects "done", invalid targets, and unknown ids.
+    for bad in [
+        json!({"op":"collapse","revision":7,"target":"column","id":"done","collapsed":true}),
+        json!({"op":"collapse","revision":7,"target":"column","id":"missing","collapsed":true}),
+        json!({"op":"collapse","revision":7,"target":"task","id":"missing","collapsed":true}),
+        json!({"op":"collapse","revision":7,"target":"other","id":parent_id,"collapsed":true}),
+    ] {
+        assert!(service.view_command(bad).await.is_err());
+    }
+
+    // deleteColumn forbids "todo" and "done".
+    assert!(
+        service
+            .view_command(json!({"op":"deleteColumn","revision":7,"id":"todo"}))
+            .await
+            .is_err()
+    );
+    assert!(
+        service
+            .view_command(json!({"op":"deleteColumn","revision":7,"id":"done"}))
+            .await
+            .is_err()
+    );
+
+    // Deleting custom column moves its parent+child tasks to "todo" and cleans collapsedColumns.
+    let state = service
+        .view_command(json!({"op":"deleteColumn","revision":7,"id":custom_id}))
+        .await
+        .unwrap();
+    assert!(
+        !state["store"]["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == custom_id)
+    );
+    assert_eq!(state["store"]["collapsedColumns"], json!([]));
+    assert_eq!(state["store"]["tasks"][0]["fields"]["column"], "todo");
+    assert_eq!(state["store"]["tasks"][1]["fields"]["column"], "todo");
+    assert_eq!(state["store"]["tasks"][1]["fields"]["parentId"], parent_id);
+
+    // Deleting "doing" works while "todo" remains, and removing the last active column is forbidden?
+    // "todo" itself cannot be deleted, so deleting "doing" leaves "todo" as 1 active column.
+    let state = service
+        .view_command(json!({"op":"deleteColumn","revision":8,"id":"doing"}))
+        .await
+        .unwrap();
+    assert_eq!(state["store"]["columns"].as_array().unwrap().len(), 2);
+
+    // Uncollapse task.
+    let state = service
+        .view_command(
+            json!({"op":"collapse","revision":9,"target":"task","id":parent_id,"collapsed":false}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(state["store"]["collapsedTasks"], json!([]));
+}
+
+#[test]
+fn reminders_reconcile_preserves_parent_id_and_local_hierarchy() {
+    let mut store = Store::default();
+    let parent_remote = remote("r-parent", "Parent");
+    let child_remote = remote("r-child", "Child");
+    reconcile(
+        &mut store,
+        &Snapshot {
+            reminders: vec![parent_remote.clone(), child_remote.clone()],
+            ..Default::default()
+        },
+    );
+    let parent_id = store.tasks[0].id.clone();
+    store.tasks[0].fields.column = "doing".into();
+    store.tasks[1].fields.column = "doing".into();
+    store.tasks[1].fields.parent_id = Some(parent_id.clone());
+
+    // Changing only parentId or column must not create a remote sync intent.
+    assert!(store.tasks[1].sync_intent().is_none());
+
+    // Remote updates title and completed; reconcile merges without touching parentId or column.
+    let mut updated_child = child_remote;
+    updated_child.fields.title = "Child updated in Apple".into();
+    updated_child.fields.completed = true;
+    reconcile(
+        &mut store,
+        &Snapshot {
+            reminders: vec![parent_remote, updated_child.clone()],
+            ..Default::default()
+        },
+    );
+    assert_eq!(store.tasks[1].fields.title, "Child updated in Apple");
+    assert!(store.tasks[1].fields.completed);
+    assert_eq!(store.tasks[1].fields.column, "doing");
+    assert_eq!(
+        store.tasks[1].fields.parent_id.as_deref(),
+        Some(parent_id.as_str())
+    );
+
+    // accept_synced also preserves parentId and column.
+    store.tasks[1].fields.accept_synced(&fields("Overwritten"));
+    assert_eq!(store.tasks[1].fields.title, "Overwritten");
+    assert_eq!(store.tasks[1].fields.column, "doing");
+    assert_eq!(
+        store.tasks[1].fields.parent_id.as_deref(),
+        Some(parent_id.as_str())
+    );
+}

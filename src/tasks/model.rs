@@ -1,5 +1,5 @@
 // [INPUT]: JSON task fields and complete EventKit snapshots.
-// [OUTPUT]: Durable tasks, removed reminder identities, local groups and three-way field merge.
+// [OUTPUT]: Durable tasks, 3-level outline parentId/collapse state, removed reminder identities, local groups and three-way field merge.
 // [POS]: Pure task domain; no native objects, host connection or model calls.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,8 @@ pub struct Fields {
     pub priority: u32,
     pub column: String,
     pub completed: bool,
+    #[serde(default)]
+    pub parent_id: Option<String>,
 }
 impl Default for Fields {
     fn default() -> Self {
@@ -44,6 +46,7 @@ impl Default for Fields {
             priority: 0,
             column: "todo".into(),
             completed: false,
+            parent_id: None,
         }
     }
 }
@@ -73,6 +76,9 @@ impl Fields {
                     .all(|c| c.is_ascii_alphanumeric() || c == b'-'),
             "看板列无效"
         );
+        if let Some(parent_id) = &self.parent_id {
+            anyhow::ensure!(!parent_id.trim().is_empty(), "父任务无效");
+        }
         if let Some(due) = &self.due {
             let leap = due.year % 4 == 0 && (due.year % 100 != 0 || due.year % 400 == 0);
             let days = match due.month {
@@ -290,6 +296,10 @@ pub struct Store {
     pub binding_source: Option<String>,
     #[serde(default = "default_columns")]
     pub columns: Vec<BoardColumn>,
+    #[serde(default)]
+    pub collapsed_columns: Vec<String>,
+    #[serde(default)]
+    pub collapsed_tasks: Vec<String>,
     pub tasks: Vec<Task>,
     #[serde(default)]
     pub deleted_reminders: Vec<ReminderIdentity>,
@@ -308,6 +318,8 @@ impl Default for Store {
             bindings: Bindings::default(),
             binding_source: None,
             columns: default_columns(),
+            collapsed_columns: vec![],
+            collapsed_tasks: vec![],
             tasks: vec![],
             deleted_reminders: vec![],
             inflight: None,

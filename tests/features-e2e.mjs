@@ -256,8 +256,8 @@ try {
   }, 'board ready');
   const board = page.locator('[data-feature="board"]');
   await page.locator('.csw-feature-panes [data-pane-tab="board"]').click();
-  await board.getByRole('button', { name: '新建任务', exact: true }).first().click();
-  await board.getByLabel('新任务标题', { exact: true }).fill('仍未保存的草稿');
+  await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+  await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('仍未保存的草稿');
 
   const before = await api('tasks/state');
   const original = await entry('board');
@@ -391,7 +391,7 @@ try {
     );
 
   assert.equal(
-    await board.getByLabel('新任务标题', { exact: true }).inputValue(),
+    await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
     '仍未保存的草稿',
   );
 
@@ -498,7 +498,7 @@ try {
     }, 'board returns from edge');
 
     assert.equal(
-      await board.getByLabel('新任务标题', { exact: true }).inputValue(),
+      await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
       '仍未保存的草稿',
     );
 

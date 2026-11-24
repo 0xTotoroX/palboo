@@ -63,6 +63,7 @@ const fields = (title) => ({
   priority: 0,
   column: 'todo',
   completed: false,
+  parentId: null,
 });
 try {
   for (const [path, method] of [
@@ -77,7 +78,6 @@ try {
     assert.equal(r.status, 401);
   }
   await command({ op: 'modules', boardEnabled: true });
-  await command({ op: 'view', viewMode: 'expanded' });
   browser = await chromium.launch({
     ...(process.env.PALBOO_CHROME_BIN
       ? { executablePath: process.env.PALBOO_CHROME_BIN }
@@ -91,46 +91,41 @@ try {
     console.error(e);
   });
   await page.goto(`http://127.0.0.1:${runtime.port}/board.html#token=${runtime.token}`);
-  await page
-    .getByRole('region', { name: '待办', exact: true })
-    .getByRole('button', { name: '新建任务', exact: true })
-    .click();
-  await page.getByLabel('新任务标题', { exact: true }).fill('整理下一次发布');
-  const titleField = page.getByLabel('新任务标题', { exact: true });
+  await page.locator('[data-view-mode="list"]').waitFor();
+  const addBtn = page.getByRole('button', { name: '添加待办', exact: true });
+  await addBtn.click();
+  const titleField = page.getByRole('textbox', { name: '添加待办', exact: true });
+  await titleField.fill('整理下一次发布');
   await titleField.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
   assert.equal(await titleField.inputValue(), '整理下一次发布');
   await titleField.press('Escape');
-  const addTask = page
-    .getByRole('region', { name: '待办', exact: true })
-    .getByRole('button', { name: '新建任务', exact: true });
-  assert.ok(await addTask.evaluate((button) => button === document.activeElement));
-  await addTask.press('Enter');
+  assert.ok(await addBtn.evaluate((button) => button === document.activeElement));
+  await addBtn.press('Enter');
   await titleField.fill('整理下一次发布');
   await command({ op: 'windowSize', size: [980, 680] });
-  await page.getByRole('button', { name: '添加', exact: true }).click();
-  await page.getByText('整理下一次发布', { exact: true }).waitFor();
-  await page
-    .getByText('整理下一次发布', { exact: true })
-    .dragTo(page.getByRole('region', { name: '进行中', exact: true }));
-  await page.waitForFunction(
-    () =>
-      document.querySelector('[aria-label="进行中"] .card-title')?.textContent === '整理下一次发布',
-  );
-  let state = await api('tasks/state');
-  assert.equal(state.store.tasks[0].fields.column, 'doing');
-  await page.getByText('整理下一次发布', { exact: true }).click();
+  await page.getByRole('button', { name: '保存待办', exact: true }).click();
+  await page.getByRole('button', { name: '任务详情：整理下一次发布', exact: true }).waitFor();
+
+  // Edit task category, notes, priority, and due date in TaskDetails.
+  await page.getByRole('button', { name: '任务详情：整理下一次发布', exact: true }).click();
   const details = page.getByRole('dialog', { name: '任务详情' });
   await details.waitFor();
-  await page.getByLabel('备注', { exact: true }).fill('保留任务说明');
-  await page.getByLabel('优先级', { exact: true }).selectOption('1');
-  await page.getByLabel('截止日期', { exact: true }).fill('2026-10-20');
-  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await details.getByLabel('分组', { exact: true }).selectOption('doing');
+  await details.getByLabel('备注', { exact: true }).fill('保留任务说明');
+  await details.getByLabel('优先级', { exact: true }).selectOption('1');
+  await details.getByLabel('截止日期', { exact: true }).fill('2026-10-20');
+  await details.getByRole('button', { name: '保存', exact: true }).click();
   await details.waitFor({ state: 'hidden' });
-  state = await api('tasks/state');
+  await page
+    .locator('[data-task-group="doing"]')
+    .getByText('整理下一次发布', { exact: true })
+    .waitFor();
+  let state = await api('tasks/state');
   assert.equal(state.store.tasks[0].fields.priority, 1);
   assert.equal(state.store.tasks[0].fields.notes, '保留任务说明');
   assert.equal(state.store.tasks[0].fields.column, 'doing');
   assert.equal(state.store.tasks[0].fields.due.day, 20);
+
   const remove = page.getByRole('button', { name: '删除任务：整理下一次发布', exact: true });
   await page.mouse.move(0, 0);
   await remove.evaluate(async (node) => {
@@ -146,9 +141,14 @@ try {
   await remove.evaluate(async (node) => {
     while (getComputedStyle(node).opacity !== '1') await new Promise((r) => setTimeout(r, 20));
   });
+
   await command({
     op: 'create',
-    fields: { ...fields('完善看板交互'), notes: '拖拽卡片。', priority: 1 },
+    fields: { ...fields('完善大纲交互'), notes: '三级大纲。', priority: 1 },
+  });
+  await command({
+    op: 'create',
+    fields: { ...fields('拆分子任务步骤') },
   });
   await command({
     op: 'create',
@@ -160,57 +160,60 @@ try {
   });
   await command({ op: 'create', fields: { ...fields('完成本地数据持久化'), completed: true } });
   await page.reload();
-  await page.getByText('完善看板交互', { exact: true }).waitFor();
-  await page
-    .getByText('完善看板交互', { exact: true })
-    .dragTo(page.getByRole('region', { name: '进行中', exact: true }));
-  await page.waitForFunction(
-    () => document.querySelectorAll('[aria-label="进行中"] .task-card').length === 2,
-  );
-  await page.screenshot({ path: join(report, 'light.png'), fullPage: true });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.screenshot({ path: join(report, 'dark.png'), fullPage: true });
-  assert.equal(await page.locator('.board-column').count(), 3);
+  await page.getByText('完善大纲交互', { exact: true }).waitFor();
   assert.equal(
     await page
-      .getByRole('region', { name: '待办', exact: true })
+      .locator('[data-task-group="todo"]')
       .getByText('等待设计反馈', { exact: true })
       .count(),
     1,
   );
+
+  // Tab indents sibling root task under `完善大纲交互` (Level 3) and persists via backend.
+  const subTitleBtn = page.getByRole('button', { name: '任务详情：拆分子任务步骤', exact: true });
+  await subTitleBtn.focus();
+  await page.keyboard.press('Tab');
+  await page.locator('[data-level="3"]').getByText('拆分子任务步骤', { exact: true }).waitFor();
+  state = await api('tasks/state');
+  const parentTask = state.store.tasks.find((t) => t.fields.title === '完善大纲交互');
+  const childTask = state.store.tasks.find((t) => t.fields.title === '拆分子任务步骤');
+  assert.equal(childTask.fields.parentId, parentTask.id);
+
+  await page.screenshot({ path: join(report, 'light.png'), fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: join(report, 'dark.png'), fullPage: true });
   await page.setViewportSize({ width: 360, height: 600 });
-  await page.locator('.board-grid.stacked').waitFor();
-  assert.equal(
-    await page.locator('.board-column').count(),
-    3,
-    'expanded stays fully visible on narrow screens',
-  );
-  await command({ op: 'view', viewMode: 'merged' });
-  await page.locator('[data-view-mode=merged]').waitFor();
-  await page.getByRole('navigation', { name: '任务阶段' }).waitFor();
-  assert.deepEqual(await page.locator('.stage-tabs button').allTextContents(), [
-    '待办',
-    '进行中',
-    '完成',
-  ]);
-  assert.equal(await page.locator('.board-column').count(), 1);
   await page.screenshot({ path: join(report, 'narrow.png'), fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  // Collapse task & category persisted across restart.
+  await page.getByRole('button', { name: '收起子任务：完善大纲交互', exact: true }).click();
+  await page.locator('[data-level="3"]').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: '待办（3）', exact: true }).click();
+  await page.getByText('完善大纲交互', { exact: true }).waitFor({ state: 'detached' });
+  await page.reload();
+  assert.equal(
+    await page
+      .getByRole('button', { name: '待办（3）', exact: true })
+      .getAttribute('aria-expanded'),
+    'false',
+  );
+  await page.getByRole('button', { name: '待办（3）', exact: true }).click();
+  await page.getByRole('button', { name: '展开子任务：完善大纲交互', exact: true }).click();
+  await page.locator('[data-level="3"]').getByText('拆分子任务步骤', { exact: true }).waitFor();
+
   await command({
     op: 'archive',
     id: (await api('tasks/state')).store.tasks.find((t) => t.fields.title === '等待设计反馈').id,
     archived: true,
   });
   await page.reload();
-  await page
-    .getByRole('navigation', { name: '任务阶段' })
-    .getByRole('button', { name: '完成', exact: true })
-    .click();
+  await page.getByRole('button', { name: '查看已完成', exact: true }).click();
   await page.getByText('等待设计反馈', { exact: true }).waitFor();
   await stop();
   runtime = await start();
   state = await api('tasks/state');
-  assert.equal(state.store.tasks.length, 4);
+  assert.equal(state.store.tasks.length, 5);
   assert.equal(state.store.tasks.find((t) => t.fields.title === '等待设计反馈').archived, true);
   const stale = state.store.revision;
   await command({ op: 'modules', boardEnabled: false });
@@ -221,30 +224,20 @@ try {
   assert.equal((await api('tasks/state')).store.syncEnabled, false);
   await command({ op: 'modules', boardEnabled: true });
   await page.goto(`http://127.0.0.1:${runtime.port}/board.html#token=${runtime.token}`);
-  await page
-    .getByRole('navigation', { name: '任务阶段' })
-    .getByRole('button', { name: '完成', exact: true })
-    .click();
+  await page.getByRole('button', { name: '查看已完成', exact: true }).click();
   await page.getByText('完成本地数据持久化', { exact: true }).waitFor();
-  await page
-    .getByText('等待设计反馈', { exact: true })
-    .dragTo(
-      page
-        .getByRole('navigation', { name: '任务阶段' })
-        .getByRole('button', { name: '待办', exact: true }),
-    );
-  await page
-    .getByRole('navigation', { name: '任务阶段' })
-    .getByRole('button', { name: '待办', exact: true })
-    .click();
+  await page.getByRole('checkbox', { name: '恢复任务：等待设计反馈', exact: true }).click();
+  await page.getByText('等待设计反馈', { exact: true }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: '返回待办', exact: true }).click();
   await page.getByText('等待设计反馈', { exact: true }).waitFor();
   state = await api('tasks/state');
-  assert.equal(state.store.tasks.length, 4);
+  assert.equal(state.store.tasks.length, 5);
   const legacy = state.store.tasks.find((t) => t.fields.title === '等待设计反馈');
-  assert.equal(legacy.fields.column, 'todo');
+  assert.equal(legacy.fields.column, 'waiting');
   assert.equal(legacy.fields.due.day, 1);
   assert.equal(legacy.archived, false);
-  // Group personalization belongs to settings; the board keeps stable IDs and live tasks.
+
+  // Group personalization & Reminders settings belong to Settings; board keeps stable IDs.
   assert.equal(await page.getByRole('button', { name: '新增分组', exact: true }).count(), 0);
   const settings = await browser.newPage({
     locale: 'zh-CN',
@@ -252,6 +245,8 @@ try {
   });
   await settings.goto(`http://127.0.0.1:${runtime.port}/#token=${runtime.token}`);
   await openSettingsPage(settings, 'board');
+  assert.equal(await settings.locator('#task-display-mode,#board-view-mode').count(), 0);
+  assert.equal(await settings.locator('#reminders-enabled').isVisible(), true);
   await settings.getByLabel('分组名称：待办', { exact: true }).fill('准备做');
   await settings.getByRole('button', { name: '保存分组：待办', exact: true }).click();
   await settings.getByLabel('分组名称：准备做', { exact: true }).waitFor();
@@ -264,33 +259,46 @@ try {
   await settings
     .locator('#settings-tasks')
     .screenshot({ path: join(report, 'group-settings.png') });
-  await settings.close();
-  const groupTab = page
-    .getByRole('navigation', { name: '任务阶段' })
-    .getByRole('button', { name: '等待确认', exact: true });
-  await page.getByText('等待设计反馈', { exact: true }).dragTo(groupTab);
-  await page.waitForFunction(
-    () =>
-      document.querySelector('[aria-label="等待确认"] .card-title')?.textContent === '等待设计反馈',
-  );
+
+  // Move task into custom group via TaskDetails and complete/remove it.
+  await page.reload();
+  await page.locator('[data-task-group]').filter({ hasText: '等待确认' }).waitFor();
   state = await api('tasks/state');
   const custom = state.store.columns.find((c) => c.title === '等待确认');
+  await page.getByRole('button', { name: '任务详情：等待设计反馈', exact: true }).click();
+  const moveDialog = page.getByRole('dialog', { name: '任务详情' });
+  await moveDialog.getByLabel('分组', { exact: true }).selectOption(custom.id);
+  await moveDialog.getByRole('button', { name: '保存', exact: true }).click();
+  await page
+    .locator(`[data-task-group="${custom.id}"]`)
+    .getByText('等待设计反馈', { exact: true })
+    .waitFor();
+  state = await api('tasks/state');
   assert.equal(state.store.tasks.find((t) => t.id === legacy.id).fields.column, custom.id);
   assert.equal(state.store.tasks.find((t) => t.id === legacy.id).fields.completed, false);
+
+  // Reload Settings with current server revision and delete custom group -> moves tasks back to todo.
+  await settings.reload();
+  await openSettingsPage(settings, 'board');
+  await settings.getByRole('button', { name: '删除分组：等待确认', exact: true }).click();
+  await settings.getByLabel('分组名称：等待确认', { exact: true }).waitFor({ state: 'detached' });
+  await settings.close();
+  await page.reload();
   await page
+    .locator('[data-task-group="todo"]')
     .getByText('等待设计反馈', { exact: true })
-    .dragTo(
-      page
-        .getByRole('navigation', { name: '任务阶段' })
-        .getByRole('button', { name: '完成', exact: true }),
-    );
-  await page.waitForFunction(
-    () => document.querySelector('[aria-label="完成"] .card-title')?.textContent,
-  );
+    .waitFor();
+  assert.equal(await page.locator(`[data-task-group="${custom.id}"]`).count(), 0);
+
+  await page.getByRole('checkbox', { name: '完成任务：等待设计反馈', exact: true }).click();
+  await page.getByText('等待设计反馈', { exact: true }).waitFor({ state: 'detached' });
   assert.equal(
     (await api('tasks/state')).store.tasks.find((t) => t.id === legacy.id).fields.completed,
     true,
   );
+  await page.getByRole('button', { name: '查看已完成', exact: true }).click();
+  await page.getByRole('checkbox', { name: '恢复任务：等待设计反馈', exact: true }).click();
+  await page.getByRole('button', { name: '返回待办', exact: true }).click();
   const removedId = legacy.id;
   await page.getByText('等待设计反馈', { exact: true }).hover();
   await page.getByRole('button', { name: '删除任务：等待设计反馈', exact: true }).click();
@@ -305,8 +313,11 @@ try {
   runtime = await start();
   state = await api('tasks/state');
   assert.equal(state.store.columns.find((c) => c.id === 'todo').title, '准备做');
-  assert.equal(state.store.columns.find((c) => c.id === custom.id).title, '等待确认');
-  assert.equal(state.store.tasks.length, 3);
+  assert.equal(
+    state.store.columns.some((c) => c.id === custom.id),
+    false,
+  );
+  assert.equal(state.store.tasks.length, 4);
   await assert.rejects(() => command({ op: 'delete', id: legacy.id, confirmBoth: true }), /未知/);
   assert.deepEqual(failures, []);
   writeFileSync(
@@ -316,16 +327,13 @@ try {
         passed: true,
         checks: [
           'authentication',
-          'inline create, no details, hover/focus removal',
-          'inline creation and title-only cards',
-          'custom group names and persistence',
-          'narrow tab drop',
-          'drag/drop',
-          'archive',
+          'unified 3-level outline creation, Tab indent, collapse, and category move',
+          'custom group rename/create/delete and reminders mount in settings',
+          'archive and icon recovery',
           'restart persistence',
           'stale revision',
           'module independence',
-          'drag restores archive; local deletion persists; dual deletion rejected',
+          'hover/focus removal and dual deletion rejected',
           'legacy waiting and metadata preservation',
           'light/dark',
           'narrow viewport',

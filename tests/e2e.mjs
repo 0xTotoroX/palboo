@@ -102,7 +102,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   assert.deepEqual(writes, [], 'presentation-only navigation never writes configuration');
   await page.setViewportSize({ width: 1280, height: 900 });
   await selectSettingsCategory(page, 'board');
-  await page.getByText('看板分组', { exact: true }).click();
+  await page.getByText('清单分组', { exact: true }).click();
   const group = page.getByLabel('分组名称：待办', { exact: true });
   await group.fill('尚未保存的分组名称');
   await selectSettingsCategory(page, 'features');

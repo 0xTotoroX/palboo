@@ -16,6 +16,7 @@ const TASK_SETTINGS: &[&str] = &[
     "viewMode",
     "displayMode",
     "columns",
+    "collapsedColumns",
     "windowSize",
 ];
 
@@ -373,7 +374,10 @@ fn check_fields(id: &str, file: &str, value: &Value) -> Result<()> {
         ("reading", "web-library.json") => without(value, &["vault", "attachments", "folders"]),
         ("tasks", _) => only(value, TASK_SETTINGS),
         ("terminology", _) => without(value, &["favorites", "mastered"]),
-        ("data", "tasks.json") => only(value, &["schema", "tasks", "deletedReminders"]),
+        ("data", "tasks.json") => only(
+            value,
+            &["schema", "tasks", "deletedReminders", "collapsedTasks"],
+        ),
         ("data", "terminology-settings.json") => only(value, &["favorites", "mastered"]),
         ("machine", "config.json") => {
             only(

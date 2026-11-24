@@ -1,17 +1,21 @@
-/* [INPUT]: 同一任务存储的有序投影、保存命令、详情入口、新建草稿及空输入失焦回调。
- * [OUTPUT]: 扁平清单、完成划线/收走、图标恢复及主动展开的无底板添加行；失败保留原任务。
- * [POS]: 看板的另一种呈现，不迁移任务、分组或同步身份。
+/* [INPUT]: 同一任务存储的有序投影与分组、折叠状态、保存命令、详情入口、新建草稿及空输入失焦回调。
+ * [OUTPUT]: 三级可折叠大纲清单（分类→任务→子任务）、Tab/Shift+Tab 缩进、完成划线/收走、图标恢复及无底板内联添加行；失败保留原任务。
+ * [POS]: 统一的任务大纲呈现，保留任务身份、分组与同步关联。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
-import { emptyFields, taskGroup, type Task } from './api';
+import { emptyFields, taskGroup, type BoardColumn, type Task } from './api';
 import { Recovery } from './recovery';
 
 type Command = (data: Record<string, unknown>) => Promise<unknown>;
+export type AddTarget = { column: string; parentId?: string | null };
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export function Checklist({
   tasks,
+  allTasks,
+  columns,
   history,
   busy,
   inflight,
@@ -19,7 +23,16 @@ export function Checklist({
   edit,
   title,
   adding,
+  addTarget,
   searching,
+  isColumnCollapsed,
+  isTaskCollapsed,
+  onToggleColumnCollapse,
+  onToggleTaskCollapse,
+  onStartCategoryAdd,
+  onStartSubtaskAdd,
+  onIndent,
+  onOutdent,
   setTitle,
   dismissEmpty,
   finishAdding,
@@ -27,6 +40,8 @@ export function Checklist({
   setSettling,
 }: {
   tasks: Task[];
+  allTasks: Task[];
+  columns: BoardColumn[];
   history: boolean;
   busy: boolean;
   inflight?: string;
@@ -34,7 +49,16 @@ export function Checklist({
   edit: (task: Task) => void;
   title: string;
   adding: boolean;
+  addTarget: AddTarget;
   searching: boolean;
+  isColumnCollapsed: (id: string) => boolean;
+  isTaskCollapsed: (id: string) => boolean;
+  onToggleColumnCollapse: (id: string) => void;
+  onToggleTaskCollapse: (id: string) => void;
+  onStartCategoryAdd: (columnId: string, origin: HTMLButtonElement | null) => void;
+  onStartSubtaskAdd: (task: Task, origin: HTMLButtonElement | null) => void;
+  onIndent: (task: Task, parent: Task) => Promise<boolean>;
+  onOutdent: (task: Task) => Promise<boolean>;
   setTitle: (title: string) => void;
   dismissEmpty: () => void;
   finishAdding: () => void;
@@ -51,6 +75,7 @@ export function Checklist({
     animations = useRef(new Set<Animation>());
   const positions = useRef<Map<string, number> | null>(null);
   const focusNext = useRef<{ index: number; origin: Element | null } | null>(null);
+  const restoreTitleFocus = useRef<string | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -97,11 +122,13 @@ export function Checklist({
       window.removeEventListener('settings-motion-change', cleanup);
       window.removeEventListener('keydown', cleanup, true);
     };
-  }, [adding]);
+  }, [adding, addTarget.column, addTarget.parentId]);
+
   const rows = tasks.filter(
     (task) => task.id === finishing?.id || (taskGroup(task) === 'done') === history,
   );
   if (finishing && !rows.some((task) => task.id === finishing.id)) rows.push(finishing);
+
   function capture() {
     positions.current = new Map(
       [...(root.current?.querySelectorAll<HTMLElement>('[data-list-task]') || [])].map((node) => [
@@ -134,6 +161,14 @@ export function Checklist({
         if (delta)
           void animate(node, [{ transform: `translateY(${delta}px)` }, { transform: 'none' }], 220);
       });
+    if (restoreTitleFocus.current) {
+      const targetId = restoreTitleFocus.current;
+      restoreTitleFocus.current = null;
+      const target = root.current?.querySelector<HTMLButtonElement>(
+        `[data-list-task="${CSS.escape(targetId)}"] > .task-list-row > .task-list-title`,
+      );
+      target?.focus({ preventScroll: true });
+    }
     if (focusNext.current !== null) {
       const { index, origin } = focusNext.current;
       focusNext.current = null;
@@ -157,7 +192,10 @@ export function Checklist({
     const completing = !history,
       started = performance.now();
     const active = (node.getRootNode() as Document | ShadowRoot).activeElement;
-    const index = rows.findIndex((row) => row.id === task.id);
+    const renderedIds = [
+      ...(root.current?.querySelectorAll<HTMLElement>('[data-list-task]') || []),
+    ].map((item) => item.dataset.listTask);
+    const index = Math.max(0, renderedIds.indexOf(task.id));
     const moveFocus = !!active && node.contains(active);
     setFinishing(task);
     setSettling(true);
@@ -198,139 +236,398 @@ export function Checklist({
     setSettling(true);
     const active = (node.getRootNode() as Document | ShadowRoot).activeElement;
     const moveFocus = !!active && node.contains(active);
-    const index = rows.findIndex((row) => row.id === task.id);
+    const renderedIds = [
+      ...(root.current?.querySelectorAll<HTMLElement>('[data-list-task]') || []),
+    ].map((item) => item.dataset.listTask);
+    const index = Math.max(0, renderedIds.indexOf(task.id));
     const result = await command({ op: 'remove', id: task.id, expectedTask: task });
     if (!alive.current) return;
     locked.current = false;
     if (result && moveFocus) focusNext.current = { index, origin: active };
     setSettling(false);
   }
+  async function handleIndent(task: Task, parent: Task) {
+    if (busy || locked.current) return;
+    locked.current = true;
+    setSettling(true);
+    capture();
+    const ok = await onIndent(task, parent);
+    if (!alive.current) return;
+    locked.current = false;
+    setSettling(false);
+    if (ok) restoreTitleFocus.current = task.id;
+  }
+  async function handleOutdent(task: Task) {
+    if (busy || locked.current) return;
+    locked.current = true;
+    setSettling(true);
+    capture();
+    const ok = await onOutdent(task);
+    if (!alive.current) return;
+    locked.current = false;
+    setSettling(false);
+    if (ok) restoreTitleFocus.current = task.id;
+  }
+
+  function renderAddForm(target: AddTarget, isSubtask = false) {
+    const label = tr(isSubtask ? '添加子任务' : '添加待办');
+    return (
+      <form
+        ref={addForm}
+        className={`task-list-add${isSubtask ? ' task-list-add-subtask' : ''}`}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (busy || finishing || composing || !title.trim()) return;
+          void command({
+            op: 'create',
+            fields: {
+              ...emptyFields(),
+              title: title.trim(),
+              column: target.column === 'done' ? 'todo' : target.column,
+              parentId: target.parentId ?? null,
+            },
+          }).then((result) => {
+            if (result) finishAdding();
+          });
+        }}
+      >
+        <button
+          type="submit"
+          className="task-list-add-icon"
+          aria-label={tr('保存待办')}
+          title={tr('保存待办')}
+          disabled={busy || !!finishing || !title.trim() || composing}
+        >
+          <Icon name={title.trim() ? 'check' : 'plus'} />
+        </button>
+        <input
+          autoFocus
+          aria-label={label}
+          placeholder={label}
+          maxLength={1000}
+          value={title}
+          data-editing={!!title.trim() || composing}
+          disabled={busy || !!finishing}
+          onChange={(event) => setTitle(event.target.value)}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          onBlur={(event) => {
+            setComposing(false);
+            if (
+              !title.trim() &&
+              !composing &&
+              !event.currentTarget.form?.contains(event.relatedTarget)
+            )
+              dismissEmpty();
+          }}
+          onKeyDown={(event) => {
+            if (composing || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+              if (event.key === 'Enter') event.preventDefault();
+              return;
+            }
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              finishAdding();
+            }
+          }}
+        />
+      </form>
+    );
+  }
+
+  function renderTaskRow(
+    task: Task,
+    options: {
+      level: 2 | 3;
+      subtasks?: Task[];
+      prevRoot?: Task;
+      hasChildrenInStore?: boolean;
+    },
+  ) {
+    const completing = !history && finishing?.id === task.id;
+    const completed = history || completing;
+    const readonly =
+      busy ||
+      !!finishing ||
+      inflight === task.id ||
+      task.remoteMissing ||
+      !!task.conflict ||
+      !!task.remote?.recurring;
+    const subtasks = options.subtasks ?? [];
+    const hasSubtasks = subtasks.length > 0;
+    const addingChildHere =
+      !history &&
+      adding &&
+      options.level === 2 &&
+      !task.fields.parentId &&
+      addTarget.parentId === task.id;
+    const taskCollapsed = !searching && !addingChildHere && isTaskCollapsed(task.id);
+    const canBeParent = !history && options.level === 2 && !task.fields.parentId;
+    const canIndent =
+      !history &&
+      !readonly &&
+      options.level === 2 &&
+      !task.fields.parentId &&
+      !options.hasChildrenInStore &&
+      !!options.prevRoot;
+    const canOutdent = !history && !readonly && !!task.fields.parentId;
+
+    return (
+      <li
+        key={task.id}
+        data-list-task={task.id}
+        data-level={options.level}
+        data-completing={completing || undefined}
+        data-completed={completed || undefined}
+      >
+        <div className="task-list-row">
+          <button
+            type="button"
+            className="task-list-toggle"
+            role="checkbox"
+            aria-checked={completed}
+            aria-label={tr(history ? '恢复任务：{{value1}}' : '完成任务：{{value1}}', {
+              value1: task.fields.title,
+            })}
+            title={
+              task.remote?.recurring
+                ? tr('重复提醒请在 Apple 提醒事项中编辑，本地只读')
+                : history
+                  ? tr('恢复任务')
+                  : undefined
+            }
+            disabled={readonly}
+            onClick={(event) => void toggle(task, event.currentTarget.closest('li')!)}
+          >
+            <span className="task-list-circle">{completed && <Icon name="check" />}</span>
+          </button>
+          <button
+            type="button"
+            className="task-list-title"
+            disabled={busy || !!finishing}
+            aria-label={tr('任务详情：{{value1}}', { value1: task.fields.title })}
+            onClick={() => edit(task)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return;
+              if (event.shiftKey && canOutdent) {
+                event.preventDefault();
+                void handleOutdent(task);
+              } else if (!event.shiftKey && canIndent && options.prevRoot) {
+                event.preventDefault();
+                void handleIndent(task, options.prevRoot);
+              }
+            }}
+          >
+            <span>{task.fields.title}</span>
+          </button>
+          {!history && hasSubtasks && (
+            <button
+              type="button"
+              className="task-list-subtasks-toggle"
+              aria-expanded={!taskCollapsed}
+              aria-label={tr(taskCollapsed ? '展开子任务：{{value1}}' : '收起子任务：{{value1}}', {
+                value1: task.fields.title,
+              })}
+              title={tr(taskCollapsed ? '展开子任务' : '收起子任务')}
+              onClick={() => onToggleTaskCollapse(task.id)}
+            >
+              <Icon name={taskCollapsed ? 'chevron-right' : 'chevron-down'} />
+              <span>{subtasks.length}</span>
+            </button>
+          )}
+          {canBeParent && (
+            <button
+              type="button"
+              className="task-list-action task-list-subtask-add"
+              aria-label={tr('添加子任务：{{value1}}', { value1: task.fields.title })}
+              title={tr('添加子任务')}
+              disabled={busy || !!finishing || inflight === task.id}
+              onMouseDown={(event) => {
+                if (adding && addTarget.parentId === task.id) event.preventDefault();
+              }}
+              onClick={(event) => onStartSubtaskAdd(task, event.currentTarget)}
+            >
+              <Icon name="plus" />
+            </button>
+          )}
+          {!history && (
+            <button
+              type="button"
+              className="task-list-action task-list-delete"
+              aria-label={tr('删除任务：{{value1}}', { value1: task.fields.title })}
+              title={tr('删除任务')}
+              disabled={busy || !!finishing || inflight === task.id}
+              onClick={(event) => void remove(task, event.currentTarget.closest('li')!)}
+            >
+              <Icon name="trash" />
+            </button>
+          )}
+        </div>
+        {(task.conflict || task.remoteMissing) && (
+          <Recovery task={task} busy={busy} command={command} />
+        )}
+        {!history && ((hasSubtasks && !taskCollapsed) || addingChildHere) && (
+          <ul
+            className="task-list-subtasks"
+            aria-label={tr('子任务：{{value1}}', { value1: task.fields.title })}
+          >
+            {subtasks.map((sub) => renderTaskRow(sub, { level: 3 }))}
+            {addingChildHere && (
+              <li className="task-list-add-item">{renderAddForm(addTarget, true)}</li>
+            )}
+          </ul>
+        )}
+      </li>
+    );
+  }
+
+  if (history) {
+    return (
+      <div className="task-list" ref={root} data-busy={busy || !!finishing || undefined}>
+        {!rows.length && (
+          <div className="task-list-empty centered" role="status">
+            {tr(searching ? '没有匹配的任务' : '暂无已完成任务')}
+          </div>
+        )}
+        <ul className="task-list-rows" aria-label={tr('已完成')}>
+          {rows.map((task) => renderTaskRow(task, { level: 2 }))}
+        </ul>
+      </div>
+    );
+  }
+
+  const activeColumns = columns.filter((col) => col.id !== 'done');
+  const validColIds = new Set(activeColumns.map((col) => col.id));
+  const fallbackColId = activeColumns[0]?.id || 'todo';
+  const resolveCol = (task: Task) => {
+    const group = taskGroup(task);
+    return validColIds.has(group) ? group : fallbackColId;
+  };
+  const activeParentIds = new Set(
+    allTasks.filter((t) => !t.archived && t.fields.parentId).map((t) => t.fields.parentId!),
+  );
+  const grouped = activeColumns.map((col) => {
+    const colTasks = rows.filter((task) => resolveCol(task) === col.id);
+    const rootParentIds = new Set(
+      colTasks.filter((task) => !task.fields.parentId).map((task) => task.id),
+    );
+    const childrenMap = new Map<string, Task[]>();
+    const rootTasks: Task[] = [];
+    for (const task of colTasks) {
+      if (task.fields.parentId && rootParentIds.has(task.fields.parentId)) {
+        const list = childrenMap.get(task.fields.parentId);
+        if (list) list.push(task);
+        else childrenMap.set(task.fields.parentId, [task]);
+      } else {
+        rootTasks.push(task);
+      }
+    }
+    const isCustom = col.id !== 'todo' && col.id !== 'doing';
+    const addingHere = adding && !addTarget.parentId && addTarget.column === col.id;
+    const addingSubtaskHere =
+      adding && !!addTarget.parentId && colTasks.some((task) => task.id === addTarget.parentId);
+    const visible =
+      colTasks.length > 0 ||
+      (!searching && isCustom) ||
+      (addingHere && (rows.length > 0 || isCustom || col.id !== fallbackColId));
+    return {
+      col,
+      colTasks,
+      rootTasks,
+      childrenMap,
+      addingHere,
+      addingSubtaskHere,
+      visible,
+    };
+  });
+  const visibleGroups = grouped.filter((group) => group.visible);
+  const renderUnscopedAdd =
+    adding && !addTarget.parentId && !visibleGroups.some((group) => group.addingHere);
+
   return (
     <div className="task-list" ref={root} data-busy={busy || !!finishing || undefined}>
-      {!rows.length && (history || !adding) && (
-        <div className="task-list-empty" role="status">
-          {tr(searching ? '没有匹配的任务' : history ? '暂无已完成任务' : '暂无待办')}
+      {!rows.length && !adding && (
+        <div
+          className={`task-list-empty${visibleGroups.length === 0 ? ' centered' : ''}`}
+          role="status"
+        >
+          {tr(searching ? '没有匹配的任务' : '暂无待办')}
         </div>
       )}
-      <ul className="task-list-rows" aria-label={tr(history ? '已完成' : '待办事项')}>
-        {rows.map((task) => {
-          const completing = !history && finishing?.id === task.id;
-          const completed = history || completing;
-          const readonly =
-            busy ||
-            !!finishing ||
-            inflight === task.id ||
-            task.remoteMissing ||
-            !!task.conflict ||
-            !!task.remote?.recurring;
+      {visibleGroups.map(
+        ({ col, colTasks, rootTasks, childrenMap, addingHere, addingSubtaskHere }) => {
+          const colCollapsed =
+            !searching && !addingHere && !addingSubtaskHere && isColumnCollapsed(col.id);
           return (
-            <li
-              key={task.id}
-              data-list-task={task.id}
-              data-completing={completing || undefined}
-              data-completed={completed || undefined}
+            <section
+              key={col.id}
+              className="task-group"
+              data-task-group={col.id}
+              data-collapsed={colCollapsed || undefined}
+              aria-label={col.title}
             >
-              <div className="task-list-row">
+              <div className="task-group-header">
                 <button
                   type="button"
-                  className="task-list-toggle"
-                  role="checkbox"
-                  aria-checked={completed}
-                  aria-label={tr(history ? '恢复任务：{{value1}}' : '完成任务：{{value1}}', {
-                    value1: task.fields.title,
+                  className="task-group-toggle"
+                  aria-expanded={!colCollapsed}
+                  aria-label={tr('{{name}}（{{count}}）', {
+                    name: col.title,
+                    count: colTasks.length,
                   })}
-                  title={
-                    task.remote?.recurring
-                      ? tr('重复提醒请在 Apple 提醒事项中编辑，本地只读')
-                      : history
-                        ? tr('恢复任务')
-                        : undefined
-                  }
-                  disabled={readonly}
-                  onClick={(event) => void toggle(task, event.currentTarget.closest('li')!)}
+                  onClick={() => onToggleColumnCollapse(col.id)}
                 >
-                  <span className="task-list-circle">{completed && <Icon name="check" />}</span>
+                  <Icon
+                    name={colCollapsed ? 'chevron-right' : 'chevron-down'}
+                    className="task-group-chevron"
+                  />
+                  <span className="task-group-title">{col.title}</span>
+                  <span className="task-group-count">{colTasks.length}</span>
                 </button>
                 <button
                   type="button"
-                  className="task-list-title"
+                  className="task-list-action task-group-add"
+                  aria-label={tr('在{{name}}中添加待办', { name: col.title })}
+                  title={tr('在{{name}}中添加待办', { name: col.title })}
                   disabled={busy || !!finishing}
-                  aria-label={tr('任务详情：{{value1}}', { value1: task.fields.title })}
-                  onClick={() => edit(task)}
+                  onMouseDown={(event) => {
+                    if (adding && !addTarget.parentId && addTarget.column === col.id)
+                      event.preventDefault();
+                  }}
+                  onClick={(event) => onStartCategoryAdd(col.id, event.currentTarget)}
                 >
-                  <span>{task.fields.title}</span>
+                  <Icon name="plus" />
                 </button>
-                {!history && (
-                  <button
-                    type="button"
-                    className="task-list-action task-list-delete"
-                    aria-label={tr('删除任务：{{value1}}', { value1: task.fields.title })}
-                    title={tr('删除任务')}
-                    disabled={busy || !!finishing || inflight === task.id}
-                    onClick={(event) => void remove(task, event.currentTarget.closest('li')!)}
-                  >
-                    <Icon name="trash" />
-                  </button>
-                )}
               </div>
-              {(task.conflict || task.remoteMissing) && (
-                <Recovery task={task} busy={busy} command={command} />
+              {!colCollapsed && (
+                <>
+                  {rootTasks.length > 0 && (
+                    <ul className="task-list-rows" aria-label={col.title}>
+                      {rootTasks.map((task, idx) => {
+                        let prevRoot: Task | undefined;
+                        for (let i = idx - 1; i >= 0; i--) {
+                          if (!rootTasks[i].fields.parentId) {
+                            prevRoot = rootTasks[i];
+                            break;
+                          }
+                        }
+                        return renderTaskRow(task, {
+                          level: 2,
+                          subtasks: childrenMap.get(task.id) ?? [],
+                          prevRoot,
+                          hasChildrenInStore: activeParentIds.has(task.id),
+                        });
+                      })}
+                    </ul>
+                  )}
+                  {addingHere && renderAddForm(addTarget, false)}
+                </>
               )}
-            </li>
+            </section>
           );
-        })}
-      </ul>
-      {!history && adding && (
-        <form
-          ref={addForm}
-          className="task-list-add"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (busy || finishing || composing || !title.trim()) return;
-            void command({ op: 'create', fields: { ...emptyFields(), title: title.trim() } }).then(
-              (result) => {
-                if (result) finishAdding();
-              },
-            );
-          }}
-        >
-          <button
-            type="submit"
-            className="task-list-add-icon"
-            aria-label={tr('保存待办')}
-            title={tr('保存待办')}
-            disabled={busy || !!finishing || !title.trim() || composing}
-          >
-            <Icon name={title.trim() ? 'check' : 'plus'} />
-          </button>
-          <input
-            autoFocus
-            aria-label={tr('添加待办')}
-            placeholder={tr('添加待办')}
-            maxLength={1000}
-            value={title}
-            data-editing={!!title.trim() || composing}
-            disabled={busy || !!finishing}
-            onChange={(event) => setTitle(event.target.value)}
-            onCompositionStart={() => setComposing(true)}
-            onCompositionEnd={() => setComposing(false)}
-            onBlur={() => {
-              setComposing(false);
-              if (!title.trim() && !composing) dismissEmpty();
-            }}
-            onKeyDown={(event) => {
-              if (composing || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-                if (event.key === 'Enter') event.preventDefault();
-                return;
-              }
-              if (event.key === 'Escape') {
-                event.stopPropagation();
-                finishAdding();
-              }
-            }}
-          />
-        </form>
+        },
       )}
+      {renderUnscopedAdd && renderAddForm(addTarget, false)}
     </div>
   );
 }

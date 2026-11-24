@@ -84,7 +84,10 @@ export async function checkOverlayMotion(page, configureFeature) {
   );
   assert.equal(await page.locator('[id^="csw-overlay-warp-"]').count(), 0);
   assert.equal(await page.locator('.csw-popover').evaluate((node) => node.style.filter), '');
-  assert.equal(await page.getByLabel('新任务标题', { exact: true }).inputValue(), '尚未保存的标题');
+  assert.equal(
+    await page.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
+    '尚未保存的标题',
+  );
 
   await page.evaluate(() => window.__companionFloatingPanel.setOpen(false));
   await page.waitForFunction(
@@ -123,7 +126,7 @@ export async function checkOverlayMotion(page, configureFeature) {
       window.__companionFloatingPanel.state.layoutMode === 'capsule' &&
       !window.workbenchFixture.features.get('board').pending,
   );
-  await page.getByLabel('新任务标题', { exact: true }).waitFor();
+  await page.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
 
   await sample(false, 0.2);
   const viewport = page.viewportSize();

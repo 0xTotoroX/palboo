@@ -53,7 +53,7 @@ panel 的 settingsAccent 默认跟随宿主，独立保存来源及自定义 #RR
 - [lifecycle.rs](lifecycle.rs)：CLI 进程管理层，负责复用服务和本地更新回滚；start/stop/status/doctor/launch/update 与 Runtime；完整 App 启动只复用路径及版本匹配的后台，移动/升级时正常停止同数据目录的旧后台，拒绝单文件 update 破坏 App 签名；Dev 齿轮与启动入口优先使用监督进程的稳定设置地址；launch 优先复用现有进程的调试连接，--restart-running 启用 CodexHost 时跳过确认，其他重开按 ask/force 策略询问；退出方式由同一策略决定；等待退出后委托 host_launch 经 macOS LaunchServices 打开完整宿主 App，普通启动不新建第二实例，系统启动失败不回退直接执行内部程序，显式独立可执行文件仍按原方式启动；取消/超时不升级或循环重启；--host-only 只输出就绪端点，不启动后台或改写配置，供 Dev 共享启动策略。权限归属测试需图形登录会话，单独运行忽略的原生 fixture 用例，不访问受保护目录。
 - [startup.rs](startup.rs)：启动/关联退出固定阶段、时间和本进程 PID 的私有追加；认证启动器可绑定临时私有事件文件以跨后台复用/热更接续，校验目录归属、权限及符号链接；删除后失效，不把日志正文转入界面。 启动选择及后台绑定追加可选 release/development 模式，供原生提示和报告区分实际环境。
 - [notice_cache.rs](notice_cache.rs)：监听实际宿主外观与提示偏好，仅有变化时原子写入共享启动器的0600配色缓存；断开保留最后颜色，其他未连接环境不接管，不含聊天/令牌/业务配置。
-- [main.rs](main.rs)：独立可执行文件入口，区分后台和窗口子进程；palboo 命令分发与进程入口。
+- [main.rs](main.rs)：独立可执行文件入口，区分后台、任务 CLI 和窗口子进程；palboo 命令分发与进程入口。
 - [model.rs](model.rs)：模型适配层，统一 CLI 与 API 请求和结构化结果、三种方向来源的共享生成、总超时及有序方向 ID 校验；隔离无关 Agent 配置时保留 Codex 的 openai_base_url 和已选供应商路由，仅在本次 CLI 参数中关闭主机 Skill 发现、终端快照、Hook、插件及 App 初始化，不修改外部配置或 CODEX_HOME；智谱官方端点按文本/视觉模型适配 JSON 模式、输出上限与思考参数，只解析完整的最终回答包装，其他服务商保留严格 schema；Model、ModelInfo、Suggestion 与生成/测试/模型查询。
 - [panel.rs](panel.rs)：后台系统浮窗管理层，从准备租约起忽略迟到的宿主外观回传，避免改写窗口快照；窗口呈现确认后才隐藏内嵌胶囊，宿主恢复失败时保留浮窗；携带 ui 的收回请求必须匹配 expectedRevision，有效偏好先按修订号保存，过期请求不覆盖 Web 新选择；Panel、Preferences、临时 ReadingState 及弹出/收回/受限命令协调，普通建议与快捷词填入成功后唤起宿主；reveal_panel 保留现有呈现方式和实例，提供开发入口的唤起目标；统一检测 macOS 15+ arm64 弹出能力，限制手动/自动恢复及窗口子进程入口；旧玻璃偏好迁移为磨砂，弹出偏好始终展开且忽略宿主收起同步，外观 PATCH（含 liquidVariant 和四功能 fontSizes）验证与版本控制，旧整份 ui 写回保留独立字号，Web 修改和宿主回传分开同步，不提供 Codex 主题写入 API。
 - [window_warp.rs](window_warp.rs)：panel_window 的开发版整窗形变后端；私有 ABI 动态加载、独立曲面网格、错误回退和复位，网格身份/四方向顺序测试同文件维护。
@@ -64,7 +64,8 @@ panel 的 settingsAccent 默认跟随宿主，独立保存来源及自定义 #RR
 
 [PROTOCOL]: 变更时更新本文，然后检查父级 AGENTS.md。
 
-- [tasks/AGENTS.md](tasks/AGENTS.md)：独立本地任务服务、单列表三共享字段合并与旧数据安全升级、原生 EventKit 辅助 App 与可调整大小的看板窗口；App 持有服务但不绑定 Codex 会话或模型调用。server 的 tasks API 共用认证，后台退出回收独立工作线程与窗口。
+- [tasks/AGENTS.md](tasks/AGENTS.md)：独立本地任务服务、3级大纲 `parentId` 与 `collapsedColumns`/`collapsedTasks` 持久化、`deleteColumn`/`collapse`、单列表三共享字段合并与旧数据安全升级、原生 EventKit 辅助 App 与可调整大小的看板窗口；App 持有服务但不绑定 Codex 会话或模型调用。server 的 tasks API 共用认证，后台退出回收独立工作线程与窗口。
+- [tasks_cli.rs](tasks_cli.rs)：`palboo tasks` CLI（`list`/`add`/`toggle`/`collapse`/`sync`）；`toggle --completed <true|false>` 支持指定完成状态，重复请求复用已达成的状态。默认按 `app-mode.json` 解析数据目录，有活动开发会话时按监督进程的 `session.json` 和 worktree 归属确认当前后台，交接中等待重试。后台持有 `service.lock` 时经其 `/api/tasks/*` 认证接口执行，离线命令持有同一锁后读取并原子写入 `0600` 任务文件，避免覆盖其他进程已保存的任务。
 
 工作台 Ui.feature 选择兼容组合/大纲/看板；ReadingState.taskView 不使用聊天 token，接续自定义分组、快速新建草稿与横向位置；editor 字段接续详情快照和编辑草稿。panel 的 expand 交接意图只来自显式位置选择。requests 对宿主任务操作限制为视图命令；桌面本机 HTTP 仍使用既有 bearer 认证。
 

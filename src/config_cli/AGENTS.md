@@ -23,7 +23,7 @@ layout 暴露 main-preset-save/apply/update/rename/delete；读取返回 layoutP
 
 layout.scope=all/sidebar/overlay/desktop 是共享预设的推荐标签；save 未传时新建默认 all、覆盖保留旧值，update 支持 name/scope 局部保存。应用允许跨标签，只写当前形式布局；schema 同时暴露枚举、操作字段和示例，config-cli 集成验证旧命令、标记更新、非法标记和覆盖保留。
 
-任务配置同步支持`{"op":"view","viewMode":"merged|expanded"}`，复用任务修订；只保存布局，任务与同步开关保留。
+任务配置同步支持 `{"op":"view","viewMode":"merged|expanded"}`、`deleteColumn`（需 `--confirm`）、`collapse`（`target: "column" | "task"`）以及 `create`/`update` 局部 `fields.parentId`，复用任务修订与预期任务快照保护。
 
 web-library 支持多个文件夹授权、网站增删/排序及开关，与设置共用 expectedRevision；folders 为完整列表，旧 vault/attachments 仍控制首个目录。catalog vaults 仅读 Obsidian 登记路径；open-website folder:<id> 独立打开文件夹，obsidian 保留首个目录别名。改变目录授权/文件夹列表及删除网站需 --confirm，schema 离线可查，移除入口不删除文件。
 

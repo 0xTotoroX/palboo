@@ -392,49 +392,13 @@ createRoot(document.getElementById('root')!).render(<App />);
     await page.addScriptTag({ type: 'module', content: script });
     await page.locator('.preview-scenes').waitFor();
 
-    // Preserve unsaved group draft across board -> list -> board transition.
+    // Unified outline task settings mount #board-groups and #reminders-enabled directly.
+    assert.equal(await page.locator('#task-display-mode,#board-view-mode').count(), 0);
+    assert.equal(await page.locator('#board-groups').isVisible(), true);
+    assert.equal(await page.locator('#reminders-enabled').isVisible(), true);
+    await page.locator('[data-settings-feature=board] [data-view-mode=list]').waitFor();
     await page.getByLabel('新分组名称', { exact: true }).fill('草稿分组');
-    const boardPreviewHeight = (await page.locator('.preview-scenes').boundingBox()).height;
-    assert.equal(Math.round(boardPreviewHeight), 356);
-
-    await page.evaluate(() => (window.animLog = []));
-    await page.getByLabel('显示方式', { exact: true }).selectOption('list');
-    await finishAnimations(page.locator('.settings-app'));
-    const listPreviewHeight = (await page.locator('.preview-scenes').boundingBox()).height;
-    assert.equal(Math.round(listPreviewHeight), 312, 'list preview adopts compact 312px height');
-    const collapseLogs = await page.evaluate(() => window.animLog);
-    assert.ok(
-      collapseLogs.some(
-        (e) =>
-          String(e.cls).includes('preview-scenes') &&
-          e.frames[0]?.height === '356px' &&
-          e.frames[1]?.height === '312px' &&
-          e.duration === 190,
-      ),
-      'top preview animates 356 -> 312 in 190ms',
-    );
-    assert.ok(
-      collapseLogs.some((e) => String(e.cls).includes('settings-collapse') && e.duration === 190),
-      'board options collapse in sync (190ms)',
-    );
-    assert.equal(await page.locator('#board-view-mode').isVisible(), false);
-
-    await page.evaluate(() => (window.animLog = []));
-    await page.getByLabel('显示方式', { exact: true }).selectOption('board');
-    await finishAnimations(page.locator('.settings-app'));
-    assert.equal(Math.round((await page.locator('.preview-scenes').boundingBox()).height), 356);
     assert.equal(await page.getByLabel('新分组名称', { exact: true }).inputValue(), '草稿分组');
-    const expandLogs = await page.evaluate(() => window.animLog);
-    assert.ok(
-      expandLogs.some(
-        (e) =>
-          String(e.cls).includes('preview-scenes') &&
-          e.frames[0]?.height === '312px' &&
-          e.frames[1]?.height === '356px' &&
-          e.duration === 240,
-      ),
-      'top preview animates 312 -> 356 in 240ms',
-    );
 
     // Archive time filter disclosure + archive session detail mouse vs Enter.
     await page.evaluate(() => (window.animLog = []));

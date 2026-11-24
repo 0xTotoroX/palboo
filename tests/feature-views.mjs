@@ -261,10 +261,10 @@ try {
   });
   await page.goto('http://127.0.0.1:47991/feature.html#token=fixture&surface=edge');
   const board = page.locator('[data-feature="board"]');
-  await board.locator('.card-title').first().waitFor();
+  await board.locator('.task-list-title').first().waitFor();
   assert.equal(
     await board
-      .locator('.card-title')
+      .locator('.task-list-title')
       .first()
       .evaluate((n) => getComputedStyle(n).fontSize),
     '17.4px',
@@ -279,37 +279,43 @@ try {
     }
   });
   assert.equal(
-    await board
-      .locator('.board-toolbar')
-      .evaluate((node) => getComputedStyle(node).backgroundColor),
+    await board.locator('.board-app').evaluate((node) => getComputedStyle(node).backgroundColor),
     'rgba(0, 0, 0, 0)',
   );
   await page.screenshot({ path: join(output, 'board-liquid.png') });
-  const stageTabs = board.getByRole('navigation', { name: '任务阶段' });
+  await board.getByRole('button', { name: '任务详情：隔离任务', exact: true }).click();
   await board
-    .getByText('隔离任务', { exact: true })
-    .dragTo(stageTabs.getByRole('button', { name: '进行中', exact: true }));
+    .getByRole('dialog', { name: '任务详情' })
+    .getByLabel('分组', { exact: true })
+    .selectOption('doing');
   await board
-    .getByRole('region', { name: '进行中', exact: true })
-    .getByText('隔离任务', { exact: true })
-    .waitFor();
+    .getByRole('dialog', { name: '任务详情' })
+    .getByRole('button', { name: '保存', exact: true })
+    .click();
+  await board.locator('[data-task-group="doing"]').getByText('隔离任务', { exact: true }).waitFor();
   assert.equal(task.fields.column, 'doing');
+  await board.getByRole('button', { name: '任务详情：隔离任务', exact: true }).click();
   await board
-    .getByText('隔离任务', { exact: true })
-    .dragTo(stageTabs.getByRole('button', { name: '待办', exact: true }));
+    .getByRole('dialog', { name: '任务详情' })
+    .getByLabel('分组', { exact: true })
+    .selectOption('todo');
   await board
-    .getByRole('region', { name: '待办', exact: true })
-    .getByText('隔离任务', { exact: true })
-    .waitFor();
+    .getByRole('dialog', { name: '任务详情' })
+    .getByRole('button', { name: '保存', exact: true })
+    .click();
+  await board.locator('[data-task-group="todo"]').getByText('隔离任务', { exact: true }).waitFor();
   assert.equal(task.fields.column, 'todo');
-  record('real mouse drag moves a card across compact group tabs inside Shadow DOM');
+  record('TaskDetails category selector moves tasks across outline groups inside Shadow DOM');
   surfaceTheme = 'matte';
-  if (!(await board.getByLabel('新任务标题', { exact: true }).isVisible()))
-    await board.getByRole('button', { name: '新建任务', exact: true }).first().click();
-  await board.getByLabel('新任务标题', { exact: true }).fill('还未保存');
+  if (!(await board.getByRole('textbox', { name: '添加待办', exact: true }).isVisible()))
+    await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+  await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('还未保存');
   await page.evaluate(() => window.ipc.postMessage(JSON.stringify({ action: 'collapse' })));
   await page.evaluate(() => window.ipc.postMessage(JSON.stringify({ action: 'expand' })));
-  assert.equal(await board.getByLabel('新任务标题', { exact: true }).inputValue(), '还未保存');
+  assert.equal(
+    await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
+    '还未保存',
+  );
 
   await page
     .getByRole('navigation', { name: '功能' })
@@ -326,7 +332,10 @@ try {
     .getByRole('button', { name: '看板', exact: true })
     .click();
 
-  assert.equal(await board.getByLabel('新任务标题', { exact: true }).inputValue(), '还未保存');
+  assert.equal(
+    await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
+    '还未保存',
+  );
 
   assert.equal(task.fields.title, '隔离任务');
   record('edge omits settings; blank handle and Escape preserve tab drafts');
@@ -776,14 +785,17 @@ try {
   await page.setViewportSize({ width: 500, height: 700 });
   assert.equal(await page.locator('.csw-workbench-face .csw-fab-eye').count(), 0);
   await page.getByRole('tab', { name: '看板', exact: true }).click();
-  if (!(await board.getByLabel('新任务标题', { exact: true }).isVisible()))
-    await board.getByRole('button', { name: '新建任务', exact: true }).first().click();
-  await board.getByLabel('新任务标题', { exact: true }).fill('还未保存');
+  if (!(await board.getByRole('textbox', { name: '添加待办', exact: true }).isVisible()))
+    await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+  await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('还未保存');
 
   await page.getByRole('tab', { name: '模型切换', exact: true }).click();
   await page.getByRole('tab', { name: '看板', exact: true }).click();
 
-  assert.equal(await board.getByLabel('新任务标题', { exact: true }).inputValue(), '还未保存');
+  assert.equal(
+    await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
+    '还未保存',
+  );
 
   await page.getByRole('tab', { name: '模型切换', exact: true }).click();
   assert.equal(await page.getByLabel('模型切换显示位置').count(), 0);
@@ -831,9 +843,7 @@ try {
   await page.waitForFunction(
     () => document.querySelectorAll('.csw-feature-panes > section').length === 1,
   );
-  // Wide columns now follow the saved layout choice, not the viewport width.
-  tasks.store.viewMode = 'expanded';
-  tasks.store.revision++;
+  // Unified 3-level outline renders across desktop widths without header clutter.
   await page.setViewportSize({ width: 1200, height: 700 });
   await page.getByRole('button', { name: '搜索任务' }).waitFor();
   assert.equal(await board.getByRole('button', { name: '新增分组' }).count(), 0);
@@ -843,7 +853,7 @@ try {
       .evaluate((node) => getComputedStyle(node).textDecorationLine),
     'none',
   );
-  await board.locator('.board-grid:not(.narrow)').waitFor();
+  await board.locator('[data-view-mode="list"]').waitFor();
   const tools = await page.getByRole('button', { name: '搜索任务', exact: true }).boundingBox();
   const boardTab = await page.getByRole('tab', { name: '看板', exact: true }).boundingBox();
   assert.ok(
@@ -1157,8 +1167,8 @@ try {
   };
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.reload();
-  await board.getByRole('button', { name: '新建任务', exact: true }).first().click();
-  await board.getByLabel('新任务标题', { exact: true }).fill('嵌套分栏中保留的草稿');
+  await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+  await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('嵌套分栏中保留的草稿');
   const dragTab = async (name, destination, edge) => {
     const source = await page.getByRole('tab', { name, exact: true }).boundingBox();
     const target = await page.locator(destination).boundingBox();
@@ -1206,7 +1216,7 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.csw-feature-panes .csw-workbench-pane:visible').count(), 3);
   assert.equal(
-    await board.getByLabel('新任务标题', { exact: true }).inputValue(),
+    await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
     '嵌套分栏中保留的草稿',
   );
   await page.screenshot({ path: join(output, 'nested-split-wide.png') });

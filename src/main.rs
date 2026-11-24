@@ -1,5 +1,5 @@
-// [INPUT]: CLI 参数以及 config/lifecycle/server/panel_window/model_control/tasks/backup 模块。
-// [OUTPUT]: palboo 命令分发与进程入口，含本机备份预览与恢复；私有原生 CLI 在参数解析前交接；模式交接/手动更新使用独立短期 worker；launch --host-only 供开发入口仅准备宿主。
+// [INPUT]: CLI 参数以及 config/lifecycle/server/panel_window/model_control/tasks/tasks_cli/backup 模块。
+// [OUTPUT]: palboo 命令分发与进程入口，含本机备份预览与恢复、任务 CLI；私有原生 CLI 在参数解析前交接；模式交接/手动更新使用独立短期 worker；launch --host-only 供开发入口仅准备宿主。
 // [POS]: 独立可执行文件入口，区分后台和窗口子进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -47,6 +47,7 @@ mod state;
 mod stepwise_tests;
 mod surfaces;
 mod tasks;
+mod tasks_cli;
 mod terminology;
 mod terminology_import;
 mod terminology_lookup;
@@ -87,6 +88,13 @@ enum Commands {
     Config {
         #[command(subcommand)]
         command: config_cli::Command,
+    },
+    #[command(about = "查询、添加、切换和同步本地大纲任务")]
+    Tasks {
+        #[arg(long, global = true, help = "以 JSON 格式输出结果")]
+        json: bool,
+        #[command(subcommand)]
+        command: tasks_cli::Command,
     },
     #[command(hide = true)]
     CodexHostRestart {
@@ -198,7 +206,10 @@ enum Commands {
 async fn main() -> Result<()> {
     codex_host::native_cli::dispatch()?;
     let cli = Cli::parse();
-    let paths = config::Paths::new(cli.data_dir)?;
+    let (paths, tasks_require_live) = match &cli.command {
+        Some(Commands::Tasks { .. }) => tasks_cli::resolve_paths(cli.data_dir.clone())?,
+        _ => (config::Paths::new(cli.data_dir)?, false),
+    };
     i18n::set_language(&panel::Preferences::read(&paths).language);
     match cli.command.unwrap_or(Commands::Start {
         port: config::DEFAULT_PORT,
@@ -209,6 +220,9 @@ async fn main() -> Result<()> {
         Commands::AppMode { command } => app_mode::run(&paths, command).await,
         Commands::AppUpdateWorker { request } => app_update::worker(&request).await,
         Commands::Config { command } => config_cli::run(&paths, command).await,
+        Commands::Tasks { json, command } => {
+            tasks_cli::run(&paths, command, json, tasks_require_live).await
+        }
         Commands::Backup { command } => backup::cli::run(&paths, command).await,
         Commands::CodexHostRestart { lease } => codex_host::restart::run(&paths, &lease).await,
         Commands::CodexHostSession { request } => codex_host::direct::run(&paths, &request).await,

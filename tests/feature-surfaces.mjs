@@ -75,18 +75,19 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         await page.getByLabel('显示功能', { exact: true }).selectOption('board');
         const board = page.locator('.csw-board-mount');
         await board.getByText('试点任务', { exact: true }).waitFor();
+        await board.getByRole('button', { name: '任务详情：试点任务', exact: true }).click();
         await board
-          .getByText('试点任务', { exact: true })
-          .dragTo(
-            board
-              .getByRole('navigation', { name: '任务阶段' })
-              .getByRole('button', { name: '进行中', exact: true }),
-          );
+          .getByRole('dialog', { name: '任务详情' })
+          .getByLabel('分组', { exact: true })
+          .selectOption('doing');
         await board
-          .getByRole('navigation', { name: '任务阶段' })
-          .getByRole('button', { name: '进行中', exact: true })
+          .getByRole('dialog', { name: '任务详情' })
+          .getByRole('button', { name: '保存', exact: true })
           .click();
-        await board.getByText('试点任务', { exact: true }).waitFor();
+        await board
+          .locator('[data-task-group="doing"]')
+          .getByText('试点任务', { exact: true })
+          .waitFor();
         await board.getByRole('button', { name: '搜索任务', exact: true }).click();
         const taskSearch = (view) => view.getByRole('searchbox', { name: '搜索任务', exact: true });
         await taskSearch(board).fill('试点');
@@ -94,14 +95,20 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         await page.waitForFunction(() => !document.querySelector('[data-palboo-dock]'));
         await board.getByText('试点任务', { exact: true }).waitFor();
         assert.equal(await taskSearch(board).inputValue(), '试点');
-        await board.getByRole('button', { name: '新建任务', exact: true }).first().click();
-        await board.getByLabel('新任务标题', { exact: true }).fill('');
-        await board.getByLabel('新任务标题', { exact: true }).press('Shift+O');
-        assert.equal(await board.getByLabel('新任务标题', { exact: true }).inputValue(), 'O');
-        await board.getByLabel('新任务标题', { exact: true }).press('Escape');
-        await board.getByLabel('新任务标题', { exact: true }).waitFor({ state: 'detached' });
-        await board.getByRole('button', { name: '新建任务', exact: true }).first().click();
-        await board.getByLabel('新任务标题', { exact: true }).fill('跨窗口新建草稿');
+        await board.getByRole('button', { name: '关闭搜索', exact: true }).click();
+        await board.getByRole('button', { name: '添加待办', exact: true }).first().click();
+        await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('');
+        await board.getByRole('textbox', { name: '添加待办', exact: true }).press('Shift+O');
+        assert.equal(
+          await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
+          'O',
+        );
+        await board.getByRole('textbox', { name: '添加待办', exact: true }).press('Escape');
+        await board
+          .getByRole('textbox', { name: '添加待办', exact: true })
+          .waitFor({ state: 'detached' });
+        await board.getByRole('button', { name: '添加待办', exact: true }).first().click();
+        await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('跨窗口新建草稿');
         assert.equal(await board.isVisible(), true);
         for (let i = 0; i < 3; i++) {
           await page.getByLabel('功能显示位置', { exact: true }).selectOption('sidebar');
@@ -109,7 +116,10 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         }
         await page.getByLabel('显示功能', { exact: true }).selectOption('outline');
         await page.getByLabel('显示功能', { exact: true }).selectOption('board');
-        assert.equal(await taskSearch(board).inputValue(), '试点');
+        assert.equal(
+          await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
+          '跨窗口新建草稿',
+        );
         await page.evaluate(async () => {
           Object.assign(window.workbenchFixture.settings, {
             enabled: false,
@@ -140,24 +150,27 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         const { page: desktop, projection } = await createPopout(page, true);
         const desktopBoard = desktop.locator('.csw-board-mount');
         await desktopBoard.getByText('试点任务', { exact: true }).waitFor();
-        assert.equal(await taskSearch(desktopBoard).inputValue(), '试点');
         await desktop.evaluate(() =>
           window.__companionFloatingPanel.panelDisconnected('测试宿主断开'),
         );
         assert.equal(
-          await desktopBoard.getByLabel('新任务标题', { exact: true }).inputValue(),
+          await desktopBoard.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
           '跨窗口新建草稿',
         );
         await desktopBoard
-          .getByText('试点任务', { exact: true })
-          .dragTo(
-            desktopBoard
-              .getByRole('navigation', { name: '任务阶段' })
-              .getByRole('button', { name: '完成', exact: true }),
-          );
+          .getByRole('checkbox', { name: '完成任务：试点任务', exact: true })
+          .click();
+        await desktopBoard
+          .getByRole('checkbox', { name: '完成任务：试点任务', exact: true })
+          .waitFor({ state: 'detached' });
+        await desktopBoard.getByRole('button', { name: '查看已完成', exact: true }).click();
+        await desktopBoard
+          .getByRole('checkbox', { name: '恢复任务：试点任务', exact: true })
+          .waitFor();
         await desktop.waitForFunction(
-          () => window.__companionFloatingPanel.state.taskView.stage === 'done',
+          () => window.__companionFloatingPanel.state.taskView.completed === true,
         );
+        await desktopBoard.getByRole('button', { name: '搜索任务', exact: true }).click();
         await taskSearch(desktopBoard).fill('任务');
         const presentation = await desktop.evaluate(() =>
           window.__companionFloatingPanel.panelReadingState(),

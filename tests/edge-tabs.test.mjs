@@ -69,7 +69,7 @@ async function fixture(t, viewport = { width: 1050, height: 920 }) {
     }),
   );
   await page.goto('http://edge.test');
-  await page.locator('.card-title').waitFor();
+  await page.locator('.task-list-title').waitFor();
   return page;
 }
 const labels = (page) =>
@@ -79,8 +79,8 @@ const labels = (page) =>
 test('edge tabs drag and keyboard reorder, persist selection, retain drafts and reject failed saves', async (t) => {
   const page = await fixture(t);
   const nav = page.locator('#edge-panel > header > nav');
-  await page.getByRole('button', { name: '新建任务', exact: true }).first().click();
-  await page.getByLabel('新任务标题', { exact: true }).fill('未保存草稿');
+  await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+  await page.getByRole('textbox', { name: '添加待办', exact: true }).fill('未保存草稿');
   const board = nav.getByRole('button', { name: '看板', exact: true }),
     model = nav.getByRole('button', { name: '模型切换', exact: true });
   // A real drag to the leading half of the first tab.
@@ -93,7 +93,10 @@ test('edge tabs drag and keyboard reorder, persist selection, retain drafts and 
   await page.waitForFunction(() => prefs.edgeTabs.selected === 'model');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.edgeTab), 'model');
   await board.click();
-  assert.equal(await page.getByLabel('新任务标题', { exact: true }).inputValue(), '未保存草稿');
+  assert.equal(
+    await page.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
+    '未保存草稿',
+  );
   await model.click();
   await page.waitForFunction(() => prefs.edgeTabs.selected === 'model');
   await page.reload();
@@ -112,20 +115,11 @@ test('edge tabs drag and keyboard reorder, persist selection, retain drafts and 
   assert.equal(await page.evaluate(() => prefs.edgeTabs.selected), 'model');
   assert.equal(await page.evaluate(() => writes.some((w) => w.op === 'action')), false);
 });
-test('edge board uses columns and an opaque detail surface within native bounds with reachable save', async (t) => {
+test('edge outline uses an opaque detail surface within native bounds with reachable save', async (t) => {
   const page = await fixture(t);
   const board = page.locator('[data-feature="board"]');
-  await page.evaluate(() => {
-    tasks.store.viewMode = 'expanded';
-    tasks.store.revision++;
-  });
-  await board.locator('.board-app[data-view-mode="expanded"]').waitFor();
-  await page.waitForFunction(
-    () => document.querySelector('.edge-view').getBoundingClientRect().width >= 920,
-  );
-  assert.equal(await board.locator('.board-column:visible').count(), 3);
-  const boardSize = await board.boundingBox();
-  assert.ok(boardSize.height >= 620, 'few tasks retain a full reading surface');
+  await board.locator('.board-app[data-view-mode="list"]').waitFor();
+  assert.ok((await board.locator('.task-group').count()) >= 1);
   await board.getByRole('button', { name: '任务详情：测试任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '任务详情' });
   await dialog.waitFor();
@@ -222,24 +216,13 @@ test('edge tab saves serialize rapid selection and preserve absent feature prefe
   assert.deepEqual(await labels(page), ['模型切换', '看板']);
 });
 
-test('board keeps its reading size as tasks grow and uses tabs on a constrained display', async (t) => {
+test('outline stays within screen bounds as tasks grow and scrolls on a constrained display', async (t) => {
   const page = await fixture(t);
   const panel = page.locator('#edge-panel');
-  // Wait for the measured content size to reach the host projection before
-  // recording the baseline. The native fixture initially opens at 500px.
+  await page.locator('.board-app[data-view-mode="list"]').waitFor();
   await page.waitForFunction(() => {
     const measured = messages.filter((message) => message.action === 'content-size').at(-1);
-    const board = document
-      .querySelector('.edge-view')
-      .shadowRoot.querySelector('.board-intrinsic-size');
-    if (!board) return false;
-    const readingHeight = parseFloat(getComputedStyle(board).minHeight);
-    const height = document.querySelector('#edge-panel').offsetHeight;
-    return (
-      measured &&
-      measured.height >= readingHeight &&
-      height === Math.min(innerHeight - 80, measured.height)
-    );
+    return measured && document.querySelector('#edge-panel').offsetHeight >= measured.height;
   });
   const initial = await panel.boundingBox();
   await page.evaluate(() => {
@@ -256,17 +239,20 @@ test('board keeps its reading size as tasks grow and uses tabs on a constrained 
   });
   await page.waitForFunction(
     () =>
-      document.querySelector('.edge-view').shadowRoot.querySelectorAll('.task-card').length === 18,
+      document.querySelector('.edge-view').shadowRoot.querySelectorAll('[data-list-task]')
+        .length === 18,
   );
-  assert.equal((await panel.boundingBox()).height, initial.height);
-  assert.ok(await page.locator('.board-grid').evaluate((n) => n.scrollHeight > n.clientHeight));
+  assert.ok((await panel.boundingBox()).height >= initial.height);
   await page.setViewportSize({ width: 420, height: 600 });
   await page.evaluate(() =>
     ipc.postMessage(JSON.stringify({ action: 'content-size', width: 744, height: 498 })),
   );
-  await page.locator('.board-grid.narrow').waitFor();
-  assert.equal(await page.locator('.board-column:visible').count(), 1);
-  assert.equal(await page.locator('.stage-tabs button').count(), 3);
+  await page.waitForFunction(() => {
+    const root = document.querySelector('.edge-view').shadowRoot;
+    const list = root.querySelector('.task-list');
+    return list && list.scrollHeight > list.clientHeight;
+  });
+  assert.ok((await page.locator('.task-group').count()) >= 1);
   const rect = await panel.boundingBox();
   assert.ok(rect.x >= 0 && rect.x + rect.width <= 420 && rect.y + rect.height <= 600);
 });
@@ -358,8 +344,10 @@ test('six icon tabs remain reachable beside model headings and catalog controls 
 
 test('edge and notch views switch language without changing tasks, draft or tab identities', async (t) => {
   const page = await fixture(t);
-  await page.getByRole('button', { name: '新建任务', exact: true }).first().click();
-  await page.getByLabel('新任务标题', { exact: true }).fill('Do not translate my draft');
+  await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+  await page
+    .getByRole('textbox', { name: '添加待办', exact: true })
+    .fill('Do not translate my draft');
   const saved = await page.evaluate(() => ({
     prefs: structuredClone(prefs),
     tasks: structuredClone(tasks),
@@ -368,10 +356,10 @@ test('edge and notch views switch language without changing tasks, draft or tab 
   await page.evaluate(() => {
     language = 'en';
   });
-  await page.getByLabel('New task title', { exact: true }).waitFor();
+  await page.getByRole('textbox', { name: 'Add a task', exact: true }).waitFor();
   assert.deepEqual(await labels(page), ['Board', 'Model switching']);
   assert.equal(
-    await page.getByLabel('New task title', { exact: true }).inputValue(),
+    await page.getByRole('textbox', { name: 'Add a task', exact: true }).inputValue(),
     'Do not translate my draft',
   );
   assert.equal(await page.locator('#root').getAttribute('lang'), 'en');
@@ -382,7 +370,7 @@ test('edge and notch views switch language without changing tasks, draft or tab 
     await page.setViewportSize(viewport);
     await page.evaluate(() => geometry());
     assert.equal(
-      await page.getByLabel('New task title', { exact: true }).inputValue(),
+      await page.getByRole('textbox', { name: 'Add a task', exact: true }).inputValue(),
       'Do not translate my draft',
     );
   }
@@ -391,9 +379,9 @@ test('edge and notch views switch language without changing tasks, draft or tab 
   await page.evaluate(() => {
     language = 'zh-CN';
   });
-  await page.getByLabel('新任务标题', { exact: true }).waitFor();
+  await page.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
   assert.equal(
-    await page.getByLabel('新任务标题', { exact: true }).inputValue(),
+    await page.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
     'Do not translate my draft',
   );
 });

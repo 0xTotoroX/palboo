@@ -5,6 +5,7 @@
 import { tr } from './i18n.js';
 import type { PanelSnapshot, PromptItem } from './contracts';
 import {
+  columns as defaultColumns,
   emptyFields,
   type BoardViewMode,
   type Fields,
@@ -178,6 +179,7 @@ function task(id: string, fields: Fields): Task {
 }
 export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode = 'merged') {
   let serial = 6;
+  let colSerial = 1;
   const state: TaskState = seed
     ? structuredClone(seed)
     : {
@@ -188,6 +190,9 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
           viewMode: exampleViewMode,
           syncEnabled: false,
           bindings: { calendarId: '' },
+          columns: structuredClone(defaultColumns),
+          collapsedColumns: [],
+          collapsedTasks: [],
           inflight: null,
           tasks: taskNames.map((title, i) =>
             task(`sample-${i}`, {
@@ -197,6 +202,7 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
               completed: i === 2 || i === 5,
               priority: i === 0 ? 1 : i === 4 ? 5 : 0,
               notes: i === 0 ? taskNotes : '',
+              parentId: i === 3 ? 'sample-0' : i === 4 ? 'sample-1' : null,
             }),
           ),
         },
@@ -220,26 +226,94 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
       op: string;
       revision: number;
       id?: string;
+      title?: string;
+      target?: 'column' | 'task';
+      collapsed?: boolean;
       fields?: Fields;
       before?: string;
       archived?: boolean;
+      viewMode?: BoardViewMode;
+      displayMode?: 'board' | 'list';
     };
     if (data.revision !== state.store.revision) throw Error(tr('内容已更新，请重试'));
-    if (data.op === 'create' && data.fields?.title.trim())
-      state.store.tasks.push(task(`visitor-${serial++}`, structuredClone(data.fields)));
-    else if (data.op === 'update' && data.fields) {
+    if (data.op === 'create' && data.fields?.title.trim()) {
+      const nextFields = structuredClone(data.fields);
+      if (nextFields.parentId) {
+        const parent = state.store.tasks.find((t) => t.id === nextFields.parentId && !t.archived);
+        if (parent && !parent.fields.parentId) nextFields.column = parent.fields.column;
+        else nextFields.parentId = null;
+      }
+      state.store.tasks.push(task(`visitor-${serial++}`, nextFields));
+    } else if (data.op === 'update' && data.fields) {
       const item = state.store.tasks.find((item) => item.id === data.id);
       if (!item) throw Error('Unknown demo task');
-      item.fields = structuredClone(data.fields);
-      if (typeof data.archived === 'boolean') item.archived = data.archived;
+      const nextFields = structuredClone(data.fields);
+      if (nextFields.parentId) {
+        const parent = state.store.tasks.find(
+          (t) => t.id === nextFields.parentId && t.id !== item.id && !t.archived,
+        );
+        const hasChildren = state.store.tasks.some(
+          (t) => t.fields.parentId === item.id && !t.archived,
+        );
+        if (!parent || parent.fields.parentId || hasChildren) throw Error('Invalid demo parent');
+        nextFields.column = parent.fields.column;
+      }
+      const prevCol = item.fields.column;
+      item.fields = nextFields;
+      if (nextFields.column !== prevCol && !nextFields.parentId) {
+        for (const child of state.store.tasks) {
+          if (child.fields.parentId === item.id) child.fields.column = nextFields.column;
+        }
+      }
+      if (typeof data.archived === 'boolean') {
+        item.archived = data.archived;
+        if (data.archived) {
+          for (const child of state.store.tasks) {
+            if (child.fields.parentId === item.id) child.fields.parentId = null;
+          }
+        }
+      }
       if (data.before) {
         state.store.tasks = state.store.tasks.filter((t) => t !== item);
         const index = state.store.tasks.findIndex((t) => t.id === data.before);
         state.store.tasks.splice(index < 0 ? state.store.tasks.length : index, 0, item);
       }
-    } else if (data.op === 'remove')
+    } else if (data.op === 'remove') {
       state.store.tasks = state.store.tasks.filter((item) => item.id !== data.id);
-    else throw Error('Unsupported demo command');
+      for (const child of state.store.tasks) {
+        if (child.fields.parentId === data.id) child.fields.parentId = null;
+      }
+    } else if (data.op === 'collapse' && data.id) {
+      const key = data.target === 'task' ? 'collapsedTasks' : 'collapsedColumns';
+      const current = new Set(state.store[key] ?? []);
+      if (data.collapsed) current.add(data.id);
+      else current.delete(data.id);
+      state.store[key] = [...current];
+    } else if (data.op === 'createColumn' && data.title?.trim()) {
+      const cols = (state.store.columns ??= structuredClone(defaultColumns));
+      const doneIdx = cols.findIndex((c) => c.id === 'done');
+      cols.splice(doneIdx < 0 ? cols.length : doneIdx, 0, {
+        id: `demo-col-${colSerial++}`,
+        title: data.title.trim(),
+      });
+    } else if (data.op === 'renameColumn' && data.id && data.title?.trim()) {
+      const col = state.store.columns?.find((c) => c.id === data.id);
+      if (col) col.title = data.title.trim();
+    } else if (data.op === 'deleteColumn' && data.id && data.id !== 'todo' && data.id !== 'done') {
+      state.store.columns = (state.store.columns ?? structuredClone(defaultColumns)).filter(
+        (c) => c.id !== data.id,
+      );
+      const fallback = state.store.columns.find((c) => c.id !== 'done')?.id || 'todo';
+      for (const item of state.store.tasks) {
+        if (item.fields.column === data.id) item.fields.column = fallback;
+      }
+      state.store.collapsedColumns = (state.store.collapsedColumns ?? []).filter(
+        (id) => id !== data.id,
+      );
+    } else if (data.op === 'view') {
+      if (data.viewMode) state.store.viewMode = data.viewMode;
+      if (data.displayMode) state.store.displayMode = data.displayMode;
+    } else throw Error('Unsupported demo command');
     state.store.revision++;
     return snapshot() as T;
   };
@@ -250,6 +324,9 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
       if (!item) return;
       item.fields.column = status === 1 ? 'doing' : 'todo';
       item.fields.completed = status === 2;
+      for (const child of state.store.tasks) {
+        if (child.fields.parentId === item.id) child.fields.column = item.fields.column;
+      }
       state.store.revision++;
     },
   };

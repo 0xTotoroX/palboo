@@ -323,7 +323,7 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
         Scope::Tasks => {
             guard(&mut patch, "revision", before["store"]["revision"].clone())?;
             if patch["op"] == "create" {
-                let mut fields = json!({"title":"", "notes":"", "due":null, "priority":0, "column":"todo", "completed":false});
+                let mut fields = json!({"title":"", "notes":"", "due":null, "priority":0, "column":"todo", "completed":false, "parentId":null});
                 for (key, value) in patch["fields"].as_object().context("缺少任务 fields")? {
                     ensure!(fields.get(key).is_some(), "未知任务字段：{key}");
                     fields[key] = value.clone();
@@ -338,11 +338,23 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
                 guard(&mut patch, "expectedTask", task.clone())?;
                 // Task edits are partial at the CLI boundary; preserve every unmentioned field.
                 if patch["op"] == "update" {
+                    const ALLOWED_TASK_FIELDS: &[&str] = &[
+                        "title",
+                        "notes",
+                        "due",
+                        "priority",
+                        "column",
+                        "completed",
+                        "parentId",
+                    ];
                     let mut fields = task["fields"].clone();
                     if let Some(patch_fields) = patch.get("fields") {
                         for (k, v) in patch_fields.as_object().context("缺少任务 fields 补丁")?
                         {
-                            ensure!(fields.get(k).is_some(), "未知任务字段：{k}");
+                            ensure!(
+                                ALLOWED_TASK_FIELDS.contains(&k.as_str()),
+                                "未知任务字段：{k}"
+                            );
                             fields[k] = v.clone();
                         }
                     } else {
@@ -411,6 +423,7 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
             .contains(&patch["action"].as_str().unwrap_or(""))
         || [
             "remove",
+            "deleteColumn",
             "restore",
             "restart",
             "restart-disabled",
@@ -695,6 +708,34 @@ mod tests {
         assert_eq!(p["fields"]["priority"], 9);
         assert_eq!(p["revision"], 7);
         assert_eq!(p["expectedTask"], before["store"]["tasks"][0]);
+        assert!(
+            prepare(
+                Scope::Tasks,
+                json!({"op":"update","id":"a","fields":{"parentId":"p1"}}),
+                &before
+            )
+            .unwrap()["fields"]["parentId"]
+                == "p1"
+        );
+        assert!(
+            prepare(
+                Scope::Tasks,
+                json!({"op":"create","fields":{"title":"sub","parentId":"p1"}}),
+                &before
+            )
+            .unwrap()["fields"]["parentId"]
+                == "p1"
+        );
+        assert!(dangerous(
+            Scope::Tasks,
+            &json!({"op":"deleteColumn","id":"custom"}),
+            &before
+        ));
+        assert!(!dangerous(
+            Scope::Tasks,
+            &json!({"op":"collapse","target":"column","id":"todo","collapsed":true}),
+            &before
+        ));
         assert!(
             prepare(
                 Scope::Tasks,

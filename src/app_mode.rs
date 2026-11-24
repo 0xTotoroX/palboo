@@ -1,5 +1,5 @@
 // [INPUT]: Private mode preferences, bundled release CLI, registered Dev supervisor and app_transition.
-// [OUTPUT]: Unified App launch with restored main-window ownership, connection-confirmed mode handover, supervisor/orphan-backend registration protection and revision-checked preference recovery.
+// [OUTPUT]: Unified App launch, connection-confirmed mode handover, verified active development data routing and revision-checked preference recovery.
 // [POS]: One-shot mode worker; shares launch/install lock and preference helpers with App updates; keeps release and per-source Dev data in place.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use crate::{
@@ -408,6 +408,44 @@ fn development_path(record: &Value, key: &str, path: &Path) -> Result<Option<Pat
                 })
         })
         .transpose()
+}
+
+pub(crate) fn active_development_data(source: &Path) -> Result<Option<PathBuf>> {
+    let source = source.canonicalize().context("无法确认开发源码目录")?;
+    let owner_path = source.join("target/dev/owner.json");
+    let Some(owner) = development_record(&owner_path)? else {
+        ensure!(
+            development_record(&source.join("target/dev/session.json"))?.is_none(),
+            "开发会话缺少归属，无法确认待办目录"
+        );
+        return Ok(None);
+    };
+    let pid = development_pid(&owner, &owner_path)?;
+    let controller = development_path(&owner, "controller", &owner_path)?.unwrap_or(source);
+    let session_path = controller.join("target/dev/session.json");
+    let session = development_record(&session_path)?.context("开发会话尚未就绪，请稍后重试")?;
+    ensure!(
+        session["supervisorPid"].as_u64() == Some(pid)
+            && development_path(&session, "controller", &session_path)?.as_deref()
+                == Some(controller.as_path()),
+        "开发会话已经变更，请稍后重试"
+    );
+    let active_source =
+        development_path(&session, "source", &session_path)?.context("开发会话缺少当前源码目录")?;
+    let runtime_data = development_path(&session, "runtime", &session_path)?
+        .context("开发会话缺少后台数据目录")?;
+    let active_owner_path = active_source.join("target/dev/owner.json");
+    let active_owner =
+        development_record(&active_owner_path)?.context("开发来源正在切换，请稍后重试")?;
+    ensure!(
+        development_pid(&active_owner, &active_owner_path)? == pid
+            && development_path(&active_owner, "root", &active_owner_path)?.as_deref()
+                == Some(active_source.as_path())
+            && runtime_data == active_source.join("target/dev/real")
+            && runtime_data.is_dir(),
+        "无法确认当前开发待办目录，请稍后重试"
+    );
+    Ok(Some(runtime_data))
 }
 
 pub(crate) async fn development_running(prefs: &Preferences) -> Result<bool> {
