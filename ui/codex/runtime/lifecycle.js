@@ -2,6 +2,7 @@ import { hostPageKind, hostPageAllowed } from '../page-context.js';
 import { tr } from '../../shared/i18n.js';
 import { measureWork, samplePerformance, stopPerformance } from '../../shared/performance.js';
 import { bridgeCall } from './state.js';
+import { gitChatTarget } from '../git-chat-target.js';
 import { installNextDrop } from '../next-drop.js';
 import { installPromptEnhancer } from '../prompt-enhancement.js';
 import { installSideChatSwitcher } from '../side-chat.js';
@@ -826,6 +827,7 @@ function install() {
   window[API_KEY] = {
     version: SCRIPT_VERSION,
     instanceId: INSTANCE_ID,
+    gitChatTarget,
     translate: tr,
     development: DEVELOPMENT,
     get state() {

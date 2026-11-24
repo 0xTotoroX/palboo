@@ -3,6 +3,9 @@
  * [POS]: Shared interface dictionary consumed by shared/i18n.js.
  * [PROTOCOL]: Keep ui/shared/AGENTS.md in sync. */
 export default {
+  'Git 追踪': 'Git History',
+  工作台菜单: 'Workbench menu',
+  返回工作台: 'Back to workbench',
   启停反馈: 'Startup and exit feedback',
   '下方为演示预览；保存的选择会用于实际启动和退出。':
     'The preview below uses sample steps. Saved choices apply to actual startup and exit.',
