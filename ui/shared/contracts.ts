@@ -417,6 +417,9 @@ declare global {
       destroy(): void;
     };
     __palbooTerminology?: {
+      startAnalysis(context: string): boolean;
+      contextChanged(): void;
+      contextKey(): string;
       locate(id: string, context: string): boolean;
       typography?(): {
         fontFamily: string;
@@ -429,7 +432,7 @@ declare global {
         titleWeight: string;
         zoom: number;
       } | null;
-      verify(requestId: string): boolean;
+      verify(requestId: string, checkExchange?: boolean): boolean;
       progress(requestId: string, matches: Array<{ id: string; quote: string }>): Promise<boolean>;
       refresh(): Promise<void>;
       destroy(): void;

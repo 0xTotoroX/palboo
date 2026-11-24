@@ -316,12 +316,8 @@ function TermPreview({
       isolated: true,
       request: async (_path: string, data: Record<string, unknown>) => perform.current(data),
       getRoot: () => source.current,
-      getExchange: () => ({
-        sessionId: 'preview',
-        question: '',
-        answer: source.current?.textContent || '',
-        complete: true,
-      }),
+      getSessionId: () => 'preview',
+      getExchange: () => null,
       isBusy: () => false,
     });
     return () => {

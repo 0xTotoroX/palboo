@@ -29,7 +29,7 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
   pane.style.setProperty('--csw-muted',theme==='light'?'#6f6f6f':'#aaa');
   pane.innerHTML='<header class="csw-feature-pane-head"><nav class="csw-workbench-tabs" data-icon-tabs><button aria-label="'+id+'">'+iconSvg('feature-'+id)+'</button></nav><div class="csw-feature-header-actions"></div></header><div class="csw-feature-content"><div class="feature-mount" style="height:100%"></div></div>';document.querySelector('main').append(pane);
   const selection={model:'model-0',reasoning:'high',speed:'standard'};
-  const state=id==='terms'?{entries:[{id:'a',name:'布局',english:'Layout',definition:'合成词义',category:[]},{id:'b',name:'Viewport',english:'Viewport',definition:'合成词义',category:[]}],preferences:{favorites:['b'],mastered:['a']},involved:['a','b'],context:'synthetic',phase:'ready',message:''}:{revision:1,preferences:{enabled:true,pinned:Array.from({length:8},(_,i)=>'model-'+i),presets:Array.from({length:5},(_,i)=>({id:'p'+i,agent:'codex',name:i===0?'用于复杂任务的长预设名称 VeryLongModelPresetNameWithoutSpaces':'Preset '+i,selection:{...selection,reasoning:['high','ultra','low','medium','xhigh'][i],speed:i===0?'fast':'standard'}}))},snapshot:{target:{id:'synthetic'},revision:'one',status:'ready',current:selection,models:Array.from({length:8},(_,i)=>({id:'model-'+i,label:'Model '+i,reasoning:['low','medium','high','xhigh','max','ultra'],fast:true}))}};
+  const state=id==='terms'?{entries:[{id:'a',name:'布局',english:'Layout',definition:'合成词义',category:[]},{id:'b',name:'Viewport',english:'Viewport',definition:'合成词义',category:[]}],preferences:{enabled:true,semantic:true,favorites:['b'],mastered:['a']},involved:['a','b'],context:'synthetic',phase:'ready',message:''}:{revision:1,preferences:{enabled:true,pinned:Array.from({length:8},(_,i)=>'model-'+i),presets:Array.from({length:5},(_,i)=>({id:'p'+i,agent:'codex',name:i===0?'用于复杂任务的长预设名称 VeryLongModelPresetNameWithoutSpaces':'Preset '+i,selection:{...selection,reasoning:['high','ultra','low','medium','xhigh'][i],speed:i===0?'fast':'standard'}}))},snapshot:{target:{id:'synthetic'},revision:'one',status:'ready',current:selection,models:Array.from({length:8},(_,i)=>({id:'model-'+i,label:'Model '+i,reasoning:['low','medium','high','xhigh','max','ultra'],fast:true}))}};
   state.appearance={theme,fontSizes:{terms:font,model:font},...(theme==='black'?{surface:{theme:'black'}}:{})};
   const m=mountFeature(pane.querySelector('.feature-mount'),{id,owner:'test',open:true,placement:'sidebar',view:{},size:[width,height],reveal:1,pending:null},'test','sidebar',async()=>state,()=>{});mounts.push(m);pane.querySelector('.csw-feature-header-actions').append(m.headerActions);
  }
@@ -83,10 +83,10 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
         model = page.locator('[data-test=model]');
       await terms.locator('.term-brick').first().waitFor();
       const filters = terms.locator('header .palboo-term-filters button');
-      assert.equal(await filters.count(), 3);
+      assert.equal(await filters.count(), 4);
       assert.deepEqual(
         (await filters.allTextContents()).map((text) => text.trim()),
-        ['', '', ''],
+        ['', '', '', ''],
       );
       assert.equal(await terms.locator('.term-module nav').count(), 0);
       const boxes = await terms.evaluate((n) => {
@@ -105,7 +105,7 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
       assert.equal(boxes.left, 12);
       assert.equal(boxes.top, 12);
       assert.ok(boxes.buttons.every((b) => b.w >= 28 && b.h >= 28));
-      await filters.nth(1).focus();
+      await filters.nth(2).focus();
       await page.keyboard.press('Enter');
       assert.deepEqual(await terms.locator('.term-brick').allTextContents(), ['Viewport']);
       const footer = () =>

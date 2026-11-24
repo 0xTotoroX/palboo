@@ -110,7 +110,7 @@ GET /api/codex-host/agents是独立按需只读投影，供兼容集成预览；
 features.task_command承接原server看板命令协调：主界面已接管时，未登记看板的打开/启用进入共享容器；旧窗口草稿仍按原规则保护。restore_unregistered_main_features在feature_operation内只补缺失条目。模型preferences白名单加入modelOrder，继续校验owner、唯一ID及revision。state.handle_refresh_failure遇到刷新超时会核验当前调试端点的页面列表；页面仍在或列表读取失败时保留会话并标记unresponsive，正常刷新后恢复connected；确认旧页面消失时释放旧连接，沿原目标选择策略重连。
 
 - `terminology.rs`：本机私有基础/个人词库、背景材质/液态变体/自定义色/宽度、默认关闭的 jumpOnClick 偏好及已掌握状态（兼容旧样式字段），认证命令、中文文档与个人范围导出；通过独立操作锁串行保存，损坏文件拒绝覆盖。
-- `terminology_lookup.rs`：验证宿主检索身份，独立模型识别原句、含义与领域，并批量核对同名词条的定义；术语请求独立保留至少8192 token输出预算，字段约束同时写入提示词及标准schema，缺失结果列表报错而非当作无术语；未命中时仅向固定公共百科发送带领域消歧的短检索词，摘录遵守1200字符限制、HTTP 200内的API错误不当作空结果；先核对原文证据，再生成释义与分类，异义词独立编号保存；已确认词条先通过受身份校验的 progress 送达，联网补充完成后继续追加，不等待整批结束；检索/词义核对/释义生成失败分阶段回传安全提示，单条非法释义不丢弃已确认结果；切换上下文或关闭功能拒绝迟到结果。
+- `terminology_lookup.rs`：处理术语面板点击后发起的 /terminology/analyze，取消检查只读宿主请求身份，识别阶段和写入锁内分别核验完整问答；独立模型识别原句、含义与领域，并批量核对同名词条的定义；术语请求独立保留至少8192 token输出预算，字段约束同时写入提示词及标准schema，缺失结果列表报错而非当作无术语；未命中时仅向固定公共百科发送带领域消歧的短检索词，摘录遵守1200字符限制、HTTP 200内的API错误不当作空结果；先核对原文证据，再生成释义与分类，异义词独立编号保存；已确认词条先通过受身份校验的 progress 送达，联网补充完成后继续追加，不等待整批结束；检索/词义核对/释义生成失败分阶段回传安全提示，单条非法释义不丢弃已确认结果；切换上下文或关闭功能拒绝迟到结果。
 
 settings.Options/Update支持promptEnhancementEnabled，默认true并沿原修订保存；model.same_generation_config忽略这一工具开关。prompt_enhancement在开始和取消校验中检查开关，关闭后拒绝请求并终止在途操作。
 

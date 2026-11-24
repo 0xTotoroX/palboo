@@ -69,6 +69,7 @@ async function syncSettings(patch = {}) {
       };
     }
     applyRuntimeSettings({ ...(runtimeState.settings || {}), ...normalizedPatch });
+    if (normalizedPatch.terminologyEnabled === true) void window.__palbooTerminology?.refresh();
   }
   const hasRuntimePatch =
     typeof normalizedPatch.enabled === 'boolean' ||

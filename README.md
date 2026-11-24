@@ -126,7 +126,7 @@ Manage directions in **Next steps**. Built-in edits and custom directions stay l
 <details>
 <summary>Your glossary: add, import, export, and reset</summary>
 
-Enable **Features → Terminology** for annotations and definitions. Browse the current chat, favorites, or mastered terms; optionally jump from a term to its context.
+Enable **Features → Terminology** for annotations and definitions. Browse the current chat, favorites, or mastered terms; optionally jump from a term to its context. Enable **Allow on-demand term analysis**, then click **Analyze terms in this chat** in the panel header to send up to three recent completed exchanges to your configured model. With online lookup enabled, that analysis also checks new terms. Click again to retry a failed analysis. With analysis disabled, annotations use local glossary matching.
 
 Enter a term name or upload a file up to **8 MB**. On your next deliberate main-chat message, **that chat's current Agent** receives the task to research the term or parse the file. Formats, web access, and file access depend on the Agent. Failed tasks can be reviewed and retried.
 

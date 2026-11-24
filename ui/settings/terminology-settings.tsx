@@ -172,7 +172,7 @@ export function TerminologySettings({
       const state = await request<Library>('terminology', payload);
       setData(state);
       if (payload.semantic === true)
-        setMessage(tr('语义识别使用已配置模型处理当前问答；联网仅查询术语名。'));
+        setMessage(tr('点击术语面板的分析按钮后，最近已完成的问答会发送到已配置的模型。'));
       if (payload.action === 'add-names' || payload.action === 'retry-import')
         setMessage(tr('已加入待处理；下次在主聊天发送消息时处理。'));
       return true;
@@ -265,7 +265,7 @@ export function TerminologySettings({
           </div>
           <div className="term-behavior" role="group" aria-label={tr('识别与操作')}>
             <Toggle
-              label={tr('结合问答核对词义与识别概念')}
+              label={tr('允许点击分析聊天术语')}
               checked={prefs.semantic}
               disabled={busy}
               onChange={(semantic) =>
@@ -273,7 +273,7 @@ export function TerminologySettings({
               }
             />
             <Toggle
-              label={tr('联网核对并补充缺失术语')}
+              label={tr('分析时联网补充新词')}
               checked={prefs.autoExpand}
               disabled={busy}
               onChange={(autoExpand) =>
