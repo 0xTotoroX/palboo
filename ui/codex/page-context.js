@@ -31,6 +31,10 @@ export function visibleSurface(node) {
   return rect.width > 0 && rect.height > 0 && style.visibility === 'visible';
 }
 
+export function recentChatSurface() {
+  return selectedSurface?.isConnected && visibleSurface(selectedSurface) ? selectedSurface : null;
+}
+
 export function foregroundSurface() {
   const dialogs = [...document.querySelectorAll('[role="dialog"],dialog[open]')].filter(
     (node) =>
@@ -93,9 +97,7 @@ export function contentKind(content) {
 export function hostPageKind() {
   const foreground = foregroundSurface();
   if (foreground) return contentKind(foreground.content || foreground.dialog);
-  const selected =
-    selectedSurface?.isConnected && visibleSurface(selectedSurface) ? selectedSurface : null;
-  return contentKind(selected || document);
+  return contentKind(recentChatSurface() || document);
 }
 export function hostPageAllowed(preferences) {
   const kind = hostPageKind();

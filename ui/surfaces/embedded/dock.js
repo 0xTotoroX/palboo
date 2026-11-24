@@ -1,38 +1,70 @@
 import { tr } from '../../shared/i18n.js';
 /*
- * [INPUT]: 已识别的 Codex 主内容、标签页、前景聊天及 Dots 官方输入区布局、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
+ * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
  * [OUTPUT]: CSS 像素宽度上限、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。
  * [POS]: 宿主布局适配；不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
-import { foregroundSurface, contentKind as dockContentKind } from '../../codex/page-context.js';
+import {
+  foregroundSurface,
+  contentKind as dockContentKind,
+  recentChatSurface,
+} from '../../codex/page-context.js';
 import { DOCK_MIN_WIDTH, CHAT_PREFERRED_WIDTH } from './width.js';
 import { elementScale } from '../workspace/separator.js';
 const SLOT = 'data-palboo-dock';
 const OWN_UI = `[${SLOT}],[data-companion-stepwise-root],[data-palboo-features-root]`;
+const FRAMES =
+  '.app-shell-main-content-frame,[class*="_MainContentFrame_"],[data-app-shell-thread-edge-divider],[data-app-shell-tabs]';
+const CHAT_CONTENT =
+  '[data-app-shell-main-content-layout="thread-edge-scroll"],[role="tabpanel"][data-app-shell-tab-panel-controller]';
+const SURFACE_CHANGES = `${FRAMES},${CHAT_CONTENT},[role="dialog"],dialog`;
 const visible = (node) =>
   node &&
   node.getBoundingClientRect().width > 0 &&
   node.getBoundingClientRect().height > 0 &&
   getComputedStyle(node).visibility === 'visible';
 
+function hostInRow(row, children) {
+  if (!visible(row)) return null;
+  const style = getComputedStyle(row);
+  if (style.display !== 'flex' || style.flexDirection !== 'row') return null;
+  for (const content of children) {
+    if (
+      content.matches(OWN_UI) ||
+      !visible(content) ||
+      content.closest('[hidden],[inert],[aria-hidden="true"]') ||
+      getComputedStyle(content).flexGrow === '0'
+    )
+      continue;
+    const kind = dockContentKind(content);
+    if (kind) return { row, content, kind };
+  }
+  return null;
+}
+
+function markedChatHost(content) {
+  if (!content?.matches(CHAT_CONTENT)) return null;
+  const host = hostInRow(content.parentElement, [content]);
+  return host ? { ...host, adjacent: true } : null;
+}
+
 export function findDockHost() {
   const surface = foregroundSurface();
   if (surface) return surface.row ? surface : null;
-  const frames = document.querySelectorAll(
-    '.app-shell-main-content-frame,[class*="_MainContentFrame_"],[data-app-shell-thread-edge-divider],[data-app-shell-tabs]',
-  );
-  for (const frame of frames) {
+  const preferred = markedChatHost(recentChatSurface());
+  for (const frame of document.querySelectorAll(FRAMES)) {
     if (!visible(frame)) continue;
     for (const row of frame.children) {
-      const style = getComputedStyle(row);
-      if (style.display !== 'flex' || style.flexDirection !== 'row') continue;
-      const content = [...row.children].find(
-        (child) => !child.matches(OWN_UI) && visible(child) && dockContentKind(child),
-      );
-      if (content && getComputedStyle(content).flexGrow !== '0')
-        return { row, content, kind: dockContentKind(content) };
+      const host = hostInRow(row, row.children);
+      if (host && (!preferred || preferred.content.contains(host.content))) return host;
     }
+  }
+  if (preferred) return preferred;
+  // 新主聊天与标签页直接标记内容；侧栏紧邻聊天，为宿主自己的标签页留位。
+  for (const content of document.querySelectorAll(CHAT_CONTENT)) {
+    const host = markedChatHost(content);
+    if (host) return host;
   }
   return null;
 }
@@ -111,15 +143,12 @@ export function createDock(onChange, beforeMove = () => {}) {
             (record.type === 'childList' && record.target === host?.row) ||
             (record.type === 'attributes' &&
               record.target instanceof Element &&
-              (record.target.matches('[role="dialog"],dialog') ||
-                record.target.contains(host?.row))) ||
+              (record.target.matches(SURFACE_CHANGES) || record.target.contains(host?.row))) ||
             [...record.addedNodes, ...record.removedNodes].some(
               (node) =>
                 node instanceof Element &&
-                (node.matches(
-                  '[role="dialog"],dialog,[class*="MainContent"],.app-shell-main-content-frame,[data-app-shell-tabs]',
-                ) ||
-                  node.querySelector('[role="dialog"],dialog') ||
+                (node.matches(SURFACE_CHANGES) ||
+                  node.querySelector(SURFACE_CHANGES) ||
                   node.contains(host?.row)),
             ),
         ))
@@ -130,7 +159,7 @@ export function createDock(onChange, beforeMove = () => {}) {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['open', 'aria-hidden', 'aria-modal', 'style', 'class'],
+    attributeFilter: ['open', 'aria-hidden', 'aria-modal', 'hidden', 'inert', 'style', 'class'],
   });
   window.addEventListener('resize', settleMotion);
   reduced.addEventListener('change', settleMotion);
@@ -221,7 +250,10 @@ export function createDock(onChange, beforeMove = () => {}) {
       slot.setAttribute('aria-label', tr('Palboo 工作台入口'));
       slot.style.cssText =
         'order:1;flex:0 0 auto;min-width:0;position:relative;align-self:stretch;overflow:visible;padding:0;border:0;margin:0;box-sizing:border-box;';
-      host.row.append(slot);
+      if (host.adjacent) {
+        slot.style.order = getComputedStyle(host.content).order;
+        host.content.after(slot);
+      } else host.row.append(slot);
       observer = new ResizeObserver(schedule);
       observer.observe(host.row);
       observer.observe(host.content);
