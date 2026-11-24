@@ -7,6 +7,8 @@ import { createLauncherFace, launcherFaceHtml, launcherFaceStyles } from './laun
 import { createLauncherMenu } from './launcher-menu.js';
 import { DEVELOPMENT } from '../../shared/constants.js';
 import { createPluginTabLink } from '../../codex/plugin-tab.js';
+import { measureWork } from '../../shared/performance.js';
+const RAIL = 'nav[class~="group/sidebar-rail"]';
 let pluginLink = null;
 let pluginStatus = '';
 let entry = null;
@@ -15,6 +17,9 @@ let face = null;
 let official = null;
 let settingsLink = null;
 let observer = null;
+let rail = null;
+let railDirty = true;
+let railGap = 0;
 let frame = 0;
 let current = null;
 let actionStatus = '';
@@ -121,6 +126,11 @@ function schedule() {
     });
 }
 
+function invalidateRail() {
+  railDirty = true;
+  schedule();
+}
+
 export function stopLauncher() {
   face?.destroy();
   face = null;
@@ -135,9 +145,11 @@ export function stopLauncher() {
   actionStatus = '';
   observer?.disconnect();
   observer = null;
+  rail = null;
+  railDirty = true;
   cancelAnimationFrame(frame);
   frame = 0;
-  window.removeEventListener('resize', schedule);
+  window.removeEventListener('resize', invalidateRail);
   entry?.remove();
   entry = null;
   if (current?.root) delete current.root.dataset.launcher;
@@ -151,6 +163,9 @@ export function launcherButton() {
 
 /** @param {{open:boolean,root:HTMLElement|null,click:(event:MouseEvent)=>void,pointerDown:(event:PointerEvent)=>void,keyDown:(event:KeyboardEvent)=>void,settings:()=>void,settingsStatus?:string,settingsBusy?:boolean,dismissSettingsStatus?:()=>void,currentLocation?:'inside'|'outside',outsideAvailable?:boolean,switching?:boolean,theme?:string,colors?:Record<string,string>,expression?:string,expressionLabel?:string,sourceCue?:{direction:string,angle:number|null},action?:(action:string)=>Promise<void>|void,settingsBrowser?:()=>void,reuseOfficial?:boolean,pluginOpened?:()=>void,pluginTabPreview?:boolean,canUseOfficial?:()=>boolean}} options */
 export function syncLauncher(options) {
+  return measureWork('launcher', () => renderLauncher(options));
+}
+function renderLauncher(options) {
   current = options;
   if (!previewEnabled()) {
     pluginLink?.stop();
@@ -168,20 +183,53 @@ export function syncLauncher(options) {
     });
   if (!observer) {
     observer = new MutationObserver((records) => {
-      if (records.some((record) => !entry?.contains(record.target))) schedule();
+      if (
+        (rail && (!rail.isConnected || (entry && entry.parentElement !== rail))) ||
+        records.some((record) => {
+          const target = record.target;
+          if (!(target instanceof Element) || entry?.contains(target)) return false;
+          if (record.type === 'attributes') {
+            return (
+              (rail && target.contains(rail)) ||
+              target.matches(RAIL) ||
+              (!rail && !!target.querySelector(RAIL)) ||
+              (current?.reuseOfficial === true && !!rail?.contains(target))
+            );
+          }
+          return [...record.addedNodes, ...record.removedNodes].some(
+            (node) =>
+              node instanceof Element &&
+              node !== entry &&
+              (target === rail ||
+                node.matches(RAIL) ||
+                !!node.querySelector(RAIL) ||
+                (current?.reuseOfficial === true && !!rail?.contains(target))),
+          );
+        })
+      )
+        invalidateRail();
     });
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['aria-label', 'title'],
+      attributeFilter: ['aria-label', 'title', 'class', 'style', 'hidden', 'aria-hidden', 'inert'],
     });
-    window.addEventListener('resize', schedule);
+    window.addEventListener('resize', invalidateRail);
   }
-  const rail = [...document.querySelectorAll('nav[class~="group/sidebar-rail"]')].find(
-    (node) =>
-      node.getBoundingClientRect().width > 0 && getComputedStyle(node).visibility !== 'hidden',
-  );
+  if (railDirty || (rail && !rail.isConnected)) {
+    railDirty = false;
+    rail = measureWork(
+      'launcher-rail',
+      () =>
+        [...document.querySelectorAll(RAIL)].find(
+          (node) =>
+            node.getBoundingClientRect().width > 0 &&
+            getComputedStyle(node).visibility !== 'hidden',
+        ) || null,
+    );
+    railGap = rail ? parseFloat(getComputedStyle(rail).rowGap) || 0 : 0;
+  }
   if (!rail) {
     face?.destroy();
     face = null;
@@ -258,7 +306,6 @@ export function syncLauncher(options) {
     });
   }
   if (entry.parentElement !== rail) rail.insertBefore(entry, rail.lastElementChild);
-  const railGap = parseFloat(getComputedStyle(rail).rowGap) || 0;
   const footerMargin = `${-railGap}px`;
   if (entry.style.marginBottom !== footerMargin) entry.style.marginBottom = footerMargin;
   if (!previewEnabled() && options.action && !radial)

@@ -3,7 +3,6 @@ import { tr } from '../../shared/i18n.js';
  * [OUTPUT]: 共用模型、可选 CLI Agent、可选额度及测速投影类型、保守厂家识别、稳定分组及顺序，以及不合并预设身份的名称消歧。
  * [POS]: 快切与设置共用的纯分类逻辑，不执行切换或保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
-import type { TokenMeterSnapshot } from '../../shared/token-meter';
 export type Selection = { model: string; reasoning: string; speed: string };
 export type Model = {
   id: string;
@@ -44,7 +43,6 @@ export type AgentOrganization = {
 };
 export type ModelPreferences = AgentOrganization & {
   enabled: boolean;
-  showUsage?: boolean;
   pinnedAgents?: string[];
   agentOrganizations?: Record<string, AgentOrganization>;
   presets: {
@@ -97,8 +95,6 @@ export type ModelState = {
     current: Selection | null;
     models: Model[];
     agent?: AgentInfo | null;
-    tokenMeter?: TokenMeterSnapshot | null;
-    usage?: { minutes: 300 | 10080; remainingPercent: number; resetsAt: number | null }[] | null;
   };
   preferences: ModelPreferences;
 };

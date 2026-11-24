@@ -7,7 +7,6 @@ import { installNextDrop } from '../next-drop.js';
 import { installPromptEnhancer } from '../prompt-enhancement.js';
 import { installSideChatSwitcher } from '../side-chat.js';
 import { createLocalChatArchive } from '../chat-archive.js';
-import { installTokenMeter } from '../token-meter.js';
 import { installBots } from '../bots.js';
 import { installTerminologyImports } from '../terminology-import.js';
 import { createTypographyTracker } from '../typography.js';
@@ -177,7 +176,6 @@ function scanCurrent(generation, timerId) {
   if (timerId && runtimeState.timer !== timerId) return;
   if (timerId) runtimeState.timer = 0;
   runtimeState.scans += 1;
-  window.__palbooTokenMeter?.refresh();
   installStyle();
   installFloat();
   const stepwiseActive = stepwiseEnabled();
@@ -363,7 +361,7 @@ function installObserver() {
       if (
         shellState.root?.contains(mutation.target) ||
         (mutation.target instanceof Element &&
-          mutation.target.closest('[data-palboo-features-root],[data-palboo-token-meter]'))
+          mutation.target.closest('[data-palboo-features-root]'))
       )
         return false;
       return (
@@ -524,7 +522,6 @@ function destroy() {
   stopPerformance();
   if (!IS_POPOUT) window.__palbooPromptEnhancer?.destroy();
   if (!IS_POPOUT) window.__palbooSideChat?.destroy();
-  if (!IS_POPOUT) window.__palbooTokenMeter?.destroy();
   if (!IS_POPOUT) window.__palbooTerminology?.destroy();
   if (!IS_POPOUT) window.__palbooTerminologyImports?.destroy();
   if (!IS_POPOUT) window.__palbooBots?.destroy();
@@ -633,12 +630,6 @@ function syncTools() {
         isEnabled: () => isCurrentInstance() && runtimeState.settings?.grokbotEnabled === true,
       });
   } else window.__palbooBots?.destroy();
-  if (runtimeState.settings?.tokenMeterEnabled === true) {
-    if (!window.__palbooTokenMeter)
-      installTokenMeter({
-        isEnabled: () => isCurrentInstance() && runtimeState.settings?.tokenMeterEnabled === true,
-      });
-  } else window.__palbooTokenMeter?.destroy();
   if (runtimeState.settings?.promptEnhancementEnabled !== false) {
     if (!window.__palbooPromptEnhancer)
       installPromptEnhancer({
@@ -869,13 +860,14 @@ function install() {
     panelPreferences,
     exportPanelState,
     panelAppearance,
-    settingsAppearance: readSettingsAppearance,
+    settingsAppearance: () => measureWork('settings-appearance', readSettingsAppearance),
     syncTypography: (value) => window.__palbooTypography?.configure(value),
-    typography: () => {
-      const value = window.__palbooTypography?.snapshot();
-      syncTheme();
-      return value;
-    },
+    typography: () =>
+      measureWork('desktop-typography', () => {
+        const value = window.__palbooTypography?.snapshot();
+        syncTheme();
+        return value;
+      }),
     panelReadingState,
     panelWindowAnchor,
     blinkHandoff,
@@ -886,19 +878,19 @@ function install() {
     panelDisconnected,
     nativeGestureEnded,
     hostPageAllowed: () => hostPageAllowed(shellState),
-    desktopStatus: () => {
-      if (!IS_POPOUT) window.__palbooTokenMeter?.refresh();
-      if (runtimeState.runtimeActive && !shellState.root?.isConnected) scheduleScan(0);
-      return {
-        pageKind: hostPageKind(),
-        hasAnswer: Boolean(contextState.lastAssistantHash),
-        headings:
-          contextState.lastAssistantHash &&
-          contextState.lastAssistantHash === outlineState.outlineSourceHash
-            ? outlineState.outlineItems.length
-            : 0,
-      };
-    },
+    desktopStatus: () =>
+      measureWork('desktop-status', () => {
+        if (runtimeState.runtimeActive && !shellState.root?.isConnected) scheduleScan(0);
+        return {
+          pageKind: hostPageKind(),
+          hasAnswer: Boolean(contextState.lastAssistantHash),
+          headings:
+            contextState.lastAssistantHash &&
+            contextState.lastAssistantHash === outlineState.outlineSourceHash
+              ? outlineState.outlineItems.length
+              : 0,
+        };
+      }),
     diagnostics: () => runtimeState.diagnostics.slice(),
     verifyRequest: (context, answerHash) => {
       scan();

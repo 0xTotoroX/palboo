@@ -1,17 +1,10 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Existing model control envelope and serialized actions.
- * [OUTPUT]: Title-aligned reasoning headings, content-sized favorites matrix (auto-displaying active external CLI models when none are pinned), speed feedback and divider controls, CodexHost CLI switcher bar (direct switch in draft chats, new-chat context handoff in locked chats), explicitly bookmarked presets separated from catalog pins, with saved reasoning and speed, a shared bottom row with lower-edge-aligned account usage, icons and an independent footer slot, in-panel catalog and wrapping presets with synchronous draft handoff, measured horizontal reading restoration and capability-driven selection.
+ * [OUTPUT]: Title-aligned reasoning headings, content-sized favorites matrix (auto-displaying active external CLI models when none are pinned), speed feedback and divider controls, CodexHost CLI switcher bar (direct switch in draft chats, new-chat context handoff in locked chats), explicitly bookmarked presets separated from catalog pins, with saved reasoning and speed, a bottom row with preset actions, in-panel catalog and wrapping presets with synchronous draft handoff, measured horizontal reading restoration and capability-driven selection.
  * [POS]: Reusable business view; surfaces own placement and theme; saved column widths override estimated defaults.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { ModelHeading } from './heading';
 import { SpeedDischarge, useSpeedMotion } from './speed-motion';
@@ -58,13 +51,11 @@ export function ModelView({
   busy,
   reading,
   headerActions,
-  footer,
   hasNotice = false,
   active = true,
 }: {
   hasNotice?: boolean;
   active?: boolean;
-  footer?: ReactNode;
   headerActions?: HTMLElement;
   reading: Reading;
   state: ModelState;
@@ -848,24 +839,6 @@ export function ModelView({
           </section>
         </div>
         <div className="model-status-row">
-          <div className="model-metrics">
-            {prefs.showUsage !== false && !!s.usage?.length && (
-              <span
-                className="model-usage"
-                aria-label={tr('Codex 剩余额度')}
-                title={tr('Codex 剩余额度')}
-              >
-                {[...s.usage]
-                  .sort((a, b) => b.minutes - a.minutes)
-                  .map((window) => (
-                    <span key={window.minutes}>
-                      {window.minutes === 300 ? tr('5小时') : tr('周')} {window.remainingPercent}%
-                    </span>
-                  ))}
-              </span>
-            )}
-            {footer}
-          </div>
           <div className="model-preset-actions">
             <button
               className="model-icon-button model-preset-edit"

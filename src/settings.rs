@@ -25,6 +25,7 @@ pub struct Options {
     pub quick_prompt_label_only: bool,
     pub answer_outline_enabled: bool,
     pub prompt_enhancement_enabled: bool,
+    // Legacy setting retained for stored profiles and config clients.
     pub token_meter_enabled: bool,
     pub chat_archive_enabled: bool,
     pub grokbot_enabled: bool,

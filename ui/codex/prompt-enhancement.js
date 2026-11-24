@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 import { measureWork } from '../shared/performance.js';
 /* [INPUT]: Verified input target, shared right-side composer mount, explicit clicks and restricted model bridge.
- * [OUTPUT]: Optimize/cancel/restore controls; serialized with side-chat handoff, compare-before-write replacement, never send.
+ * [OUTPUT]: Event-driven optimize/cancel/restore controls; compare-before-write replacement, never send.
  * [POS]: Composer adapter; keeps only a temporary draft backup and no conversation history.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { rawComposerText, setEditableText, setNativeValue } from './composer.js';
@@ -12,6 +12,9 @@ import {
   composerActionBusy,
   observeComposerAction,
 } from './composer-actions.js';
+
+const EDITOR = '[data-codex-composer-root],.ProseMirror,[contenteditable],textarea';
+const SURFACE = `${EDITOR},[role="dialog"],dialog,[data-conversation-id],[data-thread-id],[role="tabpanel"]`;
 
 /** @param {{request:(path:string,payload:object)=>Promise<any>, getTarget?:()=>any, isEnabled?:()=>boolean}} options */
 export function installPromptEnhancer({
@@ -57,8 +60,7 @@ export function installPromptEnhancer({
     !!editor.querySelector?.(
       '[contenteditable="false"],img,svg,button,[data-mention],[data-type="mention"]',
     );
-  function sameTarget(snapshot) {
-    const target = getTarget();
+  function sameTarget(snapshot, target = getTarget()) {
     return (
       !disposed &&
       isEnabled() &&
@@ -70,8 +72,12 @@ export function installPromptEnhancer({
       editable(snapshot.editor)
     );
   }
-  function matches(snapshot) {
-    return sameTarget(snapshot) && !composing && signature(snapshot.editor) === snapshot.signature;
+  function matches(snapshot, target) {
+    return (
+      sameTarget(snapshot, target) &&
+      !composing &&
+      signature(snapshot.editor) === snapshot.signature
+    );
   }
   function cancel(text = '') {
     const previous = pending;
@@ -90,7 +96,7 @@ export function installPromptEnhancer({
         !rawComposerText(mounted.composer)
           .replace(/\u200b/g, '')
           .trim());
-    if (undo && !matches(undo)) undo = null;
+    if (undo && !matches(undo, mounted)) undo = null;
     button.setAttribute(
       'aria-label',
       pending ? tr('取消优化') : undo ? tr('恢复原提示词') : tr('优化提示词'),
@@ -205,9 +211,82 @@ export function installPromptEnhancer({
   }
   for (const type of ['input', 'compositionstart', 'compositionend'])
     document.addEventListener(type, changed, { signal: life.signal, capture: true });
-  function tick() {
-    return measureWork('composer', checkComposer);
+  let frame = 0;
+  let mountedRoot = null;
+  function schedule() {
+    if (disposed || document.hidden || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      measureWork('composer', checkComposer);
+    });
   }
+  const insideOwn = (node) => node instanceof Element && !!node.closest('[data-palboo-prompt]');
+  const local = new MutationObserver((records) => {
+    let remount = false;
+    let draftChanged = false;
+    for (const record of records) {
+      if (insideOwn(record.target)) continue;
+      if (mounted?.composer.contains(record.target)) {
+        draftChanged = true;
+      } else if (
+        record.type === 'attributes' ||
+        [...record.addedNodes, ...record.removedNodes].some((node) => !insideOwn(node))
+      )
+        remount = true;
+    }
+    if (draftChanged) {
+      if (pending && !matches(pending, mounted)) cancel(tr('草稿或聊天已变化，优化已取消。'));
+      else refresh();
+    }
+    if (remount) schedule();
+  });
+  const structure = new MutationObserver((records) => {
+    if (
+      records.some((record) => {
+        if (insideOwn(record.target)) return false;
+        if (mounted && (!mounted.composer.isConnected || !host.isConnected)) return true;
+        if (record.type === 'attributes')
+          return (
+            record.target.matches(SURFACE) || !!(mountedRoot && record.target.contains(mountedRoot))
+          );
+        if (mounted?.composer.contains(record.target)) return false;
+        return [...record.addedNodes, ...record.removedNodes].some(
+          (node) =>
+            node instanceof Element &&
+            !insideOwn(node) &&
+            (node.matches(SURFACE) || node.querySelector(SURFACE)),
+        );
+      })
+    )
+      schedule();
+  });
+  structure.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: [
+      'data-codex-composer-root',
+      'data-conversation-id',
+      'data-thread-id',
+      'aria-hidden',
+      'aria-modal',
+      'open',
+      'hidden',
+      'inert',
+      'contenteditable',
+    ],
+  });
+  for (const type of ['focusin', 'pointerup', 'visibilitychange'])
+    document.addEventListener(
+      type,
+      (event) => {
+        if (!insideOwn(event.target) && !mounted?.composer.contains(event.target)) schedule();
+      },
+      { signal: life.signal },
+    );
+  for (const type of ['popstate', 'hashchange'])
+    window.addEventListener(type, schedule, { signal: life.signal });
+
   function checkComposer() {
     if (document.hidden) return;
     if (!isEnabled()) {
@@ -216,6 +295,8 @@ export function installPromptEnhancer({
       previous?.release();
       undo = null;
       mounted = null;
+      mountedRoot = null;
+      local.disconnect();
       composing = false;
       host.remove();
       message.remove();
@@ -223,8 +304,8 @@ export function installPromptEnhancer({
       return;
     }
     const target = getTarget();
-    if (pending && !matches(pending)) cancel(tr('草稿或聊天已变化，优化已取消。'));
-    if (undo && !matches(undo)) undo = null;
+    if (pending && !matches(pending, target)) cancel(tr('草稿或聊天已变化，优化已取消。'));
+    if (undo && !matches(undo, target)) undo = null;
     if (!target || target.id !== mounted?.id || target.composer !== mounted?.composer) {
       host.remove();
       message.remove();
@@ -233,14 +314,27 @@ export function installPromptEnhancer({
       composing = false;
       mounted = target;
     }
+    const composerRoot = target
+      ? target.composer.closest('[data-codex-composer-root]') || target.scope
+      : null;
+    if (mountedRoot !== composerRoot) {
+      local.disconnect();
+      mountedRoot = composerRoot;
+      if (mountedRoot)
+        local.observe(mountedRoot, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ['aria-label', 'disabled', 'readonly', 'contenteditable'],
+        });
+    }
     if (!target) return;
-    const composerRoot = target.composer.closest('[data-codex-composer-root]') || target.scope;
     if (!mountComposerAction(host, composerRoot) && host.parentElement !== composerRoot)
       composerRoot.append(host);
     if (composerRoot && message.parentElement !== composerRoot) composerRoot.append(message);
     refresh();
   }
-  const timer = window.setInterval(tick, 300);
   const unobserve = observeComposerAction(refresh);
   const api = {
     verify: (requestId) => !!pending && pending.requestId === requestId && matches(pending),
@@ -251,7 +345,9 @@ export function installPromptEnhancer({
       unobserve();
       previous?.release();
       undo = null;
-      clearInterval(timer);
+      cancelAnimationFrame(frame);
+      local.disconnect();
+      structure.disconnect();
       life.abort();
       host.remove();
       message.remove();
@@ -259,6 +355,6 @@ export function installPromptEnhancer({
     },
   };
   window.__palbooPromptEnhancer = api;
-  tick();
+  measureWork('composer', checkComposer);
   return api;
 }

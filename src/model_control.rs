@@ -1,6 +1,6 @@
 // [INPUT]: 已连接的 CDP Client、宿主模型适配器（含 CodexHost 外部 CLI 模型与新会话/跨会话 CLI 切换）、兼容层开关及独立业务偏好。
 // [OUTPUT]: 设置页共用的宿主可选模型目录、模型状态、可关闭的账号额度投影、串行模型/CLI切换（已锁定会话自动导出本地 Markdown 快照并新建聊天交接）、常用、顺序、分类与预设保存与私有末次操作诊断；关闭功能回收目录/额度读取，呈现交给 features。
-// [POS]: 宿主模型控制服务；不读写建议生成配置或工作台的来源/布局。
+// [POS]: 宿主模型控制服务；不读写建议生成配置或工作台的来源/布局。CDP 写入期限覆盖聊天交接和外部会话恢复。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 use crate::{
@@ -79,6 +79,7 @@ impl Default for AgentOrganization {
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Preferences {
     pub enabled: bool,
+    // Legacy preference retained for stored profiles and config clients.
     pub show_usage: bool,
     pub model_column_width: f64,
     pub pinned: Vec<String>,
@@ -346,16 +347,14 @@ impl App {
             let control = self.model_control.lock().await;
             let mut snapshot = control.snapshot.clone();
             snapshot["status"] = json!("busy");
-            snapshot["tokenMeter"] = Value::Null;
             snapshot["message"] = json!("");
             return Ok(control.envelope(snapshot, agent_switching));
         };
-        let show_usage = self.model_control.lock().await.preferences.show_usage;
         let snapshot = match self.desktop_client().await {
             Some(client) => {
                 let result = client
                     .evaluate_with_timeout(
-                        format!("(async () => {{ const snapshot = await window.__palbooModelControl?.snapshot({refresh}); return snapshot ? {{...snapshot, usage: window.__palbooUsage?.read({show_usage}) ?? null, tokenMeter: window.__palbooTokenMeter?.read(snapshot.target?.id) ?? null}} : null; }})()"),
+                        format!("window.__palbooModelControl?.snapshot({refresh}) ?? null"),
                         Duration::from_secs(20),
                     )
                     .await;
@@ -461,7 +460,8 @@ impl App {
         let response = client
             .evaluate_with_timeout(
                 format!("window.__palbooModelControl.apply({payload})"),
-                Duration::from_secs(33),
+                // A CLI handoff (19s) can precede an external model and reasoning change (76s).
+                Duration::from_secs(100),
             )
             .await;
         let result = match response {
@@ -513,7 +513,6 @@ impl App {
         let next = control.preferences.patched(&request["patch"])?;
         let enabled_changed = next.enabled != control.preferences.enabled;
         let enabled = next.enabled;
-        let stop_usage = !enabled || !next.show_usage;
         write_private(
             &self.paths.root.join("model-control.json"),
             &serde_json::to_vec_pretty(&next)?,
@@ -522,8 +521,8 @@ impl App {
         control.revision += 1;
         let mut result = control.envelope(control.snapshot.clone(), agent_switching);
         drop(control);
-        if stop_usage {
-            self.stop_model_reads(!enabled).await;
+        if !enabled {
+            self.cancel_model_catalog().await;
         }
         drop(_guard);
         if enabled_changed {
@@ -555,11 +554,11 @@ impl App {
         self.feature_request(json!({"op":"reveal","id":"model"}))
             .await
     }
-    async fn stop_model_reads(&self, cancel_catalog: bool) {
+    async fn cancel_model_catalog(&self) {
         if let Some(client) = self.desktop_client().await {
             let _ = client
                 .evaluate_with_timeout(
-                    format!("window.__palbooUsage?.read(false); if ({cancel_catalog}) window.__palbooModelControl?.cancel(); true"),
+                    "window.__palbooModelControl?.cancel(); true".to_owned(),
                     Duration::from_secs(2),
                 )
                 .await;
@@ -579,7 +578,7 @@ impl App {
             }
             control.revision += 1;
         }
-        self.stop_model_reads(true).await;
+        self.cancel_model_catalog().await;
         drop(_guard);
         self.close_feature("model").await?;
         Ok(json!({"ok":true}))

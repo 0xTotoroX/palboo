@@ -456,17 +456,6 @@ test(
       await directionLibrary.waitFor({ state: 'visible' });
       assert.equal(await page.getByLabel('方向名称 5', { exact: true }).inputValue(), '');
       await closeLibrary();
-      await openSettingsPage(page, 'model-control');
-      const tokenSwitch = page.getByRole('switch', { name: '启用聊天测速', exact: true });
-      assert.equal(await tokenSwitch.isChecked(), true);
-      await tokenSwitch.click();
-      await until(() => settings.tokenMeterEnabled === false && inFlight === 0);
-      assert.deepEqual(Object.keys(saves.at(-1)).sort(), ['expectedRevision', 'tokenMeterEnabled']);
-      await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
-      await tokenSwitch.waitFor();
-      assert.equal(await tokenSwitch.isChecked(), false);
-      await tokenSwitch.click();
-      await until(() => settings.tokenMeterEnabled === true && inFlight === 0);
       assert.deepEqual(errors, []);
     } catch (error) {
       const dom = await Promise.race([

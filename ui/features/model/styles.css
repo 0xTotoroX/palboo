@@ -432,23 +432,8 @@
 .model-status-row {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px 16px;
+  justify-content: flex-end;
   margin-top: 24px;
-  font-size: var(--feature-status-font, max(14px, 0.875em));
-  line-height: 1.5;
-  color: var(--feature-status-color, var(--muted));
-}
-.model-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  min-width: 0;
-  /* Match the icon button inset so text and SVG lower edges align. */
-  padding-bottom: 7px;
-  gap: 8px 12px;
 }
 .model-preset-actions {
   display: flex;
@@ -456,17 +441,6 @@
   flex: none;
   margin-left: auto;
   gap: 0;
-}
-.model-usage {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-  color: inherit;
-  font-size: inherit;
-  line-height: inherit;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 .feature-model .model-preset-actions .model-icon-button {
   width: 32px;

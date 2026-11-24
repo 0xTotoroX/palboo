@@ -1084,8 +1084,6 @@ test('shared model choices, Bot messages and the isolated Agent menu remain inte
   try {
     await select(page, 'model');
     const model = panel(page, 'model');
-    await model.locator('.token-meter-readout').waitFor();
-    assert.match(await model.locator('.token-meter-readout').innerText(), /38.4/);
     assert.equal(await model.locator('.model-row').count(), 4);
     for (const level of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
       assert.ok(await model.locator(`[data-reasoning="${level}"]`).count(), level);
@@ -1700,9 +1698,11 @@ test(
       reducedMotion: 'no-preference',
     });
     t.after(() => desktop.close());
-    await desktop.goto(base);
-    await desktop.locator('#feature-tab-chat-archive').click();
-    await desktop.locator('#feature-tab-chat-archive[aria-selected="true"]').waitFor();
+    await desktop.goto(`${base}/#features`);
+    await desktop.evaluate(() => document.fonts.ready.then(() => undefined));
+    await frames(desktop);
+    await select(desktop, 'chat-archive');
+    await finishAnimations(panel(desktop, 'chat-archive'));
     const desktopRow = desktop.locator('#feature-panel-chat-archive .archive-session-row').first();
     await desktopRow.click();
     await finishAnimations(desktop.locator('#feature-panel-chat-archive .archive-sessions'));
@@ -1713,7 +1713,8 @@ test(
       'expanding an archive row never switches away from chat-archive',
     );
     // Deliberate wheel scrolling still navigates away to adjacent feature.
-    await desktop.mouse.move(140, 420);
+    // Wheel outside nested navigation and preview scrollers.
+    await desktop.mouse.move(2, 420);
     await desktop.mouse.wheel(0, -420);
     await desktop.waitForFunction(
       () =>

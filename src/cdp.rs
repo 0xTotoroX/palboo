@@ -387,9 +387,7 @@ impl Client {
         let model_script = concat!(
             include_str!("../ui/codex/codex-host.js"),
             "\n",
-            include_str!("../ui/codex/model.js"),
-            "\n",
-            include_str!("../ui/codex/model-usage.js")
+            include_str!("../ui/codex/model.js")
         );
         let model_script = owned_script(model_script, false, self.protect_existing);
         let installed_model = self

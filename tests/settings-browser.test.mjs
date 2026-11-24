@@ -114,6 +114,55 @@ test('custom sites use a new in-app tab, while settings remain loopback-only', a
     await assert.rejects(page.evaluate((url) => window.openWebsiteBrowser(url), url));
   await assert.rejects(page.evaluate(() => window.openSettingsBrowser('https://example.test/')));
 });
+test('settings reuse an existing matching tab by activation without submitting or replacing its page', async (t) => {
+  const page = await syntheticBrowser(t, () => {
+    const list = document.createElement('div');
+    document.querySelector('#new').before(list);
+    const urls = [
+      'http://127.0.0.1:12000/',
+      'http://127.0.0.1:12345/reader.html',
+      'http://127.0.0.1:12345/#settings-general',
+    ];
+    const panels = urls.map((url, i) => {
+      const input = window.createAddress(`existing-${i}`);
+      input.value = url;
+      const panel = input.parentElement;
+      panel.id = `existing-panel-${i}`;
+      panel.setAttribute('role', 'tabpanel');
+      panel.append(Object.assign(document.createElement('textarea'), { value: 'unsaved' }));
+      return panel;
+    });
+    for (const [i, panel] of panels.entries()) {
+      const tab = document.createElement('button');
+      tab.setAttribute('data-tab-id', `existing-${i}`);
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-label', i === 2 ? 'Palboo Settings' : 'Palboo 设置');
+      tab.setAttribute('aria-controls', panel.id);
+      tab.onclick = () => {
+        for (const [index, sibling] of Array.from(list.children).entries()) {
+          sibling.setAttribute('aria-selected', String(index === i));
+          panels[index].hidden = index !== i;
+        }
+      };
+      list.append(tab);
+    }
+    list.firstElementChild.click();
+  });
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.openSettingsBrowser('http://127.0.0.1:12345/#token=fixture'),
+      ),
+      { status: 'reused' },
+    );
+  }
+  assert.equal(
+    await page.locator('[role="tab"][aria-selected="true"]').getAttribute('data-tab-id'),
+    'existing-2',
+  );
+  assert.equal(await page.locator('#existing-panel-2 textarea').inputValue(), 'unsaved');
+  assert.deepEqual(await page.evaluate(() => [window.clicks, window.submits]), [0, 0]);
+});
 test('a browser tab named New tab is not the create-tab button', async (t) => {
   const page = await syntheticBrowser(t, () => {
     const existing = document.createElement('button');

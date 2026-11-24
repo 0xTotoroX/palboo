@@ -11,7 +11,7 @@
 - `features.ts`：按语言读取的功能名称及共享图标映射、默认字号与旧偏移回退、owner、递归分栏与标签组布局（叶子可选 collapsed，缺省展开）、传输与临时阅读状态类型，closing/disable-ready 用于关闭前捕获；Reading.modelPresetDraft 保存预设新增/改名的 ID、名称、原始选择及 creating，仅用于内存交接。
 - `contracts.ts`：设置、字体、上下文、投影和受限命令类型；presentationError 区分保存成功后的窗口失败；侧边聊天生命周期、完整带回/独立命令及失败草稿恢复仅暴露同页内存接口，不增加输入框入口。接力采集支持可选的规范化文字历史，供本地分页与云端当前分支的完整/历史截止范围共用。
 - `constants.js`：注入实例 DOM 标识、尺寸、时间和开发存储键；轮次选择器兼容本地/云端容器，候选由 codex/context 按角色归属排除重复正文子单元。
-- `performance.js`：默认无计时器的同步工作计时；采样建立12秒租约，断开/停用/过期清理长任务观察器，嵌套工作不重复计入总耗时；宿主页 JS 内存与长任务单列，不视为 Palboo 独占。
+- `performance.js`：默认无计时器的同步工作计时；采样建立12秒租约，断开/停用/过期清理长任务观察器。每项记录次数、总耗时、独占耗时、峰值和达到50毫秒的次数；总忙碌时间不重复计入嵌套工作。宿主页 JS 内存与长任务单列，不视为 Palboo 独占。
 - `scroll.js`：功能预览与容器共用的滚动读写，保留隐藏标签和尺寸变化时被浏览器夹紧的阅读意图。
 - `text.js`：错误文案去除 Error 前缀、翻译已知产品提示并保留原始有效原因；文本归一化、数值限制与 HTML/属性转义的纯函数。
 - `preview-conversation.ts`：设置、官网与设备画面共用的合成问答、短段落和编号条目；无真实聊天或配置。
@@ -57,9 +57,7 @@ Reading.quickPromptDraft/quickPromptEditing/quickPromptSaved保存快捷指令�
 
 FeatureState.edgeTabs/edgeTabsRevision 提供贴边标签顺序和选择的确认快照；EdgeTabs 不属于临时业务 Reading，也不影响功能优先级。
 
-EditableSettings.tokenMeterEnabled 声明聊天测速独立开关；__palbooTokenMeter 提供 refresh/read(expectedThreadId)/snapshot/destroy，快照不含正文；inputTarget.selection 可选提供当前模型、推理与速度模式，仅作为只读归属依据。
 
-- `token-meter.ts`：当前聊天状态与当前模型测速的只读投影，lastSpeed 可按模型及速度档位跨聊天保留，独立于承载方式，不含正文或持久化配置。
 
 EditableSettings.grokbotEnabled 默认关闭，沿现有配置修订保存。features 增加 bots/Grok Bot 与默认字号；__palbooBots 仅提供 read/fill/destroy，fill 接收当前输入目标 token 和聊天身份，不暴露发送能力。
 

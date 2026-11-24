@@ -1,10 +1,10 @@
 /*
  * [INPUT]: 官方 DOM 菜单/已提交模型控件状态、CodexHost 兼容适配、稳定聊天标记/新聊天输入区和关联的 model/list 消息；缺失目录时通过本机 electronBridge 只读补取，不依赖工作台锁定。
- * [OUTPUT]: window.__palbooModelControl 的异步 snapshot/apply/codexCatalog 和同步 presence/cancel/dispose/inputTarget/prepareHandoff，dispose同时回收独立额度读取；inputTarget只读当前唯一输入目标及新旧宿主按钮的模型、推理与速度选择，prepareHandoff只读提取跨CLI交接所需的当前会话上下文与草稿。
+ * [OUTPUT]: window.__palbooModelControl 的异步 snapshot/apply/codexCatalog 和同步 presence/cancel/dispose/inputTarget/prepareHandoff；inputTarget只读当前唯一输入目标，prepareHandoff只读提取跨CLI交接所需的当前会话上下文与草稿。
  * [POS]: include_str / Page.addScriptToEvaluateOnNewDocument 可独立安装的宿主边界。
  * [PROTOCOL]: 父任务维护集成和地图；本文件不写 React、持久存储或发送模型生成请求。
  * snapshot(false) 不操作 DOM；目录缺失时合并、限频读取 model/list。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
- * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。
+ * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。外部模型和档位写入等待宿主恢复会话并回读。
  * 显式 snapshot/apply 附有界阶段诊断，不含目标、聊天正文或 DOM；被动读取不产生诊断。
  * 速度菜单在写入前消失时，复核同一配置后最多重开一次。
  * restore 是调用方恢复意图标记，无隐式回滚；selection 须通过能力校验。外部模型未公布档位时，空档位由宿主决定。
@@ -464,7 +464,8 @@
   }
   function resolveTarget(requireTrigger = true) {
     if (window.__companionFloatingPanel?.hostPageAllowed?.() === false) return null;
-    let choices = candidates();
+    const allChoices = candidates();
+    let choices = allChoices;
     const dialogs = all(document, '[role="dialog"],dialog[open]').filter(
       (node) => visible(node) && !owned(node),
     );
@@ -500,7 +501,7 @@
     if (
       !target?.id ||
       (requireTrigger && !target.trigger) ||
-      candidates().filter((entry) => entry.id === target.id).length !== 1
+      allChoices.filter((entry) => entry.id === target.id).length !== 1
     )
       return null;
     return target;
@@ -561,7 +562,11 @@
   const sameComposerTarget = (a, b) =>
     Boolean(a && b && ['id', 'root', 'scope', 'composer'].every((key) => a[key] === b[key]));
   function checkLive() {
-    if (!operation || operation.aborted) return;
+    if (!operation) return;
+    if (operation.aborted) {
+      if (operation.external) operation.controller.abort(operation.aborted);
+      return;
+    }
     if (disposed) operation.aborted = tr('适配器已销毁');
     else if (window.__codexPlusQuickModelPresets) operation.aborted = tr('Model Deck 正在运行');
     else if (
@@ -580,6 +585,7 @@
       if (operation.refresh) operation.capabilityVersion = capabilityVersion;
       else operation.aborted = tr('官方模型能力已变化');
     }
+    if (operation.external && operation.aborted) operation.controller.abort(operation.aborted);
   }
   observer = new MutationObserver((records) => {
     if (
@@ -974,42 +980,6 @@
             ? 'ultrafast'
             : null;
     return speed && supportsSpeed(model, speed) ? { model: model.id, reasoning, speed } : null;
-  }
-  // 测速兼容纯图标按钮与旧 DOM。写入仍由官方菜单确认。
-  function meterSelection(target) {
-    const compatibility = window.__palbooHostCompatibility?.capability(target?.composer);
-    if (compatibility?.externalModel) {
-      return window.__palbooHostCompatibility?.readExternal?.(target?.composer)?.current || null;
-    }
-    if (compatibility?.officialModel === false) return null;
-    const native = nativePickerSelection(target?.trigger);
-    if (native !== undefined) return native;
-    const cached = currentSelection(target);
-    if (cached) return cached;
-    const trigger = target?.trigger;
-    const group = trigger && one(all(trigger, PICKER_PART.group).filter(visible));
-    const label = group && one(all(group, PICKER_PART.model).filter(visible));
-    if (!label) return null;
-    const model = matchModel(text(label));
-    if (!model) return null;
-    const icons = all(group, PICKER_PART.mode);
-    let speed = 'standard';
-    if (icons.length) {
-      // 当前宿主的 Fast 闪电；其他模式图标不猜成 Fast 或普通。
-      if (
-        icons.length !== 1 ||
-        !icons[0].matches('svg') ||
-        !icons[0].querySelector('path')?.getAttribute('d')?.startsWith('M11.9125 21.4125')
-      )
-        return null;
-      speed = 'fast';
-    }
-    if (speed === 'fast' && !model.fast) return null;
-    return {
-      model: model.id,
-      speed,
-      reasoning: canonical(trigger.getAttribute('data-selected-reasoning-effort')),
-    };
   }
   // 新版把 max-power 标记移到外层；控件身份以同一菜单内的角色和可访问名称核验。
   const fastControls = (main) =>
@@ -1490,7 +1460,9 @@
   function begin(refresh = false, options = {}) {
     const target = resolveTarget(!options.agentSwitch);
     if (!target) throw new Error(tr('目标不可用'));
-    const budget = options.handoff ? 19000 : 11000;
+    let budget = options.handoff ? 19000 : 11000;
+    // 外部 CLI 可能在模型和档位两次写入时分别恢复会话，目录读取仍用短超时。
+    if (options.external && !refresh) budget = 76000;
     operation = {
       target,
       capabilityVersion,
@@ -1831,7 +1803,6 @@
   function dispose() {
     if (disposed) return;
     disposed = true;
-    window.__palbooUsage?.dispose();
     cancel();
     life.abort();
     observer.disconnect();
@@ -1901,7 +1872,6 @@
         ? {
             ...target,
             token: `${target.id}:${nodeKey(target.root)}:${nodeKey(target.composer)}`,
-            selection: operation ? null : clone(meterSelection(target)),
           }
         : null;
     },

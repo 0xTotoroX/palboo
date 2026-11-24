@@ -105,12 +105,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
             >
               <div className="preview-demo preview-product" data-enabled={active !== false}>
                 {scene === 'model' ? (
-                  <ModelPreview
-                    model={model}
-                    mode="current"
-                    active={activeScene === scene}
-                    showTokenMeter={form?.tokenMeterEnabled !== false}
-                  />
+                  <ModelPreview model={model} mode="current" active={activeScene === scene} />
                 ) : (
                   <FeatureChatPreview
                     id={scene}
@@ -137,12 +132,7 @@ export function SettingsPreview(props: PreviewProps) {
   const renderFeature = useCallback(
     (id: string, headerActions: HTMLElement) =>
       id === 'model' ? (
-        <ModelPreview
-          model={model}
-          mode="current"
-          headerActions={headerActions}
-          showTokenMeter={form?.tokenMeterEnabled !== false}
-        />
+        <ModelPreview model={model} mode="current" headerActions={headerActions} />
       ) : ['outline', 'next', 'prompts', 'board', 'bots', 'terms', 'sites'].includes(id) ? (
         <FeaturePreviewContent
           id={id as 'outline' | 'next' | 'prompts' | 'board' | 'bots' | 'terms' | 'sites'}

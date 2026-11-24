@@ -42,7 +42,7 @@ panel 的 settingsAccent 默认跟随宿主，独立保存来源及自定义 #RR
 
 自定义角落缩放通过 native_backdrop::LiveResize 为 WebKit 配对发送 viewWillStartLiveResize / viewDidEndLiveResize；由 panel_window::Gesture 持有，松手、cancel-gesture、关闭或新手势接管时释放，纯移动不进入连续缩放状态。接管时显式取出并释放旧手势，不能等新手势构造后再结束旧的 live-resize。系统拖边已有 live resize 时不重复通知。
 
-- [model_control.rs](model_control.rs)：模型能力、串行切换、实际回读、开关/常用/模型排序/预设及末次私有诊断；用户操作可短暂等待被动回读释放，不把正常轮询误报为重复操作；旧打开入口转到 features，不管理窗口。
+- [model_control.rs](model_control.rs)：模型能力、串行切换、实际回读、开关/常用/模型排序/预设及末次私有诊断；用户操作可短暂等待被动回读释放，不把正常轮询误报为重复操作；写入期限覆盖跨聊天交接和外部 CLI 的模型、档位两步回读；旧打开入口转到 features，不管理窗口。
 - [edge_window.rs](edge_window.rs)：非激活 NSPanel/WebView，显式键盘焦点、原生鼠标精确点击边界、稳定悬停区域及8pt退出容错与冻结区域、按活动内容调整宽高，保留收放期间稳定视口、整点承载包围盒与原生轮廓、scene-ready 首帧/键盘交接、边缘/刘海几何、屏幕恢复、线程安全显示器枚举、独立材质、统一原生开合进度（0.42s响应、掉帧按实际时间推进、减少动态效果时立即完成；16ms更新间隔与屏幕检查解耦）、快捷键和租约退出。
 - [edge_geometry.rs](edge_geometry.rs)：当前显示器的展开尺寸上限、逻辑点布局、精确凹角点击与稳定悬停区域、安全区、固定屏幕选择与 CDP 顶部坐标转换后的宿主最大相交屏幕选择及可反向连续阻尼开合的纯计算及测试。edge_window 将展开宽度上限随几何事件发给网页，用于测量折行高度。
 
@@ -136,13 +136,12 @@ panel::Preferences.settings_theme 为可空设置页主题偏好，旧配置默�
 
 快捷指令面板编辑：features action=quick-prompts先校验功能owner与启停；requests的/settings/set仅在有quickPrompts时进入save_quick_prompts。该入口拒绝列表及expectedRevision之外的字段，复用settings事务、长度校验和冲突保护，不改生成版本或密钥。
 
-model_control::Preferences增加默认true的show_usage，旧配置兼容；状态回读追加只读usage投影，关闭快切/额度显示回收宿主在途读取。cdp安装model-usage.js，model适配器销毁时一并清理；额度不进入生成配置或模型选择revision。关闭快切同时取消在途模型目录补读，单独关闭额度不影响目录。
+model_control::Preferences 保留旧 show_usage 偏好以兼容旧配置；模型状态只投影模型控件，关闭快切取消在途模型目录补读。
 
 surfaces.rs 的 Preferences.edgeTabs 保存贴边标签 order/selected，旧文件缺省空偏好；features 的 edge-tabs 操作按 expected 原值比较并仅更新该字段，feature state 返回 edgeTabs/edgeTabsRevision。普通主题和位置写入保留标签偏好，不修改任务、模型或主界面布局。
 
-settings.Options/Update 增加默认开启的 tokenMeterEnabled，沿现有配置及修订保存并即时同步宿主；model.same_generation_config 忽略该本地统计开关，不取消生成或修改 generationRevision。config_cli 暴露同一字段。
+settings.Options/Update 保留旧 tokenMeterEnabled 字段以兼容已存配置与 CLI；前端不采集测速，该字段不参与生成修订。
 
-model_control_state复用原CDP回读携带可选测速投影，以模型目标ID调用独立read；功能停用/连接变化返回null，模型操作忙碌期间清除缓存测速，不将测速写入模型偏好或选择修订。
 
 settings 的 grokbotEnabled 默认关闭，不影响 generationRevision。features 增加 bots，开启时登记现有主界面；bot_view 在当前 CDP 客户端读取元数据投影，动作经过 feature owner 与宿主 composer token 双重校验；后台只读 BDK 名单；显式 latest-reply 动作经 owner 校验读取对应 Bot 的本机完整回答，不消费回复游标或持久化聊天内容。
 

@@ -1,5 +1,5 @@
 import { PreviewFrame } from '../settings/preview-frame';
-/* [INPUT]: Real ModelView/TokenMeterView, synthetic catalog and visitor actions.
+/* [INPUT]: Real ModelView, synthetic catalog and visitor actions.
  * [OUTPUT]: Domestic/international examples, editable presets, a full catalog and retained speed.
  * [POS]: Website-only memory adapter; examples do not advertise host or provider compatibility.
  * [PROTOCOL]: Keep website/AGENTS.md and browser coverage in sync. */
@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 import { ModelView } from '../features/model/view';
-import { TokenMeterView } from '../features/token-meter/view';
 import { supportsModelSpeed, type ModelState, type Selection } from '../features/model/catalog';
 import type { Reading } from '../shared/features';
 
@@ -95,24 +94,19 @@ const initial = (): ModelState => ({
     message: '',
     current: selection('gpt-6.1-sol', 'low'),
     models,
-    usage: [
-      { minutes: 10080, remainingPercent: 72, resetsAt: null },
-      { minutes: 300, remainingPercent: 86, resetsAt: null },
-    ],
   },
   preferences: {
     enabled: true,
-    showUsage: true,
     modelColumnWidth: 210,
     pinned: [...collections.common],
     presets: structuredClone(presets),
   },
 });
-const stops: { collection: Collection; selection: Selection; phase: string }[] = [
-  { collection: 'common', selection: selection('gpt-6.1-sol', 'low'), phase: 'thinking' },
-  { collection: 'international', selection: selection('claude-sonnet-5'), phase: 'streaming' },
-  { collection: 'domestic', selection: selection('deepseek-v4-pro'), phase: 'tool' },
-  { collection: 'common', selection: selection('gpt-6-astra', 'high', 'fast'), phase: 'completed' },
+const stops: { collection: Collection; selection: Selection }[] = [
+  { collection: 'common', selection: selection('gpt-6.1-sol', 'low') },
+  { collection: 'international', selection: selection('claude-sonnet-5') },
+  { collection: 'domestic', selection: selection('deepseek-v4-pro') },
+  { collection: 'common', selection: selection('gpt-6-astra', 'high', 'fast') },
 ];
 export function ModelDemo({
   tourStep,
@@ -124,7 +118,6 @@ export function ModelDemo({
   const current = useRef(state);
   const reading = useRef<Reading>({});
   const [collection, setCollection] = useState<Collection>('common');
-  const [phase, setPhase] = useState('thinking');
   const commit = (next: ModelState) => {
     current.current = next;
     setState(next);
@@ -141,19 +134,14 @@ export function ModelDemo({
     if (tourStep === undefined) return;
     const stop = stops[tourStep];
     setCollection(stop.collection);
-    setPhase(stop.phase);
     commit({
       ...current.current,
       snapshot: { ...current.current.snapshot, current: stop.selection },
       preferences: { ...current.current.preferences, pinned: [...collections[stop.collection]] },
     });
   }, [tourStep]);
-  const active = models.find((model) => model.id === state.snapshot.current?.model);
   return (
-    <div
-      className={`model-showcase ${detailed ? 'is-detailed' : ''}`}
-      data-phase={detailed ? phase : undefined}
-    >
+    <div className={`model-showcase ${detailed ? 'is-detailed' : ''}`}>
       {detailed && (
         <div className="demo-controls" role="group" aria-label={tr('模型示例范围')}>
           {(
@@ -191,22 +179,6 @@ export function ModelDemo({
           }}
           reading={reading.current}
           busy={false}
-          footer={
-            <TokenMeterView
-              snapshot={{
-                threadId: 'website-example',
-                phase,
-                speed: phase === 'streaming' ? 38.4 : null,
-                lastSpeed: 38.4,
-                model: active?.label,
-                fast: state.snapshot.current?.speed === 'fast',
-                ultrafast: state.snapshot.current?.speed === 'ultrafast',
-                scope: 'turn',
-                average: null,
-                official: null,
-              }}
-            />
-          }
           action={async (value, kind) => {
             const data = value as {
               selection?: Selection;

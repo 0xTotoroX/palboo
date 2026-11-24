@@ -13,7 +13,6 @@ import { Board } from './board/app';
 import { TerminologyView, type TermData } from './terminology';
 import type { TaskRequest } from './board/api';
 import { ModelView, type ModelState } from './model/view';
-import { TokenMeterView } from './token-meter/view';
 import { ProjectedContent } from './projected';
 import type { PanelSnapshot, PanelCommand, CommandResult } from '../shared/contracts';
 import type { FeatureId, Reading } from '../shared/features';
@@ -135,11 +134,6 @@ export function FeatureContent({
         headerActions={headerActions}
         hasNotice={hasNotice}
         state={value as unknown as ModelState}
-        footer={
-          <TokenMeterView
-            snapshot={connected ? (value as unknown as ModelState).snapshot.tokenMeter : null}
-          />
-        }
         reading={reading}
         busy={locked || !connected}
         action={(data, action) =>

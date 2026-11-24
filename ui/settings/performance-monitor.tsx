@@ -27,6 +27,30 @@ const labels: Record<string, string> = {
   get composer() {
     return tr('提示词入口');
   },
+  get 'dock-observer'() {
+    return tr('侧栏变化检查');
+  },
+  get 'dock-layout'() {
+    return tr('侧栏布局');
+  },
+  get launcher() {
+    return tr('左侧入口');
+  },
+  get 'launcher-rail'() {
+    return tr('导航栏定位');
+  },
+  get 'desktop-status'() {
+    return tr('桌面状态');
+  },
+  get 'desktop-typography'() {
+    return tr('宿主字体');
+  },
+  get 'settings-appearance'() {
+    return tr('设置配色');
+  },
+  get 'panel-state'() {
+    return tr('面板状态投影');
+  },
   get 'terms-check'() {
     return tr('术语检查');
   },

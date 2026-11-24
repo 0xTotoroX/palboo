@@ -12,6 +12,7 @@ import {
 } from '../../codex/page-context.js';
 import { DOCK_MIN_WIDTH, CHAT_PREFERRED_WIDTH } from './width.js';
 import { elementScale } from '../workspace/separator.js';
+import { measureWork } from '../../shared/performance.js';
 const SLOT = 'data-palboo-dock';
 const OWN_UI = `[${SLOT}],[data-companion-stepwise-root],[data-palboo-features-root]`;
 const FRAMES =
@@ -19,6 +20,9 @@ const FRAMES =
 const CHAT_CONTENT =
   '[data-app-shell-main-content-layout="thread-edge-scroll"],[role="tabpanel"][data-app-shell-tab-panel-controller]';
 const SURFACE_CHANGES = `${FRAMES},${CHAT_CONTENT},[role="dialog"],dialog`;
+const HOST_CONTENT =
+  '.thread-scroll-container,[data-codex-composer-root],[data-codex-composer],.ProseMirror';
+const STRUCTURE = `${SURFACE_CHANGES},${HOST_CONTENT}`;
 const visible = (node) =>
   node &&
   node.getBoundingClientRect().width > 0 &&
@@ -125,41 +129,56 @@ export function createDock(onChange, beforeMove = () => {}) {
         update();
       });
   };
-  const mutations = new MutationObserver((records) => {
-    const external = records.filter(
-      (record) =>
-        !(record.target instanceof Element && record.target.closest(OWN_UI)) &&
-        (record.type === 'attributes' ||
-          [...record.addedNodes, ...record.removedNodes].some(
-            (node) => !(node instanceof Element && node.matches(OWN_UI)),
-          )),
-    );
-    if (
-      external.length &&
-      (!slot?.isConnected ||
-        foregroundSurface()?.dialog !== host?.dialog ||
-        external.some(
-          (record) =>
-            (record.type === 'childList' && record.target === host?.row) ||
-            (record.type === 'attributes' &&
-              record.target instanceof Element &&
-              (record.target.matches(SURFACE_CHANGES) || record.target.contains(host?.row))) ||
-            [...record.addedNodes, ...record.removedNodes].some(
-              (node) =>
-                node instanceof Element &&
-                (node.matches(SURFACE_CHANGES) ||
-                  node.querySelector(SURFACE_CHANGES) ||
-                  node.contains(host?.row)),
-            ),
-        ))
-    )
-      schedule();
-  });
+  const mutations = new MutationObserver((records) =>
+    measureWork('dock-observer', () => {
+      if (
+        (slot && !slot.isConnected) ||
+        records.some((record) => {
+          const target = record.target;
+          if (!(target instanceof Element) || target.closest(OWN_UI)) return false;
+          if (record.type === 'attributes') {
+            return (
+              target.matches(STRUCTURE) ||
+              target === host?.content ||
+              target.contains(host?.row) ||
+              record.attributeName === 'role' ||
+              record.attributeName === 'data-codex-composer-root' ||
+              record.attributeName === 'data-codex-composer' ||
+              (!target.closest('.thread-scroll-container') &&
+                !!target.querySelector('[role="dialog"],dialog'))
+            );
+          }
+          return [...record.addedNodes, ...record.removedNodes].some(
+            (node) =>
+              node instanceof Element &&
+              !node.matches(OWN_UI) &&
+              (target === host?.row ||
+                node.matches(STRUCTURE) ||
+                !!node.querySelector(STRUCTURE) ||
+                node.contains(host?.row)),
+          );
+        })
+      )
+        schedule();
+    }),
+  );
   mutations.observe(document.body, {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['open', 'aria-hidden', 'aria-modal', 'hidden', 'inert', 'style', 'class'],
+    attributeFilter: [
+      'open',
+      'aria-hidden',
+      'aria-modal',
+      'aria-selected',
+      'hidden',
+      'inert',
+      'style',
+      'class',
+      'role',
+      'data-codex-composer-root',
+      'data-codex-composer',
+    ],
   });
   window.addEventListener('resize', settleMotion);
   reduced.addEventListener('change', settleMotion);
@@ -223,9 +242,20 @@ export function createDock(onChange, beforeMove = () => {}) {
     chatReserve = CHAT_PREFERRED_WIDTH;
     hostResize = null;
   }
-  function update(next = options) {
+  function update(next) {
     if (destroyed) return;
-    options = next;
+    if (
+      next &&
+      slot?.isConnected &&
+      !instant &&
+      Object.keys(next).every((key) => options[key] === next[key])
+    )
+      return;
+    if (next) options = next;
+    return measureWork('dock-layout', updateLayout);
+  }
+  function updateLayout() {
+    const next = options;
     const found = findDockHost();
     if (!found) {
       unavailable(!!foregroundSurface());

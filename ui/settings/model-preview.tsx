@@ -1,12 +1,11 @@
 /* [INPUT]: Current model catalog/preferences/selection or isolated demo data and the shared model view.
- * [OUTPUT]: Linked model preview with an optional shared speed footer; actions mutate only an in-memory copy.
+ * [OUTPUT]: Linked model preview with edits confined to an in-memory copy.
  * [POS]: Settings/website presentation adapter; no host commands or persisted preference changes.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 import { ModelView } from '../features/model/view';
-import { TokenMeterView } from '../features/token-meter/view';
 import {
   supportsModelSpeed,
   type Model,
@@ -26,22 +25,16 @@ const fallback = (): Model[] =>
 
 function Sample({
   source,
-  telemetry,
   demoSelection,
   mode,
   headerActions,
-  showUsage,
-  showTokenMeter,
   preserveEdits,
   active,
 }: {
   source: ModelState;
-  telemetry?: ModelState['snapshot'];
   demoSelection?: Selection;
   mode: 'current' | 'example';
   headerActions?: HTMLElement;
-  showUsage: boolean;
-  showTokenMeter: boolean;
   preserveEdits: boolean;
   active: boolean;
 }) {
@@ -83,15 +76,6 @@ function Sample({
     current.current = next;
     setState(next);
   }, [demoSelection]);
-  const displayed = {
-    ...state,
-    preferences: { ...state.preferences, showUsage },
-    snapshot: {
-      ...state.snapshot,
-      usage: telemetry?.usage,
-      tokenMeter: showTokenMeter ? telemetry?.tokenMeter : undefined,
-    },
-  };
   return (
     <div
       className="preview-model-control"
@@ -100,34 +84,11 @@ function Sample({
       aria-label={tr('模型切换预览')}
     >
       <ModelView
-        state={displayed}
+        state={state}
         headerActions={headerActions}
         reading={reading.current}
         busy={false}
         active={active}
-        footer={
-          showTokenMeter && telemetry?.tokenMeter ? (
-            <TokenMeterView
-              snapshot={
-                preserveEdits && state.snapshot.current
-                  ? {
-                      ...telemetry.tokenMeter,
-                      model:
-                        state.snapshot.models.find((m) => m.id === state.snapshot.current?.model)
-                          ?.label ?? state.snapshot.current.model,
-                      fast: state.snapshot.current.speed === 'fast',
-                      ultrafast: state.snapshot.current.speed === 'ultrafast',
-                    }
-                  : telemetry.tokenMeter
-              }
-            />
-          ) : mode === 'example' && showUsage && !telemetry?.usage?.length ? (
-            <span className="model-usage" aria-label={tr('额度暂无数据')}>
-              <span>{tr('周 —')}</span>
-              <span>{tr('5小时 —')}</span>
-            </span>
-          ) : undefined
-        }
         action={async (data, action) => {
           const payload = data as {
             selection?: Selection;
@@ -177,7 +138,6 @@ export function ModelPreview({
   demoSelection,
   mode = 'example',
   headerActions,
-  showTokenMeter = true,
   preserveEdits = false,
   active = true,
 }: {
@@ -185,7 +145,6 @@ export function ModelPreview({
   demoSelection?: Selection;
   mode?: 'current' | 'example';
   headerActions?: HTMLElement;
-  showTokenMeter?: boolean;
   preserveEdits?: boolean;
   active?: boolean;
 }) {
@@ -238,19 +197,15 @@ export function ModelPreview({
             enabled: true,
             pinned: models.map((m) => m.id),
             presets: [],
-            showUsage: true,
           },
   });
   const source = useMemo(() => JSON.parse(serialized) as ModelState, [serialized]);
   return (
     <Sample
       source={source}
-      telemetry={model?.snapshot}
       mode={mode}
       demoSelection={demoSelection}
       headerActions={headerActions}
-      showUsage={model?.preferences.showUsage !== false}
-      showTokenMeter={showTokenMeter}
       preserveEdits={preserveEdits}
       active={active}
     />

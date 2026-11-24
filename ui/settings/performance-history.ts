@@ -8,7 +8,10 @@ export type PerformanceSample = {
   host: null | {
     intervalMs: number;
     busyMs: number;
-    work: Record<string, { count: number; totalMs: number; maxMs: number }>;
+    work: Record<
+      string,
+      { count: number; totalMs: number; maxMs: number; selfMs?: number; over50Ms?: number }
+    >;
     hostJsHeapBytes: number | null;
     hostLongTasks: number;
     hostLongestTaskMs: number;

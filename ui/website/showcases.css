@@ -95,12 +95,6 @@
 .model-showcase.is-detailed .model-presets {
   padding-top: 12px;
 }
-.model-showcase .model-status-left {
-  row-gap: 10px;
-}
-.model-showcase .token-meter-readout {
-  font-variant-numeric: tabular-nums;
-}
 .demo-chat h4 {
   font: inherit;
   font-weight: 550;

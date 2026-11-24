@@ -7,6 +7,7 @@ let observer = null;
 let timer = 0;
 let started = 0;
 let depth = 0;
+let childMs = 0;
 let busyMs = 0;
 let longTasks = 0;
 let longestTaskMs = 0;
@@ -15,16 +16,22 @@ let work = {};
 export function measureWork(name, action) {
   if (!started) return action();
   const at = performance.now();
+  const previousChildMs = childMs;
+  childMs = 0;
   depth++;
   try {
     return action();
   } finally {
     const elapsed = performance.now() - at;
     if (--depth === 0) busyMs += elapsed;
-    const metric = (work[name] ||= { count: 0, totalMs: 0, maxMs: 0 });
+    const metric = (work[name] ||= { count: 0, totalMs: 0, selfMs: 0, maxMs: 0, over50Ms: 0 });
     metric.count++;
     metric.totalMs += elapsed;
+    metric.selfMs += Math.max(0, elapsed - childMs);
     metric.maxMs = Math.max(metric.maxMs, elapsed);
+    if (elapsed >= 50) metric.over50Ms++;
+    childMs = previousChildMs + elapsed;
+    if (depth === 0) childMs = 0;
   }
 }
 

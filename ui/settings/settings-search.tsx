@@ -23,9 +23,6 @@ const aliases: Record<string, string> = {
   get 'settings-grokbot'() {
     return tr('Grok Bot BDK 机器人 名单 同步');
   },
-  get 'settings-token-meter'() {
-    return tr('token tok/s 速度 用量 输出 思考 统计 开关');
-  },
   get 'settings-prompt-enhancement'() {
     return tr('prompt 优化 改写 增强 开关');
   },

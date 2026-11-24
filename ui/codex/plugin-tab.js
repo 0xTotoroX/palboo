@@ -266,7 +266,7 @@ export function createPluginTabLink({ onOpened, onStatus, follow = true }) {
   };
 }
 
-/** 本机设置只经可见宿主控件提交；返回 submitted 不代表网页加载成功。
+/** 本机设置只经可见宿主控件激活或提交；返回 submitted 不代表网页加载成功。
  * @param {string} url
  * @param {{signal?:AbortSignal,expectedSession?:string|null,isCurrent?:()=>boolean}} options
  */
@@ -355,6 +355,72 @@ async function openBrowser(
   const selector =
     'input[data-browser-sidebar-address-input],input[aria-label="搜索或输入网址"],input[aria-label="Search or enter a URL"],input[placeholder="搜索或输入网址"],input[placeholder="Search or enter a URL"]';
   const panelId = (input) => input.closest('[data-tab-id]')?.getAttribute('data-tab-id') || '';
+  const addressMatches = (input, exactQuery = true) => {
+    if (document.activeElement === input) return false;
+    try {
+      const value = new URL(input.value.includes('://') ? input.value : `http://${input.value}`);
+      return (
+        value.origin === target.origin &&
+        value.pathname === target.pathname &&
+        (!exactQuery || value.search === target.search)
+      );
+    } catch {
+      return false;
+    }
+  };
+  if (localOnly) {
+    const tabs = [...document.querySelectorAll('[role="tab"][aria-controls]')].filter(
+      (node) => panelId(node) && visible(node) && !node.closest(OWN),
+    );
+    const selectedAddress = (tab) => {
+      if (tab.getAttribute('aria-selected') !== 'true') return null;
+      const panel = document.getElementById(tab.getAttribute('aria-controls'));
+      if (!panel?.matches('[role="tabpanel"][data-tab-id]') || panelId(tab) !== panelId(panel))
+        return null;
+      const inputs = [...panel.querySelectorAll(selector)].filter(visible);
+      return inputs.length === 1 ? inputs[0] : null;
+    };
+    const selected = tabs.find((tab) => selectedAddress(tab));
+    const matchesSettings = (tab) => {
+      const input = selectedAddress(tab);
+      return input instanceof HTMLInputElement && addressMatches(input, !!target.search);
+    };
+    const candidates = tabs.filter((tab) =>
+      ['Palboo 设置', 'Palboo Settings'].includes(label(tab)),
+    );
+    for (const tab of selected
+      ? [selected, ...candidates.filter((tab) => tab !== selected)]
+      : candidates) {
+      if (tab.getAttribute('aria-selected') !== 'true') {
+        if (tab.matches(':disabled,[aria-disabled="true"]')) continue;
+        activate(tab);
+        // 等待宿主切换选中标签和地址栏，但不给失效的候选耗尽整个打开预算。
+        for (let i = 0; i < 5 && !selectedAddress(tab); i++) {
+          await pause();
+          check();
+        }
+      }
+      check();
+      if (matchesSettings(tab)) {
+        const id = panelId(tab);
+        restoreSplit();
+        await wait(() => {
+          const current = [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].find(
+            (node) => panelId(node) === id && visible(node),
+          );
+          return current && matchesSettings(current);
+        }, tr('未确认设置标签仍在当前聊天，请重试。'));
+        return { status: 'reused' };
+      }
+      if (
+        selected?.isConnected &&
+        selected !== tab &&
+        selected.getAttribute('aria-selected') !== 'true'
+      )
+        activate(selected);
+      if (Date.now() >= deadline) break;
+    }
+  }
   const newTabNames = ['新标签页', 'New tab', '新建标签页'];
   const blankAddress = () => {
     const selected = unique('[role="tab"][aria-selected="true"]', newTabNames);
@@ -444,20 +510,8 @@ async function openBrowser(
   if (!enter.defaultPrevented) throw Error(tr('宿主未确认设置地址提交，请在地址栏检查或重试。'));
   await wait(() => {
     const committed = address();
-    if (!committed || document.activeElement === committed) return false;
-    try {
-      const value = new URL(
-        committed.value.includes('://') ? committed.value : `http://${committed.value}`,
-      );
-      // 失焦且宿主保留目标地址仅确认地址提交；不声称网页已加载。
-      return (
-        value.origin === target.origin &&
-        value.pathname === target.pathname &&
-        value.search === target.search
-      );
-    } catch {
-      return false;
-    }
+    // 失焦且宿主保留目标地址仅确认地址提交；不声称网页已加载。
+    return committed && addressMatches(committed);
   }, tr('宿主未确认设置地址提交，请在浏览器地址栏检查或重试。'));
   restoreSplit();
   await wait(() => {

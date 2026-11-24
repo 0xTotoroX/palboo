@@ -18,7 +18,6 @@ type ControlPatch = {
   answerOutlineEnabled?: boolean;
   promptEnhancementEnabled?: boolean;
   chatArchiveEnabled?: boolean;
-  tokenMeterEnabled?: boolean;
   grokbotEnabled?: boolean;
   grokbotAutoSync?: boolean;
   directionLibrary?: EditableSettings['directionLibrary'];
@@ -200,7 +199,6 @@ export function useSettingsForm(
               'answerOutlineEnabled',
               'promptEnhancementEnabled',
               'chatArchiveEnabled',
-              'tokenMeterEnabled',
               'grokbotEnabled',
               'grokbotAutoSync',
             ] as const) {
@@ -290,7 +288,6 @@ export function useSettingsForm(
       key === 'answerOutlineEnabled' ||
       key === 'promptEnhancementEnabled' ||
       key === 'chatArchiveEnabled' ||
-      key === 'tokenMeterEnabled' ||
       key === 'grokbotEnabled' ||
       key === 'grokbotAutoSync'
         ? { [key]: value }
