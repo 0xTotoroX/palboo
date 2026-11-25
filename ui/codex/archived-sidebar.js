@@ -1,0 +1,196 @@
+/*
+ * [INPUT]: 宿主侧栏行、经宿主确认的归档 ID 与当前 Palboo 生命周期。
+ * [OUTPUT]: 对已归档的残留行应用可撤销的显示标记。
+ * [POS]: 只调整侧栏呈现；按宿主和会话 ID 核对，不写入归档或项目目录。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
+ */
+const sidebarSelector = 'aside.app-shell-left-panel';
+const rowSelector = '[data-app-action-sidebar-thread-row]';
+const marker = 'data-palboo-sidebar-archived';
+const styleId = 'palboo-sidebar-archived-style';
+const rowAttributes = [
+  'data-app-action-sidebar-thread-id',
+  'data-app-action-sidebar-thread-host-id',
+  'data-app-action-sidebar-thread-kind',
+  'data-app-action-sidebar-thread-pinned',
+  'data-app-action-sidebar-thread-selected',
+];
+const sources = new Map([
+  ['local', 'local'],
+  ['durable', 'cloud'],
+]);
+
+function identity(row) {
+  const data = row.dataset;
+  const host = data.appActionSidebarThreadHostId;
+  const source = sources.get(host);
+  if (!source || data.appActionSidebarThreadKind !== 'local') return null;
+  const value = data.appActionSidebarThreadId ?? '';
+  const id = value.startsWith(`${host}:`) ? value.slice(host.length + 1) : value;
+  // Durable 行中当前宿主使用 durable:local:<id>，原生归档清单使用裸 ID。
+  const key = source === 'cloud' && id.startsWith('local:') ? id.slice(6) : id;
+  return /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(key) ? { source, key } : null;
+}
+
+export function createArchivedSidebar({ read, isCurrent, doc = document }) {
+  const snapshots = new Map();
+  const marked = new Set();
+  let sidebar = null;
+  let observer = null;
+  let style = null;
+  let timer = 0;
+  let enabled = false;
+
+  function clearMarks() {
+    for (const row of marked) row.removeAttribute(marker);
+    marked.clear();
+  }
+
+  function schedule() {
+    if (enabled && sidebar && !timer) timer = setTimeout(reconcile, 45);
+  }
+
+  function reconcile() {
+    timer = 0;
+    if (!enabled || !isCurrent() || !sidebar?.isConnected) return;
+    const next = new Set();
+    const needed = new Set();
+    for (const row of sidebar.querySelectorAll(rowSelector)) {
+      const result = identity(row);
+      if (
+        !result ||
+        row.dataset.appActionSidebarThreadPinned === 'true' ||
+        row.dataset.appActionSidebarThreadSelected === 'true'
+      )
+        continue;
+      const { source, key } = result;
+      needed.add(source);
+      if (snapshots.get(source)?.ids?.has(key)) next.add(row);
+    }
+    for (const row of marked) {
+      if (!next.has(row)) {
+        row.removeAttribute(marker);
+        marked.delete(row);
+      }
+    }
+    for (const row of next) {
+      if (marked.has(row)) continue;
+      row.setAttribute(marker, '');
+      marked.add(row);
+    }
+    for (const source of needed) {
+      const cached = snapshots.get(source);
+      if (cached && (!cached.retryAfter || cached.retryAfter > Date.now())) continue;
+      const snapshot = {};
+      snapshots.set(source, snapshot);
+      void Promise.resolve()
+        .then(() =>
+          read(source, () => enabled && isCurrent() && snapshots.get(source) === snapshot),
+        )
+        .then((ids) => {
+          if (snapshots.get(source) !== snapshot) return;
+          snapshot.ids = ids;
+          schedule();
+        })
+        .catch(() => {
+          // 新连接未就绪时保留宿主显示；下次侧栏变化后可重试。
+          if (snapshots.get(source) === snapshot) snapshot.retryAfter = Date.now() + 2000;
+        });
+    }
+  }
+
+  function sync() {
+    if (!enabled || !isCurrent() || sidebar?.isConnected) return;
+    const next = doc.querySelector(sidebarSelector);
+    if (next === sidebar) return;
+    observer?.disconnect();
+    clearMarks();
+    sidebar = next;
+    if (sidebar) {
+      observer = new MutationObserver((mutations) => {
+        if (
+          mutations.some(
+            ({ type, addedNodes, removedNodes }) =>
+              type === 'attributes' ||
+              [...addedNodes, ...removedNodes].some(
+                (node) =>
+                  node.nodeType === 1 &&
+                  (node.matches(rowSelector) || node.querySelector(rowSelector)),
+              ),
+          )
+        )
+          schedule();
+      });
+      observer.observe(sidebar, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: rowAttributes,
+      });
+      schedule();
+    }
+  }
+
+  function refresh(source) {
+    if (source) {
+      snapshots.delete(source);
+    } else {
+      snapshots.clear();
+      clearMarks();
+    }
+    sync();
+    schedule();
+  }
+
+  function onVisible() {
+    if (!doc.hidden) refresh();
+  }
+
+  function onNotification(event) {
+    if (event.source && event.source !== doc.defaultView) return;
+    const data = event.data;
+    if (data?.type === 'codex-app-server-connection-changed') return refresh();
+    if (data?.type !== 'mcp-notification') return;
+    const notice = data.method ? data : data.notification;
+    if (notice?.method === 'account/updated') return refresh();
+    if (notice?.method === 'thread/archived' || notice?.method === 'thread/unarchived') {
+      const source = sources.get(data.hostId);
+      if (source) refresh(source);
+    }
+  }
+
+  return {
+    sync,
+    refresh,
+    setEnabled(next) {
+      if (enabled === next) return;
+      enabled = next;
+      if (enabled) {
+        style = doc.createElement('style');
+        style.id = styleId;
+        style.textContent = `
+          ${sidebarSelector} ${rowSelector}[${marker}],
+          ${sidebarSelector} [data-sidebar-archive-motion]:has([${marker}]):not(:has(${rowSelector}:not([${marker}]))) {
+            display: none !important;
+          }
+        `;
+        doc.head.append(style);
+        doc.defaultView?.addEventListener('message', onNotification);
+        doc.addEventListener('visibilitychange', onVisible);
+        sync();
+        return;
+      }
+      doc.defaultView?.removeEventListener('message', onNotification);
+      doc.removeEventListener('visibilitychange', onVisible);
+      clearTimeout(timer);
+      timer = 0;
+      observer?.disconnect();
+      observer = null;
+      sidebar = null;
+      snapshots.clear();
+      clearMarks();
+      style?.remove();
+      style = null;
+    },
+  };
+}

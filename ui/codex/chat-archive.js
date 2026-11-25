@@ -290,6 +290,26 @@ async function catalog(host, current, cloud) {
   return threads.map((thread) => ({ cli: ownership.get(thread.id) ?? 'codex', thread }));
 }
 
+export async function archivedSidebarIds(source, isCurrent) {
+  const host = await connect(source);
+  const current = () => isCurrent() && host.sameAccount();
+  const cloud = source === 'cloud';
+  const [native, external, pinned] = await Promise.all([
+    listThreads(host, current, false, true),
+    cloud ? new Map() : listThreads(host, current, true, true),
+    host.pinned(),
+  ]);
+  if (!current()) throw changed();
+  return new Set([
+    ...Array.from(native.values())
+      .filter((thread) => (!cloud || isCloudChat(thread)) && !pinned.has(thread.id))
+      .map(({ id }) => id),
+    ...Array.from(external.values())
+      .filter((thread) => isExternal(thread) && !pinned.has(thread.id))
+      .map(({ id }) => id),
+  ]);
+}
+
 function inventory(chats, metadata) {
   const counts = new Map();
   for (const { cli } of chats) counts.set(cli, (counts.get(cli) ?? 0) + 1);

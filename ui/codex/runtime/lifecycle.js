@@ -7,7 +7,8 @@ import { gitChatTarget } from '../git-chat-target.js';
 import { installNextDrop } from '../next-drop.js';
 import { installPromptEnhancer } from '../prompt-enhancement.js';
 import { installSideChatSwitcher } from '../side-chat.js';
-import { createLocalChatArchive } from '../chat-archive.js';
+import { archivedSidebarIds, createLocalChatArchive } from '../chat-archive.js';
+import { createArchivedSidebar } from '../archived-sidebar.js';
 import { installBots } from '../bots.js';
 import { installTerminologyImports } from '../terminology-import.js';
 import { createTypographyTracker } from '../typography.js';
@@ -419,6 +420,7 @@ function installObserver() {
   runtimeState.observer = new MutationObserver((mutations) => {
     if (!isCurrentRuntime(generation)) return;
     window.__palbooTypography?.addedSources(mutations);
+    archivedSidebar?.sync();
     const relevant = mutations.filter(affectsChatScan);
     if (relevant.length || !shellState.root?.isConnected) {
       localWork.pageChanged(relevant);
@@ -583,6 +585,8 @@ function activateRuntime() {
 }
 
 function destroy() {
+  archivedSidebar?.setEnabled(false);
+  archivedSidebar = null;
   stopNextDrop?.();
   stopNextDrop = null;
   stopPerformance();
@@ -685,6 +689,7 @@ async function launcherAction(action, toggle = false) {
 }
 
 let stopNextDrop = null;
+let archivedSidebar = null;
 function syncTools() {
   if (IS_POPOUT || !isCurrentInstance() || !runtimeState.settingsLoaded) return;
   if (!window.__palbooSideChat) installSideChatSwitcher({ isEnabled: isCurrentInstance });
@@ -776,12 +781,16 @@ function install() {
   const archive = IS_POPOUT
     ? null
     : createLocalChatArchive({ isCurrent: isCurrentInstance, enabled: false });
+  archivedSidebar = archive
+    ? createArchivedSidebar({ read: archivedSidebarIds, isCurrent: isCurrentInstance })
+    : null;
   const stopSignals = [
-    onSignal('tools', () =>
-      archive?.setEnabled(
-        runtimeState.settingsLoaded && runtimeState.settings?.chatArchiveEnabled !== false,
-      ),
-    ),
+    onSignal('tools', () => {
+      const enabled =
+        runtimeState.settingsLoaded && runtimeState.settings?.chatArchiveEnabled !== false;
+      archive?.setEnabled(enabled);
+      archivedSidebar?.setEnabled(enabled);
+    }),
     onSignal('tools', syncTools),
     onSignal('render', (options) =>
       measureWork('render', () => {
@@ -930,7 +939,11 @@ function install() {
             await ensureSettings();
             if (!runtimeState.settingsLoaded) throw Error('无法确认本地聊天归档设置，请重试。');
           }
-          return archive(...args);
+          const result = await archive(...args);
+          if (args[0] === 'apply' && result.archived) {
+            archivedSidebar?.refresh(result.source ?? 'local');
+          }
+          return result;
         }
       : undefined,
     syncSettings,
