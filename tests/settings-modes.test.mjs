@@ -1,5 +1,5 @@
 /* [INPUT]: Built settings page, synthetic authenticated services and isolated Chromium.
- * [OUTPUT]: Shared drafts/DOM, aligned compact controls, loaded content-sized previews, compatibility overview and responsive navigation.
+ * [OUTPUT]: Shared drafts/DOM, compact folder navigation above save feedback, content-sized previews and compatibility overview.
  * [POS]: No real user data, model requests or host restarts.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { openSettingsPage } from './settings-navigation.mjs';
@@ -1068,6 +1068,19 @@ test(
       assert.equal(await model.isVisible(), true);
       assert.equal(await key.inputValue(), 'fixture-unsaved-key');
       assert.equal(writes.length, 0, 'page changes do not save typed drafts');
+      // On a short screen, the save reminder overlaps the last menu rows.
+      const previousViewport = page.viewportSize();
+      await page.setViewportSize({ width: 320, height: 568 });
+      await category('git-history');
+      await page.locator('.settings-save[data-save-state="dirty"]:visible').waitFor();
+      await page.locator('.settings-nav-trigger').click();
+      await page.locator('.settings-category-links').evaluate((node) => {
+        node.scrollTop = node.scrollHeight;
+      });
+      await page.getByRole('link', { name: '模型服务', exact: true }).click();
+      assert.equal(await key.inputValue(), 'fixture-unsaved-key');
+      assert.equal(writes.length, 0);
+      await page.setViewportSize(previousViewport);
       const splitWrites = writes.length;
       for (const id of [
         'features',
@@ -2480,7 +2493,8 @@ test(
           assert.equal(await trigger.isVisible(), width <= 640);
           if (width <= 640) {
             assert.ok((await page.locator('.settings-nav').boundingBox()).height <= 45);
-            assert.match(await trigger.textContent(), /系统\s*\/\s*模型服务/);
+            assert.equal(await trigger.textContent(), '模型服务');
+            assert.equal(await trigger.locator('svg').count(), 0);
             await trigger.click();
             assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
             assert.equal(
@@ -2512,7 +2526,7 @@ test(
             await page.keyboard.press('Enter');
             await page.getByRole('main', { name: '布局与位置', exact: true }).waitFor();
             assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
-            assert.match(await trigger.textContent(), /界面\s*\/\s*布局与位置/);
+            assert.equal(await trigger.textContent(), '布局与位置');
             await category('model');
             await trigger.press('ArrowDown');
             await page.keyboard.press('Escape');
@@ -2593,33 +2607,34 @@ test(
       await emulateMedia(page, { reducedMotion: 'no-preference' });
       const menu = page.locator('.settings-category-links');
       const menuTrigger = page.locator('.settings-nav-trigger');
-      await menu.evaluate((node) => {
-        window.menuMotion = [];
-        node.addEventListener('transitionrun', (event) => {
-          if (event.target !== node || event.propertyName !== 'opacity') return;
-          const animation = node.getAnimations().find((a) => a.transitionProperty === 'opacity');
-          if (!animation) return; // A rapid reversal can cancel a queued transitionrun event.
-          window.menuMotion.push({
-            open: node.closest('nav').dataset.open,
-            duration: animation.effect.getTiming().duration,
-            frames: animation.effect.getKeyframes().map((frame) => frame.opacity),
-            inert: node.inert,
-          });
+      const folder = page.locator('.settings-nav-folder path');
+      const waitForOpenFolder = () =>
+        page.waitForFunction(() => {
+          const path = document.querySelector('.settings-nav-folder path');
+          const box = path.getBoundingClientRect();
+          const menu = document.querySelector('.settings-category-links').getBoundingClientRect();
+          return menu.height > 0 && Math.abs(box.bottom - menu.bottom) < 0.1;
         });
-      });
+      const beforeFolder = await menuTrigger.boundingBox();
       await menuTrigger.click();
-      await menu.evaluate(async (node) => {
-        await Promise.allSettled(node.getAnimations().map((a) => a.finished));
-      });
+      await waitForOpenFolder();
+      assert.deepEqual(await menuTrigger.boundingBox(), beforeFolder);
+      assert.deepEqual(
+        await folder.evaluate((path) => {
+          const width = path.ownerSVGElement.clientWidth;
+          return [
+            [8, 18],
+            [width - 25, 18],
+            [width - 25, 48],
+          ].map(([x, y]) => path.isPointInFill(new DOMPoint(x, y)));
+        }),
+        [true, false, true],
+        'the label and menu share a surface with an open right shoulder',
+      );
       assert.equal(await menu.evaluate((n) => n.inert), false);
       await menuTrigger.click();
       assert.equal(await menu.evaluate((n) => n.inert), true, 'closing menu is immediately inert');
       await menu.waitFor({ state: 'hidden' });
-      assert.deepEqual(
-        await page.evaluate(() => window.menuMotion),
-        [],
-        'desktop host settings menus switch immediately',
-      );
       // Rapidly reopen without remounting the menu or losing its interaction state.
       await menuTrigger.click();
       await menu.evaluate(async (node) => {
@@ -2628,9 +2643,7 @@ test(
         await new Promise(requestAnimationFrame);
         trigger.click();
       });
-      await menu.evaluate(async (node) => {
-        await Promise.allSettled(node.getAnimations().map((a) => a.finished));
-      });
+      await waitForOpenFolder();
       assert.equal(await menuTrigger.getAttribute('aria-expanded'), 'true');
       assert.equal(await menu.evaluate((n) => getComputedStyle(n).opacity), '1');
       assert.equal(await menu.evaluate((n) => n.inert), false);
