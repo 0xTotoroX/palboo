@@ -1,5 +1,5 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
-// [OUTPUT]: Owner-checked batched embedded projections, persisted layout and navigation, checked window handoff, settings edits and manual term analysis.
+// [OUTPUT]: Lightweight ownership change tokens, owner-checked batched embedded projections, persisted layout and navigation, checked window handoff, settings edits and manual term analysis.
 // [POS]: Presentation lifecycle only; business validation remains in tasks/codex/model_control.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
+    hash::{DefaultHasher, Hash, Hasher},
     process::Stdio,
     time::{Duration, Instant},
 };
@@ -102,6 +103,7 @@ impl Entry {
     }
 }
 pub struct Features {
+    saved_revision: u64,
     entries: BTreeMap<String, Entry>,
     main: MainSurface,
     can_restore_missing: bool,
@@ -145,6 +147,7 @@ impl Features {
             );
         }
         Self {
+            saved_revision: 0,
             main: MainSurface::new(main),
             can_restore_missing,
             entries: IDS
@@ -173,7 +176,7 @@ impl Features {
             self.entries.insert("prompts".into(), Entry::restored(pref));
         }
     }
-    fn save(&self, paths: &Paths) -> Result<()> {
+    fn save(&mut self, paths: &Paths) -> Result<()> {
         let prefs: BTreeMap<_, _> = self
             .entries
             .iter()
@@ -190,7 +193,35 @@ impl Features {
         write_private(
             &paths.root.join("features.json"),
             &serde_json::to_vec_pretty(&json!({"main":self.main.pref,"features":prefs}))?,
+        )?;
+        self.saved_revision = self.saved_revision.wrapping_add(1);
+        Ok(())
+    }
+    // The existing desktop heartbeat only needs a change hint. Hash the small
+    // volatile ownership fields; layouts advance saved_revision on write.
+    pub(crate) fn ownership_token(&self) -> u64 {
+        let mut hash = DefaultHasher::new();
+        (
+            self.saved_revision,
+            &self.main.active,
+            &self.main.lease,
+            &self.main.target,
         )
+            .hash(&mut hash);
+        for (id, e) in &self.entries {
+            (
+                id,
+                &e.owner,
+                e.pref.open,
+                e.reveal,
+                e.closing.is_some(),
+                e.pending
+                    .as_ref()
+                    .map(|p| (&p.owner, p.source_ready, p.target_ready)),
+            )
+                .hash(&mut hash);
+        }
+        hash.finish()
     }
     fn main_managed(&self) -> bool {
         // The old model bar can coexist with an unmigrated workbench. Managed content

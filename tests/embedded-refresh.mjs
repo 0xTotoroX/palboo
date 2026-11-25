@@ -1,0 +1,317 @@
+/* [INPUT]: Workbench Chromium fixture with the production runtime, mounts and owner-checked test transport.
+ * [OUTPUT]: Idle bridge/export counts, change delivery, external owners, close and disconnect recovery.
+ * [POS]: Embedded feature refresh browser cases. [PROTOCOL]: Keep tests/AGENTS.md in sync. */
+import assert from 'node:assert/strict';
+
+async function setup(page, mode, { legacy = false, versioned = true } = {}) {
+  await mode(page, true);
+  await page.evaluate(
+    ({ legacy, versioned }) => {
+      const panel = window.__companionFloatingPanel;
+      const entries = ['outline', 'prompts', 'sites'].map((id) => ({
+        id,
+        owner: id + '-fixture',
+        placement: 'sidebar',
+        open: true,
+        view: {},
+        reveal: 1,
+      }));
+      const f = (window.refreshFixture = {
+        entries,
+        legacy,
+        probes: 0,
+        states: 0,
+        exports: 0,
+        singles: 0,
+        siteReads: 0,
+        batches: [],
+        site: '外部目录',
+      });
+      f.revision = 1;
+      const ui = panel.panelPreferences();
+      f.heartbeat = () =>
+        panel.syncPanelPreferences(ui, 0, false, {
+          action: 'inside',
+          featureRevision: String(f.revision),
+        });
+      if (versioned) {
+        f.heartbeatTimer = setInterval(() => {
+          if (!f.bridgeDown) f.heartbeat();
+        }, 750);
+        f.heartbeat();
+      }
+      const original = window.__companionHostRequest;
+      const exportState = panel.exportPanelState;
+      panel.exportPanelState = () => {
+        f.exports++;
+        return exportState();
+      };
+      const snapshot = () => {
+        if (f.offline) {
+          f.nullReads = (f.nullReads || 0) + 1;
+          return null;
+        }
+        const snap = panel.exportPanelState();
+        if (f.foreign) snap.instanceId = 'external-host';
+        if (f.label)
+          snap.settings = { ...snap.settings, quickPrompts: [{ label: f.label, prompt: f.label }] };
+        return snap;
+      };
+      window.__companionHostRequest = (raw) => {
+        const { id, path, payload: p } = JSON.parse(raw);
+        if (path !== '/features') return original(raw);
+        const finish = (value) =>
+          queueMicrotask(() => window.__companionDesktop.complete(id, value));
+        if (p.op === 'state') {
+          f.states++;
+          if (f.bridgeDown) return finish({ error: '测试断线' });
+          const reply = {
+            features: structuredClone(entries),
+            mainPlacement: 'sidebar',
+            layouts: {
+              sidebar: {
+                axis: 'vertical',
+                groups: entries.map((e) => ({ ids: [e.id], active: e.id, weight: 1 })),
+              },
+            },
+          };
+          if (p.projections) f.probes++;
+          if (p.projections && !f.legacy) {
+            f.batches.push(p.projections);
+            reply.projection = {
+              placements: p.projections.map((r) =>
+                entries.some((e) => e.open && e.id === r.id && e.owner === r.owner)
+                  ? 'sidebar'
+                  : null,
+              ),
+              snapshot: snapshot(),
+              appearances: { sidebar: {} },
+            };
+            if (f.hold) {
+              f.hold = false;
+              f.release = () => {
+                f.release = null;
+                finish(reply);
+              };
+              return;
+            }
+          }
+          return finish(reply);
+        }
+        if (p.op === 'read') {
+          if (!entries.some((e) => e.owner === p.owner && e.open))
+            return finish({ error: '归属已变化' });
+          if (p.id === 'sites') {
+            f.siteReads++;
+            return finish({
+              enabled: true,
+              configured: true,
+              folders: [{ id: 'folder', name: f.site }],
+              sites: [],
+            });
+          }
+          f.singles++;
+          return finish({ snapshot: snapshot() });
+        }
+        if (p.op === 'disable-ready') {
+          f.closedBy = p.owner;
+          const e = entries.find((e) => e.owner === p.owner);
+          if (e?.closing) Object.assign(e, { closing: false, open: false });
+        }
+        return finish({});
+      };
+    },
+    { legacy, versioned },
+  );
+  await page.getByText('外部目录', { exact: true }).waitFor();
+  await page.waitForFunction(() =>
+    refreshFixture.legacy
+      ? refreshFixture.probes && refreshFixture.singles >= 4
+      : refreshFixture.batches.some((b) => b.length === 2),
+  );
+}
+
+const counts = (page) =>
+  page.evaluate(() => {
+    const { states, exports, singles, siteReads } = refreshFixture;
+    return { states, exports, singles, siteReads };
+  });
+
+export function embeddedRefreshCases({ mode, syncSettings }) {
+  return [
+    ...[
+      { legacy: false, versioned: true },
+      { legacy: false, versioned: false },
+      { legacy: true, versioned: false },
+    ].map(({ legacy, versioned }) => [
+      `embedded idle refresh counts and external updates (${versioned ? 'versioned heartbeat' : legacy ? 'legacy single reads' : 'unversioned batches'})`,
+      async (page) => {
+        await setup(page, mode, { legacy, versioned });
+        const before = await counts(page);
+        const start = Date.now();
+        await page.waitForTimeout(7000);
+        const after = await counts(page);
+        const delta = Object.fromEntries(Object.keys(before).map((k) => [k, after[k] - before[k]]));
+        console.log(
+          'Embedded idle',
+          JSON.stringify({ legacy, versioned, ms: Date.now() - start, ...delta }),
+        );
+        assert.ok(delta.siteReads >= 4, 'external sources keep refreshing');
+        if (!versioned) {
+          assert.ok(delta.states >= 1 && delta.states <= 2, 'bounded fallback without a heartbeat');
+          assert.ok(delta.exports >= 1 && delta.exports <= (legacy ? 4 : 2));
+          assert.equal(delta.singles, legacy ? delta.exports : 0);
+        } else {
+          assert.ok(delta.states <= 1 && delta.exports <= 1 && delta.singles === 0);
+        }
+        await page.evaluate(() => {
+          refreshFixture.site = '外部目录更新';
+          refreshFixture.label = '无通知更新';
+        });
+        await page.getByText('外部目录更新', { exact: true }).waitFor({ timeout: 2800 });
+        await page
+          .getByText('无通知更新', { exact: true })
+          .first()
+          .waitFor({ timeout: versioned ? 14000 : 4500 });
+        if (!versioned) {
+          // A silent external close still has five seconds to collect the draft.
+          await page.evaluate(() => {
+            refreshFixture.entries[0].closing = true;
+          });
+          await page.waitForFunction(() => refreshFixture.closedBy === 'outline-fixture', null, {
+            timeout: 4200,
+          });
+          await page.locator('[data-feature="outline"]').waitFor({ state: 'detached' });
+          await page.evaluate(() => {
+            refreshFixture.label = '重新显现';
+            document.dispatchEvent(new Event('visibilitychange'));
+          });
+          await page.getByText('重新显现', { exact: true }).first().waitFor({ timeout: 1000 });
+        }
+      },
+    ]),
+    [
+      'embedded refresh follows changes during a pending projection and discards stopped work',
+      async (page) => {
+        await setup(page, mode);
+        const change = (label) =>
+          syncSettings(page, {
+            quickPromptsEnabled: true,
+            quickPrompts: [{ label, prompt: label }],
+          });
+        await page.evaluate(() => {
+          refreshFixture.hold = true;
+        });
+        await change('第一版');
+        await page.waitForFunction(() => !!refreshFixture.release, null, { timeout: 1000 });
+        const captured = await counts(page);
+        await change('第二版');
+        await change('最终版');
+        assert.equal((await counts(page)).exports, captured.exports, 'in-flight updates coalesce');
+        await page.evaluate(() => refreshFixture.release());
+        await page.getByText('最终版', { exact: true }).first().waitFor({ timeout: 1000 });
+        assert.equal((await counts(page)).exports, captured.exports + 1, 'one trailing export');
+        await page.evaluate(() => {
+          for (let i = 0; i < 10; i++) window.__companionFloatingPanel.renderFloat();
+        });
+        await page.waitForTimeout(200);
+        assert.equal(
+          (await counts(page)).exports,
+          captured.exports + 1,
+          'unchanged shell renders do not export',
+        );
+        await page.evaluate(() => {
+          refreshFixture.hold = true;
+        });
+        await change('销毁时在途');
+        await page.waitForFunction(() => !!refreshFixture.release, null, { timeout: 1000 });
+        await page.evaluate(() => {
+          window.__companionFloatingPanel.destroy();
+          refreshFixture.release();
+        });
+        const atStop = await counts(page);
+        await page.waitForTimeout(1700);
+        assert.equal(await page.locator('[data-palboo-features-root]').count(), 0);
+        assert.deepEqual(await counts(page), atStop, 'stopped scheduler stays silent');
+      },
+    ],
+    [
+      'embedded refresh rechecks foreign and legacy sources, closing owners and reconnection',
+      async (page) => {
+        await setup(page, mode);
+        const label = (text) =>
+          page.getByText(text, { exact: true }).first().waitFor({ timeout: 3000 });
+        await page.evaluate(() => {
+          refreshFixture.foreign = true;
+          refreshFixture.label = '异宿主一';
+        });
+        await syncSettings(page, { quickPromptLabelOnly: true });
+        await label('异宿主一');
+        await page.evaluate(() => {
+          refreshFixture.label = '异宿主二';
+        });
+        await label('异宿主二');
+        const { singles } = await counts(page);
+        await page.evaluate(() => {
+          refreshFixture.legacy = true;
+          refreshFixture.label = '兼容读取';
+        });
+        await label('兼容读取');
+        assert.ok((await counts(page)).singles >= singles + 2, 'old backend read uses each owner');
+        await page.evaluate(() => {
+          refreshFixture.legacy = false;
+          refreshFixture.foreign = false;
+          refreshFixture.label = '本机恢复';
+        });
+        await label('本机恢复');
+        await page.evaluate(() => {
+          refreshFixture.bridgeDown = true;
+        });
+        const offline = page.getByText('连接已断开，保留上次内容。', { exact: true });
+        await offline.first().waitFor({ timeout: 4000 });
+        await page.evaluate(() => {
+          refreshFixture.offline = true;
+          refreshFixture.bridgeDown = false;
+        });
+        await page.waitForFunction(() => refreshFixture.nullReads >= 2);
+        assert.equal(await offline.count(), 2);
+        await page.evaluate(() => {
+          refreshFixture.offline = false;
+          refreshFixture.label = '断线后更新';
+        });
+        await label('断线后更新');
+        assert.equal(await offline.count(), 0);
+        await page.evaluate(() => {
+          refreshFixture.entries.find((e) => e.id === 'prompts').closing = true;
+          refreshFixture.revision++;
+        });
+        await page.waitForFunction(
+          () => refreshFixture.closedBy === 'prompts-fixture',
+          {},
+          { timeout: 2800 },
+        );
+        await page
+          .locator('[data-feature="prompts"]')
+          .waitFor({ state: 'detached', timeout: 2500 });
+        await page.evaluate(() => {
+          const e = refreshFixture.entries.find((e) => e.id === 'prompts');
+          Object.assign(e, { open: true, owner: 'new-owner', reveal: 2 });
+          refreshFixture.label = '新归属内容';
+          refreshFixture.revision++;
+        });
+        await label('新归属内容');
+        await page.waitForFunction(() =>
+          refreshFixture.batches.at(-1).some((r) => r.owner === 'new-owner'),
+        );
+        await page.evaluate(() => {
+          refreshFixture.entries.length = 0;
+          clearInterval(refreshFixture.heartbeatTimer);
+        });
+        await page
+          .locator('[data-palboo-features-root]')
+          .first()
+          .waitFor({ state: 'detached', timeout: 4500 });
+      },
+    ],
+  ];
+}

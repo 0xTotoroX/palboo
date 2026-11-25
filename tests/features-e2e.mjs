@@ -211,18 +211,60 @@ try {
   record(
     'legacy floating layout, separate quick phrases and model edge survive cold startup with Stepwise enabled',
   );
+  // Count only work initiated by the embedded panel on the isolated CDP target.
+  report.idlePanel = await page.evaluate(async () => {
+    const panel = window.__companionFloatingPanel;
+    const originalRequest = window.__companionDesktopRequest,
+      originalExport = panel.exportPanelState;
+    const counts = { states: 0, exports: 0 };
+    window.__companionDesktopRequest = (path, p, ...rest) => {
+      if (path === '/features' && p?.op === 'state') counts.states++;
+      return originalRequest(path, p, ...rest);
+    };
+    panel.exportPanelState = (...args) => {
+      counts.exports++;
+      return originalExport(...args);
+    };
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 7000));
+      return counts;
+    } finally {
+      window.__companionDesktopRequest = originalRequest;
+      panel.exportPanelState = originalExport;
+    }
+  });
+  assert.ok(
+    report.idlePanel.states <= 2 && report.idlePanel.exports <= 2,
+    JSON.stringify(report.idlePanel),
+  );
   // The remaining ownership and Bot cases use the original fixture with Stepwise disabled.
+  const disabling = Date.now();
   await api('settings', { enabled: false });
   await wait(async () => {
     const next = await entry('next');
     return !next.open && !next.pending;
   }, 'Stepwise closes before the placement cases');
-  await api('features', { op: 'main-placement', placement: 'sidebar' });
+  report.settingsCloseMs = Date.now() - disabling;
+  assert.ok(report.settingsCloseMs < 4500, 'close acknowledged before the backend timeout');
+  const switching = Date.now();
+  execFileSync(artifact.binary, [
+    '--data-dir',
+    directory,
+    'config',
+    'set',
+    'layout',
+    '--json',
+    JSON.stringify({ op: 'main-placement', placement: 'sidebar' }),
+  ]);
+
   await wait(async () => {
     const current = await state();
     return current.mainPlacement === 'sidebar' && !current.pendingPlacement;
   }, 'adopted workspace did not move to the sidebar');
   await page.waitForFunction(() => window.__companionFloatingPanel?.state.dockStatus === 'open');
+  report.cliSwitchMs = Date.now() - switching;
+  assert.ok(report.cliSwitchMs < 4000, 'external CLI move completes before idle reconciliation');
+  record('isolated idle counts, settings close and CLI placement through desktop notifications');
   assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
   assert.ok(await page.locator('.csw-panel').isVisible());
   let tasks = await api('tasks/state');

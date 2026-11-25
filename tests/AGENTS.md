@@ -170,6 +170,8 @@ workbench 用例覆盖三材质、标签/分栏/专注、旧 capsule 偏好弹�
 - [feature-surfaces.mjs](feature-surfaces.mjs)：由 workbench.mjs 执行的功能/容器试点，验证状态接续、任务唯一性、独立开关、轮询回收、Shadow DOM 键盘及宿主断连后任务编辑；使用合成任务，不访问 EventKit。
 - native-check.mjs 的 --features-only 在真实 Wry/AppKit 窗口中验证大纲/看板选择、任务更新及宽窄布局，报告位于 target/reports/native-features；不连接用户聊天或提醒事项。
 
+`embedded-refresh.mjs`：由 independent-features 加载，分新版心跳、无版本批量、旧后台单读三种通道统计 Chromium 空闲七秒的归属查询、宿主导出、单读和外部目录读取；features-e2e 另用隔离 Rust 后台记录空闲计数、外部设置关闭确认与 CLI 位置交接耗时。验证在途变更、外部更新、关闭、销毁、兼容回退和断线恢复。
+
 `independent-features.mjs`：合成后台按真实 owner 和来源就绪状态拒绝过期 ready/handoff；唯一主界面的三轮侧栏/浮层交接、关闭状态与草稿保留、模型回读及无额外业务操作的浏览器回归。`features-e2e.mjs`：真实 Rust/HTTP/CDP 冷启动接续只有旧配置的浮层，下一步仍开启时保留原分栏与贴边模型，常用语独立、空态顶对齐；继续验整组位置、来源草稿确认、旧 owner 拒绝与断连本地编辑。--native 额外验证真实 Wry 自动 ready、共享 PID、恰好一个可见主窗口、返回后旧租约立即回收及往返。旧窗口协议由 `e2e.mjs` 显式保留旧界面测试，设置及主界面用例仍走正常接续。
 
 features-e2e 另覆盖主视图全部关闭后从侧栏、浮层及保存的桌面位置单击入口恢复；先等待已停用 Bot 的视图关闭确认，再构造关闭主视图的状态，避免与异步停用重复关闭。验证仍启用的视图重新 ready、实际内容可见，已停用 Bot、贴边 owner 和任务数据不变，不为该用例启动原生窗口。依据后台 popoutSupported 验证桌面恢复；macOS 14 改验桌面请求被拒绝且已恢复侧栏的 owner、开合及窗口状态不变。
