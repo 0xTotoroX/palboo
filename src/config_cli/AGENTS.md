@@ -5,6 +5,7 @@ appearance.lifecyclePreview 支持提示偏好局部补丁，沿用 appearance �
 
 - `../config_cli.rs`：命令路由、局部补丁展开、并发保护、确认和脱敏输出；业务验证由原后台执行。
 - `schema.rs`：离线配置域、字段/操作白名单、嵌套结构、枚举与实例；优先从后端序列化类型提取字段。
+- `ipc.rs`：发布实例专用配置套接字并读取私有运行记录；新 CLI 走同用户 Unix 套接字，旧后台沿用 TCP，认证与设置页共用。
 - `transfer.rs`：只读目录查询、最多 8 MB 的原样术语文件上传、个人术语 JSON/Markdown 导出；输出文件不覆盖，CLI 不调用聊天 Agent。
 
 不创建第二套设置服务，不修改外部环境。新设置同时核对 schema 和隔离 `tests/config-cli.mjs`；字号、材质、Jev、贴边标签局部修改保留同组字段，数组/字典/布局树整体替换。术语 schema 说明 semantic 允许面板点击分析、autoExpand 控制该次分析的联网补词；术语写入按操作采用词库或偏好修订，删除/重置需确认。
@@ -31,4 +32,6 @@ web-library 支持多个文件夹授权、网站增删/排序及开关，与设�
 
 `config set settings --json '{"chatArchiveEnabled":false}'` 关闭归档并撤销旧预览。缺少该字段的配置默认开启。改为 true 后需重新预览并显式确认。
 
-`config archive-local-chats` 通过 `--list` 发现本地 CLI 和项目 ID，不替换现有预览。可叠加 `--cli`、`--project`、`--from` / `--through` / `--date-field` 或 `--inactive-days`，以及 `--keep-recent` 与 `--protect`。`--sessions` 为只读预览附上候选会话资料。`--confirm <preview-id>` 执行已绑定的范围。保护模式逐条复核、失败停止并报告实际归档和必留状态。
+`config archive-local-chats` 通过 `--list` 发现本地 CLI 和项目 ID，不替换现有预览。可叠加 `--cli`、`--project`、`--from` / `--through` / `--date-field` 或 `--inactive-days`，以及 `--keep-recent` 与 `--protect`（组合保护）或 `--keep-pinned`（单独保留置顶）。`--sessions` 为只读预览附上候选会话资料。`--confirm <preview-id>` 执行已绑定的范围。保护模式逐条复核、失败停止并报告实际归档和必留状态。
+
+在线配置命令按保存的运行模式选择正式数据目录或经监督进程核验的活动 worktree；App 包内的默认 config 入口在参数解析前识别活动开发 CLI 的固定路径和进程身份。显式 `--data-dir` 或 `PALBOO_HOME` 优先。开发会话缺失或交接不一致时报告错误。schema 可离线查询。已声明套接字的请求失败时不切换传输重放。

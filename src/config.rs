@@ -161,11 +161,13 @@ pub fn local_endpoint(value: &str) -> Result<String> {
 }
 
 pub fn local_client() -> reqwest::Client {
+    local_client_builder().build().expect("local HTTP client")
+}
+
+pub(crate) fn local_client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(2))
-        .build()
-        .expect("local HTTP client")
 }
 
 pub fn find_codex() -> Option<PathBuf> {

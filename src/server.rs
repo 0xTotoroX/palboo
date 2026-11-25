@@ -1,6 +1,6 @@
 // [INPUT]: App、Runtime、app_mode/app_update、本机认证令牌、target/web 与 ui/panel/popout 资源。
 // [OUTPUT]: 正式/开发后台跟随已关联宿主真实退出并清理自有兼容层；独立 Chat 大纲监督随后台启动/退出； serve、认证任务/宿主字体/当前聊天 Git 历史 API、HTTP/SSE API、设置页、看板和弹出页资源及禁止缓存的阅读器资源；含原生呈现确认的窗口协议及受鉴权的无正文开发状态与仅开发模式开放的工作台唤起接口。
-// [POS]: 仅监听 loopback 的服务入口，认证备份协调器在停止活动后重载App并保留监听地址；公开状态剔除聊天正文并携带设置界面外观快照；认证状态携带 Dev 设置地址供旧入口跳转；更新读取/检查/安装和模型控制、窗口租约共用鉴权；操作锁由对应服务管理。
+// [POS]: 浏览器监听 loopback；CLI 私有 Unix 套接字复用同一鉴权与关闭流程的服务入口，认证备份协调器在停止活动后重载App并保留监听地址；公开状态剔除聊天正文并携带设置界面外观快照；认证状态携带 Dev 设置地址供旧入口跳转；更新读取/检查/安装和模型控制、窗口租约共用鉴权；操作锁由对应服务管理。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 use crate::{
@@ -85,7 +85,19 @@ pub async fn serve(
         version: VERSION.into(),
         executable: std::env::current_exe()?,
     };
-    write_private(&paths.runtime(), &serde_json::to_vec_pretty(&runtime)?)?;
+    let config_listener = crate::config_cli::ipc::Listener::bind()
+        .map_err(|error| {
+            tracing::warn!(%error, "配置套接字不可用，后台提供本机 TCP 接口");
+        })
+        .ok();
+    let endpoint_record = crate::config_cli::ipc::Endpoint {
+        runtime: runtime.clone(),
+        socket: config_listener.as_ref().map(|listener| listener.path()),
+    };
+    write_private(
+        &paths.runtime(),
+        &serde_json::to_vec_pretty(&endpoint_record)?,
+    )?;
     crate::startup::phase("backend");
     let listener = listener.into_std()?;
     let backup = Arc::new(crate::backup::Coordinator::default());
@@ -143,13 +155,29 @@ pub async fn serve(
         let shutdown_app = app.clone();
         let shutdown_lifetime = host_lifetime.clone();
         let reload = backup.clone();
-        let result = axum::serve(listener, router)
+        let ipc = config_listener
+            .as_ref()
+            .map(|ipc| ipc.listener())
+            .transpose()?;
+        let mut closing = app.closing.subscribe();
+        let ipc_router = router.clone();
+        let serve_config = async move {
+            if let Some(ipc) = ipc {
+                axum::serve(ipc, ipc_router)
+                    .with_graceful_shutdown(async move {
+                        let _ = closing.wait_for(|v| *v).await;
+                    })
+                    .await?;
+            }
+            std::io::Result::Ok(())
+        };
+        let serve_web = axum::serve(listener, router)
         .with_graceful_shutdown(async move {
             tokio::select! { _ = shutdown_app.shutdown.notified() => {}, _ = termination() => {}, _ = reload.restart.notified() => {} }
             shutdown_lifetime.begin_exit().await;
             shutdown_app.closing.send_replace(true);
-        })
-        .await;
+        });
+        let result = tokio::try_join!(async { serve_web.await }, serve_config).map(|_| ());
         app.closing.send_replace(true);
         watcher.abort();
         if let Some(watcher) = notice_cache {

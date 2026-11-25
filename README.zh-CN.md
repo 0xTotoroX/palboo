@@ -153,6 +153,7 @@ Palboo 跟随 Codex 的外观。设置页统一使用「**跟随 ChatGPT**」，
 - 使用 CodexHost 0.18/0.19/0.20 系列时，由 Palboo 直接通过系统打开 Codex，并连接官方兼容组件。控制器重连和 Palboo 热更新会保留当前 Codex；意外中断后重新打开 Palboo 可恢复原会话。已经运行的旧启动链继续使用，新方式在下一次冷启动或明确重启时生效。其他 CodexHost 版本保留原启动方式。自动更新不会选择尚未验证原生工具兼容的新系列，会保留当前版本；仍可在设置中显式安装。
 - 「**系统 → Codex 连接**」可以持续暂停或恢复集成，保留设置、任务和草稿。性能监测仅在「连接诊断」展开且可见时采样。
 - 聊天归档默认启用，可在「**功能 → 功能开关**」关闭。重新启用后，需重新预览并确认才能归档。打开「**功能 → 聊天归档**」会自动读取当前电脑各 CLI 的未归档聊天数量并展开筛选。确认前可以查看每条命中会话的标题、聊天 ID、CLI、项目和日期，以及进行中与关联计划任务标记。在「**ChatGPT → 设置 → 已归档的聊天**」筛选「本地」可恢复聊天。命令行可用 `palboo config archive-local-chats --list` 查看 CLI 标识，用 `--cli antigravity` 预览指定 CLI，加 `--sessions` 查看明细，再用 `--confirm <预览标识>` 执行。
+- 只归档项目外未置顶的聊天，用 `palboo config archive-local-chats --project projectless --keep-pinned` 预览。预览会列出确认后受影响的运行中聊天和关联计划任务数量。归属不明的聊天会保留。
 - 归档可组合 CLI、项目、未活动天数或日期区间，以及每项目保留最近数量。日期按连接电脑的本地日历，包含起止当天。定时清理可用 `palboo config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect` 预览，再确认该批次。保护模式保留置顶、运行中及关联计划任务的聊天。
 - 归档命令默认跟随 Palboo 已保存的运行模式，开发模式下跟随当前活动 worktree。需要指定某个运行中的实例时可加 `--data-dir`。命令运行环境须允许连接 Palboo 的本机后台。
 
@@ -260,6 +261,8 @@ PALBOO_BIN="/Applications/Palboo.app/Contents/MacOS/palboo"
 ```
 
 源码安装时，将 `PALBOO_BIN` 设为 `"$HOME/.local/bin/palboo"`。以下示例对应当前源码，已安装版本支持哪些命令，以 `config --help` 为准。
+
+配置命令会跟随当前正式版或活动开发实例。在开发模式下，更新后的 App 命令入口会调用当前工作树正在使用的 CLI。可用 `--data-dir` 或 `PALBOO_HOME` 指定实例。CLI 通过后台私有的 Unix 套接字连接，沿用设置页鉴权。旧后台使用本机 TCP，命令环境需要允许相应的本地连接。
 
 用 `config schema <scope>` 查询嵌套字段、可选值和示例，涵盖下一步、外观、布局、模型切换、任务、术语、CodexHost 和性能。`config catalog models|displays|bots` 查询可用目录；Codex 可切换的实际模型见 `config get model-control`。
 

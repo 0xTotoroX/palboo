@@ -1,5 +1,5 @@
 // [INPUT]: CLI 参数以及 config/lifecycle/server/panel_window/model_control/tasks/tasks_cli/backup 模块。
-// [OUTPUT]: palboo 命令分发与进程入口，含本机备份预览与恢复、任务 CLI；私有原生 CLI 在参数解析前交接；模式交接/手动更新使用独立短期 worker；launch --host-only 供开发入口仅准备宿主。
+// [OUTPUT]: palboo 命令分发、任务和配置 CLI 的活动运行模式选择；私有原生 CLI 在参数解析前交接；模式交接/手动更新使用独立短期 worker；launch --host-only 供开发入口仅准备宿主。
 // [POS]: 独立可执行文件入口，区分后台和窗口子进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -207,7 +207,19 @@ enum Commands {
 #[tokio::main]
 async fn main() -> Result<()> {
     codex_host::native_cli::dispatch()?;
+    config_cli::dispatch_development()?;
     let cli = Cli::parse();
+    if let Some(Commands::Config { command }) = cli.command {
+        return config_cli::run(cli.data_dir, command)
+            .await
+            .map_err(|error| {
+                if error.is::<reqwest::Error>() {
+                    config_cli::connection_error(error)
+                } else {
+                    error
+                }
+            });
+    }
     let (paths, tasks_require_live) = match &cli.command {
         Some(Commands::Tasks { .. }) => tasks_cli::resolve_paths(cli.data_dir.clone())?,
         _ => (config::Paths::new(cli.data_dir)?, false),
@@ -221,7 +233,7 @@ async fn main() -> Result<()> {
     }) {
         Commands::AppMode { command } => app_mode::run(&paths, command).await,
         Commands::AppUpdateWorker { request } => app_update::worker(&request).await,
-        Commands::Config { command } => config_cli::run(&paths, command).await,
+        Commands::Config { .. } => unreachable!(),
         Commands::Tasks { json, command } => {
             tasks_cli::run(&paths, command, json, tasks_require_live).await
         }

@@ -1,15 +1,19 @@
 // [INPUT]: CLI JSON patches, existing authenticated Runtime and backend revision snapshots.
-// [OUTPUT]: Discoverable settings, catalogs and glossary transfer, redacted previews and guarded partial writes.
+// [OUTPUT]: Discoverable settings, catalogs, glossary transfer, guarded writes and authenticated configuration of the current App mode.
 // [POS]: Thin local service client; no direct config-file edits, host launch or MCP server.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
+pub(crate) mod ipc;
 mod schema;
 mod transfer;
-use crate::{config::Paths, lifecycle::Runtime};
+use crate::{app_mode, config::Paths};
 use anyhow::{Context, Result, ensure};
 use clap::{Subcommand, ValueEnum};
 use schema::schema;
 use serde_json::{Value, json};
-use std::{io::Read, path::PathBuf};
+use std::{
+    io::{self, Read},
+    path::PathBuf,
+};
 use transfer::{Catalog, ExportFormat, LibraryScope};
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -57,7 +61,7 @@ pub enum Command {
     Get { scope: Option<Scope> },
     /// 在 ChatGPT 内打开已保存的网站；obsidian 表示本地阅读器
     OpenWebsite { id: String },
-    /// 查看各 CLI 的本地聊天数量，预览或确认归档
+    /// 查看各 CLI 的本地聊天数量，预览或确认归档（默认跟随 Palboo 运行模式）
     ArchiveLocalChats {
         #[arg(long, conflicts_with_all = ["cli", "confirm"])]
         list: bool,
@@ -497,14 +501,97 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
                         })
             })
 }
-pub async fn run(paths: &Paths, command: Command) -> Result<()> {
+/// An installed CLI can predate the active worktree's subcommands and options.
+/// Dispatch before clap parses them. Explicit instance selection uses this CLI.
+pub(crate) fn dispatch_development() -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first().is_none_or(|arg| arg != "config")
+        || crate::brand::env_os("PALBOO_HOME").is_some()
+        || args
+            .iter()
+            .any(|arg| arg == "--data-dir" || arg.as_encoded_bytes().starts_with(b"--data-dir="))
+    {
+        return Ok(());
+    }
+    // Offline schema/help remain available when the launcher or backend is absent.
+    let Ok(prefs) = app_mode::read_current() else {
+        return Ok(());
+    };
+    if prefs.mode != app_mode::Mode::Development {
+        return Ok(());
+    }
+    let Some(source) = prefs.source else {
+        return Ok(());
+    };
+    let Ok(Some(data)) = app_mode::active_development_data(&source) else {
+        return Ok(());
+    };
+    let paths = Paths { root: data };
+    let Ok(record) = crate::lifecycle::Runtime::read(&paths) else {
+        return Ok(());
+    };
+    let binary = paths.root.with_file_name("bin").join("palboo");
+    // Only execute the supervisor's fixed binary at the verified worktree path.
+    // The runtime's executable field alone is never an executable selection.
+    if std::env::current_exe()? == binary
+        || record.executable != binary
+        || binary.canonicalize().ok().as_ref() != Some(&binary)
+        || crate::host::ProcessIdentity::read(record.pid)
+            .ok()
+            .flatten()
+            .is_none_or(|identity| identity.executable != binary)
+    {
+        return Ok(());
+    }
+    Err(std::process::Command::new(binary)
+        .arg("--data-dir")
+        .arg(paths.root)
+        .args(args)
+        .exec())
+    .context("无法调用当前开发版本的 Palboo 配置命令")
+}
+
+fn resolve_paths(data_dir: Option<PathBuf>) -> Result<Paths> {
+    if data_dir.is_some() || crate::brand::env_os("PALBOO_HOME").is_some() {
+        return Paths::new(data_dir);
+    }
+    Paths::new(mode_directory(app_mode::read_current()?)?)
+}
+
+fn mode_directory(prefs: app_mode::Preferences) -> Result<Option<PathBuf>> {
+    if prefs.mode == app_mode::Mode::Development {
+        let source = prefs.source.context("未登记 Palboo 开发来源")?;
+        let active = app_mode::active_development_data(&source)?
+            .context("Palboo 开发后台未运行；请先打开 Palboo 开发模式")?;
+        return Ok(Some(active));
+    }
+    Ok(prefs
+        .release_data
+        .filter(|path| !path.as_os_str().is_empty()))
+}
+
+pub(crate) fn connection_error(error: anyhow::Error) -> anyhow::Error {
+    if error.chain().any(|cause| {
+        cause
+            .downcast_ref::<io::Error>()
+            .is_some_and(|io| io.kind() == io::ErrorKind::PermissionDenied)
+    }) {
+        return error.context("当前命令环境没有权限连接 Palboo 本机后台");
+    }
+    error
+}
+
+pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
     let output = match command {
         Command::Schema { scope } => scope
             .map(schema)
             .unwrap_or_else(|| Value::Array(SCOPES.into_iter().map(schema).collect())),
         command => {
-            let runtime = Runtime::read(paths)
-                .context("后台未运行；先启动所需的开发版或正式版服务，CLI不会自动重启宿主")?;
+            let paths = resolve_paths(data_dir)?;
+            crate::i18n::set_language(&crate::panel::Preferences::read(&paths).language);
+            let endpoint = ipc::Endpoint::read(&paths)?;
+            let runtime = endpoint.runtime.api(endpoint.client()?);
             match command {
                 Command::Reminders { action, confirm } => {
                     let op = match action {
@@ -624,6 +711,85 @@ pub async fn run(paths: &Paths, command: Command) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_cli_resolves_the_current_mode_and_worktree() {
+        use app_mode::{Mode, Preferences};
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let release = root.join("release-data");
+        assert_eq!(mode_directory(Preferences::default()).unwrap(), None);
+        assert_eq!(
+            mode_directory(Preferences {
+                release_data: Some(release.clone()),
+                ..Preferences::default()
+            })
+            .unwrap(),
+            Some(release.clone())
+        );
+
+        let source = root.join("registered-source");
+        let active = root.join("selected-worktree");
+        let registered_dev = source.join("target/dev");
+        let active_dev = active.join("target/dev");
+        let runtime = active_dev.join("real");
+        fs::create_dir_all(registered_dev.join("real")).unwrap();
+        fs::create_dir_all(&runtime).unwrap();
+        let prefs = Preferences {
+            mode: Mode::Development,
+            source: Some(source.clone()),
+            release_data: Some(release),
+            ..Preferences::default()
+        };
+        let error = mode_directory(prefs.clone()).unwrap_err();
+        assert!(error.to_string().contains("开发后台未运行"));
+
+        let pid = std::process::id();
+        fs::write(
+            registered_dev.join("owner.json"),
+            json!({"pid":pid,"root":source}).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            active_dev.join("owner.json"),
+            json!({"pid":pid,"root":active,"controller":source}).to_string(),
+        )
+        .unwrap();
+        let session_path = registered_dev.join("session.json");
+        let mut session =
+            json!({"supervisorPid":pid,"source":active,"controller":source,"runtime":runtime});
+        fs::write(&session_path, session.to_string()).unwrap();
+        assert_eq!(mode_directory(prefs.clone()).unwrap(), Some(runtime));
+
+        session["runtime"] = json!(registered_dev.join("real"));
+        fs::write(&session_path, session.to_string()).unwrap();
+        assert!(mode_directory(prefs).is_err());
+    }
+
+    #[test]
+    fn config_cli_distinguishes_permission_denial_from_connection_refusal() {
+        let denied = connection_error(
+            anyhow::Error::new(io::Error::from_raw_os_error(libc::EPERM))
+                .context("tcp connect error"),
+        );
+        assert_eq!(
+            denied.to_string(),
+            "当前命令环境没有权限连接 Palboo 本机后台"
+        );
+        assert!(
+            denied
+                .chain()
+                .any(|cause| cause.downcast_ref::<io::Error>().is_some())
+        );
+        let refused = connection_error(
+            anyhow::Error::new(io::Error::from_raw_os_error(libc::ECONNREFUSED))
+                .context("tcp connect error"),
+        );
+        assert_eq!(refused.to_string(), "tcp connect error");
+    }
+
     #[test]
     fn git_history_layout_schema_and_unpin_use_the_current_owner() {
         let spec = schema(Scope::Layout);

@@ -1,5 +1,5 @@
 // [INPUT]: Paths、私有 runtime 信息、host/host_launch、系统进程与本地产物。
-// [OUTPUT]: start/stop/status/doctor/launch/update 与 Runtime 认证 JSON/原始术语文件请求；完整 App 核对后台来源并拒绝单文件升级；宿主 App 经 LaunchServices 启动并保留自身权限归属；host-only 仅准备宿主；显式 --restart-running 启用 CodexHost 时直接重开，退出方式沿用宿主策略。
+// [OUTPUT]: start/stop/status/doctor/launch/update 与可选传输的 LocalApi 认证 JSON/原始术语文件请求；完整 App 核对后台来源并拒绝单文件升级；宿主 App 经 LaunchServices 启动并保留自身权限归属；host-only 仅准备宿主；显式 --restart-running 启用 CodexHost 时直接重开，退出方式沿用宿主策略。
 // [POS]: CLI 进程管理层，负责复用服务和本地更新回滚；stop_runtime 供完整 App 更新按已核验身份正常停止后台；Dev 设置入口优先使用监督进程地址。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -34,6 +34,26 @@ impl Runtime {
             .unwrap_or_else(|| format!("http://127.0.0.1:{}/#token={}", self.port, self.token))
     }
     pub async fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
+        self.api(config::local_client()).request(path, body).await
+    }
+    pub fn api(&self, client: reqwest::Client) -> LocalApi<'_> {
+        LocalApi {
+            runtime: self,
+            client,
+        }
+    }
+    pub async fn alive(&self) -> bool {
+        self.request("state", None).await.is_ok()
+    }
+}
+
+pub(crate) struct LocalApi<'a> {
+    runtime: &'a Runtime,
+    client: reqwest::Client,
+}
+
+impl LocalApi<'_> {
+    pub async fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
         self.request_with_timeout(path, body, None).await
     }
     pub(crate) async fn request_with_timeout(
@@ -42,29 +62,29 @@ impl Runtime {
         body: Option<Value>,
         timeout: Option<Duration>,
     ) -> Result<Value> {
-        let client = config::local_client();
-        let url = format!("http://127.0.0.1:{}/api/{path}", self.port);
+        let url = format!("http://127.0.0.1:{}/api/{path}", self.runtime.port);
         let request = if let Some(body) = body {
-            client.post(url).json(&body)
+            self.client.post(url).json(&body)
         } else {
-            client.get(url)
+            self.client.get(url)
         };
         let request = match timeout {
             Some(timeout) => request.timeout(timeout),
             None => request,
         };
-        let response = request.bearer_auth(&self.token).send().await?;
+        let response = request.bearer_auth(&self.runtime.token).send().await?;
         Self::response(response).await
     }
     pub async fn upload_terminology(&self, name: &str, bytes: Vec<u8>) -> Result<Value> {
-        let response = config::local_client()
+        let response = self
+            .client
             .post(format!(
                 "http://127.0.0.1:{}/api/terminology/file",
-                self.port
+                self.runtime.port
             ))
             .query(&[("name", name)])
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-            .bearer_auth(&self.token)
+            .bearer_auth(&self.runtime.token)
             .body(bytes)
             .send()
             .await?;
@@ -80,9 +100,6 @@ impl Runtime {
             );
         }
         Ok(value)
-    }
-    pub async fn alive(&self) -> bool {
-        self.request("state", None).await.is_ok()
     }
 }
 

@@ -290,8 +290,8 @@ async function snapshot(host, current, chats, cli, filters) {
   const { selected, groups, kept } = selectArchiveChats(chats, cli, filters);
   const [scheduled, pinned] = selected.length
     ? await Promise.all([
-        host.scheduled(filters.protect),
-        filters.protect ? host.pinned() : new Set(),
+        host.scheduled(filters.protect || filters.keepPinned),
+        filters.protect || filters.keepPinned ? host.pinned() : new Set(),
       ])
     : [new Set(), new Set()];
   if (!current()) throw changed();
@@ -304,11 +304,12 @@ async function snapshot(host, current, chats, cli, filters) {
       active: host.active(thread),
       scheduled: scheduled.has(thread.id),
       protected:
-        filters.protect &&
-        (pinned.has(thread.id) || thread.isPinned === true || !host.idle(thread)),
+        ((filters.protect || filters.keepPinned) &&
+          (pinned.has(thread.id) || thread.isPinned === true)) ||
+        (filters.protect && !host.idle(thread)),
     }))
     .filter(
-      (thread) => !filters.protect || (!thread.active && !thread.scheduled && !thread.protected),
+      (thread) => !thread.protected && (!filters.protect || (!thread.active && !thread.scheduled)),
     )
     .sort((left, right) => left.id.localeCompare(right.id));
   const affected = new Set(threads.map(({ project }) => project));
@@ -390,9 +391,9 @@ async function stillEligible(host, current, candidate, filters) {
     isExternal(thread) !== (candidate.cli !== 'codex') ||
     pinned.has(candidate.id) ||
     thread.isPinned === true ||
-    scheduled.has(candidate.id) ||
-    host.active(thread) ||
-    !host.idle(thread) ||
+    scheduled.has(candidate.id) !== candidate.scheduled ||
+    host.active(thread) !== candidate.active ||
+    (filters.protect && !host.idle(thread)) ||
     !projects ||
     resolveArchiveProject(thread, projects) !== candidate.project
   )
@@ -444,13 +445,14 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         cli = previous.cli;
       }
       const filters = operation === 'apply' ? previous.filters : normalizeArchiveFilters(input);
+      const guarded = filters.protect || filters.keepPinned;
       const [raw, metadata] = await Promise.all([
         catalog(host, current),
         host.projectMetadata?.().catch(() => null),
       ]);
       if (!current()) throw changed();
       if (
-        (!metadata && (filters.project !== null || filters.keepRecent || filters.protect)) ||
+        (!metadata && (filters.project !== null || filters.keepRecent || guarded)) ||
         (filters.project &&
           filters.project !== NO_PROJECT &&
           !metadata.projects.has(filters.project))
@@ -479,6 +481,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
               inactiveDays: filters.inactiveDays,
               keepRecent: filters.keepRecent,
               protect: filters.protect,
+              ...(filters.keepPinned && { keepPinned: true }),
             },
           }),
           ...inventory(chats, metadata),
@@ -497,16 +500,13 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
       let archived = 0;
       let failed = 0;
       const successful = [];
-      const size = filters.protect ? 1 : batchSize;
+      const size = guarded ? 1 : batchSize;
       const deadline = Date.now() + 120_000;
       const send = async (id) => host.archive(id);
       for (let offset = 0; offset < threads.length; offset += size) {
         if (!current() || Date.now() > deadline) break;
         const batch = threads.slice(offset, offset + size);
-        if (
-          filters.protect &&
-          !(await stillEligible(host, current, batch[0], filters).catch(() => false))
-        )
+        if (guarded && !(await stillEligible(host, current, batch[0], filters).catch(() => false)))
           break;
         const sends = [];
         for (const { id } of batch) {
@@ -517,13 +517,13 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         const results = await Promise.allSettled(sends);
         archived += results.filter(({ status }) => status === 'fulfilled').length;
         failed += results.filter(({ status }) => status === 'rejected').length;
-        if (filters.protect) {
+        if (guarded) {
           if (failed) break;
           successful.push(batch[0]);
         }
       }
       const result = { archived, failed, skipped: threads.length - archived - failed };
-      if (!filters.protect) return result;
+      if (!guarded) return result;
       if (!current()) return { ...result, verified: false };
       const verification = await verifyProtectedArchive(
         host,

@@ -3,7 +3,7 @@
  * [POS]: Never reads installed configuration or connects to a real host or reminders account.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile, mkdir, realpath } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile, mkdir, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, execFile } from 'node:child_process';
@@ -12,7 +12,13 @@ import { createServer } from 'node:http';
 import { prepareTestBinary } from '../scripts/verify.mjs';
 const exec = promisify(execFile);
 const { binary } = prepareTestBinary();
-const data = await mkdtemp(join(tmpdir(), 'buddy-config-cli-'));
+const fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'buddy-config-cli-')));
+const dev = join(fixtureRoot, 'target/dev');
+const data = join(dev, 'real');
+const devBinary = join(dev, 'bin/palboo');
+await mkdir(data, { recursive: true });
+await mkdir(join(dev, 'bin'));
+await copyFile(binary, devBinary);
 let child;
 const cli = async (...args) =>
   JSON.parse(
@@ -30,7 +36,7 @@ async function api(path, body) {
 }
 async function start() {
   child = spawn(
-    binary,
+    devBinary,
     ['--data-dir', data, 'serve', '--port', '0', '--cdp', 'http://127.0.0.1:9', '--allow-fixture'],
     { stdio: 'ignore' },
   );
@@ -53,6 +59,16 @@ async function stop() {
 try {
   const schema = await cli('schema');
   assert.equal(schema.length, 10);
+  const launcher = join(data, 'launcher');
+  await mkdir(launcher);
+  const env = { ...process.env, PALBOO_LAUNCHER_HOME: launcher };
+  for (const key of ['PALBOO_HOME', 'CODEX_BUDDY_HOME', 'CODEX_COMPANION_HOME']) delete env[key];
+  const modeFile = join(launcher, 'app-mode.json');
+  await writeFile(modeFile, '{');
+  const auto = async (...args) =>
+    JSON.parse((await exec(binary, ['config', ...args], { env })).stdout);
+  await auto('schema', 'settings'); // Offline discovery does not read the broken launcher record.
+  await assert.rejects(() => auto('get', 'appearance'), /运行模式配置无法读取/);
   const schemaFor = (scope) => schema.find((item) => item.scope === scope);
   assert.ok(schemaFor('settings').fields.includes('chatArchiveEnabled'));
   assert.ok(schemaFor('settings').examples.some((patch) => patch.chatArchiveEnabled === false));
@@ -98,6 +114,67 @@ try {
     }),
   );
   await start();
+  await writeFile(modeFile, JSON.stringify({ mode: 'release', releaseData: data }));
+  const bundle = join(fixtureRoot, 'Palboo.app/Contents');
+  const bundleBinary = join(bundle, 'MacOS/palboo');
+  await mkdir(join(bundle, 'MacOS'), { recursive: true });
+  await writeFile(join(bundle, 'Info.plist'), '<plist/>');
+  await copyFile(binary, bundleBinary);
+  await writeFile(join(dev, 'owner.json'), JSON.stringify({ root: fixtureRoot, pid: process.pid }));
+  await writeFile(
+    join(dev, 'session.json'),
+    JSON.stringify({
+      controller: fixtureRoot,
+      source: fixtureRoot,
+      runtime: data,
+      supervisorPid: process.pid,
+    }),
+  );
+  await writeFile(modeFile, JSON.stringify({ mode: 'development', source: fixtureRoot }));
+  // A pending stdin patch lets us check exec handoff before the command exits.
+  const pending = exec(bundleBinary, ['config', 'set', 'settings', '--file', '-', '--dry-run'], {
+    env,
+  });
+  try {
+    let forwarded = false;
+    for (let i = 0; i < 100 && !forwarded; i++) {
+      const { stdout } = await exec('ps', ['-p', String(pending.child.pid), '-o', 'command=']);
+      forwarded = stdout.trimStart().startsWith(devBinary + ' --data-dir ');
+      if (!forwarded) await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    assert.ok(forwarded, 'bundled CLI delegates to the confirmed active worktree binary');
+  } finally {
+    pending.child.stdin.end('{"chatArchiveEnabled":false}');
+    assert.equal(JSON.parse((await pending).stdout).dryRun, true);
+  }
+  const runtime = JSON.parse(await readFile(join(data, 'runtime.json'), 'utf8'));
+  assert.ok(runtime.configSocket);
+  assert.equal((await auto('get', 'settings')).chatArchiveEnabled, true);
+  const wrongToken = join(data, 'unauthorized');
+  await mkdir(wrongToken);
+  await writeFile(join(wrongToken, 'runtime.json'), JSON.stringify({ ...runtime, token: 'wrong' }));
+  await assert.rejects(
+    () => exec(binary, ['--data-dir', wrongToken, 'config', 'get', 'settings']),
+    /连接凭据/,
+  );
+  await writeFile(
+    join(wrongToken, 'runtime.json'),
+    JSON.stringify({ ...runtime, configSocket: join(wrongToken, 'missing') }),
+  );
+  await assert.rejects(
+    () =>
+      exec(binary, [
+        '--data-dir',
+        wrongToken,
+        'config',
+        'set',
+        'settings',
+        '--json',
+        '{"chatArchiveEnabled":false}',
+      ]),
+    /套接字不可用/,
+  );
+  assert.equal((await auto('get', 'settings')).chatArchiveEnabled, true);
   assert.ok(schemaFor('performance').commands.includes('config archive-local-chats'));
   assert.ok(
     schemaFor('performance').commands.includes(
@@ -136,14 +213,32 @@ try {
     () => cli('archive-local-chats', '--confirm', 'fedcba98-7654-4321-8123-0123456789ab'),
     /尚未连接 Codex/,
   );
-  const archiveSettings = await cli('get', 'settings');
+  assert.ok(
+    schemaFor('performance').commands.includes(
+      'config archive-local-chats --project projectless --keep-pinned',
+    ),
+  );
+  await assert.rejects(
+    () => cli('archive-local-chats', '--project', 'projectless', '--keep-pinned'),
+    /尚未连接 Codex/,
+  );
+  await assert.rejects(
+    () => cli('archive-local-chats', '--list', '--keep-pinned'),
+    /cannot be used/,
+  );
+  const archiveSettings = await auto('get', 'settings');
   assert.equal(archiveSettings.chatArchiveEnabled, true);
   await set('settings', { chatArchiveEnabled: false }, '--dry-run');
   assert.equal((await cli('get', 'settings')).chatArchiveEnabled, true);
-  const archiveOff = await set('settings', {
-    chatArchiveEnabled: false,
-    expectedRevision: archiveSettings.configurationRevision,
-  });
+  const archiveOff = await auto(
+    'set',
+    'settings',
+    '--json',
+    JSON.stringify({
+      chatArchiveEnabled: false,
+      expectedRevision: archiveSettings.configurationRevision,
+    }),
+  );
   assert.equal(archiveOff.current.chatArchiveEnabled, false);
   assert.equal(archiveOff.current.generationRevision, archiveSettings.generationRevision);
   for (const args of [[], ['--list'], ['--confirm', 'fedcba98-7654-4321-8123-0123456789ab']]) {
@@ -843,5 +938,5 @@ try {
   );
 } finally {
   await stop();
-  await rm(data, { recursive: true, force: true });
+  await rm(fixtureRoot, { recursive: true, force: true });
 }

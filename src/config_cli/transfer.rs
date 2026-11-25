@@ -1,9 +1,9 @@
-// [INPUT]: Authenticated local Runtime, explicit user files and backend catalogs.
+// [INPUT]: Authenticated local API client, explicit user files and backend catalogs.
 // [OUTPUT]: Read-only catalogs, opaque glossary uploads and personal-only exports.
 // [POS]: CLI file boundary; never writes live configuration or invokes a chat Agent.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use super::redacted;
-use crate::lifecycle::Runtime;
+use crate::lifecycle::LocalApi;
 use anyhow::{Context, Result, ensure};
 use clap::{Subcommand, ValueEnum};
 use serde_json::{Value, json};
@@ -50,7 +50,7 @@ pub enum ExportFormat {
     Markdown,
 }
 
-pub(super) async fn import(runtime: &Runtime, path: &Path, dry_run: bool) -> Result<Value> {
+pub(super) async fn import(runtime: &LocalApi<'_>, path: &Path, dry_run: bool) -> Result<Value> {
     let file = std::fs::File::open(path).context("无法打开导入文件")?;
     ensure!(file.metadata()?.is_file(), "请提供普通文件");
     let mut bytes = Vec::new();
@@ -74,7 +74,7 @@ pub(super) async fn import(runtime: &Runtime, path: &Path, dry_run: bool) -> Res
 }
 
 pub(super) async fn export(
-    runtime: &Runtime,
+    runtime: &LocalApi<'_>,
     format: ExportFormat,
     output: Option<&Path>,
 ) -> Result<()> {

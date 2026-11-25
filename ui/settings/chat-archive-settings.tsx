@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 功能启停、页面/连接可用状态、设置导航与认证归档接口。
- * [OUTPUT]: 停用提示与开关导航；启用后手选聊天来源，预览并确认当前批次。
+ * [OUTPUT]: 停用提示与开关导航；启用后手选聊天来源和保护范围，预览并确认当前批次。
  * [POS]: 功能 → 聊天归档，不保存配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -23,7 +23,7 @@ import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { useConfirmation } from './settings-confirmation';
 import { ArchiveSessions, archiveCliLabel, type ArchiveSession } from './chat-archive-sessions';
-import { FeatureDetailsContext, Field, Toggle } from './settings-controls';
+import { FeatureDetailsContext, Field } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
 
 type ArchiveInventory = {
@@ -49,7 +49,7 @@ const initialRule = {
   through: '',
   inactiveDays: '7',
   keepRecent: '0',
-  protect: false,
+  protection: 'none',
 };
 type RuleDraft = typeof initialRule;
 
@@ -191,7 +191,8 @@ function ArchiveSessionForm({
           }
         : {}),
       ...(Number(rule.keepRecent) ? { keepRecent: Number(rule.keepRecent) } : {}),
-      ...(rule.protect ? { protect: true } : {}),
+      ...(rule.protection === 'all' ? { protect: true } : {}),
+      ...(rule.protection === 'pinned' ? { keepPinned: true } : {}),
     };
     const appliedRules = Object.entries(filters);
     return read(async () => {
@@ -259,6 +260,7 @@ function ArchiveSessionForm({
         dateSummary,
         filters.keepRecent ? tr('每项目保留最近 {{count}} 条', { count: filters.keepRecent }) : '',
         filters.protect ? tr('保护置顶、进行中与计划任务') : '',
+        filters.keepPinned ? tr('保留置顶聊天') : '',
       ]
         .filter(Boolean)
         .join(' · ');
@@ -450,13 +452,18 @@ function ArchiveSessionForm({
                   onChange={(event) => changeRule({ keepRecent: event.target.value })}
                 />
               </Field>
-              <Toggle
-                id="chat-archive-protect"
-                label={tr('保留置顶、进行中和有计划任务的聊天')}
-                checked={rule.protect}
-                disabled={disabled || loading}
-                onChange={(protect) => changeRule({ protect })}
-              />
+              <Field id="chat-archive-protect" label={tr('归档保护')}>
+                <NativeSelect
+                  id="chat-archive-protect"
+                  value={rule.protection}
+                  disabled={disabled || loading}
+                  onChange={(event) => changeRule({ protection: event.target.value })}
+                >
+                  <option value="none">{tr('无')}</option>
+                  <option value="pinned">{tr('保留置顶聊天')}</option>
+                  <option value="all">{tr('保留置顶、进行中和有计划任务的聊天')}</option>
+                </NativeSelect>
+              </Field>
             </>
           )}
         </div>
