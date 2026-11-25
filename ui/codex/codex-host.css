@@ -1,0 +1,8 @@
+/* [INPUT]: CodexHost composer usage controls and their body-mounted popovers.
+ * [OUTPUT]: Hide only the embedded thread usage UI while Palboo is connected.
+ * [POS]: Host compatibility rules in Palboo's removable stylesheet.
+ * [PROTOCOL]: Keep the selectors in sync with the composer compatibility test. */
+[data-codexhost-usage-control],
+[popover][role='dialog'][id^='codexhost-composer-'][id$='-usage-popover'] {
+  display: none !important;
+}
