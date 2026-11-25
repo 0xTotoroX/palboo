@@ -109,7 +109,9 @@ pub(crate) async fn dispatch(
                 };
             }
             if request.path == "/features" {
-                return app.feature_request(request.payload.clone()).await;
+                return app
+                    .feature_request_from(request.payload.clone(), Some(client))
+                    .await;
             }
             if request.path == "/tasks/state" {
                 return Ok(app.tasks.state().await);

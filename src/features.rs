@@ -1,6 +1,6 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
 // [OUTPUT]: Lightweight ownership change tokens, owner-checked batched embedded projections, persisted layout and navigation, checked window handoff, settings edits and manual term analysis.
-// [POS]: Presentation lifecycle only; business validation remains in tasks/codex/model_control.
+// [POS]: Presentation lifecycle and optional Git pin; Git data stays bound to the host chat in chat_git.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
     config::{Paths, write_private},
@@ -24,13 +24,24 @@ mod bots;
 pub async fn pause_bot_sync() {
     bots::pause_sync().await;
 }
+#[cfg(test)]
+mod git_history_tests;
 mod layout_presets;
 #[path = "features/main_surface.rs"]
 mod main_surface;
 use main_surface::{FeatureLayout, MainSurface, SavedFeatures};
 
-pub const IDS: [&str; 8] = [
-    "outline", "board", "next", "prompts", "model", "terms", "bots", "sites",
+pub(crate) const GIT_HISTORY: &str = "git-history";
+pub const IDS: [&str; 9] = [
+    "outline",
+    "board",
+    "next",
+    "prompts",
+    "model",
+    "terms",
+    "bots",
+    "sites",
+    GIT_HISTORY,
 ];
 
 pub(crate) fn backup_preferences(value: &Value) -> Result<Value> {
@@ -81,6 +92,8 @@ struct Pending {
     source_ready: bool,
     target_ready: bool,
     grouped: bool,
+    // 首次固定在目标 ready 后才成为持久登记；取消或超时须恢复未固定。
+    first_pin: bool,
 }
 struct Entry {
     pref: Preference,
@@ -167,19 +180,25 @@ impl Features {
                 .collect(),
         }
     }
-    pub(crate) fn restore_legacy_quick_prompts(&mut self, enabled: bool) {
+    pub(crate) fn restore_configured_features(&mut self, options: &crate::settings::Options) {
         // 仅接续仍启用的常用语；显式的独立位置和关闭状态优先。
-        if enabled
+        if options.quick_prompts_enabled
             && !self.entries.contains_key("prompts")
             && let Some(pref) = self.entries.get("next").map(|next| next.pref.clone())
         {
             self.entries.insert("prompts".into(), Entry::restored(pref));
+        }
+        if !options.git_history_enabled
+            && let Some(git) = self.entries.get_mut(GIT_HISTORY)
+        {
+            git.pref.open = false;
         }
     }
     fn save(&mut self, paths: &Paths) -> Result<()> {
         let prefs: BTreeMap<_, _> = self
             .entries
             .iter()
+            .filter(|(_, e)| e.pref.open || !e.pending.as_ref().is_some_and(|p| p.first_pin))
             .map(|(id, e)| {
                 (
                     id,
@@ -196,6 +215,30 @@ impl Features {
         )?;
         self.saved_revision = self.saved_revision.wrapping_add(1);
         Ok(())
+    }
+    fn cancel_pending(&mut self, discard: impl Fn(&str, &Pending) -> bool) {
+        self.entries.retain(
+            |id, entry| match entry.pending.take_if(|p| discard(id, p)) {
+                Some(pending) => !pending.first_pin,
+                None => true,
+            },
+        );
+    }
+    fn git_read_placement(&self, owner: &str, query: bool) -> Result<&str> {
+        let entry = self.entries.get(GIT_HISTORY).context("功能已关闭")?;
+        ensure!(
+            entry.closing.is_none() && (!query || entry.pending.is_none()),
+            "功能正在交接"
+        );
+        if let Some(p) = entry
+            .pending
+            .as_ref()
+            .filter(|p| p.owner == owner && p.source_ready)
+        {
+            return Ok(&p.placement);
+        }
+        ensure!(entry.pref.open && entry.owner == owner, "功能归属已变化");
+        Ok(&entry.pref.placement)
     }
     // The existing desktop heartbeat only needs a change hint. Hash the small
     // volatile ownership fields; layouts advance saved_revision on write.
@@ -224,10 +267,9 @@ impl Features {
         hash.finish()
     }
     fn main_managed(&self) -> bool {
-        // The old model bar can coexist with an unmigrated workbench. Managed content
-        // must not revive legacy UI when closed or moved to the edge.
+        // 独立的旧模型条或只固定到贴边的 Git 都可以与未迁移的主工作台并存。
         self.entries.iter().any(|(id, e)| {
-            id != "model"
+            !matches!(id.as_str(), "model" | GIT_HISTORY)
                 || e.pref.placement != "edge"
                 || e.pending.as_ref().is_some_and(|p| p.placement != "edge")
         })
@@ -388,6 +430,9 @@ impl App {
         })
     }
     pub async fn set_feature_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        if id == GIT_HISTORY && !self.feature_managed(id).await {
+            return Ok(());
+        }
         if enabled
             && (id == "sites"
                 || id == "bots"
@@ -405,10 +450,13 @@ impl App {
     pub async fn close_feature(&self, id: &str) -> Result<()> {
         let _operation = self.feature_operation.lock().await;
         let mut f = self.features.lock().await;
+        if !f.entries.contains_key(id) {
+            return Ok(());
+        }
         f.cancel_group();
+        f.cancel_pending(|key, _| key == id);
         if let Some(e) = f.entries.get_mut(id) {
             e.closing = e.pref.open.then(Instant::now);
-            e.pending = None;
         }
         f.save(&self.paths)?;
         f.retire_desktop();
@@ -421,6 +469,13 @@ impl App {
         self.features.lock().await.entries.contains_key(id)
     }
     pub async fn feature_request(&self, input: Value) -> Result<Value> {
+        self.feature_request_from(input, None).await
+    }
+    pub(crate) async fn feature_request_from(
+        &self,
+        input: Value,
+        sender: Option<&std::sync::Arc<crate::cdp::Client>>,
+    ) -> Result<Value> {
         let op = input["op"].as_str().unwrap_or("state");
         if op == "state" {
             let mut state = self.feature_state().await;
@@ -483,6 +538,27 @@ impl App {
         let id = input["id"].as_str().context("缺少功能")?;
         ensure!(IDS.contains(&id), "未知功能");
         let owner = input["owner"].as_str().unwrap_or("");
+        if op == "unpin" {
+            ensure!(id == GIT_HISTORY, "该操作不属于此功能");
+            let _operation = self.feature_operation.lock().await;
+            let mut f = self.features.lock().await;
+            let entry = f.entries.get(id).context("功能尚未打开")?;
+            ensure!(owner == entry.owner, "功能归属已变化");
+            ensure!(
+                entry.pending.is_none() && f.main.target.is_none(),
+                "功能正在交接"
+            );
+            let previous = f.entries.remove(id).unwrap();
+            if let Err(error) = f.save(&self.paths) {
+                f.entries.insert(id.into(), previous);
+                return Err(error);
+            }
+            if f.main.active == id {
+                f.main.active.clear();
+            }
+            f.retire_desktop();
+            return Ok(f.snapshot());
+        }
         if op == "layout" {
             let _operation = self.feature_operation.lock().await;
             let mut f = self.features.lock().await;
@@ -550,6 +626,24 @@ impl App {
             result["appearance"] = self.surface_appearance("desktop").await;
             return Ok(result);
         }
+        if id == GIT_HISTORY && op == "read" {
+            let data = input.get("data");
+            let placement = self
+                .features
+                .lock()
+                .await
+                .git_read_placement(owner, data.is_some())?
+                .to_owned();
+            let mut result = crate::chat_git::feature_read(self, sender, data).await;
+            if data.is_none() {
+                result["appearance"] = self.surface_appearance(&placement).await;
+            }
+            self.features
+                .lock()
+                .await
+                .git_read_placement(owner, data.is_some())?;
+            return Ok(result);
+        }
         if op == "read" {
             let f = self.features.lock().await;
             let e = f.entries.get(id).context("功能已关闭")?;
@@ -604,14 +698,13 @@ impl App {
             if placement == "desktop" {
                 ensure!(crate::panel::popout_supported(), "当前系统不支持桌面窗口");
             }
-            if ["outline", "next", "prompts"].contains(&id) {
+            if matches!(id, "outline" | "next" | "prompts" | GIT_HISTORY) {
                 let model = self.model.read().await;
-                let enabled = if id == "outline" {
-                    model.options.answer_outline_enabled
-                } else if id == "prompts" {
-                    model.options.quick_prompts_enabled
-                } else {
-                    model.options.enabled
+                let enabled = match id {
+                    "outline" => model.options.answer_outline_enabled,
+                    "prompts" => model.options.quick_prompts_enabled,
+                    GIT_HISTORY => model.options.git_history_enabled,
+                    _ => model.options.enabled,
                 };
                 ensure!(enabled, "请先在设置页开启该功能");
             }
@@ -639,12 +732,23 @@ impl App {
             }
             let mut f = self.features.lock().await;
             ensure!(f.main.target.is_none(), "主界面正在切换，请稍后重试");
-            if placement != "edge" {
+            let first_pin = id == GIT_HISTORY && !f.entries.contains_key(id);
+            ensure!(!first_pin || op == "move", "功能尚未打开");
+            if !owner.is_empty() {
+                ensure!(
+                    f.entries.get(id).is_some_and(|e| owner == e.owner),
+                    "功能归属已变化"
+                );
+            }
+            if let Some(view) = input.get("view") {
+                ensure!(view.to_string().len() < 128 * 1024, "阅读状态过大");
+            }
+            if placement != "edge" && !first_pin {
                 f.main.active = id.into();
             }
             let e = f.entries.entry(id.into()).or_insert_with(|| Entry {
                 pref: Preference {
-                    placement: if id == "model" {
+                    placement: if id == "model" || (first_pin && placement == "edge") {
                         "edge".into()
                     } else {
                         primary.clone()
@@ -658,16 +762,19 @@ impl App {
                 closing: None,
             });
             ensure!(e.pending.is_none(), "功能正在交接");
-            if !owner.is_empty() {
-                ensure!(owner == e.owner, "功能归属已变化");
-            }
             let was_closing = e.closing.take().is_some();
             if placement != "edge" && placement != primary {
                 if let Some(view) = input.get("view") {
-                    ensure!(view.to_string().len() < 128 * 1024, "阅读状态过大");
                     e.view = view.clone();
                 }
-                f.begin_main(&self.paths, placement, Some((id, owner)))?;
+                if let Err(error) =
+                    f.begin_main(&self.paths, placement, Some((id, owner, first_pin)))
+                {
+                    if first_pin {
+                        f.entries.remove(id);
+                    }
+                    return Err(error);
+                }
                 return Ok(f.snapshot());
             }
             if e.pref.open && (op == "reveal" || placement == e.pref.placement) {
@@ -684,7 +791,6 @@ impl App {
                 return Ok(result);
             }
             if let Some(view) = input.get("view") {
-                ensure!(view.to_string().len() < 128 * 1024, "阅读状态过大");
                 e.view = view.clone();
             }
             let lease = uuid::Uuid::new_v4().to_string();
@@ -695,11 +801,12 @@ impl App {
                 source_ready: !e.pref.open || owner == e.owner,
                 target_ready: false,
                 grouped: false,
+                first_pin,
             });
             if placement == "desktop"
                 && let Err(error) = f.ensure_desktop(&self.paths)
             {
-                f.entries.get_mut(id).unwrap().pending = None;
+                f.cancel_pending(|key, _| key == id);
                 return Err(error);
             }
             let result = f.snapshot();
@@ -710,10 +817,7 @@ impl App {
                 self.features
                     .lock()
                     .await
-                    .entries
-                    .get_mut(id)
-                    .unwrap()
-                    .pending = None;
+                    .cancel_pending(|key, _| key == id);
                 return Err(error);
             }
             return Ok(result);
@@ -727,7 +831,7 @@ impl App {
             if pending.grouped {
                 f.cancel_group();
             } else {
-                e.pending = None;
+                f.cancel_pending(|key, _| key == id);
             }
             f.retire_desktop();
             return Ok(f.snapshot());
@@ -872,7 +976,7 @@ impl App {
                 }
                 _ => bail!("未知模型操作"),
             },
-            _ => {
+            "outline" | "prompts" | "next" => {
                 let enabled = {
                     let model = self.model.read().await;
                     if id == "outline" {
@@ -904,6 +1008,7 @@ impl App {
                 );
                 self.execute_panel_command(&data).await
             }
+            _ => bail!("该操作不属于此功能"),
         }
     }
     async fn bot_view(&self, action: Option<Value>) -> Result<Value> {
@@ -975,6 +1080,7 @@ impl App {
             return Ok(f.snapshot());
         }
         let previous = e.pref.clone();
+        let focus_pin = p.first_pin && p.placement != "edge";
         if p.placement == "desktop" && e.pref.placement != "desktop" {
             e.pref.return_placement = e.pref.placement.clone();
         }
@@ -987,6 +1093,9 @@ impl App {
         let e = f.entries.get_mut(id).unwrap();
         e.owner = e.pending.take().unwrap().owner;
         e.reveal += 1;
+        if focus_pin {
+            f.main.active = id.into();
+        }
         f.retire_desktop();
         let result = f.snapshot();
         drop(f);
@@ -1098,13 +1207,8 @@ impl App {
                 e.closing = None;
                 e.pref.open = false;
             }
-            if e.pending
-                .as_ref()
-                .is_some_and(|p| p.started.elapsed() > Duration::from_secs(15))
-            {
-                e.pending = None;
-            }
         }
+        f.cancel_pending(|_, p| p.started.elapsed() > Duration::from_secs(15));
         if f.main
             .child
             .as_mut()
@@ -1116,10 +1220,8 @@ impl App {
                 if e.pref.placement == "desktop" {
                     e.pref.open = false;
                 }
-                if e.pending.as_ref().is_some_and(|p| p.placement == "desktop") {
-                    e.pending = None;
-                }
             }
+            f.cancel_pending(|_, p| p.placement == "desktop");
             let _ = f.save(&self.paths);
         }
         if f.desktop_active() {
@@ -1178,11 +1280,14 @@ mod tests {
             source_ready: true,
             target_ready: false,
             grouped: false,
+            first_pin: false,
         });
         assert!(restored.main_managed());
         for (id, placement, expected) in [
             ("model", "edge", false),
             ("model", "sidebar", true),
+            (GIT_HISTORY, "edge", false),
+            (GIT_HISTORY, "sidebar", true),
             ("outline", "edge", true),
             ("next", "edge", true),
             ("board", "edge", true),
@@ -1200,7 +1305,7 @@ mod tests {
             );
         }
     }
-    async fn app() -> (tempfile::TempDir, std::sync::Arc<App>) {
+    pub(super) async fn app() -> (tempfile::TempDir, std::sync::Arc<App>) {
         let dir = tempfile::tempdir().unwrap();
         let app = App::new(
             Paths::new(Some(dir.path().into())).unwrap(),
@@ -1210,7 +1315,7 @@ mod tests {
         );
         (dir, app)
     }
-    async fn open(app: &App, id: &str) -> String {
+    pub(super) async fn open(app: &App, id: &str) -> String {
         let state = app
             .feature_request(json!({"op":"move","id":id,"placement":"sidebar"}))
             .await

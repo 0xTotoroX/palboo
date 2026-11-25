@@ -131,6 +131,7 @@ export function SettingsOverview({
   const enabled: Record<FeatureId, boolean> = {
     bots: settings.grokbotEnabled,
     sites: settings.webLibraryEnabled === true,
+    'git-history': settings.gitHistoryEnabled !== false,
     outline: settings.answerOutlineEnabled,
     next: settings.enabled,
     prompts: settings.quickPromptsEnabled,
@@ -139,8 +140,9 @@ export function SettingsOverview({
     terms: features.features.some((entry) => entry.id === 'terms' && entry.open),
   };
   const location = (id: FeatureId) =>
-    features.features.find((e) => e.id === id)?.placement || (id === 'model' ? 'edge' : primary);
-  const ids = (Object.keys(titles) as FeatureId[]).filter((id) => location(id) !== 'edge');
+    features.features.find((e) => e.id === id)?.placement ||
+    (id === 'model' ? 'edge' : id === 'git-history' ? undefined : primary);
+  const ids = (Object.keys(titles) as FeatureId[]).filter((id) => location(id) === primary);
   const layout = resolveFeatureLayout(
     features.layouts?.[primary],
     features.legacyLayouts?.[primary],

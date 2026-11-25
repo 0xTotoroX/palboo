@@ -5,7 +5,7 @@
 - `lifecycle-preview.test.mjs`：实际设置组件/编译样式与隔离 API 的保存重载、旧位置读取后仍居中、流程取消、无弹窗、中英文/窄屏/减少动态效果验收；原生几何由独立工具 --check/--motion-check 负责，核对完成停留后实际隐藏、真实模式回调晚于关闭、晚到异常保留及减少动态效果收起；startup-progress 的原生用例同时检查逐条阶段、实际开发/正式模式、失败重开与启动完成后交接顺序；隐藏提示立即交接，异步旧绑定不能覆盖新流程。不重启真实宿主或截图。
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
-- `chat-git-route.mjs`：隔离 Chromium、临时 501 次提交仓库和真实后台的 HTTP/CDP 回归，验证鉴权、拒绝客户端路径、宿主/聊天身份、读取期间切换、无映射与分页上限。构建后运行 `node tests/chat-git-route.mjs`。
+- [chat-git-route.mjs](chat-git-route.mjs) 在隔离 Chromium、临时 Git 仓库和真实后台上验证 HTTP/CDP、宿主与聊天身份、切换期间的迟到结果及分页上限。它调用 [pinned-git-workbench.mjs](pinned-git-workbench.mjs)，从设置固定 Git 后检查提交详情、跨承载阅读位置、命名分栏预设和取消固定。构建后运行 `node tests/chat-git-route.mjs`。
 
 - [workbench-git-history.mjs](workbench-git-history.mjs)：从聊天内工作台进入 Git 图、提交详情和工作树对比，验证共享标题栏、换聊、迟到回执及返回焦点。
 - [git-history-graph.test.mjs](git-history-graph.test.mjs)：验证提交关系、单列布局、提交详情与工作树对比的返回与异步回读。
@@ -284,7 +284,7 @@ settings-modes 使用实际保存响应与 data-save-state 确认队列完成，
 
 `typography.test.mjs` 合成浏览器验证三个来源、稳定取样、聊天切换空档、比例/自定义、卡片/缩放工作台/独立设置的实际字体一致及草稿保留；panel-settings 验证统一字段保存和模式值保留，Rust panel 测试验证默认、持久化、旧偏好保留及无效/过期写入拒绝。
 
-设置模式回归使用统一 typography 自定义字号，核对未保存草稿跨模式保留且旧 ui.fontSizes 不被覆盖；设置自动保存夹具提供字体读取所需的 panelPreferences。完整 verify 在用例前准备当前 target/web，避免缺少或陈旧构建影响验收。
+设置模式回归使用统一 typography 自定义字号，核对未保存草稿跨模式保留且旧 ui.fontSizes 不被覆盖；设置自动保存夹具提供字体读取所需的 panelPreferences。完整 verify 在用例前准备当前 target/web，避免缺少或陈旧构建影响验收。设置端到端验收从 CLI 读取全部可编排功能，并逐项对照实际位置控件和同名功能入口；设置页回归覆盖 Git 固定、布局预览、二级详情、取消固定，以及目录的可滚动性。
 
 原生探针读取当前收回／放大／置顶控件，缺失节点回传 null；核对旧头部表情不可见及 44px 盒模型，不依赖已移除的设置按钮或眼睛节点。
 

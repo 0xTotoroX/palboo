@@ -5,7 +5,7 @@
 import { layoutGroups } from './layout-tree.js';
 import { tr } from '../../shared/i18n.js';
 
-const readingFeatures = new Set(['outline', 'terms', 'sites']);
+const readingFeatures = new Set(['outline', 'terms', 'sites', 'git-history']);
 
 export function builtinLayoutPresets() {
   return [

@@ -75,8 +75,9 @@ let returnState = null;
 let stateFingerprint = '';
 const mounts = new Map();
 /** @type {import('../../shared/features').Request} */
-const request = async (input) => {
-  const result = await bridgeCall('/features', input);
+const request = async (input, signal) => {
+  const result = await bridgeCall('/features', input, { signal });
+  signal?.throwIfAborted();
   if (result.error) throw new Error(result.error);
   return result;
 };
@@ -95,8 +96,9 @@ function singleProjection(input, revision) {
     return result;
   });
 }
-const featureRequest = (input) => {
-  if (input.op !== 'read' || !isHostProjection(input.id)) return request(input);
+const featureRequest = (input, signal) => {
+  if (input.op !== 'read' || !isHostProjection(input.id)) return request(input, signal);
+  // Host projections share a batch. An individual panel discards its own cancelled result.
   if (collecting)
     return new Promise((resolve, reject) => collecting.push({ input, resolve, reject }));
   return singleProjection(input, projectionRevision);
@@ -135,6 +137,7 @@ export async function reopenMainFeatures() {
     terms: 'terminologyEnabled',
     bots: 'grokbotEnabled',
     sites: 'webLibraryEnabled',
+    'git-history': 'gitHistoryEnabled',
   };
   const closed = entries.filter((entry) => runtimeState.settings?.[switches[entry.id]] === true);
   if (!closed.length) return false;
@@ -265,7 +268,15 @@ function frame(container, faceClick) {
   layoutMenu = installWindowMenu(root.querySelector('.csw-workbench-controls'), {
     request,
     layout: () => composition.snapshot(),
-    gitHistory: (trigger) => openGitHistory(root, trigger),
+    gitHistory: (trigger) => {
+      if (state?.features.some((entry) => entry.id === 'git-history')) {
+        void revealFeature('git-history')
+          .then(() => root.querySelector('[data-pane-tab="git-history"]')?.focus())
+          .catch(showError);
+      } else {
+        openGitHistory(root, trigger);
+      }
+    },
     canOpenGitHistory: () => gitHistoryEnabled(),
     canUndo: () => composition.canUndo(),
     undo: () => composition.undo(),

@@ -11,7 +11,9 @@
 
 ## Features
 
-Enable **Git** in **Features → Feature switches**, then choose **Git** from the menu at the top right of the in-chat workbench. The list shows the current repository, branch, and commit graph. Select a commit to see changed files and line counts. Open the worktree picker from the repository and branch label to see ahead and behind counts or compare the commits unique to each worktree. In the legacy workbench, choose **Git** from the feature picker.
+**Git** is enabled by default under **Features → Feature switches**. Open it from the workbench menu for a quick look. To keep Git alongside other panels, pin it under **Settings → Layout & position → Feature positions**. You can then use it in tabs, splits, and layout presets. Existing layouts keep their selected panels. The legacy workbench also has a Git entry in its feature picker.
+
+The list shows the current local chat’s repository, branch, and commit graph. Select a commit to see changed files and line counts on a separate detail page. If the repository has multiple worktrees, select the repository and branch label to see how far each is ahead or behind, then open a comparison to see the commits unique to each side. Going back restores your place in the list.
 
 Keep Palboo in a sidebar, float it over the page, move it to the desktop, or tuck it into an edge/notch panel. Drag to arrange your workspace and choose matte, frosted, or liquid materials. The launcher menu marks the current location. Desktop windows can stay on top while appearing in Mission Control and moving between desktops.
 
@@ -29,7 +31,8 @@ Desktop windows use native macOS traffic-light controls and reuse the existing P
 | **Grok Bot**              | Find your Bots and start a consultation in the current chat.                                                                            |
 | **Notes & Web** | Read and edit local Markdown, preview spreadsheets and plain text files, and open saved web pages inside ChatGPT. |
 | **Chat archive** | Filter local chats by CLI, project, and date, then review matching sessions before archiving. |
-| **Git** | Open the workbench menu to view the current project's Git commits, changed files, and worktree differences. |
+| **Git** | Browse commits, inspect changed files, and compare worktrees for the current local chat. |
+| **CodexHost** | Manage the optional connection that makes other coding agents available in Codex. |
 
 In ordinary Chat mode, use the outline icon beside **Copy / Read aloud** under a completed reply. It opens a local outline for that reply; older replies remain selectable and scrolling keeps the cached outline visible. It leaves the draft unchanged and never sends a message.
 
@@ -129,7 +132,7 @@ Manage directions in **Next steps**. Built-in edits and custom directions stay l
 <details>
 <summary>Your glossary: add, import, export, and reset</summary>
 
-Enable **Features → Terminology** for annotations and definitions. Browse the current chat, favorites, or mastered terms; optionally jump from a term to its context. Enable **Allow on-demand term analysis**, then click **Analyze terms in this chat** in the panel header to send up to three recent completed exchanges to your configured model. With online lookup enabled, that analysis also checks new terms. Click again to retry a failed analysis. With analysis disabled, annotations use local glossary matching.
+Turn on **Terminology** under **Features → Feature switches** for annotations and definitions. Browse the current chat, favorites, or mastered terms; optionally jump from a term to its context. Enable **Allow on-demand term analysis**, then click **Analyze terms in this chat** in the panel header to send up to three recent completed exchanges to your configured model. With online lookup enabled, that analysis also checks new terms. Click again to retry a failed analysis. With analysis disabled, annotations use local glossary matching.
 
 Enter a term name or upload a file up to **8 MB**. On your next deliberate main-chat message, **that chat's current Agent** receives the task to research the term or parse the file. Formats, web access, and file access depend on the Agent. Failed tasks can be reviewed and retried.
 
@@ -167,6 +170,8 @@ Click a JSON, JSONL, TXT, LOG, SRT or VTT file in the same directory tree to rea
 The same configuration is available through `palboo config get web-library`, `palboo config schema web-library`, and `palboo config catalog vaults`. Save the complete `folders` array with `palboo config set web-library --json '{"folders":[{"id":"notes","name":"Notes","path":"/absolute/path/to/notes","attachments":[]}]}' --confirm`; retain existing entries when adding another folder. `palboo config open-website folder:notes` opens that folder. The legacy `vault`/`attachments` fields and `open-website obsidian` still address the first folder. Changing grants or removing saved websites requires `--confirm`. No files are installed in the vault.
 
 ## Maintenance and development
+
+When adding a feature or extending where it appears, follow the [feature integration and audit checklist](AGENTS.md#新功能接入与审计).
 
 <details>
 <summary>Update or uninstall</summary>

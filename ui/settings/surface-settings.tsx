@@ -41,6 +41,7 @@ export function SurfaceSettings({
   live,
   active = true,
   desktopSupported,
+  gitEnabled,
   appearance,
   fontBase,
   simple = false,
@@ -55,6 +56,7 @@ export function SurfaceSettings({
   live: boolean;
   active?: boolean;
   desktopSupported: boolean;
+  gitEnabled: boolean;
   appearance?: AppearanceSettings;
   fontBase?: number;
   onFeatures?: (state: FeatureState | null) => void;
@@ -146,6 +148,7 @@ export function SurfaceSettings({
           live={live}
           active={active}
           desktopSupported={desktopSupported}
+          gitEnabled={gitEnabled}
           onPlacement={setPrimary}
           onSnapshot={onFeatures}
           simple={simple}

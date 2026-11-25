@@ -1,11 +1,12 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Feature identity, business envelope, guarded transport, reading state and optional header slot.
- * [OUTPUT]: Seven feature views and guarded business adapters, including surface-fed board reads, Bot full-reply reads and the App shortcut independent of composer availability.
+ * [OUTPUT]: Shared feature views and owner-guarded business adapters, including chat-bound, cancellable Git reads.
  * [POS]: Fixed feature composition; persistence and validation remain in existing services.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useCallback, useRef } from 'react';
 import { BotsView, type BotState } from './bots/view';
+import { GitHistoryFeature, type GitProjection, type GitSession } from './git-history/feature';
 import { SitesView } from './sites/view';
 import type { SiteState } from '../shared/web-library';
 import type { BotReply } from './bots/messages';
@@ -18,7 +19,11 @@ import type { PanelSnapshot, PanelCommand, CommandResult } from '../shared/contr
 import type { FeatureId, Reading } from '../shared/features';
 import { quickPromptToken } from '../shared/quick-prompts.js';
 export type FeatureData = { snapshot?: unknown; [key: string]: unknown };
-export type FeatureCall = <T>(op: string, data?: Record<string, unknown>) => Promise<T>;
+export type FeatureCall = <T>(
+  op: string,
+  data?: Record<string, unknown>,
+  signal?: AbortSignal,
+) => Promise<T>;
 export type FeatureOperation = <T>(fn: () => Promise<T>, propagate?: boolean) => Promise<T | null>;
 export function contentToken(id: FeatureId, value: FeatureData) {
   if (!['outline', 'next'].includes(id) || !value.snapshot) return null;
@@ -35,10 +40,14 @@ export function FeatureContent({
   operation,
   update,
   headerActions,
+  refreshIdentity,
+  gitSession,
   hasNotice = false,
 }: {
   hasNotice?: boolean;
   headerActions?: HTMLElement;
+  refreshIdentity?: () => Promise<void>;
+  gitSession?: GitSession;
   id: FeatureId;
   reading: Reading;
   value: FeatureData | null;
@@ -65,6 +74,19 @@ export function FeatureContent({
     },
     [call],
   );
+  if (id === 'git-history')
+    return (
+      <GitHistoryFeature
+        state={value as GitProjection | null}
+        connected={connected}
+        locked={locked}
+        call={call}
+        refreshIdentity={refreshIdentity}
+        session={gitSession}
+        reading={reading}
+        headerActions={headerActions}
+      />
+    );
   if (id === 'bots')
     return (
       <BotsView

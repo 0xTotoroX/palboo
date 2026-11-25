@@ -1,5 +1,5 @@
 // [INPUT]: 已认证请求中的宿主/聊天身份和 Git 操作、当前 CDP 连接及宿主 thread/read 元数据。
-// [OUTPUT]: 当前聊天的 Git 提交图、提交文件统计、工作树比较或可区分的失败状态。
+// [OUTPUT]: 固定窗格的轻量聊天身份、当前聊天的 Git 提交图、提交文件统计、工作树比较或可区分的失败状态。
 // [POS]: HTTP 与桌面 binding 共用的身份边界；Git 操作交给 git_history。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -69,15 +69,16 @@ pub(crate) fn invalid_request() -> Value {
     json!({"status":"unavailable","code":"invalid_request","message":"聊天身份或 Git 读取参数无效。"})
 }
 
-async fn current(app: &App, client: &Arc<Client>) -> bool {
-    !client.is_closed()
-        && app
-            .desktop_client()
-            .await
-            .is_some_and(|active| Arc::ptr_eq(&active, client))
+async fn current_client(app: &App, expected: Option<&Arc<Client>>) -> Option<Arc<Client>> {
+    if !app.model.read().await.options.git_history_enabled {
+        return None;
+    }
+    app.desktop_client().await.filter(|client| {
+        !client.is_closed() && expected.is_none_or(|expected| Arc::ptr_eq(expected, client))
+    })
 }
 
-async fn host_read(client: &Client, thread: &str, instance: Option<&str>) -> Value {
+async fn host_read(client: &Client, thread: Option<&str>, instance: Option<&str>) -> Value {
     let expression = format!(
         "({HOST_READ})({}, {}, {})",
         json!(thread),
@@ -88,6 +89,32 @@ async fn host_read(client: &Client, thread: &str, instance: Option<&str>) -> Val
         .evaluate_with_timeout(expression, Duration::from_secs(6))
         .await
         .unwrap_or_default()
+}
+
+pub(crate) async fn feature_read(
+    app: &App,
+    sender: Option<&Arc<Client>>,
+    data: Option<&Value>,
+) -> Value {
+    if let Some(data) = data {
+        return match serde_json::from_value(data.clone()) {
+            Ok(input) => read(app, sender, input).await,
+            Err(_) => invalid_request(),
+        };
+    }
+    let Some(client) = current_client(app, sender).await else {
+        return unavailable();
+    };
+    // 工作台轮询只取目标；需要列表或详情时才解析 cwd 并访问仓库。
+    let result = host_read(&client, None, None).await;
+    if current_client(app, Some(&client)).await.is_none() {
+        return unavailable();
+    }
+    match result["status"].as_str() {
+        Some("ready") => result,
+        Some("noChat") => json!({"status":"noChat", "chatIdentity":null}),
+        _ => unavailable(),
+    }
 }
 
 pub(crate) async fn read(app: &App, sender: Option<&Arc<Client>>, input: Input) -> Value {
@@ -101,17 +128,11 @@ pub(crate) async fn read(app: &App, sender: Option<&Arc<Client>>, input: Input) 
     if thread.trim().is_empty() || input.host_id.as_deref() != Some("local") {
         return json!({"status":"noChat"});
     }
-    if !app.model.read().await.options.git_history_enabled {
-        return unavailable();
-    }
-    let Some(client) = app.desktop_client().await else {
+    let Some(client) = current_client(app, sender).await else {
         return unavailable();
     };
-    if client.is_closed() || sender.is_some_and(|sender| !Arc::ptr_eq(sender, &client)) {
-        return unavailable();
-    }
 
-    let metadata = host_read(&client, thread, None).await;
+    let metadata = host_read(&client, Some(thread), None).await;
     if metadata["status"] == "noChat" {
         return json!({"status":"noChat"});
     }
@@ -125,22 +146,18 @@ pub(crate) async fn read(app: &App, sender: Option<&Arc<Client>>, input: Input) 
         || metadata["hostId"] != "local"
         || instance.is_empty()
         || !cwd.is_absolute()
-        || !current(app, &client).await
+        || current_client(app, Some(&client)).await.is_none()
     {
         return unavailable();
     }
     let mut snapshot = match query {
-        Query::List(limit) => {
-            tokio::task::spawn_blocking(move || crate::git_history::snapshot(&cwd, limit))
-                .await
-                .unwrap_or_else(|_| unavailable())
-        }
+        Query::List(limit) => crate::git_history::snapshot(&cwd, limit).await,
         Query::Files(commit) => crate::git_history::files(&cwd, commit).await,
         Query::Compare { base, other } => crate::git_history::compare(&cwd, base, other).await,
     };
     // Git 读取期间，用户可能切换聊天或宿主可能重新连接。
-    let binding = host_read(&client, thread, Some(instance)).await;
-    if !current(app, &client).await || !app.model.read().await.options.git_history_enabled {
+    let binding = host_read(&client, Some(thread), Some(instance)).await;
+    if current_client(app, Some(&client)).await.is_none() {
         return unavailable();
     }
     match binding["status"].as_str() {

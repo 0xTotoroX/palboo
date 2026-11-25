@@ -1,6 +1,6 @@
 import { tr } from './i18n.js';
 /* [INPUT]: Authenticated feature transport and shared business DTOs.
- * [OUTPUT]: Persisted edge navigation, eight-feature icon mapping and placement, main ownership, default fonts, recursive split geometry with optional visible membership/row collapse flags and revisioned named layout presets and transient view, preset and quick-prompt draft/disclosure contracts.
+ * [OUTPUT]: Persisted edge navigation, workspace icon mapping and placement, main ownership, default fonts, recursive split geometry with optional visible membership/row collapse flags and revisioned named layout presets and transient view, preset and quick-prompt draft/disclosure contracts.
  * [POS]: Presentation boundary. [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import type { BoardView } from '../features/board/app';
 export const titles = {
@@ -26,6 +26,7 @@ export const titles = {
   get sites() {
     return tr('阅读与网页');
   },
+  'git-history': 'Git',
 };
 export const toolTitles = {
   get promptEnhancement() {
@@ -34,7 +35,6 @@ export const toolTitles = {
   get chatArchive() {
     return tr('聊天归档');
   },
-  gitHistory: 'Git',
   codexHost: 'CodexHost',
 };
 export type FeatureId = keyof typeof titles;
@@ -47,6 +47,7 @@ export const featureIcons: Record<FeatureId, string> = {
   terms: 'feature-terms',
   bots: 'feature-bots',
   sites: 'feature-sites',
+  'git-history': 'feature-git',
 };
 export type FontSizes = Partial<Record<FeatureId, number>>;
 export const defaultFontSizes: Record<FeatureId, number> = {
@@ -58,6 +59,7 @@ export const defaultFontSizes: Record<FeatureId, number> = {
   terms: 14,
   bots: 14,
   sites: 14,
+  'git-history': 14,
 };
 export function featureFontSize(id: FeatureId, sizes?: FontSizes, legacySize?: number) {
   const size =
@@ -75,6 +77,18 @@ export type ModelPresetDraft = {
   creating: boolean;
 };
 export type Reading = {
+  git?: {
+    threadId: string;
+    limit: number;
+    tree: string;
+    list: { top: number; left: number; id?: string; offset?: number };
+    commit?: string;
+    comparison?: string;
+    directoryOpen: boolean;
+    directoryTop: number;
+    detailTop: number;
+    focused: boolean;
+  };
   token?: string;
   top?: number;
   left?: number;
@@ -164,4 +178,7 @@ export type FeatureState = {
     themes: Record<string, import('../surfaces/theme/appearance').SurfaceTheme>;
   };
 };
-export type Request = <T = FeatureState>(input: Record<string, unknown>) => Promise<T>;
+export type Request = <T = FeatureState>(
+  input: Record<string, unknown>,
+  signal?: AbortSignal,
+) => Promise<T>;

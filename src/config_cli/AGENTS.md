@@ -21,6 +21,8 @@ appearance.startup 的 mode（restore/closed/open）与 location（inside/outsid
 
 layout 暴露 main-preset-save/apply/update/rename/delete；读取返回 layoutPresets/layoutPresetsRevision，操作携带 expectedRevision，保存/应用同时核对 expectedLayout 与 placement。visible 描述完整布局中的显示组合；预设 id 来自读取结果，move.id 才是功能目录。覆盖和删除需 --confirm，dry-run 不写入，与界面共享同一后台。
 
+`config schema layout` 的 move.id 复用 features::IDS，包含 `git-history`。`config set layout` 的 `unpin` 仅用于 Git，按 get layout 中当前条目的 owner 校验，省略时 CLI 自动补入。取消固定保留布局及命名预设。
+
 layout.scope=all/sidebar/overlay/desktop 是共享预设的推荐标签；save 未传时新建默认 all、覆盖保留旧值，update 支持 name/scope 局部保存。应用允许跨标签，只写当前形式布局；schema 同时暴露枚举、操作字段和示例，config-cli 集成验证旧命令、标记更新、非法标记和覆盖保留。
 
 任务配置同步支持 `{"op":"view","viewMode":"merged|expanded"}`、`deleteColumn`（需 `--confirm`）、`collapse`（`target: "column" | "task"`）以及 `create`/`update` 局部 `fields.parentId`，复用任务修订与预期任务快照保护。

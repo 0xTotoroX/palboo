@@ -285,6 +285,8 @@ function App() {
                 </PreviewFrame>
                 <p className="settings-help">
                   {tr('工作台菜单 → {{name}}', { name: pageTitles['git-history'] })}
+                  {' · '}
+                  <a href="#settings-surfaces/placement-git-history">{tr('设置 Git 的位置')}</a>
                 </p>
               </section>
             )}
@@ -424,6 +426,7 @@ function App() {
                   live={live}
                   active={surfacesVisible}
                   desktopSupported={editor.saved?.popoutSupported === true}
+                  gitEnabled={editor.saved?.gitHistoryEnabled !== false}
                   appearance={view?.panelPreferences}
                   fontBase={view?.panelFontBase}
                   page={page === 'appearance' ? 'appearance' : 'surfaces'}

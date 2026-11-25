@@ -1,0 +1,290 @@
+/* [INPUT]: The isolated chat-git-route host, authenticated settings service and real commit IDs.
+ * [OUTPUT]: Saved Git placement, owner-scoped reads, navigation, named splits and temporary access.
+ * [POS]: Browser acceptance called by chat-git-route.mjs. See tests/AGENTS.md. */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { expect } from 'playwright/test';
+
+export async function pinnedGitWorkbench({
+  page,
+  cdp,
+  runtime,
+  data,
+  commit,
+  head,
+  previous,
+  appendCommit,
+}) {
+  const id = 'git-history';
+  const identity = { hostId: 'local', threadId: 'alpha' };
+  const workbench = page.locator('[data-palboo-dock] .csw-workbench');
+  const gitTab = workbench.getByRole('tab', { name: 'Git', exact: true });
+  const prompts = workbench.locator('[data-pane-tab="prompts"]');
+  const pinned = workbench.locator('[data-feature="git-history"]');
+  const temporary = workbench.locator('.csw-git-history-panel');
+  const row = pinned.locator(`[data-commit="${commit}"]`);
+  const split = workbench.getByRole('separator', { name: '调整分栏比例', exact: true });
+  const saved = () => JSON.parse(readFileSync(join(data, 'features.json'), 'utf8'));
+  const focused = (locator) =>
+    locator.evaluate((node) => node === node.getRootNode().activeElement);
+  const tabGroups = () =>
+    workbench
+      .getByRole('tablist')
+      .evaluateAll((lists) =>
+        lists.map((list) => Array.from(list.children, (tab) => tab.dataset.paneTab)),
+      );
+  async function choose(role, name) {
+    await workbench.getByRole('button', { name: '工作台菜单', exact: true }).click();
+    await workbench.getByRole(role, { name, exact: true }).click();
+    await workbench.getByRole('menu').waitFor({ state: 'hidden' });
+  }
+
+  await prompts.waitFor();
+  const requests = [];
+  // Subscribe alongside the service to the real Chrome binding. Only the service answers calls.
+  await cdp.send('Runtime.enable');
+  cdp.on('Runtime.bindingCalled', ({ name, payload }) => {
+    if (name !== '__companionHostRequest') return;
+    const call = JSON.parse(payload);
+    if (call.path === '/git/history' || (call.path === '/features' && call.payload.id === id))
+      requests.push(call);
+  });
+  await cdp.send('Runtime.addBinding', { name: '__companionHostRequest' });
+
+  const settings = await page.context().newPage();
+  await settings.goto(`http://127.0.0.1:${runtime.port}/#token=${runtime.token}`);
+  const navigate = async (section) => {
+    await settings.bringToFront();
+    await settings.locator(`.settings-nav a[href="#settings-${section}"]`).click();
+  };
+  async function toggle(enabled) {
+    await settings.bringToFront();
+    const [response] = await Promise.all([
+      settings.waitForResponse(
+        (r) =>
+          r.url().endsWith('/api/settings') &&
+          r.request().method() === 'POST' &&
+          r.request().postDataJSON()?.gitHistoryEnabled === enabled,
+      ),
+      settings.getByRole('switch', { name: '启用Git', exact: true, checked: !enabled }).click(),
+    ]);
+    assert.ok(response.ok(), 'service accepted the Git switch');
+    await page.bringToFront();
+  }
+  await navigate('surfaces');
+  const placement = settings.locator('#feature-placements:visible #placement-git-history:enabled');
+  await placement.waitFor();
+  assert.equal(await placement.inputValue(), 'menu');
+  assert.equal(await gitTab.count(), 0);
+  await placement.selectOption('sidebar');
+  await page.bringToFront();
+  await gitTab.click();
+  const rows = pinned.locator('button[data-commit]');
+  await rows.nth(49).waitFor({ state: 'attached' });
+  assert.equal(await rows.count(), 50);
+  await pinned.getByRole('button', { name: '加载更多' }).click();
+  await rows.nth(99).waitFor({ state: 'attached' });
+  assert.equal(await rows.count(), 100);
+
+  await row.scrollIntoViewIfNeeded();
+  const log = pinned.locator('.log');
+  const readTop = () => log.evaluate((node) => node.scrollTop);
+  const originalTop = await readTop();
+  assert.ok(originalTop > 0, 'detail starts with a scrolled commit list');
+  await row.getByText('Workspace change 425', { exact: true }).click();
+  const detail = pinned.getByRole('region', { name: '提交详情' });
+  await detail.getByText('workbench.txt', { exact: true }).waitFor();
+  const detailTop = await detail.evaluate((node) => {
+    node.scrollTop = 180;
+    return node.scrollTop;
+  });
+  assert.equal(detailTop, 180, 'the detail has its own scrollable file list');
+  for (const [surface, label] of [
+    ['overlay', '页面浮层'],
+    ['sidebar', '侧栏'],
+  ]) {
+    const start = requests.length;
+    await navigate('surfaces');
+    await settings
+      .getByRole('group', { name: '主界面形式' })
+      .getByRole('button', { name: label, exact: true })
+      .click();
+    await page.bringToFront();
+    const moved = page.locator(
+      `[data-palboo-features-root][data-placement="${surface}"]:not([inert]) [data-feature="git-history"]`,
+    );
+    await moved.waitFor({ state: 'attached' });
+    await page.getByRole('tab', { name: 'Git', exact: true }).click();
+    const restored = moved.getByRole('region', { name: '提交详情' });
+    await restored.getByText(commit, { exact: true }).waitFor();
+    await restored.getByText('notes/file-47.txt', { exact: true }).waitFor();
+    const handoff = requests.slice(start).map(({ payload }) => payload);
+    const source = handoff.find((call) => call.op === 'handoff');
+    assert.equal(
+      source?.view?.git?.detailTop,
+      detailTop,
+      `${surface} receives the source reading position`,
+    );
+    await expect(restored).toHaveJSProperty('scrollTop', detailTop);
+    const owner = handoff.find((call) => call.op === 'ready')?.owner;
+    const queries = handoff.filter(
+      (call) => call.op === 'read' && call.owner === owner && call.data,
+    );
+    assert.deepEqual(
+      queries[0]?.data,
+      { ...identity, limit: 100 },
+      `${surface} restores the second page on its first read`,
+    );
+    assert.ok(
+      queries.some(({ data }) => data.op === 'files' && data.commit === commit),
+      `${surface} re-read the selected commit`,
+    );
+  }
+  await workbench.getByRole('button', { name: '返回提交列表', exact: true }).click();
+  assert.ok(await focused(row), 'back focuses the original commit');
+  assert.ok(Math.abs((await readTop()) - originalTop) <= 1, 'back restores the list offset');
+  await pinned.getByRole('button', { name: /工作树目录/ }).click();
+  const compare = pinned.getByRole('button', { name: /比较工作树.*previous/ });
+  await compare.click();
+  const comparison = pinned.getByRole('region', { name: '工作树对比' });
+  await comparison.getByText('Workspace change 500', { exact: true }).waitFor();
+  await comparison.press('Escape');
+  assert.ok(await focused(compare), 'Escape focuses the original worktree comparison');
+  await compare.press('Escape');
+
+  await choose('menuitemradio', '顶部标签');
+  await prompts.click();
+  assert.equal(await gitTab.getAttribute('aria-selected'), 'false');
+  await choose('menuitem', 'Git');
+  await row.waitFor();
+  assert.equal(await gitTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await temporary.count(), 0);
+  const calls = requests.map((call) => call.payload);
+  const owners = new Set();
+  for (const call of calls) {
+    if (call.op === 'ready') owners.add(call.owner);
+    if (call.data) assert.ok(owners.has(call.owner), 'business reads follow the owner handshake');
+  }
+  assert.equal(owners.size, 3, 'pin and both moves acquired distinct owners');
+  assert.ok(
+    calls.some((call) => call.op === 'reveal'),
+    'menu revealed the existing pane',
+  );
+  assert.ok(requests.every((call) => call.path === '/features' && call.payload.op !== 'action'));
+  const reads = calls.filter((call) => call.op === 'read');
+  assert.ok(reads.every((call) => owners.has(call.owner)));
+  for (const expected of [
+    undefined,
+    { ...identity, limit: 50 },
+    { ...identity, limit: 100 },
+    { ...identity, op: 'files', commit },
+    { ...identity, op: 'compare', base: head, other: previous },
+  ]) {
+    assert.ok(
+      reads.some((call) => isDeepStrictEqual(call.data, expected)),
+      `missing owner read ${JSON.stringify(expected)}`,
+    );
+  }
+  console.log(
+    'PASS fixed Git tab, owner-routed paging, real file and worktree details, back/Escape and menu reveal',
+  );
+
+  const preset = 'Git 与提示词';
+  await choose('menuitemradio', '双栏');
+  await split.waitFor();
+  const groups = await tabGroups();
+  assert.equal(groups.length, 2);
+  assert.ok(groups[0].includes(id) && groups[1].includes('prompts'));
+  await choose('menuitem', '保存布局…');
+  const name = workbench.getByRole('textbox', { name: '预设名称' });
+  await name.fill(preset);
+  await workbench.getByRole('button', { name: '保存', exact: true }).click();
+  await name.waitFor({ state: 'hidden' });
+  await choose('menuitemradio', '顶部标签');
+  await split.waitFor({ state: 'detached' });
+  await choose('menuitemradio', preset);
+  await split.waitFor();
+  const initialHead = pinned.locator(`li:first-child [data-commit="${head}"]`);
+  assert.ok(
+    await initialHead.isVisible(),
+    'the active Git pane shows the commit list before reload',
+  );
+  await page.reload();
+  await split.waitFor();
+  assert.deepEqual(await tabGroups(), groups);
+  assert.ok(
+    saved().main.layoutPresets.some(
+      (item) => item.name === preset && item.layout.visible.includes(id),
+    ),
+  );
+  await expect(gitTab).toHaveAttribute('aria-selected', 'true');
+  await expect(initialHead, 'immediate reload preserves the current list page').toBeVisible({
+    timeout: 30_000,
+  });
+  const newHead = appendCommit();
+  const latest = pinned.locator(`li:first-child [data-commit="${newHead}"]`);
+  await latest.waitFor({ timeout: 35_000 });
+  console.log('PASS new HEAD appears in the visible pinned pane without a click or a chat change');
+  await latest.click();
+  await detail.getByText('workbench.txt', { exact: true }).waitFor();
+  const beforeSwitch = requests.length;
+  await page.evaluate(() => {
+    window.fixture.scope.value.conversationId = 'beta';
+    window.fixture.metadata.id = 'beta';
+  });
+  await latest.waitFor();
+  assert.ok(await detail.isHidden(), 'another chat using the same repo starts on its own list');
+  await expect
+    .poll(
+      () =>
+        requests
+          .slice(beforeSwitch)
+          .find(({ payload }) => payload.op === 'read' && payload.data?.threadId === 'beta')
+          ?.payload.data,
+    )
+    .toEqual({ hostId: 'local', threadId: 'beta', limit: 50 });
+
+  await navigate('features');
+  await toggle(false);
+  const tabNode = workbench.locator('[data-pane-tab="git-history"]');
+  await tabNode.waitFor({ state: 'detached' });
+  assert.equal(saved().features[id].open, false, 'disabling retains the pin');
+  await toggle(true);
+  await gitTab.waitFor();
+  assert.deepEqual(await tabGroups(), groups);
+  await navigate('surfaces');
+  await placement.selectOption('menu');
+  await page.bringToFront();
+  await tabNode.waitFor({ state: 'detached' });
+  await choose('menuitemradio', '仅提示词');
+  await navigate('features');
+  await toggle(false);
+  await toggle(true);
+  const unpinned = saved();
+  assert.equal(unpinned.features[id], undefined);
+  const before = requests.length;
+  await choose('menuitem', 'Git');
+  await temporary.locator(`[data-commit="${newHead}"]`).waitFor();
+  assert.ok(
+    requests
+      .slice(before)
+      .some(
+        (call) =>
+          call.path === '/git/history' &&
+          isDeepStrictEqual(call.payload, { hostId: 'local', threadId: 'beta', limit: 50 }),
+      ),
+  );
+  await temporary.getByRole('button', { name: '返回工作台' }).click();
+  await temporary.waitFor({ state: 'detached' });
+  assert.equal(await gitTab.count(), 0);
+  assert.deepEqual(
+    saved(),
+    unpinned,
+    'temporary Git leaves feature placement and saved layouts intact',
+  );
+  console.log(
+    'PASS named split saved, reapplied and reloaded; toggles, old preset and temporary Git preserve the saved placement',
+  );
+}

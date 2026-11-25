@@ -1,20 +1,23 @@
 // [INPUT]: 聊天工作目录、提交数量上限及本机 Git 的工作树和本地分支。
-// [OUTPUT]: 分页提交图与工作树状态，及有界的提交文件统计和工作树比较。
+// [OUTPUT]: 共用单次 Git 查询时限的分页提交图、工作树状态、提交文件统计和工作树比较。
 // [POS]: 只读 Git 数据采集，不依赖聊天查询或 HTTP。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, hash_map::Entry},
     ffi::OsStr,
-    io::Write,
     os::unix::ffi::OsStrExt,
     path::Path,
-    process::{Command, Stdio},
 };
+use tokio::time::Instant;
 
+mod command;
 mod queries;
+use command::{GIT_TIMEOUT, capture, git, repository_root};
 pub(crate) use queries::{compare, files};
+
+const MAX_LIST_OUTPUT: usize = 4 * 1024 * 1024;
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,50 +48,30 @@ struct Branch {
     head: String,
 }
 
-pub(crate) fn snapshot(cwd: &Path, limit: usize) -> Value {
+pub(crate) async fn snapshot(cwd: &Path, limit: usize) -> Value {
     let mut data = Snapshot::default();
-    data.status = collect(cwd, limit, &mut data).unwrap_or("unavailable");
+    data.status = collect(cwd, limit, &mut data, Instant::now() + GIT_TIMEOUT)
+        .await
+        .unwrap_or("unavailable");
     json!(data)
 }
 
-fn git(cwd: &Path) -> Command {
-    let mut cmd = Command::new("/usr/bin/git");
-    cmd.current_dir(cwd)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("LC_ALL", "C")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_ALLOW_PROTOCOL", "")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .args(["--no-pager", "--no-optional-locks", "--no-replace-objects"]);
-    cmd
-}
-
-fn output(cwd: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let output = git(cwd).args(args).output().ok()?;
-    output.status.success().then_some(output.stdout)
-}
-
-fn collect(cwd: &Path, limit: usize, data: &mut Snapshot) -> Option<&'static str> {
-    let discovery = git(cwd)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-        .ok()?;
-    if !discovery.status.success() {
-        return discovery
-            .stderr
-            .starts_with(b"fatal: not a git repository (")
-            .then_some("notRepository");
-    }
-    // Git 在原始路径后追加一个换行；路径本身也可能以空格或换行结尾。
-    let root = Path::new(OsStr::from_bytes(discovery.stdout.strip_suffix(b"\n")?));
+async fn collect(
+    cwd: &Path,
+    limit: usize,
+    data: &mut Snapshot,
+    deadline: Instant,
+) -> Option<&'static str> {
+    let root = match repository_root(cwd, deadline).await {
+        Ok(root) => root,
+        Err(status) => return Some(status),
+    };
     data.root = root.to_string_lossy().into_owned();
-    data.worktrees = worktrees(root)?;
+    data.worktrees = worktrees(&root, deadline).await?;
     let current = data.worktrees.iter().find(|tree| tree.current)?;
     data.branch = current.branch.clone();
     data.head = current.head.clone();
-    data.branches = branches(root)?;
+    data.branches = branches(&root, deadline).await?;
 
     // 从同一批已读出的对象 ID 遍历，保留游离 HEAD 和未检出的本地分支。
     let tips: BTreeSet<_> = data
@@ -100,34 +83,57 @@ fn collect(cwd: &Path, limit: usize, data: &mut Snapshot) -> Option<&'static str
     if tips.is_empty() {
         return Some("empty");
     }
-    let mut commits = commits(root, tips, limit)?;
+    let mut commits = commits(&root, tips, limit, deadline).await?;
     data.has_more = commits.len() > limit;
     commits.truncate(limit);
     data.commits = commits;
     if let Some(head) = data.head.as_deref() {
-        set_worktree_counts(root, head, &mut data.worktrees);
+        set_worktree_counts(&root, head, &mut data.worktrees, deadline).await;
     }
     Some("ready")
 }
 
-fn set_worktree_counts(root: &Path, current: &str, trees: &mut [Worktree]) {
+async fn set_worktree_counts(
+    root: &Path,
+    current: &str,
+    trees: &mut [Worktree],
+    deadline: Instant,
+) {
     let mut counts = HashMap::from([(current, Some((0, 0)))]);
     for tree in trees {
         let Some(other) = tree.head.as_deref() else {
             continue;
         };
-        let comparison = counts.entry(other).or_insert_with(|| {
-            let range = format!("{current}...{other}");
-            let raw = output(root, &["rev-list", "--left-right", "--count", &range, "--"])?;
-            // 左侧仅当前聊天可达，右侧仅该工作树可达。
-            let (behind, ahead) = std::str::from_utf8(&raw)
-                .ok()?
-                .trim_end()
-                .split_once('\t')?;
-            Some((ahead.parse().ok()?, behind.parse().ok()?))
-        });
+        let comparison = match counts.entry(other) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                *entry.insert(worktree_counts(root, current, other, deadline).await)
+            }
+        };
         (tree.ahead, tree.behind) = comparison.unzip();
     }
+}
+
+async fn worktree_counts(
+    root: &Path,
+    current: &str,
+    other: &str,
+    deadline: Instant,
+) -> Option<(u64, u64)> {
+    let range = format!("{current}...{other}");
+    let output = capture(
+        root,
+        &["rev-list", "--left-right", "--count", &range, "--"],
+        64,
+        deadline,
+    )
+    .await?;
+    // 左侧仅当前聊天可达，右侧仅该工作树可达。
+    let (behind, ahead) = std::str::from_utf8(output.complete()?)
+        .ok()?
+        .trim_end()
+        .split_once('\t')?;
+    Some((ahead.parse().ok()?, behind.parse().ok()?))
 }
 
 pub(crate) fn object_id(bytes: &[u8]) -> Option<&str> {
@@ -138,9 +144,15 @@ pub(crate) fn object_id(bytes: &[u8]) -> Option<&str> {
     }
 }
 
-fn worktrees(root: &Path) -> Option<Vec<Worktree>> {
-    let listing = output(root, &["worktree", "list", "--porcelain", "-z"])?;
-    parse_worktrees(root, &listing, true)
+async fn worktrees(root: &Path, deadline: Instant) -> Option<Vec<Worktree>> {
+    let listing = capture(
+        root,
+        &["worktree", "list", "--porcelain", "-z"],
+        MAX_LIST_OUTPUT,
+        deadline,
+    )
+    .await?;
+    parse_worktrees(root, listing.complete()?, true)
 }
 
 fn parse_worktrees(root: &Path, listing: &[u8], include_prunable: bool) -> Option<Vec<Worktree>> {
@@ -180,8 +192,8 @@ fn parse_worktrees(root: &Path, listing: &[u8], include_prunable: bool) -> Optio
     Some(trees)
 }
 
-fn branches(root: &Path) -> Option<Vec<Branch>> {
-    let listing = output(
+async fn branches(root: &Path, deadline: Instant) -> Option<Vec<Branch>> {
+    let listing = capture(
         root,
         &[
             "for-each-ref",
@@ -189,8 +201,12 @@ fn branches(root: &Path) -> Option<Vec<Branch>> {
             "--format=%(objectname)%00%(refname:lstrip=2)",
             "refs/heads/",
         ],
-    )?;
+        MAX_LIST_OUTPUT,
+        deadline,
+    )
+    .await?;
     listing
+        .complete()?
         .split(|&b| b == b'\n')
         .filter(|line| !line.is_empty())
         .map(|line| {
@@ -203,7 +219,12 @@ fn branches(root: &Path) -> Option<Vec<Branch>> {
         .collect()
 }
 
-fn commits(root: &Path, tips: BTreeSet<&str>, limit: usize) -> Option<Vec<Value>> {
+async fn commits(
+    root: &Path,
+    tips: BTreeSet<&str>,
+    limit: usize,
+    deadline: Instant,
+) -> Option<Vec<Value>> {
     let mut cmd = git(root);
     cmd.args([
         "rev-list",
@@ -216,22 +237,15 @@ fn commits(root: &Path, tips: BTreeSet<&str>, limit: usize) -> Option<Vec<Value>
     if let Some(count) = limit.checked_add(1).and_then(|n| i32::try_from(n).ok()) {
         cmd.arg(format!("--max-count={count}"));
     }
-    let mut child = cmd
-        .args(["--stdin", "--"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    cmd.args(["--stdin", "--"]);
     // stdin 只传完整哈希，避免在有大量本地分支时超过系统参数长度上限。
-    let mut input = child.stdin.take()?;
-    let sent = tips.into_iter().try_for_each(|id| writeln!(input, "{id}"));
-    drop(input);
-    let result = child.wait_with_output().ok()?;
-    if sent.is_err() || !result.status.success() {
-        return None;
+    let mut input = Vec::new();
+    for id in tips {
+        input.extend_from_slice(id.as_bytes());
+        input.push(b'\n');
     }
-    String::from_utf8_lossy(&result.stdout)
+    let result = command::run(cmd, Some(&input), MAX_LIST_OUTPUT, deadline).await?;
+    String::from_utf8_lossy(result.complete()?)
         .lines()
         .map(|line| {
             let mut fields = line.split('\0');
@@ -295,17 +309,51 @@ mod tests {
         run(path, &["rev-parse", "HEAD"])
     }
 
-    #[test]
-    fn distinguishes_non_repository_unavailable_and_unborn() {
+    #[tokio::test]
+    async fn stalled_commit_traversal_times_out_and_the_list_can_be_retried() {
+        let dir = tempdir().unwrap();
+        let repo = dir.path();
+        init(repo);
+        let head = commit(repo, "slow list");
+        let config = repo.join(".git/config");
+        let original = repo.join(".git/original-config");
+        fs::rename(&config, &original).unwrap();
+        assert!(
+            std::process::Command::new("/usr/bin/mkfifo")
+                .arg(&config)
+                .status()
+                .unwrap()
+                .success()
+        );
+        // rev-list 会阻塞在读取此测试仓库的配置；整次查询有同一个截止时间。
+        let deadline = Instant::now() + std::time::Duration::from_millis(300);
+        let stalled = commits(repo, BTreeSet::from([head.as_str()]), 1, deadline);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(3), stalled)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(Instant::now() >= deadline);
+        fs::remove_file(config).unwrap();
+        fs::rename(original, repo.join(".git/config")).unwrap();
+        assert_eq!(snapshot(repo, 1).await["commits"][0]["id"], head);
+    }
+
+    #[tokio::test]
+    async fn distinguishes_non_repository_unavailable_and_unborn() {
         let tmp = tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
-        assert_eq!(snapshot(&root, 4)["status"], "notRepository");
-        assert_eq!(snapshot(&root.join("missing"), 4)["status"], "unavailable");
+        assert_eq!(snapshot(&root, 4).await["status"], "notRepository");
+        assert_eq!(
+            snapshot(&root.join("missing"), 4).await["status"],
+            "unavailable"
+        );
         let repo = root.join("仓 库\n");
         init(&repo);
         let nested = repo.join("nested");
         fs::create_dir(&nested).unwrap();
-        let result = snapshot(&nested, 0);
+        let result = snapshot(&nested, 0).await;
         assert_eq!(
             result,
             json!({
@@ -319,7 +367,7 @@ mod tests {
         run(&repo, &["checkout", "--orphan", "unborn"]);
         let main = root.join("checkout-main");
         run(&repo, &["worktree", "add", main.to_str().unwrap(), "main"]);
-        let result = snapshot(&nested, 8);
+        let result = snapshot(&nested, 8).await;
         assert_eq!(result["status"], "ready");
         assert_eq!(result["branch"], "unborn");
         assert!(result["head"].is_null());
@@ -329,7 +377,7 @@ mod tests {
             assert_eq!(tree.get("ahead"), Some(&Value::Null));
             assert_eq!(tree.get("behind"), Some(&Value::Null));
         }
-        let result = snapshot(&main, 1);
+        let result = snapshot(&main, 1).await;
         let unborn = result["worktrees"]
             .as_array()
             .unwrap()
@@ -340,8 +388,8 @@ mod tests {
         assert_eq!(unborn.get("behind"), Some(&Value::Null));
     }
 
-    #[test]
-    fn includes_all_local_heads_and_detached_worktrees_once() {
+    #[tokio::test]
+    async fn includes_all_local_heads_and_detached_worktrees_once() {
         let tmp = tempdir().unwrap();
         let dir = tmp.path().canonicalize().unwrap();
         let main = dir.join("main");
@@ -385,7 +433,7 @@ mod tests {
         run(&main, &["tag", "other", &excluded]);
         let nested = detached.join("nested");
         fs::create_dir(&nested).unwrap();
-        let result = snapshot(&nested, 10);
+        let result = snapshot(&nested, 10).await;
         assert_eq!(result["status"], "ready");
         assert_eq!(result["root"], json!(detached));
         assert_eq!(result["head"], island);
@@ -416,11 +464,11 @@ mod tests {
             ids,
             BTreeSet::from([island.as_str(), base.as_str(), topic.as_str()])
         );
-        assert_eq!(snapshot(&twin, 1)["branch"], "topic/twin");
+        assert_eq!(snapshot(&twin, 1).await["branch"], "topic/twin");
     }
 
-    #[test]
-    fn worktree_counts_are_relative_to_the_chat_even_outside_the_commit_page() {
+    #[tokio::test]
+    async fn worktree_counts_are_relative_to_the_chat_even_outside_the_commit_page() {
         let tmp = tempdir().unwrap();
         let dir = tmp.path();
         let main = dir.join("main");
@@ -448,7 +496,7 @@ mod tests {
         }
         commit(&dir.join("forward"), "ahead of chat");
         commit(&dir.join("fork"), "only on fork");
-        let result = snapshot(&chat, 1);
+        let result = snapshot(&chat, 1).await;
         assert_eq!(result["status"], "ready");
         assert_eq!(result["head"], chat_head);
         assert_eq!(result["hasMore"], true);
@@ -469,8 +517,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn merge_preserves_parent_order_metadata_and_limit_boundaries() {
+    #[tokio::test]
+    async fn merge_preserves_parent_order_metadata_and_limit_boundaries() {
         let tmp = tempdir().unwrap();
         let repo = tmp.path();
         init(repo);
@@ -482,7 +530,7 @@ mod tests {
         let subject = "合并 | side\t<&>";
         run(repo, &["merge", "--no-ff", "-qm", subject, "side"]);
         let head = run(repo, &["rev-parse", "HEAD"]);
-        let full = snapshot(repo, usize::MAX);
+        let full = snapshot(repo, usize::MAX).await;
         assert_eq!(full["status"], "ready");
         let all = full["commits"].as_array().unwrap();
         assert_eq!(all.len(), 4);
@@ -499,7 +547,7 @@ mod tests {
             }
         }
         for limit in 0..=5 {
-            let result = snapshot(repo, limit);
+            let result = snapshot(repo, limit).await;
             assert_eq!(result["status"], "ready");
             assert_eq!(result["hasMore"], limit < all.len());
             assert_eq!(
@@ -509,8 +557,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn read_preserves_dirty_checkout_and_registered_worktrees() {
+    #[tokio::test]
+    async fn read_preserves_dirty_checkout_and_registered_worktrees() {
         let tmp = tempdir().unwrap();
         let dir = tmp.path().canonicalize().unwrap();
         let repo = dir.join("repo");
@@ -545,7 +593,7 @@ mod tests {
             })
         };
         let before = read_files();
-        let result = snapshot(&stale, 1);
+        let result = snapshot(&stale, 1).await;
         assert_eq!(result["status"], "ready");
         assert_eq!(result["root"], json!(repo));
         let current: Vec<_> = result["worktrees"]
@@ -559,8 +607,8 @@ mod tests {
         assert_eq!(read_files(), before);
     }
 
-    #[test]
-    fn missing_local_object_stays_unavailable_and_is_never_fetched() {
+    #[tokio::test]
+    async fn missing_local_object_stays_unavailable_and_is_never_fetched() {
         let tmp = tempdir().unwrap();
         let repo = tmp.path().join("checkout");
         let origin = tmp.path().join("origin");
@@ -582,14 +630,17 @@ mod tests {
         run(&repo, &["config", "protocol.file.allow", "always"]);
         let object = repo.join(".git/objects").join(&id[..2]).join(&id[2..]);
         fs::remove_file(&object).unwrap();
-        let mut trees = worktrees(&other.canonicalize().unwrap()).unwrap();
-        set_worktree_counts(&other, &other_head, &mut trees);
+        let deadline = Instant::now() + GIT_TIMEOUT;
+        let mut trees = worktrees(&other.canonicalize().unwrap(), deadline)
+            .await
+            .unwrap();
+        set_worktree_counts(&other, &other_head, &mut trees, deadline).await;
         let missing = trees
             .iter()
             .find(|tree| tree.branch.as_deref() == Some("main"))
             .unwrap();
         assert_eq!((missing.ahead, missing.behind), (None, None));
-        let result = snapshot(&repo, 4);
+        let result = snapshot(&repo, 4).await;
         assert_eq!(result["status"], "unavailable");
         assert!(result["commits"].as_array().unwrap().is_empty());
         assert!(!object.exists());

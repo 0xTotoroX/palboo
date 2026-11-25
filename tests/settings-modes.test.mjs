@@ -296,6 +296,18 @@ test(
               .end('{"message":"合成功能位置保存失败"}');
             return;
           }
+          if (body?.id === 'git-history' && body.op === 'move') {
+            features.features = features.features.filter((entry) => entry.id !== body.id);
+            features.features.push({
+              id: body.id,
+              open: true,
+              placement: body.placement,
+              owner: 'git-owner',
+              pending: null,
+            });
+          }
+          if (body?.op === 'unpin' && body.owner === 'git-owner')
+            features.features = features.features.filter((entry) => entry.id !== body.id);
           if (body?.op === 'main-placement') {
             features.mainPlacement = body.placement;
             for (const entry of features.features)
@@ -874,6 +886,20 @@ test(
       assert.equal(await page.getByRole('switch', { name: '启用Git' }).count(), 0);
       await page.getByRole('button', { name: '合并作品页', exact: true }).click();
       await page.getByRole('heading', { name: '合并作品页', exact: true }).waitFor();
+      await page.getByRole('link', { name: '设置 Git 的位置' }).click();
+      const gitPlacement = page.getByRole('combobox', { name: 'Git默认位置' });
+      await gitPlacement.waitFor();
+      assert.equal(await gitPlacement.inputValue(), 'menu');
+      await gitPlacement.selectOption('sidebar');
+      const placementPreview = page.locator('.layout-demo');
+      const gitTab = placementPreview.locator('[data-pane-tab="git-history"]');
+      await gitTab.waitFor();
+      await gitTab.click();
+      await placementPreview.getByRole('button', { name: '合并作品页', exact: true }).click();
+      await placementPreview.getByRole('heading', { name: '合并作品页', exact: true }).waitFor();
+      await gitPlacement.selectOption('menu');
+      await gitTab.waitFor({ state: 'detached' });
+      assert.equal(await gitPlacement.inputValue(), 'menu');
       await category('features');
       const archiveEntry = featureLinks.filter({ hasText: '聊天归档' });
       const archiveSwitch = page.getByRole('switch', { name: '启用聊天归档', exact: true });
@@ -1664,7 +1690,7 @@ test(
         await page
           .locator('#feature-placements > .settings-feature-grid > .settings-feature-cell')
           .count(),
-        8,
+        9,
       );
       const neighborOffset = await page
         .locator('#placement-board')
@@ -2526,6 +2552,9 @@ test(
         'short menu scrolls vertically instead of wrapping groups offscreen',
       );
       await page.setViewportSize({ width: 641, height: 850 });
+      const sidebar = page.getByRole('navigation', { name: '设置分类' });
+      assert.equal(await sidebar.evaluate((nav) => getComputedStyle(nav).scrollbarWidth), 'none');
+      assert.equal(await sidebar.evaluate((nav) => getComputedStyle(nav).overflowY), 'auto');
       await page.waitForFunction(
         () =>
           document.querySelector('.settings-nav-trigger').getAttribute('aria-expanded') === 'false',

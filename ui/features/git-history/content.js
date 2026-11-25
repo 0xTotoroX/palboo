@@ -34,6 +34,8 @@ const english = {
   '游离 HEAD': 'Detached HEAD',
   加载更多: 'Load more',
   提交列表: 'Commit list',
+  返回提交列表: 'Back to commit list',
+  返回工作树目录: 'Back to worktrees',
   无标题提交: 'Untitled commit',
   作者: 'Author',
   提交时间: 'Commit time',

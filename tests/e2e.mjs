@@ -69,6 +69,11 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   };
   page.on('request', recordWrite);
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  const schema = spawnSync(binary, ['--data-dir', dataDir, 'config', 'schema', 'layout'], {
+    encoding: 'utf8',
+  });
+  assert.equal(schema.status, 0, schema.stderr);
+  const layoutIds = JSON.parse(schema.stdout).choices['move.id'].sort();
   for (const width of [1280, 780, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await selectSettingsCategory(page, 'features');
@@ -91,6 +96,48 @@ async function checkSettingsNavigation(page, context, base, runtime) {
           exact: true,
         })
         .waitFor();
+      if (id === 'surfaces' && width === 1280) {
+        const rows = await page.locator('#feature-placements select').evaluateAll((selects) =>
+          selects.map((select) => ({
+            id: select.id.replace('placement-', ''),
+            title: select.labels[0].textContent.trim(),
+          })),
+        );
+        const switches = await page
+          .locator('.settings-feature-list .settings-feature-link')
+          .evaluateAll((links) =>
+            links.map((link) => ({ page: link.hash, title: link.textContent.trim() })),
+          );
+        const featurePages = await page
+          .locator('nav.settings-nav section[aria-label="功能"] a')
+          .evaluateAll((links) =>
+            links.map((link) => link.hash).filter((hash) => hash !== '#settings-features'),
+          );
+        assert.deepEqual(
+          switches.map((item) => item.page).sort(),
+          featurePages.sort(),
+          'every feature in the settings directory has a switch and a detail page',
+        );
+        // These run in the composer, the archive settings page, or the connector, respectively.
+        const toolPages = new Set([
+          '#settings-prompt-enhancement',
+          '#settings-chat-archive',
+          '#settings-codex-host',
+        ]);
+        assert.deepEqual(
+          rows.map((row) => row.id).sort(),
+          layoutIds,
+          'placement controls match the backend registry',
+        );
+        assert.deepEqual(
+          rows.map((row) => row.title).sort(),
+          switches
+            .filter((item) => !toolPages.has(item.page))
+            .map((item) => item.title)
+            .sort(),
+          'every feature outside the three contextual tools must appear in workbench placement settings',
+        );
+      }
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
         false,

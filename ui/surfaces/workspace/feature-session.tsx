@@ -1,14 +1,15 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
-/* [INPUT]: Owner lease, business projection, request function, optional surface refresh clock and header slot.
- * [OUTPUT]: Business content with shared typography, guarded actions, accessible busy state, errors and draft/reading handoff; the surface owns shared motion and status.
+/* [INPUT]: Owner lease, business projection, cancellable request function, optional surface refresh clock and header slot.
+ * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, errors and draft/reading handoff.
  * [POS]: Shared by native windows and host Shadow DOM surfaces; no host parsing.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -17,6 +18,7 @@ import { typographyStyle, layoutZoom } from '../../shared/typography';
 import { readWorkbenchScroll, writeWorkbenchScroll } from './reading.js';
 import { errorMessage } from '../../shared/text.js';
 import { FeatureContent, contentToken, type FeatureData } from '../../features/content';
+import type { GitProjection, GitSession } from '../../features/git-history/feature';
 import type { PanelSnapshot } from '../../shared/contracts';
 import { surfaceStyle, type Appearance } from '../theme/appearance';
 import { featureFontSize, type Entry, type Request, type Reading } from '../../shared/features';
@@ -69,18 +71,63 @@ export function FeatureView({
   const [appearance, setAppearance] = useState<Appearance>({});
   const active = entry.owner === owner && entry.open && !entry.pending;
   const locked = !active || !!entry.closing || busy;
+  const git = entry.id === 'git-history';
+  const gitSession = useRef<GitSession>({}).current;
+  const gitHandoff = git && entry.pending?.owner === owner;
+  const pauseGit = git && (!!entry.closing || (!active && !gitHandoff));
+  const readAgain = useRef<() => Promise<void>>(undefined);
+  const refreshIdentity = useCallback(async () => {
+    await readAgain.current?.();
+  }, []);
   const call = useCallback(
-    <T,>(op: string, data: Record<string, unknown> = {}) =>
-      request<T>({ op, id: entry.id, owner, ...data }),
+    <T,>(op: string, data: Record<string, unknown> = {}, signal?: AbortSignal) =>
+      request<T>({ op, id: entry.id, owner, ...data }, signal),
     [request, entry.id, owner],
   );
   const capture = useCallback(() => {
+    gitSession.capture?.();
     if (body.current?.clientHeight && restored.current) {
       reading.current.top = readWorkbenchScroll(body.current);
       reading.current.left = body.current.scrollLeft;
     }
     return reading.current;
-  }, []);
+  }, [gitSession]);
+  // Each lease has its own writer. Snapshot mutable Reading at navigation time, and let
+  // reload wait for the most recent page even when an earlier save is still in flight.
+  const saveGitReading = useMemo(() => {
+    let saved = '',
+      latest = '';
+    let pendingSize: number[] | undefined, writing: Promise<void> | undefined;
+    return (size?: number[]) => {
+      latest = JSON.stringify(capture());
+      if (size) pendingSize = size;
+      if (!writing && (latest !== saved || pendingSize)) {
+        writing = Promise.resolve().then(async () => {
+          try {
+            while (latest !== saved || pendingSize) {
+              const next = latest,
+                size = pendingSize;
+              pendingSize = undefined;
+              try {
+                await call('save', { view: JSON.parse(next), ...(size && { size }) });
+                saved = next;
+              } catch (error) {
+                if (next === latest && !pendingSize) throw error;
+              }
+            }
+          } finally {
+            writing = undefined;
+          }
+        });
+      }
+      return writing ?? Promise.resolve();
+    };
+  }, [call, capture]);
+  const saveView = useCallback(
+    (size?: number[]) =>
+      git ? saveGitReading(size) : call('save', { view: capture(), ...(size && { size }) }),
+    [git, saveGitReading, call, capture],
+  );
   useEffect(() => {
     if (entry.closing && active) {
       void call('disable-ready', { view: capture() })
@@ -91,17 +138,17 @@ export function FeatureView({
   useLayoutEffect(
     () => () => {
       // Capture before React removes the DOM; the owner guard rejects stale handoffs.
-      void call('save', { view: capture() }).catch(() => {});
+      void saveView().catch(() => {});
     },
-    [call, capture],
+    [saveView],
   );
   useEffect(() => {
     registerReload?.(async () => {
       if (gate.current || entry.pending) return false;
-      if (active) await call('save', { view: capture() });
+      if (active) await saveView();
       return true;
     });
-  }, [registerReload, active, entry.pending, call, capture]);
+  }, [registerReload, active, entry.pending, saveView]);
   useEffect(() => {
     if (wasMoving.current && !entry.pending && entry.owner === owner) {
       onHandoffError?.(wasMoving.current);
@@ -134,8 +181,11 @@ export function FeatureView({
     }
   }, [entry.pending, entry.owner, owner, call, capture, onState]);
   useEffect(() => {
+    if (pauseGit) return;
+    const host = (body.current?.getRootNode() as ShadowRoot | undefined)?.host;
+    let pendingRead: AbortController | null = null;
+    let intersects = !git;
     let stopped = false,
-      refreshing = false,
       ready = false,
       fingerprint = '';
     const visibleBody = () => {
@@ -143,16 +193,42 @@ export function FeatureView({
       return (
         !document.hidden &&
         !!node?.getClientRects().length &&
+        (!git || (intersects && !host?.closest('[inert],[hidden]'))) &&
         getComputedStyle(node).visibility !== 'hidden'
       );
     };
+    let wasVisible = visibleBody();
     const refresh = async (initial = false) => {
-      if (stopped || refreshing || gate.current || (!initial && ready && !visibleBody())) return;
-      refreshing = true;
+      if (stopped) return;
+      wasVisible = visibleBody();
+      if (!wasVisible) {
+        if (git && !gitHandoff) {
+          pendingRead?.abort();
+          pendingRead = null;
+          gitSession.observe?.(null);
+          return;
+        }
+        if (!initial && ready) return;
+      }
+      if (pendingRead || gate.current) return;
+      const controller = new AbortController();
+      pendingRead = controller;
       const version = operationVersion.current;
       try {
-        const value = await call<FeatureData & { appearance?: Appearance }>('read');
-        if (stopped || gate.current || version !== operationVersion.current) return;
+        const value = await call<FeatureData & { appearance?: Appearance }>(
+          'read',
+          {},
+          controller.signal,
+        );
+        if (controller.signal.aborted || gate.current || version !== operationVersion.current)
+          return;
+        if (git && !gitHandoff) {
+          if (!visibleBody()) {
+            gitSession.observe?.(null);
+            return;
+          }
+          gitSession.observe?.(value as GitProjection);
+        }
         if (modelErrorTarget.current && modelErrorTarget.current !== modelNoticeTarget(value)) {
           modelErrorTarget.current = null;
           setError('');
@@ -183,36 +259,67 @@ export function FeatureView({
           reading.current.token = token;
           if (body.current) writeWorkbenchScroll(body.current, 0);
         }
-        if (connected) update(value);
+        if (connected && !gitHandoff) update(value);
         await onReady?.();
         ready = true;
       } catch {
-        if (!stopped && !gate.current && version === operationVersion.current) setConnected(false);
+        if (!controller.signal.aborted && !gate.current && version === operationVersion.current)
+          setConnected(false);
       } finally {
-        refreshing = false;
+        if (pendingRead === controller) pendingRead = null;
       }
     };
     let initialIntersection = visibleBody();
+    readAgain.current = () => refresh(true);
     void refresh(true);
     const visible = () => void refresh();
+    const visibilityChanged = () => {
+      if (visibleBody() !== wasVisible) visible();
+    };
     const observer = new IntersectionObserver((entries) => {
-      if (!initialIntersection && entries.some((item) => item.isIntersecting)) visible();
+      intersects = entries.some((item) => item.isIntersecting);
+      if (git) visibilityChanged();
+      else if (!initialIntersection && intersects) visible();
       initialIntersection = false;
     });
     if (body.current) observer.observe(body.current);
+    // A collapsed workbench or edge window can keep its viewport and mark an ancestor inert.
+    const visibilityChanges =
+      git && host
+        ? new MutationObserver((records) => {
+            if (
+              records.some(
+                ({ target, attributeName, oldValue }) =>
+                  (target as Element).getAttribute(attributeName!) !== oldValue,
+              )
+            )
+              visibilityChanged();
+          })
+        : null;
+    if (visibilityChanges) {
+      for (let node = host; node; node = node.parentElement ?? undefined)
+        visibilityChanges.observe(node, {
+          attributes: true,
+          attributeOldValue: true,
+          attributeFilter: ['hidden', 'inert', 'data-open', 'data-hidden'],
+        });
+    }
     document.addEventListener('visibilitychange', visible);
-    if (entry.id === 'board') window.addEventListener('focus', visible);
+    if (git || entry.id === 'board') window.addEventListener('focus', visible);
     const unsubscribe = subscribeRefresh?.(visible);
     const timer = subscribeRefresh ? undefined : setInterval(visible, 1500);
     return () => {
       stopped = true;
+      readAgain.current = undefined;
+      pendingRead?.abort();
       unsubscribe?.();
       clearInterval(timer);
       observer.disconnect();
+      visibilityChanges?.disconnect();
       document.removeEventListener('visibilitychange', visible);
-      if (entry.id === 'board') window.removeEventListener('focus', visible);
+      if (git || entry.id === 'board') window.removeEventListener('focus', visible);
     };
-  }, [call, entry.id, update, subscribeRefresh]);
+  }, [call, entry.id, update, subscribeRefresh, git, gitHandoff, pauseGit, gitSession]);
   useEffect(() => {
     const node = body.current;
     if (!node) return;
@@ -280,8 +387,7 @@ export function FeatureView({
   useEffect(() => {
     const closing = () => void close();
     const resize = (event: Event) => {
-      if (active && !gate.current)
-        void call('save', { size: (event as CustomEvent).detail, view: capture() }).catch(() => {});
+      if (active && !gate.current) void saveView((event as CustomEvent).detail).catch(() => {});
     };
     window.addEventListener('feature-close', closing);
     window.addEventListener('feature-size', resize);
@@ -289,9 +395,20 @@ export function FeatureView({
       window.removeEventListener('feature-close', closing);
       window.removeEventListener('feature-size', resize);
     };
-  }, [active, call, capture]);
+  }, [active, call, capture, saveView]);
   // Save transient drafts/read position in memory; never persist task text in preferences.
   useEffect(() => {
+    if (git) {
+      const save = () => {
+        if (active && !gate.current) void saveGitReading().catch(() => {});
+      };
+      gitSession.saveReading = save;
+      const timer = setInterval(save, 2000);
+      return () => {
+        delete gitSession.saveReading;
+        clearInterval(timer);
+      };
+    }
     let saved = '',
       saving = false;
     const timer = setInterval(() => {
@@ -310,7 +427,7 @@ export function FeatureView({
         });
     }, 2000);
     return () => clearInterval(timer);
-  }, [active, call, capture]);
+  }, [active, call, capture, git, gitSession, saveGitReading]);
   const projection = value?.snapshot as PanelSnapshot | undefined;
   const style = surfaceStyle({
     ...appearance,
@@ -347,7 +464,7 @@ export function FeatureView({
       }
     >
       {error && <p role="alert">{error}</p>}
-      {!connected && value && entry.id !== 'board' && (entry.id !== 'model' || !error) && (
+      {!connected && value && !git && entry.id !== 'board' && (entry.id !== 'model' || !error) && (
         <p role="status">{tr('连接已断开，保留上次内容。')}</p>
       )}
       <div
@@ -358,6 +475,8 @@ export function FeatureView({
       >
         <FeatureContent
           headerActions={headerActions}
+          refreshIdentity={refreshIdentity}
+          gitSession={gitSession}
           hasNotice={!!error || !connected}
           id={entry.id}
           reading={reading.current}

@@ -628,6 +628,12 @@ impl App {
                     .filter(|v| *v != config.stepwise.grokbot_enabled),
             ),
             (
+                crate::features::GIT_HISTORY,
+                patch
+                    .git_history_enabled
+                    .filter(|v| *v != config.stepwise.git_history_enabled),
+            ),
+            (
                 "outline",
                 patch
                     .answer_outline_enabled

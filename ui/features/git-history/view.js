@@ -1,8 +1,10 @@
-/* [INPUT]: 承载元素或 ShadowRoot、当前 Git 快照、语言、导航和按需读取回调。
- * [OUTPUT]: mountGitHistory；实例支持刷新、逐级返回、更新快照和卸载。
- * [POS]: 工作台可复用的纯 DOM 入口；交互、滚动与焦点只属于本次挂载。
+/* [INPUT]: 承载元素或 ShadowRoot、当前 Git 快照、临时阅读位置、语言和可撤销的读取。
+ * [OUTPUT]: mountGitHistory 实例，支持捕获内层阅读位置、刷新、逐级返回、更新与卸载。
+ * [POS]: 工作台与菜单共用的纯 DOM 视图，管理 Git 内层滚动和键盘焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md */
 import { layoutGitHistory } from './graph.js';
+import { hashText } from '../../shared/text.js';
+import { readWorkbenchScroll, writeWorkbenchScroll } from '../../shared/scroll.js';
 import { gitHistoryStyles } from './styles.js';
 import {
   action,
@@ -30,6 +32,9 @@ const emptyText = {
 /**
  * 支持 (container, options) 先挂载加载态，或 (container, snapshot, options) 直接显示。
  * update(snapshot, options?) 接收累计快照，可同时更新语言和回调。
+ * @param {HTMLElement | ShadowRoot} container
+ * @param {object | null} [snapshot] Git 快照，或仅传入 options 先挂载加载态。
+ * @param {object} [options]
  */
 export function mountGitHistory(container, snapshot = null, options = {}) {
   if (snapshot && !('status' in snapshot)) {
@@ -61,15 +66,35 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   container.append(host);
 
   let locale, t, info, refs, selected, savedAnchor, moreButton, refreshButton, request;
-  let compared, pageRead, pageData, pageName;
+  let compared, pageRead, pageData, pageName, savedDirectoryTop;
+  let pendingReading = options.reading;
+  let listLeft = 0;
   let commits = new Map();
   let buttons = new Map();
   let alive = true;
 
-  function readAnchor(selectedId) {
-    const top = listPane.scrollTop;
-    const left = listPane.scrollLeft;
-    const viewportTop = listPane.getBoundingClientRect().top;
+  // The workbench can reparent the pane before handoff. Chromium then reports zero even
+  // with the same viewport height, without delivering a user scroll event.
+  const positions = new WeakMap();
+  function writeTop(viewport, top) {
+    positions.set(viewport, top);
+    writeWorkbenchScroll(viewport, top);
+  }
+  function savedTop(viewport) {
+    return positions.get(viewport) ?? readWorkbenchScroll(viewport);
+  }
+  for (const viewport of [listPane, detail, directory]) {
+    viewport.addEventListener('scroll', () => {
+      if (viewport.clientHeight) {
+        writeTop(viewport, readWorkbenchScroll(viewport));
+        if (viewport === listPane) listLeft = viewport.scrollLeft;
+      }
+    });
+  }
+
+  function readAnchor(selectedId, top = readWorkbenchScroll(listPane), left = listPane.scrollLeft) {
+    if (!listPane.clientHeight) return { top, left: listLeft };
+    const viewportTop = listPane.getBoundingClientRect().top + top - listPane.scrollTop;
     const selectedRow = buttons.get(selectedId);
     if (selectedRow) {
       return {
@@ -90,13 +115,35 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
 
   function restoreAnchor(anchor) {
     if (!anchor) return;
-    listPane.scrollLeft = anchor.left;
-    listPane.scrollTop = anchor.top;
+    listLeft = anchor.left;
+    listPane.scrollLeft = listLeft;
+    writeTop(listPane, anchor.top);
     const button = buttons.get(anchor.id);
-    if (button) {
-      listPane.scrollTop +=
-        button.getBoundingClientRect().top - listPane.getBoundingClientRect().top - anchor.offset;
+    if (button && listPane.clientHeight && Number.isFinite(anchor.offset)) {
+      writeTop(
+        listPane,
+        listPane.scrollTop +
+          button.getBoundingClientRect().top -
+          listPane.getBoundingClientRect().top -
+          anchor.offset,
+      );
     }
+  }
+
+  function captureReading() {
+    if (snapshot?.status !== 'ready' || !info.path) return null;
+    return {
+      tree: hashText(info.path),
+      list:
+        (selected || compared ? savedAnchor : null) ||
+        readAnchor(shadow.activeElement?.dataset.commit, savedTop(listPane), listLeft),
+      commit: selected || undefined,
+      comparison: compared ? hashText(compared) : undefined,
+      directoryOpen: !directory.hidden,
+      directoryTop: compared ? savedDirectoryTop : savedTop(directory),
+      detailTop: selected || compared ? savedTop(detail) : 0,
+      focused: !!shadow.activeElement,
+    };
   }
 
   function toggleDirectory(open) {
@@ -128,6 +175,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   function clearPageRead() {
     pageRead?.controller.abort();
     pageRead = null;
+    syncActions();
   }
 
   function setPage(name) {
@@ -135,6 +183,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     header.hidden = embedded && name !== 'list';
     if (name !== pageName) {
       pageName = name;
+      notice.hidden = true;
       options.onPageChange?.(name);
     }
   }
@@ -149,7 +198,9 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     const content = selected
       ? fileChanges(doc, result, t)
       : comparisonContent(doc, info, comparedTree(), result, t);
+    const top = savedTop(detail);
     pageData.replaceChildren(content);
+    writeTop(detail, top);
   }
 
   async function readPage(force = false) {
@@ -166,8 +217,9 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       return;
     }
     clearPageRead();
-    const job = { key, controller: new AbortController(), value: null };
+    const job = { key, controller: new AbortController(), value: null, pending: true };
     pageRead = job;
+    syncActions();
     renderPageData();
     try {
       job.value = selected
@@ -177,6 +229,8 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       job.value = { status: 'unavailable' };
     }
     if (alive && pageRead === job) {
+      job.pending = false;
+      syncActions();
       job.value ||= { status: 'unavailable' };
       renderPageData();
     }
@@ -212,7 +266,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     setPage(selected ? 'detail' : 'compare');
     void readPage();
     if (focus) {
-      detail.scrollTop = 0;
+      writeTop(detail, 0);
       (embedded ? detail : detail.firstElementChild).focus({ preventScroll: true });
     }
   }
@@ -228,7 +282,10 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     detail.replaceChildren();
     listPane.hidden = false;
     setPage('list');
-    if (previousTree) toggleDirectory(true);
+    if (previousTree) {
+      toggleDirectory(true);
+      writeTop(directory, savedDirectoryTop);
+    }
     restoreAnchor(savedAnchor);
     const parent = previousTree
       ? Array.from(directory.querySelectorAll('[data-compare]')).find(
@@ -242,37 +299,57 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     if (!directory.hidden) {
       toggleDirectory(false);
       header.querySelector('[data-action="trees"]')?.focus();
-      return true;
+    } else if (selected || compared) {
+      backToList();
+    } else {
+      return false;
     }
-    if (!selected && !compared) return false;
-    backToList();
+    options.onReadingChange?.();
     return true;
   }
 
   function syncActions() {
-    refreshButton?.setAttribute(
-      'aria-disabled',
-      String(!!request || (snapshot?.status ?? 'loading') === 'loading'),
-    );
+    const busy = !!(request || pageRead?.pending || (snapshot?.status ?? 'loading') === 'loading');
+    if (alive) options.onBusyChange?.(busy);
+    refreshButton?.setAttribute('aria-disabled', String(busy));
     moreButton?.setAttribute('aria-disabled', String(!!request));
   }
 
-  async function invoke(name) {
+  async function invoke(name, refreshDetails = true) {
     const callback = name === 'refresh' ? options.onRefresh : options.onLoadMore;
-    if (!callback || request) return;
-    const ticket = {};
+    if (!callback || request || (name === 'refresh' && refreshDetails && pageRead?.pending)) return;
+    const ticket = new AbortController();
     request = ticket;
     notice.hidden = true;
     syncActions();
+    const showFailure = () => {
+      notice.textContent = t(name === 'refresh' ? '刷新失败，请重试' : '加载失败，请重试');
+      notice.hidden = false;
+    };
     try {
       const pageAtStart = pageRead;
-      await callback();
+      const next = await callback(ticket.signal);
       if (!alive || request !== ticket) return;
-      if (name === 'refresh' && pageAtStart && pageRead === pageAtStart) await readPage(true);
+      if (next?.status) {
+        if (next.status === 'unavailable' && snapshot?.status === 'ready') {
+          showFailure();
+        } else {
+          update(next, {}, ticket);
+          if (name === 'more' && next.status === 'ready') options.onReadingChange?.();
+        }
+      }
+      if (
+        name === 'refresh' &&
+        pageData &&
+        pageRead === pageAtStart &&
+        (refreshDetails || !pageRead)
+      )
+        await readPage(refreshDetails);
     } catch {
       if (alive && request === ticket) {
-        notice.textContent = t(name === 'refresh' ? '刷新失败，请重试' : '加载失败，请重试');
-        notice.hidden = false;
+        if ((snapshot?.status ?? 'loading') === 'loading')
+          update({ status: 'unavailable' }, {}, ticket);
+        else showFailure();
       }
     } finally {
       if (alive && request === ticket) {
@@ -280,6 +357,13 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
         syncActions();
       }
     }
+  }
+
+  function cancelReads() {
+    request?.abort();
+    request = null;
+    if (pageRead?.pending) clearPageRead();
+    syncActions();
   }
 
   panel.addEventListener('click', (event) => {
@@ -293,6 +377,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       showPage(true);
     } else if (button.dataset.compare) {
       if (!selected && !compared) savedAnchor = readAnchor();
+      savedDirectoryTop = directory.scrollTop;
       compared = button.dataset.compare;
       selected = null;
       toggleDirectory(false);
@@ -305,7 +390,9 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       backToList();
     } else if (button.dataset.action) {
       void invoke(button.dataset.action);
+      return;
     }
+    options.onReadingChange?.();
   });
 
   panel.addEventListener('keydown', (event) => {
@@ -330,13 +417,19 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     }
   });
 
-  function update(next, changes = {}) {
+  function update(next, changes = {}, sourceRequest = null) {
     if (!alive) return;
     const nextInfo = contextInfo(next);
+    const reading =
+      next?.status === 'ready' && pendingReading?.tree === hashText(nextInfo.path)
+        ? pendingReading
+        : null;
+    if (['ready', 'empty', 'notRepository', 'noChat'].includes(next?.status)) pendingReading = null;
     const sameTree = info && info.root === nextInfo.root && info.path === nextInfo.path;
-    const anchor = sameTree && (selected || compared ? savedAnchor : readAnchor());
+    const anchor =
+      reading?.list || (sameTree && (selected || compared ? savedAnchor : readAnchor()));
     const active = shadow.activeElement?.dataset;
-    const detailScroll = detail.scrollTop;
+    const detailScroll = reading?.detailTop ?? savedTop(detail);
     const previousIds = active?.action === 'more' ? buttons : null;
     snapshot = next;
     options = { ...options, ...changes };
@@ -349,12 +442,26 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       compared = null;
       clearPageRead();
       savedAnchor = null;
-      request = null;
+      if (request !== sourceRequest) {
+        request?.abort();
+        request = null;
+      }
+    }
+    if (reading) {
+      selected = reading.commit;
+      const peers = reading.comparison
+        ? next.worktrees?.filter((tree) => hashText(tree.path) === reading.comparison)
+        : null;
+      compared = peers?.length === 1 ? peers[0].path : null;
+      savedAnchor = anchor;
+      savedDirectoryTop = reading.directoryTop;
     }
     notice.hidden = true;
     const hasDirectory = next?.worktrees?.length > 1;
-    const expanded = !!(hasDirectory && sameTree && !directory.hidden);
-    const directoryScroll = directory.scrollTop;
+    const expanded = !!(
+      hasDirectory && (reading ? reading.directoryOpen : sameTree && !directory.hidden)
+    );
+    const directoryScroll = reading?.directoryTop ?? savedTop(directory);
     header.replaceChildren(contextRow(doc, info, t, hasDirectory ? expanded : null));
     refreshButton = null;
     if (options.onRefresh && !options.onPageChange) {
@@ -367,7 +474,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     refs = refsByCommit(next || {});
     commits = new Map(data.map((commit) => [commit.id, commit]));
     toggleDirectory(expanded);
-    if (expanded) directory.scrollTop = directoryScroll;
+    if (expanded) writeTop(directory, directoryScroll);
     const { rows, laneCount } = layoutGitHistory(data, info.head);
     list.style.setProperty('--max-gutter', gutter(laneCount) + 'px');
     list.setAttribute('aria-label', t('提交列表'));
@@ -415,7 +522,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       (compared && info.head && comparedTree()?.head && comparedTree().head !== info.head)
     ) {
       showPage(false);
-      detail.scrollTop = detailScroll;
+      writeTop(detail, detailScroll);
     } else {
       selected = null;
       compared = null;
@@ -426,6 +533,15 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       detail.replaceChildren();
       listPane.hidden = !data.length;
       restoreAnchor(anchor || { top: 0, left: 0 });
+    }
+    if (reading?.focused && doc.activeElement === doc.body) {
+      const focus =
+        selected || compared
+          ? detail
+          : expanded
+            ? header.querySelector('[data-action="trees"]')
+            : buttons.get(anchor?.id);
+      focus?.focus({ preventScroll: true });
     }
     if (active && sameTree) {
       let focus = buttons.get(active.commit);
@@ -462,10 +578,16 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   update(snapshot);
   return {
     update,
+    captureReading,
+    setLocale(nextLocale) {
+      if (locale !== nextLocale) update(snapshot, { locale: nextLocale });
+    },
     back,
-    refresh: () => invoke('refresh'),
+    refresh: (refreshDetails = true) => invoke('refresh', refreshDetails),
+    cancelReads,
     destroy() {
       alive = false;
+      request?.abort();
       clearPageRead();
       host.remove();
       shadow.replaceChildren();

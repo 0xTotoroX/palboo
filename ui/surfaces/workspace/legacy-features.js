@@ -1,4 +1,4 @@
-import { titles, toolTitles } from '../../shared/features';
+import { titles } from '../../shared/features';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Feature metadata, task transport, existing shell placement commands.
  * [OUTPUT]: Pilot feature selector and container-independent board mount.
@@ -95,8 +95,8 @@ export function updateFeatureControls(root) {
   const picker = root.querySelector('[data-feature-picker]');
   const historyOption = picker.querySelector('[value="git-history"]');
   if (!IS_POPOUT && gitHistoryEnabled()) {
-    if (historyOption) historyOption.textContent = toolTitles.gitHistory;
-    else picker.append(new Option(toolTitles.gitHistory, 'git-history'));
+    if (historyOption) historyOption.textContent = titles['git-history'];
+    else picker.append(new Option(titles['git-history'], 'git-history'));
   } else historyOption?.remove();
   picker.value = shellState.feature;
   const placement = root.querySelector('[data-placement-picker]');

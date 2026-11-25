@@ -1,11 +1,12 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-only
  * [INPUT]: Palboo 自绘功能图形与 currentColor 主题色。
- * [OUTPUT]: 八个 feature-* SVG；24px 画布、1.8px 圆角描边，按18px显示；阅读与网页使用链接。
+ * [OUTPUT]: 工作台 feature-* SVG；24px 画布、1.8px 圆角描边，按18px显示；阅读与网页使用链接。
  * [POS]: 自有功能图标资源；与 index.js 中的第三方控件图标分开维护。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 export const featureGlyphs = {
+  'feature-git': `<svg aria-hidden="true" data-icon="feature-git" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 7v10m0-2.5c6 0 11-2 11-6.5"/><circle cx="6.5" cy="4.75" r="2.25"/><circle cx="6.5" cy="19.25" r="2.25"/><circle cx="17.5" cy="5.75" r="2.25"/></g></svg>`,
   'feature-sites': `<svg aria-hidden="true" data-icon="feature-sites" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6M8.5 9.5l-3 3a4.24 4.24 0 0 0 6 6l3-3M9.5 8.5l3-3a4.24 4.24 0 0 1 6 6l-3 3"/></g></svg>`,
   'feature-outline': `<svg aria-hidden="true" data-icon="feature-outline" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M5 10v7a1 1 0 0 0 1 1h3M10 11h10M12 18h8"/></g></svg>`,
   'feature-prompts': `<svg aria-hidden="true" data-icon="feature-prompts" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1em" height="1em" fill="none"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5h-7l-5.5 3v-3A2.5 2.5 0 0 1 3.5 15V7A2.5 2.5 0 0 1 6 4.5Z"/><path d="M8 9h8M8 13h5"/></g></svg>`,

@@ -368,6 +368,17 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
             }
         }
         Scope::Layout => {
+            if patch["op"] == "unpin" {
+                ensure!(
+                    patch["id"] == crate::features::GIT_HISTORY,
+                    "该操作不属于此功能"
+                );
+                let entry = before["features"]
+                    .as_array()
+                    .and_then(|entries| entries.iter().find(|entry| entry["id"] == patch["id"]))
+                    .context("功能尚未打开")?;
+                guard(&mut patch, "owner", entry["owner"].clone())?;
+            }
             if patch["op"]
                 .as_str()
                 .is_some_and(|op| op.starts_with("main-preset-"))
@@ -613,6 +624,25 @@ pub async fn run(paths: &Paths, command: Command) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn git_history_layout_schema_and_unpin_use_the_current_owner() {
+        let spec = schema(Scope::Layout);
+        let git = crate::features::GIT_HISTORY;
+        assert!(
+            spec["choices"]["move.id"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(git))
+        );
+        assert_eq!(spec["choices"]["unpin.id"], json!([git]));
+        let state = json!({"features":[{"id":git,"owner":"current"}]});
+        let unpin = json!({"op":"unpin","id":git});
+        let mut prepared = prepare(Scope::Layout, unpin.clone(), &state).unwrap();
+        assert_eq!(prepared["owner"], "current");
+        prepared["owner"] = json!("expired");
+        assert!(prepare(Scope::Layout, prepared, &state).is_err());
+        assert!(prepare(Scope::Layout, unpin, &json!({"features":[]})).is_err());
+    }
     #[test]
     fn partial_objects_preserve_siblings_and_guards() {
         let original = json!({"revision":4,"typography":{"mode":"custom","customSize":21,"source":"composer","scale":120}});

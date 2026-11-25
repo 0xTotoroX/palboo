@@ -2,7 +2,7 @@
  * [OUTPUT]: A shared toolbar and chat-scoped reads for the log, commit details and worktree comparison.
  * [POS]: Embedded workbench navigation, independent of saved pane layout. [PROTOCOL]: See AGENTS.md. */
 import { gitChatTarget } from '../../codex/git-chat-target.js';
-import { toolTitles } from '../../shared/features';
+import { titles } from '../../shared/features';
 import { onSignal } from '../../codex/runtime/signals.js';
 import { bridgeCall, gitHistoryEnabled } from '../../codex/runtime/state.js';
 import { getLocale, subscribeLocale, tr } from '../../shared/i18n.js';
@@ -35,7 +35,7 @@ export function openGitHistory(root, trigger) {
   let snapshot = { status: 'loading' };
   let check = 0;
   function labels() {
-    title.textContent = page === 'list' ? toolTitles.gitHistory : tr(TITLES[page]);
+    title.textContent = page === 'list' ? titles['git-history'] : tr(TITLES[page]);
     panel.setAttribute('aria-label', title.textContent);
     back.title = page === 'list' ? tr('返回工作台') : tr('返回');
     back.setAttribute('aria-label', back.title);

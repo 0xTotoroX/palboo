@@ -42,16 +42,30 @@ pub(super) struct FeatureLayout {
     pub tab_position: Option<TabPosition>,
 }
 impl FeatureLayout {
-    pub fn valid(&self) -> bool {
+    fn members(&self) -> Option<std::collections::BTreeSet<&str>> {
         let mut ids = std::collections::BTreeSet::new();
-        Self::valid_groups(&self.axis, &self.groups, 0, &mut ids)
-            && self.visible.as_ref().is_none_or(|visible| {
+        Self::valid_groups(&self.axis, &self.groups, 0, &mut ids).then_some(ids)
+    }
+    pub(super) fn default_visible(&mut self, available: impl Fn(&str) -> bool) {
+        if self.visible.is_none() {
+            self.visible = self.members().map(|ids| {
+                ids.into_iter()
+                    .filter(|id| available(id))
+                    .map(str::to_owned)
+                    .collect()
+            });
+        }
+    }
+    pub fn valid(&self) -> bool {
+        self.members().is_some_and(|ids| {
+            self.visible.as_ref().is_none_or(|visible| {
                 let mut seen = std::collections::BTreeSet::new();
                 !visible.is_empty()
                     && visible
                         .iter()
                         .all(|id| ids.contains(id.as_str()) && seen.insert(id))
             })
+        })
     }
     fn valid_groups<'a>(
         axis: &str,
@@ -188,7 +202,7 @@ impl Features {
             return;
         }
         for &(id, on) in enabled {
-            if on && id != "model" {
+            if on && !matches!(id, "model" | GIT_HISTORY) {
                 self.entries.entry(id.into()).or_insert_with(|| Entry {
                     pref: Preference {
                         placement: self.main.pref.placement.clone(),
@@ -252,18 +266,14 @@ impl Features {
     }
     pub(super) fn cancel_group(&mut self) {
         self.main.target = None;
-        for e in self.entries.values_mut() {
-            if e.pending.as_ref().is_some_and(|p| p.grouped) {
-                e.pending = None;
-            }
-        }
+        self.cancel_pending(|_, p| p.grouped);
         self.retire_desktop();
     }
     pub(super) fn begin_main(
         &mut self,
         paths: &Paths,
         target: &str,
-        include: Option<(&str, &str)>,
+        include: Option<(&str, &str, bool)>,
     ) -> Result<()> {
         ensure!(
             ["sidebar", "overlay", "desktop"].contains(&target),
@@ -287,17 +297,17 @@ impl Features {
         }
         self.main.target = Some(target.into());
         for (id, e) in &mut self.entries {
-            let included = include.is_some_and(|(selected, _)| selected == id);
-            if (e.pref.placement != "edge" && e.pref.open) || included {
+            let source = include.filter(|(selected, _, _)| *selected == id);
+            if (e.pref.placement != "edge" && e.pref.open) || source.is_some() {
                 e.pending = Some(Pending {
                     placement: target.into(),
                     owner: uuid::Uuid::new_v4().to_string(),
                     started: Instant::now(),
                     source_ready: !e.pref.open
-                        || include
-                            .is_some_and(|(selected, owner)| selected == id && owner == e.owner),
+                        || source.is_some_and(|(_, owner, _)| owner == e.owner),
                     target_ready: false,
                     grouped: true,
+                    first_pin: source.is_some_and(|(_, _, first_pin)| first_pin),
                 });
             }
         }
@@ -348,9 +358,13 @@ impl Features {
             self.cancel_group();
             return Err(error);
         }
-        for e in self.entries.values_mut() {
+        for (id, e) in &mut self.entries {
             if e.pending.as_ref().is_some_and(|p| p.grouped) {
-                e.owner = e.pending.take().unwrap().owner;
+                let completed = e.pending.take().unwrap();
+                if completed.first_pin {
+                    self.main.active = id.clone();
+                }
+                e.owner = completed.owner;
                 e.reveal += 1;
             }
         }
