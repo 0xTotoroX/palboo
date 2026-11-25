@@ -496,7 +496,7 @@ test(
         localStorage.setItem('buddy-settings-mode', 'simple');
       });
       await page.goto(origin + '/#token=fixture');
-      await page.getByRole('switch', { name: '启用大纲', exact: true }).waitFor();
+      await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
       const groups = await page.locator('.settings-nav-group').evaluateAll((nodes) =>
         nodes.map((node) => ({
           title: node.querySelector('h2').textContent,
@@ -509,17 +509,18 @@ test(
       ]);
       assert.deepEqual(groups.find((group) => group.title === '功能').pages, [
         '功能开关',
-        '大纲',
-        '下一步',
-        '常用语',
+        '回答大纲',
+        '下一步建议',
+        '常用提示词',
         '术语释义',
-        '任务看板',
+        '任务清单',
         '模型切换',
         'Grok Bot',
         '阅读与网页',
         '提示词优化',
-        '本地聊天归档',
-        '兼容集成',
+        '聊天归档',
+        '提交历史',
+        'CodexHost',
       ]);
       assert.deepEqual(groups.find((group) => group.title === '系统').pages, [
         '通用',
@@ -603,10 +604,7 @@ test(
       await page.getByRole('button', { name: '持续暂停', exact: true }).waitFor();
       assert.equal(await page.locator('#cdp-endpoint').isVisible(), true);
       assert.deepEqual(archiveReads, [], 'the archive page is not read in the background');
-      await page
-        .locator('#settings-connection')
-        .getByRole('link', { name: '本地聊天归档' })
-        .click();
+      await page.locator('#settings-connection').getByRole('link', { name: '聊天归档' }).click();
       await page.getByRole('combobox', { name: '归档范围', exact: true }).waitFor();
       assert.deepEqual(archiveReads, ['list']);
       assert.equal(
@@ -824,21 +822,22 @@ test(
       await category('features');
       assert.equal(await page.locator('.settings-mode').count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
-      assert.equal(await page.getByRole('switch').count(), 11);
+      assert.equal(await page.getByRole('switch').count(), 12);
       const featureLinks = page.locator('.settings-feature-list .settings-feature-link');
       assert.deepEqual(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
         [
-          '大纲',
-          '下一步',
-          '常用语',
+          '回答大纲',
+          '下一步建议',
+          '常用提示词',
           '术语释义',
-          '任务看板',
+          '任务清单',
           '模型切换',
           'Grok Bot',
           '阅读与网页',
           '提示词优化',
-          '本地聊天归档',
+          '聊天归档',
+          '提交历史',
           'CodexHost',
         ],
       );
@@ -848,12 +847,36 @@ test(
         '#settings-features',
         ...(await destinations(featureLinks)),
       ]);
-      await featureLinks.getByText('大纲', { exact: true }).click();
-      await page.getByRole('heading', { level: 1, name: '大纲', exact: true }).waitFor();
+      await featureLinks.getByText('回答大纲', { exact: true }).click();
+      await page.getByRole('heading', { level: 1, name: '回答大纲', exact: true }).waitFor();
       assert.equal(writes.length, 0, 'feature list links open details without toggling features');
       await category('features');
-      const archiveEntry = featureLinks.filter({ hasText: '本地聊天归档' });
-      const archiveSwitch = page.getByRole('switch', { name: '启用本地聊天归档', exact: true });
+      const historyLink = featureLinks.getByText('提交历史', { exact: true });
+      const historySwitch = page.getByRole('switch', { name: '启用提交历史', exact: true });
+      assert.equal(await historySwitch.isChecked(), true);
+      for (const enabled of [false, true]) {
+        const saved = page.waitForResponse(
+          (response) =>
+            response.url().endsWith('/api/settings') &&
+            response.request().method() === 'POST' &&
+            response.request().postDataJSON()?.gitHistoryEnabled === enabled,
+        );
+        await historySwitch.click();
+        await (await saved).finished();
+        assert.deepEqual(Object.keys(writes.at(-1).body).sort(), [
+          'expectedRevision',
+          'gitHistoryEnabled',
+        ]);
+        assert.equal(settings.gitHistoryEnabled, enabled);
+      }
+      await historyLink.click();
+      await page.getByRole('heading', { level: 1, name: '提交历史', exact: true }).waitFor();
+      assert.equal(await page.getByRole('switch', { name: '启用提交历史' }).count(), 0);
+      await page.getByRole('button', { name: '合并作品页', exact: true }).click();
+      await page.getByRole('heading', { name: '合并作品页', exact: true }).waitFor();
+      await category('features');
+      const archiveEntry = featureLinks.filter({ hasText: '聊天归档' });
+      const archiveSwitch = page.getByRole('switch', { name: '启用聊天归档', exact: true });
       assert.equal(await archiveSwitch.isChecked(), true);
       const switchRight = (control) =>
         control.evaluate((node) => node.getBoundingClientRect().right);
@@ -880,7 +903,7 @@ test(
       };
       await toggleArchive(false);
       await archiveEntry.click();
-      await page.getByRole('heading', { level: 1, name: '本地聊天归档', exact: true }).waitFor();
+      await page.getByRole('heading', { level: 1, name: '聊天归档', exact: true }).waitFor();
       assert.equal(await page.getByRole('combobox', { name: '归档范围', exact: true }).count(), 0);
       assert.deepEqual(archiveReads, ['list']);
       await category('features');
@@ -892,7 +915,7 @@ test(
       );
       await archiveEntry.focus();
       await archiveEntry.press('Enter');
-      await page.getByRole('heading', { level: 1, name: '本地聊天归档', exact: true }).waitFor();
+      await page.getByRole('heading', { level: 1, name: '聊天归档', exact: true }).waitFor();
       await page.getByRole('combobox', { name: '归档范围', exact: true }).waitFor();
       await archiveReloaded;
       assert.deepEqual(archiveReads, ['list', 'list']);
@@ -1042,7 +1065,7 @@ test(
           assert.equal(await page.locator('.preview-scene[data-active="true"]').count(), 1);
         if (id === 'features') {
           assert.equal(await page.locator('.settings-preview').count(), 0);
-          assert.equal(await page.getByRole('switch').count(), 11);
+          assert.equal(await page.getByRole('switch').count(), 12);
           assert.equal(
             await page.getByRole('button', { name: '模型分组', exact: true }).isVisible(),
             false,
@@ -1053,7 +1076,7 @@ test(
         if (id === 'codex-host') {
           const before = writes.length;
           const integration = page.locator('#settings-codex-host');
-          await integration.getByRole('heading', { name: 'CodexHost', exact: true }).waitFor();
+          await integration.getByRole('heading', { name: '集成状态', exact: true }).waitFor();
           const menu = integration.getByRole('menu', { name: 'Agent 菜单预览' });
           await menu.waitFor();
           await page.waitForFunction(() =>
@@ -1417,7 +1440,7 @@ test(
         true,
       );
       await page.getByRole('link', { name: '布局与位置', exact: true }).click();
-      for (const label of ['侧栏宽度（px）', '大纲默认位置', '贴边屏幕'])
+      for (const label of ['侧栏宽度（px）', '回答大纲默认位置', '贴边屏幕'])
         assert.equal(
           await page.getByLabel(label, { exact: true }).isVisible(),
           true,
@@ -1577,7 +1600,7 @@ test(
       const count = writes.length;
       await category('features');
       await page.reload();
-      await page.getByRole('switch', { name: '启用大纲', exact: true }).waitFor();
+      await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
       assert.equal(
         await page.locator('.settings-app').getAttribute('data-settings-category'),
         'features',
@@ -1700,7 +1723,7 @@ test(
       await page.waitForFunction(
         () => document.querySelectorAll('.csw-workbench-pane').length === 2,
       );
-      assert.equal(await preview.getByRole('tab', { name: '看板', exact: true }).count(), 0);
+      assert.equal(await preview.getByRole('tab', { name: '任务清单', exact: true }).count(), 0);
 
       await category('next');
       const demoWrites = writes.length;
@@ -1853,7 +1876,7 @@ test(
                 0,
                 'common switches have no preview',
               );
-              assert.equal(await page.getByRole('switch').count(), 11);
+              assert.equal(await page.getByRole('switch').count(), 12);
               const top = await page.locator('.settings-body').evaluate((node) => ({
                 body: node.getBoundingClientRect().top,
                 controls: node.querySelector('.settings-form-column').getBoundingClientRect().top,
@@ -2407,7 +2430,7 @@ test(
               visible: !!n.getBoundingClientRect().height,
             })),
           );
-          assert.equal(links.length, 19, 'sidebar keeps all feature and System destinations');
+          assert.equal(links.length, 20, 'sidebar keeps all feature and System destinations');
           assert.ok(links.filter((n) => n.visible).every((n) => n.width >= n.content));
           assert.equal(links.filter((n) => n.visible).length, width <= 640 ? 0 : links.length);
           assert.equal(await page.locator('.settings-nav summary').count(), 0);

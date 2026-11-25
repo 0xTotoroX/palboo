@@ -119,7 +119,7 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
       );
       assert.deepEqual(
         icons.map((i) => i.name),
-        ['大纲', '下一步', '看板', '模型切换', '术语', 'Grok Bot'],
+        ['回答大纲', '下一步建议', '任务清单', '模型切换', '术语释义', 'Grok Bot'],
       );
       for (const i of icons) {
         assert.equal(i.name, i.title);
@@ -156,9 +156,9 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
     );
     await page.getByRole('button', { name: '所有模型', exact: true }).click();
     await checkIcons();
-    await tab('下一步').click();
+    await tab('下一步建议').click();
     assert.equal(
-      await tab('下一步').getAttribute('aria-selected'),
+      await tab('下一步建议').getAttribute('aria-selected'),
       'true',
       'catalog closes without swallowing the click',
     );
@@ -166,21 +166,21 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
     for (const surface of ['overlay', 'desktop', 'sidebar']) {
       await page.evaluate((surface) => show(surface), surface);
       await tab('模型切换').click();
-      await tab('下一步').click();
+      await tab('下一步建议').click();
       assert.equal(
         await page.getByLabel('next草稿', { exact: true }).inputValue(),
         '图标切换后保留',
       );
     }
-    await tab('下一步').press('End');
+    await tab('下一步建议').press('End');
     await tab('Grok Bot').press('Enter');
     assert.equal(await tab('Grok Bot').getAttribute('aria-selected'), 'true');
-    await tab('看板').dblclick();
+    await tab('任务清单').dblclick();
     assert.equal(await page.locator('#workbench').getAttribute('data-composition'), 'focus');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#workbench').getAttribute('data-composition'), 'tabs');
     await page.locator('#workbench').evaluate((n) => (n.style.width = '800px'));
-    const start = await tab('下一步').boundingBox(),
+    const start = await tab('下一步建议').boundingBox(),
       target = await page.locator('.csw-workbench-pane').boundingBox();
     await page.mouse.move(start.x + 14, start.y + 14);
     await page.mouse.down();
@@ -189,10 +189,10 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
     });
     await page.mouse.up();
     await page.waitForFunction(() => document.querySelectorAll('.csw-workbench-pane').length === 2);
-    const source = await tab('下一步').boundingBox(),
+    const source = await tab('下一步建议').boundingBox(),
       other = await page
         .locator('.csw-workbench-pane')
-        .filter({ has: tab('大纲') })
+        .filter({ has: tab('回答大纲') })
         .boundingBox();
     await page.mouse.move(source.x + 14, source.y + 14);
     await page.mouse.down();
@@ -208,9 +208,16 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
         await page
           .locator('[data-pane-tab]')
           .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label')).sort()),
-        ['Outline', 'Next steps', 'Board', 'Model switching', 'Terms', 'Grok Bot'].sort(),
+        [
+          'Response outline',
+          'Follow-up suggestions',
+          'Task list',
+          'Model switching',
+          'Terminology',
+          'Grok Bot',
+        ].sort(),
       );
-      await tab('Next steps').click();
+      await tab('Follow-up suggestions').click();
       assert.equal(
         await page.getByLabel('next草稿', { exact: true }).inputValue(),
         '图标切换后保留',

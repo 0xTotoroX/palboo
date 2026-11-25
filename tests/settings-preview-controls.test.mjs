@@ -110,7 +110,7 @@ return <div className="settings-app"><LayoutPreview appearance features={feature
     await page.locator('[data-demo-placement="edge"]').waitFor();
     assert.equal((await readMaterial()).color, 'rgb(0, 0, 0)');
     assert.equal(
-      await page.getByRole('tab', { name: '大纲', exact: true }).count(),
+      await page.getByRole('tab', { name: '回答大纲', exact: true }).count(),
       1,
       'empty placement still has a material sample',
     );

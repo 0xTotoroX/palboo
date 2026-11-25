@@ -19,6 +19,7 @@ impl Scope {
                 "promptEnhancementEnabled",
                 "tokenMeterEnabled",
                 "chatArchiveEnabled",
+                "gitHistoryEnabled",
                 "grokbotEnabled",
                 "grokbotAutoSync",
                 "generationMode",
@@ -300,6 +301,7 @@ pub(super) fn schema(scope: Scope) -> Value {
                 "directions":"get 返回 builtInDirections 和 directionLibrary；内置与个人条目通过 id 区分，selectedDirections 数组即顺序",
                 "jev":"对象支持局部更新；首次同意须 --confirm，密钥由 jevApiKey 独立设置",
                 "generation":"只修改生成配置，不触发生成或发送聊天",
+                "gitHistoryEnabled":"默认 true。关闭后隐藏工作台入口并停用提交历史读取。",
                 "chatArchiveEnabled":"默认 true。关闭后禁止查询、预览和确认并撤销旧预览；重新开启后须重新预览并确认。",
                 "quickPrompts":"独立开关、点击模式与仅名称显示；短名称选填，默认展示内容；模式未设置时沿用原 ui.promptClickMode，编辑不取消建议生成",
                 "maxInputChars":"0 表示完整上下文，正数为字符上限"

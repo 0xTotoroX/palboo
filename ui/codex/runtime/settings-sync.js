@@ -89,10 +89,14 @@ async function syncSettings(patch = {}) {
       mode: stepwiseGenerationMode(),
     });
   }
-  const archiveOnly =
-    typeof normalizedPatch.chatArchiveEnabled === 'boolean' &&
-    Object.keys(normalizedPatch).length === 1;
-  if (hasRuntimePatch || archiveOnly) {
+  const passiveToolsOnly =
+    Object.keys(normalizedPatch).length > 0 &&
+    Object.keys(normalizedPatch).every(
+      (key) =>
+        ['chatArchiveEnabled', 'gitHistoryEnabled'].includes(key) &&
+        typeof normalizedPatch[key] === 'boolean',
+    );
+  if (hasRuntimePatch || passiveToolsOnly) {
     const hasInFlightSettingsRequest = Boolean(runtimeState.settingsPromise);
     runtimeState.settingsSyncEpoch += 1;
     if (!runtimeState.settingsLoaded || hasInFlightSettingsRequest) {
@@ -103,7 +107,10 @@ async function syncSettings(patch = {}) {
       runtimeState.settingsPromise = null;
       void reloadSettings();
     }
-    if (archiveOnly) return runtimeState.settings;
+    if (passiveToolsOnly) {
+      if (typeof normalizedPatch.gitHistoryEnabled === 'boolean') emitSignal('render', undefined);
+      return runtimeState.settings;
+    }
     if (!runtimeEnabled()) {
       pushDiagnostic('settings:disabled-sync', {});
       if (runtimeState.runtimeActive) emitSignal('runtime', false);

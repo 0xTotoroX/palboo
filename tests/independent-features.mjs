@@ -228,7 +228,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await mode(page, true);
         await openFeature('outline');
         const outline = page.locator('[data-feature="outline"]');
-        await outline.getByRole('navigation', { name: '大纲' }).waitFor();
+        await outline.getByRole('navigation', { name: '回答大纲' }).waitFor();
         await outline.getByRole('button', { name: '定位到本轮开头' }).waitFor();
         await checkCachedOutlineProjection(page, outline);
         await page.evaluate(() => {
@@ -293,7 +293,9 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await outline.getByRole('button', { name: '定位到本轮开头' }).waitFor();
         const refresh = page.getByRole('button', { name: '刷新大纲', exact: true });
         const refreshBox = await refresh.boundingBox();
-        const titleBox = await page.getByRole('tab', { name: '大纲', exact: true }).boundingBox();
+        const titleBox = await page
+          .getByRole('tab', { name: '回答大纲', exact: true })
+          .boundingBox();
         assert.ok(
           Math.abs(refreshBox.y + refreshBox.height / 2 - titleBox.y - titleBox.height / 2) < 2,
           'outline refresh shares the tab row',
@@ -317,7 +319,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await waitRefresh('1');
         await refresh.evaluate((node) => node.blur());
         await waitRefresh('0');
-        await page.getByRole('tab', { name: '大纲', exact: true }).dblclick();
+        await page.getByRole('tab', { name: '回答大纲', exact: true }).dblclick();
         assert.equal(await page.locator('.csw-workbench[data-composition="focus"]').count(), 1);
         await page.keyboard.press('Escape');
         assert.equal(await page.locator('.csw-workbench[data-composition="focus"]').count(), 0);
@@ -325,7 +327,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
         await page.waitForFunction(() => !window.__companionFloatingPanel.state.dockOpen);
         await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
-        await outline.getByRole('navigation', { name: '大纲' }).waitFor();
+        await outline.getByRole('navigation', { name: '回答大纲' }).waitFor();
         const widthHandle = page.getByRole('separator', { name: '调整工作台宽度' });
         const beforeWidth = Number(await widthHandle.getAttribute('aria-valuenow'));
         await widthHandle.press('ArrowLeft');
@@ -375,7 +377,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await openFeature('board');
         await page.waitForTimeout(2100);
         await openFeature('outline');
-        await outline.getByRole('navigation', { name: '大纲' }).waitFor();
+        await outline.getByRole('navigation', { name: '回答大纲' }).waitFor();
         assert.equal(
           await outline.locator('.feature-body').evaluate((node) => node.scrollTop),
           150,
@@ -512,7 +514,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
         await page.waitForFunction(() => !window.__companionFloatingPanel.state.dockOpen);
         await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
-        await outline.getByRole('navigation', { name: '大纲' }).waitFor();
+        await outline.getByRole('navigation', { name: '回答大纲' }).waitFor();
         assert.equal(
           await board.count(),
           0,
@@ -545,7 +547,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
           .getByRole('button', { name: '生成建议', exact: true })
           .boundingBox();
         const nextTabBox = await page
-          .getByRole('tab', { name: '下一步', exact: true })
+          .getByRole('tab', { name: '下一步建议', exact: true })
           .boundingBox();
         assert.ok(
           Math.abs(

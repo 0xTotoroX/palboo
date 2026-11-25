@@ -2,6 +2,7 @@
  * [OUTPUT]: Native answer-row buttons and an isolated outline surface with history/cache continuity.
  * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
+import { titles } from '../shared/features';
 import { createChatContext, chatConversationId } from './chat-context.js';
 import { createOutlineController } from './outline.js';
 import { createOutlineState, hashText } from './runtime/state.js';
@@ -60,8 +61,8 @@ if (location.origin === 'https://chatgpt.com' && window.top === window) {
     const context = createChatContext(() => active && enabled);
     const render = () => {
       if (!active) return;
-      view.setAttribute('aria-label', tr('大纲'));
-      view.querySelector('strong').textContent = tr('大纲');
+      view.setAttribute('aria-label', titles.outline);
+      view.querySelector('strong').textContent = titles.outline;
       for (const [selector, icon, label] of [
         ['[data-refresh]', 'refresh', '刷新'],
         ['[data-close]', 'close', '关闭'],

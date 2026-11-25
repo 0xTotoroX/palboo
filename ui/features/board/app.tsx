@@ -1,3 +1,4 @@
+import { titles } from '../../shared/features';
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Task API, optional surface-supplied state, header slot and polling policy.
@@ -154,12 +155,12 @@ export function Board({
   if (!state)
     return (
       <main className="loading">
-        <h1>{tr('任务看板')}</h1>
+        <h1>{titles.board}</h1>
         <p role="status">{error || tr('正在读取本地任务…')}</p>
       </main>
     );
   if (!state.store.boardEnabled)
-    return <div className="loading">{tr('任务看板已停用，请在设置页开启。')}</div>;
+    return <div className="loading">{tr('任务清单已停用，请在设置页开启。')}</div>;
   const tasks = state.store.tasks;
   const visible = tasks.filter(
     (t) =>

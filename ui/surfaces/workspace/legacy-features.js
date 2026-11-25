@@ -1,3 +1,4 @@
+import { titles, toolTitles } from '../../shared/features';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Feature metadata, task transport, existing shell placement commands.
  * [OUTPUT]: Pilot feature selector and container-independent board mount.
@@ -7,7 +8,12 @@ import { revealFeature } from '../embedded/features.js';
 import { openGitHistory } from './git-history-panel.js';
 import { mountBoard } from './mount';
 import { IS_POPOUT, POPOUT } from '../../shared/constants.js';
-import { shellState, runtimeState, bridgeCall } from '../../codex/runtime/state.js';
+import {
+  shellState,
+  runtimeState,
+  bridgeCall,
+  gitHistoryEnabled,
+} from '../../codex/runtime/state.js';
 import { emitSignal } from '../../codex/runtime/signals.js';
 import { setWorkbench, saveWorkbench } from '../embedded/legacy.js';
 export const featureViews = [
@@ -21,14 +27,14 @@ export const featureViews = [
   {
     id: 'outline',
     get title() {
-      return tr('大纲');
+      return titles.outline;
     },
     context: 'chat',
   },
   {
     id: 'board',
     get title() {
-      return tr('看板');
+      return titles.board;
     },
     context: 'tasks',
   },
@@ -48,10 +54,9 @@ export function installFeatureControls(root) {
   root.querySelector('.csw-workbench-head').after(toolbar);
   const picker = /** @type {HTMLSelectElement} */ (toolbar.querySelector('[data-feature-picker]'));
   if (!IS_POPOUT) {
-    picker.add(new Option(tr('Git 追踪'), 'git-history'));
     const launch = document.createElement('select');
     launch.setAttribute('aria-label', tr('独立打开功能'));
-    launch.innerHTML = `<option value="">${tr('独立打开…')}</option><option value="outline">${tr('大纲')}</option><option value="board">${tr('看板')}</option><option value="next">${tr('下一步')}</option><option value="model">${tr('模型切换')}</option>`;
+    launch.innerHTML = `<option value="">${tr('独立打开…')}</option><option value="outline">${titles.outline}</option><option value="board">${titles.board}</option><option value="next">${titles.next}</option><option value="model">${titles.model}</option>`;
     launch.onchange = () => {
       const id = launch.value;
       launch.value = '';
@@ -87,7 +92,13 @@ export function installFeatureControls(root) {
 }
 export function updateFeatureControls(root) {
   root.dataset.feature = shellState.feature;
-  root.querySelector('[data-feature-picker]').value = shellState.feature;
+  const picker = root.querySelector('[data-feature-picker]');
+  const historyOption = picker.querySelector('[value="git-history"]');
+  if (!IS_POPOUT && gitHistoryEnabled()) {
+    if (historyOption) historyOption.textContent = toolTitles.gitHistory;
+    else picker.append(new Option(toolTitles.gitHistory, 'git-history'));
+  } else historyOption?.remove();
+  picker.value = shellState.feature;
   const placement = root.querySelector('[data-placement-picker]');
   placement.value = IS_POPOUT
     ? 'desktop'

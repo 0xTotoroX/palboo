@@ -26,6 +26,7 @@ import { emitSignal, onSignal } from '../../codex/runtime/signals.js';
 import { stopWorkbench } from './legacy.js';
 import { resolveFabExpression } from './shell/shell.js';
 import { cancelMorphAnimations } from './shell/geometry.js';
+import { gitHistoryEnabled } from '../../codex/runtime/state.js';
 import { openGitHistory } from '../workspace/git-history-panel.js';
 import { workbenchHeadHtml } from '../workspace/chrome.js';
 let timer = 0,
@@ -265,6 +266,7 @@ function frame(container, faceClick) {
     request,
     layout: () => composition.snapshot(),
     gitHistory: (trigger) => openGitHistory(root, trigger),
+    canOpenGitHistory: () => gitHistoryEnabled(),
     canUndo: () => composition.canUndo(),
     undo: () => composition.undo(),
     settings: async () => {

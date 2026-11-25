@@ -32,7 +32,7 @@ pub fn run(paths: &Paths, lease: &str) -> Result<()> {
     let size = store.inner.try_lock().unwrap().store.window_size;
     let window = WindowBuilder::new()
         .with_title(crate::i18n::text(
-            "Palboo · 任务看板",
+            "Palboo · 任务清单",
             "Palboo · Task board",
         ))
         .with_resizable(true)

@@ -48,7 +48,7 @@ test(
       await page.waitForFunction(
         () => document.querySelectorAll('.csw-workbench-pane').length === 4,
       );
-      await page.getByLabel('下一步示例草稿', { exact: true }).fill('保留的示例草稿');
+      await page.getByLabel('下一步建议示例草稿', { exact: true }).fill('保留的示例草稿');
       const separator = page.getByRole('separator').first(),
         b = await separator.boundingBox();
       const foldDistance = await separator.evaluate((handle) => {
@@ -62,16 +62,16 @@ test(
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 + foldDistance, { steps: 20 });
       await page.mouse.up();
       const folded = page.locator('.csw-workbench-pane[data-compact="true"]');
-      await folded.getByRole('tab', { name: '下一步', exact: true }).waitFor();
+      await folded.getByRole('tab', { name: '下一步建议', exact: true }).waitFor();
       assert.equal(await folded.count(), 1);
       if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
         await page.screenshot({
           path: 'target/reports/sidebar-layout-preview.png',
           fullPage: true,
         });
-      await page.getByRole('tab', { name: '下一步', exact: true }).click();
+      await page.getByRole('tab', { name: '下一步建议', exact: true }).click();
       assert.equal(
-        await page.getByLabel('下一步示例草稿', { exact: true }).inputValue(),
+        await page.getByLabel('下一步建议示例草稿', { exact: true }).inputValue(),
         '保留的示例草稿',
       );
       await page.getByRole('button', { name: '＋ 添加示例功能', exact: true }).click();

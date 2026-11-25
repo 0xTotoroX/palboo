@@ -132,7 +132,7 @@ return <div className="settings-app" ref={ref}><div style={{width:430}}><Setting
           return animation;
         };
       });
-      for (const name of ['大纲', '看板', '模型切换', 'Grok Bot', '下一步']) {
+      for (const name of ['回答大纲', '任务清单', '模型切换', 'Grok Bot', '下一步建议']) {
         await page.evaluate(() => (window.previewTransitions = []));
         await tabs.getByRole('button', { name, exact: true }).click();
         const frames = await page.locator('.preview-scenes').evaluate(async (el) => {
@@ -174,7 +174,7 @@ return <div className="settings-app" ref={ref}><div style={{width:430}}><Setting
       });
       await page.waitForTimeout(35);
       await tabs.evaluate((el) => {
-        [...el.querySelectorAll('button')].find((b) => b.textContent === '看板').click();
+        [...el.querySelectorAll('button')].find((b) => b.textContent === '任务清单').click();
       });
       await finishAnimations(page.locator('.preview-scenes'));
       assert.equal(
@@ -299,7 +299,7 @@ return <div className="settings-app" ref={ref}><div style={{width:430}}><Setting
       );
       await page.getByRole('button', { name: '返回设置', exact: true }).click();
       // Reduced motion cancels in-flight WAAPI and suppresses spinner/CSS transforms, but keeps state feedback.
-      await tabs.getByRole('button', { name: '大纲', exact: true }).click();
+      await tabs.getByRole('button', { name: '回答大纲', exact: true }).click();
       await emulateMedia(page, { reducedMotion: 'reduce' });
       assert.equal(
         await page
@@ -339,7 +339,7 @@ return <div className="settings-app" ref={ref}><div style={{width:430}}><Setting
       release();
       await testButton.locator('[data-action-state="success"]').waitFor();
       await emulateMedia(page, { reducedMotion: 'no-preference' });
-      await tabs.getByRole('button', { name: '看板', exact: true }).focus();
+      await tabs.getByRole('button', { name: '任务清单', exact: true }).focus();
       await page.keyboard.press('Enter');
       assert.equal(
         await page

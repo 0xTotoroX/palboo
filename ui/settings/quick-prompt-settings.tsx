@@ -53,7 +53,7 @@ export function QuickPromptSettings({
         </NativeSelect>
       </Field>
       <Card tabIndex={-1} id="settings-quick-prompts" aria-labelledby="quick-prompts-title">
-        <h2 id="quick-prompts-title">{tr('常用提示词')}</h2>
+        <h2 id="quick-prompts-title">{tr('提示词列表')}</h2>
         <div ref={listRef} data-settings-list="quick-prompts" className="settings-entry-list">
           {form.quickPrompts.map((item, index) => (
             <div

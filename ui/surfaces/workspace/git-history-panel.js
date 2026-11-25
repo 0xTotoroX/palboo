@@ -2,17 +2,19 @@
  * [OUTPUT]: A shared toolbar and chat-scoped reads for the log, commit details and worktree comparison.
  * [POS]: Embedded workbench navigation, independent of saved pane layout. [PROTOCOL]: See AGENTS.md. */
 import { gitChatTarget } from '../../codex/git-chat-target.js';
-import { bridgeCall } from '../../codex/runtime/state.js';
+import { toolTitles } from '../../shared/features';
+import { onSignal } from '../../codex/runtime/signals.js';
+import { bridgeCall, gitHistoryEnabled } from '../../codex/runtime/state.js';
 import { getLocale, subscribeLocale, tr } from '../../shared/i18n.js';
 import { iconSvg } from '../../shared/icons/index.js';
 import { mountGitHistory } from '../../features/git-history/view.js';
 
 const PAGE = 50;
 const REFRESH_MS = 15000;
-const TITLES = { list: 'Git 追踪', detail: '提交详情', compare: '工作树对比' };
+const TITLES = { detail: '提交详情', compare: '工作树对比' };
 
 export function openGitHistory(root, trigger) {
-  if (root.hasAttribute('data-git-history-open')) return;
+  if (!gitHistoryEnabled() || root.hasAttribute('data-git-history-open')) return;
   const panel = root.ownerDocument.createElement('section');
   panel.className = 'csw-git-history-panel';
   panel.innerHTML = `<header><button type="button" class="csw-icon" data-history-back>${iconSvg('back')}</button><h2></h2><button type="button" class="csw-icon" data-history-refresh>${iconSvg('refresh')}</button></header><p role="alert" hidden></p><div class="csw-git-history-content"></div>`;
@@ -33,7 +35,7 @@ export function openGitHistory(root, trigger) {
   let snapshot = { status: 'loading' };
   let check = 0;
   function labels() {
-    title.textContent = tr(TITLES[page]);
+    title.textContent = page === 'list' ? toolTitles.gitHistory : tr(TITLES[page]);
     panel.setAttribute('aria-label', title.textContent);
     back.title = page === 'list' ? tr('返回工作台') : tr('返回');
     back.setAttribute('aria-label', back.title);
@@ -102,6 +104,7 @@ export function openGitHistory(root, trigger) {
     cancelReads();
     window.clearInterval(timer);
     unsubscribe();
+    stopWatchingSettings();
     view.destroy();
     panel.remove();
     root.removeAttribute('data-git-history-open');
@@ -184,6 +187,9 @@ export function openGitHistory(root, trigger) {
     }
   }
   const timer = window.setInterval(sync, 700);
+  const stopWatchingSettings = onSignal('tools', () => {
+    if (!gitHistoryEnabled()) close();
+  });
   function goBack() {
     if (!view.back()) close();
   }

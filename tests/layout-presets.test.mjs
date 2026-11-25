@@ -81,7 +81,7 @@ test('desktop presets preserve mounted drafts and reading through hide, restore 
     const triggerBox = await menu.boundingBox();
     assert.deepEqual([triggerBox.width, triggerBox.height], [28, 28]);
     assert.equal(triggerBox.y + triggerBox.height / 2, 34);
-    await page.getByRole('tab', { name: '大纲', exact: true }).dblclick();
+    await page.getByRole('tab', { name: '回答大纲', exact: true }).dblclick();
     assert.equal(await page.locator('.csw-workbench').getAttribute('data-composition'), 'focus');
     await menu.click();
     const system = page.getByRole('group', { name: '系统预设', exact: true });
@@ -613,7 +613,7 @@ createRoot(document.getElementById('root')).render(<App/>);
     assert.equal(await drawer.getByRole('checkbox').count(), 0);
     await drawer.getByRole('button', { name: '保存新预设' }).click();
     assert.equal(await drawer.getByLabel('适用形式').count(), 0);
-    await drawer.getByRole('checkbox', { name: '常用语', exact: true }).click();
+    await drawer.getByRole('checkbox', { name: '常用提示词', exact: true }).click();
     await page.waitForFunction(() => server.layouts.desktop.visible?.length === 2);
     assert.deepEqual(await page.evaluate(() => server.layouts.desktop.visible), [
       'outline',
@@ -666,7 +666,7 @@ createRoot(document.getElementById('root')).render(<App/>);
       true,
     );
     await drawer.getByRole('button', { name: '保存新预设' }).click();
-    await drawer.getByRole('checkbox', { name: '常用语', exact: true }).click();
+    await drawer.getByRole('checkbox', { name: '常用提示词', exact: true }).click();
     await page.waitForFunction(() => server.layouts.desktop.visible.length === 3);
     await drawer.getByRole('button', { name: '返回', exact: true }).click();
     await drawer.getByRole('button', { name: '我的布局', exact: true }).click();

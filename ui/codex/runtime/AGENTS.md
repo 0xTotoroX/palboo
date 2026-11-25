@@ -61,6 +61,8 @@ lifecycle在宿主安装/销毁prompt-enhancement，独立于工作台业务启�
 
 lifecycle 同时安装并销毁 terminology/host，复用活动聊天根、标题、一问一答及忙碌状态；不参与 Stepwise 建议缓存。
 
+提交历史开关随设置通知更新，停用时撤销工作台面板的待处理请求。
+
 提示词优化安装透传settingsLoaded与promptEnhancementEnabled；settings-sync将工具开关按即时补丁更新，独立于工作台功能启停。
 
 术语旁路收到聊天身份变化后更新挂载，设置通知刷新偏好。只有点击分析或核验该请求时才通过 context.terminologyExchange 读取最近三轮已完成问答和轮次身份；宿主生成下一轮时仍可分析已完成内容。

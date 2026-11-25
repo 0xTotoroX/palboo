@@ -132,7 +132,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       assert.equal(await page.locator('#board-groups').isVisible(), true);
       assert.equal(await page.locator('#reminders-enabled').isVisible(), true);
       await page.getByRole('button', { name: '启停测试', exact: true }).click();
-      await board.getByText('任务看板已停用，请在设置页开启。', { exact: true }).waitFor();
+      await board.getByText('任务清单已停用，请在设置页开启。', { exact: true }).waitFor();
       await page.getByRole('button', { name: '启停测试', exact: true }).click();
       await board.locator('[data-view-mode=list]').waitFor();
       await board.getByRole('button', { name: '在准备发布中添加待办', exact: true }).click();
@@ -223,7 +223,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       for (const section of ['surfaces', 'appearance']) {
         await page.getByRole('button', { name: section, exact: true }).click();
         const workspace = preview.locator('[data-preview-workspace]');
-        await workspace.getByRole('tab', { name: '看板', exact: true }).click();
+        await workspace.getByRole('tab', { name: '任务清单', exact: true }).click();
         await workspace.getByText('已同步任务', { exact: true }).waitFor();
         await workspace.getByRole('tab', { name: '模型切换', exact: true }).click();
         await workspace.locator('.model-row:visible').waitFor();

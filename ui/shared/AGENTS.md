@@ -43,6 +43,8 @@ codex-host.ts 定义独立后台管理状态、启动更新策略、重启进度
 
 contracts 声明术语实例 startAnalysis(context)、contextKey()/contextChanged() 与 locate(id, context)/verify/refresh/destroy、受请求身份校验的 progress 与可选 typography 只读字体快照接口与无正文错误状态；正式词库不放入 shared。
 
+`features.ts` 同步功能开关、预览和工作台名称。独立工具使用 `toolTitles`，提交历史使用 `gitHistoryEnabled`。
+
 EditableSettings.promptEnhancementEnabled是提示词优化独立开关，历史配置由后台默认true；不归入四功能FeatureId或布局。
 
 features.ts 增加 terms、默认14px字号与术语筛选/选择阅读状态，其他功能身份和保存协议不变。

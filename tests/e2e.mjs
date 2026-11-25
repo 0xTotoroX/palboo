@@ -72,7 +72,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   for (const width of [1280, 780, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await selectSettingsCategory(page, 'features');
-    await page.getByRole('switch', { name: '启用大纲', exact: true }).waitFor();
+    await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
@@ -401,9 +401,9 @@ try {
       };
     };
     for (const [id, name] of [
-      ['outline', '大纲'],
-      ['next', '下一步'],
-      ['board', '任务看板'],
+      ['outline', '回答大纲'],
+      ['next', '下一步建议'],
+      ['board', '任务清单'],
       ['model', '模型切换'],
     ]) {
       await nav.getByRole('link', { name: '功能开关', exact: true }).click();
@@ -467,7 +467,7 @@ try {
     await limit.fill('1');
     await closeLimits();
     await nav.getByRole('link', { name: '功能开关', exact: true }).click();
-    await page.getByRole('switch', { name: '启用大纲', exact: true }).click();
+    await page.getByRole('switch', { name: '启用回答大纲', exact: true }).click();
     await waitFor(
       async () => !(await settings()).answerOutlineEnabled,
       'outline disable blocked by unrelated draft',
@@ -482,7 +482,7 @@ try {
     await limit.blur();
     await closeLimits();
     await nav.getByRole('link', { name: '功能开关', exact: true }).click();
-    await page.getByRole('switch', { name: '启用大纲', exact: true }).click();
+    await page.getByRole('switch', { name: '启用回答大纲', exact: true }).click();
     await waitFor(async () => (await settings()).answerOutlineEnabled, 'outline did not restore');
     await waitFor(async () => {
       const { features } = (await api('features', { op: 'state' })).body;

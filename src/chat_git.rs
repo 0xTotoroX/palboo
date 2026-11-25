@@ -101,6 +101,9 @@ pub(crate) async fn read(app: &App, sender: Option<&Arc<Client>>, input: Input) 
     if thread.trim().is_empty() || input.host_id.as_deref() != Some("local") {
         return json!({"status":"noChat"});
     }
+    if !app.model.read().await.options.git_history_enabled {
+        return unavailable();
+    }
     let Some(client) = app.desktop_client().await else {
         return unavailable();
     };
@@ -137,7 +140,7 @@ pub(crate) async fn read(app: &App, sender: Option<&Arc<Client>>, input: Input) 
     };
     // Git 读取期间，用户可能切换聊天或宿主可能重新连接。
     let binding = host_read(&client, thread, Some(instance)).await;
-    if !current(app, &client).await {
+    if !current(app, &client).await || !app.model.read().await.options.git_history_enabled {
         return unavailable();
     }
     match binding["status"].as_str() {

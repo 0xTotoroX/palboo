@@ -169,7 +169,7 @@ test(
           return a;
         };
       });
-      await page.getByRole('tab', { name: '下一步', exact: true }).click();
+      await page.getByRole('tab', { name: '下一步建议', exact: true }).click();
       await page.waitForFunction(
         () => document.querySelector('[data-pane="next"]').dataset.compact === 'false',
       );
@@ -206,7 +206,7 @@ test(
         () => document.querySelector('#workbench').getAnimations({ subtree: true }).length === 0,
       );
       assert.equal(await page.evaluate(() => window.original.scrollTop), 240);
-      const board = page.getByRole('tab', { name: '看板', exact: true });
+      const board = page.getByRole('tab', { name: '任务清单', exact: true });
       await board.focus();
       await board.press('Enter');
       assert.equal(await page.locator('[data-pane="board"]').getAttribute('data-compact'), 'false');
@@ -285,7 +285,7 @@ test(
           heights.every((h) => h === 36),
           'all rows pack to complete title bars',
         );
-        await page.getByRole('tab', { name: '下一步', exact: true }).click();
+        await page.getByRole('tab', { name: '下一步建议', exact: true }).click();
         await page.waitForFunction(
           () => document.querySelector('[data-pane="next"]').dataset.compact === 'false',
         );
@@ -297,7 +297,7 @@ test(
           '未保存草稿',
         );
         const saved = await page.evaluate(() => JSON.stringify(window.layout));
-        await page.getByRole('tab', { name: '下一步', exact: true }).dblclick();
+        await page.getByRole('tab', { name: '下一步建议', exact: true }).dblclick();
         assert.equal(await page.locator('#workbench').getAttribute('data-composition'), 'focus');
         await page.keyboard.press('Escape');
         assert.equal(
@@ -308,7 +308,7 @@ test(
       }
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.evaluate(() => window.show('sidebar'));
-      await page.getByRole('tab', { name: '大纲', exact: true }).click();
+      await page.getByRole('tab', { name: '回答大纲', exact: true }).click();
       assert.equal(
         await page.evaluate(
           () => document.querySelector('#workbench').getAnimations({ subtree: true }).length,

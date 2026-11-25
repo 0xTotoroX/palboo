@@ -329,7 +329,7 @@ try {
   await page.getByLabel('展开功能面板').click();
   await page
     .getByRole('navigation', { name: '功能' })
-    .getByRole('button', { name: '看板', exact: true })
+    .getByRole('button', { name: '任务清单', exact: true })
     .click();
 
   assert.equal(
@@ -444,7 +444,7 @@ try {
   assert.equal(actions.at(-1).id, 'model');
   await page
     .getByRole('navigation', { name: '功能' })
-    .getByRole('button', { name: '看板', exact: true })
+    .getByRole('button', { name: '任务清单', exact: true })
     .click();
   await refresh.waitFor({ state: 'hidden' });
   await page
@@ -784,13 +784,13 @@ try {
   );
   await page.setViewportSize({ width: 500, height: 700 });
   assert.equal(await page.locator('.csw-workbench-face .csw-fab-eye').count(), 0);
-  await page.getByRole('tab', { name: '看板', exact: true }).click();
+  await page.getByRole('tab', { name: '任务清单', exact: true }).click();
   if (!(await board.getByRole('textbox', { name: '添加待办', exact: true }).isVisible()))
     await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
   await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('还未保存');
 
   await page.getByRole('tab', { name: '模型切换', exact: true }).click();
-  await page.getByRole('tab', { name: '看板', exact: true }).click();
+  await page.getByRole('tab', { name: '任务清单', exact: true }).click();
 
   assert.equal(
     await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
@@ -804,7 +804,7 @@ try {
   await page.screenshot({ path: join(output, 'desktop-model.png') });
   assert.deepEqual(errors, []);
   record('desktop reuses original eyes/header and shows content without a placement selector');
-  const tab = page.getByRole('tab', { name: '看板', exact: true });
+  const tab = page.getByRole('tab', { name: '任务清单', exact: true });
   const tabBox = await tab.boundingBox();
   const paneBox = await page.locator('.csw-feature-panes').boundingBox();
   await page.mouse.move(tabBox.x + tabBox.width / 2, tabBox.y + tabBox.height / 2);
@@ -834,7 +834,7 @@ try {
   await page.reload();
   await page.getByRole('separator', { name: '调整分栏比例' }).waitFor();
   assert.equal(layouts.desktop.groups.length, 2);
-  const from = await page.getByRole('tab', { name: '看板', exact: true }).boundingBox();
+  const from = await page.getByRole('tab', { name: '任务清单', exact: true }).boundingBox();
   const to = await page.locator('[data-pane="model"]').boundingBox();
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
@@ -849,13 +849,13 @@ try {
   assert.equal(await board.getByRole('button', { name: '新增分组' }).count(), 0);
   assert.equal(
     await page
-      .getByRole('tab', { name: '看板', exact: true })
+      .getByRole('tab', { name: '任务清单', exact: true })
       .evaluate((node) => getComputedStyle(node).textDecorationLine),
     'none',
   );
   await board.locator('[data-view-mode="list"]').waitFor();
   const tools = await page.getByRole('button', { name: '搜索任务', exact: true }).boundingBox();
-  const boardTab = await page.getByRole('tab', { name: '看板', exact: true }).boundingBox();
+  const boardTab = await page.getByRole('tab', { name: '任务清单', exact: true }).boundingBox();
   assert.ok(
     Math.abs(tools.y + tools.height / 2 - boardTab.y - boardTab.height / 2) < 2,
     'search shares the feature tab row',
@@ -950,8 +950,8 @@ try {
     'http://127.0.0.1:47991/feature.html#token=fixture&feature=main&lease=main-owner',
   );
   for (const [id, name, label, kind] of [
-    ['outline', '大纲', '刷新大纲', 'outline-refresh'],
-    ['next', '下一步', '重新生成建议', 'generate'],
+    ['outline', '回答大纲', '刷新大纲', 'outline-refresh'],
+    ['next', '下一步建议', '重新生成建议', 'generate'],
   ]) {
     const button = page.getByRole('button', { name: label, exact: true });
     await button.waitFor();
@@ -1101,7 +1101,7 @@ try {
     'outline dots share next typography, preserve numbering under zoom and keep navigation accessible',
   );
   const tabFontBeforeContentResize = await page
-    .getByRole('tab', { name: '大纲', exact: true })
+    .getByRole('tab', { name: '回答大纲', exact: true })
     .evaluate((node) => getComputedStyle(node).fontSize);
   projection.hostTypography = { baseItemFontSize: 13 };
   projection.display = { labelOnly: false, promptClickMode: 'fill', fontSize: 19.4 };
@@ -1123,7 +1123,7 @@ try {
   }
   assert.equal(
     await page
-      .getByRole('tab', { name: '大纲', exact: true })
+      .getByRole('tab', { name: '回答大纲', exact: true })
       .evaluate((node) => getComputedStyle(node).fontSize),
     tabFontBeforeContentResize,
   );
@@ -1183,9 +1183,9 @@ try {
     await page.mouse.up();
     await page.waitForFunction(() => !document.querySelector('[data-layout-saving="true"]'));
   };
-  await dragTab('看板', '.csw-feature-panes > section', 'bottom');
+  await dragTab('任务清单', '.csw-feature-panes > section', 'bottom');
   const topBefore = await page.locator('.csw-feature-panes > section').first().boundingBox();
-  await dragTab('下一步', '[data-pane="board"]', 'right');
+  await dragTab('下一步建议', '[data-pane="board"]', 'right');
   assert.equal(await page.locator('.csw-feature-panes .csw-workbench-pane:visible').count(), 3);
   assert.equal(await page.locator('.csw-feature-split').count(), 1);
   const upper = await page.locator('[data-pane="outline"]').boundingBox();
@@ -1210,7 +1210,7 @@ try {
   await outer.focus();
   await outer.press('ArrowDown');
   assert.ok(Number(await outer.getAttribute('aria-valuenow')) > 50);
-  await page.getByRole('tab', { name: '下一步', exact: true }).dblclick();
+  await page.getByRole('tab', { name: '下一步建议', exact: true }).dblclick();
   assert.equal(await page.locator('.csw-feature-panes .csw-workbench-pane:visible').count(), 1);
   assert.equal(await page.getByRole('separator', { name: '调整分栏比例' }).count(), 0);
   await page.keyboard.press('Escape');
@@ -1239,7 +1239,7 @@ try {
   await page.waitForFunction(
     () => document.querySelector('.csw-feature-split')?.dataset.axis === 'horizontal',
   );
-  await dragTab('下一步', '[data-pane="board"]', 'merge');
+  await dragTab('下一步建议', '[data-pane="board"]', 'merge');
   assert.equal(
     await page.locator('.csw-feature-split').count(),
     0,
@@ -1254,8 +1254,8 @@ try {
   await page.setViewportSize({ width: 500, height: 700 });
   await page.goto('http://127.0.0.1:47991/feature.html?surface=edge#token=fixture');
   for (const [id, name, label] of [
-    ['outline', '大纲', '刷新大纲'],
-    ['next', '下一步', '重新生成建议'],
+    ['outline', '回答大纲', '刷新大纲'],
+    ['next', '下一步建议', '重新生成建议'],
   ]) {
     await page
       .locator('#edge-panel > header nav')

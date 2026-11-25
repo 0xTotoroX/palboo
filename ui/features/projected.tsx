@@ -7,7 +7,7 @@ import { tr } from '../shared/i18n.js';
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { PanelSnapshot, PanelCommand } from '../shared/contracts';
-import type { Reading } from '../shared/features';
+import { titles, type Reading } from '../shared/features';
 import {
   outlineHtml,
   alignOutlineNestedText,
@@ -151,7 +151,7 @@ export function ProjectedContent({
       <div
         className="feature-projection"
         role={id === 'outline' ? 'navigation' : undefined}
-        aria-label={id === 'outline' ? tr('大纲') : undefined}
+        aria-label={id === 'outline' ? titles.outline : undefined}
         ref={root}
       />
     </>
