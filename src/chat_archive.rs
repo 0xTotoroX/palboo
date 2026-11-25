@@ -40,7 +40,7 @@ impl Access {
 #[derive(Args, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Filters {
-    /// 项目 ID（通过 --list 查看）或 projectless
+    /// 项目 ID（通过 --list 查看）或 projectless（项目外，含归属不明）
     #[arg(long, conflicts_with_all = ["list", "confirm"])]
     #[serde(skip_serializing_if = "Option::is_none")]
     project: Option<String>,

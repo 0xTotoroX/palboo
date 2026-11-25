@@ -276,11 +276,12 @@ test('the weekly rule preserves recent, pinned and scheduled chats and verifies 
   const run = createLocalChatArchive({ isCurrent: () => true, resolve: async () => host });
   const filters = { inactiveDays: 7, keepRecent: 3, protect: true };
   const plan = await run('preview', null, 'codex', filters);
-  assert.equal(plan.count, 2);
+  assert.equal(plan.count, 3);
   assert.equal(plan.unresolvedProjects, 1);
+  assert.equal(plan.projects.find((p) => p.id === 'projectless').count, 2);
   assert.equal(done.size, 0);
   const result = await run('apply', plan.id);
-  assert.deepEqual([...done], ['archive', 'free']);
+  assert.deepEqual([...done], ['archive', 'free', 'unknown-project']);
   assert.equal(result.verified, true);
   assert.deepEqual(
     result.projects.find(({ id }) => id === 'p'),
@@ -324,15 +325,23 @@ test('projectless with pinned-only protection rechecks pins and includes task im
   const plan = await run('preview', null, null, { project: 'projectless', keepPinned: true }, true);
   assert.deepEqual(
     plan.sessions.map((t) => t.id),
-    ['active', 'scheduled'],
+    ['active', 'scheduled', 'unknown'],
   );
+  assert.equal(plan.sessions.find((t) => t.id === 'unknown').project, 'projectless');
+  assert.equal(plan.sessions.find((t) => t.id === 'unknown').projectUnresolved, true);
   assert.equal(plan.running, 1);
   assert.equal(plan.scheduled, 1);
   assert.equal(plan.filters.keepPinned, true);
   const result = await run('apply', plan.id);
   assert.deepEqual([...done], ['active']);
-  assert.equal(result.skipped, 1);
+  assert.equal(result.skipped, 2);
   assert.equal(result.verified, true);
+  assert.deepEqual(result.projects, [{ id: 'projectless', label: null, remaining: 4 }]);
+
+  const next = await run('preview', null, null, { project: 'projectless', keepPinned: true });
+  metadata.assignments.unknown = { projectKind: 'local', projectId: 'p' };
+  await assert.rejects(run('apply', next.id), /变化/);
+  assert.deepEqual([...done], ['active']);
 });
 
 test('settings requires confirmation and displays the real result', async (t) => {

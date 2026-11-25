@@ -110,12 +110,17 @@ export function resolveArchiveProject(thread, { projects, assignments, aliases, 
   return best.size === 1 ? best.values().next().value : null;
 }
 
+// Keep the original membership for confirmation checks; use this group for archive rules.
+export function archiveProjectGroup(project) {
+  return project ?? NO_PROJECT;
+}
+
 export function selectArchiveChats(chats, cli, filters) {
   const groups = new Map();
   const matches = [];
   for (const chat of chats) {
     if (cli !== null && cli !== chat.cli) continue;
-    if (filters.project !== null && filters.project !== chat.project) continue;
+    if (filters.project !== null && filters.project !== archiveProjectGroup(chat.project)) continue;
     const updated = archiveTimestamp(chat.thread.updatedAt);
     const record = { ...chat, updated };
     if (chat.project && chat.project !== NO_PROJECT) {
@@ -139,9 +144,8 @@ export function selectArchiveChats(chats, cli, filters) {
       for (const { thread } of group.slice(0, filters.keepRecent)) kept.add(thread.id);
     }
   }
-  const selected = matches.filter(({ thread, project, updated }) => {
-    if (kept.has(thread.id) || ((filters.keepRecent || filters.protect) && project == null))
-      return false;
+  const selected = matches.filter(({ thread, updated }) => {
+    if (kept.has(thread.id)) return false;
     if (filters.protect && updated === null) return false;
     if (filters.cutoff !== null) return updated !== null && updated < filters.cutoff;
     if (filters.start === null && filters.end === null) return true;
