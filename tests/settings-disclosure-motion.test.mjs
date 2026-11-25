@@ -414,7 +414,7 @@ createRoot(document.getElementById('root')!).render(<App />);
     );
     await page.getByLabel('时间条件', { exact: true }).selectOption('all');
     await dateField.waitFor({ state: 'detached' });
-    await page.getByLabel('归档范围', { exact: true }).selectOption('all');
+    await page.getByLabel('聊天来源', { exact: true }).selectOption('all');
     await page.getByRole('button', { name: '预览归档', exact: true }).click();
     const firstRow = page.locator('.archive-session-row').first();
     await firstRow.waitFor();

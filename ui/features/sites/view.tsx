@@ -1,5 +1,5 @@
 /* [INPUT]: Saved folders/websites and an owner-guarded open callback.
- * [OUTPUT]: Each folder opens its own reader tab from the existing Palboo feature surface.
+ * [OUTPUT]: Folder and website entries with a workspace setup hint that previews can omit.
  * [POS]: Clicks navigate the host browser; no model invocation or note context injection.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useState } from 'react';
@@ -12,11 +12,13 @@ import type { SiteState } from '../../shared/web-library';
 export function SitesView({
   state,
   disabled = false,
+  showFolderHint = true,
   reading,
   open,
 }: {
   state: SiteState | null;
   disabled?: boolean;
+  showFolderHint?: boolean;
   reading?: Reading;
   open: (id: string) => Promise<unknown>;
 }) {
@@ -82,7 +84,9 @@ export function SitesView({
             </li>
           ))}
       </ul>
-      {state && !state.configured && <p role="status">{tr('在阅读与网页设置中添加笔记文件夹')}</p>}
+      {state && !state.configured && showFolderHint && (
+        <p role="status">{tr('在阅读与网页设置中添加笔记文件夹')}</p>
+      )}
     </div>
   );
 }

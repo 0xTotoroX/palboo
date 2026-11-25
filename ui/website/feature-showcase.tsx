@@ -43,7 +43,7 @@ function ArchiveExample() {
       <div className="feature-archive-controls">
         <h3>{tr('预览归档')}</h3>
         <NativeSelect
-          aria-label={tr('归档范围')}
+          aria-label={tr('聊天来源')}
           value={cli}
           onChange={(e) => setCli(e.target.value)}
         >

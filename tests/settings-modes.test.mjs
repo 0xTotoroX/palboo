@@ -23,6 +23,14 @@ test(
       rejectSurface = false;
     const writes = [];
     const archiveReads = [];
+    const webLibrary = {
+      revision: 1,
+      enabled: true,
+      vault: null,
+      attachments: [],
+      folders: [],
+      sites: [],
+    };
     const previewGeometry = [];
     let panelTheme = null;
     let connectionStatus = 'connected';
@@ -246,6 +254,9 @@ test(
             sections: [],
             canUndo: false,
           };
+        } else if (path === '/api/web-library') {
+          assert.equal(req.method, 'GET');
+          value = webLibrary;
         } else if (path === '/api/chat-archive') {
           archiveReads.push(body.op);
           value = { total: 1, groups: [{ cli: 'codex', count: 1 }], projects: [] };
@@ -617,7 +628,7 @@ test(
       assert.equal(await page.locator('#cdp-endpoint').isVisible(), true);
       assert.deepEqual(archiveReads, [], 'the archive page is not read in the background');
       await page.locator('#settings-connection').getByRole('link', { name: '聊天归档' }).click();
-      await page.getByRole('combobox', { name: '归档范围', exact: true }).waitFor();
+      await page.getByRole('combobox', { name: '聊天来源', exact: true }).waitFor();
       assert.deepEqual(archiveReads, ['list']);
       assert.equal(
         await page.getByRole('button', { name: '预览归档', exact: true }).isEnabled(),
@@ -930,7 +941,7 @@ test(
       await toggleArchive(false);
       await archiveEntry.click();
       await page.getByRole('heading', { level: 1, name: '聊天归档', exact: true }).waitFor();
-      assert.equal(await page.getByRole('combobox', { name: '归档范围', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('combobox', { name: '聊天来源', exact: true }).count(), 0);
       assert.deepEqual(archiveReads, ['list']);
       await category('features');
       await toggleArchive(true);
@@ -942,7 +953,7 @@ test(
       await archiveEntry.focus();
       await archiveEntry.press('Enter');
       await page.getByRole('heading', { level: 1, name: '聊天归档', exact: true }).waitFor();
-      await page.getByRole('combobox', { name: '归档范围', exact: true }).waitFor();
+      await page.getByRole('combobox', { name: '聊天来源', exact: true }).waitFor();
       await archiveReloaded;
       assert.deepEqual(archiveReads, ['list', 'list']);
       assert.equal(writes.length, 0, 'archive navigation does not change settings');
@@ -954,8 +965,28 @@ test(
       await category('model-control');
       assert.equal(await page.getByRole('switch', { name: /聊天测速|额度显示/ }).count(), 0);
       writes.length = 0;
+      await category('sites');
+      const librarySettings = page.locator('#settings-sites');
+      const libraryPreview = librarySettings.locator('.preview-frame');
+      await librarySettings.getByRole('button', { name: '添加文件夹', exact: true }).waitFor();
+      assert.equal(await libraryPreview.count(), 0, 'an empty library opens directly on setup');
+      await category('features');
+      webLibrary.sites.push({ id: 'example', name: '示例网站', url: 'https://example.test' });
+      await category('sites');
+      await libraryPreview.getByRole('button', { name: '示例网站', exact: true }).waitFor();
+      assert.equal(await libraryPreview.getByText('在阅读与网页设置中添加笔记文件夹').count(), 0);
+      webLibrary.sites.length = 0;
       await category('prompt-enhancement');
       const promptPreview = page.getByLabel('提示词优化演示', { exact: true });
+      await promptPreview.focus();
+      assert.deepEqual(
+        await promptPreview.evaluate((input) => [
+          getComputedStyle(input).outlineStyle,
+          getComputedStyle(input.closest('.preview-composer')).outlineStyle,
+        ]),
+        ['none', 'solid'],
+        'keyboard focus marks the composer outline just once',
+      );
       const originalPrompt = await promptPreview.inputValue();
       await page.getByRole('button', { name: '优化提示词', exact: true }).click();
       await page.getByRole('button', { name: '恢复原提示词', exact: true }).waitFor();
@@ -1904,7 +1935,7 @@ test(
           ]) {
             await category(id);
             assert.equal(
-              await page.locator('main h1:visible').count(),
+              await page.getByRole('heading', { level: 1 }).count(),
               1,
               `${id}: one host-style page heading`,
             );
@@ -1986,7 +2017,12 @@ test(
                 'matte term card follows the active theme',
               );
             }
-            const stage = await page.locator('.preview-frame:visible').evaluate((node) => {
+            const prompt = id === 'prompt-enhancement';
+            if (prompt) assert.equal(await page.locator('.preview-frame:visible').count(), 0);
+            const boundary = page.locator(
+              prompt ? '.preview-prompt .preview-composer' : '.preview-frame:visible',
+            );
+            const stage = await boundary.evaluate((node) => {
               const style = getComputedStyle(node);
               return {
                 border: style.borderWidth,
@@ -1999,7 +2035,7 @@ test(
               };
             });
             assert.equal(stage.border, '1px', `${id}: one content boundary`);
-            assert.equal(stage.radius, '12px', `${id}: shared rounded preview stage`);
+            assert.equal(stage.radius, prompt ? '18px' : '12px', `${id}: content corner radius`);
             assert.notEqual(stage.background, 'rgba(0, 0, 0, 0)');
             if (stage.format === 'feature') assert.equal(stage.backdrop, 'none');
 
@@ -2045,7 +2081,11 @@ test(
               ) < 1,
               `${id}: shared preview width`,
             );
-            assert.equal(stage.format, format, `${id}: uses its shared preview family`);
+            assert.equal(
+              stage.format,
+              prompt ? undefined : format,
+              `${id}: wraps only framed previews`,
+            );
             if (format === 'interface')
               assert.ok(
                 Math.abs(stage.width / stage.height - 16 / 9) < 0.01,
@@ -2493,6 +2533,14 @@ test(
           assert.equal(await trigger.isVisible(), width <= 640);
           if (width <= 640) {
             assert.ok((await page.locator('.settings-nav').boundingBox()).height <= 45);
+            assert.equal(
+              await page
+                .getByRole('heading', { level: 1, name: '模型服务' })
+                .getByRole('button')
+                .count(),
+              1,
+              'the visible page heading opens the directory',
+            );
             assert.equal(await trigger.textContent(), '模型服务');
             assert.equal(await trigger.locator('svg').count(), 0);
             await trigger.click();
@@ -2619,6 +2667,29 @@ test(
       await menuTrigger.click();
       await waitForOpenFolder();
       assert.deepEqual(await menuTrigger.boundingBox(), beforeFolder);
+      assert.deepEqual(
+        await folder.evaluate((path) => {
+          const svg = path.ownerSVGElement.getBoundingClientRect();
+          const label = path
+            .closest('nav')
+            .querySelector('.settings-nav-current')
+            .getBoundingClientRect();
+          const centerX = label.left + label.width / 2 - svg.left;
+          const centerY = label.top + label.height / 2 - svg.top;
+          const bounds = path.getBBox();
+          const tabEdge = 2 * centerX - bounds.x;
+          const shoulder = 2 * centerY - bounds.y;
+          const overMenu = svg.width - 25;
+          return [
+            [tabEdge - 1, centerY],
+            [tabEdge + 1, centerY],
+            [overMenu, shoulder - 1],
+            [overMenu, shoulder + 1],
+          ].map(([x, y]) => path.isPointInFill(new DOMPoint(x, y)));
+        }),
+        [true, false, false, true],
+        'the painted label tab is centered horizontally and vertically on its text',
+      );
       assert.deepEqual(
         await folder.evaluate((path) => {
           const width = path.ownerSVGElement.clientWidth;

@@ -1,7 +1,7 @@
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有设置表单、认证 API、共用设置控件及 PALBOO 矢量字标。
- * [OUTPUT]: 跟随宿主的设置页标题、分组表单与预览；页头集中搜索/主题/外部链接，页脚显示 v 版本号，保留保存与错误反馈。
+ * [OUTPUT]: 设置页使用单个可见页名，窄屏标题即目录入口；分组表单保留草稿、保存与错误反馈。
  * [POS]: 设置展示层，不执行后台业务或读取聊天正文。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
 import { BackupSettings } from './backup-settings';
@@ -134,7 +134,11 @@ function App() {
   useLayoutEffect(() => {
     if (requestedFeature.current !== page) return;
     requestedFeature.current = null;
-    pageHeading.current?.focus({ preventScroll: true });
+    const heading = pageHeading.current;
+    const destination = heading?.getClientRects().length
+      ? heading
+      : document.querySelector<HTMLButtonElement>('.settings-nav-trigger');
+    destination?.focus({ preventScroll: true });
   }, [page]);
   const [features, setFeatures] = useState<FeatureState | null>(null);
   const [surfaces, setSurfaces] = useState<SurfaceState | null>(null);
@@ -272,11 +276,10 @@ function App() {
             <section
               data-settings-page="prompt-enhancement"
               hidden={page !== 'prompt-enhancement'}
-              className="settings-local-preview"
+              className="settings-local-preview preview-prompt"
+              aria-label={pageTitles['prompt-enhancement']}
             >
-              <PreviewFrame title={pageTitles['prompt-enhancement']} className="preview-prompt">
-                <PromptPreview active={page === 'prompt-enhancement'} />
-              </PreviewFrame>
+              <PromptPreview active={page === 'prompt-enhancement'} />
             </section>
             {page === 'git-history' && (
               <section className="settings-local-preview" data-settings-page="git-history">

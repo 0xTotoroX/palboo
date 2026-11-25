@@ -1,6 +1,6 @@
 @import './codex-host-preview.css';
 /* [INPUT]: Read-only preview markup and settings semantic colors.
- * [OUTPUT]: Shared 16:9 interface frames and content-sized matte feature scenes with bounded scrolling.
+ * [OUTPUT]: Shared interface frames, content-sized feature scenes and a standalone prompt composer.
  * [POS]: Settings preview frames; real feature content keeps its shared styles inside Shadow DOM.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 @import '../shared/preview-frame.css';
@@ -298,6 +298,20 @@
 .settings-local-preview {
   margin-bottom: 20px;
   font-size: 0.8125em;
+}
+.settings-local-preview.preview-prompt > .preview-composer-stack {
+  container-type: inline-size;
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+}
+.settings-local-preview.preview-prompt textarea:focus-visible {
+  outline: 0;
+}
+.settings-local-preview.preview-prompt .preview-composer:has(textarea:focus-visible) {
+  border-color: var(--buddy-focus);
+  outline: 2px solid var(--buddy-focus);
+  outline-offset: -2px;
 }
 
 .preview-model-control {

@@ -1,5 +1,5 @@
 /* [INPUT]: Compact settings disclosure, measured page title and grouped link list.
- * [OUTPUT]: One reversible folder outline and matching content reveal, immediate for keyboard/reduced motion.
+ * [OUTPUT]: One reversible folder outline centered on the title button and a matching content reveal.
  * [POS]: Presentation only; SettingsOutline owns navigation, focus and form lifetime.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
@@ -28,11 +28,12 @@ function drawFolder(
   const { titleWidth, titleHeight, width, menuTop, height } = size;
   const spread = easeOut((progress - 0.025) / 0.595);
   const unfold = easeOut((progress - 0.24) / 0.76);
-  const left = -6;
+  const left = 0;
   const top = 2;
-  const bottom = blend(titleHeight - 2, menuTop + height, unfold);
-  const shoulder = blend(titleHeight / 2, titleHeight - 8, spread * spread * (3 - 2 * spread));
-  const tabEdge = Math.min(titleWidth + blend(9, 24, spread), width - 24);
+  const titleBottom = titleHeight - top;
+  const bottom = blend(titleBottom, menuTop + height, unfold);
+  const shoulder = blend(titleHeight / 2, titleBottom, spread * spread * (3 - 2 * spread));
+  const tabEdge = titleWidth;
   const right = blend(tabEdge, width, spread);
   const crown = Math.min(11, (shoulder - top) / 2);
   const notch = Math.min(13 * spread, (right - tabEdge) / 2, shoulder - top - crown);
@@ -77,7 +78,7 @@ export function useSettingsNavFolder(
     const button = trigger.current,
       menu = links.current,
       outline = path.current;
-    const nav = button?.parentElement,
+    const nav = menu?.parentElement,
       svg = outline?.ownerSVGElement;
     if (!button || !menu || !outline || !nav || !svg) return;
     const compact = matchMedia('(max-width: 640px)');

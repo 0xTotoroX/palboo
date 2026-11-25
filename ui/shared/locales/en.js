@@ -592,8 +592,8 @@ export default {
   '保护置顶、进行中与计划任务': 'Protect pinned, active, and scheduled',
   '当前 Palboo 连接未返回完整的归档会话列表，请重新预览。':
     'The current Palboo connection did not return the complete session list. Preview again.',
-  归档范围: 'Archive scope',
-  选择归档范围: 'Choose what to archive',
+  聊天来源: 'Chat source',
+  请选择: 'Select…',
   全部项目: 'All projects',
   项目外: 'Outside projects',
   所选项目暂无可归档聊天: 'No chats left in the selected project',

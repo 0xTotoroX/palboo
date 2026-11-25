@@ -1,5 +1,5 @@
 /* [INPUT]: Host settings semantics, shared typography and light/dark mode.
- * [OUTPUT]: Neutral startup fallback, aligned header, scalable typography and grouped navigation with a single-title compact folder tab.
+ * [OUTPUT]: Neutral startup fallback, aligned header and grouped navigation with a centered, interactive compact page title.
  * [POS]: Does not alter the workspace or host theme tokens.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 /* Shared tokens may be emitted after the entry CSS by Vite; specificity keeps both builds aligned. */
@@ -712,7 +712,7 @@ html:root .settings-nav {
 }
 
 /* The same grouped links serve the sidebar and the compact page picker. */
-.settings-nav-trigger,
+.settings-nav-heading,
 .settings-nav-folder {
   display: none;
 }
@@ -791,6 +791,21 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
     padding: 0;
     margin-top: 10px;
   }
+  .settings-content > .settings-page-title {
+    display: none;
+  }
+  .settings-nav-heading {
+    position: relative;
+    z-index: 2;
+    display: block;
+    width: fit-content;
+    max-width: calc(min(360px, 100%) - 24px);
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 500;
+    line-height: var(--settings-page-title-line-height, 1.2);
+    letter-spacing: var(--settings-page-title-tracking, normal);
+  }
   html:root .settings-nav[data-folder-painted] {
     background: transparent;
   }
@@ -799,31 +814,35 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
     z-index: 8;
   }
   .settings-nav-trigger {
-    position: relative;
-    z-index: 2;
     display: flex;
     align-items: center;
-    width: fit-content;
+    justify-content: center;
+    min-width: 44px;
     max-width: 100%;
     min-height: 44px;
-    padding: 6px 0;
-    background: transparent;
-    text-align: left;
-    font-size: 0.9375em;
-  }
-  .settings-nav-trigger::after {
-    content: '';
-    position: absolute;
-    inset: 0 -24px 0 -6px;
+    padding: 6px 12px;
     border-radius: 11px;
+    background: transparent;
+    color: var(--buddy-text);
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: center;
+    cursor: pointer;
+  }
+  .settings-nav-trigger:focus-visible {
+    outline: 2px solid var(--buddy-focus);
+    outline-offset: 1px;
+  }
+  @media (hover: hover) {
+    .settings-nav:not([data-folder-painted]) .settings-nav-trigger:hover {
+      background: var(--settings-ghost-hover, var(--buddy-subtle));
+    }
   }
   .settings-nav-current {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 650;
-    color: var(--settings-accent-text);
   }
   .settings-nav[data-folder-painted] .settings-nav-folder {
     position: absolute;

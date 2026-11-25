@@ -1,5 +1,5 @@
 /* [INPUT]: Local revisioned website/vault grants and existing settings controls/preview.
- * [OUTPUT]: Preview-first settings, visible folders/sites and retained detail editors.
+ * [OUTPUT]: Direct folder/site setup for an empty library, a preview for saved entries, and retained detail editors.
  * [POS]: Settings only; drafts bind a website snapshot/revision and survive conflicts; previews never navigate or read notes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState } from 'react';
@@ -215,16 +215,18 @@ export function WebLibrarySettings({
         hidden={!active}
         className="web-library-settings"
       >
-        <PreviewFrame title={titles.sites}>
-          <FeaturePreviewContent
-            id="sites"
-            sites={state}
-            mode="current"
-            form={null}
-            view={null}
-            tasks={null}
-          />
-        </PreviewFrame>
+        {state && (Boolean(state.folders?.length) || state.sites.length > 0) && (
+          <PreviewFrame title={titles.sites}>
+            <FeaturePreviewContent
+              id="sites"
+              sites={state}
+              mode="current"
+              form={null}
+              view={null}
+              tasks={null}
+            />
+          </PreviewFrame>
+        )}
         <ReaderFolderSettings
           state={state}
           active={active}

@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: URL anchors/authenticated entry queries, saved page preference (legacy mode ignored), shared icons and the Dev source widget.
- * [OUTPUT]: Shared sidebar and single-title folder disclosure, with keyboard navigation, legacy/search/invalid-field routing and reading restoration without remounting forms.
+ * [OUTPUT]: Shared sidebar and compact page heading that opens the folder, with keyboard navigation, legacy/search/invalid-field routing and reading restoration.
  * [POS]: Presentation state only; never changes backend configuration or remounts forms.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -434,11 +434,26 @@ export function SettingsOutline({
   useLocale();
   const group = pageGroup(page);
   const [open, setOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const menuId = useId();
   const root = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const links = useRef<HTMLDivElement>(null);
   const folderPath = useSettingsNavFolder(open, trigger, links);
+  useLayoutEffect(() => {
+    // A detail owns its own h1. Its parent title stays available as a directory button.
+    const content = root.current?.parentElement?.querySelector('.settings-content');
+    if (!content) return;
+    const sync = () => setDetailOpen(!!content.querySelector('[data-settings-detail-open]'));
+    const observer = new MutationObserver(sync);
+    observer.observe(content, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-settings-detail-open'],
+    });
+    sync();
+    return () => observer.disconnect();
+  }, [page]);
   const indicator = useRef<HTMLSpanElement>(null);
   const indicatorBox = useRef<{
     left: number;
@@ -620,22 +635,24 @@ export function SettingsOutline({
         if (event.relatedTarget || event.target.getClientRects().length) focusedLink.current = null;
       }}
     >
-      <button
-        ref={trigger}
-        type="button"
-        className="settings-nav-trigger"
-        aria-expanded={open}
-        aria-controls={menuId}
-        onClick={() => setOpen(!open)}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            setOpen(true);
-          }
-        }}
-      >
-        <span className="settings-nav-current">{pageTitles[page]}</span>
-      </button>
+      <h1 className="settings-nav-heading" role={detailOpen ? 'presentation' : undefined}>
+        <button
+          ref={trigger}
+          type="button"
+          className="settings-nav-trigger"
+          aria-expanded={open}
+          aria-controls={menuId}
+          onClick={() => setOpen(!open)}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              setOpen(true);
+            }
+          }}
+        >
+          <span className="settings-nav-current">{pageTitles[page]}</span>
+        </button>
+      </h1>
       <svg className="settings-nav-folder" aria-hidden="true" focusable="false">
         <path ref={folderPath} vectorEffect="non-scaling-stroke" />
       </svg>
