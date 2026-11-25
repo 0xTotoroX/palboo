@@ -8,8 +8,6 @@ const sidebarSelector = 'aside.app-shell-left-panel';
 const rowSelector = '[data-app-action-sidebar-thread-row]';
 const marker = 'data-palboo-sidebar-archived';
 const styleId = 'palboo-sidebar-archived-style';
-const projectSelector =
-  '[data-app-action-sidebar-project-row], [data-sidebar-project-container-id]';
 const rowAttributes = [
   'data-app-action-sidebar-thread-id',
   'data-app-action-sidebar-thread-host-id',
@@ -186,12 +184,7 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
       if (enabled) {
         style = doc.createElement('style');
         style.id = styleId;
-        style.textContent = `
-          ${sidebarSelector} ${rowSelector}[${marker}],
-          ${sidebarSelector} [data-sidebar-archive-motion]:has([${marker}]):not(:has(${projectSelector}, ${rowSelector}:not([${marker}]))) {
-            display: none !important;
-          }
-        `;
+        style.textContent = `${sidebarSelector} ${rowSelector}[${marker}] { display: none !important; }`;
         doc.head.append(style);
         doc.defaultView?.addEventListener('message', onNotification);
         doc.addEventListener('visibilitychange', onVisible);

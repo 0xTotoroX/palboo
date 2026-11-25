@@ -1023,6 +1023,10 @@ test('sidebar hides verified archives without hiding projects or flashing during
           ${row('old', `local:${id}`)}
         </div>
       </section>`,
+      `<section data-sidebar-archive-motion>
+        <button id="other-heading">Group</button>
+        ${row('other-archived', `local:${id}`)}
+      </section>`,
       row('pinned', `local:${pin}`, 'local', 'data-app-action-sidebar-thread-pinned="true"'),
       row('selected', `local:${id}`, 'local', 'data-app-action-sidebar-thread-selected="true"'),
       row('unarchived', `local:${live}`),
@@ -1034,7 +1038,15 @@ test('sidebar hides verified archives without hiding projects or flashing during
   await page.addScriptTag({ content: script.text });
   await page.locator('#old').waitFor({ state: 'hidden' });
   await page.locator('#cloud').waitFor({ state: 'hidden' });
-  for (const name of ['project', 'pinned', 'selected', 'unarchived', 'same-id-other-host'])
+  assert.ok(await page.locator('#other-archived').isHidden());
+  for (const name of [
+    'project',
+    'other-heading',
+    'pinned',
+    'selected',
+    'unarchived',
+    'same-id-other-host',
+  ])
     assert.ok(await page.locator(`#${name}`).isVisible(), name);
   assert.equal(await page.evaluate(() => window.archiveReads), 2);
   // A virtualized row can retain its DOM node while changing conversation identity.
