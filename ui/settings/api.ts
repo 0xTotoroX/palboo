@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 启动令牌、React 与本机认证 API/SSE。
- * [OUTPUT]: 公开数据类型、可取消 request、认证宿主字体二进制读取、原样术语文件上传与 useCompanion 状态订阅；本轮首个状态快照到达才恢复在线。
+ * [OUTPUT]: 公开数据类型、可取消 request、认证宿主字体读取与 useCompanion 状态订阅。首次连接及重新显示设置页按需读取宿主外观，由同一事件流交付。
  * [POS]: 网页通信层，令牌在同源标签页共享并自动恢复认证连接；认证状态中的 Dev 地址将普通设置入口导向监督进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -172,6 +172,24 @@ export function useCompanion() {
     }
     const controller = new AbortController();
     let disposed = false;
+    let receiving = false;
+    let refreshingAppearance = false;
+    const refreshAppearance = async () => {
+      if (document.hidden || !receiving || refreshingAppearance) return;
+      refreshingAppearance = true;
+      try {
+        await request<View>('state?refresh=settings-appearance', undefined, controller.signal);
+      } catch {
+        // The state stream retains its last valid appearance and handles reconnects.
+      } finally {
+        refreshingAppearance = false;
+      }
+    };
+    const restorePage = (event: PageTransitionEvent) => {
+      if (event.persisted) void refreshAppearance();
+    };
+    document.addEventListener('visibilitychange', refreshAppearance);
+    window.addEventListener('pageshow', restorePage);
     async function connect() {
       let delay = 750;
       while (!disposed) {
@@ -211,6 +229,7 @@ export function useCompanion() {
                     return;
                   }
                   setView(next);
+                  receiving = true;
                   setLive(true);
                   setError('');
                 }
@@ -220,6 +239,7 @@ export function useCompanion() {
             reader.releaseLock();
           }
         } catch {
+          receiving = false;
           if (disposed) return;
           setLive(false);
           setError(tr('与本地服务的连接中断，正在重试…'));
@@ -231,6 +251,8 @@ export function useCompanion() {
     void connect();
     return () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', refreshAppearance);
+      window.removeEventListener('pageshow', restorePage);
       controller.abort();
     };
   }, [credential]);

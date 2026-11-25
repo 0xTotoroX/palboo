@@ -150,7 +150,7 @@ export function DirectionSettings({ editor }: { editor: SettingsEditor }) {
         <Card id="settings-jev-advanced" aria-labelledby="jev-service-title">
           <h2 id="jev-service-title">{tr('智能挑选服务')}</h2>
           <div className="space-y-5">
-            <label className="flex gap-2 text-[14px] leading-relaxed">
+            <label className="settings-row-label flex gap-2">
               <input
                 className="mt-1 self-start"
                 type="checkbox"

@@ -1,5 +1,5 @@
 /* [INPUT]: 真实宿主外观采样器、设置主题菜单与控件、合成样式/修订 API。
- * [OUTPUT]: 跟随宿主的双明暗导航/控件角色与组合输入状态、本机字形/提示、双色缓存、旧主题兼容退出及草稿/保存回归。
+ * [OUTPUT]: 新旧宿主设置角色与字形、双配色强制重采和缓存、导航/控件、旧主题兼容及草稿/保存回归。
  * [POS]: 隔离浏览器，不读取真实聊天或修改用户设置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -7,6 +7,177 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { readFile, mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
+
+test('host settings typography follows the loaded role in both palettes, including CSSOM refreshes', async () => {
+  const bundle = await build({
+    stdin: {
+      resolveDir: process.cwd(),
+      contents: "export { readSettingsAppearance } from './ui/codex/appearance.js'",
+    },
+    globalName: 'hostSampler',
+    bundle: true,
+    write: false,
+  });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<html data-theme="light"><head><style data-codex-app-themes>
+      :root, [data-theme="light"], [data-theme="dark"] {
+        --app-color-background-surface: #fff; --app-color-text-foreground: #222;
+        --text-heading-lg: 24px; --text-heading-app: 28px;
+        --text-form-title: 22px; --text-base: 14px; --text-lg: 16px; --text-sm: 13px;
+        --font-weight-normal: 400; --font-weight-medium: 500;
+      }
+      [data-theme="dark"] { --app-color-background-surface: #222; --text-heading-app: 32px }
+      body { font: 15px/20px sans-serif }
+      .heading-lg { font-family: serif; font-size: var(--text-heading-lg); line-height: 1.2 }
+      .font-normal { font-weight: var(--font-weight-normal) }
+      .font-medium { font-weight: var(--font-weight-medium) }
+      .text-base { font-size: var(--text-base); line-height: 1.5 }
+      .text-lg { font-size: var(--text-lg); line-height: 1.5 }
+      .text-sm { font-size: var(--text-sm); line-height: 19px }
+      section .font-medium.text-base { font-family: monospace; letter-spacing: .25px }
+      .text-sm > .break-words { font-family: cursive; letter-spacing: .5px }
+      [data-theme="dark"] .text-sm > .break-words { font-family: serif }
+      .font-normal.text-secondary { font-family: fantasy; letter-spacing: .75px }
+      [class~="leading-[18px]"] { line-height: 18px }
+    </style></head><body><main><h1 class="heading-lg" style="font-size:99px"></h1>
+    <textarea></textarea></main></body></html>`);
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await page.evaluate(() => {
+      const main = document.querySelector('main');
+      const draft = main.querySelector('textarea');
+      draft.focus();
+      const forbidden = () => {
+        throw new Error('private content read');
+      };
+      Object.defineProperty(main, 'innerText', { get: forbidden });
+      Object.defineProperty(main, 'textContent', { get: forbidden });
+      Object.defineProperty(draft, 'value', { get: forbidden });
+    });
+    const read = (force = false) =>
+      page.evaluate((refresh) => window.hostSampler.readSettingsAppearance(refresh), force);
+    const font = (geometry, role) =>
+      ['Size', 'Weight', 'LineHeight', 'Tracking', 'Family'].map((key) => geometry[role + key]);
+    const legacy = await read();
+    assert.deepEqual(font(legacy.geometry, 'pageTitle'), [
+      '24px',
+      '400',
+      '28.8px',
+      'normal',
+      'serif',
+    ]);
+    assert.equal(legacy.palettes.dark.geometry.pageTitleSize, '24px');
+
+    const modernRule = '.settings-dialog-panel-header h1';
+    await page.addStyleTag({
+      content:
+        modernRule +
+        ' { font: 400 var(--text-heading-app)/1.25 monospace; letter-spacing: -0.5px }',
+    });
+    const modern = await read();
+    assert.deepEqual(font(modern.geometry, 'pageTitle'), [
+      '28px',
+      '400',
+      '35px',
+      '-0.5px',
+      'monospace',
+    ]);
+    assert.deepEqual(font(modern.geometry, 'heading'), [
+      '14px',
+      '500',
+      '21px',
+      '0.25px',
+      'monospace',
+    ]);
+    assert.deepEqual(font(modern.geometry, 'rowLabel'), [
+      '13px',
+      '500',
+      '19px',
+      '0.5px',
+      'cursive',
+    ]);
+    assert.deepEqual(font(modern.geometry, 'description'), [
+      '13px',
+      '400',
+      '18px',
+      '0.75px',
+      'fantasy',
+    ]);
+    assert.equal(modern.geometry.headingLargeSize, '16px');
+    assert.equal(modern.geometry.headingLargeLineHeight, '24px');
+    assert.equal(modern.palettes.dark.geometry.pageTitleLineHeight, '40px');
+    assert.equal(modern.palettes.dark.geometry.rowLabelFamily, 'serif');
+
+    const cached = await page.evaluate(() => {
+      const style = document.head.lastElementChild.sheet.cssRules[0].style;
+      style.setProperty('font-size', 'calc(var(--text-heading-app) + 2px)');
+      style.fontFamily = 'cursive';
+      const rules = document.querySelector('style[data-codex-app-themes]').sheet.cssRules;
+      const dark = [...rules].find((rule) => rule.selectorText === '[data-theme="dark"]');
+      dark.style.setProperty('--app-color-background-surface', '#303030');
+      const observer = new MutationObserver(() => {});
+      observer.observe(document.body, { subtree: true, childList: true });
+      const snapshot = window.hostSampler.readSettingsAppearance();
+      const remounts = observer.takeRecords().length;
+      observer.disconnect();
+      return {
+        size: snapshot.geometry.pageTitleSize,
+        dark: snapshot.palettes.dark.colors.page,
+        remounts,
+      };
+    });
+    assert.deepEqual(cached, { size: '28px', dark: '#222', remounts: 0 });
+    const refreshed = await read(true);
+    assert.deepEqual(font(refreshed.geometry, 'pageTitle'), [
+      '30px',
+      '400',
+      '37.5px',
+      '-0.5px',
+      'cursive',
+    ]);
+    assert.equal(refreshed.palettes.light.geometry.pageTitleSize, '30px');
+    assert.equal(refreshed.palettes.dark.geometry.pageTitleSize, '34px');
+    assert.equal(refreshed.palettes.dark.colors.page, '#303030');
+
+    await page.evaluate(() => {
+      const panel = document.createElement('div');
+      panel.className = 'settings-dialog-content';
+      panel.innerHTML =
+        '<div class="settings-dialog-panel-header"><h1 style="font-family:fantasy"></h1></div>' +
+        '<section data-density="compact"><div class="text-base font-medium text-default" style="font-size:55px"></div></section>' +
+        '<section><div class="text-base font-medium text-default" style="font-size:17px"></div></section>';
+      document.body.append(panel);
+    });
+    const visible = await read();
+    assert.equal(visible.geometry.pageTitleFamily, 'fantasy');
+    assert.equal(visible.geometry.headingSize, '17px');
+    assert.equal(visible.palettes.dark.geometry.pageTitleFamily, 'cursive');
+    await page.evaluate(() => document.querySelector('.settings-dialog-content').remove());
+    assert.equal((await read()).geometry.headingSize, '14px');
+    assert.deepEqual(
+      await page.evaluate(() => [
+        document.documentElement.dataset.theme,
+        document.activeElement.tagName,
+        document.querySelectorAll('[data-palboo-appearance-probe]').length,
+        document.body.children.length,
+      ]),
+      ['light', 'TEXTAREA', 0, 1],
+    );
+
+    // Older token-only snapshots retain their values when no settings classes are loaded.
+    await page.setContent(
+      '<style>:root{--app-color-background-surface:white;--app-color-text-foreground:black;--text-heading-lg:1.55rem;--text-heading-app:3rem;--text-form-title:1.1rem}</style>',
+    );
+    const sparse = await read(true);
+    assert.equal(sparse.geometry.pageTitleSize, '1.55rem');
+    assert.equal(sparse.geometry.headingSize, '1.1rem');
+    assert.equal(sparse.geometry.pageTitleFamily, undefined);
+    assert.equal(sparse.palettes, undefined);
+  } finally {
+    await browser.close();
+  }
+});
 
 test('settings use only host appearance while preserving modes and drafts', async () => {
   const bundle = await build({

@@ -1,5 +1,5 @@
 /* [INPUT]: Host settings semantics, shared typography and light/dark mode.
- * [OUTPUT]: Neutral startup fallback, aligned header and grouped navigation with a centered, interactive compact page title.
+ * [OUTPUT]: Neutral startup fallback, grouped navigation and shared typography for the page, detail and compact folder titles.
  * [POS]: Does not alter the workspace or host theme tokens.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 /* Shared tokens may be emitted after the entry CSS by Vite; specificity keeps both builds aligned. */
@@ -349,7 +349,7 @@ html:root .settings-nav {
   margin-bottom: 24px;
 }
 .settings-section h2 {
-  font-size: var(--settings-heading-size);
+  font-size: var(--buddy-type-size, 16px);
   font-weight: 600;
   margin: 0 0 20px;
 }
@@ -712,6 +712,14 @@ html:root .settings-nav {
 }
 
 /* The same grouped links serve the sidebar and the compact page picker. */
+.settings-page-title,
+.settings-nav-heading {
+  font-family: var(--settings-page-title-family, inherit);
+  font-size: var(--settings-page-title-size, 1.5rem);
+  font-weight: var(--settings-page-title-weight, 500);
+  line-height: var(--settings-page-title-line-height, 1.2);
+  letter-spacing: var(--settings-page-title-tracking, -0.02em);
+}
 .settings-nav-heading,
 .settings-nav-folder {
   display: none;
@@ -801,10 +809,6 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
     width: fit-content;
     max-width: calc(min(360px, 100%) - 24px);
     margin: 0;
-    font-size: 1.5rem;
-    font-weight: 500;
-    line-height: var(--settings-page-title-line-height, 1.2);
-    letter-spacing: var(--settings-page-title-tracking, normal);
   }
   html:root .settings-nav[data-folder-painted] {
     background: transparent;

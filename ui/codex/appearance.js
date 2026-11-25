@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 宿主页面标记、字体与主题。
- * [OUTPUT]: 宿主字体/主题、内容区域及设置页双色外观、按角色区分的导航/标题及控件/菜单尺寸与减少动效快照。
+ * [OUTPUT]: 宿主字体/主题、内容区域及设置页双色外观、页标题/分组/行标签/说明的实际排版、控件尺寸与减少动效快照。
  * [POS]: 宿主外观适配边界，不依赖胶囊视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -345,10 +345,18 @@ function readSettingsPalette(root, theme) {
     pageTitleWeight: ['--font-weight-normal', 'font-weight'],
     pageTitleTracking: ['--text-heading-lg--letter-spacing', 'letter-spacing'],
     groupRadius: ['--radius-2xl', 'border-radius'],
-    headingSize: ['--text-form-title', 'font-size'],
-    headingLineHeight: ['--text-form-title--line-height', 'line-height'],
-    headingWeight: ['--text-form-title--font-weight', 'font-weight'],
+    headingSize: [['--text-base', '--text-form-title'], 'font-size'],
+    headingLineHeight: [
+      ['--text-base--line-height', '--text-form-title--line-height'],
+      'line-height',
+    ],
+    headingWeight: [['--font-weight-medium', '--text-form-title--font-weight'], 'font-weight'],
     headingTracking: ['--text-form-title--letter-spacing', 'letter-spacing'],
+    headingLargeSize: ['--text-lg', 'font-size'],
+    headingLargeLineHeight: ['--text-lg--line-height', 'line-height'],
+    rowLabelSize: ['--text-sm', 'font-size'],
+    rowLabelWeight: ['--font-weight-medium', 'font-weight'],
+    rowLabelLineHeight: ['--text-sm--line-height', 'line-height'],
     transitionDuration: ['--transition-duration-basic', 'transition-duration'],
     transitionEase: ['--transition-ease-basic', 'transition-timing-function'],
     enterDuration: ['--transition-duration-moderate', 'transition-duration'],
@@ -398,48 +406,142 @@ function readSettingsPalette(root, theme) {
   };
 }
 
-// 当前宿主在这一份样式中同时发布两种主题；仅由自有隐藏节点承接样式。
-// 相同快照不重复创建节点，采样完立即移除，不持有宿主元素。
+function probeElement(parent, tag, classes) {
+  const node = document.createElement(tag);
+  if (classes) node.className = classes;
+  parent.append(node);
+  return node;
+}
+
+function roleFont(node) {
+  const style = getComputedStyle(node);
+  return {
+    Size: style.fontSize,
+    Weight: style.fontWeight,
+    LineHeight: style.lineHeight,
+    Tracking: style.letterSpacing,
+    Family: style.fontFamily,
+  };
+}
+
+// 只匹配原生设置组件的排版角色。未打开设置时，由当前样式表给自有空元素排版。
+function readSettingsRoles(scope, nativePanel) {
+  const dialog = probeElement(scope, 'div', 'settings-dialog');
+  const content = probeElement(dialog, 'div', 'settings-dialog-content');
+  const header = probeElement(content, 'div', 'settings-dialog-panel-header');
+  // 旧版由 heading-lg 决定字号，新版在相同 h1 上叠加设置对话框专用规则。
+  const title = probeElement(header, 'h1', 'heading-lg font-normal text-default');
+  const section = probeElement(content, 'section', 'group/settings');
+  section.dataset.density = 'default';
+  const heading = probeElement(section, 'div', 'text-base font-medium text-default');
+  const large = probeElement(section, 'div', 'text-lg font-medium text-default');
+  const row = probeElement(section, 'div', 'text-sm');
+  const label = probeElement(row, 'div', 'min-w-0 break-words text-default font-medium');
+  // 普通分组副标题。此处的任意值是宿主工具类名，实际行高仍由样式表提供。
+  const description = probeElement(
+    section,
+    'div',
+    'font-normal text-secondary text-sm leading-[18px]',
+  );
+  const plainTitle = roleFont(probeElement(scope, 'h1'));
+  const plainText = roleFont(probeElement(scope, 'div'));
+  const regular = (selector) =>
+    nativePanel?.querySelector(selector + ':not([data-density="compact"] *)');
+  const liveTitle =
+    nativePanel?.querySelector('.settings-dialog-panel-header h1') ||
+    regular('h1.heading-lg.font-normal');
+  const roles = [
+    ['pageTitle', title, liveTitle, plainTitle],
+    ['heading', heading, regular('section .text-base.font-medium.text-default'), plainText],
+    ['headingLarge', large, regular('section .text-lg.font-medium.text-default'), plainText],
+    ['rowLabel', label, regular('.text-sm > .break-words.text-default.font-medium'), plainText],
+    ['description', description, regular('section .text-sm.font-normal.text-secondary'), plainText],
+  ];
+  const geometry = {};
+  for (const [role, sample, live, plain] of roles) {
+    const font = roleFont(live || sample);
+    // 没有对应样式时保留语义变量回退，不把浏览器默认 h1 当作宿主标题。
+    if (!live && Object.keys(font).every((key) => font[key] === plain[key])) {
+      // 角色恰与正文同字号时，区分样式明确指定字号和空元素单纯继承。
+      dialog.style.fontSize = '0px';
+      const inheritsSize = getComputedStyle(sample).fontSize === '0px';
+      dialog.style.removeProperty('font-size');
+      if (inheritsSize) continue;
+    }
+    for (const [key, value] of Object.entries(font)) {
+      if (role !== 'headingLarge' || key === 'Size' || key === 'LineHeight')
+        geometry[role + key] = value;
+    }
+  }
+  return geometry;
+}
+
+// 两种配色共用一次探针挂载。只保留标量与样式来源的弱引用，不持有宿主节点。
 let settingsPalettesCache = null;
-function readSettingsAppearance() {
+function readSettingsAppearance(force = false) {
   const current = readSettingsPalette(document.documentElement, detectCodexTheme());
-  if (!current) return null;
+  if (!current || !document.body) {
+    settingsPalettesCache = null;
+    return current;
+  }
   const themeStyle = document.head?.querySelector('style[data-codex-app-themes]');
   const source = themeStyle?.textContent || '';
+  const paired = source.includes('[data-theme="light"]') && source.includes('[data-theme="dark"]');
+  const nativePanel =
+    document.querySelector('.settings-dialog-content') ||
+    document.querySelector('[class~="group/settings"][data-density]');
+  const sources = [...document.styleSheets, ...(document.adoptedStyleSheets || [])];
+  if (nativePanel) sources.push(nativePanel);
+  const signature = JSON.stringify([
+    current,
+    roleFont(document.body),
+    getComputedStyle(document.documentElement).getPropertyValue('--text-heading-app'),
+  ]);
   if (
-    !document.body ||
-    !source.includes('[data-theme="light"]') ||
-    !source.includes('[data-theme="dark"]')
+    !force &&
+    settingsPalettesCache?.signature === signature &&
+    settingsPalettesCache.source === source &&
+    sources.length === settingsPalettesCache.sources.length &&
+    sources.every((item, i) => settingsPalettesCache.sources[i].deref() === item)
   )
-    return current;
-  const signature = JSON.stringify(current) + source;
-  if (settingsPalettesCache?.signature === signature)
-    return { ...current, palettes: settingsPalettesCache.palettes };
+    return settingsPalettesCache.appearance;
   const container = document.createElement('div');
   container.dataset.palbooAppearanceProbe = '';
   container.hidden = true;
   container.inert = true;
   container.setAttribute('aria-hidden', 'true');
   container.style.setProperty('display', 'none', 'important');
-  const nodes = ['light', 'dark'].map((theme) => {
-    const node = document.createElement('div');
-    node.dataset.theme = theme;
-    container.append(node);
-    return node;
-  });
-  const palettes = { [current.theme]: current };
   try {
     document.body.append(container);
-    for (const node of nodes) {
-      if (node.dataset.theme === current.theme) continue;
-      const palette = readSettingsPalette(node, node.dataset.theme);
-      if (palette) palettes[node.dataset.theme] = palette;
+    Object.assign(current.geometry, readSettingsRoles(container, nativePanel));
+    let appearance = current;
+    if (paired) {
+      const other = current.theme === 'light' ? 'dark' : 'light';
+      const inherited = probeElement(container, 'div');
+      const node = probeElement(inherited, 'div');
+      node.dataset.theme = other;
+      const palettes = { [current.theme]: current };
+      const palette = readSettingsPalette(node, other);
+      if (palette) {
+        // 另一配色的基础字形仅作为继承值，其自身及各角色的字体声明仍然优先。
+        if (palette.typography.fontFamily !== current.typography.fontFamily) {
+          inherited.style.fontFamily = palette.typography.fontFamily;
+        }
+        Object.assign(palette.geometry, readSettingsRoles(node, null));
+        palettes[other] = palette;
+      }
+      appearance = { ...current, palettes };
     }
-    settingsPalettesCache = { signature, palettes };
+    settingsPalettesCache = {
+      signature,
+      source,
+      sources: sources.map((item) => new WeakRef(item)),
+      appearance,
+    };
+    return appearance;
   } finally {
     container.remove();
   }
-  return { ...current, palettes };
 }
 
 export {

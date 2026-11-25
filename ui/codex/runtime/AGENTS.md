@@ -94,7 +94,7 @@ presentation 同步三种入口动作；exportPanelState 的 viewToken 包含空
 
 常用语独立开关参与 runtimeEnabled 与 settings-sync 的即时启停；投影使用共享 quickPromptToken，预设动作不依赖 generationRevision。只开常用语时不为填入启动回答扫描，锁定聊天仍使用真实来源身份，旧建议命令校验不变。
 
-生命周期通过既有 desktop_status 传递只读排版、颜色和设置外观；按字体适配器的变更修订复用已采数据，重复心跳只读取缓存。
+生命周期通过既有 desktop_status 传递只读排版、颜色和设置外观。打开设置时可显式重读当前宿主样式，普通心跳按字体适配器的变更修订复用已采数据。
 
 syncTypography 在旧偏好上携带 surfaces 映射，typography 返回三来源原始快照；旧桌面投影明确解析 desktop 偏好，避免沿用出发窗口字号。
 

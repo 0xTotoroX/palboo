@@ -314,6 +314,7 @@ impl Client {
         revision: u64,
         launcher_action: Value,
         typography: Value,
+        refresh_appearance: bool,
     ) -> Result<Value> {
         if let Some(dev) = crate::assets::development() {
             if self.evaluate(desktop_available()).await? != true {
@@ -342,7 +343,7 @@ impl Client {
             }
         }
         let expression = format!(
-            "(() => {{const p=window.__companionFloatingPanel; if (!window.__companionDesktop || !p || p.state.destroyed) return null; p.syncTypography?.({typography}); p.syncPanelPreferences({ui}, {revision}, {detached}, {launcher_action}); return {{desktop:p.desktopStatus(),ui:p.panelPreferences(),theme:p.state.theme,colors:p.panelAppearance().colors,fontBase:p.state.hostTypography.baseItemFontSize,typography:p.typography?.(),settingsAppearance:p.settingsAppearance?.()}};}})()"
+            "(() => {{const p=window.__companionFloatingPanel; if (!window.__companionDesktop || !p || p.state.destroyed) return null; p.syncTypography?.({typography}); p.syncPanelPreferences({ui}, {revision}, {detached}, {launcher_action}); return {{desktop:p.desktopStatus(),ui:p.panelPreferences(),theme:p.state.theme,colors:p.panelAppearance().colors,fontBase:p.state.hostTypography.baseItemFontSize,typography:p.typography?.(),settingsAppearance:p.settingsAppearance?.({refresh_appearance})}};}})()"
         );
         let mut value = self.evaluate(expression.clone()).await?;
         if value.is_null() {

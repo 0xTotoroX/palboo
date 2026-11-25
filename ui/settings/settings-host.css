@@ -1,25 +1,16 @@
 /* [INPUT]: 宿主界面语义与尺寸变量和现有设置控件/分组结构。
- * [OUTPUT]: 跟随 ChatGPT 的侧栏文字、控件与分组外框；窄屏目录标题使用页面标题字号和字重。
+ * [OUTPUT]: 跟随 ChatGPT 的分组标题、行标签、说明、导航和控件样式。
  * [POS]: 设置页唯一宿主样式；不改变业务配置与品牌图标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 html[data-settings-style='chatgpt'] {
   .settings-page-title {
     margin: 0 0 calc(var(--settings-space) * 6);
     color: var(--buddy-text);
-    font-size: 1.5rem;
-    line-height: var(--settings-page-title-line-height);
-    font-weight: 500;
-    letter-spacing: var(--settings-page-title-tracking);
   }
   .settings-page-intro {
     max-width: 62ch;
     margin: 0 0 calc(var(--settings-space) * 6);
     color: var(--buddy-muted);
-    font-size: 0.875rem;
-    line-height: 1.6;
-  }
-  .settings-app .compatibility-introduction {
-    font-size: 0.875rem;
   }
   .settings-model-editor {
     margin-top: calc(var(--settings-space) * 4);
@@ -65,13 +56,67 @@ html[data-settings-style='chatgpt'] {
   .settings-content {
     line-height: inherit;
   }
-  .settings-app :is(.settings-section h2, .settings-section h3) {
-    font-weight: 600;
+  .settings-app
+    :is(.settings-section, .settings-subsection, .settings-detail-content)
+    :is(h2, h3):not(
+      :where(.preview-frame *, .layout-demo *, .term-preview *, .performance-dashboard *, dialog *)
+    ) {
+    font-family: var(--settings-heading-family, inherit);
+    font-size: var(--settings-heading-size);
+    font-weight: var(--settings-heading-weight);
+    line-height: var(--settings-heading-line-height);
     letter-spacing: var(--settings-heading-tracking);
   }
-  .settings-app .settings-section h2 {
-    font-size: var(--settings-heading-size);
-    line-height: var(--settings-heading-line-height);
+  .settings-app .settings-detail-content h2.settings-detail-subtitle {
+    margin-block: 0;
+    font-size: var(--settings-heading-large-size, var(--settings-heading-size));
+    line-height: var(--settings-heading-large-line-height, var(--settings-heading-line-height));
+  }
+  .settings-app
+    :is(
+      .settings-field > label,
+      .settings-field > span:first-child,
+      label.settings-row,
+      .settings-row > label,
+      .settings-feature-link,
+      .settings-placement-row > span:first-child,
+      .settings-detail-trigger > span,
+      .direction-library-row [data-direction-open] > span,
+      .reader-folder-label,
+      .layout-preset-membership legend,
+      .layout-preset-feature,
+      .layout-preset-apply > span,
+      .settings-backup-sections label,
+      .term-filters label,
+      .settings-row-label
+    ) {
+    font-family: var(--settings-row-label-family, inherit);
+    font-size: var(--settings-row-label-size);
+    font-weight: var(--settings-row-label-weight, inherit);
+    line-height: var(--settings-row-label-line-height, inherit);
+    letter-spacing: var(--settings-row-label-tracking, inherit);
+  }
+  .settings-app
+    :is(
+      .settings-page-intro,
+      .settings-help,
+      .settings-hint,
+      .settings-description,
+      .compatibility-introduction,
+      .compatibility-management > p,
+      .lifecycle-notice,
+      .settings-detail-content > p,
+      .settings-confirm-description,
+      .settings-confirm-error,
+      .settings-confirm-note,
+      .settings-empty,
+      .settings-feedback
+    ) {
+    font-family: var(--settings-description-family, inherit);
+    font-size: var(--settings-description-size);
+    font-weight: var(--settings-description-weight, inherit);
+    line-height: var(--settings-description-line-height);
+    letter-spacing: var(--settings-description-tracking, inherit);
   }
   .settings-app .settings-nav .settings-nav-children a {
     font-family: inherit;

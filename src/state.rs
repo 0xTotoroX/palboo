@@ -75,6 +75,7 @@ pub struct App {
     pub(crate) features: Mutex<crate::features::Features>,
     pub(crate) feature_operation: Mutex<()>,
     pub(crate) settings_opening: Mutex<Option<crate::settings_navigation::Opening>>,
+    settings_appearance_requested: watch::Sender<bool>,
     pub(crate) codex_host_operation: Mutex<()>,
     pub(crate) terminology_operation: Mutex<()>,
     pub(crate) terminology_import_changed: tokio::sync::Notify,
@@ -181,6 +182,7 @@ impl App {
             )),
             feature_operation: Mutex::new(()),
             settings_opening: Mutex::new(None),
+            settings_appearance_requested: watch::channel(false).0,
             codex_host_operation: Mutex::new(()),
             terminology_operation: Mutex::new(()),
             terminology_import_changed: tokio::sync::Notify::new(),
@@ -220,23 +222,51 @@ impl App {
         self.views.borrow().clone()
     }
 
+    /// Share a pending host read across settings documents. A slow or absent host can
+    /// still use the last snapshot, and the supervisor consumes the request on reconnect.
+    pub(crate) async fn refresh_settings_appearance(&self) {
+        let mut pending = self.settings_appearance_requested.subscribe();
+        self.settings_appearance_requested
+            .send_if_modified(|requested| {
+                let first = !*requested;
+                *requested = true;
+                first
+            });
+        if self.views.borrow().connection.status == "connected" {
+            let _ = tokio::time::timeout(
+                Duration::from_millis(750),
+                pending.wait_for(|requested| !*requested),
+            )
+            .await;
+        }
+    }
+
     pub fn supervise(self: Arc<Self>) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_millis(750));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut appearance_requests = self.settings_appearance_requested.subscribe();
             let mut attempts = 0;
             loop {
-                interval.tick().await;
-                self.supervise_features().await;
-                self.supervise_panel().await;
-                let prefs = self.appearance().await;
-                self.views.send_if_modified(|view| {
-                    if view.panel_preferences == prefs {
-                        return false;
+                let regular_tick = tokio::select! {
+                    _ = interval.tick() => true,
+                    _ = appearance_requests.changed() => {
+                        if !*appearance_requests.borrow_and_update() { continue; }
+                        false
                     }
-                    view.panel_preferences = prefs;
-                    true
-                });
+                };
+                if regular_tick {
+                    self.supervise_features().await;
+                    self.supervise_panel().await;
+                    let prefs = self.appearance().await;
+                    self.views.send_if_modified(|view| {
+                        if view.panel_preferences == prefs {
+                            return false;
+                        }
+                        view.panel_preferences = prefs;
+                        true
+                    });
+                }
                 let session = self.session.read().await.clone();
                 if session.is_some() {
                     let guard = self.transition.lock().await;
@@ -246,7 +276,7 @@ impl App {
                         self.handle_refresh_failure(&error).await;
                     }
                     drop(guard);
-                } else {
+                } else if regular_tick {
                     attempts += 1;
                     if attempts % 4 == 1 && self.desired.read().await.enabled {
                         let _guard = self.transition.lock().await;
@@ -633,8 +663,16 @@ impl App {
         let launcher_action = json!({"featureRevision":feature_revision,"action":preferences.launcher_action,"doubleAction":preferences.launcher_double_action,"contextAction":preferences.launcher_context_action,"language":preferences.language,"systemLanguage":crate::i18n::system_locale(),"restoreSavedUi":revision > 0});
         let mut typography = json!(preferences.typography);
         typography["surfaces"] = json!(preferences.surface_typography);
+        let refresh_appearance = *self.settings_appearance_requested.borrow();
         let result = client
-            .desktop_status(detached, ui, web_revision, launcher_action, typography)
+            .desktop_status(
+                detached,
+                ui,
+                web_revision,
+                launcher_action,
+                typography,
+                refresh_appearance,
+            )
             .await?;
         self.observe_panel_ui(revision, result["ui"].clone())
             .await?;
@@ -671,6 +709,9 @@ impl App {
             view.updated_at = now();
             true
         });
+        if refresh_appearance {
+            self.settings_appearance_requested.send_replace(false);
+        }
         Ok(())
     }
 }
@@ -956,6 +997,11 @@ mod connection_tests {
             true,
         );
         let ui = json!(app.appearance().await.ui);
+        app.refresh_settings_appearance().await;
+        let pending = app.settings_appearance_requested.subscribe();
+        assert!(*pending.borrow(), "remember an open while disconnected");
+        app.refresh_settings_appearance().await;
+        assert!(!pending.has_changed().unwrap(), "share the pending read");
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("ws://{}", listener.local_addr().unwrap());
         let (close, closed) = tokio::sync::oneshot::channel();
@@ -980,13 +1026,20 @@ mod connection_tests {
                     .unwrap();
             assert_eq!(second["method"], "Runtime.evaluate");
             assert!(
+                second["params"]["expression"]
+                    .as_str()
+                    .unwrap()
+                    .contains("settingsAppearance?.(true)")
+            );
+            assert!(
                 !second["params"]["expression"]
                     .as_str()
                     .unwrap()
                     .contains("destroy()")
             );
             socket.send(Message::Text(json!({"id":second["id"],"result":{"result":{"value":{
-                "desktop":{"hasAnswer":true,"headings":4},"ui":ui,"theme":"dark","fontBase":16.,"colors":{}
+                "desktop":{"hasAnswer":true,"headings":4},"ui":ui,"theme":"dark","fontBase":16.,"colors":{},
+                "settingsAppearance":{"theme":"dark","geometry":{"pageTitleSize":"31px"}}
             }}}}).to_string().into())).await.unwrap();
             let _ = closed.await;
             socket.close(None).await.unwrap();
@@ -1022,6 +1075,11 @@ mod connection_tests {
         );
         assert_eq!(app.view().desktop.headings, 4);
         app.refresh().await.unwrap();
+        assert!(!*pending.borrow());
+        assert_eq!(
+            app.view().settings_appearance["geometry"]["pageTitleSize"],
+            "31px"
+        );
         assert_eq!(app.view().connection.status, "connected");
         assert_eq!(app.view().desktop.headings, 4);
         close.send(()).unwrap();
@@ -1036,6 +1094,10 @@ mod connection_tests {
         app.handle_refresh_failure(&failure).await;
         assert!(app.desktop_client().await.is_none());
         assert_eq!(app.view().connection.status, "disconnected");
+        assert_eq!(
+            app.view().settings_appearance["geometry"]["pageTitleSize"],
+            "31px"
+        );
         assert!(app.view().connection.target_id.is_none());
     }
 

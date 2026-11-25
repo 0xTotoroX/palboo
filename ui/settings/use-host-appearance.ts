@@ -1,13 +1,16 @@
-/* [INPUT]: 无正文宿主界面外观快照及明暗模式。
- * [OUTPUT]: 按宿主语义角色映射颜色/尺寸及字体动效；主按钮、导航、分段和强调色独立，双色缓存保留末次读数。
+/* [INPUT]: 无正文宿主界面外观快照、明暗模式及设置页自选字体。
+ * [OUTPUT]: 宿主颜色、尺寸、动效及页面标题、分组、行标签、说明的排版；双色缓存保留末次读数。
  * [POS]: 只影响设置文档，不更改功能布局、业务字体偏好或宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useLayoutEffect, useRef } from 'react';
 import type { HostSettingsAppearance } from '../shared/contracts';
 
+const textRoles = ['pageTitle', 'heading', 'rowLabel', 'description'] as const;
+
 export function useHostAppearance(
   snapshot: HostSettingsAppearance | null | undefined,
   theme: 'light' | 'dark',
+  preferredFamily?: string,
 ) {
   const palettes = useRef<Partial<Record<'light' | 'dark', HostSettingsAppearance>>>({});
   const last = useRef<HostSettingsAppearance | null>(null);
@@ -20,6 +23,8 @@ export function useHostAppearance(
     palettes.current[snapshot.theme] = snapshot;
   }
   const palette = palettes.current[theme];
+  const geometry = palette?.geometry ?? last.current?.geometry;
+  const typography = palette?.typography ?? last.current?.typography;
   const reducedMotion = last.current?.reducedMotion === true;
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -45,14 +50,13 @@ export function useHostAppearance(
     const accent = colors.accent || ink;
     const accentText = colors.accentText || accent;
     const accentFill = (amount: number) => `color-mix(in srgb, ${accent} ${amount}%, ${paper})`;
-    const geometry = palette?.geometry || last.current?.geometry || {};
     const metric = (
       key: keyof NonNullable<HostSettingsAppearance['geometry']>,
       property: string,
       fallback: string,
       modeSpecific = false,
     ) => {
-      const value = modeSpecific ? palette?.geometry?.[key] : geometry[key];
+      const value = modeSpecific ? palette?.geometry?.[key] : geometry?.[key];
       return value && CSS.supports(property, value) ? value : fallback;
     };
     const fontMetric = (
@@ -61,8 +65,26 @@ export function useHostAppearance(
       fallback: string,
     ) => {
       const value = metric(key, property, fallback);
-      const base = palette?.typography?.fontSize || last.current?.typography?.fontSize || 16;
-      return /^\d+(\.\d+)?px$/.test(value) ? `${parseFloat(value) / base}rem` : value;
+      const base = typography?.fontSize || 16;
+      return /^[+-]?(?:\d*\.)?\d+px$/.test(value) ? `${parseFloat(value) / base}rem` : value;
+    };
+    const textRole = (
+      role: (typeof textRoles)[number],
+      cssName: string,
+      size: string,
+      lineHeight: string,
+      weight = '',
+      tracking = '',
+    ) => {
+      const prefix = `--settings-${cssName}`;
+      const family = metric(`${role}Family`, 'font-family', '');
+      return {
+        [`${prefix}-family`]: family ? [preferredFamily, family].filter(Boolean).join(', ') : '',
+        [`${prefix}-size`]: fontMetric(`${role}Size`, 'font-size', size),
+        [`${prefix}-line-height`]: fontMetric(`${role}LineHeight`, 'line-height', lineHeight),
+        [`${prefix}-weight`]: metric(`${role}Weight`, 'font-weight', weight),
+        [`${prefix}-tracking`]: fontMetric(`${role}Tracking`, 'letter-spacing', tracking),
+      };
     };
     const hostValues: Record<string, string> = {
       '--settings-space': metric('space', 'gap', '0.25rem'),
@@ -103,16 +125,18 @@ export function useHostAppearance(
       '--settings-nav-group-weight': metric('navGroupWeight', 'font-weight', '500'),
       '--settings-nav-selected': colors.navSelected || colors.ghostHover || mix(8),
       '--settings-nav-group-color': colors.tertiary || colors.muted || mix(55),
-      '--settings-page-title-size': fontMetric('pageTitleSize', 'font-size', '1.5rem'),
-      '--settings-page-title-line-height': fontMetric('pageTitleLineHeight', 'line-height', '1.2'),
-      '--settings-page-title-weight': metric('pageTitleWeight', 'font-weight', '400'),
-      '--settings-page-title-tracking': metric('pageTitleTracking', 'letter-spacing', '-.02em'),
+      ...textRole('pageTitle', 'page-title', '1.5rem', '1.2', '500', '-.02em'),
+      ...textRole('heading', 'heading', '1rem', '1.625', '600', 'normal'),
+      '--settings-heading-large-size': fontMetric('headingLargeSize', 'font-size', ''),
+      '--settings-heading-large-line-height': fontMetric(
+        'headingLargeLineHeight',
+        'line-height',
+        '',
+      ),
+      ...textRole('rowLabel', 'row-label', '1rem', ''),
+      ...textRole('description', 'description', '0.875rem', '1.6'),
       '--settings-group-radius': metric('groupRadius', 'border-radius', '1rem'),
       '--settings-group-border': colors.groupBorder || colors.border || mix(8),
-      '--settings-heading-size': fontMetric('headingSize', 'font-size', '1rem'),
-      '--settings-heading-line-height': fontMetric('headingLineHeight', 'line-height', '1.625'),
-      '--settings-heading-weight': metric('headingWeight', 'font-weight', '600'),
-      '--settings-heading-tracking': metric('headingTracking', 'letter-spacing', 'normal'),
       '--settings-control-duration': metric('transitionDuration', 'transition-duration', '150ms'),
       '--settings-control-ease': metric('transitionEase', 'transition-timing-function', 'ease'),
       // The installed desktop settings menu has no entry/exit motion; shared
@@ -192,6 +216,13 @@ export function useHostAppearance(
     return () => {
       for (const key of Object.keys(values)) root.style.removeProperty(key);
     };
-  }, [palette, theme, snapshot]);
-  return palette?.typography || last.current?.typography;
+  }, [palette, theme, geometry, typography, preferredFamily]);
+  const fontFamilies = [
+    preferredFamily,
+    typography?.fontFamily,
+    ...textRoles.map((role) => geometry?.[`${role}Family`]),
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return { typography, fontFamilies };
 }

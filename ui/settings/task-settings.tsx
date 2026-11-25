@@ -154,7 +154,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
       {remindersSettingsVisible && (
         <>
           <div className="flex items-center justify-between gap-4">
-            <label htmlFor="reminders-enabled" className="text-sm">
+            <label htmlFor="reminders-enabled" className="settings-row-label">
               {tr('Apple 提醒事项同步')}
             </label>
             <Switch
@@ -167,7 +167,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               }}
             />
           </div>
-          <p role="status" className="text-[14px] text-muted-foreground">
+          <p role="status" className="settings-description text-muted-foreground">
             {state?.status ? tr(state.status) : tr('正在读取任务设置…')}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -188,27 +188,27 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               {tr('刷新列表')}
             </Button>
           </div>
-          <p className="text-[14px] text-muted-foreground">
+          <p className="settings-description text-muted-foreground">
             {tr(
               '一个列表，只同步标题、备注和完成状态。分类分组、子任务层级与归档仅在 Palboo 内管理；归档不会删除提醒事项。',
             )}
           </p>
           {!currentId && hasLinks && (
-            <p className="text-[14px] text-muted-foreground">
+            <p className="settings-description text-muted-foreground">
               {tr(
                 '旧同步已暂停，所有任务和关联已保留。请先在 Apple 提醒事项中将原列表的任务移入一个列表，再在这里选择它。未找到的任务保留本地，不会自动重建。',
               )}
             </p>
           )}
           {state?.store.inflight?.action === 'create' && (
-            <p className="text-[14px] text-muted-foreground">
+            <p className="settings-description text-muted-foreground">
               {tr('此前创建结果尚未确认，请先在清单中核对恢复记录。')}
             </p>
           )}
           {calendars.length > 0 && (
             <div className="space-y-3">
-              <label className="flex items-center justify-between gap-4 text-sm">
-                {tr('同步列表')}
+              <label className="flex items-center justify-between gap-4">
+                <span className="settings-row-label">{tr('同步列表')}</span>
                 <NativeSelect
                   aria-label={tr('同步列表')}
                   disabled={busy || locked}
@@ -230,7 +230,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               </label>
               {!locked && (
                 <>
-                  <label className="flex items-start gap-2 text-[14px]">
+                  <label className="settings-row-label flex items-start gap-2">
                     <input
                       type="checkbox"
                       checked={confirmed}

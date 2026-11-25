@@ -1,6 +1,6 @@
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 宿主公开 DOM 的右侧标签、插件菜单及当前聊天标识。
- * [OUTPUT]: Palboo 插件页签联动；设置/网站共用可见内置浏览器入口，Dev 试验可选择切换聊天后恢复。
+ * [OUTPUT]: Palboo 插件页签联动；设置和网站共用可见浏览器入口。复用已选中的设置文档时标记原页重开，Dev 试验可选择切换聊天后恢复。
  * [POS]: 最小宿主适配，不调用私有 IPC、不读取正文、不改变插件线程绑定。
  * [PROTOCOL]: 变更时同步 codex/AGENTS.md；真实宿主由用户手动验收。 */
 import { mainChatSessionId } from './context.js';
@@ -440,6 +440,7 @@ async function openBrowser(
         return {
           status: 'reused',
           ...(tabKey ? { tabKey: existing.searchParams.get('settings-tab') } : {}),
+          ...(tabKey && tab === selected ? { alreadySelected: true } : {}),
         };
       }
       if (

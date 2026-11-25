@@ -441,8 +441,8 @@ export function TerminologySettings({
                       data-term-management="transfer"
                       hidden={management !== 'transfer'}
                     >
-                      <label className="grid w-full gap-2 text-sm">
-                        {tr('导入文件（最多 8 MB）')}
+                      <label className="grid w-full gap-2">
+                        <span className="settings-row-label">{tr('导入文件（最多 8 MB）')}</span>
                         <input
                           type="file"
                           aria-label={tr('导入术语文件')}

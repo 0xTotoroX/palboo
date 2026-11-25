@@ -952,10 +952,11 @@ function install() {
       }
       return colors;
     },
-    settingsAppearance: () => {
+    settingsAppearance: (force = false) => {
       const revision = window.__palbooTypography?.revision();
-      if (revision !== settingsRevision) {
-        settingsAppearance = measureWork('settings-appearance', readSettingsAppearance);
+      if (force || revision !== settingsRevision) {
+        const sample = measureWork('settings-appearance', () => readSettingsAppearance(force));
+        if (sample) settingsAppearance = sample;
         settingsRevision = revision;
       }
       return settingsAppearance;
