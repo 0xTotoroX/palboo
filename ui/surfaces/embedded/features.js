@@ -3,7 +3,7 @@ import { setLocale, getLocale } from '../../shared/i18n.js';
 import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Batched visible projections, business views, whole-workbench handoff motion, single-flight window switching with retry feedback cleanup, and reopening enabled main views after window closure.
+ * [OUTPUT]: Change-driven, owner-checked host projections with bounded reconciliation, business views, whole-workbench handoff motion, single-flight window switching with retry feedback cleanup, and reopening enabled main views after window closure.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
@@ -13,9 +13,16 @@ import { installWindowMenu } from '../workspace/window-menu.js';
 import { openSettings } from '../../codex/runtime/settings-sync.js';
 import { bindDockResize } from './width.js';
 import { createDock, dockWidthLimit } from './dock.js';
-import { bridgeCall, shellState, runtimeState } from '../../codex/runtime/state.js';
-import { IS_POPOUT } from '../../shared/constants.js';
-import { emitSignal } from '../../codex/runtime/signals.js';
+import {
+  bridgeCall,
+  contextState,
+  outlineState,
+  shellState,
+  stepwiseState,
+  runtimeState,
+} from '../../codex/runtime/state.js';
+import { INSTANCE_ID, IS_POPOUT } from '../../shared/constants.js';
+import { emitSignal, onSignal } from '../../codex/runtime/signals.js';
 import { stopWorkbench } from './legacy.js';
 import { resolveFabExpression } from './shell/shell.js';
 import { cancelMorphAnimations } from './shell/geometry.js';
@@ -27,10 +34,30 @@ let timer = 0,
   independent = false;
 let stateVersion = 0;
 let collecting = null;
-const refreshers = new Set();
-const subscribeRefresh = (refresh) => {
-  refreshers.add(refresh);
-  return () => refreshers.delete(refresh);
+let batchSupported = true;
+const isHostProjection = (id) => ['outline', 'next', 'prompts'].includes(id);
+const RECONCILE_MS = 12000;
+let projectionInputs = [];
+let projectionRevision = 0;
+let wakeTimer = 0;
+let lastStateRead = -Infinity;
+let lastHeartbeat = -Infinity;
+let handoffSettlesAt = -Infinity;
+let backendRevision = '';
+let ownershipDirty = false;
+let stopSettingsWake = null;
+const HEARTBEAT_TIMEOUT_MS = 2500;
+const FALLBACK_MS = 2750;
+// Only an owner-checked read from this runtime can establish a local revision.
+const refreshers = new Map();
+const subscribeRefresh = (key, id) => (refresh) => {
+  refreshers.set(key, {
+    refresh,
+    projected: isHostProjection(id),
+    localRevision: -1,
+    checkedAt: 0,
+  });
+  return () => refreshers.delete(key);
 };
 let state = null,
   dock = null;
@@ -52,11 +79,26 @@ const request = async (input) => {
   if (result.error) throw new Error(result.error);
   return result;
 };
-// 仅周期只读请求加入当前批次。初次挂载、显式操作与重新显现直接回读自己的 owner。
+function singleProjection(input, revision) {
+  const view = refreshers.get(`${input.id}:${input.owner}`);
+  if (view) view.localRevision = -1;
+  /** @type {Promise<{snapshot?: import('../../shared/contracts').PanelSnapshot | null}>} */
+  const read = request(input);
+  return read.then((result) => {
+    // Legacy servers validate the owner on each read. Never infer the source
+    // from local changes when their reply has no matching runtime instance.
+    if (view && !batchSupported && result.snapshot?.instanceId === INSTANCE_ID) {
+      view.localRevision = revision;
+      view.checkedAt = performance.now();
+    }
+    return result;
+  });
+}
 const featureRequest = (input) => {
-  if (collecting && input.op === 'read' && ['outline', 'next', 'prompts'].includes(input.id))
+  if (input.op !== 'read' || !isHostProjection(input.id)) return request(input);
+  if (collecting)
     return new Promise((resolve, reject) => collecting.push({ input, resolve, reject }));
-  return request(input);
+  return singleProjection(input, projectionRevision);
 };
 export const independentFeatures = () => !IS_POPOUT && independent;
 export async function revealFeature(id, placement) {
@@ -189,6 +231,7 @@ export async function popoutSelectedFeature() {
 }
 export function toggleFeatureDock(open) {
   shellState.dockOpen = open;
+  if (open) wakeOwnership();
   emitSignal('render', undefined);
 }
 function frame(container, faceClick) {
@@ -234,6 +277,12 @@ function frame(container, faceClick) {
       !!root.querySelector(
         '[data-layout-saving="true"],[data-arranging="true"],[data-resizing="true"]',
       ),
+  });
+  // The menu uses the active placement for subsequent preset writes.
+  const menuButton = root.querySelector('[data-window-menu]');
+  menuButton.addEventListener('click', refreshOwnership);
+  menuButton.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') void refreshOwnership();
   });
   const handle = root.querySelector('.csw-workbench-resize');
   bindDockResize(
@@ -285,6 +334,7 @@ function content(root, placement) {
 // Called after the original shell has installed its DOM. Never replace live mounts on collapse.
 export function renderFeatureShell(faceClick) {
   if (!state || !shellState.panel) return;
+  if (projectionChanged()) scheduleProjection();
   const root = frame(shellState.panel, faceClick);
   content(root, primary);
   updateDock();
@@ -329,7 +379,7 @@ function render(next) {
   return measureWork('features', () => renderState(next));
 }
 function renderState(next) {
-  if (!next.features.length) return;
+  if (!independent && !next.features.length) return;
   // A restored model edge window does not own the legacy outline/next workbench.
   // Older backends omit the flag; retain their existing takeover behavior.
   if (!independent && next.mainManaged === false) return;
@@ -343,6 +393,12 @@ function renderState(next) {
   }
   stateFingerprint = fingerprint;
   const previous = state;
+  // Unversioned backends cannot announce a quick reversal just after committing a move.
+  if (
+    previous?.features.some((entry) => entry.pending) &&
+    !next.features.some((entry) => entry.pending)
+  )
+    handoffSettlesAt = performance.now() + 2250;
   if (
     previous &&
     primary !== 'desktop' &&
@@ -400,7 +456,7 @@ function renderState(next) {
             refreshOwnership,
             undefined,
             undefined,
-            subscribeRefresh,
+            subscribeRefresh(key, entry.id),
           ),
         };
         mounts.set(key, item);
@@ -432,25 +488,115 @@ function renderState(next) {
   }
   emitSignal('render', undefined);
 }
+// Host renders also cover shell-only changes. Compare cheap source fields without
+// exporting the panel, walking the DOM or serializing lists on every render.
+function projectionChanged() {
+  if (![...refreshers.values()].some((view) => view.projected)) return false;
+  const context = contextState.activeContext;
+  const inputs = [
+    state,
+    runtimeState.settingsFingerprint,
+    context?.generation,
+    context?.sessionId,
+    context?.paneKey,
+    context?.assistantMessageId,
+    contextState.lastAssistantHash,
+    contextState.scanStatus,
+    contextState.scanBusy,
+    contextState.bindingAvailable,
+    contextState.chatBinding,
+    contextState.pinnedPaneKey,
+    outlineState.outlineFingerprint,
+    outlineState.outlineHistorical,
+    outlineState.outlineStatus,
+    outlineState.outlineError,
+    stepwiseState.prompts,
+    stepwiseState.bridgeStatus,
+    stepwiseState.bridgeError,
+    shellState.fontOffset,
+    shellState.labelOnly,
+    shellState.promptClickMode,
+    shellState.theme,
+    shellState.hostTypography,
+    window.__palbooTypography?.revision(),
+  ];
+  if (
+    inputs.length === projectionInputs.length &&
+    inputs.every((value, i) => value === projectionInputs[i])
+  )
+    return false;
+  projectionInputs = inputs;
+  projectionRevision++;
+  return true;
+}
+// Only an invalidation hint crosses the desktop status channel. Every read
+// still goes through the backend's normal owner/placement checks.
+export function syncFeatureRevision(revision) {
+  if (!timer) return;
+  const now = performance.now();
+  const resumed = now - lastHeartbeat > HEARTBEAT_TIMEOUT_MS;
+  lastHeartbeat = now;
+  if (backendRevision !== revision || resumed) {
+    backendRevision = revision;
+    wakeOwnership();
+  }
+}
+function wakeOwnership() {
+  projectionRevision++;
+  ownershipDirty = true;
+  scheduleProjection();
+}
+function wakeVisible() {
+  if (!document.hidden) wakeOwnership();
+}
+function scheduleProjection() {
+  if (polling || wakeTimer || !timer) return;
+  wakeTimer = window.setTimeout(() => {
+    wakeTimer = 0;
+    // A periodic read that started meanwhile covers (or will replay) this revision.
+    if (!polling) void poll('changed');
+  }, 60);
+}
 // 命令完成后必须看见该次写入；并发命令在旧读取结束后合用下一次读取。
 async function refreshOwnership() {
   const generation = epoch;
   if (polling) await polling;
-  if (generation === epoch && timer) await poll();
+  if (generation === epoch && timer) {
+    projectionRevision++;
+    await poll('all');
+  }
 }
-function poll(refreshContent = false) {
+function poll(content = 'none') {
   if (polling) return polling;
+  if (ownershipDirty) content = 'all';
+  ownershipDirty = false;
   const generation = epoch;
   const version = stateVersion;
+  const revision = projectionRevision;
+  const now = performance.now();
+  // With no heartbeat leave time for the backend's five-second close handshake.
+  const ownerInterval = now - lastHeartbeat < HEARTBEAT_TIMEOUT_MS ? RECONCILE_MS : FALLBACK_MS;
+  const ownershipDue = now - lastStateRead >= ownerInterval;
   const batch = [];
-  if (refreshContent) {
-    collecting = batch;
+  if (content !== 'none') {
+    collecting = batchSupported || ownershipDue || content !== 'periodic' ? batch : null;
     try {
-      for (const refresh of refreshers) refresh();
+      for (const view of refreshers.values()) {
+        if (content === 'changed' && !view.projected) continue;
+        if (
+          content !== 'all' &&
+          view.localRevision === revision &&
+          now - view.checkedAt < ownerInterval
+        )
+          continue;
+        view.refresh();
+      }
     } finally {
       collecting = null;
     }
   }
+  if (!batch.length && (content === 'changed' || (content === 'periodic' && !ownershipDue))) return;
+  lastStateRead = now;
   polling = (async () => {
     try {
       const { projection, ...next } = await request({
@@ -459,37 +605,64 @@ function poll(refreshContent = false) {
           projections: batch.map(({ input: { id, owner } }) => ({ id, owner })),
         }),
       });
-      if (generation !== epoch) throw Error('功能归属已变化');
-      if (version === stateVersion) render(next);
+      if (generation !== epoch || version !== stateVersion) throw Error('功能归属已变化');
+      render(next);
+      if (batch.length) batchSupported = !!projection;
       for (const [index, { input, resolve, reject }] of batch.entries()) {
+        const placement = projection?.placements[index];
+        const view = refreshers.get(`${input.id}:${input.owner}`);
+        if (view) {
+          view.localRevision =
+            placement && projection.snapshot?.instanceId === INSTANCE_ID ? revision : -1;
+          view.checkedAt = performance.now();
+        }
         if (!projection) {
           // 旧后台忽略可选的投影请求，沿用逐项读取。
-          resolve(request(input));
+          resolve(singleProjection(input, revision));
           continue;
         }
-        const placement = projection.placements[index];
         if (placement)
           resolve({ snapshot: projection.snapshot, appearance: projection.appearances[placement] });
         else reject(Error('功能归属已变化'));
       }
     } catch (error) {
+      if (generation === epoch) {
+        // An ownership-only failure must reach previously healthy views, too.
+        if (!batch.length && [...refreshers.values()].some((view) => view.localRevision >= 0))
+          projectionRevision++;
+        for (const view of refreshers.values()) view.localRevision = -1;
+      }
       for (const { reject } of batch) reject(error);
     } finally {
-      if (generation === epoch) polling = null;
+      if (generation === epoch) {
+        polling = null;
+        if (revision !== projectionRevision || ownershipDirty) scheduleProjection();
+      }
     }
   })();
   return polling;
 }
 export function startFeatureHost() {
   if (IS_POPOUT || timer) return;
-  void poll();
-  let refreshContent = false;
+  stopSettingsWake = onSignal('tools', wakeOwnership);
+  document.addEventListener('visibilitychange', wakeVisible);
+  window.addEventListener('focus', wakeVisible);
+  window.addEventListener('online', wakeOwnership);
+  let regular = false;
   timer = window.setInterval(() => {
     if (polling) return;
-    refreshContent = !refreshContent;
-    if (refreshContent || featureTransitioning() || state?.features.some((entry) => entry.closing))
-      void poll(true);
+    regular = !regular;
+    const transitioning = featureTransitioning() || state?.features.some((entry) => entry.closing);
+    if (!regular && !transitioning) {
+      const now = performance.now();
+      if (now < handoffSettlesAt && now - lastHeartbeat >= HEARTBEAT_TIMEOUT_MS) void poll();
+      return;
+    }
+    // Some host inputs settle asynchronously without requesting a shell render.
+    projectionChanged();
+    void poll(transitioning ? 'all' : 'periodic');
   }, 750);
+  void poll();
 }
 export function stopFeatureHost() {
   epoch++;
@@ -497,6 +670,18 @@ export function stopFeatureHost() {
   mainReopen = null;
   mainMove = null;
   clearError();
+  clearTimeout(wakeTimer);
+  wakeTimer = 0;
+  projectionInputs = [];
+  lastHeartbeat = lastStateRead = handoffSettlesAt = -Infinity;
+  backendRevision = '';
+  batchSupported = true;
+  ownershipDirty = false;
+  stopSettingsWake?.();
+  stopSettingsWake = null;
+  window.removeEventListener('online', wakeOwnership);
+  window.removeEventListener('focus', wakeVisible);
+  document.removeEventListener('visibilitychange', wakeVisible);
   clearInterval(timer);
   timer = 0;
   composition?.destroy();

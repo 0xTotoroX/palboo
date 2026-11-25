@@ -3,10 +3,12 @@
  * [POS]: Browser regression; no live tasks or Apple lists.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
+import { embeddedRefreshCases } from './embedded-refresh.mjs';
 import { checkOverlayMotion } from './overlay-motion.mjs';
 import { checkCachedOutlineProjection } from './workbench-outline-cache.mjs';
 export function independentFeatureCases({ mode, syncSettings }) {
   return [
+    ...embeddedRefreshCases({ mode, syncSettings }),
     [
       'independent features retain drafts and owners across three placement round trips',
       async (page) => {
