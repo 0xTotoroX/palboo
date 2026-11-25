@@ -98,7 +98,7 @@ export async function gitHistoryInWorkbench(page, mode) {
   });
   await row.waitFor();
   await complete(page, first.id, { status: 'notRepository' });
-  assert.equal(await title.innerText(), '提交历史');
+  assert.equal(await title.innerText(), 'Git');
   assert.equal(await refresh.count(), 1);
   const insets = () =>
     panel.locator('.csw-git-history-content').evaluate((node) => {
@@ -169,7 +169,7 @@ export async function gitHistoryInWorkbench(page, mode) {
   assert.ok(await failure.isHidden());
   assert.equal(await title.innerText(), '提交详情');
   await back.click();
-  assert.equal(await title.innerText(), '提交历史');
+  assert.equal(await title.innerText(), 'Git');
   const directory = panel.getByRole('button', { name: /工作树目录/ });
   await directory.click();
   const peer = panel.getByRole('button', { name: /比较工作树.*peer/ });
@@ -192,7 +192,7 @@ export async function gitHistoryInWorkbench(page, mode) {
   assert.ok(await refresh.isDisabled());
   await back.press('Escape');
   await peer.waitFor();
-  assert.equal(await title.innerText(), '提交历史');
+  assert.equal(await title.innerText(), 'Git');
   await page.waitForFunction(() => window.__companionDesktop.pending() === 0);
   await complete(page, stale.id, comparison('late comparison'));
   assert.equal(await panel.getByText('late comparison').count(), 0);
@@ -225,7 +225,7 @@ export async function gitHistoryInWorkbench(page, mode) {
     [third.id, fileResult('private-third.js')],
   );
   await panel.getByText('找不到当前聊天').waitFor();
-  assert.equal(await title.innerText(), '提交历史');
+  assert.equal(await title.innerText(), 'Git');
   assert.equal(await page.evaluate(() => window.workbenchFixture.git.sawStale), false);
   assert.ok(
     await page.evaluate(() =>
@@ -258,5 +258,5 @@ export async function gitHistoryInWorkbench(page, mode) {
     window.__companionFloatingPanel.syncSettings({ gitHistoryEnabled: true }),
   );
   await entry.locator('[value="git-history"]').waitFor({ state: 'attached' });
-  assert.equal(await entry.locator('[value="git-history"]').textContent(), '提交历史');
+  assert.equal(await entry.locator('[value="git-history"]').textContent(), 'Git');
 }

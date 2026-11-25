@@ -283,7 +283,9 @@ function App() {
                 <PreviewFrame title={pageTitles['git-history']}>
                   <GitHistoryPreview />
                 </PreviewFrame>
-                <p className="settings-help">{tr('工作台菜单 → 提交历史')}</p>
+                <p className="settings-help">
+                  {tr('工作台菜单 → {{name}}', { name: pageTitles['git-history'] })}
+                </p>
               </section>
             )}
             <div className="settings-form-column">

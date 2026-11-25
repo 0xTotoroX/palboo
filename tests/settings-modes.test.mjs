@@ -519,7 +519,7 @@ test(
         '阅读与网页',
         '提示词优化',
         '聊天归档',
-        '提交历史',
+        'Git',
         'CodexHost',
       ]);
       assert.deepEqual(groups.find((group) => group.title === '系统').pages, [
@@ -837,7 +837,7 @@ test(
           '阅读与网页',
           '提示词优化',
           '聊天归档',
-          '提交历史',
+          'Git',
           'CodexHost',
         ],
       );
@@ -851,8 +851,8 @@ test(
       await page.getByRole('heading', { level: 1, name: '回答大纲', exact: true }).waitFor();
       assert.equal(writes.length, 0, 'feature list links open details without toggling features');
       await category('features');
-      const historyLink = featureLinks.getByText('提交历史', { exact: true });
-      const historySwitch = page.getByRole('switch', { name: '启用提交历史', exact: true });
+      const historyLink = featureLinks.getByText('Git', { exact: true });
+      const historySwitch = page.getByRole('switch', { name: '启用Git', exact: true });
       assert.equal(await historySwitch.isChecked(), true);
       for (const enabled of [false, true]) {
         const saved = page.waitForResponse(
@@ -870,8 +870,8 @@ test(
         assert.equal(settings.gitHistoryEnabled, enabled);
       }
       await historyLink.click();
-      await page.getByRole('heading', { level: 1, name: '提交历史', exact: true }).waitFor();
-      assert.equal(await page.getByRole('switch', { name: '启用提交历史' }).count(), 0);
+      await page.getByRole('heading', { level: 1, name: 'Git', exact: true }).waitFor();
+      assert.equal(await page.getByRole('switch', { name: '启用Git' }).count(), 0);
       await page.getByRole('button', { name: '合并作品页', exact: true }).click();
       await page.getByRole('heading', { name: '合并作品页', exact: true }).waitFor();
       await category('features');

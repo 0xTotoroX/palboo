@@ -673,7 +673,7 @@ const names = [
   '阅读与网页',
   '提示词优化',
   '聊天归档',
-  '提交历史',
+  'Git',
   'CodexHost',
 ];
 test('shared menu controls preserve the tour and the tablet clips the same live workspace', async () => {

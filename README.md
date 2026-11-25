@@ -29,7 +29,7 @@ Desktop windows use native macOS traffic-light controls and reuse the existing P
 | **Grok Bot**              | Find your Bots and start a consultation in the current chat.                                                                            |
 | **Notes & Web** | Read and edit local Markdown, preview spreadsheets and plain text files, and open saved web pages inside ChatGPT. |
 | **Chat archive** | Filter local chats by CLI, project, and date, then review matching sessions before archiving. |
-| **Commit history** | Open the workbench menu to view the current project's Git commits, changed files, and worktree differences. |
+| **Git** | Open the workbench menu to view the current project's Git commits, changed files, and worktree differences. |
 
 In ordinary Chat mode, use the outline icon beside **Copy / Read aloud** under a completed reply. It opens a local outline for that reply; older replies remain selectable and scrolling keeps the cached outline visible. It leaves the draft unchanged and never sends a message.
 
