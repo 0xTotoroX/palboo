@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 本机 Markdown 与当前回答 DOM、context 的统一最新轮次身份与上下文、窗口投影和大纲状态。
- * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。
+ * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。
  * [POS]: Codex 大纲协调；outline-parser 解析原文，features/outline 渲染列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -165,9 +165,12 @@ function createOutlineController(overrides = {}) {
     decorateReplyButton(button);
   }
 
-  function syncOutlineReplyControls(reveal, newest) {
-    const root = chatRoot();
-    const turns = conversationTurnElements(root);
+  function syncOutlineReplyControls(
+    reveal,
+    newest,
+    turns = conversationTurnElements(),
+    busy = undefined,
+  ) {
     const turnSet = new Set(turns);
     document.querySelectorAll(`[${REPLY_ACTION}]`).forEach((button) => {
       if (!turnSet.has(button.closest(CONVERSATION_TURN_SELECTOR))) button.remove();
@@ -177,7 +180,7 @@ function createOutlineController(overrides = {}) {
       if (!key) continue;
       const reply = labeledMessageContainer(turn, 'assistant');
       const previous = turn.querySelector(`[${REPLY_ACTION}]`);
-      if (!reply || (key === newest && chatBusy())) {
+      if (!reply || (key === newest && (busy ?? chatBusy()))) {
         previous?.remove();
         continue;
       }
@@ -554,7 +557,7 @@ function createOutlineController(overrides = {}) {
     };
   }
 
-  function invalidateOutline(message = null) {
+  function invalidateOutline(message = null, busy = chatBusy()) {
     historicalSource = null;
     outlineState.outlineEpoch += 1;
     outlineState.outlineRefreshPromise = null;
@@ -562,7 +565,7 @@ function createOutlineController(overrides = {}) {
     outlineState.outlineScrollCleanup = null;
     outlineClearMarks();
     outlineState.outlineItems = [];
-    outlineState.outlineStatus = chatBusy() ? 'pending' : 'idle';
+    outlineState.outlineStatus = busy ? 'pending' : 'idle';
     outlineState.outlineError = '';
     outlineState.outlineFingerprint = '';
     outlineState.outlineSourceHash = '';
