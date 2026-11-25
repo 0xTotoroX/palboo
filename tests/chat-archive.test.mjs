@@ -964,7 +964,7 @@ window.change({});
   assert.deepEqual(await page.evaluate(() => window.notices), []);
 });
 
-test('sidebar hides verified archived rows while preserving pins, other sources and restores', async (t) => {
+test('sidebar hides verified archives without hiding projects or flashing during refresh', async (t) => {
   const id = '01234567-abcd-4321-8abc-eeeeee000000';
   const pin = '01234567-abcd-4321-8abc-eeeeee000001';
   const cloud = '01234567-abcd-4321-8abc-eeeeee000002';
@@ -981,9 +981,19 @@ test('sidebar hides verified archived rows while preserving pins, other sources 
           cloud: new Set([${JSON.stringify(cloud)}])
         };
         window.archiveReads = 0;
+        window.holdArchiveReads = false;
+        const pending = [];
+        window.releaseArchiveReads = () => {
+          window.holdArchiveReads = false;
+          pending.splice(0).forEach(resolve => resolve());
+        };
         window.filter = createArchivedSidebar({
           isCurrent: () => true,
-          read: async source => { window.archiveReads++; return new Set(current[source]); },
+          read: async source => {
+            window.archiveReads++;
+            if (window.holdArchiveReads) await new Promise(resolve => pending.push(resolve));
+            return new Set(current[source]);
+          },
         });
         window.restore = (id) => {
           current.local.delete(id);
@@ -1007,7 +1017,12 @@ test('sidebar hides verified archived rows while preserving pins, other sources 
     </section>`;
   await page.setContent(
     `<aside class="app-shell-left-panel">${[
-      row('old', `local:${id}`),
+      `<section data-sidebar-archive-motion>
+        <div data-sidebar-project-container-id="project">
+          <button id="project" data-app-action-sidebar-project-row>Project</button>
+          ${row('old', `local:${id}`)}
+        </div>
+      </section>`,
       row('pinned', `local:${pin}`, 'local', 'data-app-action-sidebar-thread-pinned="true"'),
       row('selected', `local:${id}`, 'local', 'data-app-action-sidebar-thread-selected="true"'),
       row('unarchived', `local:${live}`),
@@ -1019,7 +1034,7 @@ test('sidebar hides verified archived rows while preserving pins, other sources 
   await page.addScriptTag({ content: script.text });
   await page.locator('#old').waitFor({ state: 'hidden' });
   await page.locator('#cloud').waitFor({ state: 'hidden' });
-  for (const name of ['pinned', 'selected', 'unarchived', 'same-id-other-host'])
+  for (const name of ['project', 'pinned', 'selected', 'unarchived', 'same-id-other-host'])
     assert.ok(await page.locator(`#${name}`).isVisible(), name);
   assert.equal(await page.evaluate(() => window.archiveReads), 2);
   // A virtualized row can retain its DOM node while changing conversation identity.
@@ -1032,9 +1047,26 @@ test('sidebar hides verified archived rows while preserving pins, other sources 
   }, id);
   await page.locator('#old').waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => window.archiveReads), 2);
+  await page.evaluate(() => {
+    window.holdArchiveReads = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => window.archiveReads === 4);
+  assert.ok(await page.locator('#project').isVisible());
+  assert.ok(await page.locator('#old').isHidden());
+  assert.ok(await page.locator('#cloud').isHidden());
   await page.evaluate((id) => window.restore(id), id);
   await page.locator('#old').waitFor({ state: 'visible' });
   assert.ok(await page.locator('#cloud').isHidden());
+  await page.evaluate(() =>
+    window.postMessage(
+      { type: 'mcp-notification', hostId: 'local', method: 'account/updated' },
+      '*',
+    ),
+  );
+  await page.locator('#cloud').waitFor({ state: 'visible' });
+  await page.evaluate(() => window.releaseArchiveReads());
+  await page.locator('#cloud').waitFor({ state: 'hidden' });
   await page.evaluate(() => window.filter.setEnabled(false));
   await page.locator('#cloud').waitFor({ state: 'visible' });
   assert.equal(await page.locator('[data-palboo-sidebar-archived]').count(), 0);

@@ -8,6 +8,8 @@ const sidebarSelector = 'aside.app-shell-left-panel';
 const rowSelector = '[data-app-action-sidebar-thread-row]';
 const marker = 'data-palboo-sidebar-archived';
 const styleId = 'palboo-sidebar-archived-style';
+const projectSelector =
+  '[data-app-action-sidebar-project-row], [data-sidebar-project-container-id]';
 const rowAttributes = [
   'data-app-action-sidebar-thread-id',
   'data-app-action-sidebar-thread-host-id',
@@ -20,16 +22,21 @@ const sources = new Map([
   ['durable', 'cloud'],
 ]);
 
+function threadKey(host, value) {
+  if (typeof value !== 'string') return null;
+  const id = value.startsWith(`${host}:`) ? value.slice(host.length + 1) : value;
+  // Durable 行中当前宿主使用 durable:local:<id>，原生归档清单使用裸 ID。
+  const key = host === 'durable' && id.startsWith('local:') ? id.slice(6) : id;
+  return /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(key) ? key : null;
+}
+
 function identity(row) {
   const data = row.dataset;
   const host = data.appActionSidebarThreadHostId;
   const source = sources.get(host);
   if (!source || data.appActionSidebarThreadKind !== 'local') return null;
-  const value = data.appActionSidebarThreadId ?? '';
-  const id = value.startsWith(`${host}:`) ? value.slice(host.length + 1) : value;
-  // Durable 行中当前宿主使用 durable:local:<id>，原生归档清单使用裸 ID。
-  const key = source === 'cloud' && id.startsWith('local:') ? id.slice(6) : id;
-  return /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(key) ? { source, key } : null;
+  const key = threadKey(host, data.appActionSidebarThreadId);
+  return key ? { source, key } : null;
 }
 
 export function createArchivedSidebar({ read, isCurrent, doc = document }) {
@@ -80,8 +87,8 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
     }
     for (const source of needed) {
       const cached = snapshots.get(source);
-      if (cached && (!cached.retryAfter || cached.retryAfter > Date.now())) continue;
-      const snapshot = {};
+      if (cached?.loading || cached?.current || cached?.retryAfter > Date.now()) continue;
+      const snapshot = { ids: cached?.ids, loading: true };
       snapshots.set(source, snapshot);
       void Promise.resolve()
         .then(() =>
@@ -90,11 +97,14 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
         .then((ids) => {
           if (snapshots.get(source) !== snapshot) return;
           snapshot.ids = ids;
+          snapshot.loading = false;
+          snapshot.current = true;
           schedule();
         })
         .catch(() => {
-          // 新连接未就绪时保留宿主显示；下次侧栏变化后可重试。
-          if (snapshots.get(source) === snapshot) snapshot.retryAfter = Date.now() + 2000;
+          if (snapshots.get(source) !== snapshot) return;
+          snapshot.loading = false;
+          snapshot.retryAfter = Date.now() + 2000;
         });
     }
   }
@@ -132,14 +142,18 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
   }
 
   function refresh(source) {
-    if (source) {
-      snapshots.delete(source);
-    } else {
-      snapshots.clear();
-      clearMarks();
+    // 同一连接重新读取时保留已核验的显示，避免旧聊天在分页期间闪现。
+    for (const [key, snapshot] of snapshots) {
+      if (!source || key === source) snapshots.set(key, { ids: snapshot.ids });
     }
     sync();
     schedule();
+  }
+
+  function reset() {
+    snapshots.clear();
+    clearMarks();
+    refresh();
   }
 
   function onVisible() {
@@ -149,13 +163,17 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
   function onNotification(event) {
     if (event.source && event.source !== doc.defaultView) return;
     const data = event.data;
-    if (data?.type === 'codex-app-server-connection-changed') return refresh();
+    if (data?.type === 'codex-app-server-connection-changed') return reset();
     if (data?.type !== 'mcp-notification') return;
     const notice = data.method ? data : data.notification;
-    if (notice?.method === 'account/updated') return refresh();
+    if (notice?.method === 'account/updated') return reset();
     if (notice?.method === 'thread/archived' || notice?.method === 'thread/unarchived') {
       const source = sources.get(data.hostId);
-      if (source) refresh(source);
+      if (!source) return;
+      if (notice.method === 'thread/unarchived') {
+        snapshots.get(source)?.ids?.delete(threadKey(data.hostId, notice.params?.threadId));
+      }
+      refresh(source);
     }
   }
 
@@ -170,7 +188,7 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
         style.id = styleId;
         style.textContent = `
           ${sidebarSelector} ${rowSelector}[${marker}],
-          ${sidebarSelector} [data-sidebar-archive-motion]:has([${marker}]):not(:has(${rowSelector}:not([${marker}]))) {
+          ${sidebarSelector} [data-sidebar-archive-motion]:has([${marker}]):not(:has(${projectSelector}, ${rowSelector}:not([${marker}]))) {
             display: none !important;
           }
         `;
