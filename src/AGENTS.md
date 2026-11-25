@@ -7,7 +7,7 @@
 
 - [backup/AGENTS.md](backup/AGENTS.md)：本地配置归档、选择性恢复、本机来源复制与撤销；认证 `/api/backup` 和 `backup` CLI 共享预览/提交边界。server 保留监听地址与凭据，停止旧活动后执行恢复并重建 App；不重启宿主。
 - [chat_archive_tests.rs](chat_archive_tests.rs)：合成桌面忽略开关同步，验证归档事务、快速关开后的旧确认、查询不替换预览及显式单次执行。
-- [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。`chatArchiveEnabled` 默认开启，关闭时立即递增归档代数并撤销后台签收的单次预览 ID。旧代数的查询和预览回执丢弃，已投递的确认保留宿主实际结果。再次开启须重新预览。只对当前桌面投递 CLI 数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。
+- [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。`chatArchiveEnabled` 默认开启，关闭时立即递增归档代数并撤销后台签收的单次预览 ID。旧代数的查询和预览回执丢弃，已投递的确认保留宿主实际结果。再次开启须重新预览。支持单独保留置顶或沿用组合保护。只对当前桌面投递 CLI 数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。
 
 - [chat_git.rs](chat_git.rs)、[chat_git_host.js](chat_git_host.js)：认证 `POST /api/git/history` 与宿主 binding `/git/history` 共用当前本机聊天核验。保留 `threadId`、`hostId`、`limit`（默认 50，上限 500）的既有列表请求，另支持 `op: "files"` 和完整 `commit`，或 `op: "compare"` 和完整 `base`、`other`。在关联的 CDP 实例回读宿主身份，经本机 `thread/read` 精确匹配聊天 ID 取得绝对 cwd，Git 返回前再核对聊天和面板。`gitHistoryEnabled` 缺省为 true，停用时拒绝执行 Git 和返回在途读取结果。身份不符返回 `noChat`，读取失败返回 `unavailable`。递增 limit 可继续读取，到上限仍有提交时返回 `hasMore: true` 和 `limitReached: true`。
 - 固定 Git 窗格通过 `/features` 的 `read` 读取。轻读返回 status 和 appearance，ready 时提供宿主前台本机聊天的 chatIdentity，noChat 时为 null，unavailable 时省略。可选 data 接收与上述 Git 接口相同的平铺字段，返回原业务结果。读取前后核对 owner，查询与业务写锁独立。固定、取消及恢复规则见 [features 模块地图](features/AGENTS.md)。
@@ -65,7 +65,7 @@ panel 的 settingsAccent 默认跟随宿主，独立保存来源及自定义 #RR
 - [panel.rs](panel.rs)：后台系统浮窗管理层，从准备租约起忽略迟到的宿主外观回传，避免改写窗口快照；窗口呈现确认后才隐藏内嵌胶囊，宿主恢复失败时保留浮窗；携带 ui 的收回请求必须匹配 expectedRevision，有效偏好先按修订号保存，过期请求不覆盖 Web 新选择；Panel、Preferences、临时 ReadingState 及弹出/收回/受限命令协调，普通建议与快捷词填入成功后唤起宿主；reveal_panel 保留现有呈现方式和实例，提供开发入口的唤起目标；统一检测 macOS 15+ arm64 弹出能力，限制手动/自动恢复及窗口子进程入口；旧玻璃偏好迁移为磨砂，弹出偏好始终展开且忽略宿主收起同步，外观 PATCH（含 liquidVariant 和四功能 fontSizes）验证与版本控制，旧整份 ui 写回保留独立字号，Web 修改和宿主回传分开同步，不提供 Codex 主题写入 API。
 - [window_warp.rs](window_warp.rs)：panel_window 的开发版整窗形变后端；私有 ABI 动态加载、独立曲面网格、错误回退和复位，网格身份/四方向顺序测试同文件维护。
 - [panel_window.rs](panel_window.rs)：窗口子进程实现，被 main.rs 调用；系统窗口事件循环、只允许展开尺寸的 WebView IPC、位置恢复、原生 resize 同事务更新玻璃与 WebView、拒绝过期网页尺寸、只读宿主主题对应的窗口外观及 macOS 原生手势；通过共享 native_backdrop 按材质实时切换传统磨砂 NSVisualEffectView HUDWindow/BehindWindow/Active 与系统液态 NSGlassEffectView（始终展开，由 liquidVariant 选择 Regular/Clear），回读实际状态；应用侧圆角父视图限制外溢绘制，液态通过 contentView 承载 WebView，磨砂位于透明 WebView 下方；哑光关闭原生背景，macOS 15–25 的弹出液态回退哑光；弹出进程禁止后台任务暂停以维持浮窗投影和租约。
-- [server.rs](server.rs)：仅监听 loopback 的服务入口，公开状态剔除聊天正文；serve、HTTP/SSE API，内嵌 target/web 设置页与 ui/surfaces/desktop/legacy 页面；仅在认证 HTTP/SSE 状态附带 Dev 设置地址，供普通入口跳转，不注入宿主状态；开发模式按快照替换胶囊及独立功能页面资源，受鉴权保护的 development API 报告内嵌/原生实例、材质能力及限定的数值几何，桌面/贴边各自回报真实功能 bundle 修订号；development/reveal 仅开发快照启用时开放，展开并定位原宿主或返回已有浮窗 PID，由前台启动器交接焦点，不另建窗口。
+- [server.rs](server.rs)：本机 loopback 和实例私有配置套接字共享路由及鉴权，公开状态剔除聊天正文；serve、HTTP/SSE API，内嵌 target/web 设置页与 ui/surfaces/desktop/legacy 页面；仅在认证 HTTP/SSE 状态附带 Dev 设置地址，供普通入口跳转，不注入宿主状态；开发模式按快照替换胶囊及独立功能页面资源，受鉴权保护的 development API 报告内嵌/原生实例、材质能力及限定的数值几何，桌面/贴边各自回报真实功能 bundle 修订号；development/reveal 仅开发快照启用时开放，展开并定位原宿主或返回已有浮窗 PID，由前台启动器交接焦点，不另建窗口。
 - [settings.rs](settings.rs)：分开维护保存版本与生成版本，大纲切换不取消生成；开关保存后衔接对应窗口，窗口失败单独返回 presentationError，保留已保存修订；外部读取只返回密钥配置状态；Options、QuickPrompt、方向库/位置/来源与 Jev 同意和独立凭据、Update 及设置读取、校验和保存（maxInputChars 默认 0 表示完整最近一问一答，兼容旧正数上限）；快捷词持久化但不改变生成版本；返回后台检测的只读 popoutSupported。
 - [state.rs](state.rs)：后台业务状态层，为 server、requests 与 panel 提供一致状态；App、View、连接与胶囊状态摘要（包含宿主语义色）；until_shutdown 统一取消退出中的生成、测试及模型列表请求；开发资源启用时固定启动端点及窗口，避免调试中切换到其他窗口。
 
@@ -131,7 +131,7 @@ panel.Preferences 保留旧 typography，新增 surfaceTypography 按 settings/s
 
 术语 locate 命令校验已保存的 jumpOnClick、标注开关、词条编号及聊天身份，再经当前 CDP 调用宿主 locate；features 的术语操作继续先验 owner。设置缺省与旧配置均不自动跳转。
 
-- `config_cli.rs` 及 [config_cli/](config_cli/AGENTS.md)：schema/get/set、catalog/import/export 与聊天归档命令；JSON/file/stdin 输入、脱敏预览、局部对象保留、修订/任务快照保护及危险操作确认。聊天归档默认按保存的模式和活动开发来源选择认证 Runtime，显式数据目录优先。本机连接权限不足和后台未运行分别反馈。Runtime 认证请求和原始文件上传复用后台，不直接写配置或启动宿主。术语区分 imports/preferences 修订；旧 reminders 命令隐藏兼容保留。
+- `config_cli.rs` 及 [config_cli/](config_cli/AGENTS.md)：schema/get/set、catalog/import/export 与聊天归档命令；JSON/file/stdin 输入、脱敏预览、局部对象保留、修订/任务快照保护及危险操作确认。在线配置命令按保存模式和活动开发来源选择认证 Runtime，显式数据目录优先。后台与 CLI 共享实例私有 Unix 套接字，旧后台保留 TCP 接口。Runtime 认证请求和原始文件上传复用后台，不直接写配置或启动宿主。术语区分 imports/preferences 修订；旧 reminders 命令隐藏兼容保留。
 
 panel::Preferences.settings_theme 为可空设置页主题偏好，旧配置默认为 None；appearance 校验 codex/light/dark，保持其他外观字段。模型 preferences 修改 enabled 时同步现有功能视图，呈现失败单独回传 presentationError。ReadingState.taskView.editor 继续复用旧 JSON 字段，现承载任务详情草稿与原任务快照，不写入持久化配置。
 

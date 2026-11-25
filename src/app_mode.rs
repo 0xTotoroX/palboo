@@ -90,22 +90,32 @@ pub enum Command {
     },
 }
 
-pub fn shared_paths() -> Result<Paths> {
+fn shared_root() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("PALBOO_LAUNCHER_HOME") {
-        return Paths::new(Some(path.into()));
+        return Ok(path.into());
     }
-    Paths::new(Some(
-        dirs::data_local_dir()
-            .context("无法找到数据目录")?
-            .join("palboo-launcher"),
-    ))
+    Ok(dirs::data_local_dir()
+        .context("无法找到数据目录")?
+        .join("palboo-launcher"))
+}
+pub fn shared_paths() -> Result<Paths> {
+    Paths::new(Some(shared_root()?))
+}
+pub(crate) fn read_current() -> Result<Preferences> {
+    read_preferences(&shared_root()?)
 }
 pub(crate) fn read(paths: &Paths) -> Result<Preferences> {
-    let path = paths.root.join("app-mode.json");
-    if !path.exists() {
-        return Ok(Preferences::default());
-    }
-    serde_json::from_slice(&std::fs::read(path)?).context("运行模式配置无法读取，原数据已保留")
+    read_preferences(&paths.root)
+}
+fn read_preferences(root: &Path) -> Result<Preferences> {
+    let bytes = match std::fs::read(root.join("app-mode.json")) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Preferences::default());
+        }
+        Err(error) => return Err(error).context("无法读取 Palboo 运行模式"),
+    };
+    serde_json::from_slice(&bytes).context("运行模式配置无法读取，原数据已保留")
 }
 pub(crate) fn save(paths: &Paths, value: &Preferences) -> Result<()> {
     write_private(
@@ -416,7 +426,7 @@ pub(crate) fn active_development_data(source: &Path) -> Result<Option<PathBuf>> 
     let Some(owner) = development_record(&owner_path)? else {
         ensure!(
             development_record(&source.join("target/dev/session.json"))?.is_none(),
-            "开发会话缺少归属，无法确认待办目录"
+            "开发会话缺少归属，无法确认当前后台数据目录"
         );
         return Ok(None);
     };
@@ -443,7 +453,7 @@ pub(crate) fn active_development_data(source: &Path) -> Result<Option<PathBuf>> 
                 == Some(active_source.as_path())
             && runtime_data == active_source.join("target/dev/real")
             && runtime_data.is_dir(),
-        "无法确认当前开发待办目录，请稍后重试"
+        "无法确认当前开发后台数据目录，请稍后重试"
     );
     Ok(Some(runtime_data))
 }

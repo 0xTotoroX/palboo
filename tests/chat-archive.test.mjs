@@ -288,6 +288,53 @@ test('the weekly rule preserves recent, pinned and scheduled chats and verifies 
   );
 });
 
+test('projectless with pinned-only protection rechecks pins and includes task impact', async () => {
+  const threads = ['active', 'hidden-pin', 'pin', 'project', 'scheduled', 'unknown'].map((id) => ({
+    id,
+    updatedAt: 123456,
+    isPinned: id === 'hidden-pin',
+    projectId: id === 'project' ? 'p' : null,
+  }));
+  const metadata = {
+    projects: new Map([['p', { roots: [], label: 'Project' }]]),
+    aliases: new Map(),
+    assignments: {},
+    projectless: new Set(['active', 'hidden-pin', 'pin', 'scheduled']),
+  };
+  const pinned = new Set(['pin']);
+  const done = new Set();
+  const host = {
+    identity: ['fixture'],
+    sameAccount: () => true,
+    projectMetadata: async () => metadata,
+    list: async (_, external, archived) => ({
+      data: external ? [] : threads.filter((t) => Boolean(archived) === done.has(t.id)),
+    }),
+    read: async (id) => threads.find((t) => t.id === id),
+    active: (t) => t.id === 'active',
+    idle: (t) => t.id !== 'active',
+    pinned: async () => pinned,
+    scheduled: async () => new Set(['scheduled']),
+    archive: async (id) => {
+      done.add(id);
+      pinned.add('scheduled');
+    },
+  };
+  const run = createLocalChatArchive({ isCurrent: () => true, resolve: async () => host });
+  const plan = await run('preview', null, null, { project: 'projectless', keepPinned: true }, true);
+  assert.deepEqual(
+    plan.sessions.map((t) => t.id),
+    ['active', 'scheduled'],
+  );
+  assert.equal(plan.running, 1);
+  assert.equal(plan.scheduled, 1);
+  assert.equal(plan.filters.keepPinned, true);
+  const result = await run('apply', plan.id);
+  assert.deepEqual([...done], ['active']);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.verified, true);
+});
+
 test('settings requires confirmation and displays the real result', async (t) => {
   const {
     outputFiles: [script],
@@ -433,6 +480,7 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   assert.equal(await archive.isEnabled(), false);
   await page.getByRole('combobox', { name: 'Date field' }).selectOption('created');
   await page.getByLabel('Start date').fill('2026-11-01');
+  await page.getByRole('combobox', { name: 'Archive protection' }).selectOption('pinned');
   echoRules = false;
   await archive.click();
   await page
@@ -458,7 +506,7 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
     op: 'preview',
     cli: null,
     includeSessions: true,
-    filters: { project: 'palboo', dateField: 'created', from: '2026-11-01' },
+    filters: { project: 'palboo', dateField: 'created', from: '2026-11-01', keepPinned: true },
   });
 });
 

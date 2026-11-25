@@ -1,5 +1,5 @@
 // [INPUT]: 已保存的批量归档开关、后台签收的预览 ID、本机认证设置或 CLI 的计数、范围预览、确认请求及当前桌面连接。
-// [OUTPUT]: 当前宿主负责的 CLI 分组数量、短时预览、可选会话资料和批量结果。
+// [OUTPUT]: 当前宿主负责的置顶或组合保护预览、CLI 分组数量、短时预览、可选会话资料和批量结果。
 // [POS]: 仅允许固定归档操作，不接收脚本、聊天 ID 列表或宿主路径。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use crate::state::App;
@@ -67,6 +67,10 @@ pub(crate) struct Filters {
     /// 保留置顶、运行中和有计划任务的聊天，停止于首次失败并复核结果
     #[arg(long, conflicts_with_all = ["list", "confirm"])]
     protect: bool,
+    /// 只保留置顶聊天，运行中和关联计划任务的候选仍计入预览
+    #[arg(long, conflicts_with_all = ["list", "confirm", "protect"])]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    keep_pinned: bool,
 }
 
 impl Filters {

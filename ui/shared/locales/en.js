@@ -598,6 +598,8 @@ export default {
   '创建日期至 {{date}}': 'Created through {{date}}',
   '最近活动至 {{date}}': 'Last active through {{date}}',
   '每项目保留最近 {{count}} 条': 'Keep newest {{count}} per project',
+  归档保护: 'Archive protection',
+  保留置顶聊天: 'Keep pinned chats',
   '保护置顶、进行中与计划任务': 'Protect pinned, active, and scheduled',
   '当前 Palboo 连接未返回完整的归档会话列表，请重新预览。':
     'The current Palboo connection did not return the complete session list. Preview again.',

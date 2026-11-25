@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 宿主项目目录、归属、聊天时间及本地归档筛选条件。
- * [OUTPUT]: 归档条件校验、项目归属、候选和每项目保留快照。
+ * [OUTPUT]: 单独置顶及组合保护条件校验、项目归属、候选和每项目保留快照。
  * [POS]: 纯规则计算，设置和定时任务共享，不读写宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -23,7 +23,7 @@ function dateBoundary(value, end) {
 /**
  * @param {{project?: string | null, dateField?: string, from?: string | null,
  *   through?: string | null, inactiveDays?: number | null, keepRecent?: number,
- *   protect?: boolean}} input
+ *   protect?: boolean, keepPinned?: boolean}} input
  */
 export function normalizeArchiveFilters(input = {}, now = Date.now()) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid();
@@ -35,11 +35,13 @@ export function normalizeArchiveFilters(input = {}, now = Date.now()) {
     inactiveDays = null,
     keepRecent = 0,
     protect = false,
+    keepPinned = false,
   } = input;
   if (project !== null && (typeof project !== 'string' || !project.trim())) throw invalid();
   if (
     !['updated', 'created'].includes(dateField) ||
     typeof protect !== 'boolean' ||
+    typeof keepPinned !== 'boolean' ||
     !Number.isSafeInteger(keepRecent) ||
     keepRecent < 0
   )
@@ -65,6 +67,7 @@ export function normalizeArchiveFilters(input = {}, now = Date.now()) {
     inactiveDays,
     keepRecent,
     protect,
+    keepPinned,
     start,
     end,
     cutoff: inactiveDays === null ? null : now - inactiveDays * DAY_MS,

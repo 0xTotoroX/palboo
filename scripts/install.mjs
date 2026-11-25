@@ -248,7 +248,8 @@ try {
     const env = { ...process.env };
     delete env.PALBOO_HOME;
     delete env.CODEX_BUDDY_HOME;
-    run(source, ['config', 'schema'], { env });
+    // Resolve the default Paths (including legacy migration) without starting a service.
+    run(source, ['app-mode', 'status'], { env });
   }
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   mkdirSync(binDir, { recursive: true });
