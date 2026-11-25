@@ -14,7 +14,7 @@ import { createTypographyTracker } from '../typography.js';
 import { installTerminology } from '../../terminology/host.js';
 /*
  * [INPUT]: 宿主上下文、本地轮次缓存及失效通知、页面回退、独立功能、设置协调、外壳与通知。
- * [OUTPUT]: 只读 panelAppearance 接口；生成期间维护历史大纲入口，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；术语侧路分别读取聊天身份与显式分析所需的问答；文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
+ * [OUTPUT]: 只读 panelAppearance 接口；生成期间维护历史大纲入口，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；术语侧路分别读取聊天身份与显式分析所需的问答；过滤宿主内的自有控件变动，单次扫描复用已核对的聊天、轮次与忙碌状态；文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
  * [POS]: 模块组合入口；含独立侧边聊天入口，随宿主设置启停归档，统一回收观察器、定时器、订阅与旧浮窗字体资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -54,11 +54,11 @@ import {
   activePaneCue,
   chatBusy,
   chatRoot,
-  bindingSourceReady,
+  conversationTurnElements,
   contextSnapshot,
   findWorkAssistantMessage,
   prepareWorkExchange,
-  latestConversationTurnIdentity,
+  updateMountedTurnAnchor,
   terminologyExchange,
   findPreviousUserText,
   installContextTracking,
@@ -188,7 +188,8 @@ function scanCurrent(generation, timerId) {
     return;
   }
 
-  if (!bindingSourceReady()) {
+  const root = chatRoot();
+  if (!root && contextState.chatBinding.mode === 'locked') {
     localWork.clear();
     cancelStepwiseRequest();
     clearOutlineReplyControls();
@@ -196,14 +197,13 @@ function scanCurrent(generation, timerId) {
     renderFloat();
     return;
   }
-  const root = chatRoot();
   const busy = Boolean(root && chatBusy(root));
   const ready = root && !busy;
   if (ready) {
     const read = prepareWorkExchange(false, root);
     if (read) {
-      void read.then(() => {
-        if (isCurrentRuntime(generation)) scheduleScan(0);
+      void read.then((current) => {
+        if (current && isCurrentRuntime(generation)) scheduleScan(0);
       });
       return;
     }
@@ -211,15 +211,17 @@ function scanCurrent(generation, timerId) {
     localWork.clear();
     cancelStepwiseRequest();
   }
-  let message;
+  const turns = outlineActive ? conversationTurnElements(root) : undefined;
+  const message = ready ? findWorkAssistantMessage(root, turns) : null;
   if (outlineActive) {
     // 操作入口属于已完成的回答；当前一轮生成不能清掉历史回答的入口。
     // 生成期间只核对轮次身份，不为挂载按钮反复解析全部正文。
-    if (ready) message = findWorkAssistantMessage(root);
-    else latestConversationTurnIdentity();
+    if (!ready) updateMountedTurnAnchor(root, turns, false);
     syncOutlineReplyControls(
       revealReplyOutline,
       message?.turnKey || contextState.latestTurnAnchor?.turnKey || '',
+      turns,
+      busy,
     );
     if (outlineState.outlineHistorical) syncSelectedOutline();
   } else clearOutlineReplyControls();
@@ -229,7 +231,7 @@ function scanCurrent(generation, timerId) {
       !outlineState.outlineHistorical &&
       (outlineState.outlineItems.length || outlineState.outlineMessage)
     )
-      invalidateOutline();
+      invalidateOutline(null, busy);
     const statusChanged = setScanStatus('not-ready', { busy });
     if (statusChanged) renderFloat();
     // Local readiness checks also catch a stop button disappearing without a text mutation.
@@ -237,7 +239,6 @@ function scanCurrent(generation, timerId) {
     return;
   }
   const followLatest = outlineActive && !outlineState.outlineHistorical;
-  if (!outlineActive) message = findWorkAssistantMessage(root);
   if (contextState.scanBusy) contextState.lastAssistantAt = Date.now();
 
   if (!message) {
@@ -247,7 +248,7 @@ function scanCurrent(generation, timerId) {
       clearPromptsForNewAssistant('');
     }
     if (followLatest && (outlineState.outlineItems.length || outlineState.outlineMessage))
-      invalidateOutline();
+      invalidateOutline(null, false);
     const busy =
       localWork.peek(contextState.activeContext.paneRoot, contextState.activeContext.sessionId)
         ?.busy === true;
@@ -258,15 +259,18 @@ function scanCurrent(generation, timerId) {
   }
 
   const nextAssistantMessageId = assistantMessageId(message);
-  if (contextState.activeContext.assistantMessageId !== nextAssistantMessageId) {
+  const answerChanged = contextState.activeContext.assistantMessageId !== nextAssistantMessageId;
+  if (answerChanged) {
     cancelStepwiseRequest();
     contextState.activeContext.assistantMessageId = nextAssistantMessageId;
-    if (followLatest) invalidateOutline(message);
   }
 
   const assistantText = message.markdown ?? normalizeText(message.text);
   const hash = hashText(assistantText);
   const now = Date.now();
+
+  if (followLatest && (answerChanged || hash !== contextState.lastAssistantHash))
+    invalidateOutline(message, busy);
 
   if (hash !== contextState.lastAssistantHash) {
     contextState.lastAssistantHash = hash;
@@ -274,7 +278,6 @@ function scanCurrent(generation, timerId) {
     shellState.surpriseUntil = now + NEW_ANSWER_EXPRESSION_MS;
     scheduleExpressionRefresh(NEW_ANSWER_EXPRESSION_MS);
     setScanStatus('assistant-changed', { hash, textLength: assistantText.length });
-    if (followLatest) invalidateOutline(message);
     if (stepwiseActive) {
       clearPromptsForNewAssistant(hash);
     } else {
@@ -382,6 +385,31 @@ function scheduleScan(delay = SCAN_DELAY_MS) {
 
 let outlinePageDirty = false;
 
+const scanOwnUi = `[${ROOT_ATTR}],[data-palboo-features-root],[data-palboo-outline-reply],[data-palboo-side-chat],[data-palboo-prompt],[data-palboo-launcher]`;
+const chatStructure =
+  '.thread-scroll-container,[role="dialog"],dialog,[data-thread-id],[data-session-id],[data-conversation-id],[data-tab-id],[data-above-composer-conversation-id],[data-response-annotation-conversation],a[href*="/c/"],a[href*="/conversation/"]';
+const composerControl = 'button,[role="button"],textarea,.ProseMirror,[contenteditable="true"]';
+
+function affectsChatScan(mutation) {
+  const target =
+    mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+  if (!target || target.closest(scanOwnUi)) return false;
+  const active = contextState.activeContext.paneRoot;
+  const inActive = !active?.isConnected || active.contains(target);
+  const otherThread = !inActive && target.closest('.thread-scroll-container');
+  const inControl = !otherThread && target.closest(composerControl);
+  if (mutation.type === 'characterData') return inActive || Boolean(inControl);
+  // 自有按钮由 Palboo 插入宿主操作栏；同批混有宿主节点时仍要扫描。
+  const structure = otherThread ? chatStructure : `${chatStructure},${composerControl}`;
+  return [...mutation.addedNodes, ...mutation.removedNodes].some((node) => {
+    if (node instanceof Element && node.matches(scanOwnUi)) return false;
+    if (inActive || inControl) return true;
+    return (
+      node instanceof Element && (node.matches(structure) || Boolean(node.querySelector(structure)))
+    );
+  });
+}
+
 function installObserver() {
   if (!isCurrentRuntime()) return false;
   const root = document.body || document.documentElement;
@@ -391,26 +419,12 @@ function installObserver() {
   runtimeState.observer = new MutationObserver((mutations) => {
     if (!isCurrentRuntime(generation)) return;
     window.__palbooTypography?.addedSources(mutations);
-    const relevant = mutations.some((mutation) => {
-      if (
-        shellState.root?.contains(mutation.target) ||
-        (mutation.target instanceof Element &&
-          mutation.target.closest('[data-palboo-features-root]'))
-      )
-        return false;
-      return (
-        mutation.addedNodes.length ||
-        mutation.type === 'characterData' ||
-        (outlineState.outlineStatus !== 'unavailable' &&
-          outlineState.outlineMessage &&
-          !outlineState.outlineMessage.isConnected)
-      );
-    });
-    if (relevant) {
-      localWork.pageChanged(mutations);
+    const relevant = mutations.filter(affectsChatScan);
+    if (relevant.length || !shellState.root?.isConnected) {
+      localWork.pageChanged(relevant);
       if (
         outlineState.outlineMessage &&
-        mutations.some((m) => outlineState.outlineMessage.contains(m.target))
+        relevant.some((m) => outlineState.outlineMessage.contains(m.target))
       )
         outlinePageDirty = true;
       scheduleScan();

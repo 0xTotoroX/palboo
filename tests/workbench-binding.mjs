@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台合成宿主、既有布局/投影测试辅助。
- * [OUTPUT]: 悬停动效终态、跟随/锁定、建议缓存恢复与失效、失联恢复、迟到结果、误写保护与冷启动行为回归。
+ * [OUTPUT]: 悬停动效终态、跟随/锁定、切换扫描次数与宿主操作栏重挂载、建议缓存恢复与失效、失联恢复、迟到结果、误写保护与冷启动行为回归。
  * [POS]: workbench.mjs 的关联场景；不调用真实模型。
  * [PROTOCOL]: 变更时检查 tests/AGENTS.md。
  */
@@ -77,6 +77,56 @@ export function chatBindingCases({
   output,
 }) {
   return [
+    [
+      'binding scans each A/B switch once and observes mixed host and outline mutations',
+      async (page) => {
+        await addSecondChat(page);
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel.state.outlineItems.some((item) => item.text === '聊天 B'),
+        );
+        const scans = () => page.evaluate(() => window.__companionFloatingPanel.state.scans);
+        const start = await scans();
+        const chats = ['#fixture-host-content', '#chat-b'];
+        for (const [index, id] of ['a', 'b', 'a', 'b'].entries()) {
+          const selector = chats[index % 2];
+          await page
+            .locator(selector === '#chat-b' ? selector : selector + ' main')
+            .dispatchEvent('pointerdown');
+          await page
+            .locator(selector + ' [data-palboo-outline-reply]')
+            .waitFor({ state: 'attached' });
+          // 超过 DOM 防抖，仍在本轮文本稳定检查之前。
+          await page.waitForTimeout(450);
+          assert.equal((await snapshot(page)).context.sessionId, 'fixture-thread-' + id);
+          assert.equal(await scans(), start + index + 1);
+        }
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel.state.outlineItems.some((item) => item.text === '聊天 B'),
+        );
+        const stable = await scans();
+        await page.evaluate(() => {
+          document.querySelector('#answer p').append('非当前聊天片段');
+          document.querySelector('aside p').firstChild.appendData('导航文字');
+        });
+        await page.waitForTimeout(450);
+        assert.equal(await scans(), stable);
+        await page.evaluate(() => {
+          const reply = document.querySelector('#chat-b [data-palboo-outline-reply]');
+          const row = reply.parentElement;
+          const newRow = row.cloneNode(true);
+          newRow.querySelector('[data-palboo-outline-reply]').remove();
+          reply.remove();
+          row.replaceWith(newRow);
+          document.querySelector('#answer-b h2').textContent = '更新后的聊天 B';
+        });
+        await page.locator('#chat-b [data-palboo-outline-reply]').waitFor({ state: 'attached' });
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel.state.outlineItems.some(
+            (item) => item.text === '更新后的聊天 B',
+          ),
+        );
+      },
+    ],
     [
       'next hover dims only other rows and clears on exit',
       async (page) => {

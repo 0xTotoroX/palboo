@@ -2,7 +2,7 @@ import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
  * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、完整相邻问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
- * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
+ * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 
@@ -865,8 +865,7 @@ function composerBusy(target, options = {}) {
   return hasStopButton;
 }
 
-function messageCandidates() {
-  const root = chatRoot();
+function messageCandidates(root = chatRoot()) {
   if (!root) return [];
 
   const selectors = [
@@ -900,8 +899,7 @@ function classTokenMatch(node, token) {
   );
 }
 
-function assistantBubbleCandidates() {
-  const root = chatRoot();
+function assistantBubbleCandidates(root = chatRoot()) {
   if (!root) return [];
 
   return Array.from(root.querySelectorAll('.group.flex.min-w-0.flex-col'))
@@ -1050,26 +1048,27 @@ function assistantMessageFromTurnAnchor(anchor) {
   };
 }
 
-function latestConversationTurn(turns = conversationTurns()) {
+function latestConversationTurn(turns = conversationTurns(), root = chatRoot()) {
   contextState.latestTurnAnchor = nextLatestTurnAnchor(
     contextState.latestTurnAnchor,
     turns,
     contextState.activeContext.sessionId,
+    root,
   );
   return contextState.latestTurnAnchor;
 }
 
-function latestConversationTurnIdentity() {
-  // 生成期间只刷新轮次身份；不读取正文，也不覆盖同轮已确认的文字缓存。
-  return latestConversationTurn(
-    conversationTurnElements().map((node) => ({
-      node,
-      turnKey: normalizeText(node.getAttribute('data-content-search-turn-key') || ''),
-      userText: '',
-      assistantMounted: false,
-      assistantMessage: null,
-    })),
-  );
+// 虚拟滚动需要已挂载轮次的顺序；只有最后一个有效候选可能提供新的问答正文。
+function updateMountedTurnAnchor(root, nodes, readText) {
+  const turns = nodes.map((node) => ({
+    node,
+    turnKey: normalizeText(node.getAttribute('data-content-search-turn-key') || ''),
+  }));
+  if (readText) {
+    const latest = turns.findLast((turn) => turn.turnKey);
+    if (latest) Object.assign(latest, conversationTurn(latest.node));
+  }
+  return latestConversationTurn(turns, root);
 }
 
 function latestMessageByDocumentOrder(candidates) {
@@ -1126,8 +1125,7 @@ function assistantContainerForActionRow(actionRow) {
   return null;
 }
 
-function allActionRows() {
-  const root = chatRoot();
+function allActionRows(root = chatRoot()) {
   if (!root) return [];
 
   const rows = [];
@@ -1154,29 +1152,28 @@ function allActionRows() {
   return rows;
 }
 
-function findLatestAssistantMessage() {
-  const turns = conversationTurns();
+function findLatestAssistantMessage(root = chatRoot(), turns = conversationTurnElements(root)) {
   if (turns.length || contextState.latestTurnAnchor) {
-    return assistantMessageFromTurnAnchor(latestConversationTurn(turns));
+    return assistantMessageFromTurnAnchor(updateMountedTurnAnchor(root, turns, true));
   }
 
   const candidates = [];
-  const rows = allActionRows();
+  const rows = allActionRows(root);
   for (let index = 0; index < rows.length; index += 1) {
     const node = assistantContainerForActionRow(rows[index]);
     const text = elementText(node);
     if (text.length > 8) candidates.push({ node, role: 'assistant', text });
   }
 
-  candidates.push(...messageCandidates().filter((item) => item.role === 'assistant'));
-  candidates.push(...assistantBubbleCandidates());
+  candidates.push(...messageCandidates(root).filter((item) => item.role === 'assistant'));
+  candidates.push(...assistantBubbleCandidates(root));
   return latestMessageByDocumentOrder(candidates);
 }
 
 // 本地问答可在整轮虚拟卸载时存在；页面节点只用于该轮的标题增补及点击定位。
-function findWorkAssistantMessage(root = chatRoot()) {
+function findWorkAssistantMessage(root = chatRoot(), turns = undefined) {
   const exchange = localWork.peek(root, contextState.activeContext.sessionId);
-  if (exchange === undefined) return findLatestAssistantMessage();
+  if (exchange === undefined) return findLatestAssistantMessage(root, turns);
   if (!exchange || exchange.busy) return null;
   const selector = `[data-content-search-turn-key="${CSS.escape(exchange.turnKey)}"]`;
   const replies = Array.from(root.querySelectorAll(selector))
@@ -1285,7 +1282,7 @@ export {
   installContextTracking,
   labeledMessageContainer,
   latestConversationTurn,
-  latestConversationTurnIdentity,
+  updateMountedTurnAnchor,
   mainChatSessionId,
   mainComposerCandidate,
   nearbySubmitButton,

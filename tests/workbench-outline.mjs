@@ -118,6 +118,33 @@ export function outlineCases({ mode, createPopout, project }) {
   return [
     ...outlineCacheCases({ mode, setAnswer }),
     [
+      '大纲：跟随最新回复时保留全部历史入口，只读取最新问答正文',
+      async (page) => {
+        await mode(page, true);
+        await setReplyTimeline(page, 3);
+        await expectReplySource(page, 2);
+        const reads = await page.evaluate(() => {
+          const keys = [];
+          const original = Node.prototype.cloneNode;
+          Node.prototype.cloneNode = function (deep) {
+            if (deep && this instanceof Element && this.matches('[data-message-author-role]'))
+              keys.push(
+                this.closest('[data-content-search-turn-key]').dataset.contentSearchTurnKey,
+              );
+            return original.call(this, deep);
+          };
+          try {
+            window.__companionFloatingPanel.scan();
+          } finally {
+            Node.prototype.cloneNode = original;
+          }
+          return keys;
+        });
+        assert.deepEqual([...new Set(reads)], [replyKeys[2]]);
+        assert.equal(await page.locator('[data-palboo-outline-reply]').count(), 3);
+      },
+    ],
+    [
       '大纲：App 普通 Chat 的嵌套角色和正文外操作栏复用现有工作台',
       async (page) => {
         await mode(page, true);

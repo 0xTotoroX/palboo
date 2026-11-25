@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 真实 Work bundle、合成本机 Rspack 模块、已提交 scope 与受控的生成桥。
- * [OUTPUT]: 核验本地问答、虚拟卸载、历史与页面增补、定位、事件取消和云端交付竞态。
+ * [OUTPUT]: 核验本地问答、虚拟卸载、历史与页面增补、定位、过期本机回读的扫描隔离、事件取消和云端交付竞态。
  * [POS]: workbench 浏览器回归；测试模型与聊天均来自内存夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -228,6 +228,45 @@ export function localWorkCases({ mode }) {
           ),
         );
         assert.deepEqual((await state()).labels, ['B on this Mac']);
+      },
+    ],
+    [
+      '本地 Work：旧聊天的迟到回读不会唤起新聊天的扫描',
+      async (page) => {
+        await installLocal(page);
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel.state.outlineItems.some((i) => i.text === 'Local title'),
+        );
+        await page.evaluate(() => {
+          const source = window.workSource;
+          const latest = source.rpc.getLatestTurnMessages;
+          source.rpc.getLatestTurnMessages = (id) =>
+            new Promise((resolve) => {
+              source.finishRead = () => resolve(latest(id));
+            });
+          window.postMessage({
+            type: 'mcp-notification',
+            hostId: 'local',
+            method: 'turn/completed',
+            params: { threadId: source.scope.value.conversationId },
+          });
+        });
+        await page.waitForFunction(() => !!window.workSource.finishRead);
+        await addSecondChat(page);
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel.state.outlineItems.some((i) => i.text === '聊天 B'),
+        );
+        const scans = await page.evaluate(() => {
+          const before = window.__companionFloatingPanel.state.scans;
+          window.workSource.finishRead();
+          return before;
+        });
+        await page.waitForTimeout(300);
+        const current = await page.evaluate(() => {
+          const state = window.__companionFloatingPanel.state;
+          return [state.scans, state.activeContext.sessionId, state.outlineItems[0]?.text];
+        });
+        assert.deepEqual(current, [scans, 'fixture-thread-b', '聊天 B']);
       },
     ],
     [
