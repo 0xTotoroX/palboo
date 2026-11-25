@@ -332,22 +332,19 @@ fn process_alive(pid: u32) -> Result<bool> {
         pid > 0 && pid <= i32::MAX as u32,
         "CodexHost 进程编号无效，记录已保留"
     );
-    // 信号 0 只检查存在性；权限不足也视为活动，不发送终止信号。
-    if unsafe { libc::kill(pid as i32, 0) } == 0 {
-        return Ok(true);
-    }
-    match std::io::Error::last_os_error().raw_os_error() {
-        Some(libc::ESRCH) => Ok(false),
-        Some(libc::EPERM) => Ok(true),
-        _ => bail!("无法确认 CodexHost 进程状态，记录已保留"),
-    }
+    crate::host::process_running(pid).context("无法确认 CodexHost 进程状态，记录已保留")
 }
 
-fn check_controller_records(
+enum PreflightState {
+    Ready,
+    Busy(&'static str),
+}
+
+fn inspect_controller_records(
     descriptor_path: &Path,
     store_lock: &Path,
     installation: Option<&Path>,
-) -> Result<()> {
+) -> Result<PreflightState> {
     let read = |path: &Path| -> Result<Option<Vec<u8>>> {
         match std::fs::read(path) {
             Ok(bytes) => Ok(Some(bytes)),
@@ -370,53 +367,109 @@ fn check_controller_records(
                 && record.nonce.bytes().all(|b| b.is_ascii_hexdigit()),
             "CodexHost 运行身份无法确认，未清理"
         );
-        ensure!(
-            !process_alive(record.launcher_pid)?,
-            "CodexHost 启动器仍在运行，请等待正常退出后重试"
-        );
+        if process_alive(record.launcher_pid)? {
+            return Ok(PreflightState::Busy(
+                "CodexHost 启动器仍在运行，请等待正常退出后重试",
+            ));
+        }
     }
-    lock_bytes
+    if let Some(busy) = lock_bytes
         .as_deref()
-        .map(|bytes| -> Result<u32> {
+        .map(|bytes| -> Result<Option<&'static str>> {
             let value: Value =
                 serde_json::from_slice(bytes).context("CodexHost 存储锁损坏，未清理")?;
             let pid = value["pid"]
                 .as_u64()
                 .and_then(|pid| u32::try_from(pid).ok())
                 .context("CodexHost 存储锁身份无法确认，未清理")?;
-            ensure!(
-                !process_alive(pid)?
-                    || installation
-                        .map(|executable| shared_host::owns_store_lock(executable, store_lock, pid))
-                        .transpose()?
-                        .unwrap_or(false),
-                "CodexHost 存储锁仍由活动进程持有，请等待正常退出后重试"
-            );
-            Ok(pid)
+            if process_alive(pid)? {
+                let owned = installation
+                    .map(|executable| shared_host::owns_store_lock(executable, store_lock, pid))
+                    .transpose()?
+                    .unwrap_or(false);
+                if !owned && process_alive(pid)? {
+                    return Ok(Some(
+                        "CodexHost 存储锁仍由活动进程持有，请等待正常退出后重试",
+                    ));
+                }
+            }
+            Ok(None)
         })
-        .transpose()?;
+        .transpose()?
+        .flatten()
+    {
+        return Ok(PreflightState::Busy(busy));
+    }
     // 无法从旧记录证明仍监听的进程归属，不接管或终止它。
     // 只检查端口，不清理外部记录或终止进程。
-    let _port = descriptor
-        .as_ref()
-        .map(|record| {
-            std::net::TcpListener::bind(("127.0.0.1", record.control_port))
-                .context("CodexHost 控制端口仍被占用，运行记录已保留")
-        })
-        .transpose()?;
+    if let Some(record) = &descriptor {
+        match std::net::TcpListener::bind(("127.0.0.1", record.control_port)) {
+            Ok(_port) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+                return Ok(PreflightState::Busy(
+                    "CodexHost 控制端口仍被占用，运行记录已保留",
+                ));
+            }
+            Err(error) => {
+                return Err(error).context("CodexHost 控制端口仍被占用，运行记录已保留");
+            }
+        }
+    }
     // 记录由上游写入，Palboo 没有其互斥锁。即使 PID 已退出，按路径删除也
     // 可能撞上另一启动器刚写入的新记录；旧记录的恢复留给记录所属的启动器。
-    Ok(())
+    Ok(PreflightState::Ready)
 }
 
-fn check_controller_state(executable: &Path) -> Result<()> {
+fn check_controller_records(
+    descriptor_path: &Path,
+    store_lock: &Path,
+    installation: Option<&Path>,
+) -> Result<()> {
+    match inspect_controller_records(descriptor_path, store_lock, installation)? {
+        PreflightState::Ready => Ok(()),
+        PreflightState::Busy(message) => bail!("{message}"),
+    }
+}
+
+async fn wait_for_controller_records(
+    descriptor_path: &Path,
+    store_lock: &Path,
+    installation: Option<&Path>,
+    timeout: Duration,
+) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        match inspect_controller_records(descriptor_path, store_lock, installation)? {
+            PreflightState::Ready => return Ok(()),
+            PreflightState::Busy(message) => {
+                if tokio::time::Instant::now() >= deadline {
+                    bail!("{message}");
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    }
+}
+
+fn controller_record_paths() -> Result<(PathBuf, PathBuf)> {
     let descriptor = dirs::data_local_dir()
         .context("无法找到应用数据目录")?
         .join("codexhost/desktop-runtime-v1.json");
     let store_lock = dirs::home_dir()
         .context("无法找到用户目录")?
         .join(".codexhost/mapping-store/store.lock");
+    Ok((descriptor, store_lock))
+}
+
+#[allow(dead_code)]
+fn check_controller_state(executable: &Path) -> Result<()> {
+    let (descriptor, store_lock) = controller_record_paths()?;
     check_controller_records(&descriptor, &store_lock, Some(executable))
+}
+
+async fn wait_for_controller_state(executable: &Path, timeout: Duration) -> Result<()> {
+    let (descriptor, store_lock) = controller_record_paths()?;
+    wait_for_controller_records(&descriptor, &store_lock, Some(executable), timeout).await
 }
 
 fn uses_direct_launch(version: (u64, u64, u64)) -> bool {
@@ -445,12 +498,20 @@ pub async fn launch(paths: &Paths, options: &Options, app: Option<&Path>) -> Res
         );
         return ready_endpoint(&desktop).await;
     }
-    check_controller_state(&executable)?;
-    // Refuse to start a second controller if a previous one is still shutting down.
-    ensure!(
-        running().await?.is_none(),
-        "CodexHost 控制器仍在退出，请稍后重试"
-    );
+    let preflight_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let remaining = preflight_deadline.saturating_duration_since(tokio::time::Instant::now());
+        wait_for_controller_state(&executable, remaining).await?;
+        // Refuse to start a second controller if a previous one is still shutting down.
+        if running().await?.is_none() {
+            break;
+        }
+        ensure!(
+            tokio::time::Instant::now() < preflight_deadline,
+            "CodexHost 控制器仍在退出，请稍后重试"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
     if uses_direct_launch(update::version_tuple(&version(&executable).await?)?) {
         return direct::launch(paths, options, &desktop).await;
     }
@@ -780,6 +841,49 @@ mod tests {
         std::fs::write(&lock, &stale_lock).unwrap();
         check_controller_records(&descriptor, &lock, None).unwrap();
         assert_eq!(std::fs::read_to_string(&lock).unwrap(), stale_lock);
+    }
+
+    #[tokio::test]
+    async fn wait_for_controller_records_waits_for_exiting_lock_holder_and_fails_fast_on_corruption()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let descriptor = dir.path().join("runtime.json");
+        let lock = dir.path().join("store.lock");
+
+        std::fs::write(&lock, "{incomplete").unwrap();
+        let started = std::time::Instant::now();
+        assert!(
+            wait_for_controller_records(&descriptor, &lock, None, Duration::from_secs(5))
+                .await
+                .is_err()
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("0.3")
+            .spawn()
+            .unwrap();
+        let lock_body = json!({"pid": child.id()}).to_string();
+        std::fs::write(&lock, &lock_body).unwrap();
+        wait_for_controller_records(&descriptor, &lock, None, Duration::from_secs(3))
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), lock_body);
+        let _ = child.wait();
+
+        let mut zombie = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        let zpid = zombie.id();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if !process_alive(zpid).unwrap() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!process_alive(zpid).unwrap());
+        std::fs::write(&lock, json!({"pid": zpid}).to_string()).unwrap();
+        check_controller_records(&descriptor, &lock, None).unwrap();
+        let _ = zombie.wait();
     }
     use std::os::unix::fs::PermissionsExt;
 
