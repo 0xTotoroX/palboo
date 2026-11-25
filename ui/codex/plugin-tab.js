@@ -268,22 +268,22 @@ export function createPluginTabLink({ onOpened, onStatus, follow = true }) {
 
 /** 本机设置只经可见宿主控件激活或提交；返回 submitted 不代表网页加载成功。
  * @param {string} url
- * @param {{signal?:AbortSignal,expectedSession?:string|null,isCurrent?:()=>boolean}} options
+ * @param {{signal?:AbortSignal,expectedSession?:string|null,isCurrent?:()=>boolean,tabKey?:string}} options
  */
 export function openSettingsBrowser(url, options = {}) {
   return openBrowser(url, options, true);
 }
 /** @param {string} url
- * @param {{signal?:AbortSignal,expectedSession?:string|null,isCurrent?:()=>boolean}} options */
+ * @param {{signal?:AbortSignal,expectedSession?:string|null,isCurrent?:()=>boolean,tabKey?:string}} options */
 export function openWebsiteBrowser(url, options = {}) {
   return openBrowser(url, options, false);
 }
 /** @param {string} url
- * @param {{signal?:AbortSignal,expectedSession?:string|null,isCurrent?:()=>boolean}} options
+ * @param {{signal?:AbortSignal,expectedSession?:string|null,isCurrent?:()=>boolean,tabKey?:string}} options
  * @param {boolean} localOnly */
 async function openBrowser(
   url,
-  { signal, expectedSession, isCurrent = () => true } = {},
+  { signal, expectedSession, isCurrent = () => true, tabKey } = {},
   localOnly = true,
 ) {
   let target;
@@ -302,6 +302,16 @@ async function openBrowser(
     throw Error(
       tr(localOnly ? '设置地址必须是本机服务。' : '网站仅支持无用户名和密码的 HTTP 或 HTTPS 地址'),
     );
+  // The address bar carries a public document identifier, separate from the credential fragment.
+  if (localOnly && tabKey) {
+    target.searchParams.set('settings-tab', tabKey);
+    url = target.href;
+  }
+  const comparableQuery = (address) => {
+    const params = new URLSearchParams(address.search);
+    if (localOnly) params.delete('settings-tab');
+    return params.toString();
+  };
   let key = expectedSession || sessionKey();
   const deadline = Date.now() + 10000;
   const check = () => {
@@ -362,7 +372,7 @@ async function openBrowser(
       return (
         value.origin === target.origin &&
         value.pathname === target.pathname &&
-        (!exactQuery || value.search === target.search)
+        (!exactQuery || comparableQuery(value) === comparableQuery(target))
       );
     } catch {
       return false;
@@ -394,7 +404,11 @@ async function openBrowser(
     const selected = tabs.find((tab) => selectedAddress(tab));
     const matchesSettings = (tab) => {
       const input = selectedAddress(tab);
-      return input instanceof HTMLInputElement && addressMatches(input, !!target.search);
+      if (!(input instanceof HTMLInputElement) || !addressMatches(input, !!comparableQuery(target)))
+        return false;
+      // Older tabs have no document identity. Replace them once so two visible old tabs cannot be confused.
+      const address = new URL(input.value.includes('://') ? input.value : `http://${input.value}`);
+      return !tabKey || !!address.searchParams.get('settings-tab');
     };
     const candidates = tabs.filter((tab) =>
       ['Palboo 设置', 'Palboo Settings'].includes(label(tab)),
@@ -415,13 +429,18 @@ async function openBrowser(
       if (matchesSettings(tab)) {
         const id = panelId(tab);
         restoreSplit();
-        await wait(() => {
+        const currentAddress = await wait(() => {
           const current = [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].find(
             (node) => panelId(node) === id && visible(node),
           );
-          return current && matchesSettings(current);
+          return current && matchesSettings(current) && selectedAddress(current);
         }, tr('未确认设置标签仍在当前聊天，请重试。'));
-        return { status: 'reused' };
+        const value = currentAddress.value;
+        const existing = new URL(value.includes('://') ? value : `http://${value}`);
+        return {
+          status: 'reused',
+          ...(tabKey ? { tabKey: existing.searchParams.get('settings-tab') } : {}),
+        };
       }
       if (
         selected?.isConnected &&
@@ -519,16 +538,28 @@ async function openBrowser(
   input.dispatchEvent(enter);
   input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));
   if (!enter.defaultPrevented) throw Error(tr('宿主未确认设置地址提交，请在地址栏检查或重试。'));
+  const committedAddress = () => {
+    if (!localOnly || !tabKey) return address();
+    // The host can replace its blank tab and address node after accepting Enter.
+    // Only the address containing this particular opening can finish the handoff.
+    const matches = [...document.querySelectorAll(selector)].filter((node) => {
+      if (!(node instanceof HTMLInputElement) || !visible(node) || !addressMatches(node))
+        return false;
+      const value = new URL(node.value.includes('://') ? node.value : `http://${node.value}`);
+      return value.searchParams.get('settings-tab') === tabKey;
+    });
+    return matches.length === 1 ? matches[0] : null;
+  };
   await wait(() => {
-    const committed = address();
+    const committed = committedAddress();
     // 失焦且宿主保留目标地址仅确认地址提交；不声称网页已加载。
     return committed && addressMatches(committed);
   }, tr('宿主未确认设置地址提交，请在浏览器地址栏检查或重试。'));
   restoreSplit();
   await wait(() => {
     const split = unique('button', ['进入分屏视图', 'Enter split view']);
-    return address() && (!split || split.getAttribute('aria-pressed') === 'true');
+    return committedAddress() && (!split || split.getAttribute('aria-pressed') === 'true');
   }, tr('设置地址已提交，但未确认浏览器侧栏可见，请检查分屏。'));
   check();
-  return { status: 'submitted' };
+  return { status: 'submitted', ...(tabKey ? { tabKey } : {}) };
 }

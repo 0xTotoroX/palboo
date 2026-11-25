@@ -313,7 +313,7 @@ function openSettings({ section, website } = {}) {
         ? { status: 'ok', target: 'web', url: website }
         : await bridgeCall(
             '/settings/open',
-            { inHostBrowser: true, ...(section ? { section } : {}) },
+            { inHostBrowser: true, singleton: true, ...(section ? { section } : {}) },
             { signal: operation.controller.signal },
           );
       if (!current() || operation.controller.signal.aborted || payload?.cancelled)
@@ -324,9 +324,23 @@ function openSettings({ section, website } = {}) {
       const result = await (website ? openWebsiteBrowser : openSettingsBrowser)(payload.url, {
         signal: operation.controller.signal,
         expectedSession,
+        tabKey: payload.opening,
         isCurrent: current,
       });
       if (!current() || operation.controller.signal.aborted) return { ok: false, cancelled: true };
+      if (!website && payload.opening) {
+        const settled = await bridgeCall(
+          '/settings/open',
+          {
+            completed: payload.opening,
+            tabKey: result.tabKey,
+          },
+          { signal: operation.controller.signal },
+        );
+        if (!current() || settled?.cancelled) return { ok: false, cancelled: true };
+        if (settled?.status !== 'ok')
+          throw Error(tr(settled?.error || '设置页交接未完成，请重试。'));
+      }
       runtimeState.settingsOpenStatus = '';
       return { ok: true, status: result.status };
     } catch (error) {

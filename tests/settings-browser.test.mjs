@@ -359,3 +359,32 @@ test('missing chat identity restores split before resolving the source', async (
     { status: 'submitted' },
   );
 });
+
+test('a newly committed settings document can replace its blank address node and panel identity', async (t) => {
+  const page = await syntheticBrowser(t, () => {
+    document.querySelector('#new').onclick = () => {
+      const input = window.createAddress('blank');
+      input.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const target = input.value;
+        input.closest('[data-tab-id]').remove();
+        const actual = window.createAddress('actual');
+        actual.value = target;
+      };
+    };
+  });
+  const key = '8963c82b-0dc2-4bb4-8cba-cb5ea81213bc';
+  assert.deepEqual(
+    await page.evaluate(
+      (tabKey) =>
+        window.openSettingsBrowser('http://127.0.0.1:12345/?open=sites#token=fixture', { tabKey }),
+      key,
+    ),
+    { status: 'submitted', tabKey: key },
+  );
+  const submitted = new URL(await page.locator('[data-tab-id="actual"] input').inputValue());
+  assert.equal(submitted.searchParams.get('settings-tab'), key);
+  assert.equal(submitted.searchParams.get('open'), 'sites');
+  assert.equal(submitted.hash, '#token=fixture');
+});

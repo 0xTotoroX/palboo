@@ -476,7 +476,7 @@ export async function openDevelopmentSettings(directory) {
     method: 'POST',
     headers,
     body: '{}',
-    signal: AbortSignal.timeout(16000),
+    signal: AbortSignal.timeout(23000),
   });
   const result = await response.json();
   if (!response.ok || !result.ok) throw new Error(result.message || '无法在 ChatGPT 内打开设置');
