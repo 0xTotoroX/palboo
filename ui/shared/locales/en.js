@@ -3,7 +3,6 @@
  * [POS]: Shared interface dictionary consumed by shared/i18n.js.
  * [PROTOCOL]: Keep ui/shared/AGENTS.md in sync. */
 export default {
-  提交历史: 'Commit history',
   聊天归档: 'Chat archive',
   下一步建议: 'Follow-up suggestions',
   任务清单: 'Task list',
@@ -13,7 +12,7 @@ export default {
   添加作品截图: 'Add portfolio screenshots',
   更新首页标题: 'Update the homepage title',
   建立作品集: 'Start the portfolio',
-  '工作台菜单 → 提交历史': 'Workbench menu → Commit history',
+  '工作台菜单 → {{name}}': 'Workbench menu → {{name}}',
   '查看本地项目的 Git 提交、文件变更和工作树差异。':
     'View Git commits, changed files, and worktree differences for a local project.',
   提交详情: 'Commit details',

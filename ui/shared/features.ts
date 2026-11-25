@@ -34,9 +34,7 @@ export const toolTitles = {
   get chatArchive() {
     return tr('聊天归档');
   },
-  get gitHistory() {
-    return tr('提交历史');
-  },
+  gitHistory: 'Git',
   codexHost: 'CodexHost',
 };
 export type FeatureId = keyof typeof titles;

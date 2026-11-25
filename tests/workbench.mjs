@@ -508,7 +508,7 @@ const cases = [
       });
       await page.getByRole('button', { name: '添加快捷指令', exact: true }).waitFor();
       const trigger = page.getByRole('button', { name: '工作台菜单', exact: true });
-      const historyEntry = page.getByRole('menuitem', { name: '提交历史', exact: true });
+      const historyEntry = page.getByRole('menuitem', { name: 'Git', exact: true });
       await page.evaluate(() =>
         window.__companionFloatingPanel.syncSettings({ gitHistoryEnabled: false }),
       );
