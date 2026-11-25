@@ -406,7 +406,7 @@ pub(super) fn schema(scope: Scope) -> Value {
                 "notes":{
                     "integrationEnabled":"暂停/恢复连接，保留配置与本地任务，不重启 Codex",
                     "monitoringEnabled":"启用可见性能页的低频采样",
-                    "archiveLocalChats":"默认跟随 Palboo 运行模式和活动开发来源，--data-dir 可显式选择实例。--list 查看未归档数量、CLI 和项目 ID。可叠加 CLI、项目、日期区间或未活动天数。--keep-recent 在截止时间筛选前保留所选 CLI 内每个项目的最近聊天。--keep-pinned 只保留置顶聊天。--protect 保护置顶、运行中和关联任务，遇失败停止并复核。确认绑定预览范围，聊天从宿主归档页恢复。"
+                    "archiveLocalChats":"默认跟随 Palboo 运行模式和活动开发来源，--data-dir 可显式选择实例。--list 查看未归档数量、CLI 和项目 ID。projectless 包含归属不明的聊天。可叠加 CLI、项目、日期区间或未活动天数。--keep-recent 在截止时间筛选前保留所选 CLI 内每个项目的最近聊天。--keep-pinned 只保留置顶聊天。--protect 保护置顶、运行中和关联任务，遇失败停止并复核。确认绑定预览范围，聊天从宿主归档页恢复。"
                 }
             })
         }

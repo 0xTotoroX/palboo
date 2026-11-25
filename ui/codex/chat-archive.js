@@ -6,6 +6,7 @@
  */
 import { loadedRuntime, nativeScope } from './side-chat-native.js';
 import {
+  archiveProjectGroup,
   archiveTimestamp,
   normalizeArchiveFilters,
   resolveArchiveProject,
@@ -265,8 +266,9 @@ function inventory(chats, metadata) {
   const projects = new Map();
   let unresolvedProjects = 0;
   for (const { project } of chats) {
-    if (project != null) projects.set(project, (projects.get(project) ?? 0) + 1);
-    else unresolvedProjects += 1;
+    if (project == null) unresolvedProjects += 1;
+    const group = archiveProjectGroup(project);
+    projects.set(group, (projects.get(group) ?? 0) + 1);
   }
   return {
     total: chats.length,
@@ -337,7 +339,8 @@ function previewSessions(threads, chats, metadata) {
         id,
         cli,
         title: title?.trim().slice(0, 500) ?? null,
-        project,
+        project: metadata ? archiveProjectGroup(project) : null,
+        ...(metadata && project == null && { projectUnresolved: true }),
         projectLabel: metadata?.projects.get(project)?.label ?? null,
         created: archiveTimestamp(thread.createdAt),
         updated,
@@ -359,13 +362,16 @@ async function verifyProtectedArchive(host, current, successful, retained, cli) 
   const remaining = new Map(
     active
       .filter((chat) => cli === null || cli === chat.cli)
-      .map(({ thread }) => [thread.id, resolveArchiveProject(thread, metadata)]),
+      .map(({ thread }) => [
+        thread.id,
+        archiveProjectGroup(resolveArchiveProject(thread, metadata)),
+      ]),
   );
   const verified =
     successful.every(
       ({ id }) => !remaining.has(id) && (archivedNative.has(id) || archivedExternal.has(id)),
     ) && retained.every(({ project, ids }) => ids.every((id) => remaining.get(id) === project));
-  const affected = new Set(successful.map(({ project }) => project));
+  const affected = new Set(successful.map(({ project }) => archiveProjectGroup(project)));
   return {
     verified,
     projects: Array.from(affected, (id) => ({
