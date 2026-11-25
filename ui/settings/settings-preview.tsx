@@ -1,4 +1,5 @@
 import { SegmentedGroup } from './components/ui/segmented-group';
+import { GitHistoryPreview } from './git-history-preview';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Shared preview frame, existing form/website snapshots, saved surfaces and feature layout.
@@ -133,6 +134,8 @@ export function SettingsPreview(props: PreviewProps) {
     (id: string, headerActions: HTMLElement) =>
       id === 'model' ? (
         <ModelPreview model={model} mode="current" headerActions={headerActions} />
+      ) : id === 'git-history' ? (
+        <GitHistoryPreview />
       ) : ['outline', 'next', 'prompts', 'board', 'bots', 'terms', 'sites'].includes(id) ? (
         <FeaturePreviewContent
           id={id as 'outline' | 'next' | 'prompts' | 'board' | 'bots' | 'terms' | 'sites'}

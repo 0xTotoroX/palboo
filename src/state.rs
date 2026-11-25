@@ -117,7 +117,7 @@ impl App {
         let model_control = crate::model_control::Control::load(&paths);
         let mut panel = crate::panel::Panel::load(&paths, allow_fixture);
         let mut features = crate::features::Features::load(&paths);
-        features.restore_legacy_quick_prompts(model.options.quick_prompts_enabled);
+        features.restore_configured_features(&model.options);
         let web_library = crate::web_library::Library::load(&paths);
         if panel.prefs.startup.mode != "restore" {
             let terms = crate::terminology::library(&paths.root).is_ok_and(|v| !v.is_empty());
@@ -128,6 +128,10 @@ impl App {
                     ("next", model.options.enabled),
                     ("prompts", model.options.quick_prompts_enabled),
                     ("bots", model.options.grokbot_enabled),
+                    (
+                        crate::features::GIT_HISTORY,
+                        model.options.git_history_enabled,
+                    ),
                     ("sites", web_library.enabled()),
                     (
                         "board",

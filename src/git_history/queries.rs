@@ -2,37 +2,19 @@
 // [OUTPUT]: 有界的只读提交文件统计与工作树对称差，或安全的失败状态。
 // [POS]: 复用 git_history 的 Git 环境和工作树解析，不依赖宿主或 HTTP。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
-use super::{git, object_id, parse_worktrees};
+use super::{
+    command::{Captured, GIT_TIMEOUT, capture, repository_root},
+    object_id, parse_worktrees,
+};
 use serde_json::{Value, json};
-use std::{
-    ffi::OsStr,
-    os::unix::ffi::OsStrExt,
-    path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
-};
-use tokio::{
-    io::{AsyncRead, AsyncReadExt},
-    time::{Instant, timeout_at},
-};
+use std::path::{Path, PathBuf};
+use tokio::time::Instant;
 
-const GIT_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_OUTPUT: usize = 512 * 1024;
 const MAX_FILES: usize = 500;
 const MAX_COMMITS: usize = 50;
 
-struct Captured {
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    success: bool,
-    truncated: bool,
-}
-
 impl Captured {
-    fn complete(&self) -> Option<&[u8]> {
-        (self.success && !self.truncated).then_some(&self.stdout)
-    }
-
     fn records(&self) -> Option<impl Iterator<Item = &[u8]>> {
         if !self.success && !self.truncated {
             return None;
@@ -53,46 +35,6 @@ impl Captured {
     }
 }
 
-async fn prefix(reader: impl AsyncRead + Unpin, max: usize) -> std::io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    reader.take(max as u64).read_to_end(&mut bytes).await?;
-    Ok(bytes)
-}
-
-async fn capture(cwd: &Path, args: &[&str], max: usize, deadline: Instant) -> Option<Captured> {
-    if Instant::now() >= deadline {
-        return None;
-    }
-    let mut child = tokio::process::Command::from(git(cwd))
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .ok()?;
-    let stdout = child.stdout.take()?;
-    let stderr = child.stderr.take()?;
-    timeout_at(deadline, async {
-        let (mut stdout, stderr) =
-            tokio::try_join!(prefix(stdout, max + 1), prefix(stderr, 4096)).ok()?;
-        let truncated = stdout.len() > max;
-        if truncated {
-            stdout.truncate(max);
-            let _ = child.start_kill();
-        }
-        let success = child.wait().await.ok()?.success();
-        Some(Captured {
-            stdout,
-            stderr,
-            success,
-            truncated,
-        })
-    })
-    .await
-    .ok()?
-}
-
 struct Repository {
     root: PathBuf,
     oid_len: usize,
@@ -100,20 +42,7 @@ struct Repository {
 }
 
 async fn repository(cwd: &Path, deadline: Instant) -> Result<Repository, &'static str> {
-    let result = capture(cwd, &["rev-parse", "--show-toplevel"], 65_536, deadline)
-        .await
-        .ok_or("unavailable")?;
-    if !result.success && result.stderr.starts_with(b"fatal: not a git repository (") {
-        return Err("notRepository");
-    }
-    let path = result
-        .complete()
-        .and_then(|raw| raw.strip_suffix(b"\n"))
-        .ok_or("unavailable")?;
-    let root = PathBuf::from(OsStr::from_bytes(path));
-    if !root.is_absolute() {
-        return Err("unavailable");
-    }
+    let root = repository_root(cwd, deadline).await?;
     let format = capture(
         &root,
         &[

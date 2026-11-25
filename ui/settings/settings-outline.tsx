@@ -40,7 +40,7 @@ export const pageTitles = {
     return toolTitles.chatArchive;
   },
   get 'git-history'() {
-    return toolTitles.gitHistory;
+    return titles['git-history'];
   },
   get prompts() {
     return titles.prompts;

@@ -10,6 +10,7 @@
 - [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。`chatArchiveEnabled` 默认开启，关闭时立即递增归档代数并撤销后台签收的单次预览 ID。旧代数的查询和预览回执丢弃，已投递的确认保留宿主实际结果。再次开启须重新预览。只对当前桌面投递 CLI 数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。
 
 - [chat_git.rs](chat_git.rs)、[chat_git_host.js](chat_git_host.js)：认证 `POST /api/git/history` 与宿主 binding `/git/history` 共用当前本机聊天核验。保留 `threadId`、`hostId`、`limit`（默认 50，上限 500）的既有列表请求，另支持 `op: "files"` 和完整 `commit`，或 `op: "compare"` 和完整 `base`、`other`。在关联的 CDP 实例回读宿主身份，经本机 `thread/read` 精确匹配聊天 ID 取得绝对 cwd，Git 返回前再核对聊天和面板。`gitHistoryEnabled` 缺省为 true，停用时拒绝执行 Git 和返回在途读取结果。身份不符返回 `noChat`，读取失败返回 `unavailable`。递增 limit 可继续读取，到上限仍有提交时返回 `hasMore: true` 和 `limitReached: true`。
+- 固定 Git 窗格通过 `/features` 的 `read` 读取。轻读返回 status 和 appearance，ready 时提供宿主前台本机聊天的 chatIdentity，noChat 时为 null，unavailable 时省略。可选 data 接收与上述 Git 接口相同的平铺字段，返回原业务结果。读取前后核对 owner，查询与业务写锁独立。固定、取消及恢复规则见 [features 模块地图](features/AGENTS.md)。
 - [git_history.rs](git_history.rs)：从已验证的聊天目录只读采集 Git 仓库、工作树、分支与提交图；分页边界由多读一条提交确定；各工作树按唯一 HEAD 计算相对当前聊天领先和落后的提交数。[git_history/](git_history/AGENTS.md) 复用 Git 环境限时读取文件统计和 HEAD 对比。文件从有界的原始提交头识别第一父提交，本地父对象存在即可统计，真正的根提交相对空树，浅边界缺父对象时返回不可用。最多 500 行并返回 `truncated`，二进制行数为 null。对比前后确认 `base` 仍是当前 HEAD，`other` 仍是同仓库未标记可清理的工作树 HEAD，返回拓扑顺序的 `baseOnly`、`otherOnly` 各最多 50 条及 `baseMore`、`otherMore`。新读取限制 Git 输出和总时长，对比遇浅历史、缺对象或过期 HEAD 返回不可用。
 
 main → lifecycle/server；server → App；App → CDP/模型；panel 管理窗口子进程。业务校验在后台和宿主完成。当前仅实现 macOS arm64 路径，由根 build.rs 拒绝其他目标；不保留未适配的 Windows/Linux 启动、升级和窗口分支。

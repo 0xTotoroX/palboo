@@ -8,7 +8,7 @@ import type { Request } from '../shared/features';
 const params = new URLSearchParams(location.hash.slice(1));
 const id = params.get('feature') || new URLSearchParams(location.search).get('feature');
 const owner = params.get('lease') || new URLSearchParams(location.search).get('lease') || '';
-const request: Request = (input) => http('features', input);
+const request: Request = (input, signal) => http('features', input, signal);
 if (
   params.get('surface') === 'edge' ||
   new URLSearchParams(location.search).get('surface') === 'edge'

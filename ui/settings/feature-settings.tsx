@@ -18,6 +18,7 @@ export function FeatureSettings({
   live,
   active = true,
   desktopSupported,
+  gitEnabled,
   onPlacement,
   onSnapshot,
   simple = false,
@@ -26,6 +27,7 @@ export function FeatureSettings({
   live: boolean;
   active?: boolean;
   desktopSupported: boolean;
+  gitEnabled: boolean;
   onPlacement: (placement: string) => void;
   onSnapshot?: (state: FeatureState | null) => void;
 }) {
@@ -101,11 +103,13 @@ export function FeatureSettings({
   };
   const moving =
     !live || !ready || busy || !!state.pendingPlacement || state.features.some((e) => !!e.pending);
-  const ids = Object.keys(titles).filter(
-    (id) =>
-      state.features.find((e) => e.id === id)?.placement !== 'edge' &&
-      (id !== 'model' || state.features.some((e) => e.id === id)),
-  );
+  function placementFor(id: string) {
+    const entry = state.features.find((item) => item.id === id);
+    if (entry) return entry.pending?.placement || entry.placement;
+    if (id === 'git-history') return 'menu';
+    return id === 'model' ? 'edge' : primary;
+  }
+  const ids = Object.keys(titles).filter((id) => placementFor(id) === primary);
   const layout: NonNullable<FeatureState['layouts']>[string] = resolveFeatureLayout(
     state.layouts?.[primary],
     state.legacyLayouts?.[primary],
@@ -230,15 +234,22 @@ export function FeatureSettings({
                   <NativeSelect
                     id={`placement-${id}`}
                     aria-label={tr('{{title}}默认位置', { title: title })}
-                    disabled={moving}
-                    value={
-                      state.features.find((e) => e.id === id)?.placement === 'edge' ||
-                      (!state.features.some((e) => e.id === id) && id === 'model')
-                        ? 'edge'
-                        : primary
-                    }
-                    onChange={(e) => void change({ op: 'move', id, placement: e.target.value })}
+                    disabled={moving || (id === 'git-history' && !gitEnabled)}
+                    value={placementFor(id)}
+                    onChange={(e) => {
+                      const placement = e.target.value;
+                      void change(
+                        placement === 'menu'
+                          ? {
+                              op: 'unpin',
+                              id,
+                              owner: state.features.find((entry) => entry.id === id)?.owner,
+                            }
+                          : { op: 'move', id, placement },
+                      );
+                    }}
                   >
+                    {id === 'git-history' && <option value="menu">{tr('仅在菜单中')}</option>}
                     <option value={primary}>{labels[primary]}</option>
                     <option value="edge" disabled={!desktopSupported}>
                       {tr('贴边 / 刘海')}

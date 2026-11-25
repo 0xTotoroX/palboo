@@ -1,8 +1,9 @@
-# src/git_history/ — Git 详情查询
+# src/git_history/ — Git 只读查询
 
 > L2 | 父级：[src/AGENTS.md](../AGENTS.md)
 
 - [queries.rs](queries.rs) 读取提交变更文件及增删行数，合并提交与第一父提交比较。工作树对比在读取前后核对当前和目标 HEAD，分别返回两侧独有提交。文件列表最多 500 项，对比每侧最多 50 项，截断通过响应标志告知调用方。
-- 调用方 [chat_git.rs](../chat_git.rs) 核验当前聊天并提供工作目录。[git_history.rs](../git_history.rs) 提供只读 Git 环境、工作树解析和真实仓库回归用例。
+- [command.rs](command.rs) 提供只读 Git 环境、仓库发现和异步子进程执行。一次列表、文件或对比请求中的所有 Git 命令共用 5 秒截止时间，管道读写也在时限内。前台撤销会丢弃迟到结果，已发往后台的查询仍受同一截止时间约束，到期终止并等待子进程退出。列表的工作树、分支及提交输出各限 4 MiB，超限返回不可用。单个工作树的领先或落后数读不到时保留 null。
+- 调用方 [chat_git.rs](../chat_git.rs) 核验当前聊天并提供工作目录。[git_history.rs](../git_history.rs) 负责提交列表、工作树解析及真实仓库回归用例。
 
 [PROTOCOL]: 改动查询职责时同步本页和父级地图。

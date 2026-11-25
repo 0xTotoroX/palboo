@@ -1,5 +1,5 @@
 // [INPUT]: 后端 CDP 的目标聊天、桌面实例 owner 与可选的原面板实例 ID。
-// [OUTPUT]: 核验后的本机 thread/read 工作目录，或只复核身份。只跨 CDP 返回所需元数据。
+// [OUTPUT]: 无指定聊天时只返回当前本机聊天身份；指定聊天时回读工作目录或复核身份。
 // [POS]: chat_git.rs 按需执行的只读宿主适配，沿用现有 Electron 本机 RPC。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 async function readChatGitMetadata(threadId, owner, expectedInstance) {
@@ -14,15 +14,17 @@ async function readChatGitMetadata(threadId, owner, expectedInstance) {
   )
     return unavailable;
   if (expectedInstance !== null && panel.instanceId !== expectedInstance) return noChat;
-  const matches = async () => {
+  const currentThread = async () => {
     const target = await panel.gitChatTarget();
-    return (
-      window.__companionFloatingPanel === panel &&
-      target?.hostId === 'local' &&
-      target.threadId === threadId
-    );
+    return window.__companionFloatingPanel === panel && target?.hostId === 'local'
+      ? target.threadId
+      : null;
   };
-  if (!(await matches())) return noChat;
+  const selected = await currentThread();
+  if (typeof selected !== 'string' || !selected.trim()) return noChat;
+  if (threadId === null)
+    return { status: 'ready', chatIdentity: { hostId: 'local', threadId: selected } };
+  if (selected !== threadId) return noChat;
   if (expectedInstance !== null) return { status: 'bound' };
 
   const bridge = window.electronBridge;
@@ -75,7 +77,7 @@ async function readChatGitMetadata(threadId, owner, expectedInstance) {
       )
       .catch(() => finish(null));
   });
-  if (!(await matches())) return noChat;
+  if ((await currentThread()) !== threadId) return noChat;
   if (
     thread?.id !== threadId ||
     (thread.hostId != null && thread.hostId !== 'local') ||

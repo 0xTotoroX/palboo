@@ -48,6 +48,8 @@ fn valid_name(name: &str) -> bool {
 
 pub(super) fn sanitize(presets: &mut Vec<LayoutPreset>) {
     for preset in presets.iter_mut() {
+        // 缺少可见列表的旧预设仅继承自己的成员，不带入后来固定的窗格。
+        preset.layout.default_visible(|_| true);
         if !["all", "sidebar", "overlay", "desktop"].contains(&preset.scope.as_str()) {
             preset.scope = default_scope();
         }
@@ -72,6 +74,7 @@ pub(super) fn sanitize(presets: &mut Vec<LayoutPreset>) {
 impl App {
     pub(super) async fn layout_preset_request(&self, input: &Value) -> Result<Value> {
         let _operation = self.feature_operation.lock().await;
+        let git_enabled = self.model.read().await.options.git_history_enabled;
         let mut features = self.features.lock().await;
         let op = input["op"].as_str().unwrap_or("");
         let expected = input["expectedRevision"]
@@ -137,15 +140,17 @@ impl App {
             } else {
                 serde_json::from_value(input["layout"].clone())?
             };
-            let available: Vec<String> = features
+            let available: BTreeSet<&str> = features
                 .entries
                 .iter()
-                .filter(|(_, entry)| entry.pref.open && entry.pref.placement == placement)
-                .map(|(id, _)| id.clone())
+                .filter(|(id, entry)| {
+                    entry.pref.open
+                        && entry.pref.placement == placement
+                        && (id.as_str() != GIT_HISTORY || git_enabled)
+                })
+                .map(|(id, _)| id.as_str())
                 .collect();
-            if layout.visible.is_none() {
-                layout.visible = Some(available.clone());
-            }
+            layout.default_visible(|id| available.contains(id));
             ensure!(layout.valid(), "分栏布局或功能组合无效");
             ensure!(
                 layout
@@ -153,7 +158,7 @@ impl App {
                     .as_ref()
                     .unwrap()
                     .iter()
-                    .all(|id| available.contains(id)),
+                    .all(|id| available.contains(id.as_str())),
                 "预设包含未在主界面打开的功能，请先开启或移回主界面"
             );
             if op == "main-preset-apply" {

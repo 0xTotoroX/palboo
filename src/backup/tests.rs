@@ -10,6 +10,54 @@ fn profile() -> (tempfile::TempDir, Paths) {
     (dir, paths)
 }
 #[test]
+fn git_history_backup_round_trips_layout_pin_switch_font_and_edge_tabs() {
+    let (_source, source) = profile();
+    let (_target, target) = profile();
+    let git = crate::features::GIT_HISTORY;
+    let layout = json!({"axis":"auto","groups":[{"ids":["outline",git],"active":git,"weight":1.0}],"visible":[git]});
+    let preset = json!({"id":"git","name":"Git","scope":"sidebar","layout":layout});
+    let tabs = json!({"order":["model",git],"selected":git});
+    let mut config = source.load().unwrap();
+    config.stepwise.git_history_enabled = false;
+    source.save(&config).unwrap();
+    let mut surfaces = serde_json::to_value(crate::surfaces::Preferences::default()).unwrap();
+    surfaces["edgeTabs"] = tabs.clone();
+    for (file, value) in [
+        ("surfaces.json", surfaces),
+        ("panel.json", json!({"ui":{"fontSizes":{git:16.5}}})),
+        (
+            "features.json",
+            json!({"main":{"layouts":{"sidebar":layout},"layoutPresets":[preset]},
+            "features":{git:{"placement":"edge","open":false}}}),
+        ),
+    ] {
+        std::fs::write(source.root.join(file), value.to_string()).unwrap();
+    }
+    let archive = snapshot::capture(&source, false, false).unwrap();
+    let files = snapshot::build(
+        &target,
+        &archive,
+        &[
+            "layout".into(),
+            "settings".into(),
+            "surfaces".into(),
+            "appearance".into(),
+        ],
+    )
+    .unwrap();
+    let restored = |file: &str| serde_json::from_slice::<Value>(&files[file]).unwrap();
+    let features = restored("features.json");
+    assert_eq!(features["features"][git]["placement"], "edge");
+    assert_eq!(features["main"]["layouts"]["sidebar"], layout);
+    assert_eq!(features["main"]["layoutPresets"][0], preset);
+    assert_eq!(
+        restored("config.json")["stepwise"]["gitHistoryEnabled"],
+        false
+    );
+    assert_eq!(restored("panel.json")["ui"]["fontSizes"][git], 16.5);
+    assert_eq!(restored("surfaces.json")["edgeTabs"], tabs);
+}
+#[test]
 fn portable_round_trip_preserves_target_credentials_and_connection() {
     let (_a, a) = profile();
     let (_b, b) = profile();

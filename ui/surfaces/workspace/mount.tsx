@@ -59,6 +59,7 @@ export function mountFeature(
     'model',
     'bots',
     'sites',
+    'git-history',
     'terms',
   ].includes(initial.id)
     ? document.createElement('span')

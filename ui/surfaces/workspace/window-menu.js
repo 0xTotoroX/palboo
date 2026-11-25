@@ -2,7 +2,7 @@
  * [OUTPUT]: Accessible window menu with pin, named layouts and draft-preserving save.
  * [POS]: Shared sidebar/overlay/desktop chrome; only desktop receives pin/lease capabilities.
  * [PROTOCOL]: Keep workspace/AGENTS.md in sync. */
-import { toolTitles } from '../../shared/features';
+import { titles } from '../../shared/features';
 import { tr } from '../../shared/i18n.js';
 import { iconSvg } from '../../shared/icons/index.js';
 import { errorMessage } from '../../shared/text.js';
@@ -102,7 +102,7 @@ export function installWindowMenu(
       node.textContent = tr(node.dataset.copy);
     });
     if (gitButton) {
-      gitButton.textContent = toolTitles.gitHistory;
+      gitButton.textContent = titles['git-history'];
       gitDivider.hidden = gitButton.hidden = !canOpenGitHistory();
     }
     root.querySelector('[data-menu-pin]').setAttribute('aria-checked', String(pinned));

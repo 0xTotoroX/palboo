@@ -12,9 +12,11 @@ export default {
   添加作品截图: 'Add portfolio screenshots',
   更新首页标题: 'Update the homepage title',
   建立作品集: 'Start the portfolio',
+  '设置 Git 的位置': 'Git placement',
+  仅在菜单中: 'Menu only',
   '工作台菜单 → {{name}}': 'Workbench menu → {{name}}',
-  '查看本地项目的 Git 提交、文件变更和工作树差异。':
-    'View Git commits, changed files, and worktree differences for a local project.',
+  '从工作台菜单临时查看提交历史，或固定 Git 面板，加入标签、分栏和布局预设。':
+    'Open Git from the workbench menu, or pin it as a tab, put it in a split, and save it in a layout preset.',
   提交详情: 'Commit details',
   工作树对比: 'Worktree comparison',
   '刷新失败，请重试': 'Refresh failed. Try again.',

@@ -103,10 +103,10 @@ export const featurePages = [
   {
     id: 'git-history',
     get title() {
-      return toolTitles.gitHistory;
+      return titles['git-history'];
     },
-    icon: 'history',
-    description: '查看本地项目的 Git 提交、文件变更和工作树差异。',
+    icon: 'feature-git',
+    description: '从工作台菜单临时查看提交历史，或固定 Git 面板，加入标签、分栏和布局预设。',
   },
   {
     id: 'compatibility',
