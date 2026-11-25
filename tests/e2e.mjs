@@ -57,6 +57,51 @@ async function waitFor(check, message, timeout = 12000) {
 }
 const selectSettingsCategory = openSettingsPage;
 async function checkSettingsHandoff(desktop, context, base, token) {
+  // CSSOM edits change the host's computed tokens without waking its DOM or font observers.
+  const host = await desktop.evaluateHandle(() => {
+    const sheet = document.querySelector('head > style').sheet;
+    const index = sheet.insertRule(
+      ':root { --app-color-background-surface: var(--color-background-surface-primary); --app-color-text-foreground: var(--color-text-primary); }',
+      sheet.cssRules.length,
+    );
+    const panel = window.__companionFloatingPanel;
+    const sample = panel.settingsAppearance;
+    const fixture = {
+      style: sheet.cssRules[index].style,
+      forcedReads: 0,
+      restore() {
+        panel.settingsAppearance = sample;
+        sheet.deleteRule(index);
+      },
+    };
+    panel.settingsAppearance = (force) => {
+      if (force === true) fixture.forcedReads++;
+      return sample.call(panel, force);
+    };
+    return fixture;
+  });
+  const setHostTitleSize = (size) =>
+    host.evaluate((fixture, px) => fixture.style.setProperty('--text-heading-lg', `${px}px`), size);
+  let expectedReads = 0;
+  const expectSample = async (tab, size) => {
+    await tab.waitForFunction(
+      (px) => {
+        const title = document.querySelector('main > h1.settings-page-title');
+        return (
+          title?.getClientRects().length &&
+          Math.abs(parseFloat(getComputedStyle(title).fontSize) - px) < 0.05
+        );
+      },
+      size,
+      { timeout: 8000 },
+    );
+    expectedReads++;
+    assert.equal(
+      await host.evaluate((fixture) => fixture.forcedReads),
+      expectedReads,
+      `rendering the ${size}px host title should take one forced appearance read`,
+    );
+  };
   const open = (data) =>
     desktop.evaluate(
       (payload) => window.__companionDesktopRequest('/settings/open', payload),
@@ -65,15 +110,25 @@ async function checkSettingsHandoff(desktop, context, base, token) {
   const begin = () => open({ singleton: true, inHostBrowser: true });
   const visibleSettings = async (key) => {
     const tab = await context.newPage();
+    const requests = [];
+    tab.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/events' || url.pathname === '/api/state')
+        requests.push(`${request.method()} ${url.pathname}${url.search}`);
+    });
     const address = new URL(base);
-    address.searchParams.set('settings-tab', key);
+    if (key) address.searchParams.set('settings-tab', key);
     address.hash = new URLSearchParams({ token }).toString();
     await tab.goto(address.href);
     await tab.waitForSelector('html[data-palboo-settings-ready="true"] .settings-nav');
-    return tab;
+    return { tab, requests };
   };
+  await setHostTitleSize(28);
+  // Direct authenticated entry has neither an opener ticket nor a prior host settings command.
+  const { tab: old, requests: directRequests } = await visibleSettings();
+  await expectSample(old, 28);
+  assert.deepEqual(directRequests, ['GET /api/events']);
   const { opening: first } = await begin();
-  const old = await visibleSettings(first);
   await old.locator('.settings-brand').click();
   await old.evaluate(() =>
     window.addEventListener('beforeunload', (event) => event.preventDefault()),
@@ -92,12 +147,96 @@ async function checkSettingsHandoff(desktop, context, base, token) {
   const { opening: latest } = await begin();
   assert.deepEqual(await open({ completed: first, tabKey: first }), { cancelled: true });
   assert.equal(old.isClosed(), false);
-  const next = await visibleSettings(latest);
+  await setHostTitleSize(31);
+  const { tab: next, requests } = await visibleSettings(latest);
+  await expectSample(next, 31);
+  assert.deepEqual(
+    requests,
+    ['GET /api/events'],
+    'opening a document uses its authenticated stream',
+  );
   const closed = old.waitForEvent('close');
   assert.equal((await open({ completed: latest, tabKey: latest })).status, 'ok');
   await closed;
-  const repeat = await begin();
-  assert.equal((await open({ completed: repeat.opening, tabKey: latest })).status, 'ok');
+  await selectSettingsCategory(next, 'prompt-enhancement');
+  const draft = next.getByLabel('提示词优化演示', { exact: true });
+  const draftText = '保留输入中的草稿';
+  await draft.fill(draftText);
+  const draftUrl = next.url();
+  const expectDraft = async () => {
+    assert.equal(next.url(), draftUrl);
+    assert.equal(await draft.inputValue(), draftText);
+  };
+
+  // Supply just the selected host tab and its address; the real opener and Rust bridge do the handoff.
+  const tabBar = await desktop.evaluateHandle((url) => {
+    const bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;right:0;top:0;z-index:2147483647;background:white';
+    bar.innerHTML = `<button role="tab" aria-selected="true" data-tab-id="settings" aria-controls="fixture-settings-panel">Palboo 设置</button>
+      <div role="tabpanel" id="fixture-settings-panel" data-tab-id="settings"><input data-browser-sidebar-address-input></div>`;
+    bar.querySelector('input').value = url;
+    document.body.append(bar);
+    return bar;
+  }, draftUrl);
+  await setHostTitleSize(26);
+  const reopened = await desktop.evaluate(async () => {
+    const send = window.__companionDesktopRequest;
+    let refreshAppearance;
+    window.__companionDesktopRequest = (path, payload, options) => {
+      if (path === '/settings/open' && payload.completed)
+        refreshAppearance = payload.refreshAppearance;
+      return send(path, payload, options);
+    };
+    try {
+      return { result: await window.__companionFloatingPanel.openSettings(), refreshAppearance };
+    } finally {
+      window.__companionDesktopRequest = send;
+    }
+  });
+  assert.deepEqual(reopened, { result: { ok: true, status: 'reused' }, refreshAppearance: true });
+  await expectSample(next, 26);
+  await expectDraft();
+  await tabBar.evaluate((bar) => bar.remove());
+
+  // Headless tabs can all be visible. Drive the document lifecycle without reloading the editor.
+  const visibility = (hidden) =>
+    next.evaluate((hidden) => {
+      Object.defineProperties(document, {
+        hidden: { configurable: true, value: hidden },
+        visibilityState: { configurable: true, value: hidden ? 'hidden' : 'visible' },
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  const refreshPath = '/api/state?refresh=settings-appearance';
+  const checkReturn = async (size, show) => {
+    await setHostTitleSize(size);
+    const [response] = await Promise.all([
+      next.waitForResponse(base + refreshPath, { timeout: 8000 }),
+      show(),
+    ]);
+    assert.equal(response.status(), 200);
+    await response.finished();
+    await expectSample(next, size);
+    await expectDraft();
+  };
+  await visibility(true);
+  await checkReturn(30, () => visibility(false));
+  await checkReturn(25, () =>
+    next.evaluate(() =>
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+    ),
+  );
+  const refresh = 'GET ' + refreshPath;
+  assert.deepEqual(
+    requests,
+    ['GET /api/events', refresh, refresh],
+    'restores reuse the original stream',
+  );
+  await next.evaluate(() => {
+    delete document.hidden;
+    delete document.visibilityState;
+  });
+  await host.evaluate((fixture) => fixture.restore());
   assert.equal(next.isClosed(), false);
   assert.equal(await other.locator('input').inputValue(), 'ordinary tab');
   await other.close();
@@ -482,7 +621,7 @@ try {
   await waitFor(async () => (await panelState())?.active, 'Desktop floating runtime did not start');
   if (settingsOnly) {
     page = await checkSettingsHandoff(desktop, context, base, runtime.token);
-    record('设置页跨聊天交接，关闭旧页、保留其他网页、忽略过期请求');
+    record('设置页跨聊天交接、原地重开与返回时按需读取宿主标题字号，保留当前子页和草稿');
     page.on('pageerror', (error) => errors.push(`settings: ${error.message}`));
     await checkSettingsNavigation(page, context, base, runtime);
     const nav = page.getByRole('navigation', { name: '设置分类' });

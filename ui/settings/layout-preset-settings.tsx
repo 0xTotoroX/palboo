@@ -169,7 +169,7 @@ export function LayoutPresetSettings({
               <Icon name="back" />
               {tr('返回')}
             </Button>
-            <h3>{tr(chosen ? '编辑预设' : '保存新预设')}</h3>
+            <h2 className="settings-detail-subtitle">{tr(chosen ? '编辑预设' : '保存新预设')}</h2>
           </div>
         ) : (
           <>

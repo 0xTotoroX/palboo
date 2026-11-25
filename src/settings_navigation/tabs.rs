@@ -1,5 +1,5 @@
 // [INPUT]: Explicit settings opens from the connected host and its local browser targets.
-// [OUTPUT]: A verified, ready replacement in the requesting chat before previous settings tabs close.
+// [OUTPUT]: A verified replacement before previous tabs close, or a fresh appearance for an already selected settings tab.
 // [POS]: On-demand tab handoff. The host selects the destination, never an arbitrary target ID.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -188,6 +188,11 @@ impl App {
             let result = timeout(Duration::from_secs(8), opening.finish(host, key)).await;
             *active = None;
             result.context("设置页交接未完成，请重试。")??;
+            drop(active);
+            // A settings tab already on screen receives neither a new document nor a visibility event.
+            if data["refreshAppearance"] == true {
+                self.refresh_settings_appearance().await;
+            }
             return Ok(json!({"status":"ok"}));
         }
         let url = self.settings_destination(data["section"].as_str())?;

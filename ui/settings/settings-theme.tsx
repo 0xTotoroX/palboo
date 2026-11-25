@@ -87,9 +87,13 @@ export function SettingsTheme({
         ? codexTheme
         : lastCodexTheme.current || systemTheme
       : preference;
-  const hostTypography = useHostAppearance(hostAppearance, theme);
   const fontPreferences = surfaceTypography('settings', appearance?.surfaceTypography);
-  useHostFonts([fontPreferences.fontFamily, hostTypography?.fontFamily].filter(Boolean).join(', '));
+  const { typography: hostTypography, fontFamilies } = useHostAppearance(
+    hostAppearance,
+    theme,
+    fontPreferences.fontFamily,
+  );
+  useHostFonts(fontFamilies);
   useSettingsTooltip(true);
   useTypography(hostTypography, fontPreferences);
 

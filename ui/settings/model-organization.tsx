@@ -335,9 +335,9 @@ export function ModelOrganization({
                     aria-label={tr('排序分组 {{value1}}', { value1: group.name })}
                     className="model-organization-heading"
                   >
-                    <h3 className="mr-auto font-medium">
+                    <h2 className="settings-detail-subtitle mr-auto">
                       {group.name} · {group.models.length}
-                    </h3>
+                    </h2>
                   </div>
                   {custom && (
                     <form
@@ -438,7 +438,7 @@ export function ModelOrganization({
                                 }
                               />
                               <span className="min-w-0 break-words">
-                                {model.label}
+                                <span className="settings-row-label">{model.label}</span>
                                 {models.some(
                                   (other) => other.id !== model.id && other.label === model.label,
                                 ) && (

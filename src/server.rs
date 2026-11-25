@@ -499,8 +499,20 @@ async fn app_mode_switch(
     ))
 }
 
-async fn state(State(service): State<Service>) -> impl IntoResponse {
-    Json(public_view(service.app.view()))
+async fn state(
+    State(service): State<Service>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> impl IntoResponse {
+    if query
+        .get("refresh")
+        .is_some_and(|value| value == "settings-appearance")
+    {
+        service.app.refresh_settings_appearance().await;
+    }
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(public_view(service.app.view())),
+    )
 }
 
 async fn performance_state(
@@ -639,6 +651,7 @@ async fn list_models(State(service): State<Service>) -> Result<Json<Value>, ApiE
 }
 
 async fn events(State(service): State<Service>) -> impl IntoResponse {
+    service.app.refresh_settings_appearance().await;
     let mut closing = service.app.closing.subscribe();
     let stream = WatchStream::new(service.app.views.subscribe())
         .map(|view| {

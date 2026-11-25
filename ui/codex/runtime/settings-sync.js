@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: 版本化设置、后台请求与独立功能控制器。
- * [OUTPUT]: 设置保存、同步、低频恢复与含常用语、归档在内的独立功能开关协调；设置打开共享请求、取消及可见结果。
+ * [OUTPUT]: 设置保存、同步、低频恢复与含常用语、归档在内的独立功能开关协调。打开请求可共享和取消，已选中的设置页在交接完成时请求重读外观。
  * [POS]: 设置协调层；通过通知请求渲染和运行启停。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -334,6 +334,7 @@ function openSettings({ section, website } = {}) {
           {
             completed: payload.opening,
             tabKey: result.tabKey,
+            ...(result.alreadySelected ? { refreshAppearance: true } : {}),
           },
           { signal: operation.controller.signal },
         );

@@ -496,11 +496,6 @@
 .layout-preset-navigation {
   margin-bottom: 16px;
 }
-.layout-preset-navigation h3 {
-  margin: 0;
-  font-size: 1em;
-  font-weight: 500;
-}
 #layout-presets-detail .layout-preset-form .settings-field {
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   align-items: center;
@@ -759,9 +754,6 @@
   align-items: center;
   min-height: 36px;
   gap: 12px;
-}
-.model-organization-heading h3 {
-  margin: 0;
 }
 .settings-section-tabs {
   display: flex;
