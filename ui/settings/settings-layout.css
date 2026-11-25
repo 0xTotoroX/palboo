@@ -1,5 +1,5 @@
 /* [INPUT]: Host settings semantics, shared typography and light/dark mode.
- * [OUTPUT]: Neutral startup fallback, aligned header icons, scalable 14px hints / 12px version and responsive grouped navigation.
+ * [OUTPUT]: Neutral startup fallback, aligned header, scalable typography and grouped navigation with a single-title compact folder tab.
  * [POS]: Does not alter the workspace or host theme tokens.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 /* Shared tokens may be emitted after the entry CSS by Vite; specificity keeps both builds aligned. */
@@ -712,7 +712,8 @@ html:root .settings-nav {
 }
 
 /* The same grouped links serve the sidebar and the compact page picker. */
-.settings-nav-trigger {
+.settings-nav-trigger,
+.settings-nav-folder {
   display: none;
 }
 html:root .settings-nav {
@@ -790,10 +791,18 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
     padding: 0;
     margin-top: 10px;
   }
+  html:root .settings-nav[data-folder-painted] {
+    background: transparent;
+  }
+  /* Keep a pending save reachable again as soon as the folder closes. */
+  .settings-app:has(.settings-nav[data-open='true']) > #settings-feedback-center {
+    z-index: 8;
+  }
   .settings-nav-trigger {
+    position: relative;
+    z-index: 2;
     display: flex;
     align-items: center;
-    gap: 10px;
     width: fit-content;
     max-width: 100%;
     min-height: 44px;
@@ -802,9 +811,11 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
     text-align: left;
     font-size: 0.9375em;
   }
-  .settings-nav-parent,
-  .settings-nav-slash {
-    color: var(--buddy-muted);
+  .settings-nav-trigger::after {
+    content: '';
+    position: absolute;
+    inset: 0 -24px 0 -6px;
+    border-radius: 11px;
   }
   .settings-nav-current {
     min-width: 0;
@@ -814,9 +825,23 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
     font-weight: 650;
     color: var(--settings-accent-text);
   }
-  .settings-nav-trigger .buddy-icon {
-    flex: none;
-    color: var(--buddy-muted);
+  .settings-nav[data-folder-painted] .settings-nav-folder {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block;
+    width: min(360px, 100%);
+    overflow: visible;
+    pointer-events: none;
+    filter: drop-shadow(0 2px 4px rgb(0 0 0 / 7%));
+  }
+  .settings-nav-folder path {
+    fill: var(--buddy-surface);
+    stroke: color-mix(in srgb, var(--buddy-text) 17%, transparent);
+    stroke-width: 1px;
+  }
+  .settings-nav[data-open='true'] .settings-nav-folder path {
+    pointer-events: visiblePainted;
   }
   .settings-category-links {
     display: none;
@@ -829,13 +854,16 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
     overscroll-behavior: contain;
     padding: 16px;
     gap: 16px;
-    border: 1px solid var(--settings-rule);
-    border-radius: 10px;
-    background: var(--settings-menu-surface);
-    box-shadow: var(--settings-menu-shadow);
+    border: 1px solid transparent;
+    clip-path: var(--settings-folder-clip);
+    pointer-events: none;
   }
+  .settings-nav[data-folder-painted] .settings-category-links,
   .settings-nav[data-open='true'] .settings-category-links {
     display: flex;
+  }
+  .settings-nav[data-open='true'] .settings-category-links {
+    pointer-events: auto;
   }
   .settings-nav-group h2 {
     margin-bottom: 6px;

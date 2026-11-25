@@ -1,12 +1,12 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: URL anchors/authenticated entry queries, saved page preference (legacy mode ignored), shared icons and the Dev source widget.
- * [OUTPUT]: Shared sidebar/compact grouped disclosure with inert closing content, keyboard navigation, legacy/search/invalid-field routing and reading restoration without remounting forms.
+ * [OUTPUT]: Shared sidebar and single-title folder disclosure, with keyboard navigation, legacy/search/invalid-field routing and reading restoration without remounting forms.
  * [POS]: Presentation state only; never changes backend configuration or remounts forms.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Icon } from '../shared/icons/react';
 import { titles, toolTitles } from '../shared/features';
+import { useSettingsNavFolder } from './settings-nav-folder';
 import {
   CONTENT_SWITCH_MS,
   bindMotionInterrupt,
@@ -411,6 +411,15 @@ export function useSettingsPage(ready: boolean) {
 
   return { page, dev, navigate };
 }
+
+function focusDirectoryLink(menu: HTMLElement, link: HTMLElement) {
+  link.focus({ preventScroll: true });
+  const row = link.getBoundingClientRect();
+  const bounds = menu.getBoundingClientRect();
+  if (row.top < bounds.top) menu.scrollTop += row.top - bounds.top;
+  else if (row.bottom > bounds.bottom) menu.scrollTop += row.bottom - bounds.bottom;
+}
+
 export function SettingsOutline({
   page,
   dev = false,
@@ -429,6 +438,7 @@ export function SettingsOutline({
   const root = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const links = useRef<HTMLDivElement>(null);
+  const folderPath = useSettingsNavFolder(open, trigger, links);
   const indicator = useRef<HTMLSpanElement>(null);
   const indicatorBox = useRef<{
     left: number;
@@ -543,12 +553,12 @@ export function SettingsOutline({
     indicatorActive.current = { cancel, animation };
   }, [page]);
   useLayoutEffect(() => {
-    // Closing links stay painted for the fade but stop accepting focus or input immediately.
-    if (links.current) links.current.inert = !open && matchMedia('(max-width: 640px)').matches;
-    if (open) {
-      const current = links.current?.querySelector<HTMLElement>('[aria-current="page"]');
-      current?.focus({ preventScroll: true });
-      current?.scrollIntoView({ block: 'nearest' });
+    // The closing folder finishes drawing after its links stop accepting input.
+    const menu = links.current;
+    if (menu) {
+      menu.inert = !open && matchMedia('(max-width: 640px)').matches;
+      const current = open && menu.querySelector<HTMLElement>('[aria-current="page"]');
+      if (current) focusDirectoryLink(menu, current);
     }
   }, [open]);
   useEffect(() => setOpen(false), [page]);
@@ -576,7 +586,12 @@ export function SettingsOutline({
   useEffect(() => {
     if (!open) return;
     const outside = (event: Event) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+      if (
+        event.target instanceof Node &&
+        (!root.current?.contains(event.target) ||
+          (event.type === 'pointerdown' && event.target === root.current))
+      )
+        setOpen(false);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -619,13 +634,11 @@ export function SettingsOutline({
           }
         }}
       >
-        <span className="settings-nav-parent">{group.title}</span>
-        <span className="settings-nav-slash" aria-hidden="true">
-          /
-        </span>
         <span className="settings-nav-current">{pageTitles[page]}</span>
-        <Icon name="chevron-down" />
       </button>
+      <svg className="settings-nav-folder" aria-hidden="true" focusable="false">
+        <path ref={folderPath} vectorEffect="non-scaling-stroke" />
+      </svg>
       <div
         id={menuId}
         ref={links}
@@ -641,8 +654,7 @@ export function SettingsOutline({
               : event.key === 'End'
                 ? items.length - 1
                 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-          items[next]?.focus({ preventScroll: true });
-          items[next]?.scrollIntoView({ block: 'nearest' });
+          if (items[next]) focusDirectoryLink(event.currentTarget, items[next]);
         }}
       >
         <span ref={indicator} className="settings-nav-indicator" aria-hidden="true" hidden />

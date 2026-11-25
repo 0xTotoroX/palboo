@@ -1,5 +1,5 @@
 /* [INPUT]: Settings markup, theme variables and pointer/keyboard modality.
- * [OUTPUT]: Desktop menu roles, sampled model/panel springs, immediate standard dialogs and immediate keyboard/reduced-motion states.
+ * [OUTPUT]: Standard menu and dialog motion, model/panel springs and instant keyboard/reduced-motion states. The compact folder draws its own outline.
  * [POS]: Visual feedback only; native actions and form mounting stay unchanged.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 html:root {
@@ -117,8 +117,7 @@ body,
   }
 }
 .settings-native-select > .buddy-icon,
-.settings-suggestion-trigger .settings-action-layer:first-child > .buddy-icon,
-.settings-nav-trigger .buddy-icon {
+.settings-suggestion-trigger .settings-action-layer:first-child > .buddy-icon {
   transition: rotate var(--settings-menu-enter) var(--settings-ease);
 }
 .settings-native-select:has(> select:open) > .buddy-icon,
@@ -126,34 +125,6 @@ body,
   .settings-action-layer:first-child
   > .buddy-icon {
   rotate: 180deg;
-}
-@media (max-width: 640px) {
-  .settings-category-links {
-    opacity: 0;
-    transform: scale(0.95);
-    transform-origin: top left;
-    pointer-events: none;
-    transition:
-      opacity var(--settings-menu-exit) var(--settings-exit-ease),
-      transform var(--settings-menu-exit) var(--settings-exit-ease),
-      display var(--settings-menu-exit) allow-discrete;
-  }
-  .settings-nav[data-open='true'] .settings-category-links {
-    opacity: 1;
-    transform: none;
-    pointer-events: auto;
-    transition-duration: var(--settings-menu-enter);
-    transition-timing-function: var(--settings-ease);
-  }
-  .settings-nav[data-open='true'] .settings-nav-trigger .buddy-icon {
-    rotate: 180deg;
-  }
-  @starting-style {
-    .settings-nav[data-open='true'] .settings-category-links {
-      opacity: 0;
-      transform: scale(0.95);
-    }
-  }
 }
 @supports (appearance: base-select) {
   .settings-app select[data-slot='native-select']::picker(select) {
@@ -258,8 +229,6 @@ html[data-settings-input='keyboard']
   > .buddy-icon,
 html[data-settings-input='keyboard'] .settings-detail-trigger > .buddy-icon,
 html[data-settings-input='keyboard'] [data-slot='switch-thumb'],
-html[data-settings-input='keyboard'] .settings-category-links,
-html[data-settings-input='keyboard'] .settings-nav-trigger .buddy-icon,
 html[data-settings-input='keyboard'] .settings-nav-indicator,
 html[data-settings-input='keyboard'] .compatibility-agent-more > .buddy-icon,
 html[data-settings-input='keyboard'] .term-result-name > .buddy-icon,
