@@ -2,7 +2,7 @@
 
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
-src/codex_host.rs管理Options、安装/运行身份、启停选择、有界冷启动和认证/codex-host API，不进入面板布局或依赖MCP。启动前只读核验启动器、映射锁持有者与控制端口；活动控制器、损坏或身份不明时保留并报错。shared_host.rs 识别属于所选安装的共享后台；0.18/0.19/0.20 直启仅复用仍属于同一桌面祖先的实例，独立/外部后台保留并拒绝接管。0.18/0.19/0.20 系列由 Palboo 经 LaunchServices 直接打开 Codex，并协调官方 Shim/Host/Controller；其他版本沿用官方 launcher 路径。保留活动的旧 launcher 会话，不隐式重开。没有与上游共享的互斥时不删除其记录；不依据命令行子串终止进程。
+src/codex_host.rs管理Options、安装/运行身份、启停选择、有界冷启动和认证/codex-host API，不进入面板布局或依赖MCP。启动前只读核验启动器、映射锁持有者与控制端口，并在关闭旧桌面后有界等待退出收尾中的进程或端口释放；活动控制器、损坏或身份不明时保留并报错。shared_host.rs 识别属于所选安装的共享后台，通过 `ProcessIdentity::read_verified_owner` 核验当前用户及微秒级启动时间，并将已退出、僵尸或路径不可核验的进程视为未持锁而非硬错误；0.18/0.19/0.20 直启仅复用仍属于同一桌面祖先的实例，独立/外部后台保留并拒绝接管。0.18/0.19/0.20 系列由 Palboo 经 LaunchServices 直接打开 Codex，并协调官方 Shim/Host/Controller；其他版本沿用官方 launcher 路径。保留活动的旧 launcher 会话，不隐式重开。没有与上游共享的互斥时不删除其记录；不依据命令行子串终止进程。
 
 认证GET /codex-host/agents按需在当前CDP连接执行ui/codex/codex-host-preview.js，3秒超时；只返回Agent名单、分组、可用性与当前选择，不打开菜单、不写配置、不安装或切换Agent，不依赖模型快切开关。无连接或探针不支持时明确失败，不提供合成状态。
 

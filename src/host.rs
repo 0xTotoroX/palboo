@@ -8,6 +8,87 @@ use std::{
     process::Command,
 };
 
+enum PidPath {
+    Path(PathBuf),
+    Exited,
+    Unreadable(i32),
+}
+
+fn started_at_micros(info: &libc::proc_bsdinfo) -> u64 {
+    info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
+}
+
+fn read_bsdinfo(pid: u32) -> Result<Option<libc::proc_bsdinfo>> {
+    ensure!(pid > 0 && pid <= i32::MAX as u32, "进程编号无效");
+    if unsafe { libc::kill(pid as i32, 0) } != 0
+        && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+    {
+        return Ok(None);
+    }
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of_val(&info) as i32;
+    let count = unsafe {
+        libc::proc_pidinfo(
+            pid as i32,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    };
+    if count != size && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+        return Ok(None);
+    }
+    ensure!(count == size, "无法核验进程启动身份");
+    if info.pbi_status == libc::SZOMB {
+        return Ok(None);
+    }
+    Ok(Some(info))
+}
+
+fn read_pidpath_with_exit_retry(pid: u32, info: &mut libc::proc_bsdinfo) -> Result<PidPath> {
+    let mut buffer = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    for attempt in 0..=5 {
+        let len = unsafe {
+            libc::proc_pidpath(pid as i32, buffer.as_mut_ptr().cast(), buffer.len() as u32)
+        };
+        if len > 0 {
+            let executable = std::ffi::CStr::from_bytes_until_nul(&buffer)?
+                .to_str()?
+                .into();
+            return Ok(PidPath::Path(executable));
+        }
+        let errno = std::io::Error::last_os_error()
+            .raw_os_error()
+            .unwrap_or_default();
+        if errno == libc::ESRCH {
+            return Ok(PidPath::Exited);
+        }
+        // 进程退出收尾期间 proc_pidpath 可能短暂返回 ENOENT/EINVAL；复核进程表确认是否已退出。
+        let Some(current) = read_bsdinfo(pid)? else {
+            return Ok(PidPath::Exited);
+        };
+        *info = current;
+        if errno == libc::EPERM || attempt == 5 {
+            return Ok(PidPath::Unreadable(errno));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    unreachable!()
+}
+
+pub(crate) fn process_running(pid: u32) -> Result<bool> {
+    ensure!(pid > 0 && pid <= i32::MAX as u32, "进程编号无效");
+    if unsafe { libc::kill(pid as i32, 0) } != 0 {
+        return match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::ESRCH) => Ok(false),
+            Some(libc::EPERM) => Ok(true),
+            _ => bail!("无法核验进程状态"),
+        };
+    }
+    Ok(read_bsdinfo(pid)?.is_some())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ProcessIdentity {
     pub pid: u32,
@@ -17,51 +98,70 @@ pub(crate) struct ProcessIdentity {
 
 impl ProcessIdentity {
     pub(crate) fn read(pid: u32) -> Result<Option<Self>> {
+        let Some(mut info) = read_bsdinfo(pid)? else {
+            return Ok(None);
+        };
+        match read_pidpath_with_exit_retry(pid, &mut info)? {
+            PidPath::Exited => Ok(None),
+            PidPath::Path(executable) => Ok(Some(Self {
+                pid,
+                started_at_micros: started_at_micros(&info),
+                executable,
+            })),
+            PidPath::Unreadable(errno) => {
+                bail!("无法核验进程路径（PID {pid}，错误码 {errno}）")
+            }
+        }
+    }
+
+    pub(crate) fn read_verified_owner(
+        pid: u32,
+        expected_started_at_micros: u64,
+    ) -> Result<Option<Self>> {
         ensure!(pid > 0 && pid <= i32::MAX as u32, "进程编号无效");
         if unsafe { libc::kill(pid as i32, 0) } != 0
-            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
-        {
-            return Ok(None);
-        }
-        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-        let size = std::mem::size_of_val(&info) as i32;
-        let count = unsafe {
-            libc::proc_pidinfo(
-                pid as i32,
-                libc::PROC_PIDTBSDINFO,
-                0,
-                (&mut info as *mut libc::proc_bsdinfo).cast(),
-                size,
+            && matches!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::ESRCH | libc::EPERM)
             )
-        };
-        if count != size && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
-            return Ok(None);
-        }
-        ensure!(count == size, "无法核验进程启动身份");
-        if info.pbi_status == libc::SZOMB {
-            return Ok(None);
-        }
-        let mut buffer = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-        if unsafe {
-            libc::proc_pidpath(pid as i32, buffer.as_mut_ptr().cast(), buffer.len() as u32)
-        } <= 0
         {
-            if std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
-                return Ok(None);
-            }
-            bail!("无法核验进程路径");
+            return Ok(None);
         }
-        Ok(Some(Self {
-            pid,
-            started_at_micros: info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec,
-            executable: std::ffi::CStr::from_bytes_until_nul(&buffer)?
-                .to_str()?
-                .into(),
-        }))
+        let Some(mut info) = read_bsdinfo(pid)? else {
+            return Ok(None);
+        };
+        if info.pbi_uid != unsafe { libc::geteuid() }
+            || started_at_micros(&info) != expected_started_at_micros
+        {
+            return Ok(None);
+        }
+        match read_pidpath_with_exit_retry(pid, &mut info)? {
+            PidPath::Path(executable) if started_at_micros(&info) == expected_started_at_micros => {
+                Ok(Some(Self {
+                    pid,
+                    started_at_micros: expected_started_at_micros,
+                    executable,
+                }))
+            }
+            PidPath::Path(_) | PidPath::Exited | PidPath::Unreadable(_) => Ok(None),
+        }
     }
 
     pub(crate) fn alive(&self) -> Result<bool> {
-        Ok(Self::read(self.pid)?.as_ref() == Some(self))
+        let Some(mut info) = read_bsdinfo(self.pid)? else {
+            return Ok(false);
+        };
+        if started_at_micros(&info) != self.started_at_micros {
+            return Ok(false);
+        }
+        match read_pidpath_with_exit_retry(self.pid, &mut info)? {
+            PidPath::Exited => Ok(false),
+            PidPath::Path(executable) => Ok(started_at_micros(&info) == self.started_at_micros
+                && executable == self.executable),
+            PidPath::Unreadable(errno) => {
+                bail!("无法核验进程路径（PID {}，错误码 {errno}）", self.pid)
+            }
+        }
     }
 
     pub(crate) fn parent(&self) -> Result<Option<Self>> {
@@ -77,8 +177,7 @@ impl ProcessIdentity {
                     size,
                 )
             } == size
-                && info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
-                    == self.started_at_micros,
+                && started_at_micros(&info) == self.started_at_micros,
             "进程身份已变化"
         );
         if info.pbi_ppid <= 1 {
@@ -266,6 +365,8 @@ mod tests {
 
 #[cfg(test)]
 mod binding_tests {
+    use super::*;
+
     #[test]
     fn explicit_bindings_never_probe_another_host() {
         assert_eq!(
@@ -273,5 +374,65 @@ mod binding_tests {
             vec!["http://127.0.0.1:12345"]
         );
         assert!(super::endpoints(None, true).unwrap().is_empty());
+    }
+
+    #[test]
+    fn zombie_process_reports_not_running_and_identity_none() {
+        let mut child = Command::new("/usr/bin/true").spawn().unwrap();
+        let pid = child.id();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut zombie = false;
+        while std::time::Instant::now() < deadline {
+            let output = Command::new("/bin/ps")
+                .args(["-p", &pid.to_string(), "-o", "stat="])
+                .output()
+                .unwrap();
+            if output.status.success() && String::from_utf8_lossy(&output.stdout).trim().starts_with('Z')
+            {
+                zombie = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(zombie, "child did not reach zombie state before timeout");
+        assert_eq!(unsafe { libc::kill(pid as i32, 0) }, 0);
+        assert!(!process_running(pid).unwrap());
+        assert!(ProcessIdentity::read(pid).unwrap().is_none());
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn mismatched_start_time_reports_not_alive_and_rejected_by_verified_owner() {
+        let identity = ProcessIdentity::read(std::process::id()).unwrap().unwrap();
+        let stale = ProcessIdentity {
+            started_at_micros: identity.started_at_micros + 1,
+            ..identity.clone()
+        };
+        assert!(!stale.alive().unwrap());
+        assert!(
+            ProcessIdentity::read_verified_owner(identity.pid, identity.started_at_micros + 1)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            ProcessIdentity::read_verified_owner(identity.pid, identity.started_at_micros).unwrap(),
+            Some(identity)
+        );
+    }
+
+    #[test]
+    fn unlinked_executable_does_not_error_in_verified_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("sleep-copy");
+        std::fs::copy("/bin/sleep", &copy).unwrap();
+        let mut child = Command::new(&copy).arg("5").spawn().unwrap();
+        let pid = child.id();
+        let identity = ProcessIdentity::read(pid).unwrap().unwrap();
+        std::fs::remove_file(&copy).unwrap();
+        let verified =
+            ProcessIdentity::read_verified_owner(pid, identity.started_at_micros).unwrap();
+        assert!(verified.is_none() || verified.as_ref().is_some_and(|v| v.pid == pid));
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }

@@ -15,6 +15,7 @@ pub(super) struct ReadyOwner {
     version: String,
 }
 
+#[cfg(test)]
 fn process_identity(pid: u32) -> Result<(u64, PathBuf)> {
     let identity = crate::host::ProcessIdentity::read(pid)?.context("CodexHost 共享后台已退出")?;
     Ok((identity.started_at_micros, identity.executable))
@@ -47,12 +48,11 @@ pub(super) fn ready_process(
     else {
         return Ok(None);
     };
-    let Some(process) = crate::host::ProcessIdentity::read(owner.pid)? else {
+    let Some(process) =
+        crate::host::ProcessIdentity::read_verified_owner(owner.pid, owner.started_at_micros)?
+    else {
         return Ok(None);
     };
-    if process.started_at_micros != owner.started_at_micros {
-        return Ok(None);
-    }
     ensure!(
         owns_store_lock(
             installation,
@@ -313,10 +313,18 @@ pub(super) fn owns_store_lock(installation: &Path, lock: &Path, pid: u32) -> Res
     {
         return Ok(false);
     }
-    let (started, executable) = process_identity(pid)?;
+    let Some(identity) =
+        crate::host::ProcessIdentity::read_verified_owner(pid, owner.started_at_micros)?
+    else {
+        return Ok(false);
+    };
     // PID、微秒级启动时间及原生路径共同确认同一进程，避免 PID 复用误认。
-    Ok(owner.started_at_micros == started
-        && owner.executable.canonicalize()? == executable.canonicalize()?)
+    Ok(owner
+        .executable
+        .canonicalize()
+        .ok()
+        .zip(identity.executable.canonicalize().ok())
+        .is_some_and(|(expected, actual)| expected == actual))
 }
 
 #[cfg(test)]
@@ -624,6 +632,44 @@ server.listen(0,'127.0.0.1',()=>{
             Path::new("/unused"),
         );
         assert!(check().is_err());
+    }
+
+    #[test]
+    fn owns_store_lock_returns_false_for_exited_or_mismatched_pid() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let installation = super::super::tests::fixture_install(
+            &root.join("selected"),
+            "0.18.0",
+            Path::new("/unused"),
+        );
+        let runtime = root.join("selected/app/host-runtime.mjs");
+        std::fs::write(&runtime, "").unwrap();
+        let runtime = runtime.canonicalize().unwrap();
+        let lock = root.join("mapping-store/store.lock");
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        let ready = root.join("shared-host-ready.json");
+
+        let mut child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        let dead = child.id();
+        child.wait().unwrap();
+        std::fs::write(&lock, json!({"pid": dead}).to_string()).unwrap();
+        std::fs::write(
+            &ready,
+            json!({"pid": dead, "started_at_micros": 1, "executable": installation, "runtime": runtime, "version": "0.18.0"}).to_string(),
+        )
+        .unwrap();
+        assert!(!owns_store_lock(&installation, &lock, dead).unwrap());
+
+        let pid = std::process::id();
+        let (started, executable) = process_identity(pid).unwrap();
+        std::fs::write(&lock, json!({"pid": pid}).to_string()).unwrap();
+        std::fs::write(
+            &ready,
+            json!({"pid": pid, "started_at_micros": started + 1, "executable": executable, "runtime": runtime, "version": "0.18.0"}).to_string(),
+        )
+        .unwrap();
+        assert!(!owns_store_lock(&installation, &lock, pid).unwrap());
     }
 
     #[test]
