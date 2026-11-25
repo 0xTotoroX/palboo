@@ -963,3 +963,79 @@ window.change({});
   ]);
   assert.deepEqual(await page.evaluate(() => window.notices), []);
 });
+
+test('sidebar hides verified archived rows while preserving pins, other sources and restores', async (t) => {
+  const id = '01234567-abcd-4321-8abc-eeeeee000000';
+  const pin = '01234567-abcd-4321-8abc-eeeeee000001';
+  const cloud = '01234567-abcd-4321-8abc-eeeeee000002';
+  const live = '01234567-abcd-4321-8abc-eeeeee000003';
+  const {
+    outputFiles: [script],
+  } = await build({
+    stdin: {
+      resolveDir: process.cwd(),
+      contents: `
+        import { createArchivedSidebar } from './ui/codex/archived-sidebar.js';
+        const current = {
+          local: new Set([${JSON.stringify(id)}, ${JSON.stringify(pin)}]),
+          cloud: new Set([${JSON.stringify(cloud)}])
+        };
+        window.archiveReads = 0;
+        window.filter = createArchivedSidebar({
+          isCurrent: () => true,
+          read: async source => { window.archiveReads++; return new Set(current[source]); },
+        });
+        window.restore = (id) => {
+          current.local.delete(id);
+          window.postMessage({type:'mcp-notification',hostId:'local',
+            notification:{method:'thread/unarchived',params:{threadId:id}}}, '*');
+        };
+        window.filter.setEnabled(true);`,
+    },
+    bundle: true,
+    format: 'iife',
+    write: false,
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const row = (name, key, host = 'local', attrs = '') => `
+    <section data-sidebar-archive-motion>
+      <button id="${name}" data-app-action-sidebar-thread-row
+        data-app-action-sidebar-thread-kind="local" data-app-action-sidebar-thread-host-id="${host}"
+        data-app-action-sidebar-thread-id="${key}" ${attrs}>${name}</button>
+    </section>`;
+  await page.setContent(
+    `<aside class="app-shell-left-panel">${[
+      row('old', `local:${id}`),
+      row('pinned', `local:${pin}`, 'local', 'data-app-action-sidebar-thread-pinned="true"'),
+      row('selected', `local:${id}`, 'local', 'data-app-action-sidebar-thread-selected="true"'),
+      row('unarchived', `local:${live}`),
+      row('cloud', `durable:local:${cloud}`, 'durable'),
+      row('same-id-other-host', `durable:local:${id}`, 'durable'),
+    ].join('')}</aside>`,
+  );
+  assert.ok(await page.locator('#old').isVisible());
+  await page.addScriptTag({ content: script.text });
+  await page.locator('#old').waitFor({ state: 'hidden' });
+  await page.locator('#cloud').waitFor({ state: 'hidden' });
+  for (const name of ['pinned', 'selected', 'unarchived', 'same-id-other-host'])
+    assert.ok(await page.locator(`#${name}`).isVisible(), name);
+  assert.equal(await page.evaluate(() => window.archiveReads), 2);
+  // A virtualized row can retain its DOM node while changing conversation identity.
+  await page.locator('#old').evaluate((row, id) => {
+    row.dataset.appActionSidebarThreadId = `local:${id}`;
+  }, live);
+  await page.locator('#old').waitFor({ state: 'visible' });
+  await page.locator('#old').evaluate((row, id) => {
+    row.dataset.appActionSidebarThreadId = `local:${id}`;
+  }, id);
+  await page.locator('#old').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.archiveReads), 2);
+  await page.evaluate((id) => window.restore(id), id);
+  await page.locator('#old').waitFor({ state: 'visible' });
+  assert.ok(await page.locator('#cloud').isHidden());
+  await page.evaluate(() => window.filter.setEnabled(false));
+  await page.locator('#cloud').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('[data-palboo-sidebar-archived]').count(), 0);
+});
