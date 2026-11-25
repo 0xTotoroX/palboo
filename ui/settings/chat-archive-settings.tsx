@@ -26,7 +26,9 @@ import { ArchiveSessions, archiveCliLabel, type ArchiveSession } from './chat-ar
 import { FeatureDetailsContext, Field } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
 
+type ArchiveSource = 'local' | 'cloud';
 type ArchiveInventory = {
+  source?: 'cloud';
   total: number;
   groups: { cli: string; count: number }[];
   projects?: { id: string; label: string | null; count: number }[];
@@ -66,8 +68,10 @@ export function ChatArchiveSettings({
   const navigate = useContext(FeatureDetailsContext);
   // 草稿跨切页保留。正在宿主执行的请求也跨启停排队，避免重新开启时碰到忙锁。
   const pendingRequest = useRef<Promise<unknown> | null>(null);
+  const [source, setSource] = useState<ArchiveSource>('local');
   const scope = useState<string>();
   const rules = useState(initialRule);
+  const cloudRules = useState(initialRule);
   if (!enabled) {
     return (
       <Card id="chat-archive">
@@ -92,11 +96,13 @@ export function ChatArchiveSettings({
   }
   return (
     <ArchiveSessionForm
-      key={JSON.stringify([props.targetId, props.disabled])}
+      key={JSON.stringify([props.targetId, props.disabled, source])}
       {...props}
       pendingRequest={pendingRequest}
       scope={scope}
-      rules={rules}
+      rules={source === 'cloud' ? cloudRules : rules}
+      source={source}
+      setSource={setSource}
     />
   );
 }
@@ -106,13 +112,19 @@ function ArchiveSessionForm({
   targetId,
   notify,
   pendingRequest,
-  scope: [cli, setCli],
+  source,
+  setSource,
+  scope: [localCli, setCli],
   rules: [rule, setRule],
 }: ArchivePageProps & {
   pendingRequest: RefObject<Promise<unknown> | null>;
+  source: ArchiveSource;
+  setSource: (source: ArchiveSource) => void;
   scope: [string | undefined, Dispatch<SetStateAction<string | undefined>>];
   rules: [RuleDraft, Dispatch<SetStateAction<RuleDraft>>];
 }) {
+  const cloud = source === 'cloud';
+  const cli = cloud ? '' : localCli;
   const [listing, setListing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -143,12 +155,18 @@ function ArchiveSessionForm({
       .then(async () => {
         if (!active || !mounted.current) return;
         try {
-          const inventory = await request<ArchiveInventory>('chat-archive', { op: 'list' });
+          const inventory = await request<ArchiveInventory>('chat-archive', {
+            op: 'list',
+            ...(source === 'cloud' ? { source } : {}),
+          });
+          if (source === 'cloud' && inventory.source !== source)
+            throw Error(tr('当前连接不支持 Codex 云端聊天归档。'));
           if (!active || !mounted.current) return;
           setInventory(inventory);
-          setCli((value) =>
-            value && !inventory.groups.some((group) => group.cli === value) ? undefined : value,
-          );
+          if (source === 'local')
+            setCli((value) =>
+              value && !inventory.groups.some((group) => group.cli === value) ? undefined : value,
+            );
         } catch (error) {
           if (active && mounted.current) latestNotify.current((error as Error).message, true);
         }
@@ -161,7 +179,7 @@ function ArchiveSessionForm({
     return () => {
       active = false;
     };
-  }, [disabled, refresh, pendingRequest, setCli]);
+  }, [disabled, refresh, pendingRequest, setCli, source]);
 
   function read(action: () => Promise<void>) {
     if (!mounted.current || disabled || pendingRequest.current) return;
@@ -199,11 +217,13 @@ function ArchiveSessionForm({
       const { sessions, ...plan } = await request<ArchivePreview>('chat-archive', {
         op: 'preview',
         cli: cli || null,
+        ...(cloud ? { source } : {}),
         includeSessions: true,
         ...(appliedRules.length ? { filters } : {}),
       });
       if (!mounted.current) return;
       if (
+        (cloud && plan.source !== source) ||
         plan.cli !== (cli || null) ||
         appliedRules.some(([key, value]) => plan.filters?.[key] !== value)
       ) {
@@ -214,7 +234,7 @@ function ArchiveSessionForm({
       }
       setInventory(plan);
       if (!plan.count) {
-        notify(tr('没有符合条件的本地聊天。'));
+        notify(tr(cloud ? '没有符合条件的 Codex 云端聊天。' : '没有符合条件的本地聊天。'));
         return;
       }
       const cliCounts = new Map<string, number>();
@@ -271,12 +291,14 @@ function ArchiveSessionForm({
         .filter(Boolean)
         .join(' ');
       confirm({
-        title: plan.cli
-          ? tr('归档 {{label}} 的 {{count}} 个本地聊天？', {
-              label: archiveCliLabel(plan.cli),
-              count: plan.count,
-            })
-          : tr('归档 {{count}} 个本地聊天？', plan),
+        title: cloud
+          ? tr('归档 {{count}} 个 Codex 云端聊天？', { count: plan.count })
+          : plan.cli
+            ? tr('归档 {{label}} 的 {{count}} 个本地聊天？', {
+                label: archiveCliLabel(plan.cli),
+                count: plan.count,
+              })
+            : tr('归档 {{count}} 个本地聊天？', plan),
         description: scopeSummary,
         notice: impact ? (
           <div className="archive-confirm-impact" role="note">
@@ -310,7 +332,9 @@ function ArchiveSessionForm({
             tr(
               incomplete
                 ? '已归档 {{archived}} 个聊天，失败 {{failed}} 个，未处理 {{skipped}} 个。'
-                : '已归档 {{archived}} 个本地聊天。',
+                : cloud
+                  ? '已归档 {{archived}} 个 Codex 云端聊天。'
+                  : '已归档 {{archived}} 个本地聊天。',
               result,
             ) +
               (result.verified === false
@@ -325,7 +349,18 @@ function ArchiveSessionForm({
 
   return (
     <Card id="chat-archive">
-      <h2>{tr('本地聊天')}</h2>
+      <h2>{tr(cloud ? 'Codex 云端聊天' : '本地聊天')}</h2>
+      <Field id="chat-archive-host" label={tr('归档范围')}>
+        <NativeSelect
+          id="chat-archive-host"
+          value={source}
+          disabled={disabled || loading}
+          onChange={(event) => setSource(event.target.value === 'cloud' ? 'cloud' : 'local')}
+        >
+          <option value="local">{tr('本地聊天')}</option>
+          <option value="cloud">{tr('Codex 云端聊天')}</option>
+        </NativeSelect>
+      </Field>
       {inventory && (
         <div
           className="settings-control-group"
@@ -336,29 +371,31 @@ function ArchiveSessionForm({
               event.preventDefault();
           }}
         >
-          <Field id="chat-archive-scope" label={tr('聊天来源')}>
-            <NativeSelect
-              id="chat-archive-scope"
-              value={cli === undefined ? '' : cli ? `cli:${cli}` : 'all'}
-              disabled={disabled || loading}
-              onChange={(event) => {
-                const value = event.target.value;
-                setCli(value === 'all' ? '' : value.slice('cli:'.length));
-              }}
-            >
-              <option value="" disabled>
-                {tr('请选择')}
-              </option>
-              <option value="all">
-                {tr('全部本地聊天（{{count}}）', { count: inventory.total })}
-              </option>
-              {inventory.groups.map(({ cli, count }) => (
-                <option key={cli} value={`cli:${cli}`}>
-                  {tr('{{label}}（{{count}}）', { label: archiveCliLabel(cli), count })}
+          {!cloud && (
+            <Field id="chat-archive-scope" label={tr('聊天来源')}>
+              <NativeSelect
+                id="chat-archive-scope"
+                value={cli === undefined ? '' : cli ? `cli:${cli}` : 'all'}
+                disabled={disabled || loading}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setCli(value === 'all' ? '' : value.slice('cli:'.length));
+                }}
+              >
+                <option value="" disabled>
+                  {tr('请选择')}
                 </option>
-              ))}
-            </NativeSelect>
-          </Field>
+                <option value="all">
+                  {tr('全部本地聊天（{{count}}）', { count: inventory.total })}
+                </option>
+                {inventory.groups.map(({ cli, count }) => (
+                  <option key={cli} value={`cli:${cli}`}>
+                    {tr('{{label}}（{{count}}）', { label: archiveCliLabel(cli), count })}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
           {inventory.projects && (
             <Field id="chat-archive-project" label={tr('项目')}>
               <NativeSelect
@@ -470,12 +507,12 @@ function ArchiveSessionForm({
       )}
       {!disabled && !inventory && listing && (
         <p className="settings-help" role="status">
-          {tr('正在读取本地聊天…')}
+          {tr(cloud ? '正在读取 Codex 云端聊天…' : '正在读取本地聊天…')}
         </p>
       )}
       {!disabled && inventory?.total === 0 && (
         <p className="settings-help" role="status">
-          {tr('没有可归档的本地聊天。')}
+          {tr(cloud ? '没有可归档的 Codex 云端聊天。' : '没有可归档的本地聊天。')}
         </p>
       )}
       <div className="settings-actions" data-settings-navigation>
@@ -503,7 +540,9 @@ function ArchiveSessionForm({
           aria-busy={previewing}
           onClick={() => void preview()}
         >
-          {tr(previewing ? '正在读取本地聊天…' : '预览归档')}
+          {previewing
+            ? tr(cloud ? '正在读取 Codex 云端聊天…' : '正在读取本地聊天…')
+            : tr('预览归档')}
         </Button>
       </div>
       {confirmation}

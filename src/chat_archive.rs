@@ -90,6 +90,14 @@ impl Filters {
     }
 }
 
+pub(crate) fn verify_source(cloud: bool, result: &Value) -> Result<()> {
+    ensure!(
+        !cloud || result["source"] == "cloud",
+        "当前 Palboo 连接未确认 Codex 云端会话来源"
+    );
+    Ok(())
+}
+
 pub(crate) fn verify_sessions(result: &Value) -> Result<()> {
     ensure!(
         result["sessions"]
@@ -119,6 +127,11 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
             ("apply", Some(id), None)
         }
         _ => bail!("未知的本地聊天归档操作"),
+    };
+    let cloud = match input.get("source") {
+        None => false,
+        Some(Value::String(value)) if value == "cloud" && operation != "apply" => true,
+        _ => bail!("无效的聊天归档来源"),
     };
     let filters = match input.get("filters") {
         Some(value) if operation == "preview" => {
@@ -151,7 +164,7 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
         r#"(async () => {{
           const run = window.__companionFloatingPanel?.archiveLocalChats;
           if (!run) return {{ error: '当前 ChatGPT 桌面版无法批量归档本地聊天。' }};
-          try {{ return await run({}, {}, {}, {}, {}); }}
+          try {{ return await run({}, {}, {}, {}, {}, {}); }}
           catch (error) {{ return {{ error: String(error?.message || error) }}; }}
         }})()"#,
         json!(operation),
@@ -159,11 +172,13 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
         json!(cli),
         json!(filters),
         include_sessions,
+        json!(if cloud { "cloud" } else { "local" }),
     );
     let result = client.evaluate_with_timeout(expression, TIMEOUT).await?;
     if let Some(error) = result["error"].as_str() {
         bail!("{error}");
     }
+    verify_source(cloud, &result)?;
     if operation == "preview" {
         filters.verify_preview(&result)?;
         if include_sessions {

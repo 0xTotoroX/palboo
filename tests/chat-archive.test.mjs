@@ -344,6 +344,67 @@ test('projectless with pinned-only protection rechecks pins and includes task im
   assert.deepEqual([...done], ['active']);
 });
 
+test('a cloud preview binds confirmation to the cloud host and excludes other sources', async () => {
+  const source = { custom: 'codex-cloud-agent' };
+  const threads = [
+    { id: 'shared-id', source, updatedAt: 12345 },
+    { id: 'pinned', source, updatedAt: 12345 },
+    { id: 'child', source, updatedAt: 12345, parentThreadId: 'shared-id' },
+    { id: 'other', source: 'vscode', updatedAt: 12345 },
+  ];
+  const localCalls = [];
+  const saved = new Set();
+  const cloud = {
+    identity: ['test-account', 'test-user'],
+    sameAccount: () => true,
+    async list(_, external, archived = false) {
+      assert.equal(external, false);
+      return { data: threads.filter(({ id }) => archived === saved.has(id)) };
+    },
+    projectMetadata: async () => ({
+      projects: new Map(),
+      aliases: new Map(),
+      assignments: {},
+      projectless: new Set(),
+    }),
+    read: async (id) => threads.find((t) => t.id === id),
+    pinned: async () => new Set(['pinned']),
+    scheduled: async () => new Set(),
+    active: () => false,
+    archive: async (id) => saved.add(id),
+  };
+  const run = createLocalChatArchive({
+    isCurrent: () => true,
+    resolve: async (source) => {
+      if (source === 'cloud') return cloud;
+      localCalls.push(source);
+      throw Error('unexpected local host');
+    },
+  });
+  const list = await run('list', null, null, undefined, false, 'cloud');
+  assert.equal(list.source, 'cloud');
+  assert.equal(list.total, 2);
+  const plan = await run(
+    'preview',
+    null,
+    null,
+    { project: 'projectless', keepPinned: true },
+    true,
+    'cloud',
+  );
+  assert.equal(plan.source, 'cloud');
+  assert.deepEqual(
+    plan.sessions.map(({ id }) => id),
+    ['shared-id'],
+  );
+  assert.equal(saved.size, 0);
+  const result = await run('apply', plan.id);
+  assert.deepEqual([...saved], ['shared-id']);
+  assert.deepEqual(localCalls, []);
+  assert.equal(result.verified, true);
+  assert.equal(result.source, 'cloud');
+});
+
 test('settings requires confirmation and displays the real result', async (t) => {
   const {
     outputFiles: [script],
@@ -397,10 +458,11 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
       return route.fulfill({
         json:
           body.op === 'list'
-            ? inventory
+            ? { ...inventory, ...(body.source && { source: body.source }) }
             : body.op === 'preview'
               ? {
                   ...inventory,
+                  ...(body.source && { source: body.source }),
                   id: 'fixture-plan',
                   cli: body.cli,
                   ...(echoRules && body.filters ? { filters: body.filters } : {}),
@@ -517,6 +579,14 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
     includeSessions: true,
     filters: { project: 'palboo', dateField: 'created', from: '2026-11-01', keepPinned: true },
   });
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Archive scope' }).selectOption('cloud');
+  await archive.click();
+  await dialog.getByRole('heading', { name: 'Archive 4 Codex cloud chats?' }).waitFor();
+  assert.deepEqual(requests.slice(-2), [
+    { op: 'list', source: 'cloud' },
+    { op: 'preview', cli: null, source: 'cloud', includeSessions: true },
+  ]);
 });
 
 test('38-candidate archive dialog keeps first row unclipped, safe focus and keyboard details', async (t) => {

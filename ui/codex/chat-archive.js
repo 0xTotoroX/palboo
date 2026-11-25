@@ -25,7 +25,8 @@ const batchSize = 8;
 // Both thread/list and ownership/list accept at most 100 items per request.
 const pageSize = 100;
 
-async function connect() {
+async function connect(source) {
+  const cloud = source === 'cloud';
   const runtime = await loadedRuntime().catch(() => {
     throw unsupported();
   });
@@ -57,7 +58,7 @@ async function connect() {
     !appServerPins
   )
     throw unsupported();
-  const manager = host.V(scope, 'local');
+  const manager = host.V(scope, cloud ? 'durable' : 'local');
   if (
     typeof manager?.sendRequest !== 'function' ||
     typeof manager.archiveConversation !== 'function'
@@ -68,6 +69,8 @@ async function connect() {
     scope.get(accounts.chatGptAuthenticatedUserId$),
   ];
   const identity = readIdentity();
+  if (cloud && identity.some((value) => typeof value !== 'string' || !value)) throw unsupported();
+  const identityKey = (id) => (cloud ? id.replace(/^(?:durable:)?local:|^durable:/, '') : id);
   const sameAccount = () => {
     const current = readIdentity();
     return identity.every((value, index) => value === current[index]);
@@ -82,9 +85,11 @@ async function connect() {
           archived,
           // CodexHost 0.23 forwards an unrecognized currentAccountOnly to stock
           // Codex. Use a separate provider-only query for external chats.
-          ...(externalOnly
-            ? { modelProviders: ['codexhost'] }
-            : { currentAccountOnly: true, modelProviders: [] }),
+          ...(cloud
+            ? { currentAccountOnly: true }
+            : externalOnly
+              ? { modelProviders: ['codexhost'] }
+              : { currentAccountOnly: true, modelProviders: [] }),
           limit: pageSize,
           cursor,
           sortKey: 'created_at',
@@ -136,7 +141,9 @@ async function connect() {
         projects.set(project.id, { label: project.name || project.id, roots: project.rootPaths });
       }
       const aliases = new Map();
-      for (const [id, server] of Object.entries(serverIds?.value?.local ?? {})) {
+      for (const [id, server] of Object.entries(
+        serverIds?.value?.[cloud ? 'durable' : 'local'] ?? {},
+      )) {
         if (!projects.has(id) || typeof server !== 'string') continue;
         if (aliases.has(server)) throw missingProjects();
         aliases.set(server, id);
@@ -144,8 +151,22 @@ async function connect() {
       return {
         projects,
         aliases,
-        assignments: membership.assignments,
-        projectless: new Set(membership.projectlessThreadIds),
+        assignments: cloud
+          ? Object.fromEntries(
+              Object.entries(membership.assignments).map(([key, value]) => [
+                // Only translate identifiers explicitly associated with the durable host.
+                key.startsWith('durable:') ? identityKey(key) : key,
+                value,
+              ]),
+            )
+          : membership.assignments,
+        projectless: new Set(
+          cloud
+            ? membership.projectlessThreadIds.map((key) =>
+                key.startsWith('durable:') ? identityKey(key) : key,
+              )
+            : membership.projectlessThreadIds,
+        ),
       };
     },
     async pinned() {
@@ -155,7 +176,7 @@ async function connect() {
       });
       if (!Array.isArray(pins?.threadIds) || pins.threadIds.some((id) => typeof id !== 'string'))
         throw missingProtection();
-      return new Set(pins.threadIds);
+      return new Set(pins.threadIds.map(identityKey));
     },
     async scheduled(protect = false) {
       const result = await scope.query.fetch(automations);
@@ -164,17 +185,17 @@ async function connect() {
         result.items.flatMap((item) =>
           (item?.status === 'ACTIVE' || (protect && item?.status === 'PAUSED')) &&
           typeof item.targetThreadId === 'string'
-            ? [item.targetThreadId]
+            ? [identityKey(item.targetThreadId)]
             : [],
         ),
       );
     },
     active(thread) {
-      const status = scope.get(runtimeStatus, thread.id);
+      const status = cloud ? thread.status : scope.get(runtimeStatus, thread.id);
       return status?.type === 'active' || thread.status?.type === 'active';
     },
     idle(thread) {
-      const status = scope.get(runtimeStatus, thread.id) ?? thread.status;
+      const status = cloud ? thread.status : (scope.get(runtimeStatus, thread.id) ?? thread.status);
       return ['idle', 'notLoaded'].includes(status?.type) && !status?.activeFlags?.length;
     },
     archive: (id) =>
@@ -220,7 +241,16 @@ const isMainChat = (thread) =>
   thread.attachedToThreadId == null &&
   (!isExternal(thread) || thread.parentThreadId == null);
 
-async function catalog(host, current) {
+const isCloudChat = (thread) =>
+  thread.source?.custom === 'codex-cloud-agent' && thread.parentThreadId == null;
+
+async function catalog(host, current, cloud) {
+  if (cloud) {
+    const threads = await listThreads(host, current, false);
+    return Array.from(threads.values())
+      .filter((thread) => isCloudChat(thread) && isMainChat(thread))
+      .map((thread) => ({ cli: 'codex', thread }));
+  }
   const [native, external] = await Promise.all([
     listThreads(host, current, false),
     listThreads(host, current, true),
@@ -288,11 +318,11 @@ function inventory(chats, metadata) {
   };
 }
 
-async function snapshot(host, current, chats, cli, filters) {
+async function snapshot(host, current, chats, cli, filters, cloud) {
   const { selected, groups, kept } = selectArchiveChats(chats, cli, filters);
   const [scheduled, pinned] = selected.length
     ? await Promise.all([
-        host.scheduled(filters.protect || filters.keepPinned),
+        host.scheduled(cloud || filters.protect || filters.keepPinned),
         filters.protect || filters.keepPinned ? host.pinned() : new Set(),
       ])
     : [new Set(), new Set()];
@@ -351,11 +381,11 @@ function previewSessions(threads, chats, metadata) {
     .sort((left, right) => (right.updated ?? 0) - (left.updated ?? 0));
 }
 
-async function verifyProtectedArchive(host, current, successful, retained, cli) {
+async function verifyProtectedArchive(host, current, successful, retained, cli, cloud) {
   const [active, archivedNative, archivedExternal, metadata] = await Promise.all([
-    catalog(host, current),
-    cli === null || cli === 'codex' ? listThreads(host, current, false, true) : new Map(),
-    cli !== 'codex' ? listThreads(host, current, true, true) : new Map(),
+    catalog(host, current, cloud),
+    cloud || cli === null || cli === 'codex' ? listThreads(host, current, false, true) : new Map(),
+    !cloud && cli !== 'codex' ? listThreads(host, current, true, true) : new Map(),
     host.projectMetadata(),
   ]);
   if (!metadata || !current()) throw changed();
@@ -369,7 +399,11 @@ async function verifyProtectedArchive(host, current, successful, retained, cli) 
   );
   const verified =
     successful.every(
-      ({ id }) => !remaining.has(id) && (archivedNative.has(id) || archivedExternal.has(id)),
+      ({ id }) =>
+        !remaining.has(id) &&
+        (cloud
+          ? archivedNative.has(id) && isCloudChat(archivedNative.get(id))
+          : archivedNative.has(id) || archivedExternal.has(id)),
     ) && retained.every(({ project, ids }) => ids.every((id) => remaining.get(id) === project));
   const affected = new Set(successful.map(({ project }) => archiveProjectGroup(project)));
   return {
@@ -382,10 +416,11 @@ async function verifyProtectedArchive(host, current, successful, retained, cli) 
   };
 }
 
-async function stillEligible(host, current, candidate, filters) {
+async function stillEligible(host, current, candidate, filters, cloud) {
+  const protectPins = filters.protect || filters.keepPinned;
   const [thread, pinned, scheduled, projects, ownership] = await Promise.all([
     host.read(candidate.id),
-    host.pinned(),
+    protectPins ? host.pinned() : new Set(),
     host.scheduled(true),
     host.projectMetadata(),
     candidate.cli === 'codex' ? null : host.ownership([candidate.id]),
@@ -394,9 +429,8 @@ async function stillEligible(host, current, candidate, filters) {
     !current() ||
     thread?.id !== candidate.id ||
     !isMainChat(thread) ||
-    isExternal(thread) !== (candidate.cli !== 'codex') ||
-    pinned.has(candidate.id) ||
-    thread.isPinned === true ||
+    (cloud ? !isCloudChat(thread) : isExternal(thread) !== (candidate.cli !== 'codex')) ||
+    (protectPins && (pinned.has(candidate.id) || thread.isPinned === true)) ||
     scheduled.has(candidate.id) !== candidate.scheduled ||
     host.active(thread) !== candidate.active ||
     (filters.protect && !host.idle(thread)) ||
@@ -426,9 +460,10 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
   let pending = null;
   let busy = false;
   let generation = 0;
-  async function run(operation, id, cli = null, input, includeSessions = false) {
+  async function run(operation, id, cli = null, input, includeSessions = false, source = 'local') {
     if (!enabled) throw Error('批量归档已关闭。');
-    if (!['list', 'preview', 'apply'].includes(operation)) throw unsupported();
+    if (!['list', 'preview', 'apply'].includes(operation) || !['local', 'cloud'].includes(source))
+      throw unsupported();
     if (busy) throw Error('正在处理本地聊天归档，请稍候。');
     busy = true;
     const started = generation;
@@ -442,7 +477,10 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
       )
         throw Error('归档预览已失效，请重新预览。');
       if (operation !== 'list') pending = null;
-      const host = await resolve();
+      if (operation === 'apply') source = previous.source;
+      const cloud = source === 'cloud';
+      const sourceField = cloud ? { source } : {};
+      const host = await resolve(source);
       const current = () => permitted() && isCurrent() && host.sameAccount();
       if (!current()) throw changed();
       if (operation === 'apply') {
@@ -451,9 +489,9 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         cli = previous.cli;
       }
       const filters = operation === 'apply' ? previous.filters : normalizeArchiveFilters(input);
-      const guarded = filters.protect || filters.keepPinned;
+      const guarded = cloud || filters.protect || filters.keepPinned;
       const [raw, metadata] = await Promise.all([
-        catalog(host, current),
+        catalog(host, current, cloud),
         host.projectMetadata?.().catch(() => null),
       ]);
       if (!current()) throw changed();
@@ -468,16 +506,17 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         ...chat,
         project: metadata ? resolveArchiveProject(chat.thread, metadata) : null,
       }));
-      if (operation === 'list') return inventory(chats, metadata);
-      const { threads, retained } = await snapshot(host, current, chats, cli, filters);
+      if (operation === 'list') return { ...sourceField, ...inventory(chats, metadata) };
+      const { threads, retained } = await snapshot(host, current, chats, cli, filters, cloud);
       if (!current()) throw changed();
       if (operation === 'preview') {
         const id = crypto.randomUUID();
         const expires = Date.now() + planLifetime;
-        pending = { id, expires, threads, retained, cli, filters, identity: host.identity };
+        pending = { id, expires, threads, retained, cli, filters, source, identity: host.identity };
         return {
           id,
           cli,
+          ...sourceField,
           ...(input && {
             filters: {
               project: filters.project,
@@ -512,7 +551,10 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
       for (let offset = 0; offset < threads.length; offset += size) {
         if (!current() || Date.now() > deadline) break;
         const batch = threads.slice(offset, offset + size);
-        if (guarded && !(await stillEligible(host, current, batch[0], filters).catch(() => false)))
+        if (
+          guarded &&
+          !(await stillEligible(host, current, batch[0], filters, cloud).catch(() => false))
+        )
           break;
         const sends = [];
         for (const { id } of batch) {
@@ -528,7 +570,12 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
           successful.push(batch[0]);
         }
       }
-      const result = { archived, failed, skipped: threads.length - archived - failed };
+      const result = {
+        ...sourceField,
+        archived,
+        failed,
+        skipped: threads.length - archived - failed,
+      };
       if (!guarded) return result;
       if (!current()) return { ...result, verified: false };
       const verification = await verifyProtectedArchive(
@@ -537,6 +584,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         successful,
         retained,
         cli,
+        cloud,
       ).catch(() => ({ verified: false }));
       return { ...result, ...verification };
     } finally {

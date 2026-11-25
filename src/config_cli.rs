@@ -61,10 +61,13 @@ pub enum Command {
     Get { scope: Option<Scope> },
     /// 在 ChatGPT 内打开已保存的网站；obsidian 表示本地阅读器
     OpenWebsite { id: String },
-    /// 查看各 CLI 的本地聊天数量，预览或确认归档（默认跟随 Palboo 运行模式）
+    /// 查询、预览或确认本地及 Codex 云端聊天归档（默认跟随 Palboo 运行模式）
     ArchiveLocalChats {
         #[arg(long, conflicts_with_all = ["cli", "confirm"])]
         list: bool,
+        /// 选择 Codex 云端 Agent 会话
+        #[arg(long, conflicts_with = "confirm")]
+        cloud: bool,
         #[arg(long, value_name = "CLI_ID", conflicts_with = "confirm")]
         cli: Option<String>,
         #[arg(long, value_name = "PREVIEW_ID")]
@@ -632,18 +635,22 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                 }
                 Command::ArchiveLocalChats {
                     list,
+                    cloud,
                     cli,
                     confirm,
                     sessions,
                     filters,
                 } => {
-                    let request = match (list, confirm) {
+                    let mut request = match (list, confirm) {
                         (_, Some(id)) => json!({"op":"apply","id":id.to_string()}),
                         (true, None) => json!({"op":"list"}),
                         (false, None) => {
                             json!({"op":"preview","cli":cli,"filters":filters,"includeSessions":sessions})
                         }
                     };
+                    if cloud {
+                        request["source"] = json!("cloud");
+                    }
                     let result = runtime
                         .request_with_timeout(
                             crate::chat_archive::PATH,
@@ -651,6 +658,7 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                             Some(crate::chat_archive::TIMEOUT + std::time::Duration::from_secs(5)),
                         )
                         .await?;
+                    crate::chat_archive::verify_source(cloud, &result)?;
                     if !list && confirm.is_none() {
                         filters.verify_preview(&result)?;
                         if sessions {

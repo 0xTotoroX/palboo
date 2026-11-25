@@ -7,7 +7,7 @@
 
 - [backup/AGENTS.md](backup/AGENTS.md)：本地配置归档、选择性恢复、本机来源复制与撤销；认证 `/api/backup` 和 `backup` CLI 共享预览/提交边界。server 保留监听地址与凭据，停止旧活动后执行恢复并重建 App；不重启宿主。
 - [chat_archive_tests.rs](chat_archive_tests.rs)：合成桌面忽略开关同步，验证归档事务、快速关开后的旧确认、查询不替换预览及显式单次执行。
-- [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。`chatArchiveEnabled` 默认开启，关闭时立即递增归档代数并撤销后台签收的单次预览 ID。旧代数的查询和预览回执丢弃，已投递的确认保留宿主实际结果。再次开启须重新预览。支持单独保留置顶或沿用组合保护。只对当前桌面投递 CLI 数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。
+- [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。`chatArchiveEnabled` 默认开启，关闭时立即递增归档代数并撤销后台签收的单次预览 ID。旧代数的查询和预览回执丢弃，已投递的确认保留宿主实际结果。再次开启须重新预览。支持单独保留置顶或沿用组合保护。按本地或 Codex 云端范围只对当前桌面投递数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。
 
 - [chat_git.rs](chat_git.rs)、[chat_git_host.js](chat_git_host.js)：认证 `POST /api/git/history` 与宿主 binding `/git/history` 共用当前本机聊天核验。保留 `threadId`、`hostId`、`limit`（默认 50，上限 500）的既有列表请求，另支持 `op: "files"` 和完整 `commit`，或 `op: "compare"` 和完整 `base`、`other`。在关联的 CDP 实例回读宿主身份，经本机 `thread/read` 精确匹配聊天 ID 取得绝对 cwd，Git 返回前再核对聊天和面板。`gitHistoryEnabled` 缺省为 true，停用时拒绝执行 Git 和返回在途读取结果。身份不符返回 `noChat`，读取失败返回 `unavailable`。递增 limit 可继续读取，到上限仍有提交时返回 `hasMore: true` 和 `limitReached: true`。
 - 固定 Git 窗格通过 `/features` 的 `read` 读取。轻读返回 status 和 appearance，ready 时提供宿主前台本机聊天的 chatIdentity，noChat 时为 null，unavailable 时省略。可选 data 接收与上述 Git 接口相同的平铺字段，返回原业务结果。读取前后核对 owner，查询与业务写锁独立。固定、取消及恢复规则见 [features 模块地图](features/AGENTS.md)。
