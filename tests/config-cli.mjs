@@ -183,6 +183,15 @@ try {
   );
   await assert.rejects(() => cli('archive-local-chats'), /尚未连接 Codex/);
   await assert.rejects(() => cli('archive-local-chats', '--list'), /尚未连接 Codex/);
+  assert.ok(
+    schemaFor('performance').commands.includes('config archive-local-chats --cloud --list'),
+  );
+  await assert.rejects(() => cli('archive-local-chats', '--cloud', '--list'), /尚未连接 Codex/);
+  await assert.rejects(
+    () =>
+      cli('archive-local-chats', '--cloud', '--confirm', 'fedcba98-7654-4321-8123-0123456789ab'),
+    /cannot be used/,
+  );
   await assert.rejects(() => cli('archive-local-chats', '--cli', 'antigravity'), /尚未连接 Codex/);
   await assert.rejects(() => cli('archive-local-chats', '--sessions'), /尚未连接 Codex/);
   await assert.rejects(() => cli('archive-local-chats', '--list', '--sessions'), /cannot be used/);
