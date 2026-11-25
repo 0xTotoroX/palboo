@@ -141,11 +141,11 @@ createRoot(document.querySelector('#root')).render(<App/>);`,
       await page.locator('#typography-settings-size').fill('24');
       await page.locator('#typography-settings-size').press('Enter');
       await page.waitForFunction(
-        () => getComputedStyle(document.documentElement).fontSize === '24px',
+        () => getComputedStyle(document.querySelector('.settings-app')).fontSize === '24px',
       );
       assert.equal(
         await page.locator('.settings-nav-link').evaluate((e) => getComputedStyle(e).fontSize),
-        '22.5px',
+        '24px',
       );
       assert.deepEqual(await rendered(), values);
       await page.locator('#typography-settings-family').selectOption('ui-monospace,monospace');
@@ -191,7 +191,7 @@ createRoot(document.querySelector('#root')).render(<App/>);`,
           theme,
         );
         assert.equal(
-          await page.locator('html').evaluate((e) => getComputedStyle(e).fontSize),
+          await page.locator('.settings-app').evaluate((e) => getComputedStyle(e).fontSize),
           '24px',
         );
         for (const width of [390, 740, 1200]) {
@@ -206,7 +206,7 @@ createRoot(document.querySelector('#root')).render(<App/>);`,
       await choose('settings');
       await page.locator('#typography-settings-mode').selectOption('follow');
       await page.waitForFunction(
-        () => getComputedStyle(document.documentElement).fontSize === '16px',
+        () => getComputedStyle(document.querySelector('.settings-app')).fontSize === '18px',
       );
       await page.evaluate(() => window.styleSource('palboo'));
       await page.waitForFunction(
@@ -228,7 +228,7 @@ createRoot(document.querySelector('#root')).render(<App/>);`,
   },
 );
 
-test('mounted settings follow each host text role, window preference and cached reading', async (t) => {
+test('settings use the conversation list for titles and chat for body across viewports', async (t) => {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(),
@@ -249,11 +249,12 @@ import {PreviewFrame} from './ui/settings/preview-frame';
 import {ArchiveSessions} from './ui/settings/chat-archive-sessions';
 const root = createRoot(document.querySelector('#root'));
 const editor = {form:fixtureSettings, saved:fixtureSettings, apiKey:'', change() {}};
-window.renderTypography = ({geometry, preferences, baseSize = 16}) => flushSync(() => root.render(
+window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSync(() => root.render(
   <div className="settings-app">
-    <SettingsTheme codexTheme="light" appearance={{revision:1, surfaceTypography:{settings:preferences}}}
-      hostAppearance={geometry && {theme:'light', colors:{}, geometry,
-        typography:{...fallbackTypography, source:'interface', fontFamily:'system-ui', fontSize:baseSize, lineHeight:baseSize * 1.5}}} />
+    <SettingsTheme codexTheme={theme} appearance={{revision:1, surfaceTypography:{settings:preferences}}}
+      typography={snapshot}
+      hostAppearance={{theme, colors:{}, geometry:{pageTitleSize:'36px',navFontSize:'32px',rowLabelSize:'28px'},
+        typography:{...fallbackTypography, source:'interface', fontFamily:'fantasy', fontSize:22}}} />
     <div className="settings-layout">
       <SettingsOutline page="prompts" navigate={() => {}} />
       <main className="settings-content">
@@ -285,8 +286,8 @@ window.renderTypography = ({geometry, preferences, baseSize = 16}) => flushSync(
   await page.addStyleTag({ content: await settingsStyles() });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   assert.deepEqual(errors, []);
-  const render = (geometry, preferences, baseSize) =>
-    page.evaluate((values) => window.renderTypography(values), { geometry, preferences, baseSize });
+  const render = (snapshot, preferences, theme) =>
+    page.evaluate((values) => window.renderTypography(values), { snapshot, preferences, theme });
   const read = (locator) =>
     locator.evaluate((node) => {
       const style = getComputedStyle(node);
@@ -299,30 +300,34 @@ window.renderTypography = ({geometry, preferences, baseSize = 16}) => flushSync(
       ];
     });
   const roles = {
-    pageTitle: ['serif', 30, 460, 38, -1],
-    heading: ['sans-serif', 18, 540, 26, 0.5],
-    rowLabel: ['monospace', 14, 510, 20, 0.25],
-    description: ['cursive', 12, 390, 18, -0.5],
+    session: ['sans-serif', 16, 460, 24, -0.5],
+    body: ['serif', 14, 430, 21, 0.25],
   };
   const changed = {
-    pageTitle: ['fantasy', 32, 570, 40, -1.5],
-    heading: ['serif', 20, 620, 28, -0.25],
-    rowLabel: ['sans-serif', 15, 530, 22, 0.5],
-    description: ['monospace', 14, 410, 20, 0.25],
+    session: ['monospace', 18, 540, 27, 0.5],
+    body: ['cursive', 16, 450, 24, -0.25],
   };
-  function geometry(roles, largeSize, largeLine) {
-    const values = { headingLargeSize: largeSize + 'px', headingLargeLineHeight: largeLine + 'px' };
-    for (const [role, [family, size, weight, line, tracking]] of Object.entries(roles)) {
-      values[role + 'Family'] = family;
-      values[role + 'Size'] = size + 'px';
-      values[role + 'Weight'] = String(weight);
-      values[role + 'LineHeight'] = line + 'px';
-      values[role + 'Tracking'] = tracking + 'px';
-    }
-    return values;
+  function sources(roles) {
+    const samples = Object.fromEntries(
+      Object.entries(roles).map(
+        ([source, [fontFamily, fontSize, weight, lineHeight, tracking]]) => [
+          source,
+          {
+            fontFamily,
+            fontSize,
+            fontWeight: String(weight),
+            lineHeight,
+            letterSpacing: tracking + 'px',
+            zoom: 1.5,
+            source,
+          },
+        ],
+      ),
+    );
+    return { ...samples.body, sources: samples };
   }
-  const initial = geometry(roles, 22, 30);
-  const next = geometry(changed, 24, 34);
+  const initial = sources(roles);
+  const next = sources(changed);
   const expected = ([family, size, weight, line, tracking], scale = 1, preferred = family) => [
     preferred,
     size * scale + 'px',
@@ -341,88 +346,57 @@ window.renderTypography = ({geometry, preferences, baseSize = 16}) => flushSync(
   const date = page.locator('.archive-session-date');
   const detail = page.locator('[data-settings-detail-heading]');
   const subheading = page.getByRole('heading', { level: 2, name: '连接与密钥' });
+  const button = page.locator('#settings-limits > .settings-detail-trigger');
+  await render(initial);
+  assert.equal(
+    await date.evaluate((node) => getComputedStyle(node).fontVariantNumeric),
+    'tabular-nums',
+  );
   for (const width of [900, 641, 640, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const title = page.locator(width > 640 ? '.settings-content > h1' : '.settings-nav-current');
-    await render(initial);
-    const originalGit = await read(git);
-    const originalDate = await read(date);
-    assert.equal(
-      await date.evaluate((node) => getComputedStyle(node).fontVariantNumeric),
-      'tabular-nums',
-    );
     for (const [snapshot, metrics] of [
       [initial, roles],
       [next, changed],
     ]) {
       await render(snapshot);
       assert.ok(await title.isVisible());
-      for (const [node, role] of [
-        [title, 'pageTitle'],
-        [group, 'heading'],
-        [toggle, 'rowLabel'],
-        [field, 'rowLabel'],
-        [link, 'rowLabel'],
-        [help, 'description'],
-      ]) {
-        assert.deepEqual(await read(node), expected(metrics[role]), width + 'px ' + role);
-      }
-      assert.deepEqual(await read(git), originalGit);
-      assert.deepEqual(await read(date), originalDate);
-    }
-    await page.locator('#settings-limits > .settings-detail-trigger').click();
-    for (const [snapshot, metrics, size, line] of [
-      [next, changed, 24, 34],
-      [initial, roles, 22, 30],
-    ]) {
-      await render(snapshot);
-      assert.ok(await detail.isVisible());
-      assert.deepEqual(await read(detail), expected(metrics.pageTitle));
-      assert.deepEqual(
-        await read(subheading),
-        expected([metrics.heading[0], size, metrics.heading[2], line, metrics.heading[4]]),
+      for (const node of [title, group])
+        assert.deepEqual(await read(node), expected(metrics.session));
+      for (const node of [toggle, field, link, help])
+        assert.deepEqual(
+          await read(node),
+          expected(metrics.body),
+          await node.evaluate((e) => e.className),
+        );
+      assert.equal((await read(button))[1], metrics.body[1] + 'px');
+      assert.equal(
+        await page.locator('html').evaluate((node) => getComputedStyle(node).fontSize),
+        '16px',
       );
     }
+    await button.click();
+    assert.ok(await detail.isVisible());
+    assert.deepEqual(await read(detail), expected(changed.session));
+    assert.deepEqual(await read(subheading), expected(changed.session));
     await page.locator('[data-settings-detail-back]').click();
   }
-  await render(next, undefined, 20);
-  assert.equal(
-    await page.locator('html').evaluate((node) => getComputedStyle(node).fontSize),
-    '20px',
+  await render(null, undefined, 'dark');
+  assert.deepEqual(await read(page.locator('.settings-nav-current')), expected(changed.session));
+  assert.deepEqual(await read(field), expected(changed.body));
+  await render(initial, { mode: 'follow', scale: 125, fontFamily: 'ui-monospace' });
+  assert.deepEqual(
+    await read(page.locator('.settings-nav-current')),
+    expected(roles.session, 1.25, 'ui-monospace'),
   );
-  assert.deepEqual(await read(page.locator('.settings-nav-current')), expected(changed.pageTitle));
-  assert.deepEqual(await read(field), expected(changed.rowLabel));
-  for (const [preferences, scale] of [
-    [{ mode: 'follow', scale: 125 }, 1.25],
-    [{ mode: 'custom', customSize: 24 }, 1.5],
-  ]) {
-    for (const [snapshot, metrics] of [
-      [initial, roles],
-      [next, changed],
-    ]) {
-      await render(snapshot, { ...preferences, fontFamily: 'ui-monospace' });
-      for (const [node, role] of [
-        [page.locator('.settings-nav-current'), 'pageTitle'],
-        [group, 'heading'],
-        [field, 'rowLabel'],
-        [help, 'description'],
-      ]) {
-        assert.deepEqual(await read(node), expected(metrics[role], scale, 'ui-monospace'));
-      }
-    }
-  }
-  const legacy = {
-    pageTitleSize: '1.75rem',
-    pageTitleWeight: '440',
-    headingSize: '18px',
-    headingWeight: '550',
-  };
-  await render(legacy);
-  assert.deepEqual(await read(field), ['system-ui', '16px', '400', '24px', 'normal']);
-  assert.deepEqual(await read(help), ['system-ui', '14px', '400', '22.4px', 'normal']);
-  await page.locator('#settings-limits > .settings-detail-trigger').click();
-  await render(null);
-  assert.deepEqual((await read(detail)).slice(0, 3), ['system-ui', '28px', '440']);
-  assert.deepEqual((await read(subheading)).slice(0, 4), ['system-ui', '18px', '550', '29.25px']);
+  assert.deepEqual(await read(field), expected(roles.body, 1.25, 'ui-monospace'));
+  await render(next, { mode: 'custom', customSize: 24, fontFamily: 'ui-monospace' });
+  assert.deepEqual((await read(page.locator('.settings-nav-current'))).slice(0, 3), [
+    'ui-monospace',
+    '24px',
+    '540',
+  ]);
+  assert.deepEqual(await read(field), expected(changed.body, 1.5, 'ui-monospace'));
+  assert.ok(await git.isVisible());
   assert.deepEqual(errors, []);
 });

@@ -61,16 +61,14 @@ html[data-settings-style='chatgpt'] {
     :is(h2, h3):not(
       :where(.preview-frame *, .layout-demo *, .term-preview *, .performance-dashboard *, dialog *)
     ) {
-    font-family: var(--settings-heading-family, inherit);
-    font-size: var(--settings-heading-size);
-    font-weight: var(--settings-heading-weight);
-    line-height: var(--settings-heading-line-height);
-    letter-spacing: var(--settings-heading-tracking);
+    font-family: var(--settings-nav-family, inherit);
+    font-size: var(--settings-nav-size, var(--settings-text-size));
+    font-weight: var(--settings-nav-weight, 600);
+    line-height: var(--settings-nav-line-height, 1.625);
+    letter-spacing: var(--settings-nav-tracking, normal);
   }
   .settings-app .settings-detail-content h2.settings-detail-subtitle {
     margin-block: 0;
-    font-size: var(--settings-heading-large-size, var(--settings-heading-size));
-    line-height: var(--settings-heading-large-line-height, var(--settings-heading-line-height));
   }
   .settings-app
     :is(
@@ -90,11 +88,11 @@ html[data-settings-style='chatgpt'] {
       .term-filters label,
       .settings-row-label
     ) {
-    font-family: var(--settings-row-label-family, inherit);
-    font-size: var(--settings-row-label-size);
-    font-weight: var(--settings-row-label-weight, inherit);
-    line-height: var(--settings-row-label-line-height, inherit);
-    letter-spacing: var(--settings-row-label-tracking, inherit);
+    font-family: var(--settings-body-family, inherit);
+    font-size: var(--settings-text-size);
+    font-weight: var(--settings-body-weight, inherit);
+    line-height: var(--settings-body-line-height, 1.5);
+    letter-spacing: var(--settings-body-tracking, normal);
   }
   .settings-app
     :is(
@@ -112,18 +110,18 @@ html[data-settings-style='chatgpt'] {
       .settings-empty,
       .settings-feedback
     ) {
-    font-family: var(--settings-description-family, inherit);
-    font-size: var(--settings-description-size);
-    font-weight: var(--settings-description-weight, inherit);
-    line-height: var(--settings-description-line-height);
-    letter-spacing: var(--settings-description-tracking, inherit);
+    font-family: var(--settings-body-family, inherit);
+    font-size: var(--settings-text-size);
+    font-weight: var(--settings-body-weight, inherit);
+    line-height: var(--settings-body-line-height, 1.5);
+    letter-spacing: var(--settings-body-tracking, normal);
   }
   .settings-app .settings-nav .settings-nav-children a {
-    font-family: inherit;
-    font-size: var(--settings-nav-size);
-    font-weight: var(--settings-nav-weight);
-    line-height: var(--settings-nav-line-height);
-    letter-spacing: inherit;
+    font-family: var(--settings-nav-family, inherit);
+    font-size: var(--settings-nav-size, 0.875rem);
+    font-weight: var(--settings-nav-weight, 400);
+    line-height: var(--settings-nav-line-height, 1.4286);
+    letter-spacing: var(--settings-nav-tracking, normal);
     color: var(--buddy-text);
   }
   .settings-app .settings-nav .settings-nav-children a {
@@ -137,12 +135,14 @@ html[data-settings-style='chatgpt'] {
   .settings-app .settings-nav .settings-nav-children a[aria-current='page'] {
     color: var(--buddy-text);
     background: var(--settings-nav-selected);
-    font-weight: var(--settings-nav-weight);
+    font-weight: var(--settings-nav-weight, 400);
   }
   .settings-app .settings-nav-group h2 {
-    font-size: var(--settings-nav-size);
-    font-weight: var(--settings-nav-group-weight);
-    line-height: var(--settings-nav-line-height);
+    font-size: var(--settings-nav-size, 0.875rem);
+    font-family: var(--settings-nav-family, inherit);
+    font-weight: var(--settings-nav-weight, 500);
+    letter-spacing: var(--settings-nav-tracking, normal);
+    line-height: var(--settings-nav-line-height, 1.4286);
     color: var(--settings-nav-group-color);
   }
   /* 当前项使用宿主导航底色，不叠加装饰线。 */
@@ -240,7 +240,7 @@ html[data-settings-style='chatgpt'] {
     border-radius: var(--settings-button-radius);
     gap: var(--settings-button-gap);
     padding: calc(var(--settings-space) * 1.25) var(--settings-control-padding);
-    font-weight: var(--settings-button-weight);
+    font-weight: inherit;
   }
   .settings-app [data-slot='button'][data-variant='default']:enabled {
     color: var(--settings-button-text);
@@ -337,7 +337,7 @@ html[data-settings-style='chatgpt'] {
     border-color: transparent;
     background: var(--settings-segmented);
     color: var(--buddy-text);
-    font-weight: var(--settings-button-weight);
+    font-weight: inherit;
   }
   .settings-app
     :is(.settings-choice, .settings-section-tabs, .direction-library-nav, .preview-selector)
@@ -382,8 +382,11 @@ html[data-settings-style='chatgpt'] {
     box-shadow: var(--settings-menu-shadow);
     border-color: transparent;
     backdrop-filter: var(--settings-menu-blur);
-    font-size: var(--settings-menu-font-size);
-    line-height: var(--settings-menu-line-height);
+    font-family: var(--settings-nav-family, inherit);
+    font-size: var(--settings-nav-size, 0.875rem);
+    font-weight: var(--settings-nav-weight, inherit);
+    line-height: var(--settings-nav-line-height, 1.5);
+    letter-spacing: var(--settings-nav-tracking, normal);
   }
   .settings-theme-menu,
   .settings-suggestion-list,
@@ -397,8 +400,11 @@ html[data-settings-style='chatgpt'] {
     min-height: var(--settings-item-height);
     border-radius: var(--settings-item-radius);
     padding: var(--settings-item-padding);
-    font-size: var(--settings-menu-font-size);
-    line-height: var(--settings-menu-line-height);
+    font-family: var(--settings-nav-family, inherit);
+    font-size: var(--settings-nav-size, 0.875rem);
+    font-weight: var(--settings-nav-weight, inherit);
+    line-height: var(--settings-nav-line-height, 1.5);
+    letter-spacing: var(--settings-nav-tracking, normal);
     gap: var(--settings-menu-gap);
   }
   .settings-theme-menu button:hover,
@@ -411,7 +417,7 @@ html[data-settings-style='chatgpt'] {
   .settings-theme-menu button[aria-pressed='true'] {
     color: var(--buddy-text);
     background: transparent;
-    font-weight: var(--settings-button-weight);
+    font-weight: inherit;
   }
   .settings-theme-menu button[aria-pressed='true']:is(:hover, :focus-visible) {
     background: var(--settings-menu-hover);
@@ -508,8 +514,9 @@ html[data-settings-style='chatgpt'] {
       background: var(--settings-menu-surface);
       box-shadow: var(--settings-menu-shadow);
       backdrop-filter: var(--settings-menu-blur);
-      font-size: var(--settings-menu-font-size);
-      line-height: var(--settings-menu-line-height);
+      font-family: var(--settings-nav-family, inherit);
+      font-size: var(--settings-nav-size, 0.875rem);
+      line-height: var(--settings-nav-line-height, 1.5);
       border-color: transparent;
     }
     .settings-app select[data-slot='native-select'] option {
@@ -521,7 +528,7 @@ html[data-settings-style='chatgpt'] {
     .settings-app select[data-slot='native-select'] option:checked {
       background: transparent;
       color: var(--buddy-text);
-      font-weight: var(--settings-button-weight);
+      font-weight: inherit;
     }
     .settings-app select[data-slot='native-select'] option::checkmark {
       color: var(--buddy-text);
@@ -626,10 +633,10 @@ html[data-settings-style='chatgpt'] {
     color: var(--settings-tooltip-text);
     box-shadow: var(--settings-tooltip-shadow);
     font-family: inherit;
-    font-size: var(--settings-tooltip-size);
-    font-weight: var(--settings-tooltip-weight);
-    line-height: var(--settings-tooltip-line-height);
-    letter-spacing: var(--settings-tooltip-tracking);
+    font-size: var(--settings-text-size, 0.875rem);
+    font-weight: inherit;
+    line-height: var(--settings-body-line-height, 1.4);
+    letter-spacing: inherit;
     text-align: center;
     overflow-wrap: anywhere;
     z-index: 1000;

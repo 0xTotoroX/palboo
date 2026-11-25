@@ -27,4 +27,4 @@ main 从 feature state 的 edgeTabs/edgeTabsRevision 读取偏好，经 features
 
 main 从状态投影的 edgeTypographyPreferences 读取贴边头部字体，避免主窗口字体改动串入贴边；功能正文仍使用 owner 对应 appearance。
 
-贴边与刘海共用 edge 有效字体和字号，main 按实际字体族通过 shared/host-fonts 加载本机宿主字形；收起、切标签、轮廓变化保留资源，pagehide 取消并回收。字体变化沿已有内容尺寸观察适配，不新增计时器或重挂载功能。
+贴边与刘海共用 edge 有效字体和字号，main 按正文与菜单的实际字体族通过 shared/host-fonts 加载本机宿主字形；收起、切标签、轮廓变化保留资源，pagehide 取消并回收。字体变化沿已有内容尺寸观察适配，不新增计时器或重挂载功能。

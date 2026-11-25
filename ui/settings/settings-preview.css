@@ -8,7 +8,7 @@
   position: static;
   min-width: 0;
 
-  font-size: 0.8125em;
+  font-size: var(--settings-text-size);
 }
 
 .preview-frame.preview-board {
@@ -47,6 +47,9 @@
 }
 .settings-app .preview-chat-frame {
   --preview-conversation-height: 356px;
+}
+.settings-app .preview-conversation .preview-chat-answer {
+  line-height: var(--settings-body-line-height, 1.75);
 }
 .settings-app [data-preview-kind='board'] .preview-chat-frame[data-board-display='list'] {
   --preview-conversation-height: 312px;

@@ -439,13 +439,15 @@ export function FeatureView({
       appearance.fontSizes ? appearance.legacyFontSize : projection?.display?.fontSize,
     ),
   });
-  const typeStyle: Partial<ReturnType<typeof typographyStyle>> = appearance.typographyPreferences
-    ? typographyStyle(
-        appearance.typography,
-        appearance.typographyPreferences,
-        layoutZoom(body.current),
-      )
+  const preferences = appearance.typographyPreferences;
+  const zoom = preferences ? layoutZoom(body.current) : 1;
+  const typeStyle: Partial<ReturnType<typeof typographyStyle>> = preferences
+    ? typographyStyle(appearance.typography, preferences, zoom)
     : {};
+  const menuType =
+    entry.id === 'model' && preferences
+      ? typographyStyle(appearance.typography, { ...preferences, source: 'session' }, zoom)
+      : undefined;
   return (
     <section
       className="feature-view"
@@ -458,6 +460,16 @@ export function FeatureView({
           ...typeStyle,
           '--board-font-size': typeStyle.fontSize || style.fontSize,
           '--csw-item-font': typeStyle.fontSize || style.fontSize,
+          '--model-menu-family': menuType?.fontFamily,
+          '--model-menu-size': menuType?.fontSize,
+          '--model-menu-weight': menuType?.fontWeight,
+          '--model-menu-line-height': menuType?.lineHeight,
+          '--model-menu-letter-spacing': menuType?.letterSpacing,
+          '--model-menu-style': menuType?.fontStyle,
+          '--model-menu-stretch': menuType?.fontStretch,
+          '--model-menu-features': menuType?.fontFeatureSettings,
+          '--model-menu-variations': menuType?.fontVariationSettings,
+          '--model-menu-optical-sizing': menuType?.fontOpticalSizing,
           background: 'transparent',
           backdropFilter: undefined,
         } as CSSProperties

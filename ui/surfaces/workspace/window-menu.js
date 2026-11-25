@@ -6,6 +6,7 @@ import { titles } from '../../shared/features';
 import { tr } from '../../shared/i18n.js';
 import { iconSvg } from '../../shared/icons/index.js';
 import { errorMessage } from '../../shared/text.js';
+import { layoutZoom, typographyStyle } from '../../shared/typography';
 import {
   mainFeatureIds,
   layoutSnapshot,
@@ -66,12 +67,26 @@ export function installWindowMenu(
     delete container.dataset.menuOpen;
     if (focus) trigger.focus();
   }
+  function applyTypography() {
+    const { typography, typographyPreferences } = state?.appearance || {};
+    if (typographyPreferences)
+      Object.assign(
+        menu.style,
+        typographyStyle(
+          typography,
+          { ...typographyPreferences, source: 'session' },
+          layoutZoom(menu),
+        ),
+      );
+    else menu.removeAttribute('style');
+  }
   function open() {
     if (!state || busy()) return;
     message.hidden = true;
     form.hidden = true;
     render();
     menu.hidden = false;
+    applyTypography();
     trigger.setAttribute('aria-expanded', 'true');
     container.dataset.menuOpen = 'true';
     menu.querySelector('button:not(:disabled):not([hidden])')?.focus();
@@ -303,6 +318,7 @@ export function installWindowMenu(
       state = next;
       pinned = alwaysOnTop;
       render();
+      if (!menu.hidden) applyTypography();
     },
     destroy() {
       events.abort();

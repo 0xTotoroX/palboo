@@ -22,10 +22,11 @@
 .settings-app :is([data-slot='input'], [data-slot='native-select']) {
   height: var(--settings-control-height);
   font-size: var(--settings-text-size);
-  line-height: 1.5;
+  line-height: var(--settings-body-line-height, 1.5);
 }
 .settings-app :is([data-slot='button'], input, textarea:not(:where(.preview-composer textarea))) {
   font-size: var(--settings-text-size);
+  line-height: var(--settings-body-line-height, 1.5);
 }
 .settings-app [data-slot='button'] {
   height: auto;

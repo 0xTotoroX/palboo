@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 独立 Chromium、合成 fixture、release/debug 程序与模型 stub。
- * [OUTPUT]: target/reports/e2e 下的 CDP、设置与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告。
+ * [OUTPUT]: target/reports/e2e 下的 CDP、设置与侧栏／正文排版刷新与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告。
  * [POS]: 端到端测试入口，委托 popout-checks 验证窗口协议；--native-popout 以真实 Wry 窗口验收大纲定位与往返，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -56,51 +56,92 @@ async function waitFor(check, message, timeout = 12000) {
   throw new Error(message);
 }
 const selectSettingsCategory = openSettingsPage;
-async function checkSettingsHandoff(desktop, context, base, token) {
-  // CSSOM edits change the host's computed tokens without waking its DOM or font observers.
+async function checkSettingsHandoff(desktop, context, base, token, api) {
+  // Change real source styles through CSSOM without notifying DOM observers.
   const host = await desktop.evaluateHandle(() => {
+    const sidebar = document.querySelector('aside');
+    const row = document.createElement('div');
+    row.setAttribute('data-app-action-sidebar-thread-row', '');
+    row.innerHTML = '<span data-marquee-text><span data-marquee-content>测试会话</span></span>';
+    sidebar.classList.add('app-shell-left-panel');
+    sidebar.append(row);
     const sheet = document.querySelector('head > style').sheet;
-    const index = sheet.insertRule(
-      ':root { --app-color-background-surface: var(--color-background-surface-primary); --app-color-text-foreground: var(--color-text-primary); }',
-      sheet.cssRules.length,
-    );
-    const panel = window.__companionFloatingPanel;
-    const sample = panel.settingsAppearance;
+    const start = sheet.cssRules.length;
+    const addRule = (rule) => sheet.cssRules[sheet.insertRule(rule, sheet.cssRules.length)].style;
     const fixture = {
-      style: sheet.cssRules[index].style,
+      session: addRule(
+        'aside.app-shell-left-panel [data-marquee-content] { display: none; font-family: monospace; }',
+      ),
+      body: addRule(
+        'main [data-message-author-role="assistant"] .markdown p { font-family: serif; }',
+      ),
+      palette: addRule(':root {}'),
       forcedReads: 0,
-      restore() {
-        panel.settingsAppearance = sample;
-        sheet.deleteRule(index);
-      },
     };
-    panel.settingsAppearance = (force) => {
+    const panel = window.__companionFloatingPanel;
+    const sample = panel.typography;
+    panel.typography = (force) => {
       if (force === true) fixture.forcedReads++;
       return sample.call(panel, force);
     };
+    fixture.restore = () => {
+      panel.typography = sample;
+      while (sheet.cssRules.length > start) sheet.deleteRule(start);
+      row.remove();
+      sidebar.classList.remove('app-shell-left-panel');
+    };
     return fixture;
   });
-  const setHostTitleSize = (size) =>
-    host.evaluate((fixture, px) => fixture.style.setProperty('--text-heading-lg', `${px}px`), size);
-  let expectedReads = 0;
-  const expectSample = async (tab, size) => {
-    await tab.waitForFunction(
-      (px) => {
-        const title = document.querySelector('main > h1.settings-page-title');
+  const setHostTypography = (session, body, paletteTitle = 38) =>
+    host.evaluate(
+      (fixture, expected) => {
+        const { session, body, paletteTitle } = expected;
+        fixture.session.display = session == null ? 'none' : 'inline';
+        fixture.session.fontSize = session == null ? '' : `${session}px`;
+        fixture.body.fontSize = `${body}px`;
+        if (paletteTitle != null) {
+          fixture.palette.setProperty(
+            '--app-color-background-surface',
+            'var(--color-background-surface-primary)',
+          );
+          fixture.palette.setProperty('--app-color-text-foreground', 'var(--color-text-primary)');
+          fixture.palette.setProperty('--text-heading-lg', `${paletteTitle}px`);
+        }
+        return expected;
+      },
+      { session, body, paletteTitle },
+    );
+  const expectRenderedSize = (tab, selector, size) =>
+    tab.waitForFunction(
+      ({ selector, size }) => {
+        const element = document.querySelector(selector);
         return (
-          title?.getClientRects().length &&
-          Math.abs(parseFloat(getComputedStyle(title).fontSize) - px) < 0.05
+          element?.getClientRects().length &&
+          parseFloat(getComputedStyle(element).fontSize) === size
         );
       },
-      size,
+      { selector, size },
       { timeout: 8000 },
+    );
+  let expectedReads = 0;
+  const expectSample = async (tab, expected, view) => {
+    const { session, body, paletteTitle } = expected;
+    const { panelTypography, settingsAppearance } = view ?? (await api('state')).body;
+    assert.equal(panelTypography.sources.session?.fontSize ?? null, session);
+    assert.equal(panelTypography.sources.body.fontSize, body);
+    assert.equal(
+      settingsAppearance?.geometry?.pageTitleSize ?? null,
+      paletteTitle == null ? null : `${paletteTitle}px`,
     );
     expectedReads++;
     assert.equal(
       await host.evaluate((fixture) => fixture.forcedReads),
       expectedReads,
-      `rendering the ${size}px host title should take one forced appearance read`,
+      'each settings refresh should force one host typography read',
     );
+    const menuSize = session ?? body;
+    await expectRenderedSize(tab, 'main > h1.settings-page-title', menuSize);
+    await expectRenderedSize(tab, '.settings-nav-children a[aria-current="page"]', menuSize);
   };
   const open = (data) =>
     desktop.evaluate(
@@ -123,10 +164,11 @@ async function checkSettingsHandoff(desktop, context, base, token) {
     await tab.waitForSelector('html[data-palboo-settings-ready="true"] .settings-nav');
     return { tab, requests };
   };
-  await setHostTitleSize(28);
-  // Direct authenticated entry has neither an opener ticket nor a prior host settings command.
+  const initialTypography = await setHostTypography(null, 17, null);
+  // Direct authenticated entry also works before the sidebar or settings palette is available.
   const { tab: old, requests: directRequests } = await visibleSettings();
-  await expectSample(old, 28);
+  await expectSample(old, initialTypography);
+  await expectRenderedSize(old, '#settings-outline-enabled .settings-feature-link', 17);
   assert.deepEqual(directRequests, ['GET /api/events']);
   const { opening: first } = await begin();
   await old.locator('.settings-brand').click();
@@ -147,9 +189,10 @@ async function checkSettingsHandoff(desktop, context, base, token) {
   const { opening: latest } = await begin();
   assert.deepEqual(await open({ completed: first, tabKey: first }), { cancelled: true });
   assert.equal(old.isClosed(), false);
-  await setHostTitleSize(31);
+  const nextTypography = await setHostTypography(18, 21);
   const { tab: next, requests } = await visibleSettings(latest);
-  await expectSample(next, 31);
+  await expectSample(next, nextTypography);
+  await expectRenderedSize(next, '#settings-outline-enabled .settings-feature-link', 21);
   assert.deepEqual(
     requests,
     ['GET /api/events'],
@@ -158,6 +201,8 @@ async function checkSettingsHandoff(desktop, context, base, token) {
   const closed = old.waitForEvent('close');
   assert.equal((await open({ completed: latest, tabKey: latest })).status, 'ok');
   await closed;
+  await selectSettingsCategory(next, 'git-history');
+  await expectRenderedSize(next, '[data-settings-page="git-history"] .settings-help', 21);
   await selectSettingsCategory(next, 'prompt-enhancement');
   const draft = next.getByLabel('提示词优化演示', { exact: true });
   const draftText = '保留输入中的草稿';
@@ -178,7 +223,7 @@ async function checkSettingsHandoff(desktop, context, base, token) {
     document.body.append(bar);
     return bar;
   }, draftUrl);
-  await setHostTitleSize(26);
+  const reopenedTypography = await setHostTypography(16, 19);
   const reopened = await desktop.evaluate(async () => {
     const send = window.__companionDesktopRequest;
     let refreshAppearance;
@@ -194,7 +239,7 @@ async function checkSettingsHandoff(desktop, context, base, token) {
     }
   });
   assert.deepEqual(reopened, { result: { ok: true, status: 'reused' }, refreshAppearance: true });
-  await expectSample(next, 26);
+  await expectSample(next, reopenedTypography);
   await expectDraft();
   await tabBar.evaluate((bar) => bar.remove());
 
@@ -208,20 +253,19 @@ async function checkSettingsHandoff(desktop, context, base, token) {
       document.dispatchEvent(new Event('visibilitychange'));
     }, hidden);
   const refreshPath = '/api/state?refresh=settings-appearance';
-  const checkReturn = async (size, show) => {
-    await setHostTitleSize(size);
+  const checkReturn = async (session, body, show) => {
+    const typography = await setHostTypography(session, body);
     const [response] = await Promise.all([
       next.waitForResponse(base + refreshPath, { timeout: 8000 }),
       show(),
     ]);
     assert.equal(response.status(), 200);
-    await response.finished();
-    await expectSample(next, size);
+    await expectSample(next, typography, await response.json());
     await expectDraft();
   };
   await visibility(true);
-  await checkReturn(30, () => visibility(false));
-  await checkReturn(25, () =>
+  await checkReturn(20, 15, () => visibility(false));
+  await checkReturn(14, 18, () =>
     next.evaluate(() =>
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
     ),
@@ -620,8 +664,8 @@ try {
 
   await waitFor(async () => (await panelState())?.active, 'Desktop floating runtime did not start');
   if (settingsOnly) {
-    page = await checkSettingsHandoff(desktop, context, base, runtime.token);
-    record('设置页跨聊天交接、原地重开与返回时按需读取宿主标题字号，保留当前子页和草稿');
+    page = await checkSettingsHandoff(desktop, context, base, runtime.token, api);
+    record('设置页首次打开、原地重开与返回时按需读取侧栏和正文排版，保留当前子页和草稿');
     page.on('pageerror', (error) => errors.push(`settings: ${error.message}`));
     await checkSettingsNavigation(page, context, base, runtime);
     const nav = page.getByRole('navigation', { name: '设置分类' });

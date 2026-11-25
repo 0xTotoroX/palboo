@@ -1,5 +1,5 @@
-/* [INPUT]: 已识别聊天的正文元素、宿主字体变量和祖先 CSS zoom。
- * [OUTPUT]: 按来源稳定缓存的只读快照、分窗口字体解析与有效布局缩放；不包含聊天文本。
+/* [INPUT]: 已识别的聊天正文、侧栏会话标签与输入框，宿主字体变量和祖先 CSS zoom。
+ * [OUTPUT]: 按来源稳定缓存的只读快照，支持显式刷新及缺少实测时从宿主外观变量回退；分窗口字体解析与有效布局缩放。
  * [POS]: 宿主排版适配；由统一字体跟随、术语与工作台消费，不修改宿主样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { measureWork } from '../shared/performance.js';
@@ -34,6 +34,31 @@ export function readTypography(element = document.body, paragraph = true) {
     zoom: layoutZoom(source),
   };
 }
+function appearanceTypography(source, scope, tokens) {
+  const token = (name, property) => {
+    const value = tokens.getPropertyValue(name).trim();
+    return !/^(inherit|initial|unset|revert|revert-layer)$/.test(value) &&
+      CSS.supports(property, value)
+      ? value
+      : '';
+  };
+  const body = source === 'body';
+  const size = tokens.getPropertyValue(body ? '--codex-chat-font-size' : '--font-ui-size').trim();
+  const fontSize = /^(?:\d+(?:\.\d+)?|\.\d+)px$/.test(size) ? Number.parseFloat(size) : 0;
+  if (!Number.isFinite(fontSize) || fontSize <= 0) return;
+  const base = readTypography(scope, false);
+  const family = body
+    ? token('--codex-content-font-family', 'font-family') || token('--font-content', 'font-family')
+    : token('--font-ui-family', 'font-family');
+  return {
+    ...base,
+    source,
+    fontSize,
+    fontFamily: family || base.fontFamily,
+    fontWeight: (!body && token('--font-ui-weight', 'font-weight')) || base.fontWeight,
+    lineHeight: (base.lineHeight / base.fontSize) * fontSize,
+  };
+}
 export function sessionTypography(fallback) {
   return (
     window.__palbooTypography?.resolved() ||
@@ -42,7 +67,7 @@ export function sessionTypography(fallback) {
   );
 }
 
-// 缺少有效宿主节点时保留上次值；新读数连续两次一致才发布，避免切换动画和空页面闪回默认值。
+// 缺少有效宿主节点时保留上次值，普通读数连续两次一致后发布变化。
 export function createTypographyTracker(getRoot, getComposer) {
   let preferences = { ...defaultTypography };
   let last = { ...fallbackTypography };
@@ -108,12 +133,24 @@ export function createTypographyTracker(getRoot, getComposer) {
     matchMedia(query).addEventListener('change', invalidate, { signal: life.signal });
   }
 
+  const sidebar = 'aside.app-shell-left-panel';
+  const sessionLabel = '[data-marquee-text] [data-marquee-content]';
+  const sessionLabelSelector = `${sidebar} [data-app-action-sidebar-thread-row] ${sessionLabel}`;
   const sourceSelectors = {
     body: '[data-message-author-role="assistant"] p, [data-message-author-role="user"] p, [data-content-search-turn-key] p, .markdown p',
-    session:
-      'aside.app-shell-left-panel [data-marquee-text] [data-marquee-content], aside.app-shell-left-panel [data-thread-id] [class*="truncate"], aside.app-shell-left-panel a[href*="/threads/"] [class*="truncate"], aside.app-shell-left-panel a[href*="/threads/"]',
+    session: [
+      sessionLabelSelector,
+      `${sidebar} [data-thread-id] [class*="truncate"]`,
+      `${sidebar} a[href*="/threads/"] [class*="truncate"]`,
+      `${sidebar} a[href*="/threads/"]`,
+      `${sidebar}:not(:has([data-app-action-sidebar-section],[data-app-action-sidebar-thread-row])) ${sessionLabel}`,
+    ].join(','),
     composer: '[data-codex-composer], .ProseMirror, [contenteditable="true"], textarea',
   };
+  function firstVisible(root, selector) {
+    const first = root.querySelector(selector);
+    return visible(first) ? first : Array.from(root.querySelectorAll(selector)).find(visible);
+  }
   // 仅在缺少来源时检查新挂载的元素；已有来源的移除在下次读取时由 isConnected 检出。
   function addedSources(records) {
     if (dirty || anchors.size === 3) return;
@@ -134,16 +171,16 @@ export function createTypographyTracker(getRoot, getComposer) {
       }
     }
   }
-  function sample(name, scopes) {
+  function sample(name, scopes, force) {
     let source;
     if (name === 'composer') source = getComposer();
     else {
       const root = name === 'body' ? getRoot() : document;
       if (name === 'body' && root) scopes.add(root);
       if (root === document || visible(root)) {
-        const selector = sourceSelectors[name];
-        const first = root.querySelector(selector);
-        source = visible(first) ? first : Array.from(root.querySelectorAll(selector)).find(visible);
+        source =
+          (name === 'session' && firstVisible(root, sessionLabelSelector)) ||
+          firstVisible(root, sourceSelectors[name]);
       }
     }
     if (source) scopes.add(source);
@@ -158,17 +195,25 @@ export function createTypographyTracker(getRoot, getComposer) {
       source: name,
     };
     const key = JSON.stringify(next);
+    if (key === JSON.stringify(samples.get(name))) {
+      pending.delete(name);
+      return;
+    }
     const previous = pending.get(name);
     const now = performance.now();
-    if (previous?.key === key && now >= previous.at + 200) samples.set(name, next);
-    else {
-      if (previous?.key !== key) pending.set(name, { key, at: now });
-      confirmationAt = Math.min(confirmationAt, pending.get(name).at + 200);
+    if (force || (previous?.key === key && now >= previous.at + 200)) {
+      samples.set(name, next);
+      pending.delete(name);
+      return;
     }
+    const at = previous?.key === key ? previous.at : now;
+    pending.set(name, { key, at });
+    confirmationAt = Math.min(confirmationAt, at + 200);
   }
-  function snapshot() {
+  function snapshot(force = false) {
     if (paths.takeRecords().length || sheets.takeRecords().length) invalidate();
     if (
+      !force &&
       !dirty &&
       performance.now() < confirmationAt &&
       [...anchors.values()].every((node) => node.isConnected)
@@ -177,7 +222,31 @@ export function createTypographyTracker(getRoot, getComposer) {
     return measureWork('desktop-typography', () => {
       confirmationAt = Infinity;
       const scopes = new Set();
-      for (const source of ['body', 'session', 'composer']) sample(source, scopes);
+      // CSSOM edits can change computed fonts without notifying the observers.
+      for (const source of ['body', 'session', 'composer']) sample(source, scopes, force);
+      const sources = Object.fromEntries(samples);
+      for (const name of ['body', 'session']) {
+        if (sources[name]) continue;
+        if (anchors.has(name)) {
+          const previous = snapshotValue?.sources[name];
+          if (previous) sources[name] = previous;
+          continue;
+        }
+        const selector =
+          name === 'body'
+            ? '.app-shell-main-content-frame,[data-app-shell-main-content-layout]'
+            : sidebar;
+        const scope = firstVisible(document, selector) || document.body || document.documentElement;
+        const sample = appearanceTypography(
+          name,
+          scope,
+          getComputedStyle(document.documentElement),
+        );
+        if (sample) {
+          scopes.add(scope);
+          sources[name] = sample;
+        }
+      }
       paths.disconnect();
       const ancestors = new Set([document.documentElement, document.body]);
       for (const source of scopes) {
@@ -187,7 +256,7 @@ export function createTypographyTracker(getRoot, getComposer) {
       for (const node of ancestors) if (node) paths.observe(node, attributes);
       dirty = false;
       last = samples.get(preferences.source) || last;
-      snapshotValue = { ...last, sources: Object.fromEntries(samples) };
+      snapshotValue = { ...(sources[preferences.source] || last), sources };
       return snapshotValue;
     });
   }

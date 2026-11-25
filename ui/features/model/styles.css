@@ -206,6 +206,16 @@
   background: var(--paper);
   color: var(--ink);
   font: inherit;
+  font-family: var(--model-menu-family, inherit);
+  font-size: var(--model-menu-size, inherit);
+  font-weight: var(--model-menu-weight, inherit);
+  line-height: var(--model-menu-line-height, inherit);
+  letter-spacing: var(--model-menu-letter-spacing, inherit);
+  font-style: var(--model-menu-style, inherit);
+  font-stretch: var(--model-menu-stretch, inherit);
+  font-feature-settings: var(--model-menu-features, inherit);
+  font-variation-settings: var(--model-menu-variations, inherit);
+  font-optical-sizing: var(--model-menu-optical-sizing, inherit);
 }
 .model-speed-menu:popover-open {
   display: grid;
@@ -218,6 +228,7 @@
   text-align: start;
   color: inherit;
   font: inherit;
+  letter-spacing: inherit;
   padding: 3px 8px;
 }
 .model-speed-menu button:disabled {

@@ -197,7 +197,9 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
           layoutZoom(panel),
         );
         Object.assign(panel.style, font);
-        fonts?.update(font.fontFamily);
+        fonts?.update(
+          [font.fontFamily, state.appearance.typography?.sources?.session?.fontFamily].join(','),
+        );
       }
       for (const entry of state.features) {
         for (const candidate of [

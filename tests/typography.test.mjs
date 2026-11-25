@@ -1,5 +1,5 @@
 /* [INPUT]: 实际宿主字体采样器、共用术语卡/工作台与设置页字体同步。
- * [OUTPUT]: 三种来源、切换保留、比例/自定义和各表面实际排版一致性验证。
+ * [OUTPUT]: 三种来源、切换保留、显式 CSSOM 刷新、比例/自定义和各表面实际排版一致性验证。
  * [POS]: 合成浏览器回归，不读取真实聊天，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -172,6 +172,118 @@ test('stable heartbeat reads reuse all sources and a changed stylesheet is sampl
     await page.waitForTimeout(230);
     assert.equal(await page.evaluate(() => window.tracker.snapshot().sources.body.fontSize), 23);
     await page.evaluate(() => window.tracker.destroy());
+  } finally {
+    await browser.close();
+  }
+});
+
+test('forced refresh reads both rendered sources immediately and retains missing samples', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<style>
+      aside [data-marquee-content] { font-size: 29px }
+      [data-app-action-sidebar-thread-row] [data-marquee-content] { font-size: 14px }
+      main p { font-size: 18px }
+    </style>
+    <aside class="app-shell-left-panel">
+      <span data-marquee-text><span data-marquee-content>侧栏分组</span></span>
+      <div data-app-action-sidebar-section><div data-app-action-sidebar-thread-row>
+        <span data-marquee-text><span data-marquee-content>会话标题</span></span>
+      </div></div>
+    </aside><main><div data-content-search-turn-key="one"><p>聊天正文</p></div></main>`);
+    await page.addScriptTag({ content: bundle });
+    const result = await page.evaluate(() => {
+      const tracker = window.tracker;
+      const [, session, body] = document.querySelector('style').sheet.cssRules;
+      const sizes = ({ sources }) => [sources.session.fontSize, sources.body.fontSize];
+      const initial = tracker.snapshot(true);
+      const revision = tracker.revision();
+      session.style.fontSize = '16px';
+      body.style.fontSize = '22px';
+      const cached = tracker.snapshot();
+      const fresh = tracker.snapshot(true);
+      session.style.display = 'none';
+      body.style.display = 'none';
+      const missing = tracker.snapshot(true);
+      return {
+        initial: sizes(initial),
+        cached: cached === initial,
+        fresh: sizes(fresh),
+        missing: sizes(missing),
+        revisionUnchanged: tracker.revision() === revision,
+      };
+    });
+    assert.deepEqual(result, {
+      initial: [14, 18],
+      cached: true,
+      fresh: [16, 22],
+      missing: [16, 22],
+      revisionUnchanged: true,
+    });
+  } finally {
+    await browser.close();
+  }
+});
+test('empty chat uses Codex appearance tokens until rendered measurements are available', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<style>
+      :root {
+        --codex-chat-font-size: 14px;
+        --codex-content-font-family: "Appearance Content", serif;
+        --font-content: serif;
+        --font-ui-size: 15px;
+        --font-ui-family: monospace;
+        --font-ui-weight: 430;
+      }
+      .app-shell-main-content-frame { font: 16px/24px system-ui; zoom: 1.25 }
+      aside { font: 16px/24px system-ui }
+    </style>
+    <aside class="app-shell-left-panel"></aside>
+    <main class="app-shell-main-content-frame"></main>`);
+    await page.addScriptTag({ content: bundle });
+    const result = await page.evaluate(() => {
+      const tracker = window.tracker;
+      const tokens = document.querySelector('style').sheet.cssRules[0].style;
+      const read = () => tracker.snapshot(true).sources;
+      const empty = read();
+      tokens.setProperty('--codex-content-font-family', 'inherit');
+      tokens.setProperty('--codex-chat-font-size', '16px');
+      tokens.setProperty('--font-ui-size', '0px');
+      const updated = read();
+      const root = document.querySelector('main');
+      const sidebar = document.querySelector('aside');
+      root.innerHTML =
+        '<div data-content-search-turn-key="one"><p style="font-size:20px">正文</p></div>';
+      sidebar.innerHTML =
+        '<div data-app-action-sidebar-thread-row><span data-marquee-text><span data-marquee-content style="font-size:18px">会话</span></span></div>';
+      tracker.invalidate();
+      const pending = tracker.snapshot().sources;
+      const rendered = read();
+      root.replaceChildren();
+      sidebar.replaceChildren();
+      tokens.setProperty('--codex-chat-font-size', '25px');
+      tokens.setProperty('--font-ui-size', '26px');
+      const missing = read();
+      return { empty, updated, pending, rendered, missing };
+    });
+    const { empty, updated, pending, rendered, missing } = result;
+    assert.equal(empty.body.fontSize, 14);
+    assert.equal(empty.body.fontFamily, '"Appearance Content", serif');
+    assert.equal(empty.body.lineHeight, 21);
+    assert.equal(empty.body.zoom, 1.25);
+    assert.equal(empty.session.fontSize, 15);
+    assert.equal(empty.session.fontFamily, 'monospace');
+    assert.equal(empty.session.fontWeight, '430');
+    assert.equal(updated.body.fontSize, 16);
+    assert.equal(updated.body.fontFamily, 'serif');
+    assert.equal(updated.session, undefined);
+    assert.deepEqual(pending, updated);
+    assert.equal(rendered.body.fontSize, 20);
+    assert.equal(rendered.session.fontSize, 18);
+    assert.deepEqual(missing, rendered);
   } finally {
     await browser.close();
   }
