@@ -15,6 +15,7 @@ export const fixtureSettings = {
   answerOutlineEnabled: true,
   promptEnhancementEnabled: true,
   chatArchiveEnabled: true,
+  gitHistoryEnabled: true,
   grokbotEnabled: false,
   grokbotAutoSync: true,
   generationMode: 'manual',

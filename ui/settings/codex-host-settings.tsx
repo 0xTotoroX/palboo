@@ -151,7 +151,7 @@ export function CodexHostSettings({
           <CodexHostPreview live={live} />
           <div className="compatibility-heading">
             <div className="compatibility-title">
-              <h2>CodexHost</h2>
+              <h2>{tr('集成状态')}</h2>
               <Button asChild variant="ghost" size="icon">
                 <a
                   href="https://github.com/BytePioneer-AI/codex-host"

@@ -508,8 +508,16 @@ const cases = [
       });
       await page.getByRole('button', { name: '添加快捷指令', exact: true }).waitFor();
       const trigger = page.getByRole('button', { name: '工作台菜单', exact: true });
+      const historyEntry = page.getByRole('menuitem', { name: '提交历史', exact: true });
+      await page.evaluate(() =>
+        window.__companionFloatingPanel.syncSettings({ gitHistoryEnabled: false }),
+      );
       await trigger.click();
-      await page.getByRole('menuitem', { name: 'Git 追踪' }).click();
+      assert.equal(await historyEntry.count(), 0);
+      await page.evaluate(() =>
+        window.__companionFloatingPanel.syncSettings({ gitHistoryEnabled: true }),
+      );
+      await historyEntry.click();
       await page.getByRole('button', { name: '返回工作台' }).click();
       assert.ok(await trigger.evaluate((node) => document.activeElement === node));
       for (const placement of ['sidebar', 'overlay']) {
@@ -1001,7 +1009,7 @@ const cases = [
         }, zoom);
         await settle(page);
         const before = await scope.locator('[data-pane="next"]').boundingBox();
-        const target = await startDrag('看板', '[data-pane="outline"]');
+        const target = await startDrag('任务清单', '[data-pane="outline"]');
         const preview = await scope.locator('.csw-drop-preview:not([hidden])').boundingBox();
         for (const key of ['x', 'y', 'width', 'height'])
           near(preview[key], target[key], `zoom ${zoom}: preview ${key}`);
@@ -1061,7 +1069,7 @@ const cases = [
           true,
           'folded content cannot receive interactions',
         );
-        await scope.getByRole('tab', { name: '下一步', exact: true }).press('Enter');
+        await scope.getByRole('tab', { name: '下一步建议', exact: true }).press('Enter');
         const reopened = await scope.locator('[data-pane="next"]').boundingBox();
         assert.ok(reopened.height / zoom >= 120, 'opening restores readable content');
         assert.equal(
@@ -1091,7 +1099,7 @@ const cases = [
           });
         });
         await settle(page);
-        await startDrag('下一步', '[data-pane="outline"]', true);
+        await startDrag('下一步建议', '[data-pane="outline"]', true);
         assert.equal(
           await scope.locator('.csw-drop-preview').isVisible(),
           false,
@@ -2235,7 +2243,7 @@ const cases = [
         window.originalPanes = [...document.querySelectorAll('[data-pane]')];
       });
       const before = await scrollPanes(page, 100, 30, 80);
-      for (const label of ['大纲', '下一步']) {
+      for (const label of ['回答大纲', '下一步建议']) {
         const title = page.getByRole('button', { name: label + '：放大查看', exact: true });
         assert.equal(await title.textContent().then((text) => text.trim()), '');
         assert.equal(await title.locator('svg').count(), 1);
@@ -2246,19 +2254,19 @@ const cases = [
       await arrange('outline', 'merge');
       assert.equal(await page.locator('[data-pane="next"]').isVisible(), false);
       assert.equal((await reading(page)).promptScrollTop, before.preview);
-      await page.getByRole('tab', { name: '下一步', exact: true }).click();
+      await page.getByRole('tab', { name: '下一步建议', exact: true }).click();
       assert.equal(await page.locator('[data-pane="next"]').isVisible(), true);
-      await page.getByRole('tab', { name: '大纲', exact: true }).click();
+      await page.getByRole('tab', { name: '回答大纲', exact: true }).click();
       assert.equal(await page.locator('[data-pane="outline"]').isVisible(), true);
       await page.setViewportSize({ width: 1200, height: 824 });
       await settle(page);
       assert.equal(await page.locator('.csw-workbench-tabs').isVisible(), true);
-      const outlineTab = page.getByRole('tab', { name: '大纲', exact: true });
+      const outlineTab = page.getByRole('tab', { name: '回答大纲', exact: true });
       await outlineTab.focus();
       await outlineTab.press('ArrowRight');
       assert.equal(
         await page
-          .getByRole('tab', { name: '下一步', exact: true })
+          .getByRole('tab', { name: '下一步建议', exact: true })
           .evaluate((n) => n === document.activeElement),
         true,
       );
@@ -2281,7 +2289,7 @@ const cases = [
         'next',
       );
       const prefs = await page.evaluate(() => window.__companionFloatingPanel.panelPreferences());
-      await page.getByRole('tab', { name: '下一步', exact: true }).dblclick();
+      await page.getByRole('tab', { name: '下一步建议', exact: true }).dblclick();
       assert.equal(await page.locator('.csw-workbench').getAttribute('data-composition'), 'focus');
       assert.deepEqual(
         await page.evaluate(() => window.__companionFloatingPanel.panelPreferences()),
@@ -2320,7 +2328,7 @@ const cases = [
       await arrange('outline', 'merge');
       if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
         await page.screenshot({ path: resolve(output, 'arrangement-tabs.png') });
-      await page.getByRole('tab', { name: '下一步', exact: true }).click();
+      await page.getByRole('tab', { name: '下一步建议', exact: true }).click();
       const away = structuredClone(projection);
       away.snapshot.viewToken = 'fixture-other-chat';
       away.snapshot.context.sessionId = 'fixture-other-chat';
@@ -2332,7 +2340,7 @@ const cases = [
         before.outline,
         'hidden reading returns with original chat',
       );
-      await page.getByRole('tab', { name: '大纲', exact: true }).click();
+      await page.getByRole('tab', { name: '回答大纲', exact: true }).click();
       const savedTabs = await page.evaluate(() =>
         window.__companionFloatingPanel.panelPreferences(),
       );
@@ -2348,7 +2356,7 @@ const cases = [
       );
       assert.equal(
         await reopened.page
-          .getByRole('tab', { name: '大纲', exact: true })
+          .getByRole('tab', { name: '回答大纲', exact: true })
           .getAttribute('aria-selected'),
         'true',
       );

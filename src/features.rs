@@ -635,7 +635,7 @@ impl App {
                     self.feature_managed("board").await || !self.tasks.window_open().await,
                     "请先保存草稿并关闭旧独立看板，再选择新位置；原窗口不会自动关闭"
                 );
-                ensure!(self.tasks.board_enabled().await, "请先在设置页开启任务看板");
+                ensure!(self.tasks.board_enabled().await, "请先在设置页开启任务清单");
             }
             let mut f = self.features.lock().await;
             ensure!(f.main.target.is_none(), "主界面正在切换，请稍后重试");
@@ -887,7 +887,7 @@ impl App {
                 if ["next", "prompts"].contains(&id) && input["action"] == "quick-prompts" {
                     ensure!(
                         self.model.read().await.options.quick_prompts_enabled,
-                        "常用语已停用"
+                        "常用提示词已停用"
                     );
                     return Box::pin(self.save_quick_prompts(data)).await;
                 }

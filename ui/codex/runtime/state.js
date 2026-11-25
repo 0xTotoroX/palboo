@@ -347,6 +347,10 @@ function stepwiseGenerationMode(settings = runtimeState.settings) {
   return normalizeGenerationMode(settings?.generationMode);
 }
 
+function gitHistoryEnabled(settings = runtimeState.settings) {
+  return settings?.gitHistoryEnabled !== false;
+}
+
 function outlineEnabled(settings = runtimeState.settings) {
   return settings?.answerOutlineEnabled === true;
 }
@@ -496,6 +500,7 @@ export {
   normalizeText,
   normalizeViewOrder,
   outlineEnabled,
+  gitHistoryEnabled,
   outlineState,
   persistViewOrder,
   roundPixel,

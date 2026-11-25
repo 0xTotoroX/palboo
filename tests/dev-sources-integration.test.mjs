@@ -356,7 +356,7 @@ test(
       const navigation = page.getByRole('navigation', { name: '设置分类' });
       await page.getByRole('main', { name: '功能开关', exact: true }).waitFor();
       await navigation.getByRole('link', { name: '功能开关', exact: true }).click();
-      const outlineSwitch = page.getByRole('switch', { name: '启用大纲', exact: true });
+      const outlineSwitch = page.getByRole('switch', { name: '启用回答大纲', exact: true });
       await outlineSwitch.waitFor();
       await until(() => outlineSwitch.isEnabled(), 'initial settings controls become usable');
       assert.equal(await outlineSwitch.isEnabled(), true, 'settings controls must be usable');

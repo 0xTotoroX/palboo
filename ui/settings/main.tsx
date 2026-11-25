@@ -43,6 +43,7 @@ import { CodexHostSettings } from './codex-host-settings';
 import { SettingsSearch } from './settings-search';
 import { SettingsPreview } from './settings-preview';
 import { PreviewFrame } from './preview-frame';
+import { GitHistoryPreview } from './git-history-preview';
 import { PromptPreview } from './prompt-preview';
 import { useBrandEyeBlink, useSettingsMotion } from './settings-motion';
 import { SettingsTheme } from './settings-theme';
@@ -56,6 +57,7 @@ function editable(value: Settings): EditableSettings {
     answerOutlineEnabled,
     promptEnhancementEnabled,
     chatArchiveEnabled = true,
+    gitHistoryEnabled = true,
     quickPromptsEnabled,
     quickPromptClickMode,
     quickPromptLabelOnly,
@@ -83,6 +85,7 @@ function editable(value: Settings): EditableSettings {
     answerOutlineEnabled,
     promptEnhancementEnabled,
     chatArchiveEnabled,
+    gitHistoryEnabled,
     quickPromptsEnabled,
     quickPromptClickMode,
     quickPromptLabelOnly,
@@ -275,6 +278,14 @@ function App() {
                 <PromptPreview active={page === 'prompt-enhancement'} />
               </PreviewFrame>
             </section>
+            {page === 'git-history' && (
+              <section className="settings-local-preview" data-settings-page="git-history">
+                <PreviewFrame title={pageTitles['git-history']}>
+                  <GitHistoryPreview />
+                </PreviewFrame>
+                <p className="settings-help">{tr('工作台菜单 → 提交历史')}</p>
+              </section>
+            )}
             <div className="settings-form-column">
               <BackupSettings
                 active={page === 'backup'}
@@ -352,6 +363,15 @@ function App() {
                     checked={editor.form?.chatArchiveEnabled ?? true}
                     disabled={!live || !editor.form}
                     onChange={(value) => editor.change('chatArchiveEnabled', value)}
+                  />
+                </div>
+                <div>
+                  <FeatureSwitch
+                    name={pageTitles['git-history']}
+                    featurePage="git-history"
+                    checked={editor.form?.gitHistoryEnabled ?? true}
+                    disabled={!live || !editor.form}
+                    onChange={(value) => editor.change('gitHistoryEnabled', value)}
                   />
                 </div>
                 <div ref={setHostEnablement} />

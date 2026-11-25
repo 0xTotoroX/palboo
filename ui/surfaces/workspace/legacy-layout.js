@@ -1,3 +1,4 @@
+import { titles } from '../../shared/features';
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: 当前容器内容尺寸、面板尺寸声明与按呈现方式保存的布局偏好。
@@ -9,7 +10,7 @@ export const workbenchPanels = [
   {
     id: 'outline',
     get title() {
-      return tr('大纲');
+      return titles.outline;
     },
     minWidth: 220,
     minHeight: 180,
@@ -17,7 +18,7 @@ export const workbenchPanels = [
   {
     id: 'next',
     get title() {
-      return tr('下一步');
+      return titles.next;
     },
     minWidth: 260,
     minHeight: 180,

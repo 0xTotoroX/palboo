@@ -127,7 +127,7 @@ enum Commands {
         #[arg(long)]
         lease: String,
     },
-    #[command(about = "打开独立任务看板")]
+    #[command(about = "打开独立任务清单")]
     Board,
     #[command(about = "将胶囊弹出到桌面，复用后台与当前连接")]
     Popout,

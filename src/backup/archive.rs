@@ -19,7 +19,7 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("surfaces", "贴边与材质"),
     ("models", "模型分组与预设"),
     ("reading", "阅读与网页"),
-    ("tasks", "任务看板设置"),
+    ("tasks", "任务清单设置"),
     ("terminology", "术语设置"),
     ("data", "任务与术语数据"),
     ("machine", "本机目录与设备设置"),

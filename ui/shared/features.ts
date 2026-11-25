@@ -5,27 +5,39 @@ import { tr } from './i18n.js';
 import type { BoardView } from '../features/board/app';
 export const titles = {
   get outline() {
-    return tr('大纲');
+    return tr('回答大纲');
   },
   get board() {
-    return tr('看板');
+    return tr('任务清单');
   },
   get next() {
-    return tr('下一步');
+    return tr('下一步建议');
   },
   get prompts() {
-    return tr('常用语');
+    return tr('常用提示词');
   },
   get model() {
     return tr('模型切换');
   },
   get terms() {
-    return tr('术语');
+    return tr('术语释义');
   },
   bots: 'Grok Bot',
   get sites() {
     return tr('阅读与网页');
   },
+};
+export const toolTitles = {
+  get promptEnhancement() {
+    return tr('提示词优化');
+  },
+  get chatArchive() {
+    return tr('聊天归档');
+  },
+  get gitHistory() {
+    return tr('提交历史');
+  },
+  codexHost: 'CodexHost',
 };
 export type FeatureId = keyof typeof titles;
 export const featureIcons: Record<FeatureId, string> = {

@@ -2,6 +2,7 @@
  * [OUTPUT]: Accessible window menu with pin, named layouts and draft-preserving save.
  * [POS]: Shared sidebar/overlay/desktop chrome; only desktop receives pin/lease capabilities.
  * [PROTOCOL]: Keep workspace/AGENTS.md in sync. */
+import { toolTitles } from '../../shared/features';
 import { tr } from '../../shared/i18n.js';
 import { iconSvg } from '../../shared/icons/index.js';
 import { errorMessage } from '../../shared/text.js';
@@ -24,6 +25,7 @@ export function installWindowMenu(
     layout,
     pin = null,
     gitHistory = null,
+    canOpenGitHistory = () => true,
     settings,
     refresh,
     isBusy,
@@ -31,7 +33,7 @@ export function installWindowMenu(
     undo,
   },
 ) {
-  container.innerHTML = `<div class="csw-window-menu"><button type="button" class="csw-icon" data-window-menu aria-haspopup="menu" aria-expanded="false">${iconSvg('more')}</button><div class="csw-window-menu-panel" role="menu" hidden><button type="button" role="menuitemcheckbox" data-menu-pin aria-checked="true">${iconSvg('pin')}<span data-copy="窗口置顶"></span><span class="csw-menu-check">${iconSvg('check')}</span></button><div class="csw-menu-divider"></div>${gitHistory ? '<button type="button" role="menuitem" data-menu-git><span data-copy="Git 追踪"></span></button><div class="csw-menu-divider" role="separator"></div>' : ''}<div data-presets></div><div class="csw-menu-divider" role="separator"></div><button type="button" role="menuitem" data-undo-layout>${iconSvg('return')}<span data-copy="撤销布局"></span></button><button type="button" role="menuitem" data-save-preset>${iconSvg('plus')}<span data-copy="保存布局…"></span></button><button type="button" role="menuitem" data-manage-presets>${iconSvg('settings')}<span data-copy="管理预设…"></span></button></div><form class="csw-window-menu-panel csw-preset-save" hidden><label><span data-copy="预设名称"></span><input name="name" maxlength="40" autocomplete="off" required></label><div class="csw-preset-save-actions"><button type="button" data-cancel-save data-copy="取消"></button><button type="submit" data-copy="保存"></button></div></form><p class="csw-window-menu-error" role="alert" hidden></p></div>`;
+  container.innerHTML = `<div class="csw-window-menu"><button type="button" class="csw-icon" data-window-menu aria-haspopup="menu" aria-expanded="false">${iconSvg('more')}</button><div class="csw-window-menu-panel" role="menu" hidden><button type="button" role="menuitemcheckbox" data-menu-pin aria-checked="true">${iconSvg('pin')}<span data-copy="窗口置顶"></span><span class="csw-menu-check">${iconSvg('check')}</span></button><div class="csw-menu-divider"></div>${gitHistory ? '<button type="button" role="menuitem" data-menu-git></button><div class="csw-menu-divider" role="separator" data-git-menu-divider></div>' : ''}<div data-presets></div><div class="csw-menu-divider" role="separator"></div><button type="button" role="menuitem" data-undo-layout>${iconSvg('return')}<span data-copy="撤销布局"></span></button><button type="button" role="menuitem" data-save-preset>${iconSvg('plus')}<span data-copy="保存布局…"></span></button><button type="button" role="menuitem" data-manage-presets>${iconSvg('settings')}<span data-copy="管理预设…"></span></button></div><form class="csw-window-menu-panel csw-preset-save" hidden><label><span data-copy="预设名称"></span><input name="name" maxlength="40" autocomplete="off" required></label><div class="csw-preset-save-actions"><button type="button" data-cancel-save data-copy="取消"></button><button type="submit" data-copy="保存"></button></div></form><p class="csw-window-menu-error" role="alert" hidden></p></div>`;
   const root = container.firstElementChild;
   const trigger = root.querySelector('[data-window-menu]');
   const menu = root.querySelector('[role=menu]');
@@ -39,6 +41,8 @@ export function installWindowMenu(
   const name = form.querySelector('input');
   const message = root.querySelector('[role=alert]');
   const presets = root.querySelector('[data-presets]');
+  const gitButton = root.querySelector('[data-menu-git]');
+  const gitDivider = root.querySelector('[data-git-menu-divider]');
   const undoButton = root.querySelector('[data-undo-layout]');
   root.querySelector('[data-menu-pin]').hidden = !pin;
   root.querySelector('[data-menu-pin] + .csw-menu-divider').hidden = !pin;
@@ -97,6 +101,10 @@ export function installWindowMenu(
     root.querySelectorAll('[data-copy]').forEach((node) => {
       node.textContent = tr(node.dataset.copy);
     });
+    if (gitButton) {
+      gitButton.textContent = toolTitles.gitHistory;
+      gitDivider.hidden = gitButton.hidden = !canOpenGitHistory();
+    }
     root.querySelector('[data-menu-pin]').setAttribute('aria-checked', String(pinned));
     const entries = layoutPresetsForPlacement(
       state?.layoutPresets || [],
@@ -189,7 +197,8 @@ export function installWindowMenu(
     (event) => {
       const button = event.target.closest('button');
       if (!button || button.disabled || busy()) return;
-      if (button.hasAttribute('data-menu-git')) {
+      if (button === gitButton) {
+        if (!canOpenGitHistory()) return;
         close();
         gitHistory(trigger);
       } else if (button === undoButton && canUndo()) void run(undo);

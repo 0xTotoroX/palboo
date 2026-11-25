@@ -2,6 +2,7 @@
  * [OUTPUT]: Settings-ordered feature pages and bounded portfolio examples for the real preview components.
  * [POS]: Website-only examples; contains no host identity, provider promise or credential.
  * [PROTOCOL]: Keep website/AGENTS.md in sync. */
+import { titles, toolTitles } from '../shared/features';
 import { tr } from '../shared/i18n.js';
 import { previewQuestion, previewSections } from '../shared/preview-conversation';
 import type { ModelState } from '../features/model/catalog';
@@ -21,67 +22,97 @@ import type { ArchiveSession } from '../settings/chat-archive-sessions';
 export const featurePages = [
   {
     id: 'outline',
-    title: '大纲',
+    get title() {
+      return titles.outline;
+    },
     icon: 'feature-outline',
     description: '长回答里的重点，一眼找到。',
   },
   {
     id: 'next',
-    title: '下一步',
+    get title() {
+      return titles.next;
+    },
     icon: 'feature-next',
     description: '从当前对话出发，找到接下来可以做的事。',
   },
   {
     id: 'prompts',
-    title: '常用语',
+    get title() {
+      return titles.prompts;
+    },
     icon: 'feature-prompts',
     description: '常用的指令，点一下就能填入。',
   },
   {
     id: 'terms',
-    title: '术语释义',
+    get title() {
+      return titles.terms;
+    },
     icon: 'feature-terms',
     description: '遇到陌生的词，就地看懂。',
   },
   {
     id: 'board',
-    title: '任务看板',
+    get title() {
+      return titles.board;
+    },
     icon: 'feature-board',
     description: '把聊到的事情，变成看得见的进展。',
   },
   {
     id: 'model',
-    title: '模型切换',
+    get title() {
+      return titles.model;
+    },
     icon: 'feature-model',
     description: '模型、推理强度和常用预设，放在手边。',
   },
   {
     id: 'bots',
-    title: 'Grok Bot',
+    get title() {
+      return titles.bots;
+    },
     icon: 'feature-bots',
     description: '查看 Bot 的完整回复，也可以从近期回复接着追问。',
   },
   {
     id: 'sites',
-    title: '阅读与网页',
+    get title() {
+      return titles.sites;
+    },
     icon: 'feature-sites',
     description: '笔记、表格与常用网页，都在 ChatGPT 页签里。',
   },
   {
     id: 'prompt',
-    title: '提示词优化',
+    get title() {
+      return toolTitles.promptEnhancement;
+    },
     icon: 'sparkles',
     description: '发送之前，把想法表达得更清楚。',
   },
   {
     id: 'chat-archive',
-    title: '本地聊天归档',
+    get title() {
+      return toolTitles.chatArchive;
+    },
     icon: 'folder',
     description: '按 CLI、项目和时间筛选本地聊天，确认前查看每条会话。',
   },
   {
+    id: 'git-history',
+    get title() {
+      return toolTitles.gitHistory;
+    },
+    icon: 'history',
+    description: '查看本地项目的 Git 提交、文件变更和工作树差异。',
+  },
+  {
     id: 'compatibility',
-    title: '兼容集成',
+    get title() {
+      return toolTitles.codexHost;
+    },
     icon: 'connection',
     description: '在当前聊天里，选择你要协作的 Agent。',
   },

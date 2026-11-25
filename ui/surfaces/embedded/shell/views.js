@@ -1,3 +1,4 @@
+import { titles } from '../../../shared/features';
 import { hostPageAllowed } from '../../../codex/page-context.js';
 import { tr } from '../../../shared/i18n.js';
 import {
@@ -110,7 +111,7 @@ import { renderWorkbench } from '../../workspace/legacy.js';
 function viewTabHtml(view) {
   const isNext = view === 'next';
   const active = shellState.activeTab === view;
-  return `<button class="csw-icon" type="button" data-view="${view}" data-reorderable="true" data-active="${active}" role="tab" aria-selected="${active}" aria-label="${isNext ? tr('下一步') : tr('回答大纲')}">${iconSvg(isNext ? 'next' : 'outline')}</button>`;
+  return `<button class="csw-icon" type="button" data-view="${view}" data-reorderable="true" data-active="${active}" role="tab" aria-selected="${active}" aria-label="${isNext ? titles.next : titles.outline}">${iconSvg(isNext ? 'next' : 'outline')}</button>`;
 }
 
 function sourceTrackHtml(
@@ -340,8 +341,8 @@ function renderFloat(options = {}) {
     stepwiseEnabled() && outlineEnabled()
       ? tr('悬浮球')
       : stepwiseEnabled()
-        ? tr('下一步')
-        : tr('回答大纲');
+        ? titles.next
+        : titles.outline;
   const hidden = expression === 'hidden' && !IS_POPOUT;
   if (hidden) {
     settleMorph(0);

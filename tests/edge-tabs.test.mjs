@@ -81,12 +81,12 @@ test('edge tabs drag and keyboard reorder, persist selection, retain drafts and 
   const nav = page.locator('#edge-panel > header > nav');
   await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
   await page.getByRole('textbox', { name: '添加待办', exact: true }).fill('未保存草稿');
-  const board = nav.getByRole('button', { name: '看板', exact: true }),
+  const board = nav.getByRole('button', { name: '任务清单', exact: true }),
     model = nav.getByRole('button', { name: '模型切换', exact: true });
   // A real drag to the leading half of the first tab.
   await model.dragTo(board, { targetPosition: { x: 2, y: 12 } });
   await page.waitForFunction(() => prefs.edgeTabs.order[0] === 'model');
-  assert.deepEqual(await labels(page), ['模型切换', '看板']);
+  assert.deepEqual(await labels(page), ['模型切换', '任务清单']);
   assert.equal(await board.getAttribute('aria-pressed'), 'true');
   await page.waitForTimeout(260);
   await model.click();
@@ -101,7 +101,7 @@ test('edge tabs drag and keyboard reorder, persist selection, retain drafts and 
   await page.waitForFunction(() => prefs.edgeTabs.selected === 'model');
   await page.reload();
   await page.locator('[data-feature="model"]').waitFor();
-  assert.deepEqual(await labels(page), ['模型切换', '看板']);
+  assert.deepEqual(await labels(page), ['模型切换', '任务清单']);
   assert.equal(await model.getAttribute('aria-pressed'), 'true');
   await model.focus();
   await page.keyboard.press('Alt+ArrowRight');
@@ -176,7 +176,7 @@ test('edge outline uses an opaque detail surface within native bounds with reach
 test('edge tab saves serialize rapid selection and preserve absent feature preferences', async (t) => {
   const page = await fixture(t);
   const nav = page.locator('#edge-panel > header > nav');
-  const board = nav.getByRole('button', { name: '看板', exact: true });
+  const board = nav.getByRole('button', { name: '任务清单', exact: true });
   const model = nav.getByRole('button', { name: '模型切换', exact: true });
   await page.evaluate(() => {
     pause = true;
@@ -213,7 +213,7 @@ test('edge tab saves serialize rapid selection and preserve absent feature prefe
     () =>
       document.querySelector('[data-edge-tab="board"]')?.getAttribute('aria-pressed') === 'true',
   );
-  assert.deepEqual(await labels(page), ['模型切换', '看板']);
+  assert.deepEqual(await labels(page), ['模型切换', '任务清单']);
 });
 
 test('outline stays within screen bounds as tasks grow and scrolls on a constrained display', async (t) => {
@@ -330,7 +330,7 @@ test('six icon tabs remain reachable beside model headings and catalog controls 
     (await inspect()).every((icon) => icon.reachable),
     'catalog retains every feature switch',
   );
-  for (const label of ['Grok Bot', '术语', '下一步', '大纲', '看板', '模型切换']) {
+  for (const label of ['Grok Bot', '术语释义', '下一步建议', '回答大纲', '任务清单', '模型切换']) {
     await nav.getByRole('button', { name: label, exact: true }).click();
     assert.equal(
       await nav.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'),
@@ -357,7 +357,7 @@ test('edge and notch views switch language without changing tasks, draft or tab 
     language = 'en';
   });
   await page.getByRole('textbox', { name: 'Add a task', exact: true }).waitFor();
-  assert.deepEqual(await labels(page), ['Board', 'Model switching']);
+  assert.deepEqual(await labels(page), ['Task list', 'Model switching']);
   assert.equal(
     await page.getByRole('textbox', { name: 'Add a task', exact: true }).inputValue(),
     'Do not translate my draft',

@@ -1,3 +1,4 @@
+import { titles } from '../../shared/features';
 import { tr, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Suggestion projection, display preferences and guarded action callback.
  * [OUTPUT]: List/preview with native guarded copy-drag, leading turn arrows and hover/focus; quick prompts share suggestion single/double-click rules and guarded inline management.
@@ -90,7 +91,7 @@ export function createNextView({
     const previewItem = read().prompts[previewIndex];
     reading.selected = previewIndex;
     return `<div class="csw-next-layout">
-      <div class="csw-list" data-label-only="${read().display?.labelOnly ?? true}" aria-label="${tr('下一步')}">${read()
+      <div class="csw-list" data-label-only="${read().display?.labelOnly ?? true}" aria-label="${titles.next}">${read()
         .prompts.map(
           (item, index) => `
         <button class="csw-row" type="button" data-index="${index}" data-preview-active="${index === previewIndex}" aria-current="${index === previewIndex ? 'true' : 'false'}">

@@ -180,7 +180,7 @@ export function chatBindingCases({
           '1',
           'reading selection persists without dimming',
         );
-        assert.equal(await page.locator('.csw-list').getAttribute('aria-label'), '下一步');
+        assert.equal(await page.locator('.csw-list').getAttribute('aria-label'), '下一步建议');
         await emulateMedia(page, { reducedMotion: 'no-preference' });
         await rows.nth(2).hover();
         await waitForOpacities([0.9, 0.9, 1]);

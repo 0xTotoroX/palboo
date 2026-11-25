@@ -28,6 +28,7 @@ pub struct Options {
     // Legacy setting retained for stored profiles and config clients.
     pub token_meter_enabled: bool,
     pub chat_archive_enabled: bool,
+    pub git_history_enabled: bool,
     pub grokbot_enabled: bool,
     pub grokbot_auto_sync: bool,
     pub generation_mode: String,
@@ -97,6 +98,26 @@ mod tests {
         assert_eq!(saved["enabled"], before["enabled"]);
         assert!(!paths.load().unwrap().stepwise.prompt_enhancement_enabled);
         assert!(app.save_settings(serde_json::from_value(json!({"promptEnhancementEnabled":true,"expectedRevision":before["configurationRevision"]})).unwrap()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn git_history_toggle_defaults_on_and_persists_without_invalidating_generation() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = Paths::new(Some(temp.path().into())).unwrap();
+        let legacy: Config = serde_json::from_str(r#"{"stepwise":{"enabled":true}}"#).unwrap();
+        assert!(legacy.stepwise.git_history_enabled);
+        let app = App::new(paths.clone(), legacy, None, false);
+        let before = app.settings().await;
+        let patch = serde_json::from_value(json!({
+            "gitHistoryEnabled": false,
+            "expectedRevision": before["configurationRevision"]
+        }))
+        .unwrap();
+        let saved = app.save_settings(patch).await.unwrap();
+        assert_eq!(saved["gitHistoryEnabled"], false);
+        assert_eq!(saved["generationRevision"], before["generationRevision"]);
+        assert!(!app.model.read().await.options.git_history_enabled);
+        assert!(!paths.load().unwrap().stepwise.git_history_enabled);
     }
 
     #[tokio::test]
@@ -471,6 +492,7 @@ impl Default for Options {
             prompt_enhancement_enabled: true,
             token_meter_enabled: true,
             chat_archive_enabled: true,
+            git_history_enabled: true,
             grokbot_enabled: false,
             grokbot_auto_sync: true,
             generation_mode: "manual".into(),
@@ -509,6 +531,7 @@ pub struct Update {
     pub prompt_enhancement_enabled: Option<bool>,
     pub token_meter_enabled: Option<bool>,
     pub chat_archive_enabled: Option<bool>,
+    pub git_history_enabled: Option<bool>,
     pub grokbot_enabled: Option<bool>,
     pub grokbot_auto_sync: Option<bool>,
     pub generation_mode: Option<String>,
@@ -660,6 +683,9 @@ impl App {
         }
         if let Some(value) = patch.grokbot_auto_sync {
             options.grokbot_auto_sync = value;
+        }
+        if let Some(value) = patch.git_history_enabled {
+            options.git_history_enabled = value;
         }
         if let Some(value) = patch.chat_archive_enabled {
             options.chat_archive_enabled = value;

@@ -10,6 +10,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
+import { GitHistoryPreview } from '../settings/git-history-preview';
 import { ModelPreview } from '../settings/model-preview';
 import { PromptPreview } from '../settings/prompt-preview';
 import { CodexHostPreview } from '../settings/codex-host-preview';
@@ -100,6 +101,7 @@ function FeaturePage({
     const { id } = page;
     if (
       id === 'chat-archive' ||
+      id === 'git-history' ||
       !active ||
       !inView ||
       played.current ||
@@ -170,12 +172,16 @@ function FeaturePage({
       onDragStartCapture={takeOver}
     >
       <header className="feature-heading">
-        <h2>{tr(page.title)}</h2>
+        <h2>{page.title}</h2>
         <p>{tr(page.description)}</p>
       </header>
       <div className="feature-preview" data-preview-kind={page.id}>
         {page.id === 'prompts' && (
-          <div className="feature-preview-options" role="group" aria-label={tr('常用语显示方式')}>
+          <div
+            className="feature-preview-options"
+            role="group"
+            aria-label={tr('常用提示词显示方式')}
+          >
             {[false, true].map((value) => (
               <button
                 key={String(value)}
@@ -223,6 +229,8 @@ function FeaturePage({
           <CodexHostPreview live={false} example={agentExample} />
         ) : page.id === 'chat-archive' ? (
           <ArchiveExample />
+        ) : page.id === 'git-history' ? (
+          <GitHistoryPreview />
         ) : page.id === 'sites' ? (
           <LocalLibraryPreview />
         ) : (
@@ -299,7 +307,7 @@ export function FeatureShowcase() {
                   onClick={() => select(index)}
                 >
                   <Icon name={page.icon} />
-                  <span>{tr(page.title)}</span>
+                  <span>{page.title}</span>
                 </button>
               ))}
             </div>

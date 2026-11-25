@@ -6,7 +6,7 @@ import { tr } from '../shared/i18n.js';
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../shared/icons/react';
-import { titles } from '../shared/features';
+import { titles, toolTitles } from '../shared/features';
 import {
   CONTENT_SWITCH_MS,
   bindMotionInterrupt,
@@ -31,32 +31,35 @@ export const pageTitles = {
     return tr('功能开关');
   },
   get outline() {
-    return tr('大纲');
+    return titles.outline;
   },
   get 'prompt-enhancement'() {
-    return tr('提示词优化');
+    return toolTitles.promptEnhancement;
   },
   get 'chat-archive'() {
-    return tr('本地聊天归档');
+    return toolTitles.chatArchive;
+  },
+  get 'git-history'() {
+    return toolTitles.gitHistory;
   },
   get prompts() {
-    return tr('常用语');
+    return titles.prompts;
   },
   get next() {
-    return tr('下一步');
+    return titles.next;
   },
   get terminology() {
-    return tr('术语释义');
+    return titles.terms;
   },
   get board() {
-    return tr('任务看板');
+    return titles.board;
   },
   bots: 'Grok Bot',
   get sites() {
     return titles.sites;
   },
   get 'model-control'() {
-    return tr('模型切换');
+    return titles.model;
   },
   get model() {
     return tr('模型服务');
@@ -71,7 +74,7 @@ export const pageTitles = {
     return tr('Codex 连接');
   },
   get 'codex-host'() {
-    return tr('兼容集成');
+    return toolTitles.codexHost;
   },
   get dev() {
     return tr('开发来源');
@@ -101,6 +104,7 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
       'sites',
       'prompt-enhancement',
       'chat-archive',
+      'git-history',
       'codex-host',
     ],
   },
@@ -147,6 +151,7 @@ const aliases: Record<string, SettingsPage> = {
   'settings-app-development': 'general',
   'settings-performance': 'connection',
   'chat-archive': 'chat-archive',
+  'settings-git-history': 'git-history',
   'settings-codex-host': 'codex-host',
   'settings-dev': 'dev',
 };

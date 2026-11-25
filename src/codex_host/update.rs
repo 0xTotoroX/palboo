@@ -42,7 +42,7 @@ pub async fn check() -> Result<Value> {
 pub async fn notify(version: &str) -> Result<()> {
     let title = crate::i18n::text("CodexHost 有新版本", "CodexHost update available");
     let message = crate::i18n::text(
-        "在 Palboo 的「兼容集成」中检查并安装更新。",
+        "在 Palboo 的「CodexHost」中检查并安装更新。",
         "Check for updates in Compatibility integrations in Palboo.",
     );
     let script = r#"on run argv

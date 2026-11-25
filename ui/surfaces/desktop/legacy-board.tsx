@@ -1,6 +1,7 @@
 /* [INPUT]: Local authenticated HTTP/font transport and reusable Board view.
  * [OUTPUT]: Standalone task window entry. [POS]: Board desktop/browser bootstrap.
  * [PROTOCOL]: Keep desktop/AGENTS.md in sync. */
+import { titles } from '../../shared/features';
 import { createRoot } from 'react-dom/client';
 import { useEffect } from 'react';
 import { request, useCompanion } from '../../settings/api';
@@ -34,7 +35,7 @@ function DesktopBoard() {
   }, [view?.panelPreferences.language, view?.systemLanguage]);
   useEffect(() => {
     document.documentElement.lang = locale;
-    document.title = tr('Palboo · 任务看板');
+    document.title = `Palboo · ${titles.board}`;
   }, [locale]);
   return <Board request={request} />;
 }

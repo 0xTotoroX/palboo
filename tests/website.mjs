@@ -160,6 +160,7 @@ const ids = [
   'sites',
   'prompt',
   'chat-archive',
+  'git-history',
   'compatibility',
 ];
 const lastFeatureIndex = ids.length - 1;
@@ -434,7 +435,7 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
     );
     await scrollScene(page, '#features', 1);
     await page.clock.runFor(500);
-    await page.getByRole('tab', { name: '兼容集成', exact: true }).press('Home');
+    await page.getByRole('tab', { name: 'CodexHost', exact: true }).press('Home');
     await page.clock.runFor(500);
     await mascot.and(page.locator('[data-target="feature-tab-outline"]')).waitFor();
     assert.equal(await mascot.getAttribute('data-target'), 'feature-tab-outline');
@@ -662,17 +663,18 @@ test('the monitor opening stays complete in a shorter desktop viewport and manua
   }
 });
 const names = [
-  '大纲',
-  '下一步',
-  '常用语',
+  '回答大纲',
+  '下一步建议',
+  '常用提示词',
   '术语释义',
-  '任务看板',
+  '任务清单',
   '模型切换',
   'Grok Bot',
   '阅读与网页',
   '提示词优化',
-  '本地聊天归档',
-  '兼容集成',
+  '聊天归档',
+  '提交历史',
+  'CodexHost',
 ];
 test('shared menu controls preserve the tour and the tablet clips the same live workspace', async () => {
   const page = await newPage({
@@ -909,10 +911,16 @@ test('native forward/reverse scrolling switches one page while the rail and fram
       assert.ok(Math.abs(current.y - initial.y) < 2 && Math.abs(current.x - initial.x) < 2);
       assert.equal(await page.locator('.feature-panel:not([aria-hidden="true"])').count(), 1);
     }
+    const wheelStep = await page
+      .locator('#features')
+      .evaluate(
+        (stage, pages) => Math.round((stage.offsetHeight - innerHeight) / pages),
+        lastFeatureIndex,
+      );
     await page.mouse.move(120, 400);
-    await page.mouse.wheel(0, 300);
+    await page.mouse.wheel(0, wheelStep);
     await page.locator('#feature-tab-next[aria-selected=true]').waitFor();
-    await page.mouse.wheel(0, -300);
+    await page.mouse.wheel(0, -wheelStep);
     await page.locator('#feature-tab-outline[aria-selected=true]').waitFor();
     await scrollScene(page, '#features', 1);
     await page.mouse.wheel(0, 900);

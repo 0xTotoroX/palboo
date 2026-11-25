@@ -71,7 +71,7 @@ export function ChatArchiveSettings({
   if (!enabled) {
     return (
       <Card id="chat-archive">
-        <p role="status">{tr('本地聊天归档已停用。')}</p>
+        <p role="status">{tr('聊天归档已停用。')}</p>
         <div className="settings-actions" data-settings-navigation>
           <Button asChild variant="outline">
             <a

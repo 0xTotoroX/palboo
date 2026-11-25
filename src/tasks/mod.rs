@@ -207,7 +207,7 @@ impl Service {
             return bridge::request(&self.paths, json!({"op":op})).await;
         }
         if op == "open" {
-            ensure!(inner.store.board_enabled, "请先开启任务看板");
+            ensure!(inner.store.board_enabled, "请先开启任务清单");
             if let Some(child) = inner.window.as_mut() {
                 if child.try_wait()?.is_none() {
                     inner.reveal += 1;

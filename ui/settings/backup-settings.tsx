@@ -36,7 +36,7 @@ const fileLabels: Record<string, string> = {
   'surfaces.json': '贴边与材质',
   'model-control.json': '模型分组与预设',
   'web-library.json': '阅读与网页',
-  'tasks.json': '任务看板',
+  'tasks.json': '任务清单',
   'terminology-settings.json': '术语设置',
   'terminology-store.json': '术语与导入记录',
   'terminology-library.json': '基础术语',

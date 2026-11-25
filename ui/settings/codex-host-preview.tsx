@@ -168,7 +168,7 @@ export function CodexHostPreview({
   return (
     <div className="settings-local-preview compatibility-preview">
       <PreviewFrame
-        title={tr('兼容集成预览')}
+        title={tr('CodexHost 预览')}
         after={
           local && !example ? (
             <div className="settings-actions">

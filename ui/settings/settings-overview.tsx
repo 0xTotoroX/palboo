@@ -253,7 +253,7 @@ export function SettingsOverview({
       <section className="overview-surface" aria-label={tr('下一步配置')}>
         <div className="overview-hero">
           <div className="overview-identity">
-            <h2>{tr('下一步')}</h2>
+            <h2>{titles.next}</h2>
             <strong>
               <a href="#settings-model">{settings.model || tr('未配置模型')}</a>
             </strong>
@@ -297,7 +297,7 @@ export function SettingsOverview({
       <section className="overview-surface overview-board" aria-label={tr('看板配置')}>
         <header className="overview-section-head">
           <h2>
-            <a href="#settings-board">{tr('看板')}</a>
+            <a href="#settings-board">{titles.board}</a>
           </h2>
           <span className="overview-muted">{enabled.board ? tr('已启用') : tr('已停用')}</span>
         </header>

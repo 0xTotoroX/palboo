@@ -2,6 +2,7 @@
  * [OUTPUT]: 连接状态、暂停、聊天归档导航、连接诊断与性能监测；采样限于当前可见页。
  * [POS]: Keeps temporary disconnect separate from persisted integration pause; no configuration or API changes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
+import { toolTitles } from '../shared/features';
 import { useState, useEffect } from 'react';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
@@ -169,7 +170,7 @@ export function ConnectionSettings({
             </ConfirmationButton>
           )}
           <Button asChild variant="outline" data-settings-navigation>
-            <a href="#settings-chat-archive">{tr('本地聊天归档')}</a>
+            <a href="#settings-chat-archive">{toolTitles.chatArchive}</a>
           </Button>
         </div>
         {live && !paused && !connected && !connecting && !needsLaunch && connection?.message && (

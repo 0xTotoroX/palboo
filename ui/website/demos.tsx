@@ -2,6 +2,7 @@
  * [OUTPUT]: Website feature registration, brand eyes and an accessible local composer.
  * [POS]: Shared framing for the opening and combined scenes, no service requests.
  * [PROTOCOL]: Keep website/AGENTS.md in sync. */
+import { titles } from '../shared/features';
 import { PreviewComposer } from '../settings/preview-composer';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
@@ -10,42 +11,42 @@ export const features = [
   {
     id: 'next',
     get label() {
-      return tr('下一步');
+      return titles.next;
     },
     icon: 'feature-next',
   },
   {
     id: 'prompts',
     get label() {
-      return tr('常用语');
+      return titles.prompts;
     },
     icon: 'feature-prompts',
   },
   {
     id: 'outline',
     get label() {
-      return tr('大纲');
+      return titles.outline;
     },
     icon: 'feature-outline',
   },
   {
     id: 'board',
     get label() {
-      return tr('任务看板');
+      return titles.board;
     },
     icon: 'feature-board',
   },
   {
     id: 'model',
     get label() {
-      return tr('模型切换');
+      return titles.model;
     },
     icon: 'feature-model',
   },
   {
     id: 'terms',
     get label() {
-      return tr('术语释义');
+      return titles.terms;
     },
     icon: 'feature-terms',
   },

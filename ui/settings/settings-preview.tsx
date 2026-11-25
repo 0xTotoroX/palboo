@@ -152,6 +152,7 @@ export function SettingsPreview(props: PreviewProps) {
       'general',
       'connection',
       'chat-archive',
+      'git-history',
       'backup',
       'model',
       'codex-host',
