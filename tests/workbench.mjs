@@ -611,7 +611,11 @@ const cases = [
       const request = await page.evaluate(() =>
         window.workbenchFixture.requests.filter((r) => r.path === '/settings/open').at(-1),
       );
-      assert.deepEqual(request.payload, { inHostBrowser: true, section: 'layout-presets' });
+      assert.deepEqual(request.payload, {
+        inHostBrowser: true,
+        singleton: true,
+        section: 'layout-presets',
+      });
       await page.evaluate(() => window.__companionFloatingPanel.destroy());
       assert.equal(await page.locator('[data-window-menu]').count(), 0);
     },

@@ -3,6 +3,15 @@
  * [POS]: Shared interface dictionary consumed by shared/i18n.js.
  * [PROTOCOL]: Keep ui/shared/AGENTS.md in sync. */
 export default {
+  '设置页交接未完成，请重试。': 'Settings could not finish opening. Try again.',
+  '新设置页尚未确认就绪，已保留原页，请重试':
+    'The new settings page is not ready. The previous page is still open. Try again.',
+  '旧设置页未关闭，请重试': 'The previous settings page could not be closed. Try again.',
+  '旧设置页尚未关闭，请重试': 'The previous settings page is still open. Try again.',
+  '当前设置页已变化，已停止回收': 'The current settings page changed. Previous pages were kept.',
+  当前设置页已关闭: 'The current settings page has closed.',
+  缺少设置页标识: 'The settings tab could not be identified.',
+  设置页标识无效: 'Invalid settings tab identifier.',
   聊天归档: 'Chat archive',
   下一步建议: 'Follow-up suggestions',
   任务清单: 'Task list',

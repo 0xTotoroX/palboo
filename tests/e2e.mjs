@@ -56,6 +56,54 @@ async function waitFor(check, message, timeout = 12000) {
   throw new Error(message);
 }
 const selectSettingsCategory = openSettingsPage;
+async function checkSettingsHandoff(desktop, context, base, token) {
+  const open = (data) =>
+    desktop.evaluate(
+      (payload) => window.__companionDesktopRequest('/settings/open', payload),
+      data,
+    );
+  const begin = () => open({ singleton: true, inHostBrowser: true });
+  const visibleSettings = async (key) => {
+    const tab = await context.newPage();
+    const address = new URL(base);
+    address.searchParams.set('settings-tab', key);
+    address.hash = new URLSearchParams({ token }).toString();
+    await tab.goto(address.href);
+    await tab.waitForSelector('html[data-palboo-settings-ready="true"] .settings-nav');
+    return tab;
+  };
+  const { opening: first } = await begin();
+  const old = await visibleSettings(first);
+  await old.locator('.settings-brand').click();
+  await old.evaluate(() =>
+    window.addEventListener('beforeunload', (event) => event.preventDefault()),
+  );
+  const other = await context.newPage();
+  await other.route(`${base}/`, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<title>Palboo Settings</title><input value="ordinary tab">',
+    }),
+  );
+  await other.goto(`${base}/`);
+  const failed = await begin();
+  assert.ok((await open({ completed: failed.opening, tabKey: failed.opening })).error);
+  assert.equal(old.isClosed(), false);
+  const { opening: latest } = await begin();
+  assert.deepEqual(await open({ completed: first, tabKey: first }), { cancelled: true });
+  assert.equal(old.isClosed(), false);
+  const next = await visibleSettings(latest);
+  const closed = old.waitForEvent('close');
+  assert.equal((await open({ completed: latest, tabKey: latest })).status, 'ok');
+  await closed;
+  const repeat = await begin();
+  assert.equal((await open({ completed: repeat.opening, tabKey: latest })).status, 'ok');
+  assert.equal(next.isClosed(), false);
+  assert.equal(await other.locator('input').inputValue(), 'ordinary tab');
+  await other.close();
+  return next;
+}
+
 async function checkSettingsNavigation(page, context, base, runtime) {
   const writes = [];
   const recordWrite = (req) => {
@@ -433,9 +481,9 @@ try {
 
   await waitFor(async () => (await panelState())?.active, 'Desktop floating runtime did not start');
   if (settingsOnly) {
-    page = await context.newPage();
+    page = await checkSettingsHandoff(desktop, context, base, runtime.token);
+    record('设置页跨聊天交接，关闭旧页、保留其他网页、忽略过期请求');
     page.on('pageerror', (error) => errors.push(`settings: ${error.message}`));
-    await page.goto(`${base}/#token=${runtime.token}`);
     await checkSettingsNavigation(page, context, base, runtime);
     const nav = page.getByRole('navigation', { name: '设置分类' });
     const featureFlags = async () => {

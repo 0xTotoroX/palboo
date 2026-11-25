@@ -194,6 +194,7 @@ test('preset management carries the deep link through the host browser without a
   );
   assert.deepEqual((await page.evaluate(() => requests))[0].payload, {
     inHostBrowser: true,
+    singleton: true,
     section: 'layout-presets',
   });
   assert.equal(await page.evaluate(() => externalCalls), 0);

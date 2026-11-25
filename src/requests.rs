@@ -208,6 +208,14 @@ pub(crate) async fn dispatch(
         }
         "/stepwise/test" => app.test_settings().await,
         "/settings/open" => {
+            if request.payload.get("completed").is_some() || request.payload["singleton"] == true {
+                let client = client.context("Codex 已断开")?;
+                let current = app.desktop_client().await.context("Codex 已断开")?;
+                if !Arc::ptr_eq(client, &current) {
+                    bail!("Codex 连接已变化");
+                }
+                return app.settings_tab_operation(client, &request.payload).await;
+            }
             let url = app.settings_destination(request.payload["section"].as_str())?;
             Ok(json!({"status":"ok", "target":"web", "url":url}))
         }

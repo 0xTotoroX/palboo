@@ -1,11 +1,13 @@
 // [INPUT]: Authenticated local settings service, optional settings destination and connected host.
 // [OUTPUT]: One settings entry inside the host browser, including preset deep links; no external fallback.
-// [POS]: Navigation only; preserves settings, drafts and host identity.
+// [POS]: Host navigation and explicit transfer of the single settings tab between chats.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
+mod tabs;
 use crate::{lifecycle::Runtime, state::App};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::time::Duration;
+pub(crate) use tabs::Opening;
 
 fn destination(base: &str, section: Option<&str>) -> Result<String> {
     ensure!(
@@ -42,7 +44,7 @@ impl App {
         let options = json!({"section":section});
         let result = client.evaluate_with_timeout(format!(
             "window.__companionFloatingPanel?.openSettings?.({options}) ?? {{ok:false,message:'设置入口尚未就绪，请稍后重试'}}"
-        ), Duration::from_secs(15)).await?;
+        ), Duration::from_secs(22)).await?;
         ensure!(
             result["ok"] == true,
             "{}",

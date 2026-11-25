@@ -86,4 +86,4 @@ page-context 共用 contentKind/hostPageKind/hostPageAllowed，区分官方单�
 
 字体 tracker 复用稳定的 body/session/composer 快照，按目标窗口偏好解析。宿主样式、媒体、已采来源的祖先或聊天切换使缓存失效；仅在缺少来源时由既有页面监听识别新挂载节点。改变的读数经两次一致采样再发布，稳定后桌面心跳不重读。字体自定义仅作用于自有节点。
 
-plugin-tab 的 openWebsiteBrowser 与 openSettingsBrowser 共用可见宿主地址栏流程；前者允许无内嵌凭据的 HTTP(S)，设置包装器仍只接受本机 HTTP。设置优先激活同一聊天内已核对服务地址与路径的现有标签，否则唯一识别新标签；没有创建按钮时，仅复用已选中的空白“新标签页”，同时核对 aria-controls、面板身份、唯一可见地址栏及空输入，不覆盖已有页面或输入草稿；返回 submitted 不代表网页加载完成。
+plugin-tab 的 openWebsiteBrowser 与 openSettingsBrowser 共用可见宿主地址栏流程；前者允许无内嵌凭据的 HTTP(S)，设置包装器仍只接受本机 HTTP。设置优先激活同一聊天内已核对服务地址、路径与页面标识的现有标签，否则唯一识别新标签。首次遇到没有标识的旧页时创建带标识的替代页；确认选择和加载后由后台收走旧设置页及其未保存编辑；没有创建按钮时，仅复用已选中的空白“新标签页”，同时核对 aria-controls、面板身份、唯一可见地址栏及空输入，不覆盖已有页面或输入草稿；返回 submitted 不代表网页加载完成。

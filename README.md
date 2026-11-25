@@ -77,7 +77,7 @@ The published v1.2.0 and earlier do not contain this updater. Install the first 
 
 ## Get started
 
-1. **Open the workbench:** click the eyes in Codex's left rail. Right-click for settings.
+1. **Open the workbench:** click the eyes in Codex's left rail. Right-click for settings. Opening settings again in the same chat reuses its tab. Opening settings from another chat closes the previous settings tab once the new one is ready and discards unsaved edits in the old tab.
 2. **Choose your tools:** turn features on or off in **Features → Feature switches**. Select a feature name for its preview and settings. Set placement in **Layout & position**, material in **Appearance & fonts**, and language in **System → General**.
 3. **Set up suggestions:** in **System → Model service**, use your Codex CLI login or a model API, then test the connection. Choose manual or automatic generation in **Features → Follow-up suggestions**.
 
@@ -154,6 +154,7 @@ Export includes personal additions, favorites, and mastered terms. Reset deletes
 - **System → Codex connection** can pause integration while retaining settings, tasks, and drafts. Optional monitoring runs only while **Connection diagnostics** is open and visible.
 - Local chat archiving is enabled by default. Turn it off in **Features → Feature switches**. After turning it back on, create and confirm a fresh preview to archive chats. Open **Features → Chat archive** to load local counts and choose a scope such as Antigravity. The preview lists every matching session with its title, chat ID, CLI, project, and date. It also identifies running sessions and linked scheduled tasks. Restore chats in **ChatGPT → Settings → Archived chats**, filtered to **Local**. Run `palboo config archive-local-chats --list` to see CLI IDs, `palboo config archive-local-chats --cli antigravity` to preview a single CLI, add `--sessions` to include the session list, and `palboo config archive-local-chats --confirm <preview-id>` to apply that preview.
 - Combine a CLI with a project, inactive days or a date range, and the number of recent chats to keep per project. Dates use the connected Mac's calendar and include both endpoints. A scheduled cleanup can preview with `palboo config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect` and confirm that preview. Protection keeps pinned and running chats and chats with linked scheduled tasks.
+- The archive command follows Palboo's saved run mode and the active worktree in development mode. Use `--data-dir` to select a specific running instance. The command needs permission to connect to the local Palboo backend.
 
 </details>
 

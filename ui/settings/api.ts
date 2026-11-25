@@ -145,6 +145,12 @@ export function useCompanion() {
   const [error, setError] = useState('');
   const [credential, setCredential] = useState(readToken);
   useEffect(() => {
+    document.documentElement.dataset.palbooSettingsReady = String(live);
+    return () => {
+      delete document.documentElement.dataset.palbooSettingsReady;
+    };
+  }, [live]);
+  useEffect(() => {
     const sync = () => setCredential(readToken());
     const shared = (event: StorageEvent) => {
       if (event.key === credentialKey) sync();
