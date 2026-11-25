@@ -2,6 +2,8 @@
 
 > L2 | 父级：[AGENTS.md](../../AGENTS.md)
 
+- `codex-host.css` 随 Palboo 宿主样式安装和移除。隐藏 CodexHost 输入框的对话用量按钮与挂到正文的详情浮层，不负责上游账户额度或后台计量。
+
 - [git-chat-target.js](git-chat-target.js)：从当前可见聊天的宿主作用域读取本机线程身份和主机，不读取消息内容。
 
 - `composer-actions.js`：提示词优化/还原使用右侧语音/发送挂载与尺寸；侧聊回答行操作仅共用页面级互斥锁。令牌化释放防止迟到结果解开新操作，订阅即时刷新禁用态；保持 CodexHost 模型/Agent/原生动作相邻，不写宿主样式。

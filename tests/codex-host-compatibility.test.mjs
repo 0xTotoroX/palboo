@@ -1,4 +1,4 @@
-/* [INPUT]: 上游探针契约、合成多输入框 DOM、外部 CLI 模型菜单、多轮对话与新聊天按钮和实际适配脚本。
+/* [INPUT]: 上游探针契约、合成多输入框 DOM、外部 CLI 模型菜单、多轮对话与新聊天按钮、用量控件和实际适配资源。
  * [OUTPUT]: 快切过滤未就绪候选并保留当前选择、Agent 隔离、缺失/未知/异常协议拒绝、外部 CLI 模型/思考快切、新会话 CLI 切换、来源项目/全局新聊天入口消歧、已锁定会话新建聊天上下文交接切换及官方目录隔离。
  * [POS]: 不调用真实 CodexHost、不写聊天或模型。
  * [PROTOCOL]: 变更时同步 tests/AGENTS.md。 */
@@ -8,6 +8,42 @@ import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { records, installModelControlFixture } from './model-control-fixture.mjs';
 const source = readFileSync(new URL('../ui/codex/codex-host.js', import.meta.url), 'utf8');
+test('usage UI stays hidden after a composer remount, including an already open popover', async (t) => {
+  const browser = await chromium.launch({
+    executablePath: process.env.PALBOO_CHROME_BIN || undefined,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`
+    <div data-codexhost-usage-control style="display:inline-flex"><button>CH</button></div>
+    <div id="codexhost-composer-fixture-1-usage-popover" role="dialog" popover>TPS</div>
+    <button data-codexhost-agent-control>Agent</button><button data-codexhost-credits-control>Credits</button>
+    <button data-composer-navigation-target="context">Context</button>
+    <div id="native-usage-popover" role="dialog" popover="manual">Native usage</div>`);
+  await page
+    .locator('[popover]')
+    .evaluateAll((nodes) => nodes.forEach((node) => node.showPopover()));
+  const style = await page.addStyleTag({
+    path: new URL('../ui/codex/codex-host.css', import.meta.url).pathname,
+  });
+  const usage = page.locator('[data-codexhost-usage-control]');
+  assert.equal(await usage.isVisible(), false);
+  assert.equal(
+    await page.locator('#codexhost-composer-fixture-1-usage-popover').isVisible(),
+    false,
+  );
+  for (const selector of [
+    '[data-codexhost-agent-control]',
+    '[data-codexhost-credits-control]',
+    '[data-composer-navigation-target]',
+    '#native-usage-popover',
+  ])
+    assert.equal(await page.locator(selector).isVisible(), true);
+  await usage.evaluate((node) => node.replaceWith(node.cloneNode(true)));
+  assert.equal(await usage.isVisible(), false);
+  await style.evaluate((node) => node.remove());
+  assert.equal(await usage.isVisible(), true);
+});
 test('CLI handoff chooses Codex entries without opening the ChatGPT new-chat action', async (t) => {
   const browser = await chromium.launch({
     executablePath: process.env.PALBOO_CHROME_BIN || undefined,
