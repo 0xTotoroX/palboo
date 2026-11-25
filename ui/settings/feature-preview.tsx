@@ -1,5 +1,5 @@
 /* [INPUT]: Current local snapshots, saved preferences, shared components and optional isolated example adapters.
- * [OUTPUT]: Interactive product content in its real header/body layout; all actions stay in memory.
+ * [OUTPUT]: Interactive product content with its real header/body layout; populated library previews show the saved entries.
  * [POS]: Settings preview adapter; incoming snapshots are copied, preview actions never call hosts or persist edits.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import {
@@ -418,11 +418,12 @@ export function FeaturePreviewContent({
         {(header) =>
           id === 'sites' ? (
             <SitesView
+              showFolderHint={!sites?.sites.length}
               state={
                 sites
                   ? {
                       enabled: sites.enabled,
-                      configured: !!sites.vault,
+                      configured: sites.folders ? sites.folders.length > 0 : !!sites.vault,
                       folders: sites.folders,
                       sites: sites.sites,
                     }

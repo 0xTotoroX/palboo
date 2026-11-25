@@ -375,7 +375,9 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   });
   await page.goto('https://archive.test/#token=fixture');
   await page.addScriptTag({ content: script.text });
-  const scope = page.getByRole('combobox', { name: 'Archive scope' });
+  const scope = page.getByRole('combobox', { name: 'Chat source' });
+  assert.equal(await scope.inputValue(), '');
+  assert.equal(await scope.locator('option:checked').innerText(), 'Select…');
   assert.equal(await scope.locator('option[value="all"]').innerText(), 'All local chats (10)');
   assert.deepEqual(requests, [{ op: 'list' }]);
   const archive = page.getByRole('button', { name: 'Preview archive' });
@@ -553,7 +555,7 @@ createRoot(document.querySelector('main')).render(
   await page.goto('https://archive.test/#token=fixture');
   await page.addStyleTag({ content: styles });
   await page.addScriptTag({ content: script.text });
-  await page.getByRole('combobox', { name: '归档范围' }).selectOption('cli:antigravity');
+  await page.getByRole('combobox', { name: '聊天来源' }).selectOption('cli:antigravity');
   await page.getByRole('button', { name: '预览归档' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('heading', { name: '归档 Antigravity CLI 的 38 个本地聊天？' }).waitFor();
@@ -745,7 +747,7 @@ window.change({});
   const status = page.getByText('Local chat archive is off.', { exact: true });
   const preview = page.getByRole('button', { name: 'Preview archive' });
   const dialog = page.getByRole('dialog');
-  const scope = page.getByRole('combobox', { name: 'Archive scope' });
+  const scope = page.getByRole('combobox', { name: 'Chat source' });
   const ops = () => calls.map(({ op }) => op);
 
   await status.waitFor();

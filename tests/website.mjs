@@ -874,7 +874,7 @@ test('one settings-based preview and the settings-ordered tabs replace the combi
     const archive = panel(page, 'chat-archive');
     const sessions = archive.getByRole('list', { name: '待归档会话' });
     assert.equal(await sessions.getByRole('listitem').count(), 3);
-    await archive.getByRole('combobox', { name: '归档范围' }).selectOption('antigravity');
+    await archive.getByRole('combobox', { name: '聊天来源' }).selectOption('antigravity');
     assert.equal(await sessions.getByRole('listitem').count(), 2);
     assert.match(await sessions.innerText(), /整理移动端交互细节/);
     assert.doesNotMatch(await sessions.innerText(), /example-session-1/);

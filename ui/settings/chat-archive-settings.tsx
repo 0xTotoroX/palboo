@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 功能启停、页面/连接可用状态、设置导航与认证归档接口。
- * [OUTPUT]: 停用提示与开关导航；启用后读取清单，手动预览并确认当前批次。
- * [POS]: 功能 → 本地聊天归档，不保存配置。
+ * [OUTPUT]: 停用提示与开关导航；启用后手选聊天来源，预览并确认当前批次。
+ * [POS]: 功能 → 聊天归档，不保存配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import {
@@ -334,7 +334,7 @@ function ArchiveSessionForm({
               event.preventDefault();
           }}
         >
-          <Field id="chat-archive-scope" label={tr('归档范围')}>
+          <Field id="chat-archive-scope" label={tr('聊天来源')}>
             <NativeSelect
               id="chat-archive-scope"
               value={cli === undefined ? '' : cli ? `cli:${cli}` : 'all'}
@@ -345,7 +345,7 @@ function ArchiveSessionForm({
               }}
             >
               <option value="" disabled>
-                {tr('选择归档范围')}
+                {tr('请选择')}
               </option>
               <option value="all">
                 {tr('全部本地聊天（{{count}}）', { count: inventory.total })}
