@@ -11,7 +11,7 @@
 
 ## Features
 
-Open **Git History** from the menu at the top right of the in-chat workbench. The current chat’s worktree and branch appear above a vertical history of forks and merges. Select a commit for details, or expand the worktree name to compare how many commits each checkout is ahead or behind. In the legacy workbench, select Git History from the feature picker.
+Enable **Git** in **Features → Feature switches**, then choose **Git** from the menu at the top right of the in-chat workbench. The list shows the current repository, branch, and commit graph. Select a commit to see changed files and line counts. Open the worktree picker from the repository and branch label to see ahead and behind counts or compare the commits unique to each worktree. In the legacy workbench, choose **Git** from the feature picker.
 
 Keep Palboo in a sidebar, float it over the page, move it to the desktop, or tuck it into an edge/notch panel. Drag to arrange your workspace and choose matte, frosted, or liquid materials. The launcher menu marks the current location. Desktop windows can stay on top while appearing in Mission Control and moving between desktops.
 
