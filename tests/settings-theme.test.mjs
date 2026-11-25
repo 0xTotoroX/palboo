@@ -204,8 +204,11 @@ import {useSettingsMotion} from './ui/settings/settings-motion';
 function MotionProbe({identity}) { const ref = useSettingsMotion(identity); return <div ref={ref} id="motion-probe">动效</div>; }
 window.readHost=readSettingsAppearance;
 window.mount=createRoot(document.getElementById('root'));
-window.render=(host,appearance)=>window.mount.render(<div className="settings-app">
-<SettingsTheme codexTheme={host?.theme} hostAppearance={host} appearance={appearance}/>
+const body = { source:'body', fontFamily:'Georgia, serif', fontSize:14, fontWeight:'430', lineHeight:21, letterSpacing:'normal', zoom:1.5, fontFeatureSettings:'"liga" 0', fontVariationSettings:'"wght" 430' };
+const session = { source:'session', fontFamily:'Georgia, serif', fontSize:17, fontWeight:'430', lineHeight:24, letterSpacing:'normal', zoom:1.5 };
+window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="settings-app">
+<SettingsTheme codexTheme={host?.theme} hostAppearance={host} appearance={appearance}
+  typography={{...body,sources:{body:fontFamily ? {...body,fontFamily} : body,session}}} />
 <SettingsSearch/>
 <MotionProbe identity={host?.theme}/>
 <nav className="settings-nav" aria-label="测试分类"><section className="settings-nav-group"><h2>界面</h2><div className="settings-nav-children"><a href="#sample" aria-current="page">外观与字体</a><a href="#other">启动与连接</a></div></section></nav>
@@ -356,8 +359,12 @@ window.render=(host,appearance)=>window.mount.render(<div className="settings-ap
         },
         { dark, size },
       );
-    const render = (host) =>
-      page.evaluate(({ host, pref }) => window.render(host, pref), { host, pref });
+    const render = (host, fontFamily) =>
+      page.evaluate(({ host, pref, fontFamily }) => window.render(host, pref, fontFamily), {
+        host,
+        pref,
+        fontFamily,
+      });
     const color = (selector) =>
       page.locator(selector).evaluate((n) => getComputedStyle(n).backgroundColor);
     const waitColor = (expected) =>
@@ -386,17 +393,17 @@ window.render=(host,appearance)=>window.mount.render(<div className="settings-ap
         };
       });
     assert.deepEqual(await geometry(), {
-      radius: '12.5px',
-      buttonRadius: '15.625px',
-      height: '45px',
-      fieldMargin: '20px',
+      radius: '10px',
+      buttonRadius: '12.5px',
+      height: '36px',
+      fieldMargin: '16px',
       switchWidth: '32px',
       switchHeight: '19px',
       thumbSize: '13px',
       thumbOffset: '16px',
       reservedPadding: '43px',
       iconPadding: '0px',
-      menuRadius: '25px',
+      menuRadius: '20px',
     });
     assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'chatgpt');
     assert.equal(
@@ -465,8 +472,8 @@ window.render=(host,appearance)=>window.mount.render(<div className="settings-ap
     await page.setViewportSize({ width: 900, height: 720 });
     assert.equal(
       await page.locator('#draft').evaluate((n) => getComputedStyle(n).fontSize),
-      '20px',
-      'host UI size ignores workbench custom size',
+      '14px',
+      'chat body size ignores workbench and native settings typography',
     );
     assert.match(
       await page.locator('#draft').evaluate((n) => getComputedStyle(n).fontFamily),
@@ -569,7 +576,7 @@ window.render=(host,appearance)=>window.mount.render(<div className="settings-ap
       await page
         .locator('.direction-picker-panel')
         .evaluate((n) => getComputedStyle(n).borderRadius),
-      '25px',
+      '20px',
     );
     const searchGeometry = await page.locator('.direction-picker-search').evaluate((n) => {
       const input = n.querySelector('input'),
@@ -628,7 +635,7 @@ window.render=(host,appearance)=>window.mount.render(<div className="settings-ap
     };
     await render(light);
     await waitColor('rgb(255, 255, 255)');
-    assert.equal((await geometry()).radius, '12.5px', 'legacy style no longer overrides the host');
+    assert.equal((await geometry()).radius, '10px', 'legacy style no longer overrides the host');
     assert.equal(await page.locator('#settings-accent-source').count(), 0);
     reject = true;
     await choose('深色');
@@ -639,10 +646,14 @@ window.render=(host,appearance)=>window.mount.render(<div className="settings-ap
     light = await sample(false, 32);
     await render(light);
     await waitColor('rgb(255, 255, 255)');
-    assert.equal((await geometry()).radius, '20px', 'host rem metrics scale with its UI font');
+    assert.equal(
+      (await geometry()).radius,
+      '10px',
+      'native settings text size leaves control geometry stable',
+    );
     assert.equal(
       await page.locator('#draft').evaluate((n) => getComputedStyle(n).fontSize),
-      '32px',
+      '14px',
     );
     for (const width of [360, 740, 1360]) {
       await page.setViewportSize({ width, height: 800 });
@@ -831,7 +842,7 @@ window.render=(host,appearance)=>window.mount.render(<div className="settings-ap
       typography: { ...pair.result.typography, fontFamily: `"${alias}", monospace` },
     };
     await choose('自动');
-    await render(fontHost);
+    await render(fontHost, fontHost.typography.fontFamily);
     await page.waitForFunction(
       (name) =>
         [...document.fonts].some(

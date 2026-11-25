@@ -1,16 +1,13 @@
-/* [INPUT]: 无正文宿主界面外观快照、明暗模式及设置页自选字体。
- * [OUTPUT]: 宿主颜色、尺寸、动效及页面标题、分组、行标签、说明的排版；双色缓存保留末次读数。
+/* [INPUT]: 无正文宿主外观快照及明暗模式。
+ * [OUTPUT]: 宿主颜色、控件几何及动效。双色缓存保留末次读数。
  * [POS]: 只影响设置文档，不更改功能布局、业务字体偏好或宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useLayoutEffect, useRef } from 'react';
 import type { HostSettingsAppearance } from '../shared/contracts';
 
-const textRoles = ['pageTitle', 'heading', 'rowLabel', 'description'] as const;
-
 export function useHostAppearance(
   snapshot: HostSettingsAppearance | null | undefined,
   theme: 'light' | 'dark',
-  preferredFamily?: string,
 ) {
   const palettes = useRef<Partial<Record<'light' | 'dark', HostSettingsAppearance>>>({});
   const last = useRef<HostSettingsAppearance | null>(null);
@@ -24,7 +21,6 @@ export function useHostAppearance(
   }
   const palette = palettes.current[theme];
   const geometry = palette?.geometry ?? last.current?.geometry;
-  const typography = palette?.typography ?? last.current?.typography;
   const reducedMotion = last.current?.reducedMotion === true;
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -59,33 +55,6 @@ export function useHostAppearance(
       const value = modeSpecific ? palette?.geometry?.[key] : geometry?.[key];
       return value && CSS.supports(property, value) ? value : fallback;
     };
-    const fontMetric = (
-      key: keyof NonNullable<HostSettingsAppearance['geometry']>,
-      property: string,
-      fallback: string,
-    ) => {
-      const value = metric(key, property, fallback);
-      const base = typography?.fontSize || 16;
-      return /^[+-]?(?:\d*\.)?\d+px$/.test(value) ? `${parseFloat(value) / base}rem` : value;
-    };
-    const textRole = (
-      role: (typeof textRoles)[number],
-      cssName: string,
-      size: string,
-      lineHeight: string,
-      weight = '',
-      tracking = '',
-    ) => {
-      const prefix = `--settings-${cssName}`;
-      const family = metric(`${role}Family`, 'font-family', '');
-      return {
-        [`${prefix}-family`]: family ? [preferredFamily, family].filter(Boolean).join(', ') : '',
-        [`${prefix}-size`]: fontMetric(`${role}Size`, 'font-size', size),
-        [`${prefix}-line-height`]: fontMetric(`${role}LineHeight`, 'line-height', lineHeight),
-        [`${prefix}-weight`]: metric(`${role}Weight`, 'font-weight', weight),
-        [`${prefix}-tracking`]: fontMetric(`${role}Tracking`, 'letter-spacing', tracking),
-      };
-    };
     const hostValues: Record<string, string> = {
       '--settings-space': metric('space', 'gap', '0.25rem'),
       '--settings-control-radius': metric('controlRadius', 'border-radius', '0.625rem'),
@@ -114,27 +83,10 @@ export function useHostAppearance(
       ),
       '--settings-menu-blur': metric('menuBlur', 'backdrop-filter', 'none', true),
       '--settings-dialog-shadow': metric('dialogShadow', 'box-shadow', '0 16px 48px #0003', true),
-      '--settings-menu-font-size': fontMetric('menuFontSize', 'font-size', '0.875rem'),
-      '--settings-menu-line-height': fontMetric('menuLineHeight', 'line-height', '1.5'),
       '--settings-menu-gap': metric('menuGap', 'gap', '0.375rem'),
-      '--settings-button-weight': metric('buttonWeight', 'font-weight', '400'),
-      '--settings-nav-size': fontMetric('navFontSize', 'font-size', '0.875rem'),
-      '--settings-nav-line-height': fontMetric('navLineHeight', 'line-height', '1.4286'),
       '--settings-nav-radius': metric('navRadius', 'border-radius', '0.5rem'),
-      '--settings-nav-weight': metric('navWeight', 'font-weight', '400'),
-      '--settings-nav-group-weight': metric('navGroupWeight', 'font-weight', '500'),
       '--settings-nav-selected': colors.navSelected || colors.ghostHover || mix(8),
       '--settings-nav-group-color': colors.tertiary || colors.muted || mix(55),
-      ...textRole('pageTitle', 'page-title', '1.5rem', '1.2', '500', '-.02em'),
-      ...textRole('heading', 'heading', '1rem', '1.625', '600', 'normal'),
-      '--settings-heading-large-size': fontMetric('headingLargeSize', 'font-size', ''),
-      '--settings-heading-large-line-height': fontMetric(
-        'headingLargeLineHeight',
-        'line-height',
-        '',
-      ),
-      ...textRole('rowLabel', 'row-label', '1rem', ''),
-      ...textRole('description', 'description', '0.875rem', '1.6'),
       '--settings-group-radius': metric('groupRadius', 'border-radius', '1rem'),
       '--settings-group-border': colors.groupBorder || colors.border || mix(8),
       '--settings-control-duration': metric('transitionDuration', 'transition-duration', '150ms'),
@@ -149,10 +101,6 @@ export function useHostAppearance(
       '--settings-tooltip-radius': metric('tooltipRadius', 'border-radius', '0.75rem'),
       '--settings-tooltip-shape': metric('tooltipShape', 'corner-shape', 'round'),
       '--settings-tooltip-shadow': metric('tooltipShadow', 'box-shadow', '0 8px 18px #0003', true),
-      '--settings-tooltip-size': fontMetric('tooltipSize', 'font-size', '0.875rem'),
-      '--settings-tooltip-weight': metric('tooltipWeight', 'font-weight', '400'),
-      '--settings-tooltip-line-height': fontMetric('tooltipLineHeight', 'line-height', '1.4'),
-      '--settings-tooltip-tracking': metric('tooltipTracking', 'letter-spacing', 'normal'),
       '--settings-tooltip-padding-block': metric('tooltipPaddingBlock', 'padding', '5px'),
       '--settings-tooltip-padding-inline': metric('tooltipPaddingInline', 'padding', '12px'),
       '--settings-tooltip-background': colors.tooltip || ink,
@@ -209,20 +157,11 @@ export function useHostAppearance(
       '--notice': mix(4),
       '--notice-border': colors.border || mix(14),
       '--notice-foreground': ink,
-      '--settings-text-size': 'var(--buddy-type-size, 16px)',
     };
     const values = hostValues;
     for (const [key, value] of Object.entries(values)) root.style.setProperty(key, value);
     return () => {
       for (const key of Object.keys(values)) root.style.removeProperty(key);
     };
-  }, [palette, theme, geometry, typography, preferredFamily]);
-  const fontFamilies = [
-    preferredFamily,
-    typography?.fontFamily,
-    ...textRoles.map((role) => geometry?.[`${role}Family`]),
-  ]
-    .filter(Boolean)
-    .join(', ');
-  return { typography, fontFamilies };
+  }, [palette, theme, geometry]);
 }

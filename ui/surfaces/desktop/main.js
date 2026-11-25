@@ -196,7 +196,7 @@ export function startDesktop(request, lease, fontSource) {
   function appearance(value) {
     if (value.typographyPreferences) {
       const font = typographyStyle(value.typography, value.typographyPreferences, layoutZoom(root));
-      fonts?.update(font.fontFamily);
+      fonts?.update([font.fontFamily, value.typography?.sources?.session?.fontFamily].join(','));
       Object.assign(root.style, font);
       root.style.setProperty('--csw-font-family', font.fontFamily);
       root.style.setProperty('--csw-chrome-font', font.fontSize);

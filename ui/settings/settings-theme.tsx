@@ -8,7 +8,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../shared/icons/react';
 import type { AppearanceSettings, HostSettingsAppearance } from '../shared/contracts';
 import { surfaceTypography, type Typography } from '../shared/typography';
-import { useTypography } from './use-typography';
+import { useSettingsTypography } from './use-typography';
 import { useHostAppearance } from './use-host-appearance';
 import { useHostFonts } from './use-host-fonts';
 import { useSettingsTooltip } from './use-settings-tooltip';
@@ -38,6 +38,7 @@ function readPreference(): Preference {
 export function SettingsTheme({
   codexTheme,
   hostAppearance,
+  typography,
   appearance,
   notify,
 }: {
@@ -88,14 +89,10 @@ export function SettingsTheme({
         : lastCodexTheme.current || systemTheme
       : preference;
   const fontPreferences = surfaceTypography('settings', appearance?.surfaceTypography);
-  const { typography: hostTypography, fontFamilies } = useHostAppearance(
-    hostAppearance,
-    theme,
-    fontPreferences.fontFamily,
-  );
+  const fontFamilies = useSettingsTypography(typography, fontPreferences);
+  useHostAppearance(hostAppearance, theme);
   useHostFonts(fontFamilies);
   useSettingsTooltip(true);
-  useTypography(hostTypography, fontPreferences);
 
   useLayoutEffect(() => {
     if (isTheme(codexTheme)) lastCodexTheme.current = codexTheme;

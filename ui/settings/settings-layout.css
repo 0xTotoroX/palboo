@@ -20,7 +20,6 @@ html:root {
   --settings-control-radius: var(--buddy-radius-small);
   --settings-control-height: max(38px, calc(var(--settings-text-size) * 1.65 + 12px));
   --settings-text-size: calc(var(--buddy-type-size, 16px) * 0.875);
-  --settings-heading-size: var(--buddy-type-size, 16px);
   --settings-title-size: calc(var(--buddy-type-size, 16px) * 1.125);
   --settings-menu-shadow: 0 8px 28px #18181b14;
   --settings-menu-surface: #f4f4f6;
@@ -714,11 +713,11 @@ html:root .settings-nav {
 /* The same grouped links serve the sidebar and the compact page picker. */
 .settings-page-title,
 .settings-nav-heading {
-  font-family: var(--settings-page-title-family, inherit);
-  font-size: var(--settings-page-title-size, 1.5rem);
-  font-weight: var(--settings-page-title-weight, 500);
-  line-height: var(--settings-page-title-line-height, 1.2);
-  letter-spacing: var(--settings-page-title-tracking, -0.02em);
+  font-family: var(--settings-nav-family, inherit);
+  font-size: var(--settings-nav-size, 1.5rem);
+  font-weight: var(--settings-nav-weight, 500);
+  line-height: var(--settings-nav-line-height, 1.2);
+  letter-spacing: var(--settings-nav-tracking, -0.02em);
 }
 .settings-nav-heading,
 .settings-nav-folder {
