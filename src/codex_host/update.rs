@@ -57,6 +57,18 @@ pub async fn notify(version: &str) -> Result<()> {
     Ok(())
 }
 pub async fn install(paths: &Paths, requested: &str) -> Result<PathBuf> {
+    let executable = install_upstream(paths, requested).await?;
+    if requested == "0.28.0" {
+        return super::title_compat::prepare(
+            &paths.root.join("codex-host-versions/0.28.0"),
+            &executable,
+        )
+        .await;
+    }
+    Ok(executable)
+}
+
+async fn install_upstream(paths: &Paths, requested: &str) -> Result<PathBuf> {
     ensure!(
         version_tuple(requested)? >= version_tuple(BASELINE)?,
         "安装版本不能低于 {BASELINE}"

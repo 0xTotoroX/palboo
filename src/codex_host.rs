@@ -10,6 +10,7 @@ mod native_host;
 pub(crate) mod readiness;
 pub(crate) mod restart;
 pub(crate) mod shared_host;
+mod title_compat;
 mod update;
 use crate::{
     config::{Paths, write_private},
@@ -737,7 +738,15 @@ impl App {
                             std::fs::canonicalize(&path).is_ok_and(|next| current == next)
                         })
                 });
-                if !same {
+                let original = self
+                    .paths
+                    .root
+                    .join("codex-host-versions")
+                    .join(version)
+                    .join("node_modules/@codexhost/cli-darwin-arm64/bin/codexhost");
+                let same_release =
+                    current.as_ref() == Some(&original) && o.previous_executable.is_some();
+                if !same && !same_release {
                     o.previous_executable = current;
                 }
                 o.executable = Some(path);
