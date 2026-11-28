@@ -26,6 +26,7 @@ import {
   developmentSettingsUrl,
   openDevelopmentSettings,
   openDevelopment,
+  stableNodePath,
 } from '../scripts/dev-launcher.mjs';
 import { readHostProcess, watchHostProcess } from '../scripts/dev-host.mjs';
 import { until, stopChild } from '../scripts/dev-runtime.mjs';
@@ -898,4 +899,28 @@ test('Dev settings use the authenticated host route and preserve failure without
     { path: '/api/settings/open', body: {} },
     { path: '/api/settings/open', body: {} },
   ]);
+});
+
+test('stableNodePath normalizes Homebrew Cellar Node binaries to their matching stable symlinks', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'palboo-node-path-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const brew = join(root, 'brew');
+  const current = join(brew, 'Cellar/node/26.13.1/bin');
+  const older = join(brew, 'Cellar/node/26.12.0/bin');
+  const v22 = join(brew, 'Cellar/node@22/22.16.0/bin');
+  const binDir = join(brew, 'bin');
+  const optDir = join(brew, 'opt');
+  for (const dir of [current, older, v22, binDir, optDir]) mkdirSync(dir, { recursive: true });
+  const currentNode = join(current, 'node');
+  const olderNode = join(older, 'node');
+  const v22Node = join(v22, 'node');
+  for (const file of [currentNode, olderNode, v22Node]) writeFileSync(file, '#!/bin/sh\n');
+  const stableMain = join(binDir, 'node');
+  symlinkSync('../Cellar/node/26.13.1/bin/node', stableMain);
+  symlinkSync('../Cellar/node@22/22.16.0', join(optDir, 'node@22'));
+
+  assert.equal(stableNodePath(currentNode), stableMain);
+  assert.equal(stableNodePath(olderNode), olderNode);
+  assert.equal(stableNodePath(v22Node), join(optDir, 'node@22/bin/node'));
+  assert.equal(stableNodePath('/usr/local/custom/bin/node'), '/usr/local/custom/bin/node');
 });

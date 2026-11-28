@@ -79,7 +79,7 @@ function fixture(t) {
   });
   return { root, control, data, source, executable, env, prefs, prefsFile, children };
 }
-function register(f, source, active = false) {
+function register(f, source, active = false, node = process.execPath) {
   return execFileSync(
     f.executable,
     [
@@ -90,7 +90,7 @@ function register(f, source, active = false) {
       '--source',
       source,
       '--node',
-      process.execPath,
+      node,
       ...(active ? ['--active'] : []),
     ],
     { env: f.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 },
@@ -508,4 +508,32 @@ test('cold recovery keeps the preference until the newly started backend connect
   assert.equal(await done, 0, error);
   assert.equal(JSON.parse(readFileSync(f.prefsFile)).mode, 'release');
   assert.equal(readFileSync(join(f.source, 'target/dev/real/keep.txt'), 'utf8'), 'dev data');
+});
+
+test('register keeps symlinked Node paths and worker recovers stale Homebrew Cellar paths', async (t) => {
+  const f = fixture(t);
+  const brew = join(f.root, 'brew');
+  const currentCellarBin = join(brew, 'Cellar/node/26.13.1/bin');
+  const brewBin = join(brew, 'bin');
+  mkdirSync(currentCellarBin, { recursive: true });
+  mkdirSync(brewBin, { recursive: true });
+  const currentCellarNode = join(currentCellarBin, 'node');
+  writeFileSync(currentCellarNode, `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, {
+    mode: 0o755,
+  });
+  const stableBinNode = join(brewBin, 'node');
+  symlinkSync('../Cellar/node/26.13.1/bin/node', stableBinNode);
+
+  register(f, f.source, false, stableBinNode);
+  const registered = JSON.parse(readFileSync(f.prefsFile, 'utf8'));
+  assert.equal(registered.node, stableBinNode);
+
+  const staleCellarNode = join(brew, 'Cellar/node/26.7.0/bin/node');
+  const w = await worker(f, { expectedRevision: registered.revision, node: staleCellarNode });
+  await fetch(w.url + '/state/start', { method: 'POST' });
+  const result = await complete(w.url);
+  assert.equal(result.phase, 'done');
+  const switched = JSON.parse(readFileSync(f.prefsFile, 'utf8'));
+  assert.equal(switched.mode, 'development');
+  assert.equal(switched.node, stableBinNode);
 });

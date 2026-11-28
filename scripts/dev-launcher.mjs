@@ -15,6 +15,7 @@ import {
   openSync,
   closeSync,
   appendFileSync,
+  realpathSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
@@ -322,6 +323,25 @@ on openWorkbench()
 end openWorkbench`;
 }
 
+export function stableNodePath(execPath = process.execPath) {
+  const match = execPath.match(/^(.+)\/Cellar\/(node(?:@[^/]+)?)\/[^/]+\/bin\/node$/);
+  if (!match) return execPath;
+  const [, prefix, formula] = match;
+  const candidates =
+    formula === 'node'
+      ? [join(prefix, 'bin/node'), join(prefix, 'opt/node/bin/node')]
+      : [join(prefix, 'opt', formula, 'bin/node')];
+  try {
+    const actual = realpathSync(execPath);
+    return (
+      candidates.find((candidate) => existsSync(candidate) && realpathSync(candidate) === actual) ||
+      execPath
+    );
+  } catch {
+    return execPath;
+  }
+}
+
 async function install() {
   const destination = '/Applications/Palboo.app';
   const cli = join(destination, 'Contents/MacOS/palboo');
@@ -343,7 +363,7 @@ async function install() {
     '--source',
     root,
     '--node',
-    process.execPath,
+    stableNodePath(process.execPath),
     ...(active ? ['--active'] : []),
   ]);
   const dock = repairDevelopmentDock({ unified: true, destination });

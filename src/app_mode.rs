@@ -163,6 +163,59 @@ pub fn window_application() -> Result<Option<PathBuf>> {
         .and_then(|path| path.ancestors().nth(3).map(Path::to_path_buf)))
 }
 
+fn homebrew_stable_node(path: &Path) -> Option<PathBuf> {
+    if path.file_name()?.to_str()? != "node" || path.parent()?.file_name()?.to_str()? != "bin" {
+        return None;
+    }
+    let formula_dir = path.parent()?.parent()?.parent()?;
+    let cellar = formula_dir.parent()?;
+    if cellar.file_name()?.to_str()? != "Cellar" {
+        return None;
+    }
+    let formula = formula_dir.file_name()?.to_str()?;
+    if formula != "node" && !formula.starts_with("node@") {
+        return None;
+    }
+    let prefix = cellar.parent()?;
+    if formula == "node" {
+        let bin = prefix.join("bin/node");
+        if bin.is_file() {
+            return Some(bin);
+        }
+    }
+    let opt = prefix.join("opt").join(formula).join("bin/node");
+    opt.is_file().then_some(opt)
+}
+
+fn resolve_node_path(path: &Path) -> Result<PathBuf> {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    match abs.canonicalize() {
+        Ok(resolved) => {
+            ensure!(resolved.is_file(), "Node.js 路径不是可执行文件");
+            if let Some(stable) = homebrew_stable_node(&abs)
+                && stable.canonicalize().ok().as_ref() == Some(&resolved)
+            {
+                return Ok(stable);
+            }
+            Ok(abs)
+        }
+        Err(error) => {
+            if error.kind() == std::io::ErrorKind::NotFound
+                && let Some(stable) = homebrew_stable_node(&abs)
+                && let Ok(resolved) = stable.canonicalize()
+                && resolved.is_file()
+            {
+                return Ok(stable);
+            }
+            Err(error).context("Node.js 不可达，请重新选择或使用正式模式")
+        }
+    }
+}
+
 fn validate_development(prefs: &mut Preferences) -> Result<()> {
     crate::startup::phase("source");
     let source = prefs
@@ -179,13 +232,7 @@ fn validate_development(prefs: &mut Preferences) -> Result<()> {
     if prefs.node.is_none() {
         prefs.node = find_node();
     }
-    let node = prefs
-        .node
-        .as_ref()
-        .context("请填写 Node.js 程序路径")?
-        .canonicalize()
-        .context("Node.js 不可达，请重新选择或使用正式模式")?;
-    ensure!(node.is_file(), "Node.js 路径不是可执行文件");
+    let node = resolve_node_path(prefs.node.as_ref().context("请填写 Node.js 程序路径")?)?;
     prefs.source = Some(source);
     prefs.node = Some(node);
     Ok(())
@@ -902,5 +949,65 @@ mod tests {
         assert!(error.contains("连接超时"));
         assert!(!error.contains("恢复"));
         server.abort();
+    }
+
+    #[test]
+    fn node_path_resolution_preserves_symlinks_and_recovers_stale_homebrew_cellar() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let brew = dir.path().join("brew");
+        let cellar_current = brew.join("Cellar/node/26.13.1/bin");
+        let cellar_other = brew.join("Cellar/node/26.12.0/bin");
+        let cellar_v22 = brew.join("Cellar/node@22/22.16.0/bin");
+        let bin_dir = brew.join("bin");
+        let opt_dir = brew.join("opt");
+        for path in [&cellar_current, &cellar_other, &cellar_v22, &bin_dir, &opt_dir] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let current_node = cellar_current.join("node");
+        let other_node = cellar_other.join("node");
+        let v22_node = cellar_v22.join("node");
+        for file in [&current_node, &other_node, &v22_node] {
+            std::fs::write(file, b"#!/bin/sh\n").unwrap();
+        }
+        let bin_node = bin_dir.join("node");
+        symlink("../Cellar/node/26.13.1/bin/node", &bin_node).unwrap();
+        symlink("../Cellar/node@22/22.16.0", opt_dir.join("node@22")).unwrap();
+
+        assert_eq!(resolve_node_path(&bin_node).unwrap(), bin_node);
+        assert_eq!(resolve_node_path(&current_node).unwrap(), bin_node);
+        assert_eq!(resolve_node_path(&other_node).unwrap(), other_node);
+
+        let stale_cellar = brew.join("Cellar/node/26.7.0/bin/node");
+        assert_eq!(resolve_node_path(&stale_cellar).unwrap(), bin_node);
+
+        let stale_v22 = brew.join("Cellar/node@22/22.14.0/bin/node");
+        assert_eq!(
+            resolve_node_path(&stale_v22).unwrap(),
+            opt_dir.join("node@22/bin/node")
+        );
+
+        let missing = dir.path().join("missing/bin/node");
+        assert!(
+            resolve_node_path(&missing)
+                .unwrap_err()
+                .to_string()
+                .contains("Node.js 不可达")
+        );
+        let dangling = dir.path().join("dangling-node");
+        symlink(dir.path().join("gone"), &dangling).unwrap();
+        assert!(
+            resolve_node_path(&dangling)
+                .unwrap_err()
+                .to_string()
+                .contains("Node.js 不可达")
+        );
+        assert!(
+            resolve_node_path(&bin_dir)
+                .unwrap_err()
+                .to_string()
+                .contains("Node.js 路径不是可执行文件")
+        );
     }
 }
