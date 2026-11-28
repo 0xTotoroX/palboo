@@ -16,7 +16,7 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 
 - [dev-dock.mjs](dev-dock.mjs)：可选统一目标，将已固定的旧 Dev/Palboo 图标原位指向 Palboo.app，丢弃书签并去重；未固定不新增，其余项目不变。私有备份、并发回读及刷新沿用。
 
-- [dev-launcher.mjs](dev-launcher.mjs)：install:dev 登记源码及 Node 到统一 App，入口能力不足时更新完整 App，迁移 Dock 后归档旧 Dev App；保留 open/stop/settings/run 兼容及真实宿主策略、进程身份/租约与焦点目标回读。固定连接不重开宿主，失败仅清理本次在 launcher 锁内创建的会话。
+- [dev-launcher.mjs](dev-launcher.mjs)：install:dev 登记源码及稳定 Node 路径（`stableNodePath` 将 Homebrew Cellar 还原为对应 `bin/node` 或 `opt/node@*/bin/node`）到统一 App，入口能力不足时更新完整 App，迁移 Dock 后归档旧 Dev App；保留 open/stop/settings/run 兼容及真实宿主策略、进程身份/租约与焦点目标回读。固定连接不重开宿主，失败仅清理本次在 launcher 锁内创建的会话。
 - [dev-web.mjs](dev-web.mjs)：阅读器/共享依赖/构建配置的源码与产物指纹，启动/原生重建/来源切换前按需构建网页；失败或构建期间源码变化不登记成功，后台沿用上一版。
 - [dev-native.mjs](dev-native.mjs)：App 准备、Dev 冷启动、热更新和来源切换共用原生构建缓存；核对源码/内嵌资源内容、工具链/构建选项和现有程序摘要，无变化不调用 Cargo；失败、编译期间变化或输出被替换时不登记成功，各 worktree 独立保存。
 - [local-signing.mjs](local-signing.mjs)：仅本机安装选择可用开发签名身份，优先保留已安装签名者；首次无证书保留临时签名，多证书歧义或原证书缺失则停止。替换前校验新版仍满足原签名要求，不改系统授权数据库；公共打包不自动使用本机证书。
