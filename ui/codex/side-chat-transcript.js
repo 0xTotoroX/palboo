@@ -20,8 +20,9 @@ import { tr } from '../shared/i18n.js';
 const database = 'palboo-side-transcripts-' + (PALBOO_DEVELOPMENT ? 'dev' : 'app');
 const scroll = '.thread-scroll-container';
 const body = '[data-thread-user-message-navigation-content]';
-const excluded =
-  '[role="tabpanel"][data-tab-id^="sidechat:"],[data-app-shell-focus-area="right-panel"],[data-app-shell-focus-area="bottom-panel"],[data-app-shell-active-page="false"],[inert],[hidden],[aria-hidden="true"]';
+const sidePanels =
+  '[role="tabpanel"][data-tab-id^="sidechat:"],[data-app-shell-focus-area="right-panel"],[data-app-shell-focus-area="bottom-panel"]';
+const inactive = '[data-app-shell-active-page="false"],[inert],[hidden],[aria-hidden="true"]';
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -50,7 +51,9 @@ const components = {
       ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, children)
       : h('span', null, children),
 };
-function renderTurns(turns) {
+// 先在脱离宿主的节点中完成 Markdown 布局树，再一次挂入正文。
+function Transcript({ turns, onReady }) {
+  React.useLayoutEffect(onReady, [onReady]);
   return turns.flatMap(({ user, assistant }, index) => [
     user &&
       h(
@@ -67,9 +70,20 @@ function renderTurns(turns) {
   ]);
 }
 
+function readingPosition(root) {
+  const top = root.scrollTop;
+  return { top, bottom: root.scrollHeight - root.clientHeight - top <= 2 };
+}
+function restorePosition(root, position) {
+  if (!position || !root.clientHeight) return;
+  const top = position.bottom ? root.scrollHeight - root.clientHeight : position.top;
+  if (Math.abs(root.scrollTop - top) > 1) root.scrollTo({ top, behavior: 'instant' });
+}
+
 export function installSideTranscripts(getRuntime = loadedRuntime) {
   const ids = new Set();
   const views = new Map();
+  const positions = new Map();
   let db,
     runtime,
     timer,
@@ -86,8 +100,9 @@ export function installSideTranscripts(getRuntime = loadedRuntime) {
   const armed = new Set(),
     watching = new Map();
   let stopAccount;
-  function targetAt(root) {
-    if (!root.isConnected || root.closest(excluded)) return null;
+  function targetAt(root, retained = false) {
+    if (!root.isConnected || root.closest(sidePanels) || (!retained && root.closest(inactive)))
+      return null;
     const scope = nativeScope(root);
     const value = scope?.value;
     if (!value?.conversationId || value.workSideChat || value.placement === 'side') return null;
@@ -99,8 +114,8 @@ export function installSideTranscripts(getRuntime = loadedRuntime) {
       ? { kind: 'local', id }
       : null;
   }
-  function keyAt(root) {
-    const target = targetAt(root);
+  function keyAt(root, retained = false) {
+    const target = targetAt(root, retained);
     if (!target) return null;
     const key = transcriptKey(target);
     if (ids.has(key)) return key;
@@ -166,8 +181,31 @@ export function installSideTranscripts(getRuntime = loadedRuntime) {
   }
   function remove(root, view) {
     views.delete(root);
+    if (view.onScroll) root.removeEventListener('scroll', view.onScroll);
     view.react?.unmount();
     view.section?.remove();
+  }
+  function prependTranscript(root, view, sourceKey, section) {
+    const native = readingPosition(root);
+    const before = root.scrollHeight;
+    view.parent.prepend(section);
+    // 宿主可能先按不含侧聊的高度恢复了位置。只补偿这次插入，之后仍由宿主管理滚动。
+    native.top += root.scrollHeight - before;
+    restorePosition(root, positions.get(sourceKey) ?? native);
+    view.sourceKey = sourceKey;
+    view.onScroll = () => {
+      if (
+        view.inactive ||
+        !root.clientHeight ||
+        root.closest(inactive) ||
+        section.parentNode !== view.parent ||
+        keyAt(root) !== view.key
+      )
+        return;
+      positions.set(sourceKey, readingPosition(root));
+    };
+    root.addEventListener('scroll', view.onScroll, { passive: true });
+    view.onScroll();
   }
   async function mount(root, key, parent) {
     const view = { key, parent, react: null, section: null, owned: null };
@@ -175,14 +213,12 @@ export function installSideTranscripts(getRuntime = loadedRuntime) {
     try {
       let record = await access(db, 'readonly', (s) => s.get(key));
       if (record?.sourceKey) record = await access(db, 'readonly', (s) => s.get(record.sourceKey));
-      if (
-        closed ||
-        !record?.turns.length ||
-        views.get(root) !== view ||
-        keyAt(root) !== key ||
-        slot(root) !== parent
-      )
+      if (closed || !record?.turns.length || views.get(root) !== view) return;
+      if (keyAt(root) !== key || slot(root) !== parent) {
+        view.stale = true;
+        schedule();
         return;
+      }
       const { target, turns, reference } = record;
       if (target.kind === 'cloud') {
         const scope = nativeScope(root);
@@ -211,15 +247,23 @@ export function installSideTranscripts(getRuntime = loadedRuntime) {
       const section = document.createElement('section');
       section.dataset.palbooSideChat = 'transcript';
       section.setAttribute('aria-label', tr('侧聊记录'));
-      if (root.matches(scroll)) parent.prepend(section);
-      else {
-        section.dataset.beforeComposer = '';
-        root.before(section);
-      }
-      view.section = section;
+      const onReady = () => {
+        if (closed || views.get(root) !== view) return;
+        if (keyAt(root) !== key || slot(root) !== parent) {
+          view.stale = true;
+          schedule();
+          return;
+        }
+        if (root.matches(scroll)) prependTranscript(root, view, transcriptKey(target), section);
+        else {
+          section.dataset.beforeComposer = '';
+          root.before(section);
+        }
+        view.section = section;
+        schedule();
+      };
       view.react = createRoot(section);
-      view.react.render(renderTurns(turns));
-      schedule();
+      view.react.render(h(Transcript, { turns, onReady }));
     } catch (error) {
       if (views.get(root) === view) {
         remove(root, view);
@@ -243,12 +287,22 @@ export function installSideTranscripts(getRuntime = loadedRuntime) {
       if (key && !scrollKeys.has(key)) roots.set(candidate, key);
     }
     for (const [root, view] of views) {
+      // 宿主缓存后台聊天。保留已挂载且归属相同的正文，避免回到前台时撑高滚动区。
+      const retained =
+        view.section?.isConnected && root.closest(inactive) && keyAt(root, true) === view.key;
       if (
-        roots.get(root) !== view.key ||
+        view.stale ||
+        (!retained && roots.get(root) !== view.key) ||
         slot(root) !== view.parent ||
         (view.section && view.section.parentNode !== view.parent)
-      )
+      ) {
         remove(root, view);
+      } else if (retained) {
+        view.inactive = true;
+      } else if (view.inactive && root.clientHeight) {
+        view.inactive = false;
+        restorePosition(root, positions.get(view.sourceKey));
+      }
     }
     for (const [root, key] of roots)
       if (!views.has(root) && !failures.has(key)) void mount(root, key, slot(root));
