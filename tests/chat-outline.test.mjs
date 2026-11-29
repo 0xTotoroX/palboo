@@ -387,6 +387,34 @@ test('Chat rejects stale navigation after answer edits or route changes; duplica
   assert.equal(await page.locator('[data-palboo-outline-reply]').count(), 0);
 });
 
+test('Chat restores a working answer button after the host clones a turn and only reads the selected text', async (t) => {
+  const page = await setup(t);
+  await page.evaluate(() => {
+    const original = document.querySelector('[data-content-search-turn-key="z-old"]');
+    const clone = original.cloneNode(true);
+    window.copiedButton = clone.querySelector('[data-palboo-outline-reply]');
+    original.replaceWith(clone);
+    window.historyReads = 0;
+    const cloneNode = Node.prototype.cloneNode;
+    Node.prototype.cloneNode = function (deep) {
+      if (deep && this.closest?.('[data-content-search-turn-key="z-old"]')) window.historyReads++;
+      return cloneNode.call(this, deep);
+    };
+  });
+  await page.waitForFunction(() => !window.copiedButton.isConnected);
+  await openLatest(page);
+  assert.equal(await page.evaluate(() => window.historyReads), 0);
+  await page.locator('[data-palboo-outline-reply="z-old"]').click();
+  await page.waitForFunction(
+    () =>
+      window.__palbooChatOutline.status().historical &&
+      document
+        .querySelector('[data-palboo-chat-outline]')
+        .shadowRoot.querySelector('.feature-body')
+        .textContent.includes('Historical section 1'),
+  );
+});
+
 test('Chat retains completed reply buttons during streaming and waits for the newest reply', async (t) => {
   const page = await setup(t);
   await page.evaluate(() => {

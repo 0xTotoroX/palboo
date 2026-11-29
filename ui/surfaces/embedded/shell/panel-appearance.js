@@ -11,7 +11,6 @@ import { createHostFontSync } from '../../../shared/host-fonts';
 import { featureFontSize } from '../../../shared/features';
 import { iconSvg } from '../../../shared/icons/index.js';
 import {
-  DEVELOPMENT,
   LEGACY_THEME_MODE_KEY,
   DEFAULT_FONT,
   DEFAULT_MATERIAL,

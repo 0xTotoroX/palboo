@@ -1,5 +1,4 @@
 import { titles } from '../../shared/features.ts';
-import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: 当前容器内容尺寸、面板尺寸声明与按呈现方式保存的布局偏好。
  * [OUTPUT]: 内置面板元数据、偏好迁移、纯分栏计算与统一编排命令。

@@ -1,6 +1,5 @@
 import { useLocale } from '../../shared/use-locale';
-import { tr } from '../../shared/i18n.js';
-import { setLocale, getLocale } from '../../shared/i18n.js';
+import { setLocale, tr } from '../../shared/i18n.js';
 /* [INPUT]: Owner lease, business projection, cancellable request function, optional surface refresh clock and header slot.
  * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, errors and draft/reading handoff.
  * [POS]: Shared by native windows and host Shadow DOM surfaces; no host parsing.

@@ -177,10 +177,3 @@ export function groupedModels(models: Model[], prefs: ModelPreferences, includeE
     return group ? [group] : [];
   });
 }
-export function moveItem(order: string[], id: string, neighbor: string) {
-  const next = [...order];
-  const a = next.indexOf(id),
-    b = next.indexOf(neighbor);
-  if (a >= 0 && b >= 0) [next[a], next[b]] = [next[b], next[a]];
-  return next;
-}

@@ -40,7 +40,7 @@ export function createLensMap(width, height, corner) {
   return { map, scale: -2 * peak };
 }
 
-export function createLensProfile(band) {
+function createLensProfile(band) {
   const thickness = (80 * band) / 60;
   const profile = Float32Array.from({ length: 256 }, (_, i) => {
     const t = (i + 0.5) / 256;

@@ -1,5 +1,5 @@
 /* [INPUT]: The confirmed right-side chat, shared turn identity filter and native answer rows used by Outline.
- * [OUTPUT]: Two per-answer actions with a stable cutoff identity and content-change validation.
+ * [OUTPUT]: Two per-answer actions with batched native row measurements, stable cutoff identity and content-change validation.
  * [POS]: Sole side-chat action entry in the reply row; no composer controls, history reads or routing.
  * [PROTOCOL]: Keep ui/codex/AGENTS.md in sync. */
 import {
@@ -7,6 +7,7 @@ import {
   actionRowForMessage,
   conversationTurnElements,
 } from './context.js';
+import { CONVERSATION_TURN_SELECTOR } from '../shared/constants.js';
 import { iconSvg } from '../shared/icons/index.js';
 import { tr } from '../shared/i18n.js';
 
@@ -48,19 +49,31 @@ export function createSideReplyActions(run) {
     },
     refresh(target, disabled) {
       const turns = turnsIn(target);
-      document.querySelectorAll(SELECTOR).forEach((button) => {
-        if (!turns.some((turn) => turn.contains(button))) button.remove();
+      const turnSet = new Set(turns);
+      const stale = [...document.querySelectorAll(SELECTOR)].filter((button) => {
+        // 正文子单元可能另带 turn key；任一已识别的外层轮次仍拥有它下面的操作行。
+        for (
+          let owner = button.closest(CONVERSATION_TURN_SELECTOR);
+          owner;
+          owner = owner.parentElement?.closest(CONVERSATION_TURN_SELECTOR)
+        ) {
+          if (turnSet.has(owner)) return false;
+        }
+        return true;
       });
-      if (!target) return;
       const counts = new Map();
       for (const turn of turns) {
         const key = turn.getAttribute('data-content-search-turn-key');
         counts.set(key, (counts.get(key) || 0) + 1);
       }
-      for (const turn of turns) {
+      const rows = turns.map((turn) => {
         const reply = labeledMessageContainer(turn, 'assistant');
         const row = reply && actionRowForMessage(reply);
         const key = turn.getAttribute('data-content-search-turn-key');
+        return { turn, row, key };
+      });
+      for (const button of stale) button.remove();
+      for (const { turn, row, key } of rows) {
         if (!row || !key || counts.get(key) !== 1) {
           turn.querySelectorAll(SELECTOR).forEach((button) => button.remove());
           continue;

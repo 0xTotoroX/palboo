@@ -10,7 +10,7 @@ import { bindDockResize } from '../embedded/width.js';
 import { dockWidthLimit } from '../embedded/dock.js';
 import { installWindowControls } from './window-controls.js';
 import { workbenchHeadHtml } from './chrome.js';
-import { IS_POPOUT, POPOUT } from '../../shared/constants.js';
+import { IS_POPOUT } from '../../shared/constants.js';
 import {
   clamp,
   shellState,
@@ -31,7 +31,7 @@ import { iconSvg, applyMaterial } from '../embedded/shell/panel-appearance.js';
 import {
   bindPanelWindowControls,
   panelWindowControls,
-  exportPanelState,
+  workbenchSource,
   readingContentToken,
 } from '../../codex/runtime/presentation.js';
 import {
@@ -55,7 +55,7 @@ import {
   activeWorkbenchPanels,
 } from './legacy-layout.js';
 
-import { statusStageHtml, resolveFabExpression } from '../embedded/shell/shell.js';
+import { resolveFabExpression } from '../embedded/shell/shell.js';
 import { setOpen } from '../embedded/shell/geometry.js';
 
 import { installAssociation, updateAssociation } from '../../codex/association.js';
@@ -124,7 +124,7 @@ export function renderWorkbench(nextHtml, attachNextEvents, clearPromptTimers) {
   const moved = shellState.root.dataset.dockMoved === 'true';
   delete shellState.root.dataset.dockMoved;
   if (IS_POPOUT || !moved) rememberWorkbenchReading(panel);
-  const source = IS_POPOUT ? shellState.remoteSource : exportPanelState();
+  const source = IS_POPOUT ? shellState.remoteSource : workbenchSource();
   const token = source?.viewToken || '';
   if (!panel.querySelector('.csw-workbench')) {
     shellState.workbenchLayoutCleanup?.();

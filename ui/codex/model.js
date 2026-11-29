@@ -47,7 +47,7 @@
   const EDITOR = '.ProseMirror,[contenteditable="true"],textarea';
   const MENU =
     '[role="menu"][data-state="open"],[role="listbox"],[data-radix-menu-content][data-state="open"]';
-  // 宿主 CSS 模块同时存在旧下划线和新连字符命名；测速与配置失效使用同一边界。
+  // 宿主 CSS 模块同时存在旧下划线和新连字符命名；两种命名均用于识别宿主控件。
   const PICKER_PART = {
     group: '[class*="_ModelPickerTriggerModelGroup_"],[class*="ModelPickerTriggerModelGroup-"]',
     model: '[class*="_ModelPickerTriggerModelText_"],[class*="ModelPickerTriggerModelText-"]',

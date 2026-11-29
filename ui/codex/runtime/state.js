@@ -19,7 +19,6 @@ import {
   IS_POPOUT,
   LABEL_ONLY_KEY,
   MAX_STEPWISE_ITEMS,
-  MAX_TEXT_LENGTH,
   PAGE_BRIDGE,
   POPOUT,
   PROMPT_CLICK_MODES,
@@ -417,11 +416,6 @@ function settingsFingerprint(settings) {
   );
 }
 
-function shortText(value, limit = MAX_TEXT_LENGTH) {
-  const text = normalizeText(value);
-  return text.length > limit ? text.slice(text.length - limit) : text;
-}
-
 function stripOwnUi(clone) {
   clone.querySelectorAll?.(`[${ROOT_ATTR}]`).forEach((item) => item.remove());
   return clone;
@@ -508,7 +502,6 @@ export {
   runtimeState,
   settingsFingerprint,
   shellState,
-  shortText,
   stepwiseEnabled,
   quickPromptsEnabled,
   stepwiseGenerationMode,
