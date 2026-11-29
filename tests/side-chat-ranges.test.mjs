@@ -783,3 +783,137 @@ test('automatic navigation to an unrelated chat, wrong host or ambiguous editor 
     }
   }
 });
+
+test('returning to a promoted chat keeps the latest reply or the previous reading position, including after page eviction', async () => {
+  const page = await fixture();
+  try {
+    await page.addStyleTag({
+      content: `
+      main[data-app-shell-active-page="false"] {display:none}
+      main .thread-scroll-container {height:200px; overflow-y:auto; overflow-anchor:none}
+      main [data-speaker] {min-height:180px}
+      main [data-turn-key] {height:260px}
+    `,
+    });
+    await replies(page);
+    await clickReply(page, 'independent');
+    await settle(page);
+    await page.evaluate(() => {
+      const main = document.querySelector('main');
+      const scroll = () => main.querySelector('.thread-scroll-container');
+      const section = () => scroll().querySelector('[data-palboo-side-chat=transcript]');
+      const body = () => scroll().querySelector('[data-thread-user-message-navigation-content]');
+      const nativeReply = () => {
+        const el = document.createElement('article');
+        el.dataset.turnKey = 'new-' + body().childElementCount;
+        el.textContent = 'new native reply';
+        body().append(el);
+      };
+      const painted = () =>
+        new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      window.scrollFixture = { main, scroll, section, body, nativeReply, painted };
+      main.querySelector('form').addEventListener('submit', nativeReply);
+      main.querySelector('form').requestSubmit();
+    });
+    for (const evict of [false, true]) {
+      for (const bottom of [true, false]) {
+        const before = await page.evaluate(async (bottom) => {
+          const { main, scroll, section, painted } = window.scrollFixture;
+          const root = scroll();
+          root.scrollTop = bottom ? root.scrollHeight : 260;
+          await painted();
+          window.oldTranscript = section();
+          const top = root.scrollTop;
+          main.dataset.appShellActivePage = 'false';
+          await painted();
+          return top;
+        }, bottom);
+        assert.ok(before > 0);
+        assert.equal(await page.evaluate(() => window.oldTranscript.isConnected), true);
+        await page.evaluate(async (evict) => {
+          const { main, scroll, nativeReply, painted } = window.scrollFixture;
+          if (evict) {
+            const old = scroll(),
+              replacement = old.cloneNode(true);
+            replacement.querySelector('[data-palboo-side-chat=transcript]').remove();
+            old.replaceWith(replacement);
+            window.attachScope(replacement, {
+              routeKind: 'local-thread',
+              hostId: 'local',
+              conversationId: 'independent-a',
+            });
+          }
+          nativeReply(); // The host receives more output while this chat is in the background.
+          await painted();
+          main.dataset.appShellActivePage = 'true';
+        }, evict);
+        const section = page.locator('main [data-palboo-side-chat=transcript]');
+        await section.waitFor();
+        await page.waitForFunction(
+          ({ bottom, before }) => {
+            const r = window.scrollFixture.scroll();
+            return (
+              Math.abs(
+                bottom ? r.scrollHeight - r.clientHeight - r.scrollTop : r.scrollTop - before,
+              ) <= 1
+            );
+          },
+          { bottom, before },
+        );
+        assert.equal(await section.evaluate((n) => n === window.oldTranscript), !evict);
+        assert.equal(await page.locator('main [data-speaker]').count(), 4);
+      }
+    }
+    // If only native scroll state exists at cold mount, keep the same native reply in view.
+    const before = await page.evaluate(() => {
+      window.__palbooSideChat.destroy();
+      const { scroll, body } = window.scrollFixture;
+      scroll().scrollTop = 150;
+      const y = body().querySelector('[data-turn-key]').getBoundingClientRect().top;
+      window.setup();
+      return y;
+    });
+    await page.locator('main [data-speaker]').first().waitFor();
+    assert.ok(
+      Math.abs(
+        (await page
+          .locator('main [data-turn-key]')
+          .first()
+          .evaluate((n) => n.getBoundingClientRect().top)) - before,
+      ) <= 1,
+    );
+  } finally {
+    await page.close();
+  }
+});
+
+test('a hidden Work page drops its retained history when its account changes', async () => {
+  const page = await fixture({ cloud: true });
+  try {
+    await replies(page);
+    await clickReply(page, 'independent');
+    await settle(page);
+    const section = page.locator('main [data-palboo-side-chat=transcript]');
+    await section.waitFor();
+    await page.evaluate(async () => {
+      const main = document.querySelector('main');
+      main.hidden = true;
+      main.dataset.appShellActivePage = 'false';
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    });
+    assert.equal(await section.count(), 1);
+    await page.evaluate(() => {
+      window.account = 'another-account';
+      window.watchers.forEach((notify) => notify());
+    });
+    await section.waitFor({ state: 'detached' });
+    await page.evaluate(() => {
+      const m = document.querySelector('main');
+      m.hidden = false;
+      m.dataset.appShellActivePage = 'true';
+    });
+    assert.equal(await section.count(), 0);
+  } finally {
+    await page.close();
+  }
+});
