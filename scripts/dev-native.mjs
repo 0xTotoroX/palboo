@@ -107,7 +107,7 @@ export async function prepareNativeBinary(root, build, env = process.env) {
     saved = JSON.parse(readFileSync(record, 'utf8'));
   } catch {}
   if (
-    saved?.schema === 1 &&
+    saved?.schema === 2 &&
     saved.source === source &&
     saved.identity === identity &&
     existsSync(binary) &&
@@ -124,7 +124,18 @@ export async function prepareNativeBinary(root, build, env = process.env) {
       code: 'PALBOO_BUILD_INPUT_CHANGED',
     });
   if (!existsSync(binary)) throw new Error('开发构建未生成程序');
-  const value = { schema: 1, source, identity, output: hash(readFileSync(binary)) };
+  // 在交出当前工作台或复用旧构建前，确认目标程序理解原生桌面启动协议。
+  try {
+    execFileSync(binary, ['--native-desktop', '--version'], {
+      cwd: root,
+      env,
+      timeout: 5000,
+      stdio: 'ignore',
+    });
+  } catch (cause) {
+    throw new Error('此开发程序不支持原生桌面启动，请更新所选源码。', { cause });
+  }
+  const value = { schema: 2, source, identity, output: hash(readFileSync(binary)) };
   mkdirSync(dirname(record), { recursive: true, mode: 0o700 });
   const temporary = `${record}.${randomUUID()}`;
   try {

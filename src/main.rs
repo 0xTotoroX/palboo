@@ -1,5 +1,5 @@
 // [INPUT]: CLI 参数以及 config/lifecycle/server/panel_window/model_control/tasks/tasks_cli/backup 模块。
-// [OUTPUT]: palboo 命令分发、任务和配置 CLI 的活动运行模式选择；私有原生 CLI 在参数解析前交接；模式交接/手动更新使用独立短期 worker；launch --host-only 供开发入口仅准备宿主。
+// [OUTPUT]: palboo 命令分发、任务和配置 CLI 的活动运行模式选择；模式交接/手动更新使用独立短期 worker；launch --host-only 供开发入口仅准备宿主。
 // [POS]: 独立可执行文件入口，区分后台和窗口子进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -13,7 +13,6 @@ mod cdp;
 mod chat_archive;
 mod chat_git;
 mod chat_outline;
-mod codex_host;
 mod config;
 mod config_cli;
 mod directions;
@@ -63,6 +62,9 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(name = "palboo", version, about = "Codex 桌面浮窗与网页配置")]
 struct Cli {
+    /// 要求程序支持原生桌面启动；旧版本在执行命令前拒绝该参数。
+    #[arg(long, global = true, hide = true)]
+    native_desktop: bool,
     #[arg(long, global = true, help = "本工具数据目录，不影响 CODEX_HOME")]
     data_dir: Option<PathBuf>,
     #[command(subcommand)]
@@ -97,16 +99,6 @@ enum Commands {
         json: bool,
         #[command(subcommand)]
         command: tasks_cli::Command,
-    },
-    #[command(hide = true)]
-    CodexHostRestart {
-        #[arg(long)]
-        lease: String,
-    },
-    #[command(hide = true)]
-    CodexHostSession {
-        #[arg(long)]
-        request: PathBuf,
     },
     #[command(hide = true)]
     FeatureWindow {
@@ -206,7 +198,6 @@ enum Commands {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    codex_host::native_cli::dispatch()?;
     config_cli::dispatch_development()?;
     let cli = Cli::parse();
     if let Some(Commands::Config { command }) = cli.command {
@@ -238,8 +229,6 @@ async fn main() -> Result<()> {
             tasks_cli::run(&paths, command, json, tasks_require_live).await
         }
         Commands::Backup { command } => backup::cli::run(&paths, command).await,
-        Commands::CodexHostRestart { lease } => codex_host::restart::run(&paths, &lease).await,
-        Commands::CodexHostSession { request } => codex_host::direct::run(&paths, &request).await,
         Commands::RemindersWorker {
             lease,
             runtime_token,

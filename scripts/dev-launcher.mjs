@@ -51,6 +51,11 @@ function command(program, args, input) {
   return result.stdout.trim();
 }
 
+function requireNativeDesktop(record) {
+  if (record?.nativeDesktop !== true)
+    throw new Error('旧版 Palboo 开发后台仍在运行，请先正常退出开发版，再打开 Palboo。');
+}
+
 export function hasDevelopmentOwner(directory) {
   let owner;
   try {
@@ -203,6 +208,11 @@ export async function openDevelopment(
   try {
     let running = hasDevelopmentOwner(directory);
     const session = readJson(join(directory, 'target/dev/session.json'));
+    if (
+      running &&
+      session?.supervisorPid === readJson(join(directory, 'target/dev/owner.json'))?.pid
+    )
+      requireNativeDesktop(session);
     if (running && (await hostHasExited(session))) {
       logLaunch(directory, '原 Codex 主进程已退出，完成旧 Dev 会话清理后重新启动。');
       await stopBackgroundDevelopment(directory);
@@ -347,7 +357,7 @@ async function install() {
   const cli = join(destination, 'Contents/MacOS/palboo');
   const supported =
     existsSync(cli) &&
-    spawnSync(cli, ['app-mode', '--help'], { encoding: 'utf8' }).status === 0 &&
+    spawnSync(cli, ['--native-desktop', 'app-mode', '--help'], { encoding: 'utf8' }).status === 0 &&
     spawnSync(
       '/usr/libexec/PlistBuddy',
       ['-c', 'Print :PalbooWindowHostVersion', join(destination, 'Contents/Info.plist')],
@@ -430,6 +440,7 @@ export async function revealDevelopment(
     const data = session?.runtime || join(directory, 'target/dev/real');
     const runtime = readJson(join(data, 'runtime.json'));
     if (runtime) {
+      requireNativeDesktop(runtime);
       try {
         const state = await requestRuntime(runtime, 'state');
         if (state.connection.status === 'disconnected' && !reconnected) {
@@ -471,6 +482,7 @@ function developmentSettingsSession(directory) {
   const session = readJson(join(directory, 'target/dev/session.json'));
   if (!session?.url || !session.token || !hasDevelopmentOwner(directory))
     throw new Error('开发会话尚未运行，请先打开 Palboo.app 并切换到开发模式。');
+  requireNativeDesktop(session);
   const url = new URL(session.url);
   if (
     url.protocol !== 'http:' ||

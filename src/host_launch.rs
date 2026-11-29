@@ -26,15 +26,6 @@ pub(crate) async fn launch_desktop(
     port: u16,
     profile: Option<&Path>,
 ) -> Result<()> {
-    launch_with_environment(executable, port, profile, &[]).await
-}
-
-pub(crate) async fn launch_with_environment(
-    executable: &Path,
-    port: u16,
-    profile: Option<&Path>,
-    environment: &[(String, String)],
-) -> Result<()> {
     let executable = executable.canonicalize().context("桌面程序路径无效")?;
     let application = bundled_application(&executable);
     let mut command = if let Some(app) = &application {
@@ -45,31 +36,15 @@ pub(crate) async fn launch_with_environment(
         if profile.is_some() {
             command.arg("-n");
         }
-        for (key, value) in environment {
-            command.arg("--env").arg(format!("{key}={value}"));
-        }
         command.arg("--args");
         command
     } else {
         // 保留显式 --app 指定独立可执行文件的既有用法。
-        let mut command = Command::new(&executable);
-        command.envs(environment.iter().cloned());
-        command
+        Command::new(&executable)
     };
-    if !environment.is_empty() {
-        // 不把调用方旧的 CodexHost / Node 路由透传给下一次应用启动。
-        for (key, _) in std::env::vars_os() {
-            if key.to_string_lossy().starts_with("CODEXHOST_")
-                || matches!(
-                    key.to_str(),
-                    Some("CODEX_CLI_PATH" | "NODE_OPTIONS" | "NODE_PATH")
-                )
-            {
-                command.env_remove(key);
-            }
-        }
-        if application.is_none() {
-            command.envs(environment.iter().cloned());
+    for (key, value) in std::env::vars_os() {
+        if legacy_routing(&key, &value) {
+            command.env_remove(key);
         }
     }
     command.args([
@@ -97,6 +72,33 @@ pub(crate) async fn launch_with_environment(
         command.spawn().context("无法启动桌面 Codex")?;
     }
     Ok(())
+}
+
+// 旧桌面启动的子进程可能继承私有 CLI 和 Node 路由。只过滤此次启动的环境。
+fn legacy_routing(key: &std::ffi::OsStr, value: &std::ffi::OsStr) -> bool {
+    let key = key.to_string_lossy();
+    if key.starts_with("CODEXHOST_")
+        || matches!(
+            key.as_ref(),
+            "PALBOO_NATIVE_CLI_CONTEXT"
+                | "CODEX_BUDDY_NATIVE_CLI_CONTEXT"
+                | "PALBOO_DEV_CODEX_HOST_OWNER"
+                | "CODEX_BUDDY_DEV_CODEX_HOST_OWNER"
+        )
+    {
+        return true;
+    }
+    matches!(
+        key.as_ref(),
+        "CODEX_CLI_PATH" | "CODEX_APP_RUNTIME_CLI_PATH" | "NODE_OPTIONS" | "NODE_PATH"
+    ) && {
+        let path = value.to_string_lossy().to_ascii_lowercase();
+        path.split(['/', ':', '=', ' ', '\'', '"']).any(|part| {
+            matches!(part, "codexhost" | ".codexhost" | "codex-host")
+                || part.starts_with("codexhost-")
+                || part.starts_with("codex-host-")
+        })
+    }
 }
 
 async fn open_application(
@@ -163,6 +165,40 @@ if [ "$count" -le "$2" ]; then printf '%s\n' "$3" >&2; exit 1; fi
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         command
+    }
+
+    #[test]
+    fn inherited_legacy_routes_are_discarded_but_native_overrides_survive() {
+        for (key, value, expected) in [
+            ("PALBOO_NATIVE_CLI_CONTEXT", "/tmp/fixture/context", true),
+            (
+                "CODEX_BUDDY_NATIVE_CLI_CONTEXT",
+                "/tmp/fixture/context",
+                true,
+            ),
+            ("CODEXHOST_CONTROL_PORT", "1234", true),
+            (
+                "CODEX_CLI_PATH",
+                "/tmp/codex-host-native-cli/lease/palboo",
+                true,
+            ),
+            (
+                "CODEX_APP_RUNTIME_CLI_PATH",
+                "/tmp/libexec/codexhost-shim",
+                true,
+            ),
+            ("NODE_OPTIONS", "--require=/tmp/.codexhost/preload.js", true),
+            ("CODEX_CLI_PATH", "/tmp/custom-cli", false),
+            ("CODEX_APP_RUNTIME_CLI_PATH", "/tmp/codex", false),
+            ("NODE_OPTIONS", "--max-old-space-size=2048", false),
+            ("CODEX_HOME", "/tmp/.codexhost", false),
+        ] {
+            assert_eq!(
+                legacy_routing(key.as_ref(), value.as_ref()),
+                expected,
+                "{key}"
+            );
+        }
     }
 
     fn attempts(directory: &Path) -> u32 {

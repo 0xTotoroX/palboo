@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 临时源码路径、进程锁与启动器脚本生成函数。
- * [OUTPUT]: 开发入口唤起/重连/失效窗口回查、早期错误透传、前台目标注册等待与非阻塞失败通知、其他会话保护与 shell 转义回归、宿主退出冻结/等待/幂等及跨来源兼容层归属；可选合成原生窗口焦点验收。
+ * [OUTPUT]: 开发入口唤起/重连/失效窗口回查、早期错误透传、前台目标注册等待与非阻塞失败通知、其他会话保护与 shell 转义回归、宿主退出冻结/等待/幂等及跨来源数据目录；可选合成原生窗口焦点验收。
  * [POS]: 独立 Node 验收，不连接宿主或启动实际开发后台。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -98,7 +98,7 @@ test('host-exit cleanup freezes handoff, awaits the backend and leaves installat
   }
 });
 
-test('source handoff retains the original CodexHost ownership reference', () => {
+test('source handoff keeps each data directory without passing on legacy ownership', () => {
   const source = readFileSync(new URL('../scripts/dev.mjs', import.meta.url), 'utf8');
   const start = source.indexOf('function context(path)');
   const body = source.slice(start, source.indexOf('function useContext', start));
@@ -106,14 +106,18 @@ test('source handoff retains the original CodexHost ownership reference', () => 
     join,
     mkdirSync: () => {},
     compatibleEnvironment: (value) => value,
-    process: { env: {} },
+    process: {
+      env: {
+        PALBOO_DEV_CODEX_HOST_OWNER: '/original',
+        CODEX_BUDDY_DEV_CODEX_HOST_OWNER: '/original',
+      },
+    },
     sourceBinaryName: () => 'palboo',
-    codexHostOwnerRecord: '/original/codex-host-owned.json',
     settingsUrl: undefined,
   });
   for (const root of ['/worktree/first', '/worktree/second']) {
     const result = context(root);
-    assert.equal(result.env.PALBOO_DEV_CODEX_HOST_OWNER, '/original/codex-host-owned.json');
+    assert.equal(result.env.PALBOO_DEV_CODEX_HOST_OWNER, undefined);
     assert.equal(result.env.PALBOO_HOME, join(root, 'target/dev/real'));
   }
 });
@@ -142,8 +146,8 @@ test('App sessions clean up after host exit and concurrent reopen starts one rep
     fs.appendFileSync('starts.log',process.pid+'\\n');
     fs.writeFileSync('target/dev/owner.json',JSON.stringify({pid:process.pid}));
     server.listen(0,'127.0.0.1',()=>{
-      fs.writeFileSync('target/dev/real/runtime.json',JSON.stringify({pid:process.pid,port:server.address().port,token:'fixture'}));
-      fs.writeFileSync('target/dev/session.json',JSON.stringify({supervisorPid:process.pid,runtime:process.cwd()+'/target/dev/real',exitWithHost:true,hostProcess:identity}));
+      fs.writeFileSync('target/dev/real/runtime.json',JSON.stringify({nativeDesktop:true,pid:process.pid,port:server.address().port,token:'fixture'}));
+      fs.writeFileSync('target/dev/session.json',JSON.stringify({nativeDesktop:true,supervisorPid:process.pid,runtime:process.cwd()+'/target/dev/real',exitWithHost:true,hostProcess:identity}));
     });
     let stopping=false,stopWatch;
     function cleanup(){
@@ -295,7 +299,7 @@ async function developmentFixture(t, handler) {
   });
   writeFileSync(
     join(data, 'runtime.json'),
-    JSON.stringify({ port: server.address().port, token: 'fixture-token' }),
+    JSON.stringify({ nativeDesktop: true, port: server.address().port, token: 'fixture-token' }),
   );
   writeFileSync(
     join(data, 'config.json'),
@@ -303,6 +307,19 @@ async function developmentFixture(t, handler) {
   );
   return { root, requests };
 }
+
+test('reopening an old Dev backend leaves the old process and window alone', async (t) => {
+  const { root, requests } = await developmentFixture(t, () =>
+    assert.fail('old backend was contacted'),
+  );
+  const path = join(root, 'target/dev/real/runtime.json');
+  const runtime = JSON.parse(readFileSync(path, 'utf8'));
+  delete runtime.nativeDesktop;
+  writeFileSync(path, JSON.stringify(runtime));
+  await assert.rejects(revealDevelopment(root), /旧版 Palboo 开发后台/);
+  assert.equal(requests.length, 0);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), runtime);
+});
 
 test('reveal retries an exited window and returns the replacement without reconnecting', async (t) => {
   let reveals = 0;
@@ -860,7 +877,12 @@ test('Dev settings and reveal follow the selected source session without reopeni
   writeFileSync(join(root, 'target/dev/owner.json'), JSON.stringify({ pid: process.pid }));
   writeFileSync(
     join(root, 'target/dev/session.json'),
-    JSON.stringify({ runtime: selected, url: 'http://127.0.0.1:12345', token: 'fixture-token' }),
+    JSON.stringify({
+      nativeDesktop: true,
+      runtime: selected,
+      url: 'http://127.0.0.1:12345',
+      token: 'fixture-token',
+    }),
   );
   assert.equal(developmentSettingsUrl(root), 'http://127.0.0.1:12345/#token=fixture-token');
   await revealDevelopment(root, { timeout: 500, interval: 5 });
@@ -890,7 +912,12 @@ test('Dev settings use the authenticated host route and preserve failure without
   writeFileSync(join(root, 'target/dev/owner.json'), JSON.stringify({ pid: process.pid }));
   writeFileSync(
     join(root, 'target/dev/session.json'),
-    JSON.stringify({ url: `http://127.0.0.1:${runtime.port}`, token: runtime.token, sourceEpoch }),
+    JSON.stringify({
+      nativeDesktop: true,
+      url: `http://127.0.0.1:${runtime.port}`,
+      token: runtime.token,
+      sourceEpoch,
+    }),
   );
   assert.deepEqual(await openDevelopmentSettings(root), { ok: true, status: 'submitted' });
   failed = true;

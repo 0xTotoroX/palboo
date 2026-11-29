@@ -24,6 +24,13 @@ if (
   console.log('fixture-1');
   process.exit(0);
 }
+if (
+  basename(process.argv[1]) === 'palboo' &&
+  process.argv.slice(2).join(' ') === '--native-desktop --version'
+) {
+  console.log('palboo fixture');
+  process.exit(0);
+}
 if (['cargo', 'npm'].includes(basename(process.argv[1]))) {
   if (existsSync(join(root, 'fail-build'))) process.exit(1);
   if (basename(process.argv[1]) === 'cargo') {
@@ -40,6 +47,7 @@ if (['cargo', 'npm'].includes(basename(process.argv[1]))) {
     writeFileSync(join(root, 'target/web/reader.html'), '<p>reader fixture</p>');
   }
 } else {
+  if (!process.argv.includes('--native-desktop')) throw new Error('missing native startup guard');
   if (existsSync(join(root, 'fail-connect'))) {
     rmSync(join(root, 'fail-connect'));
     process.exit(1);
@@ -187,7 +195,12 @@ if (['cargo', 'npm'].includes(basename(process.argv[1]))) {
   server.listen(0, '127.0.0.1', () =>
     writeFileSync(
       join(data, 'runtime.json'),
-      JSON.stringify({ pid: process.pid, port: server.address().port, token: 'synthetic-token' }),
+      JSON.stringify({
+        nativeDesktop: true,
+        pid: process.pid,
+        port: server.address().port,
+        token: 'synthetic-token',
+      }),
     ),
   );
   process.on('SIGTERM', () => {

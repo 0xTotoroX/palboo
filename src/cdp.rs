@@ -385,9 +385,9 @@ impl Client {
     }
 
     async fn install_model_script(&self) -> Result<()> {
+        // 旧版断连后仍可能在同一个页面留下 Palboo 的模型兼容对象。
         let model_script = concat!(
-            include_str!("../ui/codex/codex-host.js"),
-            "\n",
+            "delete window.__palbooHostCompatibility;\n",
             include_str!("../ui/codex/model.js")
         );
         let model_script = owned_script(model_script, false, self.protect_existing);

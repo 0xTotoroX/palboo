@@ -300,6 +300,7 @@ async fn an_owned_child_that_never_became_ready_can_be_reclaimed() {
         .spawn()
         .unwrap();
     let runtime = Runtime {
+        native_desktop: true,
         pid: child.id(),
         port,
         token: "synthetic-unready".into(),

@@ -459,26 +459,27 @@ test('Dev reuses an available host and never invokes restart policy', async (t) 
   assert.equal(found.target.id, 'same');
 });
 
-test('selected CodexHost applies only through explicitly authorized Dev preparation', async (t) => {
+test('an enabled legacy installation reuses its window on every Dev reopen', async (t) => {
   const source = temporary(t);
   const host = await server(t, (_, res) =>
     res.end(JSON.stringify([{ id: 'same', type: 'page', url: 'app://-/index.html' }])),
   );
   writeFileSync(
     join(source, 'config.json'),
-    JSON.stringify({ cdpEndpoint: host.origin, codexHost: { enabled: true } }),
+    JSON.stringify({
+      cdpEndpoint: host.origin,
+      codexHost: { enabled: true, startupUpdate: 'automatic' },
+    }),
   );
-  let prepared = 0;
-  const prepare = () => {
-    prepared++;
-    return host.origin;
-  };
-  await findDevelopmentHost(source, {}, prepare, source);
-  assert.equal(prepared, 0);
-  await findDevelopmentHost(source, { 'restart-running': true }, prepare, source);
-  assert.equal(prepared, 1);
-  await findDevelopmentHost(source, { 'restart-running': true, cdp: host.origin }, prepare, source);
-  assert.equal(prepared, 1);
+  for (const options of [{}, { 'restart-running': true }, { cdp: host.origin }]) {
+    const found = await findDevelopmentHost(
+      source,
+      options,
+      () => assert.fail('unexpected preparation'),
+      source,
+    );
+    assert.equal(found.target.id, 'same');
+  }
 });
 
 test('paused integration never prepares or restarts a missing or available Dev host', async (t) => {

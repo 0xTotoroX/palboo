@@ -1,5 +1,5 @@
-// [INPUT]: 已验证的本机 CDP 连接、宿主原生进程身份和 Palboo 管理的兼容层归属。
-// [OUTPUT]: 正式/开发后台跟随宿主真实退出；等待直启协调清理，或清理旧链已捕获的自有共享 Host。
+// [INPUT]: 已验证的本机 CDP 连接、宿主原生进程身份。
+// [OUTPUT]: 正式/开发后台跟随宿主真实退出并在退出完成前核验并发重开。
 // [POS]: server 生命周期协调；断连、暂停、热更与来源切换不等于宿主退出。
 // [PROTOCOL]: 变更时同步 src/AGENTS.md。
 use crate::{host::ProcessIdentity, state::App};
@@ -11,8 +11,6 @@ use tokio::sync::Mutex;
 struct Bound {
     endpoint: Option<String>,
     owner: Option<ProcessIdentity>,
-    compatibility: Option<crate::codex_host::shared_host::Lease>,
-    coordinator: Option<ProcessIdentity>,
     missing: u8,
     exiting: bool,
 }
@@ -36,55 +34,32 @@ impl Tracker {
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(1));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut attempts = 0u64;
             loop {
                 interval.tick().await;
-                attempts += 1;
-                let connection = app.view().connection;
+                let (connected, endpoint) = {
+                    let view = app.views.borrow();
+                    (
+                        view.connection.status == "connected",
+                        view.connection.endpoint.clone(),
+                    )
+                };
                 let mut state = tracker.0.lock().await;
-                if (connection.status == "connected" || state.owner.is_none())
-                    && (connection.endpoint != state.endpoint
-                        || state
-                            .owner
-                            .as_ref()
-                            .is_some_and(|owner| matches!(owner.alive(), Ok(false))))
-                    && let Some(endpoint) = connection.endpoint
+                let mut live = state.owner.as_ref().map(ProcessIdentity::alive);
+                if (connected || state.owner.is_none())
+                    && (endpoint != state.endpoint || matches!(live, Some(Ok(false))))
+                    && let Some(endpoint) = endpoint
                 {
                     match crate::host::process_for_endpoint(&endpoint).await {
                         Ok(owner) => {
+                            live = Some(owner.alive());
                             state.owner = Some(owner);
                             state.endpoint = Some(endpoint);
-                            state.compatibility = None;
-                            state.coordinator = None;
                             state.missing = 0;
-                            attempts = 1;
                         }
                         Err(error) => tracing::debug!(%error, "宿主退出跟随等待有效进程身份"),
                     }
                 }
-                if state.owner.is_some()
-                    && state.compatibility.is_none()
-                    && attempts % 5 == 1
-                    && let Ok(Some(running)) = crate::codex_host::running().await
-                    && running.managed_by(&app.paths)
-                {
-                    match crate::codex_host::direct::manager(&running) {
-                        Ok(Some(manager)) => state.coordinator = Some(manager),
-                        Ok(None) => {
-                            if let Some(home) = dirs::home_dir() {
-                                state.compatibility =
-                                    crate::codex_host::shared_host::Lease::capture(
-                                        &running.executable,
-                                        home.join(".codexhost"),
-                                    )
-                                    .ok();
-                            }
-                        }
-                        Err(error) => tracing::warn!(%error, "无法核验启动归属，保留兼容后台"),
-                    }
-                }
-                if let Some(owner) = &state.owner {
-                    let live = owner.alive();
+                if let Some(live) = live {
                     if let Err(error) = &live {
                         tracing::warn!(%error, "无法确认宿主退出，保留后台");
                     }
@@ -115,55 +90,12 @@ impl Tracker {
         state.exiting
     }
 
-    pub(crate) async fn finish(&self) -> Option<bool> {
-        let mut state = self.0.lock().await;
-        let owner = state.owner.clone()?;
-        // 热更/模式交接只重建 Palboo，宿主仍在时不退出兼容层。
-        let exited = owner.alive().is_ok_and(|alive| !alive);
-        let replacement = crate::host::desktop_process(&owner.executable);
-        if !exited || !matches!(replacement, Ok(None)) {
-            return None;
-        }
-        let mut complete = true;
-        if let Some(manager) = state.coordinator.take() {
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(22);
-            loop {
-                match manager.alive() {
-                    Ok(false) => {
-                        if !crate::codex_host::direct::cleanup_finished().is_ok_and(|done| done) {
-                            complete = false;
-                            tracing::warn!("启动协调已退出，但关联清理尚未确认完成");
-                        }
-                        break;
-                    }
-                    Ok(true) if tokio::time::Instant::now() < deadline => {
-                        tokio::time::sleep(Duration::from_millis(100)).await
-                    }
-                    _ => {
-                        complete = false;
-                        tracing::warn!("Palboo 启动协调尚未完成退出，未强制结束");
-                        break;
-                    }
-                }
-            }
-        }
-        if let Some(lease) = state.compatibility.take()
-            && let Err(error) = lease
-                .stop(|| {
-                    Ok(!owner.alive()?
-                        && crate::host::desktop_process(&owner.executable)?.is_none())
-                })
-                .await
-        {
-            complete = false;
-            tracing::warn!(%error, "关联 CodexHost 未完成退出；未停止其他实例");
-        }
-        if !owner.alive().is_ok_and(|alive| !alive)
-            || !matches!(crate::host::desktop_process(&owner.executable), Ok(None))
-        {
-            return None;
-        }
-        Some(complete)
+    // 清理完 Palboo 的连接后，再次检查宿主是否已被用户重开。
+    pub(crate) async fn host_still_exited(&self) -> bool {
+        self.0.lock().await.owner.as_ref().is_some_and(|owner| {
+            owner.alive().is_ok_and(|alive| !alive)
+                && matches!(crate::host::desktop_process(&owner.executable), Ok(None))
+        })
     }
 }
 

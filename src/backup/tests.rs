@@ -253,6 +253,48 @@ fn undo_keeps_external_sync_paused_and_refreshes_revision() {
 }
 
 #[test]
+fn old_host_backups_restore_other_settings_and_retain_only_local_history() {
+    let (_source_dir, source) = profile();
+    let (_target_dir, target) = profile();
+    let historic = json!({"enabled":true,"startupUpdate":"automatic","revision":17,
+        "executable":"/previous/local/bin","unknown":{"keep":true}});
+    let mut installed = target.load().unwrap();
+    installed.extra.insert("codexHost".into(), historic.clone());
+    target.save(&installed).unwrap();
+    for (root, expected_host) in [(&target, Some(&historic)), (&source, None)] {
+        let saved = std::fs::read(root.config()).unwrap();
+        let mut old = snapshot::capture(root, false, false).unwrap();
+        for section in ["machine", "settings"] {
+            assert!(
+                old.sections[section].files["config.json"]
+                    .get("codexHost")
+                    .is_none()
+            );
+        }
+        let settings = old
+            .sections
+            .get_mut("settings")
+            .unwrap()
+            .files
+            .get_mut("config.json")
+            .unwrap();
+        settings["codexHost"] = json!({"enabled":true,"startupUpdate":"automatic"});
+        settings["model"] = json!("archived-model");
+        old.sections
+            .get_mut("machine")
+            .unwrap()
+            .files
+            .get_mut("config.json")
+            .unwrap()["codexHost"] = json!({"executable":"/elsewhere","revision":5});
+        let restore = snapshot::build(root, &old, &["settings".into(), "machine".into()]).unwrap();
+        let next: Value = serde_json::from_slice(&restore["config.json"]).unwrap();
+        assert_eq!(next["model"], "archived-model");
+        assert_eq!(next.get("codexHost"), expected_host);
+        assert_eq!(std::fs::read(root.config()).unwrap(), saved);
+    }
+}
+
+#[test]
 fn undo_accepts_legacy_missing_option_groups_and_restore_rejects_scalar_groups() {
     let (_dir, paths) = profile();
     let original =

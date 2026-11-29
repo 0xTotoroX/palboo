@@ -32,7 +32,7 @@ final class StartupProgress {
     static let labels: [String: (String, String)] = [
         "exit-start": ("正在保存当前状态…", "Saving current state…"),
         "exit-tasks": ("正在结束关联任务…", "Finishing linked tasks…"),
-        "exit-compatibility": ("正在关闭兼容服务…", "Closing the integration…"),
+        "exit-connection": ("正在断开 Palboo 连接…", "Disconnecting Palboo…"),
         "exit-backend": ("正在确认后台退出…", "Confirming background exit…"),
         "exit-failed": ("退出尚未完成", "Exit is still in progress"),
         "exit-cancelled": ("已恢复运行", "Running again"),
@@ -43,12 +43,10 @@ final class StartupProgress {
         "checking": ("正在检查已有程序…", "Checking the existing app…"),
         "web": ("正在构建开发界面…", "Building the development interface…"),
         "build": ("正在构建开发版…", "Building the development app…"),
-        "compatibility": ("正在准备 CodexHost…", "Preparing CodexHost…"),
         "confirmation": ("等待确认是否重开 Codex…", "Waiting for confirmation to reopen Codex…"),
         "closing": ("正在等待 Codex 退出…", "Waiting for Codex to quit…"),
         "opening": ("正在打开 Codex…", "Opening Codex…"),
         "host": ("正在等待 Codex 就绪…", "Waiting for Codex…"),
-        "renderer": ("Codex 已打开，正在连接 CodexHost…", "Codex is open. Connecting CodexHost…"),
         "connecting": ("正在连接 Palboo…", "Connecting Palboo…"),
         "workspace": ("正在准备工作台…", "Preparing the workspace…"),
         "presenting": ("正在显示工作台…", "Opening the workspace…")
@@ -330,7 +328,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 let index: Int
                 switch stage.phase {
                 case "confirmation", "closing", "opening", "host": index = 1
-                case "renderer", "connecting": index = 2
+                case "connecting": index = 2
                 case "workspace": index = 3
                 case "presenting": index = 4
                 default: index = 0
@@ -347,17 +345,18 @@ final class Launcher: NSObject, NSApplicationDelegate {
         guard progress.exiting && !completionShown else { return }
         if !exitObserved {
             exitObserved = true; notice.retryAction = nil; notice.beginLive(exiting: true, at: progress.started)
-            failure = localized("关联服务尚未完成退出，请稍后查看。", "Linked services have not finished exiting yet.")
+            notice.steps[2] = localized("断开 Palboo 连接", "Disconnect Palboo")
+            failure = localized("Palboo 后台仍在退出。", "The Palboo background process is still exiting.")
         }
         for stage in progress.stages {
-            if let index = ["exit-tasks": 1, "exit-compatibility": 2, "exit-backend": 3][stage.phase] {
-                notice.liveStage(index, at: stage.at)
+            if let index = ["exit-tasks": 1, "exit-connection": 2, "exit-backend": 3][stage.phase] {
+                notice.liveStage(index, text: StartupProgress.message(stage.phase), at: stage.at)
             }
         }
         switch progress.phase {
         case "exit-start": break
         case "exit-tasks": break
-        case "exit-compatibility": break
+        case "exit-connection": break
         case "exit-backend":
             if let backend = progress.backendPID {
                 let owners = [backend] + (progress.supervisorPID.map { [$0] } ?? [])
@@ -501,7 +500,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
             precondition(Date().timeIntervalSince(finishedAt!) >= 1.9, "startup completion was not held")
             print("native startup completion held and dismissed before handoff")
             _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
-            startupProgress?.mark("compatibility")
             startupProgress?.mark("connecting")
             startupProgress?.mark("workspace")
             _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
@@ -532,7 +530,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         try! child.run(); fixtureBackend = child
         startupProgress?.mark("exit-start")
         startupProgress?.mark("exit-tasks")
-        startupProgress?.mark("exit-compatibility")
+        startupProgress?.mark("exit-connection")
         startupProgress?.mark("exit-backend", ownerPID: child.processIdentifier)
         refresh()
         precondition(notice.exiting && notice.completed == 3 && !completionShown && notice.panel.isVisible)
@@ -547,8 +545,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
         precondition(!notice.modeLabel.isHidden && notice.completed == 0)
         precondition(notice.content.bounds.contains(notice.modeLabel.frame))
         startupProgress?.mark("confirmation"); startupProgress?.mark("opening")
-        startupProgress?.mark("renderer"); refresh()
-        precondition(notice.timings.count == 2 && startupProgress?.stages.suffix(3).map(\.phase) == ["confirmation", "opening", "renderer"])
+        startupProgress?.mark("connecting"); refresh()
+        precondition(notice.timings.count == 2 && startupProgress?.stages.suffix(3).map(\.phase) == ["confirmation", "opening", "connecting"])
         precondition(notice.completed == 2 && notice.content.bounds.contains(notice.progress.frame))
         notice.hide(); precondition(starting)
         _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false); begin()

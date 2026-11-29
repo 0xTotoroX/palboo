@@ -85,7 +85,8 @@ cat ui/reader/main.tsx > target/web/reader.html
 if [ "$1" = "--version" ]; then echo "${tool}-fixture"; exit 0; fi
 echo "${tool} $*:\${CARGO_TARGET_DIR:-}" >> ${JSON.stringify(log)}
 mkdir -p target/debug
-printf 'fixture-program' > target/debug/palboo
+printf '%s\\n' '#!/bin/sh' '[ "$1 $2" = "--native-desktop --version" ]' > target/debug/palboo
+chmod 700 target/debug/palboo
 `,
       { mode: 0o700 },
     );
@@ -124,8 +125,8 @@ printf 'fixture-program' > target/debug/palboo
     `import fs from 'node:fs';
 fs.mkdirSync('target/dev/real', { recursive: true });
 fs.writeFileSync('target/dev/owner.json', JSON.stringify({ pid: ${process.pid} }));
-fs.writeFileSync('target/dev/real/runtime.json', JSON.stringify({ pid: ${process.pid}, port: ${runtimeServer.address().port}, token: 'fixture' }));
-fs.writeFileSync('target/dev/session.json', JSON.stringify({ supervisorPid: process.pid, runtime: process.cwd() + '/target/dev/real', url: 'http://127.0.0.1:${runtimeServer.address().port}', token: 'fixture' }));
+fs.writeFileSync('target/dev/real/runtime.json', JSON.stringify({ nativeDesktop: true, pid: ${process.pid}, port: ${runtimeServer.address().port}, token: 'fixture' }));
+fs.writeFileSync('target/dev/session.json', JSON.stringify({ nativeDesktop: true, supervisorPid: process.pid, runtime: process.cwd() + '/target/dev/real', url: 'http://127.0.0.1:${runtimeServer.address().port}', token: 'fixture' }));
 `,
   );
   await developmentAction(root, 'prepare');
