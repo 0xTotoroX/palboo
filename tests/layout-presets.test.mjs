@@ -163,6 +163,44 @@ test('desktop presets preserve mounted drafts and reading through hide, restore 
   }
 });
 
+test('a single visible outline fills the pane and restores left tabs when another feature returns', async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 740, height: 680 } });
+  await fixture(page, 'sidebar');
+  const pane = page.locator('.csw-workbench-pane');
+  const tabs = page.getByRole('tablist');
+  const outline = page.getByRole('tab', { name: '回答大纲', exact: true });
+  const content = pane.locator('.csw-feature-content');
+  await page.evaluate(() => {
+    state.layouts.sidebar = {
+      axis: 'vertical',
+      groups: [{ ids: ['outline', 'next'], active: 'outline', weight: 1 }],
+      tabPosition: 'left',
+      visible: ['outline'],
+    };
+    return refresh();
+  });
+  for (const zoom of [1, 1.6]) {
+    await page.locator('#root').evaluate((node, value) => (node.style.zoom = value), zoom);
+    const box = await content.boundingBox();
+    const bounds = await pane.boundingBox();
+    const icon = await outline.boundingBox();
+    assert.ok(Math.abs(box.x - bounds.x) <= 1, 'outline body starts at pane edge');
+    assert.ok(Math.abs(box.width - bounds.width) <= 1, 'outline body uses full pane width');
+    assert.ok(box.y >= icon.y + icon.height - 1);
+    assert.equal(await tabs.getAttribute('aria-orientation'), 'horizontal');
+  }
+  assert.equal(await page.evaluate(() => state.layouts.sidebar.tabPosition), 'left');
+  await page.evaluate(() => {
+    state.layouts.sidebar.visible.push('next');
+    return refresh();
+  });
+  assert.equal(await tabs.getAttribute('aria-orientation'), 'vertical');
+  const icon = await outline.boundingBox();
+  assert.ok((await content.boundingBox()).x >= icon.x + icon.width - 1);
+});
+
 test('side-by-side tab bars merge at the header and built-in presets position all tabs', async () => {
   const browser = await chromium.launch({ headless: true });
   try {

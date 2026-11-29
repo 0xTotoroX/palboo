@@ -28,6 +28,8 @@ const files = readdirSync(root, { recursive: true })
 test('panel boundaries and fixtures pass every checkJs diagnostic', () => {
   const program = ts.createProgram([...files, resolve(import.meta.dirname, 'fixtures.mjs')], {
     allowJs: true,
+    // Node 也直接加载布局模块，ESM 导入保留真实的 .ts 扩展名。
+    allowImportingTsExtensions: true,
     checkJs: true,
     noEmit: true,
     jsx: ts.JsxEmit.ReactJSX,
