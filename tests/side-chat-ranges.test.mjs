@@ -692,3 +692,94 @@ test('empty layout uses a scrollable history above the composer and moves it ahe
     await page.close();
   }
 });
+
+test('a host-opened independent chat receives its history without navigating back through the parent', async () => {
+  for (const stage of ['start', 'inject', 'rename']) {
+    const page = await fixture();
+    try {
+      await replies(page);
+      await page.evaluate((stage) => {
+        window.hooks[stage] = () => {
+          const aside = document.querySelector('aside');
+          aside.hidden = true;
+          const editor = document.querySelector('main .ProseMirror');
+          editor.textContent = 'saved on destination';
+          const route = {
+            routeKind: 'local-thread',
+            conversationId: 'independent-a',
+            hostId: 'local',
+          };
+          const scroll = document.querySelector('main .thread-scroll-container');
+          window.attachScope(scroll, route);
+          window.attachScope(editor, route);
+          if (stage === 'inject') {
+            editor.hidden = true;
+            setTimeout(() => {
+              editor.hidden = false;
+            }, 120);
+          }
+        };
+      }, stage);
+      await clickReply(page, 'independent');
+      await settle(page);
+      const r = await result(page);
+      assert.equal(r.recovery, false, stage);
+      assert.equal(r.text, 'saved on destination', stage);
+      assert.equal(r.independent.title, 'opening question', stage);
+      assert.equal(r.log.filter(([k]) => k === 'thread/start').length, 1);
+      assert.equal(r.log.filter(([k]) => k === 'thread/inject_items').length, 1);
+      assert.equal(
+        r.log.some(([k]) => ['navigate', 'close', 'hide'].includes(k)),
+        false,
+      );
+      assert.deepEqual(await page.locator('main [data-speaker]').allTextContents(), [
+        'opening question',
+        'opening answer',
+        'selected question',
+        'Repeated answer',
+      ]);
+      noSend(r);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('automatic navigation to an unrelated chat, wrong host or ambiguous editor cannot claim a promotion', async () => {
+  for (const change of ['id', 'host', 'ambiguous']) {
+    const page = await fixture();
+    try {
+      await replies(page);
+      await page.evaluate((change) => {
+        window.hooks.inject = () => {
+          document.querySelector('aside').hidden = true;
+          const editor = document.querySelector('main .ProseMirror');
+          const route = {
+            conversationId: change === 'id' ? 'unrelated' : 'independent-a',
+            hostId: change === 'host' ? 'remote' : 'local',
+            routeKind: 'local-thread',
+          };
+          window.attachScope(editor, route);
+          if (change === 'ambiguous')
+            editor.closest('form').after(editor.closest('form').cloneNode(true));
+        };
+      }, change);
+      await clickReply(page, 'independent');
+      await settle(page);
+      const r = await result(page);
+      assert.equal(r.recovery, true, change);
+      assert.ok(r.status.includes('已变化'));
+      assert.equal(
+        r.log.some(([k]) => ['thread/name/set', 'navigate', 'close', 'hide'].includes(k)),
+        false,
+      );
+      assert.equal(await page.locator('[data-palboo-side-chat=transcript]').count(), 0);
+      noSend(r);
+      await page.getByRole('button', { name: '放弃恢复副本' }).click();
+      assert.equal((await result(page)).recovery, false);
+      assert.equal((await result(page)).text, 'parent draft');
+    } finally {
+      await page.close();
+    }
+  }
+});

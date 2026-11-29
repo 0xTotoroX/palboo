@@ -229,6 +229,15 @@ export function sideChatAdapter(target, runtime) {
       (cloud || localHost(next) === content.hostId)
     );
   };
+  // thread/start 或 inject_items 的宿主通知可能先于 RPC 返回打开新聊天。
+  const independentPosition = () => {
+    const editors = mainEditors();
+    if (!editors.length || (editors.length === 1 && !nativeScope(editors[0])?.value.conversationId))
+      return null;
+    return independentId && editors.length === 1 && independentMatches(editors[0])
+      ? 'destination'
+      : 'other';
+  };
   return {
     kind: cloud ? 'cloud' : 'local',
     id,
@@ -238,6 +247,7 @@ export function sideChatAdapter(target, runtime) {
     matchesDestination: (editor) =>
       navigated ? independentMatches(editor) : matchesDestination(editor),
     mainUnchanged,
+    independentPosition,
     async attachText(editor, text, preview, guard) {
       if (cloud) return false;
       const accepts = (value) => value.value?.kind === 'local';
@@ -343,7 +353,7 @@ export function sideChatAdapter(target, runtime) {
         { threadId: id, includeTurns: false },
         options,
       );
-      check();
+      await check(false);
       if (
         source?.id !== id ||
         source.ephemeral !== false ||
@@ -364,7 +374,6 @@ export function sideChatAdapter(target, runtime) {
         },
         options,
       );
-      check();
       if (
         typeof thread?.id !== 'string' ||
         !thread.id ||
@@ -377,6 +386,8 @@ export function sideChatAdapter(target, runtime) {
         thread.turns?.length !== 0
       )
         throw Error(tr('独立聊天未完整准备，原侧聊已保留。'));
+      independentId = thread.id;
+      await check(true);
       if (transcript) {
         // 只给新聊天追加一份参考资料。不会生成用户回合、触发模型或继承侧聊指令。
         await rpc.sendRequest(
@@ -393,11 +404,10 @@ export function sideChatAdapter(target, runtime) {
           },
           options,
         );
-        check();
+        await check(true);
       }
       await rpc.sendRequest('thread/name/set', { threadId: thread.id, name: title }, options);
-      check();
-      independentId = thread.id;
+      await check(true);
       return { kind: 'local', id: independentId };
     },
     prepareCloudDestination(reference) {
@@ -427,6 +437,10 @@ export function sideChatAdapter(target, runtime) {
     },
     navigateIndependent() {
       if (!currentAccount() || !independentId) throw unsupported();
+      if (!cloud && independentPosition() === 'destination') {
+        navigated = true;
+        return;
+      }
       panels.W3(scope, 'right');
       if (!mainUnchanged()) throw Error(tr('草稿或聊天已变化，未继续带回。'));
       navigated = true;

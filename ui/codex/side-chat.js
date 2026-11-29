@@ -139,20 +139,35 @@ export function installSideChatSwitcher({
   recover.textContent = tr('复制保留的草稿');
   recover.style.cssText =
     'font:inherit;color:inherit;background:transparent;border:0;text-decoration:underline;cursor:pointer';
-  notice.append(message, recover);
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.textContent = tr('放弃恢复副本');
+  dismiss.style.cssText = recover.style.cssText;
+  notice.append(message, recover, dismiss);
   function status(text) {
     message.textContent = text;
-    recover.hidden = !recovery;
+    recover.hidden = !recovery || !!pending;
+    dismiss.hidden = recover.hidden;
     notice.hidden = !text && !recovery;
     const anchor =
       getTarget()?.composerRoot ||
       [...document.querySelectorAll('[data-app-shell-main-content-layout],main')].find(visible);
     if (anchor && notice.parentElement !== anchor) anchor.append(notice);
   }
+  dismiss.addEventListener(
+    'click',
+    () => {
+      if (pending || !recovery) return;
+      recovery = null;
+      status('');
+      refresh();
+    },
+    { signal: life.signal },
+  );
   recover.addEventListener(
     'click',
     async () => {
-      if (!recovery) return;
+      if (pending || !recovery) return;
       try {
         await navigator.clipboard.writeText(recovery.text);
         recovery = null;
@@ -406,12 +421,32 @@ export function installSideChatSwitcher({
         const transcript = snapshot.turns.length
           ? handoffText({ ...snapshot, draft: '' }, !!cutoff)
           : '';
+        const checkCreation = async (created) => {
+          active(operation);
+          if (created && native.kind === 'local' && !getTarget()) {
+            // 此时源范围已经核对并固定。仅接受本次创建的同一台主机、唯一前台输入框。
+            const position = await waitFor(operation, () =>
+              getTarget() ? 'source' : native.independentPosition(),
+            );
+            if (position === 'destination') {
+              const { composer } = operation.target;
+              if (
+                !cutoff &&
+                composer.isConnected &&
+                (signature(composer) !== operation.signature || unsupportedDraft(operation.target))
+              )
+                throw Error(tr('草稿或聊天已变化，未继续带回。'));
+              return;
+            }
+          }
+          checkSource(operation);
+        };
         const target = await step(
           operation,
-          native.createIndependent(snapshot.title, transcript, () => checkSource(operation)),
+          native.createIndependent(snapshot.title, transcript, checkCreation),
         );
         if (transcript) await step(operation, transcripts.save(target, snapshot.turns, transcript));
-        checkSource(operation);
+        await checkCreation(true);
         native.prepareCloudDestination(transcript);
         if (native.kind === 'cloud' && !cutoff) {
           native.close();
