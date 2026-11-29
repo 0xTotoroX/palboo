@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 已加载 Rspack 模块、已提交 React 树、标签控制器和 side-chat-attachment 适配。
+ * [INPUT]: 已加载 Rspack 模块、已提交 React 树、分区或统一标签控制器和 side-chat-attachment 适配。
  * [OUTPUT]: 已加载的宿主运行时、可按谓词寻找的 nativeScope 及独立主聊天接力接口。
  * [POS]: ChatGPT 私有接口兼容边界；未知结构拒绝，不修改 App 包或 CodexHost 文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -83,20 +83,52 @@ export async function openSideChatAdapter(target) {
   return sideChatAdapter(target, runtime);
 }
 
+// 与宿主历史接力读取同一分支。已渲染的轮次优先，缓存转换沿用对应版本的选项。
+function cloudRenderedTurns(runtime, scope, id) {
+  const rendered = runtime.c.ISgP?.exports;
+  const key = rendered?.Op ?? rendered?.O;
+  if (!key) throw unsupported();
+  const turns = scope.get(key, id);
+  if (turns != null) return turns;
+
+  const query = (rendered.Op ? runtime.c.CKur : runtime.c.lBzi)?.exports
+    ?.chatGptConversationQueryById$;
+  const convert = (rendered.Op ? runtime.c.oUDT : runtime.c.zyJC)?.exports?.hd;
+  const orders = runtime.c.zbjM?.exports?.B;
+  const data = query && scope.query.getData(query, id);
+  if (!data || typeof convert !== 'function' || !orders) throw unsupported();
+  const options = { streamingOrders: scope.get(orders, id) };
+  if (rendered.Op) {
+    const lookup = runtime.c.sQ4r?.exports?.Y;
+    if (typeof lookup !== 'function') throw unsupported();
+    options.modelLookup = lookup(scope.get, id);
+  }
+  return convert(data, options);
+}
+
 export function sideChatAdapter(target, runtime) {
   // 只使用已加载并核对过的宿主接口；未知形状不猜测目标聊天。
   const panels = runtime.c.XXJV?.exports;
   const manager = runtime.c.Dgwo?.exports;
   const threadHosts = runtime.c.tl5a?.exports;
-  if (typeof panels?.getThreadPanelTabController !== 'function' || typeof panels.W3 !== 'function')
-    throw unsupported();
+  const getController = panels?.getThreadPanelTabController ?? panels?.A0;
+  if (typeof getController !== 'function' || typeof panels.W3 !== 'function') throw unsupported();
   const scope = nativeScope(target.panel);
   if (!scope) throw unsupported();
-  const controller = panels.getThreadPanelTabController('right');
-  const tab = scope.get(controller.tabById$, target.tabId);
+  const controller = getController('right');
+  const bottom = getController('bottom');
+  if (!controller?.tabById$ || !bottom?.tabById$) throw unsupported();
+  // 新宿主对两个位置返回同一控制器，实际归属由标签位置查询确认。
+  const rightTab = () => {
+    const rightOnly =
+      controller === bottom
+        ? typeof panels.KE === 'function' && panels.KE(scope, target.tabId) === 'right'
+        : !scope.get(bottom.tabById$, target.tabId);
+    return rightOnly ? scope.get(controller.tabById$, target.tabId) : null;
+  };
+  const tab = rightTab();
   const content = tab?.props?.content;
-  if (!content || scope.get(panels.getThreadPanelTabController('bottom').tabById$, target.tabId))
-    throw unsupported();
+  if (!content) throw unsupported();
   const cloud = content.kind === 'work-side-conversation';
   const id = cloud ? content.sideChat?.conversationId : content.conversationId;
   const parent = { ...scope.value };
@@ -143,7 +175,7 @@ export function sideChatAdapter(target, runtime) {
   const current = () =>
     target.panel.isConnected &&
     sameParent(nativeScope(target.panel)) &&
-    scope.get(controller.tabById$, target.tabId)?.contentInstance === instance;
+    rightTab()?.contentInstance === instance;
   const rpc = cloud ? null : manager.V(scope, content.hostId);
   if (
     !cloud &&
@@ -241,18 +273,7 @@ export function sideChatAdapter(target, runtime) {
       if (!current()) throw unsupported();
       if (cloud) {
         if (cutoff) {
-          const key = runtime.c.ISgP?.exports?.O;
-          if (!key) throw unsupported();
-          // 与宿主展示/接力共用的当前分支，保留 turn.id，不以文本或 DOM 顺序猜历史边界。
-          let turns = scope.get(key, id);
-          if (turns == null) {
-            const query = runtime.c.lBzi?.exports?.chatGptConversationQueryById$;
-            const convert = runtime.c.zyJC?.exports?.hd;
-            const orders = runtime.c.zbjM?.exports?.B;
-            const data = query && scope.query.getData(query, id);
-            if (!data || typeof convert !== 'function' || !orders) throw unsupported();
-            turns = convert(data, { streamingOrders: scope.get(orders, id) });
-          }
+          const turns = cloudRenderedTurns(runtime, scope, id);
           return cloudSideHistory(turns, runtime.c.kkdx?.exports?.o, cutoff);
         }
         const read = runtime.c.k675?.exports?.I;

@@ -11,7 +11,7 @@
 - `side-chat-attachment.js`：核验本地 main ComposerScope、模式及原生附件能力（CiLO/TSib 与 Dgwo）后创建宿主管理的 Markdown 文件并注册“粘贴的文本”卡片。SHA-256 文件名去重，前后核验草稿、提交代次、附件列表与提交状态，兼容原生 Immer 更新器。失败或迟到只回收本次创建且已解除引用的文件。
 - `side-chat-replies.js`：侧聊操作唯一 UI 入口，与大纲复用原生回答操作行，挂载带回/独立两个“截至此处”图标；复用 context.conversationTurnElements 识别本地 contents 与云端普通 div，排除重复 Markdown 子单元。点击捕获回答节点及完整内容签名，回答替换或身份歧义拒绝，不改大纲的选择与跟随状态。
 - `side-chat-history.js`：本地分页从完整的可见轮次提取 userMessage/agentMessage，云端读取当前 rendered turns。侧聊边界等内部模型记录留在源会话。按稳定轮次身份截取，未知、重复、未完成边界、重复 cursor、不完整页与超过2M文字均停止。
-- `side-chat-native.js`：已加载宿主模块和当前提交 React 树的兼容边界；nativeScope 区分 ThreadScope 与 ComposerScope，验证聊天、tab、host 与账号归属并委托附件适配。本地独立操作按源 cwd/项目调用 thread/start，确认普通持久新聊天并保存标题，导航后复核目标 scope 才交接可见问答；源会话及其分支关系保留。云端新建 hideFromHistory:false 的主聊天并保留源记忆偏好。
+- `side-chat-native.js`：已加载宿主模块和当前提交 React 树的兼容边界；nativeScope 区分 ThreadScope 与 ComposerScope，验证聊天、tab、host 与账号归属并委托附件适配。分区控制器排除底部重名标签，统一控制器按宿主位置查询复核右侧归属；云端历史按对应运行时读取当前分支或从缓存还原。本地独立操作按源 cwd/项目调用 thread/start，确认普通持久新聊天并保存标题，导航后复核目标 scope 才交接可见问答；源会话及其分支关系保留。云端新建 hideFromHistory:false 的主聊天并保留源记忆偏好。
 - `chat-archive.js`：按预览来源分别分页读取原生 Codex／本机 CodexHost 与 Codex 云端 Agent，会话确认及结果核验沿用来源的宿主，读取应用实际项目、置顶和任务状态。确认绑定规则和候选，支持单独保留置顶或组合保护，保护模式逐条检查并在首次失败停止，回读正式归档列表与必留聊天；缺省回传计数和项目/CLI 标识，显式请求时在预览附上候选会话的标题、ID、日期和状态。
 - `archived-sidebar.js`：按当前宿主返回的归档 ID 隐藏未置顶、未选中的残留行，保留项目容器与标题。本地与 Codex 云端分开核对，同一连接复查期间保留已核验显示，取消归档时释放对应行；账号或连接变化、关闭和销毁时撤回标记。
 - `chat-archive-filters.js`：纯项目归属解析与 CLI、日期、未活动天数及每项目保留规则。按本机日历计算闭合日期区间，项目内先按活动时间保留最近聊天再筛日期，保留规则跳过无法确认归属的聊天。
