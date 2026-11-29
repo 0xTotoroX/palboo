@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Git worktrees、Rust/Node、来源选择器与独立开发数据目录。
- * [OUTPUT]: 设置页热更新、胶囊热加载及阅读器网页先构建后内嵌；宿主准备与内嵌资源跨进程共用内容及工具链验证后的程序缓存，后台启动或交接时确认目标替换后同步刷新租约与配置；显式 --target 通过配置绑定后台；Rust/内嵌资源编译成功后交接后台；显式 --restart-running 复用宿主准备，安全恢复失效租约，启动错误传回 App；App 会话按宿主身份冻结交接、等待后台关闭关联兼容层再退出；跨来源保留原启动归属。
+ * [OUTPUT]: 设置页热更新、胶囊热加载及阅读器网页先构建后内嵌；宿主准备与内嵌资源跨进程共用内容及工具链验证后的程序缓存，后台启动或交接时确认目标替换后同步刷新租约与配置；显式 --target 通过配置绑定后台；Rust/内嵌资源编译成功后交接后台；显式 --restart-running 复用宿主准备，安全恢复失效租约，启动错误传回 App；App 会话按宿主身份冻结交接、等待 Palboo 后台退出。
  * [POS]: 持久开发编排与统一设置入口；先绑定稳定地址供后台齿轮打开，各来源隔离 Vite 缓存；持有目标租约并串行交接 worktree，管理开发进程，显式启用时委托共享宿主启动策略，暂停并恢复安装版连接，不改写官方应用包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -76,7 +76,7 @@ const source = resolve(
 const lock = join(controllerDirectory, 'owner.json');
 let releaseController;
 const journal = join(controllerDirectory, 'paused-installation.json');
-let directory, data, binary, snapshot, options, env, codexHostOwnerRecord;
+let directory, data, binary, snapshot, options, env;
 let releaseSource = () => {},
   releaseTarget = () => {};
 function context(path) {
@@ -90,11 +90,12 @@ function context(path) {
     CARGO_TARGET_DIR: join(path, 'target'),
     PALBOO_HOME: data,
     PALBOO_DEV_ASSETS: snapshot,
-    ...(codexHostOwnerRecord ? { PALBOO_DEV_CODEX_HOST_OWNER: codexHostOwnerRecord } : {}),
     ...(settingsUrl
       ? { PALBOO_DEV_SETTINGS: `${settingsUrl}/#token=${encodeURIComponent(token)}` }
       : {}),
   });
+  delete env.PALBOO_DEV_CODEX_HOST_OWNER;
+  delete env.CODEX_BUDDY_DEV_CODEX_HOST_OWNER;
   delete env.PALBOO_PANEL_TEST;
   delete env.CODEX_BUDDY_PANEL_TEST;
   return {
@@ -173,7 +174,7 @@ async function startService() {
   const log = join(directory, 'service.log');
   const { openSync, closeSync } = await import('node:fs');
   const fd = openSync(log, 'a', 0o600);
-  const args = ['--data-dir', data, 'serve', '--port', '0'];
+  const args = ['--native-desktop', '--data-dir', data, 'serve', '--port', '0'];
   // --cdp overrides the configured target. An explicit --target is already saved by initializeData.
   if (host?.endpoint && !host.pinnedTarget) args.push('--cdp', host.endpoint);
   service = spawn(binary, args, {
@@ -334,9 +335,7 @@ function changed(path) {
   if (
     isWebInput(path) ||
     path.startsWith('src/') ||
-    ['ui/codex/model.js', 'ui/codex/codex-host.js', 'ui/codex/codex-host-preview.js'].includes(
-      path,
-    ) ||
+    path === 'ui/codex/model.js' ||
     path.startsWith('ui/model-control/') ||
     [
       'ui/shared/tokens.css',
@@ -448,6 +447,7 @@ function saveSession() {
       args.cdp && args.target ? { endpoint: host.endpoint, targetId: args.target } : undefined,
     hostProcess,
     supervisorPid: process.pid,
+    nativeDesktop: true,
   });
   for (const destination of new Set([directory, controllerDirectory]))
     writeFileSync(join(destination, 'session.json'), record, { mode: 0o600 });
@@ -588,7 +588,7 @@ async function cleanupDevelopment(hostExited) {
   for (const watcher of watchers) watcher.close();
   await Promise.allSettled([...children].map(stopChild));
   await switchTask?.catch(() => {});
-  // 宿主退出先冻结构建/来源交接，再让 Rust 正常退出关联兼容层。
+  // 宿主退出先冻结构建/来源交接，再让 Palboo 后台正常退出。
   const ending = service;
   if (hostExited && ending && ending.exitCode === null && ending.signalCode === null) {
     await api('shutdown', {}).catch(() => {});
@@ -661,6 +661,7 @@ try {
       return command(
         join(root, 'target/debug', sourceBinaryName(root)),
         [
+          '--native-desktop',
           '--data-dir',
           hostSettingsDirectory(source, data),
           'launch',
@@ -694,9 +695,6 @@ try {
     );
   }
   await restoreInstallation(journal, host);
-  // 来源交接继续引用原启动归属，不复制其他来源的运行记录或业务配置。
-  codexHostOwnerRecord = join(hostSettingsDirectory(source, data), 'codex-host-owned.json');
-  env.PALBOO_DEV_CODEX_HOST_OWNER = codexHostOwnerRecord;
   initializeData(source, data, host);
   switcher = createSourceSwitcher();
   gateway = await startGateway(token, () => runtime, {

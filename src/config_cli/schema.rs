@@ -119,13 +119,6 @@ impl Scope {
                 "folders",
                 "sites",
             ],
-            Self::CodexHost => &[
-                "op",
-                "expectedRevision",
-                "enabled",
-                "version",
-                "startupUpdate",
-            ],
             Self::Performance => &[
                 "expectedRevision",
                 "integrationEnabled",
@@ -176,16 +169,6 @@ impl Scope {
                 "remove-import",
                 "reset-library",
             ],
-            Self::CodexHost => &[
-                "set-enabled",
-                "set-startup-update",
-                "check-update",
-                "install",
-                "restore",
-                "start",
-                "restart",
-                "restart-disabled",
-            ],
             _ => &[],
         }
     }
@@ -200,7 +183,6 @@ impl Scope {
             Self::ModelControl => json!({"patch":{"enabled":true}}),
             Self::Tasks => json!({"op":"createColumn","title":"待确认"}),
             Self::Terminology => json!({"jumpOnClick":false}),
-            Self::CodexHost => json!({"op":"set-enabled","enabled":false}),
             Self::Performance => json!({"monitoringEnabled":false}),
             Self::WebLibrary => json!({"enabled":true}),
         }
@@ -390,16 +372,6 @@ pub(super) fn schema(scope: Scope) -> Value {
             "notes":{"vault":"兼容首个笔记文件夹；空字符串移除首个授权，其他文件夹保留。更换目录需 --confirm。","attachments":"兼容首个文件夹的附件目录，数组整体替换；授权改变需 --confirm。","folders":"完整文件夹列表，最多16个；id稳定且唯一，path为绝对路径。保留get返回的已有条目后增删；改变列表需 --confirm。移除不删除文件，每个文件夹独立授权和阅读状态。不能与vault/attachments同时提交。","sites":"已保存网站按数组顺序显示，仅无凭据 HTTP(S) 地址；移除条目需 --confirm。","picker":"系统选择器只填写界面草稿；CLI 通过 folders 完成等价保存。"},
             "examples":[{"folders":[{"id":"notes","name":"Notes","path":"/absolute/path/to/notes","attachments":[]},{"id":"projects","name":"Projects","path":"/absolute/path/to/projects","attachments":[]}]},{"sites":[{"id":"cubox","name":"Cubox","url":"https://cubox.pro/web/unread"}]}]
         }),
-        Scope::CodexHost => {
-            json!({
-                "choices":{"startupUpdate":["notify","automatic","off"]},
-                "notes":{
-                    "enabled":"set-enabled 保存启动意愿；不改写官方 CodexHost、供应商 Agent 或它们的模型配置",
-                    "startupUpdate":"set-startup-update 保存启动更新策略，默认 notify；automatic 安装后在下次启动 CodexHost 时生效",
-                    "operations":"start/install/restore/restart/restart-disabled 需 --confirm；读取状态不重启宿主"
-                }
-            })
-        }
         Scope::Performance => {
             json!({
                 "commands":["config archive-local-chats", "config archive-local-chats --list", "config archive-local-chats --cloud --list", "config archive-local-chats --cloud --project projectless --keep-pinned --sessions", "config archive-local-chats --project projectless --keep-pinned", "config archive-local-chats --cli antigravity", "config archive-local-chats --cli antigravity --sessions", "config archive-local-chats --project <id> --date-field created --from 2026-01-01 --through 2026-03-31", "config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect", "config archive-local-chats --confirm <preview-id>"],

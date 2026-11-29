@@ -25,7 +25,6 @@ pub enum HostRestartPolicy {
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub performance: crate::performance::Preferences,
-    pub codex_host: crate::codex_host::Options,
     pub host_restart_policy: HostRestartPolicy,
     pub cdp_endpoint: Option<String>,
     pub target_id: Option<String>,

@@ -1,5 +1,5 @@
 // [INPUT]: Paths、私有 runtime 信息、host/host_launch、系统进程与本地产物。
-// [OUTPUT]: start/stop/status/doctor/launch/update 与可选传输的 LocalApi 认证 JSON/原始术语文件请求；完整 App 核对后台来源并拒绝单文件升级；宿主 App 经 LaunchServices 启动并保留自身权限归属；host-only 仅准备宿主；显式 --restart-running 启用 CodexHost 时直接重开，退出方式沿用宿主策略。
+// [OUTPUT]: start/stop/status/doctor/launch/update 与可选传输的 LocalApi 认证 JSON/原始术语文件请求；完整 App 核对后台来源并拒绝单文件升级；宿主 App 经 LaunchServices 启动并保留自身权限归属；host-only 仅准备宿主；优先复用已有连接，需要重开时沿用宿主策略。
 // [POS]: CLI 进程管理层，负责复用服务和本地更新回滚；stop_runtime 供完整 App 更新按已核验身份正常停止后台；Dev 设置入口优先使用监督进程地址。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -18,6 +18,8 @@ use std::{
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Runtime {
+    #[serde(default, rename = "nativeDesktop")]
+    pub native_desktop: bool,
     pub pid: u32,
     pub port: u16,
     pub token: String,
@@ -129,10 +131,9 @@ async fn start_binary(
     allow_fixture: bool,
     executable: &Path,
 ) -> Result<()> {
-    if bundled_application(executable).is_some()
-        && let Ok(runtime) = Runtime::read(paths)
-        && runtime.alive().await
+    if let Ok(runtime) = Runtime::read(paths)
         && !runtime_matches(&runtime, executable)
+        && runtime.alive().await
     {
         // 仅正常停止当前数据目录的 Palboo；移动/升级 App 不重开 Codex。
         stop_runtime(paths, &runtime).await?;
@@ -141,7 +142,7 @@ async fn start_binary(
         && runtime.alive().await
     {
         anyhow::ensure!(
-            bundled_application(executable).is_none() || runtime_matches(&runtime, executable),
+            runtime_matches(&runtime, executable),
             "另一来源的 Palboo 后台已启动，请先正常退出后重试"
         );
         if let Some(endpoint) = endpoint {
@@ -165,6 +166,7 @@ async fn start_binary(
     let log = std::fs::OpenOptions::new().append(true).open(log_path)?;
     let mut command = Command::new(executable);
     command
+        .arg("--native-desktop")
         .arg("--data-dir")
         .arg(&paths.root)
         .arg("serve")
@@ -188,7 +190,7 @@ async fn start_binary(
             && runtime.alive().await
         {
             anyhow::ensure!(
-                bundled_application(executable).is_none() || runtime_matches(&runtime, executable),
+                runtime_matches(&runtime, executable),
                 "另一来源的 Palboo 后台已启动，请先正常退出后重试"
             );
             if !no_open {
@@ -211,11 +213,13 @@ async fn start_binary(
 }
 
 fn runtime_matches(runtime: &Runtime, executable: &Path) -> bool {
-    runtime.version == VERSION
-        && std::fs::canonicalize(&runtime.executable)
-            .ok()
-            .zip(std::fs::canonicalize(executable).ok())
-            .is_some_and(|(running, requested)| running == requested)
+    runtime.native_desktop
+        && (bundled_application(executable).is_none()
+            || (runtime.version == VERSION
+                && std::fs::canonicalize(&runtime.executable)
+                    .ok()
+                    .zip(std::fs::canonicalize(executable).ok())
+                    .is_some_and(|(running, requested)| running == requested)))
 }
 
 pub(crate) fn detach(command: &mut Command) {
@@ -313,60 +317,7 @@ pub async fn launch(
         println!("Codex 集成已暂停");
         return Ok(());
     }
-    if config.codex_host.enabled {
-        crate::startup::phase("compatibility");
-        anyhow::ensure!(!isolated, "CodexHost 不支持独立 profile 启动");
-        if let Some((endpoint, _)) = crate::codex_host::direct::native_fallback(paths)? {
-            return finish_launch(paths, &endpoint, no_open, host_only, true).await;
-        }
-        let (selected, desktop, _, _) =
-            crate::codex_host::prepare(&config.codex_host, executable.as_deref()).await?;
-        crate::codex_host::direct::recover(paths).await?;
-        let running = crate::codex_host::running().await?;
-        let update = restart_running
-            && running.as_ref().is_some_and(|host| {
-                host.managed_by(paths) && !host.matches_installation(&selected)
-            });
-        if (running.is_none() || update)
-            && let Some(pid) = desktop_process(&desktop)?
-        {
-            // Preserve the existing refusal to quit independent profiles.
-            process_debug_endpoint(pid)?;
-            anyhow::ensure!(
-                restart_running,
-                "启用 CodexHost 需要重开 Codex；请结束任务后从 Palboo 启动入口应用更改"
-            );
-            if !approve_codex_host_launch_restart(
-                config.host_restart_policy,
-                update,
-                confirm_restart,
-            )? {
-                bail!("已取消重开，Codex 保持运行");
-            }
-            anyhow::ensure!(
-                paths.load()?.codex_host.revision == config.codex_host.revision
-                    && crate::codex_host::running().await? == running,
-                "CodexHost 的设置或运行实例已变化，请重新打开 Palboo"
-            );
-            quit_desktop(
-                &desktop,
-                pid,
-                config.host_restart_policy == config::HostRestartPolicy::Force,
-                Duration::from_secs(30),
-            )
-            .await?;
-        }
-        if update && let Some(host) = &running {
-            crate::codex_host::restart::wait_for_exit(host).await?;
-            anyhow::ensure!(
-                paths.load()?.codex_host.revision == config.codex_host.revision,
-                "CodexHost 的设置已变化，请重新打开 Palboo"
-            );
-        }
-        let endpoint = crate::codex_host::launch(paths, &config.codex_host, Some(&desktop)).await?;
-        return finish_launch(paths, &endpoint, no_open, host_only, true).await;
-    }
-    if let Some(endpoint) = paths.load()?.cdp_endpoint
+    if let Some(endpoint) = config.cdp_endpoint
         && desktop_ready(&endpoint).await
     {
         return finish_launch(paths, &endpoint, no_open, host_only, false).await;
@@ -467,41 +418,6 @@ fn confirm_desktop_restart() -> Result<bool> {
         "ChatGPT / Codex 已打开，但没有调试连接。是否正常退出后重开，以启用 Palboo？正在执行的任务可能中断。",
         "ChatGPT / Codex is open without a debugging connection. Quit and reopen it to connect Palboo? Running tasks may be interrupted.",
     ))
-}
-
-fn approve_codex_host_launch_restart(
-    policy: config::HostRestartPolicy,
-    update: bool,
-    confirm: impl FnOnce(&str) -> Result<bool>,
-) -> Result<bool> {
-    if !update {
-        return Ok(true);
-    }
-    restart_approved(policy, || {
-        confirm(crate::i18n::text(
-            "新版 CodexHost 已安装。是否退出并重开 Codex 以应用更新？请先结束正在执行的任务。",
-            "A new CodexHost version is installed. Quit and reopen Codex to apply it? Finish running tasks first.",
-        ))
-    })
-}
-
-pub(crate) fn approve_codex_host_restart(
-    policy: config::HostRestartPolicy,
-    keep_enabled: bool,
-) -> Result<bool> {
-    restart_approved(policy, || {
-        confirm_restart(if keep_enabled {
-            crate::i18n::text(
-                "是否重启 Codex？请先保存草稿并结束正在执行的任务。",
-                "Restart Codex? Save drafts and finish running tasks first.",
-            )
-        } else {
-            crate::i18n::text(
-                "停用 CodexHost 需要退出并重开 Codex。正在执行的任务可能中断。",
-                "Disabling CodexHost requires quitting and reopening Codex. Running tasks may be interrupted.",
-            )
-        })
-    })
 }
 
 fn confirm_restart(message: &str) -> Result<bool> {
@@ -807,6 +723,7 @@ int main(void) {
             .unwrap();
             let next_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let next = Runtime {
+                native_desktop: true,
                 pid: 2,
                 port: next_listener.local_addr().unwrap().port(),
                 token: "new-instance".into(),
@@ -827,13 +744,16 @@ int main(void) {
             });
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let old = Runtime {
+                native_desktop: false,
                 pid: 1,
                 port: listener.local_addr().unwrap().port(),
                 token: "old-instance".into(),
-                version: "0.0.0-fixture".into(),
+                version: VERSION.into(),
                 executable: executable.clone(),
             };
-            std::fs::write(paths.runtime(), serde_json::to_vec(&old).unwrap()).unwrap();
+            let mut legacy = serde_json::to_value(&old).unwrap();
+            legacy.as_object_mut().unwrap().remove("nativeDesktop");
+            std::fs::write(paths.runtime(), serde_json::to_vec(&legacy).unwrap()).unwrap();
             let stopped = Arc::new(AtomicBool::new(false));
             let observed = stopped.clone();
             let shutdown = stopped.clone();
@@ -1020,6 +940,10 @@ int main(void) {
         let config = config::Config {
             cdp_endpoint: Some(endpoint),
             target_id: Some("original".into()),
+            extra: std::collections::BTreeMap::from([(
+                "codexHost".into(),
+                json!({"enabled":true,"startupUpdate":"automatic","executable":"/missing"}),
+            )]),
             ..Default::default()
         };
         paths.save(&config).unwrap();
@@ -1049,11 +973,15 @@ int main(void) {
         let paths = Paths::new(Some(dir.path().to_owned())).unwrap();
         let mut config = config::Config::default();
         config.performance.integration_enabled = false;
-        config.codex_host.enabled = true;
+        config.extra.insert(
+            "codexHost".into(),
+            json!({"enabled":true,"startupUpdate":"automatic"}),
+        );
         paths.save(&config).unwrap();
         let before = std::fs::read(paths.root.join("config.json")).unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let runtime = Runtime {
+            native_desktop: true,
             pid: std::process::id(),
             port: listener.local_addr().unwrap().port(),
             token: "synthetic".into(),
@@ -1084,17 +1012,6 @@ int main(void) {
             std::fs::read(paths.root.join("config.json")).unwrap(),
             before
         );
-    }
-
-    #[test]
-    fn codex_host_launch_skips_confirmation_for_activation_and_respects_update_policy() {
-        use config::HostRestartPolicy::{Ask, Force};
-        let no_prompt = |_: &str| panic!("unexpected restart prompt");
-        for policy in [Ask, Force] {
-            assert!(approve_codex_host_launch_restart(policy, false, no_prompt).unwrap());
-        }
-        assert!(!approve_codex_host_launch_restart(Ask, true, |_| Ok(false)).unwrap());
-        assert!(approve_codex_host_launch_restart(Force, true, no_prompt).unwrap());
     }
 
     #[test]

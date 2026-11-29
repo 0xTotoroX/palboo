@@ -3,8 +3,6 @@
 - `panel::LifecyclePreviewPreferences`：设置预览和原生启停提示共用的 display/material/progress；旧位置输入丢弃，兼容字段返回固定中心；appearance 修订保护、文件往返和备份验证，启动器通过 notice_cache 读取。
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
-0.18/0.19/0.20 兼容接入准备失败时，`native_cli` 转交官方 CLI，协调会话保存真实 native 状态；`direct::native_fallback` 只向同一数据目录返回仍存活且身份/端点匹配的原生桌面。`lifecycle::launch` 复用该桌面，CodexHost 状态页显示原错误，不重复重启或伪报兼容运行；不改写启用意愿和官方配置。
-
 - [backup/AGENTS.md](backup/AGENTS.md)：本地配置归档、选择性恢复、本机来源复制与撤销；认证 `/api/backup` 和 `backup` CLI 共享预览/提交边界。server 保留监听地址与凭据，停止旧活动后执行恢复并重建 App；不重启宿主。
 - [chat_archive_tests.rs](chat_archive_tests.rs)：合成桌面忽略开关同步，验证归档事务、快速关开后的旧确认、查询不替换预览及显式单次执行。
 - [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。`chatArchiveEnabled` 默认开启，关闭时立即递增归档代数并撤销后台签收的单次预览 ID。旧代数的查询和预览回执丢弃，已投递的确认保留宿主实际结果。再次开启须重新预览。支持单独保留置顶或沿用组合保护。按本地或 Codex 云端范围只对当前桌面投递数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。
@@ -27,7 +25,7 @@ ui/codex 是宿主识别和写入的唯一实现，经受限请求桥请求模�
 
 开发版 `window_warp` 动态解析 CGS 私有网格接口，不截屏；原生内容尺寸在动画中固定，合成后网格按临时坐标收束。入场在窗口显示前预置来源网格，再沿收回曲线反向展开，取消起步停顿与淡入遮挡；来源与目标按 NSScreen 全局逻辑坐标分别校验，可跨屏，不乘 backingScaleFactor；失效坐标仍回退。每 16ms 至多更新一次，完成、取消或接管后复位；失败停用，正式构建不加载。临时原生测试可在 debug 程序使用 `PALBOO_DEV_GENIE=1`。
 
-模型快切由 model_control 管理能力、串行切换、实际回读、置顶模型、固定 CLI 与可绑定 CLI 的预设；关闭CodexHost时各返回路径隐藏Agent切换选项并拒绝旧页CLI切换，保留当前归属、模型与业务配置；与生成建议的 model.rs 分离。模型指令绑定宿主当前唯一输入目标和版本，经官方菜单执行后核验完整配置；preserveSpeed 用于模型格在同一事务内保留实际可用速度档位，预设指定完整配置。私有 model-control.json 只保存业务开关、置顶、预设和兼容列宽，不保存聊天正文；旧视觉偏好由 surfaces 一次迁移到 surfaces.json。model-control-diagnostic.json 只保留最近一次显式刷新/切换的阶段与失败计数，0600 写入，不含聊天身份、正文或凭据，被动轮询不覆盖。显式从已锁定的 CodexHost 聊天切换 CLI 时，交接快照单独写入本机数据目录的 handoff/（私有 Markdown）；仅预填新聊天，保留原草稿，不自动发送。
+模型快切由 model_control 管理能力、串行切换、实际回读、置顶模型、固定 CLI 与可绑定 CLI 的预设；各返回路径隐藏旧版 Agent 切换选项并拒绝旧页 CLI 切换，保留当前归属、模型与业务配置；与生成建议的 model.rs 分离。模型指令绑定宿主当前唯一输入目标和版本，经官方菜单执行后核验完整配置；preserveSpeed 用于模型格在同一事务内保留实际可用速度档位，预设指定完整配置。私有 model-control.json 只保存业务开关、置顶、预设和兼容列宽，不保存聊天正文；旧视觉偏好由 surfaces 一次迁移到 surfaces.json。model-control-diagnostic.json 只保留最近一次显式刷新/切换的阶段与失败计数，0600 写入，不含聊天身份、正文或凭据，被动轮询不覆盖。既有 handoff/ 历史快照保留原位。
 
 features 的 state 请求可携带内嵌投影项（功能 ID、owner）。后台按本次归属快照分别核验当前打开或已就绪的交接目标，只为有效侧栏／浮层请求导出一次宿主快照，并按位置共享外观。单项 read 与命令继续校验各自归属。
 
@@ -55,9 +53,9 @@ panel 的 settingsAccent 默认跟随宿主，独立保存来源及自定义 #RR
 - [cdp.rs](cdp.rs)：discover_all 供独立 Chat 筛选和超时后核验页面是否仍在，主连接发现仍排除 Chat webview；宿主连接基础层，被 state.rs 和 requests.rs 使用；目标发现与 Client 请求/事件/注入生命周期，内嵌共享胶囊，开发时以本进程随机标记核对实际注入对象，断线重连仅接续本进程残留，其他实例拒绝覆盖；正式模式保留旧接管语义，关闭/暂停只清理自有对象并取消等待 DOM 就绪的本实例注入；确认页面消失时只关闭传输；更新当前与导航后的脚本，将存活、显示同步和不含正文的状态摘要合并读取。
 - [config.rs](config.rs)：Rust 配置基础层，以 PALBOO_HOME 或 palboo 默认目录管理独立数据；Config、HostRestartPolicy（旧配置默认 ask）、Paths、默认参数及私有文件读写；Codex CLI 发现兼容新版包内 CodexCLI.app 与旧版资源路径，Finder 启动不依赖终端 PATH，显式配置仍优先。
 - [requests.rs](requests.rs)：renderer 与独立后台的受限操作边界，下一步按请求与桌面实例等待一个可取消的 CDP Promise，Jev、生成阶段和交付时复核来源及配置；按 maxInputChars=0 传递完整最近一问一答，正数预算由 Exchange 优先保留用户问题并标记截断，生成请求豁免普通设置请求的字节上限；桌面请求分发、建议 items 转换及结果回送。
-- [host_lifetime.rs](host_lifetime.rs)：正式/开发后台以宿主原生 PID、微秒级启动时间和路径跟随退出；断连/暂停不等于退出，同端点新进程重新核验；跨配置恢复保留绑定，热更与来源交接不关闭兼容层。宿主真正退出且无替代时，直启会话等待原生身份匹配的 Palboo 协调子进程完成清理；旧链在官方启动/共享后台互斥内重验并正常关闭已关联 CodexHost，等待原监督进程，不强杀或清理外部实例。反馈只在原生宿主确已退出且无替代时开启，清理结果明确返回完成/失败/取消，供原生提示核对后台退出。
+- [host_lifetime.rs](host_lifetime.rs)：正式/开发后台以宿主原生 PID、微秒级启动时间和路径跟随退出；断连/暂停不等于退出，同端点新进程重新核验；跨配置恢复保留绑定，热更与来源交接沿用原宿主。宿主退出只结束 Palboo 自身任务和连接。反馈只在原生宿主确已退出且无替代时开启，完成前再次核对宿主是否已重开，供原生提示核对后台退出。
 - [host_launch.rs](host_launch.rs)：完整宿主 App 的 LaunchServices 启动与包路径识别；退出后应用记录尚未清理的 -600 最多尝试3次，间隔750/1500ms，等待前后核对唯一主进程；出现新实例即交由 lifecycle 核验连接，其他错误、身份不明和独立 profile 不重试，不退出新实例或绕过 App 启动。
-- [lifecycle.rs](lifecycle.rs)：CLI 进程管理层，负责复用服务和本地更新回滚；start/stop/status/doctor/launch/update 与 Runtime；完整 App 启动只复用路径及版本匹配的后台，移动/升级时正常停止同数据目录的旧后台，拒绝单文件 update 破坏 App 签名；Dev 齿轮与启动入口优先使用监督进程的稳定设置地址；launch 优先复用现有进程的调试连接，--restart-running 启用 CodexHost 时跳过确认，其他重开按 ask/force 策略询问；退出方式由同一策略决定；等待退出后委托 host_launch 经 macOS LaunchServices 打开完整宿主 App，普通启动不新建第二实例，系统启动失败不回退直接执行内部程序，显式独立可执行文件仍按原方式启动；取消/超时不升级或循环重启；--host-only 只输出就绪端点，不启动后台或改写配置，供 Dev 共享启动策略。权限归属测试需图形登录会话，单独运行忽略的原生 fixture 用例，不访问受保护目录。
+- [lifecycle.rs](lifecycle.rs)：CLI 进程管理层，负责复用服务和本地更新回滚；start/stop/status/doctor/launch/update 与 Runtime；完整 App 启动只复用支持原生桌面且路径及版本匹配的后台，移动/升级时正常停止同数据目录的旧后台，拒绝单文件 update 破坏 App 签名；Dev 齿轮与启动入口优先使用监督进程的稳定设置地址；launch 优先复用现有进程的调试连接，缺少调试连接且显式 --restart-running 时遵循 ask/force 策略；退出方式由同一策略决定；等待退出后委托 host_launch 经 macOS LaunchServices 打开完整宿主 App，普通启动不新建第二实例，系统启动失败不回退直接执行内部程序，显式独立可执行文件仍按原方式启动；取消/超时不升级或循环重启；--host-only 只输出就绪端点，不启动后台或改写配置，供 Dev 共享启动策略。权限归属测试需图形登录会话，单独运行忽略的原生 fixture 用例，不访问受保护目录。
 - [startup.rs](startup.rs)：启动/关联退出固定阶段、时间和本进程 PID 的私有追加；认证启动器可绑定临时私有事件文件以跨后台复用/热更接续，校验目录归属、权限及符号链接；删除后失效，不把日志正文转入界面。 启动选择及后台绑定追加可选 release/development 模式，供原生提示和报告区分实际环境。
 - [notice_cache.rs](notice_cache.rs)：监听实际宿主外观与提示偏好，仅有变化时原子写入共享启动器的0600配色缓存；断开保留最后颜色，其他未连接环境不接管，不含聊天/令牌/业务配置。
 - [main.rs](main.rs)：独立可执行文件入口，区分后台、任务 CLI 和窗口子进程；palboo 命令分发与进程入口。
@@ -103,12 +101,9 @@ panel_window 使用透明原生标题栏与标准红黄绿按钮，由统一 Pal
 
 - `prompt_enhancement.rs`：受限/prompt/enhance请求；验证当前CDP连接及前端请求身份、配置版本，以单次结构化模型调用改写草稿，轮询取消并在返回前再校验，不写宿主、不经Stepwise方向/Jev。模型调用共用model.complete_json及原CLI/三协议实现；完整输入超过200KB报错，不截断。
 
-- codex_host.rs / [codex_host/AGENTS.md](codex_host/AGENTS.md)：独立CodexHost管理、更新/回退及显式重启协调；0.18/0.19/0.20 系列由 Palboo 直启及监督，以私有 CLI 区分主服务和原生辅助工具，并经官方前台 Host 入口保留桌面真实祖先，其他版本和已运行旧链保留官方 launcher。启动前准备项目维护的内存兼容控制器副本，只读识别共享后台，独立外部实例不接管；更新验证通过才选择版本，不写官方包，无MCP依赖。
 - host.rs：启动与重连共用只读宿主发现/动态端口，Dev及显式窗口保持绑定；lifecycle复用发现与现有退出策略。
 
-Config.codex_host 兼容旧 codexHost 键并保存启动更新策略，App.codex_host_operation 串行管理。server 提供认证 GET/POST /api/codex-host 并在后台启动时触发一次可取消的检查。cdp 先安装只读 Agent 兼容适配，再安装模型菜单适配。
-
-GET /api/codex-host/agents是独立按需只读投影，供兼容集成预览；不进入持久配置、模型选择命令或外部安装通道，不暴露聊天正文和输入内容。
+旧 config.json 的 codexHost 组作为本机历史字段保留。旧备份可以读取，新备份略过该组；恢复时保留当前安装的原值。
 
 features.task_command承接原server看板命令协调：主界面已接管时，未登记看板的打开/启用进入共享容器；旧窗口草稿仍按原规则保护。restore_unregistered_main_features在feature_operation内只补缺失条目。模型preferences白名单加入modelOrder，继续校验owner、唯一ID及revision。state.handle_refresh_failure遇到刷新超时会核验当前调试端点的页面列表；页面仍在或列表读取失败时保留会话并标记unresponsive，正常刷新后恢复connected；确认旧页面消失时释放旧连接，沿原目标选择策略重连。
 

@@ -293,9 +293,8 @@ export async function findDevelopmentHost(
 ) {
   const settings = readJson(join(settingsDirectory, 'config.json'), {});
   const paused = settings.performance?.integrationEnabled === false;
-  let host;
   try {
-    host = await findHost(source, options, settingsDirectory);
+    return await findHost(source, options, settingsDirectory);
   } catch (error) {
     // Never turn an ambiguous/explicit target selection failure into a host restart.
     if (
@@ -309,17 +308,6 @@ export async function findDevelopmentHost(
     const endpoint = endpointUrl((await prepareHost()).trim());
     return findHost(source, { ...options, cdp: endpoint }, settingsDirectory);
   }
-  if (
-    !paused &&
-    settings.codexHost?.enabled &&
-    options['restart-running'] &&
-    !options.cdp &&
-    !options.target
-  ) {
-    const endpoint = endpointUrl((await prepareHost()).trim());
-    return findHost(source, { ...options, cdp: endpoint }, settingsDirectory);
-  }
-  return host;
 }
 
 export function initializeData(source, data, host) {
@@ -450,7 +438,7 @@ export async function inspectLiveHost(host) {
   try {
     return await inspectHost(host.target);
   } catch (error) {
-    // Cold-started Electron/CodexHost can replace its initial app://-/index.html page target
+    // Cold-started Electron can replace its initial app://-/index.html page target
     // a few seconds after launch. Re-discover on the same endpoint unless --target was pinned.
     if (host.pinnedTarget || !host.endpoint) throw error;
     const endpoint = endpointUrl(host.endpoint);

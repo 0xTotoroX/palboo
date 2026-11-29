@@ -45,6 +45,7 @@ function fixture(t) {
   const failed=process.env.MODE_FAIL===input.action;
   fs.writeFileSync(file+'.result',JSON.stringify(failed?{error:'synthetic '+input.action+' failure'}:{ready:true,url:'http://127.0.0.1:1/#synthetic-new-settings'}));process.exitCode=failed?1:0;`,
   );
+  copyFileSync(join(source, 'scripts/app-mode.mjs'), join(source, 'scripts/dev-native-mode.mjs'));
   const executable = join(root, 'Palboo.app/Contents/MacOS/palboo');
   mkdirSync(join(root, 'Palboo.app/Contents/MacOS'), { recursive: true });
   copyFileSync(binary, executable);
@@ -101,6 +102,7 @@ function anotherSource(f, name) {
   mkdirSync(join(source, 'scripts'), { recursive: true });
   writeFileSync(join(source, 'package.json'), '{"name":"palboo"}');
   copyFileSync(join(f.source, 'scripts/app-mode.mjs'), join(source, 'scripts/app-mode.mjs'));
+  copyFileSync(join(source, 'scripts/app-mode.mjs'), join(source, 'scripts/dev-native-mode.mjs'));
   return source;
 }
 async function supervisor(f, source) {
@@ -456,6 +458,24 @@ test('an active release can correct a leftover development preference without lo
   assert.equal(readFileSync(join(f.data, 'keep.txt'), 'utf8'), 'release data');
   assert.equal(readFileSync(join(f.source, 'target/dev/real/keep.txt'), 'utf8'), 'dev data');
   assert.equal(existsSync(f.env.MODE_CALLS), false);
+});
+
+test('a registered legacy development adapter cannot launch or rewrite mode preferences', (t) => {
+  const f = fixture(t);
+  const saved = JSON.stringify({ ...f.prefs, mode: 'development' });
+  writeFileSync(f.prefsFile, saved);
+  rmSync(join(f.source, 'scripts/dev-native-mode.mjs'));
+  assert.throws(
+    () =>
+      execFileSync(f.executable, ['--data-dir', f.data, 'app-mode', 'launch'], {
+        env: f.env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
+    (error) => /开发来源仍是旧版本/.test(error.stderr),
+  );
+  assert.equal(existsSync(f.env.MODE_CALLS), false);
+  assert.equal(readFileSync(f.prefsFile, 'utf8'), saved);
+  assert.equal(readFileSync(join(f.data, 'keep.txt'), 'utf8'), 'release data');
 });
 
 test('cold recovery keeps the preference until the newly started backend connects', async (t) => {

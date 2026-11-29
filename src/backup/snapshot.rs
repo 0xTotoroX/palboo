@@ -103,10 +103,7 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
         merge(&mut config, &serde_json::from_slice(&raw)?);
     }
     let mut machine = take(&mut config, &["cdpEndpoint", "targetId", "codexBin"]);
-    machine["codexHost"] = take(
-        &mut config["codexHost"],
-        &["executable", "previousExecutable", "revision"],
-    );
+    take(&mut config, &["codexHost"]);
     machine["performance"] = take(
         &mut config["performance"],
         &["integrationEnabled", "revision"],
@@ -438,9 +435,7 @@ pub fn build(
                 let target = files.entry(file.clone()).or_insert_with(|| json!({}));
                 if value.is_object() {
                     if *id == "machine" && file == "config.json" {
-                        for key in ["codexHost", "performance"] {
-                            merge(&mut target[key], &value[key]);
-                        }
+                        merge(&mut target["performance"], &value["performance"]);
                         let mut value = value.clone();
                         take(&mut value, &["codexHost", "performance"]);
                         merge(target, &value);

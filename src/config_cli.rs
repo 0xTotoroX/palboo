@@ -25,11 +25,10 @@ pub enum Scope {
     ModelControl,
     Tasks,
     Terminology,
-    CodexHost,
     Performance,
     WebLibrary,
 }
-const SCOPES: [Scope; 10] = [
+const SCOPES: [Scope; 9] = [
     Scope::Settings,
     Scope::Appearance,
     Scope::Surfaces,
@@ -37,7 +36,6 @@ const SCOPES: [Scope; 10] = [
     Scope::ModelControl,
     Scope::Tasks,
     Scope::Terminology,
-    Scope::CodexHost,
     Scope::Performance,
     Scope::WebLibrary,
 ];
@@ -134,7 +132,6 @@ impl Scope {
             Self::ModelControl => "model-control",
             Self::Tasks => "tasks",
             Self::Terminology => "terminology",
-            Self::CodexHost => "codex-host",
             Self::Performance => "performance",
             Self::WebLibrary => "web-library",
         }
@@ -148,7 +145,6 @@ impl Scope {
             Self::ModelControl => ("model-control/state", None),
             Self::Tasks => ("tasks/state", None),
             Self::Terminology => ("terminology", None),
-            Self::CodexHost => ("codex-host", None),
             Self::Performance => ("performance", None),
             Self::WebLibrary => ("web-library", None),
         }
@@ -295,9 +291,7 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
             merge_object(&mut patch, "startup", &before["startup"])?;
             merge_object(&mut patch, "lifecyclePreview", &before["lifecyclePreview"])?;
         }
-        Scope::CodexHost | Scope::WebLibrary => {
-            guard(&mut patch, "expectedRevision", before["revision"].clone())?
-        }
+        Scope::WebLibrary => guard(&mut patch, "expectedRevision", before["revision"].clone())?,
         Scope::Surfaces => {
             guard(&mut patch, "revision", before["revision"].clone())?;
             if patch.get("theme").is_some() {
@@ -443,10 +437,6 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
             "remove",
             "deleteColumn",
             "restore",
-            "restart",
-            "restart-disabled",
-            "install",
-            "start",
             "bindings",
             "repairBindings",
         ]
@@ -537,7 +527,8 @@ pub(crate) fn dispatch_development() -> Result<()> {
     let binary = paths.root.with_file_name("bin").join("palboo");
     // Only execute the supervisor's fixed binary at the verified worktree path.
     // The runtime's executable field alone is never an executable selection.
-    if std::env::current_exe()? == binary
+    if !record.native_desktop
+        || std::env::current_exe()? == binary
         || record.executable != binary
         || binary.canonicalize().ok().as_ref() != Some(&binary)
         || crate::host::ProcessIdentity::read(record.pid)
@@ -548,6 +539,7 @@ pub(crate) fn dispatch_development() -> Result<()> {
         return Ok(());
     }
     Err(std::process::Command::new(binary)
+        .arg("--native-desktop")
         .arg("--data-dir")
         .arg(paths.root)
         .args(args)

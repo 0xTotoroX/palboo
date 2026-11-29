@@ -249,6 +249,7 @@ pub fn status(development: bool) -> Result<Value> {
 async fn cli(path: &Path, arguments: &[&str], defer: bool) -> Result<()> {
     let mut command = tokio::process::Command::new(path);
     command
+        .arg("--native-desktop")
         .args(arguments)
         .env_remove("PALBOO_START_DISCONNECTED")
         .stdin(Stdio::null())
@@ -274,6 +275,18 @@ async fn dev(
     action: &str,
     connection: Option<&Value>,
 ) -> Result<Value> {
+    let source = prefs.source.as_ref().context("开发源码未配置")?;
+    // 原安装仍可正常退出旧 Dev；准备、唤起及注册活动来源须由新版入口处理。
+    let adapter = if action == "stop" {
+        source.join("scripts/app-mode.mjs")
+    } else {
+        let adapter = source.join("scripts/dev-native-mode.mjs");
+        ensure!(
+            adapter.is_file(),
+            "开发来源仍是旧版本，请更新 Palboo 源码或切回正式模式。"
+        );
+        adapter
+    };
     let input = paths
         .root
         .join(format!(".app-mode-{}.json", uuid::Uuid::new_v4()));
@@ -287,11 +300,10 @@ async fn dev(
         write_private(&log_path, b"")?;
     }
     let log = std::fs::OpenOptions::new().append(true).open(log_path)?;
-    let source = prefs.source.as_ref().context("开发源码未配置")?;
     let mut command = tokio::process::Command::new(prefs.node.as_ref().context("Node.js 未配置")?);
     crate::startup::phase("development");
     command
-        .arg(source.join("scripts/app-mode.mjs"))
+        .arg(adapter)
         .arg(&input)
         .current_dir(source)
         .env_remove("PALBOO_START_DISCONNECTED")
@@ -858,15 +870,6 @@ pub async fn run(data_paths: &Paths, command: Command) -> Result<()> {
             } else {
                 release(paths, &executable, None, true).await?
             };
-            if value["paused"] != true {
-                if prefs.mode == Mode::Release {
-                    crate::codex_host::readiness::wait(&release_paths(&prefs)?).await?;
-                } else if let Some(directory) = value["dataDirectory"].as_str() {
-                    let directory = PathBuf::from(directory);
-                    ensure!(directory.is_absolute(), "开发后台目录无效");
-                    crate::codex_host::readiness::wait(&Paths::new(Some(directory))?).await?;
-                }
-            }
             prefs.executable = Some(executable);
             save(paths, &prefs)?;
             value["mode"] = json!(prefs.mode);
@@ -906,6 +909,7 @@ mod tests {
         );
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let runtime = Arc::new(Runtime {
+            native_desktop: true,
             pid: 0,
             port,
             token: "test".into(),
@@ -962,7 +966,13 @@ mod tests {
         let cellar_v22 = brew.join("Cellar/node@22/22.16.0/bin");
         let bin_dir = brew.join("bin");
         let opt_dir = brew.join("opt");
-        for path in [&cellar_current, &cellar_other, &cellar_v22, &bin_dir, &opt_dir] {
+        for path in [
+            &cellar_current,
+            &cellar_other,
+            &cellar_v22,
+            &bin_dir,
+            &opt_dir,
+        ] {
             std::fs::create_dir_all(path).unwrap();
         }
         let current_node = cellar_current.join("node");

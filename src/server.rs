@@ -79,6 +79,7 @@ pub async fn serve(
         .context("面板端口被占用，可以使用 --port 0 自动分配")?;
     let port = listener.local_addr()?.port();
     let runtime = Runtime {
+        native_desktop: true,
         pid: std::process::id(),
         port,
         token: uuid::Uuid::new_v4().simple().to_string(),
@@ -137,20 +138,6 @@ pub async fn serve(
         let chat_outline_watcher = tokio::spawn(crate::chat_outline::watch(app.clone()));
         let task_watcher = app.tasks.start();
         let term_watcher = tokio::spawn(crate::terminology_import::watch(app.clone()));
-        let host_update = (!allow_fixture && !restored).then(|| {
-            let app = app.clone();
-            tokio::spawn(async move {
-                let mut closing = app.closing.subscribe();
-                tokio::select! {
-                    _ = closing.wait_for(|closed| *closed) => {}
-                    result = app.check_codex_host_on_startup() => {
-                        if let Err(error) = result {
-                            tracing::warn!(%error, "CodexHost 启动更新失败");
-                        }
-                    }
-                }
-            })
-        });
         tracing::info!(port, "Palboo 本地服务启动");
         let shutdown_app = app.clone();
         let shutdown_lifetime = host_lifetime.clone();
@@ -190,10 +177,6 @@ pub async fn serve(
         }
         task_watcher.abort();
         term_watcher.abort();
-        if let Some(update) = host_update {
-            update.abort();
-            let _ = update.await;
-        }
         reader.abort();
         let _ = watcher.await;
         let _ = task_watcher.await;
@@ -206,6 +189,9 @@ pub async fn serve(
             crate::startup::phase("exit-tasks");
         }
         app.tasks.stop().await;
+        if feedback {
+            crate::startup::phase("exit-connection");
+        }
         app.disconnect().await;
         let _ = chat_outline_watcher.await;
         if backup.pending.load(std::sync::atomic::Ordering::SeqCst) {
@@ -225,14 +211,10 @@ pub async fn serve(
             continue;
         }
         if feedback {
-            crate::startup::phase("exit-compatibility");
-        }
-        let exited = host_lifetime.finish().await;
-        if feedback {
-            crate::startup::phase(match exited {
-                Some(true) => "exit-backend",
-                Some(false) => "exit-failed",
-                None => "exit-cancelled",
+            crate::startup::phase(if host_lifetime.host_still_exited().await {
+                "exit-backend"
+            } else {
+                "exit-cancelled"
             });
         }
         if let Ok(current) = Runtime::read(&paths)
@@ -271,11 +253,6 @@ fn router(service: Service) -> Router {
             post(terminology_file)
                 .layer(DefaultBodyLimit::max(crate::terminology_import::MAX_FILE)),
         )
-        .route(
-            "/codex-host",
-            get(codex_host_status).post(codex_host_command),
-        )
-        .route("/codex-host/agents", get(codex_host_agents))
         .route("/chat-archive", post(chat_archive))
         .route("/git/history", post(chat_git_history))
         .route("/surfaces", post(surfaces))
@@ -1287,12 +1264,6 @@ async fn features(
     Ok(Json(service.app.feature_request(input).await?))
 }
 
-async fn codex_host_status(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
-    Ok(Json(service.app.codex_host_status().await?))
-}
-async fn codex_host_agents(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
-    Ok(Json(service.app.codex_host_agents().await?))
-}
 async fn chat_git_history(
     State(service): State<Service>,
     axum::extract::RawQuery(query): axum::extract::RawQuery,
@@ -1320,13 +1291,6 @@ async fn chat_archive(
         crate::chat_archive::command(&service.app, input).await?,
     ))
 }
-async fn codex_host_command(
-    State(service): State<Service>,
-    Json(input): Json<Value>,
-) -> Result<Json<Value>, ApiError> {
-    Ok(Json(service.app.codex_host_command(input).await?))
-}
-
 async fn terminology(
     State(service): State<Service>,
     Json(input): Json<Value>,

@@ -4,7 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use std::{
     fs::OpenOptions,
-    io::{Read, Seek, SeekFrom, Write},
+    io::Write,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::Mutex,
@@ -122,7 +122,7 @@ fn valid_phase(name: &str) -> bool {
             | "supervisor"
             | "exit-start"
             | "exit-tasks"
-            | "exit-compatibility"
+            | "exit-connection"
             | "exit-backend"
             | "exit-failed"
             | "exit-cancelled"
@@ -133,65 +133,14 @@ fn valid_phase(name: &str) -> bool {
             | "checking"
             | "web"
             | "build"
-            | "compatibility"
             | "confirmation"
             | "closing"
             | "opening"
             | "host"
-            | "renderer"
             | "connecting"
             | "workspace"
             | "presenting"
     )
-}
-
-pub struct Trace {
-    offset: u64,
-    pending: String,
-}
-
-impl Trace {
-    pub fn new(path: &Path) -> Self {
-        Self {
-            offset: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
-            pending: String::new(),
-        }
-    }
-    pub fn poll(&mut self, path: &Path) {
-        let Ok(mut file) = std::fs::File::open(path) else {
-            return;
-        };
-        if file.seek(SeekFrom::Start(self.offset)).is_err() {
-            return;
-        }
-        let mut bytes = Vec::new();
-        let Ok(read) = file.take(65536).read_to_end(&mut bytes) else {
-            return;
-        };
-        self.offset += read as u64;
-        self.pending.push_str(&String::from_utf8_lossy(&bytes));
-        while let Some(end) = self.pending.find('\n') {
-            let line = self.pending[..end].to_owned();
-            self.pending.drain(..=end);
-            if let Some(next) = trace_phase(&line) {
-                phase(next);
-            }
-        }
-        if self.pending.len() > 4096 {
-            self.pending.clear();
-        }
-    }
-}
-
-fn trace_phase(line: &str) -> Option<&'static str> {
-    if !line.starts_with("[codexhost startup +") {
-        return None;
-    }
-    match line.split_once("] launcher: ")?.1 {
-        "launching Codex Desktop" => Some("opening"),
-        "Codex Desktop launched" | "waiting for Host chain" => Some("renderer"),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -250,18 +199,5 @@ mod tests {
         fs::remove_file(&file).unwrap();
         assert!(append(&file, "opening").is_err());
         assert!(!file.exists());
-    }
-
-    #[test]
-    fn only_known_launcher_events_become_visible_progress() {
-        assert_eq!(
-            trace_phase("[codexhost startup +69ms] launcher: Codex Desktop launched"),
-            Some("renderer")
-        );
-        assert_eq!(
-            trace_phase("[codexhost startup +9ms] controller: publishing readiness"),
-            None
-        );
-        assert_eq!(trace_phase("arbitrary output"), None);
     }
 }

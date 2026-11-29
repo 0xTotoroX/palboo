@@ -234,6 +234,7 @@ async fn resume(
     let log = std::fs::OpenOptions::new().append(true).open(log)?;
     let mut command = std::process::Command::new(&executable);
     command
+        .arg("--native-desktop")
         .arg("--data-dir")
         .arg(&data.root)
         .args(["serve", "--port", "0"])

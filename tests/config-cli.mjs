@@ -58,7 +58,10 @@ async function stop() {
 }
 try {
   const schema = await cli('schema');
-  assert.equal(schema.length, 10);
+  assert.equal(schema.length, 9);
+  assert.ok(schema.every((entry) => entry.scope !== 'codex-host'));
+  await assert.rejects(() => cli('schema', 'codex-host'), /invalid value/);
+  await assert.rejects(() => set('codex-host', { op: 'start' }, '--confirm'), /invalid value/);
   const launcher = join(data, 'launcher');
   await mkdir(launcher);
   const env = { ...process.env, PALBOO_LAUNCHER_HOME: launcher };
@@ -139,7 +142,7 @@ try {
     let forwarded = false;
     for (let i = 0; i < 100 && !forwarded; i++) {
       const { stdout } = await exec('ps', ['-p', String(pending.child.pid), '-o', 'command=']);
-      forwarded = stdout.trimStart().startsWith(devBinary + ' --data-dir ');
+      forwarded = stdout.trimStart().startsWith(devBinary + ' --native-desktop --data-dir ');
       if (!forwarded) await new Promise((resolve) => setTimeout(resolve, 30));
     }
     assert.ok(forwarded, 'bundled CLI delegates to the confirmed active worktree binary');
@@ -801,7 +804,7 @@ try {
   assert.deepEqual(reset.current.preferences.mastered, ['BASE-1']);
   assert.equal(reset.current.imports.jobs.length, 0);
   const keys = Object.keys(await cli('get'));
-  assert.equal(keys.length, 10);
+  assert.deepEqual(keys.sort(), schema.map((entry) => entry.scope).sort());
   await stop();
   await start();
   assert.equal((await cli('get', 'appearance')).settingsTheme, 'dark');

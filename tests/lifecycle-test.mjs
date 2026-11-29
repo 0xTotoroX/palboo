@@ -95,7 +95,15 @@ try {
   );
   assert.ok(existsSync(join(appDir, 'Palboo.app/Contents/Resources/manifest.json')));
   record('完整 App 启动器、签名和包内主程序有效');
+  const oldHost = join(scratch, 'old-host');
+  const witness = join(scratch, 'old-host-called');
+  writeFileSync(oldHost, '#!/bin/sh\ntouch "$PALBOO_TEST_HOST_WITNESS"\nexit 1\n', { mode: 0o700 });
+  lifecycleEnv.PALBOO_TEST_HOST_WITNESS = witness;
+  const history = join(dataDir, 'handoff', 'old.md');
+  mkdirSync(join(dataDir, 'handoff'));
+  writeFileSync(history, 'synthetic old conversation');
   const config = {
+    codexHost: { enabled: true, executable: oldHost, startupUpdate: 'automatic', revision: 8 },
     cdpEndpoint: 'http://127.0.0.1:9',
     model: 'lifecycle-do-not-call',
     provider: 'codex',
@@ -103,6 +111,21 @@ try {
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify(config));
   cli(['start', '--port', '0', '--no-open']);
   const first = runtime();
+  assert.equal(first.nativeDesktop, true);
+  for (const [method, route] of [
+    ['GET', 'codex-host'],
+    ['POST', 'codex-host'],
+    ['GET', 'codex-host/agents'],
+  ]) {
+    const response = await fetch(`http://127.0.0.1:${first.port}/api/${route}`, {
+      method,
+      headers: { Authorization: `Bearer ${first.token}`, 'Content-Type': 'application/json' },
+      body: method === 'POST' ? JSON.stringify({ op: 'start' }) : undefined,
+    });
+    assert.ok([404, 405].includes(response.status), method + ' ' + route);
+  }
+  cli(['codex-host-restart', '--lease', 'old'], 2);
+  cli(['codex-host-session', '--request', 'old'], 2);
   const html = await (await fetch(`http://127.0.0.1:${first.port}/`)).text();
   assert.match(html, /assets\/index-.*\.js/);
   cli(['start', '--no-open']);
@@ -192,6 +215,16 @@ try {
     appCli(['start', '--port', '0', '--no-open']);
     assert.notEqual(runtime().pid, movedPid);
     assert.equal(runtime().version, artifact.version.replace('palboo ', ''));
+    const samePath = runtime();
+    delete samePath.nativeDesktop;
+    writeFileSync(join(dataDir, 'runtime.json'), JSON.stringify(samePath));
+    appCli(['start', '--port', '0', '--no-open']);
+    assert.notEqual(runtime().pid, samePath.pid);
+    assert.equal(runtime().nativeDesktop, true);
+    assert.equal(runtime().version, samePath.version);
+    assert.equal(readFileSync(history, 'utf8'), 'synthetic old conversation');
+    assert.equal(existsSync(witness), false);
+    record('同版本旧后台按原数据目录交接，旧管理接口不可调用，保留会话记录');
     record('完整 App 接续外置 CLI、移动与版本升级后切换后台；拒绝单文件覆盖且保留配置');
   }
   cli(['stop']);

@@ -25,7 +25,12 @@ function fixture(t) {
   };
   const binary = join(root, 'target/debug/palboo');
   let builds = 0;
-  const build = async () => writeFileSync(binary, `program-${++builds}`, { mode: 0o700 });
+  const build = async () =>
+    writeFileSync(
+      binary,
+      `#!/bin/sh\n[ "$1 $2" = "--native-desktop --version" ] || exit 1\necho palboo-${++builds}\n`,
+      { mode: 0o700 },
+    );
   return { root, env, binary, build, builds: () => builds };
 }
 
@@ -37,6 +42,13 @@ test('native cache survives a fresh call and ignores timestamps and documentatio
   writeFileSync(join(f.root, 'ui/shared/AGENTS.md'), 'updated documentation');
   assert.equal((await prepareNativeBinary(f.root, f.build, f.env)).reused, true);
   assert.equal(f.builds(), 1);
+});
+
+test('a build from an old worktree is rejected before handoff and never cached', async (t) => {
+  const f = fixture(t);
+  const legacyBuild = () => writeFileSync(f.binary, '#!/bin/sh\nexit 2\n', { mode: 0o700 });
+  await assert.rejects(prepareNativeBinary(f.root, legacyBuild, f.env), /不支持原生桌面/);
+  assert.equal((await prepareNativeBinary(f.root, f.build, f.env)).reused, false);
 });
 
 test('changed code, assets, toolchain, flags and damaged output invalidate native reuse', async (t) => {

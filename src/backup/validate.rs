@@ -46,17 +46,11 @@ pub fn prepare(
     );
     match file {
         "config.json" => {
-            keep(value, prior, &["cdpEndpoint", "targetId", "codexBin"]);
+            // 旧备份可读取，退役字段留在原安装中，不跨安装恢复。
             keep(
-                &mut value["codexHost"],
-                &prior["codexHost"],
-                &[
-                    "executable",
-                    "previousExecutable",
-                    "enabled",
-                    "revision",
-                    "startupUpdate",
-                ],
+                value,
+                prior,
+                &["cdpEndpoint", "targetId", "codexBin", "codexHost"],
             );
             keep(
                 &mut value["performance"],
