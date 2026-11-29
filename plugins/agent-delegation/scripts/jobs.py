@@ -1,6 +1,7 @@
 """Private turn records and single-writer leases for the Palboo delegation CLI."""
 
 import fcntl
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -51,6 +52,13 @@ def lease(path):
         handle.close()
         return None
     return handle
+
+
+@contextmanager
+def control(job):
+    with (job / "control.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
 
 
 def state(job):

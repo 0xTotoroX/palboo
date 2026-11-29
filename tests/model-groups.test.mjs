@@ -487,14 +487,14 @@ test(
       if ((await chooser.getAttribute('aria-expanded')) === 'true')
         await view.getByRole('button', { name: '关闭所有模型' }).click();
       await view.locator('[data-model-row="favorite-4"] .model-route').waitFor();
-      // 140px is also a valid saved choice; reopening either CLI must preserve it.
+      // Native width survives reopening, including snapshots with retired external metadata.
       for (const agent of ['codex', 'synthetic-external']) {
         const saved = structuredClone(state);
         saved.snapshot.agent = { current: agent, label: agent, locked: false, options: [] };
-        if (agent === 'codex') saved.preferences.modelColumnWidth = 140;
-        else
+        saved.preferences.modelColumnWidth = 140;
+        if (agent !== 'codex')
           saved.preferences.agentOrganizations = {
-            [agent]: { pinned: [...state.preferences.pinned], modelColumnWidth: 140 },
+            [agent]: { pinned: [...state.preferences.pinned], modelColumnWidth: 220 },
           };
         await page.evaluate((saved) => {
           window.viewRoot.unmount();

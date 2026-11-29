@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,9 @@ for line in sys.stdin:
         send(id=msg["id"], result={"protocolVersion":1, "agentCapabilities":{"loadSession":True}})
     elif method == "session/new":
         send(id=msg["id"], result={"sessionId":session})
+        if Path("stop-reading").exists():
+            Path("runtime-pids").write_text(f"{os.getppid()} {os.getpid()}")
+            time.sleep(120)
     elif method == "session/load":
         assert params["sessionId"] == session
         send(method="session/update", params={"sessionId":session, "update":{
@@ -46,6 +50,8 @@ for line in sys.stdin:
             send(id="permission", method="session/request_permission", params={"sessionId":session,
                 "toolCall":{"toolCallId":"T", "title":"Read fixture", "rawInput":{"path":"test.txt"}},
                 "options":[{"kind":k,"optionId":k,"name":k} for k in ("allow_once","allow_always","reject_once")]})
+            if Path("exit-at-permission").exists():
+                sys.exit(0)
             continue
     elif msg.get("id") == "permission":
         text = msg["result"]["outcome"]["optionId"]
@@ -103,6 +109,43 @@ class DelegationTest(unittest.TestCase):
         follow = self.call("follow", job, "--request-id", str(uuid.uuid4()), prompt="new")
         result = self.call("wait", follow["job"])
         self.assertEqual((result["answer"], result["session"]), ("new", "fixture-session"))
+
+    def test_worker_crash_cannot_leave_a_live_adapter_or_replay(self):
+        job = self.start("permission")
+        self.assertIn("permission", self.call("wait", job))
+        guardian, agent = map(int, (self.dir / "runtime-pids").read_text().split())
+        worker = int(subprocess.check_output(["ps", "-p", str(guardian), "-o", "ppid="]))
+        self.assertGreater(worker, 1)
+        os.kill(worker, signal.SIGKILL)
+        deadline = time.monotonic() + 6
+        while self.call("status", job)["status"] != "interrupted":
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.05)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(agent, 0)
+        self.call("_worker", job, "0", "1", error=True)
+        self.assertEqual(self.call("status", job)["status"], "interrupted")
+
+    def test_cancel_preempts_a_pending_decision(self):
+        job = self.start("permission")
+        permission = self.call("wait", job)["permission"]
+        self.call("cancel", job)
+        self.call("decide", job, permission["token"], "allow_once", error=True)
+        self.assertEqual(self.call("wait", job)["status"], "cancelled")
+
+    def test_unread_prompt_and_disconnected_permission_do_not_hold_leases(self):
+        (self.dir / "stop-reading").touch()
+        job = self.start("a" * (2 * 1024 * 1024), timeout=2)
+        result = self.call("wait", job)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("time limit", result["error"])
+        (self.dir / "stop-reading").unlink()
+        (self.dir / "exit-at-permission").touch()
+        job = self.start("permission")
+        deadline = time.monotonic() + 6
+        while self.call("status", job)["status"] != "failed":
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.05)
 
     def test_cancel_timeout_and_crash(self):
         for expected, prompt, timeout in [("cancelled", "hold", 20), ("failed", "hold", 2), ("failed", "crash", 20)]:

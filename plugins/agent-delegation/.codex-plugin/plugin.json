@@ -1,6 +1,6 @@
 {
   "name": "agent-delegation",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Delegate from a Codex chat to local ACP agents, follow up and read results.",
   "author": {
     "name": "Palboo"

@@ -3,10 +3,11 @@
 import asyncio
 import json
 import os
-import signal
+import sys
+from pathlib import Path
 import uuid
 
-from jobs import load, save
+from jobs import control, load, save
 
 
 class Cancelled(Exception):
@@ -14,7 +15,8 @@ class Cancelled(Exception):
 
 
 class Turn:
-    def __init__(self, job, request, record):
+    def __init__(self, job, request, record, locks):
+        self.locks = locks
         self.job = job
         self.request = request
         self.record = record
@@ -27,10 +29,26 @@ class Turn:
         self.record.update(status=status, **fields)
         save(self.job / "state.json", self.record)
 
-    async def send(self, **message):
+    def write(self, **message):
         data = json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False)
         self.proc.stdin.write((data + "\n").encode())
-        await self.proc.stdin.drain()
+
+
+    async def drain(self):
+        pending = asyncio.create_task(self.proc.stdin.drain())
+        try:
+            while not pending.done():
+                self.check_stop()
+                await asyncio.wait({pending}, timeout=0.25)
+            await pending
+        finally:
+            if not pending.done():
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
+
+    async def send(self, **message):
+        self.write(**message)
+        await self.drain()
 
     async def permission(self, message):
         params = message["params"]
@@ -49,11 +67,16 @@ class Turn:
                     outcome = {"outcome": "selected", "optionId": option}
                 kind = next((o["kind"] for o in options if o["optionId"] == option), "cancelled")
                 self.update("running", lastPermission=kind)
-        await self.send(id=message["id"], result={"outcome": outcome})
+        with control(self.job):
+            self.check_stop()
+            self.write(id=message["id"], result={"outcome": outcome})
+        await self.drain()
 
     def check_stop(self):
         if (self.job / "cancel").exists():
             raise Cancelled()
+        if hasattr(self, "proc") and self.proc.returncode is not None:
+            raise RuntimeError("Agent disconnected during the turn.")
         if asyncio.get_running_loop().time() >= self.deadline:
             raise TimeoutError("Delegation exceeded its time limit.")
 
@@ -94,15 +117,23 @@ class Turn:
         self.deadline = asyncio.get_running_loop().time() + self.request["timeout"]
         self.check_stop()
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CODEX_", "CODEXHOST_", "CODEX_HOST_", "PALBOO_"))}
-        self.proc = await asyncio.create_subprocess_exec(
-            *self.request["command"], cwd=self.record["cwd"], env=env,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL, start_new_session=True, limit=16 * 1024 * 1024,
-        )
+        reader, lifetime = os.pipe()
+        try:
+            self.proc = await asyncio.create_subprocess_exec(
+                sys.executable, "-B", str(Path(__file__).with_name("guard.py")), str(reader),
+                *self.request["command"], cwd=self.record["cwd"], env=env, pass_fds=(reader, *self.locks),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL, start_new_session=True, limit=16 * 1024 * 1024,
+            )
+        except BaseException:
+            os.close(lifetime)
+            raise
+        finally:
+            os.close(reader)
         try:
             self.update("running")
             init = await self.request_rpc("initialize", protocolVersion=1, clientCapabilities={},
-                                          clientInfo={"name": "palboo", "version": "0.1.0"})
+                                          clientInfo={"name": "palboo", "version": "0.1.1"})
             if init.get("protocolVersion") != 1:
                 raise ValueError("Agent does not support ACP v1.")
             setup = dict(cwd=self.record["cwd"], mcpServers=[])
@@ -120,7 +151,7 @@ class Turn:
                 if not isinstance(self.session, str) or not self.session:
                     raise ValueError("Agent returned no session ID.")
                 self.update("running", session=self.session)
-            with (self.job / "answer.txt").open("w", encoding="utf-8") as self.output:
+            with (self.job / "answer.txt").open("x", encoding="utf-8") as self.output:
                 self.prompting = True
                 result = await self.request_rpc("session/prompt", sessionId=self.session,
                                                 prompt=[{"type": "text", "text": self.request["prompt"]}])
@@ -134,22 +165,30 @@ class Turn:
                 detail = " after permission was declined" if self.record.get("lastPermission") == "reject_once" else ""
                 raise RuntimeError(f"Agent ended without returning answer text{detail}.")
         finally:
-            # Graceful EOF first. Bound shutdown to the process group created for this turn.
-            if self.prompting and self.session and self.proc.returncode is None:
-                try:
-                    await asyncio.wait_for(self.send(method="session/cancel", params={"sessionId": self.session}), 1)
-                except (OSError, asyncio.TimeoutError):
-                    pass
-            self.proc.stdin.close()
             try:
-                await asyncio.wait_for(self.proc.wait(), 2)
-            except asyncio.TimeoutError:
-                pass
-            for sig in (signal.SIGTERM, signal.SIGKILL):
+                if self.prompting and self.session and self.proc.returncode is None:
+                    try:
+                        self.write(method="session/cancel", params={"sessionId": self.session})
+                    except OSError:
+                        pass
+                self.proc.stdin.close()
                 try:
-                    os.killpg(self.proc.pid, sig)
-                except ProcessLookupError:
-                    break
-                if sig == signal.SIGTERM:
-                    await asyncio.sleep(0.25)
-            await self.proc.wait()
+                    await asyncio.wait_for(self.proc.wait(), 2)
+                except asyncio.TimeoutError:
+                    pass
+            finally:
+                os.close(lifetime)
+                # Discard any unsent bytes; a vendor stuck in an unread pipe cannot hold the lock.
+                if self.proc.stdin.transport.get_write_buffer_size():
+                    self.proc.stdin.transport.abort()
+                # A blocked reader might have paused the stdout transport above its high-water mark.
+                # Drain remaining bytes while the guard tears down the vendor.
+                async def discard():
+                    while await self.proc.stdout.read(65536):
+                        pass
+
+                try:
+                    await asyncio.wait_for(discard(), 3)
+                except asyncio.TimeoutError:
+                    pass
+                await self.proc.wait()

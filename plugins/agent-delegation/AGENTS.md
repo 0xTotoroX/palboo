@@ -18,8 +18,9 @@ flowchart LR
 | 部件 | 职责 |
 | --- | --- |
 | `skills/delegate/SKILL.md` | 点名派活、选择此前的子会话、等待、向用户展示授权请求和结果 |
-| `scripts/delegate.py` | 校验来源聊天，按请求编号去重，同一个子会话串行处理；每轮启动一个有时限的工作进程 |
+| `scripts/delegate.py` | 校验来源聊天，按请求编号去重，同一个子会话串行处理；每轮启动有时限的工作进程 |
 | `scripts/acp.py` | 协商 ACP v1，创建或恢复原生会话，收集本轮回答，仅转发供应商请求的一次性权限，正常退出或取消后回收本轮进程组 |
+| `scripts/guard.py` | 持有本轮进程组，工作进程异常退出时通过管道关闭感知并回收 Agent 与同组工具 |
 | `scripts/jobs.py` | 原子更新私有记录、工作进程锁、适配器解析 |
 | `adapters/antigravity.json` | 启动本机已登录的 `agy acp` |
 | `scripts/history.py` | 按需读取旧会话，格式、覆盖范围见 [HISTORY.md](HISTORY.md) |
