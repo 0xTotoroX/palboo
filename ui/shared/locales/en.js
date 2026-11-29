@@ -270,6 +270,7 @@ export default {
   '当前未发送草稿：': 'Unsent draft:',
   '交接仅包含文字，图片、附件和工具状态需另行补充。':
     'This handoff contains text only. Images, attachments, and tool state must be supplied separately.',
+  放弃恢复副本: 'Discard recovery copy',
   复制保留的草稿: 'Copy preserved draft',
   '复制失败，草稿仍保留，可重试。': 'Copy failed. Your draft is preserved; try again.',
   '当前宿主不支持将此侧聊带回原主聊天。':
