@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { faceStyles } from './face-styles.js';
+import transcriptCss from '../../../codex/side-chat-transcript.css?inline';
 import codexHostCss from '../../../codex/codex-host.css?inline';
 import sharedTokens from '../../../shared/tokens.css?inline';
 import tokensCss from '../../theme/tokens.css?inline';
@@ -61,6 +62,7 @@ export function installStyle(force = false) {
     nativeCss +
     embeddedGlassCss +
     workbenchCss +
-    codexHostCss;
+    codexHostCss +
+    transcriptCss;
   document.head.appendChild(style);
 }

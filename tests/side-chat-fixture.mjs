@@ -25,20 +25,19 @@ Object.assign(window,{side,native,rawComposerText,setLocale,composerActionBusy,i
 const compatibility = await readFile('ui/codex/codex-host.js', 'utf8');
 export async function sideChatFixture(browser, options = {}) {
   const page = await browser.newPage();
-  if (options.pastedCards) {
-    await page.route('http://127.0.0.1/palboo-side-chat-fixture', (route) =>
-      route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
-    );
-    await page.goto('http://127.0.0.1/palboo-side-chat-fixture');
-  }
+  await page.route('http://127.0.0.1/palboo-side-chat-fixture', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+  );
+  await page.goto('http://127.0.0.1/palboo-side-chat-fixture');
   await page.setContent(`<style>
 body{display:flex;gap:20px}main,aside{width:420px}form{padding:8px}.ProseMirror{min-height:60px;white-space:break-spaces}
 .footer{display:flex;align-items:center;justify-content:flex-end}.native{display:flex}
 button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
-</style><main data-app-shell-main-content-layout><form data-codex-composer-root><div class="ProseMirror" contenteditable="true">parent draft</div></form></main>
+</style><main data-app-shell-main-content-layout><div class="thread-scroll-container"><div data-thread-user-message-navigation-content></div></div><form data-codex-composer-root><div class="ProseMirror" contenteditable="true">parent draft</div></form></main>
 <aside data-app-shell-focus-area="right-panel"><section role="tabpanel" data-tab-id="sidechat:side-a">
 <form data-codex-composer-root><div class="ProseMirror" contenteditable="true"></div><div class="footer"><div class="models"></div><div class="native"><button aria-label="Dictate"></button></div></div></form>
 </section></aside>`);
+  await page.addStyleTag({ path: 'ui/codex/side-chat-transcript.css' });
   await page.addScriptTag({ content: compatibility });
   await page.addScriptTag({ content: bundle });
   await page.evaluate((options) => {
@@ -63,6 +62,10 @@ button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
       ...options.meta,
     };
     window.newMeta = null;
+    window.quotes = new Map();
+    window.cloudAliases = new Map();
+    window.cloudMapping = {};
+    window.watchers = new Set();
     window.account = 'account';
     window.execution = { inProgress: !!options.busy };
     window.forkSource = { parentId: 'parent', turnId: 'turn-1' };
@@ -136,11 +139,24 @@ button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
           if (stores[key]) return stores[key].get(id);
           if (key === 'account') return window.account;
           if (key === 'user') return 'user';
+          if (key === 'quotes') return window.quotes.get(id) ?? [];
+          if (key === 'server-id') return window.cloudAliases.get(id);
+          if (key === 'client-id')
+            return [...window.cloudAliases].find(([, server]) => server === id)?.[0];
+          if (key === 'mapping') return window.cloudMapping[id];
           if (key === 'temporary') return false;
           if (key === 'thread-host') return options.destinationHost ?? 'local';
           if (key === 'cloud-turns') return window.cloudTurns;
         },
-        set() {},
+        set(key, id, value) {
+          if (key === 'quotes') window.quotes.set(id, value);
+        },
+        watch(fn) {
+          const update = () => fn({ get: scope.get });
+          window.watchers.add(update);
+          update();
+          return () => window.watchers.delete(update);
+        },
         query: { invalidate: (key) => window.log.push(['invalidate', key]) },
       };
       const fiber = { memoizedState: { memoizedState: { current: scope } } };
@@ -164,6 +180,8 @@ button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
       return scope;
     };
     window.attachScope(panel, window.parentScope);
+    const scroll = document.querySelector('main .thread-scroll-container');
+    window.attachScope(scroll, window.parentScope);
     window.attachScope(main, window.parentScope);
     window.attachScope(editor, {
       routeKind: options.cloud ? 'chatgpt-thread' : 'local-thread',
@@ -248,6 +266,10 @@ button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
           };
           return { thread: window.newMeta };
         }
+        if (method === 'thread/inject_items' && params.threadId === window.newMeta?.id) {
+          await window.hooks.inject?.();
+          return {};
+        }
         if (method === 'thread/name/set' && params.threadId === window.newMeta?.id) {
           await window.hooks.rename?.();
           window.newMeta.title = params.name;
@@ -309,11 +331,13 @@ button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
                 if (window.hooks.navigate) return window.hooks.navigate();
                 main.textContent = options.destinationDraft || '';
                 const id = message.path.split('/').at(-1);
-                window.attachScope(main, {
+                const nextScope = {
                   routeKind: options.cloud ? 'chatgpt-thread' : 'local-thread',
                   conversationId: id,
                   hostId: options.explicitDestinationHost ? 'local' : null,
-                });
+                };
+                window.attachScope(main, nextScope);
+                window.attachScope(scroll, nextScope);
               },
             },
           },
@@ -321,9 +345,12 @@ button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
           tl5a: { qX: 'thread-host' },
           fKdM: { v: 'recents' },
           SPnB: { chatGptAuthenticatedAccountId$: 'account', o8: 'user' },
+          Ow2S: { Qc: 'quotes' },
+          aFoA: { CL: 'server-id', Dg: 'client-id', kc: (get, id) => get('server-id', id) ?? id },
           OOaz: { co: () => 'new-cloud-id' },
           MrGp: {
             Ik: 'temporary',
+            Jv: 'mapping',
             iF: (_scope, id, opts) => window.log.push(['new-cloud', id, opts]),
           },
           jAnS: { mv: (id) => `/c/${id}` },
@@ -344,6 +371,7 @@ button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
     window.setup = () =>
       window.side.installSideChatSwitcher({
         isEnabled: () => window.enabled,
+        getRuntime: async () => window.runtime,
         adapter: (target) => window.native.sideChatAdapter(target, window.runtime),
       });
     window.setLocale(options.locale || 'zh-CN');

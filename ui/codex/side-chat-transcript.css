@@ -1,0 +1,74 @@
+[data-palboo-side-chat='transcript'] {
+  box-sizing: border-box;
+  width: min(calc(100% - 2rem), var(--thread-content-max-width, 48rem));
+  margin: 0 auto 1.5rem;
+  padding-block-start: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  flex: none;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+[data-palboo-side-chat='transcript'] [data-speaker='user'] {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 0.55em 0.9em;
+  border-radius: 1.15em;
+  white-space: pre-wrap;
+  background: var(--color-token-input-background, color-mix(in srgb, currentColor 7%, transparent));
+}
+[data-palboo-side-chat='transcript'] [data-speaker='assistant'] {
+  min-width: 0;
+}
+[data-palboo-side-chat='transcript'] [data-speaker='assistant'] > :first-child {
+  margin-top: 0;
+}
+[data-palboo-side-chat='transcript'] [data-speaker='assistant'] > :last-child {
+  margin-bottom: 0;
+}
+[data-palboo-side-chat='transcript'] :is(p, ul, ol, pre, blockquote, table) {
+  margin-block: 0.65em;
+}
+[data-palboo-side-chat='transcript'] :is(ol, ul) {
+  padding-inline-start: 1.5em;
+}
+[data-palboo-side-chat='transcript'] ul {
+  list-style: disc;
+}
+[data-palboo-side-chat='transcript'] ol {
+  list-style: decimal;
+}
+[data-palboo-side-chat='transcript'] pre,
+[data-palboo-side-chat='transcript'] table {
+  max-width: 100%;
+  overflow: auto;
+}
+[data-palboo-side-chat='transcript'] table {
+  display: block;
+}
+[data-palboo-side-chat='transcript'] :is(th, td) {
+  padding: 0.3em 0.55em;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+[data-palboo-side-chat='transcript'] :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  margin-block: 0.8em 0.3em;
+}
+[data-palboo-side-chat='transcript'] a {
+  text-decoration: underline;
+}
+[data-palboo-side-chat='transcript'] pre {
+  padding: 0.75em;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: 0.5em;
+}
+[data-palboo-side-chat='transcript'][data-before-composer] {
+  max-height: 54vh;
+  min-height: 0;
+  overflow-y: auto;
+}
+[data-palboo-transcript-quote],
+:where(div):has(> [data-palboo-transcript-quote]:only-child) {
+  display: none !important;
+}

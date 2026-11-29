@@ -4,6 +4,7 @@
  * [POS]: ChatGPT 私有接口兼容边界；未知结构拒绝，不修改 App 包或 CodexHost 文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
+import { cloudReferenceTarget, registerCloudReference } from './side-chat-cloud-reference.js';
 import { tr } from '../shared/i18n.js';
 import { localSideHistory, cloudSideHistory } from './side-chat-history.js';
 import { attachLocalSideChatText } from './side-chat-attachment.js';
@@ -220,7 +221,10 @@ export function sideChatAdapter(target, runtime) {
       !editor.closest(
         '[role="tabpanel"][data-tab-id^="sidechat:"],[data-app-shell-active-page="false"]',
       ) &&
-      next?.value.conversationId === independentId &&
+      !!next &&
+      (cloud
+        ? canonical(next.value.conversationId) === canonical(independentId)
+        : next.value.conversationId === independentId) &&
       next.value.routeKind === parent.routeKind &&
       (cloud || localHost(next) === content.hostId)
     );
@@ -314,7 +318,8 @@ export function sideChatAdapter(target, runtime) {
         if (
           typeof runtime.c.OOaz?.exports?.co !== 'function' ||
           typeof cloudState?.iF !== 'function' ||
-          typeof runtime.c.jAnS?.exports?.mv !== 'function'
+          typeof runtime.c.jAnS?.exports?.mv !== 'function' ||
+          !cloudReferenceTarget(runtime, scope, parent.conversationId)
         )
           throw unsupported();
       } else if (
@@ -324,8 +329,14 @@ export function sideChatAdapter(target, runtime) {
       )
         throw unsupported();
     },
-    async createIndependent(title, check) {
+    async createIndependent(title, transcript, check) {
       if (!current()) throw unsupported();
+      if (cloud) {
+        independentId = runtime.c.OOaz.exports.co();
+        if (!independentId || [canonical(id), parentId].includes(canonical(independentId)))
+          throw unsupported();
+        return cloudReferenceTarget(runtime, scope, independentId);
+      }
       const options = { timeoutMs: 15000 };
       const { thread: source } = await rpc.sendRequest(
         'thread/read',
@@ -366,9 +377,43 @@ export function sideChatAdapter(target, runtime) {
         thread.turns?.length !== 0
       )
         throw Error(tr('独立聊天未完整准备，原侧聊已保留。'));
+      if (transcript) {
+        // 只给新聊天追加一份参考资料。不会生成用户回合、触发模型或继承侧聊指令。
+        await rpc.sendRequest(
+          'thread/inject_items',
+          {
+            threadId: thread.id,
+            items: [
+              {
+                type: 'message',
+                role: 'user',
+                content: [{ type: 'input_text', text: transcript }],
+              },
+            ],
+          },
+          options,
+        );
+        check();
+      }
       await rpc.sendRequest('thread/name/set', { threadId: thread.id, name: title }, options);
       check();
       independentId = thread.id;
+      return { kind: 'local', id: independentId };
+    },
+    prepareCloudDestination(reference) {
+      if (!cloud) return;
+      if (
+        !current() ||
+        !independentId ||
+        scope.get(runtime.c.aFoA.exports.CL, independentId) ||
+        scope.get(cloudState.Jv, independentId) != null
+      )
+        throw unsupported();
+      cloudState.iF(scope, independentId, {
+        hideFromHistory: false,
+        isDoNotRemember: scope.get(cloudState.Ik, id),
+      });
+      if (reference) registerCloudReference(runtime, scope, independentId, reference);
     },
     close() {
       if (!current()) throw unsupported();
@@ -381,16 +426,9 @@ export function sideChatAdapter(target, runtime) {
       if (!mainUnchanged()) throw Error(tr('草稿或聊天已变化，未继续带回。'));
     },
     navigateIndependent() {
-      if (!currentAccount() || (!cloud && !independentId)) throw unsupported();
+      if (!currentAccount() || !independentId) throw unsupported();
       panels.W3(scope, 'right');
       if (!mainUnchanged()) throw Error(tr('草稿或聊天已变化，未继续带回。'));
-      if (cloud) {
-        independentId = runtime.c.OOaz.exports.co();
-        cloudState.iF(scope, independentId, {
-          hideFromHistory: false,
-          isDoNotRemember: scope.get(cloudState.Ik, id),
-        });
-      }
       navigated = true;
       bus.dispatchHostMessage({
         type: 'navigate-to-route',
