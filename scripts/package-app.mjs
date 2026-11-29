@@ -66,6 +66,7 @@ export function buildApplication({
     'adapters/antigravity.json',
     'scripts/delegate.py',
     'scripts/jobs.py',
+    'scripts/guard.py',
     'scripts/acp.py',
     'scripts/history.py',
     'HISTORY.md',

@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from acp import Cancelled, Turn
-from jobs import ACTIVE, TERMINAL, adapter, identifier, lease, load, save, state, thread_root
+from jobs import ACTIVE, TERMINAL, adapter, control, identifier, lease, load, save, state, thread_root
 
 
 def submit(root, args):
@@ -59,7 +59,8 @@ def submit(root, args):
                 stage.rename(job)
                 try:
                     subprocess.Popen(
-                        [sys.executable, "-B", __file__, "_worker", job_id],
+                        [sys.executable, "-B", __file__, "_worker", job_id,
+                         str(guard.fileno()), str(worker.fileno())],
                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                         start_new_session=True, pass_fds=(guard.fileno(), worker.fileno()),
                     )
@@ -72,8 +73,14 @@ def submit(root, args):
     return record
 
 
-def worker_main(job):
-    turn = Turn(job, load(job / "request.json"), load(job / "state.json"))
+def worker_main(job, locks):
+    record = load(job / "state.json")
+    expected = [job.parent / "locks" / record["conversation"], job / "worker.lock"]
+    if record["status"] != "starting" or not all(
+        os.path.samestat(os.fstat(fd), path.stat()) for fd, path in zip(locks, expected)
+    ):
+        raise ValueError("Worker is missing its original turn leases.")
+    turn = Turn(job, load(job / "request.json"), record, locks)
     def cancel(_sig, _frame):
         (job / "cancel").touch()
     signal.signal(signal.SIGTERM, cancel)
@@ -118,6 +125,8 @@ def cli():
     for name in ("status", "wait", "cancel", "decide", "_worker"):
         p = cmds.add_parser(name)
         p.add_argument("job")
+        if name == "_worker":
+            p.add_argument("leases", type=int, nargs=2, help=argparse.SUPPRESS)
         if name == "wait":
             p.add_argument("--seconds", type=int, default=30)
         if name == "decide":
@@ -136,23 +145,26 @@ def cli():
                       key=lambda row: row["created"], reverse=True)
     job = root / identifier(args.job)
     if args.action == "_worker":
-        worker_main(job)
+        worker_main(job, args.leases)
         return
     if args.action in ("status", "wait"):
         return inspect(job, min(60, max(0, getattr(args, "seconds", 0))))
     record = state(job)
     if args.action == "cancel":
-        if record["status"] in ACTIVE:
-            (job / "cancel").touch()
+        with control(job):
+            if state(job)["status"] in ACTIVE:
+                (job / "cancel").touch()
         return inspect(job, 0)
-    permission = record.get("permission", {})
-    if permission.get("token") != args.token or args.option not in [o["optionId"] for o in permission["options"]]:
-        raise ValueError("Permission expired or option is unavailable.")
-    # Publish the entire decision atomically. A second decision cannot replace it.
-    with tempfile.NamedTemporaryFile(dir=job, mode="w") as tmp:
-        json.dump(args.option, tmp)
-        tmp.flush()
-        os.link(tmp.name, job / ("decision-" + args.token))
+    with control(job):
+        permission = state(job).get("permission", {})
+        if (job / "cancel").exists() or permission.get("token") != args.token:
+            raise ValueError("Permission expired or task was cancelled.")
+        if args.option not in [o["optionId"] for o in permission["options"]]:
+            raise ValueError("Permission option is unavailable.")
+        with tempfile.NamedTemporaryFile(dir=job, mode="w") as tmp:
+            json.dump(args.option, tmp)
+            tmp.flush()
+            os.link(tmp.name, job / ("decision-" + args.token))
     return {"job": record["job"], "decisionRecorded": True}
 
 
