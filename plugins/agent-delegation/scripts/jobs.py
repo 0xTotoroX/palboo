@@ -1,10 +1,11 @@
 """Private turn records and single-writer leases for the Palboo delegation CLI."""
 
 import fcntl
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import os
 import re
+import select
 import shutil
 import tempfile
 import uuid
@@ -59,6 +60,24 @@ def control(job):
     with (job / "control.lock").open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         yield
+
+
+@contextmanager
+def directory_events(job):
+    """State is atomically renamed; cancellation and decisions create directory entries."""
+    if not hasattr(select, "kqueue"):
+        yield None
+        return
+    with closing(select.kqueue()) as queue:
+        fd = os.open(job, os.O_RDONLY)
+        try:
+            event = select.kevent(fd, filter=select.KQ_FILTER_VNODE,
+                                  flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR,
+                                  fflags=select.KQ_NOTE_WRITE)
+            queue.control([event], 0, 0)
+            yield queue
+        finally:
+            os.close(fd)
 
 
 def state(job):
