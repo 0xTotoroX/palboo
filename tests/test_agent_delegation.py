@@ -25,6 +25,7 @@ for line in sys.stdin:
     method, params = msg.get("method"), msg.get("params", {})
     if method == "initialize":
         assert params["clientCapabilities"] == {} and "CODEXHOST_RUNTIME_TOKEN" not in os.environ
+        assert params["clientInfo"] == {"name":"palboo", "version":Path("plugin-version").read_text()}
         send(id=msg["id"], result={"protocolVersion":1, "agentCapabilities":{"loadSession":True}})
     elif method == "session/new":
         send(id=msg["id"], result={"sessionId":session})
@@ -40,6 +41,10 @@ for line in sys.stdin:
         prompt_id = msg["id"]
         text = params["prompt"][0]["text"]
         Path("runtime-pids").write_text(f"{os.getppid()} {os.getpid()}")
+        if text == "slow tool":
+            subprocess.run([sys.executable, "-c",
+                            "import time; from pathlib import Path; Path('tool-started').touch(); "
+                            "time.sleep(11); Path('tool-finished').touch()"], check=True)
         if text == "crash":
             sys.exit(3)
         if text == "hold":
@@ -61,6 +66,12 @@ for line in sys.stdin:
         send(method="session/update", params={"sessionId":session, "update":{
             "sessionUpdate":"agent_message_chunk", "content":{"type":"text","text":text}}})
         send(id=prompt_id, result={"stopReason":"end_turn"})
+        if text == "buffered":
+            sys.exit(0)
+        if text == "slow-close":
+            sys.stdin.read()
+            Path("closing").touch()
+            time.sleep(0.7)
 '''
 
 
@@ -73,6 +84,10 @@ class DelegationTest(unittest.TestCase):
         adapter.parent.mkdir(parents=True)
         fake = self.dir / "fake.py"
         fake.write_text(FAKE)
+        plugin = CLI.parent.parent
+        version = json.loads((plugin / "plugin.json").read_text())["version"]
+        self.assertEqual(version, json.loads((plugin / ".codex-plugin/plugin.json").read_text())["version"])
+        (self.dir / "plugin-version").write_text(version)
         adapter.write_text(json.dumps({"command": [sys.executable, str(fake)]}))
         self.env = {**os.environ, "HOME": str(self.dir), "CODEX_THREAD_ID": str(uuid.uuid4()),
                     "PALBOO_AGENT_DATA": str(self.dir / "state"), "CODEXHOST_RUNTIME_TOKEN": "fixture"}
@@ -109,6 +124,39 @@ class DelegationTest(unittest.TestCase):
         follow = self.call("follow", job, "--request-id", str(uuid.uuid4()), prompt="new")
         result = self.call("wait", follow["job"])
         self.assertEqual((result["answer"], result["session"]), ("new", "fixture-session"))
+
+    def test_slow_tool_survives_origin_waiter_exit_and_delivers_to_same_chat(self):
+        job = self.start("slow tool", timeout=40)
+        waiter = subprocess.Popen([sys.executable, "-B", str(CLI), "wait", job, "--seconds", "30"],
+                                  cwd=self.dir, env=self.env, stdout=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 8
+            while not (self.dir / "tool-started").exists():
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(.02)
+            self.assertIsNone(waiter.poll())
+        finally:
+            waiter.terminate()
+            waiter.communicate(timeout=5)
+        self.assertEqual(self.call("wait", job, "--seconds", "1")["status"], "running")
+        other = {**self.env, "CODEX_THREAD_ID": str(uuid.uuid4())}
+        self.call("status", job, env=other, error=True)
+        result = self.call("wait", job)
+        self.assertTrue((self.dir / "tool-finished").is_file())
+        self.assertEqual((result["status"], result["answer"]), ("completed", "slow tool"))
+
+    def test_buffered_result_and_cancel_during_teardown(self):
+        job = self.start("buffered")
+        result = self.call("wait", job)
+        self.assertEqual((result["status"], result["answer"]), ("completed", "buffered"))
+        job = self.start("slow-close")
+        deadline = time.monotonic() + 6
+        while not (self.dir / "closing").exists():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.02)
+        self.call("cancel", job)
+        result = self.call("wait", job)
+        self.assertEqual((result["status"], result["answer"]), ("cancelled", "slow-close"))
 
     def test_worker_crash_cannot_leave_a_live_adapter_or_replay(self):
         job = self.start("permission")

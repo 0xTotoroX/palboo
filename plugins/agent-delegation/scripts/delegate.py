@@ -1,7 +1,7 @@
 """Dispatch, resume and inspect external agent turns from their originating Codex chat."""
 
 import argparse
-import asyncio
+from contextlib import nullcontext
 import json
 import os
 import shutil
@@ -12,8 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from acp import Cancelled, Turn
-from jobs import ACTIVE, TERMINAL, adapter, control, identifier, lease, load, save, state, thread_root
+from jobs import ACTIVE, TERMINAL, adapter, control, directory_events, identifier, lease, load, save, state, thread_root
 
 
 def submit(root, args):
@@ -74,6 +73,9 @@ def submit(root, args):
 
 
 def worker_main(job, locks):
+    import asyncio
+    from acp import Cancelled, Turn
+
     record = load(job / "state.json")
     expected = [job.parent / "locks" / record["conversation"], job / "worker.lock"]
     if record["status"] != "starting" or not all(
@@ -85,31 +87,41 @@ def worker_main(job, locks):
         (job / "cancel").touch()
     signal.signal(signal.SIGTERM, cancel)
     signal.signal(signal.SIGINT, cancel)
+    status, fields = "completed", {}
     try:
         asyncio.run(turn.run())
     except Cancelled:
-        turn.update("cancelled")
+        status = "cancelled"
     except Exception as exc:
-        turn.update("failed", error=f"{type(exc).__name__}: {exc}")
-    else:
-        turn.update("completed")
+        status, fields = "failed", {"error": f"{type(exc).__name__}: {exc}"}
+    # Serialize the terminal rename with cancel, including the vendor teardown window.
+    with control(job):
+        if (job / "cancel").exists():
+            status, fields = "cancelled", {}
+        turn.update(status, **fields)
 
 
 def inspect(job, seconds):
     end = time.monotonic() + seconds
-    while True:
-        record = state(job)
-        if record["status"] == "permission":
-            decision = job / ("decision-" + record["permission"]["token"])
-            if decision.exists() or (job / "cancel").exists():
-                record.pop("permission")
-                record["status"] = "running"
-        pending_choice = record["status"] == "permission"
-        if record["status"] in TERMINAL or pending_choice or time.monotonic() >= end:
-            if record["status"] in TERMINAL and (job / "answer.txt").exists():
-                record["answer"] = (job / "answer.txt").read_text(encoding="utf-8")
-            return record
-        time.sleep(min(0.35, max(0, end - time.monotonic())))
+    with directory_events(job) if seconds else nullcontext(None) as events:
+        while True:
+            record = state(job)
+            if record["status"] == "permission":
+                decision = job / ("decision-" + record["permission"]["token"])
+                if decision.exists() or (job / "cancel").exists():
+                    record.pop("permission")
+                    record["status"] = "running"
+            pending_choice = record["status"] == "permission"
+            if record["status"] in TERMINAL or pending_choice or time.monotonic() >= end:
+                if record["status"] in TERMINAL and (job / "answer.txt").exists():
+                    record["answer"] = (job / "answer.txt").read_text(encoding="utf-8")
+                return record
+            # Also probe the lease periodically if a worker exits without a final rename.
+            timeout = min(0.35, max(0, end - time.monotonic()))
+            if events is None:
+                time.sleep(timeout)
+            else:
+                events.control(None, 1, timeout)
 
 
 def cli():
@@ -149,7 +161,6 @@ def cli():
         return
     if args.action in ("status", "wait"):
         return inspect(job, min(60, max(0, getattr(args, "seconds", 0))))
-    record = state(job)
     if args.action == "cancel":
         with control(job):
             if state(job)["status"] in ACTIVE:
@@ -165,7 +176,7 @@ def cli():
             json.dump(args.option, tmp)
             tmp.flush()
             os.link(tmp.name, job / ("decision-" + args.token))
-    return {"job": record["job"], "decisionRecorded": True}
+    return {"job": job.name, "decisionRecorded": True}
 
 
 if __name__ == "__main__":

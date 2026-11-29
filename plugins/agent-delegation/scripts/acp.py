@@ -1,13 +1,14 @@
 """ACP v1 stdio client. One vendor process and one prompt per worker."""
 
 import asyncio
+from contextlib import contextmanager
 import json
 import os
 import sys
 from pathlib import Path
 import uuid
 
-from jobs import control, load, save
+from jobs import control, directory_events, load, save
 
 
 class Cancelled(Exception):
@@ -33,8 +34,13 @@ class Turn:
         data = json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False)
         self.proc.stdin.write((data + "\n").encode())
 
-
     async def drain(self):
+        if self.watching:
+            try:
+                await asyncio.wait_for(self.proc.stdin.drain(), self.remaining())
+            except asyncio.TimeoutError:
+                raise TimeoutError("Delegation exceeded its time limit.") from None
+            return
         pending = asyncio.create_task(self.proc.stdin.drain())
         try:
             while not pending.done():
@@ -50,6 +56,33 @@ class Turn:
         self.write(**message)
         await self.drain()
 
+    @contextmanager
+    def watch_controls(self):
+        loop = asyncio.get_running_loop()
+        task = asyncio.current_task()
+        self.changed = asyncio.Event()
+        with directory_events(self.job) as events:
+            self.watching = events is not None
+            if events is None:
+                yield
+                return
+
+            def notify():
+                events.control(None, 1, 0)
+                self.changed.set()
+                if (self.job / "cancel").exists():
+                    task.cancel()
+
+            loop.add_reader(events.fileno(), notify)
+            try:
+                yield
+            except asyncio.CancelledError:
+                if (self.job / "cancel").exists():
+                    raise Cancelled() from None
+                raise
+            finally:
+                loop.remove_reader(events.fileno())
+
     async def permission(self, message):
         params = message["params"]
         outcome = {"outcome": "cancelled"}
@@ -61,7 +94,11 @@ class Turn:
                 self.update("permission", permission=dict(token=token, tool=params.get("toolCall"), options=options))
                 while not path.exists():
                     self.check_stop()
-                    await asyncio.sleep(0.25)
+                    try:
+                        await asyncio.wait_for(self.changed.wait(), 0.25)
+                    except asyncio.TimeoutError:
+                        pass
+                    self.changed.clear()
                 option = load(path)
                 if any(o["optionId"] == option for o in options):
                     outcome = {"outcome": "selected", "optionId": option}
@@ -72,12 +109,15 @@ class Turn:
             self.write(id=message["id"], result={"outcome": outcome})
         await self.drain()
 
-    def check_stop(self):
+    def remaining(self):
+        return self.deadline - asyncio.get_running_loop().time()
+
+    def check_stop(self, *, reading=False):
         if (self.job / "cancel").exists():
             raise Cancelled()
-        if hasattr(self, "proc") and self.proc.returncode is not None:
+        if not reading and hasattr(self, "proc") and self.proc.returncode is not None:
             raise RuntimeError("Agent disconnected during the turn.")
-        if asyncio.get_running_loop().time() >= self.deadline:
+        if self.remaining() <= 0:
             raise TimeoutError("Delegation exceeded its time limit.")
 
     async def request_rpc(self, method, **params):
@@ -85,9 +125,10 @@ class Turn:
         self.sequence += 1
         await self.send(id=self.sequence, method=method, params=params)
         while True:
-            self.check_stop()
+            # stdout can still contain the final answer and RPC result after the guard exits.
+            self.check_stop(reading=True)
             try:
-                line = await asyncio.wait_for(self.proc.stdout.readline(), 0.5)
+                line = await asyncio.wait_for(self.proc.stdout.readline(), self.remaining() if self.watching else 0.5)
             except asyncio.TimeoutError:
                 continue
             if not line:
@@ -131,39 +172,8 @@ class Turn:
         finally:
             os.close(reader)
         try:
-            self.update("running")
-            init = await self.request_rpc("initialize", protocolVersion=1, clientCapabilities={},
-                                          clientInfo={"name": "palboo", "version": "0.1.1"})
-            if init.get("protocolVersion") != 1:
-                raise ValueError("Agent does not support ACP v1.")
-            setup = dict(cwd=self.record["cwd"], mcpServers=[])
-            if self.session:
-                caps = init.get("agentCapabilities", {})
-                if isinstance(caps.get("sessionCapabilities", {}).get("resume"), dict):
-                    await self.request_rpc("session/resume", sessionId=self.session, **setup)
-                elif caps.get("loadSession"):
-                    await self.request_rpc("session/load", sessionId=self.session, **setup)
-                else:
-                    raise RuntimeError("Adapter cannot reopen this session.")
-            else:
-                result = await self.request_rpc("session/new", **setup)
-                self.session = result["sessionId"]
-                if not isinstance(self.session, str) or not self.session:
-                    raise ValueError("Agent returned no session ID.")
-                self.update("running", session=self.session)
-            with (self.job / "answer.txt").open("x", encoding="utf-8") as self.output:
-                self.prompting = True
-                result = await self.request_rpc("session/prompt", sessionId=self.session,
-                                                prompt=[{"type": "text", "text": self.request["prompt"]}])
-                self.prompting = False
-            reason = result.get("stopReason")
-            if reason == "cancelled":
-                raise Cancelled()
-            if reason != "end_turn":
-                raise RuntimeError(f"Agent ended with {reason}. Partial output retained.")
-            if not (self.job / "answer.txt").stat().st_size:
-                detail = " after permission was declined" if self.record.get("lastPermission") == "reject_once" else ""
-                raise RuntimeError(f"Agent ended without returning answer text{detail}.")
+            with self.watch_controls():
+                await self.exchange()
         finally:
             try:
                 if self.prompting and self.session and self.proc.returncode is None:
@@ -192,3 +202,38 @@ class Turn:
                 except asyncio.TimeoutError:
                     pass
                 await self.proc.wait()
+
+    async def exchange(self):
+        self.update("running")
+        init = await self.request_rpc("initialize", protocolVersion=1, clientCapabilities={},
+                                      clientInfo={"name": "palboo", "version": "0.1.2"})
+        if init.get("protocolVersion") != 1:
+            raise ValueError("Agent does not support ACP v1.")
+        setup = dict(cwd=self.record["cwd"], mcpServers=[])
+        if self.session:
+            caps = init.get("agentCapabilities", {})
+            if isinstance(caps.get("sessionCapabilities", {}).get("resume"), dict):
+                await self.request_rpc("session/resume", sessionId=self.session, **setup)
+            elif caps.get("loadSession"):
+                await self.request_rpc("session/load", sessionId=self.session, **setup)
+            else:
+                raise RuntimeError("Adapter cannot reopen this session.")
+        else:
+            result = await self.request_rpc("session/new", **setup)
+            self.session = result["sessionId"]
+            if not isinstance(self.session, str) or not self.session:
+                raise ValueError("Agent returned no session ID.")
+            self.update("running", session=self.session)
+        with (self.job / "answer.txt").open("x", encoding="utf-8") as self.output:
+            self.prompting = True
+            result = await self.request_rpc("session/prompt", sessionId=self.session,
+                                            prompt=[{"type": "text", "text": self.request["prompt"]}])
+            self.prompting = False
+        reason = result.get("stopReason")
+        if reason == "cancelled":
+            raise Cancelled()
+        if reason != "end_turn":
+            raise RuntimeError(f"Agent ended with {reason}. Partial output retained.")
+        if not (self.job / "answer.txt").stat().st_size:
+            detail = " after permission was declined" if self.record.get("lastPermission") == "reject_once" else ""
+            raise RuntimeError(f"Agent ended without returning answer text{detail}.")
