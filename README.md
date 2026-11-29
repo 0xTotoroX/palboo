@@ -295,6 +295,6 @@ Use `--data-dir` to target another installation. The CLI does not start or resta
 
 ## Privacy
 
-Configuration stays local. Suggestions and optional semantic term detection send relevant context to your chosen model service. Jev receives the latest exchange only after consent; glossary tasks go to the current chat's Agent on your next deliberate send. Palboo does not persist chat bodies or modify the official App bundle. Host updates may affect compatibility.
+Configuration stays local. Suggestions and optional semantic term detection send relevant context to your chosen model service. Jev receives the latest exchange only after consent; glossary tasks go to the current chat's Agent on your next deliberate send. When you delegate with Palboo Agents, the selected agent receives the task and supplied context and uses its own account and tools. The plugin keeps the submitted text, session ID, and returned text locally so you can reopen a task or continue it later. Host updates may affect compatibility.
 
 [GPL-3.0-only](LICENSE) · [Licensing and third-party notices](LICENSING.md)
