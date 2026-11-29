@@ -183,11 +183,17 @@ test('cloud history refuses incomplete answers or ambiguous branch keys before c
   }
 });
 
-for (const cloud of [false, true])
+for (const { cloud, unifiedPanels } of [
+  { cloud: false, unifiedPanels: false },
+  { cloud: true, unifiedPanels: false },
+  { cloud: false, unifiedPanels: true },
+  { cloud: true, unifiedPanels: true },
+])
   for (const mode of ['parent', 'independent']) {
-    test(`${cloud ? 'cloud' : 'local'} ${mode} cutoff includes offscreen prefix, excludes later turns and current draft`, async () => {
+    test(`${unifiedPanels ? 'unified' : 'split'} panel ${cloud ? 'cloud' : 'local'} ${mode} cutoff includes offscreen prefix, excludes later turns and current draft`, async () => {
       const page = await fixture({
         cloud,
+        unifiedPanels,
         pastedCards: !cloud && mode === 'independent',
         currentAttachment: true,
         draft: 'EXCLUDED SIDE DRAFT',
@@ -249,6 +255,68 @@ for (const cloud of [false, true])
       }
     });
   }
+
+test('unified panel requires right-side ownership before and during the handoff', async () => {
+  for (const change of ['unknown', 'moved']) {
+    const page = await fixture({ unifiedPanels: true });
+    try {
+      await replies(page);
+      await page.evaluate((change) => {
+        const panels = window.runtime.c.XXJV.exports;
+        if (change === 'unknown') delete panels.KE;
+        else window.hooks.history = () => (panels.KE = () => 'bottom');
+      }, change);
+      await clickReply(page, 'independent');
+      await settle(page);
+      const r = await result(page);
+      assert.equal(r.text, 'parent draft');
+      assert.equal(r.independent, null);
+      assert.ok(r.status.includes(change === 'unknown' ? '不支持' : '已变化'));
+      noSend(r);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('cloud cutoff uses the current host model lookup and streaming order for cached history', async () => {
+  const page = await fixture({ cloud: true, unifiedPanels: true });
+  try {
+    await replies(page);
+    await page.evaluate(() => {
+      const scope = window.native.nativeScope(document.querySelector('[role=tabpanel]'));
+      const turns = window.cloudTurns;
+      window.cloudTurns = null;
+      const cache = {};
+      const order = {};
+      const modules = window.runtime.c;
+      scope.query.getData = (key, id) => key === 'query' && id === 'side-a' && cache;
+      const get = scope.get;
+      scope.get = (key, id) => (key === 'orders' && id === 'side-a' ? order : get(key, id));
+      modules.CKur = { exports: { chatGptConversationQueryById$: 'query' } };
+      modules.zbjM = { exports: { B: 'orders' } };
+      modules.sQ4r = {
+        exports: { Y: (get, id) => get === scope.get && id === 'side-a' && 'work' },
+      };
+      modules.oUDT = {
+        exports: {
+          hd: (data, options) =>
+            data === cache && options.streamingOrders === order && options.modelLookup === 'work'
+              ? turns
+              : null,
+        },
+      };
+    });
+    await clickReply(page, 'parent');
+    await settle(page);
+    const r = await result(page);
+    assert.ok(r.text.includes('selected question'));
+    assert.ok(!r.text.includes('excluded question'));
+    noSend(r);
+  } finally {
+    await page.close();
+  }
+});
 
 test('native reply controls align beside Outline, use distinct icons and disappear outside the side chat', async () => {
   const page = await fixture({ locale: 'en' });

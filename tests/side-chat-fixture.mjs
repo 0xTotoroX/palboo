@@ -1,5 +1,5 @@
 /* [INPUT]: Real Palboo browser modules and synthetic native chat state.
- * [OUTPUT]: Isolated editors/history/routing, showSideReply, optional text cards and async mutation hooks.
+ * [OUTPUT]: Isolated split/unified panel hosts, editors/history/routing, text cards and async mutation hooks.
  * [POS]: Shared browser fixture for side-chat append, promotion and history-range regressions.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { readFile } from 'node:fs/promises';
@@ -276,7 +276,12 @@ button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
               }
             : {}),
           XXJV: {
-            getThreadPanelTabController: (name) => controllers[name],
+            ...(options.unifiedPanels
+              ? {
+                  A0: () => controllers.right,
+                  KE: (scope, id) => (scope.get(controllers.right.tabById$, id) ? 'right' : null),
+                }
+              : { getThreadPanelTabController: (name) => controllers[name] }),
             W3: (_scope, name) => {
               window.log.push(['hide', name]);
               document.querySelector('aside').hidden = true;
@@ -331,7 +336,7 @@ button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
               };
             },
           },
-          ISgP: { O: 'cloud-turns' },
+          ISgP: { [options.unifiedPanels ? 'Op' : 'O']: 'cloud-turns' },
           kkdx: { o: ({ message }) => message },
         }).map(([id, exports]) => [id, { exports }]),
       ),
