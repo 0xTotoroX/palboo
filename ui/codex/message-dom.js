@@ -1,8 +1,41 @@
 /* [INPUT]: Explicit Chat role labels and a native action-row reader.
- * [OUTPUT]: Answer-only content containers and uniquely associated sibling reply controls.
+ * [OUTPUT]: Answer-only containers, sibling reply controls, and draft/text mutation predicates.
  * [POS]: Shared DOM boundary for App Chat and embedded Chat; no runtime, route or composer state.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { CONVERSATION_TURN_SELECTOR as TURN } from '../shared/constants.js';
+export function textMutation(record) {
+  return (
+    record.type === 'characterData' ||
+    (record.type === 'childList' &&
+      [...record.addedNodes, ...record.removedNodes].every(
+        (node) => node.nodeType === Node.TEXT_NODE,
+      ))
+  );
+}
+
+function plainDraftNode(node) {
+  if (node.nodeType === Node.TEXT_NODE) return true;
+  return (
+    node instanceof Element &&
+    node.matches('p,div,br') &&
+    !node.hasAttributes() &&
+    [...node.childNodes].every(plainDraftNode)
+  );
+}
+
+// Typing can change the draft without changing any answer, action row or composer identity.
+export function composerDraftText(target, record) {
+  return Boolean(
+    target?.closest(
+      '.ProseMirror[contenteditable="true"],[data-codex-composer][contenteditable="true"]',
+    ) &&
+    !target.closest(`${TURN},button,[role="button"]`) &&
+    (record.type === 'characterData' ||
+      (record.type === 'childList' &&
+        [...record.addedNodes, ...record.removedNodes].every(plainDraftNode))),
+  );
+}
+
 const ROLE = 'h4[data-conversation-role]';
 
 export function explicitMessageContainer(turn, role) {

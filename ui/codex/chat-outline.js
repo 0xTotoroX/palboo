@@ -1,9 +1,10 @@
 /* [INPUT]: Leased read-only Chat settings, Chat DOM adapter and shared outline controller/view.
- * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan.
+ * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; draft edits and unfinished answer tokens do not rescan history.
  * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
 import { createChatContext, chatConversationId } from './chat-context.js';
+import { composerDraftText, textMutation } from './message-dom.js';
 import { assistantMessageFromTurnAnchor } from './context.js';
 import { createOutlineController } from './outline.js';
 import { createOutlineState, hashText } from './runtime/state.js';
@@ -36,6 +37,7 @@ if (
     let enabled = false;
     let lease = Date.now();
     let scanTimer = 0;
+    let streamingReply = null;
     let session = chatConversationId();
     let rendered = '';
     let opener = null;
@@ -150,13 +152,16 @@ if (
       }
       const root = context.chatRoot();
       if (!context.bindingSourceReady(root)) {
+        streamingReply = null;
         controller.clearOutlineReplyControls();
         render();
         return;
       }
       const turns = context.conversationTurnElements(root);
       const latest = context.latestConversationTurn(root, turns);
-      controller.syncOutlineReplyControls(reveal, latest?.turnKey, turns);
+      const busy = Boolean(latest && context.chatBusy());
+      streamingReply = busy ? latest.assistantNode : null;
+      controller.syncOutlineReplyControls(reveal, latest?.turnKey, turns, busy);
       if (container.hidden) return;
       if (outline.outlineSelectedTurnKey) controller.syncSelectedOutline();
       else {
@@ -183,12 +188,28 @@ if (
         ),
       );
     const observer = new MutationObserver((records) => {
+      if (scanTimer || !enabled) return;
+      let stillBusy;
       if (
-        records.some(
-          (r) =>
-            !own(r.target) &&
-            (r.type !== 'childList' || [...r.addedNodes, ...r.removedNodes].some((n) => !own(n))),
-        )
+        records.some((record) => {
+          const target =
+            record.target instanceof Element ? record.target : record.target.parentElement;
+          if (own(target) || composerDraftText(target, record)) return false;
+          // Incomplete text cannot supply a new outline. A stop control, route, row or
+          // historical answer changing still requires the usual identity and geometry checks.
+          if (
+            streamingReply?.contains(target) &&
+            textMutation(record) &&
+            target.closest('.markdown,[data-markdown-text-style],[class*="markdownContent"]') &&
+            session === chatConversationId() &&
+            (stillBusy ??= context.chatBusy())
+          )
+            return false;
+          return (
+            record.type !== 'childList' ||
+            [...record.addedNodes, ...record.removedNodes].some((node) => !own(node))
+          );
+        })
       )
         schedule();
     });
@@ -240,6 +261,7 @@ if (
           } else {
             controller.clearOutlineReplyControls();
             controller.resetOutlineFeature();
+            streamingReply = null;
             container.remove();
             hostStyle.remove();
             container.hidden = true;
