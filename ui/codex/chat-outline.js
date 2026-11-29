@@ -21,7 +21,11 @@ import chatCss from './chat-outline.css';
 import hostCss from './chat-outline-host.css';
 
 // A navigation script can run on another origin after its target navigates away.
-if (location.origin === 'https://chatgpt.com' && window.top === window) {
+if (
+  location.origin === 'https://chatgpt.com' &&
+  window.top === window &&
+  !/^\/(?:api|backend-api|auth|cdn|assets|_next)(?:\/|$)/.test(location.pathname)
+) {
   const host = /** @type {any} */ (window);
   host.__palbooChatOutlinePending?.();
   const install = () => {

@@ -461,9 +461,11 @@ test('Chat hot reload, disable and foreign origins clean up without a Work runti
   assert.equal(await page.locator(surface).count(), 0);
   await page.evaluate(() => window.__palbooChatOutline.update({ enabled: true, language: 'en' }));
   await page.locator('[data-palboo-outline-reply="a-latest"]').waitFor();
-  await page.goto('https://example.test/c/synthetic');
-  await page.evaluate(script);
-  assert.equal(await page.evaluate(() => Boolean(window.__palbooChatOutline)), false);
+  for (const url of ['https://example.test/c/synthetic', 'https://chatgpt.com/api/auth/session']) {
+    await page.goto(url);
+    await page.evaluate(script);
+    assert.equal(await page.evaluate(() => Boolean(window.__palbooChatOutline)), false);
+  }
 });
 
 test('Chat lease expiry removes the runtime and controls with an isolated virtual clock', async (t) => {

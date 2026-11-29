@@ -15,7 +15,10 @@ fn is_chat_target(target: &Target) -> bool {
         return false;
     }
     reqwest::Url::parse(&target.url).is_ok_and(|url| {
-        url.scheme() == "https"
+        !matches!(
+            url.path_segments().and_then(|mut parts| parts.next()),
+            Some("api" | "backend-api" | "auth" | "cdn" | "assets" | "_next")
+        ) && url.scheme() == "https"
             && url.host_str() == Some("chatgpt.com")
             && url.port_or_known_default() == Some(443)
             && url.username().is_empty()
@@ -277,6 +280,8 @@ mod tests {
         for (kind, url) in [
             ("page", "https://chatgpt.com/c/fixture"),
             ("iframe", "https://chatgpt.com/"),
+            ("webview", "https://chatgpt.com/api/auth/session"),
+            ("webview", "https://chatgpt.com/backend-api/models"),
             ("webview", "http://chatgpt.com/"),
             ("webview", "https://chatgpt.com.evil.test/"),
             ("webview", "https://example.com/?next=https://chatgpt.com"),
