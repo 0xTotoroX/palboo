@@ -422,10 +422,13 @@ fn platform_supports_popout(os: &str, arch: &str, major: isize) -> bool {
 }
 
 pub(crate) fn popout_supported() -> bool {
-    let major = objc2_foundation::NSProcessInfo::processInfo()
-        .operatingSystemVersion()
-        .majorVersion;
-    platform_supports_popout(std::env::consts::OS, std::env::consts::ARCH, major)
+    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SUPPORTED.get_or_init(|| {
+        let major = objc2_foundation::NSProcessInfo::processInfo()
+            .operatingSystemVersion()
+            .majorVersion;
+        platform_supports_popout(std::env::consts::OS, std::env::consts::ARCH, major)
+    })
 }
 
 pub(crate) fn require_popout(supported: bool) -> Result<()> {

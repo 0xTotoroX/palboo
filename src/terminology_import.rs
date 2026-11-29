@@ -88,13 +88,19 @@ impl Store {
             ..Default::default()
         })
     }
-    pub fn terms(&self) -> Vec<Term> {
+    pub fn iter(&self) -> impl Iterator<Item = &Term> {
         self.base
             .iter()
             .chain(&self.personal)
             .chain(&self.discovered)
-            .cloned()
-            .collect()
+    }
+    pub fn into_terms(mut self) -> Vec<Term> {
+        self.base.append(&mut self.personal);
+        self.base.append(&mut self.discovered);
+        self.base
+    }
+    pub fn summary(&self) -> Value {
+        json!({"revision":self.revision,"jobs":self.jobs.iter().map(|j| json!({"id":j.id,"name":j.name,"kind":j.kind,"status":j.status,"error":j.error,"count":j.count})).collect::<Vec<_>>()})
     }
     pub fn persist(&mut self, root: &Path) -> Result<()> {
         self.version = 1;
@@ -126,12 +132,6 @@ pub(crate) fn pending(root: &Path) -> Result<bool> {
         .jobs
         .iter()
         .any(|j| j.status == "queued" || j.status == "prepared"))
-}
-pub(crate) fn summary(root: &Path) -> Result<Value> {
-    let store = Store::load(root)?;
-    Ok(
-        json!({"revision":store.revision,"jobs":store.jobs.iter().map(|j| json!({"id":j.id,"name":j.name,"kind":j.kind,"status":j.status,"error":j.error,"count":j.count})).collect::<Vec<_>>()}),
-    )
 }
 pub(crate) fn upload(root: &Path, filename: &str, bytes: &[u8]) -> Result<()> {
     ensure!(
@@ -186,7 +186,7 @@ pub(crate) fn mutate(root: &Path, input: &Value) -> Result<()> {
                         && !name.chars().any(char::is_control),
                     "术语名称为空或过长"
                 );
-                if terms::known(&store.terms(), name).is_some()
+                if terms::known(store.iter(), name).is_some()
                     || store
                         .jobs
                         .iter()
@@ -354,14 +354,13 @@ fn result(root: &Path, job: &Job) -> Result<Option<Vec<Term>>> {
     }
     Ok(Some(entries))
 }
-pub(crate) fn collect(root: &Path) -> Result<()> {
+pub(crate) fn collect(root: &Path) -> Result<Store> {
     let mut store = Store::load(root)?;
+    if !store.jobs.iter().any(|job| job.status == "prepared") {
+        return Ok(store);
+    }
     let mut changed = false;
-    let mut names: BTreeSet<String> = store
-        .terms()
-        .iter()
-        .map(|t| t.name.to_lowercase())
-        .collect();
+    let mut names: BTreeSet<String> = store.iter().map(|t| t.name.to_lowercase()).collect();
     for job in &mut store.jobs {
         if job.status != "prepared" {
             continue;
@@ -389,7 +388,7 @@ pub(crate) fn collect(root: &Path) -> Result<()> {
         store.persist(root)?;
         terms::export_files(root)?;
     }
-    Ok(())
+    Ok(store)
 }
 
 pub(crate) async fn watch(app: std::sync::Arc<crate::state::App>) {
@@ -397,8 +396,8 @@ pub(crate) async fn watch(app: std::sync::Arc<crate::state::App>) {
         let paths = {
             let _guard = app.terminology_operation.lock().await;
             // No file contents or source names in diagnostics. Invalid results remain on the job.
-            let _ = collect(&app.paths.root);
-            Store::load(&app.paths.root)
+            collect(&app.paths.root)
+                .or_else(|_| Store::load(&app.paths.root))
                 .map(|store| {
                     store
                         .jobs
@@ -515,7 +514,7 @@ mod tests {
         assert_eq!(
             Store::load(root)
                 .unwrap()
-                .terms()
+                .into_terms()
                 .iter()
                 .map(|t| t.id.as_str())
                 .collect::<Vec<_>>(),
@@ -526,7 +525,7 @@ mod tests {
         std::fs::create_dir_all(directory(root, &job).unwrap()).unwrap();
         answer(root, &job, json!([term("late", "过期结果")]));
         collect(root).unwrap();
-        assert_eq!(Store::load(root).unwrap().terms().len(), 1);
+        assert_eq!(Store::load(root).unwrap().into_terms().len(), 1);
     }
     #[test]
     fn names_persist_immediately_and_valid_agent_results_become_personal() {
@@ -537,10 +536,10 @@ mod tests {
             &json!({"action":"add-names","names":["防抖","防抖","节流"]}),
         )
         .unwrap();
-        let state = summary(root).unwrap();
+        let state = Store::load(root).unwrap().summary();
         assert_eq!(state["jobs"].as_array().unwrap().len(), 2);
         assert_eq!(state["jobs"][0]["status"], "queued");
-        assert!(Store::load(root).unwrap().terms().is_empty());
+        assert!(Store::load(root).unwrap().into_terms().is_empty());
         let prepared = prepare(root).unwrap();
         assert_eq!(prepared["tasks"].as_array().unwrap().len(), 2);
         assert_eq!(prepare(root).unwrap()["tasks"], json!([]));
@@ -567,7 +566,7 @@ mod tests {
         prepare(root).unwrap();
         answer(root, &old, json!([term("old", "旧结果")]));
         collect(root).unwrap();
-        assert!(Store::load(root).unwrap().terms().is_empty());
+        assert!(Store::load(root).unwrap().into_terms().is_empty());
         let current = Store::load(root).unwrap().jobs[0].clone();
         assert_ne!(old.attempt, current.attempt);
         answer(root, &current, json!([term("new", "新结果")]));

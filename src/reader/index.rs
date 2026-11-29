@@ -1,5 +1,5 @@
 // [INPUT]: Authorized vault files and CommonMark/Obsidian links parsed without executing HTML.
-// [OUTPUT]: Bounded index/search, link resolution and backlinks, on-demand workbook and literal text reads.
+// [OUTPUT]: Bounded search cache, link resolution and incremental save backlinks, on-demand workbook and text reads.
 // [POS]: In-memory derived state; refreshed explicitly/on reader focus, never persisted into the vault.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use super::{edit, files, spreadsheet};
@@ -8,9 +8,11 @@ use anyhow::{Context, Result, ensure};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use serde_json::{Value, json};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    time::SystemTime,
+    sync::Arc,
 };
 
 // Lowercasing can expand one source character (e.g. İ). Map the matched byte
@@ -31,13 +33,52 @@ fn search_snippet(source: &str, folded_offset: usize) -> String {
         .collect()
 }
 
+// Case-folded text is derived. Larger vaults still search every uncached note.
+const MAX_INDEX_TEXT: usize = 128 * 1024 * 1024;
+const SEARCH_CACHE_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, PartialEq, Eq)]
+struct FileStamp {
+    device: u64,
+    inode: u64,
+    len: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+impl From<&std::fs::Metadata> for FileStamp {
+    fn from(m: &std::fs::Metadata) -> Self {
+        Self {
+            device: m.dev(),
+            inode: m.ino(),
+            len: m.len(),
+            modified: (m.mtime(), m.mtime_nsec()),
+            changed: (m.ctime(), m.ctime_nsec()),
+        }
+    }
+}
 #[derive(Clone)]
 struct Note {
     title: String,
-    text: String,
-    links: Vec<String>,
-    size: u64,
-    modified: Option<SystemTime>,
+    text: Arc<str>,
+    folded: Option<Arc<str>>,
+    links: Arc<[String]>,
+    stamp: Option<FileStamp>,
+}
+impl Note {
+    fn cache_folded(&mut self, remaining: &mut usize) {
+        if self.text.len() > *remaining {
+            self.folded = None;
+            return;
+        }
+        let folded = self
+            .folded
+            .get_or_insert_with(|| self.text.to_lowercase().into());
+        if folded.len() <= *remaining {
+            *remaining -= folded.len();
+        } else {
+            self.folded = None;
+        }
+    }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DocumentKind {
@@ -79,6 +120,8 @@ pub struct Index {
     names: BTreeMap<String, Vec<String>>,
     images: Vec<PathBuf>,
     backlinks: BTreeMap<String, BTreeSet<String>>,
+    text_bytes: usize,
+    folded_bytes: usize,
     pub skipped: usize,
     pub revision: u64,
 }
@@ -136,7 +179,11 @@ fn links(text: &str) -> Vec<String> {
     .collect()
 }
 fn without_md(value: &str) -> &str {
-    if value.to_ascii_lowercase().ends_with(".md") {
+    if value
+        .as_bytes()
+        .last_chunk::<3>()
+        .is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".md"))
+    {
         &value[..value.len() - 3]
     } else {
         value
@@ -156,6 +203,8 @@ impl Index {
         let mut images = Vec::new();
         let mut skipped = 0;
         let mut total = 0usize;
+        let mut fold_budget = SEARCH_CACHE_BYTES;
+        let mut links_changed = false;
         for path in paths {
             if let Some(kind) = DocumentKind::from_path(&path) {
                 documents.insert(
@@ -182,38 +231,41 @@ impl Index {
                 continue;
             }
             let id = path.strip_prefix(vault)?.to_string_lossy().into_owned();
-            let metadata = std::fs::symlink_metadata(&path)?;
-            let previous = self.notes.get(&id).filter(|note| {
-                self.vault.as_ref() == Some(vault)
-                    && note.size == metadata.len()
-                    && note.modified == metadata.modified().ok()
-            });
-            let note = if let Some(note) = previous {
-                note.clone()
-            } else {
-                let content = files::read(std::slice::from_ref(vault), &path, files::MAX_NOTE)
-                    .and_then(|b| Ok(String::from_utf8(b)?));
-                let Ok(text) = content else {
-                    skipped += 1;
-                    continue;
+            let stamp = FileStamp::from(&std::fs::symlink_metadata(&path)?);
+            let previous = self
+                .notes
+                .get(&id)
+                .filter(|_| self.vault.as_ref() == Some(vault));
+            let mut note =
+                if let Some(note) = previous.filter(|note| note.stamp.as_ref() == Some(&stamp)) {
+                    note.clone()
+                } else {
+                    let content = files::read(std::slice::from_ref(vault), &path, files::MAX_NOTE)
+                        .and_then(|b| Ok(String::from_utf8(b)?));
+                    let Ok(text) = content else {
+                        skipped += 1;
+                        continue;
+                    };
+                    let links: Arc<[String]> = links(&text).into();
+                    links_changed |= previous.is_none_or(|old| old.links != links);
+                    Note {
+                        title: path
+                            .file_stem()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into(),
+                        links,
+                        text: text.into(),
+                        folded: None,
+                        stamp: Some(stamp),
+                    }
                 };
-                Note {
-                    title: path
-                        .file_stem()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into(),
-                    links: links(&text),
-                    text,
-                    size: metadata.len(),
-                    modified: metadata.modified().ok(),
-                }
-            };
             total += note.text.len();
             ensure!(
-                total <= 128 * 1024 * 1024,
+                total <= MAX_INDEX_TEXT,
                 "笔记正文超过 128 MB 索引上限，请选择较小的目录"
             );
+            note.cache_folded(&mut fold_budget);
             notes.insert(id, note);
         }
         for root in &preferences.attachments {
@@ -221,39 +273,51 @@ impl Index {
             walk(root, &mut paths)?;
             images.extend(paths.into_iter().filter(|p| files::image_type(p).is_some()));
         }
-        let mut names = BTreeMap::<String, Vec<String>>::new();
-        for id in notes.keys().chain(documents.keys()) {
-            let parts: Vec<_> = without_md(id).split('/').collect();
-            for i in 0..parts.len() {
-                names
-                    .entry(parts[i..].join("/").to_lowercase())
-                    .or_default()
-                    .push(id.clone());
+        images.sort_unstable();
+        images.dedup();
+        let targets_changed = self.vault.as_ref() != Some(vault)
+            || !self.notes.keys().eq(notes.keys())
+            || !self.documents.keys().eq(documents.keys());
+        if targets_changed {
+            let mut names = BTreeMap::<String, Vec<String>>::new();
+            for id in notes.keys().chain(documents.keys()) {
+                let parts: Vec<_> = without_md(id).split('/').collect();
+                for i in 0..parts.len() {
+                    names
+                        .entry(parts[i..].join("/").to_lowercase())
+                        .or_default()
+                        .push(id.clone());
+                }
             }
+            self.names = names;
         }
         self.vault = Some(vault.clone());
         self.notes = notes;
         self.documents = documents;
-        self.names = names;
         self.images = images;
+        self.text_bytes = total;
+        self.folded_bytes = SEARCH_CACHE_BYTES - fold_budget;
         self.skipped = skipped;
         self.revision += 1;
-        self.rebuild_backlinks();
+        if targets_changed || links_changed {
+            self.rebuild_backlinks();
+        }
         Ok(())
+    }
+    fn linked_targets(&self, id: &str, links: &[String]) -> BTreeSet<String> {
+        links
+            .iter()
+            .filter_map(|link| {
+                let (mut candidates, _) = self.resolve(id, link).ok()?;
+                (candidates.len() == 1 && candidates[0] != id).then(|| candidates.pop().unwrap())
+            })
+            .collect()
     }
     fn rebuild_backlinks(&mut self) {
         let mut backlinks = BTreeMap::<String, BTreeSet<String>>::new();
         for (id, note) in &self.notes {
-            for link in &note.links {
-                if let Ok((candidates, _)) = self.resolve(id, link)
-                    && candidates.len() == 1
-                    && candidates[0] != *id
-                {
-                    backlinks
-                        .entry(candidates[0].clone())
-                        .or_default()
-                        .insert(id.clone());
-                }
+            for target in self.linked_targets(id, &note.links) {
+                backlinks.entry(target).or_default().insert(id.clone());
             }
         }
         self.backlinks = backlinks;
@@ -295,7 +359,10 @@ impl Index {
         for (id, note) in &self.notes {
             let title = note.title.to_lowercase();
             let name = format!("{title} {}", id.to_lowercase());
-            let text = note.text.to_lowercase();
+            let text = note
+                .folded
+                .as_deref()
+                .map_or_else(|| Cow::Owned(note.text.to_lowercase()), Cow::Borrowed);
             if words.iter().all(|w| name.contains(w) || text.contains(w)) {
                 let rank = if words.iter().all(|word| name.contains(word)) {
                     usize::from(!title.starts_with(&query))
@@ -407,26 +474,45 @@ impl Index {
         version: &str,
         markdown: &str,
     ) -> Result<Value> {
-        ensure!(self.notes.contains_key(id), "笔记不存在，请刷新目录");
+        let old = self.notes.get(id).context("笔记不存在，请刷新目录")?;
         let vault = p.vault.as_ref().context("尚未选择笔记库")?;
+        let other_bytes = self.text_bytes - old.text.len();
+        let available = MAX_INDEX_TEXT - other_bytes;
         ensure!(
-            self.notes
-                .iter()
-                .filter(|(key, _)| key.as_str() != id)
-                .map(|(_, note)| note.text.len())
-                .sum::<usize>()
-                + markdown.len()
-                <= 128 * 1024 * 1024,
+            markdown.len() <= available,
             "笔记正文超过 128 MB 索引上限，请选择较小的目录"
         );
-        let text = edit::save(vault, id, version, markdown)?;
+        let text = edit::save(vault, id, version, markdown, available)?;
+        let new_links = links(&text);
+        if old.links.as_ref() != new_links.as_slice() {
+            let previous = self.linked_targets(id, &old.links);
+            let next = self.linked_targets(id, &new_links);
+            for target in previous.difference(&next) {
+                if let Some(sources) = self.backlinks.get_mut(target) {
+                    sources.remove(id);
+                    if sources.is_empty() {
+                        self.backlinks.remove(target);
+                    }
+                }
+            }
+            for target in next.difference(&previous) {
+                self.backlinks
+                    .entry(target.clone())
+                    .or_default()
+                    .insert(id.into());
+            }
+        }
+        let other_folded = self.folded_bytes - old.folded.as_ref().map_or(0, |text| text.len());
+        let mut fold_budget = SEARCH_CACHE_BYTES - other_folded;
         let note = self.notes.get_mut(id).unwrap();
-        note.text = text.clone();
-        note.links = links(&text);
-        note.size = text.len() as u64;
-        note.modified = None;
+        note.text = text.as_str().into();
+        note.links = new_links.into();
+        note.stamp = None;
+        note.folded = None;
+        note.cache_folded(&mut fold_budget);
+        self.folded_bytes = SEARCH_CACHE_BYTES - fold_budget;
+        self.text_bytes = other_bytes + text.len();
         self.revision += 1;
-        self.rebuild_backlinks();
         Ok(
             json!({"id":id,"title":self.notes[id].title,"kind":"markdown","version":edit::version(text.as_bytes()),"markdown":text,"backlinks":self.backlinks.get(id).into_iter().flatten().map(|id|self.summary(id)).collect::<Vec<_>>()}),
         )

@@ -82,7 +82,7 @@ pub(crate) fn save<T: Serialize>(root: &Path, name: &str, value: &T) -> Result<(
     write_private(&root.join(name), &serde_json::to_vec_pretty(value)?)
 }
 pub(crate) fn library(root: &Path) -> Result<Vec<Term>> {
-    Ok(crate::terminology_import::Store::load(root)?.terms())
+    Ok(crate::terminology_import::Store::load(root)?.into_terms())
 }
 pub(crate) fn validate(term: &Term) -> Result<()> {
     ensure!(
@@ -182,9 +182,11 @@ pub(crate) fn export_files(root: &Path) -> Result<()> {
     )
 }
 fn personal_export(root: &Path) -> Result<Value> {
-    let terms = library(root)?;
+    let store = crate::terminology_import::Store::load(root)?;
+    let jobs = store.summary();
     let prefs: Preferences = read(root, "terminology-settings.json")?;
-    let manual = crate::terminology_import::Store::load(root)?.personal;
+    let manual = store.personal.clone();
+    let terms = store.into_terms();
     let groups = [
         ("自定义添加", manual),
         (
@@ -216,7 +218,6 @@ fn personal_export(root: &Path) -> Result<Value> {
         }
         document.push('\n');
         if title == "自定义添加" {
-            let jobs = crate::terminology_import::summary(root)?;
             for job in jobs["jobs"]
                 .as_array()
                 .into_iter()
@@ -238,12 +239,18 @@ fn personal_export(root: &Path) -> Result<Value> {
         json!({"filename":"我的术语.md","markdown":document,"entries":selected.into_values().collect::<Vec<_>>()}),
     )
 }
-pub(crate) fn known<'a>(terms: &'a [Term], query: &str) -> Option<&'a Term> {
+pub(crate) fn known<'a>(
+    terms: impl IntoIterator<Item = &'a Term>,
+    query: &str,
+) -> Option<&'a Term> {
     matching(terms, query).next()
 }
-fn matching<'a>(terms: &'a [Term], query: &str) -> impl Iterator<Item = &'a Term> {
+fn matching<'a>(
+    terms: impl IntoIterator<Item = &'a Term>,
+    query: &str,
+) -> impl Iterator<Item = &'a Term> {
     let q = query.trim().to_lowercase();
-    terms.iter().filter(move |t| {
+    terms.into_iter().filter(move |t| {
         !q.is_empty()
             && (t.name.to_lowercase() == q
                 || (!t.english.is_empty() && t.english.to_lowercase() == q)
@@ -333,22 +340,24 @@ pub(crate) async fn command(app: &App, mut input: Value) -> Result<Value> {
     if prefs.card_style == "note" {
         prefs.card_style = "plain".into();
     }
-    crate::terminology_import::collect(root)?;
-    let mut terms = library(root)?;
+    let store = crate::terminology_import::collect(root)?;
+    let mut imports = store.summary();
+    let library_revision = store.revision;
+    let mut terms = store.into_terms();
     let action = input["action"].as_str().unwrap_or("state");
     // Old clients may omit the guard. When supplied, check under the write lock and
     // after collecting Agent results, including writes arriving after the CLI preview.
     if let Some(expected) = input.get("revision") {
-        let library_revision = uses_library_revision(action);
-        let revision = if library_revision {
-            crate::terminology_import::Store::load(root)?.revision
+        let checks_library = uses_library_revision(action);
+        let revision = if checks_library {
+            library_revision
         } else {
             prefs.revision
         };
         ensure!(
             expected.as_u64() == Some(revision),
             "{}",
-            if library_revision {
+            if checks_library {
                 "词库已变化，请刷新后重试"
             } else {
                 "术语设置已变化，请刷新后重试"
@@ -375,7 +384,9 @@ pub(crate) async fn command(app: &App, mut input: Value) -> Result<Value> {
                 save(root, "terminology-settings.json", &prefs)?;
                 save(root, "terminology-seen.json", &Seen::default())?;
             }
-            terms = library(root)?;
+            let updated = crate::terminology_import::Store::load(root)?;
+            imports = updated.summary();
+            terms = updated.into_terms();
             export_files(root)?;
         }
         "prepare-import" => {
@@ -562,6 +573,7 @@ pub(crate) async fn command(app: &App, mut input: Value) -> Result<Value> {
             }
             store.personal = stored;
             store.persist(root)?;
+            imports = store.summary();
             export_files(root)?;
         }
         "export" => {
@@ -594,7 +606,6 @@ pub(crate) async fn command(app: &App, mut input: Value) -> Result<Value> {
     if ["reset-library", "remove-import", "retry-import"].contains(&action) {
         app.terminology_import_changed.notify_one();
     }
-    let imports = crate::terminology_import::summary(root)?;
     let result = json!({"imports":imports,"preferences":prefs,"entries":terms,"context":seen.context,"involved":involved,"phase":seen.phase,"message":seen.message});
     drop(_guard);
     if [

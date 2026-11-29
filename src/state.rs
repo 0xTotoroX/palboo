@@ -531,11 +531,10 @@ impl App {
     }
 
     pub async fn host_page_allowed(&self) -> bool {
-        let kind = self.view().desktop.page_kind;
-        let ui = self.appearance().await.ui;
+        let kind = self.views.borrow().desktop.page_kind.clone();
         match kind.as_deref() {
-            Some("new-chat") => ui.sidebar_new_chat,
-            Some("dots") => ui.sidebar_dots,
+            Some("new-chat") => self.panel.lock().await.prefs.ui.sidebar_new_chat,
+            Some("dots") => self.panel.lock().await.prefs.ui.sidebar_dots,
             _ => true,
         }
     }

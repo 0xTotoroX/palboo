@@ -162,7 +162,7 @@ struct SavedReaderEndpoint {
 }
 pub struct Library {
     pub preferences: Mutex<Preferences>,
-    pub indexes: Mutex<HashMap<String, crate::reader::Index>>,
+    pub indexes: Mutex<HashMap<String, Arc<Mutex<crate::reader::Index>>>>,
     pub endpoint: Mutex<ReaderEndpoint>,
     path: PathBuf,
 }
@@ -396,7 +396,6 @@ impl Library {
         *p = next;
         let result = serde_json::to_value(&*p)?;
         let _ = self.persist_endpoint(&p, &self.endpoint.lock().unwrap());
-        drop(p);
         if !changed_ids.is_empty() {
             let mut indexes = self.indexes.lock().unwrap();
             for id in changed_ids {

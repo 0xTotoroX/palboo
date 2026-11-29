@@ -15,7 +15,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::task::JoinHandle;
 
 #[derive(Deserialize, Default)]
@@ -45,6 +45,7 @@ struct Access {
     token: String,
     folder: Folder,
     preferences: Preferences,
+    index: Arc<Mutex<super::Index>>,
 }
 pub async fn start(
     app: Arc<crate::state::App>,
@@ -140,43 +141,54 @@ async fn authorize(State(state): State<HttpState>, mut request: Request, next: N
     {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let access = (|| {
-        let preferences = state.library.preferences.lock().unwrap();
-        let id = headers
-            .get("x-palboo-folder")
-            .map(|value| value.to_str())
-            .transpose()
-            .ok()?;
-        let folder = preferences.folder(id.unwrap_or_default()).ok()?;
-        let endpoint = state.library.endpoint.lock().unwrap();
-        let token = endpoint.credential(&preferences, &folder)?.to_owned();
-        Some(Access {
-            token,
-            preferences: preferences.scoped(&folder),
-            folder,
-        })
-    })();
-    let Some(access) = access else {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"message":"笔记文件夹已移除，请从 Palboo 重新打开"})),
-        )
-            .into_response();
+    let access = match folder_access(&state.library, headers) {
+        Ok(access) => access,
+        Err(message) => {
+            return (StatusCode::UNAUTHORIZED, Json(json!({"message":message}))).into_response();
+        }
     };
-    if access.token.is_empty()
-        || headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            != Some(format!("Bearer {}", access.token).as_str())
-    {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"message":"阅读凭据已过期，请从 Palboo 重新打开阅读器"})),
-        )
-            .into_response();
-    }
     request.extensions_mut().insert(access);
     next.run(request).await
+}
+// Capture the folder and index under the same grant. Revocation removes the handle
+// before the new grant becomes visible; queued operations validate again after waiting.
+fn folder_access(
+    library: &Library,
+    headers: &axum::http::HeaderMap,
+) -> Result<Access, &'static str> {
+    const MISSING: &str = "笔记文件夹已移除，请从 Palboo 重新打开";
+    const EXPIRED: &str = "阅读凭据已过期，请从 Palboo 重新打开阅读器";
+    let preferences = library.preferences.lock().unwrap();
+    let id = headers
+        .get("x-palboo-folder")
+        .map(|v| v.to_str())
+        .transpose()
+        .map_err(|_| MISSING)?;
+    let folder = preferences
+        .folder(id.unwrap_or_default())
+        .map_err(|_| MISSING)?;
+    let endpoint = library.endpoint.lock().unwrap();
+    let token = endpoint.credential(&preferences, &folder).ok_or(MISSING)?;
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    if token.is_empty() || bearer != Some(token) {
+        return Err(EXPIRED);
+    }
+    let index = library
+        .indexes
+        .lock()
+        .unwrap()
+        .entry(folder.id.clone())
+        .or_default()
+        .clone();
+    Ok(Access {
+        index,
+        token: token.to_owned(),
+        preferences: preferences.scoped(&folder),
+        folder,
+    })
 }
 async fn page() -> Response {
     crate::server::reader_asset("reader.html")
@@ -193,9 +205,8 @@ async fn read(
     let result = tokio::task::spawn_blocking(move || -> Result<Response> {
         ensure!(matches!(operation.as_str(), "catalog" | "search" | "note" | "resolve" | "preview" | "image" | "workbook" | "text"), "未知阅读请求");
         ensure!(input.q.len() <= 500 && input.id.len() <= 8192 && input.target.len() <= 8192 && input.sheet.len() <= 1024 && input.offset <= 100_000, "阅读请求过长");
+        let mut index = access.index.lock().unwrap();
         let preferences = access.preferences;
-        let mut indexes = state.library.indexes.lock().unwrap();
-        let index = indexes.entry(access.folder.id.clone()).or_default();
         check_access(&state.library, &access.folder, &access.token)?;
         if !index.ready(&preferences) || operation == "catalog" && input.refresh { index.refresh(&preferences)?; }
         let response = if operation == "image" {
@@ -262,23 +273,11 @@ async fn save(
             input.id.len() <= 8192 && input.expected_version.len() == 64,
             "阅读请求过长"
         );
-        let mut indexes = state.library.indexes.lock().unwrap();
-        let index = indexes.entry(access.folder.id.clone()).or_default();
+        let mut index = access.index.lock().unwrap();
         // Keep the grant locked through the write, so changing folders revokes old writes immediately.
         let current = state.library.preferences.lock().unwrap();
-        let folder = current.folder(&access.folder.id)?;
-        ensure!(
-            folder.same_grants(&access.folder)
-                && state
-                    .library
-                    .endpoint
-                    .lock()
-                    .unwrap()
-                    .credential(&current, &folder)
-                    == Some(access.token.as_str()),
-            "授权目录已更新，请重新打开阅读器"
-        );
-        let preferences = current.scoped(&folder);
+        validate_grant(&state.library, &current, &access.folder, &access.token)?;
+        let preferences = current.scoped(&access.folder);
         if !index.ready(&preferences) {
             index.refresh(&preferences)?;
         }
@@ -309,7 +308,15 @@ async fn save(
     }
 }
 fn check_access(library: &Library, folder: &Folder, token: &str) -> Result<()> {
-    let current = library.preferences.lock().unwrap();
+    validate_grant(library, &library.preferences.lock().unwrap(), folder, token)
+}
+
+fn validate_grant(
+    library: &Library,
+    current: &Preferences,
+    folder: &Folder,
+    token: &str,
+) -> Result<()> {
     let selected = current.folder(&folder.id)?;
     ensure!(
         selected.same_grants(folder)
@@ -317,7 +324,7 @@ fn check_access(library: &Library, folder: &Folder, token: &str) -> Result<()> {
                 .endpoint
                 .lock()
                 .unwrap()
-                .credential(&current, &selected)
+                .credential(current, &selected)
                 == Some(token),
         "授权目录已更新，请重新打开阅读器"
     );
