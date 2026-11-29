@@ -11,7 +11,7 @@ import { PreviewFrame } from './preview-frame';
 import { Field, Toggle, FeatureSwitch, Feedback } from './settings-controls';
 import { pageTitles } from './settings-outline';
 import { useFeedbackTarget } from './settings-feedback';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useConfirmation } from './settings-confirmation';
 import { request, uploadTerminology } from './api';
@@ -201,17 +201,29 @@ export function TerminologySettings({
     `${prefs?.revision}:${data?.imports?.revision}`,
     busy,
   );
-  const pendingJobs = (data?.imports?.jobs ?? []).filter(
-    (job) => job.status !== 'done' && job.name.toLowerCase().includes(query.trim().toLowerCase()),
-  );
-  const results = (data?.entries || []).filter(
-    (t) =>
-      (!masteredOnly || prefs?.mastered.includes(t.id)) &&
-      (!favoritesOnly || prefs?.favorites?.includes(t.id)) &&
-      [t.name, t.english, ...t.aliases, ...t.category].some((v) =>
-        v.toLowerCase().includes(query.trim().toLowerCase()),
+  const needle = query.trim().toLowerCase();
+  const pendingJobs = useMemo(
+    () =>
+      (data?.imports?.jobs ?? []).filter(
+        (job) => job.status !== 'done' && job.name.toLowerCase().includes(needle),
       ),
+    [data?.imports?.jobs, needle],
   );
+  const results = useMemo(() => {
+    const entries = data?.entries ?? [];
+    if (!needle && !masteredOnly && !favoritesOnly) return entries;
+    const mastered = masteredOnly ? new Set(prefs?.mastered) : null;
+    const favorites = favoritesOnly ? new Set(prefs?.favorites) : null;
+    return entries.filter(
+      (term) =>
+        (!mastered || mastered.has(term.id)) &&
+        (!favorites || favorites.has(term.id)) &&
+        (!needle ||
+          [term.name, term.english, ...term.aliases, ...term.category].some((value) =>
+            value.toLowerCase().includes(needle),
+          )),
+    );
+  }, [data?.entries, prefs?.mastered, prefs?.favorites, needle, masteredOnly, favoritesOnly]);
   return (
     <section
       className="settings-section"

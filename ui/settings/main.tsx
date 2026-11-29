@@ -396,6 +396,7 @@ function App() {
                   live={live}
                   active={common || page === 'model-control' || surfacesVisible}
                   detailed={page === 'model-control'}
+                  switchOnly={common}
                   enablementTarget={modelEnablement}
                   onSnapshot={setModel}
                 />
@@ -428,7 +429,6 @@ function App() {
                   desktopSupported={editor.saved?.popoutSupported === true}
                   gitEnabled={editor.saved?.gitHistoryEnabled !== false}
                   appearance={view?.panelPreferences}
-                  fontBase={view?.panelFontBase}
                   page={page === 'appearance' ? 'appearance' : 'surfaces'}
                   appearancePlacement={appearancePlacement}
                   onFeatures={setFeatures}

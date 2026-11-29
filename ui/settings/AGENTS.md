@@ -37,7 +37,7 @@
 - [panel-settings.tsx](panel-settings.tsx)：有效旧字段的分区适配；下一步显示及推荐指令点击行为，常用提示词未独立选择模式时兼容继承、按窗口的字体族、跟随来源、比例及固定字号、侧栏宽度以整数显示和提交，仅读取/聚焦不改写已有小数几何；桌面置顶逐项保存；旧 fontOffset 作为大纲与下一步的兼容回退。不再编辑旧 dockLayout/popoutLayout、位置或主题。
 - [feature-settings.tsx](feature-settings.tsx)：唯一主界面形式、每个功能加入主界面或贴边、四功能布局；与工作台共用 resolveFeatureLayout 读取旧布局，嵌套布局显示为自定义分栏、预设重排保留全部叶子功能，通过 main-layout 校验原快照后保存，未读取配置前禁用操作。
 - [surface-settings.tsx](surface-settings.tsx)：功能位置与布局、眼睛按钮、主题、字体、尺寸与窗口、贴边位置直接分组显示；管理四种形式各自主题及贴边屏幕/位置；屏幕可显式跟随 Codex，保留自动选择与固定屏幕及断开屏幕的选择，写入带 revision 校验。
-- [model-control-settings.tsx](model-control-settings.tsx)：模型快切开关、当前 CLI 的分类状态与串行修订保存，聚焦及轮询回读外部变更，写入期间不被旧读取覆盖；冲突重新读取但不自动重放，失败保留编辑草稿；不持有位置或主题。
+- [model-control-settings.tsx](model-control-settings.tsx)：模型快切开关、当前 CLI 的分类状态与串行修订保存，聚焦及轮询回读外部变更，写入期间不被旧读取覆盖；冲突重新读取但不自动重放，失败保留编辑草稿；不持有位置或主题。功能开关页只请求本机启用状态，进入模型设置或布局预览后才读取宿主目录。
 - `model-organization.tsx`：二级页固定顶部模型/厂家搜索与分组筛选，列表独立滚动；勾选后固定底部批量操作栏，通过模式选择纠正厂家/移动/恢复自动，取消选择即收起且保留各模式草稿；保留自定义组增删改名。共用列表排序管理组间/组内顺序，保留未显示及暂不可用模型的位置；搜索期间禁用排序，避免不完整列表含义不明。厂家候选使用 SuggestionInput，仍可自填并显式应用；同名模型显示完整 ID，不改常用与预设。
 - `settings-sortable-list.tsx`：方向与模型管理共用的原生拖动/Alt+上下排序、插入线、取消和焦点接续；不添加布局包装层，不持有保存服务。调用方保留修订与保存队列，子集排序只替换对应位置。
 - [task-settings.tsx](task-settings.tsx)：直接显示清单分组（`#board-groups`）与 Apple 提醒事项同步设置（`remindersSettingsVisible = true`）；移除看板/清单显示切换及合并/展开选择，保留分组改名、新增分组，并为自定义分组（`id !== 'todo' && id !== 'done'`）提供删除操作（`deleteColumn`）。同步区域支持开关、授权并选择单一提醒列表与刷新列表；保存/新增/删除图标提供明确无障碍名称，失败保留草稿。
@@ -91,7 +91,7 @@
 
 所有动作图标通过shared/icons/react读取同一公开SVG目录及18px共享变量。普通图标按钮复用components/ui/button的IconButton，确认操作继续由ConfirmationButton处理；原提交类型、焦点和保存通道不变。设置页内控件高度、圆角及开关几何统一由settings-controls.css管理，基础组件保留独立挂载所需的默认样式。页面保留桌面16px、窄屏12px额外顶部留白及底部边距。
 
-大纲、下一步、常用提示词、术语释义、任务看板、模型切换、Grok Bot、阅读与网页、提示词优化各有独立预览子页，导航与主开关名称/顺序保持对应；旧 settings-prompts 与 settings-quick-prompts 均定位到常用提示词页。旧锚点可进入对应详细分类并展开目标，任务看板页同时展示清单分组与 Apple 提醒事项同步设置。原settings-overview组件保留代码，但不作为当前页面入口。
+大纲、下一步、常用提示词、术语释义、任务看板、模型切换、Grok Bot、阅读与网页、提示词优化各有独立预览子页，导航与主开关名称/顺序保持对应；旧 settings-prompts 与 settings-quick-prompts 均定位到常用提示词页。旧锚点可进入对应详细分类并展开目标，任务看板页同时展示清单分组与 Apple 提醒事项同步设置。原 settings-overview 组件和专属样式随组件一起保留，常规设置页不加载。
 
 设置凭据以同源localStorage共享并兼容迁移旧sessionStorage；入口hash令牌优先，读取后移出URL。storage/hashchange/focus触发SSE重连，不卸载表单或重放写入；新地址首次仍须通过眼睛菜单授权入口进入。开发来源请求实时读取共享凭据，不再固定旧令牌。
 

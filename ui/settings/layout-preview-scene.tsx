@@ -21,7 +21,6 @@ export const demoFrames: Record<string, DemoFrame> = {
 export function LayoutPreviewScene({
   frame,
   children,
-  title = tr('布局与位置'),
   hostName = 'ChatGPT',
   placement,
   zoom,
@@ -33,7 +32,6 @@ export function LayoutPreviewScene({
 }: {
   frame: DemoFrame;
   children: ReactNode;
-  title?: string;
   hostName?: string;
   placement?: string;
   zoom?: number;

@@ -808,7 +808,14 @@ async fn development_reveal(State(service): State<Service>) -> Result<Response, 
     Ok(Json(json!({"ok":true,"pid":pid})).into_response())
 }
 
-async fn model_control_state(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
+async fn model_control_state(
+    State(service): State<Service>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    if query.get("scope").is_some_and(|scope| scope == "switch") {
+        let enabled = service.app.model_control.lock().await.preferences.enabled;
+        return Ok(Json(json!({ "preferences": { "enabled": enabled } })));
+    }
     Ok(Json(service.app.model_control_state(false).await?))
 }
 async fn model_control_refresh(State(service): State<Service>) -> Result<Json<Value>, ApiError> {

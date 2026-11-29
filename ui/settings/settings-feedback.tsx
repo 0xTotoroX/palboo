@@ -82,7 +82,7 @@ function FeedbackRegion({
     const place = () => {
       const host = document.querySelector('.settings-app') || document.body;
       if (center.parentElement !== host) host.append(center);
-      const scope = marker.current?.parentElement;
+      const scope = target?.isConnected ? target : marker.current?.parentElement;
       const hidden =
         !!scope?.closest('[hidden], dialog:not([open])') ||
         !!content?.firstElementChild?.hasAttribute('hidden');

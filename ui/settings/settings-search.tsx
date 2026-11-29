@@ -61,6 +61,8 @@ function indexSettings(): Entry[] {
   const content = document.querySelector('.settings-content');
   if (!content) return [];
   const seen = new Set<string>();
+  const aliasWords = new Map(Object.entries(aliases));
+  const sections = new Map<HTMLElement, string>();
   const fields = Array.from(
     content.querySelectorAll('label,h2,summary,button[aria-label]'),
   ).flatMap((node, i) => {
@@ -92,18 +94,26 @@ function indexSettings(): Entry[] {
     if (seen.has(id)) return [];
     seen.add(id);
     const section = node.closest('section');
-    const context = section?.querySelector('h2')?.textContent?.trim() || '';
-    const parentKeys = Object.entries(aliases)
-      .filter(([key]) => node.closest(`#${key}`) || id === key)
-      .map(([, value]) => value)
-      .join(' ');
+    if (section && !sections.has(section))
+      sections.set(section, section.querySelector('h2')?.textContent?.trim() || '');
+    const context = (section && sections.get(section)) || '';
+    const parentKeys = new Set<string>();
+    for (let parent: Element | null = node; parent; parent = parent.parentElement) {
+      const words = aliasWords.get(parent.id);
+      if (words) parentKeys.add(words);
+      if (parent === content) break;
+    }
+    const targetWords = aliasWords.get(id);
+    if (targetWords) parentKeys.add(targetWords);
     return [
       {
         id,
         label,
         category,
         context,
-        keywords: normalize(`${label} ${context} ${pageTitles[category]} ${parentKeys}`),
+        keywords: normalize(
+          `${label} ${context} ${pageTitles[category]} ${[...parentKeys].join(' ')}`,
+        ),
       },
     ];
   });

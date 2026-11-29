@@ -43,7 +43,6 @@ export function SurfaceSettings({
   desktopSupported,
   gitEnabled,
   appearance,
-  fontBase,
   simple = false,
   page,
   appearancePlacement,
@@ -58,7 +57,6 @@ export function SurfaceSettings({
   desktopSupported: boolean;
   gitEnabled: boolean;
   appearance?: AppearanceSettings;
-  fontBase?: number;
   onFeatures?: (state: FeatureState | null) => void;
   onSnapshot?: (state: SurfaceState | null) => void;
 }) {
@@ -213,7 +211,7 @@ export function SurfaceSettings({
         <div hidden={page === 'appearance'} data-settings-page="surfaces">
           <LauncherSettings value={appearance} outsideAvailable={desktopSupported} />
         </div>
-        <PanelSettings value={appearance} fontBase={fontBase} page={page} />
+        <PanelSettings value={appearance} page={page} />
       </div>
       <section
         id="edge-position"

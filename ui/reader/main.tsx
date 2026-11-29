@@ -43,13 +43,18 @@ const shortcutLabel = /Mac|iPhone|iPad/.test(navigator.platform || navigator.use
   : 'Ctrl O';
 function savedPositions(): Record<string, number> {
   try {
-    return JSON.parse(sessionStorage.getItem(positionKey) || '{}');
+    const value = JSON.parse(sessionStorage.getItem(positionKey) || '{}');
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return Object.fromEntries(
+        Object.entries(value).filter(([, offset]) => typeof offset === 'number'),
+      ) as Record<string, number>;
+    return {};
   } catch {
     return {};
   }
 }
 function Reader() {
-  useLocale();
+  const locale = useLocale();
   const sidebar = useSidebarWidth('palboo-reader-sidebar-width');
   const [destination, setDestination] = useState({ id: '', query: '', backlink: '', revision: 0 });
   const handledDestination = useRef(-1);
@@ -107,7 +112,8 @@ function Reader() {
   const article = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const chooser = useRef<HTMLDialogElement>(null);
-  const positions = useRef(savedPositions());
+  const [positions] = useState(savedPositions);
+  const visibleHeadings = useRef<HTMLElement[] | null>(null);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const pendingAnchor = useRef(decodeLink(location.hash.slice(1)));
@@ -129,11 +135,11 @@ function Reader() {
       article.current &&
       readable.id === selectedRef.current
     ) {
-      positions.current[readable.id] = article.current.scrollTop;
+      positions[readable.id] = article.current.scrollTop;
       try {
         sessionStorage.setItem(
           positionKey,
-          JSON.stringify(Object.fromEntries(Object.entries(positions.current).slice(-100))),
+          JSON.stringify(Object.fromEntries(Object.entries(positions).slice(-100))),
         );
       } catch {
         /* Session persistence is optional. */
@@ -252,7 +258,10 @@ function Reader() {
   function revealTarget(target: HTMLElement, block: ScrollLogicalPosition = 'center') {
     let parent = target.parentElement;
     while (parent && parent !== content.current) {
-      if (parent instanceof HTMLDetailsElement) parent.open = true;
+      if (parent instanceof HTMLDetailsElement && !parent.open) {
+        parent.open = true;
+        visibleHeadings.current = null;
+      }
       parent = parent.parentElement;
     }
     target.scrollIntoView({ block });
@@ -260,16 +269,38 @@ function Reader() {
   function updateHeading() {
     if (!article.current || !content.current) return;
     const top = article.current.getBoundingClientRect().top + 64;
-    const headings = [...content.current.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')].filter(
-      (node) => node.getClientRects().length,
-    );
+    const headings = (visibleHeadings.current ??= [
+      ...content.current.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'),
+    ].filter((node) => !node.closest('details:not([open])') && node.getClientRects().length));
     const atEnd =
       article.current.scrollTop + article.current.clientHeight >= article.current.scrollHeight - 2;
-    const current = atEnd
-      ? headings.at(-1)
-      : headings.filter((node) => node.getBoundingClientRect().top <= top).at(-1) || headings[0];
+    let lo = 0,
+      hi = headings.length;
+    if (!atEnd) {
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (headings[mid].getBoundingClientRect().top <= top) lo = mid + 1;
+        else hi = mid;
+      }
+    }
+    const current = headings[atEnd ? headings.length - 1 : Math.max(0, lo - 1)];
     setActiveHeading(current?.id || '');
   }
+  useLayoutEffect(() => {
+    visibleHeadings.current = null;
+  }, [readable, editor.active, destination, locale]);
+  useEffect(() => {
+    const root = article.current;
+    if (!root) return;
+    function handleToggle(event: Event) {
+      if (event.target instanceof Node && content.current?.contains(event.target)) {
+        visibleHeadings.current = null;
+        updateHeading();
+      }
+    }
+    root.addEventListener('toggle', handleToggle, true);
+    return () => root.removeEventListener('toggle', handleToggle, true);
+  }, []);
   useLayoutEffect(() => {
     readingReady.current = false;
     if (editor.active || !note || !content.current || !article.current) return;
@@ -295,7 +326,7 @@ function Reader() {
     const anchor = pendingAnchor.current;
     pendingAnchor.current = '';
     if (anchor && note) scrollAnchor(anchor);
-    else article.current.scrollTop = positions.current[readable.id] || 0;
+    else article.current.scrollTop = positions[readable.id] || 0;
     updateHeading();
     readingReady.current = true;
     document.title = `${readable.title} · Palboo`;
@@ -687,7 +718,7 @@ function Reader() {
             readable.id === selectedRef.current &&
             article.current
           )
-            positions.current[readable.id] = article.current.scrollTop;
+            positions[readable.id] = article.current.scrollTop;
           updateHeading();
         }}
       >

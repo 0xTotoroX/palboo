@@ -28,8 +28,11 @@ function aluminumGrain() {
   };
   for (let i = 0; i < roughness.length; i += 4) {
     const value = 244 + Math.round(random() * 11);
-    roughness.set([value, value, value, 255], i);
-    normal.set([127 + Math.round(random() * 2), 127 + Math.round(random() * 2), 255, 255], i);
+    roughness[i] = roughness[i + 1] = roughness[i + 2] = value;
+    roughness[i + 3] = 255;
+    normal[i] = 127 + Math.round(random() * 2);
+    normal[i + 1] = 127 + Math.round(random() * 2);
+    normal[i + 2] = normal[i + 3] = 255;
   }
   const texture = (data: Uint8Array) => {
     const map = new THREE.DataTexture(data, size, size);
@@ -194,7 +197,7 @@ export function createStudioDisplayModel() {
   root.add(seam);
   sockets['display-hinge'] = seam;
   const setExploded = (amount: number) => {
-    for (const [id, mesh] of Object.entries(parts)) {
+    for (const id of Object.keys(parts)) {
       const pivot = nodes[id],
         origin = rest.get(pivot)!;
       pivot.position.copy(origin);
