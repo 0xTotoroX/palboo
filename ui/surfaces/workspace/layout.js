@@ -642,9 +642,12 @@ export function installFeatureLayout(root, { save, error, inlineMenu = false }) 
       for (const head of panes.querySelectorAll('.csw-feature-pane-head')) observer.observe(head);
     }
     const focused = arrangement.focused;
-    const merged = layoutGroups(tree).length === 1;
+    const groups = layoutGroups(tree);
+    const merged = groups.length === 1;
+    const outlineOnly = merged && groups[0].ids.length === 1 && groups[0].ids[0] === 'outline';
     root.dataset.composition = focused ? 'focus' : merged ? 'tabs' : 'split';
-    panes.dataset.tabPosition = merged && layout.tabPosition === 'left' ? 'left' : 'top';
+    panes.dataset.tabPosition =
+      merged && !outlineOnly && layout.tabPosition === 'left' ? 'left' : 'top';
     updateGrid(tree, panes, focused);
     positionMenu();
     for (const item of items) {

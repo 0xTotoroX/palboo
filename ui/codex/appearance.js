@@ -490,6 +490,7 @@ function readSettingsAppearance(force = false) {
   const nativePanel =
     document.querySelector('.settings-dialog-content') ||
     document.querySelector('[class~="group/settings"][data-density]');
+  /** @type {(CSSStyleSheet | Element)[]} */
   const sources = [...document.styleSheets, ...(document.adoptedStyleSheets || [])];
   if (nativePanel) sources.push(nativePanel);
   const signature = JSON.stringify([

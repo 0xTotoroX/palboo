@@ -52,7 +52,7 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
   }
 
   function schedule() {
-    if (enabled && sidebar && !timer) timer = setTimeout(reconcile, 45);
+    if (enabled && sidebar && !timer) timer = window.setTimeout(reconcile, 45);
   }
 
   function reconcile() {
@@ -122,7 +122,7 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
               type === 'attributes' ||
               [...addedNodes, ...removedNodes].some(
                 (node) =>
-                  node.nodeType === 1 &&
+                  node instanceof Element &&
                   (node.matches(rowSelector) || node.querySelector(rowSelector)),
               ),
           )
@@ -193,7 +193,7 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
       }
       doc.defaultView?.removeEventListener('message', onNotification);
       doc.removeEventListener('visibilitychange', onVisible);
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       timer = 0;
       observer?.disconnect();
       observer = null;

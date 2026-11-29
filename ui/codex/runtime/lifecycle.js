@@ -940,7 +940,7 @@ function install() {
             if (!runtimeState.settingsLoaded) throw Error('无法确认本地聊天归档设置，请重试。');
           }
           const result = await archive(...args);
-          if (args[0] === 'apply' && result.archived) {
+          if (args[0] === 'apply' && 'archived' in result && result.archived > 0) {
             archivedSidebar?.refresh(result.source ?? 'local');
           }
           return result;
