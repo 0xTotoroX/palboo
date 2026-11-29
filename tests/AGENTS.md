@@ -3,20 +3,14 @@
 - `settings-disclosure-motion.test.mjs`：隔离验证 `SettingsCollapse` 展开/收起、快速反向接续、`keepMounted` 收起期间持续接收新数据与草稿保留、`unmountOnExit` 卸载清理、`ready` 异步初载零动效、`useHeightTransition` 同模式撑高（80→160→60）无回跳、看板/清单与顶部预览同步高度、归档详情鼠标/Enter 分流。`settings-modes.test.mjs` 用真实设置壳层验证点击左侧菜单（含重复点击与窄屏目录）单次轻眨 PALBOO 字标双眼（不排队、不闪字母、Enter/减少动效/初载/历史/分类标题零触发）。官网专项位于 `website.mjs`，覆盖窄屏键盘收起和桌面归档展开后的滚动导航。
 - `model-speed-menu.test.mjs`：共享模型速度菜单在 Light DOM / Shadow DOM 与浅深主题下的禁用态外观与光标、键盘导航与焦点恢复、页面/祖先滚动自动收起且菜单内滚动与无关容器滚动不误关，以及 inert/hidden/失活/目录切换/卸载后的顶层清理与 Escape 放行回归。
 - `lifecycle-preview.test.mjs`：实际设置组件/编译样式与隔离 API 的保存重载、旧位置读取后仍居中、流程取消、无弹窗、中英文/窄屏/减少动态效果验收；原生几何由独立工具 --check/--motion-check 负责，核对完成停留后实际隐藏、真实模式回调晚于关闭、晚到异常保留及减少动态效果收起；startup-progress 的原生用例同时检查逐条阶段、实际开发/正式模式、失败重开与启动完成后交接顺序；隐藏提示立即交接，异步旧绑定不能覆盖新流程。不重启真实宿主或截图。
+- `test_agent_delegation.py` 验证委派、去重、隔离、权限、失败与进程回收；`test_agent_history.py` 验证只读旧记录和归属。
+
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
 - [chat-git-route.mjs](chat-git-route.mjs) 在隔离 Chromium、临时 Git 仓库和真实后台上验证 HTTP/CDP、宿主与聊天身份、切换期间的迟到结果及分页上限。它调用 [pinned-git-workbench.mjs](pinned-git-workbench.mjs)，从设置固定 Git 后检查提交详情、跨承载阅读位置、命名分栏预设和取消固定。构建后运行 `node tests/chat-git-route.mjs`。
 
 - [workbench-git-history.mjs](workbench-git-history.mjs)：从聊天内工作台进入 Git 图、提交详情和工作树对比，验证共享标题栏、换聊、迟到回执及返回焦点。
 - [git-history-graph.test.mjs](git-history-graph.test.mjs)：验证提交关系、单列布局、提交详情与工作树对比的返回与异步回读。
-
-- `direct-session-fixture.swift/mjs`：供 Rust `codex_host::direct_session` 显式原生验收使用的独立 App、CDP、Controller 和共享 Host 进程树。通过 `PALBOO_TEST_CLI` 指定当前已构建程序，验证生产协调、后台就绪前不启动 Controller、原生 CLI 入口恢复/退出清理及 Host 启动失败仍保持原生进程/释放官方锁/不改变开关；不读取用户数据、不关闭真实 ChatGPT、无截图。
-- `native-cli-routing.test.mjs`：显式 `PALBOO_TEST_CLI` 的隔离原生 App 分流验收，覆盖桌面主服务、直接/间接及缺失交接环境的原生辅助 app-server、exec-server、版本命令、普通入口继承有效/缺失/损坏及旧别名交接环境、私有入口身份拒绝、二进制 stdin、stdout/stderr、退出码、PID 和 SIGTERM；可通过 `PALBOO_TEST_STOCK_CLI` 在隔离 CODEX_HOME 验官方辅助 app-server 初始化、设置与要求读取。不启动第二个真实 ChatGPT，不替代真实 Computer Use/内置浏览器验收。
-
-私有入口分流还验证 Desktop 的 runtime CLI 别名：本次 Palboo 别名在主/辅助路径都交还官方 CLI，已有其他原生别名保留；真实 Shim 测试同时核对 Shim 和前台 Host 的实际别名。不能用只清除 CODEX_CLI_PATH 的夹具代替这个派生路径检查。
-- `native-host-ancestry.test.mjs`：显式指定 Palboo、官方 CodexHost/Node/管道校验模块及 stock CLI，在隔离 CODEX_HOME/Host 数据运行真实官方前台 Host。官方身份校验确认后代调用通过、脱离祖先的调用仍被拒绝；重复主入口复用同一 Host，其他桌面入口保留原进程/记录并回退官方 CLI，真实 initialize 成功且错误留在0600私有记录。不连接用户管道、不修改安装包或校验策略；结束只正常关闭临时 Host。
-- `controller-exit-cancellation.mjs`：由显式官方来源 Rust 验收调用，在临时目录加载原版与 Palboo 派生控制器，使用上游真实生产循环/Session/发现逻辑和隔离依赖复现窗口失联。验证旧版丢失退出信号、修复后立即取消且连接资源收尾；不启动真实桌面、不连接用户端口，不把隔离行为当真实退出链验收。
-- `native-host-real-shim.test.mjs`：先复现 Desktop 的启动配置读取短任务，确认正常返回且未创建共享 Host，再用真实官方 Shim/Host/stock CLI 验私有主入口完整 initialize/initialized 握手，核对隔离 Codex home、原生 Shim 程序身份及握手后 Host 仍属于调用桌面；同时断言没有走原生回退，避免把 stock 单独初始化当成兼容成功。不启动第二个真实 ChatGPT。
 
 - `settings-navigation.mjs`：浏览器回归共用实际设置导航；桌面走侧栏，窄屏走分类菜单；开关列表到详情另作回归。
 - `backup-e2e.mjs`：隔离双后台的导出/预览/确认、运行中正式/Dev复制、原进程/端口/断开状态保留、本机与远程撤销、并发修改拒绝；统一verify共用release程序。
@@ -29,8 +23,6 @@
 - `side-chat-ranges.test.mjs`：双入口与历史截止回归；验证普通本地和云端新聊天中的逐条正文、模型参考资料与完整操作的源草稿。覆盖宿主在创建、写入或命名期间自行打开目标，目标编辑器延迟挂载、错误主机和无关聊天拒绝、输入框与原生后续消息的位置、切换聊天后底部和手动阅读位置恢复（含页面缓存、重建和后台新增回复）、隐藏页面更换 Work 账号、云端首次提交与重试、账号及服务端 ID 切换、重新挂载、缓存轮次转换和统一控制器的右侧归属复核。覆盖内部模型项排除、继承历史的目标拒绝、屏外前缀、乱序 ID、来源或范围变化、云端重复 key、富文本草稿、优化互斥、双语/键盘/窄栏几何与清理。
 - `chat-archive-switch.test.mjs`：归档开关与宿主同步、关闭后的预览失效，以及进行中批次停止发送剩余请求。
 - `chat-archive.test.mjs`：隔离验证原生本地与云端来源、旧外部会话排除，侧栏显示修复覆盖已归档身份、项目标题、同一连接延迟刷新、账号切换、置顶、当前选中、行复用、恢复与停用清理，分页及重叠去重、归属与分组、项目别名、日期边界、每项目保留最近聊天、置顶和计划保护、保护模式复核、预览取消、连接中断和部分失败。设置组件以窄屏及桌面浅深色 Chromium 验证自动加载、归档后刷新、聊天来源初始为空与手动选择、38 条长列表内部滚动与首条不裁切、初始聚焦取消、按需展开来源/项目/完整 ID、键盘漫游及不完整回执停止确认；CLI 的离线发现、参数和未连接边界由 `config-cli.mjs` 验证。
-
-- `codex-host-controller-fixture.mjs`：自有合成控制器，保留已验证上游的函数/安装器边界，供 Rust 控制器兼容测试验证缓存上限、延迟挂载、所有权重验与真正 document 重载；不含上游完整程序或用户数据。
 
 - `reader-rich-content.test.mjs`：真实构建下的文件/最近标签与全库搜索恢复、工作簿最近记录、懒加载公式与Mermaid、同源CSP/字体、源码复制/放大、错误与资源语法回退、宏上限、主题与窄屏、离页资源清理；仅使用合成内容与隔离浏览器。
 - `reader-experience.test.mjs`：真实阅读器构建与隔离合成API，验证侧栏268px默认宽度与拖动/键盘/双击/持久化、零占位收起、临时抽屉/固定偏好/焦点恢复及Cmd/Ctrl+O唤醒单搜索框、最近阅读首页/首用文件树/失效记录过滤与阅读位置恢复、迟到全文合并与键盘选中身份、单行目录/折叠/定位及面包屑点击展开、搜索高亮与反链定位、右侧目录/反链信息栏的独立滚动、窄屏模态焦点/键盘/响应式偏好，悬停摘要不导航/取消迟到/错误重试/同名选择/焦点恢复，自有前进后退的滚动位置/刷新/分支截断及保存冲突恢复、首行标题先于结构化属性卡/恶意YAML回退、Callout折叠与嵌套、标签/带语言头栏代码复制、脚本安全，以及中英文/明暗/窄屏/减少动态效果；产物与截图在target/reports/reader-experience，不接触用户笔记。
@@ -101,7 +93,7 @@ model-control-host 覆盖能力延迟到达、空列表刷新超时及重试、�
 
 - [startup-settings.test.mjs](startup-settings.test.mjs)：实际 React 启动选项默认值、强退提示、完整/限长上下文切换、失焦/选择自动保存、串行在途编辑、失败重试/冲突保护、快捷词及三种方向配置/位置排序/自定义积木/Jev 同意与密钥编辑、无效草稿及在途失败不阻止停用/撤回同意、页面重载恢复；合成本机 API，不退出真实宿主。
 
-- [dev-launcher.test.mjs](dev-launcher.test.mjs)：开发 App 后台启动/日志/进程存续/正常退出及身份保护、启动策略参数传递、残留双锁下并发重开、原目标重连、失效窗口 PID 重查及超时拒绝、失败边界、失效记录交由监督进程恢复、早期具体错误透传、其他会话保护及 shell 转义；执行 AppleScript 夹具覆盖宿主与原生目标延迟注册、启动后目标缺失、前台拒绝、超时、异常及通知不可用时正常返回，真实启动失败仍弹错误；设置 PALBOO_NATIVE_LAUNCHER_TEST=1 显式验收合成原生窗口的 Dock 策略与焦点交接，不在普通回归中抢焦点。 新增真实 cleanup 函数隔离执行，验证宿主退出先冻结交接、等待后台、清理幂等与不恢复死宿主；来源 context 保留原 CodexHost 归属引用。
+- [dev-launcher.test.mjs](dev-launcher.test.mjs)：开发 App 后台启动/日志/进程存续/正常退出及身份保护、启动策略参数传递、残留双锁下并发重开、原目标重连、失效窗口 PID 重查及超时拒绝、失败边界、失效记录交由监督进程恢复、早期具体错误透传、其他会话保护及 shell 转义；执行 AppleScript 夹具覆盖宿主与原生目标延迟注册、启动后目标缺失、前台拒绝、超时、异常及通知不可用时正常返回，真实启动失败仍弹错误；设置 PALBOO_NATIVE_LAUNCHER_TEST=1 显式验收合成原生窗口的 Dock 策略与焦点交接，不在普通回归中抢焦点。 新增真实 cleanup 函数隔离执行，验证宿主退出先冻结交接、等待后台、清理幂等与不恢复死宿主。
 
 - [bridge-requests.test.mjs](bridge-requests.test.mjs)：弹出请求失联后的超时释放、重试与迟到响应隔离，保留模型请求的长超时。
 
@@ -126,7 +118,6 @@ model-control-host 覆盖能力延迟到达、空列表刷新超时及重试、�
 - [native-popout-checks.mjs](native-popout-checks.mjs)：`node tests/e2e.mjs --native-popout` 显式启动真实 Wry 窗口；测试代理只给自有页面加入操作探针，认证和租约请求原样交给隔离 Rust 后台。验证两轮呈现隐藏宿主、原生大纲点击经 CDP 实际滚动并高亮正文、收回按钮可用、进程正常退出及宿主恢复；不截图、不读取真实聊天。
 - [lifecycle-test.mjs](lifecycle-test.mjs)：进程生命周期测试入口，不使用真实聊天数据；验证启动器在不支持浮窗时保留内嵌、其他错误仍提示，以及旧默认目录迁移、安装、服务复用、升级、回滚和模型请求取消；完整 App 路径验证外置 CLI 接续、App 移动及版本变化换后台、拒绝单文件升级并保留配置。报告写入 target/reports/lifecycle.json。正式程序冷启动覆盖旧胶囊配置、工作台开合意图与独立宽度/比例。
 - [startup-progress.test.mjs](startup-progress.test.mjs)：事件文件权限/大小/阶段限制和完成后失效；显式 PALBOO_NATIVE_LAUNCHER_TEST=1 编译原生反馈夹具，核对中英文无边框几何、离线首帧缓存主题、失败重试、启动中重复打开、就绪后重复打开保持静默及确需重开时恢复提示，以及等待自有测试后台实际退出后才完成，无截图。
-- [direct-host-launch.test.mjs](direct-host-launch.test.mjs)：显式指定 0.18/0.19/0.20 官方安装，使用隔离 App 与运行时核对 LaunchServices 到官方 Shim 的路由；仅验证启动参数交接，不替代真实 Controller/退出链验收，不启用生产直启。
 - [distribution.test.mjs](distribution.test.mjs)：补丁/预发布 DMG 命名、成品隐私审计及 Swift 启动器移动、暂停、取消与失败回归，已管理共享主界面不会调用旧 popout。实际 DMG 读回和签名由 package 验收。
 - [release.test.mjs](release.test.mjs)：真实 HTTP 适配器与有状态 GitHub 替身，覆盖稳定版 DMG/清单配对、预发布隔离、各阶段响应丢失/进程中断、草稿恢复、starter 清理、公开对象零修改、标签/Latest/摘要/说明校验、只读重试，以及官方 run/job/artifact 与候选祖先/变更范围；可在无 npm 依赖的 Linux 预检查中运行，不访问远端。
 - [verify-build.test.mjs](verify-build.test.mjs)：隔离构建命令验证网页跨 debug/release 复用、源码变化、产物缺失/损坏、失败后恢复以及活动 Dev/运行期环境变量隔离。
@@ -256,7 +247,7 @@ settings-modes 使用真实键盘和鼠标验收原生定制菜单：Escape 取�
 
 settings-suggestions.test.mjs 使用真实 SuggestionInput 与合成数据，核对候选去重、底部向上展示、键盘/指针选择不提前失焦保存或提交、Esc 取消、自由输入失焦保留，以及输入法确认不误选；同时通过真实 ModelSettings/保存队列及合成接口核对显式下拉、当前 ID 不过滤其他候选、读取中/失败/空列表、连接变更拒绝旧结果和展开零写入；连接测试覆盖等待计时、成功/失败/未实际生成、重试、保存失败停止、先保存后测试及在途编辑拒绝旧成功；不访问真实模型或配置。
 
-Rust codex_host验证旧配置/额外字段保留、过期写入拒绝、安装身份、取消不退出；host验证动态端口/固定绑定；dev-host验证仅显式Dev准备应用选择。本轮不自动执行真实宿主重启或安装。
+Rust 备份测试验证旧配置兼容；host验证动态端口/固定绑定；dev-host验证仅显式Dev准备应用选择。本轮不自动执行真实宿主重启或安装。
 
 补齐项验证：Rust features用例覆盖模型排序持久化/过期版本/非法ID拒绝、首次接入补登记及既有关闭/旧窗口/布局保留；state.connection_tests用合成WebSocket检查超时不destroy、丢弃迟到响应、正常响应恢复、真实关闭与不兼容清理。dev-launcher新增合成进程退出/并发重开仅启动一次、身份复用和读取异常保留检查；不退出真实ChatGPT。
 
@@ -355,7 +346,6 @@ workbench-binding检查推荐拖入与末尾换行的实际行距，无额外空
 
 - `edge-tabs.test.mjs`：真实贴边壳与功能挂载的合成浏览器验收，覆盖鼠标拖动/键盘排序、重开选择恢复、串行写入、失败/冲突、暂时隐藏功能及未保存草稿保留；从看板自身的阅读高度记录基线，检查看板多列、四材质详情不透明且位于原生可见矩形、矮屏保存可达；六功能图标尺寸、名称、窄屏换行、模型表头/目录互不遮挡及目录打开时一次点击切换。默认只读状态与几何，PALBOO_TEST_SCREENSHOTS=1才生成合成截图。Rust surfaces 测试覆盖旧配置缺省、合法列表、并发拒绝、冷启动及其他偏好保留。
 
-
 - `bots.test.mjs`：合成 MCP 事件的 host/thread/turn/item 隔离、去重、断连、未知状态、有界缓存、不缓存正文；浏览器验证无第二输入框、保留草稿、重复点击、聊天切换/输入框替换拒绝与停用回收。
 - `bots-followup.test.mjs`：真实 mountFeature/FeatureContent/BotsView 到宿主适配器的追问回归，传输使用合成适配器；验证本聊天续接文案、重开后凭已同步回复追问且不伪造聊天关联、textarea/富文本/insertText回退的草稿与附件保留、空草稿、键盘接续及重复点击光标、忙碌/未知/异常禁用、过期 key/输入框/目录/账号与其他聊天拒绝、聚焦时重建保护和真实错误呈现。无必需 sessionId、无服务调用或自动发送；features-e2e 另用真实 Rust HTTP/CDP 验证追问 owner/key 拒绝、按钮填入、重复点击与输入焦点，不替代原生前台焦点验收。
 - `features-e2e.mjs` 另覆盖真实隔离 Rust/HTTP/CDP 的 Bot 开关、owner与composer校验、四Bot投影、无正文回传、主聊天填入不发送及关闭清理；测试不连接真实 BDK。
@@ -368,7 +358,6 @@ Bot 设置回归同时验证名单默认隐藏简介、二级页返回/Esc回焦
 
 - `sidebar-compact.test.mjs`：纯几何与真实工作台合成浏览器验证同向嵌套展平、分隔线只收紧紧邻栏、全部标题行折叠/重开/拖动排序及冷重挂载，三种主承载一致；点击中间帧/反向、双击专注零折叠写入、原节点草稿与 Shadow DOM 阅读保留、键盘/减少动态效果及销毁。
 - `layout-preview.test.mjs`：真实设置演示与共享布局的合成快照，验证动态增加功能、拖动与草稿、副屏动画中间位置、快速反向、减少动态效果、重置预览、单功能时三种排列的实际几何/草稿、窄屏零溢出和零API调用；产物只含合成内容。settings-modes 同时验证已保存功能/嵌套布局/材质的真实联动与演示零写入，窗口转场以实际SVG逐帧几何检查。
-
 
 - `brand.test.mjs`：新环境变量优先、旧 worktree 环境别名/程序名选择、浏览器偏好首次复制与新值保留；Rust brand 单测验证原始字节、重复迁移、旧路径链接、活动服务与双目录拒绝。Dev 宿主夹具复制 brand 脚本依赖。
 
@@ -478,7 +467,7 @@ dev-launcher 以认证合成服务覆盖 --settings 成功/失败及零启动副
 
 - `bots-reader.test.mjs`：摘要目录、单回答 Markdown/长文末尾、原咨询点击、目录滚动和焦点恢复、迟到结果、失败重试、中英文及窄栏；额外通过实际 mountFeature、完整共用样式与标题槽核对长短摘要左边界、整行点击区域、两行截断及单层留白，覆盖宽窄窗口、深浅主题及大字号。合成 HTML/链接/图片不执行或发请求。features-e2e 覆盖真实 Rust 缓存读取、owner 拒绝及主聊天草稿不变，Rust bot_reply 测试验证账号/修订/schema/完整性及原文件不变。
 
-设置功能目录回归：settings-modes核对九个主开关与功能导航对应同序（兼容集成对应CodexHost），模型切换页只保留模型设置；大纲点击、提示词优化/取消/还原不发送业务请求，跨页保留预览草稿且隐藏时释放提示词控制器。窄屏、双主题与英文继续覆盖新增预览；website的对应提示词用例验证共用组件迁移后行为保持。
+设置功能目录回归：settings-modes核对主开关与功能导航对应同序，模型切换页只保留模型设置；大纲点击、提示词优化/取消/还原不发送业务请求，跨页保留预览草稿且隐藏时释放提示词控制器。窄屏、双主题与英文继续覆盖新增预览；website的对应提示词用例验证共用组件迁移后行为保持。
 
 - `settings-host-fonts.test.mjs`：合成 FontFace 与真实字体 hook/API 验证按需认证、字体族过滤、局部失败回退、local 别名及卸载晚到回收；不含专用字体字节。host_fonts Rust 单测验证 ASAR 边界/完整性、未知字形、外部引用及模糊声明拒绝，server 单测验证鉴权。ignored installed_host_font_catalog_is_readable 仅在本机显式读取已安装 App，不能替代浏览器实际字体解码验收。
 - 本轮 settings-theme 验证主按钮、导航、分段各自语义色、分类标题4px强调色点及正文标题无装饰；settings-menu-motion 验证普通弹窗即时、抽屉全宽弹簧和反向开合、草稿/焦点及减少动效。settings-modes 将提示词优化加入统一“预览在控件与介绍之前”几何断言。
@@ -498,7 +487,7 @@ dev-launcher 以认证合成服务覆盖 --settings 成功/失败及零启动副
 
 - `reader-folders.mjs`：web-library 的多文件夹 UI 验收，覆盖新增只填草稿、前台分别打开、同名笔记双标签页隔离、切换前保存、刷新保持目录身份，以及移除单个入口不影响其他页面或删除文件。
 
-模型快切目录回归：model-preset-draft 验证目录/成功反馈只由主动指针触发、失败与轮询不播放、键盘/减少动态效果即时操作及卸载回收，标题无 CLI 名称，以及明暗及黑色主题下预设/固定模型选中反差、悬停文字可读性和矩阵实心/空心状态，以及目录固定不创建预设、旧 catalogPin 兼容矩阵且不干扰收藏命名，显式收藏保存完整配置，保留历史来源记录；codex-host-compatibility 覆盖嵌入式新聊天复用编辑器和绑定、有草稿时追加交接，以及切 CLI 后确认目标再选模型；新聊天入口另验中英文 ChatGPT 顶部入口不用于 Codex 接力、明确 Codex 分组创建优先于 Recents、缺少/重复任务入口拒绝、宿主前缀来源ID优先于其他选中项目、跨分组不借用项目、隐藏副本及旧单入口；当前输入区无控件及普通 ChatGPT 均不借用隐藏聊天。
+模型快切目录回归：model-preset-draft 验证目录/成功反馈只由主动指针触发、失败与轮询不播放、键盘/减少动态效果即时操作及卸载回收，标题无 CLI 名称，以及明暗及黑色主题下预设/固定模型选中反差、悬停文字可读性和矩阵实心/空心状态，以及目录固定不创建预设、旧 catalogPin 兼容矩阵且不干扰收藏命名，显式收藏保存完整配置，保留历史来源记录。
 
 - `settings-review-regressions.test.mjs`：真实设置组件验证网站草稿跨导航的修订冲突、远端删除、失败重试、重新载入与取消；连接输入失焦/选目标/Enter 不提交模型草稿，正常模型自动保存保持。
 - `edge-collapse.test.mjs`：真实贴边壳与合成时钟验证模型快切1500ms、其他功能450ms离开延迟；换到窄内容时本轮展开宽高不缩、真实离开仍按原延迟收起，下轮展开恢复自然尺寸且不重挂载；显式空输入在头部及Shadow DOM内失焦收回，有文字/输入法及鼠标未进入时的键盘打开保持保护；业务/编辑/拖动保护解除时恢复收起，复用既有轮询，重新进入和退出取消待收起。挂载前先冻结到未来逻辑时刻，避免繁忙机器上CDP延迟使pauseAt落入过去。
