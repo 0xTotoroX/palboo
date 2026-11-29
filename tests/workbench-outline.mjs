@@ -118,6 +118,38 @@ export function outlineCases({ mode, createPopout, project }) {
   return [
     ...outlineCacheCases({ mode, setAnswer }),
     [
+      '持续流式输出时仍挂载已完成回答的入口',
+      async (page) => {
+        await page.evaluate(() => {
+          const root = document.querySelector('.thread-scroll-container');
+          root.dataset.threadId = 'stream-switch';
+          const turns = ['history', 'streaming'].map((key) => {
+            const turn = root.querySelector('.contents').cloneNode(true);
+            turn.dataset.contentSearchTurnKey = key;
+            turn.querySelector(
+              '[data-response-annotation-conversation]',
+            ).dataset.responseAnnotationConversation = root.dataset.threadId;
+            turn.querySelector('[data-palboo-outline-reply]')?.remove();
+            return turn;
+          });
+          const stop = document.createElement('button');
+          stop.setAttribute('aria-label', 'Stop generating');
+          document.querySelector('form').append(stop);
+          root.replaceChildren(...turns);
+          const text = turns[1].querySelector('.markdown p').firstChild;
+          window.streamTimer = setInterval(() => text.appendData(' x'), 40);
+        });
+        try {
+          await page.waitForFunction(() =>
+            document.querySelector('[data-palboo-outline-reply="history"]'),
+          );
+          assert.equal(await page.locator('[data-palboo-outline-reply="streaming"]').count(), 0);
+        } finally {
+          await page.evaluate(() => clearInterval(window.streamTimer));
+        }
+      },
+    ],
+    [
       '大纲：跟随最新回复时保留全部历史入口，只读取最新问答正文',
       async (page) => {
         await mode(page, true);

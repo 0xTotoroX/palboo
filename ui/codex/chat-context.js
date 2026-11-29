@@ -1,5 +1,5 @@
 /* [INPUT]: Ordinary Chat webview DOM, stable conversation route and shared latest-turn cache.
- * [OUTPUT]: Read-only Chat outline context; roles may be nested inside content units, unlike Work.
+ * [OUTPUT]: Read-only Chat outline context. Index role owners in DOM order and only extract the latest candidate body.
  * [POS]: Embedded Chat web adapter sharing message-dom with App Chat. No composer, model or host bridge operations.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import {
@@ -26,13 +26,20 @@ function chatRoot() {
 }
 
 function turnElements(root = chatRoot()) {
-  const turns = [...(root?.querySelectorAll(TURN) || [])].filter((node) =>
-    [...node.querySelectorAll(ROLE)].some((label) => label.closest(TURN) === node),
-  );
-  const keys = turns.map((turn) => turn.getAttribute('data-content-search-turn-key'));
-  return turns.filter(
-    (_, index) => keys[index] && keys.indexOf(keys[index]) === keys.lastIndexOf(keys[index]),
-  );
+  if (!root) return [];
+  const owners = new Set([...root.querySelectorAll(ROLE)].map((label) => label.closest(TURN)));
+  const turns = [...root.querySelectorAll(TURN)].filter((node) => owners.has(node));
+  const seen = new Set();
+  const duplicates = new Set();
+  for (const turn of turns) {
+    const key = turn.getAttribute('data-content-search-turn-key');
+    if (seen.has(key)) duplicates.add(key);
+    seen.add(key);
+  }
+  return turns.filter((turn) => {
+    const key = turn.getAttribute('data-content-search-turn-key');
+    return key && !duplicates.has(key);
+  });
 }
 
 function conversationTurn(node) {
@@ -53,17 +60,24 @@ export function createChatContext(isActive) {
   const contextState = { latestTurnAnchor: null, chatBinding: { mode: 'follow' } };
   let sessionId = '';
   let generation = 0;
-  const latestConversationTurn = () => {
+  const latestConversationTurn = (root = chatRoot(), nodes = turnElements(root)) => {
     if (sessionId !== chatConversationId()) {
       sessionId = chatConversationId();
       generation += 1;
       contextState.latestTurnAnchor = null;
     }
+    // 历史轮次只参与顺序和身份核验，正文只需读取末轮。
+    const turns = nodes.map((node) => ({
+      node,
+      turnKey: node.getAttribute('data-content-search-turn-key'),
+    }));
+    const last = turns.at(-1);
+    if (last) Object.assign(last, conversationTurn(last.node));
     contextState.latestTurnAnchor = nextLatestTurnAnchor(
       contextState.latestTurnAnchor,
-      turnElements().map(conversationTurn),
+      turns,
       sessionId,
-      chatRoot(),
+      root,
     );
     return contextState.latestTurnAnchor;
   };
@@ -79,7 +93,8 @@ export function createChatContext(isActive) {
       assistantMessageId: latest?.turnKey ? `turn:${latest.turnKey}` : '',
     };
   };
-  const bindingSourceReady = () => Boolean(isActive() && chatConversationId() && chatRoot());
+  const bindingSourceReady = (root = chatRoot()) =>
+    Boolean(isActive() && chatConversationId() && root);
   return {
     contextState,
     chatRoot,
@@ -103,7 +118,9 @@ export function createChatContext(isActive) {
     labeledMessageContainer: messageContainer,
     actionRowForMessage,
     chatBusy: () =>
-      [...document.querySelectorAll('button')].some(
+      [
+        ...document.querySelectorAll('button[aria-label^="stop" i],button[aria-label^="停止"]'),
+      ].some(
         (button) =>
           /^(停止(?:生成|回答|响应|流式传输)?|Stop(?: generating| generation| response| streaming)?)$/i.test(
             button.getAttribute('aria-label') || '',

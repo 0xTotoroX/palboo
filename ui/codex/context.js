@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、完整相邻问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -754,13 +754,10 @@ function iconPathData(node) {
     .join('\n');
 }
 
-function stopButtonIcon(node) {
-  const data = iconPathData(node);
-  return /H14\.25C14\.9404 4\.5 15\.5 5\.05964 15\.5 5\.75V14\.25C15\.5 14\.9404/.test(data);
-}
-
+const stopIconSelector =
+  'svg path[d*="H14.25C14.9404 4.5 15.5 5.05964 15.5 5.75V14.25C15.5 14.9404"]';
 function stopButton(node) {
-  return stopButtonLabel(buttonLabel(node)) || stopButtonIcon(node);
+  return stopButtonLabel(buttonLabel(node)) || Boolean(node.querySelector(stopIconSelector));
 }
 
 function disabledButton(node) {
@@ -827,9 +824,13 @@ function chatBusy(root = null) {
   if (!root) return false;
 
   // The composer can be a sibling of the transcript. Keep the scope tied to this chat.
-  const candidates = Array.from(
-    composerScope(root).querySelectorAll("button,[role='button']"),
-  ).filter(stopButton);
+  const scope = composerScope(root);
+  const iconPresent = scope.querySelector(stopIconSelector);
+  const candidates = Array.from(scope.querySelectorAll("button,[role='button']")).filter(
+    (button) =>
+      stopButtonLabel(buttonLabel(button)) ||
+      (iconPresent && button.querySelector(stopIconSelector)),
+  );
   if (!candidates.length) return false;
   const surface = foregroundSurface();
   return candidates.some(
@@ -892,13 +893,6 @@ function actionButton(node) {
   );
 }
 
-function classTokenMatch(node, token) {
-  return (
-    node instanceof Element &&
-    Array.from(node.classList || []).some((className) => className === token)
-  );
-}
-
 function assistantBubbleCandidates(root = chatRoot()) {
   if (!root) return [];
 
@@ -906,7 +900,7 @@ function assistantBubbleCandidates(root = chatRoot()) {
     .filter((node) => {
       if (!(node instanceof HTMLElement)) return false;
       if (shellState.root?.contains(node)) return false;
-      if (classTokenMatch(node, 'items-end')) return false;
+      if (node.classList.contains('items-end')) return false;
       const text = directText(node);
       if (text.length < 24) return false;
       return true;
@@ -941,8 +935,8 @@ function labeledMessageContainer(turn, role) {
     if (roleFromMessageLabel(label) !== role) continue;
     const container = label.parentElement;
     if (!(container instanceof Element)) continue;
-    if (role === 'user' && !classTokenMatch(container, 'items-end')) continue;
-    if (role === 'assistant' && !classTokenMatch(container, 'group')) continue;
+    if (role === 'user' && !container.classList.contains('items-end')) continue;
+    if (role === 'assistant' && !container.classList.contains('group')) continue;
     return container;
   }
   return explicitMessageContainer(turn, role);
@@ -989,10 +983,6 @@ function conversationTurnElements(root = chatRoot()) {
       (role) => labeledMessageContainer(turn, role)?.closest(CONVERSATION_TURN_SELECTOR) === turn,
     ),
   );
-}
-
-function conversationTurns() {
-  return conversationTurnElements().map(conversationTurn).filter(Boolean);
 }
 
 function nextLatestTurnAnchor(previous, turns, sessionId, root = chatRoot()) {
@@ -1048,14 +1038,9 @@ function assistantMessageFromTurnAnchor(anchor) {
   };
 }
 
-function latestConversationTurn(turns = conversationTurns(), root = chatRoot()) {
-  contextState.latestTurnAnchor = nextLatestTurnAnchor(
-    contextState.latestTurnAnchor,
-    turns,
-    contextState.activeContext.sessionId,
-    root,
-  );
-  return contextState.latestTurnAnchor;
+function latestConversationTurn() {
+  const root = chatRoot();
+  return updateMountedTurnAnchor(root, conversationTurnElements(root), true);
 }
 
 // 虚拟滚动需要已挂载轮次的顺序；只有最后一个有效候选可能提供新的问答正文。
@@ -1068,7 +1053,13 @@ function updateMountedTurnAnchor(root, nodes, readText) {
     const latest = turns.findLast((turn) => turn.turnKey);
     if (latest) Object.assign(latest, conversationTurn(latest.node));
   }
-  return latestConversationTurn(turns, root);
+  contextState.latestTurnAnchor = nextLatestTurnAnchor(
+    contextState.latestTurnAnchor,
+    turns,
+    contextState.activeContext.sessionId,
+    root,
+  );
+  return contextState.latestTurnAnchor;
 }
 
 function latestMessageByDocumentOrder(candidates) {
@@ -1108,17 +1099,13 @@ function actionRowForMessage(root) {
   return nativeActionRowForMessage(root) || siblingReplyActionRow(root, nativeActionRowForMessage);
 }
 
-function containsActionRow(node) {
-  return Boolean(node && actionRowForMessage(node));
-}
-
 function assistantContainerForActionRow(actionRow) {
   let current = actionRow?.parentElement;
 
   for (let depth = 0; current && depth < 7; depth += 1, current = current.parentElement) {
     const text = directText(current);
     if (text.length < 24) continue;
-    if (!containsActionRow(current)) continue;
+    if (!actionRowForMessage(current)) continue;
     return current;
   }
 
@@ -1198,12 +1185,21 @@ function prepareWorkExchange(fresh = false, root = chatRoot()) {
 
 // 新回答生成时保留已完成问答供只读旁路分析，不采集未完成的输出。
 function terminologyExchange() {
-  const turns = conversationTurns();
-  const busy = chatBusy();
-  const newest = latestConversationTurn(turns);
-  const completed = turns
-    .filter((turn) => turn.assistantMessage?.text && (!busy || turn.turnKey !== newest?.turnKey))
-    .slice(-3);
+  const root = chatRoot();
+  const turns = conversationTurnElements(root);
+  const busy = chatBusy(root);
+  const newest = updateMountedTurnAnchor(root, turns, true);
+  const completed = [];
+  for (let i = turns.length - 1; i >= 0 && completed.length < 3; i--) {
+    const node = turns[i];
+    if (
+      busy &&
+      normalizeText(node.getAttribute('data-content-search-turn-key')) === newest?.turnKey
+    )
+      continue;
+    const turn = conversationTurn(node);
+    if (turn?.assistantMessage) completed.unshift(turn);
+  }
   if (completed.length)
     return {
       turnKeys: completed.map((turn) => turn.turnKey),
@@ -1215,7 +1211,7 @@ function terminologyExchange() {
       complete: true,
     };
   if (busy) return null;
-  const message = findLatestAssistantMessage();
+  const message = findLatestAssistantMessage(root, turns);
   return message?.text
     ? {
         turnKeys: [assistantMessageId(message)],

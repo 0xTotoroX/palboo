@@ -5,7 +5,7 @@ import { titles } from '../../shared/features';
 import { createRoot } from 'react-dom/client';
 import { useEffect } from 'react';
 import { request, useCompanion } from '../../settings/api';
-import { setLocale, tr } from '../../shared/i18n.js';
+import { setLocale } from '../../shared/i18n.js';
 import { useTypography } from '../../settings/use-typography';
 import { surfaceTypography, resolveTypography } from '../../shared/typography';
 import { useHostFonts } from '../../settings/use-host-fonts';

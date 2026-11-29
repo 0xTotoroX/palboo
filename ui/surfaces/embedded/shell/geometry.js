@@ -1,7 +1,7 @@
 import { tr } from '../../../shared/i18n.js';
 /*
  * [INPUT]: 胶囊状态、DOM 尺寸、滚动容器与原生窗口偏好。
- * [OUTPUT]: 内嵌几何、浮层向入口的整面曲面收放及完成后的外壳切换；保留胶囊位置与原生尺寸同步，停靠开合交由通知协调。
+ * [OUTPUT]: 同轮定位共用边界与锚点，内嵌几何、浮层向入口的整面曲面收放及完成后的外壳切换；保留胶囊位置与原生尺寸同步，停靠开合交由通知协调。
  * [POS]: 交互与视图共用的空间计算层。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -58,10 +58,13 @@ function expandMotionU(progress) {
 function defaultPosition() {
   if (IS_POPOUT) return { x: Math.max(12, (window.innerWidth - CHIP_WIDTH) / 2), y: 12 };
   const bounds = contentSafeBounds();
-  return clampPosition({
-    x: bounds.right - CHIP_WIDTH,
-    y: Math.min(bounds.bottom - CHIP_HEIGHT, bounds.top + 44),
-  });
+  return clampPosition(
+    {
+      x: bounds.right - CHIP_WIDTH,
+      y: Math.min(bounds.bottom - CHIP_HEIGHT, bounds.top + 44),
+    },
+    bounds,
+  );
 }
 
 function savedPosition() {
@@ -73,8 +76,7 @@ function savedPosition() {
   return defaultPosition();
 }
 
-function clampPosition(position) {
-  const bounds = contentSafeBounds();
+function clampPosition(position, bounds = contentSafeBounds()) {
   const visibleWidth = Math.min(CHIP_WIDTH, bounds.width);
   const visibleHeight = Math.min(CHIP_HEIGHT, bounds.height);
   const sourceX = Number(position?.x);
@@ -147,7 +149,7 @@ function shellLayout() {
   const width = dockRect
     ? shellState.root.clientWidth
     : Math.max(CHIP_WIDTH, Math.min(clampPanelWidth(shellState.width), bounds.width));
-  const anchor = clampPosition(shellState.position || defaultPosition());
+  const anchor = clampPosition(shellState.position || defaultPosition(), bounds);
   const chipWidth = Math.min(CHIP_WIDTH, width);
   const chipHeight = Math.min(CHIP_HEIGHT, bounds.height);
   const minimumPanelHeight = Math.min(PANEL_MIN_HEIGHT, bounds.height);
@@ -627,8 +629,8 @@ function panelDragPosition(drag, dx, dy) {
 function applyPosition() {
   if (!shellState.popover || !shellState.fab || !shellState.position) return;
   if (overlayMotionState()) settleMorph(shellState.open ? 1 : 0);
-  shellState.position = clampPosition(shellState.position);
   shellState.layout = shellLayout();
+  shellState.position = shellState.layout.anchor;
   shellState.popover.style.left = `${shellState.layout.left}px`;
   shellState.popover.style.top = `${shellState.layout.top}px`;
   shellState.popover.style.width = `${shellState.layout.width}px`;

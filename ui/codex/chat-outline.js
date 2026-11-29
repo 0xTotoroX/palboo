@@ -1,9 +1,10 @@
 /* [INPUT]: Leased read-only Chat settings, Chat DOM adapter and shared outline controller/view.
- * [OUTPUT]: Native answer-row buttons and an isolated outline surface with history/cache continuity.
+ * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan.
  * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
 import { createChatContext, chatConversationId } from './chat-context.js';
+import { assistantMessageFromTurnAnchor } from './context.js';
 import { createOutlineController } from './outline.js';
 import { createOutlineState, hashText } from './runtime/state.js';
 import {
@@ -143,17 +144,19 @@ if (location.origin === 'https://chatgpt.com' && window.top === window) {
         body.scrollTop = 0;
         rendered = '';
       }
-      if (!context.bindingSourceReady()) {
+      const root = context.chatRoot();
+      if (!context.bindingSourceReady(root)) {
         controller.clearOutlineReplyControls();
         render();
         return;
       }
-      const latest = context.latestConversationTurn();
-      controller.syncOutlineReplyControls(reveal, latest?.turnKey);
+      const turns = context.conversationTurnElements(root);
+      const latest = context.latestConversationTurn(root, turns);
+      controller.syncOutlineReplyControls(reveal, latest?.turnKey, turns);
       if (container.hidden) return;
       if (outline.outlineSelectedTurnKey) controller.syncSelectedOutline();
       else {
-        const message = context.findLatestAssistantMessage();
+        const message = assistantMessageFromTurnAnchor(latest);
         if (
           outline.outlineContext?.assistantMessageId !== context.assistantMessageId(message) ||
           outline.outlineSourceHash !== hashText(message?.text || '') ||

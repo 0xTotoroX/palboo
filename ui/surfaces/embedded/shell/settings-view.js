@@ -8,7 +8,6 @@ import { tr } from '../../../shared/i18n.js';
 
 import {
   GENERATION_MODES,
-  IS_POPOUT,
   MAX_FONT,
   MIN_FONT,
   PROMPT_CLICK_MODES,

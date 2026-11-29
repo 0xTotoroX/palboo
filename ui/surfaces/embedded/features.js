@@ -1,5 +1,4 @@
-import { tr } from '../../shared/i18n.js';
-import { setLocale, getLocale } from '../../shared/i18n.js';
+import { setLocale, tr } from '../../shared/i18n.js';
 import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.

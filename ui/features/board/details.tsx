@@ -15,9 +15,6 @@ import {
   type Task,
 } from './api';
 export type TaskDraft = { task: Task; fields: Fields; open: boolean };
-export function priorityLabel(value: number) {
-  return value === 0 ? '' : value <= 4 ? tr('高') : value === 5 ? tr('中') : tr('低');
-}
 export function TaskDetails({
   draft,
   current,

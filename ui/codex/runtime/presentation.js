@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台纯布局模型的旧比例迁移及新聊天/Dots 侧栏许可；后台 popoutSupported 能力、共享胶囊状态、宿主上下文与弹出页通信对象。
- * [OUTPUT]: 宿主明暗/语义色投影及原生外观同步；既有桌面心跳的功能归属变更通知； 共享关联及双面板阅读投影、关联/快捷词填入或发送命令及独立 quickPromptToken/聊天身份校验，大纲成功回执不携带失败文案；阅读状态与自定义任务分组按实际渲染外壳接续，窗口往返优先使用左栏图标锚点，桌面置顶按钮串行保存目标值。
+ * [OUTPUT]: 本地工作台共用来源摘要，跨窗口请求才补齐完整投影； 宿主明暗/语义色投影及原生外观同步；既有桌面心跳的功能归属变更通知； 共享关联及双面板阅读投影、关联/快捷词填入或发送命令及独立 quickPromptToken/聊天身份校验，大纲成功回执不携带失败文案；阅读状态与自定义任务分组按实际渲染外壳接续，窗口往返优先使用左栏图标锚点，桌面置顶按钮串行保存目标值。
  * [POS]: 内嵌与系统窗口的显示边界，宿主保留业务权威状态，在不可见宿主中仍提供临时屏幕区域与交接眨眼，配合原生窗口位置接续。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -33,8 +33,6 @@ import {
   bridgeCall,
   clamp,
   contextState,
-  escapeAttr,
-  escapeHtml,
   hashText,
   isCurrentRuntime,
   normalizeActiveTab,
@@ -279,7 +277,11 @@ function readingState(viewToken) {
 }
 
 function panelReadingState() {
-  const viewToken = IS_POPOUT ? shellState.remoteSource?.viewToken : exportPanelState()?.viewToken;
+  const viewToken = IS_POPOUT
+    ? shellState.remoteSource?.viewToken
+    : isCurrentRuntime()
+      ? viewTokenForContext(contextSnapshot())
+      : null;
   return viewToken || shellState.feature === 'board' ? readingState(viewToken || '') : null;
 }
 
@@ -413,7 +415,7 @@ async function setDetached(value, ui = null, presentation = null) {
     : 0;
   if (changed || sessionStorage.getItem(DETACHED_KEY) !== String(next))
     sessionStorage.setItem(DETACHED_KEY, String(next));
-  const currentToken = presentation ? exportPanelState()?.viewToken : null;
+  const currentToken = presentation ? viewTokenForContext(contextSnapshot()) : null;
   if (!next && applyReadingSelection(presentation, currentToken)) emitSignal('render', undefined);
   if (!next) restoreReadingScroll(presentation, currentToken);
   if (
@@ -442,26 +444,8 @@ function exportPanelState() {
   return measureWork('panel-state', readPanelState);
 }
 
-function readPanelState() {
-  if (IS_POPOUT || !isCurrentRuntime()) return null;
-
-  const context = contextSnapshot();
-  const foreground = foregroundSurface();
-  const chatTitle =
-    foreground?.thread === contextState.activeContext.paneRoot
-      ? foreground?.dialog.querySelector('header')?.textContent?.trim().slice(0, 100)
-      : '';
-  const outline = outlineState.outlineItems.map(
-    ({ id, text, displayLevel, numberPrefix, labelText }) => ({
-      id,
-      text,
-      displayLevel,
-      numberPrefix,
-      labelText,
-    }),
-  );
-  const association = chatBindingStatus();
-  const viewToken = hashText(
+function viewTokenForContext(context) {
+  return hashText(
     JSON.stringify([
       quickInputTarget()?.token,
       context.runtimeGeneration,
@@ -470,6 +454,48 @@ function readPanelState() {
       context.assistantMessageId,
       contextState.lastAssistantHash,
     ]),
+  );
+}
+
+function workbenchSource() {
+  if (IS_POPOUT || !isCurrentRuntime()) return null;
+  const context = contextSnapshot();
+  const foreground = foregroundSurface();
+  const chatTitle =
+    foreground?.thread === contextState.activeContext.paneRoot
+      ? foreground?.dialog.querySelector('header')?.textContent?.trim().slice(0, 100)
+      : '';
+  const association = chatBindingStatus();
+  return {
+    context,
+    viewToken: viewTokenForContext(context),
+    answerHash: contextState.lastAssistantHash,
+    association,
+    sourceLabel:
+      association.mode === 'locked'
+        ? tr('已锁定：{{label}}{{status}}', {
+            label: association.label || association.sessionId,
+            status: association.available ? '' : tr(' · 来源暂不可用'),
+          })
+        : chatTitle
+          ? tr('聊天 · {{title}}', { title: chatTitle })
+          : context.sessionId
+            ? tr('Codex · 任务 {{id}}', { id: context.sessionId.slice(-8) })
+            : tr('Codex · 未选择任务'),
+  };
+}
+
+function readPanelState() {
+  const source = workbenchSource();
+  if (!source) return null;
+  const outline = outlineState.outlineItems.map(
+    ({ id, text, displayLevel, numberPrefix, labelText }) => ({
+      id,
+      text,
+      displayLevel,
+      numberPrefix,
+      labelText,
+    }),
   );
   const promptToken = hashText(
     JSON.stringify([
@@ -485,7 +511,7 @@ function readPanelState() {
       outline,
     ]),
   );
-  const panelReading = readingState(viewToken);
+  const appearance = panelAppearance();
   return {
     instanceId: INSTANCE_ID,
     quickPromptToken: quickPromptToken(runtimeState.settings),
@@ -494,12 +520,10 @@ function readPanelState() {
       promptClickMode: shellState.promptClickMode,
       fontSize: effectiveFontSize(),
     },
-    context,
-    answerHash: contextState.lastAssistantHash,
-    viewToken,
+    ...source,
     promptToken,
     outlineToken,
-    readingState: panelReading,
+    readingState: readingState(source.viewToken),
     prompts: stepwiseState.prompts,
     outlineItems: outline,
     outlineStatus: outlineState.outlineStatus,
@@ -509,24 +533,11 @@ function readPanelState() {
     bridgeError: stepwiseState.bridgeError,
     scanBusy: chatBusy(),
     scanStatus: contextState.scanStatus,
-    theme: panelAppearance().theme,
-    colors: panelAppearance().colors,
+    ...appearance,
     accentColor: getComputedStyle(shellState.root).getPropertyValue('--csw-accent').trim(),
     hostTypography: shellState.hostTypography,
     typography: window.__palbooTypography?.resolved('desktop'),
     settings: runtimeState.settings,
-    association,
-    sourceLabel:
-      association.mode === 'locked'
-        ? tr('已锁定：{{label}}{{status}}', {
-            label: association.label || association.sessionId,
-            status: association.available ? '' : tr(' · 来源暂不可用'),
-          })
-        : chatTitle
-          ? tr('聊天 · {{title}}', { title: chatTitle })
-          : context.sessionId
-            ? tr('Codex · 任务 {{id}}', { id: context.sessionId.slice(-8) })
-            : tr('Codex · 未选择任务'),
   };
 }
 
@@ -768,6 +779,7 @@ export {
   togglePanelWindow,
   bindPanelWindowControls,
   exportPanelState,
+  workbenchSource,
   panelCommand,
   panelDisconnected,
   panelReadingState,

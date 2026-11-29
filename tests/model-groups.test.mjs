@@ -188,7 +188,6 @@ test(
       await page.evaluate((state) => window.render(state), state);
       const settings = page.locator('#settings'),
         view = page.locator('#view');
-      // Account quota precedes edit, follows actual windows, and can be disabled independently.
       await view.getByRole('button', { name: '编辑预设', exact: true }).waitFor();
       const editBox = await view
         .getByRole('button', { name: '编辑预设', exact: true })

@@ -27,7 +27,6 @@ import {
   CHIP_WIDTH,
   IS_POPOUT,
   POPOVER_ID,
-  POPOUT,
   ROOT_ATTR,
 } from '../../../shared/constants.js';
 import {
@@ -56,7 +55,6 @@ import {
   restoreViewScroll,
   savedPosition,
   settleMorph,
-  syncContentFade,
 } from './geometry.js';
 import { attachSettingsEvents, settingsHtml, statusTone } from './settings-view.js';
 import {
@@ -71,18 +69,15 @@ import {
 } from '../../../codex/runtime/presentation.js';
 import {
   clamp,
-  contextState,
   enabledViewOrder,
   escapeAttr,
   isCurrentRuntime,
   normalizeActiveTab,
-  normalizeText,
   outlineEnabled,
   outlineState,
   runtimeState,
   shellState,
   stepwiseEnabled,
-  stepwiseGenerationMode,
   stepwiseState,
 } from '../../../codex/runtime/state.js';
 import { forceRefreshStepwise, normalizePromptState } from '../../../codex/next.js';
@@ -102,7 +97,6 @@ import {
   onResize,
 } from './interaction.js';
 import { installStyle } from './install-styles.js';
-import { pushDiagnostic } from '../../../codex/runtime/diagnostics.js';
 import { reloadSettings, openSettings } from '../../../codex/runtime/settings-sync.js';
 
 import { isWorkbench, syncWorkbench, setWorkbench, attachWorkbenchRoot } from '../legacy.js';

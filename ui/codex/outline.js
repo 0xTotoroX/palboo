@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 本机 Markdown 与当前回答 DOM、context 的统一最新轮次身份与上下文、窗口投影和大纲状态。
- * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。
+ * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，先量取原生操作行再批量挂载按钮，核对重挂载后点击归属；复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。
  * [POS]: Codex 大纲协调；outline-parser 解析原文，features/outline 渲染列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -117,6 +117,7 @@ function createOutlineController(overrides = {}) {
     scrollBehavior,
   } = { ...outlineBindings, ...overrides };
   const REPLY_ACTION = 'data-palboo-outline-reply';
+  const replyTargets = new WeakMap();
 
   function selectedOutlineTurn() {
     const key = outlineState.outlineSelectedTurnKey;
@@ -162,7 +163,6 @@ function createOutlineController(overrides = {}) {
     const svg = button.querySelector('svg');
     const iconClass = reference?.querySelector('svg')?.getAttribute('class') || '';
     if (svg && svg.getAttribute('class') !== iconClass) svg.setAttribute('class', iconClass);
-    decorateReplyButton(button);
   }
 
   function syncOutlineReplyControls(
@@ -171,28 +171,35 @@ function createOutlineController(overrides = {}) {
     turns = conversationTurnElements(),
     busy = undefined,
   ) {
+    // 先读取所有原生操作行的几何，再写入任何按钮，避免每一轮都强制宿主重新布局。
+    const rows = turns.map((turn) => {
+      const key = turnKeyForElement(turn);
+      const reply = key && labeledMessageContainer(turn, 'assistant');
+      const row = reply && !(key === newest && (busy ?? chatBusy())) && actionRowForMessage(reply);
+      return { turn, key, reply, row };
+    });
     const turnSet = new Set(turns);
     document.querySelectorAll(`[${REPLY_ACTION}]`).forEach((button) => {
       if (!turnSet.has(button.closest(CONVERSATION_TURN_SELECTOR))) button.remove();
     });
-    for (const turn of turns) {
-      const key = turnKeyForElement(turn);
-      if (!key) continue;
-      const reply = labeledMessageContainer(turn, 'assistant');
+    for (const { turn, key, reply, row } of rows) {
       const previous = turn.querySelector(`[${REPLY_ACTION}]`);
-      if (!reply || (key === newest && (busy ?? chatBusy()))) {
-        previous?.remove();
-        continue;
-      }
-      const row = actionRowForMessage(reply);
       if (!row) {
         previous?.remove();
         continue;
       }
-      if (previous && row.contains(previous) && previous.getAttribute(REPLY_ACTION) === key) {
+      if (
+        previous &&
+        replyTargets.get(previous)?.reply === reply &&
+        replyTargets.get(previous)?.turn === turn &&
+        row.contains(previous) &&
+        previous.getAttribute(REPLY_ACTION) === key
+      ) {
         if (previous.parentElement !== row) row.append(previous);
         syncOutlineReplyStyle(previous, row);
-        previous.setAttribute('aria-pressed', String(outlineState.outlineSelectedTurnKey === key));
+        const pressed = String(outlineState.outlineSelectedTurnKey === key);
+        if (previous.getAttribute('aria-pressed') !== pressed)
+          previous.setAttribute('aria-pressed', pressed);
         continue;
       }
       previous?.remove();
@@ -204,10 +211,15 @@ function createOutlineController(overrides = {}) {
       button.setAttribute('aria-label', button.title);
       button.innerHTML = iconSvg('feature-outline');
       syncOutlineReplyStyle(button, row);
+      decorateReplyButton(button);
       button.addEventListener('click', (event) => {
         event.stopPropagation();
         if (!outlineEnabled() || !bindingSourceReady() || !chatRoot()?.contains(turn)) return;
-        if (conversationTurn(turn)?.assistantMessage?.node !== reply) return;
+        if (
+          turnKeyForElement(turn) !== key ||
+          conversationTurn(turn)?.assistantMessage?.node !== reply
+        )
+          return;
         const latest = latestConversationTurn();
         if (chatBusy() && latest?.turnKey === key) return;
         resetOutlineFeature();
@@ -217,6 +229,7 @@ function createOutlineController(overrides = {}) {
         reveal();
         emitSignal('scan', 0);
       });
+      replyTargets.set(button, { reply, turn });
       row.append(button);
     }
   }

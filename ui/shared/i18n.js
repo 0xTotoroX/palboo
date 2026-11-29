@@ -49,7 +49,3 @@ export function tr(source, values = {}) {
 export function registerMessages(values) {
   engine.addResourceBundle('en', 'translation', values, true, true);
 }
-
-export function formatNumber(value, options) {
-  return new Intl.NumberFormat(getLocale(), options).format(value);
-}

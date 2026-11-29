@@ -62,11 +62,6 @@ export function installModelControlFixture({ records, options = {} }) {
           state.catalogAbandoned.push(message.requestId);
           return Promise.resolve();
         }
-        // The real backend also runs the independent read-only quota adapter.
-        if (message.hostId === 'local' && message.request?.method === 'account/rateLimits/read') {
-          queueMicrotask(() => catalogResponse(message.request.id, { rateLimits: null }));
-          return Promise.resolve();
-        }
         if (message.hostId !== 'local' || message.request?.method !== 'model/list') {
           state.unexpected.push(message);
           return Promise.reject(new Error('Unexpected host request'));
