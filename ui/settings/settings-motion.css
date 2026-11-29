@@ -230,7 +230,6 @@ html[data-settings-input='keyboard']
 html[data-settings-input='keyboard'] .settings-detail-trigger > .buddy-icon,
 html[data-settings-input='keyboard'] [data-slot='switch-thumb'],
 html[data-settings-input='keyboard'] .settings-nav-indicator,
-html[data-settings-input='keyboard'] .compatibility-agent-more > .buddy-icon,
 html[data-settings-input='keyboard'] .term-result-name > .buddy-icon,
 html[data-settings-input='keyboard'] .settings-app details::details-content,
 html[data-settings-input='keyboard'] .settings-app select::picker(select) {

@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 本机宿主的聊天分页、CodexHost 持久 CLI 归属、归档开关、运行状态与原生归档接口。
+ * [INPUT]: 本机宿主的原生聊天分页、归档开关、运行状态与原生归档接口。
  * [OUTPUT]: 各 CLI 数量、短时归档预览、按需返回的会话资料及实际结果统计。
  * [POS]: 当前桌面连接内的批量归档，不读聊天正文或直接操作宿主存储。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -17,12 +17,10 @@ import {
 const unsupported = () => Error('当前 ChatGPT 桌面版无法批量归档本地聊天。');
 const changed = () => Error('本地聊天或连接已变化，请重新预览。');
 const incomplete = () => Error('无法完整读取本地聊天，请重试。');
-const unknownOwner = () => Error('无法确认 CodexHost 聊天的 CLI 归属，请重试。');
 const missingProjects = () => Error('无法读取本机项目归属，请重试。');
 const missingProtection = () => Error('无法确认置顶和运行状态，请重试。');
 const planLifetime = 5 * 60_000;
 const batchSize = 8;
-// Both thread/list and ownership/list accept at most 100 items per request.
 const pageSize = 100;
 
 async function connect(source) {
@@ -78,26 +76,19 @@ async function connect(source) {
   return {
     identity,
     sameAccount,
-    list: (cursor, externalOnly, archived = false) =>
+    list: (cursor, archived = false) =>
       manager.sendRequest(
         'thread/list',
         {
           archived,
-          // CodexHost 0.23 forwards an unrecognized currentAccountOnly to stock
-          // Codex. Use a separate provider-only query for external chats.
-          ...(cloud
-            ? { currentAccountOnly: true }
-            : externalOnly
-              ? { modelProviders: ['codexhost'] }
-              : { currentAccountOnly: true, modelProviders: [] }),
+          currentAccountOnly: true,
+          ...(!cloud && { modelProviders: [] }),
           limit: pageSize,
           cursor,
           sortKey: 'created_at',
         },
         { source: 'thread_list', timeoutMs: 8_000 },
       ),
-    ownership: (threadIds) =>
-      manager.sendRequest('codexhost/thread/ownership/list', { threadIds }, { timeoutMs: 8_000 }),
     async read(id) {
       const result = await manager.sendRequest(
         'thread/read',
@@ -207,7 +198,7 @@ async function connect(source) {
   };
 }
 
-async function listThreads(host, current, externalOnly, archived = false) {
+async function listThreads(host, current, archived = false) {
   const threads = new Map();
   const cursors = new Set();
   const started = Date.now();
@@ -215,7 +206,7 @@ async function listThreads(host, current, externalOnly, archived = false) {
   do {
     if (!current()) throw changed();
     if (Date.now() - started > 20_000) throw Error('读取本地聊天超时，请重试。');
-    const page = await host.list(cursor, externalOnly, archived);
+    const page = await host.list(cursor, archived);
     if (
       !Array.isArray(page?.data) ||
       (page.nextCursor != null &&
@@ -234,80 +225,38 @@ async function listThreads(host, current, externalOnly, archived = false) {
   return threads;
 }
 
-const isExternal = (thread) =>
-  thread.modelProvider === 'codexhost' && thread.cliVersion === 'codexhost';
-const isMainChat = (thread) =>
-  thread.ephemeral !== true &&
-  thread.attachedToThreadId == null &&
-  (!isExternal(thread) || thread.parentThreadId == null);
+// Old external sessions can still appear in a native thread/list response.
+const isNativeThread = (thread) =>
+  thread.modelProvider !== 'codexhost' && thread.cliVersion !== 'codexhost';
+const isMainChat = (thread) => thread.ephemeral !== true && thread.attachedToThreadId == null;
 
 const isCloudChat = (thread) =>
   thread.source?.custom === 'codex-cloud-agent' && thread.parentThreadId == null;
 
 async function catalog(host, current, cloud) {
-  if (cloud) {
-    const threads = await listThreads(host, current, false);
-    return Array.from(threads.values())
-      .filter((thread) => isCloudChat(thread) && isMainChat(thread))
-      .map((thread) => ({ cli: 'codex', thread }));
-  }
-  const [native, external] = await Promise.all([
-    listThreads(host, current, false),
-    listThreads(host, current, true),
-  ]);
-  for (const [id, thread] of external) {
-    if (!isExternal(thread)) continue;
-    if (native.has(id) && !isExternal(native.get(id))) throw unknownOwner();
-    native.set(id, thread);
-  }
-  const threads = Array.from(native.values()).filter(isMainChat);
-  const ids = threads.filter(isExternal).map(({ id }) => id);
-  const ownership = new Map();
-  for (let start = 0; start < ids.length; start += pageSize) {
-    if (!current()) throw changed();
-    const threadIds = ids.slice(start, start + pageSize);
-    const result = await host.ownership(threadIds).catch(() => {
-      throw unknownOwner();
-    });
-    if (!Array.isArray(result?.threads) || result.threads.length !== threadIds.length)
-      throw unknownOwner();
-    const expected = new Set(threadIds);
-    for (const record of result.threads) {
-      const cli = record?.harnessId;
-      if (
-        !expected.delete(record?.threadId) ||
-        record.owner !== 'external' ||
-        typeof cli !== 'string' ||
-        !cli.trim() ||
-        cli.length > 256 ||
-        cli === 'codex'
-      )
-        throw unknownOwner();
-      ownership.set(record.threadId, cli);
-    }
-  }
+  const threads = await listThreads(host, current);
   if (!current()) throw changed();
-  return threads.map((thread) => ({ cli: ownership.get(thread.id) ?? 'codex', thread }));
+  return Array.from(threads.values())
+    .filter(
+      (thread) => isMainChat(thread) && (cloud ? isCloudChat(thread) : isNativeThread(thread)),
+    )
+    .map((thread) => ({ cli: 'codex', thread }));
 }
 
 export async function archivedSidebarIds(source, isCurrent) {
   const host = await connect(source);
   const current = () => isCurrent() && host.sameAccount();
   const cloud = source === 'cloud';
-  const [native, external, pinned] = await Promise.all([
-    listThreads(host, current, false, true),
-    cloud ? new Map() : listThreads(host, current, true, true),
-    host.pinned(),
-  ]);
+  const [archived, pinned] = await Promise.all([listThreads(host, current, true), host.pinned()]);
   if (!current()) throw changed();
-  return new Set([
-    ...Array.from(native.values())
-      .filter((thread) => (!cloud || isCloudChat(thread)) && !pinned.has(thread.id))
+  return new Set(
+    Array.from(archived.values())
+      .filter(
+        (thread) =>
+          (cloud ? isCloudChat(thread) : isNativeThread(thread)) && !pinned.has(thread.id),
+      )
       .map(({ id }) => id),
-    ...Array.from(external.values())
-      .filter((thread) => isExternal(thread) && !pinned.has(thread.id))
-      .map(({ id }) => id),
-  ]);
+  );
 }
 
 function inventory(chats, metadata) {
@@ -402,10 +351,9 @@ function previewSessions(threads, chats, metadata) {
 }
 
 async function verifyProtectedArchive(host, current, successful, retained, cli, cloud) {
-  const [active, archivedNative, archivedExternal, metadata] = await Promise.all([
+  const [active, archived, metadata] = await Promise.all([
     catalog(host, current, cloud),
-    cloud || cli === null || cli === 'codex' ? listThreads(host, current, false, true) : new Map(),
-    !cloud && cli !== 'codex' ? listThreads(host, current, true, true) : new Map(),
+    listThreads(host, current, true),
     host.projectMetadata(),
   ]);
   if (!metadata || !current()) throw changed();
@@ -421,9 +369,8 @@ async function verifyProtectedArchive(host, current, successful, retained, cli, 
     successful.every(
       ({ id }) =>
         !remaining.has(id) &&
-        (cloud
-          ? archivedNative.has(id) && isCloudChat(archivedNative.get(id))
-          : archivedNative.has(id) || archivedExternal.has(id)),
+        archived.has(id) &&
+        (cloud ? isCloudChat(archived.get(id)) : isNativeThread(archived.get(id))),
     ) && retained.every(({ project, ids }) => ids.every((id) => remaining.get(id) === project));
   const affected = new Set(successful.map(({ project }) => archiveProjectGroup(project)));
   return {
@@ -438,18 +385,17 @@ async function verifyProtectedArchive(host, current, successful, retained, cli, 
 
 async function stillEligible(host, current, candidate, filters, cloud) {
   const protectPins = filters.protect || filters.keepPinned;
-  const [thread, pinned, scheduled, projects, ownership] = await Promise.all([
+  const [thread, pinned, scheduled, projects] = await Promise.all([
     host.read(candidate.id),
     protectPins ? host.pinned() : new Set(),
     host.scheduled(true),
     host.projectMetadata(),
-    candidate.cli === 'codex' ? null : host.ownership([candidate.id]),
   ]);
   if (
     !current() ||
     thread?.id !== candidate.id ||
     !isMainChat(thread) ||
-    (cloud ? !isCloudChat(thread) : isExternal(thread) !== (candidate.cli !== 'codex')) ||
+    !(cloud ? isCloudChat(thread) : isNativeThread(thread)) ||
     (protectPins && (pinned.has(candidate.id) || thread.isPinned === true)) ||
     scheduled.has(candidate.id) !== candidate.scheduled ||
     host.active(thread) !== candidate.active ||
@@ -458,16 +404,6 @@ async function stillEligible(host, current, candidate, filters, cloud) {
     resolveArchiveProject(thread, projects) !== candidate.project
   )
     return false;
-  if (candidate.cli !== 'codex') {
-    const owner = ownership?.threads?.[0];
-    if (
-      ownership?.threads?.length !== 1 ||
-      owner?.threadId !== candidate.id ||
-      owner.owner !== 'external' ||
-      owner.harnessId !== candidate.cli
-    )
-      return false;
-  }
   const { selected } = selectArchiveChats(
     [{ thread, cli: candidate.cli, project: candidate.project }],
     candidate.cli,

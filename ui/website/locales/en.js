@@ -1,7 +1,7 @@
 // English interface copy. User-authored content is not translated.
 export default {
-  '按 CLI、项目和时间筛选本地聊天，确认前查看每条会话。':
-    'Filter local chats by CLI, project, and date, then review every session before archiving.',
+  '按来源、项目和时间筛选聊天，确认前查看每条会话。':
+    'Filter chats by source, project, and date, then review every session before archiving.',
   整理移动端交互细节: 'Refine mobile interactions',
   核对作品集导航: 'Review portfolio navigation',
   比较项目卡片的布局: 'Compare project card layouts',
@@ -21,7 +21,6 @@ export default {
   页面: 'Page',
   设计参考: 'Design references',
   '发送之前，把想法表达得更清楚。': 'Make your ideas clearer before you send.',
-  '在当前聊天里，选择你要协作的 Agent。': 'Choose the Agent you want to work with in your chat.',
   '读懂，': 'Read it through.',
   '也接得上。': 'Know what comes next.',
   '大纲找到重点，术语随手查，下一步就在同一段对话旁。':
@@ -163,9 +162,6 @@ export default {
   '保留你的选择。': 'Keeps your choices.',
   '功能可以分别开关。日常操作留在工作台，模型服务、连接与高级偏好集中在设置。':
     'Turn each feature on or off independently. Everyday actions stay in the workspace; model services, connections, and advanced preferences live in Settings.',
-  '模型服务与 CodexHost': 'Model services and CodexHost',
-  '下一步、提示词优化和可选的术语识别使用已配置的模型服务。CodexHost 可按需开启、更新或恢复版本，沿用各 Agent 原有的安装与登录环境。':
-    'Next steps, prompt refinement, and optional term recognition use your configured model service. Enable, update, or roll back CodexHost as needed, keeping each Agent’s existing installation and sign-in.',
   'Palboo 是独立 App，通过本机连接与 Codex 协作。可查看连接状态、手动重连，并选择宿主重新打开时的处理方式。':
     'Palboo is a standalone App that connects locally to Codex. Check connection status, reconnect manually, and choose what happens when the host needs to reopen.',
   '可暂停与 Codex 的连接，保留任务和功能配置；重新开启继续使用。性能监测默认关闭，需要时在设置中查看 Palboo 后台的 CPU 和内存。':

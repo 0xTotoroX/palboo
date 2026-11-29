@@ -158,7 +158,6 @@ export function SettingsPreview(props: PreviewProps) {
       'git-history',
       'backup',
       'model',
-      'codex-host',
       'prompt-enhancement',
       'sites',
     ].includes(props.page)

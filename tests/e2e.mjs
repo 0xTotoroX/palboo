@@ -349,12 +349,8 @@ async function checkSettingsNavigation(page, context, base, runtime) {
           featurePages.sort(),
           'every feature in the settings directory has a switch and a detail page',
         );
-        // These run in the composer, the archive settings page, or the connector, respectively.
-        const toolPages = new Set([
-          '#settings-prompt-enhancement',
-          '#settings-chat-archive',
-          '#settings-codex-host',
-        ]);
+        // Composer and archive actions have no workbench placement.
+        const toolPages = new Set(['#settings-prompt-enhancement', '#settings-chat-archive']);
         assert.deepEqual(
           rows.map((row) => row.id).sort(),
           layoutIds,

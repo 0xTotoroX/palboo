@@ -73,9 +73,6 @@ export const pageTitles = {
   get connection() {
     return tr('Codex 连接');
   },
-  get 'codex-host'() {
-    return toolTitles.codexHost;
-  },
   get dev() {
     return tr('开发来源');
   },
@@ -105,7 +102,6 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
       'prompt-enhancement',
       'chat-archive',
       'git-history',
-      'codex-host',
     ],
   },
   {
@@ -152,7 +148,6 @@ const aliases: Record<string, SettingsPage> = {
   'settings-performance': 'connection',
   'chat-archive': 'chat-archive',
   'settings-git-history': 'git-history',
-  'settings-codex-host': 'codex-host',
   'settings-dev': 'dev',
 };
 function targetPage(field: string): SettingsPage | undefined {

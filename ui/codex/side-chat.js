@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 右侧侧聊面板、回答操作行、受限宿主适配、共用草稿操作与 CLI 接力采集器。
+ * [INPUT]: 右侧侧聊面板、回答操作行、受限宿主适配、共用草稿操作与侧聊消息。
  * [OUTPUT]: 回答行双操作与完整/历史范围命令；原聊天接力、新聊天逐条记录和草稿保护，无输入框入口。
  * [POS]: 不发送或调用模型；协调独立主聊天、保留草稿的接力及失败内存恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -76,6 +76,25 @@ export function sideChatTarget(candidates = document.querySelectorAll(PANEL)) {
     return [{ panel, composer, composerRoot, tabId: panel.getAttribute('data-tab-id') }];
   });
   return targets.length === 1 ? targets[0] : null;
+}
+
+function historyTurns(history) {
+  if (!Array.isArray(history)) throw Error(tr('无法完整读取侧边聊天，未继续带回。'));
+  const turns = [];
+  for (const message of history) {
+    if (
+      !['user', 'assistant'].includes(message?.role) ||
+      !Array.isArray(message.content) ||
+      message.content.some((part) => part?.content_type !== 'text' || typeof part.text !== 'string')
+    ) {
+      throw Error(tr('无法完整读取侧边聊天，未继续带回。'));
+    }
+    const text = message.content.map((part) => part.text).join('\n');
+    if (message.role === 'user') turns.push({ user: text, assistant: '' });
+    else if (turns.length && !turns.at(-1).assistant) turns.at(-1).assistant = text;
+    else turns.push({ user: '', assistant: text });
+  }
+  return turns;
 }
 
 export function sideChatTitle(tabTitle, firstQuestion, storedTitle = '') {
@@ -382,19 +401,12 @@ export function installSideChatSwitcher({
         native.history(() => checkSource(operation), cutoff),
       );
       checkSource(operation);
-      const snapshot = window.__palbooHostCompatibility?.collectHandoffContext(
-        target.composer,
-        null,
-        { id: native.id, title: native.title },
-        history,
-      );
-      if (!snapshot) throw Error(tr('无法完整读取侧边聊天，未继续带回。'));
-      snapshot.draft = operation.draft;
-      snapshot.title = sideChatTitle(
-        native.title,
-        snapshot.turns.find((turn) => turn.user)?.user,
-        state?.title,
-      );
+      const turns = historyTurns(history);
+      const snapshot = {
+        turns,
+        draft: operation.draft,
+        title: sideChatTitle(native.title, turns.find((turn) => turn.user)?.user, state?.title),
+      };
       if (!snapshot.turns.length && !snapshot.draft.trim())
         throw Error(tr('侧边聊天还没有可带回的文字。'));
       const text = handoffText(snapshot, !!cutoff);

@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n.js';
-/* [INPUT]: 宿主模型能力（含 CodexHost 外部 CLI 模型与可选 Agent 列表）与独立模型偏好；不读取接入凭据或聊天。
- * [OUTPUT]: 共用模型、可选 CLI Agent、可选额度及测速投影类型、保守厂家识别、稳定分组及顺序，以及不合并预设身份的名称消歧。
+/* [INPUT]: 原生模型目录和偏好。
+ * [OUTPUT]: 模型能力、预设、顺序与厂家分组。
  * [POS]: 快切与设置共用的纯分类逻辑，不执行切换或保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 export type Selection = { model: string; reasoning: string; speed: string };
@@ -24,13 +24,6 @@ export function supportsModelSpeed(model: Model | undefined, speed: string) {
       (speed === 'ultrafast' && model.ultrafast === true))
   );
 }
-export type AgentOption = { id: string; label: string; available: boolean };
-export type AgentInfo = {
-  current: string;
-  label: string;
-  locked: boolean;
-  options: AgentOption[];
-};
 export type ModelOverride = { manufacturer?: string; groupId?: string };
 export type AgentOrganization = {
   modelColumnWidth?: number;
@@ -53,38 +46,6 @@ export type ModelPreferences = AgentOrganization & {
     catalogPin?: boolean;
   }[];
 };
-const emptyOrganization = (): AgentOrganization => ({
-  modelColumnWidth: 140,
-  pinned: [],
-  modelOrder: null,
-  groups: [],
-  modelOverrides: {},
-  groupOrder: [],
-  expandedGroups: null,
-});
-export function scopedModelPreferences(prefs: ModelPreferences, agent: string): ModelPreferences {
-  return agent === 'codex'
-    ? prefs
-    : { ...prefs, ...emptyOrganization(), ...prefs.agentOrganizations?.[agent] };
-}
-export function organizationPatch(
-  prefs: ModelPreferences,
-  agent: string,
-  patch: Partial<AgentOrganization>,
-): Partial<ModelPreferences> {
-  return agent === 'codex'
-    ? patch
-    : {
-        agentOrganizations: {
-          ...prefs.agentOrganizations,
-          [agent]: {
-            ...emptyOrganization(),
-            ...prefs.agentOrganizations?.[agent],
-            ...patch,
-          },
-        },
-      };
-}
 export type ModelState = {
   revision: number;
   snapshot: {
@@ -94,7 +55,6 @@ export type ModelState = {
     message: string;
     current: Selection | null;
     models: Model[];
-    agent?: AgentInfo | null;
   };
   preferences: ModelPreferences;
 };

@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 已加载 Rspack 模块、已提交 React 树、分区或统一标签控制器和 side-chat-attachment 适配。
  * [OUTPUT]: 已加载的宿主运行时、可按谓词寻找的 nativeScope 及独立主聊天接力接口。
- * [POS]: ChatGPT 私有接口兼容边界；未知结构拒绝，不修改 App 包或 CodexHost 文件。
+ * [POS]: ChatGPT 私有接口兼容边界；未知结构拒绝，不修改 App 包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { cloudReferenceTarget, registerCloudReference } from './side-chat-cloud-reference.js';

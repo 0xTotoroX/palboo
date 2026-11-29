@@ -859,6 +859,7 @@ try {
         { ...targetBeta, model: 'missing' },
       ])
         assert.equal((await apply(page, selection)).status, 'failed');
+      assert.equal((await apply(page, targetBeta, { agent: 'retired-agent' })).status, 'failed');
       assert.equal(await page.evaluate(() => host.clicks.length), 0);
       const selection = { model: 'alpha', reasoning: 'high', speed: 'fast' };
       assert.deepEqual((await apply(page, selection)).snapshot.current, selection);
@@ -1275,17 +1276,9 @@ try {
     { noCapabilities: true, bridge: true, manualCatalog: true },
   );
   await check(
-    'directory reads wait for an eligible unique input and never start for an unsupported agent',
+    'directory reads wait for an eligible unique input',
     async (page) => {
       await page.evaluate(() => {
-        window.__palbooHostCompatibility = {
-          capability: () => ({ officialModel: false, message: 'Unsupported agent' }),
-        };
-      });
-      assert.equal((await snapshot(page)).status, 'unavailable');
-      assert.equal(await page.evaluate(() => host.catalogRequests.length), 0);
-      await page.evaluate(() => {
-        delete window.__palbooHostCompatibility;
         addChat('second');
       });
       assert.equal((await snapshot(page)).status, 'unavailable');

@@ -1,5 +1,5 @@
 /* [INPUT]: Built settings page, synthetic authenticated services and isolated Chromium.
- * [OUTPUT]: Shared drafts/DOM, compact folder navigation above save feedback, content-sized previews and compatibility overview.
+ * [OUTPUT]: Shared drafts/DOM, compact folder navigation above save feedback, content-sized previews.
  * [POS]: No real user data, model requests or host restarts.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { openSettingsPage } from './settings-navigation.mjs';
@@ -35,63 +35,6 @@ test(
     let panelTheme = null;
     let connectionStatus = 'connected';
     const streams = new Set();
-    let codexHost = { enabled: false, revision: 1, state: 'disabled', canRestore: false };
-    let agentSnapshot = {
-      status: 'ready',
-      message: '',
-      current: 'codex',
-      agents: [
-        {
-          id: 'codex',
-          label: 'Codex',
-          group: 'main',
-          availability: 'ready',
-          available: true,
-          canAdd: false,
-        },
-        {
-          id: 'antigravity',
-          label: 'Antigravity CLI',
-          group: 'main',
-          availability: 'ready',
-          available: true,
-          canAdd: false,
-        },
-        {
-          id: 'zcode',
-          label: 'ZCode',
-          group: 'more',
-          availability: 'unavailable',
-          available: false,
-          canAdd: false,
-        },
-        {
-          id: 'opencode',
-          label: 'OpenCode',
-          group: 'more',
-          availability: 'ready',
-          available: true,
-          canAdd: false,
-        },
-        {
-          id: 'pi',
-          label: 'Pi',
-          group: 'more',
-          availability: 'notInstalled',
-          available: false,
-          canAdd: true,
-        },
-        {
-          id: 'local-agent',
-          label: '本机自定义 Agent',
-          group: 'more',
-          availability: 'error',
-          available: false,
-          canAdd: false,
-        },
-      ],
-    };
-    let agentReadError = false;
     const terminology = {
       entries: [
         {
@@ -260,29 +203,6 @@ test(
         } else if (path === '/api/chat-archive') {
           archiveReads.push(body.op);
           value = { total: 1, groups: [{ cli: 'codex', count: 1 }], projects: [] };
-        } else if (path === '/api/codex-host/agents') {
-          assert.equal(req.method, 'GET');
-          if (agentReadError) {
-            res
-              .writeHead(503, { 'Content-Type': 'application/json' })
-              .end(
-                JSON.stringify({ ok: false, code: 'fixture_error', message: 'Agent 读取暂时失败' }),
-              );
-            return;
-          }
-          value = agentSnapshot;
-        } else if (path === '/api/codex-host') {
-          if (body) {
-            assert.equal(body.op, 'set-enabled');
-            assert.equal(body.expectedRevision, codexHost.revision);
-            codexHost = {
-              ...codexHost,
-              enabled: body.enabled,
-              revision: codexHost.revision + 1,
-              state: body.enabled ? 'pendingEnable' : 'disabled',
-            };
-          }
-          value = codexHost;
         } else if (path === '/api/settings') {
           if (body) {
             if (rejectNext) {
@@ -543,7 +463,6 @@ test(
         '提示词优化',
         '聊天归档',
         'Git',
-        'CodexHost',
       ]);
       assert.deepEqual(groups.find((group) => group.title === '系统').pages, [
         '通用',
@@ -845,7 +764,7 @@ test(
       await category('features');
       assert.equal(await page.locator('.settings-mode').count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
-      assert.equal(await page.getByRole('switch').count(), 12);
+      assert.equal(await page.getByRole('switch').count(), 11);
       const featureLinks = page.locator('.settings-feature-list .settings-feature-link');
       assert.deepEqual(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
@@ -861,7 +780,6 @@ test(
           '提示词优化',
           '聊天归档',
           'Git',
-          'CodexHost',
         ],
       );
       const featureMenu = page.locator('.settings-nav-group[aria-label="功能"] a');
@@ -1024,11 +942,9 @@ test(
       );
       await category('features');
       assert.equal(await page.getByRole('button', { name: /^打开/ }).count(), 0);
-      for (const [name, path] of [
-        ['术语释义', '/api/terminology'],
-        ['CodexHost', '/api/codex-host'],
-      ]) {
-        const control = page.getByRole('switch', { name: `启用${name}`, exact: true });
+      {
+        const path = '/api/terminology';
+        const control = page.getByRole('switch', { name: '启用术语释义', exact: true });
         for (let index = 0; index < 2; index++) {
           const saved = page.waitForResponse(
             (response) => response.url().endsWith(path) && response.request().method() === 'POST',
@@ -1039,10 +955,9 @@ test(
       }
       assert.deepEqual(
         writes.map((entry) => entry.path),
-        ['/api/terminology', '/api/terminology', '/api/codex-host', '/api/codex-host'],
+        ['/api/terminology', '/api/terminology'],
       );
       assert.equal(terminology.preferences.enabled, true);
-      assert.equal(codexHost.enabled, false);
       writes.length = 0;
       await category('model');
       await page.getByRole('heading', { name: '当前模型', exact: true }).waitFor();
@@ -1123,7 +1038,6 @@ test(
         'surfaces',
         'appearance',
         'connection',
-        'codex-host',
       ]) {
         await category(id);
         assert.equal(await model.isVisible(), false, `${id} does not include model configuration`);
@@ -1135,7 +1049,7 @@ test(
           assert.equal(await page.locator('.preview-scene[data-active="true"]').count(), 1);
         if (id === 'features') {
           assert.equal(await page.locator('.settings-preview').count(), 0);
-          assert.equal(await page.getByRole('switch').count(), 12);
+          assert.equal(await page.getByRole('switch').count(), 11);
           assert.equal(
             await page.getByRole('button', { name: '模型分组', exact: true }).isVisible(),
             false,
@@ -1143,144 +1057,13 @@ test(
         }
         if (id === 'surfaces')
           assert.equal(await page.getByLabel('侧栏主题', { exact: true }).isVisible(), false);
-        if (id === 'codex-host') {
-          const before = writes.length;
-          const integration = page.locator('#settings-codex-host');
-          await integration.getByRole('heading', { name: '集成状态', exact: true }).waitFor();
-          const menu = integration.getByRole('menu', { name: 'Agent 菜单预览' });
-          await menu.waitFor();
-          await page.waitForFunction(() =>
-            [...document.querySelectorAll('.compatibility-agent-choice img')].every(
-              (image) => image.complete && image.naturalWidth > 0,
-            ),
-          );
-          assert.equal(await menu.getByRole('menuitemradio').count(), 6);
-          assert.equal(
-            await menu
-              .getByRole('menuitemradio', { name: 'Codex', exact: true })
-              .getAttribute('aria-checked'),
-            'true',
-          );
-          const checkInset = await menu
-            .getByRole('menuitemradio', { name: 'Codex', exact: true })
-            .evaluate(
-              (node) =>
-                node.getBoundingClientRect().right -
-                node.querySelector('.buddy-icon').getBoundingClientRect().right,
-            );
-          assert.ok(checkInset <= 14, 'selected check stays at the trailing edge, not the middle');
-          await menu.getByRole('menuitemradio', { name: 'OpenCode', exact: true }).click();
-          assert.equal(
-            await menu
-              .getByRole('menuitemradio', { name: 'OpenCode', exact: true })
-              .getAttribute('aria-checked'),
-            'true',
-          );
-          const more = menu.getByRole('button', { name: /^更多 Agent/, exact: false });
-          await more.click();
-          assert.equal(await menu.getByRole('menuitemradio').count(), 3);
-          await more.press('ArrowDown');
-          assert.equal(
-            await page.evaluate(() => document.activeElement.textContent.trim()),
-            'Codex',
-          );
-          await more.press('Space');
-          assert.equal(await menu.getByRole('menuitemradio').count(), 6);
-          await more.press('ArrowDown');
-          assert.equal(
-            await page.evaluate(() => document.activeElement.getAttribute('aria-label')),
-            '预览添加 Pi',
-          );
-          await menu.getByRole('button', { name: '预览添加 Pi', exact: true }).click();
-          assert.equal(
-            await menu
-              .getByRole('menuitemradio', { name: 'Pi', exact: true })
-              .getAttribute('aria-checked'),
-            'true',
-          );
-          await menu.getByRole('menuitemradio', { name: 'Antigravity CLI', exact: true }).click();
-          // Identical reads retain the local trial; actual changes replace it immediately.
-          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-          assert.equal(
-            await menu
-              .getByRole('menuitemradio', { name: 'Antigravity CLI', exact: true })
-              .getAttribute('aria-checked'),
-            'true',
-          );
-          await integration.getByRole('button', { name: '恢复当前配置', exact: true }).click();
-          assert.equal(
-            await menu
-              .getByRole('menuitemradio', { name: 'Codex', exact: true })
-              .getAttribute('aria-checked'),
-            'true',
-          );
-          assert.equal(
-            await menu.getByRole('menuitemradio', { name: 'Pi', exact: true }).isEnabled(),
-            false,
-          );
-          assert.equal(
-            agentSnapshot.current,
-            'codex',
-            'preview choices do not mutate the service snapshot',
-          );
-          const originalAgents = structuredClone(agentSnapshot);
-          agentSnapshot = {
-            ...agentSnapshot,
-            current: 'local-agent',
-            agents: agentSnapshot.agents
-              .filter((agent) => agent.id !== 'zcode')
-              .map((agent) =>
-                agent.id === 'local-agent'
-                  ? { ...agent, label: '已同步 Agent', availability: 'ready', available: true }
-                  : agent,
-              ),
-          };
-          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-          await menu.getByRole('menuitemradio', { name: '已同步 Agent', exact: true }).waitFor();
-          assert.equal(await menu.getByRole('menuitemradio').count(), 5);
-          assert.equal(
-            await menu
-              .getByRole('menuitemradio', { name: '已同步 Agent', exact: true })
-              .getAttribute('aria-checked'),
-            'true',
-          );
-          agentReadError = true;
-          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-          await integration.getByRole('status').filter({ hasText: 'Agent 读取暂时失败' }).waitFor();
-          assert.equal(
-            await menu.count(),
-            0,
-            'read failure must not show an old live selection or static demo',
-          );
-          agentReadError = false;
-          agentSnapshot = originalAgents;
-          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-          await menu.waitFor();
-          assert.equal(
-            await menu
-              .getByRole('menuitemradio', { name: 'Codex', exact: true })
-              .getAttribute('aria-checked'),
-            'true',
-          );
-          assert.equal(
-            await page
-              .getByRole('link', { name: 'CodexHost 原版 GitHub 仓库', exact: true })
-              .getAttribute('href'),
-            'https://github.com/BytePioneer-AI/codex-host',
-          );
-          assert.equal(
-            writes.length,
-            before,
-            'Agent preview interactions never install, save or switch the real Agent',
-          );
-        }
         if (id === 'appearance')
           assert.equal(await page.getByLabel('主界面布局', { exact: true }).isVisible(), false);
         if (id !== 'features')
           assert.equal(
             await page
               .getByRole('switch', {
-                name: /^启用(大纲|下一步|常用语|任务看板|模型切换|Grok Bot|术语释义|提示词优化|CodexHost)$/,
+                name: /^启用(大纲|下一步|常用语|任务看板|模型切换|Grok Bot|术语释义|提示词优化)$/,
               })
               .count(),
             0,
@@ -1927,7 +1710,6 @@ test(
             'model-control',
             'bots',
             'prompts',
-            'codex-host',
             'terminology',
             'model',
             'connection',
@@ -1946,7 +1728,7 @@ test(
                 0,
                 'common switches have no preview',
               );
-              assert.equal(await page.getByRole('switch').count(), 12);
+              assert.equal(await page.getByRole('switch').count(), 11);
               const top = await page.locator('.settings-body').evaluate((node) => ({
                 body: node.getBoundingClientRect().top,
                 controls: node.querySelector('.settings-form-column').getBoundingClientRect().top,
@@ -1963,34 +1745,6 @@ test(
               if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
                 await page.screenshot({
                   path: `target/reports/settings-connection-${colorScheme}-${width}.png`,
-                });
-              continue;
-            }
-            if (id === 'codex-host') {
-              await page.locator('.compatibility-preview .compatibility-agent-menu').waitFor();
-              const bounds = await page
-                .locator('.compatibility-preview .preview-frame')
-                .evaluate((node) => ({
-                  width: node.getBoundingClientRect().width,
-                  scrollWidth: node.scrollWidth,
-                  height: node.getBoundingClientRect().height,
-                  contentHeight: node.querySelector('.compatibility-agent-menu').scrollHeight,
-                  backdrop: getComputedStyle(node).backdropFilter,
-                }));
-              assert.ok(
-                bounds.scrollWidth <= bounds.width + 1,
-                'Agent preview fits narrow screens',
-              );
-              assert.ok(
-                bounds.height <= 442 &&
-                  bounds.contentHeight > 0 &&
-                  bounds.height >= Math.min(bounds.contentHeight, 440),
-                'Agent menu scrolls within a content-sized preview',
-              );
-              assert.equal(bounds.backdrop, 'none', 'matte preview has no backdrop filter');
-              if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
-                await page.screenshot({
-                  path: `target/reports/settings-preview-codex-host-${colorScheme}-${width}.png`,
                 });
               continue;
             }
@@ -2169,7 +1923,6 @@ test(
                 'surfaces',
                 'next',
                 'board',
-                'codex-host',
                 'model-control',
                 'prompts',
                 'bots',
@@ -2509,7 +2262,7 @@ test(
               visible: !!n.getBoundingClientRect().height,
             })),
           );
-          assert.equal(links.length, 20, 'sidebar keeps all feature and System destinations');
+          assert.equal(links.length, 19, 'sidebar keeps all feature and System destinations');
           assert.ok(links.filter((n) => n.visible).every((n) => n.width >= n.content));
           assert.equal(links.filter((n) => n.visible).length, width <= 640 ? 0 : links.length);
           assert.equal(await page.locator('.settings-nav summary').count(), 0);
@@ -2754,7 +2507,6 @@ test(
           'model',
           'connection',
           'general',
-          'codex-host',
         ]) {
           await category(id);
           await page.evaluate(() => scrollTo(0, 0));

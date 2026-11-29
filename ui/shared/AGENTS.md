@@ -39,8 +39,6 @@ AppearanceSettings.startup 保存 mode（restore/closed/open）和 location（in
 
 contracts.ts声明宿主inputTarget只读目标和提示词优化verify/destroy生命周期接口；原文不进入持久化配置或窗口投影。
 
-codex-host.ts 定义独立后台管理状态、启动更新策略、重启进度及 Agent 预览快照。快照包含真实名单与分组、就绪状态、可添加状态和当前 Agent，不含聊天身份和正文。available 表示 Agent 就绪，不把已锁定会话的禁用按钮当成不可用。contracts 声明上游只读 Agent 探针。
-
 contracts 声明术语实例 startAnalysis(context)、contextKey()/contextChanged() 与 locate(id, context)/verify/refresh/destroy、受请求身份校验的 progress 与可选 typography 只读字体快照接口与无正文错误状态；正式词库不放入 shared。
 
 `features.ts` 同步功能开关、预览和工作台名称。可编排窗格从 `titles`、`featureIcons` 和 `defaultFontSizes` 读取同一标识，Git 为 `git-history`，开关为 `gitHistoryEnabled`；其他独立工具使用 `toolTitles`。

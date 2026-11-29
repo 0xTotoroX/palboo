@@ -1,4 +1,4 @@
-/* [INPUT]: Shared feature contracts, memory-only task adapter, Agent registry and website language.
+/* [INPUT]: Shared feature contracts, memory-only task adapter, and website language.
  * [OUTPUT]: Settings-ordered feature pages and bounded portfolio examples for the real preview components.
  * [POS]: Website-only examples; contains no host identity, provider promise or credential.
  * [PROTOCOL]: Keep website/AGENTS.md in sync. */
@@ -6,8 +6,6 @@ import { titles, toolTitles } from '../shared/features';
 import { tr } from '../shared/i18n.js';
 import { previewQuestion, previewSections } from '../shared/preview-conversation';
 import type { ModelState } from '../features/model/catalog';
-import type { CodexHostAgentSnapshot } from '../shared/codex-host';
-import { codexHostAgents } from '../settings/codex-host-agents';
 import { createDemoTasks, sampleProjection, sampleTerms } from '../shared/demo-state';
 import {
   emptyFields,
@@ -98,7 +96,7 @@ export const featurePages = [
       return toolTitles.chatArchive;
     },
     icon: 'folder',
-    description: '按 CLI、项目和时间筛选本地聊天，确认前查看每条会话。',
+    description: '按来源、项目和时间筛选聊天，确认前查看每条会话。',
   },
   {
     id: 'git-history',
@@ -108,25 +106,18 @@ export const featurePages = [
     icon: 'feature-git',
     description: '从工作台菜单临时查看提交历史，或固定 Git 面板，加入标签、分栏和布局预设。',
   },
-  {
-    id: 'compatibility',
-    get title() {
-      return toolTitles.codexHost;
-    },
-    icon: 'connection',
-    description: '在当前聊天里，选择你要协作的 Agent。',
-  },
 ] as const;
 
-export function archiveExample(): ArchiveSession[] {
+export function archiveExample(): (ArchiveSession & { source: string })[] {
   const rows = [
-    ['antigravity', '整理移动端交互细节', 18],
-    ['codex', '核对作品集导航', 14],
-    ['antigravity', '比较项目卡片的布局', 9],
+    ['cloud', '整理移动端交互细节', 18],
+    ['local', '核对作品集导航', 14],
+    ['cloud', '比较项目卡片的布局', 9],
   ] as const;
-  return rows.map(([cli, title, day], index) => ({
+  return rows.map(([source, title, day], index) => ({
     id: `example-session-${index + 1}`,
-    cli,
+    cli: 'codex',
+    source,
     title: tr(title),
     project: 'portfolio',
     projectLabel: tr('作品集'),
@@ -193,24 +184,6 @@ export function modelExample(): ModelState {
     },
   };
 }
-
-export const agentExample: CodexHostAgentSnapshot = {
-  status: 'ready',
-  message: '',
-  current: 'codex',
-  // 身份沿用已收录的菜单；安装与可用状态只是本页样本，不代表访客环境。
-  agents: codexHostAgents.map(({ id, label }) => {
-    const ready = ['codex', 'claude-code', 'opencode', 'cursor-cli'].includes(id);
-    return {
-      id,
-      label,
-      group: ready ? 'main' : 'more',
-      availability: ready ? 'ready' : 'notInstalled',
-      available: ready,
-      canAdd: !ready,
-    };
-  }),
-};
 
 export const portfolioQuestion = previewQuestion;
 export const portfolioAnswer = () =>

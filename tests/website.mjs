@@ -161,7 +161,6 @@ const ids = [
   'prompt',
   'chat-archive',
   'git-history',
-  'compatibility',
 ];
 const lastFeatureIndex = ids.length - 1;
 
@@ -362,7 +361,7 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
     for (const mode of ['footer', 'reverse']) {
       await scrollScene(page, '#features', mode === 'footer' ? 0 : 1);
       await page.clock.runFor(500);
-      const origin = mode === 'footer' ? 'feature-tab-outline' : 'feature-tab-compatibility';
+      const origin = mode === 'footer' ? 'feature-tab-outline' : 'feature-tab-git-history';
       await mascot.and(page.locator(`[data-target="${origin}"]`)).waitFor();
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5000);
       await page.evaluate((mode) => {
@@ -374,7 +373,7 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
           let firstFrame;
           let before;
           let crossedAt;
-          const target = mode === 'footer' ? 'feature-tab-compatibility' : 'feature-tab-outline';
+          const target = mode === 'footer' ? 'feature-tab-git-history' : 'feature-tab-outline';
           document.getElementById(target).click();
           function record(now) {
             firstFrame ??= now;
@@ -435,7 +434,7 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
     );
     await scrollScene(page, '#features', 1);
     await page.clock.runFor(500);
-    await page.getByRole('tab', { name: 'CodexHost', exact: true }).press('Home');
+    await page.getByRole('tab', { name: 'Git', exact: true }).press('Home');
     await page.clock.runFor(500);
     await mascot.and(page.locator('[data-target="feature-tab-outline"]')).waitFor();
     assert.equal(await mascot.getAttribute('data-target'), 'feature-tab-outline');
@@ -674,7 +673,6 @@ const names = [
   '提示词优化',
   '聊天归档',
   'Git',
-  'CodexHost',
 ];
 test('shared menu controls preserve the tour and the tablet clips the same live workspace', async () => {
   const page = await newPage({
@@ -873,15 +871,15 @@ test('one settings-based preview and the settings-ordered tabs replace the combi
     await select(page, 'chat-archive');
     const archive = panel(page, 'chat-archive');
     const sessions = archive.getByRole('list', { name: '待归档会话' });
-    assert.equal(await sessions.getByRole('listitem').count(), 3);
-    await archive.getByRole('combobox', { name: '聊天来源' }).selectOption('antigravity');
+    assert.equal(await sessions.getByRole('listitem').count(), 1);
+    await archive.getByRole('combobox', { name: '聊天来源' }).selectOption('cloud');
     assert.equal(await sessions.getByRole('listitem').count(), 2);
     assert.match(await sessions.innerText(), /整理移动端交互细节/);
     assert.doesNotMatch(await sessions.innerText(), /example-session-1/);
     await sessions.getByRole('listitem').first().getByRole('button').click();
     assert.match(
       await sessions.getByRole('listitem').first().innerText(),
-      /整理移动端交互细节.*Antigravity CLI.*作品集.*example-session-1/s,
+      /整理移动端交互细节.*Codex.*作品集.*example-session-1/s,
     );
     assert.ok(
       await page.evaluate(() => document.documentElement.scrollHeight < 6000),
@@ -943,7 +941,7 @@ test('click and keyboard navigation share selection without exposing hidden cont
     assert.equal(await focused(page.locator('#feature-tab-prompts')), true);
     await page.keyboard.press('End');
     assert.equal(
-      await page.locator('#feature-tab-compatibility').getAttribute('aria-selected'),
+      await page.locator('#feature-tab-git-history').getAttribute('aria-selected'),
       'true',
     );
     await page.keyboard.press('Home');
@@ -1087,7 +1085,7 @@ test('the real task board can edit and create tasks without leaving the shared f
   }
 });
 
-test('shared model choices, Bot messages and the isolated Agent menu remain interactive', async () => {
+test('shared model choices and Bot messages remain interactive', async () => {
   const page = await site();
   try {
     await select(page, 'model');
@@ -1161,27 +1159,6 @@ test('shared model choices, Bot messages and the isolated Agent menu remain inte
     await bots
       .getByText('三个项目各保留两张关键截图；记账应用还缺一段个人贡献说明。', { exact: true })
       .waitFor();
-    await select(page, 'compatibility');
-    const agent = panel(page, 'compatibility').getByRole('menuitemradio', {
-      name: 'Claude Code',
-      exact: true,
-    });
-    await agent.click();
-    assert.equal(await agent.getAttribute('aria-checked'), 'true');
-    const agents = panel(page, 'compatibility');
-    assert.equal(await agents.locator('.compatibility-agent-row').count(), 18);
-    assert.equal(await agents.locator('.compatibility-agent-add').count(), 14);
-    await agents.locator('.compatibility-agent-add').first().click();
-    assert.equal(await agents.locator('.compatibility-agent-add').count(), 13);
-    const promoted = agents.getByRole('menuitemradio', { name: 'Antigravity CLI', exact: true });
-    assert.equal(await promoted.getAttribute('aria-checked'), 'true');
-    assert.equal(
-      await promoted.evaluate((n) => !!n.closest('[role=group]')),
-      false,
-      'available Agent moves above More',
-    );
-    await agents.locator('[role=menuitemradio][aria-checked=true]:focus').waitFor();
-    assert.equal(await focused(promoted), true);
     await select(page, 'model');
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
   } finally {
