@@ -186,11 +186,6 @@ export function modelExample(): ModelState {
 }
 
 export const portfolioQuestion = previewQuestion;
-export const portfolioAnswer = () =>
-  tr(
-    '先保留简介、三个项目和联系方式。每个项目讲清问题、个人贡献和结果；第一天整理内容，第二天完成布局与上线检查。',
-  );
-
 export const portfolioSections = () =>
   [
     [

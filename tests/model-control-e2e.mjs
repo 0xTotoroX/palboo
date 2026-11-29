@@ -288,6 +288,7 @@ try {
   );
   for (const [path, body] of [
     ['state', undefined],
+    ['state?scope=switch', undefined],
     ['refresh', {}],
     ['apply', command({ target: { id: 'chat-a' }, revision: 'fake' }, fast)],
   ]) {
@@ -299,6 +300,9 @@ try {
   );
 
   const missing = await api('state');
+  assert.deepEqual(await api('state?scope=switch'), {
+    preferences: { enabled: missing.preferences.enabled },
+  });
   assert.equal(missing.snapshot.status, 'waiting', JSON.stringify(missing.snapshot));
   assert.deepEqual(missing.snapshot.models, []);
   await page.evaluate(() => capability('backend-observed'));

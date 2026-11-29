@@ -15,7 +15,6 @@ import { DemoSurface } from './demo-surface';
 import { createDemoTasks, sampleProjection } from './demo-state';
 import { sampleTerms } from '../shared/demo-state';
 import { useSiteTheme } from './theme';
-import { reducedMotion } from './narrative';
 
 export function NextDemo({
   onInsert,
@@ -150,7 +149,7 @@ export function BoardDemo({
     const before = tourCard(root)?.getBoundingClientRect();
     tasks.tour(tourStatus);
     setRevision((n) => n + 1);
-    if (!root || !before || reducedMotion()) return;
+    if (!root || !before || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     // The board re-renders after its async request; glide the moved card once.
     let frame = 0;
     const flights: Animation[] = [];

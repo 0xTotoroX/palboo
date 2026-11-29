@@ -46,8 +46,10 @@ export function FeatureSettings({
     }
     if (!active) return;
     let disposed = false;
+    let reading = false;
     const read = async () => {
-      if (writing.current || document.hidden) return;
+      if (reading || writing.current || document.hidden) return;
+      reading = true;
       const version = ++generation.current;
       try {
         const next = await request<FeatureState>('features', { op: 'state' });
@@ -57,7 +59,9 @@ export function FeatureSettings({
           setReadError('');
         }
       } catch (e) {
-        if (!disposed) setReadError((e as Error).message);
+        if (!disposed && version === generation.current) setReadError((e as Error).message);
+      } finally {
+        reading = false;
       }
     };
     void read();

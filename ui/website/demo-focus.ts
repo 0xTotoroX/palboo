@@ -25,6 +25,3 @@ export function demoFocus(container?: Element | null): HTMLElement | null {
   while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
   return focused instanceof HTMLElement ? focused : null;
 }
-export function demoEventTarget(event: Event): HTMLElement | null {
-  return (event.composedPath().find((node) => node instanceof HTMLElement) as HTMLElement) || null;
-}

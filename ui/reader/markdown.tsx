@@ -18,7 +18,6 @@ import remarkMath from 'remark-math';
 import { CodeFrame } from './code-block';
 import { MarkdownTone, MathFormula, MermaidDiagram } from './rich-content';
 import { Icon } from '../shared/icons/react';
-import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
 type Node = {
   type: string;

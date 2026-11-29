@@ -3,7 +3,7 @@
  * [POS]: Reader search state; shared search.tsx remains transport-free for Markdown and site previews.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useMemo, useState } from 'react';
-import { read, type Catalog, type Search } from './api';
+import { read, type Catalog, type Search, type Summary } from './api';
 
 export function useReaderSearch(catalog: Catalog | null) {
   const [query, setQuery] = useState('');
@@ -14,27 +14,29 @@ export function useReaderSearch(catalog: Catalog | null) {
   const [error, setError] = useState('');
   const [activeId, setActiveId] = useState('');
   const search = response?.query === query && response.offset === offset ? response.value : null;
-  const results = useMemo(() => {
+  const quick = useMemo(() => {
     const trimmed = query.trim().toLocaleLowerCase();
-    if (!trimmed || !catalog) return [];
+    if (!trimmed || !catalog || offset) return [];
     const words = trimmed.split(/\s+/);
-    const quick = offset
-      ? []
-      : catalog.notes
-          .filter((note) =>
-            words.every((word) => `${note.title} ${note.id}`.toLocaleLowerCase().includes(word)),
-          )
-          .sort(
-            (a, b) =>
-              Number(b.title.toLocaleLowerCase().startsWith(trimmed)) -
-              Number(a.title.toLocaleLowerCase().startsWith(trimmed)),
-          )
-          .slice(0, 50)
-          .map((note) => ({ ...note, snippet: '' }));
+    const prefix: Summary[] = [],
+      other: Summary[] = [];
+    for (const note of catalog.notes) {
+      const text = `${note.title} ${note.id}`.toLocaleLowerCase();
+      if (!words.every((word) => text.includes(word))) continue;
+      if (note.title.toLocaleLowerCase().startsWith(trimmed)) {
+        prefix.push(note);
+        if (prefix.length === 50) break;
+      } else if (other.length < 50) other.push(note);
+    }
+    return prefix
+      .concat(other.slice(0, 50 - prefix.length))
+      .map((note) => ({ ...note, snippet: '' }));
+  }, [query, offset, catalog]);
+  const results = useMemo(() => {
     const merged = new Map(quick.map((note) => [note.id, note]));
     for (const note of search?.results || []) merged.set(note.id, note);
     return [...merged.values()];
-  }, [query, offset, catalog, search]);
+  }, [quick, search]);
   const active = Math.max(
     0,
     results.findIndex((note) => note.id === activeId),

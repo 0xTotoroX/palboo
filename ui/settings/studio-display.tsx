@@ -31,7 +31,7 @@ export function StudioDisplayFrame({ progress = 0 }: { progress?: number }) {
         if (disposed) return;
         try {
           renderer.current = mountStudioDisplay(element);
-          renderer.current.render(latestProgress.current);
+          if (latestProgress.current !== 0) renderer.current.render(latestProgress.current);
           setReady(true);
         } catch {
           // The same model remains visible as a local render when WebGL is unavailable.

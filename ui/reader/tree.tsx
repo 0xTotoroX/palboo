@@ -4,6 +4,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -39,18 +40,19 @@ export function useTreeExpansion(selected: string) {
       return next;
     });
   }, [selected]);
+  const toggle = useCallback((path: string, value: boolean) => {
+    setExpanded((current) => {
+      if (current.has(path) === value) return current;
+      const next = new Set(current);
+      if (value) next.add(path);
+      else next.delete(path);
+      return next;
+    });
+  }, []);
   return {
     expanded,
     reveal,
-    toggle(path: string, value: boolean) {
-      setExpanded((current) => {
-        if (current.has(path) === value) return current;
-        const next = new Set(current);
-        if (value) next.add(path);
-        else next.delete(path);
-        return next;
-      });
-    },
+    toggle,
     collapseAll() {
       setExpanded(new Set());
     },
@@ -149,19 +151,24 @@ function Contents({
     </ul>
   );
 }
-export function NoteTree({
-  notes,
-  selected,
-  open,
-  expansion,
-}: {
+type TreeProps = {
   notes: Summary[];
   selected: string;
   open: (id: string) => void;
-  expansion?: TreeExpansion;
-}) {
-  const internal = useTreeExpansion(selected);
-  const state = expansion || internal;
+};
+export function NoteTree({ expansion, ...props }: TreeProps & { expansion?: TreeExpansion }) {
+  return expansion ? <FileTree {...props} state={expansion} /> : <IndependentTree {...props} />;
+}
+function IndependentTree(props: TreeProps) {
+  const state = useTreeExpansion(props.selected);
+  return <FileTree {...props} state={state} />;
+}
+function FileTree({ notes, selected, open, state }: TreeProps & { state: TreeExpansion }) {
+  const openRef = useRef(open);
+  useLayoutEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  const openNote = useCallback((id: string) => openRef.current(id), []);
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!state.reveal.tick || !root.current) return;
@@ -185,10 +192,18 @@ export function NoteTree({
     }
     return tree;
   }, [notes]);
+  const controls = useMemo(
+    () => ({ expanded: state.expanded, toggle: state.toggle }),
+    [state.expanded, state.toggle],
+  );
+  const rows = useMemo(
+    () => <Contents branch={tree} path="" selected={selected} open={openNote} />,
+    [tree, selected, openNote],
+  );
   return (
-    <TreeState.Provider value={{ expanded: state.expanded, toggle: state.toggle }}>
+    <TreeState.Provider value={controls}>
       <div ref={root} className="reader-tree">
-        <Contents branch={tree} path="" selected={selected} open={open} />
+        {rows}
       </div>
     </TreeState.Provider>
   );

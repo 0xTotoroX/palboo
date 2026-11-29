@@ -16,12 +16,10 @@ import { request } from './api';
 import type { AppearanceSettings, PanelPreferences } from '../shared/contracts';
 export function PanelSettings({
   value,
-  fontBase = 13,
   section = 'surfaces',
   page,
 }: {
   value?: AppearanceSettings;
-  fontBase?: number;
   section?: 'next' | 'surfaces';
   page?: 'surfaces' | 'appearance';
 }) {

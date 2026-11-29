@@ -10,16 +10,29 @@ import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
 import { ModelOrganization } from './model-organization';
 import { type ModelState, type ModelPreferences } from '../features/model/catalog';
+type SwitchState = { preferences: Pick<ModelPreferences, 'enabled'> };
+async function readModelState(
+  switchOnly: boolean,
+): Promise<{ enabled: boolean; catalog?: ModelState }> {
+  if (switchOnly) {
+    const { preferences } = await request<SwitchState>('model-control/state?scope=switch');
+    return { enabled: preferences.enabled };
+  }
+  const catalog = await request<ModelState>('model-control/state');
+  return { enabled: catalog.preferences.enabled, catalog };
+}
 export function ModelControlSettings({
   live,
   active = true,
   detailed = true,
+  switchOnly = false,
   enablementTarget,
   onSnapshot,
 }: {
   live: boolean;
   active?: boolean;
   detailed?: boolean;
+  switchOnly?: boolean;
   enablementTarget?: HTMLElement | null;
   onSnapshot?: (state: ModelState | null) => void;
 }) {
@@ -41,10 +54,10 @@ export function ModelControlSettings({
       reading = true;
       const version = ++generation.current;
       try {
-        const value = await request<ModelState>('model-control/state');
+        const value = await readModelState(switchOnly);
         if (!disposed && version === generation.current) {
-          setEnabled(value.preferences.enabled);
-          setState(value);
+          setEnabled(value.enabled);
+          if (value.catalog) setState(value.catalog);
         }
       } catch (error) {
         if (!disposed && version === generation.current) setMessage(String(error));
@@ -63,7 +76,7 @@ export function ModelControlSettings({
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [live, active]);
+  }, [live, active, switchOnly]);
   async function change(open: boolean) {
     if (writing.current) return;
     feedback.capture();
@@ -73,9 +86,9 @@ export function ModelControlSettings({
     setMessage('');
     try {
       await request(`model-control/${open ? 'open' : 'close'}`, {});
-      const value = await request<ModelState>('model-control/state');
-      setState(value);
-      setEnabled(value.preferences.enabled);
+      const value = await readModelState(switchOnly);
+      if (value.catalog) setState(value.catalog);
+      setEnabled(value.enabled);
     } catch (error) {
       setMessage(String(error));
     } finally {

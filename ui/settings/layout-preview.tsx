@@ -519,7 +519,6 @@ export function LayoutPreview({
         ) : (
           <LayoutPreviewScene
             frame={frame}
-            title={tr('布局与位置')}
             hostName={hostName}
             placement={location}
             zoom={sceneZoom}

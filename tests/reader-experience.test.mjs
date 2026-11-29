@@ -696,3 +696,46 @@ test('narrow reading information is one modal, retains tab choice and returns ke
   await page.locator('aside.reader-information').waitFor();
   await page.screenshot({ path: resolve(reports, 'round2-info-dark.png') });
 });
+
+test('a folded heading leaves the scroll tracker and returns when its callout opens', async (t) => {
+  const { page } = await setup(t, { viewport: { width: 1536, height: 920 } });
+  await page.route('**/api/note?*', (route) =>
+    route.fulfill({
+      json: {
+        ...notes[0],
+        markdown:
+          '# 阅读器示例\n\n' +
+          'Paragraph\n\n'.repeat(55) +
+          '> [!tip]- Fold\n>\n> ## Nested heading\n> Text\n',
+      },
+    }),
+  );
+  await page.reload();
+  const heading = page.getByRole('heading', { name: 'Nested heading', includeHidden: true });
+  await heading.waitFor({ state: 'attached' });
+  const scroller = page.locator('.reader-main');
+  const current = page.locator('.reader-toc [aria-current="location"]');
+  const folded = page.locator('.reader-markdown details');
+  const bottom = () =>
+    scroller.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+  await bottom();
+  await page.waitForFunction(
+    () => document.querySelector('.reader-toc [aria-current]')?.textContent === '阅读器示例',
+  );
+  await folded.evaluate((node) => {
+    node.open = true;
+  });
+  await bottom();
+  await page.waitForFunction(
+    () => document.querySelector('.reader-toc [aria-current]')?.textContent === 'Nested heading',
+  );
+  assert.equal(await current.count(), 1);
+  await folded.evaluate((node) => {
+    node.open = false;
+  });
+  await page.waitForFunction(
+    () => document.querySelector('.reader-toc [aria-current]')?.textContent === '阅读器示例',
+  );
+});

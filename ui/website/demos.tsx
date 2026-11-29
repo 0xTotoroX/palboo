@@ -52,16 +52,6 @@ export const features = [
   },
   { id: 'bots', label: 'Grok Bot', icon: 'feature-bots' },
 ] as const;
-export function Eyes() {
-  useLocale();
-  return (
-    <span className="demo-eyes" aria-hidden="true">
-      <i />
-      <i />
-    </span>
-  );
-}
-
 export function ComposerDemo({
   draft,
   onChange,

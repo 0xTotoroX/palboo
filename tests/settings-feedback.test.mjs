@@ -302,3 +302,43 @@ test('board group save failures use the central region and retain the draft for 
     await browser.close();
   }
 });
+
+test('a shared feature switch shows its failure on the page containing the visible switch', async () => {
+  const { outputFiles } = await build({
+    stdin: {
+      loader: 'jsx',
+      resolveDir: process.cwd(),
+      contents: `
+        import React, { useState } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { Feedback } from './ui/settings/settings-controls';
+        function App() {
+          const [switchRow, setSwitchRow] = useState(null);
+          return <main className="settings-app">
+            <section id="switches" ref={setSwitchRow}><button>Switch</button></section>
+            <section hidden>{switchRow && <Feedback target={switchRow} failed text="Switch failed" />}</section>
+          </main>;
+        }
+        createRoot(document.getElementById('root')).render(<App/>);
+      `,
+    },
+    bundle: true,
+    write: false,
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<div id="root"></div>');
+    await page.addScriptTag({ content: outputFiles[0].text });
+    const failure = page.locator('#settings-feedback-center').getByRole('alert');
+    await failure.waitFor();
+    await page.locator('#switches').evaluate((node) => {
+      node.hidden = true;
+    });
+    await failure.waitFor({ state: 'hidden' });
+  } finally {
+    await browser.close();
+  }
+});

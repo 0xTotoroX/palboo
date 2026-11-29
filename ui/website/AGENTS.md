@@ -38,7 +38,6 @@
 - `demo-state.ts`：重导出 shared/demo-state 的合成投影与内存任务适配器；不传本地用户快照。
 - `demo-surface.tsx`：Shadow DOM 挂载真实组件及原CSS，只适配尺寸、语义色和正文滚动；功能头部操作通过显式槽回到现有标题行。
 - `demo-focus.ts`：辨认 Shadow DOM 与术语卡片的真实焦点，保护开场编辑位置。
-- `narrative.tsx`：可取消的文字飞入输入框与短暂反馈；取消后不执行迟到写入，减少动态效果直接落定。
 - `../settings/prompt-preview.tsx`：共用真实优化／取消／还原控件和确定性回复，网站与设置页均持有各自内存输入，不调用模型。
 - `styles.css` / `demo-content.css` / `showcases.css` / `chapters.css`：语义主题、真实内容外部排版、短反馈与紧凑下载区；下载为主圆角按钮，回顶部为轻文字操作，不重画产品控件。
 - `github-link.tsx`：真实发布页链接，默认本地官方GitHub SVG加“下载”；保留开发对比预设，不预填未发布DMG地址。
