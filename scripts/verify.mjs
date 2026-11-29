@@ -192,6 +192,7 @@ async function verify() {
     run('npm', ['run', 'format:check']);
     run('cargo', ['fmt', '--check']);
     run('npm', ['run', 'audit:source']);
+    run('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_agent*.py']);
     prepareWebBuild();
     run('cargo', ['clippy', '--locked', '--', '-D', 'warnings']);
     run('cargo', ['test', '--locked']);

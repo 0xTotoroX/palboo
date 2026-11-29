@@ -1,0 +1,38 @@
+# Palboo Agents 插件架构
+
+Codex 的本地插件市场登记此目录。启用后，用户可以在原聊天里说「让 Antigravity 审一下这份改动」和「让它接着查第二点」。停用或移除插件后，原聊天和派活记录仍可保留。普通聊天使用 Codex 自己的工具。插件按需运行，空闲时没有监听端口、后台服务或定时扫描。
+
+```mermaid
+flowchart LR
+    C[原 Codex 聊天] --> S[委派技能]
+    S --> D[任务命令]
+    D --> J[(本机派活记录)]
+    D --> W[本轮工作进程]
+    W <-->|ACP 标准输入输出| A[本机 Agent CLI]
+    A --> H[(Agent 原生会话)]
+    W --> J
+    J -->|结果或授权请求| S
+    S --> C
+```
+
+| 部件 | 职责 |
+| --- | --- |
+| `skills/delegate/SKILL.md` | 点名派活、选择此前的子会话、等待、向用户展示授权请求和结果 |
+| `scripts/delegate.py` | 校验来源聊天，按请求编号去重，同一个子会话串行处理；每轮启动一个有时限的工作进程 |
+| `scripts/acp.py` | 协商 ACP v1，创建或恢复原生会话，收集本轮回答，仅转发供应商请求的一次性权限，正常退出或取消后回收本轮进程组 |
+| `scripts/jobs.py` | 原子更新私有记录、工作进程锁、适配器解析 |
+| `adapters/antigravity.json` | 启动本机已登录的 `agy acp` |
+| `scripts/history.py` | 按需读取旧会话，格式、覆盖范围见 [HISTORY.md](HISTORY.md) |
+
+**聊天和故障恢复。** Codex 保存主聊天和它已经收到的结果。插件在当前用户的 `~/Library/Application Support/palboo/agent-delegation/<Codex 聊天 UUID>/<任务 UUID>/` 保存本次请求、工作目录、供应商会话 ID、状态及原始回答文本。流式回答按片段落盘。Antigravity 的工具过程和完整上下文由它自己的会话库保存。下次追问沿用原工作目录和会话 ID。终端关闭、切换聊天后可重新查询；中途异常退出的轮次标为中断。无人收取的结果留在本地，用户回到原聊天时可取回。卸载插件后，这些文件仍按原路径保存。
+
+**生命周期。** 供应商完成本轮后工作进程收尾；取消、超时以及协议失败都进入回收路径。用户审批和执行均计入本轮时限，默认 30 分钟。外部 Agent 依照其本机权限设置执行。它通过 ACP 要求批准时，插件只接受用户针对该请求的一次性选择。宿主浏览器、Computer Use、MCP 与 Palboo 窗口均沿用自己的生命周期。
+
+**接入下一个 Agent。** 在插件的 `adapters/<名称>.json` 或用户的 `~/.config/palboo/agent-adapters/<名称>.json` 登记 `{"command":["已安装的程序","ACP子命令"]}`。命令以独立参数启动。新 Agent 需能创建 ACP v1 会话；跨进程追问需支持 resume 或 load。用该 Agent 实测创建、跨进程续问、权限、取消和退出后再声明支持。首个随包适配器为 Antigravity。
+
+**本机安装。** 在 Palboo 仓库根目录运行以下命令。需要 Python 3.9+、带插件命令的 Codex，以及已安装并登录的 Agent CLI。移除入口用 `codex plugin remove agent-delegation@palboo-local`。
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add agent-delegation@palboo-local
+```
