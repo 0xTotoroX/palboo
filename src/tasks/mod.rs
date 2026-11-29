@@ -71,6 +71,13 @@ fn validate_and_sync_parent(
     fields.column = parent.fields.column.clone();
     Ok(())
 }
+impl Inner {
+    fn window_open(&mut self) -> bool {
+        self.window
+            .as_mut()
+            .is_some_and(|child| !matches!(child.try_wait(), Ok(Some(_))))
+    }
+}
 impl Service {
     pub fn load(paths: &Paths) -> Arc<Self> {
         let loaded = match std::fs::read(paths.root.join("tasks.json")) {
@@ -719,13 +726,13 @@ impl Service {
         };
         Ok(())
     }
+    pub(crate) fn board_for_restore(&self) -> Option<bool> {
+        let mut inner = self.inner.try_lock().ok()?;
+        Some(inner.store.board_enabled && !inner.window_open())
+    }
+
     pub async fn window_open(&self) -> bool {
-        self.inner
-            .lock()
-            .await
-            .window
-            .as_mut()
-            .is_some_and(|child| child.try_wait().ok().flatten().is_none())
+        self.inner.lock().await.window_open()
     }
 
     pub async fn close_window(&self) {

@@ -197,6 +197,77 @@ fn refresh_detects_changes_rename_delete_and_reads_do_not_modify_sources() {
     assert_eq!(index.search("changed", 0)["total"], 0);
 }
 #[test]
+fn atomic_replacement_with_same_timestamp_and_size_reindexes_body_and_links() {
+    let f = Fixture::new();
+    let p = f.library.preferences.lock().unwrap().clone();
+    let src = f.vault.join("replace.md");
+    let first = "ONE [[项目/文章]]";
+    let second = "TWO [[项目/同名]]";
+    assert_eq!(first.len(), second.len());
+    std::fs::write(&src, first).unwrap();
+    let mut index = f.index();
+    let stamp = src.metadata().unwrap().modified().unwrap();
+    let replacement = f.vault.join("new.tmp");
+    std::fs::write(&replacement, second).unwrap();
+    std::fs::File::open(&replacement)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+    std::fs::rename(replacement, src).unwrap();
+    index.refresh(&p).unwrap();
+    assert_eq!(index.search("one", 0)["total"], 0);
+    assert_eq!(index.search("two", 0)["total"], 1);
+    assert!(
+        index.note(&p, "项目/文章.md").unwrap()["backlinks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|n| n["id"] != "replace.md")
+    );
+    assert_eq!(
+        index.note(&p, "项目/同名.md").unwrap()["backlinks"][0]["id"],
+        "replace.md"
+    );
+    let note = index.note(&p, "replace.md").unwrap();
+    index
+        .save(
+            &p,
+            "replace.md",
+            note["version"].as_str().unwrap(),
+            "[[首页]] [[首页]]",
+        )
+        .unwrap();
+    assert_eq!(
+        index.note(&p, "项目/同名.md").unwrap()["backlinks"],
+        json!([])
+    );
+    assert_eq!(
+        index.note(&p, "首页.md").unwrap()["backlinks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["id"] == "replace.md")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn overlapping_attachment_roots_only_count_distinct_images() {
+    let f = Fixture::new();
+    let mut p = f.library.preferences.lock().unwrap().clone();
+    p.attachments.push(f.vault.join("项目/附件"));
+    let mut index = Index::default();
+    index.refresh(&p).unwrap();
+    assert_eq!(
+        index.image(&p, "首页.md", "测试.png").unwrap().0,
+        b"synthetic-image"
+    );
+    std::fs::write(f.vault.join("其他/测试.png"), b"second").unwrap();
+    index.refresh(&p).unwrap();
+    assert!(index.image(&p, "首页.md", "测试.png").is_err());
+}
+#[test]
 fn no_follow_descriptors_refuse_symlinks_traversal_hidden_and_ungranted_images() {
     let f = Fixture::new();
     let outside = f._dir.path().canonicalize().unwrap().join("outside.png");
@@ -484,6 +555,22 @@ fn markdown_save_is_versioned_atomic_and_keeps_newlines_permissions_and_indexes(
 }
 
 #[test]
+fn index_budget_counts_restored_bom_and_crlf_before_replacing_a_file() {
+    let f = Fixture::new();
+    let original = "\u{feff}a\r\n";
+    let file = f.vault.join("首页.md");
+    std::fs::write(&file, original).unwrap();
+    let result = edit::save(
+        &f.vault,
+        "首页.md",
+        &edit::version(original.as_bytes()),
+        "a\nb\n",
+        7,
+    );
+    assert!(result.is_err());
+    assert_eq!(std::fs::read_to_string(file).unwrap(), original);
+}
+#[test]
 fn markdown_save_refuses_external_edits_links_hidden_and_ungranted_files() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let f = Fixture::new();
@@ -761,14 +848,29 @@ async fn multiple_folder_tabs_isolate_reads_writes_tokens_and_revocation() {
     .await;
     assert_eq!(status, 200);
     assert!(first["markdown"].as_str().unwrap().contains("needle"));
-    let (status, second) = request(
-        &router,
-        "/api/note?id=%E9%A6%96%E9%A1%B5.md",
-        "second",
-        &second_token,
-        None,
+    let first_index = f.library.indexes.lock().unwrap()["obsidian"].clone();
+    let (release, held) = std::sync::mpsc::channel();
+    let (ready, acquired) = tokio::sync::oneshot::channel();
+    let busy = tokio::task::spawn_blocking(move || {
+        let _guard = first_index.lock().unwrap();
+        ready.send(()).unwrap();
+        let _ = held.recv_timeout(std::time::Duration::from_secs(5));
+    });
+    acquired.await.unwrap();
+    let (status, second) = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        request(
+            &router,
+            "/api/note?id=%E9%A6%96%E9%A1%B5.md",
+            "second",
+            &second_token,
+            None,
+        ),
     )
-    .await;
+    .await
+    .expect("a busy first vault must not block the second");
+    release.send(()).unwrap();
+    busy.await.unwrap();
     assert_eq!(status, 200);
     assert!(second["markdown"].as_str().unwrap().contains("second-only"));
     assert_eq!(request(&router,"/api/save","second",&second_token,Some(json!({"id":"首页.md","expectedVersion":second["version"],"markdown":"saved in second"}))).await.0,200);

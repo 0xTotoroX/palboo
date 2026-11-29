@@ -61,7 +61,7 @@ pub(crate) fn validate_backup(value: &Value) -> Result<()> {
     );
     for (id, pref) in prefs {
         ensure!(
-            IDS.contains(&id.as_str()) && valid_placement(&id, &pref.placement),
+            IDS.contains(&id.as_str()) && valid_placement(&pref.placement),
             "功能位置无效"
         );
     }
@@ -169,7 +169,7 @@ impl Features {
                     prefs
                         .get(id)
                         .filter(|p| {
-                            valid_placement(id, &p.placement)
+                            valid_placement(&p.placement)
                                 && p.size[0] >= 320
                                 && p.size[1] >= 280
                                 && p.size[0] <= 20000
@@ -286,7 +286,7 @@ impl Features {
         Ok(())
     }
 }
-fn valid_placement(_id: &str, p: &str) -> bool {
+fn valid_placement(p: &str) -> bool {
     crate::surfaces::PLACEMENTS.contains(&p)
 }
 fn spawn(paths: &Paths, id: &str, owner: &str) -> Result<WindowProcess> {
@@ -694,7 +694,7 @@ impl App {
                     .as_deref()
                     .unwrap_or(if id == "model" { "edge" } else { &primary }),
             );
-            ensure!(valid_placement(id, placement), "该功能不支持此位置");
+            ensure!(valid_placement(placement), "该功能不支持此位置");
             if placement == "desktop" {
                 ensure!(crate::panel::popout_supported(), "当前系统不支持桌面窗口");
             }
@@ -1107,12 +1107,18 @@ impl App {
     // Called under feature_operation. Adopt an embedded legacy workbench once; thereafter
     // only fill missing registrations. Closed views and existing owners keep their state.
     async fn restore_unregistered_main_features(&self) -> Result<()> {
-        let (appearance, legacy_fixture) = {
+        let (sidebar, legacy_open, legacy_fixture) = {
             let panel = self.panel.lock().await;
             if panel.owns_legacy_window() {
                 return Ok(());
             }
-            (panel.prefs.clone(), panel.legacy_workbench_fixture())
+            let ui = &panel.prefs.ui;
+            let sidebar = ui.layout_mode == "workbench";
+            (
+                sidebar,
+                if sidebar { ui.dock_open } else { ui.open },
+                panel.legacy_workbench_fixture(),
+            )
         };
         let (outline, next, prompts, bots) = {
             let model = self.model.read().await;
@@ -1123,7 +1129,6 @@ impl App {
                 model.options.grokbot_enabled,
             )
         };
-        let board = self.tasks.board_enabled().await && !self.tasks.window_open().await;
         let mut f = self.features.lock().await;
         let legacy = !f.main_managed();
         if (legacy && (!f.can_restore_missing || legacy_fixture))
@@ -1132,8 +1137,16 @@ impl App {
         {
             return Ok(());
         }
-        let terminology =
-            crate::terminology::library(&self.paths.root).is_ok_and(|v| !v.is_empty());
+        let board = if f.entries.contains_key("board") {
+            false
+        } else if let Some(enabled) = self.tasks.board_for_restore() {
+            enabled
+        } else {
+            // Reminder sync owns the board. Retry adoption on the next heartbeat.
+            return Ok(());
+        };
+        let terminology = !f.entries.contains_key("terms")
+            && crate::terminology::library(&self.paths.root).is_ok_and(|v| !v.is_empty());
         let missing: Vec<_> = [
             ("outline", outline),
             ("next", next),
@@ -1152,14 +1165,9 @@ impl App {
         }
         let previous_main = f.main.pref.clone();
         let open = if legacy {
-            let sidebar = appearance.ui.layout_mode == "workbench";
             f.main.pref.placement = if sidebar { "sidebar" } else { "overlay" }.into();
             f.main.pref.return_placement = f.main.pref.placement.clone();
-            if sidebar {
-                appearance.ui.dock_open
-            } else {
-                appearance.ui.open
-            }
+            legacy_open
         } else {
             true
         };
@@ -1614,6 +1622,19 @@ mod tests {
                 .is_err(),
             "joining a handoff does not weaken stale owner protection"
         );
+    }
+    #[tokio::test]
+    async fn reminder_sync_does_not_hold_the_workspace_heartbeat() {
+        let (_dir, app) = app().await;
+        let mut tasks = app.tasks.inner.lock().await;
+        tasks.store.board_enabled = true;
+        tokio::time::timeout(Duration::from_secs(1), app.supervise_features())
+            .await
+            .expect("the board is busy; other supervision must continue");
+        assert!(!app.feature_managed("board").await);
+        drop(tasks);
+        app.supervise_features().await;
+        assert!(app.feature_managed("board").await);
     }
     #[tokio::test]
     async fn external_move_waits_for_source_and_timeout_retains_original_owner() {

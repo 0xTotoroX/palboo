@@ -39,7 +39,13 @@ impl Drop for Pending<'_> {
         }
     }
 }
-pub fn save(vault: &Path, id: &str, expected: &str, text: &str) -> Result<String> {
+pub fn save(
+    vault: &Path,
+    id: &str,
+    expected: &str,
+    text: &str,
+    index_budget: usize,
+) -> Result<String> {
     ensure!(
         Path::new(id)
             .extension()
@@ -68,6 +74,10 @@ pub fn save(vault: &Path, id: &str, expected: &str, text: &str) -> Result<String
         text.insert(0, '\u{feff}');
     }
     ensure!(text.len() as u64 <= files::MAX_NOTE, "文件过大");
+    ensure!(
+        text.len() <= index_budget,
+        "笔记正文超过 128 MB 索引上限，请选择较小的目录"
+    );
     if original == text.as_bytes() {
         return Ok(text);
     }
