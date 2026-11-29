@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-delegation",
+  "version": "0.1.0",
+  "description": "Delegate from a Codex chat to local ACP agents, follow up and read results.",
+  "author": {
+    "name": "Palboo"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Palboo Agents",
+        "shortDescription": "Delegate to local agents",
+        "developerName": "Palboo",
+        "category": "Productivity",
+        "defaultPrompt": "请把这项任务交给 Antigravity。"
+      }
+    }
+  },
+  "license": "GPL-3.0-only"
+}

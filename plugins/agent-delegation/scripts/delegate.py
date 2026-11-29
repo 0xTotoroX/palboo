@@ -1,0 +1,166 @@
+"""Dispatch, resume and inspect external agent turns from their originating Codex chat."""
+
+import argparse
+import asyncio
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from acp import Cancelled, Turn
+from jobs import ACTIVE, TERMINAL, adapter, identifier, lease, load, save, state, thread_root
+
+
+def submit(root, args):
+    prompt = sys.stdin.read()
+    if not prompt.strip():
+        raise ValueError("Supply the task on stdin.")
+    job_id = identifier(args.request_id)
+    job = root / job_id
+    parent = state(root / identifier(args.follow)) if args.follow else None
+    if parent and not parent.get("session"):
+        raise ValueError("The previous turn has no resumable session.")
+    agent = parent["agent"] if parent else args.agent
+    cwd = parent["cwd"] if parent else str(Path.cwd().resolve())
+    conversation = parent["conversation"] if parent else job_id
+    locks = root / "locks"
+    locks.mkdir(exist_ok=True)
+
+    def existing():
+        req = load(job / "request.json")
+        record = state(job)
+        if (req["prompt"], req["follow"], record["agent"], record["cwd"]) != (prompt, args.follow, agent, cwd):
+            raise ValueError("Request ID already belongs to a different task.")
+        return record
+
+    if job.exists():
+        return existing()
+    guard = lease(locks / conversation)
+    if not guard:
+        if job.exists():
+            return existing()
+        raise ValueError("This agent conversation already has a turn in progress.")
+    with guard:
+        if job.exists():
+            return existing()
+        command = adapter(agent)
+        stage = Path(tempfile.mkdtemp(dir=root, prefix=".staging-"))
+        try:
+            record = dict(job=job_id, agent=agent, cwd=cwd, conversation=conversation,
+                          session=parent["session"] if parent else None, status="starting", created=time.time())
+            save(stage / "request.json", dict(prompt=prompt, command=command, follow=args.follow, timeout=args.timeout))
+            save(stage / "state.json", record)
+            with lease(stage / "worker.lock") as worker:
+                stage.rename(job)
+                try:
+                    subprocess.Popen(
+                        [sys.executable, "-B", __file__, "_worker", job_id],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        start_new_session=True, pass_fds=(guard.fileno(), worker.fileno()),
+                    )
+                except OSError as exc:
+                    record.update(status="failed", error=str(exc))
+                    save(job / "state.json", record)
+        finally:
+            if stage.exists():
+                shutil.rmtree(stage)
+    return record
+
+
+def worker_main(job):
+    turn = Turn(job, load(job / "request.json"), load(job / "state.json"))
+    def cancel(_sig, _frame):
+        (job / "cancel").touch()
+    signal.signal(signal.SIGTERM, cancel)
+    signal.signal(signal.SIGINT, cancel)
+    try:
+        asyncio.run(turn.run())
+    except Cancelled:
+        turn.update("cancelled")
+    except Exception as exc:
+        turn.update("failed", error=f"{type(exc).__name__}: {exc}")
+    else:
+        turn.update("completed")
+
+
+def inspect(job, seconds):
+    end = time.monotonic() + seconds
+    while True:
+        record = state(job)
+        if record["status"] == "permission":
+            decision = job / ("decision-" + record["permission"]["token"])
+            if decision.exists() or (job / "cancel").exists():
+                record.pop("permission")
+                record["status"] = "running"
+        pending_choice = record["status"] == "permission"
+        if record["status"] in TERMINAL or pending_choice or time.monotonic() >= end:
+            if record["status"] in TERMINAL and (job / "answer.txt").exists():
+                record["answer"] = (job / "answer.txt").read_text(encoding="utf-8")
+            return record
+        time.sleep(min(0.35, max(0, end - time.monotonic())))
+
+
+def cli():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    cmds = parser.add_subparsers(dest="action", required=True)
+    for name in ("start", "follow"):
+        p = cmds.add_parser(name)
+        p.add_argument("follow" if name == "follow" else "agent")
+        p.add_argument("--request-id", required=True, help="fresh UUID; reuse for retries of this turn")
+        p.add_argument("--timeout", default=1800, type=int)
+        p.set_defaults(**({"agent": None} if name == "follow" else {"follow": None}))
+    for name in ("status", "wait", "cancel", "decide", "_worker"):
+        p = cmds.add_parser(name)
+        p.add_argument("job")
+        if name == "wait":
+            p.add_argument("--seconds", type=int, default=30)
+        if name == "decide":
+            p.add_argument("token")
+            p.add_argument("option")
+    cmds.add_parser("list")
+    args = parser.parse_args()
+    root = thread_root()
+    if args.action in ("start", "follow"):
+        if not 1 <= args.timeout <= 86400:
+            raise ValueError("Timeout must be between 1 and 86400 seconds.")
+        return submit(root, args)
+    if args.action == "list":
+        rows = (state(p.parent) for p in root.glob("*/state.json") if not p.parent.name.startswith("."))
+        return sorted(({k: v for k, v in row.items() if k != "permission"} for row in rows),
+                      key=lambda row: row["created"], reverse=True)
+    job = root / identifier(args.job)
+    if args.action == "_worker":
+        worker_main(job)
+        return
+    if args.action in ("status", "wait"):
+        return inspect(job, min(60, max(0, getattr(args, "seconds", 0))))
+    record = state(job)
+    if args.action == "cancel":
+        if record["status"] in ACTIVE:
+            (job / "cancel").touch()
+        return inspect(job, 0)
+    permission = record.get("permission", {})
+    if permission.get("token") != args.token or args.option not in [o["optionId"] for o in permission["options"]]:
+        raise ValueError("Permission expired or option is unavailable.")
+    # Publish the entire decision atomically. A second decision cannot replace it.
+    with tempfile.NamedTemporaryFile(dir=job, mode="w") as tmp:
+        json.dump(args.option, tmp)
+        tmp.flush()
+        os.link(tmp.name, job / ("decision-" + args.token))
+    return {"job": record["job"], "decisionRecorded": True}
+
+
+if __name__ == "__main__":
+    try:
+        result = cli()
+        if result is not None:
+            print(json.dumps(result, ensure_ascii=False))
+    except (ValueError, OSError, KeyError) as error:
+        print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
+        sys.exit(1)

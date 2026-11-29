@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 当前 release CLI、Swift 启动器、版本、许可资源与系统打包工具。
+ * [INPUT]: 当前 release CLI、Swift 启动器、版本、许可资源、本地委派插件与系统打包工具。
  * [OUTPUT]: buildApplication、packageDmg；按调用方显式身份签名完整 App（默认临时签名）与验证后的 DMG。
  * [POS]: 纯本地分发构建，不安装、不启动宿主、不读用户配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -56,6 +56,30 @@ export function buildApplication({
   mkdirSync(join(contents, 'MacOS'), { recursive: true });
   mkdirSync(join(contents, 'Resources'), { recursive: true });
   cpSync(resources, join(contents, 'Resources'), { recursive: true });
+  // Source and installed Apps expose the same optional local marketplace.
+  const market = join(contents, 'Resources/agent-marketplace');
+  const plugin = 'plugins/agent-delegation';
+  const pluginFiles = [
+    'plugin.json',
+    '.codex-plugin/plugin.json',
+    'skills/delegate/SKILL.md',
+    'adapters/antigravity.json',
+    'scripts/delegate.py',
+    'scripts/jobs.py',
+    'scripts/acp.py',
+    'scripts/history.py',
+    'HISTORY.md',
+    'LICENSE',
+    'AGENTS.md',
+  ];
+  for (const path of [
+    '.agents/plugins/marketplace.json',
+    ...pluginFiles.map((p) => join(plugin, p)),
+  ]) {
+    const dest = join(market, path);
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(join(root, path), dest);
+  }
   const cli = join(contents, 'MacOS/palboo');
   copyFileSync(binary, cli);
   const launcher = join(contents, 'MacOS/PalbooLauncher');

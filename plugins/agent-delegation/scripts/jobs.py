@@ -1,0 +1,85 @@
+"""Private turn records and single-writer leases for the Palboo delegation CLI."""
+
+import fcntl
+import json
+import os
+import re
+import shutil
+import tempfile
+import uuid
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parent.parent
+ACTIVE = {"starting", "running", "permission"}
+TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
+
+
+def identifier(value):
+    return str(uuid.UUID(value))
+
+
+def thread_root():
+    parent = os.environ.get("CODEX_THREAD_ID")
+    if not parent:
+        raise ValueError("Run inside the originating Codex chat (CODEX_THREAD_ID is required).")
+    data = Path(os.environ.get("PALBOO_AGENT_DATA", "~/Library/Application Support/palboo/agent-delegation")).expanduser()
+    root = data.resolve() / identifier(parent)
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return root
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save(path, value):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False, encoding="utf-8") as tmp:
+        try:
+            json.dump(value, tmp, ensure_ascii=False)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def lease(path):
+    handle = path.open("a")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
+
+
+def state(job):
+    record = load(job / "state.json")
+    if record["status"] in ACTIVE:
+        handle = lease(job / "worker.lock")
+        if handle:
+            with handle:
+                record = load(job / "state.json")
+                if record["status"] in ACTIVE:
+                    record.update(status="interrupted", error="Worker exited before recording completion.")
+                    record.pop("permission", None)
+                    save(job / "state.json", record)
+    return record
+
+
+def adapter(agent):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", agent):
+        raise ValueError("Invalid adapter name.")
+    path = PLUGIN / "adapters" / (agent + ".json")
+    if not path.exists():
+        path = Path.home() / ".config/palboo/agent-adapters" / (agent + ".json")
+    argv = load(path)["command"]
+    if not isinstance(argv, list) or not argv or not all(isinstance(v, str) and v for v in argv):
+        raise ValueError("Adapter command must be a nonempty argument list.")
+    search = os.pathsep.join(p for p in os.get_exec_path() if os.path.isabs(p))
+    if "/" in argv[0] and not os.path.isabs(argv[0]):
+        raise ValueError("Adapter executable must be an installed command or absolute path.")
+    program = shutil.which(argv[0], path=search)
+    if not program:
+        raise ValueError(f"{agent}: executable not found ({argv[0]}).")
+    return [program, *argv[1:]]
