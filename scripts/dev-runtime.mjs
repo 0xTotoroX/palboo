@@ -99,8 +99,9 @@ export async function startGateway(token, getRuntime, development) {
           }
           try {
             if (req.method === 'POST') await development.switch(JSON.parse(body).path);
+            const status = await development.status();
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify(await development.status()));
+            res.end(JSON.stringify(status));
           } catch (error) {
             res.writeHead(409, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ ok: false, message: error.message }));
@@ -131,9 +132,11 @@ export async function startGateway(token, getRuntime, development) {
           return;
         }
         const chunks = [];
+        let size = 0;
         for await (const chunk of req) {
           chunks.push(chunk);
-          if (chunks.reduce((n, c) => n + c.length, 0) > 65536) {
+          size += chunk.length;
+          if (size > 65536) {
             res.writeHead(413).end();
             return;
           }

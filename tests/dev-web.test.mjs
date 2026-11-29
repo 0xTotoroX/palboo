@@ -64,3 +64,22 @@ test('Dev rebuilds reader and shared changes, reuses unchanged assets and recove
   assert.equal(isWebInput('ui/website/main.tsx'), false);
   assert.equal(isWebInput('ui/reader/AGENTS.md'), false);
 });
+
+test('web cache compares binary output as bytes even when both decode to the same text', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'buddy-web-bytes-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['ui', 'target/web']) mkdirSync(join(root, dir), { recursive: true });
+  const font = join(root, 'target/web/math.woff2');
+  let builds = 0;
+  const build = async () => {
+    builds++;
+    writeFileSync(join(root, 'target/web/index.html'), 'settings');
+    writeFileSync(join(root, 'target/web/reader.html'), 'reader');
+    writeFileSync(font, Buffer.from([0xff]));
+  };
+  await prepareWebAssets(root, build);
+  writeFileSync(font, Buffer.from([0xfe]));
+  await prepareWebAssets(root, build);
+  assert.equal(builds, 2);
+  assert.deepEqual(readFileSync(font), Buffer.from([0xff]));
+});

@@ -8,6 +8,7 @@ import { compatibleEnvironment, sourceBinaryName } from './brand.mjs';
 import { startupPhase } from './startup-progress.mjs';
 import {
   readFileSync,
+  statSync,
   writeFileSync,
   existsSync,
   mkdirSync,
@@ -29,7 +30,7 @@ import { isWebInput, prepareWebAssets } from './dev-web.mjs';
 import { startGateway, command, stopChild, until } from './dev-runtime.mjs';
 import {
   sourcePreference,
-  worktrees,
+  inspectWorktrees,
   selectSource,
   readRecord,
   claimLease,
@@ -165,6 +166,30 @@ function assertBackendStopped() {
     }
   }
 }
+// The supervisor publishes snapshots by rename. Only keep the revision, never the bundle.
+let lastSnapshot;
+function snapshotRevision() {
+  const file = statSync(snapshot, { bigint: true, throwIfNoEntry: false });
+  if (!file) {
+    lastSnapshot = undefined;
+    return;
+  }
+  if (
+    lastSnapshot?.path !== snapshot ||
+    lastSnapshot.ino !== file.ino ||
+    lastSnapshot.changed !== file.ctimeNs ||
+    lastSnapshot.size !== file.size
+  ) {
+    lastSnapshot = {
+      path: snapshot,
+      ino: file.ino,
+      changed: file.ctimeNs,
+      size: file.size,
+      revision: readRecord(snapshot)?.revision,
+    };
+  }
+  return lastSnapshot.revision;
+}
 async function startService() {
   if (closing) return;
   startupPhase('connecting');
@@ -241,7 +266,8 @@ async function startService() {
     return (
       (report?.development === true || report?.native === true) &&
       report?.roots === 1 &&
-      report?.revision === readRecord(snapshot)?.revision
+      !!report.revision &&
+      report.revision === snapshotRevision()
     );
   }, '真实 Codex 胶囊未完成安装');
 }
@@ -452,26 +478,38 @@ function saveSession() {
   for (const destination of new Set([directory, controllerDirectory]))
     writeFileSync(join(destination, 'session.json'), record, { mode: 0o600 });
 }
-async function sourceStatus() {
-  const choices = worktrees(controllerRoot);
-  let loaded = false,
-    connected = false;
+async function connectionReport() {
+  let connected = false,
+    report;
   if (runtime && !switcher.state().busy) {
     try {
       connected = (await api('state')).connection.status === 'connected';
-      const report = connected && (await api('development'));
-      loaded = report?.revision === readRecord(snapshot)?.revision && report?.roots === 1;
+      if (connected) report = await api('development');
     } catch {}
   }
+  return { connected, report };
+}
+async function sourceStatus() {
+  const epoch = sourceEpoch;
+  const [choices, { connected, report }] = await Promise.all([
+    inspectWorktrees(controllerRoot),
+    connectionReport(),
+  ]);
+  const revision = snapshotRevision();
   return {
     ...switcher.state(),
     buildError,
     sources: choices,
     controller: controllerRoot,
     active: root,
-    connected,
-    loaded,
-    resource: readRecord(snapshot)?.revision?.slice(0, 12) || '',
+    connected: epoch === sourceEpoch && connected,
+    loaded:
+      epoch === sourceEpoch &&
+      !switcher.state().busy &&
+      !!revision &&
+      report?.revision === revision &&
+      report?.roots === 1,
+    resource: revision?.slice(0, 12) || '',
   };
 }
 function createSourceSwitcher() {

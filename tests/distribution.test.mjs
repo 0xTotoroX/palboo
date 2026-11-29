@@ -7,18 +7,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   mkdtempSync,
   mkdirSync,
   writeFileSync,
   readFileSync,
   rmSync,
-  copyFileSync,
   renameSync,
   existsSync,
   symlinkSync,
-  readdirSync,
 } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, resolve } from 'node:path';

@@ -402,7 +402,7 @@ test('unchanged host sync does not redraw and disabled tools release timers and 
       window.settings = { ...settings, terminologyEnabled: true };
       window.calls = [];
       window.__companionHostRequest = (raw) => {
-        const { id, path, payload } = JSON.parse(raw);
+        const { id, path } = JSON.parse(raw);
         window.calls.push(path);
         let reply =
           path === '/stepwise/settings'
