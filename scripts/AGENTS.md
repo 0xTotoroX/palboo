@@ -6,13 +6,16 @@
 
 verify 在同一构建上运行聊天 Git 历史路由的认证、换聊和分页验收。
 
-dev.mjs的原生资源指纹与文件监听同时覆盖ui/codex/{codex-host.js,codex-host-preview.js,model.js}，保证所有Rust编译期内嵌脚本修改后先编译再交接后台；不重启ChatGPT。
+dev.mjs的原生资源指纹与文件监听同时覆盖ui/codex/model.js，保证所有Rust编译期内嵌脚本修改后先编译再交接后台；不重启ChatGPT。
 
 Dev 后台启动接受 performance.integrationEnabled=false 的暂停状态，不等待宿主注入；重新唤起入口时保留暂停，不自动 connect。日常 App 检测暂停后只打开设置，不请求弹出窗口。暂停的 Dev 只复用现有可调试宿主，缺失时明确停止启动，不委托宿主重开。稳定设置服务继续提供恢复开关，`npm run dev:settings` 可打开。脚本升级后正常重开一次 Dev 会话，保持原 Codex 进程与目标。
 
 npm 命令进入开发、构建、审计、安装和验证编排工具；具体测试实现与辅助文件位于 [tests/](../tests/AGENTS.md)。源码安装和 DMG 共用完整 App 构建器、Swift 入口与包内 CLI；正式模式不依赖 Node，开发模式使用已登记的本地源码和工具。旧 applet 仅保留历史兼容。默认检查与打包只读取仓库及已安装依赖，不安装或启动用户宿主。
 
 成员清单：
+
+- `dev-native-mode.mjs` 接收统一 App 的开发模式交接请求，复用原生桌面连接。
+- `package-app.mjs` 将可选 Agent 插件市场随 App 签名分发。
 
 - [dev-dock.mjs](dev-dock.mjs)：可选统一目标，将已固定的旧 Dev/Palboo 图标原位指向 Palboo.app，丢弃书签并去重；未固定不新增，其余项目不变。私有备份、并发回读及刷新沿用。
 
@@ -64,13 +67,12 @@ Dev 控制器使用所选源码的 dev-panel 构建器，监听看板和通用�
 
 Dev 来源识别和原生资源输入兼容新旧源码布局；旧路径仅作为历史 worktree 回退。升级目录布局时使用新版监督脚本正常重开，分别核对嵌入与实际存在的原生窗口资源修订号；没有活动窗口的旧遥测不代表当前已加载。
 
-CodexHost接续：findDevelopmentHost仅在选择启用、显式restart-running且未指定其他连接时委托当前源码CLI。dev.mjs记录supervisorPid、监听CodexHost兼容脚本构建；重启停用兼容旧owner记录。开发编排脚本更新在下次正常打开Dev入口使用。
 
 Dev生命周期修复：App入口串行openDevelopment、校验监督进程就绪，确认旧宿主退出后才清理旧Dev并启动一个替代；日志追加保留故障。dev-host按PID/启动时间/路径观察退出，连续缺失才清理，读取异常保留；dev.mjs在exit-with-host下调用统一且幂等的cleanup，回收后台、监听器和归属，终端默认不启用。脚本升级须正常停止现有Dev后台后重新打开入口，新会话生效。
 
-宿主关联退出：Dev cleanup 入口同步冻结编译/来源交接，清理构建后等待 Rust 正常关闭其捕获的 CodexHost（后台停止预算25秒），不恢复已退出宿主的安装版连接；热更/主动交接仍沿原恢复逻辑。原启动 CodexHost 归属路径在初始化 Dev 数据前捕获，通过 PALBOO_DEV_CODEX_HOST_OWNER 注入每个来源 context，不复制运行记录。dev-runtime.stopChild 接受调用方退出预算，其他子进程默认10秒。
+宿主关联退出时 Dev 冻结编译与来源交接并等待自有后台正常退出，保留其他服务。dev-runtime.stopChild 接受调用方退出预算，其他子进程默认10秒。
 
-startBackgroundDevelopment可显式传入现有connection(endpoint/targetId)进行无宿主重启的接续；参数通过本机端点/窗口ID校验，以--cdp/--target固定目标。session.launchConnection用于stop校验完整进程参数，仍核对owner PID/nonce。CodexHost已选择但待启用时可用此路径重开Dev，不覆盖用户开关或隐式应用宿主重启。
+startBackgroundDevelopment可显式传入现有connection(endpoint/targetId)进行无宿主重启的接续；参数通过本机端点/窗口ID校验，以--cdp/--target固定目标。session.launchConnection用于stop校验完整进程参数，仍核对owner PID/nonce。
 
 npm run check 将 Node 测试并发固定为 4；verify 沿用该入口，所有用例与后续工作台、Rust、端到端和生命周期检查保持。
 

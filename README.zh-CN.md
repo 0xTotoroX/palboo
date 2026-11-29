@@ -32,7 +32,7 @@
 | **阅读与网页**    | 在 ChatGPT 内阅读／编辑本地笔记、预览表格和文本文件，支持搜索、双链与图片，一键打开自定义网站。 |
 | **聊天归档** | 按 CLI、项目和时间筛选本地聊天，确认前逐条查看会话。 |
 | **Git** | 查看当前本地聊天对应的提交历史、变更文件和工作树差异。 |
-| **CodexHost** | 管理可选的 Agent 连接，在 Codex 中使用其他编程 Agent。 |
+| **Palboo Agents** | 在原 Codex 聊天里把任务交给本机 Antigravity、追问和取回结果。 |
 
 普通 Chat 模式下，点击已完成回答下方与**复制、朗读**同排的大纲图标，查看该回答的本地目录。支持选择历史回答，滚动时保留已识别目录，不改草稿、不发送消息。
 
@@ -70,10 +70,21 @@ DMG 包含完整 App，日常使用无需终端指令、Node.js 或 Rust。可�
 
 - 桌面浮窗需要 macOS 15+；原生液态材质需要 macOS 26。不支持 Windows 和 Intel Mac。
 - 如果 macOS 阻止打开，请确认安装包来自本仓库，再到「**系统设置 → 隐私与安全性 → 仍要打开**」中允许。不要关闭整个系统的安全防护。
-- 从 Palboo 启动入口启用 CodexHost 时，Palboo 会直接重启已打开的 Codex。其他重启操作默认先询问，可以取消。macOS 尚在清理旧实例时，Palboo 会短暂等待并重试打开。可选的强制重开策略可能中断任务或丢失未保存内容。
+- 重开 Codex 默认先询问，可以取消。macOS 尚在清理旧实例时，Palboo 会短暂等待并重试打开。可选的强制重开策略可能中断任务或丢失未保存内容。
 - 所有新版本（包括补丁版本）均提供对应的完整 App DMG。
 
 </details>
+
+## Palboo Agents
+
+安装插件后，在原聊天里说「让 Antigravity 审一下这个改动」。随后说「让它继续查第二点」即可找回同一条子会话。需要本机已登录的 Antigravity CLI 和 Python 3.9+。
+
+```sh
+codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
+codex plugin add agent-delegation@palboo-local
+```
+
+源码开发可使用仓库根目录作为市场路径。插件由 Codex 按需加载。旧记录保存在原位置。[插件架构与适配器](plugins/agent-delegation/AGENTS.md) · [读取旧会话](plugins/agent-delegation/HISTORY.md)
 
 ## 开始使用
 
@@ -145,15 +156,11 @@ Palboo 跟随 Codex 的外观。设置页使用「**跟随 ChatGPT**」同步界
 
 - **模型切换**控制 Codex 当前输入目标，与 Stepwise 使用的模型独立。模型、推理和速度档位来自 Codex，只显示可用能力。
 - 单击闪电切换标准与快速。当前模型支持超快时，双击直达超快，单击回到标准。右键或按向下键可直接选档。
-- 兼容的 CodexHost 控件可用时，模型快切也支持选择外部 CLI 及其模型和思考档位。首页直接选择思考档位；四点目录用于切换 CLI 和固定矩阵中的常用模型；前台收藏按钮保存当前完整配置为预设。切换成功后回到目标 CLI 首页，矩阵、预设、固定项和厂家分组各自独立。已锁定聊天切换 CLI 时，可见对话会保存到本机私有 Markdown 文件，交接内容填入新聊天的草稿，由你检查并发送。
 - 「**系统 → 模型服务**」选择现有 Codex 登录时，模型列表与快切共用宿主提供的可选目录。读取列表不切换当前聊天模型；快切关闭后仍可读取。未连接或目录暂不可用时显示原因，可重新读取。
 - **Grok Bot** 默认关闭。在「**功能 → Grok Bot → 接入 Grok Bot**」复制接入提示词给 Agent，BDK、MCP 和 Skill 仍独立安装。面板顶部可快捷打开 Grok Bot 应用，资料过期时仍可使用。咨询追加到输入框，不自动发送；关闭面板不会停止远端 Bot 任务。
-- 「**功能 → CodexHost**」的 Agent 菜单预览跟随 CodexHost 当前真实名单、可用状态、分组和选择，并提供状态、版本、更新和恢复操作。预览交互只改临时副本，可随时恢复当前配置。已启用并安装 CodexHost 时，Palboo 默认在启动时检查一次，有新版时提醒。可关闭启动检查或选择静默更新，新版在下次启动 CodexHost 时生效。外部宿主与 Agent 保留自己的配置。 Palboo 保持官方 CodexHost 包不变，从独立控制器缓存加载已校验的内存兼容修复；更新先验证修复再选择新版本，不兼容时保留当前版本。 私有安装只保留当前选择与一个回退版本，在启动、安装及恢复后清理更早版本；活动进程仍在使用的版本暂留，之后再清理。CodexHost 0.18 及以后版本已有共享后台运行时，确认属于所选安装后，Palboo 可安全复用它。Palboo 只启动桌面，不顺带启动或替换独立的 Web 服务。
-- 通过 Palboo 安装 CodexHost 0.28.0 会修复新聊天自动命名时重复关闭桌面工具的问题。已安装该版本时，重新安装同一版本并重开 Codex 即可应用。
-- 已关联的 ChatGPT 应用真正退出后，Palboo 后台和窗口一起退出，由 Palboo 管理的 CodexHost 0.18+ 也会正常退出，其中运行的任务随之结束。仅关闭窗口、短暂断连或开发热更新不会触发这项清理；不影响无关应用及其他 CodexHost 安装。
-- 使用 CodexHost 0.18/0.19/0.20 系列时，由 Palboo 直接通过系统打开 Codex，并连接官方兼容组件。控制器重连和 Palboo 热更新会保留当前 Codex；意外中断后重新打开 Palboo 可恢复原会话。已经运行的旧启动链继续使用，新方式在下一次冷启动或明确重启时生效。其他 CodexHost 版本保留原启动方式。自动更新不会选择尚未验证原生工具兼容的新系列，会保留当前版本；仍可在设置中显式安装。
+- 已关联的 ChatGPT 退出后，Palboo 后台和窗口一起退出。
 - 「**系统 → Codex 连接**」可以持续暂停或恢复集成，保留设置、任务和草稿。性能监测仅在「连接诊断」展开且可见时采样。
-- 聊天归档默认启用，可在「**功能 → 功能开关**」关闭。重新启用后，需重新预览并确认才能归档。打开「**功能 → 聊天归档**」会自动读取当前电脑各 CLI 的未归档聊天数量并展开筛选。确认前可以查看每条命中会话的标题、聊天 ID、CLI、项目和日期，以及进行中与关联计划任务标记。在「**ChatGPT → 设置 → 已归档的聊天**」筛选「本地」可恢复聊天。命令行可用 `palboo config archive-local-chats --list` 查看 CLI 标识，用 `--cli antigravity` 预览指定 CLI，加 `--sessions` 查看明细，再用 `--confirm <预览标识>` 执行。
+- 聊天归档默认启用，可在「**功能 → 功能开关**」关闭。重新启用后，需重新预览并确认才能归档。打开「**功能 → 聊天归档**」会自动读取当前电脑的 Codex 未归档聊天数量并展开筛选。确认前可以查看每条命中会话的标题、聊天 ID、CLI、项目和日期，以及进行中与关联计划任务标记。在「**ChatGPT → 设置 → 已归档的聊天**」筛选「本地」可恢复聊天。命令行可用 `palboo config archive-local-chats --list` 查看 CLI 标识，用 `--cli codex` 预览本机 Codex 聊天，加 `--sessions` 查看明细，再用 `--confirm <预览标识>` 执行。
 - 在设置的归档范围内选择「Codex 云端聊天」，或在 CLI 查询和预览时加 `--cloud`。确认时沿用预览记录的来源。
 - 只归档项目外未置顶的聊天，用 `palboo config archive-local-chats --project projectless --keep-pinned` 预览。预览会列出确认后受影响的运行中聊天和关联计划任务数量。归属不明的聊天计入项目外。
 - 归档可组合 CLI、项目、未活动天数或日期区间，以及每项目保留最近数量。日期按连接电脑的本地日历，包含起止当天。定时清理可用 `palboo config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect` 预览，再确认该批次。保护模式保留置顶、运行中及关联计划任务的聊天。
@@ -266,7 +273,7 @@ PALBOO_BIN="/Applications/Palboo.app/Contents/MacOS/palboo"
 
 配置命令会跟随当前正式版或活动开发实例。在开发模式下，更新后的 App 命令入口会调用当前工作树正在使用的 CLI。可用 `--data-dir` 或 `PALBOO_HOME` 指定实例。CLI 通过后台私有的 Unix 套接字连接，沿用设置页鉴权。旧后台使用本机 TCP，命令环境需要允许相应的本地连接。
 
-用 `config schema <scope>` 查询嵌套字段、可选值和示例，涵盖下一步、外观、布局、模型切换、任务、术语、CodexHost 和性能。`config catalog models|displays|bots` 查询可用目录；Codex 可切换的实际模型见 `config get model-control`。
+用 `config schema <scope>` 查询嵌套字段、可选值和示例，涵盖下一步、外观、布局、模型切换、任务、术语和性能。`config catalog models|displays|bots` 查询可用目录；Codex 可切换的实际模型见 `config get model-control`。
 
 ```sh
 "$PALBOO_BIN" config set terminology --json '{"action":"add-names","names":["检索增强生成"]}'

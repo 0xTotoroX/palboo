@@ -32,7 +32,7 @@ Desktop windows use native macOS traffic-light controls and reuse the existing P
 | **Notes & Web** | Read and edit local Markdown, preview spreadsheets and plain text files, and open saved web pages inside ChatGPT. |
 | **Chat archive** | Filter local chats by CLI, project, and date, then review matching sessions before archiving. |
 | **Git** | Browse commits, inspect changed files, and compare worktrees for the current local chat. |
-| **CodexHost** | Manage the optional connection that makes other coding agents available in Codex. |
+| **Palboo Agents** | Delegate to local Antigravity sessions, follow up, and collect results in the originating Codex chat. |
 
 In ordinary Chat mode, use the outline icon beside **Copy / Read aloud** under a completed reply. It opens a local outline for that reply; older replies remain selectable and scrolling keeps the cached outline visible. It leaves the draft unchanged and never sends a message.
 
@@ -70,10 +70,21 @@ The published v1.2.0 and earlier do not contain this updater. Install the first 
 
 - Desktop windows require macOS 15+; native Liquid Glass requires macOS 26. Windows and Intel Macs are not supported.
 - If macOS blocks the App, confirm you downloaded it from this repository, then choose **System Settings → Privacy & Security → Open Anyway**. Do not disable system security globally.
-- When you open Palboo to activate CodexHost, Palboo restarts the running Codex app without asking. For other restarts, the default policy asks first and lets you cancel. If macOS is still cleaning up the previous instance, Palboo briefly retries opening the app. The optional force-restart policy can interrupt tasks or lose unsaved work.
+- The default restart policy asks first and lets you cancel. If macOS is still cleaning up the previous instance, Palboo briefly retries opening the app. The optional force-restart policy can interrupt tasks or lose unsaved work.
 - All new releases, including patches, include their own complete App DMG.
 
 </details>
+
+## Palboo Agents
+
+After installation, ask “Have Antigravity review this change” in a Codex chat. A follow-up in the same chat can resume the same agent session. Install and sign in to the Antigravity CLI and have Python 3.9+ available.
+
+```sh
+codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
+codex plugin add agent-delegation@palboo-local
+```
+
+For source builds, use the repository root as the marketplace path. Codex loads the plugin on demand. Existing histories stay in their original locations. [Plugin architecture](plugins/agent-delegation/AGENTS.md) · [Historical conversations](plugins/agent-delegation/HISTORY.md)
 
 ## Get started
 
@@ -145,15 +156,11 @@ Export includes personal additions, favorites, and mastered terms. Reset deletes
 
 - **Model switching** controls the current Codex input target, independently of Stepwise's model. Models, reasoning levels, and speed options come from Codex; only available capabilities are shown.
 - Click the lightning bolt to toggle Standard and Fast. On models that support Ultra Fast, double-click to enter it and click once to return to Standard. Right-click or press Down on the button to choose a speed.
-- With compatible CodexHost controls, Model switching can also select an external CLI and change its model and reasoning level. Choose reasoning levels on the first page. Open the four-dot catalog to switch CLIs and pin models in the matrix. Use the bookmark button to save the current configuration as a preset. After switching, the panel returns to the target CLI’s first page. Each CLI has its own matrix, presets, pins, and manufacturer groups. Switching CLIs from a locked chat saves the visible conversation to a private local Markdown file and prepares a draft in a new chat. Review and send it yourself.
 - With the existing Codex login selected, **System → Model service** uses the same available model catalog as quick switching. Reading the catalog leaves the chat’s model unchanged and works with quick switching disabled. Connection or catalog failures are shown and can be retried.
 - **Grok Bot** is optional and off by default. Copy the setup prompt from **Features → Grok Bot → Connect Grok Bot** to your Agent. BDK, MCP, and the Skill remain separately installed. The panel shortcut opens the Grok Bot app, including when profiles are stale. Consultations append to the composer without sending; closing the panel does not stop remote Bot work.
-- **Features → CodexHost** includes an Agent-menu preview following CodexHost's current list, availability, grouping and selection, plus status, versions, update and restore actions. Preview interactions change only a temporary copy; reset it to return to the current configuration. When CodexHost is enabled and installed, Palboo checks once at startup and notifies you if a newer release is available. You can turn startup checks off or install updates silently for the next CodexHost launch. External hosts and Agents keep their own configuration. Palboo keeps the official CodexHost package intact and loads its checked memory compatibility fix from a separate controller cache. Updates validate the fix before selecting a new version; incompatible updates retain the current version. Palboo retains the selected installation and one rollback version, and removes older private installations at startup and after install or restore operations. Versions still used by running processes are kept until a later cleanup. On CodexHost 0.18 or later, Palboo can safely reuse an already running shared Host from the selected installation. Palboo launches only Desktop; it does not start or replace the separate Web service.
-- Installing CodexHost 0.28.0 through Palboo fixes automatic chat titles when the desktop sends duplicate tool-disable settings. If this version is already installed, reinstall it through Palboo and reopen Codex to apply the fix.
-- When the connected ChatGPT app quits, Palboo's backend and windows close. Palboo-managed CodexHost 0.18+ also shuts down normally, ending its running tasks. Closing a window, a temporary disconnect, or a development reload does not trigger this cleanup. Unrelated apps and CodexHost installations stay running.
-- With CodexHost 0.18.x, 0.19.x or 0.20.x, Palboo opens Codex directly through macOS and connects the official compatibility components. Controller recovery and Palboo reloads preserve the current Codex process; reopen Palboo to recover an interrupted coordinator. An existing launcher session stays in use until the next cold start or an explicit restart. Other CodexHost versions retain their existing launch path. Automatic updates keep the current version when a new series has not yet passed native-tool compatibility checks; explicit installation remains available in settings.
+- When the connected ChatGPT app quits, the Palboo backend and windows close.
 - **System → Codex connection** can pause integration while retaining settings, tasks, and drafts. Optional monitoring runs only while **Connection diagnostics** is open and visible.
-- Local chat archiving is enabled by default. Turn it off in **Features → Feature switches**. After turning it back on, create and confirm a fresh preview to archive chats. Open **Features → Chat archive** to load local counts and choose a scope such as Antigravity. The preview lists every matching session with its title, chat ID, CLI, project, and date. It also identifies running sessions and linked scheduled tasks. Restore chats in **ChatGPT → Settings → Archived chats**, filtered to **Local**. Run `palboo config archive-local-chats --list` to see CLI IDs, `palboo config archive-local-chats --cli antigravity` to preview a single CLI, add `--sessions` to include the session list, and `palboo config archive-local-chats --confirm <preview-id>` to apply that preview.
+- Local chat archiving is enabled by default. Turn it off in **Features → Feature switches**. After turning it back on, create and confirm a fresh preview to archive chats. Open **Features → Chat archive** to load the local Codex chat count and select filters. The preview lists every matching session with its title, chat ID, CLI, project, and date. It also identifies running sessions and linked scheduled tasks. Restore chats in **ChatGPT → Settings → Archived chats**, filtered to **Local**. Run `palboo config archive-local-chats --list` to see CLI IDs, `palboo config archive-local-chats --cli codex` to preview local Codex chats, add `--sessions` to include the session list, and `palboo config archive-local-chats --confirm <preview-id>` to apply that preview.
 - Select **Codex cloud chats** as the archive scope in Settings, or add `--cloud` to the CLI list or preview command. Confirmation uses the source recorded in the preview.
 - To archive unpinned chats outside projects, preview with `palboo config archive-local-chats --project projectless --keep-pinned`. The preview reports running chats and linked scheduled tasks that confirmation would affect. Chats with unresolved project membership count as outside projects.
 - Combine a CLI with a project, inactive days or a date range, and the number of recent chats to keep per project. Dates use the connected Mac's calendar and include both endpoints. A scheduled cleanup can preview with `palboo config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect` and confirm that preview. Protection keeps pinned and running chats and chats with linked scheduled tasks.
@@ -266,7 +273,7 @@ For source installations, set `PALBOO_BIN="$HOME/.local/bin/palboo"`. These exam
 
 Online configuration commands follow the saved release or active development instance. In development mode the updated app CLI uses the running worktree’s CLI. An explicit `--data-dir` or `PALBOO_HOME` selects the instance directly. The CLI connects to the backend’s private Unix socket using the same authentication as Settings. Older backends use loopback TCP. The command environment must permit the selected local transport.
 
-Use `config schema <scope>` for nested fields, choices, and examples covering Stepwise, appearance, layouts, model switching, tasks, terminology, CodexHost, and performance. `config catalog models|displays|bots` reads the available catalogs; Codex's switchable models are in `config get model-control`.
+Use `config schema <scope>` for nested fields, choices, and examples covering Stepwise, appearance, layouts, model switching, tasks, terminology, and performance. `config catalog models|displays|bots` reads the available catalogs; Codex's switchable models are in `config get model-control`.
 
 ```sh
 "$PALBOO_BIN" config set terminology --json '{"action":"add-names","names":["Retrieval-augmented generation"]}'
