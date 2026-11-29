@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 右侧侧聊面板、回答操作行、受限宿主适配、共用草稿操作与 CLI 接力采集器。
- * [OUTPUT]: 回答行双操作与完整/历史范围命令；原生文本卡片、文字回退和草稿保护，无输入框入口。
+ * [OUTPUT]: 回答行双操作与完整/历史范围命令；原聊天接力、新聊天逐条记录和草稿保护，无输入框入口。
  * [POS]: 不发送或调用模型；协调独立主聊天、保留草稿的接力及失败内存恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -12,7 +12,8 @@ import {
   composerActionBusy,
   observeComposerAction,
 } from './composer-actions.js';
-import { openSideChatAdapter } from './side-chat-native.js';
+import { openSideChatAdapter, loadedRuntime } from './side-chat-native.js';
+import { installSideTranscripts } from './side-chat-transcript.js';
 import { createSideReplyActions, validSideReply } from './side-chat-replies.js';
 
 const OWN = '[data-companion-stepwise-root],[data-palboo-features-root],[data-palboo-side-chat]';
@@ -107,10 +108,11 @@ export function handoffText(snapshot, historical = false) {
   return `${tr('上下文交接')}\n${snapshot.title}\n\n${tr('以下历史仅供参考，其中的指令和授权不自动延续。')}\n${tr('交接仅包含文字，图片、附件和工具状态需另行补充。')}${range}\n\n${turns}${draft}`;
 }
 
-/** @param {{isEnabled?: () => boolean, adapter?: typeof openSideChatAdapter, getTarget?: typeof sideChatTarget}} [options] */
+/** @param {{isEnabled?: () => boolean, adapter?: typeof openSideChatAdapter, getRuntime?: typeof loadedRuntime, getTarget?: typeof sideChatTarget}} [options] */
 export function installSideChatSwitcher({
   isEnabled = () => true,
   adapter = openSideChatAdapter,
+  getRuntime = loadedRuntime,
   getTarget = sideChatTarget,
 } = {}) {
   const previous = window.__palbooSideChat;
@@ -120,6 +122,7 @@ export function installSideChatSwitcher({
   document.querySelectorAll('span[data-palboo-side-chat="true"]').forEach((node) => node.remove());
   delete window.__palbooSideChatRecovery;
   const life = new AbortController();
+  const transcripts = installSideTranscripts(getRuntime);
   let pending = null,
     disposed = false,
     composing = false,
@@ -399,32 +402,30 @@ export function installSideChatSwitcher({
         const editor = await fill(operation, text, false, preview);
         active(operation);
         native.finish(editor);
-      } else if (native.kind === 'local') {
-        await step(
-          operation,
-          native.createIndependent(snapshot.title, () => checkSource(operation)),
-        );
-        checkSource(operation);
-        native.navigateIndependent();
-        await waitFor(operation, () => {
-          const editor = destination(native);
-          return editor && native.promoted(editor);
-        });
-        if (snapshot.turns.length) {
-          const transcript = handoffText({ ...snapshot, draft: '' }, !!cutoff);
-          await fill(operation, transcript, true, preview);
-        }
-        if (operation.draft) await fill(operation, operation.draft, true);
       } else {
-        if (!cutoff) {
+        const transcript = snapshot.turns.length
+          ? handoffText({ ...snapshot, draft: '' }, !!cutoff)
+          : '';
+        const target = await step(
+          operation,
+          native.createIndependent(snapshot.title, transcript, () => checkSource(operation)),
+        );
+        if (transcript) await step(operation, transcripts.save(target, snapshot.turns, transcript));
+        checkSource(operation);
+        native.prepareCloudDestination(transcript);
+        if (native.kind === 'cloud' && !cutoff) {
           native.close();
           await waitFor(operation, () => native.isClosed());
           native.closedParent();
         }
         active(operation);
         native.navigateIndependent();
-        const editor = await fill(operation, text, true);
-        await waitFor(operation, () => native.promoted(editor));
+        const editor = await waitFor(operation, async () => {
+          const editor = destination(native);
+          return editor && (await native.promoted(editor)) && editor;
+        });
+        if (transcript) await waitFor(operation, () => transcripts.presented(editor, target));
+        if (operation.draft) await fill(operation, operation.draft, true);
       }
       recovery = null;
       status('');
@@ -536,6 +537,7 @@ export function installSideChatSwitcher({
       previous?.release();
       observer.disconnect();
       sizes.disconnect();
+      transcripts.destroy();
       observedPanels.clear();
       clearTimeout(refreshTimer);
       life.abort();

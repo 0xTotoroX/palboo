@@ -249,6 +249,7 @@ export default {
   '创建独立聊天（截至此处）': 'Create independent chat through this reply',
   '范围：从侧聊开头到所选回答，不含后续消息和当前草稿。':
     'Range: from the beginning through the selected reply, excluding later messages and the current draft.',
+  '无法保存侧聊记录。': 'The side chat history could not be saved.',
   '当前宿主不支持此侧聊操作。': 'This host does not support this side chat action.',
   '无法确认所选回答或完整聊天记录，请重新选择。':
     'The selected reply or complete history could not be verified. Please select it again.',

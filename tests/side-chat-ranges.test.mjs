@@ -27,6 +27,9 @@ const result = (page) =>
     title: window.meta.title,
     fork: window.forkSource,
     independent: window.newMeta,
+    quote: window.quotes
+      .get('new-cloud-id')
+      ?.find((q) => q.id === 'palboo-side-transcript/new-cloud-id')?.text,
     cards: window.cards.map((card) => window.cardFiles[card.file.path]),
   }));
 const noSend = (r) =>
@@ -80,7 +83,7 @@ async function replies(page, keys = ['b-selected']) {
 const clickReply = (page, mode) =>
   page.locator(`[data-palboo-side-chat=reply][data-side-action=${mode}]`).first().click();
 
-test('whole local promotion opens an ordinary chat in the same project with a transcript card and exact draft', async () => {
+test('whole local promotion opens an ordinary chat in the same project with visible turns, model context and exact draft', async () => {
   const page = await fixture({
     pastedCards: true,
     currentAttachment: true,
@@ -106,9 +109,11 @@ test('whole local promotion opens an ordinary chat in the same project with a tr
       threadSource: 'user',
     });
     assert.equal(r.log.find(([k]) => k === 'navigate')[1], '/local/independent-a');
-    assert.equal(r.cards.length, 1);
-    assert.ok(r.cards[0].includes('first local answer'));
-    assert.ok(!r.cards[0].includes('local draft'));
+    assert.equal(r.cards.length, 0);
+    const context = r.log.find(([k]) => k === 'thread/inject_items')[1].items[0].content[0].text;
+    assert.ok(context.includes('first local answer'));
+    assert.ok(!context.includes('local draft'));
+    await page.locator('main .thread-scroll-container [data-speaker=assistant]').waitFor();
     assert.equal(r.source, '  local draft\n\n');
     assert.equal(r.recovery, false);
     noSend(r);
@@ -117,14 +122,19 @@ test('whole local promotion opens an ordinary chat in the same project with a tr
   }
 });
 
-test('whole cloud side chat opens a visible-history main draft with all text and side draft', async () => {
+test('whole cloud promotion displays transcript rows and transfers only the unsent draft', async () => {
   const page = await fixture({ cloud: true, destinationDraft: 'existing new draft' });
   try {
     await page.evaluate(() => void window.__palbooSideChat.makeIndependent());
     await settle(page);
     const r = await result(page);
     assert.ok(r.text.startsWith('existing new draft\n\n'));
-    assert.ok(r.text.includes('first cloud answer'));
+    assert.ok(r.quote.includes('first cloud answer'));
+    assert.ok(!r.text.includes('first cloud answer'));
+    assert.deepEqual(await page.locator('main [data-speaker]').allTextContents(), [
+      'first cloud question',
+      'first cloud answer',
+    ]);
     assert.ok(r.text.endsWith('  unsent\n\nkeep $1 & <text>\n'));
     assert.deepEqual(r.log.find(([k]) => k === 'new-cloud').slice(1), [
       'new-cloud-id',
@@ -224,19 +234,33 @@ for (const { cloud, unifiedPanels } of [
           false,
         );
         assert.equal(r.recovery, false);
-        if (mode === 'independent' && !cloud) {
-          assert.equal(r.log.find(([k]) => k === 'navigate')[1], '/local/independent-a');
-          assert.equal(r.text, '');
+        if (mode === 'independent') {
+          assert.equal(
+            r.log.find(([k]) => k === 'navigate')[1],
+            cloud ? '/c/new-cloud-id' : '/local/independent-a',
+          );
+          assert.equal(r.text, cloud ? 'new saved draft' : '');
           assert.equal(r.side, true);
           assert.equal(r.title, null);
-          assert.equal(r.cards.length, 1);
-          assert.ok(r.cards[0].includes('opening question'));
-          assert.ok(r.cards[0].includes('selected question'));
-          assert.equal((r.cards[0].match(/Repeated answer/g) || []).length, 1);
-          assert.ok(!r.cards[0].includes('excluded question'));
-          assert.ok(!r.cards[0].includes('EXCLUDED SIDE DRAFT'));
-          assert.ok(!r.cards[0].includes('Side conversation boundary.'));
-          assert.deepEqual(r.independent.turns, []);
+          assert.equal(r.cards.length, 0);
+          const context = cloud
+            ? r.quote
+            : r.log.find(([k]) => k === 'thread/inject_items')[1].items[0].content[0].text;
+          const messages = page.locator('main .thread-scroll-container [data-speaker]');
+          await messages.first().waitFor();
+          assert.deepEqual(await messages.allTextContents(), [
+            'opening question',
+            'opening answer',
+            'selected question',
+            'Repeated answer',
+          ]);
+          assert.ok(context.includes('opening question'));
+          assert.ok(context.includes('selected question'));
+          assert.equal((context.match(/Repeated answer/g) || []).length, 1);
+          assert.ok(!context.includes('excluded question'));
+          assert.ok(!context.includes('EXCLUDED SIDE DRAFT'));
+          assert.ok(!context.includes('Side conversation boundary.'));
+          if (!cloud) assert.deepEqual(r.independent.turns, []);
         } else {
           assert.ok(
             r.text.startsWith(mode === 'parent' ? 'parent draft\n\n' : 'new saved draft\n\n'),
@@ -499,5 +523,172 @@ test('promotion stops on failed naming or source change; all side actions share 
     } finally {
       await page.close();
     }
+  }
+});
+
+test('Work attaches the bounded reference on explicit submit, preserves other quotes and restores rows under the server ID', async () => {
+  const page = await fixture({ cloud: true });
+  try {
+    await replies(page);
+    await page.evaluate(() => {
+      const form = document.querySelector('main form');
+      const tiles = document.createElement('div');
+      form.prepend(tiles);
+      for (const id of ['my-quote', 'palboo-side-transcript/new-cloud-id']) {
+        const tile = document.createElement('span');
+        tile.className = 'group/composer-attachment';
+        tile.textContent = id;
+        tile.__reactFiber$test = { return: { key: id } };
+        tiles.append(tile);
+      }
+      window.quotes.set('new-cloud-id', [{ id: 'my-quote', text: 'user-selected passage' }]);
+      window.attempts = [];
+      form.addEventListener('submit', () => {
+        const id = 'new-cloud-id';
+        const quotes = window.quotes.get(id);
+        window.attempts.push(quotes.map((q) => q.text));
+        window.quotes.set(id, []);
+        if (window.attempts.length === 1) window.quotes.set(id, quotes);
+        else {
+          window.cloudMapping[id] = { first: { message: { author: { role: 'user' } } } };
+          window.cloudAliases.set(id, 'server-assigned');
+          window.watchers.forEach((notify) => notify());
+        }
+      });
+    });
+    await clickReply(page, 'independent');
+    await settle(page);
+    assert.equal(await page.locator('[data-palboo-transcript-quote]').count(), 1);
+    assert.ok(await page.getByText('my-quote', { exact: true }).isVisible());
+    assert.ok(
+      await page.getByText('palboo-side-transcript/new-cloud-id', { exact: true }).isHidden(),
+    );
+    assert.equal(await page.evaluate(() => window.attempts.length), 0);
+    await page.evaluate(() => {
+      document.querySelector('main form').requestSubmit();
+      document.querySelector('main form').requestSubmit();
+      document.querySelector('main form').requestSubmit();
+    });
+    const attempts = await page.evaluate(() => window.attempts);
+    assert.deepEqual(attempts[0], attempts[1]);
+    assert.equal(attempts[0].length, 2);
+    assert.match(attempts[0][1], /selected question/);
+    assert.doesNotMatch(attempts[0][1], /excluded question/);
+    assert.deepEqual(attempts[2], []);
+    await page.waitForFunction(async () => {
+      const db = await new Promise((r) => {
+        const q = indexedDB.open('palboo-side-transcripts-dev');
+        q.onsuccess = () => r(q.result);
+      });
+      try {
+        return await new Promise((r) => {
+          const q = db
+            .transaction('threads')
+            .objectStore('threads')
+            .get(JSON.stringify(['cloud', 'account', 'user', 'server-assigned']));
+          q.onsuccess = () => r(!!q.result?.sourceKey);
+        });
+      } finally {
+        db.close();
+      }
+    });
+    await page.evaluate(() => {
+      window.__palbooSideChat.destroy();
+      window.cloudAliases.clear();
+      window.quotes.clear();
+      const target = { routeKind: 'chatgpt-thread', conversationId: 'server-assigned' };
+      window.attachScope(document.querySelector('main .thread-scroll-container'), target);
+      window.attachScope(document.querySelector('main .ProseMirror'), target);
+      window.setup();
+    });
+    const rows = page.locator('main [data-speaker]');
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 4);
+    assert.equal(await page.evaluate(() => window.quotes.size), 0);
+    await page.evaluate(() => {
+      window.account = 'other-account';
+      window.watchers.forEach((fn) => fn());
+    });
+    await rows.first().waitFor({ state: 'detached' });
+    await page.evaluate(() => {
+      window.account = 'account';
+      window.watchers.forEach((fn) => fn());
+    });
+    await rows.first().waitFor();
+  } finally {
+    await page.close();
+  }
+});
+
+test('Work pending reference follows its own account and resources, not another chat or a side panel', async () => {
+  const page = await fixture({ cloud: true });
+  try {
+    await replies(page);
+    await clickReply(page, 'independent');
+    await settle(page);
+    await page.evaluate(() => {
+      window.account = 'other';
+      window.watchers.forEach((fn) => fn());
+    });
+    await page.locator('main [data-speaker]').first().waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => window.quotes.get('new-cloud-id')), []);
+    await page.evaluate(() => {
+      window.account = 'account';
+      window.watchers.forEach((fn) => fn());
+    });
+    await page.locator('main [data-speaker]').first().waitFor();
+    assert.equal(await page.evaluate(() => window.quotes.get('new-cloud-id').length), 1);
+    await page.evaluate(() => {
+      const target = { routeKind: 'chatgpt-thread', conversationId: 'unrelated' };
+      const scroll = document.querySelector('main .thread-scroll-container');
+      window.attachScope(scroll, target);
+      window.attachScope(document.querySelector('main .ProseMirror'), target);
+      scroll.dataset.threadId = 'unrelated';
+    });
+    await page.locator('[data-speaker]').first().waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => window.quotes.has('unrelated')), false);
+  } finally {
+    await page.close();
+  }
+});
+
+test('empty layout uses a scrollable history above the composer and moves it ahead of native turns when the transcript arrives', async () => {
+  const page = await fixture();
+  try {
+    await replies(page);
+    await page.evaluate(() => {
+      document.querySelector('main .thread-scroll-container').remove();
+    });
+    await clickReply(page, 'independent');
+    await settle(page);
+    const section = page.locator('main [data-palboo-side-chat=transcript]');
+    assert.equal(await section.count(), 1);
+    assert.ok(
+      await section.evaluate(
+        (n) => n.nextElementSibling.matches('form') && getComputedStyle(n).overflowY === 'auto',
+      ),
+    );
+    await page.evaluate(() => {
+      const scroll = document.createElement('div');
+      scroll.className = 'thread-scroll-container';
+      scroll.innerHTML =
+        '<div data-thread-user-message-navigation-content><div data-turn-key="native">new reply</div></div>';
+      document.querySelector('main').prepend(scroll);
+      window.attachScope(scroll, {
+        routeKind: 'local-thread',
+        conversationId: 'independent-a',
+        hostId: 'local',
+      });
+    });
+    await page.locator('.thread-scroll-container [data-speaker]').first().waitFor();
+    assert.equal(await section.count(), 1);
+    assert.ok(await section.evaluate((n) => n.nextElementSibling?.dataset.turnKey === 'native'));
+    await page.evaluate(() => window.setup());
+    await page.locator('.thread-scroll-container [data-speaker]').first().waitFor();
+    assert.equal(await section.count(), 1);
+    assert.equal(await page.locator('main form [data-speaker]').count(), 0);
+    assert.equal((await result(page)).text, '');
+  } finally {
+    await page.close();
   }
 });
