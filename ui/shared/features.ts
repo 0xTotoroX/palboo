@@ -35,7 +35,6 @@ export const toolTitles = {
   get chatArchive() {
     return tr('聊天归档');
   },
-  codexHost: 'CodexHost',
 };
 export type FeatureId = keyof typeof titles;
 export const featureIcons: Record<FeatureId, string> = {

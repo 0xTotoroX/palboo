@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Existing model control envelope and serialized actions.
- * [OUTPUT]: Title-aligned reasoning headings, content-sized favorites matrix (auto-displaying active external CLI models when none are pinned), speed feedback and divider controls, CodexHost CLI switcher bar (direct switch in draft chats, new-chat context handoff in locked chats), explicitly bookmarked presets separated from catalog pins, with saved reasoning and speed, a bottom row with preset actions, in-panel catalog and wrapping presets with synchronous draft handoff, measured horizontal reading restoration and capability-driven selection.
+ * [OUTPUT]: Native model and reasoning matrix, speed controls, catalog, pinned models and editable presets.
  * [POS]: Reusable business view; surfaces own placement and theme; saved column widths override estimated defaults.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
@@ -14,8 +14,6 @@ import { iconSvg } from '../../shared/icons/index.js';
 import type { ModelPresetDraft, Reading } from '../../shared/features';
 import {
   groupedModels,
-  scopedModelPreferences,
-  organizationPatch,
   orderedModelIds,
   uniquePresetName,
   modelSpeedLabel,
@@ -102,14 +100,12 @@ export function ModelView({
   }, [others]);
   const headings = useRef<HTMLDivElement>(null);
   const s = state.snapshot;
-  const currentAgent = s.agent?.current || 'codex';
   const targetId =
     s.target && typeof s.target === 'object' && 'id' in s.target ? s.target.id : null;
   const motion = useSpeedMotion(
     JSON.stringify([
       targetId,
       !!s.target,
-      currentAgent,
       s.current?.model,
       s.current?.reasoning,
       state.preferences.enabled,
@@ -155,7 +151,7 @@ export function ModelView({
     scale: number;
   } | null>(null);
   const restoredReading = useRef(false);
-  const prefs = scopedModelPreferences(state.preferences, currentAgent);
+  const prefs = state.preferences;
   const statusMessage = hasNotice
     ? ''
     : !prefs.enabled
@@ -168,7 +164,7 @@ export function ModelView({
       ? ''
       : tr(s.status === 'waiting' ? '正在读取模型…' : '暂无可用模型');
   const scopedPresets = prefs.presets.filter(
-    (preset) => preset.agent === currentAgent && !preset.catalogPin,
+    (preset) => preset.agent === 'codex' && !preset.catalogPin,
   );
   const currentModel = s.models.find((model) => model.id === s.current?.model);
   const allowed = !!s.target && ['ready', 'waiting'].includes(s.status) && prefs.enabled;
@@ -204,41 +200,7 @@ export function ModelView({
       );
     else await request;
   };
-  const applyAgent = async (agent: string) => {
-    const result = await action({ target: s.target, expectedRevision: s.revision, agent }, 'apply');
-    if ((result as ModelState | null)?.snapshot?.agent?.current === agent) {
-      setOthers(false);
-      closeTools();
-      setPresetDraft(null);
-    }
-  };
-  const agentOptions = s.agent?.options || [];
-  const pinnedAgents = prefs.pinnedAgents || [];
-  const directoryAgents = [...agentOptions].sort(
-    (a, b) => Number(pinnedAgents.includes(b.id)) - Number(pinnedAgents.includes(a.id)),
-  );
-  const handoffNotice = tr('切换 Agent 会新建聊天');
-  const canSwitchAgent = (agent: string) =>
-    !busy &&
-    prefs.enabled &&
-    !!s.target &&
-    ['ready', 'waiting', 'unavailable'].includes(s.status) &&
-    agentOptions.some((option) => option.id === agent && option.available);
-  const needsNewChat = (agent?: string) => !!agent && agent !== currentAgent && !!s.agent?.locked;
   const save = (patch: object) => action({ revision: state.revision, patch }, 'preferences');
-  const saveOrganization = (patch: Parameters<typeof organizationPatch>[2]) =>
-    save(organizationPatch(state.preferences, currentAgent, patch));
-  const priorAgent = useRef(currentAgent);
-  useEffect(() => {
-    if (priorAgent.current === currentAgent) return;
-    priorAgent.current = currentAgent;
-    delete reading.modelLeft;
-    restoredReading.current = false;
-    if (matrix.current) matrix.current.scrollLeft = 0;
-    setOthers(false);
-    closeTools();
-    setPresetDraft(null);
-  }, [currentAgent]);
   const addPreset = async () => {
     if (busy || !allowed || !s.current) return;
     closeTools();
@@ -249,17 +211,17 @@ export function ModelView({
         s.models.find((m) => m.id === s.current?.model)?.label || s.current.model,
         scopedPresets,
         s.current.speed,
-        currentAgent,
+        'codex',
       ),
       selection: { ...s.current },
-      agent: currentAgent,
+      agent: 'codex',
     };
     const result = await save({ presets: [...prefs.presets, preset] });
     if (result !== null) setPresetDraft(null);
   };
   const saveWidth = async (width: number) => {
     try {
-      await saveOrganization({ modelColumnWidth: width });
+      await save({ modelColumnWidth: width });
     } finally {
       setColumnWidth(null);
     }
@@ -282,7 +244,7 @@ export function ModelView({
       prefs.pinned.includes(model.id) ||
       prefs.presets.some(
         (preset) =>
-          preset.catalogPin && preset.agent === currentAgent && preset.selection.model === model.id,
+          preset.catalogPin && preset.agent === 'codex' && preset.selection.model === model.id,
       ),
   );
   const visible = fixedModels.length
@@ -290,21 +252,19 @@ export function ModelView({
     : models.filter((model) => model.id === s.current?.model);
   const boundPreset = (model: ModelState['snapshot']['models'][number]) =>
     prefs.presets.find(
-      (p) => p.catalogPin && p.agent === currentAgent && p.selection.model === model.id,
+      (p) => p.catalogPin && p.agent === 'codex' && p.selection.model === model.id,
     );
   const toggleModel = async (model: ModelState['snapshot']['models'][number]) => {
     const preset = boundPreset(model);
     const wasPinned = prefs.pinned.includes(model.id) || !!preset;
     return save({
-      ...organizationPatch(state.preferences, currentAgent, {
-        pinned: wasPinned
-          ? prefs.pinned.filter((id) => id !== model.id)
-          : [...prefs.pinned, model.id],
-      }),
+      pinned: wasPinned
+        ? prefs.pinned.filter((id) => id !== model.id)
+        : [...prefs.pinned, model.id],
       ...(preset
         ? {
             presets: prefs.presets.filter(
-              (p) => !(p.catalogPin && p.agent === currentAgent && p.selection.model === model.id),
+              (p) => !(p.catalogPin && p.agent === 'codex' && p.selection.model === model.id),
             ),
           }
         : {}),
@@ -365,10 +325,7 @@ export function ModelView({
     ? Math.max(100, Math.min(560, Math.floor(metrics.available - 16 - reasoningWidth)))
     : 560;
   const clampWidth = (width: number) => Math.max(100, Math.min(maxNameWidth, Math.round(width)));
-  const savedNameWidth =
-    currentAgent === 'codex'
-      ? state.preferences.modelColumnWidth
-      : state.preferences.agentOrganizations?.[currentAgent]?.modelColumnWidth;
+  const savedNameWidth = prefs.modelColumnWidth;
   const nameWidth = clampWidth(columnWidth ?? savedNameWidth ?? defaultNameWidth);
   useLayoutEffect(() => {
     const node = matrix.current;
@@ -430,7 +387,7 @@ export function ModelView({
             0,
             id,
           );
-          void saveOrganization({ modelOrder: next });
+          void save({ modelOrder: next });
         }}
       >
         <div className="model-name">
@@ -869,32 +826,6 @@ export function ModelView({
           <div className="model-picker" ref={picker} role="region" aria-label={tr('所有模型')}>
             {headerActions ? createPortal(catalogControls, headerActions) : catalogControls}
             <div className="model-other-list">
-              {directoryAgents.length > 0 && (
-                <section className="model-agents" aria-label="Agent">
-                  {directoryAgents.some(
-                    (option) => option.available && needsNewChat(option.id),
-                  ) && <p className="model-agent-notice">{handoffNotice}</p>}
-                  <div className="model-agent-options" role="group" aria-label="CLI">
-                    {directoryAgents.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className="model-agent-choice"
-                        data-agent-option={option.id}
-                        disabled={option.id === currentAgent || !canSwitchAgent(option.id)}
-                        aria-pressed={option.id === currentAgent}
-                        aria-description={
-                          needsNewChat(option.id) && option.available ? handoffNotice : undefined
-                        }
-                        title={!option.available ? tr('暂不可用') : undefined}
-                        onClick={() => void applyAgent(option.id)}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
               {groups.map((group) => (
                 <section
                   className="model-group"

@@ -2,7 +2,6 @@
  * [OUTPUT]: Isolated split/unified panel hosts, editors/history/routing, text cards and async mutation hooks.
  * [POS]: Shared browser fixture for side-chat append, promotion and history-range regressions.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
-import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 const bundle = (
   await build({
@@ -22,7 +21,6 @@ Object.assign(window,{side,native,rawComposerText,setLocale,composerActionBusy,i
     define: { PALBOO_DEVELOPMENT: 'true' },
   })
 ).outputFiles[0].text;
-const compatibility = await readFile('ui/codex/codex-host.js', 'utf8');
 export async function sideChatFixture(browser, options = {}) {
   const page = await browser.newPage();
   await page.route('http://127.0.0.1/palboo-side-chat-fixture', (route) =>
@@ -32,13 +30,12 @@ export async function sideChatFixture(browser, options = {}) {
   await page.setContent(`<style>
 body{display:flex;gap:20px}main,aside{width:420px}form{padding:8px}.ProseMirror{min-height:60px;white-space:break-spaces}
 .footer{display:flex;align-items:center;justify-content:flex-end}.native{display:flex}
-button{width:32px;height:32px}button[data-codexhost-agent-control]{width:80px}
+button{width:32px;height:32px}
 </style><main data-app-shell-main-content-layout><div class="thread-scroll-container"><div data-thread-user-message-navigation-content></div></div><form data-codex-composer-root><div class="ProseMirror" contenteditable="true">parent draft</div></form></main>
 <aside data-app-shell-focus-area="right-panel"><section role="tabpanel" data-tab-id="sidechat:side-a">
 <form data-codex-composer-root><div class="ProseMirror" contenteditable="true"></div><div class="footer"><div class="models"></div><div class="native"><button aria-label="Dictate"></button></div></div></form>
 </section></aside>`);
   await page.addStyleTag({ path: 'ui/codex/side-chat-transcript.css' });
-  await page.addScriptTag({ content: compatibility });
   await page.addScriptTag({ content: bundle });
   await page.evaluate((options) => {
     const panel = document.querySelector('[role=tabpanel]');

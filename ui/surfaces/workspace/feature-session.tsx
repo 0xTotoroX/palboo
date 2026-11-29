@@ -23,9 +23,8 @@ import type { PanelSnapshot } from '../../shared/contracts';
 import { surfaceStyle, type Appearance } from '../theme/appearance';
 import { featureFontSize, type Entry, type Request, type Reading } from '../../shared/features';
 function modelNoticeTarget(value: FeatureData | null) {
-  const snapshot = value?.snapshot as
-    { target?: { id?: string }; agent?: { current?: string } } | undefined;
-  return JSON.stringify([snapshot?.target?.id, snapshot?.agent?.current]);
+  const snapshot = value?.snapshot as { target?: { id?: string } } | undefined;
+  return snapshot?.target?.id || '';
 }
 export function FeatureView({
   entry,

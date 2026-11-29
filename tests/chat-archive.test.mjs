@@ -29,8 +29,7 @@ test('archives only the confirmed local snapshot and reports partial failures', 
   const host = {
     identity: ['account', 'user'],
     sameAccount: () => true,
-    async list(cursor, externalOnly) {
-      if (externalOnly) return { data: [] };
+    async list(cursor) {
       requests.push(cursor);
       return cursor ? { data: nextPage } : { data: firstPage, nextCursor: 'next' };
     },
@@ -79,77 +78,30 @@ test('archives only the confirmed local snapshot and reports partial failures', 
   await assert.rejects(() => run('preview'), /无法完整读取/);
 });
 
-test('includes CodexHost chats and verifies the selected CLI again before archiving', async () => {
-  const external = (id, extra) => ({
-    id,
-    modelProvider: 'codexhost',
-    cliVersion: 'codexhost',
-    ...extra,
-  });
-  const agents = new Map([
-    ['agy-1', 'antigravity'],
-    ['agy-2', 'antigravity'],
-    ['grok-1', 'grok'],
-  ]);
+test('native archive leaves legacy external chats out of previews and writes', async () => {
   const archived = [];
-  const native = [{ id: 'codex-1' }, external('agy-1')];
   const host = {
     identity: ['account', 'user'],
     sameAccount: () => true,
-    async list(cursor, externalOnly) {
-      if (!externalOnly) return { data: native };
-      return cursor
-        ? { data: [external('agy-2'), external('child', { parentThreadId: 'agy-1' })] }
-        : {
-            data: [
-              external('agy-1'),
-              external('grok-1'),
-              { id: 'other-account', modelProvider: 'codexhost' },
-            ],
-            nextCursor: 'next',
-          };
-    },
-    async ownership(ids) {
-      return {
-        threads: ids.map((threadId) => ({
-          threadId,
-          owner: 'external',
-          harnessId: agents.get(threadId),
-        })),
-      };
-    },
-    scheduled: async () => new Set(['grok-1']),
-    active: ({ id }) => id === 'grok-1',
-    async archive(id) {
-      archived.push(id);
-    },
+    list: async () => ({
+      data: [
+        { id: 'native' },
+        { id: 'legacy', modelProvider: 'codexhost' },
+        { id: 'legacy-cli', cliVersion: 'codexhost' },
+      ],
+    }),
+    scheduled: async () => new Set(),
+    active: () => false,
+    archive: async (id) => archived.push(id),
   };
   const run = createLocalChatArchive({ isCurrent: () => true, resolve: async () => host });
-  assert.deepEqual(await run('list'), {
-    total: 4,
-    groups: [
-      { cli: 'codex', count: 1 },
-      { cli: 'antigravity', count: 2 },
-      { cli: 'grok', count: 1 },
-    ],
-  });
-  const stale = await run('preview', null, 'antigravity');
-  assert.equal(stale.count, 2);
-  assert.equal(stale.running, 0);
-  assert.equal(stale.scheduled, 0);
-  agents.set('agy-2', 'grok');
-  await assert.rejects(() => run('apply', stale.id), /聊天或连接已变化/);
-  assert.deepEqual(archived, []);
-  agents.set('agy-2', 'antigravity');
-  const fresh = await run('preview', null, 'antigravity');
-  native.push({ id: 'codex-2' });
-  assert.equal((await run('list')).total, 5);
-  const result = await run('apply', fresh.id, 'grok');
-  assert.deepEqual(result, { archived: 2, failed: 0, skipped: 0 });
-  assert.deepEqual(archived, ['agy-1', 'agy-2']);
-
-  agents.delete('grok-1');
-  await assert.rejects(() => run('list'), /无法确认 CodexHost 聊天的 CLI 归属/);
+  const plan = await run('preview', null, null, {}, true);
+  assert.deepEqual(
+    plan.sessions.map(({ id }) => id),
+    ['native'],
+  );
+  await run('apply', plan.id);
+  assert.deepEqual(archived, ['native']);
 });
 
 test('a disconnected host only archives its in-flight batch', async () => {
@@ -158,8 +110,8 @@ test('a disconnected host only archives its in-flight batch', async () => {
   const host = {
     identity: [],
     sameAccount: () => true,
-    list: async (_cursor, externalOnly) => ({
-      data: externalOnly ? [] : Array.from({ length: 9 }, (_, n) => ({ id: String(n) })),
+    list: async () => ({
+      data: Array.from({ length: 9 }, (_, n) => ({ id: String(n) })),
     }),
     scheduled: async () => new Set(),
     active: () => false,
@@ -261,8 +213,8 @@ test('the weekly rule preserves recent, pinned and scheduled chats and verifies 
     identity: ['fixture'],
     sameAccount: () => true,
     projectMetadata: async () => workspace,
-    list: async (_, external, archived) => ({
-      data: external ? [] : threads.filter(({ id }) => Boolean(archived) === done.has(id)),
+    list: async (_, archived) => ({
+      data: threads.filter(({ id }) => Boolean(archived) === done.has(id)),
     }),
     read: async (id) => threads.find((thread) => thread.id === id),
     active: ({ id }) => id === 'busy',
@@ -308,8 +260,8 @@ test('projectless with pinned-only protection rechecks pins and includes task im
     identity: ['fixture'],
     sameAccount: () => true,
     projectMetadata: async () => metadata,
-    list: async (_, external, archived) => ({
-      data: external ? [] : threads.filter((t) => Boolean(archived) === done.has(t.id)),
+    list: async (_, archived) => ({
+      data: threads.filter((t) => Boolean(archived) === done.has(t.id)),
     }),
     read: async (id) => threads.find((t) => t.id === id),
     active: (t) => t.id === 'active',
@@ -357,8 +309,7 @@ test('a cloud preview binds confirmation to the cloud host and excludes other so
   const cloud = {
     identity: ['test-account', 'test-user'],
     sameAccount: () => true,
-    async list(_, external, archived = false) {
-      assert.equal(external, false);
+    async list(_, archived = false) {
       return { data: threads.filter(({ id }) => archived === saved.has(id)) };
     },
     projectMetadata: async () => ({
@@ -503,9 +454,7 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   await scope.selectOption({ value: 'cli:antigravity' });
   await archive.click();
   const dialog = page.getByRole('dialog');
-  await dialog
-    .getByRole('heading', { name: 'Archive 4 local chats from Antigravity CLI?' })
-    .waitFor();
+  await dialog.getByRole('heading', { name: 'Archive 4 local chats from antigravity?' }).waitFor();
   assert.match(await dialog.innerText(), /stop 1 running chats/);
   assert.match(await dialog.innerText(), /scheduled tasks linked to 2 chats/);
   assert.match(await dialog.innerText(), /Settings → Archived chats/);
@@ -525,7 +474,7 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   await firstItem.getByRole('button').click();
   assert.match(
     await firstItem.innerText(),
-    /Example chat 1.*Antigravity CLI.*Palboo.*Linked scheduled task.*fixture-session-1/s,
+    /Example chat 1.*antigravity.*Palboo.*Linked scheduled task.*fixture-session-1/s,
   );
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
@@ -685,7 +634,7 @@ createRoot(document.querySelector('main')).render(
   await page.getByRole('combobox', { name: '聊天来源' }).selectOption('cli:antigravity');
   await page.getByRole('button', { name: '预览归档' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('heading', { name: '归档 Antigravity CLI 的 38 个本地聊天？' }).waitFor();
+  await dialog.getByRole('heading', { name: '归档 antigravity 的 38 个本地聊天？' }).waitFor();
 
   for (const theme of ['light', 'dark']) {
     await page.evaluate((mode) => {
@@ -737,7 +686,7 @@ createRoot(document.querySelector('main')).render(
   const firstItem = dialog.getByRole('list', { name: '待归档会话' }).getByRole('listitem').first();
   assert.match(
     await firstItem.innerText(),
-    /Antigravity CLI.*Palboo.*019a2f3c-8d1e-7b2a-9c4f-100000000000/s,
+    /antigravity.*Palboo.*019a2f3c-8d1e-7b2a-9c4f-100000000000/s,
   );
   await page.keyboard.press('End');
   assert.match(

@@ -286,48 +286,6 @@ test('disabling prompt enhancement removes its control and invalidates pending r
   }
 });
 
-test('CodexHost Agent controls stay stationary with the optimizer mounted beside native voice', async () => {
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage();
-  try {
-    await page.setContent(
-      `<main data-codex-composer-root><textarea aria-label="草稿"></textarea><div id="actions"><div id="model" data-codexhost-model-control></div><div id="agent" data-codexhost-agent-control><button id="agent-button">Agent</button><div id="menu" popover="auto">Codex / WorkBuddy</div></div><span id="voice" style="display:contents"><button aria-label="听写" style="width:28px;height:28px">Mic</button></span><button type="submit" aria-label="发送">Send</button></div></main>`,
-    );
-    await page.addScriptTag({ content: bundle });
-    await page.evaluate(() => {
-      const model = document.querySelector('#model'),
-        agent = document.querySelector('#agent'),
-        anchor = document.querySelector('#voice'),
-        parent = document.querySelector('#actions');
-      window.agentMoves = 0;
-      window.check = setInterval(() => {
-        // CodexHost 0.13.1 preserves model → Agent → native trailing action adjacency.
-        if (model.nextElementSibling !== agent || agent.nextElementSibling !== anchor) {
-          parent.insertBefore(model, anchor);
-          parent.insertBefore(agent, anchor);
-          window.agentMoves++;
-        }
-      }, 40);
-      document.querySelector('#agent-button').onclick = () =>
-        document.querySelector('#menu').showPopover();
-    });
-    await page.getByRole('button', { name: 'Agent', exact: true }).click();
-    await page.waitForTimeout(1000);
-    assert.equal(await page.evaluate(() => window.agentMoves), 0);
-    assert.equal(
-      await page.locator('#menu').evaluate((node) => node.matches(':popover-open')),
-      true,
-    );
-    assert.equal(
-      await page.evaluate(() => document.querySelector('[data-palboo-prompt]').parentElement.id),
-      'voice',
-    );
-    await page.evaluate(() => clearInterval(window.check));
-  } finally {
-    await browser.close();
-  }
-});
-
 test('input target works without model capabilities and rejects duplicate chat identities', async () => {
   const { readFile } = await import('node:fs/promises');
   const browser = await chromium.launch({ headless: true });

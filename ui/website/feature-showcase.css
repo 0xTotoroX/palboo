@@ -249,34 +249,6 @@
 .feature-context-answer {
   color: var(--site-muted);
 }
-.feature-preview[data-preview-kind='compatibility'] {
-  justify-content: flex-start;
-}
-.feature-preview .compatibility-preview {
-  width: 100%;
-  margin: 0;
-}
-.feature-preview .compatibility-preview .preview-frame {
-  border: 0;
-  box-shadow: none;
-  margin: 0;
-  max-width: none;
-}
-.feature-preview .compatibility-agent-row {
-  min-height: 44px;
-}
-.feature-preview .compatibility-agent-menu {
-  max-height: none;
-}
-.feature-preview .compatibility-agent-choice::after {
-  content: attr(aria-description);
-  flex: none;
-  color: var(--site-muted);
-  font-size: 14px;
-}
-.feature-preview .compatibility-agent-more {
-  margin-block: 8px;
-}
 @keyframes preview-result {
   from {
     opacity: 0.4;

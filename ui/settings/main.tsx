@@ -39,7 +39,6 @@ import { useTasks } from '../features/board/api';
 import { ConnectionSettings } from './connection-settings';
 import { ChatArchiveSettings } from './chat-archive-settings';
 import { GeneralSettings } from './general-settings';
-import { CodexHostSettings } from './codex-host-settings';
 import { SettingsSearch } from './settings-search';
 import { SettingsPreview } from './settings-preview';
 import { PreviewFrame } from './preview-frame';
@@ -160,7 +159,6 @@ function App() {
   const [sites, setSites] = useState<WebLibrary | null>(null);
   const [modelEnablement, setModelEnablement] = useState<HTMLDivElement | null>(null);
   const [termEnablement, setTermEnablement] = useState<HTMLDivElement | null>(null);
-  const [hostEnablement, setHostEnablement] = useState<HTMLDivElement | null>(null);
   const [siteEnablement, setSiteEnablement] = useState<HTMLDivElement | null>(null);
   const contentRef = useSettingsMotion(page);
   const { brandRef, blink: blinkBrandEyes } = useBrandEyeBlink();
@@ -381,7 +379,6 @@ function App() {
                     onChange={(value) => editor.change('gitHistoryEnabled', value)}
                   />
                 </div>
-                <div ref={setHostEnablement} />
               </section>
               <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
                 <ChatArchiveSettings
@@ -472,14 +469,6 @@ function App() {
               </SettingsForm>
               <div data-settings-page="board" hidden={page !== 'board'}>
                 <TaskSettings tasks={tasks} />
-              </div>
-              <div data-settings-page="codex-host" hidden={page !== 'codex-host'}>
-                <CodexHostSettings
-                  live={live}
-                  active={common || page === 'codex-host'}
-                  detailsVisible={page === 'codex-host'}
-                  enablementTarget={hostEnablement}
-                />
               </div>
               <div data-settings-page="general" hidden={page !== 'general'}>
                 <GeneralSettings live={live} view={view} editor={editor} />

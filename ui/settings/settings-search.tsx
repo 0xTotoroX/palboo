@@ -26,9 +26,6 @@ const aliases: Record<string, string> = {
   get 'settings-prompt-enhancement'() {
     return tr('prompt 优化 改写 增强 开关');
   },
-  get 'settings-codex-host'() {
-    return tr('CodexHost agent 代理 启动 安装 更新 回退 重启');
-  },
   get 'api-key'() {
     return tr('API key 密钥');
   },

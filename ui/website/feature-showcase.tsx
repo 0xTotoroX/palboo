@@ -13,8 +13,7 @@ import {
 import { GitHistoryPreview } from '../settings/git-history-preview';
 import { ModelPreview } from '../settings/model-preview';
 import { PromptPreview } from '../settings/prompt-preview';
-import { CodexHostPreview } from '../settings/codex-host-preview';
-import { ArchiveSessions, archiveCliLabel } from '../settings/chat-archive-sessions';
+import { ArchiveSessions } from '../settings/chat-archive-sessions';
 import { NativeSelect } from '../settings/components/ui/native-select';
 import { Icon } from '../shared/icons/react';
 import { useLocale } from '../shared/use-locale';
@@ -24,7 +23,6 @@ import { sampleProjection } from '../shared/demo-state';
 import {
   featurePages,
   modelExample,
-  agentExample,
   archiveExample,
   portfolioPhrases,
   portfolioPrompt,
@@ -36,20 +34,19 @@ import { useFeatureScroll } from './feature-scroll';
 type Page = (typeof featurePages)[number];
 
 function ArchiveExample() {
-  const [cli, setCli] = useState('');
-  const sessions = archiveExample().filter((session) => !cli || session.cli === cli);
+  const [source, setSource] = useState('local');
+  const sessions = archiveExample().filter((session) => session.source === source);
   return (
     <div className="feature-archive-example">
       <div className="feature-archive-controls">
         <h3>{tr('预览归档')}</h3>
         <NativeSelect
           aria-label={tr('聊天来源')}
-          value={cli}
-          onChange={(e) => setCli(e.target.value)}
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
         >
-          <option value="">{tr('全部本地聊天（{{count}}）', { count: 3 })}</option>
-          <option value="codex">{archiveCliLabel('codex')}</option>
-          <option value="antigravity">{archiveCliLabel('antigravity')}</option>
+          <option value="local">{tr('本地聊天')}</option>
+          <option value="cloud">{tr('Codex 云端聊天')}</option>
         </NativeSelect>
       </div>
       <ArchiveSessions sessions={sessions} />
@@ -118,11 +115,6 @@ function FeaturePage({
         setModelSelection({ model: 'example-b', reasoning: 'high', speed: 'standard' });
       } else if (id === 'prompt') {
         setPromptStep(1);
-      } else if (id === 'compatibility') {
-        sampleButton(
-          root.current,
-          '.compatibility-agent-row:nth-child(2) .compatibility-agent-choice',
-        )?.click();
       } else {
         const selector = {
           outline: '.csw-outline-row[data-outline-id="1"]',
@@ -225,8 +217,6 @@ function FeaturePage({
               example={portfolioPrompt()}
             />
           </div>
-        ) : page.id === 'compatibility' ? (
-          <CodexHostPreview live={false} example={agentExample} />
         ) : page.id === 'chat-archive' ? (
           <ArchiveExample />
         ) : page.id === 'git-history' ? (

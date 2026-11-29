@@ -21,9 +21,9 @@ test(
 import React,{useEffect}from'react';import{createRoot}from'react-dom/client';
 import{NextSettings}from'./ui/settings/next-settings';import{QuickPromptSettings}from'./ui/settings/quick-prompt-settings';import{ConnectionSettings}from'./ui/settings/connection-settings';
 import{SettingsForm}from'./ui/settings/settings-controls';import{useSettingsForm}from'./ui/settings/use-settings-form';
-import{TerminologySettings}from'./ui/settings/terminology-settings';import{CodexHostSettings}from'./ui/settings/codex-host-settings';
+import{TerminologySettings}from'./ui/settings/terminology-settings';
 function App(){const e=useSettingsForm(false,undefined,v=>Object.fromEntries(["enabled", "quickPromptsEnabled", "quickPromptClickMode", "quickPromptLabelOnly", "answerOutlineEnabled", "promptEnhancementEnabled", "generationMode", "hostRestartPolicy", "provider", "protocol", "model", "baseUrl", "apiKeyEnv", "maxItems", "directionSource", "directionLibrary", "selectedDirections", "jev", "quickPrompts", "maxInputChars", "maxOutputTokens", "timeoutMs"].map(key=>[key,v[key]])),()=>{});useEffect(()=>{e.load(window.fixture);window.loadSettings=e.load},[]);
-return <div><SettingsForm editor={e} notify={()=>{}} active><NextSettings editor={e}/><QuickPromptSettings editor={e}/><ConnectionSettings editor={e} live view={{connection:{status:'connected',endpoint:'9229',targets:[]}}} notify={()=>{}}/></SettingsForm><CodexHostSettings live active/><TerminologySettings active/></div>}
+return <div><SettingsForm editor={e} notify={()=>{}} active><NextSettings editor={e}/><QuickPromptSettings editor={e}/><ConnectionSettings editor={e} live view={{connection:{status:'connected',endpoint:'9229',targets:[]}}} notify={()=>{}}/></SettingsForm><TerminologySettings active/></div>}
 createRoot(document.getElementById('root')).render(<App/>);`,
         },
         bundle: true,
@@ -46,14 +46,6 @@ createRoot(document.getElementById('root')).render(<App/>);`,
         directionSource: 'smart',
         storedJevApiKey: true,
         jevKeyConfigured: true,
-      };
-      let host = {
-        enabled: false,
-        revision: 1,
-        state: 'pendingDisable',
-        version: '0.10.2',
-        baseline: '0.10.2',
-        canRestore: true,
       };
       const terms = {
         entries: [],
@@ -100,12 +92,6 @@ createRoot(document.getElementById('root')).render(<App/>);`,
               settings = { ...settings, storedJevApiKey: false, jevKeyConfigured: false };
           }
           result = settings;
-        } else if (url.pathname === '/api/codex-host') {
-          if (body) {
-            assert.equal(body.expectedRevision, host.revision);
-            host = { ...host, revision: host.revision + 1 };
-          }
-          result = host;
         } else if (url.pathname === '/api/performance') {
           result = {
             preferences: { integrationEnabled: true, monitoringEnabled: false, revision: 0 },
@@ -288,29 +274,16 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       await accept('确认删除');
       await dialog.waitFor({ state: 'hidden' });
       assert.deepEqual(settings.quickPrompts, prompts.slice(1));
-      for (const [name, label, path, op] of [
-        ['断开本次', '确认断开', '/api/disconnect', undefined],
-        ['重启 Codex 并停用', '确认重启', '/api/codex-host', 'restart-disabled'],
-        ['恢复上一版本', '确认恢复', '/api/codex-host', 'restore'],
-      ]) {
-        const button = page.getByRole('button', { name, exact: true }),
-          before = writes.length;
-        if (path === '/api/disconnect')
-          assert.equal(
-            await button.isVisible(),
-            true,
-            await page.locator('#settings-connection').innerText(),
-          );
-        await button.click();
-        await cancel();
-        assert.equal(writes.length, before);
-        await button.click();
-        await accept(label);
-        await dialog.waitFor({ state: 'hidden' });
-        assert.equal(writes.length, before + 1);
-        assert.equal(writes.at(-1).path, path);
-        if (op) assert.equal(writes.at(-1).body.op, op);
-      }
+      const disconnect = page.getByRole('button', { name: '断开本次', exact: true });
+      const beforeDisconnect = writes.length;
+      await disconnect.click();
+      await cancel();
+      assert.equal(writes.length, beforeDisconnect);
+      await disconnect.click();
+      await accept('确认断开');
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(writes.length, beforeDisconnect + 1);
+      assert.equal(writes.at(-1).path, '/api/disconnect');
       await page.getByRole('button', { name: '词库管理', exact: true }).click();
       assert.equal(
         await page.getByRole('textbox', { name: '术语名称', exact: true }).isVisible(),

@@ -7,7 +7,7 @@ views 组合功能视图，settings-view 负责设置控件；几何、交互、
 成员清单：
 
 - [panel-appearance.js](panel-appearance.js)：三材质、liquidVariant（Regular/Clear）、字号与尺寸偏好；大纲/下一步支持独立内容字号，保留一位小数；旧偏移不随宿主字号变化回写截断；保存尺寸不截断浮窗大尺寸，最大尺寸仅约束内嵌渲染与拖拽；停靠主侧栏默认液态 Clear，独立前景聊天默认哑光，两类选择按宿主场景单独存于本地，不覆盖胶囊与原生窗口共享偏好，panelAppearance 只读导出宿主明暗及语义色；弹出明暗和颜色来自宿主投影；内嵌液态发出 appearance 事件，由 glass 模块接管背景，弹出磨砂映射 native-frosted，液态按能力映射 native-glass 或哑光。
-- [install-styles.js](install-styles.js)：将共享变量、主题、功能、工作台及 CodexHost 兼容样式装入同一个样式节点，开发时可原位替换。
+- [install-styles.js](install-styles.js)：将共享变量、主题、功能及工作台样式装入同一个样式节点，开发时可原位替换。
 - [styles/AGENTS.md](styles/AGENTS.md)：外壳布局、控件与动画；材质和业务内容分别在 theme 与 features。
 - [effects.js](effects.js)：高光和视线跟踪；不读取业务正文。
 - [geometry.js](geometry.js)：位置、内嵌收放、吸边、尺寸与滚动位置；页面浮层保持展开几何，由 overlay-motion 管理完整表面曲面缩放，复用取消、超时与延后渲染生命周期，尺寸变化时结束当前形变；弹出强制保持展开，停靠开合通过 workbenchToggle 通知布局层，不改写位置偏好。

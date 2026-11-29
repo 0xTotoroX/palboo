@@ -49,9 +49,7 @@ const request=async(input)=>{
         window.model.snapshot.models=[];
         return {...structuredClone(window.model),result:{status:'failed',message:window.failApply}};
       }
-      if (input.data.agent && window.agentSnapshots) {
-        window.model.snapshot = structuredClone(window.agentSnapshots[input.data.agent]);
-      } else window.model.snapshot.current=structuredClone(input.data.selection);
+      window.model.snapshot.current=structuredClone(input.data.selection);
       window.model.snapshot.revision+='-applied';
       return structuredClone(window.model);
     }
@@ -144,12 +142,6 @@ test('model notices show one blocking reason without duplicate empty or footer m
     assert.equal(await page.getByText('连接已断开，保留上次内容。', { exact: true }).count(), 0);
     await page.evaluate(() => {
       window.model.snapshot.target = { id: 'other-chat' };
-      window.model.snapshot.agent = {
-        current: 'antigravity',
-        label: 'Antigravity CLI',
-        locked: false,
-        options: [],
-      };
       window.model.snapshot.message = '';
     });
     await page.getByRole('alert').waitFor({ state: 'detached' });
@@ -490,15 +482,6 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
         reasoning: ['low'],
         fast: false,
       });
-      window.model.snapshot.agent = {
-        current: 'codex',
-        label: 'Codex',
-        locked: false,
-        options: [
-          { id: 'codex', label: 'Codex', available: true },
-          { id: 'antigravity', label: 'Antigravity CLI', available: true },
-        ],
-      };
       window.model.preferences.presets.push({
         id: 'second',
         name: '备用',
@@ -591,9 +574,6 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
         ).includes('○'),
       );
       await page.getByRole('button', { name: '所有模型', exact: true }).click();
-      const currentAgent = view.locator('.model-agent-choice[aria-pressed="true"]');
-      assert.equal(await currentAgent.isDisabled(), true);
-      assert.equal(await currentAgent.evaluate((node) => getComputedStyle(node).opacity), '1');
       assertDistinct(await colors('.model-tile'));
       const pinned = view.locator('.model-tile[aria-pressed="true"]').first();
       await pinned.evaluate((node) => (node.disabled = true));
@@ -620,119 +600,53 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
 test('catalog pins stay in the matrix and only the bookmark creates visible presets', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const agent of ['codex', 'antigravity']) {
-      const page = await fixture(browser);
-      await page.evaluate((agent) => {
-        window.root.unmount();
-        window.model.preferences.pinned = [];
-        window.model.preferences.presets = [
-          { id: 'unknown', name: '来源未知', selection: window.beta },
-          { id: 'old-pin', name: 'Alpha', agent, catalogPin: true, selection: window.alpha },
-        ];
-        window.model.snapshot.agent = { current: agent, label: agent, locked: false, options: [] };
-        window.mount();
-      }, agent);
-      assert.equal(await page.locator('.model-preset-choice').count(), 0);
-      const before = await page.evaluate(() => window.model.preferences.presets);
-      await page.getByRole('button', { name: '所有模型', exact: true }).click();
-      await page.locator('[data-model-tile="beta"]').click();
-      await page.locator('[data-model-tile="beta"][aria-pressed="true"]').waitFor();
-      assert.deepEqual(await page.evaluate(() => window.model.preferences.presets), before);
-      const pins = await page.evaluate((agent) => {
-        const prefs = window.model.preferences;
-        return agent === 'codex' ? prefs.pinned : prefs.agentOrganizations[agent].pinned;
-      }, agent);
-      assert.deepEqual(pins, ['beta']);
-      await page.getByRole('button', { name: '关闭所有模型', exact: true }).click();
-      assert.deepEqual(
-        await page
-          .locator('.model-row')
-          .evaluateAll((rows) => rows.map((row) => row.dataset.modelRow).sort()),
-        ['alpha', 'beta'],
-      );
-      assert.equal(await page.locator('.model-preset-choice').count(), 0);
-      await page.locator('[data-model="alpha"][data-reasoning="high"]').click();
-      assert.deepEqual(await page.evaluate(() => window.model.preferences.presets), before);
-      await page.getByRole('button', { name: '添加预设', exact: true }).click();
-      await page
-        .locator('.model-presets')
-        .getByRole('button', { name: 'Alpha · High', exact: true })
-        .waitFor();
-      const saved = await page.evaluate(() => window.model.preferences.presets);
-      assert.deepEqual(saved.slice(0, 2), before, 'legacy and catalog records stay unchanged');
-      assert.equal(saved[2].agent, agent);
-      assert.equal(saved[2].catalogPin, undefined);
-      assert.equal(saved[2].name, 'Alpha', 'hidden catalog pins do not number saved preset names');
-      await page.getByRole('button', { name: '所有模型', exact: true }).click();
-      await page.locator('[data-model-tile="alpha"]').click();
-      await page.locator('[data-model-tile="alpha"][aria-pressed="false"]').waitFor();
-      assert.deepEqual(
-        await page.evaluate(() => window.model.preferences.presets.map((p) => p.id)),
-        ['unknown', saved[2].id],
-        'unpinning an old catalog entry preserves the explicitly saved preset',
-      );
-      await page.close();
-    }
-  } finally {
-    await browser.close();
-  }
-});
-
-test('CLI catalog choices stay compact and wrap within narrow views without a header indicator', async () => {
-  const browser = await chromium.launch({ headless: true });
-  try {
     const page = await fixture(browser);
-    await page.addStyleTag({
-      content:
-        readFileSync('ui/surfaces/workspace/content.css', 'utf8') +
-        readFileSync('ui/features/model/styles.css', 'utf8'),
-    });
     await page.evaluate(() => {
       window.root.unmount();
-      window.model.snapshot.agent = {
-        current: 'codex',
-        label: 'Codex',
-        locked: false,
-        options: ['Codex', 'Antigravity CLI', 'WorkBuddy', 'OpenCode', 'Claude Code', 'Grok'].map(
-          (label, index) => ({ id: index ? 'agent-' + index : 'codex', label, available: true }),
-        ),
-      };
+      window.model.preferences.pinned = [];
+      window.model.preferences.presets = [
+        { id: 'external', name: '历史预设', agent: 'antigravity', selection: window.beta },
+        { id: 'old-pin', name: 'Alpha', agent: 'codex', catalogPin: true, selection: window.alpha },
+      ];
       window.mount();
     });
-    for (const [width, font] of [
-      [240, 16],
-      [520, 16],
-      [240, 32],
-    ]) {
+    assert.equal(await page.locator('.model-preset-choice').count(), 0);
+    const before = await page.evaluate(() => window.model.preferences.presets);
+    await page.getByRole('button', { name: '所有模型', exact: true }).click();
+    await page.locator('[data-model-tile="beta"]').click();
+    await page.locator('[data-model-tile="beta"][aria-pressed="true"]').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.model.preferences.presets), before);
+    const pins = await page.evaluate(() => window.model.preferences.pinned);
+    assert.deepEqual(pins, ['beta']);
+    await page.getByRole('button', { name: '关闭所有模型', exact: true }).click();
+    assert.deepEqual(
       await page
-        .locator('#root')
-        .evaluate((node, width) => (node.style.width = width + 'px'), width);
-      await page
-        .locator('.feature-model')
-        .evaluate((node, font) => (node.style.fontSize = font + 'px'), font);
-      assert.equal(await page.locator('.model-current-agent').count(), 0);
-      await page.getByRole('button', { name: '所有模型', exact: true }).click();
-      const geometry = await page
-        .getByRole('group', { name: 'CLI', exact: true })
-        .evaluate((node) => {
-          const bounds = node.getBoundingClientRect();
-          return [...node.querySelectorAll('button')].map((button) => {
-            const rect = button.getBoundingClientRect();
-            return {
-              inside: rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1,
-              fits: button.scrollWidth <= button.clientWidth + 1,
-              height: rect.height,
-            };
-          });
-        });
-      assert.equal(geometry.length, 6);
-      assert.ok(geometry.every((item) => item.inside && item.fits && item.height >= 28));
-      await page.getByRole('button', { name: '关闭所有模型', exact: true }).click();
-    }
-    assert.equal(
-      await page.evaluate(() => window.calls.filter((call) => call.op === 'action').length),
-      0,
+        .locator('.model-row')
+        .evaluateAll((rows) => rows.map((row) => row.dataset.modelRow).sort()),
+      ['alpha', 'beta'],
     );
+    assert.equal(await page.locator('.model-preset-choice').count(), 0);
+    await page.locator('[data-model="alpha"][data-reasoning="high"]').click();
+    assert.deepEqual(await page.evaluate(() => window.model.preferences.presets), before);
+    await page.getByRole('button', { name: '添加预设', exact: true }).click();
+    await page
+      .locator('.model-presets')
+      .getByRole('button', { name: 'Alpha · High', exact: true })
+      .waitFor();
+    const saved = await page.evaluate(() => window.model.preferences.presets);
+    assert.deepEqual(saved.slice(0, 2), before, 'legacy and catalog records stay unchanged');
+    assert.equal(saved[2].agent, 'codex');
+    assert.equal(saved[2].catalogPin, undefined);
+    assert.equal(saved[2].name, 'Alpha', 'hidden catalog pins do not number saved preset names');
+    await page.getByRole('button', { name: '所有模型', exact: true }).click();
+    await page.locator('[data-model-tile="alpha"]').click();
+    await page.locator('[data-model-tile="alpha"][aria-pressed="false"]').waitFor();
+    assert.deepEqual(
+      await page.evaluate(() => window.model.preferences.presets.map((p) => p.id)),
+      ['external', saved[2].id],
+      'unpinning an old catalog entry preserves the explicitly saved preset',
+    );
+    await page.close();
   } finally {
     await browser.close();
   }
@@ -804,114 +718,6 @@ test('model motion acknowledges confirmed pointer actions and cancels for keyboa
     await catalog.click();
     await page.evaluate(() => window.root.unmount());
     assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
-  } finally {
-    await browser.close();
-  }
-});
-
-test('removing Agent choices hides the switcher and handoff notice without losing models or presets', async () => {
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const page = await fixture(browser);
-    await page.evaluate(() => {
-      window.model.snapshot.agent = {
-        current: 'codex',
-        label: 'Codex',
-        locked: true,
-        options: [
-          { id: 'codex', label: 'Codex', available: true },
-          { id: 'antigravity', label: 'Antigravity CLI', available: true },
-        ],
-      };
-    });
-    await page.getByRole('button', { name: '所有模型', exact: true }).click();
-    await page.locator('.model-agents').waitFor();
-    await page.getByText('切换 Agent 会新建聊天', { exact: true }).waitFor();
-    const before = await page.evaluate(() => structuredClone(window.model.preferences));
-    await page.evaluate(() => {
-      window.savedAgentOptions = window.model.snapshot.agent.options;
-      window.model.snapshot.agent.options = [];
-    });
-    await page.locator('.model-agents').waitFor({ state: 'detached' });
-    assert.equal(await page.getByText('切换 Agent 会新建聊天', { exact: true }).count(), 0);
-    assert.ok(await page.locator('[data-model-tile="alpha"]').isVisible());
-    assert.deepEqual(await page.evaluate(() => window.model.preferences), before);
-    assert.equal(
-      await page.evaluate(() => window.calls.filter((c) => c.action === 'apply').length),
-      0,
-    );
-    await page.evaluate(() => (window.model.snapshot.agent.options = window.savedAgentOptions));
-    await page.locator('.model-agents').waitFor();
-    await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: '原名称 · High · Fast', exact: true }).waitFor();
-  } finally {
-    await browser.close();
-  }
-});
-
-test('switching CLI returns to the target matrix and isolates presets, pins and manufacturers', async () => {
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const page = await fixture(browser);
-    await page.evaluate(() => {
-      window.root.unmount();
-      const options = [
-        { id: 'codex', label: 'Codex', available: true },
-        { id: 'antigravity', label: 'Antigravity CLI', available: true },
-      ];
-      window.model.snapshot.agent = { current: 'codex', label: 'Codex', locked: true, options };
-      window.model.preferences.modelOverrides = { beta: { manufacturer: 'Codex Vendor' } };
-      window.model.preferences.presets.push(
-        { id: 'unknown', name: '来源未知', selection: window.beta },
-        { id: 'external', name: 'Antigravity 专用', agent: 'antigravity', selection: window.beta },
-      );
-      window.model.preferences.agentOrganizations = {
-        antigravity: {
-          pinned: ['beta'],
-          modelOverrides: { beta: { manufacturer: 'Antigravity Vendor' } },
-        },
-      };
-      window.agentSnapshots = {
-        antigravity: {
-          ...window.model.snapshot,
-          target: { id: 'fresh-chat' },
-          current: window.beta,
-          models: [{ id: 'beta', label: 'External Beta', reasoning: ['low'], fast: false }],
-          agent: { current: 'antigravity', label: 'Antigravity CLI', locked: false, options },
-        },
-      };
-      window.mount();
-    });
-    await page.getByRole('button', { name: '原名称 · High · Fast', exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: /Antigravity 专用|来源未知/ }).count(), 0);
-    await page.getByRole('button', { name: '所有模型', exact: true }).click();
-    await page.getByRole('region', { name: 'Codex Vendor' }).waitFor();
-    await page.getByText('切换 Agent 会新建聊天', { exact: true }).waitFor();
-    await page.locator('[data-agent-option="antigravity"]').click();
-    await page.getByRole('button', { name: 'Antigravity 专用 · Low', exact: true }).waitFor();
-    assert.equal(await page.locator('.model-current-agent').count(), 0);
-    assert.equal(await page.getByRole('region', { name: '所有模型' }).count(), 0);
-    assert.equal(await page.getByRole('button', { name: /原名称|来源未知/ }).count(), 0);
-    assert.deepEqual(
-      await page.locator('.model-row').evaluateAll((nodes) => nodes.map((n) => n.dataset.modelRow)),
-      ['beta'],
-    );
-    await page.getByRole('button', { name: '所有模型', exact: true }).click();
-    await page.getByRole('region', { name: 'Antigravity Vendor' }).waitFor();
-    assert.equal(await page.getByRole('region', { name: 'Codex Vendor' }).count(), 0);
-    await page.locator('[data-model-tile="beta"]').click();
-    await page.locator('[data-model-tile="beta"][aria-pressed="false"]').waitFor();
-    const stored = await page.evaluate(() => window.model.preferences);
-    assert.deepEqual(stored.pinned, ['alpha', 'beta']);
-    assert.deepEqual(stored.agentOrganizations.antigravity.pinned, []);
-    assert.deepEqual(
-      stored.presets.find((p) => p.id === 'unknown'),
-      {
-        id: 'unknown',
-        name: '来源未知',
-        selection: { model: 'beta', reasoning: 'low', speed: 'standard' },
-      },
-    );
   } finally {
     await browser.close();
   }

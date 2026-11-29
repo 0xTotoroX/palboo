@@ -1,12 +1,11 @@
 /*
- * [INPUT]: 运行尺寸常量、shared、features、theme 与 shell 的 CSS 原文导入（共享 esbuild/Vite）、原生覆盖、液态材质与 CodexHost 兼容样式。
+ * [INPUT]: 运行尺寸常量、shared、features、theme 与 shell 的 CSS 原文导入（共享 esbuild/Vite）、原生覆盖与液态材质。
  * [OUTPUT]: installStyle 按共享变量、布局、内容、控件、材质、动画、原生覆盖与工作台布局的顺序安装胶囊样式。
  * [POS]: 胶囊样式装配层，通过版本标记复用或替换样式节点；开发时 force 原位更新。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { faceStyles } from './face-styles.js';
 import transcriptCss from '../../../codex/side-chat-transcript.css?inline';
-import codexHostCss from '../../../codex/codex-host.css?inline';
 import sharedTokens from '../../../shared/tokens.css?inline';
 import tokensCss from '../../theme/tokens.css?inline';
 import layoutCss from './styles/layout.css?inline';
@@ -62,7 +61,6 @@ export function installStyle(force = false) {
     nativeCss +
     embeddedGlassCss +
     workbenchCss +
-    codexHostCss +
     transcriptCss;
   document.head.appendChild(style);
 }

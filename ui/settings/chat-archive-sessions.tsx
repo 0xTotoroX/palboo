@@ -6,7 +6,6 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { tr } from '../shared/i18n.js';
 import { Icon } from '../shared/icons/react';
 import { useLocale } from '../shared/use-locale';
-import { codexHostAgents } from './codex-host-agents';
 import { SettingsCollapse } from './settings-collapse';
 
 export type ArchiveSession = {
@@ -21,8 +20,7 @@ export type ArchiveSession = {
   scheduled: boolean;
 };
 
-export const archiveCliLabel = (cli: string) =>
-  codexHostAgents.find((agent) => agent.id === cli)?.label ?? cli;
+export const archiveCliLabel = (cli: string) => (cli === 'codex' ? 'Codex' : cli);
 
 export function ArchiveSessions({
   sessions,

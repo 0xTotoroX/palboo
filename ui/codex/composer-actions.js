@@ -43,31 +43,21 @@ export function mountComposerAction(host, composerRoot) {
       ),
     );
   if (!action) return false;
-  const agent = composerRoot.querySelector('[data-codexhost-agent-control]');
-  let parent, before;
-  if (agent) {
-    parent = action.parentElement;
-    before = parent === agent.parentElement ? action.nextSibling : action;
-    // 保留自有控件次序并兼容热更新前旧入口，避免干扰 CodexHost 的相邻节点观察。
-    while (before?.matches?.('[data-palboo-prompt],[data-palboo-side-chat]'))
-      before = before.nextSibling;
-  } else {
-    let anchor = action;
-    while (
-      anchor.parentElement !== composerRoot &&
-      anchor.parentElement &&
-      getComputedStyle(anchor.parentElement).display === 'contents'
-    )
-      anchor = anchor.parentElement;
-    if (
-      anchor === action &&
-      action.parentElement !== composerRoot &&
-      getComputedStyle(action.parentElement).display === 'flex'
-    )
-      anchor = action.parentElement;
-    parent = anchor.parentElement;
-    before = anchor;
-  }
+  let anchor = action;
+  while (
+    anchor.parentElement !== composerRoot &&
+    anchor.parentElement &&
+    getComputedStyle(anchor.parentElement).display === 'contents'
+  )
+    anchor = anchor.parentElement;
+  if (
+    anchor === action &&
+    action.parentElement !== composerRoot &&
+    getComputedStyle(action.parentElement).display === 'flex'
+  )
+    anchor = action.parentElement;
+  const parent = anchor.parentElement;
+  const before = anchor;
   const height = Math.max(28, parseFloat(getComputedStyle(action).height) || 28) + 'px';
   if (host.style.getPropertyValue('--buddy-composer-button-size') !== height)
     host.style.setProperty('--buddy-composer-button-size', height);

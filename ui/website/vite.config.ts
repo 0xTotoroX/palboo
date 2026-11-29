@@ -23,15 +23,6 @@ export default defineConfig({
           ['Palboo licensing scope', '../../LICENSING.md'],
           ['OpenAI apps-sdk-ui control icons — MIT', '../shared/icons/LICENSE'],
           ['GitHub Octicons — MIT; GitHub mark is a GitHub trademark', './media/LICENSE-octicons'],
-          [
-            'CodexHost Agent identification assets — provenance',
-            '../settings/codex-host-assets/NOTICE.md',
-          ],
-          ['CodexHost assets — LGPL-3.0', '../settings/codex-host-assets/LICENSE'],
-          [
-            'CodexHost assets — incorporated GPL-3.0',
-            '../settings/codex-host-assets/COPYING-GPL-3.0',
-          ],
           ['i18next — MIT', '../../node_modules/i18next/LICENSE'],
           ['React — MIT', '../../node_modules/react/LICENSE'],
           ['React DOM — MIT', '../../node_modules/react-dom/LICENSE'],
