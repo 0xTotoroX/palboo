@@ -4,7 +4,8 @@
  * [POS]: dev.mjs 的跨 worktree 协调层；不操作宿主或终止其他进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import {
   existsSync,
   readFileSync,
@@ -18,8 +19,13 @@ import { dirname, join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 
+// Address this source's gitfile/directory explicitly. Nested archives are standalone.
+const gitArgs = (root, args) => ['-C', root, '--git-dir=.git', ...args];
+const commitArgs = ['rev-parse', '--short', 'HEAD'];
+const statusArgs = ['--no-optional-locks', 'status', '--porcelain'];
+const exec = promisify(execFile);
 const git = (root, args) =>
-  execFileSync('git', ['-C', root, ...args], {
+  execFileSync('git', gitArgs(root, args), {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
@@ -33,7 +39,7 @@ export function sourcePreference(root) {
     return join(root, 'target/dev/source.json');
   }
 }
-export function worktrees(root) {
+function worktreePaths(root) {
   let listing;
   try {
     listing = git(root, ['worktree', 'list', '--porcelain', '-z']);
@@ -52,17 +58,44 @@ export function worktrees(root) {
           .find((s) => s.startsWith('branch '))
           ?.slice(7)
           .replace(/^refs\/heads\//, '') || '(detached)';
-      return {
-        path: realpathSync(path),
-        branch,
-        commit: git(path, ['rev-parse', '--short', 'HEAD']),
-        dirty: Boolean(git(path, ['status', '--porcelain'])),
-      };
+      return { path: realpathSync(path), branch };
     })
     .filter(Boolean);
 }
+export function worktrees(root, selectedPath) {
+  return worktreePaths(root)
+    .filter((tree) => selectedPath === undefined || tree.path === selectedPath)
+    .map((tree) =>
+      tree.commit === undefined
+        ? {
+            ...tree,
+            commit: git(tree.path, commitArgs),
+            dirty: Boolean(git(tree.path, statusArgs)),
+          }
+        : tree,
+    );
+}
+
+// Settings refreshes must not block other requests while Git scans a large checkout.
+export async function inspectWorktrees(root) {
+  const trees = worktreePaths(root);
+  for (let start = 0; start < trees.length; start += 4) {
+    await Promise.all(
+      trees.slice(start, start + 4).map(async (tree) => {
+        if (tree.commit !== undefined) return;
+        const [head, status] = await Promise.all(
+          [commitArgs, statusArgs].map((args) =>
+            exec('git', gitArgs(tree.path, args), { encoding: 'utf8' }),
+          ),
+        );
+        Object.assign(tree, { commit: head.stdout.trim(), dirty: Boolean(status.stdout.trim()) });
+      }),
+    );
+  }
+  return trees;
+}
 export function selectSource(root, path) {
-  const selected = worktrees(root).find((s) => s.path === resolve(path));
+  const [selected] = worktrees(root, resolve(path));
   if (!selected) throw new Error('来源不在当前仓库的 worktree 清单内，请刷新后重选。');
   for (const file of [
     'Cargo.toml',

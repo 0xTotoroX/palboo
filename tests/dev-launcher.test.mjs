@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 临时源码路径、进程锁与启动器脚本生成函数。
- * [OUTPUT]: 开发入口唤起/重连/失效窗口回查、早期错误透传、前台目标注册等待与非阻塞失败通知、其他会话保护与 shell 转义回归、宿主退出冻结/等待/幂等及跨来源数据目录；可选合成原生窗口焦点验收。
+ * [INPUT]: 临时源码路径、进程锁与实际开发启动入口。
+ * [OUTPUT]: 开发入口唤起/重连/失效窗口回查、早期错误透传、其他会话保护与启动参数回归、宿主退出冻结/等待/幂等及跨来源数据目录。
  * [POS]: 独立 Node 验收，不连接宿主或启动实际开发后台。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -20,9 +20,7 @@ import {
   hasDevelopmentOwner,
   startBackgroundDevelopment,
   stopBackgroundDevelopment,
-  terminalScript,
   revealDevelopment,
-  launcherSource,
   developmentSettingsUrl,
   openDevelopmentSettings,
   openDevelopment,
@@ -487,26 +485,6 @@ test('a concurrent losing startup cannot fail the live winning launcher', async 
   assert.deepEqual(await revealDevelopment(root, { checkStartupError: true }), { ok: true });
 });
 
-test('terminal entry preserves spaces and shell metacharacters without evaluating them', () => {
-  const root = mkdtempSync(join(tmpdir(), "buddy ' $() `quote`-"));
-  try {
-    mkdirSync(join(root, 'scripts'));
-    writeFileSync(
-      join(root, 'scripts/dev-launcher.mjs'),
-      'console.log(JSON.stringify({cwd:process.cwd(), args:process.argv.slice(2), path:process.env.PATH}))',
-    );
-    const path = "/tmp/' $(echo wrong) `echo wrong`:/usr/bin";
-    const result = spawnSync('/bin/sh', ['-s'], {
-      input: terminalScript(root, process.execPath, path),
-      encoding: 'utf8',
-    });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), { cwd: realpathSync(root), args: ['--run'], path });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test(
   'Dev App terminal entry opts into the shared host policy',
   { skip: process.platform !== 'darwin' },
@@ -516,13 +494,7 @@ test(
     for (const directory of ['scripts', 'target/dev', 'node_modules/vite'])
       mkdirSync(join(root, directory), { recursive: true });
     writeFileSync(join(root, 'node_modules/vite/package.json'), '{}');
-    for (const name of [
-      'dev-launcher.mjs',
-      'dev-host.mjs',
-      'dev-sources.mjs',
-      'dev-dock.mjs',
-      'launcher.mjs',
-    ])
+    for (const name of ['dev-launcher.mjs', 'dev-host.mjs', 'dev-sources.mjs', 'dev-dock.mjs'])
       copyFileSync(new URL('../scripts/' + name, import.meta.url), join(root, 'scripts', name));
     writeFileSync(
       join(root, 'scripts/dev.mjs'),
@@ -651,216 +623,6 @@ test('stop refuses an owner record pointing at an unrelated process', async (t) 
   writeFileSync(join(root, 'target/dev/owner.json'), JSON.stringify({ pid: process.pid }));
   await assert.rejects(stopBackgroundDevelopment(root), /未结束其他进程/);
 });
-
-test(
-  'foreground failures notify without blocking, while startup failures still alert',
-  { skip: process.platform !== 'darwin' },
-  () => {
-    const original = launcherSource('/usr/bin/true');
-    // Compile the actual notification command, then replace only OS effects for deterministic execution.
-    const root = mkdtempSync(join(tmpdir(), 'buddy-focus-notice-'));
-    try {
-      const compiled = spawnSync('/usr/bin/osacompile', ['-o', join(root, 'launcher.scpt'), '-'], {
-        input: original,
-        encoding: 'utf8',
-      });
-      assert.equal(compiled.status, 0, compiled.stderr);
-      for (const [
-        name,
-        active,
-        accepted,
-        activationError,
-        notificationError,
-        startupError,
-        targetReadyAfter,
-        expected,
-        outcome = 'host',
-      ] of [
-        ['already active', true, true, false, false, false, 1, [0, 0, 1]],
-        ['activation refused', false, false, false, false, false, 1, [0, 1, 1]],
-        ['activation timeout', false, true, false, false, false, 1, [0, 1, 1]],
-        ['activation API error', false, true, true, false, false, 1, [0, 1, 1]],
-        ['notification unavailable', false, false, false, true, false, 1, [0, 1, 1]],
-        ['startup failed', false, false, false, false, true, 1, [1, 0, 2]],
-        ['registration delayed', true, true, false, false, false, 3, [0, 0, 1]],
-        ['target gone after startup', true, true, false, false, false, 41, [0, 1, 1]],
-        [
-          'target gone and notifications unavailable',
-          true,
-          true,
-          false,
-          true,
-          false,
-          41,
-          [0, 1, 1],
-        ],
-        ['native registration delayed', true, true, false, false, false, 3, [0, 0, 1], '123'],
-        ['native target gone after startup', true, true, false, false, false, 41, [0, 1, 1], '123'],
-      ]) {
-        const fixture = `
-property alertCount : 0
-property noticeCount : 0
-property activationCount : 0
-property lookupCount : 0
-script targetFixture
-  on unhide()
-  end unhide
-  on isActive()
-    return ${active}
-  end isActive
-  on activateFromApplication:sender options:flags
-    if ${activationError} then error "synthetic activation failure"
-    return ${accepted}
-  end activateFromApplication:options:
-end script
-script nativeFixture
-  on yieldActivationToApplication:targetApp
-  end yieldActivationToApplication:
-end script
-`;
-        const script = original
-          .replace(
-            'on run\n  my openWorkbench()\nend run',
-            `${fixture}\non run\n  my openWorkbench()\n  return {alertCount, noticeCount, activationCount, lookupCount}\nend run`,
-          )
-          .replace(
-            /set outcome to do shell script .*\n/,
-            `if ${startupError} then error "synthetic startup failure"\n    set outcome to "${outcome}"\n`,
-          )
-          .replace(
-            /set targets to .*\n.*\n.*set targetApp to targets's firstObject\(\)/,
-            `set lookupCount to lookupCount + 1
-        set targetApp to missing value
-        if lookupCount >= ${targetReadyAfter} then set targetApp to targetFixture`,
-          )
-          .replace(
-            /set targetApp to current application's NSRunningApplication's runningApplicationWithProcessIdentifier:.*\n/,
-            `set lookupCount to lookupCount + 1
-        set targetApp to missing value
-        if lookupCount >= ${targetReadyAfter} then set targetApp to targetFixture\n`,
-          )
-          .replace(
-            /set launcherApp to current application's .*\n/,
-            'set launcherApp to missing value\n',
-          )
-          .replace(
-            /set nativeApp to current application's .*\n/,
-            'set nativeApp to nativeFixture\n',
-          )
-          .replaceAll('\n    activate\n', '\n    set activationCount to activationCount + 1\n')
-          .replace(/display alert .*\n/, 'set alertCount to alertCount + 1\n')
-          .replace(
-            /display notification .*\n/,
-            `set noticeCount to noticeCount + 1\n    if ${notificationError} then error "synthetic notification failure"\n`,
-          )
-          .replaceAll('delay 0.05', '-- no wall-clock wait in the fixture');
-        const result = spawnSync('/usr/bin/osascript', ['-'], {
-          input: script,
-          encoding: 'utf8',
-          timeout: 5000,
-        });
-        assert.equal(result.status, 0, `${name}: ${result.stderr}`);
-        assert.deepEqual(
-          result.stdout.trim().split(', ').map(Number),
-          [...expected, startupError ? 0 : Math.min(targetReadyAfter, 40)],
-          name,
-        );
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  },
-);
-
-// Explicit opt-in: this check briefly takes foreground focus using only synthetic windows.
-test(
-  'native launcher shows in Dock and cooperatively activates an existing window',
-  {
-    skip: process.platform !== 'darwin' || process.env.PALBOO_NATIVE_LAUNCHER_TEST !== '1',
-    timeout: 30000,
-  },
-  async () => {
-    const root = mkdtempSync(join(tmpdir(), 'buddy-launcher-native-'));
-    const swift = join(root, 'probe.swift');
-    const probe = join(root, 'probe');
-    const app = join(root, 'Launcher Test.app');
-    let native;
-    let launcherPid;
-    try {
-      writeFileSync(
-        swift,
-        `import AppKit
-if CommandLine.arguments.count > 1 {
-    let app = NSWorkspace.shared.frontmostApplication
-    let found = NSRunningApplication.runningApplications(withBundleIdentifier: CommandLine.arguments[1]).first
-    print(String(data: try! JSONSerialization.data(withJSONObject: ["front": app?.processIdentifier ?? 0, "pid": found?.processIdentifier ?? 0, "policy": found?.activationPolicy.rawValue ?? -1]), encoding: .utf8)!)
-} else {
-    let app = NSApplication.shared
-    app.setActivationPolicy(.accessory)
-    let observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: app, queue: .main) { _ in
-        try! Data("active".utf8).write(to: URL(fileURLWithPath: ${JSON.stringify(join(root, 'activated'))}))
-    }
-    let window = NSWindow(contentRect: NSRect(x:100,y:100,width:300,height:180), styleMask:[.titled], backing:.buffered, defer:false)
-    window.title = "Palboo launcher test"
-    window.makeKeyAndOrderFront(nil)
-    try! Data("ready".utf8).write(to: URL(fileURLWithPath: ${JSON.stringify(join(root, 'ready'))}))
-    app.run()
-}`,
-      );
-      const run = promisify(execFile);
-      await run('swiftc', [swift, '-o', probe]);
-      native = spawn(probe, [], { stdio: 'ignore' });
-      await once(native, 'spawn');
-      const compiled = spawnSync('/usr/bin/osacompile', ['-o', app, '-'], {
-        input: launcherSource('/bin/sleep 2; /bin/echo ' + native.pid),
-        encoding: 'utf8',
-      });
-      assert.equal(compiled.status, 0, compiled.stderr);
-      await run('/usr/bin/plutil', [
-        '-replace',
-        'CFBundleIdentifier',
-        '-string',
-        'local.palboo.launcher-test',
-        join(app, 'Contents/Info.plist'),
-      ]);
-      await run('/usr/bin/codesign', ['--force', '--sign', '-', app]);
-      const inspect = async () =>
-        JSON.parse((await run(probe, ['local.palboo.launcher-test'])).stdout);
-      for (let i = 0; i < 100 && !existsSync(join(root, 'ready')); i++) await delay(20);
-      assert.ok(existsSync(join(root, 'ready')));
-      rmSync(join(root, 'activated'), { force: true });
-      const opened = run('/usr/bin/open', ['-W', app], { timeout: 12000 });
-      opened.catch(() => {});
-      let during;
-      for (let i = 0; i < 20; i++) {
-        during = await inspect();
-        if (during.pid) {
-          launcherPid = during.pid;
-          break;
-        }
-        await delay(50);
-      }
-      assert.ok(launcherPid);
-      assert.equal(during.policy, 0, 'regular applications participate in Dock');
-      await opened;
-      launcherPid = undefined;
-      for (let i = 0; i < 100 && !existsSync(join(root, 'activated')); i++) await delay(20);
-      assert.equal(
-        readFileSync(join(root, 'activated'), 'utf8'),
-        'active',
-        'target actually received foreground activation',
-      );
-    } finally {
-      native?.kill();
-      if (launcherPid) {
-        try {
-          process.kill(launcherPid, 'SIGTERM');
-        } catch {}
-      }
-      rmSync(root, { recursive: true, force: true });
-    }
-  },
-);
 
 test('Dev settings and reveal follow the selected source session without reopening the host', async (t) => {
   const { root, requests } = await developmentFixture(t, (req, res) => {

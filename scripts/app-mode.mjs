@@ -72,9 +72,9 @@ export async function developmentAction(root, action, connection) {
     throw new Error('请选择 Palboo 源码目录。');
   // Finder has no login-shell PATH. Preserve the environment for the supervisor as well.
   process.env.PATH = env.PATH;
-  const coldOpen = action === 'open' && !connection && !hasDevelopmentOwner(root);
-  if (action === 'prepare' || (action === 'open' && !hasDevelopmentOwner(root)))
-    checkDevelopmentTools(env);
+  const opening = action === 'open' && !hasDevelopmentOwner(root);
+  const coldOpen = opening && !connection;
+  if (action === 'prepare' || opening) checkDevelopmentTools(env);
   if (action === 'prepare' || coldOpen) {
     const deadline = Date.now() + 900000;
     const suffix = action === 'prepare' ? '；当前模式保持不变。' : '，请查看 app-mode.log。';

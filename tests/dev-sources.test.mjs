@@ -22,6 +22,7 @@ import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import {
   worktrees,
+  inspectWorktrees,
   selectSource,
   sourcePreference,
   claimLease,
@@ -65,7 +66,7 @@ test('lease publication never exposes partial JSON to a concurrent reader', asyn
   assert.ok(result.reads > 0, 'reader sampled published leases');
   assert.equal(result.invalid, 0, 'readers see complete JSON or no lease');
 });
-test('worktree discovery handles spaces, dirty files, shared preferences and rejects arbitrary paths', (t) => {
+test('worktree discovery handles spaces, dirty files, shared preferences and rejects arbitrary paths', async (t) => {
   const directory = temporary(t),
     root = join(directory, 'main tree'),
     other = join(directory, 'other tree');
@@ -82,6 +83,13 @@ test('worktree discovery handles spaces, dirty files, shared preferences and rej
     worktrees(root).map((s) => s.branch),
     ['main', 'Stepwise'],
   );
+  const nested = join(root, 'extracted-source');
+  mkdirSync(nested);
+  assert.equal(sourcePreference(nested), join(nested, 'target/dev/source.json'));
+  assert.deepEqual(
+    worktrees(nested).map(({ path }) => path),
+    [nested],
+  );
   assert.equal(sourcePreference(root), sourcePreference(other));
   assert.throws(() => selectSource(root, directory), /清单/);
   assert.throws(() => selectSource(root, other), /尚未准备/);
@@ -96,6 +104,8 @@ test('worktree discovery handles spaces, dirty files, shared preferences and rej
     writeFileSync(path, '');
   }
   assert.equal(selectSource(root, other).dirty, true);
+  assert.deepEqual(await inspectWorktrees(root), worktrees(root));
+  assert.deepEqual(await inspectWorktrees(nested), worktrees(nested));
 });
 test('a target lease excludes another worktree, normalizes localhost and never releases a replacement', (t) => {
   const directory = temporary(t);
@@ -314,4 +324,24 @@ test('source endpoint remains authenticated and available without a backend', as
   assert.equal((await send('a'.repeat(9000))).status, 413);
   assert.deepEqual(await (await send('{"path":"Stepwise"}')).json(), { active: 'Stepwise' });
   assert.deepEqual(calls, ['Stepwise']);
+});
+
+test('source status failure returns a conflict and the gateway can serve the next read', async (t) => {
+  let fail = true;
+  const gateway = await startGateway('fixture', () => null, {
+    status() {
+      if (fail) throw new Error('source unavailable');
+      return { loaded: true };
+    },
+  });
+  t.after(() => gateway.close());
+  const query = () =>
+    fetch(gateway.origin + '/api/dev/sources', {
+      headers: { Authorization: 'Bearer fixture' },
+    });
+  const failed = await query();
+  assert.equal(failed.status, 409);
+  assert.equal((await failed.json()).message, 'source unavailable');
+  fail = false;
+  assert.deepEqual(await (await query()).json(), { loaded: true });
 });

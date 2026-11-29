@@ -162,7 +162,6 @@ const report = {
   screenshots: [],
   errors: [],
 };
-let hostPresence = { visible: false, focused: false };
 let windowPolls = 0;
 const envelope = () => ({ preferences: prefs, snapshot, revision });
 
@@ -673,20 +672,13 @@ try {
   assert.equal(telemetry.native.fullScreenAuxiliary, true);
   const screen = telemetry.native.screen;
   check('all-Spaces panel starts without host focus or visibility', initial.kCGWindowBounds);
-  for (const presence of [
-    { visible: true, focused: true },
-    { visible: true, focused: false },
-    { visible: false, focused: false },
-    null,
-  ]) {
-    hostPresence = presence;
-    const before = windowPolls;
-    await until(() => windowPolls > before + 1, 'host presence consumed');
-    assert.ok(windowInfo(), 'Host presence must not hide the display control');
-    assert.equal(telemetry.native.screen, screen);
-    assert.equal(telemetry.native.keyboard, false);
-    assert.equal(telemetry.native.expanded, false);
-  }
+  // The current surfaces/window response has no host focus or visibility field.
+  const before = windowPolls;
+  await until(() => windowPolls > before + 1, 'standalone surface continued polling');
+  assert.ok(windowInfo(), 'The display control stays visible without a host window');
+  assert.equal(telemetry.native.screen, screen);
+  assert.equal(telemetry.native.keyboard, false);
+  assert.equal(telemetry.native.expanded, false);
   if (pointerInputEnabled) {
     extraFeature = true;
     await until(
@@ -902,7 +894,6 @@ try {
     await command(
       'window.ignoreNativePointer = true; window.fixturePointer({inside:false,buttons:0,hoverSuppressed:false})',
     );
-  hostPresence = { visible: true, focused: true };
 
   if (pointerInputEnabled) {
     enterEdge();

@@ -95,14 +95,6 @@ async function frames(page) {
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
 }
-async function waitValue(locator, value) {
-  const end = Date.now() + 10000;
-  while (Date.now() < end) {
-    if ((await locator.inputValue()) === value) return;
-    await new Promise((done) => setTimeout(done, 25));
-  }
-  assert.equal(await locator.inputValue(), value);
-}
 async function focused(locator) {
   return locator.evaluate((node) => {
     let active = document.activeElement;

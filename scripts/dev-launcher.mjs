@@ -8,7 +8,6 @@ import {
   existsSync,
   readFileSync,
   mkdirSync,
-  mkdtempSync,
   writeFileSync,
   renameSync,
   rmSync,
@@ -17,10 +16,9 @@ import {
   appendFileSync,
   realpathSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { installIcon } from './launcher.mjs';
 import { repairDevelopmentDock } from './dev-dock.mjs';
 import {
   readJson,
@@ -34,8 +32,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const root = resolve(import.meta.dirname, '..');
 const identifier = 'local.palboo.dev-launcher';
-const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
-const appleQuote = (value) => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 function logLaunch(directory, message) {
   mkdirSync(join(directory, 'target/dev'), { recursive: true, mode: 0o700 });
   appendFileSync(
@@ -275,62 +271,6 @@ export async function openDevelopment(
   } finally {
     release();
   }
-}
-
-export function terminalScript(directory, node, path) {
-  return `#!/bin/sh\nexport PATH=${quote(path)}\ncd ${quote(directory)} || exit 1\nexec ${quote(node)} ${quote(join(directory, 'scripts/dev-launcher.mjs'))} --run\n`;
-}
-
-export function launcherSource(launch) {
-  return `use framework "AppKit"
-use scripting additions
-on run
-  my openWorkbench()
-end run
-on reopen
-  my openWorkbench()
-end reopen
-on openWorkbench()
-  try
-    activate
-    set outcome to do shell script ${appleQuote(launch)}
-  on error messageText
-    activate
-    display alert "Palboo Dev" message messageText buttons {"好"} default button "好"
-    return
-  end try
-  set workbenchLocation to "ChatGPT"
-  if outcome is not "host" then set workbenchLocation to "Palboo 工作台"
-  try
-    repeat 40 times
-      if outcome is "host" then
-        set targets to current application's NSRunningApplication's runningApplicationsWithBundleIdentifier:"com.openai.codex"
-        if (targets's |count|()) is not 1 then error "找不到唯一的 Codex 应用，未切换到其他程序。"
-        set targetApp to targets's firstObject()
-      else
-        set targetApp to current application's NSRunningApplication's runningApplicationWithProcessIdentifier:(outcome as integer)
-      end if
-      if targetApp is not missing value then exit repeat
-      delay 0.05
-    end repeat
-    if targetApp is missing value then error "前台目标尚未可用。"
-    set launcherApp to current application's NSRunningApplication's currentApplication()
-    set nativeApp to current application's NSApplication's sharedApplication()
-    targetApp's unhide()
-    if (targetApp's isActive()) as boolean then return
-    nativeApp's yieldActivationToApplication:targetApp
-    set accepted to targetApp's activateFromApplication:launcherApp options:1
-    if accepted then
-      repeat 40 times
-        if (targetApp's isActive()) as boolean then return
-        delay 0.05
-      end repeat
-    end if
-  end try
-  try
-    display notification ("工作台已就绪，请手动切换到 " & workbenchLocation & " 继续使用。") with title "Palboo Dev"
-  end try
-end openWorkbench`;
 }
 
 export function stableNodePath(execPath = process.execPath) {

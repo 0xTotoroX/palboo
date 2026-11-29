@@ -19,7 +19,12 @@ export function filesUnder(root, directory) {
     .sort();
 }
 export function fingerprint(root, files) {
-  return hash(files.map((file) => file + '\0' + readFileSync(join(root, file))).join('\0'));
+  const digest = createHash('sha256');
+  for (const file of files) {
+    const bytes = readFileSync(join(root, file));
+    digest.update(file).update('\0').update(String(bytes.length)).update('\0').update(bytes);
+  }
+  return digest.digest('hex');
 }
 
 // Geometry only: never expose conversation text through development telemetry.
