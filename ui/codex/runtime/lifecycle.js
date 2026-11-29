@@ -11,11 +11,12 @@ import { archivedSidebarIds, createLocalChatArchive } from '../chat-archive.js';
 import { createArchivedSidebar } from '../archived-sidebar.js';
 import { installBots } from '../bots.js';
 import { installTerminologyImports } from '../terminology-import.js';
+import { composerDraftText, textMutation } from '../message-dom.js';
 import { createTypographyTracker } from '../typography.js';
 import { installTerminology } from '../../terminology/host.js';
 /*
  * [INPUT]: 宿主上下文、本地轮次缓存及失效通知、页面回退、独立功能、设置协调、外壳与通知。
- * [OUTPUT]: 只读颜色与排版接口，支持显式重读排版；生成期间维护历史大纲入口，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；术语侧路分别读取聊天身份与显式分析所需的问答；过滤宿主内的自有控件变动，单次扫描复用已核对的聊天、轮次与忙碌状态；流式正文不推迟已排队的结构扫描，文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
+ * [OUTPUT]: 只读颜色与排版接口，支持显式重读排版；生成期间维护历史大纲入口，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；术语侧路分别读取聊天身份与显式分析所需的问答；过滤宿主内的自有控件变动，单次扫描复用已核对的聊天、轮次与忙碌状态；流式正文不推迟已排队的结构扫描，草稿文字不扫描，已完成的另一聊天先更新大纲，文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
  * [POS]: 模块组合入口；含独立侧边聊天入口，随宿主设置启停归档，统一回收观察器、定时器、订阅与旧浮窗字体资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -172,6 +173,26 @@ import {
 } from '../../surfaces/embedded/shell/panel-appearance.js';
 import { updateGenerationModeControl } from '../../surfaces/embedded/shell/settings-view.js';
 
+function hasCompletedReplyControl(message, turns) {
+  const turn = message.node?.closest(CONVERSATION_TURN_SELECTOR);
+  if (
+    !turn ||
+    !message.turnKey ||
+    turn.getAttribute('data-content-search-turn-key') !== message.turnKey
+  )
+    return false;
+  const matches = turns.filter(
+    (item) => item.getAttribute('data-content-search-turn-key') === message.turnKey,
+  );
+  return (
+    matches.length === 1 &&
+    matches[0] === turn &&
+    Boolean(turn.querySelector(`[data-palboo-outline-reply="${CSS.escape(message.turnKey)}"]`))
+  );
+}
+
+let lastScannedSession = '';
+
 function scan(generation = runtimeState.runtimeGeneration, timerId = 0) {
   return measureWork('scan', () => scanCurrent(generation, timerId));
 }
@@ -213,6 +234,9 @@ function scanCurrent(generation, timerId) {
     localWork.clear();
     cancelStepwiseRequest();
   }
+  const session = root ? contextState.activeContext.sessionId : '';
+  const switched = Boolean(session && lastScannedSession && session !== lastScannedSession);
+  lastScannedSession = session;
   const turns = outlineActive ? conversationTurnElements(root) : undefined;
   const message = ready ? findWorkAssistantMessage(root, turns) : null;
   if (outlineActive) {
@@ -285,6 +309,13 @@ function scanCurrent(generation, timerId) {
     } else {
       renderFloat();
     }
+    // 已完成的另一聊天可马上阅读。生成仍使用同一稳定窗口和上下文校验。
+    if (
+      switched &&
+      followLatest &&
+      (message.outlineSource || hasCompletedReplyControl(message, turns))
+    )
+      void refreshOutline({ message, assistantHash: hash });
     scheduleScan(STREAM_IDLE_MS + 120);
     return;
   }
@@ -395,7 +426,7 @@ const composerControl = 'button,[role="button"],textarea,.ProseMirror,[contented
 function affectsChatScan(mutation) {
   const target =
     mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
-  if (!target || target.closest(scanOwnUi)) return false;
+  if (!target || target.closest(scanOwnUi) || composerDraftText(target, mutation)) return false;
   const active = contextState.activeContext.paneRoot;
   const inActive = !active?.isConnected || active.contains(target);
   const otherThread = !inActive && target.closest('.thread-scroll-container');
@@ -415,10 +446,7 @@ function affectsChatScan(mutation) {
 function isReplyTextChange(record) {
   const target = record.target instanceof Element ? record.target : record.target.parentElement;
   if (!target?.closest(CONVERSATION_TURN_SELECTOR) || target.closest(composerControl)) return false;
-  return (
-    record.type === 'characterData' ||
-    [...record.addedNodes, ...record.removedNodes].every((node) => node.nodeType === Node.TEXT_NODE)
-  );
+  return textMutation(record);
 }
 
 function installObserver() {
@@ -557,6 +585,7 @@ function stopRuntime() {
   shellState.focusAfterMorph = '';
   contextState.pinnedThreadRoot = null;
   contextState.pinnedThreadAt = 0;
+  lastScannedSession = '';
   contextState.activeContext = {
     paneRoot: null,
     paneKey: '',

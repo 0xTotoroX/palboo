@@ -425,6 +425,29 @@ test('Chat retains completed reply buttons during streaming and waits for the ne
   await page.waitForFunction(
     () => !document.querySelector('[data-palboo-outline-reply="a-latest"]'),
   );
+  // While this answer is incomplete, neither a draft paragraph nor its text tokens
+  // change the eligibility or style of the historical reply row.
+  await page.evaluate(() => {
+    const old = document.querySelector('[data-content-search-turn-key="z-old"]');
+    window.historyReads = 0;
+    const query = old.querySelectorAll.bind(old);
+    old.querySelectorAll = (...args) => {
+      window.historyReads++;
+      return query(...args);
+    };
+    const editor = document.querySelector('.ProseMirror');
+    const p = document.createElement('p');
+    p.textContent = 'new draft line';
+    editor.append(p);
+    document
+      .querySelector('[data-content-search-turn-key="a-latest"] .markdownContent-fixture p')
+      .firstChild.appendData(' token');
+  });
+  await delay(180);
+  assert.equal(await page.evaluate(() => window.historyReads), 0);
+  const typedLine = page.locator('.ProseMirror p');
+  assert.equal(await typedLine.textContent(), 'new draft line');
+  await typedLine.evaluate((node) => node.remove());
   await page.evaluate(() =>
     document
       .querySelector('[data-content-search-turn-key="z-old"]')

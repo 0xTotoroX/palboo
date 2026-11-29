@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台合成宿主、既有布局/投影测试辅助。
- * [OUTPUT]: 悬停动效终态、跟随/锁定、切换扫描次数与宿主操作栏重挂载、建议缓存恢复与失效、失联恢复、迟到结果、误写保护与冷启动行为回归。
+ * [OUTPUT]: 悬停动效终态、跟随/锁定、切换扫描次数、已完成回答的大纲显示与建议等待、草稿过滤及宿主操作栏重挂载、建议缓存恢复与失效、失联恢复、迟到结果、误写保护与冷启动行为回归。
  * [POS]: workbench.mjs 的关联场景；不调用真实模型。
  * [PROTOCOL]: 变更时检查 tests/AGENTS.md。
  */
@@ -84,6 +84,9 @@ export function chatBindingCases({
         await page.waitForFunction(() =>
           window.__companionFloatingPanel.state.outlineItems.some((item) => item.text === '聊天 B'),
         );
+        await page.waitForFunction(
+          () => window.__companionFloatingPanel.state.scanStatus === 'ready',
+        );
         const scans = () => page.evaluate(() => window.__companionFloatingPanel.state.scans);
         const start = await scans();
         const chats = ['#fixture-host-content', '#chat-b'];
@@ -99,12 +102,34 @@ export function chatBindingCases({
           await page.waitForTimeout(450);
           assert.equal((await snapshot(page)).context.sessionId, 'fixture-thread-' + id);
           assert.equal(await scans(), start + index + 1);
+          const visible = await page.evaluate((selector) => {
+            const s = window.__companionFloatingPanel.state;
+            return {
+              title: s.outlineItems[0]?.text,
+              expected: document.querySelector(selector + ' h2').textContent,
+              status: s.scanStatus,
+            };
+          }, selector);
+          assert.equal(visible.title, visible.expected);
+          assert.equal(
+            visible.status,
+            'assistant-changed',
+            'outline is readable before suggestion input settles',
+          );
         }
         await page.waitForFunction(() =>
           window.__companionFloatingPanel.state.outlineItems.some((item) => item.text === '聊天 B'),
         );
+        await page.waitForFunction(
+          () => window.__companionFloatingPanel.state.scanStatus === 'ready',
+        );
         const stable = await scans();
         await page.evaluate(() => {
+          const editor = document.querySelector('#composer-b .ProseMirror');
+          editor.append('draft');
+          const paragraph = document.createElement('p');
+          paragraph.append('next line');
+          editor.append(paragraph);
           document.querySelector('#answer p').append('非当前聊天片段');
           document.querySelector('aside p').firstChild.appendData('导航文字');
         });
