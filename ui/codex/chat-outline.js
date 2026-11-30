@@ -1,8 +1,9 @@
 /* [INPUT]: Leased read-only Chat settings, Chat DOM adapter and shared outline controller/view.
- * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans and yields the first frame of a fresh transcript, and streaming tracks stop and historical row sizes during inline formatting changes.
+ * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans and yields the first frame of a fresh transcript, and a pending outline follows observed stop and historical row changes, retrying unobserved geometry.
  * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
+import { STREAM_IDLE_MS } from '../shared/constants.js';
 import { createChatModelPanel } from './chat-model-panel.js';
 import { createChatContext, chatConversationId, chatRouteOwnership } from './chat-context.js';
 import { CHAT_SCOPE_ATTRIBUTES } from './page-context.js';
@@ -42,6 +43,7 @@ if (
     let immediateScan = false;
     let routeFrame = 0;
     let verifyAfterFrame = false;
+    let streamingRetry = 0;
     let streamingStop = null;
     let streamingReply = null;
     let streamingRows = null;
@@ -124,6 +126,8 @@ if (
     };
     const stopSize = new ResizeObserver(checkStop);
     function trackStreaming(reply = null, stop = null, rows = [], newest = '') {
+      clearTimeout(streamingRetry);
+      streamingRetry = 0;
       streamingRows?.disconnect();
       streamingRows = null;
       if (stop && reply && rows.at(-1)?.key === newest) {
@@ -201,7 +205,15 @@ if (
       }),
       emitSignal: (name, payload) => {
         if (name === 'render') render();
-        else if (name === 'scan') schedule(typeof payload === 'number' ? payload : 80);
+        else if (name === 'scan' && payload === STREAM_IDLE_MS) {
+          // A missing native row can return through CSS alone. Its fallback must never
+          // occupy the scan timer used by a real navigation, stop or transcript change.
+          if ((!streamingRows || !streamingStop?.isConnected) && !streamingRetry)
+            streamingRetry = window.setTimeout(() => {
+              streamingRetry = 0;
+              schedule(0, true);
+            }, STREAM_IDLE_MS);
+        } else if (name === 'scan') schedule(typeof payload === 'number' ? payload : 80);
       },
     });
     const close = () => {
@@ -259,6 +271,7 @@ if (
           outline.outlineContext?.assistantMessageId !== context.assistantMessageId(message) ||
           outline.outlineSourceHash !== hashText(message?.text || '') ||
           outline.outlineMessage !== message?.node ||
+          busy ||
           outline.outlineStatus === 'idle' ||
           outline.outlineStatus === 'pending' ||
           (message?.node?.isConnected
