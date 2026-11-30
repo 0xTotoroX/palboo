@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 本机 Markdown 与当前回答 DOM、context 的统一最新轮次身份与上下文、窗口投影和大纲状态。
- * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，先量取原生操作行再批量挂载按钮，核对重挂载后点击归属；复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。
+ * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，先量取原生操作行再批量挂载按钮并返回本次核验的归属，核对重挂载后点击归属；复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。
  * [POS]: Codex 大纲协调；outline-parser 解析原文，features/outline 渲染列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -232,6 +232,7 @@ function createOutlineController(overrides = {}) {
       replyTargets.set(button, { reply, turn });
       row.append(button);
     }
+    return rows;
   }
 
   function followLatestOutline() {
