@@ -23,7 +23,7 @@ import {
   renameSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -105,15 +105,28 @@ function addNestedReactFixture(root) {
     );
     writeFileSync(join(copy, 'index.js'), 'export default { fixtureDuplicate: true };');
   }
-  writeFileSync(join(settings, 'fixture-direct.js'), probe);
+  const local = join(root, 'node_modules/palboo-source-fixture');
+  mkdirSync(local);
+  writeFileSync(join(local, 'package.json'), '{"name":"palboo-source-fixture","main":"index.cjs"}');
+  writeFileSync(join(local, 'index.cjs'), 'module.exports = ' + JSON.stringify(basename(root)));
+  writeFileSync(
+    join(settings, 'fixture-direct.js'),
+    probe + " export { default as source } from 'palboo-source-fixture';",
+  );
+  appendFileSync(
+    join(settings, 'index.html'),
+    '<script type="module" src="/fixture-direct.js"></script>',
+  );
+
   writeFileSync(join(nested, 'probe.js'), probe);
 }
 
-async function assertSourceReact(page, root) {
+async function assertSourceReact(page, root, cache = join(root, 'target/dev/vite')) {
   const result = await page.evaluate(async () => {
     const direct = await import('/fixture-direct.js');
     const nested = await import('/fixture-nested/probe.js');
     return [
+      direct.source,
       typeof direct.react.createElement,
       typeof direct.dom.createPortal,
       nested.react === direct.react,
@@ -122,16 +135,16 @@ async function assertSourceReact(page, root) {
   });
   assert.deepEqual(
     result,
-    ['function', 'function', true, true],
+    [basename(root), 'function', 'function', true, true],
     'nested dependencies use the active source React and renderer',
   );
-  return readReactCache(root);
+  return readReactCache(cache);
 }
 
-function readReactCache(root) {
-  const cache = join(root, 'target/dev/vite/deps');
+function readReactCache(directory) {
+  const cache = join(directory, 'deps');
   const metadata = readRecord(join(cache, '_metadata.json'));
-  return ['react', 'react-dom'].map((name) => {
+  return ['react', 'react-dom', 'palboo-source-fixture'].map((name) => {
     const file = metadata?.optimized[name]?.file;
     assert.ok(file, `active source owns the optimized ${name} file`);
     return readFileSync(join(cache, file));
@@ -441,6 +454,44 @@ test(
       await Promise.all(responseChecks);
       assert.deepEqual(errors, [], 'complete settings page must render without React errors');
       const previousCache = await assertSourceReact(page, other);
+      // Keep the supervisor's source live while an independent settings Vite uses the same packages.
+      const { createServer: createVite } = await import('vite');
+      const peerVite = await createVite({
+        configFile: join(main, 'ui/settings/vite.config.ts'),
+        server: { host: '127.0.0.1', port: 0 },
+        optimizeDeps: {
+          entries: ['fixture-direct.js'],
+          include: ['react', 'react-dom', 'palboo-source-fixture'],
+        },
+        logLevel: 'silent',
+      });
+      try {
+        await peerVite.listen();
+        const peer = await browser.newPage();
+        try {
+          await peer.route('**/source-cache-fixture', (route) =>
+            route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }),
+          );
+          await peer.goto(
+            `http://127.0.0.1:${peerVite.httpServer.address().port}/source-cache-fixture`,
+          );
+          assert.equal(peerVite.config.cacheDir, join(main, 'target/vite-settings'));
+          const [liveCache, peerCache] = await Promise.all([
+            assertSourceReact(page, other),
+            assertSourceReact(peer, main, peerVite.config.cacheDir),
+          ]);
+          assert.deepEqual(liveCache, previousCache);
+          assert.notDeepEqual(
+            liveCache[2],
+            peerCache[2],
+            'identically named packages retain source-specific optimized bytes',
+          );
+        } finally {
+          await peer.close();
+        }
+      } finally {
+        await peerVite.close();
+      }
       const viewport = page.viewportSize();
       const legacy = await browser.newPage();
       await legacy.route('**/source-layout-fixture', (route) =>
@@ -601,7 +652,7 @@ test(
       assert.equal(await outlineSwitch.isEnabled(), true, 'settings remain usable after switching');
       await assertSourceReact(page, main);
       assert.deepEqual(
-        readReactCache(other),
+        readReactCache(join(other, 'target/dev/vite')),
         previousCache,
         'switching preserves the other source cache',
       );
