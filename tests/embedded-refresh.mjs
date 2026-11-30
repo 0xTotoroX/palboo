@@ -1,5 +1,5 @@
 /* [INPUT]: Workbench Chromium fixture with the production runtime, mounts and owner-checked test transport.
- * [OUTPUT]: Idle bridge/export counts, prepared-return timing, change delivery, external owners, close and disconnect recovery.
+ * [OUTPUT]: Idle bridge/export counts, prepared-return timing, host zoom, split-pane visibility, change delivery, external owners, close and disconnect recovery.
  * [POS]: Embedded feature refresh browser cases. [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
 
@@ -52,6 +52,7 @@ async function setup(page, mode, { legacy = false, versioned = true } = {}) {
           return null;
         }
         const snap = panel.exportPanelState();
+        if (f.emptyOutline) Object.assign(snap, { outlineItems: [], outlineStatus: 'ok' });
         if (f.foreign) snap.instanceId = 'external-host';
         if (f.label)
           snap.settings = { ...snap.settings, quickPrompts: [{ label: f.label, prompt: f.label }] };
@@ -141,6 +142,131 @@ const counts = (page) =>
 
 export function embeddedRefreshCases({ mode, syncSettings }) {
   return [
+    [
+      'host zoom keeps the empty outline centered and adjacent sidebar content reachable',
+      async (page) => {
+        await setup(page, mode);
+        const outline = page.locator('[data-feature="outline"]');
+        const empty = outline.getByText('暂无可导航章节', { exact: true });
+        const folder = page.getByText('外部目录', { exact: true });
+        await page.evaluate(() => {
+          const f = refreshFixture;
+          f.foreign = f.emptyOutline = true;
+          f.entries.find((e) => e.id === 'outline').owner = 'empty-outline';
+          f.entries.find((e) => e.id === 'prompts').open = false;
+          f.revision++;
+          f.heartbeat();
+        });
+        await empty.waitFor();
+        await page.evaluate(() => {
+          const f = refreshFixture;
+          f.root = document.querySelector('[data-palboo-dock] [data-companion-stepwise-root]');
+          f.removals = 0;
+          f.observer = new MutationObserver((records) => {
+            for (const record of records)
+              for (const node of record.removedNodes) if (node.contains(f.root)) f.removals++;
+          });
+          f.observer.observe(document.body, { subtree: true, childList: true });
+        });
+        for (const split of [false, true]) {
+          await page.evaluate((split) => {
+            const f = refreshFixture;
+            f.entries.find((e) => e.id === 'sites').open = split;
+            f.revision++;
+            f.heartbeat();
+          }, split);
+          await folder.waitFor({ state: split ? 'visible' : 'hidden' });
+          await page.evaluate(async () => {
+            for (let i = 0; i < 5; i++) {
+              window.__companionFloatingPanel.renderFloat();
+              await new Promise(requestAnimationFrame);
+            }
+          });
+          for (const viewport of [
+            { width: 1320, height: 850 },
+            { width: 1440, height: 960 },
+            { width: 1600, height: 900 },
+            { width: 1800, height: 1100 },
+          ]) {
+            await page.setViewportSize(viewport);
+            for (const zoom of [1, 0.8, 1.2, 1.5]) {
+              await page.evaluate((zoom) => {
+                document.querySelector('.workspace').style.zoom = zoom;
+              }, zoom);
+              const slot = page.locator('[data-palboo-dock]');
+              await page.waitForFunction(() => {
+                const slot = document.querySelector('[data-palboo-dock]');
+                const available = slot.getBoundingClientRect();
+                const panel = slot.querySelector('.csw-panel').getBoundingClientRect();
+                return (
+                  Math.abs(panel.width - available.width) < 2 &&
+                  Math.abs(panel.top - Math.max(available.top, 48)) < 2 &&
+                  Math.abs(panel.bottom - available.bottom) < 2
+                );
+              });
+              const label = JSON.stringify({ split, viewport, zoom });
+              const area = await outline.locator('.feature-projection').boundingBox();
+              const title = await empty.boundingBox();
+              const body = await outline.locator('.feature-body').boundingBox();
+              const pane = await slot.locator('section[data-pane="outline"]').boundingBox();
+              assert.ok(area.height > body.height - 65 * zoom, label);
+              for (const [key, size] of [
+                ['x', 'width'],
+                ['y', 'height'],
+              ]) {
+                const center = title[key] + title[size] / 2;
+                assert.ok(Math.abs(center - area[key] - area[size] / 2) < 2 * zoom, label);
+                assert.ok(center > pane[key] && center < pane[key] + pane[size], label);
+              }
+              if (split) {
+                const adjacent = await slot.locator('section[data-pane="sites"]').boundingBox();
+                assert.ok(pane.y + pane.height <= adjacent.y + 1, label);
+              }
+              for (const locator of split ? [empty, folder] : [empty]) {
+                assert.ok(
+                  await locator.evaluate((node) => {
+                    const r = node.getBoundingClientRect();
+                    const x = r.left + r.width / 2,
+                      y = r.top + r.height / 2;
+                    const root = node.getRootNode();
+                    return (
+                      document.elementFromPoint(x, y) === root.host &&
+                      node.contains(root.elementFromPoint(x, y))
+                    );
+                  }),
+                  label,
+                );
+              }
+            }
+          }
+          const refresh = page.getByRole('button', { name: '刷新大纲', exact: true });
+          for (const region of split ? [empty, folder] : [empty]) {
+            await page.mouse.move(10, 10);
+            await page.waitForFunction(
+              (n) => Number(getComputedStyle(n).opacity) === 0,
+              await refresh.elementHandle(),
+            );
+            await region.hover();
+            await page.waitForFunction(
+              (n) => Number(getComputedStyle(n).opacity) > 0,
+              await refresh.elementHandle(),
+            );
+          }
+        }
+        assert.equal(
+          await page.evaluate(() => {
+            const f = refreshFixture;
+            f.observer.disconnect();
+            return (
+              f.removals === 0 &&
+              document.querySelector('[data-palboo-dock] [data-companion-stepwise-root]') === f.root
+            );
+          }),
+          true,
+          'refresh and resizing retain the active sidebar root',
+        );
+      },
+    ],
     [
       'prepared desktop return reads the current owners without an idle debounce',
       async (page) => {
