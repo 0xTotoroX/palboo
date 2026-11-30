@@ -96,7 +96,11 @@ function Sample({
             patch?: Partial<ModelState['preferences']>;
           };
           const next = structuredClone(current.current);
-          if (action === 'apply' && payload.selection) {
+          if (action === 'apply' && payload.selection && next.snapshot.source === 'chatgpt') {
+            if (!next.snapshot.models.some((row) => row.id === payload.selection?.model))
+              return null;
+            next.snapshot.selectedModelIds = [payload.selection.model];
+          } else if (action === 'apply' && payload.selection) {
             const { current, models } = next.snapshot;
             const model = models.find((entry) => entry.id === payload.selection?.model);
             const preserve =
@@ -150,7 +154,9 @@ export function ModelPreview({
   const serialized = JSON.stringify({
     revision: 0,
     snapshot: {
-      target: mode === 'example' || model?.snapshot?.target ? { preview: true } : null,
+      target: mode === 'example' || model?.snapshot?.target ? { id: 'model-preview' } : null,
+      source: mode === 'current' ? model?.snapshot?.source : undefined,
+      selectedModelIds: mode === 'current' ? model?.snapshot?.selectedModelIds : undefined,
       revision: 'preview',
       status: mode === 'current' ? (model?.snapshot?.status ?? 'waiting') : 'ready',
       message: mode === 'current' ? (model?.snapshot?.message ?? '') : '',
