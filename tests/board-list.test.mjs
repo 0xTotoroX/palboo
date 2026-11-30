@@ -5,9 +5,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { useFileBrowser } from './file-browser.mjs';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+
+const getBrowser = useFileBrowser();
+
 const bundle = (
   await build({
     stdin: {
@@ -60,13 +63,13 @@ window.language=language=>{state.appearance.language=language;setLocale(language
   })
 ).outputFiles[0].text;
 async function fixture(t, reducedMotion = 'reduce', options = {}) {
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
+  const browser = await getBrowser();
   const page = await browser.newPage({
     viewport: { width: 1100, height: 760 },
     reducedMotion,
     ...options,
   });
+  t.after(() => page.context().close());
   page.setDefaultTimeout(7000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

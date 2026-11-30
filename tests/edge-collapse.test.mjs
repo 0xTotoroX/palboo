@@ -5,9 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { useFileBrowser } from './file-browser.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+
+const getBrowser = useFileBrowser();
 
 const script = (
   await build({
@@ -61,9 +63,9 @@ sync();pointer(true);
 ).outputFiles[0].text;
 
 async function fixture(t, id = 'model') {
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
+  const browser = await getBrowser();
   const page = await browser.newPage();
+  t.after(() => page.context().close());
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));

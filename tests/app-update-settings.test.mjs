@@ -6,7 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { useFileBrowser } from './file-browser.mjs';
+
+const getBrowser = useFileBrowser({ executablePath: process.env.PALBOO_CHROME_BIN || undefined });
 
 const script = build({
   stdin: {
@@ -35,14 +37,12 @@ const release = {
   asset: { sha256: 'a'.repeat(64) },
 };
 async function fixture(t, options = {}) {
-  const browser = await chromium.launch({
-    executablePath: process.env.PALBOO_CHROME_BIN || undefined,
-  });
-  t.after(() => browser.close());
+  const browser = await getBrowser();
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     reducedMotion: 'reduce',
   });
+  t.after(() => page.context().close());
   page.setDefaultTimeout(5000);
   const writes = [],
     reads = [],
