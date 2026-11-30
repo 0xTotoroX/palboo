@@ -252,7 +252,7 @@ export function SettingsForm({
       }}
     >
       {children}
-      <NearbyFeedback target={editor.feedbackAt?.closest('dialog') ? null : editor.feedbackAt}>
+      <NearbyFeedback>
         <div
           data-settings-form-feedback
           hidden={
