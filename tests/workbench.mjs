@@ -1620,12 +1620,30 @@ const cases = [
             clickCount,
             timestamp: gestureStart + offsetMs / 1000,
           });
+        // Check the actual open state on the next timer turn after this late release.
+        await icon.evaluate((button) => {
+          window.workbenchFixture.afterQueuedClick = new Promise((resolve) => {
+            button.addEventListener(
+              'click',
+              (event) => {
+                const age = performance.now() - event.timeStamp;
+                setTimeout(
+                  () => resolve({ age, open: window.__companionFloatingPanel.state.dockOpen }),
+                  0,
+                );
+              },
+              { once: true },
+            );
+          });
+        });
         await click('mousePressed', 0, 1);
         await click('mouseReleased', 10, 1);
-        await page.waitForFunction(
-          (open) => window.__companionFloatingPanel.state.dockOpen !== open,
-          expanded,
+        const delivered = await page.evaluate(() => window.workbenchFixture.afterQueuedClick);
+        assert.ok(
+          delivered.age >= 100,
+          'release was already queued for a full single-click window',
         );
+        assert.equal(delivered.open, !expanded, 'late delivery must not start another 100ms wait');
         await click('mousePressed', 190, 2);
         await click('mouseReleased', expanded ? 580 : 370, 2);
         await page.waitForFunction(
