@@ -20,14 +20,62 @@ test('compact rows never crush a title, including very short containers', () => 
       );
       assert.ok(result.some((row) => !row.collapsed));
     }
-  assert.deepEqual(transferRows([150, 150, 150, 150], 1, 342), [264, 36, 150, 150]);
-  assert.deepEqual(transferRows([150, 150, 150, 150], 3, -342), [150, 150, 36, 264]);
-  assert.deepEqual(transferRows([150, 150, 150, 150], 3, -32, 36, [], true), [150, 150, 36, 264]);
+  // Enumerate the two neighbors separately from their surroundings. A divider
+  // must never borrow from a third pane, even when its own donor is exhausted.
+  for (const boundary of [1, 2, 3]) {
+    for (const left of [36, 120, 150, 216]) {
+      for (const right of [36, 120, 150, 216]) {
+        const heights = [150, 150, 150, 150];
+        heights.splice(boundary - 1, 2, left, right);
+        for (const branch of [-1, boundary - 1, boundary]) {
+          if (branch >= 0 && heights[branch] < 180) continue;
+          const floors = heights.map((_, i) => (i === branch ? 180 : 0));
+          for (const delta of [-342, -84, -32, -1, 0, 1, 32, 84, 342]) {
+            for (const snap of [false, true]) {
+              const donor = delta < 0 ? boundary - 1 : boundary;
+              const recipient = 2 * boundary - 1 - donor;
+              const floor = floors[donor] || 36;
+              const proposed = Math.max(floor, heights[donor] - Math.abs(delta));
+              const target = snap && donor !== branch && proposed < 120 ? floor : proposed;
+              const available = heights[donor] - target;
+              const expected = [...heights];
+              if (!snap || recipient === branch || heights[recipient] + available >= 120) {
+                expected[donor] -= available;
+                expected[recipient] += available;
+              }
+              const input = [...heights];
+              const result = transferRows(input, boundary, delta, 36, floors, snap);
+              const trace = JSON.stringify({ heights, boundary, branch, delta, snap });
+              assert.deepEqual(result, expected, trace);
+              assert.deepEqual(input, heights, trace);
+            }
+          }
+        }
+      }
+    }
+  }
   assert.deepEqual(transferRows([200, 160], 1, -100, 36, [180]), [180, 180]);
   assert.deepEqual(
     compactRows([1, 1, 1, 1, 1, 1], 900, 36, 8, Array(6).fill(true)),
     Array(6).fill({ height: 36, collapsed: true }),
   );
+  for (const count of [2, 3, 4, 6]) {
+    for (let mask = 0; mask < 2 ** count; mask++) {
+      const closed = Array.from({ length: count }, (_, i) => Boolean(mask & (1 << i)));
+      for (const branch of [-1, 0, count - 1]) {
+        const floors = closed.map((_, i) => (i === branch ? 180 : 0));
+        const weights = closed.map((_, i) => i + 1);
+        const height = 180 * weights.reduce((sum, weight) => sum + weight, 0) + 8 * (count - 1);
+        const rows = compactRows(weights, height, 36, 8, closed, floors);
+        for (const [i, row] of rows.entries()) {
+          const folded = i !== branch && closed[i];
+          const trace = JSON.stringify({ count, mask, branch, i });
+          assert.equal(row.collapsed, folded, trace);
+          assert.ok(folded ? row.height === 36 : row.height >= (floors[i] || 120), trace);
+        }
+      }
+    }
+  }
 });
 
 test('nested vertical rows flatten proportionally without merging feature tabs or horizontal splits', () => {
