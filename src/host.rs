@@ -313,17 +313,25 @@ mod binding_tests {
 
     #[test]
     fn host_identity_survives_only_while_the_same_process_is_live() {
+        use std::io::Read;
+        use std::process::Stdio;
+
         for exit in [Some(0), Some(7), None] {
             let mut child = Command::new("/bin/sh")
                 .args([
                     "-c",
-                    "read ignored; exit \"$1\"",
+                    "printf R; read ignored; exit \"$1\"",
                     "fixture",
                     &exit.unwrap_or(0).to_string(),
                 ])
-                .stdin(std::process::Stdio::piped())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
                 .spawn()
                 .unwrap();
+            // macOS /bin/sh may exec a different shell before it runs our script.
+            let mut ready = [0; 1];
+            child.stdout.take().unwrap().read_exact(&mut ready).unwrap();
+            assert_eq!(&ready, b"R");
             let pid = child.id();
             let original = ProcessIdentity::read(pid).unwrap().unwrap();
             assert!(original.alive().unwrap());
