@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { availableParallelism, totalmem } from 'node:os';
 
-// One slot admits a browser case, a Node test file or a single browser suite.
+// Browser slots bound actual browser concurrency independently of the gate process limit.
 // Chromium renderers and compiler threads also need room outside these slots.
 export function verificationBudget(cpus = availableParallelism(), bytes = totalmem()) {
   const browserSlots = Math.max(
@@ -30,8 +30,8 @@ export function gateEnvironment(gate, budget, env) {
     );
   }
   if (gate.id === 'workbench') base.PALBOO_WORKBENCH_WORKERS = String(gate.browserSlots);
-  if (gate.id === 'node' || gate.id === 'node-debug')
-    base.PALBOO_NODE_WORKERS = String(gate.browserSlots);
+  if (gate.id === 'node') base.PALBOO_NODE_WORKERS = String(gate.browserSlots);
+  if (gate.id === 'node-debug') base.PALBOO_NODE_WORKERS = '1';
   return base;
 }
 
@@ -59,7 +59,7 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
     browserSlots < 4 ? 'exclusive' : undefined,
     Math.min(4, browserSlots),
   );
-  const nodeResource = process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1' ? 'desktop' : 'node-files';
+  const nodeResource = process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1' ? 'desktop' : undefined;
   add(
     'node',
     process.execPath,
@@ -68,14 +68,8 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
     nodeResource,
     Math.max(1, Math.min(4, browserSlots - 1)),
   );
-  add(
-    'node-debug',
-    process.execPath,
-    ['scripts/test-node.mjs', '--debug-tests'],
-    ['debug'],
-    nodeResource,
-    1,
-  );
+  // app-mode uses a copied debug CLI, isolated Node adapters and loopback HTTP.
+  add('node-debug', process.execPath, ['scripts/test-node.mjs', '--debug-tests'], ['debug']);
   if (native !== 'not-run')
     add(
       'native',
@@ -87,7 +81,8 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
     );
   node('e2e', 'e2e', ['release'], 'desktop');
   node('features', 'features-e2e', ['debug'], 'desktop');
-  node('lifecycle', 'lifecycle-test', ['release'], 'desktop');
+  // Installs/signs temporary Apps, checks the launcher with --check, starts services with --no-open.
+  node('lifecycle', 'lifecycle-test', ['release'], 'desktop', 0);
   add('format', 'npm', ['run', 'format:check']);
   add('rustfmt', 'cargo', ['fmt', '--check']);
   add('audit', 'npm', ['run', 'audit:source']);
