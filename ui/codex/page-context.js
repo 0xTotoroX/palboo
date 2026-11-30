@@ -15,6 +15,22 @@ const OWN =
   '[data-companion-stepwise-root],[data-palboo-features-root],[data-palboo-launcher],[data-palboo-dock]';
 const INACTIVE =
   '[hidden],[inert],[aria-hidden="true"],[data-app-shell-active-page="false"],[role="tabpanel"][data-state="inactive"]';
+// An existing wrapper can become a chat surface, or stop being one, without a childList change.
+export const CHAT_SCOPE_ATTRIBUTES = new Set([
+  'role',
+  'hidden',
+  'inert',
+  'aria-hidden',
+  'data-app-shell-active-page',
+  'data-state',
+  'data-tab-id',
+  'data-app-shell-tab-panel-controller',
+  'data-companion-stepwise-root',
+  'data-palboo-features-root',
+  'data-palboo-launcher',
+  'data-palboo-dock',
+]);
+
 const EDITOR =
   '.ProseMirror,[contenteditable="true"],textarea[data-codex-composer],[data-codex-composer-root] textarea';
 const REQUEST_CARD =
