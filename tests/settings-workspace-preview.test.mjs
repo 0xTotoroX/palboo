@@ -94,11 +94,29 @@ function App(){const[sites,setSites]=useState(null);const[page,setPage]=useState
       // The 16:10 device is letterboxed inside the existing 16:9 preview frame.
       assert.ok(geometry.screen > geometry.scene * 0.7, 'single device uses the available preview');
       await sites.getByRole('button', { name: '参考文档', exact: true }).click();
-      await sites.getByRole('searchbox').fill('参考');
+      const search = sites.getByRole('searchbox');
       const chatDraft = preview.getByLabel('聊天输入框', { exact: true });
-      await chatDraft.fill('保留预览草稿');
-      await page.screenshot({ path: `${dir}/settings-layout.png` });
-      await preview.getByRole('button', { name: '演示移到副屏', exact: true }).click();
+      for (const [query, draft] of [
+        ['资料', '第一行\n第二行'],
+        ['参考', '保留预览草稿'],
+      ]) {
+        await search.fill(query);
+        await chatDraft.fill(draft);
+        for (const name of ['演示页面浮层', '演示侧栏', '演示移到副屏']) {
+          const placement = preview.getByRole('button', { name, exact: true });
+          await placement.click();
+          assert.equal(await placement.getAttribute('aria-pressed'), 'true', name);
+          assert.equal(await search.inputValue(), query, name);
+          assert.equal(await chatDraft.inputValue(), draft, name);
+          assert.deepEqual(
+            await page.evaluate(() => window.requests),
+            [{ path: '/api/web-library', method: 'GET' }],
+            name,
+          );
+          if (query === '参考' && name === '演示侧栏')
+            await page.screenshot({ path: `${dir}/settings-layout.png` });
+        }
+      }
       await page.waitForFunction(
         () => document.querySelector('.layout-demo-window').x.baseVal.value === 754,
       );

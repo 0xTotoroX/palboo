@@ -80,10 +80,16 @@ test('settings search reaches hidden categories without remounting or indexing p
         .evaluate((n) => n === document.activeElement),
       true,
     );
-    await page.keyboard.press('Control+k');
-    assert.equal(await search.isVisible(), false);
-    await page.keyboard.press('Meta+k');
-    assert.equal(await search.isVisible(), false);
+    const trigger = page.getByRole('button', { name: '搜索设置', exact: true });
+    const draftField = page.getByLabel('大纲字号', { exact: true });
+    for (const origin of [trigger, draftField]) {
+      await origin.focus();
+      for (const key of ['Control+k', 'Meta+k']) {
+        await page.keyboard.press(key);
+        assert.equal(await search.isVisible(), false, key);
+        assert.equal(await origin.evaluate((n) => n === document.activeElement), true, key);
+      }
+    }
     assert.equal(await page.locator('.settings-search-trigger kbd').count(), 0);
     await page.getByRole('button', { name: '搜索设置', exact: true }).click();
     await search.press('ArrowDown');

@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { Script, createContext } from 'node:vm';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
@@ -118,5 +119,84 @@ test('settings tabs recover shared credentials and token rotation without replay
     await browser.close();
     for (const stream of streams) stream.end();
     await new Promise((r) => server.close(r));
+  }
+});
+
+test('settings requests recover the highest-priority available credential without replaying a write', async () => {
+  const { outputFiles } = await build({
+    stdin: { contents: "export {request} from './ui/settings/api'", resolveDir: process.cwd() },
+    bundle: true,
+    format: 'iife',
+    globalName: 'api',
+    write: false,
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  const script = new Script(outputFiles[0].text);
+  for (const incoming of ['', 'entry']) {
+    for (const shared of ['', 'shared', 'blocked']) {
+      for (const session of ['', 'session', 'blocked']) {
+        const initial = { incoming, shared, session };
+        const storage = (value) => ({
+          getItem() {
+            if (value === 'blocked') throw Error('storage unavailable');
+            return value;
+          },
+          setItem(key, next) {
+            if (value === 'blocked') throw Error('storage unavailable');
+            value = next;
+          },
+        });
+        const localStorage = storage(shared);
+        const sessionStorage = storage(session);
+        const url = new URL(
+          'http://fixture.test/?open=sites#' + (incoming ? 'token=entry&' : '') + 'view=fixture',
+        );
+        const calls = [];
+        const sandbox = createContext({
+          URLSearchParams,
+          location: url,
+          localStorage,
+          sessionStorage,
+          window: { localStorage, sessionStorage },
+          history: {
+            replaceState(_, unused, href) {
+              url.href = new URL(href, url).href;
+            },
+          },
+          async fetch(path, { headers, method }) {
+            calls.push([path, method, headers.Authorization]);
+            return {
+              ok: method === 'GET',
+              json: async () =>
+                method === 'GET' ? {} : { ok: false, message: 'fixture rejection' },
+            };
+          },
+        });
+        script.runInContext(sandbox);
+        const token =
+          incoming ||
+          (shared === 'blocked' ? '' : shared) ||
+          (session === 'blocked' ? '' : session);
+        await sandbox.api.request('state');
+        // The next request belongs to the newly shared session; blocked storage leaves the in-memory credential usable.
+        if (shared !== 'blocked') localStorage.setItem('companion-token', 'rotated');
+        await assert.rejects(sandbox.api.request('settings', {}), /fixture rejection/);
+        assert.deepEqual(
+          calls,
+          [
+            ['/api/state', 'GET', 'Bearer ' + token],
+            ['/api/settings', 'POST', 'Bearer ' + (shared === 'blocked' ? token : 'rotated')],
+          ],
+          JSON.stringify(initial),
+        );
+        assert.equal(url.hash, '#view=fixture');
+        assert.equal(url.search, '?open=sites');
+        if (session !== 'blocked')
+          assert.equal(
+            sessionStorage.getItem('companion-token'),
+            shared === 'blocked' ? token : 'rotated',
+          );
+      }
+    }
   }
 });
