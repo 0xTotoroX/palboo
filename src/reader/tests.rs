@@ -114,6 +114,15 @@ fn search_pages_match_instant_title_order_before_body_matches() {
 }
 #[test]
 fn previews_are_bounded_plain_text_and_respect_anchors_and_ambiguity() {
+    for stored in ["ab", "aB", "Ab", "AB"] {
+        let text = format!("Introduction\n\nTarget ^{stored}");
+        for anchor in ["ab", "aB", "Ab", "AB"] {
+            assert_eq!(
+                preview::excerpt(&text, &format!("^{anchor}")),
+                format!("Target ^{stored}")
+            );
+        }
+    }
     let f = Fixture::new();
     let markdown = format!(
         "---\nsecret: metadata\n---\n# Start\nBefore section.\n\n<script>alert('unsafe')</script>\n\n## Target heading\nAfter **bold** and [link](https://example.test).\n\n{}",
