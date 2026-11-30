@@ -57,7 +57,7 @@ const report = {
   steps: [],
 };
 const steps = [
-  ['build-web', 'npm', ['run', 'build:web']],
+  ['build-web', process.execPath, ['scripts/verify-artifacts.mjs', 'web']],
   ['format-check', 'npm', ['run', 'format:check']],
   ['audit-source', 'npm', ['run', 'audit:source']],
   ['node-tests', 'npm', ['run', 'test:node']],

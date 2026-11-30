@@ -30,7 +30,9 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 - [dev-panel.mjs](dev-panel.mjs)：按源码、构建器、工具/依赖与产物摘要复用或原子发布开发资源快照（含术语目录指纹与监听、独立 chatOutlineScript/chatOutlineRevision），CSS 更新保留实例，逻辑更新等待草稿保存后重建胶囊并保留连接归属；等待期间实例被替换或关闭则取消，不能接管新实例。页面引导变化重载窗口页面；共享 measurePanel 仅采集两端几何、材质能力和实例计数。
 - [dev-sources.mjs](dev-sources.mjs)：Git worktree 清单及启动来源记忆、独占进程/目标租约、串行切换和失败回退状态；通过独占恢复记录串行回收已退出监督进程的租约，检查关联 worktree 与上次会话的后台，损坏记录（含 JSON 空值和其他非对象）或状态不明时保留并报错；不自行操作宿主或结束其他进程。 源码归档嵌在其他仓库中时只使用归档自身的偏好。设置刷新分批异步读取各来源的 Git 状态，选择来源时只核对选中项。清理异常保留交接与清理的错误，释放切换锁以便重试。
 - [dev-runtime.mjs](dev-runtime.mjs)：受控子进程与稳定鉴权代理，开发来源 API 在后台切换时仍可用，切换中请求暂停、旧设置页写入按来源标识拒绝；可捕获宿主准备命令的端点及具体失败原因；后台重启后设置页会话保持有效；模型超时由后台控制，客户端断开时取消上游代理请求。
-- [verify.mjs](verify.mjs)：统一检查、浏览器行为、Rust、端到端与生命周期验收（含 backup-e2e 的本地恢复与在线跨环境复制）；自动清除继承的活动 Dev/运行期环境变量避免污染测试或写入真实启动进度；常规端到端、生命周期与打包共用 release 程序；features-e2e 的隔离 Bot 夹具明确使用 debug（复用 Rust 单元测试编译结果），不放开正式程序的模拟接口。按源码/工具链及产物摘要复用网页和程序，类型检查随网页构建执行一次；release 加入路径映射；源码审计前置；每项检查有15分钟上限，逐阶段写 verify-progress.json 与 GitHub 摘要，最终写 verify.json，原生检查显式选择。
+- [verify.mjs](verify.mjs)：统一验证入口。每轮取得本工作树独占记录，清理局部工作台筛选条件，给每项检查分配当轮日志；持续写 verify-progress.json，完成后将 verify.json 和分项报告保存在 target/reports。失败阻止依赖项，其他检查继续。原生验收显式选择。
+- [verify-schedule.mjs](verify-schedule.mjs)：声明每个真实门禁及所需产物。按可用 CPU 同时运行最多四项，Cargo 写入串行，原生窗口验收独占。每项沿用十五分钟上限，超时清理本项进程组。
+- [verify-artifacts.mjs](verify-artifacts.mjs)：为独立测试、整轮验收、安装及打包核对当前网页输入/四个入口和程序摘要。完整验证每次做类型检查；网页一致时复用打包结果，release、debug 共用网页。Bot、App 模式夹具使用 debug，正式端到端和生命周期使用 release。test:node 显式发现全部 *.test.mjs 并共享构建网页。
 - [verify-web.mjs](verify-web.mjs)：`npm run verify:web` 执行前端构建、格式/源码检查、Node 测试和合成工作台/液态/模型宿主测试，复用已构建网页及共享 Node 测试入口，逐项记录失败并返回非零；官网另由 test:site 验证；支持两种现有浏览器路径变量，Linux 优先复用系统 Chromium。结果位于 `target/reports/web-pilot/`，明确排除原生与完整发布验收；Node 许可集成测试仍需 Cargo，不因缺失而跳过。
 
 - [build-panel.mjs](build-panel.mjs)：从 ui/codex/runtime/lifecycle.js 入口解析 ES modules，输出可重复注入的脚本，供 Cargo 内嵌；buildChatOutline 单独构建普通 Chat 的只读大纲脚本，不包含 Work 入口或请求桥。
