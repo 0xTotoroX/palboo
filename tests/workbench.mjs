@@ -1355,7 +1355,14 @@ const cases = [
       for (const expanded of [false, true]) {
         await page.evaluate((open) => window.__companionFloatingPanel.setOpen(open), expanded);
         const count = await page.evaluate(() => window.workbenchFixture.detaches.length);
-        await icon.dblclick({ delay: 180 });
+        if (expanded) {
+          // The second press arrives inside 500ms. Hold it past the boundary before releasing.
+          await icon.click();
+          await page.waitForTimeout(180);
+          await page.mouse.down({ clickCount: 2 });
+          await page.waitForTimeout(390);
+          await page.mouse.up({ clickCount: 2 });
+        } else await icon.dblclick({ delay: 180 });
         await page.waitForFunction(
           (previous) => window.workbenchFixture.detaches.length === previous + 1,
           count,
