@@ -20,6 +20,22 @@ const visible = (node) =>
   getComputedStyle(node).visibility === 'visible';
 const shown = (selector, root = document) => [...root.querySelectorAll(selector)].filter(visible);
 
+// Hosts may name the popup, one of its options, or the container around it.
+function controlledMenu(ids) {
+  const menus = new Set();
+  for (const id of ids.trim().split(/\s+/)) {
+    const linked = document.getElementById(id);
+    if (!linked) continue;
+    const parent = linked.closest(menuSelector);
+    if (parent) {
+      if (visible(parent)) menus.add(parent);
+    } else {
+      for (const menu of shown(menuSelector, linked)) menus.add(menu);
+    }
+  }
+  return menus.size === 1 ? menus.values().next().value : null;
+}
+
 export function chatModelTarget() {
   const editors = shown(editorSelector).filter((e) => !e.closest('[role="dialog"],aside,nav'));
   if (editors.length !== 1) return null;
@@ -89,7 +105,6 @@ export async function readChatModels(target, groups, choice, isCurrent) {
     shown('[role="dialog"][aria-modal="true"],dialog[open]').length
   )
     throw Error(unavailable);
-  let opened = null;
   // The host may focus its trigger on open or Escape. Retain the last actual
   // control outside that menu, including a Palboo button inside its shadow root.
   let focus = document.activeElement?.shadowRoot?.activeElement || document.activeElement;
@@ -101,10 +116,11 @@ export async function readChatModels(target, groups, choice, isCurrent) {
   async function open(trigger, owner) {
     const before = new Set(shown(menuSelector));
     const identify = () => {
-      const id = trigger.getAttribute('aria-controls'),
-        linked = id && document.getElementById(id);
-      if (linked && visible(linked) && linked.matches(menuSelector) && !before.has(linked))
-        return linked;
+      const ids = trigger.getAttribute('aria-controls')?.trim();
+      if (ids) {
+        const menu = controlledMenu(ids);
+        return menu && !before.has(menu) ? menu : null;
+      }
       const menus = shown(menuSelector).filter((m) => !before.has(m));
       return menus.length === 1 && trigger.getAttribute('aria-expanded') === 'true'
         ? menus[0]
@@ -130,20 +146,22 @@ export async function readChatModels(target, groups, choice, isCurrent) {
     return menu;
   }
   function close() {
+    const root = openedMenus[0];
     for (const menu of openedMenus.splice(0).reverse()) {
       if (visible(menu)) keypress(menu, 'Escape');
     }
-    if (
-      visible(button) &&
-      opened &&
-      visible(opened) &&
-      button.getAttribute('aria-expanded') === 'true'
-    )
+    // A submenu may close on Escape even when its parent needs the original trigger.
+    if (!visible(root) || !visible(button) || button.getAttribute('aria-expanded') !== 'true')
+      return;
+    const now = chatModelTarget();
+    if (now?.button !== button || now.editor !== editor || now.path !== path) return;
+    const ids = button.getAttribute('aria-controls')?.trim();
+    if (ids ? controlledMenu(ids) === root : shown(menuSelector).every((m) => m === root))
       button.click();
   }
   document.addEventListener('focusin', trackFocus, true);
   try {
-    opened = await walk();
+    let opened = await walk();
     let entries = menuEntries(opened);
     if (entries.filter((e) => !e.group && e.selected).length > 1) throw Error(unavailable);
     if (choice != null) {
