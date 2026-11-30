@@ -71,6 +71,83 @@ async function check(name, test, options) {
   }
 }
 try {
+  await check(
+    'a request card hides the picker without taking the chat or submitting its draft',
+    async (page) => {
+      await page.evaluate(() => {
+        const form = document.querySelector('form'),
+          editor = form.querySelector('.ProseMirror');
+        editor.dataset.codexComposer = '';
+        document.querySelector('.thread-scroll-container').append(form);
+        const question = document.createElement('div');
+        question.dataset.questionTranscript = '';
+        question.innerHTML =
+          '<div class="ProseMirror" contenteditable="true">Temporary answer</div>';
+        form.prepend(question);
+        const trigger = form.querySelector('button');
+        trigger.hidden = true;
+        const send = document.createElement('button');
+        send.type = 'submit';
+        send.setAttribute('aria-haspopup', 'menu');
+        send.dataset.selectedReasoningEffort = 'low';
+        form.append(send);
+        window.submits = 0;
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          window.submits++;
+        };
+      });
+      const state = await snapshot(page, true);
+      assert.equal(state.target.id, 'chat-a');
+      assert.equal(state.status, 'unavailable');
+      assert.deepEqual(state.models, []);
+      assert.equal((await apply(page, targetBeta)).status, 'failed');
+      assert.equal(await page.evaluate(() => host.triggerEvents), 0);
+      await page.evaluate(() => (document.querySelector('button[hidden]').hidden = false));
+      assert.equal((await apply(page, targetBeta)).status, 'success');
+      assert.equal(
+        await page.locator('[data-question-transcript]').textContent(),
+        'Temporary answer',
+      );
+      assert.equal(await page.evaluate(() => window.submits), 0);
+    },
+  );
+  await check(
+    'a tab never inherits an unrelated main route, and duplicate official pickers fail closed',
+    async (page) => {
+      await page.evaluate(() => {
+        const pane = document.querySelector('section');
+        pane.setAttribute('role', 'tabpanel');
+        pane.removeAttribute('data-thread-id');
+      });
+      assert.equal((await snapshot(page)).status, 'unavailable');
+      await page.evaluate(() => {
+        const pane = document.querySelector('section');
+        pane.dataset.appShellTabPanelController = 'right';
+        pane.dataset.tabId = 'sidechat:temporary';
+        const trigger = pane.querySelector('button');
+        trigger.after(trigger.cloneNode(true));
+      });
+      const ambiguous = await snapshot(page, true);
+      assert.equal(ambiguous.target.id, 'temporary');
+      assert.equal(ambiguous.status, 'unavailable');
+      assert.equal(await page.evaluate(() => host.triggerEvents), 0);
+    },
+  );
+  await check(
+    'two floating chats require an explicit editor before an official menu can open',
+    async (page) => {
+      await page.evaluate(() => {
+        addChat('first', true);
+        addChat('second', true);
+      });
+      assert.equal((await snapshot(page, true)).status, 'unavailable');
+      assert.equal(await page.evaluate(() => host.triggerEvents), 0);
+      await page.locator('[data-thread-id="first"] .ProseMirror').focus();
+      assert.equal((await apply(page, targetBeta)).snapshot.target.id, 'first');
+      assert.equal(await page.evaluate(() => host.changes.every((c) => c.id === 'first')), true);
+    },
+  );
   for (const interruption of ['closed', 'already applied', 'changed reasoning', 'closed again']) {
     await check(
       `a preset rechecks its speed menu after host redraw: ${interruption}`,

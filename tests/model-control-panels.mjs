@@ -1,0 +1,201 @@
+/* [INPUT]: Real Palboo feature owner/API, isolated CDP renderer with temporary official-style composers.
+ * [OUTPUT]: Click-through model selection and readback, scoped menus and drafts in each host layout.
+ * [POS]: model-control-e2e scenarios. No user profile or live model request. */
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+
+export function prepareModelPanel(kind) {
+  const pane = document.querySelector('[data-thread-id="chat-a"]');
+  const editor = pane.querySelector('.ProseMirror');
+  const form = pane.querySelector('form');
+  const thread = pane.querySelector('.thread-scroll-container');
+  editor.dataset.codexComposer = '';
+  editor.innerHTML = '<p>Temporary <strong>draft</strong></p>';
+  window.submits = 0;
+  document.addEventListener(
+    'submit',
+    (e) => {
+      e.preventDefault();
+      window.submits++;
+    },
+    true,
+  );
+  if (kind === 'Work') {
+    const transcript = document.createElement('div');
+    transcript.dataset.questionTranscript = '';
+    transcript.innerHTML = '<div class="ProseMirror" contenteditable="true">Temporary answer</div>';
+    form.prepend(transcript);
+    thread.append(form);
+  }
+  if (kind === 'Codex') {
+    const notes = document.createElement('textarea');
+    notes.value = 'temporary annotation';
+    thread.append(notes);
+  }
+  if (kind === 'Dots' || kind === 'new') {
+    pane.removeAttribute('data-thread-id');
+    thread.remove();
+    pane.classList.add(
+      ...(kind === 'Dots' ? ['messaging-root', 'messaging-embedded'] : ['thread-pane']),
+    );
+    form.removeAttribute('data-codex-composer-root');
+    if (kind === 'new') {
+      const toolbar = document.createElement('div');
+      pane.append(toolbar);
+      toolbar.append(form.querySelector('button'));
+    }
+  }
+  if (kind === 'tab' || kind === 'floating') {
+    const other = addChat('background');
+    if (kind === 'tab') {
+      pane.setAttribute('role', 'tabpanel');
+      pane.dataset.appShellTabPanelController = 'right';
+      pane.dataset.tabId = 'sidechat:chat-a';
+      pane.removeAttribute('data-thread-id');
+    } else {
+      pane.setAttribute('role', 'dialog');
+      pane.className = 'floatingSurface';
+    }
+    other.querySelector('.ProseMirror').textContent = 'another temporary draft';
+  }
+  const frame = document.createElement('main');
+  frame.className = 'app-shell-main-content-frame';
+  frame.style.cssText = 'height:96vh;width:98vw';
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;height:100%';
+  pane.style.cssText = 'flex:1;min-width:0';
+  pane.before(frame);
+  frame.append(row);
+  row.append(pane);
+  if (kind === 'floating') {
+    const dialog = document.createElement('section');
+    frame.before(dialog);
+    dialog.className = 'floatingSurface';
+    dialog.setAttribute('role', 'dialog');
+    pane.removeAttribute('role');
+    pane.className = '';
+    dialog.append(frame);
+  }
+  editor.focus();
+}
+
+export async function exercisePanels({ page, api, request, waitFor, fixtureOrigin, record }) {
+  async function reveal() {
+    await page.waitForFunction(() => window.__companionFloatingPanel?.state.settingsLoaded);
+    const opened = await request('features', { op: 'reveal', id: 'model' });
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+  }
+  async function navigate(kind) {
+    await page.goto(fixtureOrigin + '/fixture?modern&modelSurface=' + kind);
+    await page.waitForFunction(() => window.__palbooModelControl && window.host);
+    await page.evaluate(() => capability('panel'));
+  }
+  await navigate('Work');
+  const prefs = await api('state');
+  await api('preferences', {
+    revision: prefs.revision,
+    patch: { enabled: true, pinned: ['beta'] },
+  });
+  const chatBundle = (
+    await build({
+      entryPoints: ['tests/model-control-chat-fixture.jsx'],
+      bundle: true,
+      write: false,
+      jsx: 'automatic',
+      define: { 'process.env.NODE_ENV': '"production"' },
+    })
+  ).outputFiles[0].text;
+  for (const kind of ['Work', 'Codex', 'Dots', 'new', 'tab', 'floating']) {
+    if (kind !== 'Work') await navigate(kind);
+    await reveal();
+    const state = await waitFor(async () => {
+      const s = (await api('state')).snapshot;
+      return s.target?.id && s.status !== 'busy' && s;
+    }, 'model source ' + kind);
+    const target = state.target.id;
+    if (kind === 'new' || kind === 'Dots') assert.match(target, /^draft:/);
+    else assert.equal(target, 'chat-a');
+    const button = page.locator(
+      '[data-feature="model"] [data-model="beta"][data-reasoning="high"]',
+    );
+    await button.click();
+    await waitFor(
+      async () => (await button.getAttribute('aria-pressed')) === 'true',
+      'panel confirmed ' + kind,
+    );
+    const read = await api('state');
+    assert.deepEqual(read.snapshot.current, {
+      model: 'beta',
+      reasoning: 'high',
+      speed: 'standard',
+    });
+    assert.equal(read.snapshot.target.id, target);
+    assert.equal(
+      await page.locator('[data-codex-composer]').innerHTML(),
+      '<p>Temporary <strong>draft</strong></p>',
+    );
+    assert.equal(await page.evaluate(() => window.submits), 0);
+    assert.equal(await page.evaluate(() => host.changes.every((c) => c.id === 'chat-a')), true);
+    record('panel click, backend and selected composer readback: ' + kind);
+  }
+  for (const kind of ['Work', 'tab', 'floating']) {
+    await navigate(kind);
+    await page.evaluate((kind) => {
+      document.querySelector('[data-codex-composer]').closest('form').dataset.pickerHeader = String(
+        kind === 'tab',
+      );
+    }, kind);
+    await page.addScriptTag({ content: chatBundle });
+    await reveal();
+    const buttons = page.locator('[data-feature="model"] [data-chatgpt-model]');
+    await buttons.first().waitFor();
+    const before = (await api('state')).snapshot;
+    assert.equal(before.source, 'chatgpt');
+    assert.deepEqual(
+      before.models.map((m) => m.id),
+      ['chat-instant', 'chat-thinking', 'older-thinking'],
+    );
+    assert.deepEqual(before.selectedModelIds, ['chat-instant']);
+    const denied = await api('apply', {
+      source: 'chatgpt',
+      target: before.target,
+      expectedRevision: before.revision,
+      selection: { model: 'limited-version' },
+    });
+    assert.equal(denied.result.status, 'failed');
+    assert.deepEqual(await page.evaluate(() => host.changes), []);
+    const codexCatalog = await page.evaluate(() => window.__palbooModelControl.codexCatalog());
+    assert.deepEqual(
+      codexCatalog.models.map((m) => m.id),
+      ['alpha', 'beta'],
+    );
+    const button = page.locator('[data-feature="model"] [data-chatgpt-model="older-thinking"]');
+    await button.click();
+    await waitFor(
+      async () => (await button.getAttribute('aria-pressed')) === 'true',
+      'ChatGPT selected option readback',
+    );
+    const after = (await api('state')).snapshot;
+    assert.deepEqual(after.selectedModelIds, ['older-thinking']);
+    assert.equal(after.target.id, before.target.id);
+    assert.deepEqual(await page.evaluate(() => host.changes), [{ id: 'older-thinking' }]);
+    assert.equal(await page.locator('[data-feature="model"] [data-model="beta"]').count(), 0);
+    assert.equal(
+      await page.locator('[data-codex-composer]').innerHTML(),
+      '<p>Temporary <strong>draft</strong></p>',
+    );
+    assert.equal(await page.evaluate(() => window.submits), 0);
+    const stale = await api('apply', {
+      source: 'chatgpt',
+      target: before.target,
+      expectedRevision: before.revision,
+      selection: { model: 'chat-thinking' },
+    });
+    assert.equal(stale.result.status, 'failed');
+    assert.equal(await page.evaluate(() => host.changes.length), 1);
+    record(
+      'native ChatGPT picker: real panel/backend, same-label option, confirmed selection and intact draft: ' +
+        (kind === 'Work' ? 'main' : kind),
+    );
+  }
+}

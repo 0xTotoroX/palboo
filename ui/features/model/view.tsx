@@ -43,15 +43,7 @@ const presetLabel = (name: string, selection: Selection) =>
     .filter(Boolean)
     .join(' · ');
 const icon = (name: string) => <span dangerouslySetInnerHTML={{ __html: iconSvg(name) }} />;
-export function ModelView({
-  state,
-  action,
-  busy,
-  reading,
-  headerActions,
-  hasNotice = false,
-  active = true,
-}: {
+type ModelViewProps = {
   hasNotice?: boolean;
   active?: boolean;
   headerActions?: HTMLElement;
@@ -59,7 +51,62 @@ export function ModelView({
   state: ModelState;
   action: (data: unknown, action: string) => Promise<unknown>;
   busy: boolean;
-}) {
+};
+export function ModelView(props: ModelViewProps) {
+  return props.state.snapshot.source === 'chatgpt' ? (
+    <ChatModelView {...props} />
+  ) : (
+    <CodexModelView {...props} />
+  );
+}
+function ChatModelView(props: ModelViewProps) {
+  useLocale();
+  const { snapshot } = props.state;
+  return (
+    <div className="feature-model">
+      <div className="model-tiles" aria-label="ChatGPT">
+        {snapshot.models.map((model) => (
+          <button
+            type="button"
+            key={model.id}
+            className="model-tile"
+            data-chatgpt-model={model.id}
+            aria-pressed={snapshot.selectedModelIds?.includes(model.id) === true}
+            disabled={
+              props.busy ||
+              props.active === false ||
+              !props.state.preferences.enabled ||
+              snapshot.status !== 'ready'
+            }
+            onClick={() =>
+              void props.action(
+                {
+                  source: 'chatgpt',
+                  target: snapshot.target,
+                  expectedRevision: snapshot.revision,
+                  selection: { model: model.id },
+                },
+                'apply',
+              )
+            }
+          >
+            {model.label}
+          </button>
+        ))}
+        {!props.hasNotice && snapshot.message && <span role="status">{tr(snapshot.message)}</span>}
+      </div>
+    </div>
+  );
+}
+function CodexModelView({
+  state,
+  action,
+  busy,
+  reading,
+  headerActions,
+  hasNotice = false,
+  active = true,
+}: ModelViewProps) {
   useLocale();
   const [tools, setTools] = useState(reading.modelTools || false),
     [others, setOthers] = useState(false),
@@ -167,7 +214,7 @@ export function ModelView({
     (preset) => preset.agent === 'codex' && !preset.catalogPin,
   );
   const currentModel = s.models.find((model) => model.id === s.current?.model);
-  const allowed = !!s.target && ['ready', 'waiting'].includes(s.status) && prefs.enabled;
+  const allowed = !!targetId && ['ready', 'waiting'].includes(s.status) && prefs.enabled;
   const apply = (selection: Selection, preserveSpeed = false) =>
     action({ target: s.target, expectedRevision: s.revision, selection, preserveSpeed }, 'apply');
   const selectSpeed = async (speed: ModelSpeed, doubleClick = false) => {
@@ -249,7 +296,9 @@ export function ModelView({
   );
   const visible = fixedModels.length
     ? fixedModels
-    : models.filter((model) => model.id === s.current?.model);
+    : s.current
+      ? models.filter((model) => model.id === s.current?.model)
+      : models;
   const boundPreset = (model: ModelState['snapshot']['models'][number]) =>
     prefs.presets.find(
       (p) => p.catalogPin && p.agent === 'codex' && p.selection.model === model.id,

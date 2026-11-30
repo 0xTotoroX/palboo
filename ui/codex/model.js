@@ -10,6 +10,7 @@
  * restore 是调用方恢复意图标记，无隐式回滚；selection 须通过能力校验。
  * revision 是实例内不透明的乐观并发令牌，包含目标/DOM/能力/可观察配置变化。
  * 未发送的新聊天以当前官方输入区的实例身份作为临时 target；不保存、不继承旧聊天身份。
+ * 原生 ChatGPT 通过 source/selectedModelIds 投影当前选择器。apply 只接收该来源的选项 ID。
  *
  * Adapted from Model Deck v0.3.9: https://github.com/0xTotoroX/model-deck/blob/main/src/index.js
  * projectModels/tierSupportsFast, canonicalReasoning, accessibleText/isVisible,
@@ -43,8 +44,12 @@
   const CAPABILITIES = Symbol.for('palboo.modelCapabilities.v2');
   window[KEY]?.dispose?.();
   const OWN =
-    '[data-companion-stepwise-root],[data-palboo-dock],[data-codexpp-qmp-root],[data-palboo-prompt]';
+    '[data-companion-stepwise-root],[data-palboo-dock],[data-palboo-features-root],[data-palboo-launcher],[data-codexpp-qmp-root],[data-palboo-prompt]';
   const EDITOR = '.ProseMirror,[contenteditable="true"],textarea';
+  const PANE =
+    '[role="tabpanel"],[role="dialog"],dialog,.messaging-root.messaging-embedded,.thread-pane,main';
+  const AUXILIARY =
+    '[data-question-transcript],[data-codex-composer-request-navigation],[data-codex-composer-request],[data-app-shell-active-page="false"]';
   const MENU =
     '[role="menu"][data-state="open"],[role="listbox"],[data-radix-menu-content][data-state="open"]';
   // 宿主 CSS 模块同时存在旧下划线和新连字符命名；两种命名均用于识别宿主控件。
@@ -88,7 +93,8 @@
     capabilityVersion = 0,
     requestSequence = 0,
     acceptedSequence = 0;
-  let lastInteraction = null,
+  let interactionPopup = null,
+    lastInteraction = null,
     cache = null,
     operation = null,
     dispatching = false;
@@ -338,6 +344,7 @@
     { capture: true, signal: life.signal },
   );
   function identity(root, scope, roots, draft = false) {
+    const pane = root.closest(PANE);
     const values = new Set();
     // Composer/ancestor identity is authoritative. A referenced answer may expose a
     // response-annotation marker for another conversation inside message content.
@@ -350,6 +357,7 @@
         if (id) values.add(id);
       });
     for (let node = root; node && node !== document.body; node = node.parentElement) {
+      if (pane && !pane.contains(node)) break;
       if (roots.filter((entry) => node.contains(entry)).length > 1) break;
       IDS.forEach((name) => {
         if (node.getAttribute(name)) values.add(node.getAttribute(name));
@@ -363,7 +371,15 @@
         .forEach((node) => values.add(node.getAttribute('data-response-annotation-conversation')));
     }
     // Only the sole main chat may inherit the route; never links in message content or pane/tab indices.
-    if (!values.size && !draft && roots.length === 1 && !root.closest('[role="dialog"],aside')) {
+    const tab = root.closest('[role="tabpanel"][data-app-shell-tab-panel-controller="right"]');
+    const tabId = tab?.getAttribute('data-tab-id');
+    if (tabId?.startsWith('sidechat:') && tabId.slice(9)) values.add(tabId.slice(9));
+    if (
+      !values.size &&
+      !draft &&
+      roots.length === 1 &&
+      !root.closest('[role="dialog"],aside,[role="tabpanel"],.messaging-root.messaging-embedded')
+    ) {
       const match = location.pathname.match(/\/(?:c|conversation|threads)\/([^/?#]+)/i);
       if (match) values.add(match[1]);
     }
@@ -371,85 +387,114 @@
     const id = one([...values].filter(Boolean));
     return id && id.length <= 256 ? id : '';
   }
-  function modelTrigger(scope) {
-    return one(
-      all(scope, 'button[aria-haspopup="menu"],[role="button"][aria-haspopup="menu"]').filter(
-        (node) =>
-          visible(node) &&
-          !owned(node) &&
-          (node.hasAttribute('data-selected-reasoning-effort') ||
-            models.some((model) =>
-              normalized(`${text(node)} ${node.textContent || ''}`).includes(
-                normalized(model.label),
-              ),
-            ) ||
-            /\b(?:gpt[-\s]*)?\d+\.\d+/i.test(text(node))),
-      ),
+  function modelTrigger(scope, composer, editors) {
+    const control = composer.closest(
+      '[data-codex-composer-root],form,[class*="ComposerLayoutRoot"]',
     );
+    const pane = composer.closest(PANE);
+    // 标题栏和工具栏可以是输入框的兄弟；只有同一承载内唯一编辑器可以使用它们。
+    const boundary =
+      pane && editors.filter((node) => node.closest(PANE) === pane).length === 1 ? pane : scope;
+    function pick(root, fallback) {
+      const buttons = all(
+        root,
+        'button[aria-haspopup="menu"],[role="button"][aria-haspopup="menu"]',
+      ).filter(
+        (node) =>
+          !owned(node) &&
+          !node.closest(AUXILIARY) &&
+          node.closest(PANE) === pane &&
+          !(node instanceof HTMLButtonElement && node.form && node.type === 'submit') &&
+          (root === control ||
+            !node.closest('[data-message-author-role],[data-message-id],[data-turn-id]')) &&
+          visible(node),
+      );
+      const marked = buttons.filter(
+        (node) =>
+          node.hasAttribute('data-selected-reasoning-effort') ||
+          node.matches('[data-composer-navigation-target="reasoning"]') ||
+          node.querySelector('[data-model-selection-label]') ||
+          chatTriggerLabel(node),
+      );
+      if (marked.length || !fallback) return marked;
+      return buttons.filter(
+        (node) => modelFromTrigger(node) || /\b(?:gpt[-\s]*)?\d+\.\d+/i.test(text(node)),
+      );
+    }
+    if (control) {
+      const local = pick(control, true);
+      if (local.length || boundary === control) return one(local);
+    }
+    return one(pick(boundary, !control));
   }
   function candidates() {
     const roots = all(document, '.thread-scroll-container').filter(
-      (root) => visible(root) && !owned(root),
+      (root) => visible(root) && !owned(root) && !root.closest(AUXILIARY),
     );
-    const chats = roots
-      .map((root) => {
-        let scope = root;
-        while (scope && scope !== document.body) {
-          if (roots.filter((entry) => scope.contains(entry)).length !== 1) return null;
-          if (all(scope, EDITOR).some((node) => visible(node) && !owned(node))) break;
-          scope = scope.parentElement;
-        }
-        if (!scope || scope === document.body) return null;
-        const composer = one(all(scope, EDITOR).filter((node) => visible(node) && !owned(node)));
-        if (!composer) return null;
+    const editors = all(document, EDITOR).filter(
+      (node) =>
+        visible(node) &&
+        !owned(node) &&
+        !node.closest(AUXILIARY) &&
+        (node.isContentEditable ||
+          (node instanceof HTMLTextAreaElement && !node.readOnly && !node.disabled)),
+    );
+    const official = (node) =>
+      node.closest('[data-codex-composer],[data-codex-composer-root],[data-composer-input]');
+    const chats = roots.flatMap((root) => {
+      const pane = root.closest(PANE);
+      for (let scope = root; scope && scope !== document.body; scope = scope.parentElement) {
+        if (pane && !pane.contains(scope)) break;
+        if (roots.filter((entry) => scope.contains(entry)).length !== 1) break;
+        const local = editors.filter((node) => scope.contains(node) && node.closest(PANE) === pane);
+        const marked = local.filter(official);
+        const usable = marked.length
+          ? marked
+          : local.filter((node) => !root.contains(node) && node.matches('.ProseMirror,textarea'));
+        if (!usable.length) continue;
+        const composer = one(usable);
+        if (!composer) break;
         const id = identity(root, scope, roots);
-        const trigger = modelTrigger(scope);
         const title = text(scope.querySelector('header')) || `Chat ${id.slice(-8)}`;
-        return { id, title: title.slice(0, 100), root, scope, composer, trigger };
-      })
-      .filter(Boolean);
-    const draftRoots = [
-      ...new Set(
-        all(document, EDITOR)
-          .filter(
-            (editor) =>
-              visible(editor) &&
-              !owned(editor) &&
-              (editor.hasAttribute('data-codex-composer') ||
-                editor.closest('[data-codex-composer-root]')),
-          )
-          .map(
-            (editor) =>
-              editor.closest('[data-codex-composer-root]') ||
-              editor.closest('form') ||
-              editor.parentElement,
-          ),
-      ),
-    ].filter((root) => {
-      if (!root || !visible(root) || owned(root) || chats.some((chat) => chat.scope.contains(root)))
-        return false;
-      const pane = root.closest('.thread-pane,main,[role="dialog"],dialog');
-      return !roots.some((thread) => (pane || root).contains(thread));
+        return [
+          {
+            id,
+            title: title.slice(0, 100),
+            root,
+            scope,
+            composer,
+            trigger: modelTrigger(scope, composer, editors),
+          },
+        ];
+      }
+      return [];
     });
-    const drafts = draftRoots
-      .map((root) => {
-        const composer = one(all(root, EDITOR).filter((node) => visible(node) && !owned(node)));
-        if (
-          !composer ||
-          (!composer.hasAttribute('data-codex-composer') &&
-            !composer.closest('[data-codex-composer-root]'))
-        )
-          return null;
-        return {
-          id: identity(root, root, [...roots, ...draftRoots], true),
-          title: tr('新聊天'),
-          root,
-          scope: root,
-          composer,
-          trigger: modelTrigger(root),
-        };
-      })
-      .filter(Boolean);
+    const drafts = editors
+      .filter((editor) => official(editor) && !chats.some((chat) => chat.composer === editor))
+      .flatMap((composer) => {
+        const root =
+          composer.closest('[data-codex-composer-root],form,[class*="ComposerLayoutRoot"]') ||
+          composer.parentElement;
+        if (!root) return [];
+        const pane = root.closest(PANE);
+        if (roots.some((thread) => (pane || root).contains(thread) || thread.contains(root)))
+          return [];
+        if (editors.filter((node) => root.contains(node) && official(node)).length !== 1) return [];
+        const scope =
+          pane && editors.filter((node) => pane.contains(node) && official(node)).length === 1
+            ? pane
+            : root;
+        return [
+          {
+            id: identity(root, scope, [...roots, ...editors.filter(official)], true),
+            title: tr('新聊天'),
+            root,
+            scope,
+            composer,
+            trigger: modelTrigger(scope, composer, editors),
+          },
+        ];
+      });
     return [...chats, ...drafts];
   }
   function resolveTarget(requireTrigger = true) {
@@ -460,17 +505,21 @@
       (node) => visible(node) && !owned(node),
     );
     if (dialogs.length) {
-      const modal = one(
-        dialogs.filter(
-          (node) => node.getAttribute('aria-modal') === 'true' || node.matches(':modal'),
-        ),
+      const modals = dialogs.filter(
+        (node) => node.getAttribute('aria-modal') === 'true' || node.matches(':modal'),
       );
+      const popups = dialogs.filter((node) => node.matches('section[class*="floatingSurface"]'));
+      const top = popups.at(-1);
+      if (modals.length && (modals.length !== 1 || !popups.includes(modals[0]))) return null;
+      if (!modals.length && dialogs.some((node) => !popups.includes(node))) return null;
+      const tracked = interactionPopup === top && lastInteraction?.composer.isConnected;
       const foreground =
-        modal ||
-        one(dialogs.filter((node) => node.contains(document.activeElement))) ||
-        one(dialogs);
-      if (!foreground?.matches('section[class*="floatingSurface"]')) return null;
-      choices = choices.filter((entry) => foreground.contains(entry.root));
+        modals[0] ||
+        (tracked
+          ? lastInteraction.composer.closest('[role="dialog"]')
+          : one(popups.filter((popup) => popup.contains(document.activeElement))) || one(popups));
+      if (!tracked && !foreground) return null;
+      if (foreground) choices = choices.filter((entry) => foreground.contains(entry.composer));
     }
     const focused = one(
       choices.filter(
@@ -512,12 +561,12 @@
           )),
     );
   }
-  const triggerStamp = (target) =>
-    target
+  const triggerStamp = (target, native) =>
+    target?.trigger
       ? JSON.stringify([
           text(target.trigger),
           target.trigger.querySelector(PICKER_PART.mode)?.outerHTML || '',
-          nativePickerSelection(target.trigger) ?? null,
+          native ?? null,
           ...[...target.trigger.attributes]
             .map((a) => [a.name, a.value])
             .filter(([name]) => name.startsWith('data-selected-')),
@@ -530,8 +579,14 @@
   function track(event) {
     if (dispatching || disposed || !(event.target instanceof Element) || owned(event.target))
       return;
+    if (event.type === 'keydown' && !operation && !event.target.closest(MENU)) return;
     const candidate = one(candidates().filter((entry) => entry.scope.contains(event.target)));
-    if (candidate) lastInteraction = candidate;
+    if (candidate) {
+      lastInteraction = candidate;
+      interactionPopup = all(document, 'section[role="dialog"][class*="floatingSurface"]')
+        .filter(visible)
+        .at(-1);
+    }
     if (
       event.isTrusted &&
       event.type !== 'focusin' &&
@@ -555,7 +610,14 @@
     else if (window.__codexPlusQuickModelPresets) operation.aborted = tr('Model Deck 正在运行');
     else if (!sameTarget(operation.target, resolveTarget()))
       operation.aborted = tr('目标聊天或 DOM 已变化');
-    else if (capabilityVersion !== operation.capabilityVersion) {
+    else if (
+      operation.chat &&
+      chatPicker(operation.target.trigger)?.signature !== operation.chat.signature
+    )
+      operation.aborted = tr('官方模型能力已变化');
+    else if (!operation.chat && chatPicker(operation.target.trigger))
+      operation.aborted = tr('目标或修订号已过期，请刷新后重试');
+    else if (!operation.chat && capabilityVersion !== operation.capabilityVersion) {
       if (operation.refresh) operation.capabilityVersion = capabilityVersion;
       else operation.aborted = tr('官方模型能力已变化');
     }
@@ -586,28 +648,27 @@
       characterData: true,
     });
   }
-  function currentSelection(target) {
-    const native = target?.trigger && nativePickerSelection(target.trigger);
-    if (native) return native;
-    return cache &&
-      sameTarget(cache.target, target) &&
-      cache.stamp === triggerStamp(target) &&
-      cache.capabilityVersion === capabilityVersion
-      ? cache.current
-      : null;
-  }
   function passive() {
-    const target = resolveTarget(),
+    const target = resolveTarget(false),
       busy = generating(target);
-    const current = currentSelection(target);
+    const path = target?.trigger && committedPath(target.trigger);
+    const chat = chatPicker(target?.trigger, path);
+    const native = !chat && target?.trigger ? nativePickerSelection(target.trigger, path) : null;
+    const stamp = triggerStamp(target, native);
+    const cached =
+      cache &&
+      sameTarget(cache.target, target) &&
+      cache.stamp === stamp &&
+      cache.capabilityVersion === capabilityVersion;
+    const current = chat ? chat.current : native || (cached ? cache.current : null);
     const stateKey = JSON.stringify([
       target?.id,
       nodeKey(target?.root),
       nodeKey(target?.scope),
       nodeKey(target?.composer),
       nodeKey(target?.trigger),
-      triggerStamp(target),
-      capabilityVersion,
+      stamp,
+      chat ? [chat.signature, chat.selectionStamp] : capabilityVersion,
       current,
       busy,
       Boolean(window.__codexPlusQuickModelPresets),
@@ -628,8 +689,16 @@
     } else if (!target) {
       status = 'unavailable';
       message = tr('无法唯一确认聊天身份与输入框，请选择目标聊天');
+    } else if (!target.trigger) {
+      status = 'unavailable';
+      message = tr('官方 {{section}} 菜单不可用', { section: tr('模型') });
     } else if (operation) {
       status = 'busy';
+    } else if (chat) {
+      if (!chat.options.length) {
+        status = 'unavailable';
+        message = tr('暂无可用模型');
+      }
     } else if (!models.length) {
       void readCatalog();
       status = 'waiting';
@@ -642,8 +711,18 @@
       revision: `${epoch}:${revision}`,
       status,
       message,
-      current: disposed ? null : current,
-      models,
+      current: disposed || chat ? null : current,
+      models: chat
+        ? chat.options.map(({ id, label }) => ({ id, label, reasoning: [], fast: false }))
+        : target?.trigger
+          ? models
+          : [],
+      ...(chat
+        ? {
+            source: 'chatgpt',
+            selectedModelIds: chat.options.filter((row) => row.selected).map((row) => row.id),
+          }
+        : {}),
       generating: busy,
     });
   }
@@ -853,7 +932,7 @@
     return matches.size === 1 ? [...matches][0] : null;
   }
   // DOM 指针可能指向 alternate；沿已发布根逐条核对父子边，避免读取旧 render 的选择。
-  function committedPickerProps(trigger) {
+  function committedPath(trigger) {
     let first;
     for (let node = trigger, depth = 0; node && depth < 30; node = node.parentElement, depth++) {
       const key = Object.getOwnPropertyNames(node).find((key) => key.startsWith('__reactFiber$'));
@@ -882,6 +961,81 @@
       path.push(child);
       current = child;
     }
+    return path;
+  }
+  // 普通 Chat 的目录来自当前编辑器的 ChatGPT picker，版本行与具体档位行都保留官方 ID。
+  // 仅观察已提交的配置。实际写入始终通过可见官方菜单项。
+  const chatTriggerLabel = (node) =>
+    /^(?:Select ChatGPT model|选择\s*ChatGPT\s*模型)$/iu.test(
+      node.getAttribute('aria-label') || '',
+    );
+  function chatPicker(trigger, path = trigger && committedPath(trigger)) {
+    if (!trigger) return null;
+    const props = (path || []).map((fiber) => fiber.memoizedProps).filter(Boolean);
+    const chatOwner = props.some(
+      (p) =>
+        typeof p.onModelChange === 'function' &&
+        Object.hasOwn(p, 'selectedModel') &&
+        Object.hasOwn(p, 'models'),
+    );
+    const sharedPicker = props.some((p) => Array.isArray(p.modelListConfig?.options));
+    const codexOwner = props.some(
+      (p) => typeof p.onSelectModel === 'function' && typeof p.onCommitPower === 'function',
+    );
+    if (codexOwner && !chatOwner) return null;
+    if ((codexOwner && chatOwner) || (!chatOwner && !chatTriggerLabel(trigger))) {
+      if (!sharedPicker && !chatOwner) return null;
+      // 共享选择器的所属产品未知，不能把 Codex 的账号目录交给它。
+      return { options: [], current: null, signature: 'unknown' };
+    }
+    const picker = one(
+      props.filter(
+        (p) =>
+          Array.isArray(p.modelListConfig?.options) &&
+          typeof p.onCommitPower === 'function' &&
+          Array.isArray(p.powerSelections),
+      ),
+    );
+    const rows = picker?.modelListConfig.options || [];
+    const ids = new Set(),
+      options = [];
+    for (const row of rows) {
+      if (
+        typeof row?.id !== 'string' ||
+        !row.id ||
+        row.id.length > 240 ||
+        typeof row.label !== 'string' ||
+        !row.label.trim() ||
+        row.label.length > 256
+      )
+        continue;
+      if (ids.has(row.id)) return { options: [], current: null, signature: 'duplicate' };
+      ids.add(row.id);
+      options.push({
+        id: row.id,
+        label: row.label.trim(),
+        selected: row.selected === true,
+        locked: !!(
+          picker.disabled ||
+          picker.modelSelectionDisabled ||
+          row.isLocked ||
+          row.isRateLimited ||
+          row.disabled
+        ),
+      });
+    }
+    const selected = one(options.filter((o) => o.selected));
+    return {
+      options: options.filter((o) => !o.locked),
+      rows: options,
+      config: picker?.modelListConfig,
+      current: selected ? { model: selected.id } : null,
+      signature: JSON.stringify(options.map((o) => [o.id, o.label, o.locked])),
+      selectionStamp: JSON.stringify(options.filter((o) => o.selected).map((o) => o.id)),
+    };
+  }
+  function nativePickerSelection(trigger, path = committedPath(trigger)) {
+    if (!path) return path;
     const candidates = path
       .map((fiber) => fiber.memoizedProps)
       .filter(
@@ -890,11 +1044,9 @@
           typeof props.onCommitPower === 'function' &&
           Array.isArray(props.powerSelections),
       );
-    return candidates.length ? one(candidates) : undefined;
-  }
-  function nativePickerSelection(trigger) {
-    const props = committedPickerProps(trigger);
-    if (props == null) return props;
+    if (!candidates.length) return undefined;
+    const props = one(candidates);
+    if (!props) return null;
     const model = one(models.filter((model) => model.id === props.model));
     const reasoning = canonical(props.reasoningEffort);
     if (!model?.reasoning.includes(reasoning) || !Object.hasOwn(props, 'selectedServiceTier'))
@@ -1035,7 +1187,12 @@
   }
   function remember(op, current) {
     guard(op);
-    cache = { target: op.target, current, stamp: triggerStamp(op.target), capabilityVersion };
+    cache = {
+      target: op.target,
+      current,
+      stamp: triggerStamp(op.target, nativePickerSelection(op.target.trigger)),
+      capabilityVersion,
+    };
     return current;
   }
   async function settleClosingMenus(op) {
@@ -1086,7 +1243,12 @@
     let candidate = null;
     const main = await waitFor(op, () => {
       const id = op.target.trigger.getAttribute('aria-controls');
-      const found = menus().filter((menu) => !id || linkedMenu(op.target.trigger, menu));
+      const found = menus().filter((menu) => {
+        if (linkedMenu(op.target.trigger, menu)) return true;
+        if (!op.chat) return !id;
+        const owner = chatPicker(menu)?.config;
+        return !!owner && owner === chatPicker(op.target.trigger)?.config;
+      });
       const menu = one(found);
       if (menu) {
         op.main = menu;
@@ -1397,6 +1559,7 @@
     const budget = 11000;
     operation = {
       target,
+      chat: chatPicker(target.trigger),
       capabilityVersion,
       refresh,
       phase: tr('准备'),
@@ -1461,6 +1624,7 @@
     const before = passive();
     if (!refresh || operation || ['unavailable', 'busy', 'conflict'].includes(before.status))
       return before;
+    if (before.source === 'chatgpt') return before;
     const op = begin(true);
     let error = '';
     try {
@@ -1516,6 +1680,66 @@
       return result(before.status, before.message);
     if (request?.target?.id !== before.target.id || request?.expectedRevision !== before.revision)
       return result('conflict', tr('目标或修订号已过期，请刷新后重试'));
+    if (before.source === 'chatgpt' || request.source === 'chatgpt') {
+      if (
+        before.source !== 'chatgpt' ||
+        request.source !== 'chatgpt' ||
+        !before.models.some((model) => model.id === request.selection?.model)
+      )
+        return result('invalid', tr('目标或修订号已过期，请刷新后重试'));
+      const wanted = request.selection.model;
+      op = begin();
+      previous = op.chat.current;
+      let error = '';
+      try {
+        const popup = await openMain(op);
+        const advanced = one(all(popup, '[data-model-picker-view="advanced"]').filter(visible));
+        const main = advanced ? popup : await selectionMenu(op, popup, 'model');
+        guard(op, main);
+        const chat = chatPicker(op.target.trigger);
+        if (chat.selectionStamp !== op.chat.selectionStamp)
+          throw new Error(tr('官方配置已变化，请刷新后重试'));
+        const option = chat.options.find((row) => row.id === wanted);
+        const row = one(
+          items(main).filter((item) => {
+            if (!item.matches('[role="menuitemradio"]') || item.hasAttribute('aria-describedby'))
+              return false;
+            const keys = (committedPath(item) || [])
+              .map((f) => f.key)
+              .filter((key) => chat.rows.some((o) => o.id === key));
+            return keys.length
+              ? keys.every((key) => key === wanted)
+              : label(item) === option.label &&
+                  chat.rows.filter((o) => o.label === option.label).length === 1;
+          }),
+        );
+        if (!row)
+          throw new Error(
+            tr('官方 {{section}} 选项不存在、重复、锁定或被禁用', { section: tr('模型') }),
+          );
+        if (!option.selected) activate(op, row, true);
+        await waitFor(op, () =>
+          chatPicker(op.target.trigger)?.options.some((o) => o.id === wanted && o.selected),
+        );
+        await closeMenu(op);
+        const confirmed = chatPicker(op.target.trigger);
+        if (!confirmed?.options.some((o) => o.id === wanted && o.selected))
+          throw new Error(tr('官方完整配置与请求不一致'));
+      } catch (cause) {
+        error = failure(op, cause);
+      }
+      const cleanup = await finish(op);
+      error ||= cleanup;
+      const response = result(error ? (op.mutated ? 'partial' : 'failed') : 'applied', error);
+      if (
+        !error &&
+        (response.snapshot.target.id !== op.target.id ||
+          !response.snapshot.selectedModelIds?.includes(wanted))
+      ) {
+        return result(op.mutated ? 'partial' : 'failed', tr('官方完整配置与请求不一致'));
+      }
+      return response;
+    }
     const selection = { ...request?.selection };
     const model = models.find((entry) => entry.id === selection?.model);
     if (!models.length) return result('waiting', before.message);
@@ -1596,7 +1820,14 @@
     if (!models.length) await readCatalog(true);
     if (!models.length) {
       const snap = await snapshot(true);
-      if (!models.length) return snap;
+      if (!models.length)
+        return {
+          models: [],
+          message:
+            snap.source === 'chatgpt'
+              ? tr('尚未读取到 Codex 可选模型，请打开宿主模型菜单后重试')
+              : snap.message,
+        };
     }
     return clone({
       models,

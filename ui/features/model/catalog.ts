@@ -49,6 +49,8 @@ export type ModelPreferences = AgentOrganization & {
 export type ModelState = {
   revision: number;
   snapshot: {
+    source?: 'chatgpt';
+    selectedModelIds?: string[];
     target: unknown;
     revision: string;
     status: string;
