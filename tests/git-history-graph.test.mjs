@@ -492,3 +492,57 @@ test('secondary pages restore their entry point and ignore superseded file reads
     'list',
   ]);
 });
+
+test('a moved Git detail restores its real scroll position in either visibility and data order', async (t) => {
+  const { page } = await mount(t);
+  const positions = await page.evaluate(async (snapshot) => {
+    view.update(snapshot);
+    const reading = { ...view.captureReading(), commit: 'merge', detailTop: 180 };
+    const files = Array.from({ length: 60 }, (_, i) => ({
+      path: 'file-' + i,
+      added: 1,
+      deleted: 0,
+    }));
+    const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+    const results = [];
+    for (const dataFirst of [false, true]) {
+      view.destroy();
+      container.style.display = 'none';
+      let deliver;
+      view = historyModule.mountGitHistory(container, snapshot, {
+        reading,
+        onPageChange: () => {},
+        onFiles: () =>
+          new Promise((resolve) => {
+            deliver = resolve;
+          }),
+      });
+      const show = () => container.style.removeProperty('display');
+      if (!dataFirst) show();
+      else await frame();
+      deliver({ status: 'ready', files });
+      await frame();
+      await frame();
+      show();
+      await frame();
+      await frame();
+      const detail = container.firstElementChild.shadowRoot.querySelector('.detail');
+      const restored = detail.scrollTop;
+      detail.scrollTop = 60;
+      await frame();
+      await frame();
+      results.push([
+        dataFirst,
+        restored,
+        detail.scrollTop,
+        detail.scrollHeight - detail.clientHeight,
+      ]);
+    }
+    return results;
+  }, sample);
+  for (const [dataFirst, top, manual, maximum] of positions) {
+    assert.ok(maximum >= 180, 'the restored detail is tall enough');
+    assert.equal(top, 180, 'data returned before showing: ' + dataFirst);
+    assert.equal(manual, 60, 'manual scrolling must take over after restoration');
+  }
+});
