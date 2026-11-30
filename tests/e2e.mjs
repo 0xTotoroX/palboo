@@ -7,6 +7,7 @@
 import { openSettingsPage } from './settings-navigation.mjs';
 import { showWorkbenchView } from './workbench-actions.mjs';
 
+import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { prepareTestBinary } from '../scripts/verify.mjs';
 import { createServer, request as httpRequest } from 'node:http';
@@ -45,7 +46,6 @@ const record = (name) => {
   reports.push(name);
   console.log(`PASS ${name}`);
 };
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(check, message, timeout = 12000) {
   const until = Date.now() + timeout;
   while (Date.now() < until) {
@@ -1939,7 +1939,7 @@ try {
     await api('shutdown', {});
     await Promise.race([
       stopping,
-      delay(10000).then(() => {
+      delay(10_000, undefined, { ref: false }).then(() => {
         throw new Error('Shutdown did not exit');
       }),
     ]);
