@@ -21,6 +21,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { exercisePanels, prepareModelPanel } from './model-control-panels.mjs';
 import { records, installModelControlFixture } from './model-control-fixture.mjs';
@@ -38,7 +39,6 @@ const report = {
   errors: [],
 };
 const directory = mkdtempSync(join(tmpdir(), 'buddy-model-control-e2e-'));
-const delay = (ms) => new Promise((done) => setTimeout(done, ms));
 const record = (name) => {
   report.checks.push(name);
   console.log(`PASS ${name}`);
@@ -98,10 +98,10 @@ async function stopService() {
   if (!service || service.exitCode !== null || service.signalCode !== null) return;
   const exited = new Promise((done) => service.once('exit', done));
   service.kill('SIGTERM');
-  await Promise.race([exited, delay(2500)]);
+  await Promise.race([exited, delay(2500, undefined, { ref: false })]);
   if (service.exitCode === null && service.signalCode === null) {
     service.kill('SIGKILL');
-    await Promise.race([exited, delay(1000)]);
+    await Promise.race([exited, delay(1000, undefined, { ref: false })]);
   }
 }
 integration: try {
@@ -689,7 +689,6 @@ integration: try {
     .click();
   const section = settingsPage.locator('#settings-surfaces');
   const themeControl = async (placement, label) => {
-    await openSettingsPage(settingsPage, 'appearance');
     const demoName = {
       sidebar: '演示侧栏',
       overlay: '演示页面浮层',
@@ -712,6 +711,7 @@ integration: try {
   const beforeAppearance = (await request('state')).body.panelPreferences;
   const beforeModel = (await api('state')).preferences;
   const chosen = { sidebar: 'black', overlay: 'frosted', desktop: 'matte', edge: 'native-glass' };
+  await openSettingsPage(settingsPage, 'appearance');
   for (const [placement, label] of Object.entries({
     sidebar: '侧栏',
     overlay: '页面浮层',
@@ -743,6 +743,7 @@ integration: try {
     'keyboard position saves',
   );
   await settingsPage.reload();
+  await openSettingsPage(settingsPage, 'appearance');
   for (const [placement, label] of Object.entries({
     sidebar: '侧栏',
     overlay: '页面浮层',
@@ -816,9 +817,13 @@ integration: try {
   process.exitCode = 1;
 } finally {
   await stopService();
-  if (browser) await Promise.race([browser.close().catch(() => {}), delay(2500)]);
+  if (browser)
+    await Promise.race([browser.close().catch(() => {}), delay(2500, undefined, { ref: false })]);
   if (chromeServer) {
-    await Promise.race([chromeServer.close().catch(() => {}), delay(2500)]);
+    await Promise.race([
+      chromeServer.close().catch(() => {}),
+      delay(2500, undefined, { ref: false }),
+    ]);
     if (chromeServer.process().exitCode === null && chromeServer.process().signalCode === null)
       chromeServer.process().kill('SIGKILL');
   }
