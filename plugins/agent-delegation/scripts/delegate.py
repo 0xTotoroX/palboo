@@ -163,11 +163,11 @@ def cli():
         return inspect(job, min(60, max(0, getattr(args, "seconds", 0))))
     if args.action == "cancel":
         with control(job):
-            if state(job)["status"] in ACTIVE:
+            if state(job, control_held=True)["status"] in ACTIVE:
                 (job / "cancel").touch()
         return inspect(job, 0)
     with control(job):
-        permission = state(job).get("permission", {})
+        permission = state(job, control_held=True).get("permission", {})
         if (job / "cancel").exists() or permission.get("token") != args.token:
             raise ValueError("Permission expired or task was cancelled.")
         if args.option not in [o["optionId"] for o in permission["options"]]:

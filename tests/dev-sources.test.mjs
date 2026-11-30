@@ -274,30 +274,54 @@ test('source switching is serialized and prepares before disconnecting, persists
   assert.equal(controller.state().current, 'Stepwise');
   assert.deepEqual(events, ['prepare', 'activate', 'commit', 'dispose:true']);
 });
-test('build failure leaves the original running; connection failure restores it; failed recovery is explicit', async () => {
-  for (const failure of ['build', 'connect', 'recovery']) {
-    const events = [];
-    const controller = sourceSwitcher({
-      initial: 'main',
-      prepare: async () => {
-        if (failure === 'build') throw new Error('build');
-        return { dispose: (ok) => events.push(ok) };
-      },
-      activate: async () => {
-        events.push('connect');
-        throw new Error('connect');
-      },
-      rollback: async () => {
-        events.push('restore');
-        if (failure === 'recovery') throw new Error('recovery');
-      },
-      commit: async () => events.push('commit'),
-    });
-    await assert.rejects(controller.switch('Stepwise'));
-    assert.equal(controller.state().current, 'main');
-    assert.equal(controller.state().busy, false);
-    assert.equal(controller.state().phase, failure === 'recovery' ? 'failed' : 'ready');
-    assert.deepEqual(events, failure === 'build' ? [] : ['connect', 'restore', false]);
+test('source handoff restores the last committed source and always releases its switch lock', async () => {
+  for (const failAt of ['none', 'prepare', 'activate', 'commit']) {
+    for (const rollbackFails of [false, true]) {
+      for (const cleanupFails of [false, true]) {
+        const events = [];
+        let retry = false;
+        function step(name, fails) {
+          events.push(name);
+          if (!retry && fails) throw new Error(name);
+        }
+        const controller = sourceSwitcher({
+          initial: 'main',
+          prepare: async () => {
+            step('prepare', failAt === 'prepare');
+            return { dispose: (accepted) => step(`dispose:${accepted}`, cleanupFails) };
+          },
+          activate: async () => step('activate', failAt === 'activate'),
+          commit: async () => step('commit', failAt === 'commit'),
+          rollback: async () => step('rollback', rollbackFails),
+        });
+        const accepted = failAt === 'none';
+        const prepared = failAt !== 'prepare';
+        const restoring = prepared && !accepted;
+        const switching = controller.switch('next');
+        if (accepted && !cleanupFails) await switching;
+        else await assert.rejects(switching);
+        const state = controller.state();
+        assert.equal(state.busy, false);
+        assert.equal(state.current, accepted ? 'next' : 'main');
+        assert.equal(state.phase, restoring && rollbackFails ? 'failed' : 'ready');
+        if (!accepted) assert.ok(state.error.includes(failAt), state.error);
+        if (prepared && cleanupFails) assert.match(state.error, /dispose:/);
+        const expected = ['prepare'];
+        if (prepared) expected.push('activate');
+        if (accepted || failAt === 'commit') expected.push('commit');
+        if (restoring) expected.push('rollback');
+        if (prepared) expected.push(`dispose:${accepted}`);
+        assert.deepEqual(events, expected);
+        retry = true;
+        await controller.switch('another');
+        assert.deepEqual(controller.state(), {
+          current: 'another',
+          busy: false,
+          phase: 'ready',
+          error: '',
+        });
+      }
+    }
   }
 });
 test('source endpoint remains authenticated and available without a backend', async (t) => {
