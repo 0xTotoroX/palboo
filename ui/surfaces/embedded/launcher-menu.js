@@ -48,8 +48,9 @@ export function createLauncherMenu(anchor, options) {
     const root = anchor.getRootNode();
     const rail = root instanceof ShadowRoot ? root.host.parentElement || anchor : anchor;
     const style = getComputedStyle(rail);
-    const colors = options().colors || {};
-    host.dataset.theme = options().theme || 'light';
+    const value = options();
+    const { colors = {}, theme = 'light' } = value.appearance?.() || value;
+    host.dataset.theme = theme;
     host.style.setProperty('--menu-fg', colors.text || style.color);
     host.style.setProperty(
       '--menu-hover',

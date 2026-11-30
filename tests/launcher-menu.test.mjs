@@ -121,12 +121,16 @@ test('inline expanding menu preserves eyes hit target and has stable hover, keyb
     await eye.focus();
     await page.keyboard.press('ArrowRight');
     await page.evaluate(() => {
-      window.options.theme = 'dark';
-      window.options.colors = { text: '#f5f5f5', 'surface-opaque': '#202020', hover: '#ffffff15' };
+      window.options.appearance = () => ({
+        theme: 'dark',
+        colors: { text: '#f5f5f5', 'surface-opaque': '#202020', hover: '#ffffff15' },
+      });
       document.body.style.background = '#202020';
       document.querySelector('aside').style.background = '#292929';
       window.menu.update();
     });
+    assert.equal(await host.getAttribute('data-theme'), 'dark');
+    assert.equal(await host.evaluate((node) => getComputedStyle(node).color), 'rgb(245, 245, 245)');
     await page.screenshot({ path: 'target/reports/launcher-menu-dark.png' });
 
     await host.getByRole('menuitem', { name: '在桌面打开' }).click();
