@@ -3,7 +3,8 @@
  * [POS]: npm run verify. Standalone test helpers remain available from this module.
  * [PROTOCOL]: Keep scripts/AGENTS.md in sync. */
 import './brand.mjs';
-import { isolatedEnvironment } from './verify-artifacts.mjs';
+import { publicSourceFiles } from './source-audit.mjs';
+import { digestFiles, webOutput, isolatedEnvironment } from './verify-artifacts.mjs';
 import { runPlan, runCommand, verificationPlan } from './verify-schedule.mjs';
 import { claimLease } from './dev-sources.mjs';
 import {
@@ -17,7 +18,7 @@ import {
   closeSync,
 } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 export { isolatedEnvironment, prepareTestBinary } from './verify-artifacts.mjs';
@@ -30,6 +31,8 @@ function save(file, obj) {
   renameSync(path + '.next', path);
 }
 async function verify() {
+  if (process.argv.slice(2).some((arg) => !['--native', '--native-appearance'].includes(arg)))
+    throw Error('Unknown verification option');
   const native = process.argv.includes('--native')
     ? 'full'
     : process.argv.includes('--native-appearance')
@@ -48,12 +51,16 @@ async function verify() {
   delete env.PALBOO_MODEL_REPORT;
   delete env.PALBOO_TEST_BINARY;
   const startedAt = Date.now();
+  const outputs = {};
+  let input, validationError;
+  const inputDigest = () => digestFiles(publicSourceFiles(root));
   let steps = [],
     artifact,
     passed = false;
   try {
     mkdirSync(join(reports, logs), { recursive: true });
     rmSync(join(reports, 'verify.json'), { force: true });
+    input = inputDigest();
     process.once('SIGINT', cancel);
     process.once('SIGTERM', cancel);
     steps = await runPlan(plan, {
@@ -77,8 +84,11 @@ async function verify() {
             stdio: ['ignore', fd, fd],
             signal: stop.signal,
           });
-          if (gate.id === 'release')
-            artifact = JSON.parse(readFileSync(join(root, 'target/verified-release.json'), 'utf8'));
+          if (['web', 'debug', 'release'].includes(gate.id))
+            outputs[gate.id] = JSON.parse(
+              readFileSync(join(root, `target/verified-${gate.id}.json`), 'utf8'),
+            );
+          if (gate.id === 'release') artifact = outputs.release;
           console.log(`PASS ${gate.id}`);
           return { ...result, log };
         } catch (error) {
@@ -90,8 +100,25 @@ async function verify() {
       },
     });
     passed = steps.length === plan.length && steps.every((step) => step.passed);
-    if (!passed) process.exitCode = 1;
+    if (input !== inputDigest()) throw Error('Verification inputs changed during the run');
+    for (const [name, record] of Object.entries(outputs)) {
+      const latest = JSON.parse(readFileSync(join(root, `target/verified-${name}.json`), 'utf8'));
+      if (!record.generation || record.generation !== latest.generation)
+        throw Error(`Verified ${name} build was replaced during the run`);
+    }
+    if (outputs.web && outputs.web.output !== webOutput())
+      throw Error('Verified web output changed during the run');
+    for (const profile of ['debug', 'release']) {
+      const bin = outputs[profile];
+      if (bin && createHash('sha256').update(readFileSync(bin.binary)).digest('hex') !== bin.sha256)
+        throw Error(`Verified ${profile} binary changed during the run`);
+    }
+  } catch (error) {
+    passed = false;
+    validationError = error.message;
+    console.error(validationError);
   } finally {
+    if (!passed) process.exitCode = 1;
     try {
       const report = {
         runId,
@@ -103,6 +130,8 @@ async function verify() {
         artifact,
         native: steps.some((s) => s.id === 'native' && s.passed) ? native : 'not-run',
         requestedNative: native,
+        input,
+        validationError,
       };
       save('verify.json', report);
       save(join(logs, 'report.json'), report);
