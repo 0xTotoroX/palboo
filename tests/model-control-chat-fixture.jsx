@@ -32,7 +32,10 @@ function powersFor(version) {
 }
 function Picker({ modelListConfig, powerSelections, selectedPowerSelection, onCommitPower }) {
   const [preview, setPreview] = useState(null);
-  const position = preview ?? selectedPowerSelection.powerSettingIndex;
+  const position =
+    preview ??
+    selectedPowerSelection.powerSettingIndex ??
+    powerSelections.find((row) => row.id === selectedPowerSelection.id)?.powerSettingIndex;
   const [open, setOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   function close() {
@@ -145,7 +148,9 @@ function ChatPickerOwner({ selectedModel, models, onModelChange, power, setPower
                 .filter((row) => row.sliderLabel !== 'Pro')
                 .map((row, i) => ({ ...row, isLocked: i === (surface === 'tab' ? 2 : 1) }))
       }
-      selectedPowerSelection={power}
+      selectedPowerSelection={
+        params.get('powerCommit') === 'keep-id' ? { ...power, powerSettingIndex: undefined } : power
+      }
       onCommitPower={setPower}
     />
   );
@@ -172,7 +177,7 @@ function Chat() {
           // A host can publish the new catalog one render before its selected power.
           const timing = params.get('powerCommit');
           if (timing === 'split') setTimeout(resetPower, 240);
-          else if (timing !== 'stale') resetPower();
+          else if (timing !== 'stale' && timing !== 'keep-id') resetPower();
         }, 80);
       }}
     />

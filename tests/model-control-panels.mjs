@@ -300,29 +300,46 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       record('missing Pro is reported even when Standard has the same nominal effort');
     }
   }
-  await navigate('tab', true, { initialPower: 'Standard', powerCommit: 'stale' });
-  await reveal();
-  const before = (await api('state')).snapshot;
-  const originalDraft = await page.locator('[data-codex-composer]').innerHTML();
-  const { result } = await api('apply', {
-    source: 'chatgpt',
-    target: before.target,
-    expectedRevision: before.revision,
-    selection: { model: 'older-thinking' },
-  });
-  assert.equal(result.status, 'partial');
-  assert.match(result.message, /回答档位/);
-  assert.deepEqual(result.snapshot.selectedModelIds, ['older-thinking']);
-  assert.equal(await page.evaluate(() => host.powerKeyCount || 0), 0);
-  assert.equal(
-    await page
-      .getByRole('button', { name: 'Select ChatGPT model' })
-      .getAttribute('data-selected-power-id'),
-    'chat-instant/Standard',
-  );
-  assert.equal(await page.locator('[data-codex-composer]').innerHTML(), originalDraft);
-  assert.equal(await page.evaluate(() => window.submits), 0);
-  record(
-    'persistently stale power reports partial model switch without guessing a slider position',
-  );
+  for (const scenario of [
+    {
+      powerCommit: 'stale',
+      initialPower: 'Standard',
+      expectedId: 'chat-instant/Standard',
+      status: 'partial',
+      name: 'persistently stale power reports partial model switch without guessing a slider position',
+    },
+    {
+      powerCommit: 'keep-id',
+      initialPower: 'Extended',
+      expectedId: 'Extended',
+      status: 'success',
+      name: 'already selected unique power ID needs no slider position or keystroke',
+    },
+  ]) {
+    const { initialPower, powerCommit } = scenario;
+    await navigate('tab', true, { initialPower, powerCommit });
+    await reveal();
+    const before = (await api('state')).snapshot;
+    const composer = page.locator('[data-codex-composer]');
+    const originalDraft = await composer.innerHTML();
+    const { result } = await api('apply', {
+      source: 'chatgpt',
+      target: before.target,
+      expectedRevision: before.revision,
+      selection: { model: 'older-thinking' },
+    });
+    assert.equal(result.status, scenario.status, result.message);
+    if (scenario.status === 'partial') assert.match(result.message, /回答档位/);
+    assert.deepEqual(result.snapshot.selectedModelIds, ['older-thinking']);
+    assert.equal(
+      await page
+        .getByRole('button', { name: 'Select ChatGPT model' })
+        .getAttribute('data-selected-power-id'),
+      scenario.expectedId,
+    );
+    assert.equal(await page.evaluate(() => host.powerKeyCount || 0), 0);
+    assert.equal(await composer.innerHTML(), originalDraft);
+    assert.equal(await page.evaluate(() => window.submits), 0);
+    record(scenario.name);
+  }
 }
