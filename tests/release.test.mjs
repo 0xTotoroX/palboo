@@ -181,6 +181,7 @@ function service(options = {}) {
   };
   return {
     state,
+    fetcher,
     api: githubClient({ token: 'fixture', fetcher, sleep: async (ms) => state.sleeps.push(ms) }),
     snapshot: () => copy({ release: state.release, assets: state.assets, tag: state.tag }),
   };
@@ -244,6 +245,67 @@ test('lost responses after creation, upload and publication reconcile without du
     assert.equal(state.release.draft, false);
     assert.equal(writes(state).length, 4, JSON.stringify(failure));
     assert.ok(!writes(state).some(({ method }) => method === 'DELETE'));
+  }
+});
+
+test('each publication request can lose its connection and resume the same immutable asset set', async (t) => {
+  for (const version of [plan.version, '1.6.1-beta.1']) {
+    const release = releasePlan(version);
+    const file = { ...candidate, name: release.assets[0].slice(5) };
+    const names = release.prerelease ? [file.name] : [file.name, 'update.json'];
+    const control = service({ tagName: release.tag });
+    await publishCandidate(control.api, file, release, notes);
+    const completed = control.snapshot();
+    const expectedWrites = [
+      { method: 'POST', path: 'releases' },
+      ...names.map(() => ({ method: 'POST', path: 'releases/7/assets' })),
+      { method: 'PATCH', path: 'releases/7' },
+    ];
+    assert.deepEqual(writes(control.state), expectedWrites);
+    assert.deepEqual(
+      completed.assets.map(({ name }) => name),
+      names,
+    );
+    let cases = 0;
+    for (const [index, request] of control.state.requests.entries()) {
+      // A read has no remote commit point. A write may complete before its response is lost.
+      for (const delivered of request.method === 'GET' ? [false] : [false, true]) {
+        const server = service({ tagName: release.tag });
+        let calls = 0;
+        const api = githubClient({
+          token: 'fixture',
+          sleep: async () => {},
+          fetcher: async (url, init) => {
+            const ordinal = calls++;
+            if (ordinal > index || (ordinal === index && !delivered)) throw new Error('offline');
+            const result = await server.fetcher(url, init);
+            if (ordinal === index) throw new Error('lost response');
+            return result;
+          },
+        });
+        const cut = `${version} request ${index + 1} ${request.method} ${request.path} delivered=${delivered}`;
+        await assert.rejects(publishCandidate(api, file, release, notes), /响应不确定/, cut);
+        const count = control.state.requests
+          .slice(0, index + Number(delivered))
+          .filter(({ method }) => method !== 'GET').length;
+        assert.deepEqual(writes(server.state), expectedWrites.slice(0, count), cut);
+        const partial = server.snapshot();
+        assert.deepEqual(partial.assets, completed.assets.slice(0, Math.max(0, count - 1)), cut);
+        if (!count) assert.equal(partial.release, null, cut);
+        else {
+          assert.equal(partial.release.id, completed.release.id, cut);
+          assert.equal(partial.release.draft, count < expectedWrites.length, cut);
+        }
+        assert.equal(partial.tag, count === expectedWrites.length ? file.commit : null, cut);
+        // Reconnect to exactly the same server. Asset IDs/digests and the tag must converge.
+        server.state.requests = [];
+        await publishCandidate(server.api, file, release, notes);
+        assert.deepEqual(writes(server.state), expectedWrites.slice(count), cut);
+        assert.deepEqual(server.snapshot(), completed, cut);
+        cases++;
+      }
+    }
+    t.diagnostic(`${version}: ${cases} request interruption schedules`);
   }
 });
 
@@ -443,8 +505,43 @@ test('recovery requires an official main build, every release gate, and one unex
     [artifact, artifact],
     [{ ...artifact, expired: true }],
     [{ ...artifact, workflow_run: { head_sha: newer } }],
+    ...[0, -1, undefined].map((id) => [{ ...artifact, id }]),
+    ...[0, undefined, '100'].map((size_in_bytes) => [{ ...artifact, size_in_bytes }]),
+    [{ ...artifact, expired: undefined }],
   ])
     await assert.rejects(checkedBuild(service({ artifacts }).api, candidate));
+});
+
+test('a recovery artifact belongs to the selected build even when two runs build the same commit', async () => {
+  const good = service();
+  const base = (await good.api.list('actions/runs/11/artifacts', 'artifacts'))[0];
+  const context = { ...candidate, currentRun: '12', recovery: true };
+  for (const id of [undefined, 11, 12]) {
+    for (const head_branch of [undefined, 'main', 'feature']) {
+      for (const head_sha of [sha, newer]) {
+        const workflow_run = { id, head_branch, head_sha };
+        const target = service({ artifacts: [{ ...base, workflow_run }] });
+        const check = checkedBuild(target.api, context);
+        if (
+          (id === undefined || id === 11) &&
+          (head_branch === undefined || head_branch === 'main') &&
+          head_sha === sha
+        ) {
+          const selected = await check;
+          assert.equal(selected.artifactId, base.id);
+          assert.equal(selected.runId, '11');
+          assert.equal(selected.commit, sha);
+        } else {
+          await assert.rejects(check, /artifact/, JSON.stringify(workflow_run));
+        }
+        assert.deepEqual(target.state.requests, [
+          { method: 'GET', path: 'actions/runs/11' },
+          { method: 'GET', path: 'actions/runs/11/jobs' },
+          { method: 'GET', path: 'actions/runs/11/artifacts' },
+        ]);
+      }
+    }
+  }
 });
 
 test('event boundaries reject fork, PR, non-main and injected recovery IDs', () => {
@@ -529,11 +626,17 @@ test('publisher fixes may reuse an ancestor; product, workflow, version, notes a
     `.github/release-notes/${plan.tag}.md`,
     'scripts/verify.mjs',
   ]) {
-    const g = fixture(t);
-    g.put(path, 'changed');
-    const updated = g.commit();
-    assert.throws(() => checkCandidateHistory(g.root, g.original, updated), /需要新的完整构建/);
+    f.git('checkout', '-q', '--detach', f.original);
+    f.put(path, 'changed');
+    const updated = f.commit();
+    assert.throws(() => checkCandidateHistory(f.root, f.original, updated), /需要新的完整构建/);
   }
+  // A sibling with identical published inputs is still not an ancestor of this checkout.
+  f.git('checkout', '-q', '--detach', f.original);
+  f.put('README.md', 'alternative documentation');
+  const sibling = f.commit();
+  f.git('checkout', '-q', '--detach', publisher);
+  assert.throws(() => checkCandidateHistory(f.root, sibling, publisher), /不是当前 main 的祖先/);
 });
 
 test('moving a product file into an allowed test path still requires full verification', (t) => {
