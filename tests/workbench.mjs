@@ -351,7 +351,7 @@ async function createPopout(host, preserveSnapshot = false) {
   page.setDefaultTimeout(6000);
   await page.setViewportSize({ width: 500, height: 744 });
   const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => errors.push(error.stack || error.message));
   await page.goto(`${hostUrl}/popout`);
   await page.evaluate((settings) => {
     window.popoutFixture = { saves: [], pins: [], unexpected: [], settingsOpens: 0 };
@@ -1352,17 +1352,33 @@ const cases = [
         };
       });
       await mode(page, true);
+      // Replay trusted Chromium input with its original timestamps. Scheduling the
+      // driver late must not turn a timely second press into two separate clicks.
+      const input = await page.context().newCDPSession(page);
+      let gestureStart = Date.now() / 1000 - 2;
       for (const expanded of [false, true]) {
         await page.evaluate((open) => window.__companionFloatingPanel.setOpen(open), expanded);
         const count = await page.evaluate(() => window.workbenchFixture.detaches.length);
-        if (expanded) {
-          // The second press arrives inside 500ms. Hold it past the boundary before releasing.
-          await icon.click();
-          await page.waitForTimeout(180);
-          await page.mouse.down({ clickCount: 2 });
-          await page.waitForTimeout(390);
-          await page.mouse.up({ clickCount: 2 });
-        } else await icon.dblclick({ delay: 180 });
+        await icon.hover();
+        const rect = await icon.boundingBox();
+        const click = (type, offsetMs, clickCount) =>
+          input.send('Input.dispatchMouseEvent', {
+            type,
+            x: rect.x + rect.width / 2,
+            y: rect.y + rect.height / 2,
+            button: 'left',
+            buttons: type === 'mousePressed' ? 1 : 0,
+            clickCount,
+            timestamp: gestureStart + offsetMs / 1000,
+          });
+        await click('mousePressed', 0, 1);
+        await click('mouseReleased', 10, 1);
+        await page.waitForFunction(
+          (open) => window.__companionFloatingPanel.state.dockOpen !== open,
+          expanded,
+        );
+        await click('mousePressed', 190, 2);
+        await click('mouseReleased', expanded ? 580 : 370, 2);
         await page.waitForFunction(
           (previous) => window.workbenchFixture.detaches.length === previous + 1,
           count,
@@ -1372,7 +1388,9 @@ const cases = [
           await page.evaluate(() => window.workbenchFixture.detaches.at(-1).dockOpen),
           expanded,
         );
+        gestureStart += 1;
       }
+      await input.detach();
       await icon.press('Alt+Enter');
       await page.waitForFunction(() => window.workbenchFixture.detaches.length === 3);
       assert.equal(await page.evaluate(() => window.workbenchFixture.detaches.length), 3);
@@ -1615,7 +1633,10 @@ const cases = [
       );
       assert.equal(await page.locator('#composer-form .ProseMirror').innerText(), '');
       // 模态输入框和外部浏览器面板都不能接管聊天。
-      await page.evaluate(() => {
+      const originalRoot = await page.locator('[data-companion-stepwise-root]').elementHandle();
+      await page.evaluate(async () => {
+        // The host may replace its layout during a frame, before resize observers run.
+        await new Promise(requestAnimationFrame);
         const dialog = document.querySelector('#foreground-chat');
         dialog.className = '';
         dialog.setAttribute('aria-modal', 'true');
@@ -1629,6 +1650,15 @@ const cases = [
       assert.equal(
         await page.evaluate(() => window.__companionFloatingPanel.desktopStatus().pageKind),
         null,
+      );
+      await settle(page);
+      assert.equal(await page.locator('[data-companion-stepwise-root]').count(), 1);
+      assert.equal(
+        await originalRoot.evaluate(
+          (root) => root.isConnected && root === window.__companionFloatingPanel.state.root,
+        ),
+        true,
+        'removing the host slot preserves the mounted shell and its observers',
       );
       assert.equal(
         await page.frameLocator('iframe').locator('textarea').inputValue(),
@@ -4548,7 +4578,7 @@ async function worker() {
           stage = 'host: newPage';
           const page = await context.newPage();
           page.setDefaultTimeout(6000);
-          page.on('pageerror', (error) => errors.push(error.message));
+          page.on('pageerror', (error) => errors.push(error.stack || error.message));
           await context.route('**/*', (route) => {
             if (route.request().url() === `${hostUrl}/popout`)
               return route.fulfill({
