@@ -683,9 +683,9 @@ test('Chat queued document installs are replaced and cancellation prevents late 
   assert.equal(await page.evaluate(() => Boolean(window.__palbooChatOutlinePending)), false);
 });
 
-test('ordinary Chat selects a ChatGPT model inside Palboo and verifies it without touching the draft', async (t) => {
+async function setupChatModels(t, options) {
   const page = await setup(t);
-  await page.evaluate(() => {
+  await page.evaluate((options) => {
     const nav = document.createElement('nav');
     nav.setAttribute('aria-label', 'Sidebar');
     nav.style.width = '200px';
@@ -696,45 +696,68 @@ test('ordinary Chat selects a ChatGPT model inside Palboo and verifies it withou
     trigger.setAttribute('aria-controls', 'official-choices');
     trigger.setAttribute('aria-expanded', 'false');
     document.querySelector('main').prepend(trigger);
-    let current = 'Instant';
-    window.modelChanges = 0;
+    window.modelOptions = options;
+    window.modelWrites = [];
     window.nativeMenuOpens = 0;
+    let selected = options[0].key || options[0].label;
     const close = () => {
       document.querySelector('#official-choices')?.remove();
       trigger.setAttribute('aria-expanded', 'false');
+      if (window.officialFocus) trigger.focus();
     };
-    trigger.textContent = current;
-    trigger.onclick = () => {
-      if (document.querySelector('#official-choices')) {
-        close();
-        return;
-      }
-      window.nativeMenuOpens++;
+    function menuFor(options, id) {
       const menu = document.createElement('div');
-      menu.id = 'official-choices';
+      menu.id = id;
       menu.setAttribute('role', 'menu');
-      for (const name of ['Instant', 'Thinking']) {
+      for (const { key, label, children } of options) {
         const row = document.createElement('div');
-        row.setAttribute('role', 'menuitemradio');
-        row.textContent = name;
-        row.setAttribute('aria-checked', String(current === name));
-        row.onclick = () => {
-          current = name;
-          trigger.textContent = name;
-          window.modelChanges++;
-          close();
-        };
+        if (key) row.dataset.testid = key;
+        row.setAttribute('role', children ? 'menuitem' : 'menuitemradio');
+        row.textContent = label;
+        if (children) {
+          row.setAttribute('aria-haspopup', 'menu');
+          row.setAttribute('aria-controls', 'nested-choices');
+          row.onkeydown = (event) => {
+            if (event.key === 'ArrowRight') menu.append(menuFor(children, 'nested-choices'));
+          };
+        } else {
+          row.setAttribute('aria-checked', String(selected === (key || label)));
+          row.onclick = () => {
+            selected = key || label;
+            trigger.textContent = label;
+            window.modelWrites.push(selected);
+            close();
+          };
+        }
         menu.append(row);
       }
-      const settings = document.createElement('button');
-      settings.textContent = 'Settings';
-      settings.setAttribute('role', 'menuitem');
-      menu.append(settings);
-      menu.onkeydown = (e) => {
-        if (e.key === 'Escape') close();
+      menu.onkeydown = (event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          if (id === 'official-choices') close();
+          else menu.remove();
+        }
       };
+      return menu;
+    }
+    trigger.textContent = options[0].label;
+    trigger.onclick = () => {
+      if (document.querySelector('#official-choices')) return close();
+      window.nativeMenuOpens++;
+      if (window.officialFocus) trigger.focus();
       trigger.setAttribute('aria-expanded', 'true');
-      document.body.append(menu);
+      const open = () => {
+        const menu = menuFor(window.modelOptions, 'official-choices');
+        const settings = document.createElement('button');
+        settings.textContent = 'Settings';
+        settings.setAttribute('role', 'menuitem');
+        menu.append(settings);
+        document.body.append(menu);
+      };
+      if (window.holdMenu) {
+        window.holdMenu = false;
+        window.releaseMenu = open;
+      } else open();
     };
     window.updateModel = (enabled = true, newChat = true) =>
       window.__palbooChatOutline.update({
@@ -744,7 +767,102 @@ test('ordinary Chat selects a ChatGPT model inside Palboo and verifies it withou
         language: 'en',
       });
     window.updateModel();
+  }, options);
+  return page;
+}
+
+test('ordinary Chat panel keeps keyboard focus on the same model key and group', async (t) => {
+  const page = await setupChatModels(t, [
+    { key: 'instant', label: 'Instant' },
+    { key: 'a', label: 'Thinking' },
+    { key: 'b', label: 'Thinking' },
+    {
+      key: 'model-group',
+      label: 'More models',
+      children: [{ key: 'model-group', label: 'More models' }],
+    },
+  ]);
+  await page.locator('[data-palboo-chat-models]').click();
+  const panel = page.locator('.chat-model-view');
+  const ready = () =>
+    panel.locator('.feature-body:not([aria-busy]) .chat-model-option').first().waitFor();
+  const thinking = panel.getByRole('button', { name: 'Thinking', exact: true });
+  const writes = () => page.evaluate(() => window.modelWrites);
+  async function repeatSpace(expectedIndex, expectedWrites) {
+    await ready();
+    const focus = await thinking.evaluateAll((rows) => {
+      const active = rows[0].getRootNode().activeElement;
+      return { index: rows.indexOf(active), pressed: active?.getAttribute('aria-pressed') };
+    });
+    await page.keyboard.press('Space');
+    await ready();
+    assert.deepEqual(
+      { focus, writes: await writes() },
+      {
+        focus: { index: expectedIndex, pressed: 'true' },
+        writes: expectedWrites,
+      },
+    );
+  }
+  await thinking.nth(1).click();
+  await repeatSpace(1, ['b']);
+  // The panel still shows A,B; the official readback now returns B,A.
+  await page.evaluate(() => {
+    window.modelOptions.reverse();
+    window.officialFocus = true;
   });
+  await thinking.nth(0).focus();
+  await page.keyboard.press('Space');
+  await repeatSpace(1, ['b', 'a']);
+
+  const group = panel.getByRole('button', { name: 'More models', exact: true });
+  await group.click();
+  await ready();
+  const back = panel.locator('[data-back]');
+  const focused = (control) =>
+    control.evaluate((node) => node.getRootNode().activeElement === node);
+  assert.equal(await focused(back), true, 'entering a group must not focus a same-key child');
+  await page.keyboard.press('Space');
+  await ready();
+  assert.equal(await focused(group), true, 'Back restores the parent group');
+  assert.deepEqual(await writes(), ['b', 'a']);
+
+  async function moveDuringRead(destination, removeFocusedKey = false) {
+    await page.evaluate(() => {
+      window.holdMenu = true;
+    });
+    await thinking.nth(1).click();
+    await page.waitForFunction(() => typeof window.releaseMenu === 'function');
+    await destination.focus();
+    await page.evaluate((removeFocusedKey) => {
+      if (removeFocusedKey)
+        window.modelOptions = window.modelOptions.filter(({ key }) => key !== 'b');
+      window.releaseMenu();
+      delete window.releaseMenu;
+    }, removeFocusedKey);
+    await ready();
+  }
+  for (const destination of [
+    page.locator('.ProseMirror'),
+    panel.locator('[data-close]'),
+    thinking.nth(0),
+  ]) {
+    await moveDuringRead(destination);
+    assert.equal(await focused(destination), true, 'respect focus moved during the read');
+  }
+  await moveDuringRead(thinking.nth(0), true);
+  assert.equal(
+    await focused(panel.locator('[data-refresh]')),
+    true,
+    'a vanished key leaves focus on Refresh',
+  );
+  await page.keyboard.press('Space');
+  await ready();
+  assert.deepEqual(await writes(), ['b', 'a']);
+});
+
+test('ordinary Chat selects a ChatGPT model inside Palboo and verifies it without touching the draft', async (t) => {
+  const page = await setupChatModels(t, [{ label: 'Instant' }, { label: 'Thinking' }]);
   const entry = page.locator('[data-palboo-chat-models]');
   assert.equal(await page.evaluate(() => window.nativeMenuOpens), 0);
   await entry.click();
@@ -768,11 +886,11 @@ test('ordinary Chat selects a ChatGPT model inside Palboo and verifies it withou
         ?.textContent.trim() === 'Thinking',
   );
   assert.equal(await page.locator('#official-choices').count(), 0);
-  assert.equal(await page.evaluate(() => window.modelChanges), 1);
+  assert.equal(await page.evaluate(() => window.modelWrites.length), 1);
   // The old options must never apply to the next conversation.
   await page.evaluate(() => history.pushState(null, '', '/'));
   await picker.getByRole('button', { name: 'Instant' }).click();
-  assert.equal(await page.evaluate(() => window.modelChanges), 1);
+  assert.equal(await page.evaluate(() => window.modelWrites.length), 1);
   await page.evaluate(() => window.updateModel(true, false));
   assert.equal(await entry.count(), 0);
   await page.evaluate(() => window.updateModel());
