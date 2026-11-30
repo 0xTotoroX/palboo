@@ -208,6 +208,12 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     );
     const after = (await api('state')).snapshot;
     assert.deepEqual(after.selectedModelIds, ['older-thinking']);
+    assert.equal(
+      await page
+        .locator('[aria-label="Select ChatGPT model"]')
+        .getAttribute('data-selected-reasoning-effort'),
+      'high',
+    );
     assert.equal(after.target.id, before.target.id);
     assert.deepEqual(await page.evaluate(() => host.changes), [{ id: 'older-thinking' }]);
     assert.equal(await page.locator('[data-feature="model"] [data-model="beta"]').count(), 0);
@@ -224,6 +230,23 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     });
     assert.equal(stale.result.status, 'failed');
     assert.equal(await page.evaluate(() => host.changes.length), 1);
+    const current = (await api('state')).snapshot;
+    const partial = await api('apply', {
+      source: 'chatgpt',
+      target: current.target,
+      expectedRevision: current.revision,
+      selection: { model: 'chat-thinking' },
+    });
+    assert.equal(partial.result.status, 'partial');
+    assert.match(partial.result.message, /回答档位/);
+    assert.deepEqual(partial.result.snapshot.selectedModelIds, ['chat-thinking']);
+    assert.equal(
+      await page
+        .locator('[aria-label="Select ChatGPT model"]')
+        .getAttribute('data-selected-reasoning-effort'),
+      'none',
+    );
+    assert.equal(await page.evaluate(() => window.submits), 0);
     record(
       'native ChatGPT picker: real panel/backend, same-label option, confirmed selection and intact draft: ' +
         (kind === 'Work' ? 'main' : kind),
