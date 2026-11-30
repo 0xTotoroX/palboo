@@ -432,12 +432,25 @@ export function installModelControlFixture({ records, options = {} }) {
 }
 
 // The trigger may update optimistically before the reopened menu confirms the committed key.
-export function installWebModelMenu({ sharedLabel, order, key, evidence }) {
+export function installWebModelMenu({
+  sharedLabel,
+  order,
+  key,
+  initial = 'none',
+  evidence = 'requested',
+  redraw = 'reopen',
+  inspect = false,
+}) {
   document.body.innerHTML =
     '<main><textarea id="prompt-textarea">Temporary draft</textarea><button data-testid="model-selector-button" aria-controls="picker">Picker</button></main>';
   const trigger = document.querySelector('button');
   const label = (id) => (sharedLabel || id === 'a' ? 'Thinking' : 'Instant');
-  const state = { opens: 0, current: true, writes: [], choice: { key, label: label(key) } };
+  const state = {
+    opens: 0,
+    current: true,
+    writes: [],
+    choice: inspect ? null : { key, label: label(key) },
+  };
   window.webMenu = state;
   trigger.onclick = () => {
     state.opens++;
@@ -452,23 +465,43 @@ export function installWebModelMenu({ sharedLabel, order, key, evidence }) {
     menu.onkeydown = (event) => {
       if (event.key === 'Escape') close();
     };
-    for (const id of order) {
-      const row = document.createElement('button');
-      row.dataset.testid = id;
-      row.setAttribute('role', 'menuitemradio');
-      const selected =
-        state.opens > 1 &&
-        (evidence === 'requested' ? id === key : evidence === 'other' && id !== key);
-      row.setAttribute('aria-checked', String(selected));
-      row.textContent = label(id);
-      row.onclick = () => {
-        state.writes.push(id);
-        trigger.textContent = label(id);
-        if (evidence === 'cancelled') state.current = false;
-        close();
-      };
-      menu.append(row);
+    function render(snapshot, ids) {
+      menu.replaceChildren();
+      for (const id of ids) {
+        const row = document.createElement('button');
+        row.dataset.testid = snapshot === 'duplicate' ? key : id;
+        if (id === key && snapshot === 'rekeyed') row.dataset.testid = 'replacement';
+        row.setAttribute('role', 'menuitemradio');
+        const selected =
+          snapshot === 'both' ||
+          (snapshot === 'other' && id !== key) ||
+          (['requested', 'requested with stale trigger', 'renamed', 'rekeyed'].includes(snapshot) &&
+            id === key);
+        row.setAttribute('aria-checked', String(selected));
+        row.textContent = snapshot === 'renamed' && id === key ? 'Pro' : label(id);
+        row.onclick = () => {
+          state.writes.push(id);
+          trigger.textContent = label(id);
+          if (evidence === 'unknown trigger' || evidence === 'accessible trigger')
+            trigger.textContent = 'Picker';
+          if (evidence === 'accessible trigger')
+            trigger.setAttribute('aria-label', 'Model selector ' + label(id));
+          const other = order.find((otherId) => otherId !== id);
+          if (evidence === 'conflicting trigger')
+            trigger.setAttribute('aria-label', 'Model selector ' + label(other));
+          if (evidence === 'requested with stale trigger') trigger.textContent = label(other);
+          if (evidence === 'cancelled') state.current = false;
+          if (redraw === 'in place') render(evidence, [...order].reverse());
+          else close();
+        };
+        menu.append(row);
+      }
     }
+    const first = state.opens === 1;
+    render(
+      first ? initial : evidence,
+      !first && redraw === 'reverse' ? [...order].reverse() : order,
+    );
     document.body.append(menu);
   };
 }

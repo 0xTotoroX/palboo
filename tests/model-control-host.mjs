@@ -116,16 +116,50 @@ try {
     await page.evaluate(async (source) => {
       window.chatAdapter = await import('data:text/javascript,' + encodeURIComponent(source));
     }, adapter);
-    const inputs = combinations({
+    const identities = {
       sharedLabel: [false, true],
       order: [
         ['a', 'b'],
         ['b', 'a'],
       ],
       key: ['a', 'b'],
-      evidence: ['requested', 'other', 'trigger alone', 'cancelled'],
-    });
-    assert.equal(inputs.length, 32);
+    };
+    const inputs = [
+      ...combinations({
+        ...identities,
+        redraw: ['reopen', 'reverse'],
+        evidence: [
+          'requested',
+          'other',
+          'both',
+          'trigger alone',
+          'unknown trigger',
+          'accessible trigger',
+          'conflicting trigger',
+          'requested with stale trigger',
+          'renamed',
+          'rekeyed',
+          'duplicate',
+        ],
+      }),
+      ...combinations({
+        ...identities,
+        redraw: ['in place'],
+        evidence: ['requested', 'both', 'renamed', 'duplicate'],
+      }),
+      ...combinations({ ...identities, evidence: ['cancelled'] }),
+      ...combinations({
+        ...identities,
+        inspect: [true],
+        initial: ['none', 'requested', 'both', 'duplicate'],
+      }),
+      ...combinations({
+        ...identities,
+        inspect: [false],
+        initial: ['requested', 'both', 'duplicate'],
+      }),
+    ];
+    assert.equal(inputs.length, 272);
     for (const input of inputs) {
       await page.evaluate(installWebModelMenu, input);
       const row = await page.evaluate(async () => {
@@ -152,18 +186,28 @@ try {
         };
       });
       const note = JSON.stringify({ ...input, ...row });
-      const confirmed =
+      const firstMenuOnly = input.initial !== undefined;
+      if (
+        input.initial === 'duplicate' ||
+        input.initial === 'both' ||
+        input.evidence === 'duplicate'
+      )
+        assert.match(row.error || '', /无法确认当前聊天的模型菜单/, note);
+      else if (input.evidence === 'cancelled')
+        assert.match(row.error || '', /目标来源已变化/, note);
+      else if (input.initial === 'none') assert.deepEqual(row.selected, [], note);
+      else if (
+        input.initial === 'requested' ||
         input.evidence === 'requested' ||
-        (input.evidence === 'trigger alone' && !input.sharedLabel);
-      if (confirmed) assert.deepEqual(row.selected, [input.key], note);
-      else
-        assert.match(
-          row.error || '',
-          input.evidence === 'cancelled' ? /目标来源已变化/ : /模型切换结果尚未确认/,
-          note,
-        );
-      assert.deepEqual(row.writes, [input.key], note);
-      assert.equal(row.opens, input.evidence === 'cancelled' ? 1 : 2, note);
+        input.evidence === 'requested with stale trigger' ||
+        (['trigger alone', 'accessible trigger'].includes(input.evidence) && !input.sharedLabel)
+      )
+        assert.deepEqual(row.selected, [input.key], note);
+      else assert.match(row.error || '', /模型切换结果尚未确认/, note);
+      assert.deepEqual(row.writes, firstMenuOnly ? [] : [input.key], note);
+      const reopens =
+        !firstMenuOnly && input.evidence !== 'cancelled' && input.redraw !== 'in place';
+      assert.equal(row.opens, reopens ? 2 : 1, note);
       assert.equal(row.closed, true, note);
       assert.equal(row.draft, 'Temporary draft', note);
     }
