@@ -1,5 +1,5 @@
 /* [INPUT]: Real verification helper with isolated compiler/build command substitutes.
- * [OUTPUT]: One shared web build, both Rust profiles, stale/missing output and failure recovery.
+ * [OUTPUT]: Shared web builds, receipt inputs, writer cancellation/recovery, both Rust profiles and stale/missing output.
  * [POS]: Build reuse regression; never compiles or overwrites the working checkout.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -16,7 +16,7 @@ import {
   utimesSync,
   rmSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
@@ -24,7 +24,7 @@ import { runInNewContext } from 'node:vm';
 import { prepareFixtureClipboard } from './fixture-clipboard.mjs';
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { prepareWebAssets } from '../scripts/dev-web.mjs';
 import {
   gateEnvironment,
@@ -110,6 +110,41 @@ if (name === 'npm') {
     );
   const builds = () => readFileSync(join(dir, 'target/calls.txt'), 'utf8').trim().split('\n');
   return { dir, run, builds };
+}
+
+function writerFixture(t) {
+  const { dir, builds } = buildFixture(t);
+  // This child loads the helper from the temporary fixture. Its instrumentation
+  // cannot change built-ins in the runner or any other test.
+  const peer = String.raw`
+    import assert from 'node:assert/strict';
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { join } from 'node:path';
+    const { prepareDevWebBuild, prepareWebBuild } = await import('./scripts/verify-artifacts.mjs');
+
+    const lock = join(process.cwd(), 'target/web-build.lock');
+  `;
+  const peerArgs = (source) => ['--input-type=module', '-e', peer + source];
+  const options = {
+    cwd: dir,
+    env: { ...process.env, PATH: join(dir, 'bin') + ':' + process.env.PATH },
+    timeout: 10000,
+  };
+  const receiptPath = join(dir, 'target/verified-web.json');
+  return {
+    dir,
+    builds,
+    lock: join(dir, 'target/web-build.lock'),
+    receipt: () => JSON.parse(readFileSync(receiptPath, 'utf8')),
+    build: () => execFileSync(join(dir, 'bin/npm'), ['run', 'build:web'], options),
+    runPeer: (source) => execFileSync(process.execPath, peerArgs(source), options),
+    startPeer: (source) =>
+      spawn(process.execPath, peerArgs(source), {
+        ...options,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      }),
+  };
 }
 test('verification reuses web bytes across profiles and rebuilds changed or damaged outputs', (t) => {
   const { dir, run, builds } = buildFixture(t);
@@ -328,6 +363,172 @@ test('Dev stays responsive while verify writes and revalidates the completed web
       rmSync(pause, { force: true });
       await finished;
     }
+  }
+});
+
+test('cancelling an active Dev writer preserves the receipt and releases its lease', async (t) => {
+  for (const warm of [false, true]) {
+    const { dir, lock, build, receipt } = writerFixture(t);
+    if (warm) await prepareWebAssets(dir, build);
+    const prior = warm ? receipt() : null;
+    writeFileSync(join(dir, 'ui/entry.js'), 'new input');
+    const stop = new AbortController();
+    await assert.rejects(
+      prepareWebAssets(
+        dir,
+        () => {
+          assert.equal(JSON.parse(readFileSync(lock, 'utf8')).pid, process.pid);
+          build();
+          stop.abort();
+        },
+        stop.signal,
+      ),
+      { name: 'AbortError' },
+    );
+    if (prior) assert.deepEqual(receipt(), prior);
+    else assert.throws(receipt, { code: 'ENOENT' });
+    assert.equal(existsSync(lock), false);
+    let retries = 0;
+    await prepareWebAssets(dir, () => {
+      retries++;
+      build();
+    });
+    assert.equal(retries, 1);
+    assert.ok(receipt().generation);
+    assert.notEqual(receipt().generation, prior?.generation);
+    assert.equal(readFileSync(join(dir, 'target/web/reader.html'), 'utf8'), 'new input');
+  }
+});
+
+test('synchronous verify waits for a Dev writer and rechecks after publication or cancellation', async (t) => {
+  for (const cancel of [false, true]) {
+    const { dir, lock, build, builds, startPeer } = writerFixture(t);
+    const stop = new AbortController();
+    let exited;
+    const dev = prepareWebAssets(
+      dir,
+      async () => {
+        const owner = readFileSync(lock, 'utf8');
+        const waiter = startPeer(String.raw`
+          const wait = Atomics.wait;
+          Atomics.wait = (...args) => {
+            Atomics.wait = wait;
+            fs.writeSync(1, 'waiting\n');
+            return wait(...args);
+          };
+          const verified = prepareWebBuild();
+          assert.deepEqual(verified, JSON.parse(fs.readFileSync('target/verified-web.json', 'utf8')));
+        `);
+        exited = once(waiter, 'close');
+        t.after(() => exited);
+        const marker = await Promise.race([
+          once(waiter.stdout, 'data').then(([bytes]) => bytes.toString()),
+          exited.then(([code, signal]) => `waiter exited before waiting: ${code ?? signal}`),
+        ]);
+        assert.equal(marker, 'waiting\n');
+        assert.equal(readFileSync(lock, 'utf8'), owner);
+        build();
+        if (cancel) stop.abort();
+      },
+      stop.signal,
+    );
+    if (cancel) await assert.rejects(dev, { name: 'AbortError' });
+    else await dev;
+    assert.deepEqual(await exited, [0, null]);
+    assert.equal(builds().filter((line) => line === 'npm run build:web').length, cancel ? 2 : 1);
+    assert.equal(existsSync(lock), false);
+  }
+});
+
+test('only settings Markdown participates in packaged web input identity', async (t) => {
+  const { dir, runPeer, builds, receipt } = writerFixture(t);
+  const files = ['settings/guide.md', 'settings/nested/guide.md', 'reader/guide.md'];
+  for (const file of files) {
+    const path = join(dir, 'ui', file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'old');
+  }
+  const verify = () => runPeer('prepareWebBuild();');
+  verify();
+  for (const file of files) {
+    const old = receipt();
+    const calls = builds().length;
+    writeFileSync(join(dir, 'ui', file), 'new');
+    verify();
+    const next = receipt();
+    if (file.startsWith('settings/')) {
+      assert.notEqual(next.source, old.source, file);
+      assert.notEqual(next.generation, old.generation);
+      assert.equal(builds().length, calls + 1);
+    } else {
+      assert.deepEqual(next, old);
+      assert.equal(builds().length, calls);
+    }
+    assert.equal(next.output, old.output, 'fixture compiler emits the same bytes');
+    await prepareWebAssets(dir, () => assert.fail('unchanged Markdown caused another build'));
+    assert.deepEqual(receipt(), next);
+  }
+});
+
+test('stale web leases recover without replacing a winning live Dev writer', async (t) => {
+  for (const contender of [false, true]) {
+    const { dir, lock, build, builds, receipt, runPeer } = writerFixture(t);
+    // Exit inside the acquired writer's callback, leaving a real stale lease.
+    runPeer(
+      'await prepareDevWebBuild(() => process.exit(0)); throw Error("expected a cold build");',
+    );
+    const dead = JSON.parse(readFileSync(lock, 'utf8'));
+    assert.equal(dead.kind, 'web-build');
+    assert.notEqual(dead.pid, process.pid);
+    if (contender) {
+      runPeer(`
+        const link = fs.linkSync;
+        const restore = () => {
+          fs.linkSync = link;
+          syncBuiltinESMExports();
+        };
+        const finish = Promise.withResolvers();
+        const stop = new AbortController();
+        let winner, record;
+        // Publish a real Dev lease after recovery unlinks the dead owner's file and
+        // immediately before the recovering writer attempts its exclusive link.
+        fs.linkSync = (from, to) => {
+          if (to === lock && fs.existsSync(lock + '.recovery') && !fs.existsSync(lock)) {
+            restore();
+            winner = prepareDevWebBuild(() => {
+              record = fs.readFileSync(lock, 'utf8');
+              return finish.promise;
+            }, stop.signal);
+          }
+          return link(from, to);
+        };
+        syncBuiltinESMExports();
+        try {
+          assert.throws(() => prepareWebBuild(), /不能同步等待本进程的异步网页构建/);
+          assert.equal(JSON.parse(record).pid, process.pid);
+          assert.equal(fs.readFileSync(lock, 'utf8'), record);
+          assert.equal(fs.existsSync(lock + '.recovery'), false);
+        } finally {
+          restore();
+          stop.abort();
+          finish.resolve();
+          if (winner) await assert.rejects(winner, { name: 'AbortError' });
+        }
+      `);
+      assert.equal(existsSync(lock), false, 'winner released its own lease');
+      assert.throws(receipt, { code: 'ENOENT' });
+    }
+    await prepareWebAssets(dir, () => {
+      const owner = JSON.parse(readFileSync(lock, 'utf8'));
+      assert.equal(owner.pid, process.pid);
+      assert.equal(owner.worktree, dead.worktree);
+      assert.notEqual(owner.nonce, dead.nonce);
+      build();
+    });
+    assert.ok(receipt().generation);
+    assert.deepEqual(builds(), ['npm run build:web']);
+    assert.equal(existsSync(lock), false);
+    assert.equal(existsSync(lock + '.recovery'), false);
   }
 });
 
