@@ -8,13 +8,21 @@ import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSy
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { runPlan, verificationPlan } from '../scripts/verify-schedule.mjs';
 
-test('verification reuses web bytes across profiles and rebuilds changed or damaged outputs', (t) => {
+function buildFixture(t) {
   const root = resolve(import.meta.dirname, '..');
   const dir = mkdtempSync(join(tmpdir(), 'palboo-verify-build-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  for (const path of ['scripts', 'src', 'ui', '.cargo', 'bin']) mkdirSync(join(dir, path));
-  for (const name of ['verify.mjs', 'brand.mjs', 'artifact-audit.mjs'])
+  for (const path of ['scripts', 'src', 'ui', '.cargo', 'bin', 'tests']) mkdirSync(join(dir, path));
+  for (const name of [
+    'verify.mjs',
+    'verify-schedule.mjs',
+    'verify-artifacts.mjs',
+    'dev-sources.mjs',
+    'brand.mjs',
+    'artifact-audit.mjs',
+  ])
     copyFileSync(join(root, 'scripts', name), join(dir, 'scripts', name));
   for (const name of [
     'Cargo.toml',
@@ -35,17 +43,19 @@ const name = path.basename(process.argv[1]);
 if (name === 'rustc') { console.log('fixture-rustc'); process.exit(); }
 fs.appendFileSync('calls.txt', name + ' ' + process.argv.slice(2).join(' ') + '\\n');
 if (name === 'npm') {
+  if(process.argv[3]==='format:check' && process.env.FAIL_FORMAT) process.exit(37);
+  if(!['build:web','build:web:assets'].includes(process.argv[3]))process.exit(0);
   fs.mkdirSync('target/web', {recursive:true});
   if (process.env.BUILD_FAIL) { fs.writeFileSync('target/web/index.html', 'partial'); process.exit(1); }
   for (const entry of ['index','board','feature','reader'])
-    fs.writeFileSync('target/web/' + entry + '.html', fs.readFileSync('ui/entry.js'));
-} else {
+    if(entry!==process.env.OMIT_ENTRY)fs.writeFileSync('target/web/' + entry + '.html', fs.readFileSync('ui/entry.js'));
+} else if(name==='cargo' && process.argv[2]==='build') {
   const profile = process.argv.includes('--release') ? 'release' : 'debug';
   fs.mkdirSync('target/' + profile, {recursive:true});
   fs.writeFileSync('target/' + profile + '/palboo', '#!/bin/sh\\nprintf "palboo 1.0.0"\\n', {mode:0o755});
 }
 `;
-  for (const name of ['npm', 'cargo', 'rustc'])
+  for (const name of ['npm', 'cargo', 'rustc', 'python3'])
     writeFileSync(join(dir, 'bin', name), command, { mode: 0o755 });
   const run = (extra = {}) =>
     spawnSync(
@@ -62,6 +72,10 @@ if (name === 'npm') {
       },
     );
   const builds = () => readFileSync(join(dir, 'calls.txt'), 'utf8').trim().split('\n');
+  return { dir, run, builds };
+}
+test('verification reuses web bytes across profiles and rebuilds changed or damaged outputs', (t) => {
+  const { dir, run, builds } = buildFixture(t);
   let result = run();
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(builds(), [
@@ -131,4 +145,137 @@ test('verification strips inherited runtime and Dev session env vars while keepi
   assert.equal(cleaned.PALBOO_TEST_BINARY, '/tmp/target/release/palboo');
   assert.equal(cleaned.PALBOO_TEST_WEB_DIR, '/tmp/target/web');
   assert.equal(cleaned.PATH, '/usr/bin');
+});
+
+test('successful compiler exit cannot certify any missing web entry or its dependent binaries', (t) => {
+  const { dir, run, builds } = buildFixture(t);
+  for (const entry of ['index', 'board', 'feature', 'reader']) {
+    rmSync(join(dir, 'target'), { recursive: true, force: true });
+    const result = run({ OMIT_ENTRY: entry });
+    assert.notEqual(result.status, 0, entry);
+    assert.throws(() => readFileSync(join(dir, 'target/verified-web.json')), { code: 'ENOENT' });
+    assert.ok(!builds().some((line) => line.startsWith('cargo build')), entry);
+  }
+  assert.equal(run().status, 0, 'subsequent complete build recovers');
+});
+
+test('full CLI reports all independent results after failure and never reuses a suite result', (t) => {
+  const { dir } = buildFixture(t);
+  const suites = [
+    'workbench',
+    'model-control-host',
+    'features-e2e',
+    'feature-views',
+    'e2e',
+    'lifecycle-test',
+    'model-control-e2e',
+    'board',
+    'config-cli',
+    'backup-e2e',
+    'chat-git-route',
+    'web-library',
+    'native-check',
+  ];
+  for (const name of suites)
+    writeFileSync(
+      join(dir, 'tests', name + '.mjs'),
+      `
+    import assert from 'node:assert/strict'; import fs from 'node:fs';
+    assert.equal(process.env.WORKBENCH_CASE,undefined);
+    fs.appendFileSync('suite-calls',${JSON.stringify(name + '\n')});
+  `,
+    );
+  const invoke = (args, extra) =>
+    spawnSync(process.execPath, ['scripts/verify.mjs', ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: join(dir, 'bin') + ':' + process.env.PATH,
+        WORKBENCH_CASE: 'one case',
+        ...extra,
+      },
+    });
+  const read = () => JSON.parse(readFileSync(join(dir, 'target/reports/verify.json'), 'utf8'));
+  const failed = invoke(['--native'], { FAIL_FORMAT: '1' });
+  assert.equal(failed.status, 1, failed.stderr);
+  const first = read();
+  assert.equal(first.passed, false);
+  assert.equal(first.steps.find((s) => s.id === 'format').exitCode, 37);
+  assert.deepEqual(
+    first.steps.filter((s) => !s.passed).map((s) => s.id),
+    ['format'],
+  );
+  assert.equal(first.native, 'full');
+  assert.equal(first.steps.length, 23);
+  assert.equal(invoke(['--native-appearance'], {}).status, 0);
+  const second = read();
+  assert.equal(second.passed, true);
+  assert.equal(second.native, 'appearance');
+  assert.notEqual(second.runId, first.runId);
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(dir, 'target/reports/verify', first.runId, 'report.json'))),
+    first,
+  );
+  const calls = readFileSync(join(dir, 'suite-calls'), 'utf8').trim().split('\n');
+  for (const name of suites) assert.equal(calls.filter((n) => n === name).length, 2, name);
+  assert.ok(!verificationPlan('not-run').some((g) => g.id === 'native'));
+});
+
+test('bounded scheduler runs exactly the reachable successful prerequisites and independent failures', async () => {
+  const ids = ['a', 'b', 'c'];
+  for (let edges = 0; edges < 8; edges++)
+    for (let fail = 0; fail < 8; fail++)
+      for (const limit of [1, 2, 3])
+        for (const reverse of [false, true])
+          for (const resource of ['cargo', 'exclusive']) {
+            const plan = ids.map((id, i) => ({
+              id,
+              command: id,
+              resource: i === 1 ? undefined : resource,
+              needs: [],
+            }));
+            for (const [bit, [src, dst]] of [
+              [0, 1],
+              [0, 2],
+              [1, 2],
+            ].entries())
+              if (edges & (1 << bit)) plan[dst].needs.push(ids[src]);
+            const expected = {};
+            for (const [i, gate] of plan.entries())
+              expected[gate.id] = gate.needs.some((id) => expected[id] !== 'passed')
+                ? 'blocked'
+                : fail & (1 << i)
+                  ? 'failed'
+                  : 'passed';
+            const running = new Map(),
+              started = new Set(),
+              complete = new Set();
+            const steps = await runPlan(reverse ? [...plan].reverse() : plan, {
+              limit,
+              execute: async (gate) => {
+                assert.ok(!started.has(gate.id));
+                started.add(gate.id);
+                assert.ok(gate.needs.every((id) => complete.has(id)));
+                assert.ok(running.size < limit);
+                assert.ok(![...running.values()].includes('exclusive'));
+                if (gate.resource === 'exclusive') assert.equal(running.size, 0);
+                if (gate.resource) assert.ok(![...running.values()].includes(gate.resource));
+                running.set(gate.id, gate.resource);
+                await new Promise((resolve) => setImmediate(resolve));
+                running.delete(gate.id);
+                if (fail & (1 << ids.indexOf(gate.id))) throw Error('fixture failure');
+                complete.add(gate.id);
+              },
+            });
+            assert.deepEqual(
+              Object.fromEntries(steps.map((s) => [s.id, s.status])),
+              expected,
+              JSON.stringify({ edges, fail, limit, reverse, resource }),
+            );
+            assert.deepEqual(
+              [...started].sort(),
+              ids.filter((id) => expected[id] !== 'blocked'),
+            );
+          }
 });
