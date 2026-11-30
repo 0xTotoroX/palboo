@@ -115,46 +115,51 @@ test('development gateway retains its session token across backend restarts', as
 test(
   'gateway permits slow model operations and cancels upstream when the client leaves',
   { timeout: 25000 },
-  async () => {
+  async (t) => {
     const { startGateway } = await import('../scripts/dev-runtime.mjs');
-    let received, cancelled;
-    const arrived = new Promise((resolve) => {
-      received = resolve;
-    });
-    const left = new Promise((resolve) => {
-      cancelled = resolve;
-    });
-    const api = createHttpServer((req, res) => {
-      if (req.url === '/api/settings/models') {
-        received();
-        res.on('close', cancelled);
-        return;
-      }
-      const timer = setTimeout(() => res.end('{"ok":true}'), 16000);
-      res.on('close', () => clearTimeout(timer));
-    });
+    const api = createHttpServer();
     await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
     const gateway = await startGateway('fixture', () => ({
       port: api.address().port,
       token: 'upstream',
     }));
     try {
-      const headers = { Authorization: 'Bearer fixture' };
-      const result = await fetch(gateway.origin + '/api/settings/test', {
-        method: 'POST',
-        headers,
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      // Native AbortSignal.timeout uses an internal clock. Put that deadline on the
+      // same clock as ordinary timers, while keeping both HTTP connections real.
+      t.mock.method(AbortSignal, 'timeout', (ms) => {
+        const timer = new AbortController();
+        setTimeout(() => timer.abort(new DOMException('Timed out', 'TimeoutError')), ms);
+        return timer.signal;
       });
-      assert.equal(result.status, 200);
-      assert.deepEqual(await result.json(), { ok: true });
-      const controller = new AbortController();
-      const pending = fetch(gateway.origin + '/api/settings/models', {
-        headers,
-        signal: controller.signal,
-      }).catch((error) => error.name);
-      await arrived;
-      controller.abort();
-      assert.equal(await pending, 'AbortError');
-      await left;
+      for (const [method, path] of [
+        ['POST', '/api/settings/test'],
+        ['GET', '/api/settings/models'],
+      ]) {
+        for (const cancel of [false, true]) {
+          const arrived = once(api, 'request', { signal: t.signal });
+          const client = new AbortController();
+          const result = fetch(gateway.origin + path, {
+            method,
+            headers: { Authorization: 'Bearer fixture' },
+            signal: client.signal,
+          }).then(async (response) => ({ status: response.status, body: await response.json() }));
+          const [request, upstream] = await arrived;
+          assert.equal(request.method, method);
+          assert.equal(request.url, path);
+          const closed = once(upstream, 'close', { signal: t.signal });
+          t.mock.timers.tick(16_000);
+          if (cancel) {
+            const rejected = assert.rejects(result, { name: 'AbortError' });
+            client.abort();
+            await rejected;
+          } else {
+            upstream.end('{"ok":true}');
+            assert.deepEqual(await result, { status: 200, body: { ok: true } });
+          }
+          await closed;
+        }
+      }
     } finally {
       await gateway.close();
       api.closeAllConnections();

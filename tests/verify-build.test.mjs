@@ -63,37 +63,8 @@ function buildFixture(t) {
     'ui/entry.js',
   ])
     writeFileSync(join(dir, name), '{}');
-  const command = `#!${process.execPath}
-const fs = require('node:fs'), path = require('node:path');
-const name = path.basename(process.argv[1]);
-if (name === 'rustc') { console.log('fixture-rustc'); process.exit(); }
-fs.mkdirSync('target',{recursive:true});fs.appendFileSync('target/calls.txt', name + ' ' + process.argv.slice(2).join(' ') + '\\n');
-if (name === 'npm') {
-  if(process.argv[3]==='format:check' && process.env.FAIL_FORMAT) process.exit(37);
-  if(process.argv[3]==='typecheck' && process.env.FAIL_TYPES) process.exit(31);
-  if(!['build:web','build:web:assets'].includes(process.argv[3]))process.exit(0);
-  if (process.env.WAIT_FOR_WEB) {
-    fs.writeFileSync('target/writing','');
-    const until = Date.now()+10000, wait = new Int32Array(new SharedArrayBuffer(4));
-    while (fs.existsSync('target/pause')) {
-      if (Date.now()>=until) process.exit(43);
-      Atomics.wait(wait,0,0,10);
-    }
-  }
-  fs.mkdirSync('target/web', {recursive:true});
-  if (process.env.BUILD_FAIL) { fs.writeFileSync('target/web/index.html', 'partial'); process.exit(1); }
-  fs.writeFileSync('target/web/font.woff2',Buffer.from([255]));
-  for (const entry of ['index','board','feature','reader'])
-    if(entry!==process.env.OMIT_ENTRY)fs.writeFileSync('target/web/' + entry + '.html', process.env.VITE_FIXTURE_VARIANT
-      ? process.env.NODE_ENV + '/' + process.env.VITE_FIXTURE_VARIANT : fs.readFileSync('ui/entry.js'));
-} else if(name==='cargo' && process.argv[2]==='build') {
-  const profile = process.argv.includes('--release') ? 'release' : 'debug';
-  fs.mkdirSync('target/' + profile, {recursive:true});
-  fs.writeFileSync('target/' + profile + '/palboo', '#!/bin/sh\\nprintf "palboo 1.0.0"\\n', {mode:0o755});
-}
-`;
-  for (const name of ['npm', 'cargo', 'rustc', 'python3'])
-    writeFileSync(join(dir, 'bin', name), command, { mode: 0o755 });
+  for (const tool of ['npm', 'cargo', 'rustc', 'python3'])
+    copyFileSync(join(root, 'tests/verify-build-tool.sh'), join(dir, 'bin', tool));
   const run = (extra = {}) =>
     spawnSync(
       process.execPath,
