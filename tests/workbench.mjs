@@ -1693,6 +1693,7 @@ const cases = [
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       assert.equal(await page.locator(slotSelector).count(), 1);
     },
+    { virtualClock: true },
   ]),
   [
     'sidebar recognizes the current split main chat and nested chat tab',

@@ -19,11 +19,12 @@ const paragraphs = (count = 12, english = false) =>
     return `<div><p data-outline-fixture="${index}" style="min-height:180px"><strong>${label}</strong> ${detail}</p></div>`;
   }).join('');
 
-async function setAnswer(page, html) {
+async function setAnswer(page, html, advanceClock = false) {
   await page.evaluate((html) => {
     document.querySelector('#answer').innerHTML = html;
     window.__companionFloatingPanel.scan();
   }, html);
+  if (advanceClock) await page.clock.runFor(1500);
   await page.waitForFunction(() => {
     const state = window.__companionFloatingPanel.state;
     return (
@@ -786,6 +787,15 @@ export function outlineCases({ mode, createPopout, project }) {
         await expectReplySource(page, 2);
       },
     ],
+    ...outlineContentCases(mode),
+  ];
+}
+
+// These examples exercise the result after the answer settles. Run the real
+// scheduled callbacks for each replacement, then verify the actual source hash.
+function outlineContentCases(mode) {
+  const settledAnswer = (page, html) => setAnswer(page, html, true);
+  return [
     [
       '大纲：新版角色属性和隐藏打印标签、旧版中英文标签均识别回答',
       async (page) => {
@@ -818,7 +828,7 @@ export function outlineCases({ mode, createPopout, project }) {
             },
             { index, variant },
           );
-          await setAnswer(page, `<h2 data-outline-fixture="0">原文标题</h2>${paragraphs(3)}`);
+          await settledAnswer(page, `<h2 data-outline-fixture="0">原文标题</h2>${paragraphs(3)}`);
           assert.equal((await items(page)).length, 1);
           assert.equal(
             await page.evaluate(() => {
@@ -854,7 +864,7 @@ export function outlineCases({ mode, createPopout, project }) {
           [600, 600],
           [120, 1080],
         ]) {
-          await setAnswer(
+          await settledAnswer(
             page,
             lengths
               .map(
@@ -877,7 +887,7 @@ export function outlineCases({ mode, createPopout, project }) {
       async (page) => {
         await mode(page, true);
         for (const prefix of ['这一部分需要单独检查。', '共同的长前缀'.repeat(16)]) {
-          await setAnswer(
+          await settledAnswer(
             page,
             Array.from(
               { length: 6 },
@@ -901,7 +911,7 @@ export function outlineCases({ mode, createPopout, project }) {
         const section = (index) =>
           `<p data-outline-fixture="${index}"><strong>${index}. 检查第 ${index} 项</strong></p><p>${body}</p>`;
         const block = (html) => `<div class="markdown">${html}</div>`;
-        await setAnswer(
+        await settledAnswer(
           page,
           block(section(1)) +
             block('<h2 data-outline-fixture="2"><strong>整体接入方案</strong></h2>') +
@@ -919,7 +929,7 @@ export function outlineCases({ mode, createPopout, project }) {
         );
         await checkTargets(page, result);
 
-        await setAnswer(page, block(section(1)) + block(section(3)));
+        await settledAnswer(page, block(section(1)) + block(section(3)));
         result = await items(page);
         assert.deepEqual(
           result.map((item) => [item.target, item.kind]),
@@ -936,7 +946,7 @@ export function outlineCases({ mode, createPopout, project }) {
       async (page) => {
         await mode(page, true);
         for (const english of [false, true]) {
-          await setAnswer(page, paragraphs(18, english));
+          await settledAnswer(page, paragraphs(18, english));
           const result = await items(page);
           assert.ok(result.length >= 2 && result.length <= 6);
           assert.ok(result.every((item) => item.kind === 'paragraph'));
@@ -967,7 +977,10 @@ export function outlineCases({ mode, createPopout, project }) {
     [
       '大纲：原文标题包括短标题与单标题优先，不混入段落入口',
       async (page) => {
-        await setAnswer(page, `<h2>成本</h2>${paragraphs(5)}<h3>细节</h3>${paragraphs(4, true)}`);
+        await settledAnswer(
+          page,
+          `<h2>成本</h2>${paragraphs(5)}<h3>细节</h3>${paragraphs(4, true)}`,
+        );
         assert.deepEqual(
           (await items(page)).map(({ text, kind }) => [text, kind]),
           [
@@ -975,7 +988,7 @@ export function outlineCases({ mode, createPopout, project }) {
             ['细节', 'semantic'],
           ],
         );
-        await setAnswer(page, `<h2>原文唯一标题</h2>${paragraphs()}`);
+        await settledAnswer(page, `<h2>原文唯一标题</h2>${paragraphs()}`);
         assert.deepEqual(
           (await items(page)).map((item) => item.text),
           ['原文唯一标题'],
@@ -991,7 +1004,7 @@ export function outlineCases({ mode, createPopout, project }) {
           <table><tbody><tr><td><p>${body}</p></td></tr></tbody></table>
           <pre><code>${'const synthetic = 1;\n'.repeat(10)}</code></pre>
         </div>`;
-        await setAnswer(page, [0, 1, 1, 2, 3, 4, 5].map(section).join(''));
+        await settledAnswer(page, [0, 1, 1, 2, 3, 4, 5].map(section).join(''));
         const result = await items(page);
         assert.ok(result.length >= 2 && result.length <= 6);
         assert.ok(result.every((item) => item.target !== null && item.text.startsWith('这里列出')));
@@ -1009,11 +1022,11 @@ export function outlineCases({ mode, createPopout, project }) {
     [
       '大纲：短回答与代码空态不强行补导航',
       async (page) => {
-        await setAnswer(page, '<p>第一段是简短的确认。</p><p>第二段补充一个小细节。</p>');
+        await settledAnswer(page, '<p>第一段是简短的确认。</p><p>第二段补充一个小细节。</p>');
         assert.deepEqual(await items(page), []);
-        await setAnswer(page, `<pre><code>${'const synthetic = 1;\n'.repeat(80)}</code></pre>`);
+        await settledAnswer(page, `<pre><code>${'const synthetic = 1;\n'.repeat(80)}</code></pre>`);
         assert.deepEqual(await items(page), []);
-        await setAnswer(
+        await settledAnswer(
           page,
           `<h2 hidden>隐藏标题</h2><p>单独一个自然段没有可供分组的边界。${body.repeat(3)}</p>`,
         );
@@ -1023,7 +1036,7 @@ export function outlineCases({ mode, createPopout, project }) {
     [
       '大纲：重挂载可定位，正文、轮次或聊天身份变化拒绝旧命令',
       async (page) => {
-        await setAnswer(page, paragraphs());
+        await settledAnswer(page, paragraphs());
         const rebuilt = await page.evaluate(() => {
           const panel = window.__companionFloatingPanel;
           const source = panel.exportPanelState();
@@ -1044,7 +1057,7 @@ export function outlineCases({ mode, createPopout, project }) {
         assert.equal(rebuilt.actual, rebuilt.target);
 
         for (const change of ['turn', 'text', 'chat']) {
-          if (change === 'chat') await setAnswer(page, paragraphs(14));
+          if (change === 'chat') await settledAnswer(page, paragraphs(14));
           const result = await page.evaluate((change) => {
             const panel = window.__companionFloatingPanel;
             const source = panel.exportPanelState();
@@ -1089,5 +1102,5 @@ export function outlineCases({ mode, createPopout, project }) {
         }
       },
     ],
-  ];
+  ].map(([name, run]) => [name, run, { virtualClock: true }]);
 }
