@@ -1,5 +1,5 @@
 /* [INPUT]: Leased read-only Chat settings, Chat DOM adapter and shared outline controller/view.
- * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans and yields the first frame of a fresh transcript, and a pending outline follows observed stop and historical row changes, retrying unobserved geometry.
+ * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans and yields the first frame of a fresh transcript, and a pending outline follows observed stop and historical row changes, retrying unobserved geometry and coalescing scrolls at the streaming tail.
  * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
@@ -44,6 +44,8 @@ if (
     let routeFrame = 0;
     let verifyAfterFrame = false;
     let streamingRetry = 0;
+    let followScrollTimer = 0;
+    let followScrollDeadline = 0;
     let streamingStop = null;
     let streamingReply = null;
     let streamingRows = null;
@@ -126,6 +128,8 @@ if (
     };
     const stopSize = new ResizeObserver(checkStop);
     function trackStreaming(reply = null, stop = null, rows = [], newest = '') {
+      clearTimeout(followScrollTimer);
+      followScrollTimer = 0;
       clearTimeout(streamingRetry);
       streamingRetry = 0;
       streamingRows?.disconnect();
@@ -351,7 +355,29 @@ if (
     };
     shadow.addEventListener('keydown', keydown);
     const scroll = (event) => {
-      if (!own(event.target)) schedule(120);
+      const scroller = event.target;
+      if (own(scroller)) return;
+      // At the streaming tail, every new line can scroll the same transcript. Its
+      // observer still handles host changes while we wait for the scroll to settle.
+      if (
+        streamingRows &&
+        streamingStop?.isConnected &&
+        scroller instanceof HTMLElement &&
+        scroller === streamingReply?.closest('.thread-scroll-container') &&
+        session === chatConversationId() &&
+        Math.abs(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop) <= 1
+      ) {
+        const now = performance.now();
+        if (!followScrollTimer) followScrollDeadline = now + STREAM_IDLE_MS;
+        clearTimeout(followScrollTimer);
+        followScrollTimer = window.setTimeout(
+          () => {
+            followScrollTimer = 0;
+            schedule(0, true);
+          },
+          Math.max(0, Math.min(120, followScrollDeadline - now)),
+        );
+      } else schedule(120);
     };
     document.addEventListener('scroll', scroll, true);
     const activation = () => {

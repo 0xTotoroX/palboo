@@ -659,6 +659,66 @@ test('an open Chat outline waits for the observed stop without polling verified 
   }
 });
 
+test('following streaming text coalesces history checks while manual scrolls and host changes stay responsive', async (t) => {
+  for (const interval of [20, 70]) {
+    const page = await setup(t, 'en', { virtualClock: true });
+    await pausePageClock(page);
+    await page.evaluate(() => {
+      const stop = document.createElement('button');
+      stop.id = 'stop-follow';
+      stop.ariaLabel = 'Stop generating';
+      document.querySelector('form').append(stop);
+      const root = document.querySelector('.thread-scroll-container');
+      root.scrollTop = root.scrollHeight;
+      window.followScans = 0;
+      const query = root.querySelectorAll;
+      root.querySelectorAll = function (selector) {
+        if (selector === 'h4[data-conversation-role]') window.followScans++;
+        return query.call(this, selector);
+      };
+    });
+    await page.clock.runFor(400);
+    const scans = () => page.evaluate(() => window.followScans);
+    const reset = () =>
+      page.evaluate(() => {
+        window.followScans = 0;
+      });
+    const scroll = () => page.locator('.thread-scroll-container').dispatchEvent('scroll');
+    const latest = page.locator('[data-palboo-outline-reply="a-latest"]');
+    assert.equal(await latest.count(), 0);
+    await reset();
+    for (let elapsed = 0; elapsed < 1600; elapsed += interval) {
+      await scroll();
+      await page.clock.runFor(interval);
+    }
+    const continuous = await scans();
+    assert.equal(continuous, 1, 'continuous scrolling still gets one bounded geometry check');
+    await page.clock.runFor(150);
+    assert.equal(await scans(), continuous + 1, 'the last scroll gets a settling check');
+    await reset();
+    await page.locator('.thread-scroll-container').evaluate((root) => {
+      root.scrollTop = 0;
+    });
+    await scroll();
+    await page.clock.runFor(145);
+    assert.ok((await scans()) >= 1, 'manual history scrolling checks the visible host');
+    await page.locator('.thread-scroll-container').evaluate((root) => {
+      root.scrollTop = root.scrollHeight;
+    });
+    await scroll();
+    const history = page.locator('[data-palboo-outline-reply="z-old"]');
+    await page.locator('[data-content-search-turn-key="z-old"] .native-actions').evaluate((row) => {
+      row.parentElement.hidden = true;
+    });
+    await page.clock.runFor(105);
+    assert.equal(await history.count(), 0, 'a historical row can disappear during follow');
+    await scroll();
+    await page.locator('#stop-follow').evaluate((stop) => stop.remove());
+    await page.clock.runFor(105);
+    assert.equal(await latest.count(), 1, 'ending generation preempts the pending scroll check');
+  }
+});
+
 test('a streaming Chat rechecks historical actions whose hidden geometry cannot be observed', async (t) => {
   for (const panel of ['closed', 'historical', 'latest']) {
     const page = await setup(t, 'en', { virtualClock: true });
