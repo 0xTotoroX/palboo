@@ -25,6 +25,7 @@ test('inline expanding menu preserves eyes hit target and has stable hover, keyb
     await page.route('http://localhost:12345/**', (route) =>
       route.fulfill({ body: '<html></html>', contentType: 'text/html' }),
     );
+    await page.clock.install();
     await page.goto('http://localhost:12345/');
     await page.setContent(
       `<body style="margin:0;background:#f4f4f4;font-family:system-ui"><aside style="width:64px;height:460px;display:flex;flex-direction:column;align-items:center;gap:8px;background:#eee;border-right:1px solid #ddd"><div id="rail-content" style="flex:1;min-height:0"></div><div id="entry" style="display:flex;flex:none;flex-direction:column;align-items:center;gap:8px"><button id="eyes" aria-label="Palboo" style="width:36px;height:36px;flex:none;border:0;border-radius:10px;background:transparent;color:#292929"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="7" width="4" height="10" rx="2"/><rect x="15" y="7" width="4" height="10" rx="2"/></svg></button></div><div style="height:48px;flex:none"></div></aside></body>`,
@@ -52,22 +53,27 @@ test('inline expanding menu preserves eyes hit target and has stable hover, keyb
       'eyes',
     );
     await host.getByRole('menuitem', { name: '在桌面打开' }).hover();
-    await page.waitForTimeout(220);
+    await page.clock.fastForward(220);
     assert.equal(await host.getAttribute('data-open'), '');
+    for (const away of [650, 1800, 2600]) {
+      await page.mouse.move(300, 100);
+      await page.clock.fastForward(away);
+      assert.equal(
+        await host.getAttribute('data-open'),
+        '',
+        `menu closed after just ${away} ms away`,
+      );
+      await host.getByRole('menuitem', { name: '在聊天内打开' }).hover();
+      await page.clock.fastForward(3200 - away);
+      assert.equal(
+        await host.getAttribute('data-open'),
+        '',
+        'returning cancels that close deadline',
+      );
+    }
     await page.mouse.move(300, 100);
-    await page.waitForTimeout(2600);
-    assert.equal(
-      await host.getAttribute('data-open'),
-      '',
-      'menu stays available until the three-second leave deadline',
-    );
-    await host.getByRole('menuitem', { name: '在聊天内打开' }).hover();
-    await page.waitForTimeout(600);
-    assert.equal(await host.getAttribute('data-open'), '', 'returning cancels the pending close');
-    await page.mouse.move(300, 100);
-    await page.waitForFunction(
-      () => !document.querySelector('[data-palboo-launcher-menu]').hasAttribute('data-open'),
-    );
+    await page.clock.fastForward(3100);
+    assert.equal(await host.getAttribute('data-open'), null);
     await eye.hover();
     await page.waitForFunction(() =>
       document.querySelector('[data-palboo-launcher-menu]').hasAttribute('data-open'),
