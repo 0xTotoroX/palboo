@@ -5,6 +5,12 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import assert from 'node:assert/strict';
+import {
+  checkNestedSpeakers,
+  nestedSpeakerCase,
+  checkWrappedSpeakers,
+  wrappedSpeakerCase,
+} from './outline-speaker-fixture.mjs';
 import { outlineCacheCases } from './workbench-outline-cache.mjs';
 
 const body = '这里使用合成材料说明当前段落，保留自然段边界与完整的原文定位。'.repeat(9);
@@ -156,7 +162,7 @@ export function outlineCases({ mode, createPopout, project }) {
             const query = turn.querySelectorAll;
             window.historyRoleReads = 0;
             turn.querySelectorAll = function (selector) {
-              if (selector === 'h4.sr-only') window.historyRoleReads++;
+              if (selector.includes('h4')) window.historyRoleReads++;
               return query.call(this, selector);
             };
             return window.__companionFloatingPanel.state.scans;
@@ -321,6 +327,18 @@ export function outlineCases({ mode, createPopout, project }) {
         assert.deepEqual(results.finalKeys, replyKeys);
       },
     ],
+    ...[
+      [nestedSpeakerCase, checkNestedSpeakers],
+      [wrappedSpeakerCase, checkWrappedSpeakers],
+    ].map(([name, check]) => [
+      name,
+      async (page) => {
+        await mode(page, true);
+        await check(page, page.locator('[data-view-body="outline"] [data-outline-id]'));
+        assert.equal(await page.evaluate(() => window.submitCount), 0);
+      },
+      { virtualClock: true },
+    ]),
     [
       'outline buttons resolve each nested reply inside its own turn in desktop Chat',
       async (page) => {

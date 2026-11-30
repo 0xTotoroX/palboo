@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 当前回答的 Markdown DOM 与共享大纲限制。
- * [OUTPUT]: 扫描同一回答的所有正文块，依次回退到正式标题、推断标题和自然段导航，保留原文锚点，允许本机 Markdown 补入页面推断标题。
+ * [OUTPUT]: 扫描本轮正文块并排除嵌套回复和发言标签，依次回退到正式标题、推断标题和自然段导航，保留原文锚点，允许本机 Markdown 补入页面推断标题。
  * [POS]: Codex 大纲的本地解析器；刷新、身份核验和滚动由 outline.js 负责。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -14,6 +14,7 @@ import {
   OUTLINE_TABLE_SELECTOR,
   ROOT_ATTR,
 } from '../shared/constants.js';
+import { foreignTurnSelector, SPEAKER_LABEL } from './message-dom.js';
 import { clamp, normalizeText } from '../shared/text.js';
 
 function outlineVisible(node) {
@@ -23,11 +24,33 @@ function outlineVisible(node) {
   return Boolean(rect.width > 8 && rect.height > 8);
 }
 
-function outlineMarkdownRoots(messageNode) {
+// Index foreign subtrees once per outline build. Keep real nodes for scrolling and geometry.
+function outlineSource(messageNode) {
+  const foreign = foreignTurnSelector(messageNode);
+  const excluded = foreign ? [...messageNode.querySelectorAll(foreign)] : [];
+  return {
+    nodes(root, selector) {
+      const matches = root.querySelectorAll(selector);
+      return excluded.length
+        ? [...matches].filter((node) => !excluded.some((turn) => turn.contains(node)))
+        : matches;
+    },
+    text(node) {
+      if (excluded.some((turn) => node.contains(turn))) {
+        const copy = node.cloneNode(true);
+        copy.querySelectorAll(foreign).forEach((turn) => turn.remove());
+        return normalizeText(copy.textContent || '');
+      }
+      return normalizeText(node.innerText || node.textContent || '');
+    },
+  };
+}
+
+function outlineMarkdownRoots(messageNode, source) {
   const markdown = "[class*='markdownContent'],[class*='markdown-content'],.markdown,.prose";
   if (messageNode.matches(markdown)) return [messageNode];
   const selector = `${markdown},article`;
-  const roots = Array.from(messageNode.querySelectorAll(selector)).filter((node) => {
+  const roots = Array.from(source.nodes(messageNode, selector)).filter((node) => {
     if (outlineProtectedSurface(node)) return false;
     const parentRoot = node.parentElement?.closest(selector);
     return !parentRoot || parentRoot === messageNode || !messageNode.contains(parentRoot);
@@ -158,11 +181,11 @@ function outlineDisplayHeadingTitle(text) {
     : `${value.slice(0, MAX_OUTLINE_TITLE_LEN - 1)}…`;
 }
 
-function outlineOwnsOwnLine(node, text) {
+function outlineOwnsOwnLine(node, text, source) {
   if (!(node instanceof Element)) return false;
   const parent = node.parentElement;
   if (!parent) return true;
-  const parentText = normalizeText(parent.innerText || parent.textContent || '');
+  const parentText = source.text(parent);
   if (!parentText || parentText === text) return true;
   return parentText.startsWith(text) && parentText.length <= text.length + 4;
 }
@@ -189,9 +212,10 @@ function outlineHeadingNumbering(text) {
   };
 }
 
-function outlineHeadingCandidate(node, kind) {
+function outlineHeadingCandidate(node, kind, source) {
   if (
     !(node instanceof Element) ||
+    node.matches(SPEAKER_LABEL) ||
     !outlineVisible(node) ||
     outlineProtectedSurface(node) ||
     outlineInCodeLike(node)
@@ -199,9 +223,7 @@ function outlineHeadingCandidate(node, kind) {
     return null;
   if (node.closest(`[${ROOT_ATTR}="true"]`)) return null;
 
-  const text = normalizeText(
-    (node instanceof HTMLElement ? node.innerText : node.textContent) || node.textContent || '',
-  );
+  const text = source.text(node);
   if (!text || outlineIsMarkerOnlyTitle(text)) return null;
   const displayText = outlineDisplayHeadingTitle(text);
   const numbering = outlineHeadingNumbering(displayText);
@@ -227,7 +249,7 @@ function outlineHeadingCandidate(node, kind) {
   if (childCount > 3 || node.querySelector('p,div,li,h1,h2,h3,h4,h5,h6,table,pre')) return null;
 
   if (node.matches('strong,b')) {
-    if (!outlineOwnsOwnLine(node, text)) return null;
+    if (!outlineOwnsOwnLine(node, text, source)) return null;
     const score = outlineScorePseudoHeading(text, 1) + 8;
     if (score < OUTLINE_PSEUDO_MIN_SCORE) return null;
     return {
@@ -258,24 +280,24 @@ function outlineHeadingCandidate(node, kind) {
   };
 }
 
-function outlineCollectSemanticHeadings(root) {
+function outlineCollectSemanticHeadings(root, source) {
   if (!(root instanceof Element)) return [];
   const result = [];
-  const nodes = root.querySelectorAll(OUTLINE_SEMANTIC_HEADING_SELECTOR);
+  const nodes = source.nodes(root, OUTLINE_SEMANTIC_HEADING_SELECTOR);
   for (const node of nodes) {
-    const item = outlineHeadingCandidate(node, 'semantic');
+    const item = outlineHeadingCandidate(node, 'semantic', source);
     if (item) result.push(item);
   }
   return result;
 }
 
-function outlineCollectPseudoHeadings(root) {
+function outlineCollectPseudoHeadings(root, source) {
   if (!(root instanceof Element)) return [];
   const result = [];
-  const nodes = root.querySelectorAll(OUTLINE_PSEUDO_HEADING_SELECTOR);
+  const nodes = source.nodes(root, OUTLINE_PSEUDO_HEADING_SELECTOR);
   for (const node of nodes) {
     if (node.closest(OUTLINE_SEMANTIC_HEADING_SELECTOR)) continue;
-    const item = outlineHeadingCandidate(node, 'pseudo');
+    const item = outlineHeadingCandidate(node, 'pseudo', source);
     if (item) result.push(item);
   }
   return result;
@@ -345,10 +367,10 @@ function outlineParagraphLabel(text, sentenceOnly = true) {
     : `${characters.slice(0, MAX_OUTLINE_TITLE_LEN - 1).join('')}…`;
 }
 
-function outlineParagraphBlocks(roots) {
+function outlineParagraphBlocks(roots, source) {
   const blocks = [];
   for (const node of roots.flatMap((root) =>
-    Array.from(root.querySelectorAll(PARAGRAPH_BLOCK_SELECTOR)),
+    Array.from(source.nodes(root, PARAGRAPH_BLOCK_SELECTOR)),
   )) {
     if (!outlineVisible(node) || outlineProtectedSurface(node)) continue;
     // 列表、引用、表格和代码是完整块；不重复收集其内部段落或包装节点。
@@ -357,7 +379,7 @@ function outlineParagraphBlocks(roots) {
     if (!atomic && (outlineInCodeLike(node) || node.querySelector(PARAGRAPH_BLOCK_SELECTOR)))
       continue;
     if (node.querySelector('input,textarea,button,[contenteditable="true"]')) continue;
-    const text = normalizeText(node.innerText || node.textContent || '');
+    const text = source.text(node);
     if (text.length < 8) continue;
     const previous = blocks.at(-1);
     // 短引导句与随后的列表/表格同组，代码只贡献长度，不成为导航标签。
@@ -376,8 +398,8 @@ function outlineParagraphBlocks(roots) {
   return blocks;
 }
 
-function outlineCollectParagraphs(roots) {
-  const blocks = outlineParagraphBlocks(roots);
+function outlineCollectParagraphs(roots, source) {
+  const blocks = outlineParagraphBlocks(roots, source);
   if (blocks.length < 2) return [];
   const total = blocks.reduce((sum, block) => sum + block.weight, 0);
   const desired = Math.min(
@@ -445,15 +467,16 @@ function outlineCollectParagraphs(roots) {
 
 function outlineCollectItems(messageNode, supplement = false) {
   if (!(messageNode instanceof Element)) return [];
-  const roots = outlineMarkdownRoots(messageNode);
-  const semantic = roots.flatMap(outlineCollectSemanticHeadings);
+  const source = outlineSource(messageNode);
+  const roots = outlineMarkdownRoots(messageNode, source);
+  const semantic = roots.flatMap((root) => outlineCollectSemanticHeadings(root, source));
   const headings =
     semantic.length && !supplement
       ? semantic
-      : [...semantic, ...roots.flatMap(outlineCollectPseudoHeadings)];
+      : [...semantic, ...roots.flatMap((root) => outlineCollectPseudoHeadings(root, source))];
   const items = headings.length
     ? outlineDedupeItems(outlineSortInDocumentOrder(headings))
-    : outlineCollectParagraphs(roots);
+    : outlineCollectParagraphs(roots, source);
   return outlineNormalizeDisplayLevels(items).map((item, anchorIndex) => ({
     ...item,
     anchorIndex,
