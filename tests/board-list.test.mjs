@@ -691,6 +691,65 @@ test('history empty state remains visible while an add draft is retained', async
   );
 });
 
+test('short surface panes scroll the checklist to its last task without scrolling the host', async (t) => {
+  const page = await fixture(t);
+  for (const placement of ['sidebar', 'desktop', 'edge']) {
+    for (const count of [1, 40]) {
+      await page.evaluate(
+        ({ placement, count }) => {
+          const template = state.store.tasks[0];
+          state.store.tasks = Array.from({ length: count }, (_, i) => ({
+            ...template,
+            id: 'row-' + i,
+            fields: { ...template.fields, title: '行 ' + i, column: 'todo' },
+          }));
+          state.store.columns = [{ id: 'todo', title: '待办' }];
+          window.placement = placement;
+          window.remount();
+        },
+        { placement, count },
+      );
+      const last = page.locator(`[data-list-task="row-${count - 1}"] .task-list-title`);
+      await last.waitFor();
+      const list = page.locator('.task-list');
+      for (const height of [180, 320]) {
+        const pane = page.locator('main.csw-workbench-pane');
+        await pane.evaluate((n, h) => {
+          n.style.height = h + 'px';
+        }, height);
+        await list.evaluate((n) => {
+          n.scrollTop = 0;
+        });
+        const scrollable = await list.evaluate((n) => n.scrollHeight > n.clientHeight);
+        const input = JSON.stringify({ placement, count, height });
+        assert.equal(scrollable, count > 1, input);
+        const hostY = await page.evaluate(() => scrollY);
+        if (scrollable) {
+          const box = await list.boundingBox();
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await page.mouse.wheel(0, 8000);
+          await page.waitForFunction(
+            (n) => n.scrollTop + n.clientHeight >= n.scrollHeight - 1,
+            await list.elementHandle(),
+            { timeout: 5000 },
+          );
+        }
+        const inside = await last.evaluate((n) => {
+          const r = n.getBoundingClientRect(),
+            x = r.left + r.width / 2,
+            y = r.top + r.height / 2;
+          return (
+            n.contains(n.getRootNode().elementFromPoint(x, y)) &&
+            document.elementFromPoint(x, y) === n.getRootNode().host
+          );
+        });
+        assert.ok(inside, input);
+        assert.equal(await page.evaluate(() => scrollY), hostY, input);
+      }
+    }
+  }
+});
+
 test('task detail actions stay visible while the short drawer body scrolls', async (t) => {
   const page = await fixture(t);
   await page.setViewportSize({ width: 380, height: 350 });

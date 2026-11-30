@@ -1,5 +1,5 @@
-/* [INPUT]: Actual desktop resize callback and native minimum geometry declarations.
- * [OUTPUT]: The resize listener persists the last ordinary viewport only when all debounce-time guards permit it.
+/* [INPUT]: Desktop resize listener, native minimum dimensions and the host handoff anchor.
+ * [OUTPUT]: The resize listener persists the last ordinary viewport and the host reports a validated handoff destination.
  * [POS]: Pure synthetic resize events, paired with the Rust main-size persistence regression; no native window.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -110,5 +110,103 @@ test('native resize persists the last compatible content size iff ordinary at de
               JSON.stringify({ size, attached, moving, pending, transient }),
             );
           }
+  }
+});
+
+test('window handoff prefers the rail and projects only usable host geometry into screen coordinates', () => {
+  const source = readFileSync(
+    new URL('../ui/codex/runtime/presentation.js', import.meta.url),
+    'utf8',
+  );
+  const entry = source.match(/^function panelWindowAnchor\(\) \{[^]*?^\}/m)?.[0];
+  assert.ok(entry, 'host geometry entry is present');
+  const rect = (left, top, width, height) => ({
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+  });
+  const glass = rect(112, 56, 480, 540);
+  const layout = rect(100, 70, 450, 500);
+  const dock = rect(640, 50, 320, 600);
+  const chip = rect(720, 68, 84, 36);
+  const rail = rect(8, 32, 36, 28);
+  const shellState = {
+    glass: { isConnected: true, getBoundingClientRect: () => glass },
+    dockRect: { anchor: dock },
+  };
+  let launcher;
+  const viewport = { innerWidth: 1024, innerHeight: 768 };
+  const environment = {
+    ...viewport,
+    window: { ...viewport },
+    document: {},
+    shellState,
+    IS_POPOUT: false,
+    screenX: 0,
+    screenY: 0,
+    shellLayout: () => ({ ...layout, anchor: { x: chip.left, y: chip.top }, chip }),
+    launcherButton: () => launcher && { getBoundingClientRect: () => launcher },
+  };
+  const anchor = vm.runInNewContext(entry + '\npanelWindowAnchor', environment);
+  for (const [border, titlebar] of [
+    [0, 0],
+    [6, 38],
+    [20, 140],
+    [21, 38],
+    [6, 141],
+  ]) {
+    environment.window.outerWidth = viewport.innerWidth + border * 2;
+    environment.window.outerHeight = viewport.innerHeight + titlebar + border;
+    for (const [x, y] of [
+      [0, 0],
+      [-1280, 120],
+      [180, -900],
+    ]) {
+      Object.assign(environment, { screenX: x, screenY: y });
+      for (const mode of ['workbench', 'capsule']) {
+        for (const open of [false, true]) {
+          for (const [detached, hidden] of [
+            [false, false],
+            [false, true],
+            [true, false],
+            [true, true],
+          ]) {
+            Object.assign(shellState, { layoutMode: mode, open, detached });
+            environment.document.hidden = hidden;
+            const fallback =
+              mode === 'workbench' ? dock : !open ? chip : detached || hidden ? layout : glass;
+            for (const [button, expected] of [
+              [null, fallback],
+              [rail, rail],
+              [rect(1000, 748, 24, 20), rect(1000, 748, 24, 20)],
+              [rect(1001, 748, 24, 20), null],
+              [rect(1000, 749, 24, 20), null],
+              [rect(-1, 32, 36, 28), null],
+              [rect(8, -1, 36, 28), null],
+              [rect(8, 32, 23, 20), null],
+              [rect(8, 32, 24, 19), null],
+            ]) {
+              launcher = button;
+              const valid = expected && border <= 20 && titlebar <= 140;
+              assert.deepEqual(
+                structuredClone(anchor()),
+                valid
+                  ? {
+                      x: x + border + expected.left,
+                      y: y + titlebar + expected.top,
+                      width: expected.width,
+                      height: expected.height,
+                    }
+                  : null,
+                JSON.stringify({ mode, open, detached, hidden, button, border, titlebar, x, y }),
+              );
+            }
+          }
+        }
+      }
+    }
   }
 });
