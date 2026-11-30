@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -85,7 +85,7 @@ function interactionThreadRoot(target) {
   return null;
 }
 
-function stablePaneKeyForRoot(root) {
+function stablePaneKeyForRoot(root, onlyThread = false) {
   if (!(root instanceof Element)) return '';
   const dialog = root.closest('section[role="dialog"][class*="floatingSurface"]');
   if (dialog) return `pane:${nodeIdentity(dialog, 'dialog')}`;
@@ -100,6 +100,7 @@ function stablePaneKeyForRoot(root) {
       return `pane:anchor:${anchorHost === 'codex-main-thread' ? 'main' : anchorHost}`;
   }
 
+  if (onlyThread) return 'pane:main';
   const roots = threadRoots();
   if (roots.length <= 1) return 'pane:main';
   const ordered = roots
@@ -208,6 +209,37 @@ function resetContextContent() {
   emitSignal('context', undefined);
 }
 
+let editorPin = null;
+
+function sameEditorCaret(target) {
+  const editor = document.activeElement;
+  if (
+    !editorPin ||
+    editorPin.editor !== editor ||
+    !editor.contains(target) ||
+    editorPin.context !== contextState.activeContext ||
+    contextState.chatBinding.mode === 'locked'
+  )
+    return false;
+  const { paneRoot, paneKey, sessionId } = editorPin.context;
+  if (
+    paneRoot !== contextState.pinnedThreadRoot ||
+    paneRoot.dataset.threadId !== sessionId ||
+    !(paneRoot.contains(editor) || editor.closest('form')?.previousElementSibling === paneRoot)
+  )
+    return false;
+
+  // With one mounted thread, a full lookup can only find this root or no root.
+  // Recheck the live IDs: the host can reuse both DOM nodes for a different chat.
+  const threads = document.getElementsByClassName('thread-scroll-container');
+  return (
+    threads.length === 1 &&
+    threads[0] === paneRoot &&
+    stablePaneKeyForRoot(paneRoot, true) === paneKey &&
+    sessionIdForRoot(paneRoot) === sessionId
+  );
+}
+
 function installContextTracking() {
   if (!contextState.pointerHandler) {
     contextState.pointerHandler = (event) => {
@@ -228,6 +260,7 @@ function installContextTracking() {
       const selection = document.getSelection();
       const node = selection?.anchorNode;
       const target = node instanceof Element ? node : node?.parentElement;
+      if (selection?.isCollapsed && sameEditorCaret(target)) return;
       if (target && pinThreadFromTarget(target, 'selection')) emitSignal('scan', 0);
     };
     document.addEventListener('selectionchange', contextState.selectionHandler, true);
@@ -235,6 +268,7 @@ function installContextTracking() {
 }
 
 function removeContextTracking() {
+  editorPin = null;
   rememberChatTarget(null);
   if (contextState.pointerHandler)
     document.removeEventListener('pointerdown', contextState.pointerHandler, true);
@@ -457,6 +491,7 @@ function pinThreadFromTarget(target, reason) {
     return false;
   const root = interactionThreadRoot(target);
   if (!root) return false;
+  editorPin = null;
   contextState.pinnedPaneKey = stablePaneKeyForRoot(root);
   contextState.pinnedSessionId = sessionIdForRoot(root);
   contextState.pinnedThreadRoot = root;
@@ -465,7 +500,17 @@ function pinThreadFromTarget(target, reason) {
     emitSignal('render', undefined);
     return false;
   }
-  return setActiveThreadRoot(root, reason);
+  const changed = setActiveThreadRoot(root, reason);
+  const editor = document.activeElement;
+  if (
+    editor?.contains(target) &&
+    editor.matches(
+      '.ProseMirror[contenteditable="true"],[data-codex-composer][contenteditable="true"]',
+    )
+  ) {
+    editorPin = { editor, context: contextState.activeContext };
+  }
+  return changed;
 }
 
 function rootMatchesContext(root, paneKey, sessionId) {
