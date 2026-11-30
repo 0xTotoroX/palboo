@@ -55,6 +55,31 @@ struct HitRegion {
     flanks: Cell<[Rect; 2]>,
 }
 impl HitRegion {
+    fn set_shell(&self, local: Rect, edge: Edge, notch: Rect, content_top: f64) {
+        self.excluded.set(notch);
+        self.allowed.set(Rect {
+            height: (local.height - content_top).max(0.),
+            ..local
+        });
+        self.edge.set(edge);
+        self.flanks.set(if notch.width > 0. {
+            [
+                Rect {
+                    x: notch.x - geometry::NOTCH_FLANK,
+                    width: geometry::NOTCH_FLANK,
+                    ..notch
+                },
+                Rect {
+                    x: notch.x + notch.width,
+                    width: geometry::NOTCH_FLANK,
+                    ..notch
+                },
+            ]
+        } else {
+            [Rect::default(); 2]
+        });
+    }
+
     fn contains(&self, x: f64, y: f64) -> bool {
         !self.excluded.get().contains(x, y)
             && (SurfaceRegion {
@@ -64,6 +89,30 @@ impl HitRegion {
             .contains(x, y)
                 || self.flanks.get().iter().any(|r| r.contains(x, y)))
     }
+}
+
+// A missing screen is retried immediately; a known screen is not enumerated every motion frame.
+fn screen_refresh_due(cached: bool, deadline: &mut Instant, now: Instant) -> bool {
+    if cached && now < *deadline {
+        return false;
+    }
+    *deadline = now + Duration::from_secs(1);
+    true
+}
+
+fn set_host_frame_if_changed(
+    current: NSRect,
+    host: Rect,
+    resize: impl FnOnce(NSRect) -> Result<()>,
+) -> Result<()> {
+    let frame = NSRect::new(
+        NSPoint::new(host.x, host.y),
+        NSSize::new(host.width, host.height),
+    );
+    if current != frame {
+        resize(frame)?;
+    }
+    Ok(())
 }
 
 define_class!(
@@ -436,9 +485,11 @@ impl Surface {
 
     fn reflow(&mut self, mtm: MainThreadMarker) -> Result<()> {
         // Follow the connected Codex window only when explicitly selected.
-        let refresh_screen = self.screen.is_none() || Instant::now() >= self.screen_check;
-        if refresh_screen {
-            self.screen_check = Instant::now() + Duration::from_secs(1);
+        if screen_refresh_due(
+            self.screen.is_some(),
+            &mut self.screen_check,
+            Instant::now(),
+        ) {
             let screens = screen_snapshots(mtm);
             let pointer = NSEvent::mouseLocation();
             let current = self.screen.as_ref().map_or("", |s| s.id.as_str());
@@ -490,41 +541,18 @@ impl Surface {
         } else {
             0.
         };
-        let regions = self._parent.0.ivars();
-        regions.excluded.set(notch);
-        regions.allowed.set(Rect {
-            height: (local.height - content_top).max(0.),
-            ..local
-        });
-        regions.edge.set(self.prefs.edge);
-        regions.flanks.set(if notch.width > 0. {
-            [
-                Rect {
-                    x: notch.x - geometry::NOTCH_FLANK,
-                    width: geometry::NOTCH_FLANK,
-                    ..notch
-                },
-                Rect {
-                    x: notch.x + notch.width,
-                    width: geometry::NOTCH_FLANK,
-                    ..notch
-                },
-            ]
-        } else {
-            [Rect::default(); 2]
-        });
-        let frame = NSRect::new(
-            NSPoint::new(host.x, host.y),
-            NSSize::new(host.width, host.height),
-        );
-        let resized = self.panel.frame() != frame;
-        if resized {
+        self._parent
+            .0
+            .ivars()
+            .set_shell(local, self.prefs.edge, notch, content_top);
+        set_host_frame_if_changed(self.panel.frame(), host, |frame| {
             self.panel.setFrame_display(frame, false);
             self.webview.set_bounds(wry::Rect {
                 position: wry::dpi::LogicalPosition::new(0., 0.).into(),
                 size: wry::dpi::LogicalSize::new(host.width, host.height).into(),
             })?;
-        }
+            Ok(())
+        })?;
         let backdrop = json!({
             "material":self.effective_material(), "liquidVariant":self.prefs.liquid_variant,
             "theme":if self.prefs.theme == "black" { json!("dark") } else { self.appearance.host_theme["theme"].clone() },
@@ -1206,3 +1234,7 @@ unsafe extern "C" fn hotkey_callback(_: CarbonRef, event: CarbonRef, data: *mut 
     let _ = proxy.send_event(Message::Hotkey);
     0
 }
+
+#[cfg(test)]
+#[path = "edge_window_tests.rs"]
+mod tests;
