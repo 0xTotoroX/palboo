@@ -45,6 +45,14 @@ export function explicitMessageContainer(turn, role) {
   );
   if (labels.length !== 1) return null;
   const label = labels[0];
+  // A label directly on a turn has no narrower speaker container. Never escape
+  // the turn or treat both speakers' combined text as one answer.
+  if (label.parentElement === turn) {
+    const mixed = [...turn.querySelectorAll(ROLE)].some(
+      (node) => node.closest(TURN) === turn && node.getAttribute('data-conversation-role') !== role,
+    );
+    return mixed ? null : turn;
+  }
   if (role === 'user') return label.parentElement;
   if (role !== 'assistant') return null;
   // Chat can put both speakers inside one group and controls outside the answer.

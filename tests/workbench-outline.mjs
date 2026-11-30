@@ -322,6 +322,30 @@ export function outlineCases({ mode, createPopout, project }) {
       },
     ],
     [
+      'outline buttons resolve each nested reply inside its own turn in desktop Chat',
+      async (page) => {
+        await mode(page, true);
+        await setReplyTimeline(page, 3);
+        const found = await page.evaluate((keys) => {
+          const [outer, nested] = keys.map((key) =>
+            document.querySelector(`[data-content-search-turn-key="${key}"]`),
+          );
+          outer.append(nested);
+          window.__companionFloatingPanel.scan();
+          return [outer, nested].map((turn) =>
+            [
+              ...turn
+                .querySelector(':scope > article .assistant-actions')
+                .querySelectorAll('[data-palboo-outline-reply]'),
+            ].map((button) => button.dataset.palbooOutlineReply),
+          );
+        }, replyKeys);
+        assert.deepEqual(found, [[replyKeys[0]], [replyKeys[1]]]);
+        await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
+        await expectReplySource(page, 0, true);
+      },
+    ],
+    [
       '大纲：App 普通 Chat 的嵌套角色和正文外操作栏复用现有工作台',
       async (page) => {
         await mode(page, true);

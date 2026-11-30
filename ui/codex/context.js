@@ -224,7 +224,8 @@ function sameEditorCaret(target) {
   const { paneRoot, paneKey, sessionId } = editorPin.context;
   if (
     paneRoot !== contextState.pinnedThreadRoot ||
-    paneRoot.dataset.threadId !== sessionId ||
+    !sessionId ||
+    sessionId.startsWith('pane:') ||
     !(paneRoot.contains(editor) || editor.closest('form')?.previousElementSibling === paneRoot)
   )
     return false;
@@ -1061,9 +1062,12 @@ function labeledMessageContainer(turn, role) {
   const labels = Array.from(turn.querySelectorAll('h4.sr-only'));
   for (let index = labels.length - 1; index >= 0; index -= 1) {
     const label = labels[index];
-    if (roleFromMessageLabel(label) !== role) continue;
+    if (label.closest(CONVERSATION_TURN_SELECTOR) !== turn || roleFromMessageLabel(label) !== role)
+      continue;
     const container = label.parentElement;
     if (!(container instanceof Element)) continue;
+    if (container === turn && label.hasAttribute('data-conversation-role'))
+      return explicitMessageContainer(turn, role);
     if (role === 'user' && !container.classList.contains('items-end')) continue;
     if (role === 'assistant' && !container.classList.contains('group')) continue;
     return container;
