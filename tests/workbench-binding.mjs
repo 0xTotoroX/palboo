@@ -1222,6 +1222,94 @@ export function chatBindingCases({
       },
     ],
     [
+      'locked chat rejects conflicting transcript and sibling markers before filling the draft',
+      async (page) => {
+        await mode(page, true);
+        await defer(page);
+        await complete(page, 0, 'A');
+        await page.waitForFunction(
+          () => window.__companionFloatingPanel.state.prompts.length === 1,
+        );
+        await associate(page, 'lock');
+        const rows = await page.evaluate(async () => {
+          const panel = window.__companionFloatingPanel;
+          const root = document.querySelector('.thread-scroll-container');
+          const form = document.querySelector('#composer-form');
+          root.after(form);
+          const editor = form.querySelector('.ProseMirror');
+          const source = panel.exportPanelState();
+          const id = source.association.sessionId;
+          if (!id || source.association.mode !== 'locked') throw Error('fixture did not lock');
+          const rows = [];
+          for (const [place, attribute] of [
+            ['transcript', 'data-response-annotation-conversation'],
+            ['transcript', 'data-above-composer-conversation-id'],
+            ['composer', 'data-above-composer-conversation-id'],
+          ]) {
+            for (const value of [id, 'another-chat', '']) {
+              for (const hidden of [false, true]) {
+                const marker = document.createElement('span');
+                marker.setAttribute(attribute, value);
+                marker.hidden = hidden;
+                (place === 'composer' ? form : root).append(marker);
+                editor.textContent = 'Synthetic draft';
+                panel.scan();
+                const current = panel.exportPanelState();
+                const conflict = !hidden && value === 'another-chat';
+                const write = conflict
+                  ? await panel.panelCommand({ ...source, kind: 'fill', index: 0, submit: false })
+                  : null;
+                const draft = editor.textContent;
+                marker.remove();
+                panel.scan();
+                rows.push({
+                  place,
+                  attribute,
+                  value,
+                  hidden,
+                  conflict,
+                  available: current.association.available,
+                  writeAccepted: write?.ok,
+                  draft,
+                  restored: panel.exportPanelState().association.available,
+                  sends: window.submitCount,
+                });
+              }
+            }
+          }
+          return rows;
+        });
+        for (const row of rows) {
+          assert.equal(row.available, !row.conflict, JSON.stringify(row));
+          if (row.conflict) assert.equal(row.writeAccepted, false, JSON.stringify(row));
+          assert.equal(row.draft, 'Synthetic draft');
+          assert.equal(row.restored, true);
+          assert.equal(row.sends, 0);
+        }
+        await associate(page, 'follow');
+        const checks = await page.evaluate(() => {
+          const panel = window.__companionFloatingPanel;
+          const root = document.querySelector('.thread-scroll-container');
+          const annotation = root.querySelector('[data-response-annotation-conversation]');
+          const marker = document.createElement('span');
+          root.append(marker);
+          const editor = document.querySelector('#composer-form .ProseMirror');
+          return ['fixture-thread-a', '中文聊天', 'id"]', 'a\0b', 'a\ud800b', 'a\ufffdb'].map(
+            (id) => {
+              root.dataset.threadId = annotation.dataset.responseAnnotationConversation = id;
+              const canLock = (value) => {
+                marker.dataset.responseAnnotationConversation = value;
+                editor.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+                return panel.exportPanelState().association.canLock;
+              };
+              return [canLock(id), canLock(id === 'a\ufffdb' ? 'a\0b' : 'a\ufffdb'), canLock(id)];
+            },
+          );
+        });
+        for (const values of checks) assert.deepEqual(values, [true, false, true]);
+      },
+    ],
+    [
       'binding missing or replaced source stays locked and revalidates remount',
       async (page) => {
         await mode(page, true);
