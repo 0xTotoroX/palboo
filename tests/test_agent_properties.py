@@ -81,6 +81,27 @@ class RecoveryProperties(unittest.TestCase):
                 self.assertNotIn("permission", record)
             self.assertEqual((job / "answer.txt").read_text(encoding="utf-8"), "partial 中")
 
+    def test_follow_retries_accept_equivalent_parent_identifiers_without_replaying_the_turn(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            parent, other, job = (str(uuid.uuid4()) for _ in range(3))
+            for key in (parent, other, job):
+                (root / key).mkdir()
+                jobs.save(root / key / "state.json", {"job": key, "agent": "test", "status": "completed",
+                                                     "session": "resume", "cwd": folder, "conversation": parent})
+            variants = (parent, parent.upper(), parent.replace("-", ""), "{" + parent + "}")
+            for stored, incoming in itertools.product(variants, variants + (other,)):
+                jobs.save(root / job / "request.json", {"prompt": "continue", "follow": stored})
+                args = SimpleNamespace(request_id=job, follow=incoming, agent=None, timeout=5)
+                with patch.object(sys, "stdin", io.StringIO("continue")), patch.object(
+                    delegate.subprocess, "Popen", side_effect=AssertionError("replayed the turn")
+                ):
+                    if incoming == other:
+                        with self.assertRaisesRegex(ValueError, "different task"):
+                            delegate.submit(root, args)
+                    else:
+                        self.assertEqual(delegate.submit(root, args)["job"], job)
+
     def test_spawn_error_and_retries_observe_accepted_cancellation(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
             "PALBOO_AGENT_DATA": folder, "CODEX_THREAD_ID": str(uuid.uuid4())

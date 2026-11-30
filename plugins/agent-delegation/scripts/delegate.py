@@ -21,7 +21,8 @@ def submit(root, args):
         raise ValueError("Supply the task on stdin.")
     job_id = identifier(args.request_id)
     job = root / job_id
-    parent = state(root / identifier(args.follow)) if args.follow else None
+    follow = identifier(args.follow) if args.follow is not None else None
+    parent = state(root / follow) if follow else None
     if parent and not parent.get("session"):
         raise ValueError("The previous turn has no resumable session.")
     agent = parent["agent"] if parent else args.agent
@@ -33,7 +34,8 @@ def submit(root, args):
     def existing():
         req = load(job / "request.json")
         record = state(job)
-        if (req["prompt"], req["follow"], record["agent"], record["cwd"]) != (prompt, args.follow, agent, cwd):
+        stored_follow = identifier(req["follow"]) if req["follow"] is not None else None
+        if (req["prompt"], stored_follow, record["agent"], record["cwd"]) != (prompt, follow, agent, cwd):
             raise ValueError("Request ID already belongs to a different task.")
         return record
 
@@ -52,7 +54,7 @@ def submit(root, args):
         try:
             record = dict(job=job_id, agent=agent, cwd=cwd, conversation=conversation,
                           session=parent["session"] if parent else None, status="starting", created=time.time())
-            save(stage / "request.json", dict(prompt=prompt, command=command, follow=args.follow, timeout=args.timeout))
+            save(stage / "request.json", dict(prompt=prompt, command=command, follow=follow, timeout=args.timeout))
             save(stage / "state.json", record)
             with lease(stage / "worker.lock") as worker:
                 stage.rename(job)
