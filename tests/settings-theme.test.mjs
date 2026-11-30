@@ -463,13 +463,16 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
         .evaluate((n) => getComputedStyle(n, '::after').content),
       'none',
     );
-    await page.setViewportSize({ width: 360, height: 720 });
-    assert.equal(
-      (await navigationStyle()).size,
-      '17px',
-      'narrow navigation preserves host type size',
-    );
-    await page.setViewportSize({ width: 900, height: 720 });
+    const hostNavigation = await navigationStyle();
+    for (const width of [360, 640, 641, 900]) {
+      await page.setViewportSize({ width, height: 720 });
+      assert.deepEqual(await navigationStyle(), hostNavigation, width + 'px host navigation');
+      assert.equal(
+        await page.locator('#select').evaluate((n) => getComputedStyle(n).borderRadius),
+        '9999px',
+        width + 'px toolbar select radius',
+      );
+    }
     assert.equal(
       await page.locator('#draft').evaluate((n) => getComputedStyle(n).fontSize),
       '14px',

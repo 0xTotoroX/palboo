@@ -333,6 +333,27 @@ function App(){const[active,setActive]=useState(true);window.setActive=setActive
     await page.getByRole('heading', { name: '工作明细', exact: true }).waitFor();
     await page.getByText('聊天检查', { exact: true }).waitFor();
     const beforeResize = requests;
+    const dashboard = page.locator('.performance-dashboard');
+    for (const [surface, text] of [
+      ['rgb(239, 241, 236)', 'rgb(34, 41, 47)'],
+      ['rgb(23, 38, 57)', 'rgb(236, 239, 242)'],
+    ]) {
+      await page.evaluate(
+        ([surface, text]) => {
+          document.documentElement.style.setProperty('--buddy-surface', surface);
+          document.documentElement.style.setProperty('--buddy-text', text);
+        },
+        [surface, text],
+      );
+      assert.deepEqual(
+        await dashboard.evaluate((n) => [
+          getComputedStyle(n).backgroundColor,
+          getComputedStyle(n).color,
+        ]),
+        [surface, text],
+      );
+      assert.equal(await dashboard.getByText('2.0%', { exact: true }).isVisible(), true);
+    }
     for (const width of [320, 680, 1100]) {
       await page.setViewportSize({ width, height: 900 });
       const geometry = await page.locator('.performance-dashboard').evaluate((element) => {
