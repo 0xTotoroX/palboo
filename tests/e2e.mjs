@@ -825,7 +825,6 @@ try {
       output,
       record,
       waitFor,
-      delay,
     });
     assert.deepEqual(errors, []);
     writeFileSync(

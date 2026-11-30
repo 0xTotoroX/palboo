@@ -320,7 +320,7 @@ try {
     await new Promise((resolve) => modelServer.close(resolve));
     writeFileSync(join(dataDir, 'config.json'), JSON.stringify(config));
   }
-  for (const legacyName of ['codex-buddy', 'codex-companion']) {
+  async function checkMigration(legacyName) {
     const migrationHome = join(scratch, `migration-home-${legacyName}`);
     // A separate home has its own signing identities and installed application identity.
     const migrationAppDir = join(migrationHome, 'Applications');
@@ -337,19 +337,20 @@ try {
     };
     delete migrationEnv.PALBOO_HOME;
     delete migrationEnv.CODEX_BUDDY_HOME;
-    const migrated = spawnSync(
-      process.execPath,
-      [
-        join(root, 'scripts/install.mjs'),
-        '--skip-build',
-        '--bin-dir',
-        migrationBinDir,
-        '--app-dir',
-        migrationAppDir,
-      ],
-      { cwd: root, env: migrationEnv, encoding: 'utf8', timeout: 90000 },
-    );
-    assert.equal(migrated.status, 0, migrated.stderr || migrated.stdout);
+    const install = () =>
+      asyncExec(
+        process.execPath,
+        [
+          join(root, 'scripts/install.mjs'),
+          '--skip-build',
+          '--bin-dir',
+          migrationBinDir,
+          '--app-dir',
+          migrationAppDir,
+        ],
+        { cwd: root, env: migrationEnv, encoding: 'utf8', timeout: 90000 },
+      );
+    await install();
     assert.ok(lstatSync(legacyData).isSymbolicLink());
     assert.equal(realpathSync(legacyData), realpathSync(migratedData));
     assert.deepEqual(JSON.parse(readFileSync(join(migratedData, 'config.json'))), config);
@@ -357,19 +358,7 @@ try {
       readFileSync(join(migratedData, 'secrets.json'), 'utf8'),
       '{"apiKey":"fixture-only"}',
     );
-    const repeated = spawnSync(
-      process.execPath,
-      [
-        join(root, 'scripts/install.mjs'),
-        '--skip-build',
-        '--bin-dir',
-        migrationBinDir,
-        '--app-dir',
-        migrationAppDir,
-      ],
-      { cwd: root, env: migrationEnv, encoding: 'utf8', timeout: 90000 },
-    );
-    assert.equal(repeated.status, 0, repeated.stderr || repeated.stdout);
+    await install();
     assert.equal(realpathSync(legacyData), realpathSync(migratedData));
     assert.equal(
       readFileSync(join(legacyData, 'secrets.json'), 'utf8'),
@@ -383,24 +372,22 @@ try {
     );
     mkdirSync(conflict);
     writeFileSync(join(conflict, 'config.json'), '{"unrelated":"keep"}');
-    const refused = spawnSync(
-      process.execPath,
-      [
-        join(root, 'scripts/install.mjs'),
-        '--skip-build',
-        '--bin-dir',
-        migrationBinDir,
-        '--app-dir',
-        migrationAppDir,
-      ],
-      { cwd: root, env: migrationEnv, encoding: 'utf8', timeout: 90000 },
-    );
-    assert.notEqual(refused.status, 0);
-    assert.match(refused.stderr, /多份独立应用数据/);
+    await assert.rejects(install, (error) => {
+      assert.equal(typeof error.code, 'number');
+      assert.notEqual(error.code, 0);
+      assert.match(error.stderr, /多份独立应用数据/);
+      return true;
+    });
     assert.equal(readFileSync(join(conflict, 'config.json'), 'utf8'), '{"unrelated":"keep"}');
     assert.deepEqual(JSON.parse(readFileSync(join(migratedData, 'config.json'))), config);
     record('安装器发现独立旧数据时提前拒绝，两个目录均未覆盖');
   }
+  // Each chain keeps its original install/reinstall/conflict order. Both use distinct
+  // homes, bundles, launch records and data. Join even on failure before scratch cleanup.
+  const migrations = await Promise.allSettled(
+    ['codex-buddy', 'codex-companion'].map(checkMigration),
+  );
+  for (const result of migrations) if (result.status === 'rejected') throw result.reason;
   blocker = createServer();
   await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
   cli(['serve', '--port', String(blocker.address().port)], 1);
