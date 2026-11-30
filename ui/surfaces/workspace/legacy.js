@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: 共享功能图标、大纲视图及原位导航可用性同步、Stepwise 视图、当前聊天身份、工作台布局偏好。
- * [OUTPUT]: 唯一展开外壳、居中共享表情、来源及布局位置菜单、快捷词配置同步、双面板图标编排和表情单击收放/双击窗口往返、桌面置顶及外部网页设置入口；保留无公开入口的旧设置模板。
+ * [OUTPUT]: 唯一展开外壳、居中共享表情、来源及布局位置菜单、快捷词配置同步、双面板图标编排和表情单击收放/双击窗口往返、桌面置顶及外部网页设置入口；保留停用的旧设置模板和处理器。
  * [POS]: 工作台组合视图；复用业务状态和写入校验，不创建第二套运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -134,7 +134,7 @@ export function renderWorkbench(nextHtml, attachNextEvents, clearPromptTimers) {
         <div class="csw-workbench-tabs" role="tablist" aria-label="${tr('工作台面板')}" data-icon-tabs hidden>${registry.map((pane) => `<button type="button" role="tab" id="csw-tab-${pane.id}" data-pane-tab="${pane.id}" aria-controls="csw-pane-${pane.id}" aria-label="${pane.title}" title="${pane.title}">${iconSvg(featureIcons[pane.id])}</button>`).join('')}</div>
         ${registry.map((pane, index) => `${index ? `<div class="csw-workbench-split" role="separator" tabindex="0" aria-label="${tr('调整大纲与下一步比例')}" aria-orientation="horizontal" aria-valuemin="20" aria-valuemax="80"></div>` : ''}<section class="csw-workbench-pane" id="csw-pane-${pane.id}" data-pane="${pane.id}" aria-label="${pane.title}"><header><strong data-pane-focus="${pane.id}" role="button" tabindex="0" title="${pane.title}">${iconSvg(featureIcons[pane.id])}</strong><button class="csw-icon" data-refresh="${pane.id}" aria-label="${pane.id === 'outline' ? tr('刷新大纲（本地）') : tr('重新生成建议')}">${iconSvg('refresh')}</button><span class="csw-pane-menu" hidden>${iconSvg('more')}<select class="csw-pane-arrange" data-pane-arrange="${pane.id}" aria-label="${tr('编排{{name}}', { name: pane.title })}"><option value="">${tr('编排')}</option><option value="left">${tr('移到左侧')}</option><option value="right">${tr('移到右侧')}</option><option value="top">${tr('移到上方')}</option><option value="bottom">${tr('移到下方')}</option><option value="merge">${tr('合并为标签')}</option><option value="split">${tr('拆回分栏')}</option><option value="reorder">${tr('调整标签顺序')}</option></select></span></header><div class="csw-body" data-view-body="${pane.id}" tabindex="0"></div></section>`).join('')}
       </div>
-      <section class="csw-workbench-settings" aria-label="${tr('工作台设置')}" hidden></section><button hidden data-legacy-settings aria-label="${tr('旧版内置设置')}"></button>
+      <section class="csw-workbench-settings" aria-label="${tr('工作台设置')}" hidden></section><button hidden disabled data-legacy-settings aria-label="${tr('旧版内置设置')}"></button>
       <div class="csw-workbench-resize" role="separator" tabindex="0" aria-label="${tr('调整工作台宽度')}" aria-orientation="vertical"></div>
     </div>`;
     if (IS_POPOUT)
@@ -144,6 +144,12 @@ export function renderWorkbench(nextHtml, attachNextEvents, clearPromptTimers) {
         isBusy: () => window.__companionPopout.motionActive?.(),
         error: (e) => window.__companionPopout.notice(e.message),
       });
+    // A legacy script may dispatch a click even when the button is disabled.
+    panel.querySelector('[data-legacy-settings]').onclick = (event) => {
+      if (event.currentTarget.hidden) return;
+      shellState.workbenchSettings = !shellState.workbenchSettings;
+      emitSignal('render', undefined);
+    };
     installFeatureControls(panel.querySelector('.csw-workbench'));
     installAssociation(panel.querySelector('.csw-workbench-head'));
     panel.querySelector('.csw-workbench-face').addEventListener('click', onWorkbenchFaceClick);
@@ -276,11 +282,6 @@ export function renderWorkbench(nextHtml, attachNextEvents, clearPromptTimers) {
     });
     if (IS_POPOUT || shellState.layoutMode !== 'workbench') installPanelDrag();
   }
-  // 旧入口保留但始终 hidden，不参与鼠标、键盘或辅助功能导航。
-  root.querySelector('[data-legacy-settings]').onclick = () => {
-    shellState.workbenchSettings = !shellState.workbenchSettings;
-    emitSignal('render', undefined);
-  };
   // 产品齿轮直接打开网页，不再进入此视图。
   root.querySelector('.csw-workbench-panes').hidden = shellState.workbenchSettings;
   const settings = root.querySelector('.csw-workbench-settings');
