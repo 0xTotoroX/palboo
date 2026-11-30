@@ -272,12 +272,17 @@ test('each publication request can lose its connection and resume the same immut
       for (const delivered of request.method === 'GET' ? [false] : [false, true]) {
         const server = service({ tagName: release.tag });
         let calls = 0;
+        const attemptedWhileOffline = [];
         const api = githubClient({
           token: 'fixture',
           sleep: async () => {},
           fetcher: async (url, init) => {
             const ordinal = calls++;
-            if (ordinal > index || (ordinal === index && !delivered)) throw new Error('offline');
+            if (ordinal > index) {
+              attemptedWhileOffline.push(init.method);
+              throw new Error('offline');
+            }
+            if (ordinal === index && !delivered) throw new Error('offline');
             const result = await server.fetcher(url, init);
             if (ordinal === index) throw new Error('lost response');
             return result;
@@ -285,6 +290,10 @@ test('each publication request can lose its connection and resume the same immut
         });
         const cut = `${version} request ${index + 1} ${request.method} ${request.path} delivered=${delivered}`;
         await assert.rejects(publishCandidate(api, file, release, notes), /响应不确定/, cut);
+        assert.ok(
+          attemptedWhileOffline.every((method) => method === 'GET'),
+          cut,
+        );
         const count = control.state.requests
           .slice(0, index + Number(delivered))
           .filter(({ method }) => method !== 'GET').length;
@@ -349,21 +358,45 @@ test('failed publication preserves its uploaded draft and retries only the unfin
 
 test('failed upload can recover its owned empty starter without deleting a Release', async () => {
   for (const starter of [candidate.name, 'update.json']) {
-    const { api, state } = service({ starter });
-    await assert.rejects(publishCandidate(api, candidate, plan, notes), /HTTP 502/);
-    const failed = state.assets.find((asset) => asset.name === starter);
-    assert.equal(failed.state, 'starter');
-    assert.equal(state.release.draft, true);
-    state.requests = [];
-    await publishCandidate(api, candidate, plan, notes);
-    assert.equal(state.release.draft, false);
-    assert.deepEqual(
-      writes(state).filter(({ method }) => method === 'DELETE'),
-      [{ method: 'DELETE', path: `releases/assets/${failed.id}` }],
-    );
-    if (starter === 'update.json') {
-      assert.equal(state.assets[0].id, 8, 'keep the verified DMG');
-      assert.equal(writes(state).filter(({ method }) => method === 'POST').length, 1);
+    for (const outcome of ['ok', 'not-delivered', 'reply-lost']) {
+      const { api, state, fetcher } = service({ starter });
+      await assert.rejects(publishCandidate(api, candidate, plan, notes), /HTTP 502/);
+      const failed = state.assets.find((asset) => asset.name === starter);
+      assert.equal(failed.state, 'starter');
+      assert.equal(state.release.draft, true);
+      state.requests = [];
+      let attempts = 0;
+      const recovering = githubClient({
+        token: 'fixture',
+        sleep: async () => {},
+        fetcher: async (url, init) => {
+          if (init.method !== 'DELETE') return fetcher(url, init);
+          attempts++;
+          if (outcome === 'not-delivered') throw new Error('not delivered');
+          const response = await fetcher(url, init);
+          if (outcome === 'reply-lost') throw new Error('lost response');
+          return response;
+        },
+      });
+      const recovery = publishCandidate(recovering, candidate, plan, notes);
+      if (outcome === 'not-delivered') {
+        await assert.rejects(recovery, /响应不确定/);
+        assert.deepEqual(writes(state), []);
+        assert.equal(state.assets.find((a) => a.name === starter).id, failed.id);
+        await publishCandidate(api, candidate, plan, notes);
+      } else {
+        await recovery;
+      }
+      assert.equal(attempts, 1);
+      assert.equal(state.release.draft, false);
+      assert.deepEqual(
+        writes(state).filter(({ method }) => method === 'DELETE'),
+        [{ method: 'DELETE', path: `releases/assets/${failed.id}` }],
+      );
+      if (starter === 'update.json') {
+        assert.equal(state.assets[0].id, 8, 'keep the verified DMG');
+        assert.equal(writes(state).filter(({ method }) => method === 'POST').length, 1);
+      }
     }
   }
 });
@@ -661,6 +694,27 @@ test('version, notes, packaged checks and actual bytes are validated before any 
   f.put('target/reports/package.json', JSON.stringify(metadata));
   assert.equal(validateRelease(f.root).version, plan.version);
   assert.equal(checkedDmg(f.root, plan, candidate).sha256, candidate.sha256);
+  // Same-sized artifacts from adjacent commits detect cross-pairing even with matching lengths.
+  const builds = [candidate, { commit: newer, bytes: Buffer.alloc(candidate.bytes.length, 2) }];
+  for (const selected of builds) {
+    for (const report of builds) {
+      f.put(
+        'target/reports/package.json',
+        JSON.stringify({ ...metadata, commit: report.commit, sha256: digest(report.bytes) }),
+      );
+      for (const artifact of builds) {
+        f.put(plan.assets[0], artifact.bytes);
+        if (selected === report && report === artifact) {
+          const actual = checkedDmg(f.root, plan, selected);
+          assert.equal(actual.commit, selected.commit);
+          assert.deepEqual(actual.bytes, artifact.bytes);
+        } else {
+          assert.throws(() => checkedDmg(f.root, plan, selected), /DMG/);
+        }
+      }
+    }
+  }
+  f.put(plan.assets[0], candidate.bytes);
   for (const edit of [
     { commit: newer },
     { version: '9.0.0' },
