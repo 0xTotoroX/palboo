@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台真实浏览器夹具、合成回答与 outline-cache 的卸载缓存回归。
- * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、相邻输入框先切换时旧正文的保留、克隆、重挂载、仅剩历史末行与恢复，历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
+ * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、新回答完成时合并重绘、相邻输入框先切换时旧正文的保留、克隆、重挂载、仅剩历史末行与恢复，历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
  * [POS]: 由 workbench.mjs 执行；不读取真实聊天，不调用模型或外部服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -124,6 +124,37 @@ async function checkTargets(page, result) {
 export function outlineCases({ mode, createPopout, project }) {
   return [
     ...outlineCacheCases({ mode, setAnswer }),
+    [
+      'Work 新回答完成后合并大纲和建议的重绘',
+      async (page) => {
+        await mode(page, true);
+        await setAnswer(page, paragraphs(5));
+        const result = await page.evaluate(() => {
+          const panel = window.__companionFloatingPanel;
+          document.querySelector('#answer h2, #answer strong').textContent = '新的合成标题。';
+          panel.samplePerformance();
+          panel.scan();
+          const count = panel.samplePerformance().work.render?.count ?? 0;
+          return {
+            count,
+            items: panel.state.outlineItems.length,
+            prompts: panel.state.prompts.length,
+          };
+        });
+        assert.deepEqual(result, { count: 1, items: 0, prompts: 0 });
+        await page.waitForFunction(() => {
+          const state = window.__companionFloatingPanel.state;
+          return (
+            state.outlineStatus === 'ready' &&
+            state.outlineItems.some((row) => row.text.includes('新的合成标题'))
+          );
+        });
+        await page
+          .locator('[data-view-body="outline"]')
+          .getByRole('button', { name: /新的合成标题/ })
+          .waitFor();
+      },
+    ],
     [
       '持续流式输出时仍挂载已完成回答的入口',
       async (page) => {

@@ -16,7 +16,7 @@ import { createTypographyTracker } from '../typography.js';
 import { installTerminology } from '../../terminology/host.js';
 /*
  * [INPUT]: 宿主上下文、本地轮次缓存及失效通知、页面回退、独立功能、设置协调、外壳与通知。
- * [OUTPUT]: 只读颜色与排版接口，支持显式重读排版；生成期间复用已核验的历史入口，正文以外的变动恢复完整核验，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；术语侧路分别读取聊天身份与显式分析所需的问答；过滤宿主内的自有控件变动，单次扫描复用已核对的聊天、轮次与忙碌状态；相邻输入框与整段正文交接时优先重验，流式正文不推迟已排队的结构扫描，草稿文字不扫描，已完成的另一聊天先更新大纲，文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
+ * [OUTPUT]: 只读颜色与排版接口，支持显式重读排版；生成期间复用已核验的历史入口，正文以外的变动恢复完整核验，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；术语侧路分别读取聊天身份与显式分析所需的问答；过滤宿主内的自有控件变动，单次扫描复用已核对的聊天、轮次与忙碌状态；相邻输入框与整段正文交接时优先重验，流式正文不推迟已排队的结构扫描，草稿文字不扫描，已完成的另一聊天先更新大纲，新回答同时清空大纲和建议后统一重绘，文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
  * [POS]: 模块组合入口；含独立侧边聊天入口，随宿主设置启停归档，统一回收观察器、定时器、订阅与旧浮窗字体资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -359,10 +359,11 @@ function scanCurrent(generation, timerId) {
   const hash = hashText(assistantText);
   const now = Date.now();
 
-  if (followLatest && (answerChanged || hash !== contextState.lastAssistantHash))
-    invalidateOutline(message, busy);
+  const textChanged = hash !== contextState.lastAssistantHash;
+  if (followLatest && (answerChanged || textChanged))
+    invalidateOutline(message, busy, { render: !textChanged });
 
-  if (hash !== contextState.lastAssistantHash) {
+  if (textChanged) {
     contextState.lastAssistantHash = hash;
     contextState.lastAssistantAt = now;
     shellState.surpriseUntil = now + NEW_ANSWER_EXPRESSION_MS;
@@ -371,7 +372,7 @@ function scanCurrent(generation, timerId) {
     if (stepwiseActive) {
       clearPromptsForNewAssistant(hash);
     } else {
-      renderFloat();
+      emitSignal('render', undefined);
     }
     // 已完成的另一聊天可马上阅读。生成仍使用同一稳定窗口和上下文校验。
     if (

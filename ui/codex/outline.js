@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 本机 Markdown 与当前回答 DOM、context 的统一最新轮次身份与上下文、窗口投影和大纲状态。
- * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，先量取原生操作行，按已登记的轮次保留按钮并清理副本，核对重挂载后点击归属；复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。
+ * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，先量取原生操作行，按已登记的轮次保留按钮并清理副本，核对重挂载后点击归属；复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。自动解析已取得的最新回答时，完成后通知视图。
  * [POS]: Codex 大纲协调；outline-parser 解析原文，features/outline 渲染列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -592,7 +592,7 @@ function createOutlineController(overrides = {}) {
     };
   }
 
-  function invalidateOutline(message = null, busy = chatBusy()) {
+  function invalidateOutline(message = null, busy = chatBusy(), { render = true } = {}) {
     historicalSource = null;
     outlineState.outlineEpoch += 1;
     outlineState.outlineRefreshPromise = null;
@@ -607,6 +607,7 @@ function createOutlineController(overrides = {}) {
     outlineState.outlineContext = null;
     outlineState.outlineMessage = message?.node || null;
     if (
+      render &&
       (shellState.layoutMode === 'workbench' || shellState.activeTab === 'outline') &&
       shellState.panel
     )
@@ -627,7 +628,12 @@ function createOutlineController(overrides = {}) {
       contextMatches(requestContext, { answer: !historical });
     outlineState.outlineStatus = 'pending';
     outlineState.outlineError = '';
-    if (shellState.layoutMode === 'workbench' || shellState.activeTab === 'outline')
+    // A supplied latest answer is parsed in the next microtask, before the browser paints.
+    // A historical selection can wait for a separate host read and needs its pending view.
+    if (
+      (historical || !options.message) &&
+      (shellState.layoutMode === 'workbench' || shellState.activeTab === 'outline')
+    )
       emitSignal('render', { preserveMorph: true });
 
     const task = Promise.resolve()
