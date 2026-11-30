@@ -1,5 +1,5 @@
 /* [INPUT]: Standalone Chat bundle, synthetic current Chat DOM and isolated Chromium.
- * [OUTPUT]: Single-speaker reply ownership and placement, remount continuity, streamed inline edits and structural rescans, stable real-clock navigation and isolated leases.
+ * [OUTPUT]: Single-speaker reply ownership and placement, remount continuity, streamed inline edits and structural rescans, stable real-clock navigation, isolated leases and owned model-menu cleanup.
  * [POS]: Ordinary Chat behavior tests; no real conversations, model calls or composer writes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import assert from 'node:assert/strict';
@@ -1402,6 +1402,167 @@ test('ordinary Chat panel keeps keyboard focus on the same model key and group',
   await page.keyboard.press('Space');
   await ready();
   assert.deepEqual(await writes(), ['b', 'a']);
+});
+
+test('ordinary Chat releases the official root after reading or losing a model group', async (t) => {
+  const group = {
+    key: 'model-group',
+    label: 'More models',
+    children: [{ key: 'child', label: 'Thinking' }],
+  };
+  const page = await setupChatModels(t, [{ label: 'Instant' }, group]);
+  await page.evaluate(() => {
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        // Some hosts close the submenu on Escape, but toggle the root only from its trigger.
+        if (event.key === 'Escape' && event.target.id === 'official-choices' && window.toggleOnly)
+          event.stopImmediatePropagation();
+      },
+      true,
+    );
+  });
+  const entry = page.locator('[data-palboo-chat-models]');
+  const panel = page.locator('.chat-model-view');
+  const more = panel.getByRole('button', { name: group.label });
+  for (const toggleOnly of [false, true]) {
+    for (const missing of [false, true]) {
+      await entry.click();
+      await more.waitFor();
+      await page.evaluate(
+        ({ toggleOnly, missing }) => {
+          window.toggleOnly = toggleOnly;
+          if (missing) window.modelOptions.pop();
+        },
+        { toggleOnly, missing },
+      );
+      await more.click();
+      if (missing) await panel.getByText(/目标来源已变化|destination has changed/i).waitFor();
+      else await panel.getByRole('button', { name: 'Thinking' }).waitFor();
+      assert.equal(
+        await page.locator('#official-choices').count(),
+        0,
+        JSON.stringify({ toggleOnly, missing }),
+      );
+      await page.evaluate(
+        ({ missing, group }) => {
+          if (missing) window.modelOptions.push(group);
+        },
+        { missing, group },
+      );
+      await panel.locator('[data-back]').click();
+      await more.waitFor();
+      assert.equal(await page.locator('#official-choices').count(), 0);
+      await panel.locator('[data-close]').click();
+    }
+  }
+  // The original trigger now controls another popup. Closing our menu must not toggle that one.
+  await entry.click();
+  await more.waitFor();
+  await page.evaluate(() => {
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key !== 'Escape' || event.target.id !== 'nested-choices') return;
+        const other = document.createElement('div');
+        other.id = 'unrelated-popup';
+        other.setAttribute('role', 'menu');
+        other.textContent = 'Unrelated menu';
+        document.body.append(other);
+        const trigger = document.querySelector('[data-testid="model-switcher-dropdown-button"]');
+        trigger.setAttribute('aria-controls', other.id);
+        trigger.onclick = () => other.remove();
+      },
+      true,
+    );
+  });
+  await more.click();
+  await panel.getByRole('button', { name: 'Thinking' }).waitFor();
+  assert.equal(await page.locator('#unrelated-popup').isVisible(), true);
+  assert.deepEqual(await page.evaluate(() => window.modelWrites), []);
+});
+
+test('ordinary Chat waits for the menu named by its trigger when another popup opens first', async (t) => {
+  const page = await setupChatModels(t, [{ label: 'Instant' }, { label: 'Thinking' }]);
+  const entry = page.locator('[data-palboo-chat-models]');
+  const panel = page.locator('.chat-model-view');
+  await entry.click();
+  const thinking = panel.getByRole('button', { name: 'Thinking' });
+  await thinking.waitFor();
+  await page.evaluate(() => {
+    const trigger = document.querySelector('[data-testid="model-switcher-dropdown-button"]');
+    trigger.addEventListener(
+      'click',
+      () => trigger.setAttribute('aria-controls', 'official-choices'),
+      true,
+    );
+  });
+  for (const destination of ['menu', 'inner item', 'wrapper']) {
+    await page.evaluate((destination) => {
+      const trigger = document.querySelector('[data-testid="model-switcher-dropdown-button"]');
+      window.holdMenu = true;
+      window.foreignActions = [];
+      trigger.addEventListener(
+        'click',
+        () => {
+          const foreign = document.createElement('div');
+          foreign.id = 'foreign';
+          foreign.setAttribute('role', 'menu');
+          foreign.innerHTML = '<button role="menuitemradio" aria-checked="false">Thinking</button>';
+          foreign.firstChild.onclick = () => window.foreignActions.push('select');
+          foreign.onkeydown = () => window.foreignActions.push('key');
+          document.body.append(foreign);
+          setTimeout(() => {
+            window.releaseMenu();
+            const root = document.getElementById('official-choices');
+            if (destination === 'inner item') {
+              root.firstElementChild.id = 'first-model';
+              trigger.setAttribute('aria-controls', 'first-model');
+            } else if (destination === 'wrapper') {
+              const wrapper = document.createElement('section');
+              wrapper.id = 'menu-wrapper';
+              root.replaceWith(wrapper);
+              wrapper.append(root);
+              trigger.setAttribute('aria-controls', wrapper.id);
+            }
+          }, 45);
+        },
+        { once: true },
+      );
+    }, destination);
+    await thinking.click();
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('[data-palboo-chat-outline]').shadowRoot;
+      return (
+        !panel.querySelector('.feature-body[aria-busy]') && !!document.getElementById('foreign')
+      );
+    });
+    assert.deepEqual(await page.evaluate(() => window.foreignActions), [], destination);
+    assert.equal(await thinking.getAttribute('aria-pressed'), 'true', destination);
+    await page.evaluate(() => {
+      document.getElementById('foreign').remove();
+      document.getElementById('menu-wrapper')?.remove();
+      document
+        .querySelector('[data-testid="model-switcher-dropdown-button"]')
+        .setAttribute('aria-controls', 'official-choices');
+    });
+    await panel.getByRole('button', { name: 'Instant' }).click();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-palboo-chat-outline]')
+          .shadowRoot.querySelector('.chat-model-option[aria-pressed="true"]')
+          ?.textContent.trim() === 'Instant',
+    );
+  }
+  assert.deepEqual(await page.evaluate(() => window.modelWrites), [
+    'Thinking',
+    'Instant',
+    'Thinking',
+    'Instant',
+    'Thinking',
+    'Instant',
+  ]);
 });
 
 test('ordinary Chat selects a ChatGPT model inside Palboo and verifies it without touching the draft', async (t) => {
