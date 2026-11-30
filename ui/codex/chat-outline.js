@@ -311,8 +311,17 @@ if (
       );
     const observer = new MutationObserver((records) => {
       if (!enabled || (scanTimer && immediateScan) || prioritizeRoute() || scanTimer) return;
+      const currentStream = streamingStop?.isConnected && session === chatConversationId();
       if (
         records.some((record) => {
+          // Incomplete text cannot supply a new outline. A stop control, route, row or
+          // historical answer changing still requires the usual identity and geometry checks.
+          if (
+            currentStream &&
+            (streamingRows || textMutation(record)) &&
+            streamingReplyChange(record, streamingReply)
+          )
+            return false;
           const target =
             record.target instanceof Element ? record.target : record.target.parentElement;
           if (own(target) || composerDraftText(target, record)) return false;
@@ -320,15 +329,6 @@ if (
             CHAT_SCOPE_ATTRIBUTES.has(record.attributeName) &&
             !target.closest('.thread-scroll-container') &&
             !target.querySelector('.thread-scroll-container')
-          )
-            return false;
-          // Incomplete text cannot supply a new outline. A stop control, route, row or
-          // historical answer changing still requires the usual identity and geometry checks.
-          if (
-            streamingStop?.isConnected &&
-            session === chatConversationId() &&
-            (streamingRows || textMutation(record)) &&
-            streamingReplyChange(record, streamingReply)
           )
             return false;
           return (

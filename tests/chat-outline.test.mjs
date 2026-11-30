@@ -728,10 +728,11 @@ test('streaming rechecks history for structural changes and retains it for plain
     const button = document.createElement('button');
     const nested = document.createElement('span');
     nested.dataset.contentSearchTurnKey = 'nested';
-    latest.append(button, nested);
+    const direct = document.createElement('span');
+    latest.append(button, nested, direct);
     body('a-latest').append(latest);
     body('z-old').append(history);
-    window.streamSlots = { latest, history, button, nested };
+    window.streamSlots = { latest, history, button, nested, direct };
     window.historyReads = 0;
     const turn = history.closest('[data-content-search-turn-key]');
     const query = turn.querySelectorAll;
@@ -745,6 +746,8 @@ test('streaming rechecks history for structural changes and retains it for plain
     ['latest', 'plain', false],
     ['latest', '64 nodes', false],
     ['latest', '65 nodes', true],
+    ['direct', '65 text', false],
+    ['direct', '64 text and one element', true],
     ['latest', 'attribute', true],
     ['latest', 'control', true],
     ['latest', 'mixed', true],
@@ -754,6 +757,14 @@ test('streaming rechecks history for structural changes and retains it for plain
   ]) {
     await page.evaluate(
       ({ scope, shape }) => {
+        if (scope === 'direct') {
+          const nodes = Array.from({ length: 65 }, () => document.createTextNode('x'));
+          if (shape === '64 text and one element') nodes[64] = document.createElement('em');
+          window.historyReads = 0;
+          window.streamSlots.direct.replaceChildren(...nodes);
+          window.removePacket = () => window.streamSlots.direct.replaceChildren();
+          return;
+        }
         const node = document.createElement('em');
         const span = document.createElement('span');
         node.append(span);
