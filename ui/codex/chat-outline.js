@@ -1,5 +1,5 @@
 /* [INPUT]: Leased read-only Chat settings, Chat DOM adapter and shared outline controller/view.
- * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans and yields the first frame of a fresh transcript, and a size observer tracks the stop control during streaming.
+ * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans and yields the first frame of a fresh transcript, empty readers skip geometry reads for absent controls, and a size observer tracks the stop control during streaming.
  * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
@@ -45,6 +45,7 @@ if (
     let streamingReply = null;
     let session = chatConversationId();
     let rendered = '';
+    let labelLocale = '';
     let opener = null;
     let restoredScroll = previous?.session === session ? previous.scroll : null;
     const outline = createOutlineState({});
@@ -74,19 +75,23 @@ if (
     const context = createChatContext(() => active && enabled);
     const render = () => {
       if (!active) return;
-      view.setAttribute('aria-label', titles.outline);
-      view.querySelector('strong').textContent = titles.outline;
-      for (const [selector, icon, label] of [
-        ['[data-refresh]', 'refresh', '刷新'],
-        ['[data-close]', 'close', '关闭'],
-      ]) {
-        const button = view.querySelector(selector);
-        button.setAttribute('aria-label', tr(label));
-        button.setAttribute('title', tr(label));
-        if (!button.firstChild) button.innerHTML = iconSvg(icon);
+      const locale = getLocale();
+      if (labelLocale !== locale) {
+        labelLocale = locale;
+        view.setAttribute('aria-label', titles.outline);
+        view.querySelector('strong').textContent = titles.outline;
+        for (const [selector, icon, label] of [
+          ['[data-refresh]', 'refresh', '刷新'],
+          ['[data-close]', 'close', '关闭'],
+        ]) {
+          const button = view.querySelector(selector);
+          button.setAttribute('aria-label', tr(label));
+          button.setAttribute('title', tr(label));
+          if (!button.firstChild) button.innerHTML = iconSvg(icon);
+        }
       }
       // Availability does not replace cached rows or the reader's scroll position.
-      const fingerprint = `${getLocale()}|${outline.outlineContext?.sessionId || ''}|${outline.outlineContext?.assistantMessageId || ''}|${outline.outlineHistorical}|${outline.outlineFingerprint}|${outline.outlineItems.length ? 'items' : outline.outlineStatus}`;
+      const fingerprint = `${locale}|${outline.outlineContext?.sessionId || ''}|${outline.outlineContext?.assistantMessageId || ''}|${outline.outlineHistorical}|${outline.outlineFingerprint}|${outline.outlineItems.length ? 'items' : outline.outlineStatus}`;
       if (rendered !== fingerprint) {
         const scroll = body.scrollTop;
         body.innerHTML = outlineHtml(outline);
@@ -100,7 +105,8 @@ if (
         if (outline.outlineItems.length) restoredScroll = null;
         rendered = fingerprint;
       }
-      syncOutlineAvailability(body, outline, !context.bindingSourceReady());
+      if (outline.outlineItems.length)
+        syncOutlineAvailability(body, outline, !context.bindingSourceReady());
     };
     const schedule = (delay = 80, urgent = false) => {
       if (!active || !enabled || routeFrame || (scanTimer && (!urgent || immediateScan))) return;
