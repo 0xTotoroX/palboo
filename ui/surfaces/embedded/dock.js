@@ -415,6 +415,9 @@ export function createDock(onChange, beforeMove = () => {}) {
         duration: 220 * Math.min(1, Math.abs(from - width) / requestedWidth),
         easing: 'cubic-bezier(.22,1,.36,1)',
       });
+      // Let the first frame after the transcript layout show elapsed motion.
+      if (restoreHistory && expanded && from === 0 && document.timeline.currentTime !== null)
+        animation.startTime = document.timeline.currentTime;
       motion = animation;
       animation.finished
         .then(() => {
