@@ -20,7 +20,7 @@
     "build:web:assets": "vite build --config ui/settings/vite.config.ts",
     "build": "npm run build:web && cargo build --release --locked",
     "check": "npm run format:check && tsc --noEmit && npm run test:node && npm run audit:source",
-    "test:node": "node scripts/verify-artifacts.mjs node-tests",
+    "test:node": "node scripts/test-node.mjs",
     "audit:source": "node scripts/source-audit.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:lifecycle": "node tests/lifecycle-test.mjs",
