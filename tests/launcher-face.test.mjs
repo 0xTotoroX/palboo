@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 const compiled = await build({
   stdin: {
     resolveDir: process.cwd(),
@@ -19,7 +19,7 @@ Object.assign(runtimeState,{settings:{enabled:true,answerOutlineEnabled:false,ba
 Object.assign(shellState,{activeTab:'next',surpriseUntil:0});Object.assign(contextState,{scanBusy:false,scanStatus:''});
 window.clicks=0;window.actions=[];
 window.captureEyeFeedback=()=>{if(window.captureFeedback){window.feedback=window.currentEye().querySelector('.csw-fab-face').getAnimations()[0];window.feedback?.pause();if(window.feedback)window.feedback.currentTime=Number(window.feedback.effect.getTiming().duration)*.28;}};
-window.refresh=(kind,pane='left')=>{contextState.activeContext={paneRoot:document.getElementById(pane)};contextState.scanBusy=kind==='answering';stepwiseState.bridgeStatus=kind==='generating'?'pending':kind==='error'?'failed':['ready','empty'].includes(kind)?'ok':'idle';stepwiseState.prompts=kind==='ready'?[{label:'fixture'}]:[];const expression=resolveFabExpression();syncLauncher({open:false,root:null,expression,expressionLabel:fabExpressionLabel(expression),sourceCue:activePaneCue(),click:()=>{window.clicks++;window.captureEyeFeedback();},pointerDown:()=>{},keyDown:()=>{},settings:()=>{},action:kind=>{window.actions.push(kind);window.captureEyeFeedback();if(window.failAction)throw new Error('fixture action failed');}});};
+window.refresh=(kind,pane='left',root=null)=>{contextState.activeContext={paneRoot:document.getElementById(pane)};contextState.scanBusy=kind==='answering';stepwiseState.bridgeStatus=kind==='generating'?'pending':kind==='error'?'failed':['ready','empty'].includes(kind)?'ok':'idle';stepwiseState.prompts=kind==='ready'?[{label:'fixture'}]:[];const expression=resolveFabExpression();syncLauncher({open:false,root,expression,expressionLabel:fabExpressionLabel(expression),sourceCue:activePaneCue(),click:()=>{window.clicks++;window.captureEyeFeedback();},pointerDown:()=>{},keyDown:()=>{},settings:()=>{},action:kind=>{window.actions.push(kind);window.captureEyeFeedback();if(window.failAction)throw new Error('fixture action failed');}});};
 window.stopLauncher=stopLauncher;window.refresh('idle');window.originalEye=launcherButton();window.currentEye=launcherButton;
 `,
   },
@@ -27,6 +27,75 @@ window.stopLauncher=stopLauncher;window.refresh('idle');window.originalEye=launc
   write: false,
   define: { PALBOO_DEVELOPMENT: 'true' },
 });
+test('the retired embedded capsule never regains a hit target or tab stop when the rail disappears', async (t) => {
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`
+    <button id="before">Before</button>
+    <div data-companion-stepwise-root="true" data-presentation="embedded">
+      <div class="csw-popover"><button class="csw-fab">Legacy face</button></div>
+    </div>
+    <button id="after">After</button>
+  `);
+  await page.addStyleTag({
+    content: await readFile(
+      new URL('../ui/surfaces/embedded/shell/styles/layout.css', import.meta.url),
+      'utf8',
+    ),
+  });
+  await page.addScriptTag({ content: compiled.outputFiles[0].text });
+  for (const marker of [null, 'capsule', 'rail']) {
+    for (const rail of [true, false]) {
+      for (const open of [false, true]) {
+        for (const morphing of [false, true]) {
+          const state = { marker, rail, open, morphing };
+          const observed = await page.evaluate(({ marker, rail, open, morphing }) => {
+            const shell = document.querySelector('[data-companion-stepwise-root]');
+            if (marker) shell.dataset.launcher = marker;
+            else delete shell.dataset.launcher;
+            document.querySelector('nav')?.remove();
+            if (rail) {
+              const nav = document.createElement('nav');
+              nav.className = 'group/sidebar-rail';
+              nav.style.cssText = 'display:flex;flex-direction:column;width:64px;height:180px';
+              nav.innerHTML = '<div style="flex:1"></div><button aria-label="Profile"></button>';
+              document.body.prepend(nav);
+            }
+            Object.assign(shell.firstElementChild.dataset, { open, morphing });
+            const face = shell.querySelector('.csw-fab');
+            document.querySelector('#before').focus();
+            return {
+              rectangles: face.getClientRects().length,
+              pointer: getComputedStyle(face).pointerEvents,
+            };
+          }, state);
+          assert.deepEqual(observed, { rectangles: 0, pointer: 'none' }, JSON.stringify(state));
+          await page.waitForFunction(
+            (rail) => {
+              const shell = document.querySelector('[data-companion-stepwise-root]');
+              window.refresh('idle', 'left', shell);
+              return (
+                Boolean(window.currentEye()?.isConnected) === rail &&
+                shell.dataset.launcher === (rail ? 'rail' : undefined)
+              );
+            },
+            rail,
+            { timeout: 2000 },
+          );
+          assert.equal(await page.locator('.csw-popover .csw-fab').isVisible(), false);
+          await page.keyboard.press('Tab');
+          assert.equal(
+            await page.evaluate(() => document.activeElement.id),
+            'after',
+            JSON.stringify(state),
+          );
+        }
+      }
+    }
+  }
+});
+
 test('launcher reuses original expressions and source geometry while retaining its menu', async () => {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
