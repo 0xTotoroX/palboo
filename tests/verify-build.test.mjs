@@ -20,6 +20,8 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
+import { runInNewContext } from 'node:vm';
+import { prepareFixtureClipboard } from './fixture-clipboard.mjs';
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { spawn, spawnSync } from 'node:child_process';
@@ -654,15 +656,16 @@ test('standard headless acceptance can overlap lifecycle while native window own
     assert.deepEqual(gate('features').needs, ['debug']);
     assert.equal(gate('features').browserSlots, 1);
     assert.equal(gate('lifecycle').browserSlots, 0);
-    const owners = ['lifecycle', 'features', ...(mode === 'not-run' ? [] : ['native'])];
+    const headless = ['e2e', 'features', 'model'];
+    const owners = ['lifecycle', ...(mode === 'not-run' ? [] : ['native'])];
     assert.equal(Boolean(gate('native')), mode !== 'not-run');
     const exclusiveNative = process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1';
     for (const id of owners)
       assert.equal(gate(id).resource, id === 'native' && exclusiveNative ? 'exclusive' : 'desktop');
 
     // Admit each pair after its actual build prerequisites have completed.
-    for (const first of owners) {
-      for (const second of ['e2e', 'model', ...owners.filter((id) => id !== first)]) {
+    for (const first of [...owners, ...headless]) {
+      for (const second of [...owners, ...headless].filter((id) => id !== first)) {
         const active = new Set();
         let overlapped = false;
         const pair = [gate('web'), gate('release'), gate('debug'), gate(first), gate(second)];
@@ -680,7 +683,8 @@ test('standard headless acceptance can overlap lifecycle while native window own
         assert.ok(steps.every((step) => step.passed));
         assert.equal(
           overlapped,
-          ['e2e', 'model'].includes(second) && !(first === 'native' && exclusiveNative),
+          (headless.includes(first) || headless.includes(second)) &&
+            !(exclusiveNative && [first, second].includes('native')),
           [mode, first, second].join('/'),
         );
       }
@@ -741,4 +745,46 @@ test('concurrent Chromium fixtures read only the port bound in their own profile
   }
   rmSync(join(profile, 'DevToolsActivePort'));
   assert.throws(() => read(profile), { code: 'ENOENT' });
+});
+
+test('feature copy uses browser permissions on the bundled shell and isolates a custom browser unless explicitly requested', async () => {
+  const origin = 'http://127.0.0.1:1234';
+  for (const executablePath of [undefined, '/custom/browser']) {
+    for (const browserClipboard of [false, true]) {
+      const browser = !executablePath || browserClipboard;
+      const grants = [];
+      function page() {
+        const navigator = Object.create({
+          get clipboard() {
+            throw Error('attempted to access the underlying clipboard');
+          },
+        });
+        return {
+          navigator,
+          context: () => ({ grantPermissions: (...args) => grants.push(args) }),
+          addInitScript: (fn) => runInNewContext('(' + fn.toString() + ')()', { navigator }),
+        };
+      }
+      const pages = [page(), page()];
+      for (const p of pages)
+        assert.equal(
+          await prepareFixtureClipboard(p, origin, { executablePath, browserClipboard }),
+          browser ? 'browser' : 'fixture-memory',
+        );
+      if (browser) {
+        assert.deepEqual(
+          grants,
+          pages.map(() => [['clipboard-read', 'clipboard-write'], { origin }]),
+        );
+        assert.ok(pages.every((p) => !Object.hasOwn(p.navigator, 'clipboard')));
+      } else {
+        assert.deepEqual(grants, []);
+        for (const text of ['保留换行。\n第二行', '', '最后一次复制']) {
+          await pages[0].navigator.clipboard.writeText(text);
+          assert.equal(await pages[0].navigator.clipboard.readText(), text);
+          assert.equal(await pages[1].navigator.clipboard.readText(), '');
+        }
+      }
+    }
+  }
 });
