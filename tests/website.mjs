@@ -135,6 +135,14 @@ test('embedded SVG geometry and poses match the approved original at each phase'
         `original pose at ${time}s`,
       );
     }
+    await embedded.emulateMedia({ reducedMotion: 'reduce' });
+    await embedded.goto(base);
+    await embedded.locator('.original-opening[data-time="6.8000"]').waitFor();
+    assert.deepEqual(
+      await embedded.evaluate(attributes),
+      await original.evaluate(attributes),
+      'the built page opens at the original final pose with reduced motion',
+    );
   } finally {
     await original.close();
     await embedded.close();
@@ -467,6 +475,35 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
   }
 });
 
+async function expectSettledWordmark(page) {
+  const geometry = await page.locator('.install-brand').evaluate((brand) => {
+    const lettering = brand.querySelector('.install-wordmark path').getBoundingClientRect();
+    const counter = brand.querySelector('.closing-counter').getBBox();
+    return [...brand.querySelectorAll('.closing-eye')].map((eye) => {
+      const ink = eye.getBBox();
+      const bounds = eye.getBoundingClientRect();
+      return {
+        stem: (ink.width - counter.width) / 2,
+        bowl: (ink.height - counter.height) / 2,
+        topOffset: bounds.top - lettering.top,
+        baselineOffset: bounds.bottom - lettering.bottom,
+      };
+    });
+  });
+  assert.equal(geometry.length, 2);
+  for (const letter of geometry) {
+    // Approved PALB uses 8-unit stems and 7-unit bowls. Compare SVG units before scaling.
+    assert.ok(
+      Math.abs(letter.stem - 8) < 0.1 && Math.abs(letter.bowl - 7) < 0.1,
+      JSON.stringify(letter),
+    );
+    assert.ok(
+      Math.abs(letter.topOffset) < 1 && Math.abs(letter.baselineOffset) < 1,
+      JSON.stringify(letter),
+    );
+  }
+}
+
 test('compact pages keep normal flow and still finish the footer wordmark', async () => {
   const page = await newPage({
     viewport: { width: 390, height: 844 },
@@ -490,6 +527,8 @@ test('compact pages keep normal flow and still finish the footer wordmark', asyn
         new DOMMatrix(getComputedStyle(document.querySelector('.closing-counter')).transform).a >
         0.99,
     );
+    await finishAnimations(footer);
+    await expectSettledWordmark(page);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: resolve(reports, 'journey-mobile-footer.png') });
   } finally {
@@ -650,18 +689,27 @@ test('the monitor opening stays complete in a shorter desktop viewport and manua
   });
   try {
     await page.goto(`${base}/?lang=en`);
-    const device = await page.locator('.studio-display-frame').boundingBox();
-    assert.ok(
-      device.x >= 0 &&
-        device.y >= 0 &&
-        device.x + device.width <= 1063 &&
-        device.y + device.height <= 690,
-    );
-    const copy = await page.locator('.opening-copy').boundingBox();
-    assert.ok(
-      device.y > copy.y + copy.height + 20,
-      'short viewport keeps the monitor below the download link',
-    );
+    for (const [width, height] of [
+      [1440, 900],
+      [1280, 651],
+      [1063, 690],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await frames(page);
+      const device = await page.locator('.studio-display-frame').boundingBox();
+      const copy = await page.locator('.opening-copy').boundingBox();
+      assert.ok(
+        device.x >= 0 &&
+          device.y >= 0 &&
+          device.x + device.width <= width &&
+          device.y + device.height <= height,
+        JSON.stringify({ width, height, device }),
+      );
+      assert.ok(
+        device.y > copy.y + copy.height + 20,
+        `English opening overlaps the monitor at ${width}x${height}`,
+      );
+    }
     await scrollScene(page, '.opening-story', 2.6 / 3.5);
     await page.getByRole('button', { name: 'Matte', exact: true }).click();
     await frames(page);
@@ -954,29 +1002,30 @@ test('native forward/reverse scrolling switches one page while the rail and fram
   }
 });
 
+async function expectFeature(page, id, focus) {
+  const state = await page.locator('#features').evaluate((stage) => {
+    const ids = (selector) => [...stage.querySelectorAll(selector)].map((node) => node.id);
+    return {
+      selected: ids('[role=tab][aria-selected=true]'),
+      tabbable: ids('[role=tab][tabindex="0"]'),
+      visible: ids('.feature-panel:not([aria-hidden=true])'),
+      interactive: ids('.feature-panel:not([inert])'),
+    };
+  });
+  assert.deepEqual(state, {
+    selected: ['feature-tab-' + id],
+    tabbable: ['feature-tab-' + id],
+    visible: ['feature-panel-' + id],
+    interactive: ['feature-panel-' + id],
+  });
+  assert.equal(await focused(focus), true, `focus stays with ${id}`);
+}
+
 test('click and keyboard navigation share selection without exposing hidden controls', async () => {
   const page = await site();
   try {
-    async function expectTab(index) {
-      const selected = await page.evaluate(() => ({
-        selected: [
-          ...document.querySelectorAll('.feature-navigation [role=tab][aria-selected=true]'),
-        ].map((tab) => tab.id),
-        visible: [...document.querySelectorAll('.feature-panel:not([aria-hidden=true])')].map(
-          (panel) => panel.id,
-        ),
-        interactive: [...document.querySelectorAll('.feature-panel:not([inert])')].map(
-          (panel) => panel.id,
-        ),
-        focus: document.activeElement.id,
-      }));
-      assert.deepEqual(selected, {
-        selected: ['feature-tab-' + ids[index]],
-        visible: ['feature-panel-' + ids[index]],
-        interactive: ['feature-panel-' + ids[index]],
-        focus: 'feature-tab-' + ids[index],
-      });
-    }
+    const expectTab = (index) =>
+      expectFeature(page, ids[index], page.locator('#feature-tab-' + ids[index]));
     await select(page, 'next');
     let index = 1;
     for (const [key, step] of [
@@ -1010,23 +1059,169 @@ test('click and keyboard navigation share selection without exposing hidden cont
   }
 });
 
-test('scrolling without wheel or keyboard input resumes after viewport resizing', async () => {
-  const page = await site();
-  try {
-    await select(page, 'prompts');
-    await page.setViewportSize({ width: 1063, height: 690 });
-    await frames(page);
-    await frames(page);
-    assert.equal(await page.locator('#feature-tab-prompts').getAttribute('aria-selected'), 'true');
-    // 原生滚动条只产生 scroll；不发送 wheel/touch/key 事件解除保护。
-    await scrollScene(page, '#features', 5 / lastFeatureIndex);
-    await page.locator('#feature-tab-model[aria-selected=true]').waitFor();
-    await scrollScene(page, '#features', 1 / lastFeatureIndex);
-    await page.locator('#feature-tab-next[aria-selected=true]').waitFor();
-  } finally {
-    await page.close();
-  }
-});
+// Hold only the compact-layout notification. Native media.matches, resize, CSS and scrolling
+// remain live. Each crossing observes focus both before and after delivering the real change.
+function deferCompactChange() {
+  const match = window.matchMedia.bind(window);
+  const pending = [];
+  window.flushCompactChange = () => {
+    for (const notify of pending.splice(0)) notify();
+  };
+  window.hasCompactChange = () => pending.length > 0;
+  window.matchMedia = (query) => {
+    const media = match(query);
+    if (query !== '(max-width: 760px), (max-height: 560px)') return media;
+    media.addEventListener('change', (event) => {
+      if (!event.isTrusted) return;
+      event.stopImmediatePropagation();
+      pending.push(() => media.dispatchEvent(new MediaQueryListEvent('change', event)));
+    });
+    return media;
+  };
+}
+
+for (const reducedMotion of ['reduce', 'no-preference']) {
+  test(`feature focus survives reflow until explicit scroll takeover (${reducedMotion})`, async () => {
+    const desktop = { width: 1063, height: 690 };
+    const page = await newPage({ viewport: { width: 1440, height: 900 }, reducedMotion });
+    try {
+      await page.addInitScript(deferCompactChange);
+      await page.goto(`${base}/?lang=zh-CN#features`);
+      await select(page, 'prompts');
+      // Same-layout resize. A later bare scroll (e.g. a scrollbar drag) needs no wheel/key.
+      await page.setViewportSize(desktop);
+      await frames(page);
+      await frames(page);
+      const tab = page.locator('#feature-tab-prompts');
+      await expectFeature(page, 'prompts', tab);
+      for (const id of ['model', 'next']) {
+        await scrollScene(page, '#features', ids.indexOf(id) / lastFeatureIndex);
+        await page.locator(`#feature-tab-${id}[aria-selected=true]`).waitFor();
+      }
+
+      const preview = panel(page, 'prompts');
+      const button = preview.getByRole('button', { name: '完整内容', exact: true });
+      const editor = preview.locator('.preview-composer textarea');
+      for (const compact of [
+        { width: 760, height: 690 },
+        { width: 1063, height: 560 },
+      ]) {
+        await select(page, 'prompts');
+        await button.focus();
+        await button.press('Enter');
+        await button.click();
+        for (const [viewport, orientation] of [
+          [compact, 'horizontal'],
+          [desktop, 'vertical'],
+        ]) {
+          // Force a real page displacement in the resize callback, while media change is pending.
+          await page.evaluate(() => {
+            window.reflowDistance = 0;
+            addEventListener(
+              'resize',
+              () => {
+                const before = scrollY;
+                scrollBy(0, before >= 72 ? -72 : 72);
+                window.reflowDistance = Math.abs(scrollY - before);
+              },
+              { once: true },
+            );
+          });
+          await page.setViewportSize(viewport);
+          await page.waitForFunction(() => window.hasCompactChange() && window.reflowDistance > 0);
+          await frames(page);
+          await expectFeature(page, 'prompts', button);
+          await page.evaluate(() => window.flushCompactChange());
+          await frames(page);
+          await frames(page);
+          await expectFeature(page, 'prompts', button);
+          assert.equal(
+            await page.getByRole('tablist', { name: '功能预览' }).getAttribute('aria-orientation'),
+            orientation,
+          );
+          if (orientation === 'horizontal') {
+            await tab.focus();
+            await tab.press('ArrowRight');
+            await expectFeature(page, 'terms', page.locator('#feature-tab-terms'));
+            const durations = await panel(page, 'terms').evaluate(
+              (el) => getComputedStyle(el).transitionDuration,
+            );
+            assert.equal(
+              durations.split(',').some((value) => parseFloat(value) > 0),
+              reducedMotion !== 'reduce',
+            );
+            await page.keyboard.press('ArrowLeft');
+            await expectFeature(page, 'prompts', tab);
+            await button.click();
+          }
+        }
+      }
+      for (const release of ['wheel', 'touchmove', 'outside pointer', 'Home']) {
+        await select(page, 'prompts');
+        const draft = '第一行\n保留草稿\n第三行';
+        await editor.fill(draft);
+        await editor.press('ArrowUp');
+        assert.ok(await editor.evaluate((el) => el.selectionStart < el.value.length));
+        await scrollScene(page, '#features', 4 / lastFeatureIndex);
+        await expectFeature(page, 'prompts', editor);
+        await button.click();
+        await scrollScene(page, '#features', 3 / lastFeatureIndex);
+        await expectFeature(page, 'prompts', button);
+        if (release === 'wheel') {
+          await page.mouse.move(2, 420);
+          await page.evaluate(() => {
+            window.nextWheel = new Promise((resolve) =>
+              addEventListener('wheel', () => resolve(), { once: true }),
+            );
+          });
+          await page.mouse.wheel(0, 1);
+          await page.evaluate(() => window.nextWheel);
+          await frames(page);
+        } else if (release === 'touchmove') {
+          await page.locator('#features').dispatchEvent('touchmove');
+        } else if (release === 'outside pointer') {
+          await page.mouse.click(2, 420);
+        } else {
+          await button.press('Home');
+          await page.waitForFunction(() => scrollY === 0);
+        }
+        for (const id of ['model', 'next']) {
+          await scrollScene(page, '#features', ids.indexOf(id) / lastFeatureIndex);
+          await page.locator(`#feature-tab-${id}[aria-selected=true]`).waitFor();
+        }
+        assert.equal(await editor.inputValue(), draft);
+      }
+
+      // Land before the next frame's focus adjustment, while the clicked control still owns focus.
+      await select(page, 'prompts');
+      await button.press('Enter');
+      await page.evaluate(() => {
+        addEventListener(
+          'pointerdown',
+          () =>
+            requestAnimationFrame(() => {
+              scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' });
+              window.requestedLanding = scrollY;
+            }),
+          { capture: true, once: true },
+        );
+      });
+      await button.click();
+      await page.waitForFunction(() => Number.isFinite(window.requestedLanding));
+      await frames(page);
+      assert.equal(
+        await page.evaluate(
+          () =>
+            scrollY === window.requestedLanding &&
+            document.querySelector('#install').getBoundingClientRect().top < innerHeight,
+        ),
+        true,
+      );
+    } finally {
+      await page.close();
+    }
+  });
+}
 
 test('shared phrases expand, insert and keep an unfinished edit through navigation and language changes', async () => {
   const page = await site();
@@ -1646,22 +1841,44 @@ test('narrow model previews label each reasoning choice beside its model', async
       await bolt.evaluate((el) => getComputedStyle(el, '::after').content),
       /速度|Speed/,
     );
-    const presetVisible = await panel.evaluate((root) => {
-      const section = root.closest('#features').getBoundingClientRect();
-      const preview = root.querySelector('.feature-preview').getBoundingClientRect();
-      const preset = root.querySelector('.model-preset-choice').getBoundingClientRect();
-      return {
-        previewBottom: preview.bottom,
-        viewportHeight: window.innerHeight,
-        presetBottom: preset.bottom,
-        presetOffsetFromSectionTop: preset.bottom - section.top,
-      };
-    });
-    assert.ok(
-      presetVisible.presetBottom <= presetVisible.previewBottom + 1 &&
-        presetVisible.presetOffsetFromSectionTop <= presetVisible.viewportHeight + 1,
-      `narrow model preview shows presets on entry: ${JSON.stringify(presetVisible)}`,
-    );
+    for (const [width, height] of [
+      [375, 844],
+      [414, 896],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await frames(page);
+      const geometry = await panel.evaluate((root) => {
+        const section = root.closest('#features').getBoundingClientRect();
+        const preview = root.querySelector('.feature-preview').getBoundingClientRect();
+        const bounds = (selector) =>
+          [...root.querySelectorAll(selector)].map((el) => {
+            const rect = el.getBoundingClientRect();
+            return {
+              left: rect.left,
+              right: rect.right,
+              height: rect.height,
+              bottom: rect.bottom - section.top,
+            };
+          });
+        return {
+          fold: Math.min(innerHeight, preview.bottom - section.top),
+          models: bounds('.model-row .model-name'),
+          presets: bounds('.model-preset-choice'),
+        };
+      });
+      assert.equal(geometry.models.length, 4);
+      assert.equal(geometry.presets.length, 4);
+      for (const rect of [...geometry.models, ...geometry.presets]) {
+        assert.ok(
+          rect.height > 0 &&
+            rect.left >= 0 &&
+            rect.right <= width &&
+            rect.bottom <= geometry.fold + 1,
+          JSON.stringify({ width, height, rect, geometry }),
+        );
+      }
+    }
     await bolt.focus();
     await page.keyboard.press('ArrowDown');
     assert.equal(
