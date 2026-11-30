@@ -186,12 +186,13 @@ function createOutlineController(overrides = {}) {
     newest,
     turns = conversationTurnElements(),
     busy = undefined,
+    speakersByTurn = null,
   ) {
     // 先读取所有原生操作行的几何，再写入任何按钮，避免每一轮都强制宿主重新布局。
     const rowsByTurn = new Map();
     const rows = turns.map((turn) => {
       const key = turnKeyForElement(turn);
-      const reply = key && labeledMessageContainer(turn, 'assistant');
+      const reply = key && labeledMessageContainer(turn, 'assistant', speakersByTurn?.get(turn));
       const row = reply && !(key === newest && (busy ?? chatBusy())) && actionRowForMessage(reply);
       const entry = { turn, key, reply, row, previous: null };
       rowsByTurn.set(turn, entry);

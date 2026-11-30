@@ -43,13 +43,21 @@ function chatRoot() {
   return roots.length === 1 ? roots[0] : null;
 }
 
-function turnElements(root = chatRoot()) {
+function turnElements(root = chatRoot(), speakersByTurn = new Map()) {
   if (!root) return [];
   const belongs = transcriptNodeFilter(root);
-  const owners = new Set(
-    [...root.querySelectorAll(ROLE)].filter(belongs).map((label) => label.closest(TURN)),
-  );
-  const turns = [...root.querySelectorAll(TURN)].filter((node) => owners.has(node));
+  for (const label of root.querySelectorAll(ROLE)) {
+    if (!belongs(label)) continue;
+    const turn = label.closest(TURN);
+    if (!turn) continue;
+    let speakers = speakersByTurn.get(turn);
+    if (!speakers) {
+      speakers = [];
+      speakersByTurn.set(turn, speakers);
+    }
+    speakers.push({ label, role: label.getAttribute('data-conversation-role') });
+  }
+  const turns = [...root.querySelectorAll(TURN)].filter((node) => speakersByTurn.has(node));
   const seen = new Set();
   const duplicates = new Set();
   for (const turn of turns) {
@@ -69,11 +77,11 @@ function chatSpeakers(turn, root = turn?.closest('.thread-scroll-container')) {
   return readTurnSpeakers(turn).filter(({ label }) => belongs(label));
 }
 
-function conversationTurn(node, root = chatRoot()) {
+function conversationTurn(node, root = chatRoot(), speakers = null) {
   if (!root) return null;
   if (!transcriptNodeFilter(root)(node)) return null;
   const turnKey = node.getAttribute('data-content-search-turn-key');
-  const speakers = chatSpeakers(node, root);
+  speakers ??= chatSpeakers(node, root);
   const assistant = messageContainer(node, 'assistant', speakers);
   const text = labeledMessageText(assistant);
   return {
@@ -101,7 +109,11 @@ export function createChatContext(isActive) {
   const contextState = { latestTurnAnchor: null, chatBinding: { mode: 'follow' } };
   let sessionId = '';
   let generation = 0;
-  const latestConversationTurn = (root = chatRoot(), nodes = turnElements(root)) => {
+  const latestConversationTurn = (
+    root = chatRoot(),
+    nodes = turnElements(root),
+    speakersByTurn = null,
+  ) => {
     if (sessionId !== chatConversationId()) {
       sessionId = chatConversationId();
       generation += 1;
@@ -113,7 +125,8 @@ export function createChatContext(isActive) {
       turnKey: node.getAttribute('data-content-search-turn-key'),
     }));
     const last = turns.at(-1);
-    if (last) Object.assign(last, conversationTurn(last.node, root));
+    if (last)
+      Object.assign(last, conversationTurn(last.node, root, speakersByTurn?.get(last.node)));
     contextState.latestTurnAnchor = nextLatestTurnAnchor(
       contextState.latestTurnAnchor,
       turns,
@@ -158,7 +171,8 @@ export function createChatContext(isActive) {
     },
     conversationTurn,
     conversationTurnElements: turnElements,
-    labeledMessageContainer: (turn, role) => messageContainer(turn, role, chatSpeakers(turn)),
+    labeledMessageContainer: (turn, role, speakers) =>
+      messageContainer(turn, role, speakers ?? chatSpeakers(turn)),
     actionRowForMessage,
     visibleStopButton,
     chatBusy: () => Boolean(visibleStopButton()),
