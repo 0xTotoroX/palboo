@@ -80,6 +80,11 @@ function compact(layout, target, visibleIds, previouslyVisible) {
     if (node.groups.length === 1) return [{ ...node.groups[0], weight: node.weight }];
     return [node];
   });
+  const maxWeight = Math.max(...layout.groups.map((node) => node.weight));
+  if (maxWeight > 100) {
+    // A sibling ratio above 100 / 0.01 cannot fit the persisted weight range.
+    for (const node of layout.groups) node.weight = Math.max(0.01, (node.weight / maxWeight) * 100);
+  }
 }
 
 /** @param {FeatureLayout} value */
