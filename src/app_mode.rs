@@ -1,5 +1,5 @@
 // [INPUT]: Private mode preferences, bundled release CLI, registered Dev supervisor and app_transition.
-// [OUTPUT]: Unified App launch, connection-confirmed mode handover, verified active development data routing and revision-checked preference recovery.
+// [OUTPUT]: Unified App launch, connection-confirmed mode handover, verified active development data routing and revision-checked preference recovery with Homebrew formula identity.
 // [POS]: One-shot mode worker; shares launch/install lock and preference helpers with App updates; keeps release and per-source Dev data in place.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use crate::{
@@ -163,7 +163,7 @@ pub fn window_application() -> Result<Option<PathBuf>> {
         .and_then(|path| path.ancestors().nth(3).map(Path::to_path_buf)))
 }
 
-fn homebrew_stable_node(path: &Path) -> Option<PathBuf> {
+fn homebrew_stable_node(path: &Path, original: Option<&Path>) -> Option<PathBuf> {
     if path.file_name()?.to_str()? != "node" || path.parent()?.file_name()?.to_str()? != "bin" {
         return None;
     }
@@ -177,14 +177,22 @@ fn homebrew_stable_node(path: &Path) -> Option<PathBuf> {
         return None;
     }
     let prefix = cellar.parent()?;
-    if formula == "node" {
-        let bin = prefix.join("bin/node");
-        if bin.is_file() {
-            return Some(bin);
-        }
-    }
+    let formula_root = formula_dir.canonicalize().ok()?;
+    let public = (formula == "node").then(|| prefix.join("bin/node"));
     let opt = prefix.join("opt").join(formula).join("bin/node");
-    opt.is_file().then_some(opt)
+    public.into_iter().chain([opt]).find(|candidate| {
+        let Ok(target) = candidate.canonicalize() else {
+            return false;
+        };
+        if let Some(original) = original {
+            return target == original;
+        }
+        // After an upgrade the original binary may be gone. The public link can
+        // now point to a different formula, so verify the surviving Cellar path.
+        target.is_file()
+            && target.ends_with("bin/node")
+            && target.ancestors().nth(3) == Some(formula_root.as_path())
+    })
 }
 
 fn resolve_node_path(path: &Path) -> Result<PathBuf> {
@@ -196,18 +204,14 @@ fn resolve_node_path(path: &Path) -> Result<PathBuf> {
     match abs.canonicalize() {
         Ok(resolved) => {
             ensure!(resolved.is_file(), "Node.js 路径不是可执行文件");
-            if let Some(stable) = homebrew_stable_node(&abs)
-                && stable.canonicalize().ok().as_ref() == Some(&resolved)
-            {
+            if let Some(stable) = homebrew_stable_node(&abs, Some(&resolved)) {
                 return Ok(stable);
             }
             Ok(abs)
         }
         Err(error) => {
             if error.kind() == std::io::ErrorKind::NotFound
-                && let Some(stable) = homebrew_stable_node(&abs)
-                && let Ok(resolved) = stable.canonicalize()
-                && resolved.is_file()
+                && let Some(stable) = homebrew_stable_node(&abs, None)
             {
                 return Ok(stable);
             }
@@ -953,6 +957,49 @@ mod tests {
         assert!(error.contains("连接超时"));
         assert!(!error.contains("恢复"));
         server.abort();
+    }
+
+    #[test]
+    fn node_recovery_selects_only_a_matching_homebrew_formula() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let brew = dir.path();
+        let selected = brew.join("Cellar/node/2/bin/node");
+        let foreign = brew.join("Cellar/node@22/1/bin/node");
+        let removed = brew.join("Cellar/node/1/bin/node");
+        let public = brew.join("bin/node");
+        let opt = brew.join("opt/node/bin/node");
+        for executable in [&selected, &foreign] {
+            std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+            std::fs::write(executable, b"fixture").unwrap();
+        }
+        for link in [&public, &opt] {
+            std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        }
+        for public_target in [None, Some(&selected), Some(&foreign)] {
+            for opt_target in [None, Some(&selected), Some(&foreign)] {
+                for (link, target) in [(&public, public_target), (&opt, opt_target)] {
+                    if link.is_symlink() {
+                        std::fs::remove_file(link).unwrap();
+                    }
+                    if let Some(target) = target {
+                        symlink(target, link).unwrap();
+                    }
+                }
+                let stable = if public_target == Some(&selected) {
+                    Some(&public)
+                } else if opt_target == Some(&selected) {
+                    Some(&opt)
+                } else {
+                    None
+                };
+                assert_eq!(
+                    resolve_node_path(&selected).unwrap(),
+                    *stable.unwrap_or(&selected)
+                );
+                assert_eq!(resolve_node_path(&removed).ok().as_ref(), stable);
+            }
+        }
     }
 
     #[test]
