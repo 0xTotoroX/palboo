@@ -1,5 +1,5 @@
 /* [INPUT]: Ordinary Chat webview DOM, stable conversation route and shared latest-turn cache.
- * [OUTPUT]: Read-only Chat outline context. Index role owners in DOM order and only extract the latest candidate body.
+ * [OUTPUT]: Read-only Chat outline context. Index role owners in DOM order and only extract the latest candidate body. Identify the visible stop control for streaming.
  * [POS]: Embedded Chat web adapter sharing message-dom with App Chat. No composer, model or host bridge operations.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import {
@@ -54,6 +54,17 @@ function conversationTurn(node) {
     assistantMessage:
       text.length > 8 ? { node: assistant, role: 'assistant', text, turnKey } : null,
   };
+}
+
+function visibleStopButton() {
+  return [
+    ...document.querySelectorAll('button[aria-label^="stop" i],button[aria-label^="停止"]'),
+  ].find(
+    (button) =>
+      /^(停止(?:生成|回答|响应|流式传输)?|Stop(?: generating| generation| response| streaming)?)$/i.test(
+        button.getAttribute('aria-label') || '',
+      ) && button.getBoundingClientRect().width > 0,
+  );
 }
 
 export function createChatContext(isActive) {
@@ -117,15 +128,8 @@ export function createChatContext(isActive) {
     conversationTurnElements: turnElements,
     labeledMessageContainer: messageContainer,
     actionRowForMessage,
-    chatBusy: () =>
-      [
-        ...document.querySelectorAll('button[aria-label^="stop" i],button[aria-label^="停止"]'),
-      ].some(
-        (button) =>
-          /^(停止(?:生成|回答|响应|流式传输)?|Stop(?: generating| generation| response| streaming)?)$/i.test(
-            button.getAttribute('aria-label') || '',
-          ) && button.getBoundingClientRect().width > 0,
-      ),
+    visibleStopButton,
+    chatBusy: () => Boolean(visibleStopButton()),
     CONVERSATION_TURN_SELECTOR: TURN,
   };
 }
