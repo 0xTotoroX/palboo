@@ -5,7 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { useFileBrowser } from './file-browser.mjs';
+
+const getBrowser = useFileBrowser();
 const bundle = (
   await build({
     stdin: {
@@ -38,9 +40,8 @@ window.settings=(raw,prefs)=>{window.settingsRoot ||= createRoot(document.queryS
 ).outputFiles[0].text;
 const html = `<aside class="app-shell-left-panel"><span data-marquee-text><span data-marquee-content style="font:14px/22px monospace">会话标题</span></span></aside><main style="zoom:1.3"><div data-content-search-turn-key="one"><p style="font:18px/27px serif">聊天正文</p></div><div contenteditable style="font:20px/30px sans-serif">输入</div></main><div id="feature" style="zoom:1.3"></div><div id="card"></div><div id="settings"></div>`;
 test('stable source samples retain font across hidden/new chats and respect explicit preferences', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const page = await (await getBrowser()).newPage();
   try {
-    const page = await browser.newPage();
     await page.setContent(html);
     await page.addScriptTag({ content: bundle });
     const read = () => page.evaluate(() => window.tracker.resolved());
@@ -85,13 +86,12 @@ test('stable source samples retain font across hidden/new chats and respect expl
     assert.equal(t.fontSize, 19);
     assert.equal(t.zoom, 1);
   } finally {
-    await browser.close();
+    await page.close();
   }
 });
-test('card and embedded workbench render same visual size; settings receive same snapshot without draft loss', async () => {
-  const browser = await chromium.launch({ headless: true });
+test('card and embedded workbench render same visual size; settings receive same snapshot without draft loss', async (t) => {
+  const page = await (await getBrowser()).newPage();
   try {
-    const page = await browser.newPage();
     await page.setContent(html);
     await page.addScriptTag({ content: bundle });
     await page.evaluate(() => window.tracker.snapshot());
@@ -113,7 +113,8 @@ test('card and embedded workbench render same visual size; settings receive same
     assert.equal(sizes.indent, '36px');
     assert.equal(sizes.gap, '6px');
     // 独立设置文档模拟 HTTP/SSE 接收同一快照，无宿主缩放祖先。
-    const settings = await browser.newPage();
+    const settings = await (await getBrowser()).newPage();
+    t.after(() => settings.close());
     await settings.setContent('<div id="settings"></div><input id="draft" value="保留草稿">');
     await settings.addScriptTag({ content: bundle });
     await settings.evaluate(({ raw, prefs }) => window.settings(raw, prefs), { raw, prefs });
@@ -136,13 +137,12 @@ test('card and embedded workbench render same visual size; settings receive same
     );
     assert.equal(await settings.locator('#draft').inputValue(), '保留草稿');
   } finally {
-    await browser.close();
+    await page.close();
   }
 });
 test('stable heartbeat reads reuse all sources and a changed stylesheet is sampled again', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const page = await (await getBrowser()).newPage();
   try {
-    const page = await browser.newPage();
     await page.setContent(html);
     await page.addScriptTag({ content: bundle });
     await page.evaluate(() => window.tracker.snapshot());
@@ -173,14 +173,13 @@ test('stable heartbeat reads reuse all sources and a changed stylesheet is sampl
     assert.equal(await page.evaluate(() => window.tracker.snapshot().sources.body.fontSize), 23);
     await page.evaluate(() => window.tracker.destroy());
   } finally {
-    await browser.close();
+    await page.close();
   }
 });
 
 test('forced refresh reads both rendered sources immediately and retains missing samples', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const page = await (await getBrowser()).newPage();
   try {
-    const page = await browser.newPage();
     await page.setContent(`<style>
       aside [data-marquee-content] { font-size: 29px }
       [data-app-action-sidebar-thread-row] [data-marquee-content] { font-size: 14px }
@@ -222,13 +221,12 @@ test('forced refresh reads both rendered sources immediately and retains missing
       revisionUnchanged: true,
     });
   } finally {
-    await browser.close();
+    await page.close();
   }
 });
 test('empty chat uses Codex appearance tokens until rendered measurements are available', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const page = await (await getBrowser()).newPage();
   try {
-    const page = await browser.newPage();
     await page.setContent(`<style>
       :root {
         --codex-chat-font-size: 14px;
@@ -285,6 +283,6 @@ test('empty chat uses Codex appearance tokens until rendered measurements are av
     assert.equal(rendered.session.fontSize, 18);
     assert.deepEqual(missing, rendered);
   } finally {
-    await browser.close();
+    await page.close();
   }
 });

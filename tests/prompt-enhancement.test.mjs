@@ -5,7 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { useFileBrowser } from './file-browser.mjs';
+
+const getBrowser = useFileBrowser();
 const bundle = (
   await build({
     stdin: {
@@ -23,9 +25,8 @@ window.targetReads=0;window.setup=()=>installPromptEnhancer({isEnabled:()=>windo
 ).outputFiles[0].text;
 
 test('quiet pages and unrelated stream mutations do not recheck the composer', async (t) => {
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await (await getBrowser()).newPage();
+  t.after(() => page.close());
   await page.setContent(
     '<article></article><main><div data-codex-composer-root><div contenteditable="true">Draft</div><button aria-label="Send">Send</button></div></main>',
   );
@@ -59,8 +60,7 @@ test('quiet pages and unrelated stream mutations do not recheck the composer', a
 });
 
 test('optimize and restore protect drafts, sessions, IME and cancellation without sending', async () => {
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage();
+  const page = await (await getBrowser()).newPage();
   try {
     await page.clock.install();
     await page.setContent(
@@ -168,13 +168,12 @@ test('optimize and restore protect drafts, sessions, IME and cancellation withou
     await page.evaluate(() => window.__palbooPromptEnhancer.destroy());
     assert.equal(await page.locator('[data-palboo-prompt]').count(), 0);
   } finally {
-    await browser.close();
+    await page.close();
   }
 });
 
 test('multiline editor DOM keeps line boundaries and empty lines through optimize and restore', async () => {
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage();
+  const page = await (await getBrowser()).newPage();
   try {
     await page.setContent(
       '<main><div contenteditable="true" aria-label="草稿" style="white-space:pre-wrap"></div></main>',
@@ -227,15 +226,14 @@ test('multiline editor DOM keeps line boundaries and empty lines through optimiz
       );
     }
   } finally {
-    await browser.close();
+    await page.close();
   }
 });
 
 test('browser-created Enter and Shift+Enter drafts round-trip without losing empty lines', async () => {
-  const browser = await chromium.launch({ headless: true });
-  try {
-    for (const key of ['Enter', 'Shift+Enter']) {
-      const page = await browser.newPage();
+  for (const key of ['Enter', 'Shift+Enter']) {
+    const page = await (await getBrowser()).newPage();
+    try {
       await page.setContent('<main><div contenteditable="true" aria-label="草稿"></div></main>');
       await page.addScriptTag({ content: bundle });
       const editor = page.getByLabel('草稿');
@@ -251,16 +249,14 @@ test('browser-created Enter and Shift+Enter drafts round-trip without losing emp
       await page.evaluate(() => window.replies.shift()({ prompt: 'rewritten\n\ntext' }));
       await page.getByRole('button', { name: '恢复原提示词' }).click();
       assert.equal(await page.evaluate(() => window.readDraft()), original, `${key}还原`);
+    } finally {
       await page.close();
     }
-  } finally {
-    await browser.close();
   }
 });
 
 test('disabling prompt enhancement removes its control and invalidates pending requests', async () => {
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage();
+  const page = await (await getBrowser()).newPage();
   try {
     await page.setContent(
       '<main data-codex-composer-root><textarea aria-label="草稿"></textarea></main>',
@@ -282,14 +278,13 @@ test('disabling prompt enhancement removes its control and invalidates pending r
     await page.evaluate(() => window.setup());
     await page.getByRole('button', { name: '优化提示词', exact: true }).waitFor();
   } finally {
-    await browser.close();
+    await page.close();
   }
 });
 
 test('input target works without model capabilities and rejects duplicate chat identities', async () => {
   const { readFile } = await import('node:fs/promises');
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage();
+  const page = await (await getBrowser()).newPage();
   try {
     await page.setContent(
       '<main data-conversation-id="chat-a"><div class="thread-scroll-container" style="height:300px">Synthetic chat</div><textarea style="width:400px;height:80px"></textarea></main>',
@@ -325,6 +320,6 @@ test('input target works without model capabilities and rejects duplicate chat i
       before,
     );
   } finally {
-    await browser.close();
+    await page.close();
   }
 });
