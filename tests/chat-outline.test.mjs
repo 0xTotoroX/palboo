@@ -590,6 +590,123 @@ for (const finish of ['remove', 'hide'])
     await page.locator('[data-palboo-outline-reply="a-latest"]').waitFor();
   });
 
+test('an open Chat outline waits for the observed stop without polling verified historical actions', async (t) => {
+  for (const finish of ['relabel', 'remove', 'collapse']) {
+    const page = await setup(t, 'en', { virtualClock: true });
+    await openLatest(page);
+    await pausePageClock(page);
+    await page.evaluate((finish) => {
+      // The page may scroll natively as text wraps. Each such event can request a scan.
+      window.nativeScrolls = 0;
+      document.addEventListener('scroll', () => window.nativeScrolls++, true);
+      const stop = document.createElement('button');
+      if (finish !== 'relabel')
+        document.querySelector(
+          '[data-content-search-turn-key="a-latest"] .markdownContent-fixture p:last-child',
+        ).textContent = 'Starting a new answer';
+      stop.id = 'observed-stop';
+      stop.type = 'button';
+      stop.setAttribute('aria-label', 'Stop generating');
+      document.querySelector('form').append(stop);
+    }, finish);
+    await page.clock.runFor(400);
+    assert.equal(await page.locator('[data-palboo-outline-reply="a-latest"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.__palbooChatOutline.status().status), 'pending');
+    await page.evaluate(() => {
+      const history = document.querySelector('[data-content-search-turn-key="z-old"]');
+      const query = history.querySelectorAll;
+      window.historyReads = 0;
+      history.querySelectorAll = function (selector) {
+        window.historyReads++;
+        return query.call(this, selector);
+      };
+    });
+    for (const fragment of ['text', 'strong', 'code']) {
+      await page.evaluate((fragment) => {
+        const answer = document.querySelector(
+          '[data-content-search-turn-key="a-latest"] .markdownContent-fixture p:last-child',
+        );
+        if (fragment === 'text') answer.append(' Synthetic');
+        else {
+          const node = document.createElement(fragment);
+          node.textContent = ' fragment';
+          answer.append(node);
+        }
+      }, fragment);
+      await page.clock.runFor(1400);
+      const counts = await page.evaluate(() => ({
+        reads: window.historyReads,
+        scrolls: window.nativeScrolls,
+      }));
+      assert.ok(counts.reads <= counts.scrolls, `${finish}/${fragment}: ${JSON.stringify(counts)}`);
+      assert.equal(await page.locator('[data-palboo-outline-reply="z-old"]').count(), 1);
+    }
+    const settled = await page.evaluate(() => ({
+      reads: window.historyReads,
+      scrolls: window.nativeScrolls,
+    }));
+    await page.clock.runFor(2200);
+    const idle = await page.evaluate(() => ({
+      reads: window.historyReads,
+      scrolls: window.nativeScrolls,
+    }));
+    assert.ok(idle.reads - settled.reads <= idle.scrolls - settled.scrolls, `${finish}/idle`);
+    if (finish === 'collapse') await page.clock.resume();
+    await page.evaluate((finish) => {
+      const stop = document.querySelector('#observed-stop');
+      if (finish === 'relabel') stop.setAttribute('aria-label', 'Send reply');
+      else if (finish === 'remove') stop.remove();
+      else stop.style.display = 'none';
+    }, finish);
+    if (finish === 'collapse')
+      await page.locator('[data-palboo-outline-reply="a-latest"]').waitFor();
+    else await page.clock.runFor(240);
+    assert.equal(await page.locator('[data-palboo-outline-reply="a-latest"]').count(), 1, finish);
+    assert.equal(await page.evaluate(() => window.__palbooChatOutline.status().status), 'ready');
+  }
+});
+
+test('a streaming Chat rechecks historical actions whose hidden geometry cannot be observed', async (t) => {
+  const page = await setup(t, 'en', { virtualClock: true });
+  await openLatest(page);
+  await pausePageClock(page);
+  await page.evaluate(() => {
+    const css = document.createElement('style');
+    css.id = 'hide-history';
+    css.textContent = '[data-content-search-turn-key="z-old"] .turn-action-controls {display:none}';
+    document.head.append(css);
+    const stop = document.createElement('button');
+    stop.setAttribute('aria-label', 'Stop generating');
+    document.querySelector('form').append(stop);
+  });
+  await page.clock.runFor(350);
+  const historical = page.locator('[data-palboo-outline-reply="z-old"]');
+  assert.equal(await historical.count(), 0);
+  // The stylesheet changes without producing a DOM mutation or resizing a watched row.
+  await page.evaluate(() => document.querySelector('#hide-history').sheet.deleteRule(0));
+  await page.clock.runFor(1500);
+  assert.equal(await historical.count(), 1);
+  assert.equal(await page.locator('[data-palboo-outline-reply="a-latest"]').count(), 0);
+  await page.evaluate(() => {
+    document.querySelector(
+      '[data-content-search-turn-key="z-old"] .native-actions',
+    ).parentElement.hidden = true;
+  });
+  await page.clock.runFor(240);
+  assert.equal(await historical.count(), 0);
+  await page.evaluate(() =>
+    document
+      .querySelector('button[aria-label="Stop generating"]')
+      .setAttribute('aria-label', 'Send reply'),
+  );
+  await page.clock.runFor(240);
+  assert.equal(
+    await page.locator('[data-palboo-outline-reply="a-latest"]').count(),
+    1,
+    'a pending geometry retry cannot delay an observed stop change',
+  );
+});
+
 test('streaming rechecks history for structural changes and retains it for plain inline markup', async (t) => {
   const page = await setup(t, 'en', { virtualClock: true });
   await pausePageClock(page);
