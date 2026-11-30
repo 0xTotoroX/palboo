@@ -43,8 +43,8 @@ if (['cargo', 'npm'].includes(basename(process.argv[1]))) {
     copyFileSync(process.argv[1], join(root, 'target/debug/palboo'));
   } else {
     mkdirSync(join(root, 'target/web'), { recursive: true });
-    writeFileSync(join(root, 'target/web/index.html'), '<p>fixture</p>');
-    writeFileSync(join(root, 'target/web/reader.html'), '<p>reader fixture</p>');
+    for (const entry of ['index', 'board', 'feature', 'reader'])
+      writeFileSync(join(root, 'target/web', entry + '.html'), '<p>fixture</p>');
   }
 } else {
   if (!process.argv.includes('--native-desktop')) throw new Error('missing native startup guard');

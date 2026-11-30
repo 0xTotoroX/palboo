@@ -5,17 +5,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   copyFileSync,
   symlinkSync,
   writeFileSync,
   readFileSync,
+  statSync,
+  utimesSync,
   rmSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { prepareWebAssets } from '../scripts/dev-web.mjs';
 import {
   gateEnvironment,
   runPlan,
@@ -60,9 +66,19 @@ if (name === 'rustc') { console.log('fixture-rustc'); process.exit(); }
 fs.mkdirSync('target',{recursive:true});fs.appendFileSync('target/calls.txt', name + ' ' + process.argv.slice(2).join(' ') + '\\n');
 if (name === 'npm') {
   if(process.argv[3]==='format:check' && process.env.FAIL_FORMAT) process.exit(37);
+  if(process.argv[3]==='typecheck' && process.env.FAIL_TYPES) process.exit(31);
   if(!['build:web','build:web:assets'].includes(process.argv[3]))process.exit(0);
+  if (process.env.WAIT_FOR_WEB) {
+    fs.writeFileSync('target/writing','');
+    const until = Date.now()+10000, wait = new Int32Array(new SharedArrayBuffer(4));
+    while (fs.existsSync('target/pause')) {
+      if (Date.now()>=until) process.exit(43);
+      Atomics.wait(wait,0,0,10);
+    }
+  }
   fs.mkdirSync('target/web', {recursive:true});
   if (process.env.BUILD_FAIL) { fs.writeFileSync('target/web/index.html', 'partial'); process.exit(1); }
+  fs.writeFileSync('target/web/font.woff2',Buffer.from([255]));
   for (const entry of ['index','board','feature','reader'])
     if(entry!==process.env.OMIT_ENTRY)fs.writeFileSync('target/web/' + entry + '.html', fs.readFileSync('ui/entry.js'));
 } else if(name==='cargo' && process.argv[2]==='build') {
@@ -124,6 +140,176 @@ test('verification reuses web bytes across profiles and rebuilds changed or dama
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(join(dir, 'target/web/reader.html'), 'utf8'), 'new source');
   assert.equal(builds().filter((line) => line.startsWith('cargo')).length, 5);
+});
+
+for (const [first, second] of [
+  ['dev', 'verify'],
+  ['verify', 'dev'],
+  ['dev', 'standalone'],
+  ['standalone', 'dev'],
+]) {
+  test(`unchanged packaged web files keep their Cargo mtimes across ${first} to ${second}`, async (t) => {
+    const { dir, builds } = buildFixture(t);
+    const run = (file, args, extra) => {
+      const child = spawnSync(file, args, {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, ...extra, PATH: join(dir, 'bin') + ':' + process.env.PATH },
+      });
+      assert.equal(child.status, 0, child.stderr);
+    };
+    const verify = (extra) => run(process.execPath, ['scripts/verify-artifacts.mjs', 'web'], extra);
+    const dev = () => prepareWebAssets(dir, () => run('npm', ['run', 'build:web']));
+    const entry = {
+      dev,
+      verify,
+      standalone: () => run(process.execPath, ['scripts/verify-artifacts.mjs', 'debug']),
+    };
+    const produce = entry[first],
+      consume = entry[second];
+    const bundleCount = () => builds().filter((s) => s.startsWith('npm run build:web')).length;
+    await produce();
+    const paths = [
+      '',
+      '/index.html',
+      '/board.html',
+      '/reader.html',
+      '/feature.html',
+      '/font.woff2',
+    ].map((s) => join(dir, 'target/web') + s);
+    // Setting a known old timestamp avoids relying on the clock or the filesystem resolution.
+    for (const file of paths) utimesSync(file, 1000000, 1000000);
+    const mtimes = () => paths.map((f) => statSync(f, { bigint: true }).mtimeNs);
+    const before = mtimes();
+    await consume();
+    assert.equal(bundleCount(), 1, 'second producer must reuse the first complete artifact');
+    assert.deepEqual(mtimes(), before);
+    if (first === 'standalone' || second === 'standalone') {
+      assert.equal(builds().filter((s) => s === 'cargo build --locked').length, 1);
+      return;
+    }
+    assert.equal(builds().filter((s) => s === 'npm run typecheck').length, 1);
+    const record = () => readFileSync(join(dir, 'target/verified-web.json'), 'utf8');
+    const good = record();
+    assert.throws(() => verify({ FAIL_TYPES: '1' }));
+    assert.equal(record(), good);
+    assert.deepEqual(mtimes(), before);
+    await produce();
+    assert.equal(record(), good, 'cache hits keep the same generation');
+    // This input is outside the legacy reader-only fingerprint.
+    writeFileSync(join(dir, 'ui/entry.js'), 'new settings code');
+    await consume();
+    assert.equal(bundleCount(), 2);
+    assert.equal(readFileSync(paths[1], 'utf8'), 'new settings code');
+    writeFileSync(paths.at(-1), Buffer.from([254]));
+    await produce();
+    assert.deepEqual(readFileSync(paths.at(-1)), Buffer.from([255]));
+    rmSync(paths[2]);
+    await consume();
+    assert.equal(
+      bundleCount(),
+      4,
+      'a binary mismatch and a missing board entry each force a build',
+    );
+    verify({ NODE_ENV: process.env.NODE_ENV === 'development' ? 'production' : 'development' });
+    assert.equal(bundleCount(), 5, 'a different Vite build mode invalidates the shared receipt');
+  });
+}
+
+test('Dev stays responsive while verify writes and revalidates the completed web bundle', async (t) => {
+  for (const changeSource of [false, true]) {
+    const { dir, builds } = buildFixture(t);
+    const target = join(dir, 'target');
+    mkdirSync(target);
+    const pause = join(target, 'pause');
+    writeFileSync(pause, '');
+    const env = { ...process.env, PATH: join(dir, 'bin') + ':' + process.env.PATH };
+    const verify = spawn(process.execPath, ['scripts/verify-artifacts.mjs', 'web'], {
+      cwd: dir,
+      env: { ...env, WAIT_FOR_WEB: '1' },
+      stdio: 'ignore',
+    });
+    const finished = once(verify, 'close');
+    try {
+      const deadline = Date.now() + 10000;
+      while (!existsSync(join(target, 'writing'))) {
+        assert.equal(verify.exitCode, null, 'verify exited before reaching the real writer');
+        assert.ok(Date.now() < deadline, 'verify reached the compiler');
+        await delay(10);
+      }
+      const timeline = [];
+      const owner = readFileSync(join(target, 'web-build.lock'), 'utf8');
+      const stop = new AbortController();
+      const cancelled = assert.rejects(
+        prepareWebAssets(dir, () => assert.fail('cancelled waiter built'), stop.signal),
+        { name: 'AbortError' },
+      );
+      const dev = prepareWebAssets(dir, () => {
+        timeline.push('dev rebuild');
+        const result = spawnSync('npm', ['run', 'build:web'], { cwd: dir, env, encoding: 'utf8' });
+        assert.equal(result.status, 0, result.stderr);
+      }).then(() => timeline.push('dev ready'));
+      const resume = delay(250).then(async () => {
+        timeline.push('event loop responsive');
+        stop.abort();
+        await cancelled;
+        assert.equal(readFileSync(join(target, 'web-build.lock'), 'utf8'), owner);
+        if (changeSource) writeFileSync(join(dir, 'ui/entry.js'), 'edited during build');
+        rmSync(pause);
+      });
+      await Promise.all([dev, resume, cancelled]);
+      assert.deepEqual(
+        timeline,
+        changeSource
+          ? ['event loop responsive', 'dev rebuild', 'dev ready']
+          : ['event loop responsive', 'dev ready'],
+      );
+      assert.equal((await finished)[0], changeSource ? 1 : 0);
+      assert.equal(
+        builds().filter((s) => s.startsWith('npm run build:web')).length,
+        changeSource ? 2 : 1,
+      );
+      assert.equal(
+        readFileSync(join(target, 'web/index.html'), 'utf8'),
+        changeSource ? 'edited during build' : '{}',
+      );
+      assert.ok(JSON.parse(readFileSync(join(target, 'verified-web.json'))).generation);
+    } finally {
+      rmSync(pause, { force: true });
+      await finished;
+    }
+  }
+});
+
+test('unknown or damaged web writer records are preserved', async (t) => {
+  const { dir } = buildFixture(t);
+  const target = join(dir, 'target'),
+    lock = join(target, 'web-build.lock');
+  mkdirSync(target);
+  const dead = Number(
+    spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' }).stdout,
+  );
+  const owned = {
+    pid: dead,
+    kind: 'web-build',
+    worktree: dir,
+    nonce: '7e27c2d3-66a8-4a20-98a2-8ec4f9aad9c6',
+  };
+  for (const text of [
+    '{',
+    'null',
+    JSON.stringify({ pid: dead }),
+    JSON.stringify({ ...owned, worktree: dir + '/different' }),
+    JSON.stringify({ ...owned, pid: -1 }),
+    JSON.stringify({ ...owned, nonce: 'damaged' }),
+  ]) {
+    writeFileSync(lock, text);
+    await assert.rejects(
+      prepareWebAssets(dir, () => assert.fail('foreign record was cleared')),
+      /未自动清理|保留锁/,
+    );
+    assert.equal(readFileSync(lock, 'utf8'), text);
+  }
 });
 
 test('verification strips inherited runtime and Dev session env vars while keeping test flags', async () => {
