@@ -540,31 +540,56 @@ test('dragging beyond a folded row merges it into its vertical neighbor and supp
         { ids: ['bots'], active: 'bots', weight: 1 },
       ],
     };
-    await page.evaluate((layout) => {
-      state.layouts.desktop = layout;
-      return refresh();
-    }, before);
-    const dividers = page.locator('.csw-feature-split > [role="separator"]');
-    const divider = dividers.nth(1);
-    const { x, y, width, height } = await divider.boundingBox();
-    const origin = [x + width / 2, y + height / 2];
-    await page.mouse.move(...origin);
-    await page.mouse.down();
-    await page.mouse.move(origin[0], origin[1] - 24);
-    assert.equal(await divider.getAttribute('data-merge-preview'), '继续拖动可合并');
-    await page.mouse.move(origin[0], origin[1] - 64, { steps: 8 });
-    assert.equal(await divider.getAttribute('data-merge-side'), 'previous');
-    await page.mouse.up();
-    await page.waitForFunction(() => state.layouts.desktop.groups[0].groups.length === 2);
-    const merged = await page.evaluate(() => state.layouts.desktop);
-    assert.deepEqual(merged.groups[0].groups, [
-      before.groups[0].groups[0],
-      { ids: ['outline', 'prompts'], active: 'outline', weight: 1.8 },
-    ]);
-    assert.deepEqual(merged.groups[1], before.groups[1]);
-    await page.getByRole('button', { name: '窗口操作', exact: true }).click();
-    await page.getByRole('menuitem', { name: '撤销布局', exact: true }).click();
-    assert.deepEqual(await page.evaluate(() => state.layouts.desktop), before);
+    for (const reversed of [false, true]) {
+      const stack = before.groups[0].groups;
+      if (reversed) stack.reverse();
+      await page.evaluate((layout) => {
+        state.layouts.desktop = layout;
+        return refresh();
+      }, before);
+      const dividers = page.locator('.csw-feature-split > [role="separator"]');
+      const divider = dividers.nth(reversed ? 0 : 1);
+      const direction = reversed ? 1 : -1;
+      const { x, y, width, height } = await divider.boundingBox();
+      const origin = [x + width / 2, y + height / 2];
+      await page.mouse.move(...origin);
+      await page.mouse.down();
+      await page.mouse.move(origin[0], origin[1] + direction * 24);
+      assert.equal(
+        await divider.getAttribute('data-merge-preview'),
+        reversed ? null : '继续拖动可合并',
+      );
+      await page.mouse.move(origin[0], origin[1] + direction * 64, { steps: 8 });
+      assert.equal(await divider.getAttribute('data-merge-side'), reversed ? 'next' : 'previous');
+      assert.deepEqual(
+        await page.evaluate(() => state.layouts.desktop),
+        before,
+        'preview cannot save',
+      );
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      assert.deepEqual(
+        await page.evaluate(() => state.layouts.desktop),
+        before,
+        'cancel keeps all rows',
+      );
+      await page.mouse.move(...origin);
+      await page.mouse.down();
+      await page.mouse.move(origin[0], origin[1] + direction * 64, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForFunction(() => state.layouts.desktop.groups[0].groups.length === 2);
+      const merged = await page.evaluate(() => state.layouts.desktop);
+      const unaffected = stack.find((group) => group.active === 'next');
+      const joined = { ids: ['outline', 'prompts'], active: 'outline', weight: 1.8 };
+      assert.deepEqual(
+        merged.groups[0].groups,
+        reversed ? [joined, unaffected] : [unaffected, joined],
+      );
+      assert.deepEqual(merged.groups[1], before.groups[1]);
+      await page.getByRole('button', { name: '窗口操作', exact: true }).click();
+      await page.getByRole('menuitem', { name: '撤销布局', exact: true }).click();
+      assert.deepEqual(await page.evaluate(() => state.layouts.desktop), before);
+    }
   } finally {
     await page.context().close();
   }

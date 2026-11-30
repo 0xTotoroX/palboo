@@ -134,45 +134,48 @@ const featureGroup = (id, weight = 1) => ({ ids: [id], active: id, weight });
 
 test('compaction keeps sibling allocations proportional and persistable without changing feature identity or input', () => {
   const weights = [0.01, 0.02, 1, 30, 50, 60, 100];
-  for (const nested of [false, true]) {
-    for (const recipient of weights) {
-      for (const released of weights) {
-        for (const other of weights) {
-          const target = featureGroup('outline', nested ? 3 : recipient);
-          const receiver = nested
-            ? { axis: 'horizontal', weight: recipient, groups: [target, featureGroup('terms', 7)] }
-            : target;
-          const groups = [
-            receiver,
-            featureGroup('board', released),
-            { ...featureGroup('next', other), collapsed: true },
-          ];
-          if (nested) groups.push(featureGroup('model', 11));
-          const split = { axis: 'vertical', groups };
-          const before = nested
-            ? { axis: 'horizontal', groups: [{ ...split, weight: 37 }, featureGroup('sites', 13)] }
-            : split;
-          const original = structuredClone(before);
-          const after = arrangeFeatureLayout(before, 'board', 'merge', 800, 1000, 'outline');
-          assert.deepEqual(before, original);
-          const siblings = nested ? after.groups[0].groups : after.groups;
-          const raw = [recipient + released, other, ...(nested ? [11] : [])];
-          const largest = Math.max(...raw);
-          const expected = structuredClone(original);
-          const expectedGroups = nested ? expected.groups[0].groups : expected.groups;
-          expectedGroups.splice(1, 1);
-          const merged = nested ? expectedGroups[0].groups[0] : expectedGroups[0];
-          merged.ids.push('board');
-          merged.active = 'board';
-          for (const [index, { weight }] of siblings.entries()) {
-            assert.ok(Number.isFinite(weight) && weight >= 0.01 && weight <= 100);
-            if (largest <= 100) assert.equal(weight, raw[index]);
-            else if (raw[index] * 100 < 0.01 * largest) assert.equal(weight, 0.01);
-            else assert.ok(Math.abs(weight * largest - raw[index] * 100) <= 1e-10);
-            expectedGroups[index].weight = weight;
+  for (const axis of ['vertical', 'horizontal']) {
+    const crossAxis = axis === 'vertical' ? 'horizontal' : 'vertical';
+    for (const nested of [false, true]) {
+      for (const recipient of weights) {
+        for (const released of weights) {
+          for (const other of weights) {
+            const target = featureGroup('outline', nested ? 3 : recipient);
+            const receiver = nested
+              ? { axis: crossAxis, weight: recipient, groups: [target, featureGroup('terms', 7)] }
+              : target;
+            const groups = [
+              receiver,
+              featureGroup('board', released),
+              { ...featureGroup('next', other), collapsed: true },
+            ];
+            if (nested) groups.push(featureGroup('model', 11));
+            const split = { axis, groups };
+            const before = nested
+              ? { axis: crossAxis, groups: [{ ...split, weight: 37 }, featureGroup('sites', 13)] }
+              : split;
+            const original = structuredClone(before);
+            const after = arrangeFeatureLayout(before, 'board', 'merge', 800, 1000, 'outline');
+            assert.deepEqual(before, original);
+            const siblings = nested ? after.groups[0].groups : after.groups;
+            const raw = [recipient + released, other, ...(nested ? [11] : [])];
+            const largest = Math.max(...raw);
+            const expected = structuredClone(original);
+            const expectedGroups = nested ? expected.groups[0].groups : expected.groups;
+            expectedGroups.splice(1, 1);
+            const merged = nested ? expectedGroups[0].groups[0] : expectedGroups[0];
+            merged.ids.push('board');
+            merged.active = 'board';
+            for (const [index, { weight }] of siblings.entries()) {
+              assert.ok(Number.isFinite(weight) && weight >= 0.01 && weight <= 100);
+              if (largest <= 100) assert.equal(weight, raw[index]);
+              else if (raw[index] * 100 < 0.01 * largest) assert.equal(weight, 0.01);
+              else assert.ok(Math.abs(weight * largest - raw[index] * 100) <= 1e-10);
+              expectedGroups[index].weight = weight;
+            }
+            // Check the entire tree, including tab order, active IDs, collapse state and other levels.
+            assert.deepEqual(after, expected);
           }
-          // Check the entire tree, including tab order, active IDs, collapse state and other levels.
-          assert.deepEqual(after, expected);
         }
       }
     }
