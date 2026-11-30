@@ -116,35 +116,131 @@ fn all_sections_restore_and_pause_external_work() {
     assert!(crate::terminology_import::Store::load(&b.root).is_ok());
 }
 #[test]
-fn checklist_mode_transfers_with_preferences_and_keeps_target_tasks() {
+fn task_sections_restore_only_selected_preferences_and_records() {
     let (_source_dir, source) = profile();
     let (_target_dir, target) = profile();
-    let mut store = serde_json::to_value(crate::tasks::model::Store::default()).unwrap();
-    store["displayMode"] = "list".into();
-    store["collapsedColumns"] = json!(["doing"]);
-    std::fs::write(source.root.join("tasks.json"), store.to_string()).unwrap();
-    store["displayMode"] = "board".into();
-    store["collapsedColumns"] = json!([]);
-    store["collapsedTasks"] = json!(["existing"]);
-    store["tasks"] = json!([{"id":"existing", "fields":{"title":"保留","column":"todo","notes":"","completed":false,"priority":0,"parentId":null},"archived":false,"remoteMissing":false,"deleteRequested":false}]);
-    std::fs::write(target.root.join("tasks.json"), store.to_string()).unwrap();
-    let archive = snapshot::capture(&source, true, false).unwrap();
-    assert!(
-        archive.sections["data"].files["tasks.json"]
-            .get("displayMode")
-            .is_none()
-    );
-    assert!(
-        archive.sections["data"].files["tasks.json"]
-            .get("collapsedColumns")
-            .is_none()
-    );
-    let files = snapshot::build(&target, &archive, &["tasks".into()]).unwrap();
-    let restored: Value = serde_json::from_slice(&files["tasks.json"]).unwrap();
-    assert_eq!(restored["displayMode"], "list");
-    assert_eq!(restored["collapsedColumns"], json!(["doing"]));
-    assert_eq!(restored["collapsedTasks"], json!(["existing"]));
-    assert_eq!(restored["tasks"], store["tasks"]);
+    let make_store = |id: &str| {
+        let mut store = serde_json::to_value(crate::tasks::model::Store::default()).unwrap();
+        store["tasks"] = json!([{"id":id, "fields":{"title":"保留","column":"todo","notes":"","completed":false,"priority":0,"parentId":null},"archived":false,"remoteMissing":false,"deleteRequested":false}]);
+        store["collapsedTasks"] = json!([id]);
+        store
+    };
+    let mut local = make_store("existing");
+    local["syncEnabled"] = true.into();
+    for source_mode in [None, Some("list"), Some("board")] {
+        for has_records in [false, true] {
+            let mut incoming = make_store("imported");
+            incoming["collapsedColumns"] = json!(["doing"]);
+            incoming["boardEnabled"] = true.into();
+            if !has_records {
+                incoming["tasks"] = json!([]);
+                incoming["collapsedTasks"] = json!([]);
+            }
+            if let Some(mode) = source_mode {
+                incoming["displayMode"] = mode.into();
+            } else {
+                incoming.as_object_mut().unwrap().remove("displayMode");
+            }
+            std::fs::write(source.root.join("tasks.json"), incoming.to_string()).unwrap();
+            let archive = snapshot::capture(&source, true, false).unwrap();
+            for field in ["displayMode", "collapsedColumns"] {
+                assert!(
+                    archive.sections["data"].files["tasks.json"]
+                        .get(field)
+                        .is_none()
+                );
+            }
+            for local_mode in ["board", "list"] {
+                local["displayMode"] = local_mode.into();
+                let prior = local.to_string();
+                std::fs::write(target.root.join("tasks.json"), &prior).unwrap();
+                for sections in [&["tasks"][..], &["data"], &["tasks", "data"]] {
+                    let selected = sections.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+                    let files = snapshot::build(&target, &archive, &selected).unwrap();
+                    let restored: Value = serde_json::from_slice(&files["tasks.json"]).unwrap();
+                    let prefs = if sections.contains(&"tasks") {
+                        &incoming
+                    } else {
+                        &local
+                    };
+                    let records = if sections.contains(&"data") {
+                        &incoming
+                    } else {
+                        &local
+                    };
+                    // A legacy archive may omit displayMode. The task service reads it as Board.
+                    let store: crate::tasks::model::Store =
+                        serde_json::from_value(restored.clone()).unwrap();
+                    assert_eq!(
+                        serde_json::to_value(store.display_mode).unwrap(),
+                        prefs["displayMode"].as_str().unwrap_or("board")
+                    );
+                    for field in ["boardEnabled", "collapsedColumns"] {
+                        assert_eq!(restored[field], prefs[field], "{selected:?} {field}");
+                    }
+                    for field in ["tasks", "collapsedTasks"] {
+                        assert_eq!(restored[field], records[field], "{selected:?} {field}");
+                    }
+                    assert_eq!(restored["syncEnabled"], !sections.contains(&"data"));
+                    assert_eq!(
+                        std::fs::read(target.root.join("tasks.json")).unwrap(),
+                        prior.as_bytes()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn apply_consumes_only_the_current_confirmed_preview_once() {
+    for first in 0..4 {
+        for second in 0..4 {
+            let (_dir, paths) = profile();
+            let target = targets::Target {
+                id: "offline".into(),
+                label: "fixture".into(),
+                path: paths.root.clone(),
+                version: Some(crate::config::VERSION.into()),
+                current: false,
+            };
+            let bytes = br#"{"sidebarWidth":300}"#;
+            let name = "reader-preferences.json";
+            let files = BTreeMap::from([(name.into(), Some(bytes.to_vec()))]);
+            let (preview, summary) = plan(target, files).unwrap();
+            let coordinator = Arc::new(Coordinator::default());
+            coordinator.inner.lock().await.preview = Some(preview);
+            let mut applied = false;
+            for action in [first, second] {
+                let current_id = action & 1 != 0;
+                let confirmed = action & 2 != 0;
+                let id = if current_id {
+                    summary["previewId"].as_str().unwrap()
+                } else {
+                    "previous-preview"
+                };
+                let input = json!({"op":"apply","previewId":id,"confirm":confirmed});
+                let accepted = coordinator.request(paths.clone(), input).await;
+                let expected = !applied && current_id && confirmed;
+                assert_eq!(accepted.is_ok(), expected, "{first},{second}: {accepted:?}");
+                applied |= expected;
+                let state = coordinator.inner.lock().await;
+                assert_eq!(
+                    state.preview.as_ref().map(|p| p.id.as_str()),
+                    (!applied).then_some(summary["previewId"].as_str().unwrap()),
+                    "{first},{second} action={action}"
+                );
+                assert_eq!(
+                    state.last.as_ref().map(|last| &last["previewId"]),
+                    applied.then_some(&summary["previewId"])
+                );
+                assert_eq!(
+                    snapshot::read(&paths.root, name).unwrap().as_deref(),
+                    applied.then_some(bytes.as_slice())
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -188,27 +284,80 @@ fn preview_rejects_concurrent_changes_and_unknown_versions() {
     assert!(archive.check().is_err());
 }
 #[test]
-fn transaction_rolls_back_after_crash_and_undo_restores_absent_files() {
-    let (_a, a) = profile();
-    let prior = std::fs::read(a.config()).unwrap();
-    let files = BTreeMap::from([
-        ("config.json".into(), Some(b"{}".to_vec())),
-        (
-            "reader-preferences.json".into(),
-            Some(b"{\"sidebarWidth\":300}".to_vec()),
-        ),
-    ]);
-    storage::commit(&a, &files).unwrap();
-    let journal = std::fs::read(a.root.join("backups/latest.json")).unwrap();
-    std::fs::write(a.root.join("backup-transaction.json"), journal).unwrap();
-    storage::recover(&a).unwrap();
-    assert_eq!(std::fs::read(a.config()).unwrap(), prior);
-    assert!(!a.root.join("reader-preferences.json").exists());
-    storage::commit(&a, &files).unwrap();
-    let undo = storage::undo_files(&a).unwrap();
-    storage::commit(&a, &undo).unwrap();
-    assert_eq!(std::fs::read(a.config()).unwrap(), prior);
-    assert!(!a.root.join("reader-preferences.json").exists());
+fn transaction_recovers_every_durable_prefix_and_preserves_previous_undo() {
+    fn set(path: &std::path::Path, bytes: Option<&[u8]>) {
+        if let Some(bytes) = bytes {
+            std::fs::write(path, bytes).unwrap();
+        } else if path.exists() {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+    for previous in [false, true] {
+        let (_dir, paths) = profile();
+        let marker = paths.root.join("unrelated.txt");
+        std::fs::write(&marker, "local only").unwrap();
+        if previous {
+            storage::commit(
+                &paths,
+                &BTreeMap::from([("panel.json".into(), Some(b"{}".to_vec()))]),
+            )
+            .unwrap();
+        }
+        let latest = "backups/latest.json";
+        let prior_latest = snapshot::read(&paths.root, latest).unwrap();
+        let changes = BTreeMap::from([
+            ("config.json".into(), Some(b"{}".to_vec())), // replace
+            ("features.json".into(), None),               // delete a present, empty file
+            (
+                "reader-preferences.json".into(),
+                Some(br#"{"sidebarWidth":300}"#.to_vec()),
+            ), // create
+        ]);
+        std::fs::write(paths.root.join("features.json"), []).unwrap();
+        let before: FileChanges = changes
+            .keys()
+            .map(|name: &String| (name.clone(), snapshot::read(&paths.root, name).unwrap()))
+            .collect();
+        storage::commit(&paths, &changes).unwrap();
+        let undo = storage::undo_files(&paths).unwrap();
+        assert_eq!(undo, before);
+        let new_latest = snapshot::read(&paths.root, latest).unwrap().unwrap();
+        let mut journal: storage::Recovery = serde_json::from_slice(&new_latest).unwrap();
+        // The published recovery point omits the old pointer; the live journal carries it.
+        journal.previous_latest = prior_latest.as_deref().map(archive::base64);
+        let journal = serde_json::to_vec(&journal).unwrap();
+        storage::commit(&paths, &undo).unwrap();
+        for (name, original) in &before {
+            assert_eq!(&snapshot::read(&paths.root, name).unwrap(), original);
+        }
+        // Before any file, after each ordered file, and after publishing the new pointer.
+        for cut in 0..=changes.len() + 1 {
+            for (i, (name, after)) in changes.iter().enumerate() {
+                let state = if i < cut { after } else { &before[name] };
+                set(&paths.root.join(name), state.as_deref());
+            }
+            let pointer = if cut > changes.len() {
+                Some(new_latest.as_slice())
+            } else {
+                prior_latest.as_deref()
+            };
+            set(&paths.root.join(latest), pointer);
+            std::fs::write(paths.root.join("backup-transaction.json"), &journal).unwrap();
+            for _ in 0..2 {
+                recover(&paths).unwrap();
+                for (name, original) in &before {
+                    assert_eq!(
+                        &snapshot::read(&paths.root, name).unwrap(),
+                        original,
+                        "previous={previous} cut={cut} {name}"
+                    );
+                }
+                assert_eq!(snapshot::read(&paths.root, latest).unwrap(), prior_latest);
+                assert!(!paths.root.join("backup-transaction.json").exists());
+                assert_eq!(std::fs::read(&marker).unwrap(), b"local only");
+            }
+        }
+    }
 }
 #[test]
 fn rejects_path_traversal_links_and_secret_smuggling() {
