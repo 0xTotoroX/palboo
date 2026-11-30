@@ -16,7 +16,12 @@ import {
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { runPlan, verificationPlan } from '../scripts/verify-schedule.mjs';
+import {
+  gateEnvironment,
+  runPlan,
+  verificationBudget,
+  verificationPlan,
+} from '../scripts/verify-schedule.mjs';
 
 function buildFixture(t) {
   const root = resolve(import.meta.dirname, '..');
@@ -189,6 +194,8 @@ test('full CLI reports all independent results after failure and never reuses a 
     import assert from 'node:assert/strict'; import fs from 'node:fs';
     assert.equal(process.env.WORKBENCH_CASE,undefined);
     const name=${JSON.stringify(name)};
+    if(name==='workbench') assert.ok(Number(process.env.PALBOO_WORKBENCH_WORKERS) >= 1 && Number(process.env.PALBOO_WORKBENCH_WORKERS) <= 6);
+    assert.equal(process.env.CARGO_BUILD_JOBS,'1');
     const release=['e2e','lifecycle-test','model-control-e2e','board','config-cli','backup-e2e','chat-git-route','web-library','native-check'].includes(name);
     assert.equal(process.env.PALBOO_TEST_BINARY,release?process.cwd()+'/target/release/palboo':undefined);
     if(name==='web-library' && process.env.MUTATE) {
@@ -216,6 +223,8 @@ test('full CLI reports all independent results after failure and never reuses a 
         ...process.env,
         PATH: join(dir, 'bin') + ':' + process.env.PATH,
         WORKBENCH_CASE: 'one case',
+        PALBOO_WORKBENCH_WORKERS: '99',
+        CARGO_BUILD_JOBS: '1',
         ...extra,
       },
     });
@@ -231,6 +240,10 @@ test('full CLI reports all independent results after failure and never reuses a 
   );
   assert.equal(first.native, 'full');
   assert.equal(first.steps.length, 24);
+  assert.equal(
+    first.steps.find((s) => s.id === 'workbench').browserSlots,
+    first.budget.browserSlots,
+  );
   assert.equal(invoke(['--native-appearance'], {}).status, 0);
   const second = read();
   assert.equal(second.passed, true);
@@ -364,4 +377,55 @@ test('bounded scheduler runs exactly the reachable successful prerequisites and 
               ids.filter((id) => expected[id] !== 'blocked'),
             );
           }
+});
+
+test('browser admission limits nested suite fan-out and releases every reservation after failure', async () => {
+  for (const cpus of [1, 2, 4, 8, 10, 12, 32]) {
+    for (const gib of [2, 4, 8, 12, 16, 20, 24, 64]) {
+      const budget = verificationBudget(cpus, gib * 1024 ** 3);
+      const plan = verificationPlan('full', budget);
+      const byId = new Map(plan.map((gate) => [gate.id, gate]));
+      const slots = (id) => byId.get(id).browserSlots;
+      assert.equal(slots('workbench'), budget.browserSlots);
+      assert.equal(slots('model-host'), Math.min(4, budget.browserSlots));
+      if (budget.browserSlots < 4) assert.equal(byId.get('model-host').resource, 'exclusive');
+      assert.equal(slots('node-debug'), 1);
+      assert.ok(slots('node') >= 1 && slots('node') <= 4);
+      for (const gate of plan) {
+        const env = gateEnvironment(gate, budget, Object.freeze({ RUST_TEST_THREADS: '1' }));
+        assert.equal(Number(env.CARGO_BUILD_JOBS), budget.compilerJobs);
+        assert.equal(env.RUST_TEST_THREADS, '1');
+        if (gate.id === 'workbench')
+          assert.equal(Number(env.PALBOO_WORKBENCH_WORKERS), slots(gate.id));
+        if (['node', 'node-debug'].includes(gate.id))
+          assert.equal(Number(env.PALBOO_NODE_WORKERS), slots(gate.id));
+      }
+      for (const failing of ['workbench', 'node', 'model-host']) {
+        let used = 0;
+        const steps = await runPlan(plan, {
+          ...budget,
+          execute: async (gate) => {
+            used += gate.browserSlots;
+            assert.ok(
+              used <= budget.browserSlots,
+              JSON.stringify({ cpus, gib, gate: gate.id, used }),
+            );
+            await new Promise((resolve) => setImmediate(resolve));
+            used -= gate.browserSlots;
+            if (gate.id === failing) throw Error('case failure');
+          },
+        });
+        assert.equal(used, 0);
+        assert.deepEqual(
+          steps.filter((s) => !s.passed).map((s) => [s.id, s.error]),
+          [[failing, 'case failure']],
+        );
+      }
+    }
+  }
+  assert.deepEqual(verificationBudget(10, 16 * 1024 ** 3), {
+    limit: 4,
+    browserSlots: 4,
+    compilerJobs: 4,
+  });
 });
