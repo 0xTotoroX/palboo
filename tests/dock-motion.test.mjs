@@ -397,8 +397,9 @@ update();
     return {
       startsThisFrame:
         opening.startTime !== null &&
-        opening.startTime >= before &&
-        opening.startTime <= document.timeline.currentTime,
+        // The two Web Animations clocks can round the same frame differently.
+        opening.startTime >= before - 0.01 &&
+        opening.startTime <= document.timeline.currentTime + 0.01,
       duration: opening.effect.getTiming().duration,
       inert: panel.inert,
     };
