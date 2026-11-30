@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * [INPUT]: 隔离测试目录与开发编排传入的环境/命令参数。
- * [OUTPUT]: 可控构建失败、设置/阅读入口产物及带单实例记录的合成后台。
+ * [OUTPUT]: 可控构建失败、设置/阅读入口产物及记录实际 argv、首次连接状态和请求的单实例合成后台。
  * [POS]: dev-sources-integration.test 的进程夹具；不连接或注入任何宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -56,16 +56,18 @@ if (['cargo', 'npm'].includes(basename(process.argv[1]))) {
   const config = JSON.parse(readFileSync(join(data, 'config.json')));
   const injection = join(process.env.BUDDY_FIXTURE_DIRECTORY, 'injection.json');
   const events = join(process.env.BUDDY_FIXTURE_DIRECTORY, 'events.jsonl');
+  const initialStatus = process.env.BUDDY_FIXTURE_CONNECTION || 'connected';
+  let status = initialStatus;
+  const record = (event) => appendFileSync(events, JSON.stringify(event) + '\n');
   writeFileSync(injection, JSON.stringify({ pid: process.pid, root }), { flag: 'wx' });
-  appendFileSync(
-    events,
-    JSON.stringify({
-      action: 'connect',
-      root,
-      target: config.targetId,
-      endpoint: config.cdpEndpoint,
-    }) + '\n',
-  );
+  record({
+    action: 'spawn',
+    argv: process.argv.slice(2),
+    root,
+    target: config.targetId,
+    endpoint: config.cdpEndpoint,
+    enabled: config.performance?.integrationEnabled !== false,
+  });
   const settings = JSON.parse(
     readFileSync(join(process.env.BUDDY_FIXTURE_DIRECTORY, 'settings.json')),
   );
@@ -109,7 +111,30 @@ if (['cargo', 'npm'].includes(basename(process.argv[1]))) {
     desktop: { hasAnswer: false, headings: 0 },
     model: { provider: 'api', model: 'fixture', label: 'fixture', available: true, reason: '' },
   };
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
+    if (req.url === '/api/state') {
+      const connection = { ...view.connection, status };
+      if (process.env.BUDDY_FIXTURE_CONNECTION) record({ action: 'state', status });
+      if (status === 'connecting') status = 'connected';
+      res.end(JSON.stringify({ connection }));
+      return;
+    }
+    if (req.url === '/api/performance') {
+      res.end(
+        JSON.stringify({
+          preferences: { integrationEnabled: config.performance?.integrationEnabled !== false },
+        }),
+      );
+      return;
+    }
+    if (req.url === '/api/connect' && req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      record({ action: 'reconnect', body: JSON.parse(body) });
+      status = 'connected';
+      res.end('{}');
+      return;
+    }
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -179,6 +204,7 @@ if (['cargo', 'npm'].includes(basename(process.argv[1]))) {
       return;
     }
     if (req.url === '/api/development') {
+      if (process.env.BUDDY_FIXTURE_CONNECTION) record({ action: 'development' });
       const snapshot = JSON.parse(readFileSync(process.env.PALBOO_DEV_ASSETS));
       res.end(JSON.stringify({ development: true, roots: 1, revision: snapshot.revision }));
     } else
