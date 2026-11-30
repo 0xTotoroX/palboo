@@ -674,7 +674,7 @@
       nodeKey(target?.composer),
       nodeKey(target?.trigger),
       stamp,
-      chat ? [chat.signature, chat.selectionStamp] : capabilityVersion,
+      chat ? [chat.signature, chat.selectionStamp, chat.power?.id] : capabilityVersion,
       current,
       busy,
       Boolean(window.__codexPlusQuickModelPresets),
@@ -1035,10 +1035,92 @@
       options: options.filter((o) => !o.locked),
       rows: options,
       config: picker?.modelListConfig,
+      power: picker?.selectedPowerSelection,
+      powers: picker?.powerSelections,
+      powerDisabled: picker?.powerSelectionDisabled,
       current: selected ? { model: selected.id } : null,
       signature: JSON.stringify(options.map((o) => [o.id, o.label, o.locked])),
       selectionStamp: JSON.stringify(options.filter((o) => o.selected).map((o) => o.id)),
     };
+  }
+  async function retainChatPower(op, version) {
+    const previous = op.chat.power;
+    if (!previous?.id) return;
+    const mismatch = () => new Error(tr('模型版本已切换，请核对回答档位'));
+    function read() {
+      guard(op);
+      const chat = chatPicker(op.target.trigger);
+      if (chat?.current?.model !== version || !chat.power?.id) throw mismatch();
+      const available = chat.powers || [];
+      const match =
+        one(available.filter((row) => row.id === previous.id)) ||
+        one(
+          available.filter(
+            (row) =>
+              row.sliderLabel &&
+              row.sliderLabel === previous.sliderLabel &&
+              row.reasoningEffort === previous.reasoningEffort &&
+              row.isMaximum === previous.isMaximum,
+          ),
+        );
+      if (!match || match.isLocked) throw mismatch();
+      return { chat, match, available };
+    }
+    const { chat, match } = read();
+    if (chat.power.id === match.id) return match.id;
+    if (chat.powerDisabled) throw mismatch();
+    const main = await openMain(op);
+    const track = one(all(main, '[data-reasoning-slider]').filter(visible));
+    const slider = track && one(all(track, '[role="slider"]').filter(visible));
+    if (!slider || disabled(track) || disabled(slider)) throw mismatch();
+    const end = match.powerSettingIndex;
+    let position = chat.power.powerSettingIndex;
+    const step = Math.sign(end - position);
+    if (
+      !Number.isSafeInteger(end) ||
+      !Number.isSafeInteger(position) ||
+      !step ||
+      !slider.hasAttribute('aria-valuenow') ||
+      Number(slider.getAttribute('aria-valuenow')) !== position ||
+      Math.abs(end - position) >= chat.powers.length
+    )
+      throw mismatch();
+    const route = [];
+    for (let i = position + step; step > 0 ? i <= end : i >= end; i += step) {
+      const slot = one(chat.powers.filter((row) => row.powerSettingIndex === i));
+      if (!slot?.id || slot.isLocked) throw mismatch();
+      route.push(slot);
+    }
+    for (const expected of route) {
+      const current = read();
+      if (current.match.id !== match.id || current.chat.powerDisabled) throw mismatch();
+      const next = position + step;
+      const slot = one(current.available.filter((p) => p.powerSettingIndex === next));
+      if (
+        slot?.id !== expected.id ||
+        slot.isLocked ||
+        !slider.isConnected ||
+        Number(slider.getAttribute('aria-valuenow')) !== position
+      )
+        throw mismatch();
+      const right = getComputedStyle(slider).direction === 'rtl' ? step < 0 : step > 0;
+      pressKey(op, track, right ? 'ArrowRight' : 'ArrowLeft', true);
+      await waitFor(
+        op,
+        () =>
+          read().chat.power.id === match.id ||
+          (slider.isConnected && Number(slider.getAttribute('aria-valuenow')) === next),
+      );
+      if (read().chat.power.id === match.id) return match.id;
+      position = next;
+    }
+    // Some hosts preview slider positions until the user confirms the highlighted choice.
+    guard(op, track);
+    if (read().match.id !== match.id || Number(slider.getAttribute('aria-valuenow')) !== end)
+      throw mismatch();
+    pressKey(op, track, 'Enter', true);
+    await waitFor(op, () => read().chat.power.id === match.id);
+    return match.id;
   }
   function nativePickerSelection(trigger, path = committedPath(trigger)) {
     if (!path) return path;
@@ -1696,14 +1778,17 @@
       const wanted = request.selection.model;
       op = begin();
       previous = op.chat.current;
+      let expectedPower;
       let error = '';
       try {
+        if (op.chat.powers?.length && !op.chat.power?.id)
+          throw new Error(tr('官方配置已变化，请刷新后重试'));
         const popup = await openMain(op);
         const advanced = one(all(popup, '[data-model-picker-view="advanced"]').filter(visible));
         const main = advanced ? popup : await selectionMenu(op, popup, 'model');
         guard(op, main);
         const chat = chatPicker(op.target.trigger);
-        if (chat.selectionStamp !== op.chat.selectionStamp)
+        if (chat.selectionStamp !== op.chat.selectionStamp || chat.power?.id !== op.chat.power?.id)
           throw new Error(tr('官方配置已变化，请刷新后重试'));
         const option = chat.options.find((row) => row.id === wanted);
         const row = one(
@@ -1728,6 +1813,8 @@
           chatPicker(op.target.trigger)?.options.some((o) => o.id === wanted && o.selected),
         );
         await closeMenu(op);
+        expectedPower = await retainChatPower(op, wanted);
+        await closeMenu(op);
         const confirmed = chatPicker(op.target.trigger);
         if (!confirmed?.options.some((o) => o.id === wanted && o.selected))
           throw new Error(tr('官方完整配置与请求不一致'));
@@ -1740,7 +1827,8 @@
       if (
         !error &&
         (response.snapshot.target.id !== op.target.id ||
-          !response.snapshot.selectedModelIds?.includes(wanted))
+          !response.snapshot.selectedModelIds?.includes(wanted) ||
+          (expectedPower && chatPicker(op.target.trigger)?.power?.id !== expectedPower))
       ) {
         return result(op.mutated ? 'partial' : 'failed', tr('官方完整配置与请求不一致'));
       }
