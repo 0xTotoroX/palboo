@@ -1,5 +1,5 @@
 /* [INPUT]: Dev launcher, plugin-tab adapter and an isolated synthetic host.
- * [OUTPUT]: User-click opening, session restoration, no repeated stealing and guarded failures.
+ * [OUTPUT]: User-click opening, session restoration, bounded session retries, source visibility and guarded failures.
  * [POS]: Narrow browser regression; never connects to ChatGPT or calls MCP/model tools.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
@@ -17,7 +17,7 @@ const compiled = await build({
   format: 'iife',
   define: { PALBOO_DEVELOPMENT: 'true' },
 });
-async function fixture(previewEnabled = true) {
+async function fixture(previewEnabled = true, { manualClock = false } = {}) {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   await page.setContent(
@@ -67,6 +67,11 @@ async function fixture(previewEnabled = true) {
   await page.evaluate((enabled) => {
     window.previewEnabled = enabled;
   }, previewEnabled);
+  if (manualClock) {
+    const start = new Date('2026-01-01T00:00:00Z');
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1000));
+  }
   await page.addScriptTag({ content: compiled.outputFiles[0].text });
   return {
     browser,
@@ -210,6 +215,36 @@ test('current host conversation marker and New tab context menu open the plugin 
         menu.call(plus, event);
       };
     });
+    const split = page.getByRole('button', { name: '进入分屏视图' });
+    for (const restriction of ['hidden', 'disabled', 'aria-disabled']) {
+      await split.evaluate((node, restriction) => {
+        if (restriction === 'hidden') {
+          Object.defineProperty(document, 'visibilityState', {
+            configurable: true,
+            value: 'hidden',
+          });
+        } else node.setAttribute(restriction, 'true');
+      }, restriction);
+      await button.click();
+      const reason = restriction === 'hidden' ? '当前窗口不可见' : '官方分屏入口当前不可用';
+      await page.waitForFunction(
+        (reason) =>
+          document
+            .querySelector('[data-palboo-launcher]')
+            .shadowRoot.querySelector('button')
+            .getAttribute('aria-description')
+            ?.includes(reason),
+        reason,
+      );
+      assert.deepEqual(
+        await page.evaluate(() => [window.splitOpened, window.menuClicks, window.opened]),
+        [false, 0, 0],
+      );
+      await split.evaluate((node, restriction) => {
+        if (restriction === 'hidden') delete document.visibilityState;
+        else node.removeAttribute(restriction);
+      }, restriction);
+    }
     await button.click();
     await page.waitForFunction(() => window.opened === 1);
     assert.equal(await page.evaluate(() => window.browserPages), 0);
@@ -289,23 +324,64 @@ test('empty official panel opens through New tab and keyboard-operated More tool
 });
 
 test('following stays armed after an interrupted session and a later session can recover', async () => {
-  const { browser, page, button } = await fixture();
+  const { browser, page, button } = await fixture(true, { manualClock: true });
   try {
-    await button.click();
+    await button.evaluate((node) => node.click());
+    await page.clock.runFor(600);
     await page.waitForFunction(() => window.opened === 1);
+    for (const shortLived of ['transient-1', 'transient-2']) {
+      await page.evaluate((id) => window.switchSession(id), shortLived);
+      await page.clock.runFor(500);
+      assert.equal(
+        await page.evaluate(() => window.menuClicks),
+        1,
+        'a transient chat cannot claim the plugin',
+      );
+    }
     // B never finishes loading its plugin. Navigation to C must cancel B, not disable follow.
     await page.evaluate(() => {
       window.pluginAvailable = false;
       window.switchSession('B');
     });
-    await page.waitForFunction(() => window.menuClicks === 2);
+    await page.clock.runFor(1100);
+    assert.equal(await page.evaluate(() => window.menuClicks), 2);
     await page.evaluate(() => {
       document.querySelectorAll('[role="menu"]').forEach((n) => n.remove());
       window.pluginAvailable = true;
       window.switchSession('C');
     });
-    await page.waitForFunction(() => window.opened === 2);
+    await page.clock.runFor(2000);
+    assert.equal(await page.evaluate(() => window.opened), 2);
     assert.equal(await page.evaluate(() => window.menuClicks), 3);
+    // A real DOM transition between the toggle click and the next control lookup
+    // cancels this attempt. The original chat is visible again when cancellation settles.
+    await page.evaluate(() => {
+      const chat = document.querySelector('.app-shell-main-content-frame');
+      window.attemptsByChat = {};
+      document.querySelector('#toggle').onclick = () => {
+        const id = chat.getAttribute('data-conversation-id');
+        window.attemptsByChat[id] = (window.attemptsByChat[id] || 0) + 1;
+        chat.setAttribute('data-conversation-id', 'interrupted');
+        queueMicrotask(() => chat.setAttribute('data-conversation-id', id));
+      };
+    });
+    const ids = Array.from({ length: 32 }, (_, index) => 'candidate-' + index);
+    // The first revisit is still remembered. The 33rd distinct failed chat evicts the oldest.
+    const visits = [...ids, ids[0], 'candidate-32', ids[0], ids[31]];
+    const expected = {};
+    const remembered = [];
+    for (const id of visits) {
+      const alreadyRetried = remembered.includes(id);
+      if (!alreadyRetried) {
+        remembered.push(id);
+        if (remembered.length > 32) remembered.shift();
+      }
+      expected[id] = (expected[id] || 0) + (alreadyRetried ? 1 : 2);
+      await page.evaluate((id) => window.switchSession(id), id);
+      await page.clock.runFor(3000);
+      assert.equal(await page.evaluate((id) => window.attemptsByChat[id], id), expected[id], id);
+    }
+    assert.equal(await page.evaluate(() => window.opened), 2);
   } finally {
     await browser.close();
   }

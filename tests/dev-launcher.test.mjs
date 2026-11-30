@@ -580,13 +580,30 @@ test('background launch survives the launcher, logs privately, reuses its owner 
   await stopBackgroundDevelopment(root);
   assert.equal(readFileSync(join(root, 'target/dev/stopped'), 'utf8'), 'normal');
   assert.equal(hasDevelopmentOwner(root), false);
-  pid = await startBackgroundDevelopment(root, {
-    connection: { endpoint: 'http://127.0.0.1:12345', targetId: 'fixture-original' },
-  });
+  const endpoint = 'http://127.0.0.1:12345';
+  const sessionPath = join(root, 'target/dev/session.json');
+  for (const targetId of ['', null, 'a'.repeat(257), 'a b', 'a/b', 'a.b', '窗口']) {
+    await assert.rejects(
+      startBackgroundDevelopment(root, { connection: { endpoint, targetId } }),
+      /固定窗口身份无效/,
+    );
+    assert.equal(hasDevelopmentOwner(root), false);
+  }
+  const maximum = { endpoint, targetId: 'A0-_'.repeat(64) };
+  pid = await startBackgroundDevelopment(root, { connection: maximum });
   for (let i = 0; i < 100 && !hasDevelopmentOwner(root); i++) await delay(20);
+  const saved = readFileSync(sessionPath, 'utf8');
+  assert.deepEqual(JSON.parse(saved).launchConnection, maximum);
+  writeFileSync(
+    sessionPath,
+    JSON.stringify({ launchConnection: { endpoint, targetId: 'replaced' } }),
+  );
+  await assert.rejects(stopBackgroundDevelopment(root), /未结束其他进程/);
+  assert.equal(hasDevelopmentOwner(root), true);
+  writeFileSync(sessionPath, saved);
   await stopBackgroundDevelopment(root);
   assert.equal(hasDevelopmentOwner(root), false);
-  const connection = { endpoint: 'http://127.0.0.1:12345', targetId: 'fixture-starting' };
+  const connection = { endpoint, targetId: 'X' };
   pid = await startBackgroundDevelopment(root, { connection });
   for (let i = 0; i < 100 && !hasDevelopmentOwner(root); i++) await delay(20);
   rmSync(join(root, 'target/dev/session.json'));

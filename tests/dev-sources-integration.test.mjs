@@ -20,6 +20,7 @@ import {
   chmodSync,
   appendFileSync,
   readdirSync,
+  renameSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -72,8 +73,7 @@ async function fixtureHost(ids, focused) {
 }
 
 function prepareFixtureSource(project, main) {
-  for (const dir of ['ui', 'scripts'])
-    cpSync(join(project, dir), join(main, dir), { recursive: true });
+  cpSync(join(project, 'scripts'), join(main, 'scripts'), { recursive: true });
   mkdirSync(join(main, 'src'));
   mkdirSync(join(main, '.cargo'));
   for (const file of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'src/main.rs', '.cargo/config.toml'])
@@ -81,6 +81,61 @@ function prepareFixtureSource(project, main) {
   writeFileSync(join(main, 'package.json'), '{"type":"module"}');
   for (const file of ['package-lock.json', 'tsconfig.json']) writeFileSync(join(main, file), '{}');
   writeFileSync(join(main, '.gitignore'), 'node_modules/\ntarget/\nfail-*\n');
+}
+
+function linkFixtureDependencies(project, root) {
+  const modules = join(root, 'node_modules');
+  mkdirSync(modules);
+  // Let Vite create its temporary config beside the fixture's own dependency links.
+  for (const name of readdirSync(join(project, 'node_modules')).filter((n) => !n.startsWith('.')))
+    symlinkSync(join(project, 'node_modules', name), join(modules, name));
+}
+
+function addNestedReactFixture(root) {
+  const settings = join(root, 'ui/settings');
+  const nested = join(settings, 'fixture-nested');
+  const probe =
+    "export { default as react } from 'react'; export { default as dom } from 'react-dom';";
+  for (const name of ['react', 'react-dom']) {
+    const copy = join(nested, 'node_modules', name);
+    mkdirSync(copy, { recursive: true });
+    writeFileSync(
+      join(copy, 'package.json'),
+      JSON.stringify({ name, type: 'module', exports: './index.js' }),
+    );
+    writeFileSync(join(copy, 'index.js'), 'export default { fixtureDuplicate: true };');
+  }
+  writeFileSync(join(settings, 'fixture-direct.js'), probe);
+  writeFileSync(join(nested, 'probe.js'), probe);
+}
+
+async function assertSourceReact(page, root) {
+  const result = await page.evaluate(async () => {
+    const direct = await import('/fixture-direct.js');
+    const nested = await import('/fixture-nested/probe.js');
+    return [
+      typeof direct.react.createElement,
+      typeof direct.dom.createPortal,
+      nested.react === direct.react,
+      nested.dom === direct.dom,
+    ];
+  });
+  assert.deepEqual(
+    result,
+    ['function', 'function', true, true],
+    'nested dependencies use the active source React and renderer',
+  );
+  return readReactCache(root);
+}
+
+function readReactCache(root) {
+  const cache = join(root, 'target/dev/vite/deps');
+  const metadata = readRecord(join(cache, '_metadata.json'));
+  return ['react', 'react-dom'].map((name) => {
+    const file = metadata?.optimized[name]?.file;
+    assert.ok(file, `active source owns the optimized ${name} file`);
+    return readFileSync(join(cache, file));
+  });
 }
 
 function installFixtureTools(project, bin) {
@@ -130,14 +185,17 @@ test(
     });
     try {
       prepareFixtureSource(project, main);
+      cpSync(join(project, 'ui'), join(main, 'ui'), { recursive: true });
       git('init', '-b', 'main');
       git('config', 'user.name', 'Fixture');
       git('config', 'user.email', 'fixture@example.invalid');
       git('add', '.');
       git('commit', '-m', 'fixture');
       git('worktree', 'add', '-b', 'Stepwise', other);
-      for (const root of [main, other])
-        symlinkSync(join(project, 'node_modules'), join(root, 'node_modules'));
+      for (const root of [main, other]) {
+        linkFixtureDependencies(project, root);
+        addNestedReactFixture(root);
+      }
       installFixtureTools(project, bin);
       const launch = () => {
         dev = spawn(
@@ -382,17 +440,45 @@ test(
         .waitFor();
       await Promise.all(responseChecks);
       assert.deepEqual(errors, [], 'complete settings page must render without React errors');
-      const alignment = await page.evaluate(() => ({
-        source: document
-          .querySelector('#buddy-dev-sources')
-          .shadowRoot.querySelector('.source-content')
-          .getBoundingClientRect().left,
-        settings: document.querySelector('#root main').getBoundingClientRect().left,
-      }));
-      assert.ok(
-        Math.abs(alignment.source - alignment.settings) <= 1,
-        'source and settings share the same content edge',
+      const previousCache = await assertSourceReact(page, other);
+      const viewport = page.viewportSize();
+      const legacy = await browser.newPage();
+      await legacy.route('**/source-layout-fixture', (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: '<!doctype html><script type="module" src="/__buddy_dev.js"></script>',
+        }),
       );
+      await legacy.goto(session.url + '/source-layout-fixture');
+      const legacyContent = legacy.locator('#buddy-dev-sources .source-content');
+      await legacyContent.waitFor();
+      for (const width of [viewport.width, 851, 850, 651, 650, 375]) {
+        await page.setViewportSize({ ...viewport, width });
+        const alignment = await page.evaluate(() => ({
+          source: document
+            .querySelector('#buddy-dev-sources')
+            .shadowRoot.querySelector('.source-content')
+            .getBoundingClientRect().left,
+          settings: document.querySelector('#root main').getBoundingClientRect().left,
+        }));
+        assert.ok(
+          Math.abs(alignment.source - alignment.settings) <= 1,
+          `source and settings share the same content edge at ${width}px`,
+        );
+        await legacy.setViewportSize({ ...viewport, width });
+        const inset = await legacyContent.evaluate(
+          (form) =>
+            form.getBoundingClientRect().left -
+            form.getRootNode().host.getBoundingClientRect().left,
+        );
+        assert.equal(
+          inset,
+          width <= 650 ? 18 : width <= 850 ? 23 : 40,
+          `standalone selector at ${width}px`,
+        );
+      }
+      await legacy.close();
+      await page.setViewportSize(viewport);
       const sourceWidget = page.locator('#buddy-dev-sources');
       assert.equal(await sourceWidget.locator('summary').count(), 0);
       assert.equal(await sourceWidget.getByRole('group', { name: '开发来源' }).isVisible(), true);
@@ -513,6 +599,12 @@ test(
       await outlineSwitch.waitFor();
       await until(() => outlineSwitch.isEnabled(), 'settings remain usable after switching');
       assert.equal(await outlineSwitch.isEnabled(), true, 'settings remain usable after switching');
+      await assertSourceReact(page, main);
+      assert.deepEqual(
+        readReactCache(other),
+        previousCache,
+        'switching preserves the other source cache',
+      );
       stage = 'drain switched page responses';
       await Promise.all(responseChecks);
       assert.deepEqual(errors, [], 'settings must still render after switching source');
@@ -630,12 +722,21 @@ test('fresh Dev serve preserves the selected endpoint, window and pause intent',
   });
   for (const dir of [root, install, bin, home]) mkdirSync(dir);
   prepareFixtureSource(project, root);
+  // The startup handshake needs a published revision. The handoff test above builds the real panel.
+  const builder = join(root, 'scripts/dev-panel.mjs');
+  renameSync(builder, join(root, 'scripts/full-dev-panel.mjs'));
+  writeFileSync(
+    builder,
+    `
+    export * from './full-dev-panel.mjs';
+    import { writeFileSync } from 'node:fs';
+    export function buildDevPanel(_root, output) { writeFileSync(output, '{"revision":"fixture"}'); }
+  `,
+  );
+  mkdirSync(join(root, 'ui/settings'), { recursive: true });
+  writeFileSync(join(root, 'ui/settings/dev-sources.js'), '');
   installFixtureTools(project, bin);
-  const modules = join(root, 'node_modules');
-  mkdirSync(modules);
-  // Let Vite create its temporary config beside the fixture's own dependency links.
-  for (const name of readdirSync(join(project, 'node_modules')).filter((n) => !n.startsWith('.')))
-    symlinkSync(join(project, 'node_modules', name), join(modules, name));
+  linkFixtureDependencies(project, root);
   writeFileSync(
     join(root, 'ui/settings/vite.config.ts'),
     'export default { optimizeDeps: { noDiscovery: true } };',
@@ -698,6 +799,13 @@ test('fresh Dev serve preserves the selected endpoint, window and pause intent',
           assert.equal(start.endpoint, endpoint, label);
           assert.equal(start.target, targetId, label);
           assert.equal(start.enabled, enabled, label);
+          const leases = join(home, 'Library/Caches/codex-buddy/dev-targets');
+          const records = readdirSync(leases).map((name) => readRecord(join(leases, name)));
+          assert.deepEqual(
+            records.map(({ root, endpoint, target, pid }) => ({ root, endpoint, target, pid })),
+            [{ root, endpoint, target: targetId, pid: dev.pid }],
+            label,
+          );
           assert.equal(session.endpoint, endpoint, label);
           assert.deepEqual(
             session.launchConnection,
@@ -718,6 +826,8 @@ test('fresh Dev serve preserves the selected endpoint, window and pause intent',
             label,
           );
           assert.deepEqual(readRecord(join(install, 'config.json')), config, label);
+        } catch (cause) {
+          throw new Error(`Dev startup ${label}\n${log}`, { cause });
         } finally {
           await stopChild(dev);
         }
