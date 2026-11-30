@@ -2162,11 +2162,36 @@ mod tests {
     }
     #[tokio::test]
     async fn main_group_cancel_is_atomic_and_leaves_edge_and_closed_features_alone() {
+        // Interleave two ordered pairs: 0/2 flush the source, 1/3 acknowledge the target.
+        for order in [
+            [0, 1, 2, 3],
+            [0, 2, 1, 3],
+            [0, 2, 3, 1],
+            [2, 3, 0, 1],
+            [2, 0, 3, 1],
+            [2, 0, 1, 3],
+        ] {
+            for cut in 0..=4 {
+                for origin in ["sidebar", "desktop"] {
+                    exercise_group_return(origin, order, cut).await;
+                }
+            }
+        }
+    }
+
+    async fn exercise_group_return(origin: &str, order: [usize; 4], cut: usize) {
         let (dir, app) = app().await;
         let a = open(&app, "outline").await;
         let b = open(&app, "next").await;
         {
             let mut f = app.features.lock().await;
+            f.main.pref.placement = origin.into();
+            if origin == "desktop" {
+                f.main.lease = "fixture-window".into();
+                for entry in f.entries.values_mut() {
+                    entry.pref.placement = origin.into();
+                }
+            }
             f.entries.insert(
                 "model".into(),
                 Entry {
@@ -2194,58 +2219,93 @@ mod tests {
                 },
             );
         }
-        app.feature_request(json!({"op":"main-placement","placement":"overlay"}))
-            .await
-            .unwrap();
-        let state = app.feature_state().await;
-        let pending = |id: &str| {
-            state["features"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|e| e["id"] == id)
-                .unwrap()["pending"]["owner"]
-                .as_str()
-                .unwrap()
-                .to_owned()
+        let owners = [a, b];
+        let ids = ["outline", "next"];
+        let request = json!({"op":"main-placement","placement":"overlay"});
+        let mut state = app.feature_request(request.clone()).await.unwrap();
+        let pending = |state: &Value| {
+            ids.map(|id| {
+                state["features"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|e| e["id"] == id)
+                    .unwrap()["pending"]["owner"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
         };
-        let pa = pending("outline");
-        let pb = pending("next");
-        app.feature_request(
-            json!({"op":"handoff","id":"outline","owner":a,"pendingOwner":pa,"view":{"top":42}}),
-        )
-        .await
-        .unwrap();
-        app.feature_request(json!({"op":"ready","id":"outline","owner":pa}))
-            .await
-            .unwrap();
-        assert_eq!(app.features.lock().await.main.pref.placement, "sidebar");
-        app.feature_request(json!({"op":"cancel-move","id":"next","owner":b,"pendingOwner":pb}))
-            .await
-            .unwrap();
-        assert!(
-            app.feature_request(json!({"op":"ready","id":"outline","owner":pa}))
-                .await
-                .is_err()
-        );
-        app.feature_request(json!({"op":"main-placement","placement":"overlay"}))
-            .await
-            .unwrap();
-        assert!(
-            app.feature_request(
-                json!({"op":"cancel-move","id":"next","owner":b,"pendingOwner":pb})
-            )
-            .await
-            .is_err(),
-            "late cancel cannot cancel retry"
-        );
-        let mut f = app.features.lock().await;
-        for id in ["outline", "next"] {
-            let p = f.entries.get_mut(id).unwrap().pending.as_mut().unwrap();
-            p.source_ready = true;
-            p.target_ready = true;
+        let mut targets = pending(&state);
+        let mut drafts = [Value::Null, Value::Null];
+        // After cancellation retry with fresh target owners. Old replies cannot write drafts or commit.
+        for (step, event) in order.into_iter().enumerate() {
+            if step == cut {
+                let cancelled = targets;
+                app.feature_request(json!({"op":"cancel-move","id":ids[1],"owner":owners[1],"pendingOwner":cancelled[1]})).await.unwrap();
+                {
+                    let f = app.features.lock().await;
+                    for (index, id) in ids.iter().enumerate() {
+                        let entry = &f.entries[*id];
+                        assert!(entry.pending.is_none());
+                        assert_eq!(entry.owner, owners[index]);
+                        if !drafts[index].is_null() {
+                            assert_eq!(entry.view, drafts[index]);
+                        }
+                    }
+                    assert_eq!(f.main.pref.placement, origin);
+                }
+                assert!(
+                    app.feature_request(json!({"op":"ready","id":ids[0],"owner":cancelled[0]}))
+                        .await
+                        .is_err()
+                );
+                state = app.feature_request(request.clone()).await.unwrap();
+                targets = pending(&state);
+                assert!(app.feature_request(json!({"op":"cancel-move","id":ids[1],"owner":owners[1],"pendingOwner":cancelled[1]})).await.is_err());
+                assert!(app.feature_request(json!({"op":"handoff","id":ids[0],"owner":owners[0],"pendingOwner":cancelled[0],"view":{"draft":"stale"}})).await.is_err());
+                break;
+            }
+            let i = event / 2;
+            if event % 2 == 0 {
+                drafts[i] = json!({"draft":format!("unsaved-{}",ids[i]),"top":42});
+                app.feature_request(json!({"op":"handoff","id":ids[i],"owner":owners[i],"pendingOwner":targets[i],"view":drafts[i]})).await.unwrap();
+            } else {
+                app.feature_request(json!({"op":"ready","id":ids[i],"owner":targets[i]}))
+                    .await
+                    .unwrap();
+            }
+            if step < 3 {
+                let f = app.features.lock().await;
+                assert_eq!(f.main.pref.placement, origin);
+                if origin == "desktop" {
+                    assert_eq!(f.main.lease, "fixture-window");
+                }
+                for (index, id) in ids.iter().enumerate() {
+                    assert_eq!(f.entries[*id].owner, owners[index]);
+                }
+            }
         }
-        f.finish_main(&app.paths).unwrap();
+        if cut < 4 {
+            for i in 0..2 {
+                assert!(
+                    app.feature_request(json!({"op":"ready","id":ids[i],"owner":targets[i]}))
+                        .await
+                        .is_err()
+                );
+                drafts[i] = json!({"draft":format!("retried-{}",ids[i]),"top":42});
+                app.feature_request(json!({"op":"handoff","id":ids[i],"owner":owners[i],"pendingOwner":targets[i],"view":drafts[i]})).await.unwrap();
+                app.feature_request(json!({"op":"ready","id":ids[i],"owner":targets[i]}))
+                    .await
+                    .unwrap();
+            }
+        }
+        let f = app.features.lock().await;
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(f.entries[*id].owner, targets[i]);
+            assert_eq!(f.entries[*id].view, drafts[i]);
+        }
+        assert!(f.main.lease.is_empty());
         assert_eq!(f.main.pref.placement, "overlay");
         assert_eq!(f.entries["model"].owner, "edge-owner");
         assert_eq!(f.entries["model"].view["modelSearch"], "kept");

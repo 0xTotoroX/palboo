@@ -5,6 +5,7 @@
  * 设置验收要求头部入口保持隐藏，通过保留的旧处理器验证设置区与阅读恢复，不依赖旧 activeTab。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
+import { nativeGeometryProbe } from './native-app.mjs';
 import { prepareTestBinary } from '../scripts/verify.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
@@ -55,8 +56,7 @@ const output =
             : 'native');
 mkdirSync(output, { recursive: true });
 rmSync(join(output, 'report.json'), { force: true });
-const helper = join(dir, 'native-probe');
-execFileSync('swiftc', [join(root, 'tests/native-probe.swift'), '-o', helper]);
+const helper = nativeGeometryProbe();
 if (workbenchOnly && !featuresOnly && !headerOnly) {
   const permissions = JSON.parse(execFileSync(helper, ['permissions'], { encoding: 'utf8' }));
   if (!permissions.canPostEvents) {
@@ -582,7 +582,7 @@ writeFileSync(
 );
 writeFileSync(dir + '/color', 'red');
 const background = appearanceOnly ? null : spawn(helper, ['board', dir + '/color']);
-await delay(500);
+if (background) await delay(500);
 const panel = spawn(artifact.binary, ['--data-dir', dir, 'panel-window', '--lease', 'synthetic'], {
   env: { ...process.env, PALBOO_DEV_GENIE: genieOnly ? '1' : '0' },
 });

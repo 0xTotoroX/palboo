@@ -2,6 +2,7 @@
  * [OUTPUT]: Real HTTP/CDP ownership, capability-gated recovery, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
+import { nativeGeometryProbe } from './native-app.mjs';
 import assert from 'node:assert/strict';
 // Synthetic roster filename encoding; no product adapter is bundled.
 function cacheFile(key) {
@@ -336,8 +337,7 @@ try {
       owner: (await entry('outline')).owner,
     });
     assert.equal(outlineLease.pid, lease.pid, 'all main features share one native process');
-    const helper = join(directory, 'native-probe');
-    execFileSync('swiftc', ['tests/native-probe.swift', '-o', helper], { cwd: root });
+    const helper = nativeGeometryProbe();
     const windows = await wait(() => {
       const rows = JSON.parse(
         execFileSync(helper, ['windows', String(lease.pid)], { encoding: 'utf8' }),
