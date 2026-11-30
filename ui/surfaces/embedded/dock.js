@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
- * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，展开末帧保持悬停到内容接手。
+ * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
  * [POS]: 宿主布局适配；不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -419,8 +419,14 @@ export function createDock(onChange, beforeMove = () => {}) {
         duration: 220 * Math.min(1, Math.abs(from - width) / requestedWidth),
         easing: 'cubic-bezier(.22,1,.36,1)',
       });
-      // Let the first frame after the transcript layout show elapsed motion.
-      if (restoreHistory && expanded && from === 0 && document.timeline.currentTime !== null)
+      // On Dots and long side-chat histories, layout can run past the next frame.
+      // Start a fully closed reveal on this frame; keep reversals on their own timeline.
+      if (
+        expanded &&
+        from === 0 &&
+        (found.kind === 'dots' || restoreHistory) &&
+        document.timeline.currentTime !== null
+      )
         animation.startTime = document.timeline.currentTime;
       motion = animation;
       animation.finished
