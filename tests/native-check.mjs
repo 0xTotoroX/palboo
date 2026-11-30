@@ -237,6 +237,7 @@ function probePage() {
           pointerEvents,
           trustedPointerDowns,
           sentAt: Date.now(),
+          cancelReceipt: window.cancelReceipt,
           visibility: document.visibilityState,
           active: current?.runtimeActive,
           motionActive: window.__companionPopout?.motionActive(),
@@ -426,9 +427,24 @@ function probePage() {
           }
         }
         if (cmd.kind === 'dock') {
+          if (cmd.cancelOnMotion) {
+            const popout = window.__companionPopout;
+            const returned = popout.returned;
+            // A background WebView may receive the probe's HTTP reply after the
+            // last frame. Hold only this test's commit until its cancel is delivered.
+            let arrived = false;
+            window.cancelReceipt = null;
+            popout.returned = (ok) => {
+              if (ok) arrived = true;
+              else returned(false);
+            };
+            void fetch('/cancel-on-motion').then(() => {
+              popout.returned = returned;
+              popout.cancelDock();
+              window.cancelReceipt = { at: Date.now(), arrived };
+            });
+          }
           void window.__companionPopout.dock();
-          if (cmd.cancelAfter)
-            setTimeout(() => window.__companionPopout.cancelDock(), cmd.cancelAfter);
         }
         if (cmd.kind === 'cancel-dock') window.__companionPopout.cancelDock();
         if (cmd.kind === 'close') window.ipc.postMessage(JSON.stringify({ kind: 'close' }));
@@ -440,6 +456,21 @@ function probePage() {
   }, 80);
 }
 const probe = `(${probePage.toString()})();`;
+let refuseReturn = false;
+let refusedAt = 0;
+let cancelSample = null;
+let cancelReply = null;
+function cancelOnMovement() {
+  const sample = motionSamples.at(-1);
+  if (!cancelReply || !cancelSample || !sample || sample.at < cancelSample.at) return;
+  const moved = fallbackOnly
+    ? sample.alpha > 0 && sample.alpha < 0.94
+    : Math.abs((sample.bounds?.X ?? cancelSample.x) - cancelSample.x) > 8;
+  if (!moved) return;
+  cancelReply.end('{}');
+  cancelReply = null;
+  cancelSample = null;
+}
 const server = createServer(async (req, res) => {
   const chunks = [];
   try {
@@ -457,6 +488,11 @@ const server = createServer(async (req, res) => {
     height: data.ui?.height,
   });
   res.setHeader('Content-Type', 'application/json');
+  if (req.url === '/cancel-on-motion') {
+    cancelReply = res;
+    cancelOnMovement();
+    return;
+  }
   if (req.url === '/panel') {
     res.setHeader('Content-Type', 'text/html');
     res.end(
@@ -499,6 +535,13 @@ const server = createServer(async (req, res) => {
   }
   if (req.url === '/api/panel/request') {
     res.end(JSON.stringify({ settings }));
+    return;
+  }
+  if (refuseReturn && req.url === '/api/panel/dock') {
+    refuseReturn = false;
+    refusedAt = Date.now();
+    res.statusCode = 409;
+    res.end(JSON.stringify({ message: 'Synthetic host could not restore the panel' }));
     return;
   }
   if (req.url === '/api/panel/preferences') {
@@ -545,13 +588,21 @@ const panel = spawn(artifact.binary, ['--data-dir', dir, 'panel-window', '--leas
 });
 const motionProbe = spawn(helper, ['motion', String(panel.pid)]);
 const motionSamples = [];
-let entryFinishedAt = null;
+let entryFinishedAt = null,
+  exitedAt = null;
+panel.once('exit', () => {
+  exitedAt = Date.now();
+});
 let motionBuffer = '';
 motionProbe.stdout.on('data', (chunk) => {
   motionBuffer += chunk;
   const lines = motionBuffer.split('\n');
   motionBuffer = lines.pop();
-  for (const line of lines) if (line) motionSamples.push(JSON.parse(line));
+  for (const line of lines)
+    if (line) {
+      motionSamples.push(JSON.parse(line));
+      cancelOnMovement();
+    }
 });
 let log = '';
 panel.stderr.on('data', (c) => (log += c));
@@ -1120,7 +1171,8 @@ try {
       const start = Date.now();
       // Also exercise a missing/invalid destination without moving any real host window.
       if (fallbackOnly) sourceAnchor.width = material === 'frosted' ? 0 : 36;
-      commands.push({ kind: 'dock', ...(fallbackOnly ? { cancelAfter: 64 } : {}) });
+      cancelSample = { at: start, x: settled.bounds.X };
+      commands.push({ kind: 'dock', cancelOnMotion: true });
       await waitFor(
         () =>
           motionSamples.some(
@@ -1132,12 +1184,12 @@ try {
           ),
         fallbackOnly ? 'return fallback skipped its visible fade' : 'return did not move',
       );
-      if (!fallbackOnly) commands.push({ kind: 'cancel-dock' });
       await waitFor(() => {
         const sample = motionSamples.at(-1);
         return (
           Math.abs((sample.bounds?.X ?? Infinity) - settled.bounds.X) <= 2 &&
           Math.abs((sample.bounds?.Height ?? Infinity) - settled.bounds.Height) <= 2 &&
+          telemetry.cancelReceipt?.at >= start &&
           sample.alpha === 1 &&
           telemetry.motionActive === false &&
           telemetry.windowControlsDisabled === false &&
@@ -1153,7 +1205,12 @@ try {
         recovered.alpha !== 1
       )
         throw Error('Cancelled return did not restore native pose');
-      returnChecks.push({ material, sourceAnchor: { ...sourceAnchor }, recovered: true });
+      returnChecks.push({
+        material,
+        sourceAnchor: { ...sourceAnchor },
+        recovered: true,
+        cancelAtEndpoint: telemetry.cancelReceipt.arrived,
+      });
       if (genieOnly) {
         await waitFor(
           () => telemetry.warp?.frames > beforeFrames,
@@ -1164,6 +1221,22 @@ try {
         warpChecks.push({ material, style: telemetry.nativeGlassStyle, ...telemetry.warp });
       }
     }
+    if (!reduced && !returnChecks.some((check) => !check.cancelAtEndpoint))
+      throw Error('No cancellation reached the native window during motion');
+    refuseReturn = true;
+    commands.push({ kind: 'dock' });
+    await waitFor(() => {
+      const sample = motionSamples.at(-1);
+      return (
+        !refuseReturn &&
+        telemetry.sentAt > refusedAt &&
+        sample?.alpha === 1 &&
+        telemetry.motionActive === false &&
+        ['X', 'Y', 'Width', 'Height'].every(
+          (axis) => Math.abs((sample.bounds?.[axis] ?? Infinity) - settled.bounds[axis]) <= 2,
+        )
+      );
+    }, 'failed host restoration did not recover the original native window');
     writeFileSync(
       join(output, 'report.json'),
       JSON.stringify(
@@ -1175,6 +1248,7 @@ try {
           destinationPosition,
           warpChecks,
           returnChecks,
+          failedDockRecovered: true,
           errors: telemetry.errors,
         },
         null,
@@ -1534,10 +1608,10 @@ try {
       );
       if (!sourceFade) throw Error('Native window did not fade in at its source pose');
     }
-    if (!motionSamples.some((s) => s.at > closingAt && intermediate(s)))
+    if (!motionOnly && !motionSamples.some((s) => s.at > closingAt && intermediate(s)))
       throw Error('Native window did not fade out before exit');
     if (fallbackOnly) {
-      const dockedAt = requests.find((r) => r.path === '/api/panel/dock')?.at;
+      const dockedAt = requests.findLast((r) => r.path === '/api/panel/dock')?.at;
       if (!motionSamples.some((s) => s.at > closingAt && s.at < dockedAt && intermediate(s)))
         throw Error('Return acknowledged before its fallback fade');
     }
@@ -1563,6 +1637,9 @@ try {
     presentedAt,
     entryFinishedAt,
     closingAt,
+    returnAnchorAt: requests.findLast((r) => r.path === '/api/panel/anchor')?.at,
+    returnedAt: requests.findLast((r) => r.path === '/api/panel/dock')?.at,
+    exitedAt,
     reduced,
     samples: motionSamples,
   };

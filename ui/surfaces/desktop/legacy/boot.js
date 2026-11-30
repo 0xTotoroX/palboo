@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 带令牌和租约的启动链接、本机 panel/font API 与 Wry IPC。
- * [OUTPUT]: scopeAllowed 临时隐藏/恢复原生窗口；宿主主题随背景 IPC 同步；窗口交接及结束后的控件可用状态；位置、置顶、外观写入共用串行队列与修订号，收回偏好携带动画前捕获的修订号，保留外部并发冲突保护。
+ * [OUTPUT]: scopeAllowed 临时隐藏/恢复原生窗口；宿主主题随背景 IPC 同步；窗口交接及结束后的控件可用状态；位置、置顶、外观写入共用串行队列与修订号，收回偏好携带动画前捕获的修订号，在宿主确认前允许取消回程。
  * [POS]: 系统窗口页面引导层，复用共享胶囊而不采集聊天正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -35,6 +35,7 @@
   let moving = false;
   let returnPending = null;
   let cancelReturning = false;
+  let committingDock = false;
 
   function travelHome(anchor) {
     if (!window.__companionNativeMotion) return Promise.resolve(true);
@@ -198,7 +199,8 @@
     lastSaved = fingerprint;
   }
   async function dock({ expand = false } = {}) {
-    if (stopped || docking) return;
+    if (stopped) return;
+    if (docking) return cancelDock();
     docking = true;
     cancelReturning = false;
     clearTimeout(saveTimer);
@@ -217,7 +219,10 @@
       const expectedRevision = revision;
       const presentation = panel?.panelReadingState();
       const { anchor } = await request('anchor');
-      if (cancelReturning || !(await travelHome(anchor))) return;
+      if (cancelReturning) return;
+      const arrived = await travelHome(anchor);
+      if (!arrived || cancelReturning) return;
+      committingDock = true;
       await request('dock', {
         expand,
         ui,
@@ -231,9 +236,15 @@
       native({ kind: 'cancel-return' });
       notice(error.message);
     } finally {
+      committingDock = false;
       docking = false;
       window.__buddyWindowControls?.refresh();
     }
+  }
+  function cancelDock() {
+    if (!docking || committingDock) return;
+    cancelReturning = true;
+    if (returnPending) native({ kind: 'cancel-return' });
   }
   async function presented() {
     if (stopped || docking) return;
@@ -352,11 +363,7 @@
     dock,
     presented,
     returned,
-    cancelDock() {
-      if (!docking) return;
-      cancelReturning = true;
-      native({ kind: 'cancel-return' });
-    },
+    cancelDock,
     motionActive() {
       return moving || docking;
     },

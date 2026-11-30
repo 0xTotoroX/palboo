@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop chrome with a pin/layout menu, existing material and spatial enter/return transitions.
+ * [OUTPUT]: Desktop chrome with a pin/layout menu, existing material, cancellable native return and source-ready notification.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -45,6 +45,7 @@ export function startDesktop(request, lease, fontSource) {
     presented = null,
     resizeTimer = 0,
     polling = false,
+    requestingDock = false,
     failures = 0;
   const native = (message) => window.ipc?.postMessage(JSON.stringify(message));
   const call = (op, data = {}) => request({ op: `main-${op}`, lease, ...data });
@@ -76,46 +77,85 @@ export function startDesktop(request, lease, fontSource) {
   }
   async function handoff() {
     if (!state.pendingPlacement || state.pendingPlacement === 'desktop') return;
-    if (returnMotion) return returnMotion;
-    returnMotion = returnWindow();
-    return returnMotion;
+    const owner = state.features.find((entry) => entry.pending)?.pending.owner;
+    if (!owner) return;
+    if (returnMotion?.owner !== owner) {
+      const motion = { owner, cancelled: false, promise: null };
+      returnMotion = motion;
+      motion.promise = returnWindow(motion);
+    }
+    return returnMotion.promise;
   }
-  async function returnWindow() {
+  async function returnWindow(motion) {
     const { anchor } = await call('anchor');
+    if (motion.cancelled || returnMotion !== motion) throw Error(tr('窗口返回未完成，保留原位置'));
     moving = true;
-    let finish;
-    const promise = new Promise((resolve, reject) => {
-      finish = (ok) => (ok ? resolve() : reject(Error(tr('窗口返回未完成，保留原位置'))));
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        native({ kind: 'cancel-return' });
+        returning?.finish(false);
+      }, 1500);
+      returning = {
+        finish(ok) {
+          clearTimeout(timeout);
+          returning = null;
+          if (ok) resolve();
+          else reject(Error(tr('窗口返回未完成，保留原位置')));
+        },
+      };
+      native({ kind: 'return', anchor });
+      if (!window.ipc) returning.finish(true);
     });
-    const timeout = setTimeout(() => {
-      native({ kind: 'cancel-return' });
-      finish(false);
-      returning = null;
-    }, 1500);
-    returning = {
-      promise,
-      finish: (ok) => {
-        clearTimeout(timeout);
-        finish(ok);
-        returning = null;
-      },
-    };
-    native({ kind: 'return', anchor });
-    if (!window.ipc) returning.finish(true);
-    return promise;
   }
   function recover(id, owner, pendingOwner) {
     const current = state?.features.find((e) => e.id === id)?.pending;
     if (current && current.owner !== pendingOwner) return;
+    if (returnMotion?.cancelled) return;
+    if (returnMotion) returnMotion.cancelled = true;
     if (moving || returnMotion) native({ kind: 'cancel-return' });
-    moving = false;
-    returnMotion = null;
+    returning?.finish(false);
+    if (!returnMotion || !window.ipc) moving = false;
     void request({ op: 'cancel-move', id, owner, pendingOwner }).catch(() => {});
   }
+  async function featureRequest(input, signal) {
+    const result = await request(input, signal);
+    if (
+      input.op === 'handoff' &&
+      result.pendingPlacement &&
+      result.mainPlacement === 'desktop' &&
+      result.features.every((entry) => !entry.pending || entry.pending.ready)
+    ) {
+      // A missed notice is reconciled by the existing host heartbeat.
+      void call('return-prepared').catch(() => {});
+    }
+    return result;
+  }
   async function dock() {
-    if (!state || state.pendingPlacement || moving) return;
-    await request({ op: 'main-placement', placement: state.returnPlacement || 'sidebar' });
-    await poll();
+    if (returnMotion && state?.pendingPlacement && state.pendingPlacement !== 'desktop') {
+      const source = state.features.find((entry) => entry.placement === 'desktop' && entry.pending);
+      if (source) recover(source.id, source.owner, source.pending.owner);
+      return;
+    }
+    if (!state || state.pendingPlacement || moving || requestingDock) return;
+    requestingDock = true;
+    try {
+      const next = await request({
+        op: 'main-placement',
+        placement: state.returnPlacement || 'sidebar',
+      });
+      if (stopped || next.mainPlacement !== 'desktop' || !next.pendingPlacement) return;
+      // The receipt already contains the pending owners. Let each source flush its
+      // draft through its usual handoff hook without waiting for a periodic state read.
+      state = { ...state, ...next };
+      handoffMotion.update('desktop', next.pendingPlacement);
+      windowControls.refresh();
+      for (const entry of next.features) {
+        const item = mounts.get(`${entry.id}:${entry.owner}`);
+        if (item?.active && entry.pending) item.mount.update(entry);
+      }
+    } finally {
+      requestingDock = false;
+    }
   }
   Object.assign(window, {
     __companionPopout: {
@@ -160,7 +200,7 @@ export function startDesktop(request, lease, fontSource) {
     .querySelector('.csw-workbench-face')
     .addEventListener('dblclick', () => void dock().catch(error));
   root.addEventListener('keydown', (e) => {
-    if (e.altKey && e.key === 'Enter') {
+    if (e.altKey && e.key === 'Enter' && !e.repeat) {
       e.preventDefault();
       void dock().catch(error);
     }
@@ -262,8 +302,10 @@ export function startDesktop(request, lease, fontSource) {
   async function poll() {
     if (polling || stopped) return;
     polling = true;
+    const previous = state;
     try {
       const [next, windowState] = await Promise.all([request({ op: 'state' }), call('window')]);
+      if (previous !== state) return; // A newer placement receipt has already updated the sources.
       const groupCommitted = !!state?.pendingPlacement && !next.pendingPlacement;
       if (next.activeFeature && next.activeFeature !== state?.activeFeature)
         selected = next.activeFeature;
@@ -289,9 +331,11 @@ export function startDesktop(request, lease, fontSource) {
         return;
       }
       if (!state.pendingPlacement && returnMotion) {
-        native({ kind: 'cancel-return' });
+        if (!returnMotion.cancelled) native({ kind: 'cancel-return' });
+        returnMotion.cancelled = true;
+        returning?.finish(false);
         returnMotion = null;
-        moving = false;
+        if (!window.ipc) moving = false;
       }
       if (state.appearance)
         appearance({ ...state.appearance, surface: state.appearance.themes.desktop });
@@ -320,14 +364,22 @@ export function startDesktop(request, lease, fontSource) {
             node.style.cssText = 'height:100%;min-height:0';
             item = { node, id: entry.id, entry, mount: null, active: false, reveal: entry.reveal };
             mounts.set(key, item);
-            item.mount = mountFeature(node, entry, owner, 'desktop', request, () => void poll(), {
-              ready: async () => {
-                await show();
-                await request({ op: 'ready', id: entry.id, owner });
+            item.mount = mountFeature(
+              node,
+              entry,
+              owner,
+              'desktop',
+              featureRequest,
+              () => void poll(),
+              {
+                ready: async () => {
+                  await show();
+                  await request({ op: 'ready', id: entry.id, owner });
+                },
+                handoff,
+                failed: (pendingOwner) => recover(entry.id, owner, pendingOwner),
               },
-              handoff,
-              failed: (pendingOwner) => recover(entry.id, owner, pendingOwner),
-            });
+            );
           } else item.mount.update(entry);
           item.entry = entry;
           item.active = entry.open && entry.owner === owner;

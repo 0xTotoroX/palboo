@@ -1,5 +1,5 @@
 // [INPUT]: Feature owners, enabled features, startup display preferences, main placement and saved flat/nested layouts.
-// [OUTPUT]: Cold-start main visibility/location, validated recursive layouts with optional visible features/collapsed rows, named preset storage, one main window and atomic group handoff with idempotent repeated placement requests.
+// [OUTPUT]: Cold-start main visibility/location, validated recursive layouts with optional visible features/collapsed rows, named preset storage, one main window and atomic group handoff with idempotent repeated placement requests and a source-ready notification on desktop return.
 // [POS]: Main-surface lifecycle within features; no task or model business logic.
 // [PROTOCOL]: Keep features/AGENTS.md in sync.
 use super::*;
@@ -387,6 +387,28 @@ impl App {
             return Ok(json!({"valid":valid,"pid":pid,"alwaysOnTop":prefs.always_on_top}));
         }
         ensure!(valid, "主窗口归属已变化");
+        if op == "main-return-prepared" {
+            // The notice only wakes an owner-checked read. Target ready still commits the move.
+            if f.main.pref.placement == "desktop"
+                && matches!(f.main.target.as_deref(), Some("overlay" | "sidebar"))
+                && f.entries
+                    .values()
+                    .filter_map(|e| e.pending.as_ref())
+                    .all(|p| p.source_ready)
+            {
+                let revision = format!("return-{:x}", f.ownership_token());
+                drop(f);
+                if let Some(client) = self.desktop_client().await {
+                    let command = json!({"kind":"main-return-prepared","revision":revision});
+                    client
+                        .evaluate(format!(
+                            "window.__companionFloatingPanel?.panelCommand({command})"
+                        ))
+                        .await?;
+                }
+            }
+            return Ok(json!({"ok":true}));
+        }
         if op == "main-pin" {
             drop(f);
             let prefs = self.appearance().await;

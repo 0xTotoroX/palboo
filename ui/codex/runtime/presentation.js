@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台纯布局模型的旧比例迁移及新聊天/Dots 侧栏许可；后台 popoutSupported 能力、共享胶囊状态、宿主上下文与弹出页通信对象。
- * [OUTPUT]: 本地工作台共用来源摘要，跨窗口请求才补齐完整投影； 宿主明暗/语义色投影及原生外观同步；既有桌面心跳的功能归属变更通知； 共享关联及双面板阅读投影、关联/快捷词填入或发送命令及独立 quickPromptToken/聊天身份校验，大纲成功回执不携带失败文案；阅读状态与自定义任务分组按实际渲染外壳接续，窗口往返优先使用左栏图标锚点，桌面置顶按钮串行保存目标值。
+ * [OUTPUT]: 本地工作台共用来源摘要，跨窗口请求才补齐完整投影； 宿主明暗/语义色投影及原生外观同步；既有桌面心跳的功能归属变更通知； 共享关联及双面板阅读投影、关联/快捷词填入或发送命令及独立 quickPromptToken/聊天身份校验，大纲成功回执不携带失败文案；阅读状态与自定义任务分组按实际渲染外壳接续，窗口往返优先使用左栏图标锚点，桌面置顶按钮串行保存目标值；收回确认同步解除交互锁。
  * [POS]: 内嵌与系统窗口的显示边界，宿主保留业务权威状态，在不可见宿主中仍提供临时屏幕区域与交接眨眼，配合原生窗口位置接续。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -360,6 +360,7 @@ async function animateHandoff(next) {
   if (!root) return;
   const from = root.dataset.detached === 'true' ? 0 : Number(getComputedStyle(root).opacity);
   shellState.handoffAnimation?.cancel?.();
+  shellState.handoffAnimation = null;
   const generation = ++shellState.handoffGeneration;
   root.style.pointerEvents = 'none';
   root.inert = true;
@@ -368,11 +369,11 @@ async function animateHandoff(next) {
     root.setAttribute('data-detached', 'false');
   }
   window.dispatchEvent(new Event('palboo:appearance'));
-  if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!next || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     root.style.opacity = '';
   } else {
-    const animation = root.animate([{ opacity: from }, { opacity: next ? 0 : 1 }], {
-      duration: next ? 110 : 120,
+    const animation = root.animate([{ opacity: from }, { opacity: 0 }], {
+      duration: 110,
       easing: 'cubic-bezier(.2, .72, .2, 1)',
       fill: 'forwards',
     });
@@ -380,7 +381,7 @@ async function animateHandoff(next) {
     await animation.finished.catch(() => null);
     if (generation !== shellState.handoffGeneration) return;
     // 先落实可见性，再取消 fill，避免透明动画留在根节点。
-    root.style.visibility = next ? 'hidden' : '';
+    root.style.visibility = 'hidden';
     animation.cancel();
     shellState.handoffAnimation = null;
     root.style.opacity = '';
@@ -541,8 +542,13 @@ function readPanelState() {
   };
 }
 
-/** @param {import("../../shared/contracts").PanelCommand} command */
+/** @param {import("../../shared/contracts").PanelCommand | {kind:"main-return-prepared", revision:string}} command */
 function panelCommand(command) {
+  if (command?.kind === 'main-return-prepared') {
+    if (IS_POPOUT || !isCurrentRuntime()) return { ok: false };
+    syncFeatureRevision(command.revision);
+    return { ok: true };
+  }
   if (
     ![
       'association',
