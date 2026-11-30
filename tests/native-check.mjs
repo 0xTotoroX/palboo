@@ -2,7 +2,7 @@
  * [INPUT]: 编译后的系统窗口、合成投影；默认免截图；显式 --screenshots 才启动像素采样验收。
  * [OUTPUT]: --features-only 验证旧浮窗范围隐藏/恢复和真实 Wry 的大纲/看板切换与响应式任务视图；target/reports/native 中的背景验收；--genie-only 加验开发版网格接口及复位（--cross-screen/--reverse-screens 验实际双屏）；--motion-only 单测三材质空间交接与取消；--fallback-only 验小入口/无效坐标下的双向短过渡及取消；--appearance-only 将免截图的窗口透明度轨迹、呈现确认、强调色/材质和尺寸检查写入 native-appearance。
  * [POS]: --header-only 免鼠标权限验证三材质透明头部、无可见文字/title、实际置顶层级及调度中心/Spaces属性；--workbench-only 验证双栏布局、鼠标合并与缩放、独立滚动及退出。仅启动合成测试窗口，不使用真实宿主或模型。
- * 设置验收要求头部入口保持隐藏，通过保留的旧处理器验证设置区与阅读恢复，不依赖旧 activeTab。
+ * 原生窗口始终验证当前工作台；材质通过面板命令和 Web 偏好修订切换。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { nativeGeometryProbe } from './native-app.mjs';
@@ -99,7 +99,7 @@ let ui = {
   ...(workbenchOnly
     ? { layoutMode: 'workbench', dockWidth: 340, splitRatio: 0.45, dockOpen: true }
     : {}),
-  activeTab: genieOnly ? 'settings' : 'next',
+  activeTab: 'next',
   material: 'frosted',
   fontOffset: 0,
   labelOnly: false,
@@ -130,6 +130,12 @@ let state = {
     sourceLabel: 'Palboo · 合成测试',
   },
 };
+// Exercise the same preference revision consumed after a change in Web Settings.
+function setWebAppearance(patch) {
+  ui = state.preferences.ui = { ...ui, ...patch };
+  state.preferences.webRevision = (state.preferences.webRevision ?? 0) + 1;
+  state.preferences.revision = (state.preferences.revision ?? 0) + 1;
+}
 let commands = [],
   telemetry = null;
 if (workbenchOnly) {
@@ -308,13 +314,9 @@ function probePage(driverTimed) {
             }),
             settings: measure(workbench.querySelector('.csw-workbench-settings')),
             settingsButton: measure(workbench.querySelector('[data-workbench-settings]')),
-            settingsLabel: workbench
-              .querySelector('[data-legacy-settings]')
-              ?.getAttribute('aria-label'),
+            legacySettingsButton: measure(workbench.querySelector('[data-legacy-settings]')),
           },
           glassStyleButton: Boolean(document.querySelector('[data-action=glass-style]')),
-          materialLabel: document.querySelector('[data-action=material] option:checked')
-            ?.textContent,
           nativeGlassStyle: window.__companionNativeGlassStyle,
           warp: window.__companionNativeWarp,
           theme: current?.theme,
@@ -388,18 +390,12 @@ function probePage(driverTimed) {
           select.dispatchEvent(new Event('change', { bubbles: true }));
         }
         if (cmd.kind === 'pin') document.querySelector('[data-action=pin]')?.click();
-        if (cmd.kind === 'retained-settings') {
-          document.querySelector('[data-legacy-settings]')?.click();
-        }
         if (cmd.kind === 'pane-scroll') {
           const body = document.querySelector(`[data-view-body="${cmd.pane}"]`);
           if (body) body.scrollTop = cmd.top;
         }
         if (cmd.kind === 'panes-scroll') {
           document.querySelector('.csw-workbench-panes').scrollTop = cmd.top;
-        }
-        if (cmd.kind === 'tab' && document.querySelector('.csw-workbench-settings')?.hidden) {
-          document.querySelector('[data-legacy-settings]')?.click();
         }
         if (cmd.kind === 'open') panel.setOpen(cmd.value);
         if (cmd.kind === 'viewport')
@@ -417,15 +413,6 @@ function probePage(driverTimed) {
             viewportHeight: 9999,
           });
         if (cmd.kind === 'material') panel.setMaterial(cmd.value);
-        if (cmd.kind === 'liquid-variant')
-          document.querySelector('[data-action=liquid-variant]')?.click();
-        if (cmd.kind === 'cycle-material') {
-          const select = document.querySelector('[data-action=material]');
-          if (select) {
-            select.selectedIndex = (select.selectedIndex + 1) % select.options.length;
-            select.dispatchEvent(new Event('change', { bubbles: true }));
-          }
-        }
         if (cmd.kind === 'dock') {
           if (cmd.cancelOnMotion) {
             const popout = window.__companionPopout;
@@ -954,29 +941,6 @@ try {
       )
         throw Error('Stepwise does not scroll independently');
       const scrolled = assertLayout();
-      await command({ kind: 'retained-settings' });
-      await waitFor(
-        () => telemetry.workbench.settings?.visible && !telemetry.workbench.panesVisible,
-        'retained settings template did not render',
-      );
-      const overlay = telemetry.workbench.settings;
-      if (
-        !overlay.textLength ||
-        overlay.rect.height <= 0 ||
-        telemetry.workbench.settingsLabel !== '旧版内置设置'
-      )
-        throw Error('Workbench settings overlay/return control is empty');
-      await command({ kind: 'retained-settings' });
-      await waitFor(
-        () => telemetry.workbench.panesVisible && !telemetry.workbench.settings.visible,
-        'retained settings template did not close',
-      );
-      assertLayout();
-      if (
-        telemetry.workbench.panes.outline.body.scrollTop !== 80 ||
-        telemetry.workbench.panes.next.body.scrollTop !== nextScroll
-      )
-        throw Error('Settings round trip lost pane scroll positions');
       await command({ kind: 'open', value: false });
       await delay(500);
       if (!telemetry.open) throw Error('Native workbench accepted setOpen(false)');
@@ -1112,7 +1076,6 @@ try {
         effective,
         initial,
         scrolled,
-        overlay,
         ignoresCollapse: true,
         sizes,
         pointerResizes,
@@ -1171,9 +1134,7 @@ try {
       commands.push({ kind: 'material', value: material });
       await waitFor(() => telemetry.material === material, 'motion material not applied');
       if (genieOnly && warpChecks.length === 3 && telemetry.nativeGlassAvailable) {
-        commands.push({ kind: 'tab' });
-        await waitFor(() => telemetry.workbench?.settings?.visible, 'settings not ready');
-        commands.push({ kind: 'liquid-variant' });
+        setWebAppearance({ material: 'native-glass', liquidVariant: 'clear' });
         await waitFor(() => telemetry.nativeGlassStyle === 'clear', 'Clear mode missing');
       }
       const beforeFrames = telemetry.warp?.frames ?? 0;
@@ -1302,10 +1263,9 @@ try {
     }
     const geometryChecks = [];
     commands.push({ kind: 'material', value: 'matte' });
-    commands.push({ kind: 'tab', value: 'settings' });
     await waitFor(
-      () => telemetry?.material === 'matte' && telemetry?.workbench?.settings?.visible,
-      'material controls',
+      () => telemetry?.material === 'matte' && telemetry.workbench?.panesVisible,
+      'workbench ready for native material changes',
     );
     if (telemetry.glassStyleButton) throw Error('Obsolete glass style control remains');
     const materialChecks = [];
@@ -1317,7 +1277,7 @@ try {
       'native-glass',
       'matte',
     ]) {
-      commands.push({ kind: 'cycle-material' });
+      commands.push({ kind: 'material', value: material });
       const style = material === 'frosted' ? 'frosted-hud-active' : 'regular';
       const effective =
         material === 'frosted'
@@ -1346,7 +1306,6 @@ try {
         material,
         effective,
         actual: telemetry.nativeGlassStyle,
-        label: telemetry.materialLabel,
         rect: telemetry.rect,
       });
     }
@@ -1354,7 +1313,7 @@ try {
     await waitFor(() => telemetry?.material === 'native-glass', 'liquid variant controls');
     if (telemetry.nativeGlassAvailable) {
       for (const variant of ['clear', 'regular']) {
-        commands.push({ kind: 'liquid-variant' });
+        setWebAppearance({ material: 'native-glass', liquidVariant: variant });
         await waitFor(
           () => telemetry?.open === true && telemetry.nativeGlassStyle === variant,
           'expanded native ' + variant,
@@ -1656,6 +1615,12 @@ try {
   const report = JSON.parse(readFileSync(reportPath, 'utf8'));
   writeFileSync(reportPath, JSON.stringify({ ...report, motionCheck, pointerDrags }, null, 2));
   rmSync(join(output, 'failure.json'), { force: true });
+  if (
+    events.some(
+      ({ workbench }) => workbench?.settings?.visible || workbench?.legacySettingsButton?.visible,
+    )
+  )
+    throw Error('Native verification exposed retired workbench settings');
   console.log('原生窗口呈现确认、几何与透明度轨迹、退出检查通过。');
 } catch (e) {
   rmSync(join(output, 'report.json'), { force: true });
