@@ -207,7 +207,22 @@ window.show=(width,height,language,font,theme)=>{
     ]) {
       await page.evaluate((args) => window.show(...args), [width, height, language, font, theme]);
       const english = language === 'en';
-      await page
+      const header = page.locator('.csw-feature-header-actions');
+      const opener = header.getByRole('button', {
+        name: english ? 'Open Grok Bot' : '打开 Grok Bot',
+        exact: true,
+      });
+      await opener.waitFor();
+      assert.equal(await opener.getAttribute('title'), await opener.getAttribute('aria-label'));
+      assert.equal((await header.innerText()).trim(), '');
+      assert.equal(await page.locator('.palboo-bots .palboo-bot-toolbar').count(), 0);
+      const first = await page.locator('.palboo-bot').first().boundingBox();
+      const head = await header.boundingBox();
+      assert.ok(
+        first.y >= head.y + head.height && first.y - head.y - head.height <= 24,
+        JSON.stringify({ width, first, head }),
+      );
+      await header
         .getByRole('button', { name: english ? 'Recent messages' : '最近消息', exact: true })
         .click();
       const geometry = await page.locator('.palboo-bot-message').evaluateAll((rows) =>

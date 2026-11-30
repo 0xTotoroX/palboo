@@ -200,6 +200,33 @@ async function readAgain(page, revision) {
   await page.waitForFunction((revision) => window.snapshot?.revision === revision, revision);
 }
 
+test('discovered folders expose full paths only for duplicate names and selection stays a draft', async (t) => {
+  const { page, service } = await websites(t);
+  const paths = ['/fixture/a/Notes', '/fixture/b/Notes', '/fixture/Work'];
+  for (const vaults of [[paths[0], paths[2]], paths, [...paths].reverse()]) {
+    service.state.vaults = vaults;
+    service.state.revision++;
+    await readAgain(page, service.state.revision);
+    await page.getByRole('button', { name: '添加文件夹', exact: true }).click();
+    const choice = page.locator('#reader-vault-choice');
+    const options = await choice
+      .locator('option')
+      .evaluateAll((options) =>
+        options.slice(1).map(({ value, textContent }) => [value, textContent]),
+      );
+    assert.deepEqual(
+      options,
+      vaults.map((path) => [
+        path,
+        path.endsWith('/Notes') && vaults.length === 3 ? 'Notes · ' + path : path.split('/').at(-1),
+      ]),
+    );
+    await choice.selectOption(vaults[0]);
+    assert.equal(await page.locator('#reader-vault').inputValue(), vaults[0]);
+    assert.deepEqual(service.writes, []);
+  }
+});
+
 test('website drafts keep their revision across navigation and can reload after a conflict', async (t) => {
   const { page, service } = await websites(t);
   await page.getByRole('button', { name: '编辑初始名称', exact: true }).click();
