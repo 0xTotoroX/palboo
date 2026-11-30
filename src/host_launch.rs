@@ -201,6 +201,42 @@ if [ "$count" -le "$2" ]; then printf '%s\n' "$3" >&2; exit 1; fi
         }
     }
 
+    #[test]
+    fn native_launch_environment_classification_preserves_unrelated_keys_and_path_components() {
+        for (key, is_router) in [
+            ("NODE_OPTIONS", true),
+            ("NODE_PATH", true),
+            ("CODEX_CLI_PATH", true),
+            ("CODEX_APP_RUNTIME_CLI_PATH", true),
+            ("CODEX_HOME", false),
+            ("PATH", false),
+            ("PALBOO_HOME", false),
+            ("MY_CODEX_CLI_PATH", false),
+        ] {
+            for (component, is_legacy) in [
+                (".codexhost", true),
+                ("CodexHost-SHIM", true),
+                ("codex-host-native-cli", true),
+                ("codex-host", true),
+                ("some-codexhost", false),
+                ("codexhosted", false),
+                ("CodeX", false),
+            ] {
+                for value in [
+                    format!("/tmp/{component}/bin"),
+                    format!("--require='/path with spaces/{component}/preload.js'"),
+                    format!("/first:/second/{component}:/third"),
+                ] {
+                    assert_eq!(
+                        legacy_routing(key.as_ref(), value.as_ref()),
+                        is_router && is_legacy,
+                        "{key}={value}"
+                    );
+                }
+            }
+        }
+    }
+
     fn attempts(directory: &Path) -> u32 {
         std::fs::read_to_string(directory.join("attempts"))
             .unwrap()
