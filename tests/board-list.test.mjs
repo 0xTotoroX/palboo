@@ -62,7 +62,7 @@ window.language=language=>{state.appearance.language=language;setLocale(language
     ],
   })
 ).outputFiles[0].text;
-async function fixture(t, reducedMotion = 'reduce', options = {}) {
+async function fixture(t, reducedMotion = 'reduce', { controlledClock = false, ...options } = {}) {
   const browser = await getBrowser();
   const page = await browser.newPage({
     viewport: { width: 1100, height: 760 },
@@ -82,6 +82,7 @@ async function fixture(t, reducedMotion = 'reduce', options = {}) {
   );
   await page.goto('http://board-list.test/');
   await page.addStyleTag({ content: readFileSync('ui/surfaces/workspace/styles.css', 'utf8') });
+  if (controlledClock) await page.clock.install();
   await page.addScriptTag({ content: bundle });
   await page.locator('[data-view-mode="list"]').waitFor();
   return page;
@@ -134,14 +135,17 @@ test('unified outline renders categories without kanban switching and settings e
   assert.deepEqual(await page.evaluate(() => writes.map((w) => w.op)), ['deleteColumn']);
 });
 test('a hidden board pauses passive reads and picks up background changes when reopened', async (t) => {
-  const page = await fixture(t);
+  const page = await fixture(t, 'reduce', { controlledClock: true });
   const main = page.locator('main.csw-workbench');
+  const visibleReads = await page.evaluate(() => window.boardReads);
+  await page.clock.runFor(3000);
+  assert.ok((await page.evaluate(() => window.boardReads)) > visibleReads);
   await main.evaluate((node) => {
     node.hidden = true;
     node.style.display = 'none';
   });
   const before = await page.evaluate(() => window.boardReads);
-  await page.waitForTimeout(2500);
+  await page.clock.runFor(6000);
   assert.equal(await page.evaluate(() => window.boardReads), before);
   await page.evaluate(() => {
     state.store.tasks[0].fields.title = '后台修订';
