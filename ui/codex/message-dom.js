@@ -1,5 +1,5 @@
 /* [INPUT]: Explicit Chat role labels and a native action-row reader.
- * [OUTPUT]: Single-speaker containers scoped to the owning turn, sibling reply controls, and draft/streamed-text mutation predicates.
+ * [OUTPUT]: Single-speaker containers scoped to the owning turn, sibling reply controls, and draft/streamed-text mutation predicates with a shared added/removed formatting budget.
  * [POS]: Shared DOM boundary for App Chat and embedded Chat; no runtime, route or composer state.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { CONVERSATION_TURN_SELECTOR as TURN } from '../shared/constants.js';
@@ -35,14 +35,20 @@ export function streamingReplyChange(record, reply) {
       !target.closest('.markdown,[data-markdown-text-style],[class*="markdownContent"]') ||
       target.closest(
         'button,[role="button"],h4.sr-only,h4[data-conversation-role],form,[contenteditable="true"]',
-      ) ||
-      target.closest(TURN) !== reply.closest(TURN)
+      )
     )
       return false;
+    // Both nodes are on this ancestor chain. A nearer nested turn cannot contain the reply.
+    const turn = target.closest(TURN);
+    if (turn && !turn.contains(reply)) return false;
   } else if (!plainInlineElement(target)) return false;
-  if (textMutation(record)) return true;
+  if (record.type === 'characterData') return true;
   if (record.type !== 'childList') return false;
+  // Text-only batches have no size limit. Every direct child already uses one
+  // place in the bounded formatting walk, even before visiting descendants.
+  const { addedNodes, removedNodes } = record;
   let remaining = 64;
+  if (addedNodes.length + removedNodes.length > remaining) return textMutation(record);
   function plain(node) {
     if (--remaining < 0) return false;
     if (node.nodeType === Node.TEXT_NODE) return true;
@@ -50,8 +56,8 @@ export function streamingReplyChange(record, reply) {
     for (const child of node.childNodes) if (!plain(child)) return false;
     return true;
   }
-  for (const node of record.addedNodes) if (!plain(node)) return false;
-  for (const node of record.removedNodes) if (!plain(node)) return false;
+  for (const node of addedNodes) if (!plain(node)) return false;
+  for (const node of removedNodes) if (!plain(node)) return false;
   return true;
 }
 
