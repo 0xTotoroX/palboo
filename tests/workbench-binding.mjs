@@ -803,6 +803,7 @@ export function chatBindingCases({
             .screenshot({ path: resolve(output, 'binding-dark.png') });
         assert.equal(await page.evaluate(() => window.workbenchFixture.deferred.length), 1);
       },
+      { virtualClock: true },
     ],
     [
       'binding locked A ignores selected B and writes only to A; follow switches together',
