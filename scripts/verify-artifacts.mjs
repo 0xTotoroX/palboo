@@ -5,8 +5,15 @@
 import './brand.mjs';
 import { distributionEnvironment } from './artifact-audit.mjs';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, readdirSync, existsSync, renameSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import {
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  existsSync,
+  renameSync,
+  statSync,
+} from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -41,7 +48,7 @@ function files(dir) {
     .filter((f) => f.isFile() && f.name !== '.DS_Store')
     .map((f) => join(f.parentPath, f.name).slice(root.length + 1));
 }
-function digestFiles(paths) {
+export function digestFiles(paths) {
   const digest = createHash('sha256');
   for (const path of paths.sort()) {
     const bytes = readFileSync(join(root, path));
@@ -76,9 +83,12 @@ function publish(path, value) {
   writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n');
   renameSync(temporary, path);
 }
-function webOutput() {
+export function webOutput() {
   const entries = ['index', 'board', 'feature', 'reader'];
-  if (entries.some((entry) => !existsSync(join(root, 'target/web', entry + '.html')))) return null;
+  for (const entry of entries) {
+    const file = statSync(join(root, 'target/web', entry + '.html'), { throwIfNoEntry: false });
+    if (!file?.isFile() || !file.size) return null;
+  }
   return digestFiles(files('target/web'));
 }
 export function prepareWebBuild({ checkTypes = false } = {}) {
@@ -94,7 +104,7 @@ export function prepareWebBuild({ checkTypes = false } = {}) {
   const output = webOutput();
   if (!output) throw Error('网页构建缺少完整入口');
   if (webSource() !== before) throw Error('网页构建期间源码发生变化');
-  const record = { source: before, output };
+  const record = { source: before, output, generation: randomUUID() };
   publish(path, record);
   return record;
 }
@@ -116,7 +126,8 @@ function nativeSource(env, web) {
   ].map((k) => env[k] || '');
   return hash(
     JSON.stringify([
-      web,
+      web.source,
+      web.output,
       execFileSync('rustc', ['-Vv'], { env, encoding: 'utf8' }),
       flags,
       digestFiles(paths.filter((p) => !p.endsWith('.md'))),
@@ -136,6 +147,7 @@ export function prepareTestBinary(profile) {
     profile = match;
   }
   profile ||= 'debug';
+  if (!['debug', 'release'].includes(profile)) throw Error('Unknown verification profile');
   const binary = join(root, 'target', profile, 'palboo');
   const manifestPath = join(root, 'target', `verified-${profile}.json`);
   const env =
@@ -143,6 +155,15 @@ export function prepareTestBinary(profile) {
       ? distributionEnvironment(root, isolatedEnvironment())
       : isolatedEnvironment();
 
+  // The manifest describes this worktree's native target, even if called from another Cargo build.
+  env.CARGO_TARGET_DIR = join(root, 'target');
+  if (env.CARGO_BUILD_TARGET) {
+    const host = execFileSync('rustc', ['-vV'], { env, encoding: 'utf8' }).match(
+      /^host: (.+)$/m,
+    )?.[1];
+    if (env.CARGO_BUILD_TARGET !== host) throw Error('Verification requires a native Cargo target');
+    delete env.CARGO_BUILD_TARGET;
+  }
   const web = prepareWebBuild();
   const source = nativeSource(env, web);
   let previous = readRecord(manifestPath);
@@ -160,6 +181,7 @@ export function prepareTestBinary(profile) {
       throw Error('构建期间输入发生变化，请重新运行验证。');
     previous = {
       binary,
+      generation: randomUUID(),
       source,
       sha256: hash(readFileSync(binary)),
       version: execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim(),
@@ -172,19 +194,8 @@ export function prepareTestBinary(profile) {
   return previous;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [operation, ...extra] = process.argv.slice(2);
-  if (operation === 'node-tests') {
-    prepareWebBuild();
-    const cases = readdirSync(join(root, 'tests'))
-      .filter((f) => f.endsWith('.test.mjs'))
-      .sort();
-    if (!cases.length) throw Error('没有找到 Node 测试');
-    run(
-      process.execPath,
-      ['--test', '--test-concurrency=4', ...extra, ...cases.map((f) => 'tests/' + f)],
-      { ...isolatedEnvironment(), PALBOO_TEST_WEB_DIR: join(root, 'target/web') },
-    );
-  } else if (operation === 'web') prepareWebBuild({ checkTypes: true });
+  const [operation] = process.argv.slice(2);
+  if (operation === 'web') prepareWebBuild({ checkTypes: true });
   else if (['debug', 'release'].includes(operation)) prepareTestBinary(operation);
   else throw Error('Unknown verification build operation');
 }

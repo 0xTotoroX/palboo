@@ -18,6 +18,9 @@ function buildFixture(t) {
   for (const name of [
     'verify.mjs',
     'verify-schedule.mjs',
+    'test-node.mjs',
+    'project-licenses.mjs',
+    'source-audit.mjs',
     'verify-artifacts.mjs',
     'dev-sources.mjs',
     'brand.mjs',
@@ -41,7 +44,7 @@ function buildFixture(t) {
 const fs = require('node:fs'), path = require('node:path');
 const name = path.basename(process.argv[1]);
 if (name === 'rustc') { console.log('fixture-rustc'); process.exit(); }
-fs.appendFileSync('calls.txt', name + ' ' + process.argv.slice(2).join(' ') + '\\n');
+fs.mkdirSync('target',{recursive:true});fs.appendFileSync('target/calls.txt', name + ' ' + process.argv.slice(2).join(' ') + '\\n');
 if (name === 'npm') {
   if(process.argv[3]==='format:check' && process.env.FAIL_FORMAT) process.exit(37);
   if(!['build:web','build:web:assets'].includes(process.argv[3]))process.exit(0);
@@ -71,7 +74,7 @@ if (name === 'npm') {
         env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, ...extra },
       },
     );
-  const builds = () => readFileSync(join(dir, 'calls.txt'), 'utf8').trim().split('\n');
+  const builds = () => readFileSync(join(dir, 'target/calls.txt'), 'utf8').trim().split('\n');
   return { dir, run, builds };
 }
 test('verification reuses web bytes across profiles and rebuilds changed or damaged outputs', (t) => {
@@ -112,39 +115,34 @@ test('verification reuses web bytes across profiles and rebuilds changed or dama
 
 test('verification strips inherited runtime and Dev session env vars while keeping test flags', async () => {
   const { isolatedEnvironment } = await import('../scripts/verify.mjs');
-  const cleaned = isolatedEnvironment({
+  const privateKeys = [
+    'PALBOO_DEV_ASSETS',
+    'CODEX_BUDDY_DEV_ASSETS',
+    'PALBOO_DEV_SETTINGS',
+    'CODEX_BUDDY_DEV_SETTINGS',
+    'PALBOO_DEV_CODEX_HOST_OWNER',
+    'PALBOO_HOME',
+    'CODEX_BUDDY_HOME',
+    'PALBOO_LAUNCHER_HOME',
+    'CODEX_BUDDY_LAUNCHER_HOME',
+    'PALBOO_STARTUP_PROGRESS',
+    'CODEX_BUDDY_STARTUP_PROGRESS',
+    'PALBOO_START_DISCONNECTED',
+  ];
+  const allowed = {
     PATH: '/usr/bin',
-    PALBOO_DEV_ASSETS: '/tmp/panel.json',
-    CODEX_BUDDY_DEV_ASSETS: '/tmp/panel.json',
-    PALBOO_HOME: '/tmp/real',
-    CODEX_BUDDY_HOME: '/tmp/real',
-    PALBOO_STARTUP_PROGRESS: '/tmp/events.jsonl',
-    CODEX_BUDDY_STARTUP_PROGRESS: '/tmp/events.jsonl',
-    PALBOO_LAUNCHER_HOME: '/tmp/launcher',
-    PALBOO_DEV_SETTINGS: 'http://127.0.0.1:1234',
-    PALBOO_DEV_CODEX_HOST_OWNER: '/tmp/owner.json',
-    PALBOO_START_DISCONNECTED: '1',
     PALBOO_NATIVE_LAUNCHER_TEST: '0',
     PALBOO_TEST_BINARY: '/tmp/target/release/palboo',
     PALBOO_TEST_WEB_DIR: '/tmp/target/web',
-  });
-  for (const key of [
-    'PALBOO_DEV_ASSETS',
-    'CODEX_BUDDY_DEV_ASSETS',
-    'PALBOO_HOME',
-    'CODEX_BUDDY_HOME',
-    'PALBOO_STARTUP_PROGRESS',
-    'CODEX_BUDDY_STARTUP_PROGRESS',
-    'PALBOO_LAUNCHER_HOME',
-    'PALBOO_DEV_SETTINGS',
-    'PALBOO_DEV_CODEX_HOST_OWNER',
-    'PALBOO_START_DISCONNECTED',
-  ])
-    assert.equal(cleaned[key], undefined, `${key} should be stripped`);
-  assert.equal(cleaned.PALBOO_NATIVE_LAUNCHER_TEST, '0');
-  assert.equal(cleaned.PALBOO_TEST_BINARY, '/tmp/target/release/palboo');
-  assert.equal(cleaned.PALBOO_TEST_WEB_DIR, '/tmp/target/web');
-  assert.equal(cleaned.PATH, '/usr/bin');
+  };
+  for (let mask = 0; mask < 1 << privateKeys.length; mask++) {
+    const selected = privateKeys.filter((_, i) => mask & (1 << i));
+    const env = Object.freeze({
+      ...allowed,
+      ...Object.fromEntries(selected.map((key) => [key, 'fixture'])),
+    });
+    assert.deepEqual(isolatedEnvironment(env), allowed, String(mask));
+  }
 });
 
 test('successful compiler exit cannot certify any missing web entry or its dependent binaries', (t) => {
@@ -182,8 +180,25 @@ test('full CLI reports all independent results after failure and never reuses a 
       `
     import assert from 'node:assert/strict'; import fs from 'node:fs';
     assert.equal(process.env.WORKBENCH_CASE,undefined);
-    fs.appendFileSync('suite-calls',${JSON.stringify(name + '\n')});
+    const name=${JSON.stringify(name)};
+    const release=['e2e','lifecycle-test','model-control-e2e','board','config-cli','backup-e2e','chat-git-route','web-library','native-check'].includes(name);
+    assert.equal(process.env.PALBOO_TEST_BINARY,release?process.cwd()+'/target/release/palboo':undefined);
+    if(name==='web-library' && process.env.MUTATE) {
+      for(let i=0; i<500; i++){
+        if(fs.existsSync('target/node-calls') && fs.readFileSync('target/node-calls','utf8').trim().split('\\n').length===3)break;
+        await new Promise(resolve=>setTimeout(resolve,10));
+      }
+      assert.equal(fs.readFileSync('target/node-calls','utf8').trim().split('\\n').length,3);
+      const file={source:'ui/entry.js',web:'target/web/index.html',release:'target/release/palboo'}[process.env.MUTATE];
+      fs.appendFileSync(file,'changed');
+    }
+    fs.appendFileSync('target/suite-calls',${JSON.stringify(name + '\n')});
   `,
+    );
+  for (const name of ['a.test.mjs', 'app-mode.test.mjs', 'new.test.mjs'])
+    writeFileSync(
+      join(dir, 'tests', name),
+      `import fs from 'node:fs';fs.appendFileSync('target/node-calls',${JSON.stringify(name + '\n')});`,
     );
   const invoke = (args, extra) =>
     spawnSync(process.execPath, ['scripts/verify.mjs', ...args], {
@@ -207,7 +222,7 @@ test('full CLI reports all independent results after failure and never reuses a 
     ['format'],
   );
   assert.equal(first.native, 'full');
-  assert.equal(first.steps.length, 23);
+  assert.equal(first.steps.length, 24);
   assert.equal(invoke(['--native-appearance'], {}).status, 0);
   const second = read();
   assert.equal(second.passed, true);
@@ -217,9 +232,50 @@ test('full CLI reports all independent results after failure and never reuses a 
     JSON.parse(readFileSync(join(dir, 'target/reports/verify', first.runId, 'report.json'))),
     first,
   );
-  const calls = readFileSync(join(dir, 'suite-calls'), 'utf8').trim().split('\n');
+  const calls = readFileSync(join(dir, 'target/suite-calls'), 'utf8').trim().split('\n');
   for (const name of suites) assert.equal(calls.filter((n) => n === name).length, 2, name);
+  const nodeCalls = readFileSync(join(dir, 'target/node-calls'), 'utf8').trim().split('\n').sort();
+  assert.deepEqual(nodeCalls, [
+    'a.test.mjs',
+    'a.test.mjs',
+    'app-mode.test.mjs',
+    'app-mode.test.mjs',
+    'new.test.mjs',
+    'new.test.mjs',
+  ]);
   assert.ok(!verificationPlan('not-run').some((g) => g.id === 'native'));
+  const childCalls = readFileSync(join(dir, 'target/calls.txt'), 'utf8').trim().split('\n');
+  for (const cmd of [
+    'npm run format:check',
+    'cargo fmt --check',
+    'npm run audit:source',
+    'python3 -B -m unittest discover -s tests -p test_agent*.py',
+    'npm run typecheck',
+    'cargo clippy --locked -- -D warnings',
+    'cargo test --locked',
+  ])
+    assert.equal(childCalls.filter((value) => value === cmd).length, 2, cmd);
+  for (const cmd of [
+    'npm run build:web:assets',
+    'cargo build --locked',
+    'cargo build --locked --release',
+  ])
+    assert.equal(childCalls.filter((value) => value === cmd).length, 1, cmd);
+  for (const [key, message] of Object.entries({
+    source: 'inputs changed',
+    web: 'web output changed',
+    release: 'release binary changed',
+  })) {
+    rmSync(join(dir, 'target/node-calls'));
+    assert.equal(invoke(['--native'], { MUTATE: key }).status, 1, key);
+    const result = read();
+    assert.ok(
+      result.steps.every((step) => step.passed),
+      key,
+    );
+    assert.equal(result.passed, false);
+    assert.match(result.validationError, new RegExp(message));
+  }
 });
 
 test('bounded scheduler runs exactly the reachable successful prerequisites and independent failures', async () => {
@@ -268,6 +324,8 @@ test('bounded scheduler runs exactly the reachable successful prerequisites and 
                 complete.add(gate.id);
               },
             });
+            for (const step of steps.filter((s) => s.status === 'failed'))
+              assert.equal(step.error, 'fixture failure');
             assert.deepEqual(
               Object.fromEntries(steps.map((s) => [s.id, s.status])),
               expected,
