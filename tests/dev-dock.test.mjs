@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, statSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { repairDevelopmentDock } from '../scripts/dev-dock.mjs';
+import { migrateDockItems, repairDevelopmentDock } from '../scripts/dev-dock.mjs';
 
 function run(source) {
   const result = spawnSync('/usr/bin/osascript', ['-l', 'JavaScript', '-'], {
@@ -21,6 +21,75 @@ function run(source) {
   assert.equal(result.status, 0, result.stderr);
   return result.stdout.trim() ? JSON.parse(result.stdout) : undefined;
 }
+
+test(
+  'unified Dock migration preserves foreign items, replaces the first owned identity and is idempotent',
+  {
+    skip: process.platform !== 'darwin',
+  },
+  () => {
+    // Use the same Foundation objects and migration routine as the installer, in memory.
+    // Nothing opens a preferences suite, writes a Dock record, or refreshes the Dock.
+    const ids = [
+      'other',
+      'local.codex-buddy.dev-launcher',
+      'local.palboo.dev-launcher',
+      'local.palboo.launcher',
+    ];
+    const inputs = [[]];
+    for (let n = 1; n <= 3; n++) {
+      for (const prefix of inputs.filter((row) => row.length === n - 1))
+        for (const id of ids) inputs.push([...prefix, id]);
+    }
+    const destination = '/private/tmp/Space Name/Palboo.app';
+    const actual = run(`
+    ${migrateDockItems.toString()}
+    const destination = ${JSON.stringify(destination)};
+    const observations = ${JSON.stringify(inputs)}.map(ids => {
+      const original = ids.map((id, i) => ({ GUID: i, 'tile-data': {
+        'bundle-identifier': id, 'file-data': { _CFURLString: 'file:///old/' }, book: 'bookmark-' + i } }));
+      const apps = $(original);
+      const first = migrateDockItems(apps, true, destination);
+      const second = migrateDockItems(first.next, true, destination);
+      return { saved: ObjC.deepUnwrap(first.next), input: ObjC.deepUnwrap(apps),
+        changed: first.changed, repeated: second.changed, identical: !!second.next.isEqualToArray(first.next) };
+    });
+    JSON.stringify(observations)`);
+    for (const [i, ids] of inputs.entries()) {
+      const expected = [];
+      let owned = 0;
+      for (const [index, id] of ids.entries()) {
+        const original = {
+          GUID: index,
+          'tile-data': {
+            'bundle-identifier': id,
+            'file-data': { _CFURLString: 'file:///old/' },
+            book: 'bookmark-' + index,
+          },
+        };
+        assert.deepEqual(actual[i].input[index], original);
+        if (id === 'other') expected.push(original);
+        else if (owned++ === 0)
+          expected.push({
+            'tile-type': 'file-tile',
+            'tile-data': {
+              'file-data': {
+                _CFURLString: 'file:///private/tmp/Space%20Name/Palboo.app/',
+                _CFURLStringType: 15,
+              },
+              'file-label': 'Palboo',
+              'bundle-identifier': 'local.palboo.launcher',
+              'file-type': 41,
+            },
+          });
+      }
+      assert.deepEqual(actual[i].saved, expected);
+      assert.equal(actual[i].changed, owned);
+      assert.equal(actual[i].repeated, 0);
+      assert.equal(actual[i].identical, true);
+    }
+  },
+);
 
 test(
   'unified App replaces the first owned Dock item and removes release/Dev duplicates',

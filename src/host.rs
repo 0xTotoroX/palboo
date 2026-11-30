@@ -312,29 +312,54 @@ mod binding_tests {
     }
 
     #[test]
-    fn zombie_process_reports_not_running_and_identity_none() {
-        let mut child = Command::new("/usr/bin/true").spawn().unwrap();
-        let pid = child.id();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        let mut zombie = false;
-        while std::time::Instant::now() < deadline {
-            let output = Command::new("/bin/ps")
-                .args(["-p", &pid.to_string(), "-o", "stat="])
-                .output()
+    fn host_identity_survives_only_while_the_same_process_is_live() {
+        for exit in [Some(0), Some(7), None] {
+            let mut child = Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    "read ignored; exit \"$1\"",
+                    "fixture",
+                    &exit.unwrap_or(0).to_string(),
+                ])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
                 .unwrap();
-            if output.status.success()
-                && String::from_utf8_lossy(&output.stdout)
-                    .trim()
-                    .starts_with('Z')
-            {
-                zombie = true;
-                break;
+            let pid = child.id();
+            let original = ProcessIdentity::read(pid).unwrap().unwrap();
+            assert!(original.alive().unwrap());
+            let mut wrong = original.clone();
+            wrong.started_at_micros += 1;
+            assert!(!wrong.alive().unwrap());
+            wrong = original.clone();
+            wrong.executable.push("other");
+            assert!(!wrong.alive().unwrap());
+            if exit.is_none() {
+                child.kill().unwrap();
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            drop(child.stdin.take());
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let mut zombie = false;
+            while std::time::Instant::now() < deadline {
+                let output = Command::new("/bin/ps")
+                    .args(["-p", &pid.to_string(), "-o", "stat="])
+                    .output()
+                    .unwrap();
+                if output.status.success()
+                    && String::from_utf8_lossy(&output.stdout)
+                        .trim()
+                        .starts_with('Z')
+                {
+                    zombie = true;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(zombie, "child did not reach zombie state before timeout");
+            assert_eq!(unsafe { libc::kill(pid as i32, 0) }, 0);
+            assert!(ProcessIdentity::read(pid).unwrap().is_none());
+            assert!(!original.alive().unwrap());
+            assert_eq!(child.wait().unwrap().code(), exit);
+            assert!(!original.alive().unwrap());
         }
-        assert!(zombie, "child did not reach zombie state before timeout");
-        assert_eq!(unsafe { libc::kill(pid as i32, 0) }, 0);
-        assert!(ProcessIdentity::read(pid).unwrap().is_none());
-        let _ = child.wait();
     }
 }

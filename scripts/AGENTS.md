@@ -17,7 +17,7 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 - `dev-native-mode.mjs` 接收统一 App 的开发模式交接请求，复用原生桌面连接。
 - `package-app.mjs` 将可选 Agent 插件市场随 App 签名分发。
 
-- [dev-dock.mjs](dev-dock.mjs)：可选统一目标，将已固定的旧 Dev/Palboo 图标原位指向 Palboo.app，丢弃书签并去重；未固定不新增，其余项目不变。私有备份、并发回读及刷新沿用。
+- [dev-dock.mjs](dev-dock.mjs)：可选统一目标，将已固定的旧 Dev/Palboo 图标原位指向 Palboo.app，丢弃书签并去重；未固定不新增，其余项目不变。migrateDockItems 在 Foundation 数组上计算替换结果，写入端负责私有备份、并发回读及刷新。
 
 - [dev-launcher.mjs](dev-launcher.mjs)：install:dev 登记源码及稳定 Node 路径（`stableNodePath` 将 Homebrew Cellar 还原为对应 `bin/node` 或 `opt/node@*/bin/node`）到统一 App，入口能力不足时更新完整 App，迁移 Dock 后归档旧 Dev App；保留 open/stop/settings/run 兼容及真实宿主策略、进程身份/租约与焦点目标回读。固定连接不重开宿主，失败仅清理本次在 launcher 锁内创建的会话。
 - [dev-web.mjs](dev-web.mjs)：启动/原生重建/来源切换前，复用所选工作树 verify-artifacts 的四入口网页产物记录；按实际打包子进程的模式和 Vite 环境计算指纹，避免开发服务器启动后改变同一产物的身份；旧工作树沿用阅读器/共享依赖指纹；失败或构建期间源码变化不登记成功，后台沿用上一版。
