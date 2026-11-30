@@ -290,6 +290,10 @@ test(
       writeFileSync(join(main, 'pause-build'), '');
       appendFileSync(join(main, 'src/main.rs'), '\n// native change\n');
       await until(() => existsSync(join(main, 'build-started')), 'compiler did not start', 15000);
+      const whileBuilding = await send('dev/sources', { path: other });
+      assert.equal(whileBuilding.status, 409);
+      const busyMessage = (await whileBuilding.json()).message;
+      assert.match(busyMessage, /正在编译或退出/);
       writeFileSync(
         join(main, 'ui/features/concurrent-fixture.js'),
         'export const fixture = true;',
@@ -306,9 +310,24 @@ test(
         15000,
       );
       stage = 'source preparation and rollback';
+      // The replacement can be connected while the watcher finishes queued work.
+      // Retry only the rejection emitted before any switch or preparation has started.
+      const switchAfterBuild = () =>
+        until(
+          async () => {
+            const response = await send('dev/sources', { path: other });
+            if (response.status === 409 && (await response.clone().json()).message === busyMessage)
+              return false;
+            return response;
+          },
+          'source switch remained blocked by the fixture build',
+          15000,
+        );
       const originalPID = JSON.parse(readFileSync(join(base, 'injection.json'))).pid;
       writeFileSync(join(other, 'fail-build'), '');
-      assert.equal((await send('dev/sources', { path: other })).status, 409);
+      const failedBuild = await switchAfterBuild();
+      assert.equal(failedBuild.status, 409);
+      assert.match((await failedBuild.json()).message, /(?:npm|cargo) 失败 \(1\)/);
       assert.equal(
         JSON.parse(readFileSync(join(base, 'injection.json'))).pid,
         originalPID,
@@ -317,13 +336,14 @@ test(
       assert.equal(existsSync(join(other, 'target/dev/owner.json')), false);
       rmSync(join(other, 'fail-build'));
       writeFileSync(join(other, 'fail-connect'), '');
-      assert.equal((await send('dev/sources', { path: other })).status, 409);
+      assert.equal((await switchAfterBuild()).status, 409);
+      assert.equal(existsSync(join(other, 'fail-connect')), false, 'replacement actually started');
       assert.equal(
         JSON.parse(readFileSync(join(base, 'injection.json'))).root,
         main,
         'failed connection restores original',
       );
-      const switched = await send('dev/sources', { path: other });
+      const switched = await switchAfterBuild();
       assert.equal(switched.status, 200, await switched.clone().text());
       assert.equal((await switched.json()).active, other);
       const staleSave = await fetch(session.url + '/api/settings', {
