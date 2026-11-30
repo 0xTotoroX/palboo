@@ -703,6 +703,8 @@ test('following streaming text coalesces history checks while manual scrolls and
     await page.clock.runFor(145);
     assert.ok((await scans()) >= 1, 'manual history scrolling checks the visible host');
     await page.locator('.thread-scroll-container').evaluate((root) => {
+      // A manual scroll can arrive just before auto-follow resumes.
+      root.dispatchEvent(new Event('scroll'));
       root.scrollTop = root.scrollHeight;
     });
     await scroll();
