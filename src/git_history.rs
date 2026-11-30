@@ -732,21 +732,33 @@ mod tests {
             ],
         );
         let tree = run(&main, &["rev-parse", "HEAD^{tree}"]);
-        let mut base = common.clone();
+        // Import the same 52 empty commits into the real repository in one Git process.
+        let mut stream = String::new();
         for index in 1..=52 {
-            base = run(
-                &main,
-                &[
-                    "commit-tree",
-                    &tree,
-                    "-p",
-                    &base,
-                    "-m",
-                    &format!("main {index}"),
-                ],
-            );
+            use std::fmt::Write;
+            let subject = format!("main {index}\n");
+            writeln!(stream, "commit refs/heads/main").unwrap();
+            writeln!(
+                stream,
+                "author 测试 Author <test@example.invalid> 1700000000 +0000"
+            )
+            .unwrap();
+            writeln!(
+                stream,
+                "committer 测试 Author <test@example.invalid> 1700000060 +0000"
+            )
+            .unwrap();
+            write!(stream, "data {}\n{subject}", subject.len()).unwrap();
+            if index == 1 {
+                writeln!(stream, "from {common}").unwrap();
+            }
         }
-        run(&main, &["update-ref", "refs/heads/main", &base]);
+        let mut import = git(&main);
+        import.args(["fast-import", "--quiet"]);
+        let mut child = import.stdin(std::process::Stdio::piped()).spawn().unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), stream.as_bytes()).unwrap();
+        assert!(child.wait().unwrap().success());
+        let base = run(&main, &["rev-parse", "HEAD"]);
         let first = commit(&other, "旁支 \t<&>");
         let tip = commit(&other, "other tip");
         let branch_only = run(

@@ -962,6 +962,76 @@ mod tests {
     use super::*;
     use tower::ServiceExt;
     #[tokio::test]
+    async fn switch_scope_reads_only_the_local_bit_across_host_and_operation_states() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(
+            Paths::new(Some(dir.path().into())).unwrap(),
+            Default::default(),
+            None,
+            false,
+        );
+        let api = router(Service {
+            app: app.clone(),
+            token: "fixture".into(),
+            port: 47831,
+            backup: Arc::new(crate::backup::Coordinator::default()),
+        });
+        // A request that attempts to read the desktop session cannot finish while this is held.
+        let _host = app.hold_desktop_session().await;
+        let operation = app.model_control.lock().await.operation.clone();
+        for enabled in [false, true] {
+            for revision in [0, 7] {
+                {
+                    let mut local = app.model_control.lock().await;
+                    local.preferences.enabled = enabled;
+                    local.revision = revision;
+                }
+                for busy in [false, true] {
+                    let _active = if busy {
+                        Some(operation.lock().await)
+                    } else {
+                        None
+                    };
+                    for (token, status) in [
+                        ("fixture", StatusCode::OK),
+                        ("other", StatusCode::UNAUTHORIZED),
+                    ] {
+                        let request = Request::builder()
+                            .uri("/api/model-control/state?scope=switch")
+                            .header("host", "127.0.0.1:47831")
+                            .header("authorization", format!("Bearer {token}"))
+                            .body(Body::empty())
+                            .unwrap();
+                        let response = tokio::time::timeout(
+                            std::time::Duration::from_secs(2),
+                            api.clone().oneshot(request),
+                        )
+                        .await
+                        .expect("switch read waited for the desktop session")
+                        .unwrap();
+                        assert_eq!(response.status(), status);
+                        if status == StatusCode::OK {
+                            let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                                .await
+                                .unwrap();
+                            assert_eq!(
+                                serde_json::from_slice::<Value>(&bytes).unwrap(),
+                                json!({"preferences":{"enabled":enabled}})
+                            );
+                        }
+                        let local = app.model_control.lock().await;
+                        assert_eq!(
+                            (local.revision, local.preferences.enabled),
+                            (revision, enabled)
+                        );
+                    }
+                }
+            }
+        }
+        assert!(!app.paths.root.join("model-control.json").exists());
+    }
+
+    #[tokio::test]
     async fn host_fonts_require_authentication_and_reject_unknown_ids() {
         let temp = tempfile::tempdir().unwrap();
         let app = App::new(
