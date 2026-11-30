@@ -21,6 +21,7 @@ import {
   worktreeDirectory,
 } from './content.js';
 
+const connectedEvent = 'palboo-git-history-connected';
 const emptyText = {
   loading: '正在读取…',
   empty: '此仓库还没有提交',
@@ -44,14 +45,14 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   const doc = container.ownerDocument;
   // A workbench layout can disconnect and reconnect the entire pane without a
   // resize. Use the owning document's lifecycle even when mounted in an iframe.
-  const tag = 'palboo-git-history-view';
+  const tag = 'palboo-git-history';
   const { customElements, HTMLElement } = doc.defaultView;
   if (!customElements.get(tag)) {
     customElements.define(
       tag,
       class extends HTMLElement {
         connectedCallback() {
-          this.restoreReadingOnConnect?.();
+          this.dispatchEvent(new this.ownerDocument.defaultView.Event(connectedEvent));
         }
       },
     );
@@ -115,12 +116,13 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     return positions.get(viewport) ?? 0;
   }
   const viewports = [listPane, detail, directory];
-  host.restoreReadingOnConnect = () => {
+  function restoreOnConnect() {
     for (const viewport of viewports) {
       const top = positions.get(viewport);
       if (top > 0) writeTop(viewport, top);
     }
-  };
+  }
+  host.addEventListener(connectedEvent, restoreOnConnect);
   for (const viewport of viewports) {
     viewport.addEventListener('scroll', () => {
       if (viewport.clientHeight) {
@@ -168,13 +170,18 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     }
   }
 
+  function focusedData() {
+    const active = shadow.activeElement;
+    return active instanceof HTMLElement ? active.dataset : undefined;
+  }
+
   function captureReading() {
     if (snapshot?.status !== 'ready' || !info.path) return null;
     return {
       tree: hashText(info.path),
       list:
         (selected || compared ? savedAnchor : null) ||
-        readAnchor(shadow.activeElement?.dataset.commit, savedTop(listPane), listLeft),
+        readAnchor(focusedData()?.commit, savedTop(listPane), listLeft),
       commit: selected || undefined,
       comparison: compared ? hashText(compared) : undefined,
       directoryOpen: !directory.hidden,
@@ -466,7 +473,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     const sameTree = info && info.root === nextInfo.root && info.path === nextInfo.path;
     const anchor =
       reading?.list || (sameTree && (selected || compared ? savedAnchor : readAnchor()));
-    const active = shadow.activeElement?.dataset;
+    const active = focusedData();
     const detailScroll = reading?.detailTop ?? savedTop(detail);
     const previousIds = active?.action === 'more' ? buttons : null;
     snapshot = next;
@@ -625,7 +632,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     cancelReads,
     destroy() {
       alive = false;
-      host.restoreReadingOnConnect = null;
+      host.removeEventListener(connectedEvent, restoreOnConnect);
       visibility?.disconnect();
       request?.abort();
       clearPageRead();
