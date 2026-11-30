@@ -40,6 +40,7 @@ test('host-exit cleanup freezes handoff, awaits the backend and leaves installat
     const context = {
       closing: false,
       cleanupTask: undefined,
+      webBuildStop: new AbortController(),
       timer: undefined,
       children: new Set([{ pid: 1 }]),
       watchers: [{ close: () => events.push('watchers') }],
@@ -83,6 +84,11 @@ test('host-exit cleanup freezes handoff, awaits the backend and leaves installat
     const cleanup = runInNewContext(`${body}\ncleanup`, context);
     const pending = cleanup({ hostExited });
     assert.equal(context.closing, true);
+    assert.equal(
+      context.webBuildStop.signal.aborted,
+      true,
+      'cancel web waits before awaiting handoff',
+    );
     assert.equal(cleanup({ hostExited }), pending);
     await Promise.resolve();
     assert.equal(events.includes('shutdown'), false);
