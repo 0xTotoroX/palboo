@@ -4004,26 +4004,30 @@ const cases = [
       await settle(page);
       assert.equal(await page.locator(slotSelector).count(), 0);
       assert.equal(await page.locator('.csw-workbench').count(), 0);
-      await page.getByRole('button', { name: 'Palboo', exact: true }).boundingBox();
-      await hostUnchanged(page, baseline);
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
-      await page.waitForTimeout(150);
-      assert.equal(
-        await page.evaluate(() => window.__companionFloatingPanel.panelPreferences().layoutMode),
-        'workbench',
-        'opening an unavailable sidebar must not overwrite placement',
-      );
-      assert.equal(await page.locator('.csw-workbench').count(), 0);
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
-      await page.keyboard.press('Escape');
-      assert.equal(await page.locator('.csw-dock-menu,.csw-dock-warning').count(), 0);
-      assert.equal(await page.locator('.csw-workbench').count(), 0);
-      assert.equal(
-        await page.evaluate(() => window.__companionFloatingPanel.panelPreferences().layoutMode),
-        'workbench',
-      );
-      await page.getByRole('button', { name: 'Palboo', exact: true }).boundingBox();
+      const launcher = page.getByRole('button', { name: 'Palboo', exact: true });
+      for (const first of ['pointer', 'keyboard']) {
+        for (const gesture of [first, first === 'pointer' ? 'keyboard' : 'pointer']) {
+          if (gesture === 'pointer') await launcher.click();
+          else await launcher.press('Enter');
+          await page.clock.runFor(450);
+          assert.equal(await launcher.isVisible(), true);
+          assert.equal(
+            await page.locator('.csw-dock-menu,.csw-dock-warning,.csw-workbench').count(),
+            0,
+          );
+          assert.equal(await page.locator(slotSelector).count(), 0);
+          assert.equal(
+            await page.evaluate(
+              () => window.__companionFloatingPanel.panelPreferences().layoutMode,
+            ),
+            'workbench',
+          );
+          await hostUnchanged(page, baseline);
+        }
+        await page.keyboard.press('Escape');
+      }
     },
+    { virtualClock: true },
   ],
   [
     'sidebar preference survives unsupported host recovery and runtime reload',

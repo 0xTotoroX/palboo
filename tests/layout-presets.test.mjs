@@ -165,6 +165,70 @@ test('desktop presets preserve mounted drafts and reading through hide, restore 
   }
 });
 
+test('temporary focus expands either split pane and restores both reachable drafts on every main surface', async (t) => {
+  const browser = await getBrowser();
+  for (const placement of ['sidebar', 'overlay', 'desktop']) {
+    const page = await browser.newPage({
+      viewport: { width: 840, height: 680 },
+      reducedMotion: 'reduce',
+    });
+    t.after(() => page.context().close());
+    await fixture(page, placement, ['outline', 'next']);
+    const ids = ['outline', 'next'];
+    for (const axis of ['horizontal', 'vertical']) {
+      await page.evaluate(
+        ({ placement, axis, ids }) => {
+          state.layouts[placement] = {
+            axis,
+            groups: ids.map((id) => ({ ids: [id], active: id, weight: 1 })),
+          };
+          return refresh();
+        },
+        { placement, axis, ids },
+      );
+      const saved = await page.evaluate(
+        (placement) => structuredClone(state.layouts[placement]),
+        placement,
+      );
+      const drafts = ids.map((id) => page.getByLabel(id + '草稿'));
+      for (const [i, draft] of drafts.entries()) await draft.fill(ids[i] + axis);
+      for (const [i, id] of ids.entries()) {
+        const before = await page.locator(`section[data-pane="${id}"]`).boundingBox();
+        await page.locator(`[data-pane-tab="${id}"]`).dblclick();
+        assert.equal(
+          await page.locator('.csw-workbench').getAttribute('data-composition'),
+          'focus',
+        );
+        assert.ok(await drafts[1 - i].isHidden());
+        const pane = await page.locator(`section[data-pane="${id}"]`).boundingBox();
+        const size = axis === 'horizontal' ? 'width' : 'height';
+        assert.ok(pane[size] > before[size]);
+        await page.keyboard.press('Escape');
+        for (const [j, draft] of drafts.entries()) {
+          assert.equal(await draft.inputValue(), ids[j] + axis);
+          assert.ok(
+            await draft.evaluate((node, j) => {
+              const r = node.getBoundingClientRect(),
+                x = r.left + r.width / 2,
+                y = r.top + r.height / 2;
+              const root = node.getRootNode();
+              return (
+                root.host === originalNodes[j] &&
+                document.elementFromPoint(x, y) === root.host &&
+                root.elementFromPoint(x, y) === node
+              );
+            }, j),
+          );
+        }
+        assert.deepEqual(
+          await page.evaluate((placement) => state.layouts[placement], placement),
+          saved,
+        );
+      }
+    }
+  }
+});
+
 test('a single visible outline fills the pane and restores left tabs when another feature returns', async (t) => {
   const browser = await getBrowser();
   const page = await browser.newPage({ viewport: { width: 740, height: 680 } });

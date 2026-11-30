@@ -262,3 +262,154 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
   assert.equal(await feedback.textContent(), '');
   assert.deepEqual(errors, []);
 });
+
+test('desktop handoff waits for presentation and restores the source model scroll within the new viewport', async (t) => {
+  const script = (
+    await build({
+      stdin: {
+        resolveDir: process.cwd(),
+        contents: `
+      import { mountFeature } from './ui/surfaces/workspace/mount';
+      import { startDesktop } from './ui/surfaces/desktop/main';
+      Object.assign(window, {mountFeature, startDesktop});`,
+      },
+      bundle: true,
+      write: false,
+      loader: { '.css': 'text' },
+      define: { PALBOO_DEVELOPMENT: 'true' },
+    })
+  ).outputFiles[0].text;
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  for (const source of ['sidebar', 'overlay']) {
+    for (const width of [344, 1000]) {
+      for (const requested of [0, 160]) {
+        const page = await browser.newPage({
+          viewport: { width, height: 620 },
+          reducedMotion: 'reduce',
+        });
+        try {
+          await page.setContent(
+            '<div id="source" style="width:240px;height:480px"></div><div id="root"></div>',
+          );
+          await page.addScriptTag({ content: script });
+          await page.evaluate((source) => {
+            window.events = [];
+            window.entry = {
+              id: 'model',
+              owner: 'from',
+              placement: source,
+              open: true,
+              reveal: 1,
+              view: {},
+            };
+            const model = {
+              revision: 1,
+              preferences: { enabled: true, pinned: ['a'], modelColumnWidth: 280, presets: [] },
+              snapshot: {
+                target: { id: 'fixture' },
+                revision: 'model-read',
+                status: 'ready',
+                current: { model: 'a', reasoning: 'high', speed: 'fast' },
+                models: [
+                  {
+                    id: 'a',
+                    label: 'A long synthetic model name',
+                    fast: true,
+                    reasoning: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+                  },
+                ],
+              },
+            };
+            window.request = async (p) => {
+              events.push([p.op, p.owner]);
+              if (p.op === 'read') return structuredClone(model);
+              if (p.op === 'save') entry.view = structuredClone(p.view);
+              if (p.op === 'main-window') return { valid: true };
+              if (p.op === 'main-anchor')
+                return { anchor: { x: -800, y: 104, width: 36, height: 28 } };
+              if (p.op === 'ready')
+                Object.assign(entry, { owner: p.owner, placement: 'desktop', pending: null });
+              if (p.op === 'state')
+                return {
+                  mainPlacement: entry.pending ? source : 'desktop',
+                  pendingPlacement: entry.pending ? 'desktop' : null,
+                  activeFeature: 'model',
+                  features: [structuredClone(entry)],
+                };
+              return {};
+            };
+            window.fromMount = mountFeature(
+              document.querySelector('#source'),
+              entry,
+              'from',
+              source,
+              request,
+              () => {},
+            );
+          }, source);
+          const matrix = page.locator('.model-scroll');
+          await matrix.waitFor();
+          const saved = await matrix.evaluate(async (node, requested) => {
+            // Let the source model view take over its scroll offset before the flush.
+            node.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+            node.scrollLeft = requested;
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            return node.scrollLeft;
+          }, requested);
+          if (requested) assert.ok(saved > 0, 'source is horizontally scrollable');
+          assert.equal(await page.evaluate(() => window.__buddyFeatureFlush()), true);
+          await page.evaluate(() => {
+            fromMount.dispose();
+            entry.pending = { owner: 'to', placement: 'desktop', ready: true };
+            window.ipc = {
+              postMessage(raw) {
+                const m = JSON.parse(raw);
+                events.push([m.kind, m.anchor]);
+              },
+            };
+            startDesktop(request, 'fixture-lease');
+          });
+          await page.waitForFunction(() => events.some(([op]) => op === 'show'));
+          const pre = await page.evaluate(() => ({ saved: entry.view.modelLeft || 0, events }));
+          assert.equal(pre.saved, saved);
+          assert.deepEqual(
+            pre.events.filter(([op]) => op === 'show'),
+            [['show', { x: -800, y: 104, width: 36, height: 28 }]],
+          );
+          assert.deepEqual(
+            pre.events.filter(([op]) => op === 'ready'),
+            [],
+          );
+          const read = pre.events.findIndex(([op, owner]) => op === 'read' && owner === 'to');
+          assert.ok(read >= 0 && read < pre.events.findIndex(([op]) => op === 'show'));
+          await page.evaluate(() => window.__companionPopout.presented());
+          await page.waitForFunction(() => entry.owner === 'to');
+          await matrix.waitFor();
+          await page.waitForFunction(
+            ({ node, saved }) =>
+              node.clientWidth > 0 &&
+              node.scrollLeft === Math.min(saved, node.scrollWidth - node.clientWidth),
+            { node: await matrix.elementHandle(), saved },
+            { timeout: 4000 },
+          );
+          const geometry = await matrix.evaluate(async (node) => {
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            return { offset: node.scrollLeft, limit: node.scrollWidth - node.clientWidth };
+          });
+          if (requested) assert.equal(geometry.offset > 0, width === 344);
+          const action = page.locator('[data-model="a"][data-reasoning="high"]').first();
+          const separator = page.locator('.model-column-resize');
+          assert.equal(await action.evaluate((n) => getComputedStyle(n).cursor), 'default');
+          assert.equal(await separator.evaluate((n) => getComputedStyle(n).cursor), 'col-resize');
+          assert.equal(geometry.offset, Math.min(saved, geometry.limit));
+          assert.deepEqual(await page.evaluate(() => events.filter(([op]) => op === 'ready')), [
+            ['ready', 'to'],
+          ]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    }
+  }
+});

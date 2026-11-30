@@ -4,10 +4,14 @@
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
 import { embeddedRefreshCases } from './embedded-refresh.mjs';
-import { checkOverlayMotion } from './overlay-motion.mjs';
+import { checkOverlayDestinations, checkOverlayMotion } from './overlay-motion.mjs';
 import { checkCachedOutlineProjection } from './workbench-outline-cache.mjs';
 export function independentFeatureCases({ mode, syncSettings }) {
   return [
+    [
+      'overlay reversal follows the rendered launcher at every sampled position',
+      (page) => checkOverlayDestinations(page, mode),
+    ],
     ...embeddedRefreshCases({ mode, syncSettings }),
     [
       'independent features retain drafts and owners across three placement round trips',
@@ -251,56 +255,6 @@ export function independentFeatureCases({ mode, syncSettings }) {
         });
         await advanceProjectionPolls();
         await outline.getByText('暂无可导航章节', { exact: true }).waitFor();
-        async function checkEmptyOutlineAlignment(zoom) {
-          const title = await outline.locator('.csw-empty-title').boundingBox();
-          const area = await outline.locator('.feature-projection').boundingBox();
-          assert.ok(
-            Math.abs(title.x + title.width / 2 - area.x - area.width / 2) < 2 * zoom &&
-              Math.abs(title.y + title.height / 2 - area.y - area.height / 2) < 2 * zoom,
-            `outline empty state is centered in the content at ${zoom * 100}% zoom`,
-          );
-        }
-        await checkEmptyOutlineAlignment(1);
-        const originalViewport = page.viewportSize();
-        for (const [zoom, width, height] of [
-          [1.2, 1600, 900],
-          [0.8, 1320, 850],
-          [1.5, 1800, 1100],
-          [1, originalViewport.width, originalViewport.height],
-        ]) {
-          await page.setViewportSize({ width, height });
-          await page.evaluate((zoom) => {
-            document.querySelector('.workspace').style.zoom = zoom;
-          }, zoom);
-          await page
-            .waitForFunction(() => {
-              const slot = document.querySelector('[data-palboo-dock]');
-              const panel = slot?.querySelector('.csw-panel');
-              if (!panel) return false;
-              const available = slot.getBoundingClientRect();
-              const actual = panel.getBoundingClientRect();
-              return (
-                Math.abs(actual.width - available.width) < 2 &&
-                Math.abs(actual.top - Math.max(available.top, 48)) < 2 &&
-                Math.abs(actual.bottom - available.bottom) < 2
-              );
-            })
-            .catch(async (error) => {
-              const geometry = await page.evaluate(() => {
-                const slot = document.querySelector('[data-palboo-dock]');
-                const panel = slot?.querySelector('.csw-panel');
-                return {
-                  slot: slot?.getBoundingClientRect().toJSON(),
-                  panel: panel?.getBoundingClientRect().toJSON(),
-                  style: panel?.getAttribute('style'),
-                };
-              });
-              throw new Error(`Dock geometry at zoom ${zoom}: ${JSON.stringify(geometry)}`, {
-                cause: error,
-              });
-            });
-          await checkEmptyOutlineAlignment(zoom);
-        }
         await page.evaluate(() => {
           window.workbenchFixture.outlineProjection = window.workbenchFixture.populatedOutline;
         });

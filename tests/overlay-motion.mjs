@@ -4,45 +4,96 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import assert from 'node:assert/strict';
 
-export async function checkOverlayMotion(page, configureFeature) {
-  const sample = (target, fraction) =>
-    page.evaluate(
-      async ({ target, fraction }) => {
-        const runtime = window.__companionFloatingPanel;
-        runtime.setOpen(target);
-        const state = runtime.state;
-        const animation = state.morphAnimation;
-        window.clearTimeout(state.morphTransition.fallbackTimer);
-        animation.pause();
-        animation.currentTime = Number(animation.effect.getTiming().duration) * fraction;
-        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-        const rect = state.popover.getBoundingClientRect();
-        const glass = getComputedStyle(state.glass);
-        const panel = getComputedStyle(state.panel);
-        return {
-          left: rect.left,
-          top: rect.top,
-          width: rect.width,
-          height: rect.height,
-          glassWidth: parseFloat(glass.width),
-          glassHeight: parseFloat(glass.height),
-          fullWidth: state.layout.width,
-          fullHeight: state.layout.height,
-          panelVisible: panel.visibility === 'visible' && panel.opacity === '1',
-          inert: state.panel.inert,
-          capsule: getComputedStyle(state.fab).display,
-          filter: getComputedStyle(state.popover).filter,
-          warp: Number(
-            document
-              .querySelector('[id^="csw-overlay-warp-"] feDisplacementMap')
-              ?.getAttribute('scale'),
-          ),
-          transform: getComputedStyle(state.popover).transform,
-        };
-      },
-      { target, fraction },
-    );
+function sampleFrame(page, target, fraction) {
+  return page.evaluate(
+    async ({ target, fraction }) => {
+      const runtime = window.__companionFloatingPanel;
+      runtime.setOpen(target);
+      const state = runtime.state;
+      const animation = state.morphAnimation;
+      window.clearTimeout(state.morphTransition.fallbackTimer);
+      animation.pause();
+      animation.currentTime = Number(animation.effect.getTiming().duration) * fraction;
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const rect = state.popover.getBoundingClientRect();
+      const glass = getComputedStyle(state.glass);
+      const panel = getComputedStyle(state.panel);
+      return {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        glassWidth: parseFloat(glass.width),
+        glassHeight: parseFloat(glass.height),
+        fullWidth: state.layout.width,
+        fullHeight: state.layout.height,
+        panelVisible: panel.visibility === 'visible' && panel.opacity === '1',
+        inert: state.panel.inert,
+        capsule: getComputedStyle(state.fab).display,
+        filter: getComputedStyle(state.popover).filter,
+        warp: Number(
+          document
+            .querySelector('[id^="csw-overlay-warp-"] feDisplacementMap')
+            ?.getAttribute('scale'),
+        ),
+        transform: getComputedStyle(state.popover).transform,
+      };
+    },
+    { target, fraction },
+  );
+}
 
+export async function checkOverlayDestinations(page, mode) {
+  await mode(page, false);
+  await page.evaluate(() => window.__companionFloatingPanel.setOpen(true));
+  const panel = page.locator('.csw-popover');
+  const button = page.getByRole('button', { name: 'Palboo', exact: true });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const [x, y] of [
+    [0, 0],
+    [120, -160],
+    [260, -300],
+  ]) {
+    await page.locator('nav').evaluate(
+      (nav, [x, y]) => {
+        nav.style.transform = `translate(${x}px,${y}px)`;
+      },
+      [x, y],
+    );
+    const start = await panel.boundingBox();
+    const rail = await button.boundingBox();
+    for (const fraction of [0.25, 0.5, 0.99]) {
+      const closing = await sampleFrame(page, false, fraction);
+      assert.equal(closing.inert, true);
+      assert.equal(closing.panelVisible, true);
+      assert.equal(closing.glassWidth, closing.fullWidth);
+      assert.equal(closing.glassHeight, closing.fullHeight);
+      const reverse = await sampleFrame(page, true, 0);
+      for (const [frameKey, rectKey] of [
+        ['left', 'x'],
+        ['top', 'y'],
+        ['width', 'width'],
+        ['height', 'height'],
+      ]) {
+        const origin = start[rectKey],
+          end = rail[rectKey];
+        const coordinate = closing[frameKey];
+        assert.ok(
+          coordinate >= Math.min(origin, end) - 1 && coordinate <= Math.max(origin, end) + 1,
+        );
+        if (fraction === 0.99)
+          assert.ok(Math.abs(coordinate - end) < 1, `closing ${frameKey} at launcher`);
+        assert.ok(Math.abs(reverse[frameKey] - coordinate) < 1, `reverse preserves ${frameKey}`);
+      }
+      await page.evaluate(() => window.__companionFloatingPanel.state.morphAnimation.finish());
+      await page.waitForFunction(() => !window.__companionFloatingPanel.state.morphAnimation);
+      assert.deepEqual(await panel.boundingBox(), start);
+    }
+  }
+}
+
+export async function checkOverlayMotion(page, configureFeature) {
+  const sample = (target, fraction) => sampleFrame(page, target, fraction);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const start = await page.locator('.csw-popover').boundingBox();
   const halfway = await sample(false, 0.2);
