@@ -277,7 +277,14 @@ mod tests {
                 "/repos/0xTotoroX/palboo/releases/latest",
                 get(|| async { StatusCode::FORBIDDEN }),
             )
-            .route("/too-large", get(|| async { " ".repeat(MAX_MANIFEST + 1) }));
+            .route(
+                "/manifest/{size}/{status}",
+                get(|axum::extract::Path((size, status)): axum::extract::Path<(usize, u16)>| async move {
+                    let mut body = manifest().to_string();
+                    body.extend(std::iter::repeat_n(' ', size.saturating_sub(body.len())));
+                    (StatusCode::from_u16(status).unwrap(), body)
+                }),
+            );
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
             .unwrap();
@@ -303,11 +310,26 @@ mod tests {
             .err()
             .unwrap();
         assert!(error.to_string().contains("没有更新清单"));
-        let error = fetch_manifest(client.get(format!("{origin}/too-large")))
-            .await
-            .err()
-            .unwrap();
-        assert!(error.to_string().contains("更新信息过大"));
+        for size in [MAX_MANIFEST - 1, MAX_MANIFEST, MAX_MANIFEST + 1] {
+            for status in [200, 403, 404, 429, 503] {
+                let result =
+                    fetch_manifest(client.get(format!("{origin}/manifest/{size}/{status}"))).await;
+                match (status, size <= MAX_MANIFEST) {
+                    (200, true) => assert_eq!(result.unwrap().version, "1.3.0"),
+                    (200, false) => {
+                        assert!(result.err().unwrap().to_string().contains("更新信息过大"))
+                    }
+                    (404, _) => assert!(result.err().unwrap().to_string().contains("没有更新清单")),
+                    _ => assert!(
+                        result
+                            .err()
+                            .unwrap()
+                            .to_string()
+                            .contains(&status.to_string())
+                    ),
+                }
+            }
+        }
         server.abort();
     }
     #[tokio::test]
