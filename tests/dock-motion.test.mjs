@@ -197,7 +197,92 @@ update();
   await page.waitForFunction(
     () => last.status === 'closed' && !document.querySelector('[data-dock-motion]'),
   );
-  await page.locator('#toggle').click();
+  // Reflow the visible chat throughout the reveal, but keep distant Palboo history in place.
+  const history = await page.evaluate(() => {
+    const scroll = document.querySelector('.thread-scroll-container');
+    scroll.style.cssText = 'height:400px;overflow:auto';
+    const section = document.createElement('section');
+    section.dataset.palbooSideChat = 'transcript';
+    for (let i = 0; i < 28; i++) {
+      const message = document.createElement('p');
+      message.textContent = 'Reading archived messages. '.repeat(30);
+      section.append(message);
+    }
+    const native = document.createElement('div');
+    native.style.height = '6000px';
+    scroll.replaceChildren(section, native);
+    scroll.scrollTop = scroll.scrollHeight;
+    const height = section.offsetHeight;
+    toggle();
+    const animation = document.querySelector('[data-palboo-dock]').getAnimations()[0];
+    animation.pause();
+    animation.currentTime = 120;
+    return { height, count: section.childElementCount };
+  });
+  const transcript = page.locator('section[data-palboo-side-chat="transcript"]');
+  await page.waitForFunction(
+    () => {
+      const section = document.querySelector('section[data-palboo-side-chat="transcript"]');
+      return !section.firstChild.checkVisibility({ contentVisibilityAuto: true });
+    },
+    null,
+    { timeout: 1500 },
+  );
+  assert.equal(await transcript.evaluate((e) => e.offsetHeight), history.height);
+  assert.equal(await transcript.locator('p').count(), history.count);
+  await page.locator('.thread-scroll-container').evaluate((e) => {
+    e.scrollTop = 0;
+  });
+  await page.waitForFunction(() => {
+    const section = document.querySelector('section[data-palboo-side-chat="transcript"]');
+    const first = section.firstElementChild;
+    const r = first.getBoundingClientRect();
+    return (
+      first.checkVisibility({ contentVisibilityAuto: true }) &&
+      first.contains(document.elementFromPoint(r.left + 4, r.top + 4))
+    );
+  });
+  await page.evaluate(() =>
+    document.querySelector('[data-palboo-dock]').getAnimations()[0].finish(),
+  );
+  await page.waitForFunction(() => !panel.inert);
+  assert.equal(await transcript.evaluate((e) => getComputedStyle(e).contentVisibility), 'visible');
+  assert.ok((await transcript.evaluate((e) => e.offsetHeight)) > history.height);
+  await page.locator('.thread-scroll-container').evaluate((e) => {
+    e.scrollTop = e.scrollHeight;
+  });
+  const originalTranscript = await transcript.elementHandle();
+  const changedChat = await page.evaluate(() => {
+    const old = document.querySelector('#chat');
+    const section = old.querySelector('[data-palboo-side-chat="transcript"]');
+    const animation = () => document.querySelector('[data-palboo-dock]').getAnimations()[0];
+    toggle();
+    animation().pause();
+    animation().currentTime = 90;
+    const reversing = getComputedStyle(section).contentVisibility === 'auto';
+    toggle();
+    const reopening = getComputedStyle(section).contentVisibility === 'auto';
+    const next = document.createElement('main');
+    next.style.cssText = old.style.cssText;
+    next.innerHTML =
+      '<div class="thread-scroll-container" style="height:400px">Next chat</div><textarea class="ProseMirror"></textarea>';
+    old.replaceWith(next);
+    return { reversing, reopening };
+  });
+  assert.deepEqual(changedChat, { reversing: true, reopening: true });
+  await page.waitForFunction(() => !panel.inert && last.status === 'open');
+  assert.equal(
+    await originalTranscript.evaluate((e) => e.hasAttribute('data-palboo-dock-reflow')),
+    false,
+  );
+  assert.equal(
+    await originalTranscript.evaluate((e) =>
+      e.style.getPropertyValue('--palboo-history-block-size'),
+    ),
+    '',
+  );
+  assert.equal(await originalTranscript.evaluate((e) => e.childElementCount), history.count);
+  assert.equal(await page.locator('[data-palboo-dock-reflow]').count(), 0);
   await page.evaluate(() => dock.destroy());
   await page.setViewportSize({ width: 1080, height: 780 });
   assert.equal(await page.locator('[data-palboo-dock]').count(), 0);
