@@ -1617,6 +1617,11 @@ try {
       const results = await page.evaluate(async () => {
         const thread = document.querySelector('.thread-scroll-container');
         const form = document.querySelector('form');
+        // A Palboo-owned stop remains present while the host control hides or finishes streaming.
+        form.insertAdjacentHTML(
+          'beforeend',
+          '<div data-palboo-dock><button aria-label="Stop generating">Stop</button></div>',
+        );
         const results = [];
         const reads = { geometry: 0, descendants: 0 };
         let count = 0;
@@ -1647,17 +1652,20 @@ try {
             ],
             ['stream', '<span data-is-streaming="true">Streaming</span>'],
           ]) {
-            for (const owner of ['host', 'hidden', 'palboo']) {
-              const container = document.createElement('div');
-              container.innerHTML = html;
+            const container = document.createElement('div');
+            container.innerHTML = html;
+            form.append(container);
+            const states = ['host', 'hidden', 'palboo'];
+            if (signal === 'stream') states.push('finished');
+            for (const owner of states) {
               container.hidden = owner === 'hidden';
-              if (owner === 'palboo') container.setAttribute('data-palboo-dock', '');
-              form.append(container);
+              container.toggleAttribute('data-palboo-dock', owner === 'palboo');
+              if (owner === 'finished') container.firstElementChild.dataset.isStreaming = 'false';
               reads.geometry = reads.descendants = 0;
               const { generating } = await window.__palbooModelControl.snapshot(false);
               results.push({ replies, signal, owner, generating, ...reads });
-              container.remove();
             }
+            container.remove();
           }
         }
         return results;
@@ -1668,7 +1676,7 @@ try {
         assert.equal(row.geometry, 0, note);
         assert.equal(row.descendants, 0, note);
       }
-      assert.equal(results.length, 48);
+      assert.equal(results.length, 52);
     },
   );
   check(
@@ -1795,33 +1803,28 @@ try {
   check(
     'reinjection preserves capabilities, resets current and revision, and new documents start empty',
     async (page) => {
-      const cold = await snapshot(page);
-      const before = await snapshot(page, true);
-      assert.ok(before.current);
-      await page.evaluate(() => {
-        host.clicks.length = 0;
-        host.triggerEvents = 0;
-        window.__palbooModelControl.dispose();
-      });
-      await page.addScriptTag({ content: source });
-      const reloaded = await snapshot(page);
-      assert.deepEqual(reloaded.models, before.models);
-      assert.equal(reloaded.current, null);
-      assert.notEqual(reloaded.revision, before.revision);
-      assert.equal(
-        (await apply(page, targetBeta, { expectedRevision: before.revision })).status,
-        'failed',
-      );
-      // Replaying capabilities cannot make a command from the prior installation current.
-      await page.evaluate(() => capability());
-      assert.notEqual((await snapshot(page)).revision, cold.revision);
-      assert.equal(
-        (await apply(page, targetBeta, { expectedRevision: cold.revision })).status,
-        'failed',
-      );
-      assert.equal(await page.evaluate(() => host.clicks.length), 0);
-      assert.equal(await page.evaluate(() => host.triggerEvents), 0);
-      assert.deepEqual((await snapshot(page, true)).current, before.current);
+      for (const refresh of [false, true]) {
+        const before = await snapshot(page, refresh);
+        if (refresh) assert.ok(before.current);
+        await page.evaluate(() => {
+          host.clicks.length = 0;
+          host.triggerEvents = 0;
+          window.__palbooModelControl.dispose();
+        });
+        await page.addScriptTag({ content: source });
+        if (!refresh) await page.evaluate(() => capability());
+        const reloaded = await snapshot(page);
+        assert.deepEqual(reloaded.models, before.models);
+        assert.equal(reloaded.current, null);
+        assert.notEqual(reloaded.revision, before.revision);
+        assert.equal(
+          (await apply(page, targetBeta, { expectedRevision: before.revision })).status,
+          'failed',
+        );
+        assert.equal(await page.evaluate(() => host.clicks.length), 0);
+        assert.equal(await page.evaluate(() => host.triggerEvents), 0);
+        if (refresh) assert.deepEqual((await snapshot(page, true)).current, before.current);
+      }
       assert.deepEqual(await page.evaluate(() => host.changes), []);
       await fixture(page, { early: true, noCapabilities: true });
       assert.equal((await snapshot(page)).models.length, 0);
