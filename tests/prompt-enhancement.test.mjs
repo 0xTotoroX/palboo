@@ -42,6 +42,37 @@ test('quiet pages and unrelated stream mutations do not recheck the composer', a
   });
   await page.waitForTimeout(320);
   assert.equal(await page.evaluate(() => window.targetReads), reads);
+
+  // Opening a Palboo surface can reparent its tabs or editors and move focus.
+  // None of those actions change which official composer owns the draft.
+  const rechecks = await page.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const before = window.targetReads;
+    const reads = [];
+    for (const attribute of [
+      'data-palboo-launcher',
+      'data-palboo-dock',
+      'data-companion-stepwise-root',
+      'data-palboo-features-root',
+    ]) {
+      const surface = document.createElement('section');
+      surface.setAttribute(attribute, 'true');
+      const button = document.createElement('button');
+      surface.append(button, document.createElement('textarea'));
+      document.body.append(surface);
+      button.focus();
+      button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      await frame();
+      await frame();
+      surface.remove();
+      await frame();
+      await frame();
+      reads.push(window.targetReads - before);
+    }
+    return reads;
+  });
+  assert.deepEqual(rechecks, [0, 0, 0, 0], 'Palboo surface changes do not rescan the host editor');
+
   await page.evaluate(() => {
     document.querySelector('[contenteditable]').textContent = '';
   });
