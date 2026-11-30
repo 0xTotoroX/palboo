@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重（锁定时重新核验锁定证据）及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；相邻输入框切换身份后须排除旧问答的保留与克隆；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重（锁定时重新核验锁定证据）及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；相邻输入框切换身份后核对旧回答与暂留的历史末行；已确认的历史节点只保留弱引用；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -33,6 +33,7 @@ import { pushDiagnostic, rectSummary, visibleElement, visibleRect } from './runt
 import {
   CHAT_BOUNDARY,
   readTranscriptMarker,
+  transcriptNodeFilter,
   foregroundSurface,
   queryChatNodes,
   recentChatSurface,
@@ -192,27 +193,80 @@ function adjacentChatForm(root) {
   return form?.tagName === 'FORM' && form.hasAttribute(composerMarker) ? form : null;
 }
 
+function replyConfirmsSession(root, turn, reply, session) {
+  return Boolean(
+    readTranscriptMarker(root, '[data-response-annotation-conversation]', (node) =>
+      node.getAttribute('data-response-annotation-conversation') === session &&
+      node.closest(CONVERSATION_TURN_SELECTOR) === turn &&
+      (node === turn || reply.contains(node) || node.contains(reply))
+        ? session
+        : '',
+    ),
+  );
+}
+
+// Keep only weak references to the other mounted turns. Read an old reply's text
+// only if the next chat presents its key as the last visible answer.
+function retainedHistoryRows(nodes, previous) {
+  if (nodes.length < 2) return null;
+  if (
+    previous?.size === nodes.length &&
+    nodes.every(
+      (node) => previous.get(node.getAttribute('data-content-search-turn-key'))?.deref() === node,
+    )
+  )
+    return previous;
+  const rows = new Map();
+  for (const node of nodes) {
+    const key = node.getAttribute('data-content-search-turn-key');
+    const cached = previous?.get(key);
+    if (rows.has(key)) rows.set(key, null);
+    else rows.set(key, cached?.deref() === node ? cached : new WeakRef(node));
+  }
+  return rows;
+}
+
 function retainsPreviousReply(root, previous, session) {
   const selector = previous.rawKey.includes('\0')
     ? CONVERSATION_TURN_SELECTOR
     : `[data-content-search-turn-key="${CSS.escape(previous.rawKey)}"]`;
-  return Boolean(
-    readTranscriptMarker(root, selector, (turn) => {
-      if (turn.getAttribute('data-content-search-turn-key') !== previous.rawKey) return '';
-      const reply = labeledMessageContainer(turn, 'assistant');
-      if (labeledMessageText(reply) !== previous.assistantText) return '';
-      // Another turn in this transcript may already belong to the new chat.
-      const annotation = '[data-response-annotation-conversation]';
-      const confirmed = readTranscriptMarker(root, annotation, (node) =>
-        node.getAttribute('data-response-annotation-conversation') === session &&
-        node.closest(CONVERSATION_TURN_SELECTOR) === turn &&
-        (node === turn || reply.contains(node) || node.contains(reply))
-          ? session
-          : '',
-      );
-      return confirmed ? '' : 'retained';
-    }),
-  );
+  const retained = readTranscriptMarker(root, selector, (turn) => {
+    if (turn.getAttribute('data-content-search-turn-key') !== previous.rawKey) return '';
+    const reply = labeledMessageContainer(turn, 'assistant');
+    return labeledMessageText(reply) === previous.assistantText &&
+      !replyConfirmsSession(root, turn, reply, session)
+      ? 'retained'
+      : '';
+  });
+  if (retained) return true;
+  if (!previous.history?.size) return false;
+
+  const belongs = transcriptNodeFilter(root);
+  const turns = root.querySelectorAll(CONVERSATION_TURN_SELECTOR);
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i];
+    if (!belongs(turn)) continue;
+    const reply = labeledMessageContainer(turn, 'assistant');
+    if (!reply) continue;
+    const key = turn.getAttribute('data-content-search-turn-key');
+    if (
+      key === previous.rawKey ||
+      !previous.history.has(key) ||
+      replyConfirmsSession(root, turn, reply, session)
+    )
+      return false;
+    const text = labeledMessageText(reply);
+    if (!text) return false;
+    // A retained node can be edited in place after the composer switches.
+    // Freeze its first conflicting text so fresh content on the same key can recover.
+    if (previous.ambiguousHistory?.key !== key) {
+      const oldTurn = previous.history.get(key)?.deref();
+      const oldReply = oldTurn && oldTurn !== turn && labeledMessageContainer(oldTurn, 'assistant');
+      previous.ambiguousHistory = { key, text: oldReply ? labeledMessageText(oldReply) : text };
+    }
+    return text === previous.ambiguousHistory.text;
+  }
+  return false;
 }
 
 function sessionIdForRoot(root, read = queryChatNodes) {
@@ -1369,13 +1423,20 @@ function updateMountedTurnAnchor(root, nodes, readText) {
     anchor.assistantNode?.isConnected &&
     anchor.assistantText
   ) {
+    const form = adjacentChatForm(root);
+    const previous = lastReadReplies.get(root);
     const witness = {
+      history:
+        form &&
+        retainedHistoryRows(
+          nodes,
+          previous?.sessionId === anchor.sessionId ? previous.history : null,
+        ),
       sessionId: anchor.sessionId,
       rawKey: anchor.turnNode.getAttribute('data-content-search-turn-key'),
       assistantText: anchor.assistantText,
     };
     lastReadReplies.set(root, witness);
-    const form = adjacentChatForm(root);
     if (form) {
       lastReadReplies.set(form, witness);
       const slot = adjacentReplySlots.get(root.parentElement);
