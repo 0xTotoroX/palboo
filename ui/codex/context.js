@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -32,6 +32,7 @@ import { pushDiagnostic, rectSummary, visibleElement, visibleRect } from './runt
 
 import {
   foregroundSurface,
+  queryChatNodes,
   recentChatSurface,
   rememberChatTarget,
   scopedChatNodes,
@@ -141,7 +142,7 @@ function nodeIdentity(node, prefix = 'node') {
   return contextState.nodeKeys.get(node);
 }
 
-function sessionIdForRoot(root) {
+function sessionIdForRoot(root, read = queryChatNodes) {
   if (!(root instanceof Element)) return '';
 
   const conversationMarkers = [
@@ -149,7 +150,7 @@ function sessionIdForRoot(root) {
     'data-response-annotation-conversation',
   ];
   for (const attribute of conversationMarkers) {
-    const marker = root.hasAttribute?.(attribute) ? root : root.querySelector?.(`[${attribute}]`);
+    const marker = root.hasAttribute?.(attribute) ? root : read(root, `[${attribute}]`, true);
     const value = marker?.getAttribute?.(attribute);
     if (value) return String(value);
   }
@@ -171,8 +172,10 @@ function sessionIdForRoot(root) {
     if (tabId) return String(tabId);
   }
 
-  const descendant = root.querySelector?.(
+  const descendant = read(
+    root,
     '[data-conversation-id], [data-session-id], [data-thread-id]',
+    true,
   );
   const descendantValue = [
     descendant?.getAttribute?.('data-conversation-id'),
@@ -181,7 +184,7 @@ function sessionIdForRoot(root) {
   ].find(Boolean);
   if (descendantValue) return String(descendantValue);
   // 普通 Chat 的身份标记也可能与消息滚动区并列在输入框上方。
-  const siblingId = siblingConversationId(root);
+  const siblingId = siblingConversationId(root, read);
   if (siblingId) return siblingId;
   const routeMatch = location.pathname.match(/\/(?:c|conversation)\/([^/?#]+)\/?$/i);
   const paneKey = stablePaneKeyForRoot(root);
@@ -194,11 +197,11 @@ function sessionIdForRoot(root) {
   return paneKey;
 }
 
-function siblingConversationId(root) {
-  const scope = composerScope(root);
+function siblingConversationId(root, read = queryChatNodes) {
+  const scope = composerScope(root, read);
   if (scope === root) return '';
   const ids = new Set(
-    scopedChatNodes(scope, '[data-above-composer-conversation-id]', true)
+    scopedChatNodes(scope, '[data-above-composer-conversation-id]', true, read)
       .map((node) => node.getAttribute('data-above-composer-conversation-id'))
       .filter(Boolean),
   );
@@ -220,6 +223,56 @@ function resetContextContent() {
 }
 
 let editorPin = null;
+
+function clearEditorPin() {
+  editorPin?.nodes?.release();
+  editorPin = null;
+}
+
+// Cache selector matches, never resolved IDs or visibility. The transcript and its
+// sibling form can be reused for another chat before observer callbacks run.
+function adjacentCaretRead(root) {
+  const parent = root.parentElement;
+  const pin = editorPin;
+  if (pin.nodes?.parent === parent && !pin.nodes.observer.takeRecords().length)
+    return pin.nodes.read;
+  pin.nodes?.release();
+  const matches = new Map([
+    [root, new Map()],
+    [parent, new Map()],
+  ]);
+  const read = (scope, selector, first = false) => {
+    const cache = matches.get(scope);
+    if (!cache) return queryChatNodes(scope, selector, first);
+    const key = first ? `first:${selector}` : selector;
+    if (!cache.has(key)) cache.set(key, queryChatNodes(scope, selector, first));
+    return cache.get(key);
+  };
+  const release = () => {
+    observer.disconnect();
+    pin.editor.removeEventListener('focusout', release);
+    if (pin.nodes?.observer === observer) pin.nodes = null;
+  };
+  const observer = new MutationObserver(release);
+  pin.editor.addEventListener('focusout', release, { once: true });
+  // Only the raw selectors used by sessionIdForRoot and composerScope are cached.
+  observer.observe(parent, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: [
+      'class',
+      'data-codex-composer',
+      'data-above-composer-conversation-id',
+      'data-response-annotation-conversation',
+      'data-conversation-id',
+      'data-session-id',
+      'data-thread-id',
+    ],
+  });
+  pin.nodes = { parent, observer, read, release };
+  return read;
+}
 
 function sameEditorCaret(target) {
   const editor = document.activeElement;
@@ -247,7 +300,10 @@ function sameEditorCaret(target) {
     threads.length === 1 &&
     threads[0] === paneRoot &&
     stablePaneKeyForRoot(paneRoot, true) === paneKey &&
-    sessionIdForRoot(paneRoot) === sessionId
+    sessionIdForRoot(
+      paneRoot,
+      paneRoot.contains(editor) ? queryChatNodes : adjacentCaretRead(paneRoot),
+    ) === sessionId
   );
 }
 
@@ -279,7 +335,7 @@ function installContextTracking() {
 }
 
 function removeContextTracking() {
-  editorPin = null;
+  clearEditorPin();
   rememberChatTarget(null);
   if (contextState.pointerHandler)
     document.removeEventListener('pointerdown', contextState.pointerHandler, true);
@@ -502,7 +558,7 @@ function pinThreadFromTarget(target, reason) {
     return false;
   const root = interactionThreadRoot(target);
   if (!root) return false;
-  editorPin = null;
+  clearEditorPin();
   contextState.pinnedPaneKey = stablePaneKeyForRoot(root);
   contextState.pinnedSessionId = sessionIdForRoot(root);
   contextState.pinnedThreadRoot = root;
@@ -834,13 +890,17 @@ function globalComposerCandidateScore(node, root, surface) {
 }
 
 // 部分宿主将输入框放在消息滚动区旁边；只扩展到恰好包含此聊天的最近父容器。
-function composerScope(root) {
+function composerScope(root, read = queryChatNodes) {
   if (!(root instanceof Element)) return document;
   const selector = '.ProseMirror,[data-codex-composer],textarea';
   let scope = root;
   while (scope && scope !== document.body) {
-    if (scope !== root && scopedChatNodes(scope, '.thread-scroll-container').length !== 1) break;
-    if (scopedChatNodes(scope, selector).length) return scope;
+    if (
+      scope !== root &&
+      scopedChatNodes(scope, '.thread-scroll-container', false, read).length !== 1
+    )
+      break;
+    if (scopedChatNodes(scope, selector, false, read).length) return scope;
     if (
       scope.matches(
         `${TAB},[role="dialog"],dialog,[data-app-shell-main-content-layout],main[data-app-shell-active-page]`,
