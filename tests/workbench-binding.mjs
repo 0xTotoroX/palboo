@@ -89,7 +89,31 @@ export function chatBindingCases({
           if (document.activeElement !== node) throw Error('fixture lost editor focus on reload');
           const box = node.parentElement;
           const query = box.querySelectorAll;
-          window.caretProbe = { changes: 0, lookups: 0 };
+          window.caretProbe = { changes: 0, lookups: 0, markerReads: 0 };
+          const thread = document.querySelector('main.thread-scroll-container');
+          const find = thread.querySelector;
+          let selecting = false;
+          window.addEventListener(
+            'selectionchange',
+            () => {
+              selecting = true;
+            },
+            true,
+          );
+          document.addEventListener('selectionchange', () => {
+            selecting = false;
+          });
+          thread.querySelector = function (selector) {
+            if (
+              selecting &&
+              [
+                '[data-above-composer-conversation-id]',
+                '[data-response-annotation-conversation]',
+              ].includes(selector)
+            )
+              window.caretProbe.markerReads++;
+            return find.call(this, selector);
+          };
           box.querySelectorAll = function (selector) {
             if (selector === '.thread-scroll-container') window.caretProbe.lookups++;
             return query.call(this, selector);
@@ -106,7 +130,60 @@ export function chatBindingCases({
           (await moveCaret('a')) > 0,
           'already focused at injection must first establish ownership',
         );
-        for (const key of ['b', 'c', 'd']) assert.equal(await moveCaret(key), 0, key);
+        assert.equal(await moveCaret('b'), 0);
+        const markerReads = await page.evaluate(() => window.caretProbe.markerReads);
+        for (const key of ['c', 'd']) assert.equal(await moveCaret(key), 0, key);
+        assert.equal(
+          (await page.evaluate(() => window.caretProbe.markerReads)) - markerReads,
+          0,
+          'collapsed carets in an unchanged single chat must not search historical identity markers',
+        );
+        const sameTaskOwners = await page.evaluate(() => {
+          const root = document.querySelector('main.thread-scroll-container');
+          const annotation = root.querySelector('[data-response-annotation-conversation]');
+          const original = annotation.dataset.responseAnnotationConversation;
+          const higher = document.createElement('span');
+          const owners = [];
+          const move = () => {
+            document.dispatchEvent(new Event('selectionchange'));
+            owners.push(window.__companionFloatingPanel.state.pinnedSessionId);
+          };
+          // Reuse the same nodes and focused editor, without yielding to MutationObserver.
+          for (const mutate of [
+            () => {
+              higher.dataset.aboveComposerConversationId = 'inserted';
+              root.prepend(higher);
+            },
+            () => {
+              higher.remove();
+            },
+            () => {
+              annotation.dataset.responseAnnotationConversation = 'changed';
+            },
+            () => {
+              annotation.dataset.responseAnnotationConversation = original;
+            },
+            () => {
+              annotation.dataset.aboveComposerConversationId = 'preferred';
+            },
+            () => {
+              delete annotation.dataset.aboveComposerConversationId;
+            },
+          ]) {
+            move(); // Give the unchanged single-chat path a chance to reuse its proof.
+            mutate();
+            move();
+          }
+          return owners.filter((_, index) => index % 2 === 1);
+        });
+        assert.deepEqual(sameTaskOwners, [
+          'inserted',
+          'fixture-thread-a',
+          'changed',
+          'fixture-thread-a',
+          'preferred',
+          'fixture-thread-a',
+        ]);
         assert.ok((await moveCaret('Shift+ArrowLeft')) > 0, 'keyboard range keeps full lookup');
         assert.equal(await page.evaluate(() => document.getSelection().toString()), 'd');
         await moveCaret('ArrowRight');
