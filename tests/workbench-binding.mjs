@@ -241,7 +241,7 @@ export function chatBindingCases({
           window.__companionFloatingPanel.scan();
         }, stopLabel);
         await page.waitForFunction(() => window.__companionFloatingPanel.state.scanBusy);
-        await page.waitForTimeout(2800);
+        await page.clock.runFor(2800);
         assert.equal(
           await page.evaluate(() => window.workbenchFixture.deferred.length),
           0,
@@ -265,13 +265,14 @@ export function chatBindingCases({
         await page.evaluate(() => {
           for (let index = 0; index < 5; index++) window.__companionFloatingPanel.scan();
         });
-        await page.waitForTimeout(1600);
+        await page.clock.runFor(1600);
         assert.equal(
           await page.evaluate(() => window.workbenchFixture.deferred.length),
           1,
           'unchanged completed context is cached',
         );
       },
+      { virtualClock: true },
     ]),
     [
       'next drag copies once, preserves drafts and rejects stale or invalid drops',
