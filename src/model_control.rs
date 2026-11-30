@@ -731,6 +731,106 @@ mod tests {
         assert!(!paths.config().exists());
         assert!(app.model_control_apply(json!({"target":{"id":"a"},"expectedRevision":"old","selection":{"model":"a","reasoning":"high","speed":"fast"}})).await.is_err());
     }
+    #[tokio::test]
+    async fn model_organization_edits_commit_only_valid_scoped_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = Paths::new(Some(temp.path().into())).unwrap();
+        let file = paths.root.join("model-control.json");
+        let app = App::new(paths.clone(), Default::default(), None, false);
+        let selection = json!({"model":"shared", "reasoning":"high", "speed":"standard"});
+        let seed = json!({
+            "pinned":["shared"], "pinnedAgents":["tool"],
+            "presets":[{"id":"legacy","name":"旧预设","selection":selection},
+                {"id":"scoped","name":"工具","selection":selection,"agent":"tool","catalogPin":true}],
+            "agentOrganizations":{"tool":{"pinned":["shared","other"]},
+                "sibling":{"pinned":["other"],"modelOrder":["shared"]}}
+        });
+        let saved = app
+            .model_control_preferences(json!({"revision":1,"patch":seed}))
+            .await
+            .unwrap();
+        let mut expected = saved["preferences"].clone();
+        for key in ["pinned", "pinnedAgents", "presets"] {
+            assert_eq!(expected[key], seed[key]);
+        }
+        for id in ["tool", "sibling"] {
+            for (key, field) in seed["agentOrganizations"][id].as_object().unwrap() {
+                assert_eq!(&expected["agentOrganizations"][id][key], field);
+            }
+        }
+        assert_eq!(expected.get("modelOrder"), Some(&Value::Null));
+        assert_eq!(
+            expected["agentOrganizations"]["tool"].get("modelOrder"),
+            Some(&Value::Null)
+        );
+        let mut revision = 2;
+        for scoped in [false, true] {
+            for width in [99.5, 100., 280., 280.5, 560., 560.5] {
+                for (order, valid_order) in [
+                    (Value::Null, true),
+                    (json!([]), true),
+                    (json!(["shared"]), true),
+                    (json!(["other", "shared"]), true),
+                    (json!(["shared", "shared"]), false),
+                    (json!([""]), false),
+                ] {
+                    let mut candidate = expected.clone();
+                    let target = if scoped {
+                        &mut candidate["agentOrganizations"]["tool"]
+                    } else {
+                        &mut candidate
+                    };
+                    target["modelColumnWidth"] = json!(width);
+                    target["modelOrder"] = order;
+                    let patch = if scoped {
+                        json!({"agentOrganizations":candidate["agentOrganizations"]})
+                    } else {
+                        json!({"modelColumnWidth":width,"modelOrder":candidate["modelOrder"]})
+                    };
+                    let bytes = std::fs::read(&file).unwrap();
+                    let result = app
+                        .model_control_preferences(json!({"revision":revision,"patch":patch}))
+                        .await;
+                    if (100. ..=560.).contains(&width) && valid_order {
+                        revision += 1;
+                        expected = candidate;
+                        let saved = result.unwrap();
+                        assert_eq!(saved["preferences"], expected);
+                        assert_eq!(saved["revision"], revision);
+                    } else {
+                        assert!(result.is_err(), "{patch}");
+                        assert_eq!(std::fs::read(&file).unwrap(), bytes);
+                    }
+                    let live = app.model_control_state(false).await.unwrap();
+                    assert_eq!(live["preferences"], expected);
+                    assert_eq!(live["revision"], revision);
+                    assert_eq!(json!(Control::load(&paths).preferences), expected);
+                }
+            }
+        }
+
+        // Block the destination rename after validation, then retry with the same revision.
+        let previous = temp.path().join("previous.json");
+        std::fs::rename(&file, &previous).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let edit = json!({"revision":revision, "patch":{"pinned":["other"]}});
+        assert!(app.model_control_preferences(edit.clone()).await.is_err());
+        let live = app.model_control_state(false).await.unwrap();
+        assert_eq!(live["preferences"], expected);
+        assert_eq!(live["revision"], revision);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&std::fs::read(&previous).unwrap()).unwrap(),
+            expected
+        );
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::rename(previous, &file).unwrap();
+        let saved = app.model_control_preferences(edit).await.unwrap();
+        expected["pinned"] = json!(["other"]);
+        assert_eq!(saved["preferences"], expected);
+        assert_eq!(saved["revision"], revision + 1);
+        assert_eq!(json!(Control::load(&paths).preferences), expected);
+    }
+
     #[test]
     fn model_group_preferences_preserve_legacy_and_validate_references() {
         let original: Preferences = serde_json::from_value(json!({
