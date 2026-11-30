@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 本机后台 runtime 信息与开发会话令牌。
- * [OUTPUT]: 稳定设置页代理、认证开发来源路由及可选退出预算的受控子进程工具，可捕获端点输出及失败原因。
+ * [OUTPUT]: 稳定设置页代理、认证开发来源路由及可选退出预算的受控子进程工具，按单调时钟等待就绪或退出，可捕获端点输出及失败原因。
  * [POS]: 开发环境基础设施；不创建浏览器或模拟模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -9,8 +9,8 @@ import { spawn } from 'node:child_process';
 
 export const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function until(check, message, timeout = 15000) {
-  const end = Date.now() + timeout;
-  while (Date.now() < end) {
+  const end = performance.now() + timeout;
+  while (performance.now() < end) {
     const value = await check();
     if (value) return value;
     await delay(100);

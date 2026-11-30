@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 临时 Git worktrees、进程租约和合成开发交接回调。
- * [OUTPUT]: 来源白名单、原子租约发布与互斥占用、失效租约恢复与孤儿后台保护、并发/失败回退及认证网关行为验收。
+ * [OUTPUT]: 来源白名单、原子租约发布与互斥占用、失效租约恢复与孤儿后台保护、并发/失败回退及认证网关行为验收，等待就绪按经过时间计时。
  * [POS]: 开发切换契约；不连接官方宿主、不终止真实开发会话。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -29,12 +29,30 @@ import {
   claimTarget,
   sourceSwitcher,
 } from '../scripts/dev-sources.mjs';
-import { startGateway } from '../scripts/dev-runtime.mjs';
+import { startGateway, until } from '../scripts/dev-runtime.mjs';
 const temporary = (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'buddy-sources-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 };
+test('Dev startup keeps its remaining wait when the wall clock moves forward', async (t) => {
+  const now = Date.now();
+  let wallTime = now;
+  t.mock.method(Date, 'now', () => wallTime);
+  let checks = 0;
+  const ready = await until(
+    () => {
+      checks++;
+      wallTime = now + 60000;
+      return checks === 2 && 'ready';
+    },
+    'startup timed out',
+    5000,
+  );
+  assert.equal(ready, 'ready');
+  assert.equal(checks, 2);
+});
+
 test('lease publication never exposes partial JSON to a concurrent reader', async (t) => {
   const root = temporary(t),
     path = join(root, 'owner.json'),
