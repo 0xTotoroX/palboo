@@ -11,18 +11,30 @@ const options = [
   { id: 'limited-version', label: 'Locked', isRateLimited: true },
   { id: 'older-thinking', label: 'Thinking' },
 ];
-function Picker({ modelListConfig }) {
+const powers = ['Instant', 'Standard', 'Extended'].map((sliderLabel, powerSettingIndex) => ({
+  id: sliderLabel,
+  sliderLabel,
+  powerSettingIndex,
+  reasoningEffort: ['none', 'medium', 'high'][powerSettingIndex],
+  isMaximum: false,
+}));
+const surface = new URLSearchParams(location.search).get('modelSurface');
+function Picker({ modelListConfig, powerSelections, selectedPowerSelection, onCommitPower }) {
+  const [preview, setPreview] = useState(null);
+  const position = preview ?? selectedPowerSelection.powerSettingIndex;
   const [open, setOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   function close() {
     setOpen(false);
     setAdvanced(false);
+    setPreview(null);
   }
   return (
     <>
       <button
         type="button"
         aria-label="Select ChatGPT model"
+        data-selected-reasoning-effort={selectedPowerSelection.reasoningEffort}
         aria-haspopup="menu"
         aria-controls="cloud-menu"
         aria-expanded={open}
@@ -44,13 +56,38 @@ function Picker({ modelListConfig }) {
           >
             <div data-model-picker-view={advanced ? 'advanced' : 'simple'}>
               {!advanced ? (
-                <button
-                  type="button"
-                  data-model-picker-view-toggle
-                  onClick={() => setAdvanced(true)}
-                >
-                  Models
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-model-picker-view-toggle
+                    onClick={() => setAdvanced(true)}
+                  >
+                    Models
+                  </button>
+                  <div
+                    data-reasoning-slider
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && preview !== null) {
+                        onCommitPower(powerSelections[preview]);
+                        close();
+                        return;
+                      }
+                      const delta =
+                        event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+                      if (!delta) return;
+                      const next = powerSelections[position + delta];
+                      if (!next || next.isLocked) return;
+                      if (surface === 'tab') setPreview(next.powerSettingIndex);
+                      else onCommitPower(next);
+                    }}
+                  >
+                    <span
+                      role="slider"
+                      aria-valuenow={position}
+                      style={{ display: 'inline-block', width: 60, height: 18 }}
+                    />
+                  </div>
+                </>
               ) : (
                 modelListConfig.options.map((row) => (
                   <button
@@ -75,25 +112,42 @@ function Picker({ modelListConfig }) {
     </>
   );
 }
-function ChatPickerOwner({ selectedModel, models, onModelChange }) {
+function ChatPickerOwner({ selectedModel, models, onModelChange, power, setPower }) {
   const rows = models.map((row) => ({
     ...row,
     selected: row.id === selectedModel.slug,
     onSelect: () => onModelChange(row.id),
   }));
   return (
-    <Picker modelListConfig={{ options: rows }} powerSelections={[]} onCommitPower={() => {}} />
+    <Picker
+      modelListConfig={{ options: rows }}
+      powerSelections={
+        selectedModel.slug !== 'chat-thinking'
+          ? powers
+          : surface === 'Work'
+            ? powers.slice(0, 2)
+            : powers.map((row, i) => ({ ...row, isLocked: i === (surface === 'tab' ? 2 : 1) }))
+      }
+      selectedPowerSelection={power}
+      onCommitPower={setPower}
+    />
   );
 }
 function Chat() {
+  const [power, setPower] = useState(powers[2]);
   const [slug, select] = useState('chat-instant');
   return (
     <ChatPickerOwner
       selectedModel={{ slug }}
       models={options}
+      power={power}
+      setPower={setPower}
       onModelChange={(id) => {
         window.host.changes.push({ id });
-        setTimeout(() => select(id), 80);
+        setTimeout(() => {
+          select(id);
+          setPower(powers[0]);
+        }, 80);
       }}
     />
   );
