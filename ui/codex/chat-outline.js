@@ -1,5 +1,5 @@
 /* [INPUT]: Leased read-only Chat settings, Chat DOM adapter and shared outline controller/view.
- * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans, and a size observer tracks the stop control during streaming.
+ * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans and yields the first frame of a fresh transcript, and a size observer tracks the stop control during streaming.
  * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
@@ -39,6 +39,8 @@ if (
     let lease = Date.now();
     let scanTimer = 0;
     let immediateScan = false;
+    let routeFrame = 0;
+    let verifyAfterFrame = false;
     let streamingStop = null;
     let streamingReply = null;
     let session = chatConversationId();
@@ -101,7 +103,7 @@ if (
       syncOutlineAvailability(body, outline, !context.bindingSourceReady());
     };
     const schedule = (delay = 80, urgent = false) => {
-      if (!active || !enabled || (scanTimer && (!urgent || immediateScan))) return;
+      if (!active || !enabled || routeFrame || (scanTimer && (!urgent || immediateScan))) return;
       if (scanTimer) clearTimeout(scanTimer);
       immediateScan = delay === 0;
       scanTimer = window.setTimeout(() => {
@@ -126,20 +128,53 @@ if (
       streamingStop = stop;
       if (stop) stopSize.observe(stop, { box: 'border-box' });
     }
+    function resetSession(current) {
+      trackStreaming();
+      session = current;
+      controller.resetOutlineFeature();
+      body.scrollTop = 0;
+      rendered = '';
+    }
+    function cancelRouteFrame() {
+      cancelAnimationFrame(routeFrame);
+      routeFrame = 0;
+      verifyAfterFrame = false;
+    }
+    function queueRouteScan() {
+      routeFrame = 0;
+      schedule(0, true);
+    }
+    function routeOwnership(current, root) {
+      if (!root || !current) return 'unknown';
+      const thread = root.getAttribute('data-thread-id');
+      if (thread && thread !== current) return 'conflict';
+      const attr = 'data-response-annotation-conversation';
+      const matches = `[${attr}="${CSS.escape(current)}"]`;
+      if (root.querySelector(`[${attr}]:not(${matches})`)) return 'conflict';
+      return root.querySelector(matches) ? 'confirmed' : 'unknown';
+    }
     function prioritizeRoute() {
       if (!active || !enabled) return false;
       const current = chatConversationId();
-      if (!current || current === session) return false;
-      const root = context.chatRoot();
-      const thread = root?.getAttribute('data-thread-id');
-      if (!root || (thread && thread !== current)) return false;
-      // During navigation the address can change while the old transcript is still visible.
-      // Only bypass a queued scan when the mounted replies independently confirm this route.
-      const attr = 'data-response-annotation-conversation';
-      const matches = `[${attr}="${CSS.escape(current)}"]`;
-      if (!root.querySelector(matches) || root.querySelector(`[${attr}]:not(${matches})`))
+      if (
+        !current ||
+        current === session ||
+        routeOwnership(current, context.chatRoot()) !== 'confirmed'
+      )
         return false;
-      schedule(0, true);
+      if (!document.hidden && !document.querySelector('[data-palboo-outline-reply]')) {
+        // A freshly replaced transcript has no old buttons to reconcile. Invalidate the
+        // old reader now, then let the native text paint before scanning all action rows.
+        resetSession(current);
+        if (!container.hidden && !modelPanel.active()) render();
+        clearTimeout(scanTimer);
+        scanTimer = 0;
+        verifyAfterFrame = true;
+        if (!routeFrame) routeFrame = requestAnimationFrame(queueRouteScan);
+      } else {
+        cancelRouteFrame();
+        schedule(0, true);
+      }
       return true;
     }
     const controller = createOutlineController({
@@ -184,13 +219,18 @@ if (
     function scan() {
       if (!active || !enabled) return;
       const current = chatConversationId();
-      if (current !== session) {
-        session = current;
-        controller.resetOutlineFeature();
-        body.scrollTop = 0;
-        rendered = '';
-      }
       const root = context.chatRoot();
+      if (verifyAfterFrame) {
+        const owner = routeOwnership(current, root);
+        if (owner === 'conflict') return;
+        if (current !== session && prioritizeRoute()) return;
+        verifyAfterFrame = false;
+        if (owner !== 'confirmed') {
+          schedule(); // Unannotated hosts keep the ordinary structural debounce.
+          return;
+        }
+      }
+      if (current !== session) resetSession(current);
       if (!context.bindingSourceReady(root)) {
         trackStreaming();
         controller.clearOutlineReplyControls();
@@ -268,7 +308,12 @@ if (
       if (!own(event.target)) schedule(120);
     };
     document.addEventListener('scroll', scroll, true);
-    const activation = () => schedule(0);
+    const activation = () => {
+      if (document.hidden && routeFrame) {
+        cancelAnimationFrame(routeFrame);
+        queueRouteScan();
+      } else schedule(0);
+    };
     document.addEventListener('visibilitychange', activation);
     window.addEventListener('resize', activation);
     window.addEventListener('popstate', prioritizeRoute);
@@ -295,12 +340,17 @@ if (
               characterData: true,
               attributes: true,
               attributeFilter: [
+                'data-thread-id',
+                'data-response-annotation-conversation',
                 'data-content-search-turn-key',
                 'data-conversation-role',
                 'aria-label',
               ],
             });
           } else {
+            cancelRouteFrame();
+            clearTimeout(scanTimer);
+            scanTimer = 0;
             controller.clearOutlineReplyControls();
             controller.resetOutlineFeature();
             trackStreaming();
@@ -323,6 +373,7 @@ if (
       destroy() {
         if (!active) return;
         active = false;
+        cancelRouteFrame();
         modelPanel.destroy();
         trackStreaming();
         observer.disconnect();
