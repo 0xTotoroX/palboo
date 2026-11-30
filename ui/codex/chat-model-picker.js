@@ -157,16 +157,14 @@ export async function readChatModels(target, groups, choice, isCurrent) {
         entries = menuEntries(opened);
         const current = entries.find((e) => e.key === choice.key && !e.group);
         const triggerLabel = norm(button.getAttribute('aria-label') || button.innerText);
-        if (
-          !current ||
-          !(
-            current.selected ||
-            norm(button.innerText) === current.label ||
-            triggerLabel.endsWith(' ' + current.label)
-          )
-        ) {
+        const choices = entries.filter((e) => !e.group);
+        const marked = choices.filter((e) => e.selected);
+        const visibleLabel = norm(button.innerText);
+        const confirmed = marked.length
+          ? marked
+          : choices.filter((e) => e.label === visibleLabel || triggerLabel.endsWith(' ' + e.label));
+        if (!current || confirmed.length !== 1 || confirmed[0] !== current)
           throw Error('模型切换结果尚未确认，请刷新核对');
-        }
         current.selected = true;
       }
     }
