@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台真实浏览器夹具、合成回答与 outline-cache 的卸载缓存回归。
- * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
+ * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、相邻输入框先切换时旧正文的保留、克隆、重挂载与恢复，历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
  * [POS]: 由 workbench.mjs 执行；不读取真实聊天，不调用模型或外部服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -373,6 +373,129 @@ export function outlineCases({ mode, createPopout, project }) {
         await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
         await expectReplySource(page, 0, true);
       },
+    ],
+    [
+      'desktop Chat keeps a retained reply out of the next composer session until its transcript arrives',
+      async (page) => {
+        const draft = 'Synthetic draft kept across the handoff';
+        await page.locator('.ProseMirror').fill(draft);
+        const snapshot = () =>
+          page.evaluate(() => {
+            const state = window.__companionFloatingPanel.state;
+            return {
+              session: state.activeContext.sessionId,
+              owner: state.outlineContext?.sessionId,
+              title: state.outlineItems[0]?.text,
+              buttons: document.querySelectorAll('[data-palboo-outline-reply]').length,
+              sends: window.submitCount,
+            };
+          });
+        for (const replacement of ['retained', 'cloned', 'remounted', 'both-remounted']) {
+          for (const confirmation of ['new-key', 'new-answer', 'new-question', 'annotated']) {
+            const key = `turn-"旧-${replacement}-${confirmation}`;
+            await page.evaluate((key) => {
+              const root = document.querySelector('.thread-scroll-container');
+              const turn = root.querySelector('[data-content-search-turn-key]');
+              root.removeAttribute('data-thread-id');
+              turn
+                .querySelectorAll('[data-response-annotation-conversation]')
+                .forEach((node) => node.removeAttribute('data-response-annotation-conversation'));
+              document.querySelector('form').dataset.aboveComposerConversationId = 'chat-a';
+              turn.dataset.contentSearchTurnKey = key;
+              turn.querySelector('h2').textContent = 'A answer ' + key;
+              turn.querySelector('.user-bubble').textContent = 'Question ' + key;
+              window.__companionFloatingPanel.scan();
+            }, key);
+            await page.clock.runFor(1700);
+            assert.equal((await snapshot()).owner, 'chat-a');
+            await page.evaluate((replacement) => {
+              const root = document.querySelector('.thread-scroll-container');
+              document.querySelector('form').dataset.aboveComposerConversationId = 'chat-b';
+              if (replacement === 'cloned')
+                root.replaceChildren(root.firstElementChild.cloneNode(true));
+              if (replacement === 'both-remounted') {
+                const form = document.querySelector('form');
+                form.replaceWith(form.cloneNode(true));
+              }
+              if (replacement.endsWith('remounted')) root.replaceWith(root.cloneNode(true));
+              document.querySelector('[data-palboo-outline-reply]')?.click();
+              window.__companionFloatingPanel.scan();
+            }, replacement);
+            for (const elapsed of [0, 550, 1600]) {
+              await page.clock.runFor(elapsed);
+              const { session, owner, buttons, sends } = await snapshot();
+              assert.equal(session, 'chat-b', 'composer follows the host immediately');
+              assert.notEqual(
+                owner,
+                'chat-b',
+                `${replacement}/${confirmation}: old answer was accepted`,
+              );
+              assert.equal(buttons, 0);
+              assert.equal(sends, 0);
+            }
+            if (confirmation === 'annotated') {
+              await page.evaluate(() => {
+                const turn = document.querySelector('[data-content-search-turn-key]');
+                const other = turn.cloneNode(true);
+                other.dataset.contentSearchTurnKey = 'already-loaded-b';
+                other.querySelector('article').dataset.responseAnnotationConversation = 'chat-b';
+                turn.before(other);
+                window.__companionFloatingPanel.scan();
+              });
+              await page.clock.runFor(550);
+              assert.notEqual(
+                (await snapshot()).owner,
+                'chat-b',
+                'another reply cannot confirm this one',
+              );
+              await page
+                .locator('[data-content-search-turn-key="already-loaded-b"]')
+                .evaluate((node) => node.remove());
+            }
+            await page.evaluate(
+              ({ confirmation, key }) => {
+                const turn = document.querySelector('[data-content-search-turn-key]');
+                if (confirmation === 'new-key') turn.dataset.contentSearchTurnKey = key + '-new';
+                if (confirmation === 'new-question')
+                  turn.querySelector('.user-bubble').textContent = 'B question';
+                if (confirmation === 'new-answer')
+                  turn.querySelector('h2').textContent = 'B answer';
+                if (confirmation === 'annotated')
+                  turn.querySelector('article').dataset.responseAnnotationConversation = 'chat-b';
+              },
+              { confirmation, key },
+            );
+            await page.clock.runFor(1700);
+            if (confirmation === 'new-question') {
+              assert.notEqual(
+                (await snapshot()).owner,
+                'chat-b',
+                'new question arrived before its answer',
+              );
+              await page.evaluate(() => {
+                document.querySelector('article h2').textContent = 'B answer';
+              });
+              await page.clock.runFor(1700);
+            }
+            const recovered = await snapshot();
+            assert.equal(
+              recovered.owner,
+              'chat-b',
+              `${replacement}/${confirmation}: new source unavailable`,
+            );
+            assert.equal(
+              recovered.title,
+              ['new-answer', 'new-question'].includes(confirmation)
+                ? 'B answer'
+                : 'A answer ' + key,
+            );
+            assert.equal(recovered.buttons, 1);
+            assert.equal(await page.locator('.ProseMirror').innerText(), draft);
+            assert.equal(recovered.sends, 0);
+          }
+        }
+      },
+      { virtualClock: true },
     ],
     [
       '大纲：App 普通 Chat 的嵌套角色和正文外操作栏复用现有工作台',

@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重（锁定时重新核验锁定证据）及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重（锁定时重新核验锁定证据）及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；相邻输入框切换身份后须排除旧问答的保留与克隆；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -180,6 +180,39 @@ function* chatAncestors(root) {
     yield node;
     if (node === boundary) break;
   }
+}
+
+// A desktop Chat composer can switch before its unlabelled transcript. Keep only
+// the last completed exchange for each live surface; DOM clones lose JS identity.
+let lastReadReplies = new WeakMap();
+let adjacentReplySlots = new WeakMap();
+
+function adjacentChatForm(root) {
+  const form = root?.nextElementSibling;
+  return form?.tagName === 'FORM' && form.hasAttribute(composerMarker) ? form : null;
+}
+
+function retainsPreviousReply(root, previous, session) {
+  const selector = previous.rawKey.includes('\0')
+    ? CONVERSATION_TURN_SELECTOR
+    : `[data-content-search-turn-key="${CSS.escape(previous.rawKey)}"]`;
+  return Boolean(
+    readTranscriptMarker(root, selector, (turn) => {
+      if (turn.getAttribute('data-content-search-turn-key') !== previous.rawKey) return '';
+      const reply = labeledMessageContainer(turn, 'assistant');
+      if (labeledMessageText(reply) !== previous.assistantText) return '';
+      // Another turn in this transcript may already belong to the new chat.
+      const annotation = '[data-response-annotation-conversation]';
+      const confirmed = readTranscriptMarker(root, annotation, (node) =>
+        node.getAttribute('data-response-annotation-conversation') === session &&
+        node.closest(CONVERSATION_TURN_SELECTOR) === turn &&
+        (node === turn || reply.contains(node) || node.contains(reply))
+          ? session
+          : '',
+      );
+      return confirmed ? '' : 'retained';
+    }),
+  );
 }
 
 function sessionIdForRoot(root, read = queryChatNodes) {
@@ -388,6 +421,8 @@ function installContextTracking() {
 }
 
 function removeContextTracking() {
+  lastReadReplies = new WeakMap();
+  adjacentReplySlots = new WeakMap();
   clearEditorPin();
   rememberChatTarget(null);
   if (contextState.pointerHandler)
@@ -596,7 +631,8 @@ function contextSnapshot() {
 function contextMatches(snapshot, { answer = true } = {}) {
   if (!snapshot) return false;
   if (!isCurrentRuntime(snapshot.runtimeGeneration)) return false;
-  if (!bindingSourceReady() || (!IS_POPOUT && !resolveActiveThreadRoot())) return false;
+  if (!bindingSourceReady() || (!IS_POPOUT && !(answer ? chatRoot() : resolveActiveThreadRoot())))
+    return false;
   const current = contextState.activeContext;
   if (answer && contextState.chatBinding.mode === 'locked') {
     const message = findWorkAssistantMessage();
@@ -806,7 +842,24 @@ function capsuleBoundaryPoint(angle, width, height) {
 }
 
 function chatRoot() {
-  return resolveActiveThreadRoot();
+  const root = resolveActiveThreadRoot();
+  if (!root) return null;
+  let previous = lastReadReplies.get(root);
+  if (!previous) {
+    const form = adjacentChatForm(root);
+    previous = lastReadReplies.get(form);
+    const slot = form && adjacentReplySlots.get(root.parentElement);
+    if (!previous && slot && !slot.root.deref()?.isConnected) previous = slot.reply;
+  }
+  const session = contextState.activeContext.sessionId;
+  if (
+    previous &&
+    previous.sessionId !== session &&
+    retainsPreviousReply(root, previous, session) &&
+    siblingConversationId(root) === session
+  )
+    return null;
+  return root;
 }
 
 function elementCenter(rect) {
@@ -1299,17 +1352,38 @@ function updateMountedTurnAnchor(root, nodes, readText) {
     node,
     turnKey: normalizeText(node.getAttribute('data-content-search-turn-key') || ''),
   }));
-  if (readText) {
-    const latest = turns.findLast((turn) => turn.turnKey);
-    if (latest) Object.assign(latest, conversationTurn(latest.node));
-  }
+  const latest = readText && turns.findLast((turn) => turn.turnKey);
+  if (latest) Object.assign(latest, conversationTurn(latest.node));
   contextState.latestTurnAnchor = nextLatestTurnAnchor(
     contextState.latestTurnAnchor,
     turns,
     contextState.activeContext.sessionId,
     root,
   );
-  return contextState.latestTurnAnchor;
+  const anchor = contextState.latestTurnAnchor;
+  if (
+    root &&
+    latest &&
+    anchor?.sessionId &&
+    anchor.turnNode === latest.node &&
+    anchor.assistantNode?.isConnected &&
+    anchor.assistantText
+  ) {
+    const witness = {
+      sessionId: anchor.sessionId,
+      rawKey: anchor.turnNode.getAttribute('data-content-search-turn-key'),
+      assistantText: anchor.assistantText,
+    };
+    lastReadReplies.set(root, witness);
+    const form = adjacentChatForm(root);
+    if (form) {
+      lastReadReplies.set(form, witness);
+      const slot = adjacentReplySlots.get(root.parentElement);
+      if (slot?.root.deref() === root) slot.reply = witness;
+      else adjacentReplySlots.set(root.parentElement, { root: new WeakRef(root), reply: witness });
+    }
+  }
+  return anchor;
 }
 
 function latestMessageByDocumentOrder(candidates) {
@@ -1503,6 +1577,7 @@ function findPreviousUserText(message) {
 }
 
 export {
+  adjacentChatForm,
   nextLatestTurnAnchor,
   assistantMessageFromTurnAnchor,
   labeledMessageText,
