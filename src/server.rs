@@ -598,7 +598,7 @@ pub(crate) fn reader_asset(path: &str) -> Response {
             (header::CONTENT_TYPE, mime),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        asset.data.to_vec(),
+        Body::from(asset.data),
     )
         .into_response()
 }
@@ -952,7 +952,7 @@ fn static_asset(path: &str) -> Response {
     };
     (
         [(header::CONTENT_TYPE, content_type)],
-        Body::from(file.data.into_owned()),
+        Body::from(file.data),
     )
         .into_response()
 }
@@ -960,6 +960,40 @@ fn static_asset(path: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn embedded_web_responses_share_asset_bytes_and_preserve_route_headers() {
+        for path in Assets::iter() {
+            let asset = Assets::get(&path).unwrap();
+            for (is_reader, response) in [(true, reader_asset(&path)), (false, static_asset(&path))]
+            {
+                assert_eq!(response.status(), StatusCode::OK, "{path}");
+                assert_eq!(
+                    response
+                        .headers()
+                        .get(header::CACHE_CONTROL)
+                        .map(|v| v.to_str().unwrap()),
+                    is_reader.then_some("no-store")
+                );
+                let body = axum::body::to_bytes(response.into_body(), asset.data.len())
+                    .await
+                    .unwrap();
+                assert!(body.as_ref() == asset.data.as_ref(), "{path}");
+                if let std::borrow::Cow::Borrowed(original) = &asset.data
+                    && !original.is_empty()
+                {
+                    assert_eq!(body.as_ptr(), original.as_ptr(), "asset was copied: {path}");
+                }
+            }
+        }
+        for response in [
+            reader_asset("no-such-fixture"),
+            static_asset("no-such-fixture"),
+        ] {
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        }
+    }
+
     use tower::ServiceExt;
     #[tokio::test]
     async fn switch_scope_reads_only_the_local_bit_across_host_and_operation_states() {
