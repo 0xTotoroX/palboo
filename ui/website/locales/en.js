@@ -73,10 +73,6 @@ export default {
   极速: 'Rapid',
   '常用模型放在手边，模型与推理档位一键切换。把写作、编码和深入分析存成预设，也能展开目录按厂家挑选。':
     'Keep favorite models close. Switch models and reasoning levels, save writing, coding and analysis presets, or browse the catalog by provider.',
-  '底部保留最近测速，思考或调用工具时也能看到。':
-    'The latest speed stays in the footer while the model thinks or uses tools.',
-  '模型、档位和额度均为示例，实际选项以接入的宿主与服务为准。':
-    'Models, levels and quotas are examples. Actual options depend on your connected host and services.',
   设计搭档: 'Design partner',
   写作助手: 'Writing assistant',
   代码审查: 'Code review',
@@ -120,8 +116,6 @@ export default {
   '内容已更新，请重试': 'The content has changed. Please try again.',
   '直接试用 Palboo 界面，所有操作仅使用本页示例数据。':
     'Try the Palboo interface. All actions use example data on this page.',
-  '保留当前模型最近一次测速，在思考、调用工具或切换聊天时仍能查看。状态放在括号里，测到新速度再更新。':
-    'Keep the latest speed for the current model while it thinks, uses tools, or you switch chats. Status appears in parentheses until a new measurement arrives.',
   '找到合适的 Bot，把咨询带进当前聊天。头像与徽章展示状态，移入鼠标后查看进度、追问或停止，最近消息按需打开。':
     'Bring the right Bot into your current chat. Avatars and badges show its status; hover to check progress, follow up, or stop. Open recent messages when you need them.',
   '先整理三个代表作品，再检查手机上的阅读与加载。':
@@ -136,10 +130,6 @@ export default {
   '常用操作，': 'Everyday tools,',
   '不必离开对话。': 'right beside your chat.',
   模型快切: 'Model switching',
-  'Codex 模型、推理强度和 Fast，在同一处切换。把常用组合存成预设，随时查看剩余额度。':
-    'Switch Codex models, reasoning effort, and Fast in one place. Save your favorite combinations as presets and check your remaining usage.',
-  '模型与额度为示例，实际选项以你的 Codex 为准。':
-    'Models and usage shown here are examples. Available options depend on your Codex account.',
   '分清等待、思考、工具执行与生成状态。生成时显示最近 3 秒的估算速度；官方用量可用时，还能查看本轮 token 消耗。':
     'See when the Agent is waiting, thinking, using tools, or writing. During generation, view the estimated speed over the last 3 seconds and official token usage when available.',
   '显示在模型快切底部。速度只统计可见回复，不含隐藏思考和工具输出。':
@@ -200,7 +190,6 @@ export default {
   添加任务: 'Add task',
   '在{{status}}中新建任务': 'Create a task in {{status}}',
   'Codex 模型快切演示': 'Codex model switching demo',
-  测速状态演示: 'Response speed demo',
   生成中: 'Generating',
   '已发送：帮我安排作品集的第一版。': 'Sent: Help me plan the first version of my portfolio.',
   '正在梳理作品、页面与时间安排…': 'Organizing projects, pages, and the schedule…',

@@ -608,6 +608,41 @@ test('the opening fits a complete display, retracts its stand and tours placemen
   }
 });
 
+test('the first wheel step hands off the brand and every replay activation rewinds the story', async () => {
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    const page = await newPage({ viewport: { width: 1440, height: 900 }, reducedMotion });
+    try {
+      await page.goto(base);
+      const replay = page.locator('.brand-replay');
+      const stage = page.locator('.original-opening');
+      for (const delta of [32, 96]) {
+        for (const activation of ['pointer', 'Enter', 'Space']) {
+          const origin = await replay.boundingBox();
+          await page.mouse.move(1300, 500);
+          await page.mouse.wheel(0, delta);
+          await page.waitForFunction(() => scrollY > 0);
+          await stage.and(page.locator('[data-time="6.8000"]')).waitFor();
+          if (reducedMotion === 'no-preference') {
+            const shifted = await replay.boundingBox();
+            assert.ok(
+              shifted.x < origin.x,
+              'the first wheel step moves the replay target with the brand',
+            );
+          }
+          if (activation === 'pointer') await replay.click();
+          else await replay.press(activation);
+          await page.waitForFunction(() => scrollY === 0);
+          const time = Number(await stage.getAttribute('data-time'));
+          if (reducedMotion === 'reduce') assert.equal(time, 6.8);
+          else assert.ok(time < 6.8, `brand timeline stayed at its final pose after ${activation}`);
+        }
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('the monitor opening stays complete in a shorter desktop viewport and manual controls pause its tour', async () => {
   const page = await newPage({
     viewport: { width: 1063, height: 690 },

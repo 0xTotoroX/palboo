@@ -64,7 +64,7 @@ const request=async(input)=>{
   }
   return {};
 };
-window.render=()=>window.root.render(<FeatureView entry={window.entry} owner={window.entry.owner} request={request} onState={notify}/>);
+window.render=()=>window.root.render(<FeatureView entry={window.entry} owner={window.featureOwner ?? window.entry.owner} request={request} onState={notify}/>);
 window.mount=()=>{window.root=createRoot(document.getElementById('root'));window.render()};
 window.beginMove=()=>{window.entry={...window.entry,pending:{owner:'owner-'+(++window.sequence),placement:window.entry.placement==='sidebar'?'desktop':'sidebar',ready:false}};window.render()};
 window.finishMove=()=>{
@@ -87,7 +87,6 @@ window.editAndRemount=(name)=>{
 };
 window.mount();`,
     },
-    loader: { '.css': 'text' },
     bundle: true,
     write: false,
     format: 'iife',
@@ -119,6 +118,69 @@ async function move(page) {
   await page.getByRole('button', { name: '添加预设', exact: true }).waitFor();
   return captured.view;
 }
+
+test('only the active owner keeps a periodic reading save while a view is mounted', async () => {
+  const context = await (await getBrowser()).newContext();
+  try {
+    await context.addInitScript(() => {
+      const timers = new Set();
+      const start = window.setInterval.bind(window);
+      const stop = window.clearInterval.bind(window);
+      window.setInterval = (callback, delay, ...args) => {
+        const id = start(callback, delay, ...args);
+        if (delay === 2000) timers.add(id);
+        return id;
+      };
+      window.clearInterval = (id) => {
+        timers.delete(id);
+        stop(id);
+      };
+      window.readingTimerCount = () => timers.size;
+    });
+    const page = await fixture(context);
+    for (const open of [true, false]) {
+      for (const current of [true, false]) {
+        for (const moving of [false, true]) {
+          const active = open && current && !moving;
+          await page.evaluate(
+            ({ open, current, moving }) => {
+              window.featureOwner = current ? window.entry.owner : 'other';
+              window.entry = {
+                ...window.entry,
+                open,
+                pending: moving ? { owner: 'destination', ready: false } : null,
+              };
+              window.render();
+            },
+            { open, current, moving },
+          );
+          await page.waitForFunction(
+            (expected) => document.querySelector('.feature-body')?.inert === !expected,
+            active,
+          );
+          await page.evaluate(
+            () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+          );
+          assert.equal(
+            await page.evaluate(() => window.readingTimerCount()),
+            Number(active),
+            JSON.stringify({ open, current, moving }),
+          );
+        }
+      }
+    }
+    await page.evaluate(() => {
+      window.featureOwner = window.entry.owner;
+      window.entry = { ...window.entry, open: true, pending: null };
+      window.render();
+    });
+    await page.waitForFunction(() => window.readingTimerCount() === 1);
+    await page.evaluate(() => window.root.unmount());
+    assert.equal(await page.evaluate(() => window.readingTimerCount()), 0);
+  } finally {
+    await context.close();
+  }
+});
 
 test('model notices show one blocking reason without duplicate empty or footer messages', async () => {
   const context = await (await getBrowser()).newContext();
