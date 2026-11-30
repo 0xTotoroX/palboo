@@ -8,7 +8,7 @@ import {
   labeledMessageText,
   nextLatestTurnAnchor,
 } from './context.js';
-import { explicitMessageContainer as messageContainer } from './message-dom.js';
+import { explicitMessageContainer as messageContainer, readTurnSpeakers } from './message-dom.js';
 
 const TURN = '[data-content-search-turn-key]';
 const ROLE = 'h4[data-conversation-role]';
@@ -44,12 +44,13 @@ function turnElements(root = chatRoot()) {
 
 function conversationTurn(node) {
   const turnKey = node.getAttribute('data-content-search-turn-key');
-  const assistant = messageContainer(node, 'assistant');
+  const speakers = readTurnSpeakers(node);
+  const assistant = messageContainer(node, 'assistant', speakers);
   const text = labeledMessageText(assistant);
   return {
     node,
     turnKey,
-    userText: labeledMessageText(messageContainer(node, 'user')),
+    userText: labeledMessageText(messageContainer(node, 'user', speakers)),
     assistantMounted: Boolean(assistant),
     assistantMessage:
       text.length > 8 ? { node: assistant, role: 'assistant', text, turnKey } : null,
