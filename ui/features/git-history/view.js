@@ -42,7 +42,21 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     snapshot = null;
   }
   const doc = container.ownerDocument;
-  const host = element(doc, 'div');
+  // A workbench layout can disconnect and reconnect the entire pane without a
+  // resize. Use the owning document's lifecycle even when mounted in an iframe.
+  const tag = 'palboo-git-history-view';
+  const { customElements, HTMLElement } = doc.defaultView;
+  if (!customElements.get(tag)) {
+    customElements.define(
+      tag,
+      class extends HTMLElement {
+        connectedCallback() {
+          this.restoreReadingOnConnect?.();
+        }
+      },
+    );
+  }
+  const host = doc.createElement(tag);
   const shadow = host.attachShadow({ mode: 'open' });
   const panel = element(doc, 'section', 'panel');
   const header = element(doc, 'div', 'context');
@@ -80,9 +94,11 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   function writeTop(viewport, top) {
     positions.set(viewport, top);
     writeWorkbenchScroll(viewport, top);
-    // A destination can finish loading while its workbench tab is still hidden.
-    // Apply the saved offset once that viewport can actually scroll.
-    if (top > 0 && !viewport.clientHeight) {
+    // Files and the final viewport size can arrive in either order.
+    if (
+      top > 0 &&
+      (!viewport.clientHeight || viewport.scrollHeight - viewport.clientHeight < top)
+    ) {
       visibility ??= new doc.defaultView.ResizeObserver((entries) => {
         for (const { target } of entries) {
           if (alive && target.clientHeight) writeTop(target, positions.get(target));
@@ -94,9 +110,18 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     }
   }
   function savedTop(viewport) {
-    return positions.get(viewport) ?? readWorkbenchScroll(viewport);
+    // A save or handoff can precede delivery of the browser's scroll event.
+    if (viewport.clientHeight) positions.set(viewport, readWorkbenchScroll(viewport));
+    return positions.get(viewport) ?? 0;
   }
-  for (const viewport of [listPane, detail, directory]) {
+  const viewports = [listPane, detail, directory];
+  host.restoreReadingOnConnect = () => {
+    for (const viewport of viewports) {
+      const top = positions.get(viewport);
+      if (top > 0) writeTop(viewport, top);
+    }
+  };
+  for (const viewport of viewports) {
     viewport.addEventListener('scroll', () => {
       if (viewport.clientHeight) {
         writeTop(viewport, readWorkbenchScroll(viewport));
@@ -600,6 +625,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     cancelReads,
     destroy() {
       alive = false;
+      host.restoreReadingOnConnect = null;
       visibility?.disconnect();
       request?.abort();
       clearPageRead();
