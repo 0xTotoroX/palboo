@@ -14,7 +14,7 @@ import {
   OUTLINE_TABLE_SELECTOR,
   ROOT_ATTR,
 } from '../shared/constants.js';
-import { foreignTurnSelector, SPEAKER_LABEL } from './message-dom.js';
+import { nestedSpeakerTurns, SPEAKER_LABEL } from './message-dom.js';
 import { clamp, normalizeText } from '../shared/text.js';
 
 function outlineVisible(node) {
@@ -26,8 +26,7 @@ function outlineVisible(node) {
 
 // Index foreign subtrees once per outline build. Keep real nodes for scrolling and geometry.
 function outlineSource(messageNode) {
-  const foreign = foreignTurnSelector(messageNode);
-  const excluded = foreign ? [...messageNode.querySelectorAll(foreign)] : [];
+  const excluded = nestedSpeakerTurns(messageNode);
   return {
     nodes(root, selector) {
       const matches = root.querySelectorAll(selector);
@@ -38,7 +37,7 @@ function outlineSource(messageNode) {
     text(node) {
       if (excluded.some((turn) => node.contains(turn))) {
         const copy = node.cloneNode(true);
-        copy.querySelectorAll(foreign).forEach((turn) => turn.remove());
+        nestedSpeakerTurns(copy).forEach((turn) => turn.remove());
         return normalizeText(copy.textContent || '');
       }
       return normalizeText(node.innerText || node.textContent || '');
