@@ -1286,6 +1286,64 @@ export function chatBindingCases({
           assert.equal(row.restored, true);
           assert.equal(row.sends, 0);
         }
+        const duplicates = await page.evaluate(async () => {
+          const panel = window.__companionFloatingPanel;
+          const root = document.querySelector('.thread-scroll-container');
+          const form = document.querySelector('#composer-form');
+          const annotation = root.querySelector('[data-response-annotation-conversation]');
+          const source = panel.exportPanelState();
+          const id = source.association.sessionId;
+          const other = root.cloneNode(true);
+          other.append(form.cloneNode(true));
+          other.style.cssText =
+            'position:fixed;right:0;top:0;width:240px;height:300px;overflow:auto';
+          document.body.append(other);
+          const marker = document.createElement('span');
+          root.append(marker);
+          const observed = [];
+          for (const witness of ['response', 'composer', 'ancestor', 'none']) {
+            root.dataset.threadId = witness === 'ancestor' ? id : 'second-chat';
+            annotation.dataset.responseAnnotationConversation = 'second-chat';
+            marker.dataset.responseAnnotationConversation =
+              witness === 'response' ? id : 'second-chat';
+            form.dataset.aboveComposerConversationId = witness === 'composer' ? id : 'second-chat';
+            for (const before of [true, false]) {
+              if (before) document.body.prepend(other);
+              else document.body.append(other);
+              panel.scan();
+              const available = panel.exportPanelState().association.available;
+              const editors = [
+                form.querySelector('.ProseMirror'),
+                other.querySelector('.ProseMirror'),
+              ];
+              const drafts = editors.map((node) => node.textContent);
+              const fill =
+                witness === 'none'
+                  ? null
+                  : await panel.panelCommand({ ...source, kind: 'fill', index: 0, submit: false });
+              observed.push({
+                witness,
+                before,
+                available,
+                writeAccepted: fill?.ok,
+                draftsPreserved: editors.every((node, i) => node.textContent === drafts[i]),
+                sends: window.submitCount,
+              });
+            }
+          }
+          other.remove();
+          marker.remove();
+          root.dataset.threadId = annotation.dataset.responseAnnotationConversation = id;
+          delete form.dataset.aboveComposerConversationId;
+          panel.scan();
+          return observed;
+        });
+        for (const row of duplicates) {
+          assert.equal(row.available, row.witness === 'none', JSON.stringify(row));
+          if (row.witness !== 'none') assert.equal(row.writeAccepted, false);
+          assert.equal(row.draftsPreserved, true);
+          assert.equal(row.sends, 0);
+        }
         await associate(page, 'follow');
         const checks = await page.evaluate(() => {
           const panel = window.__companionFloatingPanel;
