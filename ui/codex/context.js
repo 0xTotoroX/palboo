@@ -720,7 +720,15 @@ function mainComposerCandidate(candidates, targetRoot = null) {
     const official = editable.filter(({ node }) =>
       node.closest('[data-codex-composer],[data-codex-composer-root],[data-composer-input]'),
     );
-    return official.length === 1 ? official[0].node : null;
+    if (official.length) return official.length === 1 ? official[0].node : null;
+    const editors = editable.filter(({ node }) => node.matches('.ProseMirror'));
+    const legacy = editors.length === 1 ? editors[0].node : null;
+    const send = legacy?.nextElementSibling;
+    return send?.matches('button,[role="button"]') &&
+      sendButtonLabel(buttonLabel(send)) &&
+      visibleElement(send)
+      ? legacy
+      : null;
   }
   if (ranked[0]?.node) return ranked[0].node;
 
