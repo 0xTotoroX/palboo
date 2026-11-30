@@ -1,13 +1,17 @@
 /*
- * [INPUT]: standalone host.js and isolated Playwright Chromium with a synthetic official host.
+ * [INPUT]: native model.js, the ordinary Chat picker and isolated Playwright Chromium fixtures.
  * [OUTPUT]: target/config/capability/cancellation/lifecycle behavior checks; no live model calls.
- * [POS]: Explicit node tests/model-control-host.mjs entry point, no production imports.
+ * [POS]: Explicit node tests/model-control-host.mjs entry point. Exercises the shipped DOM adapters.
  * [PROTOCOL]: Parent task owns integration/maps. Fixtures contain no real chats or credentials.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { records, installModelControlFixture } from './model-control-fixture.mjs';
+import {
+  records,
+  installModelControlFixture,
+  installWebModelMenu,
+} from './model-control-fixture.mjs';
 
 const source = readFileSync(new URL('../ui/codex/model.js', import.meta.url), 'utf8');
 
@@ -65,6 +69,12 @@ async function newChat(page) {
 }
 const targetBeta = { model: 'beta', reasoning: 'high', speed: 'standard' };
 let count = 0;
+function combinations(dimensions) {
+  let rows = [{}];
+  for (const [key, values] of Object.entries(dimensions))
+    rows = rows.flatMap((row) => values.map((value) => ({ ...row, [key]: value })));
+  return rows;
+}
 const cases = [];
 function check(name, test, options) {
   cases.push({ name, test, options, index: cases.length });
@@ -81,8 +91,12 @@ async function runCases(queue) {
       }
       // Each case gets a fresh document and origin, even when the renderer stays warm.
       await fixture(page, options, `http://case-${index}.model-host.test`);
-      await test(page);
-      assert.deepEqual(await page.evaluate(() => host.unexpected), []);
+      try {
+        await test(page);
+        assert.deepEqual(await page.evaluate(() => host.unexpected), []);
+      } catch (error) {
+        throw new Error(name, { cause: error });
+      }
       console.log(`ok ${++count} - ${name}`);
       if (retire.has(page)) {
         await page.close();
@@ -99,107 +113,60 @@ try {
       new URL('../ui/codex/chat-model-picker.js', import.meta.url),
       'utf8',
     );
-    const results = await page.evaluate(async (source) => {
-      const { chatModelTarget, readChatModels } = await import(
-        'data:text/javascript,' + encodeURIComponent(source)
-      );
-      document.body.innerHTML =
-        '<main><textarea id="prompt-textarea">Temporary draft</textarea><button data-testid="model-selector-button" aria-controls="picker">Picker</button></main>';
-      const trigger = document.querySelector('button');
-      const results = [];
-      for (const sharedLabel of [false, true]) {
-        for (const order of [
-          ['a', 'b'],
-          ['b', 'a'],
-        ]) {
-          for (const key of order) {
-            const label = (id) => (sharedLabel || id === 'a' ? 'Thinking' : 'Instant');
-            for (const evidence of ['requested', 'other', 'trigger alone', 'cancelled']) {
-              const writes = [];
-              let opens = 0,
-                current = true;
-              trigger.onclick = () => {
-                opens++;
-                const menu = document.createElement('div');
-                menu.id = 'picker';
-                menu.setAttribute('role', 'menu');
-                trigger.setAttribute('aria-expanded', 'true');
-                const close = () => {
-                  trigger.setAttribute('aria-expanded', 'false');
-                  menu.remove();
-                };
-                menu.onkeydown = (event) => {
-                  if (event.key === 'Escape') close();
-                };
-                for (const id of order) {
-                  const row = document.createElement('button');
-                  row.dataset.testid = id;
-                  row.setAttribute('role', 'menuitemradio');
-                  const selected =
-                    opens > 1 &&
-                    (evidence === 'requested' ? id === key : evidence === 'other' && id !== key);
-                  row.setAttribute('aria-checked', String(selected));
-                  row.textContent = label(id);
-                  row.onclick = () => {
-                    writes.push(id);
-                    trigger.textContent = label(id);
-                    if (evidence === 'cancelled') current = false;
-                    close();
-                  };
-                  menu.append(row);
-                }
-                document.body.append(menu);
-              };
-              let selected, error;
-              try {
-                selected = (
-                  await readChatModels(
-                    chatModelTarget(),
-                    [],
-                    { key, label: label(key) },
-                    () => current,
-                  )
-                )
-                  .filter((r) => r.selected)
-                  .map((r) => r.key);
-              } catch (e) {
-                error = e.message;
-              }
-              results.push({
-                sharedLabel,
-                order,
-                key,
-                evidence,
-                selected,
-                error,
-                writes,
-                opens,
-                closed: !document.getElementById('picker'),
-                draft: document.querySelector('textarea').value,
-              });
-            }
-          }
-        }
-      }
-      return results;
+    await page.evaluate(async (source) => {
+      window.chatAdapter = await import('data:text/javascript,' + encodeURIComponent(source));
     }, adapter);
-    for (const row of results) {
-      const note = JSON.stringify(row);
+    const inputs = combinations({
+      sharedLabel: [false, true],
+      order: [
+        ['a', 'b'],
+        ['b', 'a'],
+      ],
+      key: ['a', 'b'],
+      evidence: ['requested', 'other', 'trigger alone', 'cancelled'],
+    });
+    assert.equal(inputs.length, 32);
+    for (const input of inputs) {
+      await page.evaluate(installWebModelMenu, input);
+      const row = await page.evaluate(async () => {
+        const { chatModelTarget, readChatModels } = window.chatAdapter;
+        let selected, error;
+        try {
+          const entries = await readChatModels(
+            chatModelTarget(),
+            [],
+            webMenu.choice,
+            () => webMenu.current,
+          );
+          selected = entries.filter((e) => e.selected).map((e) => e.key);
+        } catch (e) {
+          error = e.message;
+        }
+        return {
+          selected,
+          error,
+          writes: webMenu.writes,
+          opens: webMenu.opens,
+          closed: !document.getElementById('picker'),
+          draft: document.querySelector('textarea').value,
+        };
+      });
+      const note = JSON.stringify({ ...input, ...row });
       const confirmed =
-        row.evidence === 'requested' || (row.evidence === 'trigger alone' && !row.sharedLabel);
-      if (confirmed) assert.deepEqual(row.selected, [row.key], note);
+        input.evidence === 'requested' ||
+        (input.evidence === 'trigger alone' && !input.sharedLabel);
+      if (confirmed) assert.deepEqual(row.selected, [input.key], note);
       else
         assert.match(
           row.error || '',
-          row.evidence === 'cancelled' ? /目标来源已变化/ : /模型切换结果尚未确认/,
+          input.evidence === 'cancelled' ? /目标来源已变化/ : /模型切换结果尚未确认/,
           note,
         );
-      assert.deepEqual(row.writes, [row.key], note);
-      assert.equal(row.opens, row.evidence === 'cancelled' ? 1 : 2, note);
+      assert.deepEqual(row.writes, [input.key], note);
+      assert.equal(row.opens, input.evidence === 'cancelled' ? 1 : 2, note);
       assert.equal(row.closed, true, note);
       assert.equal(row.draft, 'Temporary draft', note);
     }
-    assert.equal(results.length, 32);
   });
   check(
     'a request card hides the picker without taking the chat or submitting its draft',
@@ -787,37 +754,34 @@ try {
       removeMenuOnFrame: true,
     },
   );
-  check(
-    'completed menu closing is rechecked when a delayed wake crosses the local wait deadline',
-    async (page) => {
-      const state = await snapshot(page, true);
-      assert.equal(state.status, 'ready', state.message);
-      assert.deepEqual(state.current, { model: 'alpha', reasoning: 'low', speed: 'standard' });
-      assert.equal(await page.evaluate(() => host.changes.length), 0);
-      assert.equal(await page.locator('[data-fixture-menu]').count(), 0);
-    },
-    { modern: true, closeAcrossWaitDeadline: true },
-  );
-  check(
-    'invisible closed menus do not delay confirmation for a lingering animation',
-    async (page) => {
-      const state = await snapshot(page, true);
-      assert.equal(state.status, 'ready', state.message);
-      assert.deepEqual(state.current, { model: 'alpha', reasoning: 'low', speed: 'standard' });
-      assert.equal(await page.evaluate(() => host.changes.length), 0);
-      assert.ok(
-        await page
-          .locator('[data-fixture-menu][data-state="closed"]')
-          .evaluateAll((menus) =>
-            menus.some((menu) =>
-              menu.getAnimations().some((animation) => animation.playState === 'running'),
-            ),
-          ),
-        'closed hidden menu still has an active animation',
-      );
-    },
-    { modern: true, closingMenuMs: 5000, invisibleClosingMenu: true },
-  );
+  for (const closeMode of ['deadline crossing', 'hidden animation']) {
+    const options =
+      closeMode === 'hidden animation'
+        ? { closingMenuMs: 5000, invisibleClosingMenu: true }
+        : { closeAcrossWaitDeadline: true };
+    check(
+      `completed menu exit permits verified readback (${closeMode})`,
+      async (page) => {
+        const state = await snapshot(page, true);
+        assert.equal(state.status, 'ready', state.message);
+        assert.deepEqual(state.current, { model: 'alpha', reasoning: 'low', speed: 'standard' });
+        assert.equal(await page.evaluate(() => host.changes.length), 0);
+        if (closeMode === 'deadline crossing') {
+          assert.equal(await page.locator('[data-fixture-menu]').count(), 0);
+        } else {
+          const running = await page
+            .locator('[data-fixture-menu][data-state="closed"]')
+            .evaluateAll((menus) =>
+              menus.some((menu) =>
+                menu.getAnimations().some((animation) => animation.playState === 'running'),
+              ),
+            );
+          assert.ok(running, 'closed hidden menu still has an active animation');
+        }
+      },
+      { modern: true, ...options },
+    );
+  }
   check(
     'newly mounted native menu may be replaced before its first configuration read',
     async (page) => {
@@ -1742,52 +1706,45 @@ try {
       assert.equal(await page.evaluate(() => host.changes.length), 1);
     },
   );
-  check(
-    'one operation at a time, busy passive snapshots, explicit cancel stops pending clicks',
-    async (page) => {
-      await page.evaluate(() => {
-        host.block = 'model';
-      });
+  for (const { stage, interrupt } of combinations({
+    stage: ['open', 'model'],
+    interrupt: ['cancel', 'dispose'],
+  })) {
+    check(`${interrupt} at ${stage} revokes all pending menu writes`, async (page) => {
+      await installClock(page);
+      await page.evaluate((stage) => {
+        host.block = stage;
+      }, stage);
       const state = await snapshot(page);
       await page.evaluate(
-        (args) => {
-          window.pending = window.__palbooModelControl.apply(args);
+        (command) => {
+          window.oldAPI = window.__palbooModelControl;
+          window.pending = oldAPI.apply(command);
         },
         { target: state.target, expectedRevision: state.revision, selection: targetBeta },
       );
-      await page.waitForFunction(() => host.clicks.some((entry) => entry.action === 'model'));
+      await page.waitForFunction(
+        (stage) => host.clicks.some((entry) => entry.action === stage),
+        stage,
+      );
       assert.equal((await snapshot(page)).status, 'busy');
       assert.equal((await apply(page, targetBeta)).status, 'failed');
-      await page.evaluate(() => window.__palbooModelControl.cancel());
-      const result = await page.evaluate(() => window.pending);
-      assert.equal(result.status, 'failed');
-      const clicks = await page.evaluate(() => host.clicks.length);
-      await page.waitForTimeout(150);
-      assert.equal(await page.evaluate(() => host.clicks.length), clicks);
-    },
-  );
-  check(
-    'dispose cancels waits/restores observer hook, old API cannot click and new installation rejects old revision',
-    async (page) => {
-      await page.evaluate(() => {
-        host.block = 'open';
-      });
-      const state = await snapshot(page);
-      await page.evaluate(
-        (args) => {
-          window.oldAPI = window.__palbooModelControl;
-          window.pending = oldAPI.apply(args);
-        },
-        { target: state.target, expectedRevision: state.revision, selection: targetBeta },
-      );
-      await page.waitForFunction(() => host.clicks.length > 0);
-      await page.evaluate(() => oldAPI.dispose());
+      await page.evaluate((interrupt) => oldAPI[interrupt](), interrupt);
       assert.equal((await page.evaluate(() => pending)).status, 'failed');
-      assert.equal(await page.evaluate(() => window.dispatchEvent === host.originalDispatch), true);
-      assert.equal((await page.evaluate(() => oldAPI.snapshot(true))).status, 'unavailable');
-      assert.equal(await page.evaluate(() => host.clicks.length), 1);
-    },
-  );
+      const clicks = await page.evaluate(() => host.clicks);
+      if (stage === 'open') assert.equal(clicks.length, 1);
+      if (interrupt === 'dispose') {
+        assert.equal(
+          await page.evaluate(() => window.dispatchEvent === host.originalDispatch),
+          true,
+        );
+        assert.equal((await page.evaluate(() => oldAPI.snapshot(true))).status, 'unavailable');
+      }
+      await page.clock.runFor(150);
+      assert.deepEqual(await page.evaluate(() => host.clicks), clicks);
+      assert.deepEqual(await page.evaluate(() => host.changes), []);
+    });
+  }
   check(
     'new-document installation and hidden trigger labels still resolve without guessing current selection',
     async (page) => {

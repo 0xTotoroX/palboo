@@ -430,3 +430,45 @@ export function installModelControlFixture({ records, options = {} }) {
       },
     };
 }
+
+// The trigger may update optimistically before the reopened menu confirms the committed key.
+export function installWebModelMenu({ sharedLabel, order, key, evidence }) {
+  document.body.innerHTML =
+    '<main><textarea id="prompt-textarea">Temporary draft</textarea><button data-testid="model-selector-button" aria-controls="picker">Picker</button></main>';
+  const trigger = document.querySelector('button');
+  const label = (id) => (sharedLabel || id === 'a' ? 'Thinking' : 'Instant');
+  const state = { opens: 0, current: true, writes: [], choice: { key, label: label(key) } };
+  window.webMenu = state;
+  trigger.onclick = () => {
+    state.opens++;
+    const menu = document.createElement('div');
+    menu.id = 'picker';
+    menu.setAttribute('role', 'menu');
+    trigger.setAttribute('aria-expanded', 'true');
+    const close = () => {
+      trigger.setAttribute('aria-expanded', 'false');
+      menu.remove();
+    };
+    menu.onkeydown = (event) => {
+      if (event.key === 'Escape') close();
+    };
+    for (const id of order) {
+      const row = document.createElement('button');
+      row.dataset.testid = id;
+      row.setAttribute('role', 'menuitemradio');
+      const selected =
+        state.opens > 1 &&
+        (evidence === 'requested' ? id === key : evidence === 'other' && id !== key);
+      row.setAttribute('aria-checked', String(selected));
+      row.textContent = label(id);
+      row.onclick = () => {
+        state.writes.push(id);
+        trigger.textContent = label(id);
+        if (evidence === 'cancelled') state.current = false;
+        close();
+      };
+      menu.append(row);
+    }
+    document.body.append(menu);
+  };
+}
