@@ -78,6 +78,47 @@ export function chatBindingCases({
 }) {
   return [
     [
+      'native Chat caret rechecks the sibling conversation marker without searching for the active pane on every key',
+      async (page) => {
+        const state = await page.evaluate(() => {
+          const root = document.querySelector('.thread-scroll-container');
+          const form = document.querySelector('#composer-form');
+          root.after(form);
+          root.removeAttribute('data-thread-id');
+          root
+            .querySelectorAll('[data-response-annotation-conversation]')
+            .forEach((node) => node.removeAttribute('data-response-annotation-conversation'));
+          form.dataset.aboveComposerConversationId = 'native-chat-a';
+          const editor = form.querySelector('.ProseMirror');
+          editor.focus();
+          const selection = document.getSelection();
+          selection.collapse(editor, 0);
+          const box = editor.parentElement;
+          let scans = 0;
+          const query = box.querySelectorAll;
+          box.querySelectorAll = function (selector) {
+            if (selector === '.thread-scroll-container') scans++;
+            return query.call(this, selector);
+          };
+          const observations = [];
+          for (const id of ['native-chat-a', 'native-chat-a', 'native-chat-b', 'native-chat-b']) {
+            form.dataset.aboveComposerConversationId = id;
+            scans = 0;
+            document.dispatchEvent(new Event('selectionchange'));
+            observations.push([window.__companionFloatingPanel.state.pinnedSessionId, scans]);
+          }
+          return observations;
+        });
+        assert.deepEqual(
+          state.map((row) => row[0]),
+          ['native-chat-a', 'native-chat-a', 'native-chat-b', 'native-chat-b'],
+        );
+        assert.equal(state[1][1], 0);
+        assert.ok(state[2][1] > 0);
+        assert.equal(state[3][1], 0);
+      },
+    ],
+    [
       'binding scans each A/B switch once and observes mixed host and outline mutations',
       async (page) => {
         const editor = page.locator('#composer-form .ProseMirror');
