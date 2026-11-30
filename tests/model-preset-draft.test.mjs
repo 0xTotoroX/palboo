@@ -6,7 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { useFileBrowser } from './file-browser.mjs';
+
+const getBrowser = useFileBrowser();
 
 const bundle = (
   await build({
@@ -93,8 +95,8 @@ window.mount();`,
   })
 ).outputFiles[0].text;
 
-async function fixture(browser, legacyDraft = false) {
-  const page = await browser.newPage();
+async function fixture(context, legacyDraft = false) {
+  const page = await context.newPage();
   await page.route('http://localhost:19991/**', (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -119,9 +121,9 @@ async function move(page) {
 }
 
 test('model notices show one blocking reason without duplicate empty or footer messages', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const context = await (await getBrowser()).newContext();
   try {
-    const page = await fixture(browser);
+    const page = await fixture(context);
     await page.evaluate(() => {
       window.failApply = '模型配置未能确认，请刷新后重试';
     });
@@ -146,15 +148,15 @@ test('model notices show one blocking reason without duplicate empty or footer m
     });
     await page.getByRole('alert').waitFor({ state: 'detached' });
   } finally {
-    await browser.close();
+    await context.close();
   }
 });
 
 for (const fails of [false, true]) {
   test(`a passive read ${fails ? 'failure' : 'result'} started before a model action cannot overwrite its newer result`, async () => {
-    const browser = await chromium.launch({ headless: true });
+    const context = await (await getBrowser()).newContext();
     try {
-      const page = await fixture(browser);
+      const page = await fixture(context);
       await page.evaluate((fails) => {
         window.delayRead = true;
         window.failNextRead = fails;
@@ -177,15 +179,15 @@ for (const fails of [false, true]) {
       );
       assert.equal(await page.getByText('连接已断开，保留上次内容。', { exact: true }).count(), 0);
     } finally {
-      await browser.close();
+      await context.close();
     }
   });
 }
 
 test('busy model operations use busy state and initial loading stays a single neutral notice', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const context = await (await getBrowser()).newContext();
   try {
-    const page = await fixture(browser);
+    const page = await fixture(context);
     await page.evaluate(() => {
       window.model.snapshot.status = 'busy';
       window.model.snapshot.message = '正在核对并切换模型…';
@@ -201,14 +203,14 @@ test('busy model operations use busy state and initial loading stays a single ne
     assert.equal(await page.getByRole('status').count(), 1);
     assert.equal(await page.getByText('暂无可用模型', { exact: true }).count(), 0);
   } finally {
-    await browser.close();
+    await context.close();
   }
 });
 
 test('legacy preset creation draft survives owner handoff, failure, model changes and immediate unmount', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const context = await (await getBrowser()).newContext();
   try {
-    const page = await fixture(browser, true);
+    const page = await fixture(context, true);
     const input = page.getByRole('textbox', { name: '预设名称' });
     await input.fill('新增草稿');
     const first = (await move(page)).modelPresetDraft;
@@ -241,14 +243,14 @@ test('legacy preset creation draft survives owner handoff, failure, model change
     assert.equal((await move(page)).modelPresetDraft, undefined);
     assert.equal(await input.count(), 0);
   } finally {
-    await browser.close();
+    await context.close();
   }
 });
 
 test('rename draft retains identity and captured selection; cancel and Escape clear handoff state', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const context = await (await getBrowser()).newContext();
   try {
-    const page = await fixture(browser);
+    const page = await fixture(context);
     const input = page.getByRole('textbox', { name: '预设名称' });
     await page.getByRole('button', { name: '编辑预设', exact: true }).click();
     await page.getByRole('button', { name: '原名称 · High · Fast', exact: true }).click();
@@ -291,14 +293,14 @@ test('rename draft retains identity and captured selection; cancel and Escape cl
     ]);
     assert.equal((await move(page)).modelPresetDraft, undefined);
   } finally {
-    await browser.close();
+    await context.close();
   }
 });
 
 test('add preset captures the current selection immediately and failed saves do not add a tag', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const context = await (await getBrowser()).newContext();
   try {
-    const page = await fixture(browser);
+    const page = await fixture(context);
     await page.evaluate(() => (window.failSave = true));
     await page.getByRole('button', { name: '添加预设', exact: true }).click();
     await page.getByRole('alert').filter({ hasText: '模拟保存失败' }).waitFor();
@@ -313,14 +315,14 @@ test('add preset captures the current selection immediately and failed saves do 
     assert.equal((await move(page)).modelPresetDraft, undefined);
     assert.deepEqual(await page.evaluate(() => window.model.preferences.presets.at(-1)), saved);
   } finally {
-    await browser.close();
+    await context.close();
   }
 });
 
 test('preset rename and add distinguish the Fast marker from a standard preset', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const context = await (await getBrowser()).newContext();
   try {
-    const page = await fixture(browser);
+    const page = await fixture(context);
     await page.evaluate(() => {
       window.model.preferences.presets.push({
         id: 'standard',
@@ -350,14 +352,14 @@ test('preset rename and add distinguish the Fast marker from a standard preset',
       'fast',
     );
   } finally {
-    await browser.close();
+    await context.close();
   }
 });
 
 test('presets show and apply saved reasoning independently of the current model and keep unavailable choices readable', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const context = await (await getBrowser()).newContext();
   try {
-    const page = await fixture(browser);
+    const page = await fixture(context);
     const initial = await page.evaluate(() => {
       window.model.snapshot.models[0].reasoning.push('low', 'none');
       window.model.snapshot.models.push({
@@ -461,14 +463,14 @@ test('presets show and apply saved reasoning independently of the current model 
     assert.equal(await low.getAttribute('aria-pressed'), 'false');
     assert.deepEqual(await page.evaluate(() => window.model.preferences.presets), initial);
   } finally {
-    await browser.close();
+    await context.close();
   }
 });
 
 test('selected presets and pins have clear contrast in each theme and reasoning uses solid or hollow dots', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const context = await (await getBrowser()).newContext();
   try {
-    const page = await fixture(browser);
+    const page = await fixture(context);
     await page.addStyleTag({
       content:
         readFileSync('ui/surfaces/workspace/content.css', 'utf8') +
@@ -593,14 +595,14 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
       'checking and hovering selections never changes saved configuration',
     );
   } finally {
-    await browser.close();
+    await context.close();
   }
 });
 
 test('catalog pins stay in the matrix and only the bookmark creates visible presets', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const context = await (await getBrowser()).newContext();
   try {
-    const page = await fixture(browser);
+    const page = await fixture(context);
     await page.evaluate(() => {
       window.root.unmount();
       window.model.preferences.pinned = [];
@@ -648,14 +650,14 @@ test('catalog pins stay in the matrix and only the bookmark creates visible pres
     );
     await page.close();
   } finally {
-    await browser.close();
+    await context.close();
   }
 });
 
 test('model motion acknowledges confirmed pointer actions and cancels for keyboard, reduced motion and teardown', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const context = await (await getBrowser()).newContext();
   try {
-    const page = await fixture(browser);
+    const page = await fixture(context);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.addStyleTag({
       content:
@@ -719,6 +721,6 @@ test('model motion acknowledges confirmed pointer actions and cancels for keyboa
     await page.evaluate(() => window.root.unmount());
     assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
   } finally {
-    await browser.close();
+    await context.close();
   }
 });

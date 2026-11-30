@@ -5,8 +5,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { useFileBrowser } from './file-browser.mjs';
 import { readFile } from 'node:fs/promises';
+
+const getBrowser = useFileBrowser();
 
 async function fixture(page, placement = 'desktop', ids = ['outline', 'next', 'prompts']) {
   const script = (
@@ -62,12 +64,12 @@ window.refresh=refresh;window.switchSurface=surface=>composition.update(items,su
 }
 
 test('desktop presets preserve mounted drafts and reading through hide, restore and surface changes', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await getBrowser();
+  const page = await browser.newPage({
+    viewport: { width: 500, height: 680 },
+    reducedMotion: 'reduce',
+  });
   try {
-    const page = await browser.newPage({
-      viewport: { width: 500, height: 680 },
-      reducedMotion: 'reduce',
-    });
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -159,14 +161,14 @@ test('desktop presets preserve mounted drafts and reading through hide, restore 
     await page.getByRole('menuitem', { name: 'Save layout…', exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
-    await browser.close();
+    await page.context().close();
   }
 });
 
 test('a single visible outline fills the pane and restores left tabs when another feature returns', async (t) => {
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
+  const browser = await getBrowser();
   const page = await browser.newPage({ viewport: { width: 740, height: 680 } });
+  t.after(() => page.context().close());
   await fixture(page, 'sidebar');
   const pane = page.locator('.csw-workbench-pane');
   const tabs = page.getByRole('tablist');
@@ -202,12 +204,12 @@ test('a single visible outline fills the pane and restores left tabs when anothe
 });
 
 test('side-by-side tab bars merge at the header and built-in presets position all tabs', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await getBrowser();
+  const page = await browser.newPage({
+    viewport: { width: 920, height: 680 },
+    reducedMotion: 'reduce',
+  });
   try {
-    const page = await browser.newPage({
-      viewport: { width: 920, height: 680 },
-      reducedMotion: 'reduce',
-    });
     page.setDefaultTimeout(5000);
     await fixture(page);
     await page.evaluate(() => {
@@ -286,17 +288,17 @@ test('side-by-side tab bars merge at the header and built-in presets position al
       'focused',
     ]);
   } finally {
-    await browser.close();
+    await page.context().close();
   }
 });
 
 test('overdragging the divider merges the narrower column only when released beyond the minimum', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await getBrowser();
+  const page = await browser.newPage({
+    viewport: { width: 1100, height: 680 },
+    reducedMotion: 'reduce',
+  });
   try {
-    const page = await browser.newPage({
-      viewport: { width: 1100, height: 680 },
-      reducedMotion: 'reduce',
-    });
     page.setDefaultTimeout(5000);
     await fixture(page, 'desktop', ['outline', 'next', 'prompts', 'bots']);
     await page.evaluate(() => {
@@ -381,17 +383,17 @@ test('overdragging the divider merges the narrower column only when released bey
     await page.getByRole('button', { name: '窗口操作', exact: true }).click();
     assert.equal(await page.getByRole('menuitem', { name: '撤销布局' }).count(), 0);
   } finally {
-    await browser.close();
+    await page.context().close();
   }
 });
 
 test('standalone rows still fold when their vertical stack includes a split', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await getBrowser();
+  const page = await browser.newPage({
+    viewport: { width: 920, height: 720 },
+    reducedMotion: 'reduce',
+  });
   try {
-    const page = await browser.newPage({
-      viewport: { width: 920, height: 720 },
-      reducedMotion: 'reduce',
-    });
     page.setDefaultTimeout(5000);
     await fixture(page, 'desktop', ['outline', 'next', 'prompts', 'bots']);
     await page.evaluate(() => {
@@ -449,14 +451,14 @@ test('standalone rows still fold when their vertical stack includes a split', as
       (await page.locator('.csw-feature-panes > .csw-feature-split').boundingBox()).width >= 180,
     );
   } finally {
-    await browser.close();
+    await page.context().close();
   }
 });
 
 test('dragging beyond a folded row merges it into its vertical neighbor and supports undo', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await getBrowser();
+  const page = await browser.newPage({ viewport: { width: 920, height: 650 } });
   try {
-    const page = await browser.newPage({ viewport: { width: 920, height: 650 } });
     page.setDefaultTimeout(5000);
     await fixture(page, 'desktop', ['outline', 'next', 'prompts', 'bots']);
     const before = {
@@ -500,14 +502,14 @@ test('dragging beyond a folded row merges it into its vertical neighbor and supp
     await page.getByRole('menuitem', { name: '撤销布局', exact: true }).click();
     assert.deepEqual(await page.evaluate(() => state.layouts.desktop), before);
   } finally {
-    await browser.close();
+    await page.context().close();
   }
 });
 
 test('tab insertion and keyboard sorting work with both tab positions and the two-column preset', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await getBrowser();
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
   try {
-    const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
     page.setDefaultTimeout(5000);
     await fixture(page);
     const menu = page.getByRole('button', { name: '窗口操作', exact: true });
@@ -547,7 +549,7 @@ test('tab insertion and keyboard sorting work with both tab positions and the tw
     await tab('prompts').press('Alt+ArrowUp');
     await page.waitForFunction(() => state.layouts.desktop.groups[0].ids[1] === 'prompts');
   } finally {
-    await browser.close();
+    await page.context().close();
   }
 });
 
@@ -601,13 +603,13 @@ createRoot(document.getElementById('root')).render(<App/>);
   let css = '';
   for (const [, href] of html.matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"/g))
     css += await readFile(`target/web${href}`, 'utf8');
-  const browser = await chromium.launch({ headless: true });
+  const browser = await getBrowser();
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 780 },
+    reducedMotion: 'reduce',
+    locale: 'en-US',
+  });
   try {
-    const page = await browser.newPage({
-      viewport: { width: 390, height: 780 },
-      reducedMotion: 'reduce',
-      locale: 'en-US',
-    });
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -756,18 +758,18 @@ createRoot(document.getElementById('root')).render(<App/>);
     );
     assert.deepEqual(errors, []);
   } finally {
-    await browser.close();
+    await page.context().close();
   }
 });
 
 test('sidebar and floating menus filter saved presets while sharing the built-in choices', async () => {
-  const browser = await chromium.launch();
-  try {
-    for (const placement of ['sidebar', 'overlay']) {
-      const page = await browser.newPage({
-        viewport: { width: placement === 'sidebar' ? 340 : 500, height: 650 },
-        reducedMotion: 'reduce',
-      });
+  const browser = await getBrowser();
+  for (const placement of ['sidebar', 'overlay']) {
+    const page = await browser.newPage({
+      viewport: { width: placement === 'sidebar' ? 340 : 500, height: 650 },
+      reducedMotion: 'reduce',
+    });
+    try {
       await fixture(page, placement);
       await page.evaluate(() => {
         const layout = state.layoutPresets[0].layout;
@@ -809,9 +811,8 @@ test('sidebar and floating menus filter saved presets while sharing the built-in
       await trigger.click();
       await page.getByRole('menuitem', { name: '管理预设…', exact: true }).click();
       assert.equal(await page.evaluate(() => settingsOpened), true);
-      await page.close();
+    } finally {
+      await page.context().close();
     }
-  } finally {
-    await browser.close();
   }
 });
