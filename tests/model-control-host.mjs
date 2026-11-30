@@ -1420,7 +1420,10 @@ try {
       for (let i = 0; i < 10; i++) await snapshot(page);
       assert.equal(await page.evaluate(() => host.catalogRequests.length), 1);
       await page.evaluate(() => {
-        const id = host.catalogRequests[0].id;
+        const request = host.catalogRequests[0];
+        const id = request.id;
+        // A bridge can echo its outgoing request on the observed DOM channel.
+        sendHostEvent({ type: 'mcp-request', hostId: 'local', request });
         catalogResponse('unknown', { data: host.records });
         catalogResponse(id, { data: host.records }, 'remote');
         catalogResponse(id, { data: host.records }, null);
@@ -1648,21 +1651,137 @@ try {
     { noCapabilities: true, bridge: true, manualCatalog: true },
   );
   check(
+    'host catalog pages preserve the previous list until a matching complete chain arrives',
+    async (page) => {
+      const cases = await page.evaluate(() => {
+        let elapsed = 0;
+        Object.defineProperty(performance, 'now', { value: () => elapsed });
+        const ids = () => document[Symbol.for('palboo.modelCapabilities.v2')].map((r) => r.model);
+        const request = (id, cursor, includeHidden = false) =>
+          sendHostEvent({
+            type: 'mcp-request',
+            request: { method: 'model/list', id, params: { cursor, includeHidden } },
+          });
+        const reset = () =>
+          window.dispatchEvent(
+            new MessageEvent('message', { data: { type: 'codex-app-server-connection-changed' } }),
+          );
+        const rows = [];
+        for (const reverse of [false, true]) {
+          const [first, second] = reverse ? [...host.records].reverse() : host.records;
+          for (const finish of [
+            'complete',
+            'middle',
+            'orphan',
+            'loop',
+            'expired',
+            'newer',
+            'account',
+            'other-scope',
+          ]) {
+            reset();
+            capability('baseline', [{ ...first, model: 'baseline' }]);
+            request('first', null);
+            catalogResponse('first', { data: [first], nextCursor: 'two' });
+            const afterFirst = ids();
+            if (finish === 'expired') elapsed += 60001;
+            request('second', finish === 'orphan' ? 'unknown' : 'two', finish === 'other-scope');
+            if (finish === 'newer') capability('fresh', [{ ...first, model: 'newer' }]);
+            if (finish === 'account') reset();
+            catalogResponse('second', {
+              data: [second],
+              nextCursor: finish === 'loop' ? 'two' : finish === 'middle' ? 'three' : null,
+            });
+            if (finish === 'middle') {
+              const middle = ids();
+              request('third', 'three');
+              catalogResponse('third', { data: [], nextCursor: null });
+              rows.push({ finish: 'intermediate', got: middle, expected: ['baseline'] });
+            }
+            const expected =
+              finish === 'complete' || finish === 'middle'
+                ? [first.model, second.model]
+                : finish === 'newer'
+                  ? ['newer']
+                  : finish === 'account'
+                    ? []
+                    : ['baseline'];
+            rows.push(
+              { finish: 'first', got: afterFirst, expected: ['baseline'] },
+              { finish, got: ids(), expected },
+            );
+          }
+        }
+        for (const requestOrder of ['older-first', 'newer-first']) {
+          for (const sameCursor of [false, true]) {
+            reset();
+            capability('baseline', [{ ...host.records[0], model: 'baseline' }]);
+            request('older', null);
+            request('newer', null);
+            const roots = requestOrder === 'older-first' ? ['older', 'newer'] : ['newer', 'older'];
+            for (const id of roots)
+              catalogResponse(id, {
+                data: [{ ...host.records[0], model: id }],
+                nextCursor: sameCursor ? 'shared' : id + '-tail',
+              });
+            const cursor = sameCursor ? 'shared' : 'newer-tail';
+            request('next', cursor);
+            catalogResponse('next', { data: host.records.slice(1) });
+            rows.push({
+              finish: requestOrder + ' ' + cursor,
+              got: ids(),
+              expected: sameCursor ? ['baseline'] : ['newer', 'beta'],
+            });
+          }
+        }
+        return rows;
+      });
+      for (const row of cases) assert.deepEqual(row.got, row.expected, row.finish);
+    },
+  );
+  check(
+    'an eligible snapshot fills an incomplete observed list without publishing or reloading its partial rows',
+    async (page) => {
+      await page.evaluate(() => {
+        for (const id of ['older-complete', 'partial'])
+          sendHostEvent({ type: 'mcp-request', request: { id, method: 'model/list' } });
+        catalogResponse('partial', { data: host.records.slice(0, 1), nextCursor: 'more' });
+        // This complete but older result must not suppress recovery of the missing page.
+        catalogResponse('older-complete', { data: host.records });
+      });
+      assert.equal(await page.evaluate(() => host.catalogRequests.length), 0);
+      for (let i = 0; i < 3; i++)
+        assert.deepEqual(
+          (await snapshot(page)).models.map((m) => m.id),
+          ['alpha', 'beta'],
+        );
+      assert.equal(await page.evaluate(() => host.catalogRequests.length), 1);
+      await page.evaluate(() =>
+        catalogResponse(host.catalogRequests[0].id, { data: host.records.slice(1) }),
+      );
+      assert.deepEqual(
+        (await snapshot(page)).models.map((m) => m.id),
+        ['beta'],
+      );
+      assert.equal(await page.evaluate(() => host.catalogRequests.length), 1);
+      assert.equal(await page.evaluate(() => host.clicks.length), 0);
+    },
+    { bridge: true, manualCatalog: true },
+  );
+  check(
     'observed catalog replies belong to the outstanding local method and request identifier',
     async (page) => {
       const results = await page.evaluate(() => {
         const rows = [];
-        const dispatch = (detail) =>
-          window.dispatchEvent(new CustomEvent('codex-message-from-view', { detail }));
         const ids = () => document[Symbol.for('palboo.modelCapabilities.v2')].map((r) => r.model);
         for (const id of [1, '1']) {
           for (const op of ['abandon', 'other-method']) {
             for (const hostId of [null, 'local', 'remote']) {
               for (const same of [true, false]) {
                 capability('baseline', host.records.slice(0, 1));
-                dispatch({ type: 'mcp-request', request: { id, method: 'model/list' } });
+                sendHostEvent({ type: 'mcp-request', request: { id, method: 'model/list' } });
                 const other = same ? id : id === 1 ? '1' : 1;
-                dispatch(
+                sendHostEvent(
                   op === 'abandon'
                     ? { type: 'mcp-request-abandon', hostId, requestId: other }
                     : {
@@ -1677,7 +1796,6 @@ try {
             }
           }
         }
-        host.unexpected.length = 0;
         return rows;
       });
       for (const row of results) {
@@ -1707,11 +1825,7 @@ try {
                   }),
                 );
                 for (const id of order)
-                  window.dispatchEvent(
-                    new CustomEvent('codex-message-from-view', {
-                      detail: { type: 'mcp-request', request: { id, method: 'model/list' } },
-                    }),
-                  );
+                  sendHostEvent({ type: 'mcp-request', request: { id, method: 'model/list' } });
                 catalogResponse(probe, { data: host.records });
                 const present = document[Symbol.for('palboo.modelCapabilities.v2')].length > 0;
                 const newest = [...new Set([...order].reverse())].slice(0, 128);
@@ -1723,7 +1837,6 @@ try {
                   present,
                   expected: newest.includes(probe),
                 });
-                host.unexpected.length = 0;
               }
             }
           }

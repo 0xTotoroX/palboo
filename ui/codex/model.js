@@ -3,7 +3,7 @@
  * [OUTPUT]: 原生模型 snapshot/apply/codexCatalog、输入目标、可见状态及操作取消与清理。
  * [POS]: include_str / Page.addScriptToEvaluateOnNewDocument 可独立安装的宿主边界。
  * [PROTOCOL]: 父任务维护集成和地图；本文件不写 React、持久存储或发送模型生成请求。
- * snapshot(false) 不操作 DOM；目录缺失时合并、按单调时间限频读取 model/list；观察到的宿主请求按本地编号、方法与放弃事件核对。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
+ * snapshot(false) 不操作 DOM；目录缺失时合并、按单调时间限频读取 model/list；宿主目录按请求编号与分页游标核对，保留完整列表，缺页时按需补读。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
  * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。切换后回读确认。
  * 显式 snapshot/apply 附有界阶段诊断，不含目标、聊天正文或 DOM；被动读取不产生诊断。
  * 速度菜单在写入前消失时，复核同一配置后最多重开一次。
@@ -84,7 +84,9 @@
   const requests = new Map();
   const CATALOG_TIMEOUT_MS = 3500;
   const CATALOG_RETRY_MS = 30000;
-  let catalogRead = null,
+  let incompleteSequence = 0,
+    observedCatalog = null,
+    catalogRead = null,
     nextCatalogRead = 0;
   const nodeIds = new WeakMap();
   const epoch = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
@@ -201,6 +203,27 @@
   function sendCatalogMessage(message) {
     return window.electronBridge?.sendMessageFromView?.(message);
   }
+  function publishCatalog(sequence, records) {
+    if (disposed || sequence < acceptedSequence) return;
+    acceptedSequence = sequence;
+    if (sequence >= incompleteSequence) incompleteSequence = 0;
+    if (observedCatalog && observedCatalog.sequence <= sequence) observedCatalog = null;
+    accept(records);
+  }
+  // A string requests a continuation, null completes the list, undefined rejects the chain.
+  function appendCatalogPage(read, result) {
+    const cursor = result.nextCursor;
+    if (
+      read.records.length + result.data.length > 1000 ||
+      (cursor != null && typeof cursor !== 'string') ||
+      (cursor && (read.cursors.has(cursor) || read.cursors.size >= 9))
+    )
+      return undefined;
+    read.records.push(...result.data);
+    if (!cursor) return null;
+    read.cursors.add(cursor);
+    return cursor;
+  }
   function finishCatalog(read, records = null) {
     if (catalogRead !== read) return false;
     clearTimeout(read.timer);
@@ -212,10 +235,7 @@
         ).catch(() => {});
       } catch {}
     }
-    if (records && read.sequence >= acceptedSequence && !disposed) {
-      acceptedSequence = read.sequence;
-      accept(records);
-    }
+    if (records) publishCatalog(read.sequence, records);
     read.resolve();
     return true;
   }
@@ -266,58 +286,99 @@
       finishCatalog(read);
       return true;
     }
-    const cursor = rpc.result.nextCursor;
-    if (
-      read.records.length + rpc.result.data.length > 1000 ||
-      (cursor != null && typeof cursor !== 'string')
-    ) {
-      finishCatalog(read);
-      return true;
-    }
-    read.records.push(...rpc.result.data);
-    if (cursor) {
-      if (read.cursors.has(cursor) || read.cursors.size >= 9) finishCatalog(read);
-      else {
-        read.cursors.add(cursor);
-        requestCatalogPage(read, cursor);
-      }
-    } else finishCatalog(read, read.records);
+    const cursor = appendCatalogPage(read, rpc.result);
+    if (cursor) requestCatalogPage(read, cursor);
+    else finishCatalog(read, cursor === null ? read.records : null);
     return true;
+  }
+  function observeCatalogPage(pending, result) {
+    if (pending.cursor === null && (result.nextCursor == null || result.nextCursor === '')) {
+      publishCatalog(pending.sequence, result.data);
+      return;
+    }
+    incompleteSequence = Math.max(incompleteSequence, pending.parentSequence ?? pending.sequence);
+    let read = observedCatalog;
+    if (pending.cursor === null) {
+      // The same token from two unfinished lists does not identify its parent.
+      if (
+        read &&
+        read.nextCursor === result.nextCursor &&
+        read.includeHidden === pending.includeHidden
+      ) {
+        observedCatalog = null;
+        return;
+      }
+      if (read && read.sequence > pending.sequence) return;
+      read = {
+        sequence: pending.sequence,
+        includeHidden: pending.includeHidden,
+        records: [],
+        cursors: new Set(),
+      };
+    } else if (
+      !read ||
+      pending.parentSequence !== read.sequence ||
+      pending.cursor !== read.nextCursor
+    ) {
+      return;
+    }
+    const next = appendCatalogPage(read, result);
+    if (next) {
+      read.at = performance.now();
+      read.nextCursor = next;
+      observedCatalog = read;
+    } else {
+      observedCatalog = null;
+      if (next === null) publishCatalog(read.sequence, read.records);
+    }
   }
   function invalidateCatalog() {
     if (catalogRead) finishCatalog(catalogRead);
     requests.clear();
+    observedCatalog = null;
+    incompleteSequence = 0;
     acceptedSequence = ++requestSequence;
     nextCatalogRead = 0;
     accept([]);
   }
   const originalDispatch = window.dispatchEvent;
-  function wrappedDispatch(event) {
-    const detail = event?.detail,
-      request = detail?.request;
-    if (
-      !disposed &&
-      event?.type === 'codex-message-from-view' &&
-      (detail?.hostId == null || detail.hostId === 'local')
-    ) {
-      if (detail?.type === 'mcp-request-abandon') requests.delete(detail.requestId);
-      else if (detail?.type === 'mcp-request' && request) {
-        const id = request.id;
-        if (typeof id === 'string' || Number.isFinite(id)) {
-          // Reuse supersedes the previous method and moves this ID to the newest slot.
-          requests.delete(id);
-          if (request.method === 'model/list') {
-            const now = performance.now();
-            for (const [key, value] of requests) {
-              if (now - value.at <= 60000) break;
-              requests.delete(key);
-            }
-            if (requests.size >= 128) requests.delete(requests.keys().next().value);
-            requests.set(id, { sequence: ++requestSequence, at: now });
-          }
-        }
-      }
+  function observeCatalogRequest(detail) {
+    if (detail?.hostId != null && detail.hostId !== 'local') return;
+    if (detail?.type === 'mcp-request-abandon') {
+      requests.delete(detail.requestId);
+      return;
     }
+    if (detail?.type !== 'mcp-request' || !detail.request) return;
+    const { id, method, params } = detail.request;
+    if (typeof id !== 'string' && !Number.isFinite(id)) return;
+    // Reuse supersedes the previous method and moves this ID to the newest slot.
+    requests.delete(id);
+    if (method !== 'model/list' || id === catalogRead?.id) return;
+    const now = performance.now();
+    for (const [key, value] of requests) {
+      if (now - value.at <= 60000) break;
+      requests.delete(key);
+    }
+    if (requests.size >= 128) requests.delete(requests.keys().next().value);
+    if (observedCatalog && now - observedCatalog.at > 60000) observedCatalog = null;
+    const cursor = params?.cursor ?? null;
+    const includeHidden = params?.includeHidden === true;
+    const parentSequence =
+      observedCatalog &&
+      cursor === observedCatalog.nextCursor &&
+      includeHidden === observedCatalog.includeHidden
+        ? observedCatalog.sequence
+        : null;
+    requests.set(id, {
+      sequence: ++requestSequence,
+      at: now,
+      cursor,
+      includeHidden,
+      parentSequence,
+    });
+  }
+  function wrappedDispatch(event) {
+    if (!disposed && event?.type === 'codex-message-from-view') observeCatalogRequest(event.detail);
     return originalDispatch.call(this, event);
   }
   window.dispatchEvent = wrappedDispatch;
@@ -349,8 +410,7 @@
         !Array.isArray(rpc?.result?.data)
       )
         return;
-      acceptedSequence = pending.sequence;
-      accept(rpc.result.data);
+      observeCatalogPage(pending, rpc.result);
     },
     { capture: true, signal: life.signal },
   );
@@ -716,12 +776,12 @@
         status = 'unavailable';
         message = tr('暂无可用模型');
       }
-    } else if (!models.length) {
-      void readCatalog();
-      status = 'waiting';
-      message = catalogRead ? '' : tr('暂未读取到模型，请刷新重试');
-    } else if (!current) {
-      status = 'waiting';
+    } else {
+      if (!models.length || incompleteSequence) void readCatalog();
+      if (!models.length) {
+        status = 'waiting';
+        message = catalogRead ? '' : tr('暂未读取到模型，请刷新重试');
+      } else if (!current) status = 'waiting';
     }
     return clone({
       target: { id: target?.id || '', title: target?.title || '' },
@@ -1728,7 +1788,7 @@
     let error = '';
     try {
       // Modern hosts can bypass the old DOM request event, or cache the menu's fetch.
-      if (!models.length) await readCatalog(true);
+      if (!models.length || incompleteSequence) await readCatalog(true);
       guard(op);
       const main = await openMain(op);
       guard(op, main);
@@ -1913,6 +1973,7 @@
     life.abort();
     observer.disconnect();
     requests.clear();
+    observedCatalog = null;
     cache = null;
     if (window.dispatchEvent === wrappedDispatch) window.dispatchEvent = originalDispatch;
     if (window[KEY] === api) delete window[KEY];
@@ -1922,7 +1983,7 @@
     focused: !disposed && document.hasFocus(),
   });
   async function codexCatalog() {
-    if (!models.length) await readCatalog(true);
+    if (!models.length || incompleteSequence) await readCatalog(true);
     if (!models.length) {
       const snap = await snapshot(true);
       if (!models.length)
