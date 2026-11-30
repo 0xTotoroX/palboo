@@ -1520,6 +1520,49 @@ try {
     { noCapabilities: true, bridge: true, manualCatalog: true },
   );
   check(
+    'model catalog retry and reply ages use elapsed time across system clock changes',
+    async (page) => {
+      const results = await page.evaluate(async () => {
+        const reset = () =>
+          window.dispatchEvent(
+            new MessageEvent('message', { data: { type: 'codex-app-server-connection-changed' } }),
+          );
+        let elapsed = 1000;
+        let wall = Date.UTC(2026, 0, 1);
+        Object.defineProperty(performance, 'now', { value: () => elapsed });
+        Date.now = () => wall;
+        const read = () => window.__palbooModelControl.snapshot(false);
+        const rows = [];
+        for (const correction of [-86_400_000, -1, 0, 1, 86_400_000]) {
+          for (const gap of [0, 29_999, 30_000, 30_001, 59_999, 60_000, 60_001]) {
+            reset();
+            await read();
+            const count = host.catalogRequests.length;
+            catalogResponse(host.catalogRequests.at(-1).id, { data: [] });
+            const id = 'observed-' + rows.length;
+            const message = { type: 'mcp-request', request: { id, method: 'model/list' } };
+            window.dispatchEvent(new CustomEvent('codex-message-from-view', { detail: message }));
+            if (host.unexpected.pop() !== message) throw Error('Missing fixture catalog request');
+            elapsed += gap;
+            wall += gap + correction;
+            await read();
+            const retried = host.catalogRequests.length - count;
+            catalogResponse(id, { data: host.records });
+            const received = (await read()).models.length;
+            rows.push({ correction, gap, retried, received });
+          }
+        }
+        reset();
+        return rows;
+      });
+      for (const row of results) {
+        assert.equal(row.retried, Number(row.gap >= 30_000), JSON.stringify(row));
+        assert.equal(row.received, row.gap <= 60_000 ? records.length : 0, JSON.stringify(row));
+      }
+    },
+    { noCapabilities: true, bridge: true, manualCatalog: true },
+  );
+  check(
     'catalog failures retry on later reads and cancellation/disposal abandon only owned requests',
     async (page) => {
       await installClock(page);
