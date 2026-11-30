@@ -1,10 +1,11 @@
 /*
- * [INPUT]: Caller-built PALBOO_TEST_BINARY (default target/debug/palboo), synthetic Chrome.
+ * [INPUT]: Caller-built PALBOO_TEST_BINARY (default target/debug/palboo), synthetic Chrome with its own bound debug port.
  * [OUTPUT]: Authenticated HTTP -> Rust -> real CDP -> embedded host.js -> official fixture readback.
  * [POS]: Bounded standalone integration test; no live-host discovery, build, native window or model calls.
  * [PROTOCOL]: Parent prepares the binary and integrates verify/maps. Only fixture setup uses page.evaluate;
  * adapter installation and every snapshot/apply under test must pass through the real backend.
  */
+import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { openSettingsPage } from './settings-navigation.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -107,16 +108,13 @@ async function stopService() {
 integration: try {
   await new Promise((done) => fixture.listen(0, '127.0.0.1', done));
   const fixtureOrigin = `http://127.0.0.1:${fixture.address().port}`;
-  const reserve = createServer();
-  await new Promise((done) => reserve.listen(0, '127.0.0.1', done));
-  const debugPort = reserve.address().port;
-  await new Promise((done) => reserve.close(done));
 
   chromeServer = await chromium.launchServer({
+    host: '127.0.0.1',
     executablePath: process.env.PALBOO_CHROME_BIN || undefined,
     headless: true,
     timeout: 10000,
-    args: [`--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1'],
+    args: fixtureDebugArgs,
   });
   browser = await chromium.connect(chromeServer.wsEndpoint(), { timeout: 10000 });
   const context = await browser.newContext({ locale: 'zh-CN' });
@@ -135,6 +133,7 @@ integration: try {
   const { targetInfo } = await cdp.send('Target.getTargetInfo');
   await cdp.detach();
   const targetId = targetInfo.targetId;
+  const debugPort = fixtureDebugPort(chromeServer);
   // Exercise the enabled service without a native control bar adding passive polls.
   writeFileSync(
     join(directory, 'features.json'),
@@ -169,6 +168,7 @@ integration: try {
   // Do not inherit development asset overrides, real credentials or model routing from the caller.
   for (const key of Object.keys(env))
     if (/^(PALBOO_|CODEX_BUDDY_|COMPANION_)/.test(key)) delete env[key];
+  env.PALBOO_LAUNCHER_HOME = join(directory, 'launcher');
   env.PALBOO_PANEL_TEST = '1';
   env.RUST_LOG = 'palboo=debug';
   service = spawn(binary, ['--data-dir', directory, 'serve', '--port', '0', '--allow-fixture'], {

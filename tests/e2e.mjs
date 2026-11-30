@@ -1,9 +1,10 @@
 /*
- * [INPUT]: 独立 Chromium、合成 fixture、release/debug 程序与模型 stub。
+ * [INPUT]: 独立 Chromium 及其已绑定的调试端口、合成 fixture、release/debug 程序与模型 stub。
  * [OUTPUT]: target/reports/e2e 下的 CDP、设置与侧栏／正文排版刷新与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告。
  * [POS]: 端到端测试入口，委托 popout-checks 验证窗口协议；--native-popout 以真实 Wry 窗口验收大纲定位与往返，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
+import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { openSettingsPage } from './settings-navigation.mjs';
 import { showWorkbenchView } from './workbench-actions.mjs';
 
@@ -525,12 +526,8 @@ const fixture = createServer(async (req, res) => {
 });
 await new Promise((resolve) => fixture.listen(0, '127.0.0.1', resolve));
 const fixturePort = fixture.address().port;
-const reserve = createServer();
-await new Promise((resolve) => reserve.listen(0, '127.0.0.1', resolve));
-const debugPort = reserve.address().port;
-await new Promise((resolve) => reserve.close(resolve));
 const executablePath = process.env.PALBOO_CHROME_BIN || undefined;
-let browser;
+let chromeServer, browser;
 let service;
 let serviceLog = '';
 let runtime;
@@ -538,11 +535,13 @@ let desktop;
 let page;
 const errors = [];
 try {
-  browser = await chromium.launch({
+  chromeServer = await chromium.launchServer({
+    host: '127.0.0.1',
     executablePath,
     headless: true,
-    args: [`--remote-debugging-port=${debugPort}`],
+    args: fixtureDebugArgs,
   });
+  browser = await chromium.connect(chromeServer.wsEndpoint());
   const context = await browser.newContext({
     locale: 'zh-CN',
     viewport: { width: 1320, height: 1000 },
@@ -552,6 +551,7 @@ try {
   desktop = await context.newPage();
   desktop.on('pageerror', (error) => errors.push(`desktop: ${error.message}`));
   await desktop.goto(`http://127.0.0.1:${fixturePort}/fixture`);
+  const debugPort = fixtureDebugPort(chromeServer);
   writeFileSync(join(dataDir, 'panel.json'), JSON.stringify({ language: 'zh-CN' }));
   writeFileSync(
     join(dataDir, 'config.json'),
@@ -579,7 +579,11 @@ try {
       }),
     );
   }
-  const env = { ...process.env, PALBOO_PANEL_TEST: settingsOnly ? '1' : 'legacy' };
+  const env = {
+    ...process.env,
+    PALBOO_LAUNCHER_HOME: join(dataDir, 'launcher'),
+    PALBOO_PANEL_TEST: settingsOnly ? '1' : 'legacy',
+  };
   for (const key of ['PALBOO_PROVIDER', 'PALBOO_MODEL', 'PALBOO_BASE_URL', 'PALBOO_API_KEY'])
     delete env[key];
   service = spawn(
@@ -2021,7 +2025,7 @@ try {
   process.exitCode = 1;
 } finally {
   service?.kill('SIGTERM');
-  await browser?.close();
+  await chromeServer?.close();
   await new Promise((resolve) => fixture.close(resolve));
   rmSync(dataDir, { recursive: true, force: true });
 }
