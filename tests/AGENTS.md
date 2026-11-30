@@ -8,10 +8,10 @@
 
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
-- [chat-git-route.mjs](chat-git-route.mjs) 在隔离 Chromium、临时 Git 仓库和真实后台上验证 HTTP/CDP、宿主与聊天身份、切换期间的迟到结果及分页上限。它调用 [pinned-git-workbench.mjs](pinned-git-workbench.mjs)，从设置固定 Git 后检查提交详情、跨承载阅读位置、命名分栏预设和取消固定。构建后运行 `node tests/chat-git-route.mjs`。
+- [chat-git-route.mjs](chat-git-route.mjs) 在隔离 Chromium、临时 Git 仓库和真实后台上验证 HTTP/CDP、宿主与聊天身份、切换期间的迟到结果及分页上限。它调用 [pinned-git-workbench.mjs](pinned-git-workbench.mjs)，从设置固定 Git 后检查提交详情、跨承载及浮层重排后的实际滚动位置、命名分栏预设和取消固定。构建后运行 `node tests/chat-git-route.mjs`。
 
 - [workbench-git-history.mjs](workbench-git-history.mjs)：从聊天内工作台进入 Git 图、提交详情和工作树对比，验证共享标题栏、换聊、迟到回执及返回焦点。
-- [git-history-graph.test.mjs](git-history-graph.test.mjs)：验证提交关系、单列布局、提交详情与工作树对比的返回与异步回读。
+- [git-history-graph.test.mjs](git-history-graph.test.mjs)：验证提交关系、单列布局、提交详情与工作树对比的返回与异步回读，枚举文件回读、显示、节点移动和视口缩放后的实际阅读位置。
 
 - `settings-navigation.mjs`：浏览器回归共用实际设置导航；桌面走侧栏，窄屏走分类菜单；开关列表到详情另作回归。
 - `backup-e2e.mjs`：隔离双后台的导出/预览/确认、运行中正式/Dev复制、原进程/端口/断开状态保留、本机与远程撤销、并发修改拒绝；统一verify共用release程序。

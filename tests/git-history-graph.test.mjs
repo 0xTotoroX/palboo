@@ -493,56 +493,112 @@ test('secondary pages restore their entry point and ignore superseded file reads
   ]);
 });
 
-test('a moved Git detail restores its real scroll position in either visibility and data order', async (t) => {
+test('a moved Git detail keeps the source reading across visibility, file delivery and layout changes', async (t) => {
   const { page } = await mount(t);
-  const positions = await page.evaluate(async (snapshot) => {
-    view.update(snapshot);
-    const reading = { ...view.captureReading(), commit: 'merge', detailTop: 180 };
+  const results = await page.evaluate(async (snapshot) => {
     const files = Array.from({ length: 60 }, (_, i) => ({
       path: 'file-' + i,
       added: 1,
       deleted: 0,
     }));
-    const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+    const response = { status: 'ready', files };
+    const frames = () =>
+      new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const doc = container.ownerDocument;
+    const box = doc.getElementById('box');
+    const detail = () => container.firstElementChild.shadowRoot.querySelector('.detail');
     const results = [];
-    for (const dataFirst of [false, true]) {
+    for (const offset of [180, 0]) {
       view.destroy();
-      container.style.display = 'none';
-      let deliver;
       view = historyModule.mountGitHistory(container, snapshot, {
-        reading,
-        onPageChange: () => {},
-        onFiles: () =>
-          new Promise((resolve) => {
-            deliver = resolve;
-          }),
+        onPageChange() {},
+        onFiles: async () => response,
       });
-      const show = () => container.style.removeProperty('display');
-      if (!dataFirst) show();
-      else await frame();
-      deliver({ status: 'ready', files });
-      await frame();
-      await frame();
-      show();
-      await frame();
-      await frame();
-      const detail = container.firstElementChild.shadowRoot.querySelector('.detail');
-      const restored = detail.scrollTop;
-      detail.scrollTop = 60;
-      await frame();
-      await frame();
-      results.push([
-        dataFirst,
-        restored,
-        detail.scrollTop,
-        detail.scrollHeight - detail.clientHeight,
-      ]);
+      container.firstElementChild.shadowRoot.querySelector('[data-commit="merge"]').click();
+      await frames();
+      detail().scrollTop = offset;
+      const reading = view.captureReading();
+      for (const dataFirst of [false, true]) {
+        for (const layout of ['unchanged', 'reparent', 'park', 'resize']) {
+          view.destroy();
+          container.style.display = 'none';
+          if (layout === 'resize') box.style.height = '2300px';
+          let deliver;
+          view = historyModule.mountGitHistory(container, snapshot, {
+            reading,
+            onPageChange() {},
+            onFiles: () =>
+              new Promise((resolve) => {
+                deliver = resolve;
+              }),
+          });
+          if (dataFirst) deliver(response);
+          else container.style.removeProperty('display');
+          await frames();
+          if (dataFirst) container.style.removeProperty('display');
+          else deliver(response);
+          await frames();
+
+          const parent = container.parentElement;
+          const before = {
+            height: detail().clientHeight,
+            maximum: detail().scrollHeight - detail().clientHeight,
+          };
+          let parkedHeight;
+          if (layout === 'reparent') parent.append(container);
+          if (layout === 'park') {
+            const parking = doc.createElement('div');
+            parking.hidden = true;
+            parent.append(parking);
+            parking.append(container);
+            await frames();
+            parkedHeight = detail().clientHeight;
+            parent.append(container);
+            parking.remove();
+          }
+          if (layout === 'resize') box.style.removeProperty('height');
+          await frames();
+          const restored = detail().scrollTop;
+          const captured = view.captureReading().detailTop;
+          const maximum = detail().scrollHeight - detail().clientHeight;
+          const height = detail().clientHeight;
+          const manual = offset === 0 ? 60 : 0;
+          detail().scrollTop = manual;
+          await frames();
+          parent.append(container);
+          await frames();
+          results.push({
+            offset,
+            dataFirst,
+            layout,
+            source: reading.detailTop,
+            commit: view.captureReading().commit,
+            before,
+            parkedHeight,
+            restored,
+            captured,
+            height,
+            maximum,
+            manual,
+            final: detail().scrollTop,
+            finalReading: view.captureReading().detailTop,
+          });
+        }
+      }
     }
     return results;
   }, sample);
-  for (const [dataFirst, top, manual, maximum] of positions) {
-    assert.ok(maximum >= 180, 'the restored detail is tall enough');
-    assert.equal(top, 180, 'data returned before showing: ' + dataFirst);
-    assert.equal(manual, 60, 'manual scrolling must take over after restoration');
+  for (const row of results) {
+    const label = JSON.stringify(row);
+    assert.equal(row.commit, 'merge', label);
+    assert.equal(row.source, row.offset, label);
+    assert.ok(row.maximum >= 180, label);
+    if (row.layout === 'reparent') assert.equal(row.before.height, row.height, label);
+    if (row.layout === 'park') assert.equal(row.parkedHeight, 0, label);
+    if (row.layout === 'resize') assert.equal(row.before.maximum, 0, label);
+    assert.equal(row.restored, row.offset, label);
+    assert.equal(row.captured, row.offset, label);
+    assert.equal(row.final, row.manual, label);
+    assert.equal(row.finalReading, row.manual, label);
   }
 });
