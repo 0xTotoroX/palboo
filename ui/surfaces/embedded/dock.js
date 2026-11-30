@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
- * [OUTPUT]: CSS 像素宽度上限、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。
+ * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。
  * [POS]: 宿主布局适配；不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -313,21 +313,17 @@ export function createDock(onChange, beforeMove = () => {}) {
     const bounds = host.row.getBoundingClientRect();
     const scale = elementScale(host.row).x;
     // 只计算聊天与自有占位可分配的宽度，不把文件/浏览器侧栏算进来。
+    const previousRect = slot.getBoundingClientRect();
     const availableWidth =
-      Math.min(
-        bounds.width,
-        host.content.getBoundingClientRect().width + slot.getBoundingClientRect().width,
-      ) / scale;
+      Math.min(bounds.width, host.content.getBoundingClientRect().width + previousRect.width) /
+      scale;
     if (allocatedWidth === null || preferredWidth !== options.width) {
       allocatedWidth = options.width;
       preferredWidth = options.width;
       chatReserve = CHAT_PREFERRED_WIDTH;
     }
     if (hostResize && options.open)
-      allocatedWidth = Math.max(
-        DOCK_MIN_WIDTH,
-        (slot.getBoundingClientRect().right - hostResize.left) / scale,
-      );
+      allocatedWidth = Math.max(DOCK_MIN_WIDTH, (previousRect.right - hostResize.left) / scale);
     const requestedWidth = Math.min(
       allocatedWidth,
       Math.max(DOCK_MIN_WIDTH, availableWidth - chatReserve),
@@ -339,7 +335,7 @@ export function createDock(onChange, beforeMove = () => {}) {
     const expanded = !options.detached && returnExpanded;
     const width = expanded ? requestedWidth : 0;
     const changed = desiredOpen !== null && desiredOpen !== expanded;
-    const from = slot.getBoundingClientRect().width / scale;
+    const from = previousRect.width / scale;
     if (changed || instant || (motion && motionWidth !== requestedWidth)) stopMotion();
     if (slot.style.width !== `${width}px`) slot.style.width = `${width}px`;
     if (
@@ -397,6 +393,7 @@ export function createDock(onChange, beforeMove = () => {}) {
         top: Math.max(rect.top, 48),
         width: motion ? requestedWidth * scale : rect.width,
         scale,
+        maxWidth: Math.max(DOCK_MIN_WIDTH, availableWidth - CHAT_PREFERRED_WIDTH),
         height: rect.bottom - Math.max(rect.top, 48),
         right: rect.right,
         bottom: rect.bottom,

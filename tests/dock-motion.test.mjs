@@ -45,6 +45,14 @@ update();
     '<button id="toggle">切换</button><div class="app-shell-main-content-frame" style="height:700px"><div id="row" style="display:flex;height:100%"><main id="chat" style="flex:1;min-width:0"><div class="thread-scroll-container" style="height:450px">合成聊天</div><div class="ProseMirror" contenteditable="true">宿主草稿</div></main></div></div>',
   );
   await page.addScriptTag({ content: script });
+  // A fixed right edge can leave the slot rectangle intact as the available chat width changes.
+  const limitMatchesRow = () =>
+    last.rect.maxWidth === Math.max(240, document.querySelector('#row').offsetWidth - 560);
+  assert.equal(await page.evaluate(limitMatchesRow), true);
+  await page.locator('#row').evaluate((row) => (row.style.marginLeft = '200px'));
+  await page.waitForFunction(limitMatchesRow);
+  await page.locator('#row').evaluate((row) => row.style.removeProperty('margin-left'));
+  await page.waitForFunction(limitMatchesRow);
   const samples = await page.evaluate(async () => {
     toggle();
     const samples = [];
