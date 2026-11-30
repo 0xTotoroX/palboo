@@ -1115,27 +1115,39 @@ mod connection_tests {
     }
 
     #[tokio::test]
-    async fn response_timeout_releases_a_missing_target_without_waiting_for_cleanup() {
-        use std::sync::atomic::{AtomicU8, Ordering};
+    async fn timed_out_session_follows_discovery_evidence_and_keeps_reconnect_intent() {
+        for pinned in [false, true] {
+            // All authoritative lists of up to two entries that omit the old ID.
+            for replacement_count in 0..=2 {
+                exercise_timed_out_session(pinned, replacement_count).await;
+            }
+        }
+    }
+
+    async fn exercise_timed_out_session(pinned: bool, replacement_count: usize) {
+        use axum::http::StatusCode;
 
         let discovery = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}", discovery.local_addr().unwrap());
         let old_page = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let old_socket = format!("ws://{}", old_page.local_addr().unwrap());
-        let listing = Arc::new(AtomicU8::new(0));
-        let list = listing.clone();
+        let target = |id: &str| {
+            json!({
+                "id":id,"title":"Fixture","type":"page","url":"http://127.0.0.1/fixture",
+                "webSocketDebuggerUrl":old_socket
+            })
+        };
+        let old_record = target("old-page");
+        let replacement = target("replacement-page");
+        let listing = Arc::new(std::sync::Mutex::new((
+            StatusCode::OK,
+            json!([old_record]).to_string(),
+        )));
         let targets = axum::Router::new().route(
             "/json/list",
-            axum::routing::get(move || async move {
-                let id = match list.load(Ordering::SeqCst) {
-                    0 => "old-page",
-                    1 => return Err(axum::http::StatusCode::SERVICE_UNAVAILABLE),
-                    _ => "replacement-page",
-                };
-                Ok(axum::Json(json!([{
-                    "id":id,"title":"Fixture","type":"page","url":"http://127.0.0.1/fixture",
-                    "webSocketDebuggerUrl":old_socket,
-                }])))
+            axum::routing::get({
+                let listing = listing.clone();
+                move || async move { listing.lock().unwrap().clone() }
             }),
         );
         let server = tokio::spawn(async move { axum::serve(discovery, targets).await.unwrap() });
@@ -1186,19 +1198,49 @@ mod connection_tests {
             None,
             true,
         );
-        app.connect(Some(endpoint), None).await.unwrap();
+        let requested = pinned.then(|| "old-page".to_owned());
+        app.connect(Some(endpoint.clone()), requested.clone())
+            .await
+            .unwrap();
         let old = app.desktop_client().await.unwrap();
         let error = old
             .evaluate_with_timeout("unanswered status read".into(), Duration::from_millis(30))
             .await
             .unwrap_err();
-        for state in [0, 1] {
-            listing.store(state, Ordering::SeqCst);
+        assert!(error.is::<tokio::time::error::Elapsed>());
+        let mut uncertain_or_present = vec![
+            (StatusCode::SERVICE_UNAVAILABLE, "[]".to_owned()),
+            (StatusCode::OK, "[".to_owned()),
+            (StatusCode::OK, "[{}]".to_owned()),
+        ];
+        for len in 1..=2 {
+            for mask in 1..(1 << len) {
+                let records: Vec<_> = (0..len)
+                    .map(|bit| {
+                        if mask & (1 << bit) != 0 {
+                            &old_record
+                        } else {
+                            &replacement
+                        }
+                    })
+                    .collect();
+                uncertain_or_present.push((StatusCode::OK, json!(records).to_string()));
+            }
+        }
+        for response in uncertain_or_present {
+            *listing.lock().unwrap() = response;
             app.handle_refresh_failure(&error).await;
-            assert_eq!(app.view().connection.status, "unresponsive");
+            let connection = app.view().connection;
+            assert_eq!(connection.status, "unresponsive");
+            assert_eq!(connection.target_id.as_deref(), Some("old-page"));
+            assert_eq!(connection.endpoint.as_deref(), Some(endpoint.as_str()));
+            assert!(Arc::ptr_eq(&old, &app.desktop_client().await.unwrap()));
             assert!(!old.is_closed());
         }
-        listing.store(2, Ordering::SeqCst);
+        *listing.lock().unwrap() = (
+            StatusCode::OK,
+            json!(vec![replacement; replacement_count]).to_string(),
+        );
         tokio::time::timeout(Duration::from_secs(1), app.handle_refresh_failure(&error))
             .await
             .unwrap();
@@ -1207,7 +1249,15 @@ mod connection_tests {
         assert_eq!(app.view().connection.status, "disconnected");
         assert!(app.view().connection.target_id.is_none());
         assert!(app.desired.read().await.enabled);
-        assert!(app.desired.read().await.target_id.is_none());
+        assert_eq!(app.desired.read().await.target_id, requested);
+        assert_eq!(
+            app.desired.read().await.endpoint.as_deref(),
+            Some(endpoint.as_str())
+        );
+        let stored: Config =
+            serde_json::from_slice(&std::fs::read(app.paths.config()).unwrap()).unwrap();
+        assert_eq!(stored.target_id, requested);
+        assert_eq!(stored.cdp_endpoint.as_deref(), Some(endpoint.as_str()));
         tokio::time::timeout(Duration::from_secs(1), peer)
             .await
             .unwrap()
