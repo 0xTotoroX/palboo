@@ -313,6 +313,11 @@ test('rename draft retains identity and captured selection; cancel and Escape cl
   const context = await (await getBrowser()).newContext();
   try {
     const page = await fixture(context);
+    const dialogs = [];
+    page.on('dialog', async (dialog) => {
+      dialogs.push(dialog.type());
+      await dialog.dismiss();
+    });
     const input = page.getByRole('textbox', { name: '预设名称' });
     await page.getByRole('button', { name: '编辑预设', exact: true }).click();
     await page.getByRole('button', { name: '原名称 · High · Fast', exact: true }).click();
@@ -341,6 +346,8 @@ test('rename draft retains identity and captured selection; cancel and Escape cl
     assert.equal(await page.evaluate(() => window.model.preferences.presets[0].name), '原名称');
     await page.getByRole('button', { name: '原名称 · High · Fast', exact: true }).click();
     await input.fill('取消改名');
+    await input.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true });
+    assert.equal(await input.inputValue(), '取消改名');
     await input.press('Escape');
     assert.equal((await move(page)).modelPresetDraft, undefined);
     assert.equal(await input.count(), 0);
@@ -354,6 +361,7 @@ test('rename draft retains identity and captured selection; cancel and Escape cl
       { id: 'existing', name: '保存改名', agent: 'codex', selection: draft.selection },
     ]);
     assert.equal((await move(page)).modelPresetDraft, undefined);
+    assert.deepEqual(dialogs, []);
   } finally {
     await context.close();
   }
@@ -562,6 +570,13 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
       'editing keeps the current configuration visibly selected',
     );
     await page.getByRole('button', { name: '编辑预设', exact: true }).click();
+    const footerGap = await view.evaluate((node) => {
+      const lastTag = node.querySelector('.model-presets').getBoundingClientRect();
+      return (
+        node.querySelector('.model-preset-actions').getBoundingClientRect().top - lastTag.bottom
+      );
+    });
+    assert.ok(Math.abs(footerGap - 24) < 1, `preset controls are ${footerGap}px below the tags`);
     const contrast = (a, b) => {
       const luminance = (rgb) =>
         rgb
@@ -615,6 +630,28 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
         for (const [name, value] of Object.entries(palette))
           node.style.setProperty('--' + name, value);
       }, palette);
+      const unselected = view.locator('.model-preset-choice[aria-pressed="false"]');
+      const tag = await unselected.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return { decoration: style.textDecorationLine, shadow: style.boxShadow };
+      });
+      assert.equal(tag.decoration, 'none');
+      assert.match(tag.shadow, /inset/);
+      const edit = view.getByRole('button', { name: '编辑预设', exact: true });
+      for (const editing of [true, false]) {
+        await edit.press('Space');
+        assert.equal(await edit.getAttribute('aria-pressed'), String(editing));
+        const actions = view.locator('.model-preset-actions button');
+        const tones = await actions.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const style = getComputedStyle(node);
+            return [style.color, style.opacity];
+          }),
+        );
+        assert.equal(tones.length, 3);
+        const rgb = [1, 3, 5].map((i) => parseInt(palette.muted.slice(i, i + 2), 16));
+        assert.deepEqual(tones, Array(3).fill([`rgb(${rgb.join(', ')})`, '1']));
+      }
       const current = view.locator('.model-preset-choice[aria-pressed="true"]');
       assertDistinct(await colors('.model-preset-choice'));
       await current.evaluate((node) => {
@@ -676,6 +713,9 @@ test('catalog pins stay in the matrix and only the bookmark creates visible pres
     });
     assert.equal(await page.locator('.model-preset-choice').count(), 0);
     const before = await page.evaluate(() => window.model.preferences.presets);
+    const pinned = page.locator('[data-model="alpha"][data-reasoning="high"]');
+    assert.equal(await pinned.isVisible(), true);
+    assert.equal(await page.locator('[data-model-row="beta"]:visible').count(), 0);
     await page.getByRole('button', { name: '所有模型', exact: true }).click();
     await page.locator('[data-model-tile="beta"]').click();
     await page.locator('[data-model-tile="beta"][aria-pressed="true"]').waitFor();
@@ -690,7 +730,17 @@ test('catalog pins stay in the matrix and only the bookmark creates visible pres
       ['alpha', 'beta'],
     );
     assert.equal(await page.locator('.model-preset-choice').count(), 0);
-    await page.locator('[data-model="alpha"][data-reasoning="high"]').click();
+    await pinned.press('Space');
+    const applies = await page.evaluate(() =>
+      window.calls.filter((call) => call.action === 'apply'),
+    );
+    assert.equal(applies.length, 1);
+    assert.deepEqual(applies[0].data.selection, {
+      model: 'alpha',
+      reasoning: 'high',
+      speed: 'standard',
+    });
+    assert.equal(applies[0].data.preserveSpeed, true);
     assert.deepEqual(await page.evaluate(() => window.model.preferences.presets), before);
     await page.getByRole('button', { name: '添加预设', exact: true }).click();
     await page

@@ -700,6 +700,30 @@ test('speed tiers are numbered independently without rewriting saved preset suff
     presets.map((p) => p.selection),
   );
   assert.equal(uniquePresetNames([{ ...presets[1], name: 'GPT 2' }])[0].name, 'GPT 2');
+  // Any ordering of three bookmarks gives each speed its own sequence.
+  const tiers = ['standard', 'fast', 'ultrafast'];
+  for (const first of tiers) {
+    for (const second of tiers) {
+      for (const third of tiers) {
+        const input = [first, second, third].map((speed, index) => ({
+          ...presets[index],
+          selection: { ...presets[index].selection, speed },
+        }));
+        const seen = new Map();
+        const expected = input.map(({ selection: { speed } }) => {
+          const n = (seen.get(speed) ?? 0) + 1;
+          seen.set(speed, n);
+          return n === 1 ? 'GPT' : `GPT ${n}`;
+        });
+        const saved = uniquePresetNames(input);
+        assert.deepEqual(
+          saved,
+          input.map((preset, index) => ({ ...preset, name: expected[index] })),
+        );
+        assert.deepEqual(uniquePresetNames(saved), saved);
+      }
+    }
+  }
 });
 
 test(
@@ -1125,6 +1149,39 @@ test(
       await page.keyboard.press('Escape');
       await page.mouse.up();
       assert.equal(await line.getAttribute('data-column-width'), '244');
+      // A wide panel can save a name wider than 280px. A narrower host only
+      // clamps its presentation, so growing it back restores that preference.
+      for (const width of [260, 276, 292]) {
+        await line.press('ArrowRight');
+        assert.equal(await line.getAttribute('data-column-width'), String(width));
+      }
+      const saved = await page.evaluate(() => ({
+        preferences: structuredClone(window.state.preferences),
+        calls: window.calls.length,
+      }));
+      assert.equal(saved.preferences.modelColumnWidth, 292);
+      await page.locator('#view').evaluate((node) => (node.style.width = '260px'));
+      await page.waitForFunction(() => {
+        const line = document.querySelector('.model-column-resize');
+        return (
+          Number(line.dataset.columnWidth) < 260 &&
+          line.dataset.columnWidth === line.dataset.columnMax
+        );
+      });
+      const narrow = await page.locator('#view').boundingBox();
+      await line.press('ArrowRight');
+      assert.deepEqual(await page.locator('#view').boundingBox(), narrow);
+      await page.locator('#view').evaluate((node) => (node.style.width = '700px'));
+      await page.waitForFunction(
+        () => document.querySelector('.model-column-resize').dataset.columnWidth === '292',
+      );
+      assert.deepEqual(
+        await page.evaluate(() => ({
+          preferences: window.state.preferences,
+          calls: window.calls.length,
+        })),
+        saved,
+      );
       await page.emulateMedia({ reducedMotion: 'reduce' });
       assert.equal(
         await fast.evaluate((n) => {
