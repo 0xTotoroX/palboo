@@ -105,6 +105,37 @@ class DelegationTest(unittest.TestCase):
         return self.call("start", "test", "--request-id", str(uuid.uuid4()),
                          "--timeout", str(timeout), prompt=prompt)["job"]
 
+    def test_startup_disconnect_reports_only_explicit_auth_diagnostic(self):
+        fake = self.dir / "fake.py"
+        original = fake.read_text()
+        for reason, auth_error in [(b"could not provide a token for the selected account", True),
+                                   (b"CLI unavailable", False)]:
+            with self.subTest(reason=reason):
+                # No newline, a split phrase, and more data than an OS pipe can hold.
+                fake.write_text(f"""import os, sys, time
+sys.stdin.readline()
+os.write(2, b'x' * 200000 + b'private-stderr ' + {reason[:10]!r})
+time.sleep(.02)
+os.write(2, {reason[10:]!r})
+""")
+                job = self.start("hello")
+                rec = self.call("wait", job)
+                self.assertEqual(rec["status"], "failed")
+                self.assertEqual("sign-in" in rec["error"], auth_error, rec["error"])
+                self.assertNotIn("private-stderr", json.dumps(rec))
+                self.assertIsNone(rec["session"])
+                job_dir = Path(self.env["PALBOO_AGENT_DATA"]) / self.env["CODEX_THREAD_ID"] / job
+                for item in job_dir.iterdir():
+                    if item.is_file():
+                        self.assertNotIn(b"private-stderr", item.read_bytes())
+
+        # A warning at startup must not turn a later transport error into an authentication failure.
+        fake.write_text("import sys\nprint('authentication required', file=sys.stderr, flush=True)\n" +
+                        original.replace('prompt_id = msg["id"]', 'sys.exit(1)'))
+        rec = self.call("wait", self.start("hello"))
+        self.assertEqual((rec["status"], rec["session"]), ("failed", "fixture-session"))
+        self.assertNotIn("sign-in", rec["error"])
+
     def test_permission_retry_follow_and_chat_isolation(self):
         job = self.start("permission")
         perm = self.call("wait", job)["permission"]

@@ -24,6 +24,8 @@ class Turn:
         self.session = record.get("session")
         self.sequence = 0
         self.prompting = False
+        self.initializing = True
+        self.startup_auth_issue = False
 
     def update(self, status, **fields):
         self.record.pop("permission", None)
@@ -116,7 +118,7 @@ class Turn:
         if (self.job / "cancel").exists():
             raise Cancelled()
         if not reading and hasattr(self, "proc") and self.proc.returncode is not None:
-            raise RuntimeError("Agent disconnected during the turn.")
+            raise ConnectionError("Agent disconnected during the turn.")
         if self.remaining() <= 0:
             raise TimeoutError("Delegation exceeded its time limit.")
 
@@ -132,7 +134,7 @@ class Turn:
             except asyncio.TimeoutError:
                 continue
             if not line:
-                raise RuntimeError(f"Agent closed its connection during {method}.")
+                raise ConnectionError(f"Agent closed its connection during {method}.")
             message = json.loads(line)
             if "method" not in message:
                 if message.get("id") != self.sequence:
@@ -154,6 +156,23 @@ class Turn:
                         self.output.write(chunk["content"]["text"])
                         self.output.flush()
 
+    async def drain_agent_stderr(self):
+        # Keep only a classification. Agent logs can contain account details or message text.
+        markers = (b"could not provide a token for the selected account", b"authentication required",
+                   b"not authenticated", b"not logged in", b"login required")
+        overlap = max(map(len, markers)) - 1
+        tail = b""
+        while self.initializing and not self.startup_auth_issue:
+            chunk = await self.proc.stderr.read(16384)
+            if not chunk:
+                return
+            sample = tail + chunk.lower()
+            self.startup_auth_issue = any(marker in sample for marker in markers)
+            tail = sample[-overlap:]
+        # Keep the pipe flowing even when the agent logs heavily after startup.
+        while await self.proc.stderr.read(65536):
+            pass
+
     async def run(self):
         self.deadline = asyncio.get_running_loop().time() + self.request["timeout"]
         self.check_stop()
@@ -164,13 +183,14 @@ class Turn:
                 sys.executable, "-B", str(Path(__file__).with_name("guard.py")), str(reader),
                 *self.request["command"], cwd=self.record["cwd"], env=env, pass_fds=(reader, *self.locks),
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL, start_new_session=True, limit=16 * 1024 * 1024,
+                stderr=asyncio.subprocess.PIPE, start_new_session=True, limit=16 * 1024 * 1024,
             )
         except BaseException:
             os.close(lifetime)
             raise
         finally:
             os.close(reader)
+        self.stderr_reader = asyncio.create_task(self.drain_agent_stderr())
         try:
             with self.watch_controls():
                 await self.exchange()
@@ -201,12 +221,26 @@ class Turn:
                     await asyncio.wait_for(discard(), 3)
                 except asyncio.TimeoutError:
                     pass
-                await self.proc.wait()
+                try:
+                    await self.proc.wait()
+                finally:
+                    self.stderr_reader.cancel()
+                    await asyncio.gather(self.stderr_reader, return_exceptions=True)
 
     async def exchange(self):
         self.update("running")
-        init = await self.request_rpc("initialize", protocolVersion=1, clientCapabilities={},
-                                      clientInfo={"name": "palboo", "version": "0.1.4"})
+        try:
+            init = await self.request_rpc("initialize", protocolVersion=1, clientCapabilities={},
+                                          clientInfo={"name": "palboo", "version": "0.1.5"})
+        except ConnectionError:
+            # stdout may close before the final diagnostic is delivered on stderr.
+            await asyncio.wait({self.stderr_reader}, timeout=0.1)
+            if self.startup_auth_issue:
+                raise RuntimeError("Agent disconnected during initialize and reported an authentication "
+                                   "problem. Check the agent's sign-in status.") from None
+            raise
+        finally:
+            self.initializing = False
         if init.get("protocolVersion") != 1:
             raise ValueError("Agent does not support ACP v1.")
         setup = dict(cwd=self.record["cwd"], mcpServers=[])
