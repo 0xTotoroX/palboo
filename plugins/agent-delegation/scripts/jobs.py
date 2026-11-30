@@ -80,6 +80,18 @@ def directory_events(job):
             os.close(fd)
 
 
+def record_terminal(job, record, status, error=None):
+    """Caller holds control(job) across the decision and atomic terminal write."""
+    record.pop("permission", None)
+    record.pop("error", None)
+    if (job / "cancel").exists():
+        status = "cancelled"
+    elif error is not None:
+        record["error"] = error
+    record["status"] = status
+    save(job / "state.json", record)
+
+
 def state(job, *, control_held=False):
     record = load(job / "state.json")
     if record["status"] in ACTIVE:
@@ -88,13 +100,7 @@ def state(job, *, control_held=False):
             with handle, (nullcontext() if control_held else control(job)):
                 record = load(job / "state.json")
                 if record["status"] in ACTIVE:
-                    if (job / "cancel").exists():
-                        record["status"] = "cancelled"
-                        record.pop("error", None)
-                    else:
-                        record.update(status="interrupted", error="Worker exited before recording completion.")
-                    record.pop("permission", None)
-                    save(job / "state.json", record)
+                    record_terminal(job, record, "interrupted", "Worker exited before recording completion.")
     return record
 
 

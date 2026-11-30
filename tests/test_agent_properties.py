@@ -81,6 +81,40 @@ class RecoveryProperties(unittest.TestCase):
                 self.assertNotIn("permission", record)
             self.assertEqual((job / "answer.txt").read_text(encoding="utf-8"), "partial 中")
 
+    def test_spawn_error_and_retries_observe_accepted_cancellation(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
+            "PALBOO_AGENT_DATA": folder, "CODEX_THREAD_ID": str(uuid.uuid4())
+        }):
+            for cancel in (False, True):
+                identifier = str(uuid.uuid4())
+
+                def fail_spawn(*args, **kwargs):
+                    if cancel:
+                        with patch.object(sys, "argv", ["delegate", "cancel", identifier]):
+                            self.assertEqual(delegate.cli()["status"], "starting")
+                    raise OSError("synthetic spawn error")
+
+                with patch.object(delegate, "adapter", return_value=["test"]), patch.object(
+                    sys, "argv", ["delegate", "start", "test", "--request-id", identifier]
+                ), patch.object(delegate.subprocess, "Popen", side_effect=fail_spawn) as spawn:
+                    with patch.object(sys, "stdin", io.StringIO("task")):
+                        result = delegate.cli()
+                    with patch.object(sys, "stdin", io.StringIO("task")):
+                        self.assertEqual(delegate.cli(), result)
+                    self.assertEqual(spawn.call_count, 1)
+                    self.assertEqual(result["status"], "cancelled" if cancel else "failed")
+                    self.assertEqual("error" in result, not cancel)
+
+    def test_every_terminal_reader_retains_original_line_endings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job = Path(folder)
+            for status in sorted(jobs.TERMINAL):
+                jobs.save(job / "state.json", {"status": status})
+                for parts in itertools.product(("", "\r", "\n", "\r\n"), repeat=2):
+                    answer = parts[0] + "中🌙" + parts[1]
+                    (job / "answer.txt").write_bytes(answer.encode())
+                    self.assertEqual(delegate.inspect(job, 0)["answer"], answer)
+
     def test_cancel_during_orphan_recovery_is_serialized(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
             "PALBOO_AGENT_DATA": folder, "CODEX_THREAD_ID": str(uuid.uuid4())
