@@ -20,7 +20,7 @@ Object.assign(shellState,{activeTab:'next',surpriseUntil:0});Object.assign(conte
 window.clicks=0;window.actions=[];
 window.captureEyeFeedback=()=>{if(window.captureFeedback){window.feedback=window.currentEye().querySelector('.csw-fab-face').getAnimations()[0];window.feedback?.pause();if(window.feedback)window.feedback.currentTime=Number(window.feedback.effect.getTiming().duration)*.28;}};
 window.refresh=(kind,pane='left',root=null)=>{contextState.activeContext={paneRoot:document.getElementById(pane)};contextState.scanBusy=kind==='answering';stepwiseState.bridgeStatus=kind==='generating'?'pending':kind==='error'?'failed':['ready','empty'].includes(kind)?'ok':'idle';stepwiseState.prompts=kind==='ready'?[{label:'fixture'}]:[];const expression=resolveFabExpression();syncLauncher({open:false,root,expression,expressionLabel:fabExpressionLabel(expression),sourceCue:activePaneCue(),click:()=>{window.clicks++;window.captureEyeFeedback();},pointerDown:()=>{},keyDown:()=>{},settings:()=>{},action:kind=>{window.actions.push(kind);window.captureEyeFeedback();if(window.failAction)throw new Error('fixture action failed');}});};
-window.stopLauncher=stopLauncher;window.refresh('idle');window.originalEye=launcherButton();window.currentEye=launcherButton;
+window.activePaneCue=activePaneCue;window.stopLauncher=stopLauncher;window.refresh('idle');window.originalEye=launcherButton();window.currentEye=launcherButton;
 `,
   },
   bundle: true,
@@ -221,6 +221,21 @@ test('launcher reuses original expressions and source geometry while retaining i
       window.refresh('idle');
     });
     assert.equal(await eye.locator('.csw-launcher-source').isHidden(), true);
+    const single = await page.evaluate(() => {
+      const root = document.getElementById('left');
+      const measure = root.getBoundingClientRect;
+      let reads = 0;
+      root.getBoundingClientRect = function () {
+        reads++;
+        return measure.call(this);
+      };
+      try {
+        return { direction: window.activePaneCue().direction, reads };
+      } finally {
+        delete root.getBoundingClientRect;
+      }
+    });
+    assert.deepEqual(single, { direction: 'single', reads: 0 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),

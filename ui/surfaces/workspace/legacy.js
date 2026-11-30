@@ -6,7 +6,7 @@ import { tr } from '../../shared/i18n.js';
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { featureIcons } from '../../shared/features';
-import { bindDockResize } from '../embedded/width.js';
+import { bindDockResize, DOCK_MIN_WIDTH } from '../embedded/width.js';
 import { dockWidthLimit } from '../embedded/dock.js';
 import { installWindowControls } from './window-controls.js';
 import { workbenchHeadHtml } from './chrome.js';
@@ -384,7 +384,7 @@ export function renderWorkbench(nextHtml, attachNextEvents, clearPromptTimers) {
     );
   root
     .querySelector('.csw-workbench-resize')
-    .setAttribute('aria-valuemax', String(dockWidthLimit()));
+    .setAttribute('aria-valuemax', String(shellState.dockRect?.maxWidth ?? DOCK_MIN_WIDTH));
 }
 
 function currentSplit() {

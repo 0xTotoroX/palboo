@@ -10,7 +10,7 @@ import { installFeatureLayout } from '../workspace/layout';
 import { installHandoffMotion } from '../workspace/handoff.js';
 import { installWindowMenu } from '../workspace/window-menu.js';
 import { openSettings } from '../../codex/runtime/settings-sync.js';
-import { bindDockResize } from './width.js';
+import { bindDockResize, DOCK_MIN_WIDTH } from './width.js';
 import { createDock, dockWidthLimit } from './dock.js';
 import {
   bridgeCall,
@@ -330,7 +330,7 @@ function content(root, placement) {
       Math.round(dockValue.rect?.width / (dockValue.rect?.scale || 1) || shellState.dockWidth),
     ),
   );
-  handle.setAttribute('aria-valuemax', String(dockWidthLimit()));
+  handle.setAttribute('aria-valuemax', String(dockValue.rect?.maxWidth ?? DOCK_MIN_WIDTH));
   const items = [...mounts.values()].filter((item) => item.placement === placement);
   for (const item of items)
     item.node.inert = !item.active || document.documentElement.dataset.buddyReloading === 'true';
