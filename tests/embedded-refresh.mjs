@@ -1,5 +1,5 @@
 /* [INPUT]: Workbench Chromium fixture with the production runtime, mounts and owner-checked test transport.
- * [OUTPUT]: Idle bridge/export counts, change delivery, external owners, close and disconnect recovery.
+ * [OUTPUT]: Idle bridge/export counts, prepared-return timing, change delivery, external owners, close and disconnect recovery.
  * [POS]: Embedded feature refresh browser cases. [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
 
@@ -141,6 +141,158 @@ const counts = (page) =>
 
 export function embeddedRefreshCases({ mode, syncSettings }) {
   return [
+    [
+      'prepared desktop return reads the current owners without an idle debounce',
+      async (page) => {
+        await mode(page, true);
+        await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 100)));
+        await page.evaluate(() => {
+          const panel = window.__companionFloatingPanel;
+          const original = window.__companionHostRequest;
+          const f = (window.returnFixture = {
+            prepared: false,
+            committed: false,
+            hold: false,
+            events: [],
+            ready: Promise.withResolvers(),
+            heartbeat: (revision) =>
+              panel.syncPanelPreferences(panel.panelPreferences(), 0, false, {
+                action: 'inside',
+                featureRevision: revision,
+              }),
+            notice: (revision) => panel.panelCommand({ kind: 'main-return-prepared', revision }),
+          });
+          window.__companionHostRequest = (raw) => {
+            const { id, path, payload } = JSON.parse(raw);
+            if (path !== '/features') return original(raw);
+            const reply = (value) =>
+              queueMicrotask(() => window.__companionDesktop.complete(id, value));
+            const target = 'return-owner';
+            const placement = f.committed ? 'sidebar' : 'desktop';
+            f.events.push({ op: payload.op, at: performance.now(), owner: payload.owner });
+            if (payload.op === 'state') {
+              const value = {
+                mainManaged: true,
+                mainPlacement: placement,
+                pendingPlacement: f.prepared && !f.committed ? 'sidebar' : null,
+                features: [
+                  {
+                    id: 'sites',
+                    open: true,
+                    view: {},
+                    reveal: 1,
+                    placement,
+                    owner: f.committed ? target : 'desktop-owner',
+                    pending:
+                      f.prepared && !f.committed
+                        ? { placement: 'sidebar', owner: target, ready: true }
+                        : null,
+                  },
+                ],
+              };
+              if (f.hold) {
+                f.hold = false;
+                f.release = () => reply(value);
+              } else reply(value);
+            } else if (payload.op === 'read' && payload.owner === target) {
+              reply({
+                enabled: true,
+                configured: true,
+                folders: [{ id: 'restored', name: '收回后的隔离目录' }],
+                sites: [],
+              });
+            } else if (payload.op === 'ready' && payload.owner === target && f.prepared) {
+              f.commit = () => {
+                f.committed = true;
+                reply({});
+              };
+              f.ready.resolve();
+            } else reply({});
+          };
+          f.heartbeat('ordinary-initial');
+        });
+        await page.clock.runFor(60);
+        const notify = () =>
+          page.evaluate(() => {
+            const f = returnFixture,
+              revision = 'return-' + performance.now();
+            const start = performance.now(),
+              offset = f.events.length;
+            f.notice(revision);
+            f.notice(revision);
+            return { start, offset };
+          });
+        const delays = (mark) =>
+          page.evaluate(
+            ({ start, offset }) =>
+              returnFixture.events
+                .slice(offset)
+                .filter((e) => e.op === 'state')
+                .map((e) => e.at - start),
+            mark,
+          );
+        const idle = await notify();
+        await page.clock.runFor(60);
+        const idleReads = await delays(idle);
+        await page.evaluate(() => returnFixture.heartbeat('ordinary-queued'));
+        await page.clock.runFor(15);
+        const queued = await notify();
+        await page.clock.runFor(60);
+        const queuedReads = await delays(queued);
+
+        await page.evaluate(() => {
+          returnFixture.hold = true;
+          returnFixture.heartbeat('ordinary-held');
+        });
+        await page.clock.runFor(59);
+        assert.equal(
+          await page.evaluate(() => !!returnFixture.release),
+          false,
+          'ordinary hints still coalesce',
+        );
+        await page.clock.runFor(1);
+        assert.equal(await page.evaluate(() => typeof returnFixture.release), 'function');
+        await page.evaluate(() => {
+          returnFixture.prepared = true;
+        });
+        const busy = await notify();
+        await page.clock.runFor(25);
+        assert.deepEqual(await delays(busy), [], 'one owner read at a time');
+        await page.evaluate(() => returnFixture.release());
+        await page.clock.runFor(60);
+        await page.evaluate(() => returnFixture.ready.promise);
+        const busyReads = await delays(busy);
+        assert.deepEqual(
+          await page.evaluate(() =>
+            returnFixture.events.filter((e) => e.op === 'ready').map((e) => e.owner),
+          ),
+          ['return-owner'],
+        );
+        const restored = page.getByText('收回后的隔离目录', { exact: true });
+        const interactive = () =>
+          restored.evaluateAll((nodes) =>
+            nodes.some(
+              (node) =>
+                node.checkVisibility() &&
+                !node.closest('[inert]') &&
+                !node.getRootNode().host?.closest('[inert]'),
+            ),
+          );
+        assert.equal(await interactive(), false, 'target stays unavailable until ready commits');
+        await page.evaluate(() => returnFixture.commit());
+        await page.clock.runFor(32);
+        await restored.waitFor();
+        assert.equal(await interactive(), true);
+        console.log(
+          'Prepared return read delays (logical ms)',
+          JSON.stringify({ idleReads, queuedReads, busyReads }),
+        );
+        assert.deepEqual(idleReads, [0]);
+        assert.deepEqual(queuedReads, [0]);
+        assert.deepEqual(busyReads, [25], 'read immediately after the in-flight response');
+      },
+      { virtualClock: true },
+    ],
     ...[
       { legacy: false, versioned: true },
       { legacy: false, versioned: false },
