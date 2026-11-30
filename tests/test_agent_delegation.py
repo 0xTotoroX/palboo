@@ -159,20 +159,39 @@ class DelegationTest(unittest.TestCase):
         self.assertEqual((result["status"], result["answer"]), ("cancelled", "slow-close"))
 
     def test_worker_crash_cannot_leave_a_live_adapter_or_replay(self):
-        job = self.start("permission")
-        self.assertIn("permission", self.call("wait", job))
-        guardian, agent = map(int, (self.dir / "runtime-pids").read_text().split())
-        worker = int(subprocess.check_output(["ps", "-p", str(guardian), "-o", "ppid="]))
-        self.assertGreater(worker, 1)
-        os.kill(worker, signal.SIGKILL)
-        deadline = time.monotonic() + 6
-        while self.call("status", job)["status"] != "interrupted":
-            self.assertLess(time.monotonic(), deadline)
-            time.sleep(.05)
-        with self.assertRaises(ProcessLookupError):
-            os.kill(agent, 0)
-        self.call("_worker", job, "0", "1", error=True)
-        self.assertEqual(self.call("status", job)["status"], "interrupted")
+        for prompt, expected_pids in [("permission", 2), ("hold", 3)]:
+            with self.subTest(prompt=prompt):
+                pidfile = self.dir / "runtime-pids"
+                pidfile.unlink(missing_ok=True)
+                job = self.start(prompt)
+                deadline = time.monotonic() + 6
+                while not pidfile.exists() or len(pidfile.read_text().split()) < expected_pids:
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.02)
+                if prompt == "permission":
+                    self.assertIn("permission", self.call("wait", job))
+                pids = list(map(int, pidfile.read_text().split()))
+                worker = int(subprocess.check_output(["ps", "-p", str(pids[0]), "-o", "ppid="]))
+                self.assertGreater(worker, 1)
+                os.kill(worker, signal.SIGKILL)
+                deadline = time.monotonic() + 6
+                while self.call("status", job)["status"] != "interrupted":
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.05)
+                self.assert_processes_gone(pids, "worker crash")
+                self.call("_worker", job, "0", "1", error=True)
+                self.assertEqual(self.call("status", job)["status"], "interrupted")
+
+    def assert_processes_gone(self, pids, reason):
+        deadline = time.monotonic() + 3
+        for pid in pids:
+            while True:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                self.assertLess(time.monotonic(), deadline, f"Fixture process {pid} survived {reason}")
+                time.sleep(.05)
 
     def test_cancel_preempts_a_pending_decision(self):
         job = self.start("permission")
@@ -206,13 +225,4 @@ class DelegationTest(unittest.TestCase):
                     time.sleep(.05)
                 self.call("cancel", job)
             self.assertEqual(self.call("wait", job)["status"], expected)
-            for pid in map(int, pidfile.read_text().split()):
-                end = time.monotonic() + 3
-                while time.monotonic() < end:
-                    try:
-                        os.kill(pid, 0)
-                    except ProcessLookupError:
-                        break
-                    time.sleep(.05)
-                else:
-                    self.fail(f"Worker or descendant {pid} survived {expected}")
+            self.assert_processes_gone(map(int, pidfile.read_text().split()), expected)
