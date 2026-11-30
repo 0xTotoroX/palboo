@@ -15,12 +15,18 @@ const browser = await chromium.launch({
   executablePath: process.env.PALBOO_CHROME_BIN || process.env.CHROME_PATH || undefined,
   headless: true,
 });
-async function fixture(page, options = {}) {
-  await page.route('http://model-host.test/**', (route) =>
-    route.fulfill({ body: '<!doctype html><body></body>', contentType: 'text/html' }),
-  );
-  if (options.early) await page.addInitScript({ content: source });
-  await page.goto('http://model-host.test/c/chat-a');
+// Browser clocks and init scripts outlive navigation. Retire those tabs after the case.
+const retire = new WeakSet();
+async function installClock(page) {
+  retire.add(page);
+  await page.clock.install();
+}
+async function fixture(page, options = {}, origin = new URL(page.url()).origin) {
+  if (options.early) {
+    retire.add(page);
+    await page.addInitScript({ content: source });
+  }
+  await page.goto(origin + '/c/chat-a');
   const catalog = options.ultraSpeed
     ? records.map((record) =>
         record.model === 'alpha'
@@ -61,20 +67,140 @@ const targetBeta = { model: 'beta', reasoning: 'high', speed: 'standard' };
 let count = 0;
 const cases = [];
 function check(name, test, options) {
-  cases.push({ name, test, options });
+  cases.push({ name, test, options, index: cases.length });
 }
-async function runCase({ name, test, options }) {
-  const page = await browser.newPage({ locale: 'zh-CN' });
+async function runCases(queue) {
+  let page;
   try {
-    await fixture(page, options);
-    await test(page);
-    assert.deepEqual(await page.evaluate(() => host.unexpected), []);
-    console.log(`ok ${++count} - ${name}`);
+    for (const { name, test, options, index } of queue) {
+      if (!page) {
+        page = await browser.newPage({ locale: 'zh-CN' });
+        await page.route('http://*.model-host.test/**', (route) =>
+          route.fulfill({ body: '<!doctype html><body></body>', contentType: 'text/html' }),
+        );
+      }
+      // Each case gets a fresh document and origin, even when the renderer stays warm.
+      await fixture(page, options, `http://case-${index}.model-host.test`);
+      await test(page);
+      assert.deepEqual(await page.evaluate(() => host.unexpected), []);
+      console.log(`ok ${++count} - ${name}`);
+      if (retire.has(page)) {
+        await page.close();
+        page = null;
+      }
+    }
   } finally {
-    await page.close();
+    await page?.close();
   }
 }
 try {
+  check('Chat confirms the requested model key after reopening a same-label menu', async (page) => {
+    const adapter = readFileSync(
+      new URL('../ui/codex/chat-model-picker.js', import.meta.url),
+      'utf8',
+    );
+    const results = await page.evaluate(async (source) => {
+      const { chatModelTarget, readChatModels } = await import(
+        'data:text/javascript,' + encodeURIComponent(source)
+      );
+      document.body.innerHTML =
+        '<main><textarea id="prompt-textarea">Temporary draft</textarea><button data-testid="model-selector-button" aria-controls="picker">Picker</button></main>';
+      const trigger = document.querySelector('button');
+      const results = [];
+      for (const sharedLabel of [false, true]) {
+        for (const order of [
+          ['a', 'b'],
+          ['b', 'a'],
+        ]) {
+          for (const key of order) {
+            const label = (id) => (sharedLabel || id === 'a' ? 'Thinking' : 'Instant');
+            for (const evidence of ['requested', 'other', 'trigger alone', 'cancelled']) {
+              const writes = [];
+              let opens = 0,
+                current = true;
+              trigger.onclick = () => {
+                opens++;
+                const menu = document.createElement('div');
+                menu.id = 'picker';
+                menu.setAttribute('role', 'menu');
+                trigger.setAttribute('aria-expanded', 'true');
+                const close = () => {
+                  trigger.setAttribute('aria-expanded', 'false');
+                  menu.remove();
+                };
+                menu.onkeydown = (event) => {
+                  if (event.key === 'Escape') close();
+                };
+                for (const id of order) {
+                  const row = document.createElement('button');
+                  row.dataset.testid = id;
+                  row.setAttribute('role', 'menuitemradio');
+                  const selected =
+                    opens > 1 &&
+                    (evidence === 'requested' ? id === key : evidence === 'other' && id !== key);
+                  row.setAttribute('aria-checked', String(selected));
+                  row.textContent = label(id);
+                  row.onclick = () => {
+                    writes.push(id);
+                    trigger.textContent = label(id);
+                    if (evidence === 'cancelled') current = false;
+                    close();
+                  };
+                  menu.append(row);
+                }
+                document.body.append(menu);
+              };
+              let selected, error;
+              try {
+                selected = (
+                  await readChatModels(
+                    chatModelTarget(),
+                    [],
+                    { key, label: label(key) },
+                    () => current,
+                  )
+                )
+                  .filter((r) => r.selected)
+                  .map((r) => r.key);
+              } catch (e) {
+                error = e.message;
+              }
+              results.push({
+                sharedLabel,
+                order,
+                key,
+                evidence,
+                selected,
+                error,
+                writes,
+                opens,
+                closed: !document.getElementById('picker'),
+                draft: document.querySelector('textarea').value,
+              });
+            }
+          }
+        }
+      }
+      return results;
+    }, adapter);
+    for (const row of results) {
+      const note = JSON.stringify(row);
+      const confirmed =
+        row.evidence === 'requested' || (row.evidence === 'trigger alone' && !row.sharedLabel);
+      if (confirmed) assert.deepEqual(row.selected, [row.key], note);
+      else
+        assert.match(
+          row.error || '',
+          row.evidence === 'cancelled' ? /目标来源已变化/ : /模型切换结果尚未确认/,
+          note,
+        );
+      assert.deepEqual(row.writes, [row.key], note);
+      assert.equal(row.opens, row.evidence === 'cancelled' ? 1 : 2, note);
+      assert.equal(row.closed, true, note);
+      assert.equal(row.draft, 'Temporary draft', note);
+    }
+    assert.equal(results.length, 32);
+  });
   check(
     'a request card hides the picker without taking the chat or submitting its draft',
     async (page) => {
@@ -242,44 +368,87 @@ try {
     );
   }
   check(
-    'a sibling main transcript owns its composer until the chat is cleared or replaced',
+    "a saved sibling, cleared draft and replacement cannot accept each other's writes",
     async (page) => {
-      await page.evaluate(() => {
-        history.replaceState(null, '', '/fixture');
+      const results = await page.evaluate(async (selection) => {
+        const adapter = window.__palbooModelControl;
         const pane = document.querySelector('section');
-        pane.dataset.pipAnchorHost = 'codex-main-thread';
+        const form = pane.querySelector('form');
+        const editor = form.querySelector('.ProseMirror');
+        history.replaceState(null, '', '/fixture');
         pane.removeAttribute('data-thread-id');
-        const thread = document.createElement('main');
-        thread.className = 'thread-scroll-container';
-        thread.dataset.threadId = 'chat-a';
-        thread.textContent = 'Saved conversation';
-        pane.querySelector('.thread-scroll-container').replaceWith(thread);
-      });
-      const saved = await snapshot(page);
-      assert.equal(saved.target.id, 'chat-a');
-      const savedCommand = { target: saved.target, expectedRevision: saved.revision };
-      const message = page.locator('main.thread-scroll-container');
-      await message.evaluate((thread) => thread.remove());
-      const draft = await snapshot(page);
-      assert.match(draft.target.id, /^draft:/);
-      assert.equal((await apply(page, targetBeta, savedCommand)).status, 'failed');
-      await page.evaluate(() => {
-        const thread = document.createElement('main');
-        thread.className = 'thread-scroll-container';
-        thread.textContent = 'Another conversation';
-        thread.dataset.threadId = 'chat-b';
-        document.querySelector('form').before(thread);
-      });
-      assert.equal((await snapshot(page)).target.id, 'chat-b');
-      assert.equal(
-        (await apply(page, targetBeta, { target: draft.target, expectedRevision: draft.revision }))
-          .status,
-        'failed',
-      );
-      await message.evaluate((thread) => thread.after(thread.cloneNode(true)));
-      assert.equal(await page.evaluate(() => window.__palbooModelControl.inputTarget()), null);
-      assert.equal(await page.locator('.ProseMirror').innerText(), 'Draft chat-a');
-      assert.deepEqual(await page.evaluate(() => host.clicks), []);
+        pane.querySelector('.thread-scroll-container').remove();
+        const results = [];
+        for (const tag of ['main', 'div']) {
+          for (const boundary of ['pip', 'thread-pane']) {
+            pane.classList.toggle('thread-pane', boundary === 'thread-pane');
+            if (boundary === 'pip') pane.dataset.pipAnchorHost = 'codex-main-thread';
+            else delete pane.dataset.pipAnchorHost;
+            for (const card of [
+              null,
+              'data-question-transcript',
+              'data-codex-composer-request',
+              'data-codex-composer-request-navigation',
+            ]) {
+              const aux = document.createElement('div');
+              if (card) {
+                aux.setAttribute(card, '');
+                aux.innerHTML =
+                  '<div contenteditable="true" class="ProseMirror" data-above-composer-conversation-id="foreign">Temporary answer</div>';
+                form.prepend(aux);
+              }
+              const transcript = document.createElement(tag);
+              transcript.className = 'thread-scroll-container';
+              transcript.dataset.threadId = 'chat-a';
+              transcript.textContent = 'Saved conversation';
+              form.before(transcript);
+              const saved = await adapter.snapshot(false);
+              transcript.remove();
+              const draft = await adapter.snapshot(false);
+              const applyFrom = (s) =>
+                adapter.apply({ target: s.target, expectedRevision: s.revision, selection });
+              const staleSaved = await applyFrom(saved);
+              transcript.dataset.threadId = 'chat-b';
+              form.before(transcript);
+              const replaced = await adapter.snapshot(false);
+              const staleDraft = await applyFrom(draft);
+              const duplicate = transcript.cloneNode(true);
+              transcript.after(duplicate);
+              results.push({
+                tag,
+                boundary,
+                card,
+                saved: saved.target.id,
+                draft: draft.target.id,
+                replaced: replaced.target.id,
+                staleSaved: staleSaved.status,
+                staleDraft: staleDraft.status,
+                ambiguous: adapter.inputTarget() === null,
+                editor: editor.innerText,
+                answer: aux.textContent,
+                clicks: host.clicks.length,
+              });
+              transcript.remove();
+              duplicate.remove();
+              aux.remove();
+            }
+          }
+        }
+        return results;
+      }, targetBeta);
+      for (const row of results) {
+        const note = JSON.stringify(row);
+        assert.equal(row.saved, 'chat-a', note);
+        assert.match(row.draft, /^draft:/, note);
+        assert.equal(row.replaced, 'chat-b', note);
+        assert.equal(row.staleSaved, 'failed', note);
+        assert.equal(row.staleDraft, 'failed', note);
+        assert.equal(row.ambiguous, true, note);
+        assert.equal(row.editor, 'Draft chat-a', note);
+        assert.equal(row.answer, row.card ? 'Temporary answer' : '', note);
+        assert.equal(row.clicks, 0, note);
+      }
+      assert.equal(results.length, 16);
     },
   );
   check(
@@ -1044,32 +1213,6 @@ try {
       assert.equal((await snapshot(page)).status, 'unavailable');
     },
   );
-  check('stale revisions and old document nonce reject without clicks', async (page) => {
-    const before = await snapshot(page);
-    await page.evaluate(() => window.__palbooModelControl.dispose());
-    await page.addScriptTag({ content: source });
-    await page.evaluate(() => capability());
-    assert.notEqual((await snapshot(page)).revision, before.revision);
-    const result = await apply(page, targetBeta, { expectedRevision: before.revision });
-    assert.equal(result.status, 'failed');
-    assert.equal(await page.evaluate(() => host.clicks.length), 0);
-  });
-  check(
-    'target switch after model selection aborts with partial and no more clicks',
-    async (page) => {
-      await page.evaluate(() => {
-        host.onSelect = () => {
-          const pane = addChat('chat-b');
-          pane.querySelector('.ProseMirror').focus();
-        };
-      });
-      const result = await apply(page, targetBeta);
-      assert.equal(result.status, 'partial');
-      assert.equal(result.snapshot.target.id, 'chat-b');
-      assert.equal(result.snapshot.current, null);
-      assert.equal((await page.evaluate(() => host.clicks)).at(-1).action, 'select:model:beta');
-    },
-  );
   check('composer replacement while opening submenu aborts before selection', async (page) => {
     await page.evaluate(() => {
       host.onSubmenu = (_, pane) =>
@@ -1259,7 +1402,7 @@ try {
   check(
     'catalog timeout is bounded and throttled; explicit refresh retries without waiting for the cooldown',
     async (page) => {
-      await page.clock.install();
+      await installClock(page);
       await snapshot(page);
       await page.clock.runFor(3501);
       const first = await page.evaluate(() => host.catalogRequests[0].id);
@@ -1329,7 +1472,7 @@ try {
   check(
     'catalog failures retry on later reads and cancellation/disposal abandon only owned requests',
     async (page) => {
-      await page.clock.install();
+      await installClock(page);
       await page.evaluate(() => {
         host.rejectCatalog = true;
       });
@@ -1369,7 +1512,7 @@ try {
   check(
     'partial catalog loops are discarded and an older bridge read cannot replace newer observed capabilities',
     async (page) => {
-      await page.clock.install();
+      await installClock(page);
       await snapshot(page);
       await page.evaluate(() => {
         catalogResponse(host.catalogRequests[0].id, {
@@ -1467,7 +1610,13 @@ try {
   check(
     'empty refresh reports timeout and a retry waits for delayed capabilities before readback',
     async (page) => {
-      const empty = await snapshot(page, true);
+      await installClock(page);
+      await page.evaluate(() => {
+        window.reading = window.__palbooModelControl.snapshot(true);
+      });
+      await page.waitForFunction(() => host.triggerEvents > 0);
+      await page.clock.runFor(3501);
+      const empty = await page.evaluate(() => window.reading);
       assert.equal(empty.status, 'unavailable');
       assert.match(empty.message, /未收到官方模型列表/);
       assert.equal(await page.locator('[role="menu"]').count(), 0);
@@ -1499,57 +1648,63 @@ try {
     { inherited: true },
   );
   check(
-    'generation polls ignore reply-action geometry and recognize only a visible host stop signal',
+    'poll geometry is independent of reply count; only visible host stop signals count',
     async (page) => {
-      await page.evaluate(() => {
+      const results = await page.evaluate(async () => {
         const thread = document.querySelector('.thread-scroll-container');
-        window.actionReads = { geometry: 0, descendants: 0 };
-        for (let i = 0; i < 160; i++) {
-          const action = document.createElement('button');
-          action.setAttribute('aria-label', 'Copy');
-          action.innerHTML = '<svg><path d="M0 0"/></svg>';
-          for (const [name, key] of [
-            ['getBoundingClientRect', 'geometry'],
-            ['querySelectorAll', 'descendants'],
-          ]) {
-            const original = action[name];
-            action[name] = function (...args) {
-              window.actionReads[key]++;
-              return original.apply(this, args);
-            };
+        const form = document.querySelector('form');
+        const results = [];
+        const reads = { geometry: 0, descendants: 0 };
+        let count = 0;
+        for (const replies of [0, 1, 16, 160]) {
+          while (count < replies) {
+            const action = document.createElement('button');
+            action.setAttribute('aria-label', 'Copy');
+            action.innerHTML = '<svg><path d="M0 0"/></svg>';
+            for (const [method, key] of [
+              ['getBoundingClientRect', 'geometry'],
+              ['querySelectorAll', 'descendants'],
+            ]) {
+              const original = action[method];
+              action[method] = function (...args) {
+                reads[key]++;
+                return original.apply(this, args);
+              };
+            }
+            thread.append(action);
+            count++;
           }
-          thread.append(action);
+          for (const [signal, html] of [
+            ['none', '<span data-is-streaming="false">Streaming</span>'],
+            ['label', '<button aria-label="停止生成"></button>'],
+            [
+              'icon',
+              '<button><svg><path d="M0 0 H14.25C14.9404 4.5 15.5 5.05964 15.5 5.75V14.25C15.5 14.9404 Z"/></svg></button>',
+            ],
+            ['stream', '<span data-is-streaming="true">Streaming</span>'],
+          ]) {
+            for (const owner of ['host', 'hidden', 'palboo']) {
+              const container = document.createElement('div');
+              container.innerHTML = html;
+              container.hidden = owner === 'hidden';
+              if (owner === 'palboo') container.setAttribute('data-palboo-dock', '');
+              form.append(container);
+              reads.geometry = reads.descendants = 0;
+              const { generating } = await window.__palbooModelControl.snapshot(false);
+              results.push({ replies, signal, owner, generating, ...reads });
+              container.remove();
+            }
+          }
         }
+        return results;
       });
-      assert.equal((await snapshot(page)).generating, false);
-      assert.deepEqual(await page.evaluate(() => actionReads), { geometry: 0, descendants: 0 });
-      await page.evaluate(() => {
-        const stop = document.createElement('button');
-        stop.id = 'stop-icon';
-        stop.innerHTML =
-          '<svg><path d="M0 0 H14.25C14.9404 4.5 15.5 5.05964 15.5 5.75V14.25C15.5 14.9404 Z"/></svg>';
-        document.querySelector('form').append(stop);
-      });
-      assert.equal((await snapshot(page)).generating, true);
-      await page.evaluate(() => (document.getElementById('stop-icon').hidden = true));
-      assert.equal((await snapshot(page)).generating, false);
-      await page.evaluate(() => {
-        const own = document.createElement('div');
-        own.setAttribute('data-palboo-dock', '');
-        own.innerHTML = '<button aria-label="Stop generating">Stop</button>';
-        document.querySelector('form').append(own);
-        const marker = document.createElement('span');
-        marker.id = 'stream-marker';
-        marker.dataset.isStreaming = 'true';
-        marker.textContent = 'Streaming';
-        document.querySelector('form').append(marker);
-      });
-      assert.equal((await snapshot(page)).generating, true);
-      await page.evaluate(
-        () => (document.getElementById('stream-marker').dataset.isStreaming = 'false'),
-      );
-      assert.equal((await snapshot(page)).generating, false);
-      assert.deepEqual(await page.evaluate(() => actionReads), { geometry: 0, descendants: 0 });
+      for (const row of results) {
+        const note = JSON.stringify(row);
+        assert.equal(row.generating, row.signal !== 'none' && row.owner === 'host', note);
+        assert.equal(row.geometry, 0, note);
+        assert.equal(row.descendants, 0, note);
+      }
+      assert.equal(results.length, 48);
     },
   );
   check(
@@ -1683,6 +1838,7 @@ try {
   check(
     'reinjection preserves capabilities, resets current and revision, and new documents start empty',
     async (page) => {
+      const cold = await snapshot(page);
       const before = await snapshot(page, true);
       assert.ok(before.current);
       await page.evaluate(() => {
@@ -1699,6 +1855,14 @@ try {
         (await apply(page, targetBeta, { expectedRevision: before.revision })).status,
         'failed',
       );
+      // Replaying capabilities cannot make a command from the prior installation current.
+      await page.evaluate(() => capability());
+      assert.notEqual((await snapshot(page)).revision, cold.revision);
+      assert.equal(
+        (await apply(page, targetBeta, { expectedRevision: cold.revision })).status,
+        'failed',
+      );
+      assert.equal(await page.evaluate(() => host.clicks.length), 0);
       assert.equal(await page.evaluate(() => host.triggerEvents), 0);
       assert.deepEqual((await snapshot(page, true)).current, before.current);
       assert.deepEqual(await page.evaluate(() => host.changes), []);
@@ -1717,29 +1881,37 @@ try {
     assert.match(result.message, /能力/);
     assert.equal((await page.evaluate(() => host.clicks)).at(-1).action, 'select:model:beta');
   });
-  check(
-    'late commit after target switch cannot become the new target current config',
-    async (page) => {
-      await page.evaluate(() => {
-        host.delay = 200;
-        host.onSelect = () => addChat('chat-b').querySelector('.ProseMirror').focus();
-      });
-      const result = await apply(page, targetBeta);
-      assert.equal(result.status, 'partial');
-      const count = await page.evaluate(() => host.triggerEvents);
-      await page.waitForTimeout(300);
-      assert.equal(await page.evaluate(() => host.triggerEvents), count);
-      const state = await snapshot(page);
-      assert.equal(state.target.id, 'chat-b');
-      assert.equal(state.current, null);
-      assert.deepEqual(await page.evaluate(() => host.configs['chat-b']), {
-        model: 'alpha',
-        reasoning: 'low',
-        speed: 'standard',
-      });
-    },
-  );
+  for (const commitDelay of [0, 200]) {
+    check(
+      `switching owner after selection blocks later clicks (commit delay ${commitDelay} ms)`,
+      async (page) => {
+        await page.evaluate((delay) => {
+          host.delay = delay;
+          host.onSelect = () => addChat('chat-b').querySelector('.ProseMirror').focus();
+        }, commitDelay);
+        const result = await apply(page, targetBeta);
+        assert.equal(result.status, 'partial');
+        assert.equal(result.snapshot.target.id, 'chat-b');
+        assert.equal(result.snapshot.current, null);
+        const stateOfHost = () =>
+          page.evaluate(() => ({ clicks: host.clicks, opens: host.triggerEvents }));
+        const before = await stateOfHost();
+        assert.equal(before.clicks.at(-1).action, 'select:model:beta');
+        if (commitDelay) await page.waitForTimeout(300);
+        assert.deepEqual(await stateOfHost(), before);
+        const state = await snapshot(page);
+        assert.equal(state.target.id, 'chat-b');
+        assert.equal(state.current, null);
+        assert.deepEqual(await page.evaluate(() => host.configs['chat-b']), {
+          model: 'alpha',
+          reasoning: 'low',
+          speed: 'standard',
+        });
+      },
+    );
+  }
   check('11 second absolute deadline cancels all later adapter clicks', async (page) => {
+    await installClock(page);
     await page.evaluate(() => {
       host.onSelect = () => {
         const original = performance.now.bind(performance);
@@ -1757,7 +1929,7 @@ try {
     const clicks = await page.evaluate(
       () => host.triggerEvents + host.clicks.filter((entry) => entry.action !== 'open').length,
     );
-    await page.waitForTimeout(1700);
+    await page.clock.runFor(1700);
     assert.equal(
       await page.evaluate(
         () => host.triggerEvents + host.clicks.filter((entry) => entry.action !== 'open').length,
@@ -1798,13 +1970,8 @@ try {
     });
     assert.equal((await snapshot(page)).current, null);
   });
-  // Independent contexts keep each document, installed script and clock isolated.
   const queue = cases.values();
-  const workers = await Promise.allSettled(
-    Array.from({ length: 4 }, async () => {
-      for (const entry of queue) await runCase(entry);
-    }),
-  );
+  const workers = await Promise.allSettled(Array.from({ length: 4 }, () => runCases(queue)));
   for (const worker of workers) if (worker.status === 'rejected') throw worker.reason;
   console.log(`${count} synthetic host checks passed`);
 } finally {
