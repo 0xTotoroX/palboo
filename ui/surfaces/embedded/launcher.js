@@ -6,6 +6,7 @@ import { tr } from '../../shared/i18n.js';
 import { createLauncherFace, launcherFaceHtml, launcherFaceStyles } from './launcher-face.js';
 import { createLauncherMenu } from './launcher-menu.js';
 import { DEVELOPMENT } from '../../shared/constants.js';
+import { visibleSurface } from '../../codex/page-context.js';
 import { createPluginTabLink } from '../../codex/plugin-tab.js';
 import { measureWork } from '../../shared/performance.js';
 const RAIL = 'nav[class~="group/sidebar-rail"]';
@@ -38,10 +39,7 @@ function isOfficialButton(node) {
     node.getAttribute('title') ||
     ''
   ).trim();
-  return (
-    ['Palboo 看板', 'Palboo', 'PALBOO 看板', 'PALBOO'].includes(name) &&
-    node.getBoundingClientRect().width > 0
-  );
+  return ['Palboo 看板', 'Palboo', 'PALBOO 看板', 'PALBOO'].includes(name) && visibleSurface(node);
 }
 function canReuseOfficial() {
   return isOfficialButton(official) && current?.canUseOfficial?.() === true;
@@ -192,7 +190,8 @@ function renderLauncher(options) {
             return (
               (rail && target.contains(rail)) ||
               target.matches(RAIL) ||
-              (!rail && !!target.querySelector(RAIL)) ||
+              ((!rail || record.attributeName === 'data-app-shell-active-page') &&
+                !!target.querySelector(RAIL)) ||
               (current?.reuseOfficial === true && !!rail?.contains(target))
             );
           }
@@ -213,21 +212,25 @@ function renderLauncher(options) {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['aria-label', 'title', 'class', 'style', 'hidden', 'aria-hidden', 'inert'],
+      attributeFilter: [
+        'aria-label',
+        'title',
+        'class',
+        'style',
+        'hidden',
+        'aria-hidden',
+        'inert',
+        'data-app-shell-active-page',
+      ],
     });
     window.addEventListener('resize', invalidateRail);
   }
   if (railDirty || (rail && !rail.isConnected)) {
     railDirty = false;
-    rail = measureWork(
-      'launcher-rail',
-      () =>
-        [...document.querySelectorAll(RAIL)].find(
-          (node) =>
-            node.getBoundingClientRect().width > 0 &&
-            getComputedStyle(node).visibility !== 'hidden',
-        ) || null,
-    );
+    rail = measureWork('launcher-rail', () => {
+      const rails = [...document.querySelectorAll(RAIL)].filter(visibleSurface);
+      return rails.length === 1 ? rails[0] : null;
+    });
     railGap = rail ? parseFloat(getComputedStyle(rail).rowGap) || 0 : 0;
   }
   if (!rail) {

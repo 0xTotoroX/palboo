@@ -4,10 +4,19 @@
  * [POS]: 布局和聊天关联共用的只读宿主识别，不读取正文。
  * [PROTOCOL]: 变更时检查 codex/AGENTS.md。
  */
-const MAIN =
-  '.app-shell-main-content-frame,[class*="_MainContentFrame_"],[data-app-shell-main-content-layout],[data-app-shell-tab-panel-controller]';
+export const TAB =
+  '[data-app-shell-tab-panel-controller],[role="tabpanel"][data-tab-id^="sidechat:"]';
+export const MAIN_CONTENT =
+  '[data-app-shell-main-content-layout],main[data-app-shell-active-page="true"]';
+const MAIN = `.app-shell-main-content-frame,[class*="_MainContentFrame_"],${MAIN_CONTENT},${TAB}`;
 const CHAT = 'section[role="dialog"][class*="floatingSurface"]';
-const OWN = '[data-companion-stepwise-root],[data-palboo-features-root],[data-palboo-launcher]';
+const BOUNDARY = `[role="dialog"],dialog,${TAB}`;
+const OWN =
+  '[data-companion-stepwise-root],[data-palboo-features-root],[data-palboo-launcher],[data-palboo-dock]';
+const INACTIVE =
+  '[hidden],[inert],[aria-hidden="true"],[data-app-shell-active-page="false"],[role="tabpanel"][data-state="inactive"]';
+const EDITOR =
+  '.ProseMirror,[contenteditable="true"],textarea[data-codex-composer],[data-codex-composer-root] textarea';
 let selectedSurface = null;
 let selectedTopChat = null;
 
@@ -17,90 +26,130 @@ export function rememberChatTarget(target) {
     selectedSurface = selectedTopChat = null;
     return;
   }
-  if (!(target instanceof Element) || target.closest(OWN)) return;
-  const surface = target.closest(CHAT) || target.closest(MAIN);
-  if (!surface) return;
+  if (!(target instanceof Element) || target.closest(OWN) || target.closest(INACTIVE)) return;
+  const dialog = target.closest('[role="dialog"],dialog');
+  if (dialog && !dialog.matches(CHAT)) return;
+  const surface = dialog || target.closest(MAIN);
+  if (
+    !surface &&
+    !target.closest('.thread-scroll-container,[data-codex-composer],[data-codex-composer-root]')
+  )
+    return;
+  // 旧分栏可能只有消息区标记。直接操作它时解除上一标签的优先权，
+  // 让 context 按实际被点击的消息区跟随，布局继续使用已验证的停靠行。
   selectedSurface = surface;
   selectedTopChat = [...document.querySelectorAll(CHAT)].filter(visibleSurface).at(-1) || null;
 }
 
 export function visibleSurface(node) {
-  if (!(node instanceof HTMLElement)) return false;
+  if (!(node instanceof HTMLElement) || node.closest(INACTIVE)) return false;
   const rect = node.getBoundingClientRect();
-  const style = getComputedStyle(node);
-  return rect.width > 0 && rect.height > 0 && style.visibility === 'visible';
+  return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility === 'visible';
 }
 
 export function recentChatSurface() {
   return selectedSurface?.isConnected && visibleSurface(selectedSurface) ? selectedSurface : null;
 }
 
+// 主聊天可包住侧聊标签、浮层甚至 Palboo 自身，后代节点只归实际承载所有。
+export function scopedChatNodes(scope, selector, marker = false) {
+  const boundary = scope.closest?.(BOUNDARY) || null;
+  const nodes = [...scope.querySelectorAll(selector)];
+  if (scope.matches?.(selector)) nodes.unshift(scope);
+  return nodes.filter(
+    (node) =>
+      !node.closest(OWN) &&
+      node.closest(BOUNDARY) === boundary &&
+      (marker ? !node.closest(INACTIVE) : visibleSurface(node)),
+  );
+}
+
+function chatParts(scope) {
+  const threads = scopedChatNodes(scope, '.thread-scroll-container');
+  const editors = scopedChatNodes(scope, EDITOR).filter(
+    (node) => threads.length || node.closest('[data-codex-composer],[data-codex-composer-root]'),
+  );
+  if (threads.length > 1 || editors.length !== 1) return null;
+  const [editor] = editors;
+  const thread = threads[0] || null;
+  const kind = editor.closest('.messaging-root.messaging-embedded')
+    ? 'dots'
+    : thread
+      ? 'chat'
+      : 'new-chat';
+  return { thread, editor, kind };
+}
+
 export function foregroundSurface() {
   const dialogs = [...document.querySelectorAll('[role="dialog"],dialog[open]')].filter(
-    (node) =>
-      !node.closest('[data-companion-stepwise-root],[data-palboo-features-root]') &&
-      visibleSurface(node),
+    (node) => !node.closest(OWN) && visibleSurface(node),
   );
   const modal = dialogs.filter(
     (node) => node.getAttribute('aria-modal') === 'true' || node.matches(':modal'),
   );
-  // 注释编辑等非模态浮层也使用 role=dialog。它们不接管聊天布局，
-  // 否则让位会移动其锚点，鼠标离开后又恢复停靠，形成反复收放。
-  const chats = dialogs.filter((node) => node.matches('section[class*="floatingSurface"]'));
+  const chats = dialogs.filter((node) => node.matches(CHAT));
   const topChat = chats.at(-1) || null;
-  const selected =
-    selectedSurface?.isConnected && visibleSurface(selectedSurface)
-      ? selectedTopChat === topChat
-        ? selectedSurface
-        : null
-      : document.activeElement;
+  const recent = recentChatSurface();
+  const selected = recent ? (selectedTopChat === topChat ? recent : null) : document.activeElement;
   const inMain = selected instanceof Element && !!selected.closest(MAIN);
   const dialog =
     modal.at(-1) || chats.findLast((node) => node.contains(selected)) || (inMain ? null : topChat);
   if (!dialog) return null;
-  const thread = dialog.querySelector('.thread-scroll-container');
-  const composer = dialog.querySelector('.ProseMirror,[contenteditable="true"]');
-  // 只适配已验证的独立聊天面板，设置/确认框不参与聊天绑定。
-  if (!dialog.matches('section[class*="floatingSurface"]') || !thread || !composer)
-    return { dialog, thread: null, row: null, content: null };
-  let content = thread.parentElement;
-  while (content && content !== dialog && !content.contains(composer))
-    content = content.parentElement;
-  const row = content?.parentElement;
-  const supported =
-    content &&
-    content !== dialog &&
-    row &&
-    row !== dialog &&
-    row.children.length - row.querySelectorAll(':scope > [data-palboo-dock]').length === 1 &&
-    getComputedStyle(row).display === 'flex' &&
-    getComputedStyle(content).flexGrow !== '0';
-  return { dialog, thread, row: supported ? row : null, content: supported ? content : null };
+
+  const parts = dialog.matches(CHAT) && chatParts(dialog);
+  const thread = parts?.thread || null;
+  const kind = parts?.kind || null;
+  if (parts) {
+    // 无消息的浮层从官方输入区外侧开始找可整体让位的内容列。
+    const anchor =
+      thread || parts.editor.closest('form,[data-codex-composer-root]') || parts.editor;
+    for (
+      let content = anchor.parentElement;
+      content && content !== dialog;
+      content = content.parentElement
+    ) {
+      const row = content.parentElement;
+      if (!row || row === dialog) break;
+      if (
+        content.contains(parts.editor) &&
+        getComputedStyle(content).flexGrow !== '0' &&
+        getComputedStyle(row).display === 'flex' &&
+        [...row.children].every((child) => child === content || child.matches('[data-palboo-dock]'))
+      )
+        return { dialog, thread, row, content, kind };
+    }
+  }
+  return { dialog, thread, row: null, content: null, kind };
 }
 
-// 官方编辑器与外层标记分别足以识别空聊天；不把 Palboo 自身编辑区算作宿主。
 export function contentKind(content) {
-  const thread = [...content.querySelectorAll('.thread-scroll-container')].some(visibleSurface);
-  const editors = [...content.querySelectorAll('.ProseMirror,[contenteditable="true"]')].filter(
-    (editor) =>
-      visibleSurface(editor) &&
-      !editor.closest(OWN) &&
-      (thread ||
-        editor.matches('[data-codex-composer]') ||
-        content.contains(editor.closest('[data-codex-composer-root]'))),
-  );
-  if (!editors.length) return null;
-  if (editors.every((editor) => editor.closest('.messaging-root.messaging-embedded')))
-    return 'dots';
-  return thread ? 'chat' : 'new-chat';
+  return chatParts(content)?.kind || null;
 }
-export function hostPageKind() {
-  const foreground = foregroundSurface();
-  if (foreground) return contentKind(foreground.content || foreground.dialog);
-  return contentKind(recentChatSurface() || document);
+
+export function hostPageKind(foreground = foregroundSurface()) {
+  if (foreground) return foreground.kind;
+  const recent = recentChatSurface();
+  if (recent) return contentKind(recent);
+  const main = contentKind(document);
+  if (main) return main;
+  const tabs = [...document.querySelectorAll(TAB)].filter(visibleSurface);
+  return tabs.length === 1 ? contentKind(tabs[0]) : null;
 }
+
 export function hostPageAllowed(preferences) {
-  const kind = hostPageKind();
+  const foreground = foregroundSurface();
+  const kind = hostPageKind(foreground);
+  // 外部目标由连接端排除；原生壳的设置对话框或浏览器面板也不能借用后台聊天。
+  if (
+    !kind &&
+    (foreground ||
+      recentChatSurface()?.matches(TAB) ||
+      document.querySelector(
+        '[data-app-shell-active-page="true"] webview,[data-app-shell-active-page="true"] iframe',
+      ))
+  )
+    return false;
+  // 旧宿主缺少布局标记时仍需经过工作台原有的撤销/清理路径。
   return (
     (kind !== 'new-chat' || preferences.sidebarNewChat === true) &&
     (kind !== 'dots' || preferences.sidebarDots === true)

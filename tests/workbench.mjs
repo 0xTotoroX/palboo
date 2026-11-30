@@ -1440,6 +1440,166 @@ const cases = [
       assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
     },
   ],
+  [
+    'native App Chat sidebar and popout follow the active page over a retained Work editor',
+    async (page) => {
+      await mode(page, true);
+      const stale = await page.evaluate(() => window.__companionFloatingPanel.exportPanelState());
+      await page.evaluate(() => {
+        const work = document.querySelector('#fixture-host-content');
+        work.dataset.appShellActivePage = 'false';
+        work.querySelector('.ProseMirror').textContent = 'Work draft';
+        // App Chat 与 Work 同一 document，可在切换时同时留有具备几何尺寸的内容。
+        const row = work.parentElement;
+        const page = document.createElement('section');
+        page.style.cssText = work.style.cssText;
+        page.id = 'ordinary-app-chat';
+        const thread = document.createElement('div');
+        thread.className = 'thread-scroll-container';
+        thread.style.cssText = 'flex:1;min-height:0;height:auto';
+        thread.innerHTML =
+          '<div data-content-search-turn-key="native-chat-turn"><div class="group"><div><h4 data-conversation-role="user">You said:</h4><p>合成提问</p></div><div data-chatgpt-search-unit-key="native-unit"><h4 data-conversation-role="assistant">ChatGPT said:</h4><div class="markdownContent-native-chat"><h2>原生 Chat 标题</h2><p>合成普通聊天答复。</p></div></div></div></div>';
+        const form = work.querySelector('form').cloneNode(true);
+        thread.querySelector('.markdownContent-native-chat p').textContent =
+          '这是一段用来量测原生聊天目录和浮窗投影的合成答复。'.repeat(20);
+        form.id = 'native-chat-form';
+        form.querySelector('.ProseMirror').textContent = 'Chat draft';
+        form.setAttribute('data-above-composer-conversation-id', 'native-chat-owner');
+        page.append(thread, form);
+        row.append(page);
+        // 原生 Chat 的回复标记和共同横排足以定位；这个承载没有旧 Work frame。
+        document.querySelector('.workspace').classList.remove('app-shell-main-content-frame');
+        window.__companionFloatingPanel.scan();
+      });
+      await page.waitForSelector('#ordinary-app-chat + [data-palboo-dock][data-expanded="true"]');
+      await page.waitForFunction(() =>
+        window.__companionFloatingPanel.state.outlineItems.some(
+          (item) => item.text === '原生 Chat 标题',
+        ),
+      );
+      const current = await page.evaluate(() => window.__companionFloatingPanel.exportPanelState());
+      assert.equal(current.context.sessionId, 'native-chat-owner');
+      assert.equal(current.outlineItems[0]?.text, '原生 Chat 标题');
+      const pop = await createPopout(page, true);
+      try {
+        const projected = await pop.page.locator('[data-view-body="outline"]').innerText();
+        assert.match(projected, /原生 Chat 标题/);
+        assert.equal(
+          await page
+            .evaluate(
+              (old) =>
+                window.__companionFloatingPanel.panelCommand({
+                  ...old,
+                  kind: 'outline-jump',
+                  id: old.outlineItems[0]?.id,
+                }),
+              stale,
+            )
+            .then((reply) => reply.ok),
+          false,
+        );
+        assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
+        assert.equal(await page.locator('#composer-form .ProseMirror').innerText(), 'Work draft');
+        assert.equal(
+          await page.locator('#native-chat-form .ProseMirror').innerText(),
+          'Chat draft',
+        );
+        assert.equal(await page.evaluate(() => window.submitCount), 0);
+      } finally {
+        await pop.page.close();
+      }
+    },
+  ],
+  ...['new-chat', 'dots'].map((kind) => [
+    `sidebar follows the independent ${kind} floating editor without inheriting the Work thread`,
+    async (page) => {
+      await mode(page, true);
+      await openChatSurface(page);
+      const key = kind === 'dots' ? 'sidebarDots' : 'sidebarNewChat';
+      const other = kind === 'dots' ? 'sidebarNewChat' : 'sidebarDots';
+      await page.evaluate(
+        ({ kind, other }) => {
+          const api = window.__companionFloatingPanel;
+          const content = document.querySelector('#foreground-chat [data-palboo-chat-content]');
+          content.querySelector('.thread-scroll-container').remove();
+          if (kind === 'dots') content.classList.add('messaging-root', 'messaging-embedded');
+          content.querySelector('.ProseMirror').textContent = 'foreground draft';
+          api.syncPanelPreferences({ ...api.panelPreferences(), [other]: true }, 5, false);
+          api.scan();
+        },
+        { kind, other },
+      );
+      await page.waitForFunction(
+        () => document.querySelectorAll('[data-palboo-dock]').length === 0,
+      );
+      assert.equal(
+        await page.evaluate(() => window.__companionFloatingPanel.desktopStatus().pageKind),
+        kind,
+      );
+      assert.equal(
+        await page.evaluate(
+          () => window.__companionFloatingPanel.exportPanelState().context.sessionId,
+        ),
+        '',
+      );
+      await page.evaluate((key) => {
+        const api = window.__companionFloatingPanel;
+        api.syncPanelPreferences({ ...api.panelPreferences(), [key]: true }, 6, false);
+      }, key);
+      await page.waitForSelector('#foreground-chat [data-palboo-dock][data-expanded="true"]');
+      assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
+      assert.equal(
+        await page.locator('#foreground-composer .ProseMirror').innerText(),
+        'foreground draft',
+      );
+      assert.equal(await page.locator('#composer-form .ProseMirror').innerText(), '');
+      // 模态输入框和外部浏览器面板都不能接管聊天。
+      await page.evaluate(() => {
+        const dialog = document.querySelector('#foreground-chat');
+        dialog.className = '';
+        dialog.setAttribute('aria-modal', 'true');
+        dialog.innerHTML =
+          '<iframe title="external" srcdoc="<textarea>private draft</textarea>"></iframe><textarea>unrelated</textarea>';
+        window.__companionFloatingPanel.scan();
+      });
+      await page.waitForFunction(
+        () => document.querySelectorAll('[data-palboo-dock]').length === 0,
+      );
+      assert.equal(
+        await page.evaluate(() => window.__companionFloatingPanel.desktopStatus().pageKind),
+        null,
+      );
+      assert.equal(
+        await page.frameLocator('iframe').locator('textarea').inputValue(),
+        'private draft',
+      );
+      assert.equal(await page.evaluate(() => window.submitCount), 0);
+    },
+  ]),
+  [
+    'sidebar launcher belongs only to the active native rail when both windows keep their DOM',
+    async (page) => {
+      await page.evaluate(() => {
+        const old = document.querySelector('nav[class~="group/sidebar-rail"]');
+        const next = old.cloneNode(false);
+        next.id = 'next-rail';
+        old.before(next);
+        old.dataset.appShellActivePage = 'false';
+      });
+      await page.waitForSelector('#next-rail > [data-palboo-launcher]');
+      await page.evaluate(() =>
+        document
+          .querySelector('nav[data-app-shell-active-page]')
+          .removeAttribute('data-app-shell-active-page'),
+      );
+      await page.waitForFunction(
+        () => document.querySelectorAll('[data-palboo-launcher]').length === 0,
+      );
+      await page.evaluate(() => document.querySelector('#next-rail').setAttribute('inert', ''));
+      await page.waitForSelector('nav:not(#next-rail) > [data-palboo-launcher]');
+      assert.equal(await page.locator('[data-palboo-launcher]').count(), 1);
+    },
+  ],
   ...['tabbed chat', 'thread-edge-scroll main chat'].map((layout) => [
     `sidebar recognizes the current ${layout} container`,
     async (page) => {
@@ -1577,8 +1737,30 @@ const cases = [
       assert.equal(await editor.innerText(), '合成草稿');
       assert.equal(await page.locator(slotSelector).count(), 1);
 
-      await tab.evaluate((node) => node.setAttribute('aria-hidden', 'true'));
+      // 新侧聊标签只给 sidechat 标识，退出时仍占有几何尺寸。
+      await tab.evaluate((node) => {
+        node.dataset.tabId = 'sidechat:fixture-side';
+        node.removeAttribute('data-app-shell-tab-panel-controller');
+        node
+          .querySelector('.ProseMirror')
+          .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        window.__companionFloatingPanel.scan();
+      });
+      const nativeTab = page.locator('[data-tab-id="sidechat:fixture-side"]');
+      await page.waitForFunction(
+        () =>
+          window.__companionFloatingPanel.exportPanelState().context.sessionId ===
+          'sidechat:fixture-side',
+      );
+      assert.equal(await page.locator('#fixture-chat-tab-row > [data-palboo-dock]').count(), 1);
+      await nativeTab.evaluate((node) => (node.dataset.appShellActivePage = 'false'));
       await page.waitForSelector('#fixture-dock-row > [data-palboo-dock][data-expanded="true"]');
+      await page.waitForFunction(
+        () =>
+          window.__companionFloatingPanel.exportPanelState().context.sessionId ===
+          'fixture-thread-a',
+      );
+      assert.equal(await nativeTab.locator('.ProseMirror').innerText(), '合成草稿');
       assert.equal(await page.locator(slotSelector).count(), 1);
     },
   ],

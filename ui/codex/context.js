@@ -30,7 +30,14 @@ import { localWork } from './local-work.js';
 import { emitSignal } from './runtime/signals.js';
 import { pushDiagnostic, rectSummary, visibleElement, visibleRect } from './runtime/diagnostics.js';
 
-import { foregroundSurface, rememberChatTarget } from './page-context.js';
+import {
+  foregroundSurface,
+  recentChatSurface,
+  rememberChatTarget,
+  scopedChatNodes,
+  TAB,
+  visibleSurface,
+} from './page-context.js';
 import { explicitMessageContainer, siblingReplyActionRow } from './message-dom.js';
 
 function roleFromElement(node) {
@@ -47,7 +54,13 @@ function roleFromElement(node) {
 function threadRoots() {
   return Array.from(document.querySelectorAll('.thread-scroll-container'))
     .filter((node) => node instanceof HTMLElement)
-    .filter((node) => visibleElement(node) && !shellState.root?.contains(node));
+    .filter(
+      (node) =>
+        visibleElement(node) &&
+        visibleSurface(node) &&
+        !node.closest('[data-palboo-dock],[data-palboo-features-root]') &&
+        !shellState.root?.contains(node),
+    );
 }
 
 function threadRootOf(node) {
@@ -56,14 +69,17 @@ function threadRootOf(node) {
 }
 
 function interactionThreadRoot(target) {
+  if (target.closest('[data-palboo-launcher],nav,[role="menu"]')) return null;
+  const surface = recentChatSurface();
   const direct = threadRootOf(target);
-  if (direct) return direct;
-  // 输入框和聊天标题可能是消息区的兄弟节点，只接受唯一的同容器聊天。
+  if (direct && visibleSurface(direct)) return direct;
+  // 空标签页或浮层没有消息区；不能越过它到外层选中后台聊天。
   let container = target.parentElement;
   while (container && container !== document.body) {
-    const roots = container.querySelectorAll('.thread-scroll-container');
+    const roots = scopedChatNodes(container, '.thread-scroll-container');
     if (roots.length === 1) return roots[0];
-    if (roots.length > 1) return null;
+    if (roots.length > 1 || container === surface || container.matches('[role="dialog"],dialog'))
+      break;
     container = container.parentElement;
   }
   return null;
@@ -153,17 +169,29 @@ function sessionIdForRoot(root) {
     descendant?.getAttribute?.('data-thread-id'),
   ].find(Boolean);
   if (descendantValue) return String(descendantValue);
-  const links = Array.from(root.querySelectorAll("a[href*='/c/'], a[href*='/conversation/']"));
-  for (const link of links) {
-    const match = String(link.getAttribute('href') || '').match(/\/(?:c|conversation)\/([^/?#]+)/i);
-    if (match?.[1]) return match[1];
-  }
-  const routeMatch = location.pathname.match(/\/(?:c|conversation)\/([^/?#]+)/i);
+  // 普通 Chat 的身份标记也可能与消息滚动区并列在输入框上方。
+  const siblingId = siblingConversationId(root);
+  if (siblingId) return siblingId;
+  const routeMatch = location.pathname.match(/\/(?:c|conversation)\/([^/?#]+)\/?$/i);
   const paneKey = stablePaneKeyForRoot(root);
-  if ((paneKey === 'pane:anchor:main' || paneKey === 'pane:main') && routeMatch?.[1])
+  if (
+    !root.closest(`${TAB},[role="dialog"],dialog`) &&
+    threadRoots().length === 1 &&
+    routeMatch?.[1]
+  )
     return routeMatch[1];
-  if (threadRoots().length <= 1 && routeMatch?.[1]) return routeMatch[1];
   return paneKey;
+}
+
+function siblingConversationId(root) {
+  const scope = composerScope(root);
+  if (scope === root) return '';
+  const ids = new Set(
+    scopedChatNodes(scope, '[data-above-composer-conversation-id]', true)
+      .map((node) => node.getAttribute('data-above-composer-conversation-id'))
+      .filter(Boolean),
+  );
+  return ids.size === 1 ? [...ids][0] : '';
 }
 
 function assistantMessageId(message) {
@@ -235,7 +263,8 @@ function lockableRoot(root) {
   return Boolean(
     root.matches(markers) ||
     root.querySelector(markers) ||
-    root.closest('[data-conversation-id],[data-session-id],[data-thread-id]'),
+    root.closest('[data-conversation-id],[data-session-id],[data-thread-id]') ||
+    siblingConversationId(root) === id,
   );
 }
 
@@ -260,13 +289,16 @@ function sourceLabel(root) {
 }
 
 function selectedThreadRoot() {
-  const roots = threadRoots();
+  const surface = foregroundSurface();
+  if (surface) return surface.thread;
+  const recent = recentChatSurface();
+  const roots = recent ? scopedChatNodes(recent, '.thread-scroll-container') : threadRoots();
   const selected = roots.find(
     (root) =>
       root === contextState.pinnedThreadRoot &&
       sessionIdForRoot(root) === contextState.pinnedSessionId,
   );
-  return selected || foregroundSurface()?.thread || roots[0] || null;
+  return selected || (roots.length === 1 ? roots[0] : null);
 }
 
 function chatBindingStatus() {
@@ -455,19 +487,36 @@ function rootForContext(paneKey, sessionId, roots = threadRoots(), allowPaneFall
   );
 }
 
+function noActiveThread() {
+  const current = contextState.activeContext;
+  if (current.paneRoot || current.sessionId) {
+    contextState.activeContext = {
+      paneRoot: null,
+      paneKey: '',
+      sessionId: '',
+      assistantMessageId: '',
+      generation: current.generation + 1,
+    };
+    resetContextContent();
+  }
+  return null;
+}
+
 function resolveActiveThreadRoot() {
   const roots = threadRoots();
   if (contextState.chatBinding.mode === 'locked') return lockedThreadRoot(roots);
-  if (!roots.length) {
-    contextState.activeContext.paneRoot = null;
-    return null;
+  const foreground = foregroundSurface();
+  if (foreground?.thread && roots.includes(foreground.thread)) {
+    setActiveThreadRoot(foreground.thread, 'foreground-chat');
+    return foreground.thread;
   }
-  if (shellState.layoutMode === 'workbench') {
-    const foreground = foregroundSurface();
-    if (foreground?.thread instanceof HTMLElement && roots.includes(foreground.thread)) {
-      setActiveThreadRoot(foreground.thread, 'foreground-chat');
-      return foreground.thread;
-    }
+  if (foreground || !roots.length) return noActiveThread();
+  const recent = recentChatSurface();
+  if (recent) {
+    const scoped = scopedChatNodes(recent, '.thread-scroll-container');
+    if (scoped.length !== 1 || !roots.includes(scoped[0])) return noActiveThread();
+    setActiveThreadRoot(scoped[0], 'selected-chat');
+    return scoped[0];
   }
   const current = contextState.activeContext.paneRoot;
   if (current?.isConnected && roots.includes(current)) {
@@ -501,8 +550,10 @@ function resolveActiveThreadRoot() {
     setActiveThreadRoot(focused, 'focus');
     return focused;
   }
-  const fallback = roots[0];
-  setActiveThreadRoot(fallback, roots.length === 1 ? 'single-pane' : 'fallback');
+  const primary = roots.filter((root) => !root.closest(`${TAB},[role="dialog"],dialog`));
+  const fallback = roots.length === 1 ? roots[0] : primary.length === 1 ? primary[0] : null;
+  if (!fallback) return noActiveThread();
+  setActiveThreadRoot(fallback, 'single-pane');
   return fallback;
 }
 
@@ -599,9 +650,16 @@ function horizontalOverlapRatio(left, right) {
 
 function ignoredComposerContainer(node, targetRoot = null, surface = foregroundSurface()) {
   if (!(node instanceof Element)) return true;
-  if (shellState.root?.contains(node)) return true;
+  if (shellState.root?.contains(node) || !visibleSurface(node)) return true;
   const activeRoot = targetRoot || chatRoot();
-  const allowedDialog = surface?.thread === activeRoot ? surface.dialog : null;
+  if (
+    activeRoot &&
+    node.closest(`${TAB},[role="dialog"],dialog`) !==
+      activeRoot.closest(`${TAB},[role="dialog"],dialog`)
+  )
+    return true;
+  const allowedDialog =
+    surface && activeRoot && surface.thread === activeRoot ? surface.dialog : null;
   if (surface && (!allowedDialog || !allowedDialog.contains(node))) return true;
   const blockedAncestor = node.closest(
     [
@@ -654,6 +712,8 @@ function mainComposerCandidate(candidates, targetRoot = null) {
     .map((node) => ({ node, score: composerCandidateScore(node, rootRect, root, surface) }))
     .filter((item) => Number.isFinite(item.score))
     .sort((left, right) => right.score - left.score);
+  if (ranked.filter(({ node }) => node.matches('textarea,[contenteditable="true"]')).length > 1)
+    return null;
   if (ranked[0]?.node) return ranked[0].node;
 
   if (targetRoot || threadRoots().length > 1) return null;
@@ -707,8 +767,14 @@ function composerScope(root) {
   const selector = '.ProseMirror,[data-codex-composer],textarea';
   let scope = root;
   while (scope && scope !== document.body) {
-    if (scope !== root && scope.querySelectorAll('.thread-scroll-container').length !== 1) break;
-    if (scope.querySelector(selector)) return scope;
+    if (scope !== root && scopedChatNodes(scope, '.thread-scroll-container').length !== 1) break;
+    if (scopedChatNodes(scope, selector).length) return scope;
+    if (
+      scope.matches(
+        `${TAB},[role="dialog"],dialog,[data-app-shell-main-content-layout],main[data-app-shell-active-page]`,
+      )
+    )
+      break;
     scope = scope.parentElement;
   }
   return root;
@@ -717,7 +783,9 @@ function composerScope(root) {
 function composerCandidates(targetRoot = null) {
   const surface = foregroundSurface();
   const scope =
-    surface?.thread === targetRoot ? surface.content || surface.dialog : composerScope(targetRoot);
+    surface && surface.thread === targetRoot
+      ? surface.content || surface.dialog
+      : composerScope(targetRoot);
   return Array.from(
     scope.querySelectorAll(
       ['textarea', "[contenteditable='true']", "[role='textbox']", 'div.ProseMirror'].join(','),
