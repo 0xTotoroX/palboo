@@ -1021,7 +1021,8 @@
     if (!first) return undefined;
     const previous = [],
       seen = new Set();
-    for (let node = first; node && previous.length < 512; node = node.return) {
+    // Saved chats can have hundreds of providers. A repeated node still rejects a broken tree.
+    for (let node = first; node; node = node.return) {
       if (seen.has(node)) return null;
       seen.add(node);
       previous.push(node);

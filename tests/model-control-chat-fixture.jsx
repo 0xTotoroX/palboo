@@ -1,7 +1,7 @@
 /* [INPUT]: Temporary ChatGPT menu rows in an isolated browser.
  * [OUTPUT]: Committed React picker options, keyed native-style menu, delayed selection and draft.
  * [POS]: Exercised via the real feature view, Rust backend and CDP adapter. */
-import { useState } from 'react';
+import { createContext, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 
@@ -159,4 +159,10 @@ const owner = document.createElement('div');
 if (form.dataset.pickerHeader === 'true') {
   form.closest('section').prepend(owner);
 } else form.append(owner);
-createRoot(owner).render(<Chat />);
+// A saved native Chat can nest its composer more than 512 React providers deep.
+const Scope = createContext(null);
+let chat = <Chat />;
+if (surface === 'Work') {
+  for (let i = 0; i < 640; i++) chat = <Scope.Provider value={null}>{chat}</Scope.Provider>;
+}
+createRoot(owner).render(chat);
