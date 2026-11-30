@@ -1743,6 +1743,28 @@ try {
     'an eligible snapshot fills an incomplete observed list without publishing or reloading its partial rows',
     async (page) => {
       await page.evaluate(() => {
+        const request = (id, cursor = null) =>
+          sendHostEvent({
+            type: 'mcp-request',
+            request: { id, method: 'model/list', params: { cursor } },
+          });
+        request('stale');
+        request('complete');
+        catalogResponse('stale', { data: host.records.slice(0, 1), nextCursor: 'stale-tail' });
+        request('tail', 'stale-tail');
+        catalogResponse('complete', { data: host.records });
+        catalogResponse('tail', { data: host.records.slice(1) });
+      });
+      assert.deepEqual(
+        (await snapshot(page)).models.map((m) => m.id),
+        ['alpha', 'beta'],
+      );
+      assert.equal(
+        await page.evaluate(() => host.catalogRequests.length),
+        0,
+        'a stale continuation cannot schedule a new read after a newer root was accepted',
+      );
+      await page.evaluate(() => {
         for (const id of ['older-complete', 'partial'])
           sendHostEvent({ type: 'mcp-request', request: { id, method: 'model/list' } });
         catalogResponse('partial', { data: host.records.slice(0, 1), nextCursor: 'more' });
