@@ -86,15 +86,21 @@ export async function checkedBuild(api, context) {
   const artifacts = (await api.list(`actions/runs/${context.runId}/artifacts`, 'artifacts')).filter(
     (artifact) => artifact.name === 'palboo-macos',
   );
+  const [artifact] = artifacts;
+  const origin = artifact?.workflow_run;
   if (
     artifacts.length !== 1 ||
-    artifacts[0].expired ||
-    artifacts[0].workflow_run?.head_sha !== run.head_sha ||
-    !Number.isSafeInteger(artifacts[0].id) ||
-    artifacts[0].size_in_bytes <= 0
+    artifact.expired !== false ||
+    origin?.head_sha !== run.head_sha ||
+    (origin.id !== undefined && String(origin.id) !== context.runId) ||
+    (origin.head_branch !== undefined && origin.head_branch !== run.head_branch) ||
+    !Number.isSafeInteger(artifact.id) ||
+    artifact.id <= 0 ||
+    !Number.isSafeInteger(artifact.size_in_bytes) ||
+    artifact.size_in_bytes <= 0
   )
     throw new Error('候选 App artifact 缺失、过期或来源不一致');
-  return { ...context, commit: run.head_sha, artifactId: artifacts[0].id };
+  return { ...context, commit: run.head_sha, artifactId: artifact.id };
 }
 
 export function checkedDmg(root, plan, candidate) {
