@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；聊天编号仅采用本消息区及其承载内的标记；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -31,6 +31,8 @@ import { emitSignal } from './runtime/signals.js';
 import { pushDiagnostic, rectSummary, visibleElement, visibleRect } from './runtime/diagnostics.js';
 
 import {
+  CHAT_BOUNDARY,
+  readTranscriptMarker,
   foregroundSurface,
   queryChatNodes,
   recentChatSurface,
@@ -83,14 +85,18 @@ function interactionThreadRoot(target) {
   if (target.closest('[data-palboo-launcher],nav,[role="menu"]')) return null;
   const surface = recentChatSurface();
   const direct = threadRootOf(target);
-  if (direct && visibleSurface(direct)) return direct;
+  if (
+    direct &&
+    direct.closest(CHAT_BOUNDARY) === target.closest(CHAT_BOUNDARY) &&
+    visibleSurface(direct)
+  )
+    return direct;
   // 空标签页或浮层没有消息区；不能越过它到外层选中后台聊天。
   let container = target.parentElement;
   while (container && container !== document.body) {
     const roots = scopedChatNodes(container, '.thread-scroll-container');
     if (roots.length === 1) return roots[0];
-    if (roots.length > 1 || container === surface || container.matches('[role="dialog"],dialog'))
-      break;
+    if (roots.length > 1 || container === surface || container.matches(CHAT_BOUNDARY)) break;
     container = container.parentElement;
   }
   return null;
@@ -142,47 +148,55 @@ function nodeIdentity(node, prefix = 'node') {
   return contextState.nodeKeys.get(node);
 }
 
+const conversationMarkers = [
+  'data-above-composer-conversation-id',
+  'data-response-annotation-conversation',
+];
+const sessionAttributes = ['data-conversation-id', 'data-session-id', 'data-thread-id'];
+const sessionSelector = sessionAttributes.map((name) => `[${name}]`).join(', ');
+
+function markedConversationId(root, read = queryChatNodes) {
+  for (const attribute of conversationMarkers) {
+    const value =
+      root.getAttribute(attribute) ||
+      readTranscriptMarker(root, `[${attribute}]`, (node) => node.getAttribute(attribute), read);
+    if (value) return value;
+  }
+  return '';
+}
+
+function explicitSessionId(node) {
+  for (const name of sessionAttributes) {
+    const value = node.getAttribute(name);
+    if (value) return value;
+  }
+  return '';
+}
+
+// A floating chat or side tab may be mounted inside a different conversation.
+function* chatAncestors(root) {
+  const boundary = root.closest(CHAT_BOUNDARY);
+  let node = root;
+  for (let depth = 0; node && depth < 8; depth++, node = node.parentElement) {
+    if (node !== root && node.classList.contains('thread-scroll-container')) break;
+    yield node;
+    if (node === boundary) break;
+  }
+}
+
 function sessionIdForRoot(root, read = queryChatNodes) {
   if (!(root instanceof Element)) return '';
-
-  const conversationMarkers = [
-    'data-above-composer-conversation-id',
-    'data-response-annotation-conversation',
-  ];
-  for (const attribute of conversationMarkers) {
-    const marker = root.hasAttribute?.(attribute) ? root : read(root, `[${attribute}]`, true);
-    const value = marker?.getAttribute?.(attribute);
-    if (value) return String(value);
+  const marked = markedConversationId(root, read);
+  if (marked) return marked;
+  let tabId = '';
+  for (const node of chatAncestors(root)) {
+    const value = explicitSessionId(node);
+    if (value) return value;
+    tabId ||= node.getAttribute('data-tab-id') || '';
   }
-
-  let current = root;
-  for (let depth = 0; current && depth < 8; depth += 1, current = current.parentElement) {
-    const value = [
-      current.getAttribute?.('data-conversation-id'),
-      current.getAttribute?.('data-session-id'),
-      current.getAttribute?.('data-thread-id'),
-    ].find(Boolean);
-    if (value) return String(value);
-  }
-
-  // Side chats do not expose the main conversation marker; their tab ID is stable.
-  current = root;
-  for (let depth = 0; current && depth < 8; depth += 1, current = current.parentElement) {
-    const tabId = current.getAttribute?.('data-tab-id');
-    if (tabId) return String(tabId);
-  }
-
-  const descendant = read(
-    root,
-    '[data-conversation-id], [data-session-id], [data-thread-id]',
-    true,
-  );
-  const descendantValue = [
-    descendant?.getAttribute?.('data-conversation-id'),
-    descendant?.getAttribute?.('data-session-id'),
-    descendant?.getAttribute?.('data-thread-id'),
-  ].find(Boolean);
-  if (descendantValue) return String(descendantValue);
+  if (tabId) return tabId;
+  const descendant = readTranscriptMarker(root, sessionSelector, explicitSessionId, read);
+  if (descendant) return descendant;
   // 普通 Chat 的身份标记也可能与消息滚动区并列在输入框上方。
   const siblingId = siblingConversationId(root, read);
   if (siblingId) return siblingId;
@@ -200,8 +214,10 @@ function sessionIdForRoot(root, read = queryChatNodes) {
 function siblingConversationId(root, read = queryChatNodes) {
   const scope = composerScope(root, read);
   if (scope === root) return '';
+  const enclosingThread = root.parentElement?.closest('.thread-scroll-container');
   const ids = new Set(
     scopedChatNodes(scope, '[data-above-composer-conversation-id]', true, read)
+      .filter((node) => node.closest('.thread-scroll-container') === enclosingThread)
       .map((node) => node.getAttribute('data-above-composer-conversation-id'))
       .filter(Boolean),
   );
@@ -353,19 +369,17 @@ function lockableRoot(root) {
   if (!(root instanceof Element) || !root.isConnected) return false;
   const id = sessionIdForRoot(root);
   if (!id || id.startsWith('pane:') || id.length > 256) return false;
-  let ancestor = root;
-  for (let depth = 0; ancestor && depth < 8; depth++, ancestor = ancestor.parentElement) {
-    for (const name of ['data-conversation-id', 'data-session-id', 'data-thread-id']) {
+  let hasExplicitAncestor = false;
+  for (const ancestor of chatAncestors(root)) {
+    for (const name of sessionAttributes) {
       const explicit = ancestor.getAttribute(name);
-      if (explicit && explicit !== id) return false;
+      if (!explicit) continue;
+      if (explicit !== id) return false;
+      hasExplicitAncestor = true;
     }
   }
-  const markers = '[data-above-composer-conversation-id],[data-response-annotation-conversation]';
-  return Boolean(
-    root.matches(markers) ||
-    root.querySelector(markers) ||
-    root.closest('[data-conversation-id],[data-session-id],[data-thread-id]') ||
-    siblingConversationId(root) === id,
+  return (
+    hasExplicitAncestor || markedConversationId(root) === id || siblingConversationId(root) === id
   );
 }
 
