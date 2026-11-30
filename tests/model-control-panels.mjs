@@ -91,6 +91,13 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     await page.evaluate(() => capability('panel'));
   }
   await navigate('Work');
+  // The settings scenario leaves the workspace on the overlay. These cases exercise the sidebar.
+  const placement = await request('features', { op: 'main-placement', placement: 'sidebar' });
+  assert.equal(placement.status, 200, JSON.stringify(placement.body));
+  await waitFor(async () => {
+    const { body } = await request('features', { op: 'state' });
+    return body.mainPlacement === 'sidebar' && !body.pendingPlacement;
+  }, 'sidebar placement confirmed before exercising model panels');
   const prefs = await api('state');
   await api('preferences', {
     revision: prefs.revision,
