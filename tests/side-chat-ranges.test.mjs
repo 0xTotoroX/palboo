@@ -1,5 +1,5 @@
 /* [INPUT]: Real side-chat modules and isolated synthetic native history/routing.
- * [OUTPUT]: Whole-chat promotion and per-answer cutoff/draft/identity/geometry regressions.
+ * [OUTPUT]: Whole-chat promotion and per-answer cutoff/draft/identity/geometry regressions, including host-cloned actions.
  * [POS]: No real user conversations, model calls or messages are sent.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test, { before, after } from 'node:test';
@@ -211,6 +211,14 @@ for (const { cloud, unifiedPanels } of [
       });
       try {
         await replies(page);
+        // Host redraws can clone the visible buttons without their listeners.
+        await page.evaluate(() => {
+          const turn = document.querySelector(
+            '[role=tabpanel] [data-content-search-turn-key="b-selected"]',
+          );
+          turn.replaceWith(turn.cloneNode(true));
+          window.__palbooSideChat.refresh();
+        });
         // The host's internal boundary is a raw model item, outside the rendered question/answer API.
         if (mode === 'independent' && !cloud)
           await page.evaluate(() =>

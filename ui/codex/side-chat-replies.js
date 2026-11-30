@@ -1,5 +1,5 @@
 /* [INPUT]: The confirmed right-side chat, shared turn identity filter and native answer rows used by Outline.
- * [OUTPUT]: Two per-answer actions with batched native row measurements, stable cutoff identity and content-change validation.
+ * [OUTPUT]: Two per-answer actions with batched native row measurements, verified handlers after host remounts, and cutoff identity/content validation.
  * [POS]: Sole side-chat action entry in the reply row; no composer controls, history reads or routing.
  * [PROTOCOL]: Keep ui/codex/AGENTS.md in sync. */
 import {
@@ -30,6 +30,7 @@ function capture(target, turn) {
 export function validSideReply(target, cutoff) {
   return (
     target?.panel.contains(cutoff.turn) &&
+    cutoff.turn.getAttribute('data-content-search-turn-key') === cutoff.turnKey &&
     turnsIn(target).filter(
       (turn) => turn.getAttribute('data-content-search-turn-key') === cutoff.turnKey,
     ).length === 1 &&
@@ -43,6 +44,7 @@ export function createSideReplyActions(run) {
     ['parent', 'side-chat-handoff', '带回原主聊天（截至此处）'],
     ['independent', 'side-chat-independent', '创建独立聊天（截至此处）'],
   ];
+  const owners = new WeakMap();
   return {
     clear() {
       document.querySelectorAll(SELECTOR).forEach((button) => button.remove());
@@ -83,8 +85,11 @@ export function createSideReplyActions(run) {
         );
         for (const [mode, icon, label] of actions) {
           let button = turn.querySelector(`${SELECTOR}[data-side-action="${mode}"]`);
-          if (!button) {
+          const owner = owners.get(button);
+          if (owner?.turn !== turn || owner.panel !== target.panel) {
+            button?.remove();
             button = document.createElement('button');
+            owners.set(button, { turn, panel: target.panel });
             button.type = 'button';
             button.dataset.palbooSideChat = 'reply';
             button.dataset.sideAction = mode;
