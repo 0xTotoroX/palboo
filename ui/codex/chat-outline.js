@@ -1,13 +1,13 @@
 /* [INPUT]: Leased read-only Chat settings, Chat DOM adapter and shared outline controller/view.
- * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans and yields the first frame of a fresh transcript, and a size observer tracks the stop control during streaming.
+ * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans and yields the first frame of a fresh transcript, and streaming tracks stop and historical row sizes during inline formatting changes.
  * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
 import { createChatModelPanel } from './chat-model-panel.js';
 import { createChatContext, chatConversationId } from './chat-context.js';
-import { composerDraftText, textMutation } from './message-dom.js';
+import { composerDraftText, streamingReplyChange, textMutation } from './message-dom.js';
 import { assistantMessageFromTurnAnchor } from './context.js';
-import { createOutlineController } from './outline.js';
+import { createOutlineController, observeOutlineRowSizes } from './outline.js';
 import { createOutlineState, hashText } from './runtime/state.js';
 import {
   alignOutlineNestedText,
@@ -43,6 +43,7 @@ if (
     let verifyAfterFrame = false;
     let streamingStop = null;
     let streamingReply = null;
+    let streamingRows = null;
     let session = chatConversationId();
     let rendered = '';
     let opener = null;
@@ -121,7 +122,14 @@ if (
         schedule(0, true);
     };
     const stopSize = new ResizeObserver(checkStop);
-    function trackStreaming(reply = null, stop = null) {
+    function trackStreaming(reply = null, stop = null, rows = [], newest = '') {
+      streamingRows?.disconnect();
+      streamingRows = null;
+      if (stop && reply && rows.at(-1)?.key === newest) {
+        const history = rows.slice(0, -1);
+        if (history.every(({ row }) => row))
+          streamingRows = observeOutlineRowSizes(history, () => schedule(0, true));
+      }
       streamingReply = reply;
       if (stop === streamingStop) return;
       stopSize.disconnect();
@@ -241,8 +249,8 @@ if (
       const latest = context.latestConversationTurn(root, turns);
       const stop = latest && context.visibleStopButton();
       const busy = Boolean(stop);
-      trackStreaming(busy ? latest.assistantNode : null, stop || null);
-      controller.syncOutlineReplyControls(reveal, latest?.turnKey, turns, busy);
+      const rows = controller.syncOutlineReplyControls(reveal, latest?.turnKey, turns, busy);
+      trackStreaming(busy ? latest.assistantNode : null, stop || null, rows, latest?.turnKey);
       if (container.hidden || modelPanel.active()) return;
       if (outline.outlineSelectedTurnKey) controller.syncSelectedOutline();
       else {
@@ -278,11 +286,10 @@ if (
           // Incomplete text cannot supply a new outline. A stop control, route, row or
           // historical answer changing still requires the usual identity and geometry checks.
           if (
-            streamingReply?.contains(target) &&
-            textMutation(record) &&
-            target.closest('.markdown,[data-markdown-text-style],[class*="markdownContent"]') &&
             streamingStop?.isConnected &&
-            session === chatConversationId()
+            session === chatConversationId() &&
+            (streamingRows || textMutation(record)) &&
+            streamingReplyChange(record, streamingReply)
           )
             return false;
           return (

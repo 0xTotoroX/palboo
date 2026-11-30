@@ -11,7 +11,7 @@ import { archivedSidebarIds, createLocalChatArchive } from '../chat-archive.js';
 import { createArchivedSidebar } from '../archived-sidebar.js';
 import { installBots } from '../bots.js';
 import { installTerminologyImports } from '../terminology-import.js';
-import { composerDraftText, textMutation } from '../message-dom.js';
+import { composerDraftText, streamingReplyChange, textMutation } from '../message-dom.js';
 import { createTypographyTracker } from '../typography.js';
 import { installTerminology } from '../../terminology/host.js';
 /*
@@ -54,7 +54,6 @@ import {
   STYLE_ID,
 } from '../../shared/constants.js';
 import {
-  MAX_ACTION_ROW_HEIGHT,
   assistantMessageId,
   activePaneCue,
   chatBusy,
@@ -141,6 +140,7 @@ import { fallbackHostTypography, readSettingsAppearance } from '../appearance.js
 import { installStyle } from '../../surfaces/embedded/shell/install-styles.js';
 import {
   clearOutlineReplyControls,
+  observeOutlineRowSizes,
   invalidateOutline,
   refreshOutline,
   resetOutlineFeature,
@@ -219,26 +219,18 @@ function observeStreamingControls(root, rows, newest, session) {
       records.every(
         (record) =>
           (record.type === 'attributes' && record.attributeName === MARK_ATTR) ||
-          (body.contains(record.target) && textMutation(record)),
+          streamingReplyChange(record, body),
       )
     )
       return;
     invalidate();
   });
-  const size = new ResizeObserver((entries) => {
-    // For example, an ancestor stylesheet can hide an action row without mutating it.
-    if (
-      entries.some(({ borderBoxSize }) => {
-        const box = borderBoxSize[0];
-        return !box || !box.inlineSize || !box.blockSize || box.blockSize > MAX_ACTION_ROW_HEIGHT;
-      })
-    )
-      invalidate();
-  });
+  const size = observeOutlineRowSizes(history, invalidate);
   const watch = {
     root,
     session,
     turn: latest.turn,
+    body,
     selected: outlineState.outlineSelectedTurnKey,
     timer: 0,
     disconnect() {
@@ -249,7 +241,6 @@ function observeStreamingControls(root, rows, newest, session) {
   streamingControls = watch;
   // Subscribe after installing the verified controls; those writes are not host changes.
   changed.observe(root, { subtree: true, attributes: true, childList: true, characterData: true });
-  for (const { row } of history) size.observe(row, { box: 'border-box' });
 }
 
 function scan(generation = runtimeState.runtimeGeneration, timerId = 0) {
@@ -518,7 +509,7 @@ function affectsChatScan(mutation) {
 function isReplyTextChange(record) {
   const target = record.target instanceof Element ? record.target : record.target.parentElement;
   if (!target?.closest(CONVERSATION_TURN_SELECTOR) || target.closest(composerControl)) return false;
-  return textMutation(record);
+  return textMutation(record) || streamingReplyChange(record, streamingControls?.body);
 }
 
 function installObserver() {
