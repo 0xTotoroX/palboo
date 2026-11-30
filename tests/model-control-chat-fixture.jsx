@@ -81,6 +81,8 @@ function Picker({ modelListConfig, powerSelections, selectedPowerSelection, onCo
                   </button>
                   <div
                     data-reasoning-slider
+                    role="menuitem"
+                    tabIndex={0}
                     onKeyDown={(event) => {
                       if (['ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key))
                         window.host.powerKeyCount = (window.host.powerKeyCount || 0) + 1;
@@ -98,11 +100,14 @@ function Picker({ modelListConfig, powerSelections, selectedPowerSelection, onCo
                       else onCommitPower(next);
                     }}
                   >
-                    <span
-                      role="slider"
-                      aria-valuenow={position}
-                      style={{ display: 'inline-block', width: 60, height: 18 }}
-                    />
+                    <span aria-hidden={surface === 'tab' || undefined}>
+                      {surface === 'tab' && <span hidden role="slider" aria-valuenow={0} />}
+                      <span
+                        role="slider"
+                        aria-valuenow={position}
+                        style={{ display: 'inline-block', width: 60, height: 18 }}
+                      />
+                    </span>
                   </div>
                 </>
               ) : (

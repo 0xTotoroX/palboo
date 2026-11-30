@@ -1168,7 +1168,19 @@
     if (chat.power.id === match.id) return match.id;
     if (chat.powerDisabled) throw new Error(mismatch);
     const track = one(all(main, '[data-reasoning-slider]').filter(visible));
-    const slider = track && one(all(track, '[role="slider"]').filter(visible));
+    // ChatGPT gives the menuitem keyboard focus and hides its painted thumb from accessibility.
+    // Read the thumb's position, but keep all key events on the visible official track.
+    const slider =
+      track &&
+      one(
+        all(track, '[role="slider"]').filter(
+          (node) =>
+            !node.closest('[hidden],[inert]') &&
+            node.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) &&
+            node.getBoundingClientRect().width > 0 &&
+            node.getBoundingClientRect().height > 0,
+        ),
+      );
     if (!slider || disabled(track) || disabled(slider)) throw new Error(mismatch);
     const end = match.powerSettingIndex;
     let position = chat.power.powerSettingIndex;
