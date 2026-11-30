@@ -79,7 +79,7 @@ function App(){const[value,setValue]=useState('');const[blur,setBlur]=useState(0
   }
 });
 
-async function modelSettingsScript() {
+async function buildModelSettings() {
   return (
     await build({
       stdin: {
@@ -108,6 +108,9 @@ function App(){
     })
   ).outputFiles[0].text;
 }
+
+let modelBundle;
+const modelSettingsScript = () => (modelBundle ??= buildModelSettings());
 
 test('model dropdown loads saved-connection candidates without saving drafts and handles failure', async () => {
   const script = await modelSettingsScript();
@@ -349,23 +352,78 @@ test(
       await page.getByText(/^连接成功 · [\d.]+ 秒$/).waitFor();
       assert.equal(savedSettings.model, 'unsaved-model');
       assert.equal(requests, beforeSaveFailure + 1, 'testing waits for successful save');
-
-      hold = new Promise((resolve) => {
-        release = resolve;
-      });
-      await testButton.click();
-      await page.getByRole('button', { name: '正在测试…' }).waitFor();
-      await input.fill('edited-during-test');
-      release();
-      hold = undefined;
-      await page.getByText('配置已更改，请重新测试。').waitFor();
-      assert.doesNotMatch(
-        await feedback.textContent(),
-        /连接成功/,
-        'late response does not validate new draft',
-      );
     } finally {
       await browser.close();
     }
   },
 );
+
+test('connection feedback belongs to the tested settings across edits and response outcomes', async (t) => {
+  const script = await modelSettingsScript();
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  for (const change of ['unchanged', 'draft', 'revision']) {
+    for (const outcome of ['success', 'incomplete', 'failure']) {
+      const label = JSON.stringify({ change, outcome });
+      const page = await context.newPage();
+      let release;
+      const held = new Promise((resolve) => {
+        release = resolve;
+      });
+      const calls = [];
+      await page.route('http://settings.test/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/')
+          return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+        calls.push([path, route.request().postData()]);
+        await held;
+        return route.fulfill(
+          outcome === 'failure'
+            ? { status: 503, json: { message: 'fixture-offline' } }
+            : { json: { generationAttempted: outcome === 'success', items: [] } },
+        );
+      });
+      await page.goto('http://settings.test/');
+      await page.addScriptTag({ content: script });
+      const button = page.locator('.settings-connection-test');
+      const feedback = page.locator('#model-test-feedback');
+      await Promise.all([
+        page.waitForRequest((request) => request.url().endsWith('/api/settings/test')),
+        button.click(),
+      ]);
+      assert.equal(await button.getAttribute('aria-busy'), 'true', label);
+      assert.equal(await button.getAttribute('data-connection-state'), 'pending', label);
+      assert.equal(await feedback.isVisible(), true, label);
+      assert.equal(await button.isDisabled(), true, label);
+      if (change === 'draft') await page.locator('#model').fill('pending-edit');
+      if (change === 'revision') await page.getByRole('button', { name: '模拟连接变更' }).click();
+      release();
+      await page.locator('.settings-connection-test[aria-busy=false]').waitFor();
+      const stale = change !== 'unchanged';
+      const state =
+        stale || outcome === 'incomplete' ? 'idle' : outcome === 'failure' ? 'error' : 'success';
+      assert.equal(await button.getAttribute('data-connection-state'), state, label);
+      assert.equal(
+        await feedback.getAttribute('role'),
+        state === 'error' ? 'alert' : 'status',
+        label,
+      );
+      const expected = stale
+        ? /配置已更改，请重新测试/
+        : {
+            success: /连接成功/,
+            incomplete: /测试未完成/,
+            failure: /连接测试失败.*fixture-offline/,
+          }[outcome];
+      assert.match(await feedback.textContent(), expected, label);
+      assert.equal(
+        await page.locator('#model').inputValue(),
+        change === 'draft' ? 'pending-edit' : 'Alpha',
+        label,
+      );
+      assert.deepEqual(calls, [['/api/settings/test', '{}']], label);
+      await page.close();
+    }
+  }
+});

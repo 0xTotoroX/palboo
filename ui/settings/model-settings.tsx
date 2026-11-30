@@ -2,7 +2,7 @@ import { NearbyFeedback } from './settings-feedback';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Shared model editor, serialized save queue, saved-connection model API, credential controls and free-text dropdown.
- * [OUTPUT]: 已保存模型摘要与直接可见的连接表单；保留草稿、高级设置二级页和显式连接测试。
+ * [OUTPUT]: 已保存模型摘要与直接可见的连接表单；保留草稿、高级设置二级页，显式连接测试的结果随被测修订核对。
  * [POS]: Settings presentation only; all enabled API-backed features share the configured model.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { SettingsDetail } from './settings-detail';
@@ -110,44 +110,45 @@ export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simp
     let phase = dirty || editor.saving ? 'saving' : 'test';
     setBusy(phase);
     const start = performance.now();
+    let revision = saved.configurationRevision;
+    let feedback: NonNullable<typeof testFeedback>;
     try {
       const testedSettings = phase === 'saving' ? await save() : saved;
-      const revision = testedSettings?.configurationRevision ?? saved.configurationRevision;
+      revision = testedSettings?.configurationRevision ?? revision;
       phase = 'test';
       setBusy(phase);
       const result = await request<{ items: unknown[]; generationAttempted: boolean }>(
         'settings/test',
         {},
       );
-      const current = latestEditor.current;
-      if (
-        current.dirty ||
-        current.saved?.configurationRevision !== revision ||
-        current.remoteChanged
-      ) {
-        setTestFeedback({ text: tr('配置已更改，请重新测试。') });
-      } else {
-        const duration = ((performance.now() - start) / 1000).toFixed(1);
-        setTestFeedback({
-          success: result.generationAttempted !== false,
-          text:
-            result.generationAttempted === false
-              ? tr('测试未完成，请重新验证模型连接。')
-              : tr('连接成功 · {{duration}} 秒', { duration: duration }),
-        });
-      }
+      const duration = ((performance.now() - start) / 1000).toFixed(1);
+      feedback = {
+        success: result.generationAttempted !== false,
+        text:
+          result.generationAttempted === false
+            ? tr('测试未完成，请重新验证模型连接。')
+            : tr('连接成功 · {{duration}} 秒', { duration }),
+      };
     } catch (error) {
-      setTestFeedback({
+      feedback = {
         failed: true,
         text: tr('{{value1}}：{{value2}}', {
           value1: phase === 'saving' ? tr('保存失败，尚未测试') : tr('连接测试失败'),
           value2: (error as Error).message,
         }),
-      });
+      };
     } finally {
       testing.current = false;
       setBusy('');
     }
+    const current = latestEditor.current;
+    if (
+      phase === 'test' &&
+      (current.dirty || current.saved?.configurationRevision !== revision || current.remoteChanged)
+    ) {
+      feedback = { text: tr('配置已更改，请重新测试。') };
+    }
+    setTestFeedback(feedback);
   }
   if (!form || !saved) return null;
   return (

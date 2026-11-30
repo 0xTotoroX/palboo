@@ -385,3 +385,92 @@ test('global form actions survive navigation and field errors follow their visib
     await browser.close();
   }
 });
+
+test('a feature name navigates independently of its switch as the row moves between hosts', async (t) => {
+  const { outputFiles } = await build({
+    stdin: {
+      loader: 'jsx',
+      resolveDir: process.cwd(),
+      contents: `
+        import React from 'react';
+        import { flushSync } from 'react-dom';
+        import { createRoot } from 'react-dom/client';
+        import { FeatureDetailsContext, FeatureSwitch } from './ui/settings/settings-controls';
+        import { pageGroup, pageTitles } from './ui/settings/settings-outline';
+        const root = createRoot(document.querySelector('#inline'));
+        window.pages = pageGroup('features').pages.filter(page => page !== 'features');
+        window.renderSwitch = ({page, host, checked, disabled}) => {
+          const calls = [];
+          const portal = host === 'pending' ? null : host === 'inline' ? undefined : document.getElementById(host);
+          flushSync(() => root.render(<FeatureDetailsContext.Provider value={id => calls.push(['open', id])}>
+            <FeatureSwitch name={pageTitles[page]} featurePage={page} checked={checked} disabled={disabled}
+              portalTarget={portal} onChange={value => calls.push(['change', value])} />
+          </FeatureDetailsContext.Provider>));
+          return {calls, name: pageTitles[page]};
+        };`,
+    },
+    bundle: true,
+    write: false,
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<div id="inline"></div><div id="first"></div><div id="second"></div>');
+  await page.addScriptTag({ content: outputFiles[0].text });
+  const rows = await page.evaluate(() => {
+    const rows = [];
+    for (const page of window.pages) {
+      for (const checked of [false, true]) {
+        for (const disabled of [false, true]) {
+          for (const host of ['inline', 'pending', 'first', 'second', 'inline']) {
+            const { calls, name } = window.renderSwitch({ page, host, checked, disabled });
+            const switches = document.querySelectorAll('[role=switch]');
+            const link = document.querySelector('a');
+            const toggle = switches[0];
+            const row = {
+              page,
+              host,
+              checked,
+              disabled,
+              name,
+              count: switches.length,
+              location: toggle?.parentElement.closest('[id]')?.id,
+              title: link?.textContent,
+              href: link?.getAttribute('href'),
+              icon: !!link?.querySelector('svg'),
+              value: toggle?.getAttribute('aria-checked'),
+              locked: toggle?.disabled,
+              calls,
+            };
+            link?.click();
+            toggle?.click();
+            rows.push(row);
+          }
+        }
+      }
+    }
+    return rows;
+  });
+  assert.ok(rows.length > 0);
+  for (const row of rows) {
+    const label = JSON.stringify(row);
+    if (row.host === 'pending') {
+      assert.equal(row.count, 0, label);
+      assert.equal(row.href, undefined, label);
+      assert.deepEqual(row.calls, [], label);
+      continue;
+    }
+    assert.equal(row.count, 1, label);
+    assert.equal(row.location, row.host, label);
+    assert.equal(row.title, row.name, label);
+    assert.equal(row.href, '#settings-' + row.page, label);
+    assert.equal(row.icon, false, label);
+    assert.equal(row.value, String(row.checked), label);
+    assert.equal(row.locked, row.disabled, label);
+    const expected = [['open', row.page]];
+    if (!row.disabled) expected.push(['change', !row.checked]);
+    assert.deepEqual(row.calls, expected, label);
+  }
+});
