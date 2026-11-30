@@ -1,5 +1,5 @@
-/* [INPUT]: Actual archive controller and settings component with synthetic host and API.
- * [OUTPUT]: Paged preview, confirmation validation, partial results and narrow settings flow.
+/* [INPUT]: Packaged archive API, sidebar, settings component and synthetic host.
+ * [OUTPUT]: Project selection, scoped visibility and refresh, confirmation and narrow settings flow.
  * [POS]: No connection to the user's local ChatGPT history.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
@@ -7,12 +7,18 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { buildPanel } from '../scripts/build-panel.mjs';
 import { createLocalChatArchive } from '../ui/codex/chat-archive.js';
-import {
-  normalizeArchiveFilters,
-  resolveArchiveProject,
-  selectArchiveChats,
-} from '../ui/codex/chat-archive-filters.js';
+import { normalizeArchiveFilters, selectArchiveChats } from '../ui/codex/chat-archive-filters.js';
+
+let browserPromise;
+async function isolatedPage(t, options) {
+  browserPromise ??= chromium.launch();
+  const page = await (await browserPromise).newPage(options);
+  t.after(() => page.close());
+  return page;
+}
+test.after(async () => (await browserPromise)?.close());
 
 test('archives only the confirmed local snapshot and reports partial failures', async () => {
   const firstPage = [
@@ -126,27 +132,7 @@ test('a disconnected host only archives its in-flight batch', async () => {
   assert.equal(archived.length, 8);
 });
 
-test('project aliases and inclusive local dates select the correct chats', () => {
-  const metadata = {
-    projects: new Map([
-      ['p', { roots: ['/projects/p'] }],
-      ['q', { roots: ['/projects/q'] }],
-    ]),
-    aliases: new Map([['native-p', 'p']]),
-    assignments: { attached: { projectKind: 'local', projectId: 'p' } },
-    projectless: new Set(['free']),
-  };
-  assert.equal(
-    resolveArchiveProject(
-      { id: 'attached', projectId: 'native-p', cwd: '/worktrees/one' },
-      metadata,
-    ),
-    'p',
-  );
-  assert.equal(resolveArchiveProject({ id: 'attached', projectId: 'q' }, metadata), null);
-  assert.equal(resolveArchiveProject({ id: 'free', cwd: '/projects/p' }, metadata), 'projectless');
-  assert.equal(resolveArchiveProject({ id: 'rooted', cwd: '/projects/p/sub' }, metadata), 'p');
-  assert.equal(resolveArchiveProject({ id: 'unknown', cwd: '/projects/pp' }, metadata), null);
+test('inclusive local dates select the correct chats', () => {
   const filters = normalizeArchiveFilters({
     project: 'p',
     dateField: 'created',
@@ -378,9 +364,7 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
     jsx: 'automatic',
     define: { 'import.meta.url': '"https://archive.test/settings.js"' },
   });
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({
+  const page = await isolatedPage(t, {
     viewport: { width: 320, height: 640 },
     reducedMotion: 'reduce',
   });
@@ -587,9 +571,7 @@ createRoot(document.querySelector('main')).render(
     active: i === 0,
     scheduled: i < 2,
   }));
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({
+  const page = await isolatedPage(t, {
     viewport: { width: 960, height: 760 },
     reducedMotion: 'reduce',
   });
@@ -764,9 +746,7 @@ window.change({});
     jsx: 'automatic',
     define: { 'import.meta.url': '"https://archive.test/settings.js"' },
   });
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await isolatedPage(t);
   const calls = [];
   let gate;
   function hold(op) {
@@ -913,122 +893,451 @@ window.change({});
   assert.deepEqual(await page.evaluate(() => window.notices), []);
 });
 
-test('sidebar hides verified archives without hiding projects or flashing during refresh', async (t) => {
-  const id = '01234567-abcd-4321-8abc-eeeeee000000';
-  const pin = '01234567-abcd-4321-8abc-eeeeee000001';
-  const cloud = '01234567-abcd-4321-8abc-eeeeee000002';
-  const live = '01234567-abcd-4321-8abc-eeeeee000003';
-  const {
-    outputFiles: [script],
-  } = await build({
-    stdin: {
-      resolveDir: process.cwd(),
-      contents: `
-        import { createArchivedSidebar } from './ui/codex/archived-sidebar.js';
-        const current = {
-          local: new Set([${JSON.stringify(id)}, ${JSON.stringify(pin)}]),
-          cloud: new Set([${JSON.stringify(cloud)}])
-        };
-        window.archiveReads = 0;
-        window.holdArchiveReads = false;
-        const pending = [];
-        window.releaseArchiveReads = () => {
-          window.holdArchiveReads = false;
-          pending.splice(0).forEach(resolve => resolve());
-        };
-        window.filter = createArchivedSidebar({
-          isCurrent: () => true,
-          read: async source => {
-            window.archiveReads++;
-            if (window.holdArchiveReads) await new Promise(resolve => pending.push(resolve));
-            return new Set(current[source]);
-          },
-        });
-        window.restore = (id) => {
-          current.local.delete(id);
-          window.postMessage({type:'mcp-notification',hostId:'local',
-            notification:{method:'thread/unarchived',params:{threadId:id}}}, '*');
-        };
-        window.filter.setEnabled(true);`,
-    },
-    bundle: true,
-    format: 'iife',
-    write: false,
-  });
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  const row = (name, key, host = 'local', attrs = '') => `
-    <section data-sidebar-archive-motion>
-      <button id="${name}" data-app-action-sidebar-thread-row
-        data-app-action-sidebar-thread-kind="local" data-app-action-sidebar-thread-host-id="${host}"
-        data-app-action-sidebar-thread-id="${key}" ${attrs}>${name}</button>
-    </section>`;
-  await page.setContent(
-    `<aside class="app-shell-left-panel">${[
-      `<section data-sidebar-archive-motion>
-        <div data-sidebar-project-container-id="project">
-          <button id="project" data-app-action-sidebar-project-row>Project</button>
-          ${row('old', `local:${id}`)}
-        </div>
-      </section>`,
-      `<section data-sidebar-archive-motion>
-        <button id="other-heading">Group</button>
-        ${row('other-archived', `local:${id}`)}
-      </section>`,
-      row('pinned', `local:${pin}`, 'local', 'data-app-action-sidebar-thread-pinned="true"'),
-      row('selected', `local:${id}`, 'local', 'data-app-action-sidebar-thread-selected="true"'),
-      row('unarchived', `local:${live}`),
-      row('cloud', `durable:local:${cloud}`, 'durable'),
-      row('same-id-other-host', `durable:local:${id}`, 'durable'),
-    ].join('')}</aside>`,
+// Only the host transport, account and published React scope are synthetic. The complete release
+// panel discovers them itself, then serves both the archive API and the sidebar observer.
+let archivePanel;
+async function openArchivePanel(t, fixture, sidebar = '') {
+  archivePanel ??= buildPanel();
+  const page = await isolatedPage(t);
+  await page.route('**/*', (route) =>
+    route.request().url() === 'https://archive.test/'
+      ? route.fulfill({
+          contentType: 'text/html',
+          body: '<!doctype html><aside class="app-shell-left-panel">' + sidebar + '</aside>',
+        })
+      : route.abort(),
   );
-  assert.ok(await page.locator('#old').isVisible());
-  await page.addScriptTag({ content: script.text });
-  await page.locator('#old').waitFor({ state: 'hidden' });
-  await page.locator('#cloud').waitFor({ state: 'hidden' });
-  assert.ok(await page.locator('#other-archived').isHidden());
-  for (const name of [
-    'project',
-    'other-heading',
-    'pinned',
-    'selected',
-    'unarchived',
-    'same-id-other-host',
-  ])
-    assert.ok(await page.locator(`#${name}`).isVisible(), name);
-  assert.equal(await page.evaluate(() => window.archiveReads), 2);
-  // A virtualized row can retain its DOM node while changing conversation identity.
-  await page.locator('#old').evaluate((row, id) => {
-    row.dataset.appActionSidebarThreadId = `local:${id}`;
-  }, live);
-  await page.locator('#old').waitFor({ state: 'visible' });
-  await page.locator('#old').evaluate((row, id) => {
-    row.dataset.appActionSidebarThreadId = `local:${id}`;
-  }, id);
-  await page.locator('#old').waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => window.archiveReads), 2);
-  await page.evaluate(() => {
-    window.holdArchiveReads = true;
-    document.dispatchEvent(new Event('visibilitychange'));
+  await page.goto('https://archive.test/');
+  await page.evaluate((fixture) => {
+    const state = (window.archiveFixture = {
+      threads: [],
+      projects: {},
+      assignments: {},
+      projectless: [],
+      aliases: {},
+      archived: { local: [], durable: [] },
+      pins: [],
+      reads: [],
+      pending: [],
+      hold: false,
+      writes: [],
+      ...fixture,
+    });
+    const scope = {
+      node: {},
+      scope: {},
+      get: (key) => (key === 'identity' ? 'fixture' : undefined),
+      set() {},
+      query: { fetch: async () => ({ items: [] }) },
+    };
+    const fiber = { memoizedProps: { value: scope } };
+    fiber.stateNode = { current: fiber };
+    document.querySelector('aside').__reactFiber$archive = fiber;
+    const runtime = () => {};
+    runtime.m = {};
+    runtime.c = {
+      Dgwo: {
+        exports: {
+          V: (_, host) => ({
+            async sendRequest(method, query) {
+              if (method !== 'thread/list') throw Error('unexpected host request: ' + method);
+              if (query.modelProviders?.includes('codexhost')) return { data: [] };
+              if (!query.currentAccountOnly) throw Error('missing account filter');
+              if (!query.archived) return { data: state.threads };
+              state.reads.push(host);
+              const data = structuredClone(state.archived[host]);
+              if (state.hold) await new Promise((resolve) => state.pending.push({ host, resolve }));
+              return { data };
+            },
+            archiveConversation(id) {
+              state.writes.push(id);
+              throw Error('preview is read-only');
+            },
+          }),
+        },
+      },
+      SPnB: {
+        exports: {
+          chatGptAuthenticatedAccountId$: 'identity',
+          chatGptAuthenticatedUserId$: 'identity',
+        },
+      },
+      tl5a: { exports: { F9: 'status' } },
+      qKlE: { exports: { Pu: 'automations' } },
+      ay73: { exports: { XF: 'pins' } },
+      GaA7: {
+        exports: {
+          appServices: {
+            projectCatalog: { readLocalProjects: async () => state.projects },
+            threadProjectAssignments: {
+              readMemberships: async () => ({
+                assignments: state.assignments,
+                projectlessThreadIds: state.projectless,
+              }),
+            },
+            pinnedThreads: { list: async () => ({ threadIds: state.pins }) },
+          },
+        },
+      },
+      Wbxh: { exports: { Ts: async () => ({ value: { local: state.aliases } }) } },
+    };
+    window.archiveRuntime = runtime;
+    const src = 'app://-/assets/fixture-archive.js';
+    const map = document.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({
+      imports: {
+        [src]: 'data:text/javascript,export const __webpack_require__=window.archiveRuntime',
+      },
+    });
+    document.head.append(map);
+    const script = document.createElement('script');
+    script.type = 'application/json';
+    script.src = src;
+    document.head.append(script);
+    window.__companionHostRequest = (raw) => {
+      const { id, path } = JSON.parse(raw);
+      const settings = {
+        chatArchiveEnabled: true,
+        promptEnhancementEnabled: false,
+        terminologyEnabled: false,
+      };
+      queueMicrotask(() =>
+        window.__companionDesktop.complete(id, path === '/stepwise/settings' ? { settings } : {}),
+      );
+    };
+  }, fixture);
+  if (sidebar) await page.clock.install();
+  await page.evaluate(await archivePanel);
+  // Wait for real settings and the synthetic host module to be available, including on old builds.
+  await page.evaluate(() => window.__companionFloatingPanel.archiveLocalChats('list'));
+  return page;
+}
+
+test('packaged archive previews partition same-name sessions by resolved project and preserve automatic protections', async (t) => {
+  // Membership is an independent, explicit expectation. Projects and sessions deliberately share labels.
+  const records = [
+    ['alias', 'p', { projectId: 'native-p', cwd: '/worktree' }],
+    ['root', 'p', { cwd: '/projects/p/sub' }],
+    ['direct', 'q', { projectId: 'q' }],
+    ['unresolved', null, { cwd: '/projects/pp' }],
+    ['conflict', null, { projectId: 'q' }],
+    ['free', 'projectless', { cwd: '/projects/p' }],
+    ['recent', 'p', { projectId: 'p' }],
+    ['pin', 'projectless', { isPinned: true }],
+  ];
+  const page = await openArchivePanel(t, {
+    projects: {
+      p: { id: 'p', name: 'Same', rootPaths: ['/projects/p'] },
+      q: { id: 'q', name: 'Same', rootPaths: ['/projects/q'] },
+    },
+    aliases: { p: 'native-p' },
+    assignments: {
+      alias: { projectKind: 'local', projectId: 'p' },
+      conflict: { projectKind: 'local', projectId: 'p' },
+    },
+    projectless: ['free', 'pin'],
+    threads: records.map(([id, , data], i) => ({
+      id,
+      name: 'Same',
+      updatedAt: id === 'recent' ? Date.now() : 1700000000000 + i,
+      status: { type: 'idle' },
+      ...data,
+    })),
   });
-  await page.waitForFunction(() => window.archiveReads === 4);
-  assert.ok(await page.locator('#project').isVisible());
-  assert.ok(await page.locator('#old').isHidden());
-  assert.ok(await page.locator('#cloud').isHidden());
-  await page.evaluate((id) => window.restore(id), id);
-  await page.locator('#old').waitFor({ state: 'visible' });
-  assert.ok(await page.locator('#cloud').isHidden());
-  await page.evaluate(() =>
+  for (const reverse of [false, true]) {
+    if (reverse) await page.evaluate(() => window.archiveFixture.threads.reverse());
+    for (const project of ['projectless', 'p', 'q', null]) {
+      for (const keepRecent of [0, 1]) {
+        for (const protect of [false, true]) {
+          const filters = { project, keepRecent, protect, inactiveDays: 7 };
+          const preview = await page.evaluate(
+            (filters) =>
+              window.__companionFloatingPanel.archiveLocalChats(
+                'preview',
+                null,
+                'codex',
+                filters,
+                true,
+              ),
+            filters,
+          );
+          const expected = records
+            .filter(
+              ([id, group]) =>
+                (!project || (group ?? 'projectless') === project) &&
+                id !== 'recent' &&
+                !(keepRecent && id === 'direct') &&
+                !(protect && id === 'pin'),
+            )
+            .map(([id, group]) => [id, group ?? 'projectless', group === null])
+            .sort();
+          const label = JSON.stringify({ filters, reverse });
+          assert.deepEqual(
+            preview.sessions.map((r) => [r.id, r.project, r.projectUnresolved === true]).sort(),
+            expected,
+            label,
+          );
+          assert.equal(preview.count, expected.length, label);
+          assert.equal(preview.unresolvedProjects, 2, label);
+          assert.deepEqual(
+            Object.fromEntries(preview.projects.map((p) => [p.id, p.count])),
+            { p: 3, q: 1, projectless: 4 },
+            label,
+          );
+        }
+      }
+    }
+  }
+  assert.deepEqual(await page.evaluate(() => window.archiveFixture.writes), []);
+});
+
+const archiveKey = (n) => '01234567-abcd-4321-8abc-' + String(n).padStart(12, '0');
+function archiveRow(id, key, host, { pinned = false, selected = false, kind = 'local' } = {}) {
+  return `<button id="${id}" data-app-action-sidebar-thread-row data-app-action-sidebar-thread-id="${key}"
+    data-app-action-sidebar-thread-host-id="${host}" data-app-action-sidebar-thread-kind="${kind}"
+    data-app-action-sidebar-thread-pinned="${pinned}" data-app-action-sidebar-thread-selected="${selected}">Same</button>`;
+}
+const cloudRow = (id) => ({ id, source: { custom: 'codex-cloud-agent' } });
+async function sidebarState(page) {
+  return page
+    .locator('aside button')
+    .evaluateAll((rows) =>
+      Object.fromEntries(
+        rows.map((row) => [
+          row.id,
+          [row.hasAttribute('data-palboo-sidebar-archived'), row.getClientRects().length > 0],
+        ]),
+      ),
+    );
+}
+
+test('packaged sidebar hides only confirmed session rows across mixed hosts, same names and grouping', async (t) => {
+  const rows = [];
+  const expected = {};
+  const add = (id, key, host, flags, hidden) => {
+    rows.push(archiveRow(id, key, host, flags));
+    expected[id] = [hidden, !hidden];
+  };
+  for (const host of ['local', 'durable']) {
+    for (const [index, membership] of ['neither', 'local', 'cloud', 'both'].entries()) {
+      const id = archiveKey(index);
+      for (const prefixed of [false, true]) {
+        for (const pinned of [false, true]) {
+          for (const selected of [false, true]) {
+            const key = !prefixed ? id : host === 'local' ? 'local:' + id : 'durable:local:' + id;
+            const belongs =
+              membership === 'both' || membership === (host === 'local' ? 'local' : 'cloud');
+            add(
+              [host, membership, prefixed, pinned, selected].join('-'),
+              key,
+              host,
+              { pinned, selected },
+              belongs && !pinned && !selected,
+            );
+          }
+        }
+      }
+    }
+  }
+  const local = archiveKey(1),
+    cloud = archiveKey(2),
+    both = archiveKey(3),
+    pin = archiveKey(4);
+  add('host-pin', pin, 'local', {}, false);
+  add('wrong-host-prefix', 'durable:' + local, 'local', {}, false);
+  add('wrong-kind', local, 'local', { kind: 'project' }, false);
+  add('unknown-host', local, 'external', {}, false);
+  add('invalid-id', 'Same', 'local', {}, false);
+  const project =
+    '<section data-sidebar-archive-motion><div data-sidebar-project-container-id="p"><button id="project" data-app-action-sidebar-project-row>Same</button>' +
+    archiveRow('project-chat', local, 'local') +
+    '</div></section>';
+  const group =
+    '<section data-sidebar-archive-motion><button id="heading">Same</button>' +
+    archiveRow('group-chat', local, 'local') +
+    '</section>';
+  const page = await openArchivePanel(
+    t,
+    {
+      archived: {
+        local: [{ id: local }, { id: both }, { id: pin }],
+        durable: [cloudRow(cloud), cloudRow(both)],
+      },
+      pins: [pin],
+    },
+    project + group + rows.join(''),
+  );
+  await page.clock.runFor(200);
+  const state = await sidebarState(page);
+  assert.deepEqual(state['project-chat'], [true, false], 'verified local session');
+  assert.deepEqual(state.project, [false, true], 'project heading above archived session');
+  assert.deepEqual(state.heading, [false, true], 'group heading above archived session');
+  assert.deepEqual(state['group-chat'], [true, false]);
+  for (const [id, value] of Object.entries(expected)) assert.deepEqual(state[id], value, id);
+  assert.deepEqual(await page.evaluate(() => window.archiveFixture.reads.toSorted()), [
+    'durable',
+    'local',
+  ]);
+  // A recycled row can acquire a project role or become a group while retaining stale thread data.
+  const recycled = page.locator('#project-chat');
+  for (const role of ['data-app-action-sidebar-project-row', 'data-sidebar-project-container-id']) {
+    for (const present of [true, false]) {
+      const visible = await recycled.evaluate(
+        (row, { role, present }) => {
+          row.toggleAttribute(role, present);
+          return row.getClientRects().length > 0;
+        },
+        { role, present },
+      );
+      if (present) assert.ok(visible, 'project is visible before reconciliation');
+      await page.clock.runFor(100);
+      assert.deepEqual(
+        (await sidebarState(page))['project-chat'],
+        [!present, present],
+        role + '=' + present,
+      );
+    }
+  }
+  for (const role of [
+    'data-app-action-sidebar-project-row',
+    'data-app-action-sidebar-thread-row',
+  ]) {
+    const visible = await recycled.evaluate((row, role) => {
+      const child = document.createElement('span');
+      child.setAttribute(role, '');
+      row.append(child);
+      return row.getClientRects().length > 0;
+    }, role);
+    assert.ok(visible, 'group is visible before reconciliation');
+    await page.clock.runFor(100);
+    assert.deepEqual(
+      (await sidebarState(page))['project-chat'],
+      [false, true],
+      'container of ' + role,
+    );
+    await recycled.locator('span').evaluate((child) => child.remove());
+    await page.clock.runFor(100);
+    assert.deepEqual((await sidebarState(page))['project-chat'], [true, false], 'leaf row again');
+  }
+  // The host reuses one DOM node first for a live chat, then for its original archived chat.
+  for (const [key, hidden] of [
+    [archiveKey(0), false],
+    [local, true],
+  ]) {
+    await page
+      .locator('#project-chat')
+      .evaluate((row, id) => (row.dataset.appActionSidebarThreadId = id), key);
+    await page.clock.runFor(100);
+    assert.deepEqual((await sidebarState(page))['project-chat'], [hidden, !hidden]);
+  }
+  assert.deepEqual(await page.evaluate(() => window.archiveFixture.reads.toSorted()), [
+    'durable',
+    'local',
+  ]);
+});
+test('packaged archive refresh retains each host snapshot and ignores obsolete replies after restore or account change', async (t) => {
+  const id = archiveKey(3);
+  const hosts = ['local', 'durable'];
+  const page = await openArchivePanel(
+    t,
+    {},
+    archiveRow('local', id, 'local') + archiveRow('durable', 'durable:local:' + id, 'durable'),
+  );
+  const step = async () => {
+    await page.clock.runFor(150);
+  };
+  async function expectHidden(local, durable, phase) {
+    const state = await sidebarState(page);
+    assert.deepEqual(state, { local: [local, !local], durable: [durable, !durable] }, phase);
+  }
+  async function seed() {
+    await page.evaluate((id) => {
+      const f = window.archiveFixture;
+      f.hold = false;
+      f.archived = { local: [{ id }], durable: [{ id, source: { custom: 'codex-cloud-agent' } }] };
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, id);
+    await step();
+    await expectHidden(true, true, 'both sources have verified the same id');
+  }
+  async function hold() {
+    await page.evaluate(() => {
+      window.archiveFixture.hold = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await step();
+    assert.deepEqual(
+      await page.evaluate(() => window.archiveFixture.pending.map((p) => p.host).sort()),
+      ['durable', 'local'],
+    );
+    await expectHidden(true, true, 'verified rows remain hidden while both reads are pending');
+  }
+  async function release(host, newest = false) {
+    await page.evaluate(
+      ({ host, newest }) => {
+        const pending = window.archiveFixture.pending;
+        const index = newest
+          ? pending.findLastIndex((p) => p.host === host)
+          : pending.findIndex((p) => p.host === host);
+        if (index < 0) throw Error('expected pending ' + host + ' read');
+        pending.splice(index, 1)[0].resolve();
+      },
+      { host, newest },
+    );
+    await step();
+  }
+  for (const host of hosts) {
+    for (const freshFirst of [false, true]) {
+      await seed();
+      await hold();
+      await page.evaluate(
+        ({ host, id }) => {
+          window.archiveFixture.archived[host] = [];
+          window.postMessage(
+            {
+              type: 'mcp-notification',
+              hostId: host,
+              notification: {
+                method: 'thread/unarchived',
+                params: { threadId: host === 'local' ? 'local:' + id : 'durable:local:' + id },
+              },
+            },
+            '*',
+          );
+        },
+        { host, id },
+      );
+      await step();
+      const check = (phase) =>
+        expectHidden(host !== 'local', host !== 'durable', phase + ' ' + host + ' ' + freshFirst);
+      await check('unarchive immediately reveals only the notified source');
+      await release(host, freshFirst);
+      await check('first reply');
+      await release(host);
+      await release(host === 'local' ? 'durable' : 'local');
+      await check('settled');
+    }
+  }
+  await seed();
+  await hold();
+  await page.evaluate(() => {
+    window.archiveFixture.archived.local = [];
     window.postMessage(
       { type: 'mcp-notification', hostId: 'local', method: 'account/updated' },
       '*',
-    ),
+    );
+  });
+  await step();
+  await expectHidden(false, false, 'account change clears both snapshots before the replies');
+  for (const host of hosts) await release(host);
+  await expectHidden(false, false, 'previous account replies cannot mark a row');
+  for (const host of hosts) await release(host);
+  await expectHidden(false, true, 'new account snapshots applied');
+  await page.evaluate(() =>
+    window.__companionFloatingPanel.syncSettings({ chatArchiveEnabled: false }),
   );
-  await page.locator('#cloud').waitFor({ state: 'visible' });
-  await page.evaluate(() => window.releaseArchiveReads());
-  await page.locator('#cloud').waitFor({ state: 'hidden' });
-  await page.evaluate(() => window.filter.setEnabled(false));
-  await page.locator('#cloud').waitFor({ state: 'visible' });
+  await expectHidden(false, false, 'feature disabled');
   assert.equal(await page.locator('[data-palboo-sidebar-archived]').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.archiveFixture.writes), []);
 });
