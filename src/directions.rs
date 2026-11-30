@@ -213,14 +213,43 @@ mod tests {
         assert_eq!(full.user_question, user);
         assert_eq!(full.assistant_answer, answer);
         assert!(!full.truncated);
-        let small = Exchange::new("仅讨论，不执行", &answer, 500);
-        assert_eq!(small.user_question, "仅讨论，不执行");
-        assert_eq!(
-            small.user_question.chars().count() + small.assistant_answer.chars().count(),
-            500
-        );
-        assert!(small.truncated);
-        assert!(!Exchange::new("", "answer", 0).user_question_present);
+        fn check(user: &str, answer: &str, limit: usize) {
+            // Reference: one stream of labelled Unicode scalars, cut once and then unzipped.
+            let tokens = user
+                .chars()
+                .map(|c| (true, c))
+                .chain(answer.chars().map(|c| (false, c)));
+            let mut question = String::new();
+            let mut reply = String::new();
+            for (from_user, c) in tokens.take(if limit == 0 { usize::MAX } else { limit }) {
+                if from_user {
+                    question.push(c);
+                } else {
+                    reply.push(c);
+                }
+            }
+            let actual = Exchange::new(user, answer, limit);
+            assert_eq!(actual.truncated, question != user || reply != answer);
+            assert_eq!(
+                (actual.user_question, actual.assistant_answer),
+                (question, reply)
+            );
+            assert_eq!(actual.user_question_present, !user.trim().is_empty());
+            assert_eq!(actual.original_question_chars, user.chars().count());
+            assert_eq!(actual.original_answer_chars, answer.chars().count());
+        }
+        let samples = ["", " ", "a", "问🦀", "e\u{301}"];
+        for user in samples {
+            for answer in samples {
+                for limit in 0..=5 {
+                    check(user, answer, limit);
+                }
+            }
+        }
+        check("仅讨论，不执行", &answer, 500);
+        for size in [499, 500, 501] {
+            check(&"问".repeat(size), "🦀", 500);
+        }
     }
     #[test]
     fn rejects_duplicate_and_missing_direction_references() {

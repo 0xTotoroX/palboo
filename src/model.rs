@@ -1061,27 +1061,37 @@ printf '%s' '{"ok":true}' > "$output"
     #[test]
     fn bigmodel_parses_only_complete_final_answers() {
         let valid = json!({"suggestions":[{"title":"讨论","detail":"验证方案","prompt":"请讨论验证方案。","directionId":"advance"}]}).to_string();
-        for response in [
+        for payload in [
             valid.clone(),
             format!("```json\n{valid}\n```"),
-            format!("<answer>{valid}</answer>"),
-            format!(
-                "<think>推理中也可能有 {{\"suggestions\":[]}}</think>\n<answer>```json\n{valid}\n```</answer>"
-            ),
+            format!("```\n{valid}\n```"),
         ] {
-            let items = parse_suggestions(bigmodel_answer(&response).unwrap()).unwrap();
-            assert_eq!(items.len(), 1);
-            assert_eq!(items[0].direction_id.as_deref(), Some("advance"));
+            for (thinking, closed_thinking) in [
+                ("", true),
+                ("<think>{\"suggestions\":[]}</think>\n", true),
+                ("<think>", false),
+            ] {
+                for (prefix, suffix) in [
+                    ("", ""),
+                    ("<answer>", "</answer>"),
+                    ("<answer>", ""),
+                    ("<answer>", "</answer>extra"),
+                ] {
+                    let response = format!("{thinking}{prefix}{payload}{suffix}");
+                    let allowed = closed_thinking
+                        && (prefix.is_empty() && thinking.is_empty() || suffix == "</answer>");
+                    let extracted = bigmodel_answer(&response);
+                    assert_eq!(extracted.is_ok(), allowed, "{response}");
+                    if let Ok(text) = extracted {
+                        let items = parse_suggestions(text).unwrap();
+                        assert_eq!(items.len(), 1);
+                        assert_eq!(items[0].prompt, "请讨论验证方案。");
+                        assert_eq!(items[0].direction_id.as_deref(), Some("advance"));
+                    }
+                }
+            }
         }
-        for response in [
-            format!("<think>{valid}"),
-            format!("<think>{valid}</think>"),
-            format!("<think>{valid}</think><answer>"),
-            format!("<answer>{valid}"),
-            format!("<answer>{valid}</answer>extra"),
-        ] {
-            assert!(bigmodel_answer(&response).is_err());
-        }
+        assert!(bigmodel_answer("<think>done</think><answer>").is_err());
     }
 
     #[test]
@@ -1118,25 +1128,53 @@ printf '%s' '{"ok":true}' > "$output"
     }
     #[test]
     fn rejects_truncated_protocol_responses() {
-        let chat = json!({"choices":[{"finish_reason":"stop","message":{"content":"result"}}]});
-        assert_eq!(
-            extract_response(&chat, "chat_completions").unwrap(),
-            "result"
-        );
-        let mut truncated = chat;
-        truncated["choices"][0]["finish_reason"] = json!("length");
-        assert!(extract_response(&truncated, "chat_completions").is_err());
+        // Responses also accepts legacy envelopes with no status. Chat and Messages
+        // require their own explicit terminal reason, even for a nonempty answer.
+        for (protocol, status_key, complete, incomplete, missing_ok) in [
+            ("chat_completions", "finish_reason", "stop", "length", false),
+            (
+                "anthropic_messages",
+                "stop_reason",
+                "end_turn",
+                "max_tokens",
+                false,
+            ),
+            ("responses", "status", "completed", "incomplete", true),
+        ] {
+            for status in [Some(complete), Some(incomplete), Some("other"), None] {
+                for (first, second) in [("one", "two"), ("", ""), (" ", "\t")] {
+                    let text = format!("{first}{second}");
+                    let mut envelope = match protocol {
+                        "chat_completions" => {
+                            json!({"choices":[{"message":{"content":text,"reasoning_content":"ignored"}}]})
+                        }
+                        "anthropic_messages" => {
+                            json!({"content":[{"type":"text","text":first},{"type":"thinking","thinking":"ignored"},{"type":"text","text":second}]})
+                        }
+                        _ => {
+                            json!({"output":[{"content":[{"type":"output_text","text":first},{"type":"refusal","text":"ignored"}]},{"content":[{"type":"output_text","text":second}]}]})
+                        }
+                    };
+                    if let Some(status) = status {
+                        if protocol == "chat_completions" {
+                            envelope["choices"][0][status_key] = status.into();
+                        } else {
+                            envelope[status_key] = status.into();
+                        }
+                    }
+                    let expected = (status == Some(complete) || status.is_none() && missing_ok)
+                        && !text.trim().is_empty();
+                    let result = extract_response(&envelope, protocol);
+                    assert_eq!(result.is_ok(), expected, "{protocol} {envelope}");
+                    if let Ok(answer) = result {
+                        assert_eq!(answer, text);
+                    }
+                }
+            }
+        }
         assert!(
             extract_response(&json!({"status":"incomplete","output":[]}), "responses").is_err()
         );
-        assert!(
-            extract_response(
-                &json!({"stop_reason":"max_tokens","content":[{"type":"text","text":"partial"}]}),
-                "anthropic_messages"
-            )
-            .is_err()
-        );
-        assert_eq!(extract_response(&json!({"stop_reason":"end_turn","content":[{"type":"text","text":"one"},{"type":"thinking","thinking":"private"},{"type":"text","text":"two"}]}), "anthropic_messages").unwrap(), "onetwo");
     }
     #[tokio::test]
     #[ignore = "Uses the existing Codex login for one real model request"]
