@@ -521,10 +521,11 @@ test('a moved Git detail keeps the source reading across visibility, file delive
       detail().scrollTop = offset;
       const reading = view.captureReading();
       for (const dataFirst of [false, true]) {
-        for (const layout of ['unchanged', 'reparent', 'park', 'resize']) {
+        for (const layout of ['unchanged', 'reparent', 'park', 'resize', 'reflow']) {
           view.destroy();
           container.style.display = 'none';
           if (layout === 'resize') box.style.height = '2300px';
+          if (layout === 'reflow') box.style.width = '410px';
           let deliver;
           view = historyModule.mountGitHistory(container, snapshot, {
             reading,
@@ -544,10 +545,12 @@ test('a moved Git detail keeps the source reading across visibility, file delive
           const parent = container.parentElement;
           const before = {
             height: detail().clientHeight,
+            width: detail().clientWidth,
             maximum: detail().scrollHeight - detail().clientHeight,
           };
           let parkedHeight;
-          if (layout === 'reparent') parent.append(container);
+          if (layout === 'reparent' || layout === 'reflow') parent.append(container);
+          if (layout === 'reflow') box.style.width = '122px';
           if (layout === 'park') {
             const parking = doc.createElement('div');
             parking.hidden = true;
@@ -580,11 +583,13 @@ test('a moved Git detail keeps the source reading across visibility, file delive
             restored,
             captured,
             height,
+            width: detail().clientWidth,
             maximum,
             manual,
             final: detail().scrollTop,
             finalReading: view.captureReading().detailTop,
           });
+          if (layout === 'reflow') box.style.removeProperty('width');
         }
       }
     }
@@ -596,6 +601,9 @@ test('a moved Git detail keeps the source reading across visibility, file delive
     assert.equal(row.source, row.offset, label);
     assert.ok(row.maximum >= 180, label);
     if (row.layout === 'reparent') assert.equal(row.before.height, row.height, label);
+    if (row.layout === 'reflow') {
+      assert.ok(row.width < row.before.width && row.maximum > row.before.maximum, label);
+    }
     if (row.layout === 'park') assert.equal(row.parkedHeight, 0, label);
     if (row.layout === 'resize') assert.equal(row.before.maximum, 0, label);
     assert.equal(row.restored, row.offset, label);
