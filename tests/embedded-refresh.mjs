@@ -64,10 +64,12 @@ async function setup(page, mode, { legacy = false, versioned = true } = {}) {
           queueMicrotask(() => window.__companionDesktop.complete(id, value));
         if (p.op === 'state') {
           f.states++;
+          f.checkedRevision = f.revision;
           if (f.bridgeDown) return finish({ error: '测试断线' });
           const reply = {
             features: structuredClone(entries),
             mainPlacement: 'sidebar',
+            ...(f.appearance && { appearance: f.appearance }),
             layouts: {
               sidebar: {
                 axis: 'vertical',
@@ -163,6 +165,34 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
           assert.equal(delta.singles, legacy ? delta.exports : 0);
         } else {
           assert.ok(delta.states <= 1 && delta.exports <= 1 && delta.singles === 0);
+          // Another settings page changes layout metadata while the same owners stay visible.
+          await page.evaluate(() => {
+            refreshFixture.entries[0].size = [640, 480];
+            refreshFixture.revision++;
+            refreshFixture.heartbeat();
+          });
+          await page.waitForFunction(
+            () => refreshFixture.checkedRevision === refreshFixture.revision,
+            null,
+            { timeout: 1000 },
+          );
+          const { siteReads } = await counts(page);
+          await page.waitForFunction((previous) => refreshFixture.siteReads > previous, siteReads);
+          assert.equal(
+            (await counts(page)).exports,
+            after.exports,
+            'layout check does not reread chat',
+          );
+          await page.evaluate(() => {
+            refreshFixture.appearance = { themes: {}, fontSize: 16 };
+            refreshFixture.label = '外观变更后的常用语';
+            refreshFixture.revision++;
+            refreshFixture.heartbeat();
+          });
+          await page
+            .getByText('外观变更后的常用语', { exact: true })
+            .first()
+            .waitFor({ timeout: 1000 });
         }
         await page.evaluate(() => {
           refreshFixture.site = '外部目录更新';

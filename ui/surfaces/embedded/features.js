@@ -72,6 +72,7 @@ let mainMove = null;
 let lastError = '';
 let returnState = null;
 let stateFingerprint = '';
+let appearanceFingerprint = '';
 const mounts = new Map();
 /** @type {import('../../shared/features').Request} */
 const request = async (input, signal) => {
@@ -86,9 +87,8 @@ function singleProjection(input, revision) {
   /** @type {Promise<{snapshot?: import('../../shared/contracts').PanelSnapshot | null}>} */
   const read = request(input);
   return read.then((result) => {
-    // Legacy servers validate the owner on each read. Never infer the source
-    // from local changes when their reply has no matching runtime instance.
-    if (view && !batchSupported && result.snapshot?.instanceId === INSTANCE_ID) {
+    // Single reads also validate the owner when a tab becomes visible.
+    if (view && result.snapshot?.instanceId === INSTANCE_ID) {
       view.localRevision = revision;
       view.checkedAt = performance.now();
     }
@@ -420,6 +420,7 @@ function renderState(next) {
     returnState = { placement: primary, open: shellState.open, dockOpen: shellState.dockOpen };
   const returning = primary === 'desktop' && next.mainPlacement !== 'desktop';
   state = { ...previous, ...next };
+  appearanceFingerprint = JSON.stringify(state.appearance || {});
   setLocale(state.appearance?.language || 'zh-CN', state.appearance?.systemLanguage);
   if (!independent) {
     stopWorkbench();
@@ -506,7 +507,8 @@ function projectionChanged() {
   if (![...refreshers.values()].some((view) => view.projected)) return false;
   const context = contextState.activeContext;
   const inputs = [
-    state,
+    primary,
+    appearanceFingerprint,
     runtimeState.settingsFingerprint,
     context?.generation,
     context?.sessionId,
@@ -548,10 +550,13 @@ export function syncFeatureRevision(revision) {
   const now = performance.now();
   const resumed = now - lastHeartbeat > HEARTBEAT_TIMEOUT_MS;
   lastHeartbeat = now;
-  if (backendRevision !== revision || resumed) {
-    backendRevision = revision;
-    wakeOwnership();
-  }
+  if (backendRevision === revision && !resumed) return;
+  backendRevision = revision;
+  // A saved tab layout changes the ownership token without changing chat content.
+  // After a heartbeat gap also refresh content that may have changed while offline.
+  if (resumed) projectionRevision++;
+  ownershipDirty = true;
+  scheduleProjection();
 }
 function wakeOwnership() {
   projectionRevision++;
@@ -580,7 +585,8 @@ async function refreshOwnership() {
 }
 function poll(content = 'none') {
   if (polling) return polling;
-  if (ownershipDirty) content = 'all';
+  const checkOwnership = ownershipDirty;
+  if (checkOwnership && content !== 'all') content = 'periodic';
   ownershipDirty = false;
   const generation = epoch;
   const version = stateVersion;
@@ -607,7 +613,12 @@ function poll(content = 'none') {
       collecting = null;
     }
   }
-  if (!batch.length && (content === 'changed' || (content === 'periodic' && !ownershipDue))) return;
+  if (
+    !checkOwnership &&
+    !batch.length &&
+    (content === 'changed' || (content === 'periodic' && !ownershipDue))
+  )
+    return;
   lastStateRead = now;
   polling = (async () => {
     try {
