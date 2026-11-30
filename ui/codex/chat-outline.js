@@ -5,6 +5,7 @@
 import { titles } from '../shared/features';
 import { createChatModelPanel } from './chat-model-panel.js';
 import { createChatContext, chatConversationId, chatRouteOwnership } from './chat-context.js';
+import { CHAT_SCOPE_ATTRIBUTES } from './page-context.js';
 import { composerDraftText, streamingReplyChange, textMutation } from './message-dom.js';
 import { assistantMessageFromTurnAnchor } from './context.js';
 import { createOutlineController, observeOutlineRowSizes } from './outline.js';
@@ -282,6 +283,12 @@ if (
           const target =
             record.target instanceof Element ? record.target : record.target.parentElement;
           if (own(target) || composerDraftText(target, record)) return false;
+          if (
+            CHAT_SCOPE_ATTRIBUTES.has(record.attributeName) &&
+            !target.closest('.thread-scroll-container') &&
+            !target.querySelector('.thread-scroll-container')
+          )
+            return false;
           // Incomplete text cannot supply a new outline. A stop control, route, row or
           // historical answer changing still requires the usual identity and geometry checks.
           if (
@@ -346,6 +353,7 @@ if (
               characterData: true,
               attributes: true,
               attributeFilter: [
+                ...CHAT_SCOPE_ATTRIBUTES,
                 'data-thread-id',
                 'data-response-annotation-conversation',
                 'data-content-search-turn-key',

@@ -800,6 +800,53 @@ test('unrelated or empty annotations do not stall a confirmed Chat switch', asyn
   }
 });
 
+test('changing a mounted Chat boundary updates outline controls without replacing the transcript', async (t) => {
+  const page = await setup(t, 'en', { virtualClock: true });
+  await pausePageClock(page);
+  await page.clock.fastForward(150);
+  await page.evaluate(() => {
+    const root = document.querySelector('.thread-scroll-container');
+    const wrapper = document.createElement('section');
+    const old = root.firstElementChild;
+    root.prepend(wrapper);
+    wrapper.append(old);
+    window.historyWrapper = wrapper;
+  });
+  await page.clock.runFor(200);
+  const controls = page.locator('[data-palboo-outline-reply="z-old"]');
+  for (const [name, value] of [
+    ['hidden', ''],
+    ['inert', ''],
+    ['aria-hidden', 'true'],
+    ['data-app-shell-active-page', 'false'],
+    ['role', 'dialog'],
+    ['data-app-shell-tab-panel-controller', ''],
+    ['data-companion-stepwise-root', ''],
+    ['data-palboo-features-root', ''],
+    ['data-palboo-launcher', ''],
+    ['data-palboo-dock', ''],
+    ['data-tab-id', 'sidechat:other'],
+    ['data-state', 'inactive'],
+  ]) {
+    if (name === 'data-tab-id' || name === 'data-state') {
+      await page.evaluate(() => window.historyWrapper.setAttribute('role', 'tabpanel'));
+      await page.clock.runFor(200);
+    }
+    for (const inactive of [true, false]) {
+      await page.evaluate(
+        ({ name, value, inactive }) => {
+          if (inactive) window.historyWrapper.setAttribute(name, value);
+          else window.historyWrapper.removeAttribute(name);
+        },
+        { name, value, inactive },
+      );
+      await page.clock.runFor(200);
+      assert.equal(await controls.count(), inactive ? 0 : 1, name + ' ' + inactive);
+      assert.equal(await page.locator('[data-palboo-outline-reply="a-latest"]').count(), 1);
+    }
+  }
+});
+
 test('a route-confirmed transcript preempts a queued scroll scan in either event order', async (t) => {
   const page = await setup(t, 'en', { virtualClock: true });
   await openLatest(page);
