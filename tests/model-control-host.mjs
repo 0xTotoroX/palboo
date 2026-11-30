@@ -1110,23 +1110,51 @@ try {
       assert.deepEqual(restore.snapshot.current, result.previous);
     },
   );
-  check(
-    'fast selection and unsupported full preset rejects before any menu mutation',
-    async (page) => {
-      for (const selection of [
-        { ...targetBeta, speed: 'fast' },
-        { ...targetBeta, reasoning: 'ultra' },
-        { model: 'alpha', speed: 'standard' },
-        { ...targetBeta, model: 'missing' },
-      ])
-        assert.equal((await apply(page, selection)).status, 'failed');
-      assert.equal((await apply(page, targetBeta, { agent: 'retired-agent' })).status, 'failed');
-      assert.equal(await page.evaluate(() => host.clicks.length), 0);
-      const selection = { model: 'alpha', reasoning: 'high', speed: 'fast' };
-      assert.deepEqual((await apply(page, selection)).snapshot.current, selection);
-      assert.deepEqual((await apply(page, targetBeta)).snapshot.current, targetBeta);
-    },
-  );
+  for (const modern of [false, true]) {
+    check(
+      `official ${modern ? 'modern' : 'legacy'} picker negotiates only advertised complete presets`,
+      async (page) => {
+        const counters = () =>
+          page.evaluate(() => [host.triggerEvents, host.clicks.length, host.changes.length]);
+        for (const selection of [
+          { ...targetBeta, speed: 'fast' },
+          { ...targetBeta, reasoning: 'ultra' },
+          { model: 'alpha', speed: 'standard' },
+          { ...targetBeta, model: 'missing' },
+        ])
+          assert.equal((await apply(page, selection)).status, 'failed');
+        assert.equal((await apply(page, targetBeta, { agent: 'retired-agent' })).status, 'failed');
+        assert.deepEqual(await counters(), [0, 0, 0]);
+
+        // Independently declare the two official records' capabilities; do not derive expectations from snapshot.
+        const supported = { alpha: ['low', 'high'], beta: ['medium', 'high'] };
+        const selections = combinations({
+          model: ['alpha', 'beta'],
+          reasoning: ['low', 'medium', 'high', 'ultra'],
+          speed: ['standard', 'fast'],
+        });
+        for (const selection of selections) {
+          const before = await counters();
+          const result = await apply(page, selection);
+          const note = JSON.stringify({ modern, selection, message: result.message });
+          if (
+            !supported[selection.model].includes(selection.reasoning) ||
+            (selection.model === 'beta' && selection.speed === 'fast')
+          ) {
+            assert.equal(result.status, 'failed', note);
+            assert.deepEqual(await counters(), before, note);
+          } else {
+            assert.equal(result.status, 'success', note);
+            assert.deepEqual(result.snapshot.current, selection, note);
+            assert.deepEqual(await page.evaluate(() => host.configs['chat-a']), selection, note);
+          }
+          assert.equal(await page.locator('[data-fixture-menu]').count(), 0, note);
+        }
+        assert.equal(selections.length, 16);
+      },
+      { modern, openPlaceholder: modern, speedFlyout: modern },
+    );
+  }
   check(
     'ambiguous split targets refuse; last interacted composer overrides unrelated locked workbench',
     async (page) => {
