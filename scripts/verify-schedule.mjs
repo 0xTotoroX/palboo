@@ -82,7 +82,9 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
       process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1' ? 'exclusive' : 'desktop',
       1,
     );
-  node('e2e', 'e2e', ['release'], 'desktop');
+  // Standard e2e drives the legacy popout in a browser page; native-check owns its own gate.
+  node('e2e', 'e2e', ['release']);
+  // The enabled legacy model preference can restore an AppKit edge window even without --native.
   node('features', 'features-e2e', ['debug'], 'desktop');
   // Installs/signs temporary Apps, checks the launcher with --check, starts services with --no-open.
   node('lifecycle', 'lifecycle-test', ['release'], 'desktop', 0);
@@ -102,7 +104,7 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
 
   node('feature-views', 'feature-views', ['web']);
 
-  node('model', 'model-control-e2e', ['release'], 'desktop');
+  node('model', 'model-control-e2e', ['release']);
   node('board', 'board', ['release']);
   node('config', 'config-cli', ['release'], undefined, 0);
   node('backup', 'backup-e2e', ['release'], undefined, 0);
