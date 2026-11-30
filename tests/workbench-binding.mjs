@@ -88,10 +88,12 @@ export function chatBindingCases({
           () => window.__companionFloatingPanel.state.scanStatus === 'ready',
         );
         const scans = () => page.evaluate(() => window.__companionFloatingPanel.state.scans);
-        const start = await scans();
-        const chats = ['#fixture-host-content', '#chat-b'];
-        for (const [index, id] of ['a', 'b', 'a', 'b'].entries()) {
-          const selector = chats[index % 2];
+        let expectedScans = await scans();
+        let active = 'b';
+        // Include the original four switches, then exercise both self-transitions.
+        for (const id of ['a', 'b', 'a', 'b', 'b', 'a', 'a', 'b']) {
+          const edge = active + ' -> ' + id;
+          const selector = id === 'a' ? '#fixture-host-content' : '#chat-b';
           await page
             .locator(selector === '#chat-b' ? selector : selector + ' main')
             .dispatchEvent('pointerdown');
@@ -99,9 +101,11 @@ export function chatBindingCases({
             .locator(selector + ' [data-palboo-outline-reply]')
             .waitFor({ state: 'attached' });
           // 超过 DOM 防抖，仍在本轮文本稳定检查之前。
-          await page.waitForTimeout(450);
-          assert.equal((await snapshot(page)).context.sessionId, 'fixture-thread-' + id);
-          assert.equal(await scans(), start + index + 1);
+          await page.clock.runFor(450);
+          if (active !== id) expectedScans++;
+          active = id;
+          assert.equal((await snapshot(page)).context.sessionId, 'fixture-thread-' + id, edge);
+          assert.equal(await scans(), expectedScans, edge);
           const visible = await page.evaluate((selector) => {
             const s = window.__companionFloatingPanel.state;
             return {
@@ -133,8 +137,25 @@ export function chatBindingCases({
           document.querySelector('#answer p').append('非当前聊天片段');
           document.querySelector('aside p').firstChild.appendData('导航文字');
         });
-        await page.waitForTimeout(450);
-        assert.equal(await scans(), stable);
+        await page.clock.runFor(450);
+        assert.equal(await scans(), stable, 'draft paragraph and off-chat batch');
+        for (const mutation of [
+          'draft text',
+          'draft paragraph',
+          'inactive reply',
+          'sidebar text',
+        ]) {
+          await page.evaluate((mutation) => {
+            const editor = document.querySelector('#composer-b .ProseMirror');
+            if (mutation === 'draft text') editor.lastElementChild.firstChild.appendData('!');
+            if (mutation === 'draft paragraph') editor.append(document.createElement('p'));
+            if (mutation === 'inactive reply') document.querySelector('#answer p').append(' delta');
+            if (mutation === 'sidebar text')
+              document.querySelector('aside p').firstChild.appendData('!');
+          }, mutation);
+          await page.clock.runFor(450);
+          assert.equal(await scans(), stable, mutation);
+        }
         await page.evaluate(() => {
           const reply = document.querySelector('#chat-b [data-palboo-outline-reply]');
           const row = reply.parentElement;
@@ -151,6 +172,7 @@ export function chatBindingCases({
           ),
         );
       },
+      { virtualClock: true },
     ],
     [
       'next hover dims only other rows and clears on exit',
@@ -241,7 +263,7 @@ export function chatBindingCases({
           window.__companionFloatingPanel.scan();
         }, stopLabel);
         await page.waitForFunction(() => window.__companionFloatingPanel.state.scanBusy);
-        await page.waitForTimeout(2800);
+        await page.clock.runFor(2800);
         assert.equal(
           await page.evaluate(() => window.workbenchFixture.deferred.length),
           0,
@@ -265,13 +287,14 @@ export function chatBindingCases({
         await page.evaluate(() => {
           for (let index = 0; index < 5; index++) window.__companionFloatingPanel.scan();
         });
-        await page.waitForTimeout(1600);
+        await page.clock.runFor(1600);
         assert.equal(
           await page.evaluate(() => window.workbenchFixture.deferred.length),
           1,
           'unchanged completed context is cached',
         );
       },
+      { virtualClock: true },
     ]),
     [
       'next drag copies once, preserves drafts and rejects stale or invalid drops',

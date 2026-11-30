@@ -3,10 +3,13 @@
  * [POS]: Ordinary Chat behavior tests; no real conversations, model calls or composer writes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { buildChatOutline } from '../scripts/build-panel.mjs';
+
+const cases = [];
+const test = (name, run) => cases.push([name, run]);
 
 let browser, script;
 const reply = (key, prefix) => `<div data-content-search-turn-key="${key}">
@@ -21,7 +24,7 @@ h2{margin:24px 0 8px}.sr-only{position:absolute;width:1px;height:1px;overflow:hi
 .native-actions{display:flex;gap:2px;align-items:center}.native-button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:0;background:transparent;color:inherit;border-radius:6px;padding:5px}.native-button:hover{background:#8883}.native-icon{width:18px;height:18px}.ProseMirror{height:60px}
 </style></head><body><main><div class="thread-scroll-container">${reply('z-old', 'Historical')}${reply('a-latest', 'Latest')}</div><form><div class="ProseMirror" contenteditable="true">Existing draft</div><button type="button" aria-label="Send">Send</button></form></main></body></html>`;
 before(async () => {
-  script = await buildChatOutline();
+  script = await buildChatOutline(process.env.PALBOO_CHAT_TEST_ROOT);
   browser = await chromium.launch({
     executablePath: process.env.PALBOO_CHROME_BIN || process.env.CHROME_PATH || undefined,
     headless: true,
@@ -387,172 +390,204 @@ test('Chat rejects stale navigation after answer edits or route changes; duplica
   assert.equal(await page.locator('[data-palboo-outline-reply]').count(), 0);
 });
 
-test('Chat restores a working answer button after the host clones a turn and only reads the selected text', async (t) => {
+test('Chat rebinds cloned answer controls and reads only the selected reply', async (t) => {
   const page = await setup(t);
-  await page.evaluate(() => {
-    const original = document.querySelector('[data-content-search-turn-key="z-old"]');
-    const clone = original.cloneNode(true);
-    window.copiedButton = clone.querySelector('[data-palboo-outline-reply]');
-    original.replaceWith(clone);
-    window.historyReads = 0;
-    const cloneNode = Node.prototype.cloneNode;
-    Node.prototype.cloneNode = function (deep) {
-      if (deep && this.closest?.('[data-content-search-turn-key="z-old"]')) window.historyReads++;
-      return cloneNode.call(this, deep);
-    };
-  });
-  await page.waitForFunction(() => !window.copiedButton.isConnected);
-  await openLatest(page);
-  assert.equal(await page.evaluate(() => window.historyReads), 0);
-  await page.locator('[data-palboo-outline-reply="z-old"]').click();
-  await page.waitForFunction(
-    () =>
-      window.__palbooChatOutline.status().historical &&
-      document
-        .querySelector('[data-palboo-chat-outline]')
-        .shadowRoot.querySelector('.feature-body')
-        .textContent.includes('Historical section 1'),
-  );
-});
-
-test('Chat retains completed reply buttons during streaming and waits for the newest reply', async (t) => {
-  const page = await setup(t);
-  await page.evaluate(() => {
-    const stop = document.createElement('button');
-    stop.setAttribute('aria-label', 'Stop streaming');
-    document.querySelector('form').append(stop);
-  });
-  await page.waitForFunction(
-    () => !document.querySelector('[data-palboo-outline-reply="a-latest"]'),
-  );
-  // While this answer is incomplete, neither a draft paragraph nor its text tokens
-  // change the eligibility or style of the historical reply row.
-  await page.evaluate(() => {
-    const old = document.querySelector('[data-content-search-turn-key="z-old"]');
-    window.historyReads = 0;
-    const query = old.querySelectorAll.bind(old);
-    old.querySelectorAll = (...args) => {
-      window.historyReads++;
-      return query(...args);
-    };
-    const editor = document.querySelector('.ProseMirror');
-    const p = document.createElement('p');
-    p.textContent = 'new draft line';
-    editor.append(p);
-    document
-      .querySelector('[data-content-search-turn-key="a-latest"] .markdownContent-fixture p')
-      .firstChild.appendData(' token');
-  });
-  await delay(180);
-  assert.equal(await page.evaluate(() => window.historyReads), 0);
-  const typedLine = page.locator('.ProseMirror p');
-  assert.equal(await typedLine.textContent(), 'new draft line');
-  await typedLine.evaluate((node) => node.remove());
-  await page.evaluate(() =>
-    document
-      .querySelector('[data-content-search-turn-key="z-old"]')
-      .scrollIntoView({ block: 'end' }),
-  );
-  await page.locator('[data-palboo-outline-reply="z-old"]').click();
-  await page.waitForFunction(
-    () =>
-      window.__palbooChatOutline.status().historical &&
-      window.__palbooChatOutline.status().items === 24,
-  );
-  await page.evaluate(() => {
-    document.querySelector('[aria-label="Stop streaming"]').remove();
-    document.querySelector('.thread-scroll-container').scrollTop = 1e6;
-  });
-  await page.locator('[data-palboo-outline-reply="a-latest"]').waitFor();
-});
-
-test('Chat streams without searching the document for Stop on each token and recovers a CSS-hidden stop', async (t) => {
-  const page = await setup(t);
-  await page.evaluate(() => {
-    const stop = document.createElement('button');
-    stop.id = 'stop-stream';
-    stop.setAttribute('aria-label', 'Stop generating');
-    document.querySelector('form').append(stop);
-  });
-  await page.waitForFunction(
-    () => !document.querySelector('[data-palboo-outline-reply="a-latest"]'),
-  );
-  const reads = await page.evaluate(async () => {
-    const query = Document.prototype.querySelectorAll;
-    let searches = 0;
-    document.querySelectorAll = function (selector) {
-      if (selector.includes('aria-label^="stop"')) searches++;
-      return query.call(this, selector);
-    };
-    try {
-      const text = document.querySelector(
-        '[data-content-search-turn-key="a-latest"] .markdownContent-fixture p',
-      ).firstChild;
-      for (let i = 0; i < 12; i++) {
-        text.appendData(' token');
-        await new Promise(requestAnimationFrame);
-      }
-      return searches;
-    } finally {
-      delete document.querySelectorAll;
+  for (const subtree of ['turn', 'row']) {
+    for (const [key, title] of [
+      ['z-old', 'Historical'],
+      ['a-latest', 'Latest'],
+    ]) {
+      if (await page.evaluate(() => window.__palbooChatOutline.status().historical))
+        await openLatest(page);
+      const button = page.locator(`[data-palboo-outline-reply="${key}"]`);
+      await button.evaluate((node, subtree) => {
+        const original =
+          subtree === 'turn' ? node.closest('[data-content-search-turn-key]') : node.parentElement;
+        const clone = original.cloneNode(true);
+        window.copiedButton = clone.querySelector('[data-palboo-outline-reply]');
+        original.replaceWith(clone);
+        window.historyReads = 0;
+        const cloneNode = Node.prototype.cloneNode;
+        Node.prototype.cloneNode = function (deep) {
+          if (deep && this.closest?.('[data-content-search-turn-key="z-old"]'))
+            window.historyReads++;
+          return cloneNode.call(this, deep);
+        };
+        window.stopCountingClones = () => {
+          Node.prototype.cloneNode = cloneNode;
+        };
+      }, subtree);
+      await page.waitForFunction(() => !window.copiedButton.isConnected);
+      await openLatest(page);
+      assert.equal(await page.evaluate(() => window.historyReads), 0, subtree + '/' + key);
+      await page.evaluate(() => window.stopCountingClones());
+      assert.equal(await button.count(), 1);
+      await button.click();
+      await page.waitForFunction(
+        ({ key, title }) =>
+          window.__palbooChatOutline.status().historical === (key === 'z-old') &&
+          document
+            .querySelector('[data-palboo-chat-outline]')
+            .shadowRoot.querySelector('.feature-body')
+            .textContent.includes(title + ' section 1'),
+        { key, title },
+      );
     }
-  });
-  assert.equal(reads, 0);
-  assert.equal(await page.locator('[data-palboo-outline-reply="z-old"]').count(), 1);
-  await page.evaluate(() => {
-    document.querySelector('#stop-stream').style.display = 'none';
-  });
-  await page.locator('[data-palboo-outline-reply="a-latest"]').waitFor();
+  }
 });
 
-test('a route-confirmed transcript preempts a queued scroll scan, while address-only navigation waits for its owner', async (t) => {
-  const page = await setup(t);
-  await openLatest(page);
-  const result = await page.evaluate(async () => {
-    const root = document.querySelector('.thread-scroll-container');
-    const turn = root.lastElementChild;
-    const heading = () =>
-      document
-        .querySelector('[data-palboo-chat-outline]')
-        .shadowRoot.querySelector('[data-outline-id]')?.textContent;
-    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
-    root.dataset.threadId = 'synthetic';
-    turn.dataset.responseAnnotationConversation = 'synthetic';
-    root.dispatchEvent(new Event('scroll'));
-    history.pushState(null, '', '/c/new-owner');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-    await nextTask();
-    const original = heading();
-    const updated = turn.cloneNode(true);
-    updated.dataset.contentSearchTurnKey = 'other-turn';
-    updated.dataset.responseAnnotationConversation = 'new-owner';
-    updated.querySelector('h2').textContent = 'New conversation heading';
-    root.dataset.threadId = 'new-owner';
-    root.replaceChildren(updated);
-    // Flush the mutation callback, then run its immediate scan before the old scroll timer.
-    await Promise.resolve();
-    await nextTask();
-    const second = heading();
-    // The router can publish its new address after the transcript has already mounted.
-    updated.dataset.responseAnnotationConversation = root.dataset.threadId = 'third-owner';
-    updated.querySelector('h2').textContent = 'Back/forward heading';
-    await Promise.resolve();
-    history.replaceState(null, '', '/c/third-owner');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-    await nextTask();
-    return {
-      original,
-      updated: second,
-      popstate: heading(),
-      controls: [...root.querySelectorAll('[data-palboo-outline-reply]')].map(
-        (b) => b.dataset.palbooOutlineReply,
-      ),
-    };
+// Both ways a native Stop ends use the same eligibility and no-rescan contract.
+for (const finish of ['remove', 'hide'])
+  test(`Chat streaming preserves drafts and history until Stop ends by ${finish}`, async (t) => {
+    const page = await setup(t);
+    await page.evaluate((finish) => {
+      const stop = document.createElement('button');
+      stop.id = 'stop-stream';
+      stop.setAttribute('aria-label', finish === 'hide' ? 'Stop generating' : 'Stop streaming');
+      document.querySelector('form').append(stop);
+    }, finish);
+    await page.waitForFunction(
+      () => !document.querySelector('[data-palboo-outline-reply="a-latest"]'),
+    );
+    const reads = await page.evaluate(async () => {
+      const history = document.querySelector('[data-content-search-turn-key="z-old"]');
+      const editor = document.querySelector('.ProseMirror');
+      // Append at the tail. Wrapping text above the viewport also sends a real scroll event.
+      const answer = document.querySelector(
+        '[data-content-search-turn-key="a-latest"] .markdownContent-fixture p:last-child',
+      );
+      const query = Document.prototype.querySelectorAll;
+      const historicalQuery = history.querySelectorAll;
+      let stops = 0,
+        historical = 0;
+      document.querySelectorAll = function (selector) {
+        if (selector.includes('aria-label^="stop"')) stops++;
+        return query.call(this, selector);
+      };
+      history.querySelectorAll = function (selector) {
+        historical++;
+        return historicalQuery.call(this, selector);
+      };
+      try {
+        const prefix = [{ tokens: 0, stops, historical }];
+        answer.firstChild.appendData(' token');
+        await Promise.resolve(); // Deliver this one MutationObserver notification in isolation.
+        prefix.push({ tokens: 1, stops, historical });
+        let line = document.createElement('p');
+        line.textContent = 'new draft line';
+        editor.append(line);
+        const trace = [];
+        for (const draft of ['characterData', 'paragraph']) {
+          for (const token of ['characterData', 'childList']) {
+            const previous = line.textContent;
+            if (draft === 'characterData') line.firstChild.appendData('!');
+            else {
+              const next = line.cloneNode();
+              next.textContent = previous + '!';
+              line.replaceWith(next);
+              line = next;
+            }
+            for (let i = 0; i < 12; i++) {
+              if (token === 'characterData') answer.firstChild.appendData(' token');
+              else answer.append(' token');
+              await new Promise(requestAnimationFrame);
+            }
+            trace.push({ draft, token, stops, historical, text: line.textContent });
+          }
+        }
+        return { prefix, trace };
+      } finally {
+        delete document.querySelectorAll;
+        delete history.querySelectorAll;
+      }
+    });
+    for (const prefix of reads.prefix) {
+      assert.equal(prefix.stops, 0, JSON.stringify({ finish, ...prefix }));
+      assert.equal(prefix.historical, 0, JSON.stringify({ finish, ...prefix }));
+    }
+    for (const [index, sample] of reads.trace.entries()) {
+      const replay = JSON.stringify({ finish, ...sample });
+      assert.equal(sample.stops, 0, replay);
+      assert.equal(sample.historical, 0, replay);
+      assert.equal(sample.text, 'new draft line' + '!'.repeat(index + 1), replay);
+    }
+    assert.equal(await page.locator('[data-palboo-outline-reply="z-old"]').count(), 1);
+    await page.locator('.ProseMirror p').evaluate((node) => node.remove());
+    await page
+      .locator('[data-content-search-turn-key="z-old"]')
+      .evaluate((turn) => turn.scrollIntoView({ block: 'end' }));
+    await page.locator('[data-palboo-outline-reply="z-old"]').click();
+    await page.waitForFunction(
+      () =>
+        window.__palbooChatOutline.status().historical &&
+        window.__palbooChatOutline.status().items === 24,
+    );
+    // Let the navigation's scroll scan finish before testing ResizeObserver alone.
+    if (finish === 'hide') await delay(180);
+    await page.evaluate((finish) => {
+      const stop = document.querySelector('#stop-stream');
+      if (finish === 'remove') {
+        stop.remove();
+        document.querySelector('.thread-scroll-container').scrollTop = 1e6;
+      } else stop.style.display = 'none';
+    }, finish);
+    await page.locator('[data-palboo-outline-reply="a-latest"]').waitFor();
   });
-  assert.match(result.original, /Latest section 1/);
-  assert.match(result.updated, /New conversation heading/);
-  assert.match(result.popstate, /Back\/forward heading/);
-  assert.deepEqual(result.controls, ['other-turn']);
+
+test('a route-confirmed transcript preempts a queued scroll scan in either event order', async (t) => {
+  const page = await setup(t, 'en', { virtualClock: true });
+  await openLatest(page);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 150));
+  const heading = () => page.locator(items).first().textContent();
+  let owner = 'synthetic';
+  let previous = await heading();
+  await page.evaluate(() => {
+    const root = document.querySelector('.thread-scroll-container');
+    root.dataset.threadId = 'synthetic';
+    root.lastElementChild.dataset.responseAnnotationConversation = 'synthetic';
+  });
+  for (const first of ['address', 'transcript']) {
+    for (const method of ['pushState', 'replaceState']) {
+      const next = first + '-' + method;
+      await page.evaluate(() =>
+        document.querySelector('.thread-scroll-container').dispatchEvent(new Event('scroll')),
+      );
+      for (const action of [first, first === 'address' ? 'transcript' : 'address']) {
+        await page.evaluate(
+          ({ action, method, next }) => {
+            if (action === 'address') {
+              history[method](null, '', '/c/' + next);
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            } else {
+              const root = document.querySelector('.thread-scroll-container');
+              const turn = root.lastElementChild.cloneNode(true);
+              turn.dataset.contentSearchTurnKey = next;
+              turn.dataset.responseAnnotationConversation = root.dataset.threadId = next;
+              turn.querySelector('h2').textContent = 'Heading ' + next;
+              root.replaceChildren(turn);
+            }
+          },
+          { action, method, next },
+        );
+        await page.clock.runFor(1);
+        const title = await heading();
+        const replay = JSON.stringify({ owner, first, method, action });
+        if (action === first) assert.equal(title, previous, replay);
+        else {
+          assert.match(title, new RegExp('Heading ' + next), replay);
+          assert.deepEqual(
+            await page
+              .locator('[data-palboo-outline-reply]')
+              .evaluateAll((buttons) => buttons.map((b) => b.dataset.palbooOutlineReply)),
+            [next],
+            replay,
+          );
+          previous = title;
+          owner = next;
+        }
+      }
+    }
+  }
 });
 
 test('Chat hot reload, disable and foreign origins clean up without a Work runtime', async (t) => {
@@ -752,4 +787,9 @@ test('ordinary Chat selects a ChatGPT model inside Palboo and verifies it withou
     ),
     false,
   );
+});
+
+// Each case has its own context, DOM, clock and lease. Keep real scrolling on the native clock.
+describe('ordinary Chat', { concurrency: 5 }, () => {
+  for (const [name, run] of cases) it(name, run);
 });
