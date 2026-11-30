@@ -351,7 +351,7 @@ async function createPopout(host, preserveSnapshot = false) {
   page.setDefaultTimeout(6000);
   await page.setViewportSize({ width: 500, height: 744 });
   const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => errors.push(error.stack || error.message));
   await page.goto(`${hostUrl}/popout`);
   await page.evaluate((settings) => {
     window.popoutFixture = { saves: [], pins: [], unexpected: [], settingsOpens: 0 };
@@ -1633,7 +1633,10 @@ const cases = [
       );
       assert.equal(await page.locator('#composer-form .ProseMirror').innerText(), '');
       // 模态输入框和外部浏览器面板都不能接管聊天。
-      await page.evaluate(() => {
+      const originalRoot = await page.locator('[data-companion-stepwise-root]').elementHandle();
+      await page.evaluate(async () => {
+        // The host may replace its layout during a frame, before resize observers run.
+        await new Promise(requestAnimationFrame);
         const dialog = document.querySelector('#foreground-chat');
         dialog.className = '';
         dialog.setAttribute('aria-modal', 'true');
@@ -1647,6 +1650,15 @@ const cases = [
       assert.equal(
         await page.evaluate(() => window.__companionFloatingPanel.desktopStatus().pageKind),
         null,
+      );
+      await settle(page);
+      assert.equal(await page.locator('[data-companion-stepwise-root]').count(), 1);
+      assert.equal(
+        await originalRoot.evaluate(
+          (root) => root.isConnected && root === window.__companionFloatingPanel.state.root,
+        ),
+        true,
+        'removing the host slot preserves the mounted shell and its observers',
       );
       assert.equal(
         await page.frameLocator('iframe').locator('textarea').inputValue(),
@@ -4548,7 +4560,7 @@ async function worker() {
           stage = 'host: newPage';
           const page = await context.newPage();
           page.setDefaultTimeout(6000);
-          page.on('pageerror', (error) => errors.push(error.message));
+          page.on('pageerror', (error) => errors.push(error.stack || error.message));
           await context.route('**/*', (route) => {
             if (route.request().url() === `${hostUrl}/popout`)
               return route.fulfill({
