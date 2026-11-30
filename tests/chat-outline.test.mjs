@@ -1314,6 +1314,170 @@ async function setupChatModels(t, options) {
   return page;
 }
 
+test('Chat retains one model entry as navigation appears, hides, moves or is replaced', async (t) => {
+  const page = await setupChatModels(t, [{ label: 'Instant' }, { label: 'Thinking' }]);
+  const entry = page.locator('[data-palboo-chat-models]');
+  await page.evaluate(() => {
+    window.updateModel(false);
+    document.querySelector('nav').remove();
+    window.updateModel();
+    window.originalEntry = document.querySelector('[data-palboo-chat-models]');
+    window.originalEntry.focus();
+  });
+  const initial = await entry.evaluate((n) => n.previousElementSibling?.dataset.testid);
+  assert.equal(initial, 'model-switcher-dropdown-button');
+  const failures = await page.evaluate(() => {
+    const current = window.originalEntry,
+      failed = [];
+    const main = document.querySelector('main'),
+      outside = document.createElement('div');
+    main.before(outside);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    outside.prepend(dialog);
+    function check(action, expected) {
+      window.updateModel();
+      const matches = document.querySelectorAll('[data-palboo-chat-models]');
+      if (matches.length !== 1 || matches[0] !== current || current.parentElement !== expected)
+        failed.push(action);
+    }
+    const toolbar = current.parentElement;
+    for (const [tag, key] of [
+      ['nav', 'aria-label'],
+      ['div', 'data-testid'],
+      ['section', 'aria-label'],
+    ]) {
+      const rail = document.createElement(tag);
+      rail.setAttribute(key, 'sidebar');
+      if (tag === 'section') rail.setAttribute('role', 'navigation');
+      rail.style.width = '200px';
+      outside.append(rail);
+      check(tag + ' arrives', rail);
+      if (document.activeElement !== current) failed.push(tag + ' keyboard focus');
+      for (const mode of [
+        'hidden',
+        'inert',
+        'aria-hidden',
+        'visibility',
+        'width',
+        'offscreen',
+        'opacity',
+      ]) {
+        if (mode === 'visibility') rail.style.visibility = 'hidden';
+        else if (mode === 'width') rail.style.width = '0';
+        else if (mode === 'offscreen') rail.style.transform = 'translateX(-200vw)';
+        else if (mode === 'opacity') outside.style.opacity = '0';
+        else outside.setAttribute(mode, mode === 'aria-hidden' ? 'true' : '');
+        check(mode, toolbar);
+        rail.style.transform = outside.style.opacity = rail.style.visibility = '';
+        rail.style.width = '200px';
+        outside.removeAttribute(mode);
+        check(mode + ' cleared', rail);
+      }
+      dialog.append(rail);
+      check('dialog takes rail', toolbar);
+      main.prepend(rail);
+      check('inside transcript', toolbar);
+      outside.append(rail);
+      check('rail returned', rail);
+      const next = rail.cloneNode(true);
+      rail.replaceWith(next);
+      check('replacement', next);
+      next.append(document.createElement('span'), current.cloneNode(true));
+      check('copy in live navigation', next);
+      next.remove();
+      check('no rail', toolbar);
+      current.focus();
+    }
+    const generic = document.createElement('nav');
+    generic.setAttribute('aria-label', 'Navigation');
+    outside.append(generic);
+    check('generic navigation', generic);
+    const aside = document.createElement('aside');
+    const chat = document.createElement('nav');
+    aside.append(chat);
+    outside.append(aside);
+    check('prefer chat sidebar over other navigation', chat);
+    aside.remove();
+    check('restore remaining navigation', generic);
+    return failed;
+  });
+  assert.deepEqual(failures, []);
+  await page.evaluate(() => {
+    window.__palbooChatOutline.destroy();
+    const old = window.originalEntry.cloneNode(true);
+    old.removeAttribute('id');
+    document.querySelector('nav').append(old);
+    const textCopy = old.cloneNode(true);
+    document.querySelector('[data-content-search-turn-key] p').append(textCopy);
+    window.messageCopy = textCopy;
+  });
+  await page.evaluate(script);
+  const restored = await page.evaluate(() => {
+    window.updateModel();
+    const nodes = [...document.querySelectorAll('button[data-palboo-chat-models]')];
+    const kept = nodes.includes(window.messageCopy) && nodes.length === 2;
+    window.messageCopy.remove();
+    return kept;
+  });
+  assert.equal(restored, true, 'clear legacy controls on install and leave reply markup intact');
+  await entry.click();
+  await page.locator('.chat-model-view').getByRole('button', { name: 'Thinking' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.modelWrites), []);
+});
+
+test('an open Chat model list follows its rail and closes when its composer becomes ambiguous', async (t) => {
+  const page = await setupChatModels(t, [{ label: 'Instant' }, { label: 'Thinking' }]);
+  const entry = page.locator('[data-palboo-chat-models]');
+  const panel = page.locator('.chat-model-view');
+  const option = panel.getByRole('button', { name: 'Thinking' });
+  for (const route of ['/c/synthetic', '/', '/g/synthetic']) {
+    await page.evaluate((route) => {
+      history.replaceState(null, '', route);
+      window.updateModel();
+    }, route);
+    for (const type of ['editor', 'trigger']) {
+      await entry.click();
+      await option.focus();
+      const result = await page.evaluate((type) => {
+        const entry = document.querySelector('[data-palboo-chat-models]');
+        const shadow = document.querySelector('[data-palboo-chat-outline]').shadowRoot;
+        const row = shadow.activeElement;
+        const nav = entry.parentElement,
+          newNav = nav.cloneNode(false);
+        nav.replaceWith(newNav);
+        window.updateModel();
+        const kept = newNav.contains(entry) && row === shadow.activeElement;
+        const selector =
+          type === 'editor' ? '.ProseMirror' : '[data-testid="model-switcher-dropdown-button"]';
+        const original = document.querySelector(selector);
+        const extra = original.cloneNode(false);
+        original.after(extra);
+        extra.setAttribute('aria-hidden', 'true');
+        window.updateModel();
+        const hiddenIgnored = row === shadow.activeElement && entry.isConnected;
+        extra.removeAttribute('aria-hidden');
+        extra.style.opacity = '0';
+        window.updateModel();
+        const transparentIgnored = row === shadow.activeElement && entry.isConnected;
+        extra.style.opacity = '';
+        window.updateModel();
+        const closed = !shadow.querySelector('.chat-model-view') && !entry.isConnected;
+        row.click();
+        extra.remove();
+        window.updateModel();
+        return { kept, hiddenIgnored, transparentIgnored, closed, returned: entry.isConnected };
+      }, type);
+      assert.deepEqual(
+        result,
+        { kept: true, hiddenIgnored: true, transparentIgnored: true, closed: true, returned: true },
+        route + ' ' + type,
+      );
+    }
+  }
+  assert.deepEqual(await page.evaluate(() => window.modelWrites), []);
+});
+
 test('ordinary Chat panel keeps keyboard focus on the same model key and group', async (t) => {
   const page = await setupChatModels(t, [
     { key: 'instant', label: 'Instant' },

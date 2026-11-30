@@ -2,12 +2,9 @@
  * [OUTPUT]: On-demand ChatGPT model choices, guarded selection and native result readback.
  * [POS]: DOM-only Chat adapter. It has no Work binding, model API or composer write access.
  * [PROTOCOL]: 变更时检查 codex/AGENTS.md。 */
-const triggerSelector = [
-  'button[data-testid="model-switcher-dropdown-button"]',
-  'button[data-testid="model-selector-button"]',
-  'button[aria-haspopup][aria-label^="Model selector" i]',
-  'button[aria-haspopup][aria-label^="模型选择"]',
-].join(',');
+const triggerSelector =
+  'button:is([data-testid="model-switcher-dropdown-button"],[data-testid="model-selector-button"],' +
+  '[aria-haspopup]:is([aria-label^="Model selector" i],[aria-label^="模型选择"]))';
 const menuSelector = '[role="menu"],[role="listbox"]';
 const editorSelector = '#prompt-textarea,main .ProseMirror[contenteditable="true"],form textarea';
 const stale = '目标来源已变化，请刷新后重选';
@@ -38,10 +35,39 @@ function controlledMenu(ids) {
   return menus.size === 1 ? menus.values().next().value : null;
 }
 
+const unavailableControl = '[role="dialog"],dialog,[hidden],[inert],[aria-hidden="true"]';
+const outsideChat = `${unavailableControl},aside,nav`;
+/** @param {Element} node @param {string} outside @returns {node is HTMLElement} */
+const availableControl = (node, outside) =>
+  node instanceof HTMLElement &&
+  node.isConnected &&
+  !node.closest(outside) &&
+  node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+
+export function retainsChatModelTarget({ editor, button, path }) {
+  return (
+    path === location.pathname &&
+    editor.matches(editorSelector) &&
+    availableControl(editor, outsideChat) &&
+    button.matches(triggerSelector) &&
+    availableControl(button, unavailableControl)
+  );
+}
+
 export function chatModelTarget() {
-  const editors = shown(editorSelector).filter((e) => !e.closest('[role="dialog"],aside,nav'));
+  // The three selectors overlap on real composers. Keep duplicate IDs on different nodes distinct.
+  const candidates = new Set([
+    ...document.querySelectorAll('#prompt-textarea'),
+    ...document.getElementsByClassName('ProseMirror'),
+    ...document.getElementsByTagName('textarea'),
+  ]);
+  const editors = [...candidates].filter(
+    (e) => e.matches(editorSelector) && availableControl(e, outsideChat),
+  );
   if (editors.length !== 1) return null;
-  const buttons = shown(triggerSelector);
+  const buttons = [...document.querySelectorAll(triggerSelector)].filter((b) =>
+    availableControl(b, unavailableControl),
+  );
   if (buttons.length !== 1) return null;
   return { button: buttons[0], editor: editors[0], path: location.pathname };
 }

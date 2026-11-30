@@ -1,10 +1,49 @@
-/* [INPUT]: Official ChatGPT webview, model feature and new-chat scope preferences.
+/* [INPUT]: Official ChatGPT webview, visible navigation, model feature and new-chat scope preferences.
  * [OUTPUT]: A Palboo entry and on-demand model list backed by the current chat's native menu.
  * [POS]: Isolated Chat surface; content, focus and menu requests stay in this document.
  * [PROTOCOL]: 变更时检查 codex/AGENTS.md。 */
-import { chatModelTarget, readChatModels } from './chat-model-picker.js';
+import { chatModelTarget, retainsChatModelTarget, readChatModels } from './chat-model-picker.js';
 import { iconSvg } from '../shared/icons/index.js';
 import { getLocale, tr } from '../shared/i18n.js';
+
+const sidebar = '[data-testid="sidebar"],aside nav,aside [role="navigation"]';
+const navigation = `${sidebar},nav[aria-label],[role="navigation"][aria-label]`;
+const outsideNavigation =
+  'main,dialog,[role="dialog"],[hidden],[inert],[aria-hidden="true"],.thread-scroll-container,[data-content-search-turn-key],[contenteditable="true"]';
+
+function visibleRail(node) {
+  if (
+    !node.matches(navigation) ||
+    !node.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  )
+    return false;
+  const bounds = node.getBoundingClientRect();
+  // An empty navigation can acquire its height from our button.
+  return (
+    bounds.width > 0 &&
+    bounds.right > 0 &&
+    bounds.left < innerWidth &&
+    bounds.bottom >= 0 &&
+    bounds.top < innerHeight
+  );
+}
+
+function findRail() {
+  let fallback = null;
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
+    acceptNode(node) {
+      if (!(node instanceof Element) || node.matches(outsideNavigation))
+        return NodeFilter.FILTER_REJECT;
+      if (!visibleRail(node)) return NodeFilter.FILTER_SKIP;
+      if (node.matches(sidebar)) return NodeFilter.FILTER_ACCEPT;
+      // A named navigation is usable while the sidebar loads. Its links need no inspection.
+      fallback ??= node;
+      return NodeFilter.FILTER_REJECT;
+    },
+  });
+  const next = walk.nextNode();
+  return next instanceof Element ? next : fallback;
+}
 
 export function createChatModelPanel(container, shadow, outlineView, css) {
   let enabled = false,
@@ -15,6 +54,7 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     busy = false;
   const entry = document.createElement('button');
   entry.type = 'button';
+  entry.id = 'palboo-chat-model-entry';
   entry.dataset.palbooChatModels = '';
   entry.innerHTML = iconSvg('feature-model');
   const view = document.createElement('section');
@@ -130,26 +170,39 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
       }
     }
   }
-  let mounted = null;
+  let mounted = null,
+    rail = null;
+  let firstMount = true;
+  function clearCopies() {
+    // A host remount can clone markup without its listeners. An ID lookup keeps renewals
+    // independent of transcript length; older builds used only the data attribute.
+    const copies = document.querySelectorAll(
+      firstMount ? 'button[data-palboo-chat-models]' : '#palboo-chat-model-entry',
+    );
+    firstMount = false;
+    for (const node of copies) {
+      if (
+        node !== entry &&
+        node.matches('button[data-palboo-chat-models]') &&
+        !node.closest(
+          'article,[data-content-search-turn-key],[data-message-author-role],[contenteditable="true"]',
+        )
+      )
+        node.remove();
+    }
+  }
   function sync() {
+    clearCopies();
     if (!inScope()) {
       entry.remove();
       mounted = null;
+      rail = null;
       if (owner) reset();
       return;
     }
-    // Stable Chat leases use the retained controls; every explicit selection re-resolves identity.
-    if (
-      mounted &&
-      mounted.path === location.pathname &&
-      entry.isConnected &&
-      mounted.button.isConnected &&
-      mounted.editor.isConnected &&
-      mounted.button.getClientRects().length &&
-      mounted.editor.getClientRects().length
-    )
-      return;
-    const target = chatModelTarget();
+    // A visible list belongs to a unique live composer. Idle leases reuse its known controls.
+    const target =
+      !owner && mounted && retainsChatModelTarget(mounted) ? mounted : chatModelTarget();
     mounted = target;
     if (
       owner &&
@@ -160,15 +213,25 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
       reset();
     if (!target) {
       entry.remove();
+      rail = null;
       return;
     }
-    const rail = [
-      ...document.querySelectorAll('nav[aria-label],aside nav,[data-testid="sidebar"]'),
-    ].find((n) => !n.closest('main,[role="dialog"]') && n.getBoundingClientRect().width > 0);
+    if (
+      !rail?.isConnected ||
+      !rail.matches(sidebar) ||
+      rail.closest(outsideNavigation) ||
+      !visibleRail(rail)
+    )
+      rail = findRail();
     const parent = rail || target.button.parentElement;
-    if (entry.parentElement !== parent) {
+    if (
+      entry.parentElement !== parent ||
+      (!rail && entry.previousElementSibling !== target.button)
+    ) {
+      const focused = document.activeElement === entry;
       if (rail) rail.prepend(entry);
       else target.button.after(entry);
+      if (focused) entry.focus({ preventScroll: true });
     }
   }
   entry.addEventListener('click', () => {
@@ -179,7 +242,8 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     if (!inScope()) return;
     owner = chatModelTarget();
     if (!owner) {
-      sync();
+      mounted = null;
+      entry.remove();
       return;
     }
     generation++;
@@ -220,6 +284,7 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     leave: reset,
     active: () => !view.hidden,
     destroy() {
+      if (!firstMount) clearCopies();
       enabled = false;
       reset();
       entry.remove();
