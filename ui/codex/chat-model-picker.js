@@ -145,10 +145,10 @@ export async function readChatModels(target, groups, choice, isCurrent) {
   try {
     opened = await walk();
     let entries = menuEntries(opened);
+    if (entries.filter((e) => !e.group && e.selected).length > 1) throw Error(unavailable);
     if (choice != null) {
-      const entry = entries.find(
-        (e) => !e.group && e.key === choice.key && e.label === choice.label,
-      );
+      const matchesChoice = (e) => !e.group && e.key === choice.key && e.label === choice.label;
+      const entry = entries.find(matchesChoice);
       if (!entry || !valid()) throw Error(stale);
       if (!entry.selected) {
         entry.item.click();
@@ -162,7 +162,7 @@ export async function readChatModels(target, groups, choice, isCurrent) {
           opened = await walk();
         }
         entries = menuEntries(opened);
-        const current = entries.find((e) => e.key === choice.key && !e.group);
+        const current = entries.find(matchesChoice);
         const triggerLabel = norm(button.getAttribute('aria-label') || button.innerText);
         const choices = entries.filter((e) => !e.group);
         const marked = choices.filter((e) => e.selected);
