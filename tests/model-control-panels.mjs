@@ -118,6 +118,20 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     const button = page.locator(
       '[data-feature="model"] [data-model="beta"][data-reasoning="high"]',
     );
+    if (kind === 'Work') {
+      const dock = page.locator('[data-palboo-dock]');
+      await dock.waitFor({ state: 'visible' });
+      const duplicate = await page.evaluateHandle(() => {
+        const editor = document.querySelector('[data-codex-composer]');
+        const other = editor.cloneNode(false);
+        editor.after(other);
+        return other;
+      });
+      await dock.waitFor({ state: 'detached' });
+      await duplicate.evaluate((node) => node.remove());
+      await duplicate.dispose();
+      await dock.waitFor({ state: 'visible' });
+    }
     await button.click();
     await waitFor(
       async () => (await button.getAttribute('aria-pressed')) === 'true',

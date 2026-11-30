@@ -17,6 +17,8 @@ const INACTIVE =
   '[hidden],[inert],[aria-hidden="true"],[data-app-shell-active-page="false"],[role="tabpanel"][data-state="inactive"]';
 const EDITOR =
   '.ProseMirror,[contenteditable="true"],textarea[data-codex-composer],[data-codex-composer-root] textarea';
+const REQUEST_CARD =
+  '[data-question-transcript],[data-codex-composer-request-navigation],[data-codex-composer-request]';
 let selectedSurface = null;
 let selectedTopChat = null;
 
@@ -67,7 +69,9 @@ export function scopedChatNodes(scope, selector, marker = false) {
 function chatParts(scope) {
   const threads = scopedChatNodes(scope, '.thread-scroll-container');
   const editors = scopedChatNodes(scope, EDITOR).filter(
-    (node) => threads.length || node.closest('[data-codex-composer],[data-codex-composer-root]'),
+    (node) =>
+      !node.closest(REQUEST_CARD) &&
+      (threads.length || node.closest('[data-codex-composer],[data-codex-composer-root]')),
   );
   if (threads.length > 1 || editors.length !== 1) return null;
   const [editor] = editors;
