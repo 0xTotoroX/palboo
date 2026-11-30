@@ -7,6 +7,10 @@ import { tr } from '../../shared/i18n.js';
  */
 import {
   foregroundSurface,
+  MAIN_CONTENT,
+  TAB,
+  visibleSurface,
+  scopedChatNodes,
   contentKind as dockContentKind,
   recentChatSurface,
 } from '../../codex/page-context.js';
@@ -17,60 +21,67 @@ const SLOT = 'data-palboo-dock';
 const OWN_UI = `[${SLOT}],[data-companion-stepwise-root],[data-palboo-features-root]`;
 const FRAMES =
   '.app-shell-main-content-frame,[class*="_MainContentFrame_"],[data-app-shell-thread-edge-divider],[data-app-shell-tabs]';
-const CHAT_CONTENT =
-  '[data-app-shell-main-content-layout="thread-edge-scroll"],[role="tabpanel"][data-app-shell-tab-panel-controller]';
+const CHAT_CONTENT = `${MAIN_CONTENT},${TAB}`;
 const SURFACE_CHANGES = `${FRAMES},${CHAT_CONTENT},[role="dialog"],dialog`;
 const HOST_CONTENT =
-  '.thread-scroll-container,[data-codex-composer-root],[data-codex-composer],.ProseMirror';
+  '.thread-scroll-container,[data-codex-composer-root],[data-codex-composer],.ProseMirror,.messaging-root.messaging-embedded';
 const STRUCTURE = `${SURFACE_CHANGES},${HOST_CONTENT}`;
-const visible = (node) =>
-  node &&
-  node.getBoundingClientRect().width > 0 &&
-  node.getBoundingClientRect().height > 0 &&
-  getComputedStyle(node).visibility === 'visible';
+const visible = visibleSurface;
 
-function hostInRow(row, children) {
-  if (!visible(row)) return null;
+function chatHost(content) {
+  const row = content.parentElement;
+  if (!visible(row) || content.matches(OWN_UI) || !visible(content)) return null;
   const style = getComputedStyle(row);
-  if (style.display !== 'flex' || style.flexDirection !== 'row') return null;
-  for (const content of children) {
-    if (
-      content.matches(OWN_UI) ||
-      !visible(content) ||
-      content.closest('[hidden],[inert],[aria-hidden="true"]') ||
-      getComputedStyle(content).flexGrow === '0'
-    )
-      continue;
-    const kind = dockContentKind(content);
-    if (kind) return { row, content, kind };
-  }
-  return null;
+  if (
+    style.display !== 'flex' ||
+    style.flexDirection !== 'row' ||
+    getComputedStyle(content).flexGrow === '0'
+  )
+    return null;
+  const kind = dockContentKind(content);
+  return kind ? { row, content, kind, adjacent: content.matches(CHAT_CONTENT) } : null;
 }
 
-function markedChatHost(content) {
-  if (!content?.matches(CHAT_CONTENT)) return null;
-  const host = hostInRow(content.parentElement, [content]);
-  return host ? { ...host, adjacent: true } : null;
+// App 原生 Chat 有自己的嵌套回答标记。宿主没有旧版 frame 时，从已确认
+// 的聊天向外找到能同时容纳正文和输入框的横排，最多查到本聊天的宿主边界。
+function nativeChatHost(scope) {
+  const threads = scopedChatNodes(scope, '.thread-scroll-container');
+  if (threads.length !== 1) return null;
+  const [thread] = threads;
+  if (!thread.querySelector('[data-chatgpt-search-unit-key] [data-conversation-role="assistant"]'))
+    return null;
+  const pane = thread.closest(`${CHAT_CONTENT},[data-pip-anchor-host="codex-main-thread"]`);
+  if (!pane) return null;
+  for (let content = thread; content && pane.contains(content); content = content.parentElement) {
+    const host = chatHost(content);
+    if (host) return { ...host, adjacent: true };
+  }
+  return null;
 }
 
 export function findDockHost() {
   const surface = foregroundSurface();
   if (surface) return surface.row ? surface : null;
-  const preferred = markedChatHost(recentChatSurface());
+  const recent = recentChatSurface();
+  // 先收集不同的宿主内容节点，再核验几何；嵌套标记只占一个侧栏位置。
+  const contents = new Set(document.querySelectorAll(CHAT_CONTENT));
   for (const frame of document.querySelectorAll(FRAMES)) {
-    if (!visible(frame)) continue;
-    for (const row of frame.children) {
-      const host = hostInRow(row, row.children);
-      if (host && (!preferred || preferred.content.contains(host.content))) return host;
-    }
+    if (!visible(frame) || (recent && !recent.contains(frame) && !frame.contains(recent))) continue;
+    for (const row of frame.children) for (const child of row.children) contents.add(child);
   }
-  if (preferred) return preferred;
-  // 新主聊天与标签页直接标记内容；侧栏紧邻聊天，为宿主自己的标签页留位。
-  for (const content of document.querySelectorAll(CHAT_CONTENT)) {
-    const host = markedChatHost(content);
-    if (host) return host;
+  const hosts = [];
+  for (const content of contents) {
+    if (recent && !recent.contains(content)) continue;
+    const host = chatHost(content);
+    if (host) hosts.push(host);
   }
-  return null;
+  if (!hosts.length) return nativeChatHost(recent || document);
+  const main = hosts.filter((host) => !host.content.closest(TAB));
+  const peers = main.length ? main : hosts;
+  const panes = peers.filter(
+    (host) => !peers.some((other) => other !== host && host.content.contains(other.content)),
+  );
+  return panes.length === 1 ? panes[0] : null;
 }
 
 export function dockWidthLimit() {
@@ -139,6 +150,7 @@ export function createDock(onChange, beforeMove = () => {}) {
           if (record.type === 'attributes') {
             return (
               target.matches(STRUCTURE) ||
+              record.attributeName === 'data-app-shell-active-page' ||
               target === host?.content ||
               target.contains(host?.row) ||
               record.attributeName === 'role' ||
@@ -176,6 +188,11 @@ export function createDock(onChange, beforeMove = () => {}) {
       'style',
       'class',
       'role',
+      'data-state',
+      'data-app-shell-active-page',
+      'data-app-shell-main-content-layout',
+      'data-app-shell-tab-panel-controller',
+      'data-tab-id',
       'data-codex-composer-root',
       'data-codex-composer',
     ],
