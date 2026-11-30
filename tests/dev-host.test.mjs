@@ -447,38 +447,31 @@ test('Dev respects cancellation and explicit connection choices without retrying
   assert.equal(preparations, 1);
 });
 
-test('Dev reuses an available host and never invokes restart policy', async (t) => {
+test('Dev reuses the connected native host across old settings and reopen options', async (t) => {
   const source = temporary(t);
   const host = await server(t, (_, res) =>
     res.end(JSON.stringify([{ id: 'same', type: 'page', url: 'app://-/index.html' }])),
   );
-  writeFileSync(join(source, 'config.json'), JSON.stringify({ cdpEndpoint: host.origin }));
-  const found = await findDevelopmentHost(source, { 'restart-running': true }, () =>
-    assert.fail('must reuse'),
-  );
-  assert.equal(found.target.id, 'same');
-});
-
-test('an enabled legacy installation reuses its window on every Dev reopen', async (t) => {
-  const source = temporary(t);
-  const host = await server(t, (_, res) =>
-    res.end(JSON.stringify([{ id: 'same', type: 'page', url: 'app://-/index.html' }])),
-  );
-  writeFileSync(
-    join(source, 'config.json'),
-    JSON.stringify({
-      cdpEndpoint: host.origin,
-      codexHost: { enabled: true, startupUpdate: 'automatic' },
-    }),
-  );
-  for (const options of [{}, { 'restart-running': true }, { cdp: host.origin }]) {
-    const found = await findDevelopmentHost(
-      source,
-      options,
-      () => assert.fail('unexpected preparation'),
-      source,
-    );
-    assert.equal(found.target.id, 'same');
+  const path = join(source, 'config.json');
+  for (const legacy of [
+    undefined,
+    null,
+    { enabled: false },
+    { enabled: true, startupUpdate: 'automatic' },
+    { enabled: true, executable: '/nonexistent/old-host', startupUpdate: 'prompt' },
+  ]) {
+    const original = JSON.stringify({ cdpEndpoint: host.origin, codexHost: legacy });
+    writeFileSync(path, original);
+    for (const options of [{}, { 'restart-running': true }, { cdp: host.origin }]) {
+      const found = await findDevelopmentHost(
+        source,
+        options,
+        () => assert.fail('a connected host must be reused'),
+        source,
+      );
+      assert.equal(found.target.id, 'same');
+      assert.equal(readFileSync(path, 'utf8'), original);
+    }
   }
 });
 
