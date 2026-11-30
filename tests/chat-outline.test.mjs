@@ -1,11 +1,17 @@
 /* [INPUT]: Standalone Chat bundle, synthetic current Chat DOM and isolated Chromium.
- * [OUTPUT]: Chat reply-row placement, remount continuity, stable real-clock navigation and isolated lease regressions.
+ * [OUTPUT]: Single-speaker reply ownership and placement, remount continuity, stable real-clock navigation and isolated lease regressions.
  * [POS]: Ordinary Chat behavior tests; no real conversations, model calls or composer writes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import {
+  checkNestedSpeakers,
+  nestedSpeakerCase,
+  checkWrappedSpeakers,
+  wrappedSpeakerCase,
+} from './outline-speaker-fixture.mjs';
 import { buildChatOutline } from '../scripts/build-panel.mjs';
 
 const cases = [];
@@ -237,6 +243,16 @@ test('Chat navigation wait rejects transient alignment, wrong targets and incomp
   }
   const first = advanceJumpStability(undefined, sample(0), 473);
   assert.equal(advanceJumpStability(first, sample(300), 473).done, false);
+});
+
+test(nestedSpeakerCase, async (t) => {
+  const page = await setup(t, 'en', { virtualClock: true });
+  await checkNestedSpeakers(page, page.locator(items));
+});
+
+test(wrappedSpeakerCase, async (t) => {
+  const page = await setup(t, 'en', { virtualClock: true });
+  await checkWrappedSpeakers(page, page.locator(items));
 });
 
 test('a direct speaker label stays inside its turn and hides controls for inseparable speakers', async (t) => {
