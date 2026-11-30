@@ -44,18 +44,55 @@ test('launcher reuses original expressions and source geometry while retaining i
     assert.equal(await page.locator('[data-palboo-launcher] .divider').count(), 0);
     assert.deepEqual(await page.locator('#avatar').boundingBox(), avatarBefore);
     const eyeBox = await eye.boundingBox();
-    const profileBox = await page.locator('#profile').boundingBox();
-    assert.ok(eyeBox.y + eyeBox.height <= profileBox.y + 0.5, 'click targets do not overlap');
-    const eyeShape = await eye.locator('.csw-fab-eye').first().boundingBox();
-    const faceGap = avatarBefore.y - eyeShape.y - eyeShape.height;
-    assert.ok(faceGap >= 12 && faceGap <= 17, `compact face gap: ${faceGap}`);
-    await eye.hover();
-    const stageBox = await eye.locator('.csw-status-stage').boundingBox();
-    assert.ok(
-      Math.abs(stageBox.y + stageBox.height / 2 - eyeBox.y - eyeBox.height / 2) < 0.5,
-      'eyes remain vertically centered in the actual hover and click target',
-    );
-    assert.ok(eyeBox.height >= 28, 'compact button keeps the minimum click height');
+    const nav = page.locator('nav');
+    for (const gap of [0, 16, 8]) {
+      await nav.evaluate((node, gap) => {
+        node.style.rowGap = gap + 'px';
+      }, gap);
+      await eye.hover();
+      await page.waitForFunction(
+        (y) => Math.abs(window.currentEye().getBoundingClientRect().y - y) < 0.5,
+        eyeBox.y,
+      );
+      const button = await eye.boundingBox();
+      const profile = await page.locator('#profile').boundingBox();
+      assert.deepEqual(await page.locator('#avatar').boundingBox(), avatarBefore);
+      assert.ok(button.y + button.height <= profile.y + 0.5, `gap ${gap}: overlapping targets`);
+      const shape = await eye.locator('.csw-fab-eye').first().boundingBox();
+      const faceGap = avatarBefore.y - shape.y - shape.height;
+      assert.ok(faceGap >= 12 && faceGap <= 17, `rail gap ${gap}: face gap ${faceGap}`);
+      const stage = await eye.locator('.csw-status-stage').boundingBox();
+      for (const [axis, size] of [
+        ['x', 'width'],
+        ['y', 'height'],
+      ]) {
+        assert.ok(
+          Math.abs(stage[axis] + stage[size] / 2 - button[axis] - button[size] / 2) < 0.5,
+          `gap ${gap}: face center on ${axis}`,
+        );
+      }
+      assert.deepEqual(button, eyeBox, `gap ${gap}: hit rectangle`);
+      assert.deepEqual([button.width, button.height], [36, 28]);
+    }
+    const waitForSource = async (direction, dx, dy) => {
+      await page.waitForFunction(
+        ({ direction, dx, dy }) => {
+          const button = window.currentEye();
+          const hit = button.getBoundingClientRect();
+          const dot = button.querySelector('.csw-launcher-source').getBoundingClientRect();
+          // The dot center lies two pixels inside the edge of each principal axis.
+          return (
+            button.dataset.sourceDirection === direction &&
+            Math.abs(dot.x + dot.width / 2 - hit.x - hit.width / 2 - dx * (hit.width / 2 - 2)) <
+              0.5 &&
+            Math.abs(dot.y + dot.height / 2 - hit.y - hit.height / 2 - dy * (hit.height / 2 - 2)) <
+              0.5
+          );
+        },
+        { direction, dx, dy },
+      );
+    };
+    await waitForSource('left', -1, 0);
     for (const [kind, animation] of [
       ['idle', 'csw-face-blink'],
       ['generating', 'csw-face-generate-bob'],
@@ -75,8 +112,7 @@ test('launcher reuses original expressions and source geometry while retaining i
       assert.equal(await page.evaluate(() => window.originalEye === window.currentEye()), true);
     }
     await page.evaluate(() => window.refresh('ready', 'right'));
-    await page.waitForTimeout(210);
-    assert.equal(await eye.getAttribute('data-source-direction'), 'right');
+    await waitForSource('right', 1, 0);
     assert.equal(
       await eye.locator('.csw-launcher-source').evaluate((n) => getComputedStyle(n).display),
       'block',
@@ -105,11 +141,9 @@ test('launcher reuses original expressions and source geometry while retaining i
       document.getElementById('right').style.top = '350px';
       window.refresh('answering', 'right');
     });
-    await page.waitForTimeout(210);
-    assert.equal(await eye.getAttribute('data-source-direction'), 'bottom');
+    await waitForSource('bottom', 0, 1);
     await page.evaluate(() => window.refresh('answering', 'left'));
-    await page.waitForTimeout(210);
-    assert.equal(await eye.getAttribute('data-source-direction'), 'top');
+    await waitForSource('top', 0, -1);
     await page.mouse.move(850, 650);
     await page.waitForTimeout(40);
     assert.notEqual(await eye.evaluate((n) => n.style.getPropertyValue('--csw-eye-x')), '0px');
@@ -138,48 +172,55 @@ test('launcher reuses original expressions and source geometry while retaining i
       window.actions = [];
       window.refresh('generating');
     });
-    const clicksBefore = await page.evaluate(() => window.clicks);
-    for (const activate of [
-      () => eye.click(),
-      () => eye.press('Enter'),
-      () => eye.press('Space'),
-      () => eye.dblclick(),
-    ]) {
-      await page.evaluate(() => {
-        window.previousFeedback = window.feedback;
-      });
-      await activate();
-      assert.equal(
-        await eye.locator('.csw-fab-face').evaluate((node) => node.getAnimations().length),
-        1,
-        'direct activation starts one feedback animation',
+    for (const motion of ['no-preference', 'reduce']) {
+      await page.emulateMedia({ reducedMotion: motion });
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       );
-      assert.ok((await eye.locator('.csw-fab-eye').first().boundingBox()).height < 3);
-      assert.deepEqual(await eye.boundingBox(), eyeBox);
-      assert.equal(await eye.getAttribute('data-expression'), 'generating');
-      assert.equal(
-        await page.evaluate(
-          () => !window.previousFeedback || window.previousFeedback.playState === 'idle',
-        ),
-        true,
-        'repeated eye activation cancels previous feedback',
-      );
+      const clicksBefore = await page.evaluate(() => window.clicks);
+      for (const activate of [
+        () => eye.click(),
+        () => eye.press('Enter'),
+        () => eye.press('Space'),
+        () => eye.dblclick(),
+      ]) {
+        await page.evaluate(() => {
+          window.previousFeedback = window.feedback;
+        });
+        await activate();
+        const face = eye.locator('.csw-fab-face');
+        const animations = await face.evaluate((node) =>
+          node.getAnimations().map((a) => a.effect.getTiming().duration),
+        );
+        assert.deepEqual(
+          animations,
+          [motion === 'reduce' ? 140 : 280],
+          'one direct activation feedback',
+        );
+        if (motion === 'reduce') {
+          assert.deepEqual(
+            await face.evaluate((node) => [
+              getComputedStyle(node).transform,
+              getComputedStyle(node).opacity,
+            ]),
+            ['none', '0.65'],
+          );
+        } else {
+          assert.ok((await eye.locator('.csw-fab-eye').first().boundingBox()).height < 3);
+        }
+        assert.deepEqual(await eye.boundingBox(), eyeBox);
+        assert.equal(await eye.getAttribute('data-expression'), 'generating');
+        assert.equal(
+          await page.evaluate(
+            () => !window.previousFeedback || window.previousFeedback.playState === 'idle',
+          ),
+          true,
+          'repeated eye activation cancels previous feedback',
+        );
+      }
+      assert.equal(await page.evaluate(() => window.clicks), clicksBefore + 5);
+      assert.deepEqual(await page.evaluate(() => window.actions), []);
     }
-    assert.equal(await page.evaluate(() => window.clicks), clicksBefore + 5);
-    assert.deepEqual(await page.evaluate(() => window.actions), []);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
-    await eye.click();
-    assert.equal(
-      await eye.locator('.csw-fab-face').evaluate((node) => getComputedStyle(node).transform),
-      'none',
-    );
-    assert.equal(
-      await eye.locator('.csw-fab-face').evaluate((node) => getComputedStyle(node).opacity),
-      '0.65',
-    );
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
