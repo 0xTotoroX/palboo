@@ -1,257 +1,128 @@
-/*
- * [INPUT]: 当前源码、锁定依赖、Cargo 与隔离验收脚本。
- * [OUTPUT]: 统一验证流程、逐项耗时及源码/程序摘要；常规端到端与打包共用 release，Bot 夹具使用 debug。
- * [POS]: 验证编排入口；测试开始前检查产物与源码一致。
- * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
- */
+/* [INPUT]: Full verification graph, current worktree sources and isolated build/test processes.
+ * [OUTPUT]: Per-run gate logs, progress, final status and artifact identity for the full selected gate.
+ * [POS]: npm run verify. Standalone test helpers remain available from this module.
+ * [PROTOCOL]: Keep scripts/AGENTS.md in sync. */
 import './brand.mjs';
-import { distributionEnvironment } from './artifact-audit.mjs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { isolatedEnvironment } from './verify-artifacts.mjs';
+import { runPlan, runCommand, verificationPlan } from './verify-schedule.mjs';
+import { claimLease } from './dev-sources.mjs';
 import {
+  mkdirSync,
   readFileSync,
   writeFileSync,
   appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
+  renameSync,
   rmSync,
+  openSync,
+  closeSync,
 } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { availableParallelism } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+export { isolatedEnvironment, prepareTestBinary } from './verify-artifacts.mjs';
 
 const root = resolve(import.meta.dirname, '..');
-const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const steps = [];
-let progressFile;
-// 隔离活动 Dev/运行期会话注入的环境，避免测试误认开发态或写入真实启动进度文件。
-export function isolatedEnvironment(base = process.env) {
-  const env = { ...base };
-  for (const key of [
-    'PALBOO_DEV_ASSETS',
-    'CODEX_BUDDY_DEV_ASSETS',
-    'PALBOO_DEV_SETTINGS',
-    'CODEX_BUDDY_DEV_SETTINGS',
-    'PALBOO_DEV_CODEX_HOST_OWNER',
-    'PALBOO_HOME',
-    'CODEX_BUDDY_HOME',
-    'PALBOO_LAUNCHER_HOME',
-    'CODEX_BUDDY_LAUNCHER_HOME',
-    'PALBOO_STARTUP_PROGRESS',
-    'CODEX_BUDDY_STARTUP_PROGRESS',
-    'PALBOO_START_DISCONNECTED',
-  ])
-    delete env[key];
-  return env;
-}
-function run(command, args, env = isolatedEnvironment()) {
-  const started = Date.now();
-  const name = `${command === process.execPath ? 'node' : command} ${args.join(' ')}`;
-  if (process.env.GITHUB_ACTIONS) console.log(`::group::${command} ${args.join(' ')}`);
-  if (progressFile)
-    writeFileSync(
-      progressFile,
-      JSON.stringify({ steps, running: { name, started } }, null, 2) + '\n',
-    );
-  const result = spawnSync(command, args, {
-    cwd: root,
-    stdio: 'inherit',
-    env,
-    timeout: 15 * 60_000,
-  });
-  const durationMs = Date.now() - started;
-  steps.push({ name, durationMs, passed: !result.error && result.status === 0 });
-  if (progressFile) {
-    writeFileSync(progressFile, JSON.stringify({ steps }, null, 2) + '\n');
-    if (process.env.GITHUB_STEP_SUMMARY)
-      appendFileSync(
-        process.env.GITHUB_STEP_SUMMARY,
-        `${steps.at(-1).passed ? '✓' : '✗'} ${name}: ${(durationMs / 1000).toFixed(1)}s\n\n`,
-      );
-  }
-  console.log(`${name}: ${(durationMs / 1000).toFixed(1)}s`);
-  if (process.env.GITHUB_ACTIONS) console.log('::endgroup::');
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} 失败 (${result.status})`);
-}
-function sourceFingerprint(env = process.env) {
-  const inputs = [
-    'Cargo.toml',
-    'Cargo.lock',
-    'package.json',
-    'package-lock.json',
-    'build.rs',
-    'scripts/build-panel.mjs',
-    'scripts/verify.mjs',
-    'scripts/artifact-audit.mjs',
-    'scripts/third-party-notices.mjs',
-    'scripts/license-texts.json',
-    'tsconfig.json',
-  ];
-  for (const dir of ['src', 'ui', '.cargo']) {
-    for (const file of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
-      if (file.isFile() && !file.name.endsWith('.md') && file.name !== '.DS_Store')
-        inputs.push(join(file.parentPath, file.name).slice(root.length + 1));
-    }
-  }
-  const digest = createHash('sha256')
-    .update(process.version)
-    .update(execFileSync('rustc', ['-Vv']));
-  for (const key of [
-    'RUSTFLAGS',
-    'CARGO_ENCODED_RUSTFLAGS',
-    'CARGO_BUILD_TARGET',
-    'MACOSX_DEPLOYMENT_TARGET',
-  ])
-    digest.update(key).update(env[key] || '');
-  for (const path of inputs.sort()) digest.update(path).update(readFileSync(join(root, path)));
-  return digest.digest('hex');
-}
-function prepareWebBuild() {
-  const manifest = join(root, 'target/verified-web.json');
-  // Both Rust profiles embed the same web files. Keep their compiler flags out of this identity.
-  const source = sourceFingerprint({});
-  const output = () => {
-    const dir = join(root, 'target/web');
-    if (!existsSync(dir)) return '';
-    const digest = createHash('sha256');
-    for (const file of readdirSync(dir, { recursive: true, withFileTypes: true })
-      .filter((file) => file.isFile())
-      .map((file) => join(file.parentPath, file.name))
-      .sort())
-      digest.update(file.slice(dir.length)).update(readFileSync(file));
-    return digest.digest('hex');
-  };
-  let previous;
-  try {
-    previous = JSON.parse(readFileSync(manifest, 'utf8'));
-  } catch {}
-  if (previous?.source === source && previous.output && previous.output === output()) return;
-  run('npm', ['run', 'build:web']);
-  if (sourceFingerprint({}) !== source) throw new Error('网页构建期间源码发生变化');
-  writeFileSync(manifest, JSON.stringify({ source, output: output() }) + '\n');
-}
-export function prepareTestBinary(profile) {
-  const explicit = process.env.PALBOO_TEST_BINARY;
-  if (!profile && explicit) {
-    const match = ['debug', 'release'].find(
-      (p) => resolve(explicit) === join(root, 'target', p, 'palboo'),
-    );
-    if (!match)
-      throw new Error(
-        'PALBOO_TEST_BINARY 请指向本仓库 target/debug 或 target/release 的程序，以核验源码一致性。',
-      );
-    profile = match;
-  }
-  profile ||= 'debug';
-  const binary = join(root, 'target', profile, 'palboo');
-  const manifestPath = join(root, 'target', `verified-${profile}.json`);
-  const env =
-    profile === 'release'
-      ? distributionEnvironment(root, isolatedEnvironment())
-      : isolatedEnvironment();
-  const source = sourceFingerprint(env);
-  prepareWebBuild();
-  let previous;
-  try {
-    previous = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  } catch {}
-  if (
-    !existsSync(binary) ||
-    previous?.source !== source ||
-    previous?.sha256 !== hash(readFileSync(binary))
-  ) {
-    run('cargo', ['build', '--locked', ...(profile === 'release' ? ['--release'] : [])], env);
-    if (sourceFingerprint(env) !== source)
-      throw new Error('构建期间源码发生变化，请重新运行验证。');
-    previous = {
-      binary,
-      source,
-      sha256: hash(readFileSync(binary)),
-      version: execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim(),
-    };
-    writeFileSync(manifestPath, JSON.stringify(previous, null, 2) + '\n');
-  }
-  // Moving the checkout does not invalidate bytes, but cached absolute paths must follow it.
-  if (previous.binary !== binary) {
-    previous = { ...previous, binary };
-    writeFileSync(manifestPath, JSON.stringify(previous, null, 2) + '\n');
-  }
-  return previous;
+const reports = join(root, 'target/reports');
+function save(file, obj) {
+  const path = join(reports, file);
+  writeFileSync(path + '.next', JSON.stringify(obj, null, 2) + '\n');
+  renameSync(path + '.next', path);
 }
 async function verify() {
-  mkdirSync(join(root, 'target/reports'), { recursive: true });
-  progressFile = join(root, 'target/reports/verify-progress.json');
-  writeFileSync(progressFile, JSON.stringify({ steps: [] }) + '\n');
-  rmSync(join(root, 'target/reports/verify.json'), { force: true });
-  const started = Date.now();
-  let artifact,
-    passed = false,
-    native = 'not-run';
+  const native = process.argv.includes('--native')
+    ? 'full'
+    : process.argv.includes('--native-appearance')
+      ? 'appearance'
+      : 'not-run';
+  const plan = verificationPlan(native);
+  const limit = Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2)));
+  const runId = randomUUID();
+  const logs = join('verify', runId);
+  const release = claimLease(join(reports, 'verify.lock'));
+  const stop = new AbortController();
+  const cancel = () => stop.abort();
+  const env = isolatedEnvironment();
+  // Whole-gate runs must never inherit a single-workbench-case selection or an external report.
+  delete env.WORKBENCH_CASE;
+  delete env.PALBOO_MODEL_REPORT;
+  delete env.PALBOO_TEST_BINARY;
+  const startedAt = Date.now();
+  let steps = [],
+    artifact,
+    passed = false;
   try {
-    run('npm', ['run', 'format:check']);
-    run('cargo', ['fmt', '--check']);
-    run('npm', ['run', 'audit:source']);
-    run('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_agent*.py']);
-    prepareWebBuild();
-    run('cargo', ['clippy', '--locked', '--', '-D', 'warnings']);
-    run('cargo', ['test', '--locked']);
-    // build:web already checks TypeScript. Test the same release binary that will be packaged.
-    artifact = prepareTestBinary('release');
-    const baseEnv = isolatedEnvironment();
-    run('npm', ['run', 'test:node'], {
-      ...baseEnv,
-      PALBOO_TEST_WEB_DIR: join(root, 'target/web'),
+    mkdirSync(join(reports, logs), { recursive: true });
+    rmSync(join(reports, 'verify.json'), { force: true });
+    process.once('SIGINT', cancel);
+    process.once('SIGTERM', cancel);
+    steps = await runPlan(plan, {
+      limit,
+      signal: stop.signal,
+      changed: (current) => {
+        steps = current;
+        save('verify-progress.json', { runId, startedAt, steps });
+      },
+      execute: async (gate) => {
+        const log = join(logs, gate.id + '.log');
+        const fd = openSync(join(reports, log), 'w');
+        const base = { ...env, PALBOO_TEST_WEB_DIR: join(root, 'target/web') };
+        if (gate.needs?.includes('release'))
+          base.PALBOO_TEST_BINARY = join(root, 'target/release/palboo');
+        console.log(`RUN ${gate.id} → target/reports/${log}`);
+        try {
+          const result = await runCommand(gate, {
+            cwd: root,
+            env: base,
+            stdio: ['ignore', fd, fd],
+            signal: stop.signal,
+          });
+          if (gate.id === 'release')
+            artifact = JSON.parse(readFileSync(join(root, 'target/verified-release.json'), 'utf8'));
+          console.log(`PASS ${gate.id}`);
+          return { ...result, log };
+        } catch (error) {
+          console.error(`FAIL ${gate.id}: ${error.message} → target/reports/${log}`);
+          throw error;
+        } finally {
+          closeSync(fd);
+        }
+      },
     });
-    run(process.execPath, ['tests/workbench.mjs'], baseEnv);
-    run(process.execPath, ['tests/model-control-host.mjs'], baseEnv);
-    run(process.execPath, ['tests/feature-views.mjs'], baseEnv);
-    const env = { ...baseEnv, PALBOO_TEST_BINARY: artifact.binary };
-    run(process.execPath, ['tests/model-control-e2e.mjs'], env);
-    run(process.execPath, ['tests/board.mjs'], env);
-    run(process.execPath, ['tests/config-cli.mjs'], env);
-    run(process.execPath, ['tests/backup-e2e.mjs'], env);
-    run(process.execPath, ['tests/features-e2e.mjs'], env);
-    run(process.execPath, ['tests/chat-git-route.mjs'], env);
-    run(process.execPath, ['tests/web-library.mjs'], env);
-    run(process.execPath, ['tests/e2e.mjs'], env);
-    run(process.execPath, ['tests/lifecycle-test.mjs'], env);
-    if (process.argv.includes('--native')) {
-      run(process.execPath, ['tests/native-check.mjs'], env);
-      native = 'full';
-    } else if (process.argv.includes('--native-appearance')) {
-      run(process.execPath, ['tests/native-check.mjs', '--appearance-only'], env);
-      native = 'appearance';
-    }
-    passed = true;
+    passed = steps.length === plan.length && steps.every((step) => step.passed);
+    if (!passed) process.exitCode = 1;
   } finally {
-    mkdirSync(join(root, 'target/reports'), { recursive: true });
-    writeFileSync(
-      join(root, 'target/reports/verify.json'),
-      JSON.stringify(
-        {
-          passed,
-          durationMs: Date.now() - started,
-          steps,
-          artifact,
-          native,
-        },
-        null,
-        2,
-      ) + '\n',
-    );
-    if (process.env.GITHUB_STEP_SUMMARY)
-      appendFileSync(
-        process.env.GITHUB_STEP_SUMMARY,
-        `### Verification timings\n\n| Check | Seconds | Result |\n| --- | ---: | --- |\n` +
-          steps
-            .map(
-              ({ name, durationMs, passed }) =>
-                `| ${name} | ${(durationMs / 1000).toFixed(1)} | ${passed ? 'Passed' : 'Failed'} |`,
-            )
-            .join('\n') +
-          '\n',
-      );
+    try {
+      const report = {
+        runId,
+        startedAt,
+        limit,
+        passed,
+        durationMs: Date.now() - startedAt,
+        steps: steps.map((s) => (s.startedAt ? { ...s, log: join(logs, s.id + '.log') } : s)),
+        artifact,
+        native: steps.some((s) => s.id === 'native' && s.passed) ? native : 'not-run',
+        requestedNative: native,
+      };
+      save('verify.json', report);
+      save(join(logs, 'report.json'), report);
+      if (process.env.GITHUB_STEP_SUMMARY)
+        appendFileSync(
+          process.env.GITHUB_STEP_SUMMARY,
+          '### Verification timings\n\n| Check | Seconds | Result |\n| --- | ---: | --- |\n' +
+            steps
+              .map(
+                (s) =>
+                  `| ${s.name} | ${s.durationMs === undefined ? '—' : (s.durationMs / 1000).toFixed(1)} | ${s.status} |`,
+              )
+              .join('\n') +
+            '\n',
+        );
+    } finally {
+      process.removeListener('SIGTERM', cancel);
+      process.removeListener('SIGINT', cancel);
+      release();
+    }
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
