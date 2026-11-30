@@ -376,33 +376,44 @@ export function outlineCases({ mode, createPopout, project }) {
         await mode(page, true);
         await setReplyTimeline(page, 3);
         await expectReplySource(page, 2);
-        await page.evaluate(() => {
-          const stop = document.createElement('button');
-          stop.id = 'outline-streaming-stop';
-          stop.setAttribute('aria-label', '停止生成');
-          stop.textContent = '停止生成';
-          document.querySelector('.thread-scroll-container').append(stop);
-          window.__companionFloatingPanel.scan();
-        });
-        await page.waitForFunction(
-          () => window.__companionFloatingPanel.state.scanStatus === 'not-ready',
-        );
-        assert.equal(await page.locator('[data-palboo-outline-reply]').count(), 2);
-        assert.equal(
-          await page.locator(`[data-palboo-outline-reply="${replyKeys[2]}"]`).count(),
-          0,
-        );
-        await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
-        await expectReplySource(page, 0, true);
-        await page.evaluate(() => {
-          document.querySelector('#outline-streaming-stop').remove();
-          window.__companionFloatingPanel.scan();
-        });
-        await page.waitForFunction(
-          () => document.querySelectorAll('[data-palboo-outline-reply]').length === 3,
-        );
-        await page.locator('[data-view-body="outline"] [data-outline-latest]').click();
-        await expectReplySource(page, 2);
+        for (const [label, history] of [
+          ['停止生成', [0, 1]],
+          ['Stop generating', [1, 0]],
+        ]) {
+          await page.evaluate((label) => {
+            const stop = document.createElement('button');
+            stop.id = 'outline-streaming-stop';
+            stop.setAttribute('aria-label', label);
+            stop.textContent = label;
+            document.querySelector('.thread-scroll-container').append(stop);
+            window.__companionFloatingPanel.scan();
+          }, label);
+          await page.waitForFunction(
+            () => window.__companionFloatingPanel.state.scanStatus === 'not-ready',
+          );
+          assert.equal(await page.locator('[data-palboo-outline-reply]').count(), 2);
+          assert.equal(
+            await page.locator(`[data-palboo-outline-reply="${replyKeys[2]}"]`).count(),
+            0,
+          );
+          const pending = page.locator('[data-view-body="outline"]');
+          await pending.getByRole('status').filter({ hasText: '回答完成后显示大纲' }).waitFor();
+          assert.equal(await pending.locator('[data-outline-id]').count(), 0);
+          for (const index of history) {
+            await page.locator(`[data-palboo-outline-reply="${replyKeys[index]}"]`).click();
+            await expectReplySource(page, index, true);
+            assert.equal(await pending.getByRole('status').count(), 0);
+          }
+          await page.evaluate(() => {
+            document.querySelector('#outline-streaming-stop').remove();
+            window.__companionFloatingPanel.scan();
+          });
+          await page.waitForFunction(
+            () => document.querySelectorAll('[data-palboo-outline-reply]').length === 3,
+          );
+          await page.locator('[data-view-body="outline"] [data-outline-latest]').click();
+          await expectReplySource(page, 2);
+        }
       },
     ],
     [
@@ -801,12 +812,16 @@ function outlineContentCases(mode) {
       async (page) => {
         await mode(page, true);
         const variants = [
-          { attribute: true, user: '未知本地化名称', assistant: '未知本地化名称', hidden: true },
-          { attribute: false, user: '你说：', assistant: 'ChatGPT 说：', hidden: true },
-          { attribute: false, user: 'You said:', assistant: 'Codex said:', hidden: true },
-          { attribute: false, user: '你说：', assistant: 'ChatGPT 说：', hidden: false },
-          { attribute: false, user: 'You said:', assistant: 'Assistant:', hidden: false },
-        ];
+          { attribute: true, user: '未知本地化名称', assistant: '未知本地化名称' },
+          { attribute: false, user: '你说：', assistant: 'ChatGPT 说：' },
+          { attribute: false, user: 'You said:', assistant: 'Codex said:' },
+          { attribute: false, user: 'You said:', assistant: 'Assistant:' },
+        ].flatMap((labels) =>
+          ['none', 'hidden', 'aria-hidden', 'class', 'print'].map((print) => ({
+            ...labels,
+            print,
+          })),
+        );
         for (const [index, variant] of variants.entries()) {
           await page.evaluate(
             ({ index, variant }) => {
@@ -817,10 +832,13 @@ function outlineContentCases(mode) {
                 if (variant.attribute) label.setAttribute('data-conversation-role', role);
                 else label.removeAttribute('data-conversation-role');
                 label.replaceChildren(document.createTextNode(variant[role]));
-                if (variant.hidden) {
+                if (variant.print !== 'none') {
                   const hidden = document.createElement('span');
-                  hidden.className = 'hidden print:inline';
-                  hidden.setAttribute('aria-hidden', 'true');
+                  if (variant.print === 'class' || variant.print === 'print')
+                    hidden.className = 'hidden print:inline';
+                  if (variant.print === 'aria-hidden' || variant.print === 'print')
+                    hidden.setAttribute('aria-hidden', 'true');
+                  if (variant.print === 'hidden') hidden.hidden = true;
                   hidden.textContent = role === 'user' ? 'You' : 'ChatGPT';
                   label.append(hidden);
                 }
@@ -911,26 +929,29 @@ function outlineContentCases(mode) {
         const section = (index) =>
           `<p data-outline-fixture="${index}"><strong>${index}. 检查第 ${index} 项</strong></p><p>${body}</p>`;
         const block = (html) => `<div class="markdown">${html}</div>`;
-        await settledAnswer(
-          page,
-          block(section(1)) +
-            block('<h2 data-outline-fixture="2"><strong>整体接入方案</strong></h2>') +
-            block(
-              section(3) + '<div class="prose"><h3 data-outline-fixture="4">验证与交付</h3></div>',
-            ),
-        );
-        let result = await items(page);
-        assert.deepEqual(
-          result.map((item) => [item.target, item.kind]),
-          [
-            ['2', 'semantic'],
-            ['4', 'semantic'],
-          ],
-        );
-        await checkTargets(page, result);
+        const blocks = [
+          block(section(1)),
+          block('<h2 data-outline-fixture="2"><strong>整体接入方案</strong></h2>'),
+          block(
+            section(3) + '<div class="prose"><h3 data-outline-fixture="4">验证与交付</h3></div>',
+          ),
+        ];
+        for (const first of [0, 1, 2]) {
+          for (const second of [0, 1, 2].filter((index) => index !== first)) {
+            const order = [first, second, 3 - first - second];
+            await settledAnswer(page, order.map((index) => blocks[index]).join(''));
+            const result = await items(page);
+            assert.deepEqual(
+              result.map((item) => [item.target, item.kind]),
+              order.filter((i) => i !== 0).map((i) => [String(i * 2), 'semantic']),
+              JSON.stringify(order),
+            );
+            await checkTargets(page, result);
+          }
+        }
 
         await settledAnswer(page, block(section(1)) + block(section(3)));
-        result = await items(page);
+        const result = await items(page);
         assert.deepEqual(
           result.map((item) => [item.target, item.kind]),
           [
