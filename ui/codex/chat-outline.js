@@ -38,7 +38,7 @@ if (
     host.__palbooChatOutline?.destroy();
     let active = true;
     let enabled = false;
-    let lease = Date.now();
+    let lease = performance.now();
     let scanTimer = 0;
     let immediateScan = false;
     let routeFrame = 0;
@@ -389,13 +389,13 @@ if (
     window.addEventListener('resize', activation);
     window.addEventListener('popstate', prioritizeRoute);
     const watchdog = window.setInterval(() => {
-      if (Date.now() - lease > 8000) api.destroy();
+      if (performance.now() - lease > 8000) api.destroy();
       else if (enabled && session !== chatConversationId()) schedule(0);
       else checkStop();
     }, 2000);
     const api = {
       update(settings) {
-        lease = Date.now();
+        lease = performance.now();
         const locale = getLocale();
         setLocale(settings.language, settings.systemLanguage);
         const changed = locale !== getLocale() || enabled !== Boolean(settings.enabled);
