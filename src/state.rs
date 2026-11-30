@@ -117,7 +117,12 @@ impl App {
         let tasks = crate::tasks::Service::load(&paths);
         let model_control = crate::model_control::Control::load(&paths);
         let mut panel = crate::panel::Panel::load(&paths, allow_fixture);
+        // Only explicit synthetic acceptance opts out of AppKit. Native checks still
+        // exercise the real feature and edge windows, alongside the legacy panel fixture.
+        let headless_fixture =
+            allow_fixture && crate::brand::env("PALBOO_PANEL_TEST").as_deref() == Ok("headless");
         let mut features = crate::features::Features::load(&paths);
+        features.headless_fixture = headless_fixture;
         features.restore_configured_features(&model.options);
         let web_library = crate::web_library::Library::load(&paths);
         if panel.prefs.startup.mode != "restore" {
@@ -171,10 +176,12 @@ impl App {
             panel_typography: Value::Null,
             settings_appearance: Value::Null,
         });
+        let mut surfaces = crate::surfaces::Surfaces::load(&paths);
+        surfaces.headless_fixture = headless_fixture;
         Arc::new(Self {
             web_library,
             performance: Mutex::new(crate::performance::Monitor::default()),
-            surfaces: Mutex::new(crate::surfaces::Surfaces::load(&paths)),
+            surfaces: Mutex::new(surfaces),
             features: Mutex::new(features),
             chat_archive_access: std::sync::Mutex::new(crate::chat_archive::Access::new(
                 config.stepwise.chat_archive_enabled,
