@@ -19,6 +19,18 @@ import { buildPanel } from '../scripts/build-panel.mjs';
 import { gitHistoryInWorkbench } from './workbench-git-history.mjs';
 import { fixtureSettings } from './fixtures.mjs';
 
+const requestedWorkers = process.env.PALBOO_WORKBENCH_WORKERS;
+const maxWorkers = 8;
+const workers =
+  requestedWorkers === undefined
+    ? Math.max(2, Math.min(maxWorkers, availableParallelism() - 2))
+    : Number(requestedWorkers);
+if (
+  requestedWorkers !== undefined &&
+  (!/^\d+$/.test(requestedWorkers) || workers < 1 || workers > maxWorkers)
+) {
+  throw new Error(`PALBOO_WORKBENCH_WORKERS must be an integer from 1 to ${maxWorkers}`);
+}
 const root = resolve(import.meta.dirname, '..');
 const output = resolve(root, 'target/reports/workbench');
 const fixture = readFileSync(resolve(root, 'tests/host-fixture.html'), 'utf8');
@@ -32,7 +44,6 @@ const browserServer = await chromium.launchServer({
   executablePath: process.env.PALBOO_CHROME_BIN || process.env.CHROME_PATH || undefined,
   headless: true,
 });
-const browser = await chromium.connect(browserServer.wsEndpoint());
 const results = [];
 function deadline(promise, ms, label, stage = () => 'cleanup') {
   let timer;
@@ -3430,21 +3441,23 @@ const cases = [
     async (page) => {
       await mode(page, true);
       await openChatSurface(page);
-      await page.waitForFunction(
-        () =>
-          window.__companionFloatingPanel.state.scanStatus === 'ready' &&
-          window.__companionFloatingPanel.state.outlineItems.length > 0,
-      );
+      await page.locator('#foreground-chat #answer').evaluate((answer) => {
+        answer.innerHTML = Array.from(
+          { length: 24 },
+          (_, i) => `<h2>前景目录 ${i + 1}</h2><p>这是需要保留阅读位置的前景聊天合成回答。</p>`,
+        ).join('');
+      });
+      await page.waitForFunction(() => {
+        const s = window.__companionFloatingPanel.state;
+        return s.scanStatus === 'ready' && s.outlineItems.at(-1)?.text === '前景目录 24';
+      });
       const readingBefore = await page
         .locator('[data-pane="outline"] .csw-body')
         .evaluate((node) => {
-          const filler = document.createElement('div');
-          filler.style.minHeight = '1000px';
-          node.append(filler);
           node.scrollTop = 60;
           return node.scrollTop;
         });
-      assert.ok(readingBefore > 0);
+      assert.equal(readingBefore, 60);
       const prefs = await page.evaluate(() => window.__companionFloatingPanel.panelPreferences());
       await page.evaluate(() => {
         const modal = document.createElement('div');
@@ -4482,24 +4495,23 @@ const cases = [
   ],
 ];
 
-// Each case owns a fresh browser context, including its popout pages and bridge state.
-// Leave cores available for Chromium rendering and other gate processes.
-const workers = Math.max(2, Math.min(8, availableParallelism() - 2));
-const remaining = cases.entries();
+// A connected Playwright client owns only its case's contexts, including popouts.
+// Disconnecting it also cancels pending protocol work if individual cleanup times out.
+const selected = [...cases.entries()].filter(
+  ([, [name]]) => !process.env.WORKBENCH_CASE || name.includes(process.env.WORKBENCH_CASE),
+);
+const remaining = selected.values();
 async function worker() {
   for (const [index, [name, run, options]] of remaining) {
-    if (process.env.WORKBENCH_CASE && !name.includes(process.env.WORKBENCH_CASE)) continue;
-    if (!browser.isConnected()) {
-      results.push({ name, status: 'failed', error: 'Test browser disconnected before this case' });
-      break;
-    }
-    let context;
+    let browser, context, result;
     const errors = [],
       network = [];
     const began = Date.now();
-    let stage = 'context creation';
+    let stage = 'browser connection';
     console.log(`RUN ${name}`);
     try {
+      browser = await chromium.connect(browserServer.wsEndpoint(), { timeout: 6000 });
+      stage = 'context creation';
       await deadline(
         (async () => {
           context = await browser.newContext({
@@ -4539,14 +4551,13 @@ async function worker() {
             'bridge requests completed',
           );
         })(),
-        60000,
+        Math.max(1, 60000 - (Date.now() - began)),
         name,
         () => stage,
       );
-      results.push({ name, status: 'passed', elapsedMs: Date.now() - began });
-      console.log(`PASS ${name}`);
+      result = { name, status: 'passed', elapsedMs: Date.now() - began };
     } catch (error) {
-      const result = {
+      result = {
         name,
         status: 'failed',
         error: error.message,
@@ -4556,13 +4567,11 @@ async function worker() {
         screenshots: [],
         elapsedMs: Date.now() - began,
       };
-      results.push(result);
-      // Preserve the original failure before attempting diagnostics or browser cleanup.
       console.error(`FAIL ${name}: ${error.stack}`);
-      saveResults();
-      if (error.message.includes('timed out during')) {
-        await browserServer.kill();
-      } else if (process.env.PALBOO_TEST_SCREENSHOTS === '1') {
+      if (
+        process.env.PALBOO_TEST_SCREENSHOTS === '1' &&
+        !error.message.includes('timed out during')
+      ) {
         for (const [pageIndex, target] of (context?.pages() ?? []).entries()) {
           const file = `failure-${index + 1}-${pageIndex === 0 ? 'host' : 'popout'}.png`;
           await target
@@ -4574,26 +4583,35 @@ async function worker() {
         }
       }
     } finally {
-      saveResults();
-      if (context && browser.isConnected()) {
+      for (const [resource, label] of [
+        [context, 'context'],
+        [browser, 'client'],
+      ]) {
+        if (!resource) continue;
         try {
-          await deadline(context.close(), 5000, 'context cleanup');
+          await deadline(resource.close(), 5000, label);
         } catch (error) {
-          results.push({ name: `${name}: cleanup`, status: 'failed', error: error.message });
-          await browserServer.kill();
+          result.status = 'failed';
+          (result.cleanupErrors ??= []).push(`${label}: ${error.message}`);
+          console.error(`FAIL ${name} ${label} cleanup: ${error.message}`);
         }
       }
+      results.push(result);
+      saveResults();
+      if (result.status === 'passed') console.log(`PASS ${name}`);
     }
   }
 }
 try {
-  await Promise.all(Array.from({ length: Math.min(workers, cases.length) }, worker));
+  console.log(`Workbench workers: ${Math.min(workers, selected.length)} (budget ${workers})`);
+  await Promise.all(Array.from({ length: Math.min(workers, selected.length) }, worker));
 } finally {
   saveResults();
   // This server owns only the isolated fixture browser, never a user application.
   await browserServer.kill();
 }
-assert.ok(results.length, 'at least one case matched');
+assert.ok(selected.length, 'at least one case matched');
+assert.equal(results.length, selected.length, 'every selected case reported a result');
 const failed = results.filter((result) => result.status === 'failed').length;
 console.log(`Workbench: ${results.length - failed}/${results.length} passed`);
 if (failed) process.exitCode = 1;
