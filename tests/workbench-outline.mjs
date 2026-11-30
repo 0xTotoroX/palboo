@@ -920,7 +920,7 @@ export function outlineCases({ mode, createPopout, project }) {
       },
     ],
     [
-      '大纲：段落重挂载保持定位，原文变化或同文换聊天拒绝旧点击',
+      '大纲：重挂载可定位，正文、轮次或聊天身份变化拒绝旧命令',
       async (page) => {
         await setAnswer(page, paragraphs());
         const rebuilt = await page.evaluate(() => {
@@ -941,61 +941,51 @@ export function outlineCases({ mode, createPopout, project }) {
         });
         assert.equal(rebuilt.ok, true);
         assert.equal(rebuilt.actual, rebuilt.target);
-        const staleText = await page.evaluate(() => {
-          const panel = window.__companionFloatingPanel;
-          const source = panel.exportPanelState();
-          const item = panel.state.outlineItems.at(-1);
-          // 标签开头不变，只改末尾；必须在下一次扫描前拒绝旧定位。
-          item.el.append(document.createTextNode(' 此段末尾已有新内容。'));
-          return panel.panelCommand({ ...source, kind: 'outline-jump', id: item.id });
-        });
-        assert.equal(staleText.ok, false);
-        await setAnswer(page, paragraphs(14));
-        const staleChat = await page.evaluate(() => {
-          const panel = window.__companionFloatingPanel;
-          const source = panel.exportPanelState();
-          const item = panel.state.outlineItems[0];
-          document.querySelector('.thread-scroll-container').dataset.sessionId =
-            'another-outline-chat';
-          document
-            .querySelector('[data-response-annotation-conversation]')
-            .setAttribute('data-response-annotation-conversation', 'another-outline-chat');
-          return panel.panelCommand({ ...source, kind: 'outline-jump', id: item.id });
-        });
-        assert.equal(staleChat.ok, false);
-      },
-    ],
-    [
-      '大纲：相同正文的新轮次拒绝旧点击并恢复新目录',
-      async (page) => {
-        await setAnswer(page, paragraphs());
-        const reply = await page.evaluate(() => {
-          const panel = window.__companionFloatingPanel;
-          const source = panel.exportPanelState();
-          const item = panel.state.outlineItems[0];
-          document
-            .querySelector('[data-content-search-turn-key]')
-            .setAttribute('data-content-search-turn-key', 'turn-0002');
-          return panel.panelCommand({ ...source, kind: 'outline-jump', id: item.id });
-        });
-        assert.equal(reply.ok, false);
-        await page.evaluate(() => window.__companionFloatingPanel.scan());
-        await page.waitForFunction(() => {
-          const state = window.__companionFloatingPanel.state;
-          return (
-            state.outlineStatus === 'ready' &&
-            state.outlineContext?.assistantMessageId === state.activeContext.assistantMessageId
-          );
-        });
-        const current = await page.evaluate(() => {
-          const panel = window.__companionFloatingPanel;
-          return panel.panelCommand({
-            ...panel.exportPanelState(),
-            kind: 'outline-jump',
-            id: panel.state.outlineItems[0].id,
-          });
-        });
-        assert.equal(current.ok, true);
+
+        for (const change of ['turn', 'text', 'chat']) {
+          if (change === 'chat') await setAnswer(page, paragraphs(14));
+          const result = await page.evaluate((change) => {
+            const panel = window.__companionFloatingPanel;
+            const source = panel.exportPanelState();
+            const item =
+              change === 'text' ? panel.state.outlineItems.at(-1) : panel.state.outlineItems[0];
+            if (change === 'turn') {
+              document.querySelector(
+                '[data-content-search-turn-key]',
+              ).dataset.contentSearchTurnKey = 'turn-0002';
+            } else if (change === 'text') {
+              // Same label prefix, different text at the very end of the paragraph.
+              item.el.append(document.createTextNode(' 此段末尾已有新内容。'));
+            } else {
+              document.querySelector('.thread-scroll-container').dataset.sessionId =
+                'another-outline-chat';
+              document.querySelector(
+                '[data-response-annotation-conversation]',
+              ).dataset.responseAnnotationConversation = 'another-outline-chat';
+            }
+            return panel.panelCommand({ ...source, kind: 'outline-jump', id: item.id });
+          }, change);
+          assert.equal(result.ok, false, change);
+          if (change === 'turn') {
+            await page.evaluate(() => window.__companionFloatingPanel.scan());
+            await page.waitForFunction(() => {
+              const s = window.__companionFloatingPanel.state;
+              return (
+                s.outlineStatus === 'ready' &&
+                s.outlineContext?.assistantMessageId === s.activeContext.assistantMessageId
+              );
+            });
+            const current = await page.evaluate(() => {
+              const panel = window.__companionFloatingPanel;
+              return panel.panelCommand({
+                ...panel.exportPanelState(),
+                kind: 'outline-jump',
+                id: panel.state.outlineItems[0].id,
+              });
+            });
+            assert.equal(current.ok, true);
+          }
+        }
       },
     ],
   ];
