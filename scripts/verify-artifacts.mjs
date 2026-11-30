@@ -1,8 +1,9 @@
 /* [INPUT]: Worktree sources, installed toolchains and built web assets.
  * [OUTPUT]: Verified web bytes and debug/release binaries shared across acceptance workers.
- * [POS]: Synchronous prerequisite for standalone tests, packaging and verify build workers.
+ * [POS]: Shared packaged-web receipt for Dev and verify; synchronous binary prerequisite for tests and distribution.
  * [PROTOCOL]: Keep scripts/AGENTS.md in sync. */
 import './brand.mjs';
+import { claimLease } from './dev-sources.mjs';
 import { distributionEnvironment } from './artifact-audit.mjs';
 import { execFileSync } from 'node:child_process';
 import {
@@ -16,6 +17,7 @@ import {
 import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const root = resolve(import.meta.dirname, '..');
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -58,9 +60,16 @@ export function digestFiles(paths) {
 }
 function webSource() {
   return hash(
-    process.version +
+    JSON.stringify([
+      process.version,
+      process.env.NODE_ENV || 'production',
+      Object.entries(process.env)
+        .filter(([key]) => key.startsWith('VITE_'))
+        .sort(),
+    ]) +
       digestFiles([
-        ...files('ui').filter((path) => !path.endsWith('.md')),
+        // Tailwind scans the settings directory for class names, including documentation.
+        ...files('ui').filter((path) => path.startsWith('ui/settings/') || !path.endsWith('.md')),
         'package.json',
         'package-lock.json',
         'tsconfig.json',
@@ -91,22 +100,88 @@ export function webOutput() {
   }
   return digestFiles(files('target/web'));
 }
-export function prepareWebBuild({ checkTypes = false } = {}) {
-  const path = join(root, 'target/verified-web.json'),
-    before = webSource();
-  const previous = readRecord(path);
-  if (checkTypes) run('npm', ['run', 'typecheck']);
-  if (previous?.source === before && previous.output && webOutput() === previous.output) {
-    if (checkTypes && webSource() !== before) throw Error('网页检查期间源码发生变化');
-    return previous;
+// The lock lives outside Cargo's watched target/web. Validate its worktree before stale recovery.
+const webLock = join(root, 'target/web-build.lock');
+function validateWebOwner(owner) {
+  if (
+    owner.kind !== 'web-build' ||
+    owner.worktree !== root ||
+    owner.root !== undefined ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(owner.nonce)
+  )
+    throw Error(`无法确认网页构建记录的归属，保留锁：${webLock}`);
+}
+function packagedWebBuild(checkedSource) {
+  let release;
+  try {
+    release = claimLease(webLock, { kind: 'web-build', worktree: root }, validateWebOwner);
+  } catch (error) {
+    if (error.code === 'EBUSY' && error.ownerPid) return { ownerPid: error.ownerPid };
+    throw error;
   }
-  run('npm', ['run', checkTypes ? 'build:web:assets' : 'build:web']);
-  const output = webOutput();
-  if (!output) throw Error('网页构建缺少完整入口');
-  if (webSource() !== before) throw Error('网页构建期间源码发生变化');
-  const record = { source: before, output, generation: randomUUID() };
-  publish(path, record);
-  return record;
+  try {
+    const path = join(root, 'target/verified-web.json');
+    const source = webSource();
+    if (checkedSource && source !== checkedSource) throw Error('网页检查期间源码发生变化');
+    const saved = readRecord(path);
+    if (
+      saved?.generation &&
+      saved.source === source &&
+      saved.output &&
+      webOutput() === saved.output
+    ) {
+      release();
+      return { record: saved };
+    }
+    return {
+      release,
+      publish() {
+        const output = webOutput();
+        if (!output) throw Error('网页构建缺少完整入口');
+        if (webSource() !== source) throw Error('网页源码在构建中变化，等待下一次更新');
+        const record = { source, output, generation: randomUUID() };
+        publish(path, record);
+        return record;
+      },
+    };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+export async function prepareDevWebBuild(buildAssets, signal) {
+  signal?.throwIfAborted();
+  let build = packagedWebBuild();
+  while (build.ownerPid) {
+    await delay(200, undefined, { signal });
+    build = packagedWebBuild();
+  }
+  if (build.record) return;
+  try {
+    await buildAssets();
+    signal?.throwIfAborted();
+    build.publish();
+  } finally {
+    build.release();
+  }
+}
+export function prepareWebBuild({ checkTypes = false } = {}) {
+  const checkedSource = checkTypes && webSource();
+  if (checkTypes) run('npm', ['run', 'typecheck']);
+  let build = packagedWebBuild(checkedSource);
+  while (build.ownerPid) {
+    if (build.ownerPid === process.pid) throw Error('不能同步等待本进程的异步网页构建');
+    // The verification API is synchronous. Its other owner is a separate process.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    build = packagedWebBuild(checkedSource);
+  }
+  if (build.record) return build.record;
+  try {
+    run('npm', ['run', checkTypes ? 'build:web:assets' : 'build:web']);
+    return build.publish();
+  } finally {
+    build.release();
+  }
 }
 function nativeSource(env, web) {
   const paths = [

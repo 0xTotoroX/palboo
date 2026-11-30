@@ -110,6 +110,8 @@ test(
       ])
         writeFileSync(join(main, file), '// fixture');
       writeFileSync(join(main, 'package.json'), '{"type":"module"}');
+      for (const file of ['package-lock.json', 'tsconfig.json'])
+        writeFileSync(join(main, file), '{}');
       writeFileSync(join(main, '.gitignore'), 'node_modules/\ntarget/\nfail-*\n');
       git('init', '-b', 'main');
       git('config', 'user.name', 'Fixture');
@@ -281,7 +283,7 @@ test(
         'selected worktree hot update applied',
         45000,
       );
-      const webBuild = () => readRecord(join(other, 'target/dev/web-build.json'))?.source;
+      const webBuild = () => readRecord(join(other, 'target/verified-web.json'))?.source;
       const readerBuild = webBuild();
       assert.ok(readerBuild);
       appendFileSync(join(other, 'ui/reader/style.css'), '\n:root { --reader-fixture-change: 1; }');

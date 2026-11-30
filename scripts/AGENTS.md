@@ -20,7 +20,7 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 - [dev-dock.mjs](dev-dock.mjs)：可选统一目标，将已固定的旧 Dev/Palboo 图标原位指向 Palboo.app，丢弃书签并去重；未固定不新增，其余项目不变。私有备份、并发回读及刷新沿用。
 
 - [dev-launcher.mjs](dev-launcher.mjs)：install:dev 登记源码及稳定 Node 路径（`stableNodePath` 将 Homebrew Cellar 还原为对应 `bin/node` 或 `opt/node@*/bin/node`）到统一 App，入口能力不足时更新完整 App，迁移 Dock 后归档旧 Dev App；保留 open/stop/settings/run 兼容及真实宿主策略、进程身份/租约与焦点目标回读。固定连接不重开宿主，失败仅清理本次在 launcher 锁内创建的会话。
-- [dev-web.mjs](dev-web.mjs)：阅读器/共享依赖/构建配置的源码与产物指纹，启动/原生重建/来源切换前按需构建网页；失败或构建期间源码变化不登记成功，后台沿用上一版。
+- [dev-web.mjs](dev-web.mjs)：启动/原生重建/来源切换前，复用所选工作树 verify-artifacts 的四入口网页产物记录；旧工作树沿用阅读器/共享依赖指纹；失败或构建期间源码变化不登记成功，后台沿用上一版。
 - [dev-native.mjs](dev-native.mjs)：App 准备、Dev 冷启动、热更新和来源切换共用原生构建缓存；核对源码/内嵌资源内容、工具链/构建选项和现有程序摘要，无变化不调用 Cargo；失败、编译期间变化或输出被替换时不登记成功，各 worktree 独立保存。
 - [local-signing.mjs](local-signing.mjs)：仅本机安装选择可用开发签名身份，优先保留已安装签名者；首次无证书保留临时签名，多证书歧义或原证书缺失则停止。替换前校验新版仍满足原签名要求，不改系统授权数据库；公共打包不自动使用本机证书。
 - [dev.mjs](dev.mjs)：真实 Codex 开发入口，管理独立后台、源码监听和编译失败回退，独立模型控制资源变化随原生后台重建；持有宿主目标与所选 worktree 租约，先绑定统一设置服务地址再传给开发后台齿轮，每个来源独立 Vite 缓存并去重 React；先编译后交接来源、失败回退，切换 Vite/监听/后台而不重启宿主；启动前先发现可调试宿主；显式 --restart-running 时先按指纹构建网页与当前 CLI，再通过 host-only 模式准备宿主并在首次原生交接时复用同指纹编译结果；启动或交接时，未固定目标且同端点旧页面消失才接受后台已接入的新页面，同步目标租约与配置，显式 --target 通过配置固定后台；仅在接管安装版后启用退出恢复，含占用获取和初始化在内的失败原因与进程 ID 写入私有 launcher-error.json，退出只清理本次会话记录，某个记录不可访问仍释放其他自有租约；初次连接中的后台不再重复 connect；Ctrl+C 清理自身进程并恢复安装版连接。
@@ -28,11 +28,11 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 - [material-preview.swift](material-preview.swift)：14 种 NSVisualEffectView 材质的原生并排对照；独立背景窗口提供重复图案，统一切换外观、焦点状态与背景，支持真实桌面采样；标题栏固定不透明底色并跟随预览明暗。
 - [dev-host.mjs](dev-host.mjs)：选择真实窗口与宿主启动配置（开发优先、首次继承日常），开发保存的窗口身份绑定其端点，显式端点/目标优先且可绕过无关坏保存地址，安装版恢复记录保持独立；仅无宿主且显式授权自动准备时调用共享启动器，指定目标或歧义不触发重开；首次复制独立开发配置，未固定 `--target` 时在冷启动初始页面替换后重查同一端点的实时主窗口，暂停并恢复安装版连接；新目标已发现且旧目标不可用，或安装版 API 不可达且其原 PID 明确退出时，将旧恢复记录原样保留为带唯一后缀的归档，不启动安装版或将它改连新聊天；API 失败但进程存活、身份缺失或无法确认退出时仍保留并停止，不将断连当成退出；退出清理没有新宿主时不归档；API 错误保留后端原因；不创建浏览器或修改官方应用。
 - [dev-panel.mjs](dev-panel.mjs)：按源码、构建器、工具/依赖与产物摘要复用或原子发布开发资源快照（含术语目录指纹与监听、独立 chatOutlineScript/chatOutlineRevision），CSS 更新保留实例，逻辑更新等待草稿保存后重建胶囊并保留连接归属；等待期间实例被替换或关闭则取消，不能接管新实例。页面引导变化重载窗口页面；共享 measurePanel 仅采集两端几何、材质能力和实例计数。
-- [dev-sources.mjs](dev-sources.mjs)：Git worktree 清单及启动来源记忆、独占进程/目标租约、串行切换和失败回退状态；通过独占恢复记录串行回收已退出监督进程的租约，检查关联 worktree 与上次会话的后台，损坏记录（含 JSON 空值和其他非对象）或状态不明时保留并报错；不自行操作宿主或结束其他进程。 源码归档嵌在其他仓库中时只使用归档自身的偏好。设置刷新分批异步读取各来源的 Git 状态，选择来源时只核对选中项。清理异常保留交接与清理的错误，释放切换锁以便重试。
+- [dev-sources.mjs](dev-sources.mjs)：Git worktree 清单及启动来源记忆、独占进程/目标租约（可验证记录归属并区分活动 PID）、串行切换和失败回退状态；通过独占恢复记录串行回收已退出监督进程的租约，检查关联 worktree 与上次会话的后台，损坏记录（含 JSON 空值和其他非对象）或状态不明时保留并报错；不自行操作宿主或结束其他进程。 源码归档嵌在其他仓库中时只使用归档自身的偏好。设置刷新分批异步读取各来源的 Git 状态，选择来源时只核对选中项。清理异常保留交接与清理的错误，释放切换锁以便重试。
 - [dev-runtime.mjs](dev-runtime.mjs)：受控子进程与稳定鉴权代理，开发来源 API 在后台切换时仍可用，切换中请求暂停、旧设置页写入按来源标识拒绝；可捕获宿主准备命令的端点及具体失败原因；后台重启后设置页会话保持有效；模型超时由后台控制，客户端断开时取消上游代理请求。
 - [verify.mjs](verify.mjs)：统一验证入口。每轮取得本工作树独占记录，清理局部工作台筛选条件，给每项检查分配当轮日志；记录公开输入摘要及网页、两个程序的构建身份，结束时回读，变化则整轮失败。持续写 verify-progress.json，完成后将 verify.json 和分项报告保存在 target/reports。失败阻止依赖项，其他检查继续。原生验收显式选择。
 - [verify-schedule.mjs](verify-schedule.mjs)：声明每个真实门禁及所需产物。根据 CPU 和物理内存同时运行最多四项，为 Workbench、Node 测试文件、model-host 及其他浏览器套件预留共享并发额度；传入 PALBOO_WORKBENCH_WORKERS 和 PALBOO_NODE_WORKERS，限制子进程 Cargo 编译作业与 Rust 测试线程，Cargo 写入串行，原生窗口验收与可能显示测试窗口的业务/生命周期套件互斥，可与纯编译或合成无头浏览器重叠；启用额外原生启动器用例时原生验收独占。每项沿用十五分钟上限，超时清理本项进程组。
-- [verify-artifacts.mjs](verify-artifacts.mjs)：为独立测试、整轮验收、安装及打包核对当前网页输入/四个入口和程序摘要。完整验证每次做类型检查；网页一致时复用打包结果，release、debug 共用网页。Bot、App 模式夹具使用 debug，正式端到端和生命周期使用 release。
+- [verify-artifacts.mjs](verify-artifacts.mjs)：为独立测试、整轮验收、安装及打包核对当前网页输入/四个入口和程序摘要。Dev 与 verify 共用 target/verified-web.json，源码、构建环境及输出字节一致时保留文件时间戳；构建写入互斥，Dev 异步等待本工作树的活动构建并重新核验，退出时取消等待。完整验证每次做类型检查；release、debug 共用网页。Bot、App 模式夹具使用 debug，正式端到端和生命周期使用 release。
 - [test-node.mjs](test-node.mjs)：test:node 显式发现全部 *.test.mjs 并共享构建网页；完整门禁拆出直接读取 debug CLI 的 app-mode 文件，其余文件在网页就绪时即可运行，两组穷尽且互斥。独立运行默认至多四个 Node 文件，完整门禁使用分配的 PALBOO_NODE_WORKERS，子运行器清除继承的 node:test 父进程标记。
 - [verify-web.mjs](verify-web.mjs)：`npm run verify:web` 执行前端构建、格式/源码检查、Node 测试和合成工作台/液态/模型宿主测试，复用已构建网页及共享 Node 测试入口，逐项记录失败并返回非零；官网另由 test:site 验证；支持两种现有浏览器路径变量，Linux 优先复用系统 Chromium。结果位于 `target/reports/web-pilot/`，明确排除原生与完整发布验收；Node 许可集成测试仍需 Cargo，不因缺失而跳过。
 
