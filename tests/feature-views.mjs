@@ -109,6 +109,9 @@ try {
   let rejectPinnedSave = false;
   let handoffs = 0;
   let stateReads = 0;
+  let nextOwner = 0;
+  const windowReplies = [];
+  const holds = new Map();
   let pendingPlacement = null;
   await page.addInitScript(() => {
     window.prompt = () => {
@@ -121,7 +124,8 @@ try {
       postMessage(raw) {
         const m = JSON.parse(raw);
         window.nativeMessages.push(m);
-        if (m.kind === 'return') queueMicrotask(() => window.__companionPopout.returned(true));
+        if (m.kind === 'return' && !window.holdReturnFrame)
+          queueMicrotask(() => window.__companionPopout.returned(true));
         if (m.kind === 'cancel-return')
           queueMicrotask(() => {
             window.__companionPopout.returned(false);
@@ -169,8 +173,12 @@ try {
         edgeTabs = p.tabs;
         edgeTabsRevision++;
         value = { edgeTabs, edgeTabsRevision };
-      } else if (p.op === 'main-window') value = { valid: true, alwaysOnTop: pinned };
-      else if (p.op === 'settings') {
+      } else if (p.op === 'main-window') {
+        const reply = windowReplies.shift();
+        if (reply === 'error')
+          return route.fulfill({ status: 503, json: { error: 'synthetic transport failure' } });
+        value = { valid: reply !== 'retired', alwaysOnTop: pinned };
+      } else if (p.op === 'settings') {
         settingsRequests.push(p);
         value = { ok: true };
       } else if (p.op === 'main-pin') value = { alwaysOnTop: (pinned = p.value) };
@@ -228,7 +236,11 @@ try {
           pendingPlacement = p.placement;
           for (const item of entries)
             if (item.placement === 'desktop')
-              item.pending = { owner: item.id + '-next', placement: p.placement, ready: false };
+              item.pending = {
+                owner: item.id + '-next-' + ++nextOwner,
+                placement: p.placement,
+                ready: false,
+              };
         }
         if (p.op === 'move')
           e.pending = { owner: 'next-owner', placement: p.placement, ready: false };
@@ -262,6 +274,12 @@ try {
             themes: { desktop: { theme: surfaceTheme, liquidVariant: 'regular' } },
           },
         };
+      }
+      const hold = holds.get(p.op);
+      if (hold) {
+        holds.delete(p.op);
+        value = structuredClone(value);
+        await hold.promise;
       }
       return route.fulfill({ json: value });
     }
@@ -921,8 +939,73 @@ try {
       getComputedStyle(document.querySelector('#root')).getPropertyValue('--csw-text').trim() ===
       'rgb(30, 35, 40)',
   );
+  const operation = (message, op) =>
+    message.url().endsWith('/api/features') && message.postDataJSON()?.op === op;
+  const receipt = (op) => page.waitForResponse((response) => operation(response.request(), op));
+  const nativeCount = (kind) =>
+    page.evaluate((kind) => window.nativeMessages.filter((m) => m.kind === kind).length, kind);
+  const modelEnabled = () =>
+    page.waitForFunction(
+      () =>
+        !!document
+          .querySelector('.csw-feature-content > div:not([hidden])')
+          ?.shadowRoot.querySelector('[data-model="a"]:enabled'),
+    );
+  for (const cut of ['awaiting-anchor', 'native-return']) {
+    // Deliver an older heartbeat after the placement receipt, then cancel on either
+    // side of the native IPC boundary. Both features share this one window motion.
+    const heartbeat = Promise.withResolvers();
+    const anchor = Promise.withResolvers();
+    const oldRead = page.waitForRequest((request) => operation(request, 'state'));
+    const before = await nativeCount('return');
+    holds.set('state', heartbeat);
+    await oldRead;
+    await page.evaluate(() => {
+      window.holdReturnFrame = true;
+    });
+    holds.set('main-anchor', anchor);
+    const anchorRequest = page.waitForRequest((request) => operation(request, 'main-anchor'));
+    try {
+      await page.locator('[data-window-menu]').press('Alt+Enter');
+      await anchorRequest;
+      const oldReply = receipt('state');
+      heartbeat.resolve();
+      await oldReply;
+      // A subsequent read is possible only after the older poll has been consumed.
+      await receipt('state');
+      if (cut === 'native-return') {
+        anchor.resolve();
+        await page.waitForFunction(
+          (n) => window.nativeMessages.filter((m) => m.kind === 'return').length === n + 1,
+          before,
+        );
+      }
+      const cancelled = receipt('cancel-move');
+      await page.evaluate(() => window.__companionPopout.dock());
+      await cancelled;
+      anchor.resolve();
+      await modelEnabled();
+      await receipt('state');
+      assert.equal(await nativeCount('return'), before + (cut === 'native-return' ? 1 : 0));
+      assert.equal(handoffs, 0, 'cancelled sources cannot commit a draft to a retired owner');
+      assert.equal(
+        entries.every((entry) => !entry.pending),
+        true,
+      );
+    } finally {
+      heartbeat.resolve();
+      anchor.resolve();
+      await page.evaluate(() => {
+        window.holdReturnFrame = false;
+      });
+    }
+  }
+  record('late state and anchor replies cannot undo cancellation or start a retired return');
+  const returnsBeforeFailure = await nativeCount('return');
+  const failureReceipt = receipt('cancel-move');
   await page.locator('[data-window-menu]').press('Alt+Enter');
-  await page.waitForFunction(() => window.nativeMessages.some((m) => m.kind === 'cancel-return'));
+  await failureReceipt;
+  assert.ok(await nativeCount('cancel-return'));
   await page.waitForFunction(
     () =>
       !!document
@@ -939,9 +1022,15 @@ try {
   );
   await page.locator('[data-window-menu]').press('Alt+Enter');
   await page.waitForFunction(
-    () => window.nativeMessages.filter((m) => m.kind === 'return').length === 2,
+    (before) => window.nativeMessages.filter((m) => m.kind === 'return').length === before + 2,
+    returnsBeforeFailure,
   );
+  const returnObserved = performance.now();
   await prepared;
+  assert.ok(
+    performance.now() - returnObserved <= 500,
+    'both sources must prepare within the original 500ms budget',
+  );
   assert.equal(handoffs, failedHandoffs + 2);
   assert.equal(entries.find((e) => e.id === 'model').pending.ready, true);
   record(
@@ -1299,6 +1388,30 @@ try {
   );
   record(
     'edge outline/next refresh follows the active tab in the top row and preserves the content font',
+  );
+  for (const entry of entries) entry.placement = 'desktop';
+  delete layouts.desktop;
+  for (const terminal of ['retired', 'error']) {
+    await page.goto(
+      `http://127.0.0.1:47991/feature.html?feature=main&lease=main-owner&scenario=${terminal}#token=fixture`,
+    );
+    await page.waitForFunction(() => window.nativeMessages.some((m) => m.kind === 'show'));
+    const content = await page.waitForFunction(() =>
+      [...document.querySelectorAll('[data-placement="desktop"]')].find((host) => host.shadowRoot),
+    );
+    for (const reply of ['error', 'error', 'ok', 'error', 'error', terminal]) {
+      const read = receipt('main-window');
+      windowReplies.push(reply);
+      await read;
+      assert.equal(windowReplies.length, 0);
+    }
+    await page.waitForFunction(() => window.nativeMessages.some((m) => m.kind === 'close'));
+    assert.equal(await nativeCount('close'), 1);
+    assert.equal(await content.evaluate((node) => node.isConnected), false);
+    await content.dispose();
+  }
+  record(
+    'a recovered heartbeat resets the failure count; retirement or three consecutive failures unmount content and close once',
   );
   assert.deepEqual(errors, []);
   report.passed = true;

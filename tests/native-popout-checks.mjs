@@ -254,6 +254,7 @@ export async function checkNativePopout({
             };
           }, id),
         'native outline target was not highlighted and visible after scrolling',
+        1300,
       );
       assert.ok(navigation.highlighted && navigation.visible && navigation.scrollTop > before);
       assert.deepEqual(latest.errors, []);
