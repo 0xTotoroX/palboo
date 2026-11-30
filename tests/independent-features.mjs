@@ -14,12 +14,15 @@ export function independentFeatureCases({ mode, syncSettings }) {
       async (page) => {
         const configureFeature = async (id, placement) => {
           await page.evaluate(
-            ({ id, placement }) =>
-              window.__companionDesktopRequest('/features', {
+            async ({ id, placement }) => {
+              await window.__companionDesktopRequest('/features', {
                 op: placement ? 'move' : 'reveal',
                 id,
                 placement,
-              }),
+              });
+              // The settings host publishes an ownership revision after an external change.
+              window.workbenchFixture.notifyFeatureRevision();
+            },
             { id, placement },
           );
         };
@@ -28,6 +31,14 @@ export function independentFeatureCases({ mode, syncSettings }) {
           const fixture = window.workbenchFixture,
             entries = new Map();
           fixture.features = entries;
+          let revision = 0;
+          fixture.notifyFeatureRevision = () => {
+            const panel = window.__companionFloatingPanel;
+            panel.syncPanelPreferences(panel.panelPreferences(), 0, false, {
+              action: 'inside',
+              featureRevision: String(++revision),
+            });
+          };
           fixture.layouts = {};
           fixture.mainPlacement = 'sidebar';
           fixture.pendingPlacement = null;
