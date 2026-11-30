@@ -92,14 +92,12 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     const opened = await request('features', { op: 'reveal', id: 'model' });
     assert.equal(opened.status, 200, JSON.stringify(opened.body));
   }
-  async function navigate(kind, nativeChat = false, initialPower = '') {
-    await page.goto(
-      fixtureOrigin +
-        '/fixture?modern&modelSurface=' +
-        kind +
-        (nativeChat ? '&chatPicker' : '') +
-        (initialPower ? '&initialPower=' + initialPower : ''),
-    );
+  async function navigate(kind, nativeChat = false, pickerParams = {}) {
+    const url = new URL('/fixture?modern', fixtureOrigin);
+    url.searchParams.set('modelSurface', kind);
+    if (nativeChat) url.searchParams.set('chatPicker', '');
+    for (const [name, value] of Object.entries(pickerParams)) url.searchParams.set(name, value);
+    await page.goto(url.href);
     await page.waitForFunction(() => window.__palbooModelControl && window.host);
     await page.evaluate(() => capability('panel'));
   }
@@ -257,7 +255,7 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     );
   }
   for (const level of ['Standard', 'Pro']) {
-    await navigate('tab', true, level);
+    await navigate('tab', true, { initialPower: level, powerCommit: 'split' });
     await reveal();
     const trigger = page.getByRole('button', { name: 'Select ChatGPT model' });
     const composer = page.locator('[data-codex-composer]');
@@ -266,6 +264,7 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       const button = page.locator(`[data-feature="model"] [data-chatgpt-model="${version}"]`);
       if ((await button.getAttribute('aria-pressed')) !== 'true') {
         await button.click();
+        await page.waitForFunction((id) => host.lastPowerReset === id, version);
         await waitFor(
           async () => (await button.getAttribute('aria-pressed')) === 'true',
           'Palboo selected ' + version,
@@ -280,7 +279,9 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       { id: 'older-thinking' },
       { id: 'chat-instant' },
     ]);
-    record('native ChatGPT version round trip preserves exact ' + level + ' level and draft');
+    record(
+      'split version and power commits preserve exact ' + level + ' level and draft both ways',
+    );
     if (level === 'Pro') {
       const before = (await api('state')).snapshot;
       const { result } = await api('apply', {
@@ -292,10 +293,36 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       assert.equal(result.status, 'partial');
       assert.match(result.message, /回答档位/);
       assert.deepEqual(result.snapshot.selectedModelIds, ['chat-thinking']);
+      await page.waitForFunction(() => host.lastPowerReset === 'chat-thinking');
       assert.equal(await trigger.getAttribute('data-selected-power-id'), 'Instant');
       assert.equal(await composer.innerHTML(), originalDraft);
       assert.equal(await page.evaluate(() => window.submits), 0);
       record('missing Pro is reported even when Standard has the same nominal effort');
     }
   }
+  await navigate('tab', true, { initialPower: 'Standard', powerCommit: 'stale' });
+  await reveal();
+  const before = (await api('state')).snapshot;
+  const originalDraft = await page.locator('[data-codex-composer]').innerHTML();
+  const { result } = await api('apply', {
+    source: 'chatgpt',
+    target: before.target,
+    expectedRevision: before.revision,
+    selection: { model: 'older-thinking' },
+  });
+  assert.equal(result.status, 'partial');
+  assert.match(result.message, /回答档位/);
+  assert.deepEqual(result.snapshot.selectedModelIds, ['older-thinking']);
+  assert.equal(await page.evaluate(() => host.powerKeyCount || 0), 0);
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Select ChatGPT model' })
+      .getAttribute('data-selected-power-id'),
+    'chat-instant/Standard',
+  );
+  assert.equal(await page.locator('[data-codex-composer]').innerHTML(), originalDraft);
+  assert.equal(await page.evaluate(() => window.submits), 0);
+  record(
+    'persistently stale power reports partial model switch without guessing a slider position',
+  );
 }
