@@ -1,13 +1,14 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
- * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
+ * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
  * [POS]: 宿主布局适配；不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import {
   foregroundSurface,
   MAIN_CONTENT,
+  PALBOO_SURFACES,
   HOME_COMPOSER_ATTRIBUTES,
   TAB,
   visibleSurface,
@@ -177,6 +178,10 @@ export function createDock(onChange, beforeMove = () => {}) {
         update();
       });
   };
+  function onHostInteraction(event) {
+    if (event.target instanceof Element && event.target.closest(PALBOO_SURFACES)) return;
+    schedule();
+  }
   const mutations = new MutationObserver((records) =>
     measureWork('dock-observer', () => {
       if (
@@ -241,8 +246,8 @@ export function createDock(onChange, beforeMove = () => {}) {
   reduced.addEventListener('change', settleMotion);
   document.addEventListener('keydown', inputMode, true);
   document.addEventListener('pointerdown', inputMode, true);
-  document.addEventListener('focusin', schedule);
-  document.addEventListener('pointerdown', schedule);
+  document.addEventListener('focusin', onHostInteraction);
+  document.addEventListener('pointerdown', onHostInteraction);
   document.addEventListener('pointerdown', startHostResize, true);
   window.addEventListener('pointermove', moveHostResize, true);
   window.addEventListener('pointerup', endHostResize, true);
@@ -531,8 +536,8 @@ export function createDock(onChange, beforeMove = () => {}) {
       reduced.removeEventListener('change', settleMotion);
       document.removeEventListener('keydown', inputMode, true);
       document.removeEventListener('pointerdown', inputMode, true);
-      document.removeEventListener('focusin', schedule);
-      document.removeEventListener('pointerdown', schedule);
+      document.removeEventListener('focusin', onHostInteraction);
+      document.removeEventListener('pointerdown', onHostInteraction);
       document.removeEventListener('pointerdown', startHostResize, true);
       window.removeEventListener('pointermove', moveHostResize, true);
       window.removeEventListener('pointerup', endHostResize, true);
