@@ -80,6 +80,67 @@ export function chatBindingCases({
     [
       'binding scans each A/B switch once and observes mixed host and outline mutations',
       async (page) => {
+        const editor = page.locator('#composer-form .ProseMirror');
+        await editor.click();
+        await page.evaluate(() => window.__companionFloatingPanel.destroy());
+        await page.evaluate(bundle);
+        await page.waitForFunction(() => window.__companionFloatingPanel?.state.runtimeActive);
+        await editor.evaluate((node) => {
+          if (document.activeElement !== node) throw Error('fixture lost editor focus on reload');
+          const box = node.parentElement;
+          const query = box.querySelectorAll;
+          window.caretProbe = { changes: 0, lookups: 0 };
+          box.querySelectorAll = function (selector) {
+            if (selector === '.thread-scroll-container') window.caretProbe.lookups++;
+            return query.call(this, selector);
+          };
+          document.addEventListener('selectionchange', () => window.caretProbe.changes++);
+        });
+        const moveCaret = async (key) => {
+          const before = await page.evaluate(() => ({ ...window.caretProbe }));
+          await page.keyboard.press(key);
+          await page.waitForFunction((n) => window.caretProbe.changes > n, before.changes);
+          return (await page.evaluate(() => window.caretProbe.lookups)) - before.lookups;
+        };
+        assert.ok(
+          (await moveCaret('a')) > 0,
+          'already focused at injection must first establish ownership',
+        );
+        for (const key of ['b', 'c', 'd']) assert.equal(await moveCaret(key), 0, key);
+        assert.ok((await moveCaret('Shift+ArrowLeft')) > 0, 'keyboard range keeps full lookup');
+        assert.equal(await page.evaluate(() => document.getSelection().toString()), 'd');
+        await moveCaret('ArrowRight');
+        const marker = page.locator('#answer').locator('..');
+        await marker.evaluate(
+          (node) => (node.dataset.responseAnnotationConversation = 'reused-thread'),
+        );
+        assert.ok((await moveCaret('e')) > 0, 'same editor and root, new annotation');
+        assert.equal(
+          await page.evaluate(() => window.__companionFloatingPanel.state.pinnedSessionId),
+          'reused-thread',
+        );
+        await marker.evaluate(
+          (node) => (node.dataset.responseAnnotationConversation = 'fixture-thread-a'),
+        );
+        await moveCaret('f');
+        await page
+          .locator('main.thread-scroll-container')
+          .evaluate((root) => root.replaceWith(root.cloneNode(true)));
+        assert.ok(
+          (await moveCaret('g')) > 0,
+          'new transcript with the same identity and focused editor',
+        );
+        assert.equal(
+          await page.evaluate(
+            () =>
+              window.__companionFloatingPanel.state.pinnedThreadRoot ===
+              document.querySelector('main.thread-scroll-container'),
+          ),
+          true,
+        );
+        await editor.evaluate((node) => {
+          node.textContent = '';
+        });
         await addSecondChat(page);
         await page.waitForFunction(() =>
           window.__companionFloatingPanel.state.outlineItems.some((item) => item.text === '聊天 B'),
