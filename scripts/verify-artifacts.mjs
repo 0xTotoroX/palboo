@@ -58,12 +58,12 @@ export function digestFiles(paths) {
   }
   return digest.digest('hex');
 }
-function webSource() {
+function webSource(env = process.env) {
   return hash(
     JSON.stringify([
       process.version,
-      process.env.NODE_ENV || 'production',
-      Object.entries(process.env)
+      env.NODE_ENV || 'production',
+      Object.entries(env)
         .filter(([key]) => key.startsWith('VITE_'))
         .sort(),
     ]) +
@@ -111,7 +111,7 @@ function validateWebOwner(owner) {
   )
     throw Error(`无法确认网页构建记录的归属，保留锁：${webLock}`);
 }
-function packagedWebBuild(checkedSource) {
+function packagedWebBuild(checkedSource, env) {
   let release;
   try {
     release = claimLease(webLock, { kind: 'web-build', worktree: root }, validateWebOwner);
@@ -121,7 +121,7 @@ function packagedWebBuild(checkedSource) {
   }
   try {
     const path = join(root, 'target/verified-web.json');
-    const source = webSource();
+    const source = webSource(env);
     if (checkedSource && source !== checkedSource) throw Error('网页检查期间源码发生变化');
     const saved = readRecord(path);
     if (
@@ -138,7 +138,7 @@ function packagedWebBuild(checkedSource) {
       publish() {
         const output = webOutput();
         if (!output) throw Error('网页构建缺少完整入口');
-        if (webSource() !== source) throw Error('网页源码在构建中变化，等待下一次更新');
+        if (webSource(env) !== source) throw Error('网页源码在构建中变化，等待下一次更新');
         const record = { source, output, generation: randomUUID() };
         publish(path, record);
         return record;
@@ -149,12 +149,12 @@ function packagedWebBuild(checkedSource) {
     throw error;
   }
 }
-export async function prepareDevWebBuild(buildAssets, signal) {
+export async function prepareDevWebBuild(buildAssets, signal, env) {
   signal?.throwIfAborted();
-  let build = packagedWebBuild();
+  let build = packagedWebBuild(undefined, env);
   while (build.ownerPid) {
     await delay(200, undefined, { signal });
-    build = packagedWebBuild();
+    build = packagedWebBuild(undefined, env);
   }
   if (build.record) return;
   try {
