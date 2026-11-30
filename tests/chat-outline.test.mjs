@@ -593,12 +593,17 @@ for (const finish of ['remove', 'hide'])
 test('an open Chat outline waits for the observed stop without polling verified historical actions', async (t) => {
   for (const finish of ['relabel', 'remove', 'collapse']) {
     const page = await setup(t, 'en', { virtualClock: true });
-    await openLatest(page);
+    // Isolate time-driven work. A native scroll legitimately asks for another scan.
+    await page.addStyleTag({
+      content:
+        'html,body,.thread-scroll-container {overflow:clip;height:650px;overflow-anchor:none}',
+    });
+    await page
+      .locator('[data-palboo-outline-reply="a-latest"]')
+      .evaluate((button) => button.click());
+    await page.waitForFunction(() => window.__palbooChatOutline.status().items === 24);
     await pausePageClock(page);
     await page.evaluate((finish) => {
-      // The page may scroll natively as text wraps. Each such event can request a scan.
-      window.nativeScrolls = 0;
-      document.addEventListener('scroll', () => window.nativeScrolls++, true);
       const stop = document.createElement('button');
       if (finish !== 'relabel')
         document.querySelector(
@@ -634,23 +639,11 @@ test('an open Chat outline waits for the observed stop without polling verified 
         }
       }, fragment);
       await page.clock.runFor(1400);
-      const counts = await page.evaluate(() => ({
-        reads: window.historyReads,
-        scrolls: window.nativeScrolls,
-      }));
-      assert.ok(counts.reads <= counts.scrolls, `${finish}/${fragment}: ${JSON.stringify(counts)}`);
+      assert.equal(await page.evaluate(() => window.historyReads), 0, `${finish}/${fragment}`);
       assert.equal(await page.locator('[data-palboo-outline-reply="z-old"]').count(), 1);
     }
-    const settled = await page.evaluate(() => ({
-      reads: window.historyReads,
-      scrolls: window.nativeScrolls,
-    }));
     await page.clock.runFor(2200);
-    const idle = await page.evaluate(() => ({
-      reads: window.historyReads,
-      scrolls: window.nativeScrolls,
-    }));
-    assert.ok(idle.reads - settled.reads <= idle.scrolls - settled.scrolls, `${finish}/idle`);
+    assert.equal(await page.evaluate(() => window.historyReads), 0, `${finish}/idle`);
     if (finish === 'collapse') await page.clock.resume();
     await page.evaluate((finish) => {
       const stop = document.querySelector('#observed-stop');
