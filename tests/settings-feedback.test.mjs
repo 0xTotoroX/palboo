@@ -303,23 +303,31 @@ test('board group save failures use the central region and retain the draft for 
   }
 });
 
-test('a shared feature switch shows its failure on the page containing the visible switch', async () => {
+test('global form actions survive navigation and field errors follow their visible owner', async () => {
   const { outputFiles } = await build({
     stdin: {
       loader: 'jsx',
       resolveDir: process.cwd(),
       contents: `
-        import React, { useState } from 'react';
-        import { createRoot } from 'react-dom/client';
-        import { Feedback } from './ui/settings/settings-controls';
-        function App() {
-          const [switchRow, setSwitchRow] = useState(null);
-          return <main className="settings-app">
-            <section id="switches" ref={setSwitchRow}><button>Switch</button></section>
-            <section hidden>{switchRow && <Feedback target={switchRow} failed text="Switch failed" />}</section>
-          </main>;
-        }
-        createRoot(document.getElementById('root')).render(<App/>);
+        import React from 'react';
+        import {flushSync} from 'react-dom';
+        import {createRoot} from 'react-dom/client';
+        import {Feedback, SettingsForm} from './ui/settings/settings-controls';
+        const root = createRoot(document.querySelector('#root'));
+        const row = document.querySelector('#switches');
+        window.submissions = 0;
+        window.showCase = ({status, ownerHidden, publisherHidden}) => {
+          row.hidden = ownerHidden;
+          const editor = {
+            form: {}, dirty: true, feedbackAt: row, saving: status === 'saving',
+            save: async () => { window.submissions++; },
+            saveError: status === 'failed' ? 'Form failed' : '', remoteChanged: status === 'conflict',
+          };
+          flushSync(() => root.render(<>
+            <SettingsForm active={!ownerHidden} editor={editor} notify={() => {}} />
+            <section hidden={publisherHidden}><Feedback target={row} failed text="Switch failed" /></section>
+          </>));
+        };
       `,
     },
     bundle: true,
@@ -330,14 +338,49 @@ test('a shared feature switch shows its failure on the page containing the visib
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
+    await page.setContent(
+      '<main class="settings-app"><section id="switches"><button>Switch</button></section><div id="root"></div></main>',
+    );
     await page.addScriptTag({ content: outputFiles[0].text });
-    const failure = page.locator('#settings-feedback-center').getByRole('alert');
-    await failure.waitFor();
-    await page.locator('#switches').evaluate((node) => {
-      node.hidden = true;
-    });
-    await failure.waitFor({ state: 'hidden' });
+    const center = page.locator('#settings-feedback-center');
+    const save = center.getByRole('button', { name: '保存设置', exact: true });
+    const switchError = center.getByRole('alert').filter({ hasText: 'Switch failed' });
+    for (const status of ['dirty', 'saving', 'failed', 'conflict']) {
+      for (const ownerHidden of [false, true]) {
+        for (const publisherHidden of [false, true]) {
+          const input = { status, ownerHidden, publisherHidden };
+          await page.evaluate((input) => window.showCase(input), input);
+          const context = JSON.stringify(input);
+          assert.equal(await save.isVisible(), true, context);
+          assert.equal(
+            await save.isDisabled(),
+            status === 'saving' || status === 'conflict',
+            context,
+          );
+          assert.equal(
+            await center.getByText('正在保存…', { exact: true }).isVisible(),
+            status === 'saving',
+            context,
+          );
+          assert.equal(
+            await center.getByText('Form failed', { exact: true }).isVisible(),
+            status === 'failed',
+            context,
+          );
+          assert.equal(
+            await center.getByRole('button', { name: '重新载入设置' }).isVisible(),
+            status === 'conflict',
+            context,
+          );
+          assert.equal(await switchError.isVisible(), !ownerHidden, context);
+          if (status === 'dirty' || status === 'failed') {
+            const count = await page.evaluate(() => window.submissions);
+            await save.click();
+            assert.equal(await page.evaluate(() => window.submissions), count + 1, context);
+          }
+        }
+      }
+    }
   } finally {
     await browser.close();
   }

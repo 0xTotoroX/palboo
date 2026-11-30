@@ -261,39 +261,49 @@ test('late full-text results enrich title matches without duplicates or moving t
       json: { name: '合成笔记', revision: 2, notes: summaries, skipped: 0, language: 'zh-CN' },
     }),
   );
+  let reply;
   await page.route('**/api/search?*', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    await route.fulfill({
-      json: {
-        total: 3,
-        offset: 0,
-        results: [
-          { ...notes[2], snippet: '项目 正文' },
-          { ...notes[0], snippet: '项目 摘要' },
-          { ...summaries[1], snippet: '项目 摘要' },
-        ],
-      },
-    });
+    const results = await reply.promise;
+    await route.fulfill({ json: { total: results.length, offset: 0, results } });
   });
   await page.reload();
-  await page.getByRole('searchbox').fill('项目');
-  await page.waitForFunction(
-    () => document.querySelectorAll('.reader-results button').length === 2,
-  );
-  await page.keyboard.press('ArrowDown');
-  const before = await page.locator('.reader-results [data-active="true"] strong').textContent();
-  await page.waitForFunction(
-    () => document.querySelectorAll('.reader-results button').length === 3,
-  );
-  assert.equal(
-    await page.locator('.reader-results [data-active="true"] strong').textContent(),
-    before,
-  );
-  assert.deepEqual(await page.locator('.reader-results strong').allTextContents(), [
-    summaries[1].title,
-    notes[0].title,
-    notes[2].title,
-  ]);
+  const rows = [
+    { ...notes[2], snippet: '项目 正文' },
+    { ...notes[0], snippet: '项目 摘要' },
+    { ...summaries[1], snippet: '项目 摘要' },
+  ];
+  const titles = [summaries[1].title, notes[0].title, notes[2].title];
+  let sequence = 0;
+  for (const first of rows) {
+    for (const second of rows.filter((row) => row !== first)) {
+      const last = rows.find((row) => row !== first && row !== second);
+      for (const selected of [0, 1]) {
+        reply = Promise.withResolvers();
+        try {
+          // Distinct queries exercise the real debounce but have identical local title matches.
+          await page.getByRole('searchbox').fill('项目' + ' '.repeat(sequence++));
+          await page.waitForFunction(
+            () => document.querySelectorAll('.reader-results button').length === 2,
+          );
+          if (selected) await page.keyboard.press('ArrowDown');
+          assert.equal(
+            await page.locator('.reader-results [data-active=true] strong').textContent(),
+            titles[selected],
+          );
+        } finally {
+          reply.resolve([first, second, last]);
+        }
+        await page.waitForFunction(
+          () => document.querySelectorAll('.reader-results button').length === 3,
+        );
+        assert.deepEqual(await page.locator('.reader-results strong').allTextContents(), titles);
+        assert.equal(
+          await page.locator('.reader-results [data-active=true] strong').textContent(),
+          titles[selected],
+        );
+      }
+    }
+  }
   await page.keyboard.press('Enter');
   await page.getByRole('heading', { name: '阅读器示例', exact: true }).waitFor();
 });
@@ -716,26 +726,24 @@ test('a folded heading leaves the scroll tracker and returns when its callout op
   const scroller = page.locator('.reader-main');
   const current = page.locator('.reader-toc [aria-current="location"]');
   const folded = page.locator('.reader-markdown details');
-  const bottom = () =>
-    scroller.evaluate((node) => {
-      node.scrollTop = node.scrollHeight;
-    });
-  await bottom();
-  await page.waitForFunction(
-    () => document.querySelector('.reader-toc [aria-current]')?.textContent === '阅读器示例',
-  );
-  await folded.evaluate((node) => {
-    node.open = true;
-  });
-  await bottom();
-  await page.waitForFunction(
-    () => document.querySelector('.reader-toc [aria-current]')?.textContent === 'Nested heading',
-  );
-  assert.equal(await current.count(), 1);
-  await folded.evaluate((node) => {
-    node.open = false;
-  });
-  await page.waitForFunction(
-    () => document.querySelector('.reader-toc [aria-current]')?.textContent === '阅读器示例',
-  );
+  const expectHeading = async (name) => {
+    await page.waitForFunction(
+      (name) => document.querySelector('.reader-toc [aria-current]')?.textContent === name,
+      name,
+    );
+    assert.equal(await current.count(), 1);
+  };
+  for (const open of [false, true, false, true]) {
+    await folded.evaluate((node, open) => {
+      node.open = open;
+    }, open);
+    // Folding at the previous bottom must remove the nested heading even without another scroll.
+    if (!open) await expectHeading('阅读器示例');
+    for (const bottom of [false, true]) {
+      await scroller.evaluate((node, bottom) => {
+        node.scrollTop = bottom ? node.scrollHeight : 0;
+      }, bottom);
+      await expectHeading(open && bottom ? 'Nested heading' : '阅读器示例');
+    }
+  }
 });

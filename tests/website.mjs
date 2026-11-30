@@ -855,11 +855,6 @@ test('one settings-based preview and the settings-ordered tabs replace the combi
     assert.equal(await page.locator('.brand-opening').count(), 1);
     const bounds = await page.locator('.feature-pin').boundingBox();
     assert.ok(Math.abs(bounds.y) < 2, 'direct features link lands at the stage');
-    for (const id of ids) {
-      await select(page, id);
-      assert.equal(await page.locator('.feature-panel:not([aria-hidden="true"])').count(), 1);
-      assert.equal(await panel(page, id).getAttribute('inert'), null);
-    }
     await select(page, 'chat-archive');
     const archive = panel(page, 'chat-archive');
     const sessions = archive.getByRole('list', { name: '待归档会话' });
@@ -927,16 +922,51 @@ test('native forward/reverse scrolling switches one page while the rail and fram
 test('click and keyboard navigation share selection without exposing hidden controls', async () => {
   const page = await site();
   try {
+    async function expectTab(index) {
+      const selected = await page.evaluate(() => ({
+        selected: [
+          ...document.querySelectorAll('.feature-navigation [role=tab][aria-selected=true]'),
+        ].map((tab) => tab.id),
+        visible: [...document.querySelectorAll('.feature-panel:not([aria-hidden=true])')].map(
+          (panel) => panel.id,
+        ),
+        interactive: [...document.querySelectorAll('.feature-panel:not([inert])')].map(
+          (panel) => panel.id,
+        ),
+        focus: document.activeElement.id,
+      }));
+      assert.deepEqual(selected, {
+        selected: ['feature-tab-' + ids[index]],
+        visible: ['feature-panel-' + ids[index]],
+        interactive: ['feature-panel-' + ids[index]],
+        focus: 'feature-tab-' + ids[index],
+      });
+    }
     await select(page, 'next');
-    await page.keyboard.press('ArrowDown');
-    assert.equal(await page.locator('#feature-tab-prompts').getAttribute('aria-selected'), 'true');
-    assert.equal(await focused(page.locator('#feature-tab-prompts')), true);
-    await page.keyboard.press('End');
-    assert.equal(
-      await page.locator('#feature-tab-git-history').getAttribute('aria-selected'),
-      'true',
-    );
-    await page.keyboard.press('Home');
+    let index = 1;
+    for (const [key, step] of [
+      ['ArrowDown', 1],
+      ['ArrowUp', -1],
+      ['ArrowRight', 1],
+      ['ArrowLeft', -1],
+    ]) {
+      for (let from = 0; from < ids.length; from++) {
+        await page.keyboard.press(key);
+        index = (index + ids.length + step) % ids.length;
+        await expectTab(index);
+      }
+    }
+    for (const [key, end] of [
+      ['End', lastFeatureIndex],
+      ['Home', 0],
+    ]) {
+      for (const [from, id] of ids.entries()) {
+        await select(page, id);
+        await expectTab(from);
+        await page.keyboard.press(key);
+        await expectTab(end);
+      }
+    }
     await page.keyboard.press('Tab');
     assert.equal(await focused(panel(page, 'outline')), true);
     assert.equal(await page.locator('.feature-panel[inert]').count(), lastFeatureIndex);

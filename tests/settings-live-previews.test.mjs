@@ -68,6 +68,7 @@ initialBots.bots[0].preview='本机已有的合成回复';
 const initialFeatures={mainPlacement:'sidebar',features:['board','model','bots','terms','next','prompts'].map(id=>({id,open:true,placement:'sidebar'})),layouts:{sidebar:{axis:'auto',groups:[{ids:['board','model','bots','terms','next','prompts'],active:'board',weight:1}]}}};
 window.network=[];window.commands=[];window.fetch=(...args)=>{window.network.push(args);throw Error('No real transport')};
 function App(){const[page,setPage]=useState('board');const[state,setTasks]=useState(tasks);const[model,setModel]=useState(initialModel);const[bots,setBots]=useState(initialBots);const[features,setFeatures]=useState(initialFeatures);const[dark,setDark]=useState(false);
+window.readModelSource=()=>model;
 const command=async data=>{window.commands.push(data);setTasks(s=>{const cols=[...s.store.columns];let tasksList=[...s.store.tasks];if(data.op==='createColumn'&&data.title?.trim()){const idx=cols.findIndex(c=>c.id==='done');cols.splice(idx<0?cols.length:idx,0,{id:'custom-'+s.store.revision,title:data.title.trim()});}else if(data.op==='deleteColumn'){tasksList=tasksList.map(t=>t.fields.column===data.id?{...t,fields:{...t.fields,column:'todo'}}:t);const nextCols=cols.filter(c=>c.id!==data.id);return {...s,store:{...s.store,revision:s.store.revision+1,columns:nextCols,tasks:tasksList}};}else if(data.op==='modules'&&typeof data.syncEnabled==='boolean'){return {...s,store:{...s.store,revision:s.store.revision+1,syncEnabled:data.syncEnabled}};}return {...s,store:{...s.store,revision:s.store.revision+1,columns:cols,...(data.viewMode?{viewMode:data.viewMode}:{}),...(data.displayMode?{displayMode:data.displayMode}:{})}};});return {}};
 return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,margin:'auto',padding:24}}>
 <nav>{['board','model-control','bots','surfaces','appearance'].map(id=><button key={id} onClick={()=>setPage(id)}>{id}</button>)}<button onClick={()=>setDark(!dark)}>主题</button><button onClick={()=>setLocale('en')}>English</button></nav>
@@ -149,14 +150,19 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       await page.getByRole('button', { name: 'model-control', exact: true }).click();
       const model = preview.locator('.preview-model-control');
       await page.getByRole('button', { name: 'Chat 模型', exact: true }).click();
-      const chatChoice = model.getByRole('button', { name: '当前模型 0', exact: true });
+      const source = () => page.evaluate(() => window.readModelSource());
+      const currentChat = await source();
       await model.locator('[data-chatgpt-model="model-2"][aria-pressed=true]').waitFor();
-      await chatChoice.click();
-      await model.locator('[data-chatgpt-model="model-0"][aria-pressed=true]').waitFor();
-      assert.equal(
-        await model.locator('[data-chatgpt-model="model-2"]').getAttribute('aria-pressed'),
-        'false',
-      );
+      for (const id of ['model-0', 'model-4', 'model-2']) {
+        await model.locator(`[data-chatgpt-model="${id}"]`).click();
+        assert.deepEqual(
+          await model
+            .locator('[data-chatgpt-model][aria-pressed=true]')
+            .evaluateAll((buttons) => buttons.map((button) => button.dataset.chatgptModel)),
+          [id],
+        );
+        assert.deepEqual(await source(), currentChat, id);
+      }
       await page.getByRole('button', { name: '恢复 Codex 模型', exact: true }).click();
       await model.locator('.model-row').first().waitFor();
       assert.equal(await model.locator('.model-row').count(), 3, 'all pinned models, not only two');
@@ -172,6 +178,21 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
           .getAttribute('aria-pressed'),
         'true',
       );
+      const currentCodex = await source();
+      for (const id of ['model-0', 'model-4', 'model-2']) {
+        for (const effort of ['low', 'high']) {
+          await model.locator(`[data-model="${id}"][data-reasoning="${effort}"]`).click();
+          assert.deepEqual(
+            await model
+              .locator('[data-model][data-reasoning][aria-pressed=true]')
+              .evaluateAll((buttons) =>
+                buttons.map((button) => [button.dataset.model, button.dataset.reasoning]),
+              ),
+            [[id, effort]],
+          );
+          assert.deepEqual(await source(), currentCodex, `${id}/${effort}`);
+        }
+      }
       await page.getByRole('button', { name: 'bots', exact: true }).click();
       const bots = preview.locator('[data-settings-feature=bots]');
       assert.deepEqual(await bots.locator('.palboo-bot-copy').allTextContents(), [

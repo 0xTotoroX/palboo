@@ -16,8 +16,13 @@ const compiled = await build({
   write: false,
   define: { PALBOO_DEVELOPMENT: 'true' },
 });
+let browser;
+test.before(async () => {
+  browser = await chromium.launch({ headless: true });
+});
+test.after(() => browser?.close());
+
 test('web settings use native browser address controls and return to split view', async () => {
-  const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   try {
     await page.setContent(
@@ -60,14 +65,13 @@ test('web settings use native browser address controls and return to split view'
     assert.equal(await page.evaluate(() => window.externalCalls), 0);
     await assert.rejects(page.evaluate(() => window.openSettingsBrowser('https://example.com')));
   } finally {
-    await browser.close();
+    await page.close();
   }
 });
 
 async function syntheticBrowser(t, setup, argument) {
-  const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
-  t.after(() => browser.close());
+  t.after(() => page.close());
   await page.setContent(
     '<div data-conversation-id="fixture-A"><div class="thread-scroll-container" style="width:300px;height:100px">Synthetic</div></div><button aria-label="新标签页" id="new">New</button><div id="panels"></div>',
   );
