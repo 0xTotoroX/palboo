@@ -1,5 +1,5 @@
 /* [INPUT]: Ordinary Chat webview DOM, stable conversation route and shared latest-turn cache.
- * [OUTPUT]: Read-only Chat outline context. Index role owners in DOM order and only extract the latest candidate body. Identify the visible stop control for streaming.
+ * [OUTPUT]: Read-only Chat outline context. Validate the address against annotations in the active transcript. Index its role owners in DOM order and only extract the latest candidate body. Identify the visible stop control for streaming.
  * [POS]: Embedded Chat web adapter sharing message-dom with App Chat. No composer, model or host bridge operations.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import {
@@ -8,6 +8,7 @@ import {
   labeledMessageText,
   nextLatestTurnAnchor,
 } from './context.js';
+import { readTranscriptMarker, transcriptNodeFilter, visibleSurface } from './page-context.js';
 import { explicitMessageContainer as messageContainer, readTurnSpeakers } from './message-dom.js';
 
 const TURN = '[data-content-search-turn-key]';
@@ -17,17 +18,37 @@ export function chatConversationId() {
   return location.pathname.match(/(?:^|\/)c\/([^/]+)\/?$/)?.[1] || '';
 }
 
+const conversationAttribute = 'data-response-annotation-conversation';
+const annotation = (node) => node.getAttribute(conversationAttribute);
+
+function conflictingChatRoute(current, root) {
+  const thread = root.getAttribute('data-thread-id');
+  const marked = annotation(root);
+  if ((thread && thread !== current) || (marked && marked !== current)) return true;
+  const different = `[${conversationAttribute}]:not([${conversationAttribute}=""]):not([${conversationAttribute}="${CSS.escape(current)}"])`;
+  return Boolean(readTranscriptMarker(root, different, annotation));
+}
+
+export function chatRouteOwnership(current, root) {
+  if (!root || !current) return 'unknown';
+  if (conflictingChatRoute(current, root)) return 'conflict';
+  const matches = `[${conversationAttribute}="${CSS.escape(current)}"]`;
+  return annotation(root) === current || readTranscriptMarker(root, matches, annotation)
+    ? 'confirmed'
+    : 'unknown';
+}
+
 function chatRoot() {
-  const roots = [...document.querySelectorAll('.thread-scroll-container')].filter((node) => {
-    const rect = node.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility !== 'hidden';
-  });
+  const roots = [...document.querySelectorAll('.thread-scroll-container')].filter(visibleSurface);
   return roots.length === 1 ? roots[0] : null;
 }
 
 function turnElements(root = chatRoot()) {
   if (!root) return [];
-  const owners = new Set([...root.querySelectorAll(ROLE)].map((label) => label.closest(TURN)));
+  const belongs = transcriptNodeFilter(root);
+  const owners = new Set(
+    [...root.querySelectorAll(ROLE)].filter(belongs).map((label) => label.closest(TURN)),
+  );
   const turns = [...root.querySelectorAll(TURN)].filter((node) => owners.has(node));
   const seen = new Set();
   const duplicates = new Set();
@@ -42,9 +63,17 @@ function turnElements(root = chatRoot()) {
   });
 }
 
-function conversationTurn(node) {
+function chatSpeakers(turn, root = turn?.closest('.thread-scroll-container')) {
+  if (!root) return [];
+  const belongs = transcriptNodeFilter(root);
+  return readTurnSpeakers(turn).filter(({ label }) => belongs(label));
+}
+
+function conversationTurn(node, root = chatRoot()) {
+  if (!root) return null;
+  if (!transcriptNodeFilter(root)(node)) return null;
   const turnKey = node.getAttribute('data-content-search-turn-key');
-  const speakers = readTurnSpeakers(node);
+  const speakers = chatSpeakers(node, root);
   const assistant = messageContainer(node, 'assistant', speakers);
   const text = labeledMessageText(assistant);
   return {
@@ -84,7 +113,7 @@ export function createChatContext(isActive) {
       turnKey: node.getAttribute('data-content-search-turn-key'),
     }));
     const last = turns.at(-1);
-    if (last) Object.assign(last, conversationTurn(last.node));
+    if (last) Object.assign(last, conversationTurn(last.node, root));
     contextState.latestTurnAnchor = nextLatestTurnAnchor(
       contextState.latestTurnAnchor,
       turns,
@@ -105,8 +134,10 @@ export function createChatContext(isActive) {
       assistantMessageId: latest?.turnKey ? `turn:${latest.turnKey}` : '',
     };
   };
-  const bindingSourceReady = (root = chatRoot()) =>
-    Boolean(isActive() && chatConversationId() && root);
+  const bindingSourceReady = (root = chatRoot()) => {
+    const current = chatConversationId();
+    return Boolean(isActive() && current && root && !conflictingChatRoute(current, root));
+  };
   return {
     contextState,
     chatRoot,
@@ -127,7 +158,7 @@ export function createChatContext(isActive) {
     },
     conversationTurn,
     conversationTurnElements: turnElements,
-    labeledMessageContainer: messageContainer,
+    labeledMessageContainer: (turn, role) => messageContainer(turn, role, chatSpeakers(turn)),
     actionRowForMessage,
     visibleStopButton,
     chatBusy: () => Boolean(visibleStopButton()),

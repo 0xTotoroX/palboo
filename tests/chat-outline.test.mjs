@@ -680,6 +680,109 @@ test('streaming rechecks history for structural changes and retains it for plain
   await historical.waitFor();
 });
 
+test('a conflicting Chat address or transcript cannot select a different outline', async (t) => {
+  for (const first of ['address', 'transcript', 'reparent']) {
+    const page = await setup(t, 'en', { virtualClock: true });
+    await openLatest(page);
+    await pausePageClock(page);
+    await page.evaluate((first) => {
+      const root = document.querySelector('.thread-scroll-container');
+      root.dataset.threadId = 'synthetic';
+      root.lastElementChild.dataset.responseAnnotationConversation = 'synthetic';
+      if (first === 'address') history.pushState(null, '', '/c/next');
+      else if (first === 'transcript')
+        root.lastElementChild.dataset.responseAnnotationConversation = 'next';
+      else {
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'dialog');
+        root.append(dialog);
+        dialog.append(root.firstElementChild);
+      }
+      document.querySelector('[data-palboo-outline-reply="z-old"]').click();
+    }, first);
+    assert.equal(
+      (await page.evaluate(() => window.__palbooChatOutline.status())).historical,
+      false,
+      first + ' synchronous click',
+    );
+    await page.clock.runFor(220);
+    await page.evaluate(() =>
+      document.querySelector('[data-palboo-outline-reply="z-old"]')?.click(),
+    );
+    assert.equal(
+      (await page.evaluate(() => window.__palbooChatOutline.status())).historical,
+      false,
+      first + ' delayed click',
+    );
+    await page.evaluate(() => {
+      history.replaceState(null, '', '/c/next');
+      const root = document.querySelector('.thread-scroll-container');
+      root.dataset.threadId = 'next';
+      const dialog = root.querySelector('[role="dialog"]');
+      if (dialog) {
+        root.prepend(dialog.firstElementChild);
+        dialog.remove();
+      }
+      for (const turn of root.children) turn.dataset.responseAnnotationConversation = 'next';
+    });
+    await page.clock.runFor(240);
+    await page.locator('[data-palboo-outline-reply="z-old"]').evaluate((b) => b.click());
+    assert.equal(
+      (await page.evaluate(() => window.__palbooChatOutline.status())).historical,
+      true,
+      first + ' recovered',
+    );
+  }
+});
+
+test('unrelated or empty annotations do not stall a confirmed Chat switch', async (t) => {
+  const page = await setup(t, 'en', { virtualClock: true });
+  await openLatest(page);
+  await pausePageClock(page);
+  await page.clock.fastForward(150);
+  for (const boundary of ['dialog', 'tab', 'hidden', 'inert', 'aria-hidden', 'toolbar', 'empty']) {
+    const id = 'switched-' + boundary;
+    await page.evaluate(
+      ({ id, html, foreign, boundary }) => {
+        const root = document.querySelector('.thread-scroll-container');
+        history.pushState(null, '', '/c/' + id);
+        root.dataset.threadId = id;
+        root.innerHTML = html;
+        root.firstElementChild.dataset.responseAnnotationConversation = id;
+        const area = document.createElement('div');
+        const mark = document.createElement('i');
+        mark.dataset.responseAnnotationConversation = boundary === 'empty' ? '' : 'other';
+        if (boundary === 'dialog') area.setAttribute('role', 'dialog');
+        if (boundary === 'tab') area.setAttribute('data-app-shell-tab-panel-controller', '');
+        if (boundary === 'aria-hidden') area.setAttribute('aria-hidden', 'true');
+        if (boundary === 'hidden') area.hidden = true;
+        if (boundary === 'inert') area.inert = true;
+        if (boundary === 'toolbar') area.setAttribute('data-companion-stepwise-root', '');
+        if (boundary !== 'empty') area.innerHTML = foreign;
+        area.append(mark);
+        root.append(area);
+      },
+      { id, html: reply(id, id), foreign: reply('other', 'Foreign'), boundary },
+    );
+    await page.clock.runFor(32);
+    assert.equal(
+      await page.locator('[data-palboo-outline-reply="' + id + '"]').count(),
+      1,
+      boundary,
+    );
+    assert.equal(
+      await page.locator('[data-palboo-outline-reply="other"]').count(),
+      0,
+      boundary + ' foreign control',
+    );
+    assert.match(
+      await page.locator(items).first().textContent(),
+      new RegExp(id + ' section'),
+      boundary,
+    );
+  }
+});
+
 test('a route-confirmed transcript preempts a queued scroll scan in either event order', async (t) => {
   const page = await setup(t, 'en', { virtualClock: true });
   await openLatest(page);
