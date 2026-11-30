@@ -2,7 +2,7 @@ import { setLocale, tr } from '../../shared/i18n.js';
 import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Change-driven, owner-checked host projections with bounded reconciliation, business views, whole-workbench handoff motion, single-flight window switching with retry feedback cleanup, and reopening enabled main views after window closure.
+ * [OUTPUT]: Change-driven, owner-checked host projections with immediate prepared-return checks and bounded reconciliation, business views, whole-workbench handoff motion, single-flight window switching with retry feedback cleanup, and reopening enabled main views after window closure.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
@@ -45,6 +45,7 @@ let lastHeartbeat = -Infinity;
 let handoffSettlesAt = -Infinity;
 let backendRevision = '';
 let ownershipDirty = false;
+let preparedReturnDue = false;
 let stopSettingsWake = null;
 const HEARTBEAT_TIMEOUT_MS = 2500;
 const FALLBACK_MS = 2750;
@@ -545,7 +546,7 @@ function projectionChanged() {
 }
 // Only an invalidation hint crosses the desktop status channel. Every read
 // still goes through the backend's normal owner/placement checks.
-export function syncFeatureRevision(revision) {
+export function syncFeatureRevision(revision, returnPrepared = false) {
   if (!timer) return;
   const now = performance.now();
   const resumed = now - lastHeartbeat > HEARTBEAT_TIMEOUT_MS;
@@ -556,6 +557,7 @@ export function syncFeatureRevision(revision) {
   // After a heartbeat gap also refresh content that may have changed while offline.
   if (resumed) projectionRevision++;
   ownershipDirty = true;
+  if (returnPrepared) preparedReturnDue = true;
   scheduleProjection();
 }
 function wakeOwnership() {
@@ -567,7 +569,15 @@ function wakeVisible() {
   if (!document.hidden) wakeOwnership();
 }
 function scheduleProjection() {
-  if (polling || wakeTimer || !timer) return;
+  if (polling || !timer) return;
+  // All desktop drafts have arrived. Check ownership as soon as any previous read finishes.
+  if (preparedReturnDue) {
+    clearTimeout(wakeTimer);
+    wakeTimer = 0;
+    void poll('changed');
+    return;
+  }
+  if (wakeTimer) return;
   wakeTimer = window.setTimeout(() => {
     wakeTimer = 0;
     // A periodic read that started meanwhile covers (or will replay) this revision.
@@ -588,6 +598,7 @@ function poll(content = 'none') {
   const checkOwnership = ownershipDirty;
   if (checkOwnership && content !== 'all') content = 'periodic';
   ownershipDirty = false;
+  preparedReturnDue = false;
   const generation = epoch;
   const version = stateVersion;
   const revision = projectionRevision;
@@ -700,6 +711,7 @@ export function stopFeatureHost() {
   backendRevision = '';
   batchSupported = true;
   ownershipDirty = false;
+  preparedReturnDue = false;
   stopSettingsWake?.();
   stopSettingsWake = null;
   window.removeEventListener('online', wakeOwnership);
