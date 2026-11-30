@@ -174,5 +174,76 @@ export async function checkNestedSpeakers(page, outlineRows) {
       innerTitles: ['Edited inner heading'],
     },
   );
+  const outerBody = page.locator(
+    'section[data-content-search-turn-key="outer"] > article > .markdown',
+  );
+  const observations = [];
+  for (const mark of [null, 'outer', 'local-fragment']) {
+    // A marker may cover just the paragraph, the heading, or also the complete inner turn.
+    await outerBody.evaluate((body, key) => {
+      body.removeAttribute('data-content-search-turn-key');
+      body.querySelector('h2').removeAttribute('data-content-search-turn-key');
+      const p = body.querySelector('p');
+      if (key === null) p.removeAttribute('data-content-search-turn-key');
+      else p.dataset.contentSearchTurnKey = key;
+      p.textContent = 'Synthetic outer body.';
+    }, mark);
+    const paragraph = await select('outer');
+    await outerBody.locator(':scope > p').evaluate((p) => {
+      p.textContent = 'Edited outer body.';
+    });
+    const edited = await select('outer');
+    const result = {
+      mark,
+      paragraphIncluded: paragraph[0]?.id === before[0].id,
+      paragraphEditDetected: !!edited[0] && edited[0].id !== paragraph[0]?.id,
+    };
+    for (const target of ['h2', 'wrapper']) {
+      await outerBody.evaluate(
+        (body, { mark, target }) => {
+          const node = target === 'wrapper' ? body : body.querySelector(target);
+          if (mark === null) node.removeAttribute('data-content-search-turn-key');
+          else node.dataset.contentSearchTurnKey = mark;
+          body.querySelector('p').textContent = 'Synthetic outer body.';
+        },
+        { mark, target },
+      );
+      result[target] = (await select('outer')).map((row) => row.title);
+    }
+    observations.push(result);
+  }
+  assert.deepEqual(
+    observations,
+    [null, 'outer', 'local-fragment'].map((mark) => ({
+      mark,
+      paragraphIncluded: true,
+      paragraphEditDetected: true,
+      h2: ['Answer outer'],
+      wrapper: ['Answer outer'],
+    })),
+  );
+  assert.deepEqual(await select('inner'), inner);
+
+  // The native controls may also be siblings of the answer body, under their own key.
+  await page.evaluate(() => {
+    for (const turn of document.querySelectorAll('section[data-content-search-turn-key]')) {
+      const row = turn.querySelector(':scope > article > .turn-action-controls');
+      row.dataset.contentSearchTurnKey = 'local-controls';
+      turn.append(row);
+    }
+    window.__companionFloatingPanel?.scan();
+  });
+  await page.clock.runFor(500);
+  assert.deepEqual(
+    await buttons.evaluateAll((nodes) =>
+      nodes
+        .map((node) => [
+          node.dataset.palbooOutlineReply,
+          node.closest('section').dataset.contentSearchTurnKey,
+        ])
+        .sort(),
+    ),
+    positions,
+  );
   assert.equal(await page.locator('.ProseMirror').textContent(), 'Existing draft');
 }

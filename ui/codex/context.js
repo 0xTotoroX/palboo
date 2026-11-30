@@ -40,7 +40,10 @@ import {
 } from './page-context.js';
 import {
   containsOtherSpeaker,
-  foreignTurnSelector,
+  messageNodeFilter,
+  nestedSpeakerTurns,
+  legacyMessageLabelRole,
+  isTurnSpeaker,
   SPEAKER_LABEL,
   explicitMessageContainer,
   siblingReplyActionRow,
@@ -1049,18 +1052,6 @@ function assistantBubbleCandidates(root = chatRoot()) {
     }));
 }
 
-function legacyMessageLabelRole(label) {
-  // 打印专用的隐藏名称不能拼进旧版角色标签（例如「ChatGPT 说：ChatGPT」）。
-  const readable = /** @type {Element} */ (label.cloneNode(true));
-  readable
-    .querySelectorAll('[aria-hidden="true"],[hidden],.hidden')
-    .forEach((node) => node.remove());
-  const text = normalizeText(readable.textContent || '');
-  if (/^(你说|you said|user)\s*[:：]?$/i.test(text)) return 'user';
-  if (/^(ChatGPT|assistant|codex)(?:\s+说|\s+said)?\s*[:：]?$/i.test(text)) return 'assistant';
-  return '';
-}
-
 function labeledMessageContainer(turn, role, speakers = null) {
   if (!(turn instanceof Element)) return null;
   speakers ??= readTurnSpeakers(turn, legacyMessageLabelRole);
@@ -1080,12 +1071,10 @@ function labeledMessageContainer(turn, role, speakers = null) {
 function labeledMessageText(container) {
   if (!(container instanceof Element)) return '';
   const clone = stripOwnUi(container.cloneNode(true));
-  const excluded = [
-    SPEAKER_LABEL,
-    "button,[role='button'],svg",
-    foreignTurnSelector(container),
-  ].filter(Boolean);
-  clone.querySelectorAll(excluded.join(',')).forEach((item) => item.remove());
+  const excluded = [...clone.querySelectorAll(`${SPEAKER_LABEL},button,[role='button'],svg`)];
+  const labels = excluded.filter((node) => node.tagName === 'H4');
+  nestedSpeakerTurns(clone, labels).forEach((turn) => turn.remove());
+  excluded.forEach((node) => node.remove());
   return normalizeText(clone.textContent || '');
 }
 
@@ -1119,12 +1108,7 @@ function conversationTurnElements(root = chatRoot()) {
   // 只接受拥有角色标签的最近轮次，不把代码块/段落当成另一条回复。
   return Array.from(root?.querySelectorAll(CONVERSATION_TURN_SELECTOR) || []).filter((turn) => {
     const speakers = readTurnSpeakers(turn, legacyMessageLabelRole);
-    return speakers.some(
-      ({ label, role }) =>
-        (role === 'user' || role === 'assistant') &&
-        (label.hasAttribute('data-conversation-role') ||
-          label.parentElement.classList.contains(role === 'user' ? 'items-end' : 'group')),
-    );
+    return speakers.some(({ label, role }) => isTurnSpeaker(label, role));
   });
 }
 
@@ -1225,9 +1209,8 @@ function latestMessageByDocumentOrder(candidates) {
 export const MAX_ACTION_ROW_HEIGHT = 96;
 
 function nativeActionRowForMessage(root) {
-  const foreign = foreignTurnSelector(root);
-  const ownAction = (button) =>
-    !(foreign && root.contains(button.closest(foreign))) && actionButton(button);
+  const belongs = messageNodeFilter(root);
+  const ownAction = (button) => belongs(button) && actionButton(button);
   const buttons = Array.from(root.querySelectorAll("button,[role='button']")).filter(ownAction);
   for (const button of buttons) {
     let current = button.parentElement;
