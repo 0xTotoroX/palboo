@@ -4313,22 +4313,38 @@ const cases = [
     'sidebar reload removes orphan slots and restores the full chat width',
     async (page, baseline) => {
       await mode(page, true);
-      for (const orphanCount of [0, 1, 2, 3, 3, 3]) {
-        await page.evaluate((orphanCount) => {
+      const fixtures = [];
+      for (let total = 0; total <= 3; total++)
+        for (let legacy = 0; legacy <= total; legacy++)
+          fixtures.push({ current: total - legacy, legacy });
+      fixtures.push(...Array.from({ length: 3 }, () => ({ current: 3, legacy: 0 })));
+      for (const counts of fixtures) {
+        await page.waitForFunction(() => window.__companionFloatingPanel.state.settingsLoaded);
+        await page.evaluate(({ current, legacy }) => {
           const row = document.querySelector('#fixture-dock-row');
-          for (let i = 0; i < orphanCount; i++) {
-            const stale = document.createElement('aside');
-            stale.dataset.palbooDock = 'true';
-            stale.style.cssText = 'width:100px;flex:none;padding:0;border:0';
-            row.append(stale);
+          for (const [marker, count] of [
+            ['palbooDock', current],
+            ['codexBuddyDock', legacy],
+          ]) {
+            for (let i = 0; i < count; i++) {
+              const stale = document.createElement('aside');
+              stale.dataset[marker] = 'true';
+              stale.style.cssText = 'width:100px;flex:none;padding:0;border:0';
+              row.append(stale);
+            }
           }
-        }, orphanCount);
+        }, counts);
         await page.evaluate(bundle);
         await page.waitForFunction(() => window.__companionFloatingPanel?.state.runtimeActive);
         await mode(page, true);
         await settle(page);
         assert.equal(await page.locator(slotSelector).count(), 1);
         assert.equal(await page.locator('[data-companion-stepwise-root]').count(), 1);
+        assert.equal(
+          await page.locator('[data-codex-buddy-dock]').count(),
+          0,
+          JSON.stringify(counts),
+        );
         const slot = await page.locator(slotSelector).boundingBox();
         const chat = await page.locator('#fixture-host-content').boundingBox();
         near(chat.width + slot.width, baseline.width, 'no empty slot consumes chat width');
@@ -4362,30 +4378,48 @@ const cases = [
         const actions = ['update', 'attachRoot', 'reopen', 'destroy'];
         const words = actions.flatMap((a) => actions.map((b) => [a, b]));
         words.push(actions); // Preserve the full late-callback order seen on reload.
-        for (const word of words) {
-          const dock = window.dockFixture.createDock(() => {});
-          const root = document.createElement('div');
-          dock.attachRoot(root);
-          dock.update(options);
-          if (document.querySelectorAll('[data-palboo-dock]').length !== 1)
-            throw Error('live dock must own exactly one slot before ' + word.join(','));
-          window.dispatchEvent(new Event('resize'));
-          dock.destroy();
-          root.remove();
-          for (const action of word) {
-            if (action === 'update') dock.update(options);
-            else if (action === 'attachRoot') dock.attachRoot(root);
-            else dock[action]();
-            if (root.isConnected || document.querySelector('[data-palboo-dock]'))
-              throw Error('destroyed dock revived: ' + word.join(',') + ' at ' + action);
+        for (const replace of [false, true]) {
+          for (const word of words) {
+            const dock = window.dockFixture.createDock(() => {});
+            const root = document.createElement('div');
+            dock.attachRoot(root);
+            dock.update(options);
+            const slots = () => [...document.querySelectorAll('[data-palboo-dock]')];
+            if (slots().length !== 1) throw Error('missing initial slot: ' + word.join(','));
+            window.dispatchEvent(new Event('resize'));
+            dock.destroy();
+            root.remove();
+            const successor = replace ? window.dockFixture.createDock(() => {}) : null;
+            successor?.update(options);
+            const slot = slots()[0];
+            const check = (step) => {
+              const current = slots();
+              if (root.isConnected || current.length !== Number(replace) || current[0] !== slot)
+                throw Error(
+                  JSON.stringify({
+                    replace,
+                    word,
+                    step,
+                    slots: current.length,
+                    revived: root.isConnected,
+                  }),
+                );
+            };
+            check('before callbacks');
+            for (const action of word) {
+              if (action === 'update') dock.update(options);
+              else if (action === 'attachRoot') dock.attachRoot(root);
+              else dock[action]();
+              check(action);
+            }
+            await new Promise(requestAnimationFrame);
+            check('next frame');
+            successor?.destroy();
           }
-          await new Promise(requestAnimationFrame);
-          if (document.querySelector('[data-palboo-dock]'))
-            throw Error('queued layout revived destroyed dock: ' + word.join(','));
         }
-        return words.length;
+        return 2 * words.length;
       });
-      assert.equal(traces, 17);
+      assert.equal(traces, 34);
       await settle(page);
       assert.equal(
         await page.locator(slotSelector).count(),
