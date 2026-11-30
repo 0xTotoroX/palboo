@@ -1,5 +1,5 @@
 // [INPUT]: CDP Client、Config、Model、功能归属变更标记、主界面启动偏好与胶囊状态摘要。
-// [OUTPUT]: 当前后台待确认的归档预览、独立 Chat 大纲连接/清理及只读来源偏好；App、View、连接与无正文胶囊状态、共享字体与设置界面外观快照；临时响应超时保留会话，确认页面消失后按原选择策略重连；退出信号取消模型请求，开发模式锁定启动窗口；暂停清理或配置保存失败时恢复完整注入，恢复失败则重建连接。
+// [OUTPUT]: 当前后台待确认的归档预览、独立 Chat 大纲连接/清理及只读来源偏好；App、View、连接与无正文胶囊状态、共享字体与设置界面外观快照；临时响应超时保留会话，确认页面消失后按原选择策略重连；退出信号取消模型请求，开发模式锁定启动窗口、面板就绪前保留现有状态；暂停清理或配置保存失败时恢复完整注入，恢复失败则重建连接。
 // [POS]: 持有独立 tasks 服务； 后台业务状态层，为 server、requests 与 panel 提供一致状态；独立维护模型控制条服务及窗口监督。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -684,7 +684,7 @@ impl App {
         let mut typography = json!(preferences.typography);
         typography["surfaces"] = json!(preferences.surface_typography);
         let refresh_appearance = *self.settings_appearance_requested.borrow();
-        let result = client
+        let Some(result) = client
             .desktop_status(
                 detached,
                 ui,
@@ -693,7 +693,10 @@ impl App {
                 typography,
                 refresh_appearance,
             )
-            .await?;
+            .await?
+        else {
+            return Ok(());
+        };
         self.observe_panel_ui(revision, result["ui"].clone())
             .await?;
         let desktop = serde_json::from_value(result["desktop"].clone())?;
