@@ -12,6 +12,8 @@ export function independentFeatureCases({ mode, syncSettings }) {
     [
       'independent features retain drafts and owners across three placement round trips',
       async (page) => {
+        // Two regular projection polls also cover legacy hosts that change silently.
+        const advanceProjectionPolls = () => page.clock.runFor(3000);
         const configureFeature = async (id, placement) => {
           await page.evaluate(
             async ({ id, placement }) => {
@@ -241,12 +243,13 @@ export function independentFeatureCases({ mode, syncSettings }) {
         const outline = page.locator('[data-feature="outline"]');
         await outline.getByRole('navigation', { name: '回答大纲' }).waitFor();
         await outline.getByRole('button', { name: '定位到本轮开头' }).waitFor();
-        await checkCachedOutlineProjection(page, outline);
+        await checkCachedOutlineProjection(page, outline, advanceProjectionPolls);
         await page.evaluate(() => {
           const fixture = window.workbenchFixture;
           fixture.populatedOutline = fixture.outlineProjection;
           fixture.outlineProjection = { outlineItems: [], outlineStatus: 'ok' };
         });
+        await advanceProjectionPolls();
         await outline.getByText('暂无可导航章节', { exact: true }).waitFor();
         async function checkEmptyOutlineAlignment(zoom) {
           const title = await outline.locator('.csw-empty-title').boundingBox();
@@ -301,6 +304,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.evaluate(() => {
           window.workbenchFixture.outlineProjection = window.workbenchFixture.populatedOutline;
         });
+        await advanceProjectionPolls();
         await outline.getByRole('button', { name: '定位到本轮开头' }).waitFor();
         const refresh = page.getByRole('button', { name: '刷新大纲', exact: true });
         const refreshBox = await refresh.boundingBox();
@@ -511,14 +515,15 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.waitForFunction(
           () => window.workbenchFixture.features.get('board').view.board?.quickAdd,
         );
-        await page.evaluate(() => {
+        await page.evaluate(async () => {
           const e = window.workbenchFixture.features.get('board');
-          return window.__companionDesktopRequest('/features', {
+          await window.__companionDesktopRequest('/features', {
             op: 'close',
             id: 'board',
             owner: e.owner,
             view: e.view,
           });
+          window.workbenchFixture.notifyFeatureRevision();
         });
         await board.waitFor({ state: 'detached' });
         assert.equal(await outline.count(), 1);
@@ -587,6 +592,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
             bridgeStatus: 'ok',
           };
         });
+        await advanceProjectionPolls();
         await next.locator('.csw-row[data-index="1"]').waitFor();
         assert.equal(
           await next.locator('.csw-prompt-preview-kicker,.csw-prompt-preview-title').count(),
@@ -765,6 +771,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.evaluate(() => {
           window.workbenchFixture.modelState.preferences.enabled = false;
         });
+        await advanceProjectionPolls();
         await model.getByText('模型切换已停用，请在设置页开启。').waitFor();
         assert.equal(
           await page.getByRole('button', { name: 'Fast', exact: true }).isDisabled(),
@@ -812,6 +819,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         assert.equal(await page.locator('[data-palboo-features-root]').count(), 0);
         assert.equal(await page.locator('[data-palboo-dock]').count(), 0);
       },
+      { virtualClock: true },
     ],
   ];
 }
