@@ -392,9 +392,18 @@ impl App {
             "模型快切已停用"
         );
         anyhow::ensure!(command["agent"].is_null(), "模型快切仅支持当前 Codex 聊天");
-        let selection: Selection =
-            serde_json::from_value(command["selection"].clone()).context("请选择完整模型配置")?;
-        selection.validate()?;
+        let selection = if command["source"] == "chatgpt" {
+            let model = command["selection"]["model"]
+                .as_str()
+                .filter(|id| !id.is_empty() && id.len() <= 256)
+                .context("请选择 ChatGPT 模型")?;
+            json!({ "model": model })
+        } else {
+            let selection: Selection = serde_json::from_value(command["selection"].clone())
+                .context("请选择完整模型配置")?;
+            selection.validate()?;
+            json!(selection)
+        };
         if command["target"]["id"].as_str().is_none_or(str::is_empty)
             || command["expectedRevision"]
                 .as_str()
@@ -403,7 +412,7 @@ impl App {
             bail!("聊天来源已过期，请刷新后重试");
         }
         let client = self.desktop_client().await.context("尚未连接 Codex")?;
-        let payload = json!({"target":command["target"],"expectedRevision":command["expectedRevision"],"selection":selection,"preserveSpeed":command["preserveSpeed"] == true});
+        let payload = json!({"source":command["source"],"target":command["target"],"expectedRevision":command["expectedRevision"],"selection":selection,"preserveSpeed":command["preserveSpeed"] == true});
         let response = client
             .evaluate_with_timeout(
                 format!("window.__palbooModelControl.apply({payload})"),

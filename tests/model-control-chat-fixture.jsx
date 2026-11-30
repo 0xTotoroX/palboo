@@ -1,0 +1,108 @@
+/* [INPUT]: Temporary ChatGPT menu rows in an isolated browser.
+ * [OUTPUT]: Committed React picker options, keyed native-style menu, delayed selection and draft.
+ * [POS]: Exercised via the real feature view, Rust backend and CDP adapter. */
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createPortal } from 'react-dom';
+
+const options = [
+  { id: 'chat-instant', label: 'Instant' },
+  { id: 'chat-thinking', label: 'Thinking' },
+  { id: 'limited-version', label: 'Locked', isRateLimited: true },
+  { id: 'older-thinking', label: 'Thinking' },
+];
+function Picker({ modelListConfig }) {
+  const [open, setOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  function close() {
+    setOpen(false);
+    setAdvanced(false);
+  }
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Select ChatGPT model"
+        aria-haspopup="menu"
+        aria-controls="cloud-menu"
+        aria-expanded={open}
+        onPointerDown={() => setOpen(!open)}
+      >
+        <span data-model-selection-label>
+          {modelListConfig.options.find((row) => row.selected)?.label}
+        </span>
+      </button>
+      {open &&
+        createPortal(
+          <div
+            role="menu"
+            data-state="open"
+            id="cloud-menu"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') close();
+            }}
+          >
+            <div data-model-picker-view={advanced ? 'advanced' : 'simple'}>
+              {!advanced ? (
+                <button
+                  type="button"
+                  data-model-picker-view-toggle
+                  onClick={() => setAdvanced(true)}
+                >
+                  Models
+                </button>
+              ) : (
+                modelListConfig.options.map((row) => (
+                  <button
+                    type="button"
+                    key={row.id}
+                    role="menuitemradio"
+                    aria-checked={row.selected}
+                    aria-describedby={row.isRateLimited ? 'usage' : undefined}
+                    onClick={() => {
+                      if (!row.isRateLimited) row.onSelect();
+                      close();
+                    }}
+                  >
+                    {row.label}
+                  </button>
+                ))
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+function ChatPickerOwner({ selectedModel, models, onModelChange }) {
+  const rows = models.map((row) => ({
+    ...row,
+    selected: row.id === selectedModel.slug,
+    onSelect: () => onModelChange(row.id),
+  }));
+  return (
+    <Picker modelListConfig={{ options: rows }} powerSelections={[]} onCommitPower={() => {}} />
+  );
+}
+function Chat() {
+  const [slug, select] = useState('chat-instant');
+  return (
+    <ChatPickerOwner
+      selectedModel={{ slug }}
+      models={options}
+      onModelChange={(id) => {
+        window.host.changes.push({ id });
+        setTimeout(() => select(id), 80);
+      }}
+    />
+  );
+}
+const composer = document.querySelector('[data-codex-composer]');
+const form = composer.closest('form');
+form.querySelector('button')?.remove();
+const owner = document.createElement('div');
+if (form.dataset.pickerHeader === 'true') {
+  form.closest('section').prepend(owner);
+} else form.append(owner);
+createRoot(owner).render(<Chat />);

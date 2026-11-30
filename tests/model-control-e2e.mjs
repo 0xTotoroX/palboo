@@ -22,12 +22,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { exercisePanels, prepareModelPanel } from './model-control-panels.mjs';
 import { records, installModelControlFixture } from './model-control-fixture.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const binary = resolve(process.env.PALBOO_TEST_BINARY || join(root, 'target/debug/palboo'));
 assert.ok(existsSync(binary), 'Build the test binary first, or set PALBOO_TEST_BINARY');
-const output = join(root, 'target/reports/model-control-e2e');
+const output = process.env.PALBOO_MODEL_REPORT || join(root, 'target/reports/model-control-e2e');
 mkdirSync(output, { recursive: true });
 const report = {
   binary,
@@ -56,8 +57,12 @@ const fixture = createServer((request, response) => {
   const path = new URL(request.url, 'http://127.0.0.1').pathname;
   if (path === '/fixture' && request.method === 'GET') {
     response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+    const kind = new URL(request.url, 'http://127.0.0.1').searchParams.get('modelSurface');
+    const prepare = ['Work', 'Codex', 'Dots', 'new', 'tab', 'floating'].includes(kind)
+      ? `(${prepareModelPanel})(${JSON.stringify(kind)});`
+      : '';
     response.end(
-      `<!doctype html><title>Model control synthetic host</title><body><script>(${installModelControlFixture.toString()})(${JSON.stringify({ records, options: { modern: new URL(request.url, 'http://127.0.0.1').searchParams.has('modern'), bridge: new URL(request.url, 'http://127.0.0.1').searchParams.has('bridge'), manualCatalog: true, openPlaceholder: true, speedFlyout: true } })});</script></body>`,
+      `<!doctype html><title>Model control synthetic host</title><body><script>(${installModelControlFixture.toString()})(${JSON.stringify({ records, options: { modern: new URL(request.url, 'http://127.0.0.1').searchParams.has('modern'), bridge: new URL(request.url, 'http://127.0.0.1').searchParams.has('bridge'), manualCatalog: true, openPlaceholder: true, speedFlyout: true } })});${prepare}</script></body>`,
     );
   } else if (path === '/favicon.ico') {
     response.writeHead(204);
@@ -71,15 +76,15 @@ const fixture = createServer((request, response) => {
 const budget = setTimeout(() => {
   expired = true;
   report.passed = false;
-  report.errors.push('Integration test exceeded its 60s budget');
+  report.errors.push('Integration test exceeded its 90s budget');
   process.exitCode = 1;
   service?.kill('SIGKILL');
   chromeServer?.process().kill('SIGKILL');
-}, 60000);
+}, 90000);
 async function waitFor(read, message, timeout = 10000) {
   const end = Date.now() + timeout;
   do {
-    if (expired) throw new Error('Integration test exceeded its 60s budget');
+    if (expired) throw new Error('Integration test exceeded its 90s budget');
     if (serviceError) throw new Error(serviceError);
     if (service && service.exitCode !== null)
       throw new Error(`Backend exited (${service.exitCode})`);
@@ -99,7 +104,7 @@ async function stopService() {
     await Promise.race([exited, delay(1000)]);
   }
 }
-try {
+integration: try {
   await new Promise((done) => fixture.listen(0, '127.0.0.1', done));
   const fixtureOrigin = `http://127.0.0.1:${fixture.address().port}`;
   const reserve = createServer();
@@ -142,7 +147,10 @@ try {
   // Use the current layout and opt into the new-chat scope exercised below.
   writeFileSync(
     join(directory, 'panel.json'),
-    JSON.stringify({ language: 'zh-CN', ui: { layoutMode: 'workbench', sidebarNewChat: true } }),
+    JSON.stringify({
+      language: 'zh-CN',
+      ui: { layoutMode: 'workbench', sidebarNewChat: true, sidebarDots: true },
+    }),
     { mode: 0o600 },
   );
   writeFileSync(
@@ -286,6 +294,13 @@ try {
     async () => (await request('state')).body.connection?.targetId === targetId,
     'Backend did not use the configured target',
   );
+  if (process.argv.includes('--panels')) {
+    await exercisePanels({ page, api, request, waitFor, fixtureOrigin, record });
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(unexpectedRequests, []);
+    report.passed = true;
+    break integration;
+  }
   for (const [path, body] of [
     ['state', undefined],
     ['state?scope=switch', undefined],
@@ -778,7 +793,9 @@ try {
   record(
     'four surface themes persist independently without changing model or legacy workbench preferences',
   );
+  await exercisePanels({ page, api, request, waitFor, fixtureOrigin, record });
   assert.deepEqual(pageErrors, []);
+  assert.deepEqual(unexpectedRequests, []);
   report.passed = true;
 } catch (error) {
   report.errors.push(String(error.stack || error));
