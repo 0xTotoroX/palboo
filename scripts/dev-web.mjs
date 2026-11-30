@@ -1,9 +1,10 @@
 /* [INPUT]: Current worktree web sources and the existing build:web command runner.
- * [OUTPUT]: Cached web build identity; only a successful, unchanged build is reusable.
+ * [OUTPUT]: Packaged-web byte identity shared with verify; legacy reader-only cache for older sources.
  * [POS]: Dev startup and native rebuild prerequisite for embedded reader/web resources.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { filesUnder, fingerprint } from './dev-panel.mjs';
 
 export function isWebInput(path) {
@@ -33,7 +34,13 @@ export function webFingerprint(root) {
     ].filter((path) => existsSync(join(root, path))),
   ]);
 }
-export async function prepareWebAssets(root, build) {
+export async function prepareWebAssets(root, build, signal) {
+  const helper = join(root, 'scripts/verify-artifacts.mjs');
+  if (existsSync(helper)) {
+    const { prepareDevWebBuild } = await import(pathToFileURL(helper).href);
+    if (prepareDevWebBuild) return prepareDevWebBuild(build, signal);
+  }
+  // A controller can open a source predating the shared verifier.
   const record = join(root, 'target/dev/web-build.json');
   const before = webFingerprint(root);
   let saved;

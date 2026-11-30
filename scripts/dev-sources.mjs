@@ -142,10 +142,14 @@ function processAlive(record, path) {
     throw new Error(`无法确认开发进程是否已退出，未自动清理：${path}`, { cause: error });
   }
 }
-function assertLeaseStopped(prior, path) {
+function assertLeaseStopped(prior, path, validate) {
+  validate?.(prior);
   if (processAlive(prior, path))
-    throw new Error(
-      `已有开发会话占用 ${prior.root || '此目标'}。请在原 Dev 设置中切换来源，不要重复注入。`,
+    throw Object.assign(
+      new Error(
+        `已有开发会话占用 ${prior.root || '此目标'}。请在原 Dev 设置中切换来源，不要重复注入。`,
+      ),
+      { code: 'EBUSY', ownerPid: prior.pid },
     );
   if (!prior.root) return;
   const directory = join(prior.root, 'target/dev');
@@ -175,7 +179,7 @@ function publishLease(path, record) {
     if (existsSync(temporary)) unlinkSync(temporary);
   }
 }
-function recoverLease(path, record) {
+function recoverLease(path, record, validate) {
   const guard = `${path}.recovery`;
   try {
     writeFileSync(guard, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
@@ -186,19 +190,28 @@ function recoverLease(path, record) {
   try {
     const prior = leaseRecord(path);
     if (prior) {
-      assertLeaseStopped(prior, path);
+      assertLeaseStopped(prior, path, validate);
       unlinkSync(path);
     }
     // A normal claimant may win after unlink. Never retry deletion in that case.
     publishLease(path, record);
   } catch (error) {
-    if (error.code === 'EEXIST') throw new Error('另一个开发会话已取得占用，请重新打开入口。');
+    if (error.code === 'EEXIST') {
+      const winner = validate && leaseRecord(path);
+      if (winner) assertLeaseStopped(winner, path, validate);
+      throw new Error('另一个开发会话已取得占用，请重新打开入口。');
+    }
     throw error;
   } finally {
     unlinkSync(guard);
   }
 }
-export function claimLease(path, metadata = {}) {
+export function claimLease(path, metadata = {}, validate) {
+  // A waiting client can inspect a known owner without writing temporary claim files.
+  if (validate) {
+    const prior = leaseRecord(path);
+    if (prior) assertLeaseStopped(prior, path, validate);
+  }
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const record = { ...metadata, pid: process.pid, nonce: randomUUID() };
   try {
@@ -206,8 +219,8 @@ export function claimLease(path, metadata = {}) {
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
     const prior = leaseRecord(path);
-    if (prior) assertLeaseStopped(prior, path);
-    recoverLease(path, record);
+    if (prior) assertLeaseStopped(prior, path, validate);
+    recoverLease(path, record, validate);
   }
   return () => {
     if (readRecord(path)?.nonce === record.nonce) unlinkSync(path);
