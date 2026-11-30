@@ -12,7 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from jobs import ACTIVE, TERMINAL, adapter, control, directory_events, identifier, lease, load, save, state, thread_root
+from jobs import ACTIVE, TERMINAL, adapter, control, directory_events, identifier, lease, load, record_terminal, save, state, thread_root
 
 
 def submit(root, args):
@@ -64,8 +64,8 @@ def submit(root, args):
                         start_new_session=True, pass_fds=(guard.fileno(), worker.fileno()),
                     )
                 except OSError as exc:
-                    record.update(status="failed", error=str(exc))
-                    save(job / "state.json", record)
+                    with control(job):
+                        record_terminal(job, record, "failed", str(exc))
         finally:
             if stage.exists():
                 shutil.rmtree(stage)
@@ -87,18 +87,16 @@ def worker_main(job, locks):
         (job / "cancel").touch()
     signal.signal(signal.SIGTERM, cancel)
     signal.signal(signal.SIGINT, cancel)
-    status, fields = "completed", {}
+    status, error = "completed", None
     try:
         asyncio.run(turn.run())
     except Cancelled:
         status = "cancelled"
     except Exception as exc:
-        status, fields = "failed", {"error": f"{type(exc).__name__}: {exc}"}
+        status, error = "failed", f"{type(exc).__name__}: {exc}"
     # Serialize the terminal rename with cancel, including the vendor teardown window.
     with control(job):
-        if (job / "cancel").exists():
-            status, fields = "cancelled", {}
-        turn.update(status, **fields)
+        record_terminal(job, record, status, error)
 
 
 def inspect(job, seconds):
@@ -114,7 +112,8 @@ def inspect(job, seconds):
             pending_choice = record["status"] == "permission"
             if record["status"] in TERMINAL or pending_choice or time.monotonic() >= end:
                 if record["status"] in TERMINAL and (job / "answer.txt").exists():
-                    record["answer"] = (job / "answer.txt").read_text(encoding="utf-8")
+                    with (job / "answer.txt").open(encoding="utf-8", newline="") as answer:
+                        record["answer"] = answer.read()
                 return record
             # Also probe the lease periodically if a worker exits without a final rename.
             timeout = min(0.35, max(0, end - time.monotonic()))
