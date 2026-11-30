@@ -150,59 +150,7 @@ impl Backdrop {
         let mask = self
             .edge_mask
             .get_or_init(|| unsafe { objc2::msg_send![class, new] });
-        let width = shell.size.width;
-        let height = shell.size.height;
-        let body_height = (height - content_top).max(0.);
-        let (a, b) = if edge == "top" {
-            (body_height, width)
-        } else {
-            (width, body_height)
-        };
-        let lip = 8_f64.min(a / 2.).min(b / 4.);
-        let r = 18_f64.min(a - lip).min((b - 2. * lip) / 2.);
-        let p = |x: f64, y: f64| {
-            let (x, y) = match edge {
-                "left" => (width - x, body_height - y),
-                "top" => (y, x),
-                _ => (x, body_height - y),
-            };
-            (shell.origin.x + x, shell.origin.y + y)
-        };
-        unsafe {
-            let path = CGPathCreateMutable();
-            if path.is_null() {
-                return;
-            }
-            if body_height > 0. {
-                let start = p(a, 0.);
-                CGPathMoveToPoint(path, std::ptr::null(), start.0, start.1);
-                for (control, end) in [
-                    (Some(p(a, lip)), p(a - lip, lip)),
-                    (None, p(r, lip)),
-                    (Some(p(0., lip)), p(0., lip + r)),
-                    (None, p(0., b - lip - r)),
-                    (Some(p(0., b - lip)), p(r, b - lip)),
-                    (None, p(a - lip, b - lip)),
-                    (Some(p(a, b - lip)), p(a, b)),
-                ] {
-                    if let Some(c) = control {
-                        CGPathAddQuadCurveToPoint(path, std::ptr::null(), c.0, c.1, end.0, end.1);
-                    } else {
-                        CGPathAddLineToPoint(path, std::ptr::null(), end.0, end.1);
-                    }
-                }
-                CGPathCloseSubpath(path);
-            }
-            if let Some((x, w, h)) = notch {
-                // Only the two visible flanks share the material; the hardware hole stays empty.
-                for left in [x - 10., x + w] {
-                    let rect = NSRect::new(
-                        NSPoint::new(shell.origin.x + left.max(0.), shell.origin.y + height - h),
-                        NSSize::new(10., h),
-                    );
-                    CGPathAddRect(path, std::ptr::null(), rect);
-                }
-            }
+        with_control_path(shell, edge, content_top, notch, |path| unsafe {
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             mask.setFrame(root.bounds());
@@ -211,8 +159,7 @@ impl Backdrop {
                 layer.setMask(Some(mask));
             }
             CATransaction::commit();
-            CGPathRelease(path);
-        }
+        });
     }
 
     pub fn resize_viewport(&self, window: &NSWindow, interactive: bool) {
@@ -390,6 +337,72 @@ impl Backdrop {
             self.frosted.setHidden(true);
         }
         CATransaction::commit();
+    }
+}
+
+// The native mask and geometry-only acceptance checks consume the same owned path.
+pub(crate) fn with_control_path(
+    shell: NSRect,
+    edge: &str,
+    content_top: f64,
+    notch: Option<(f64, f64, f64)>,
+    apply: impl FnOnce(*mut c_void),
+) {
+    let width = shell.size.width;
+    let height = shell.size.height;
+    let body_height = (height - content_top).max(0.);
+    let (a, b) = if edge == "top" {
+        (body_height, width)
+    } else {
+        (width, body_height)
+    };
+    let lip = 8_f64.min(a / 2.).min(b / 4.);
+    let r = 18_f64.min(a - lip).min((b - 2. * lip) / 2.);
+    let p = |x: f64, y: f64| {
+        let (x, y) = match edge {
+            "left" => (width - x, body_height - y),
+            "top" => (y, x),
+            _ => (x, body_height - y),
+        };
+        (shell.origin.x + x, shell.origin.y + y)
+    };
+    unsafe {
+        let path = CGPathCreateMutable();
+        if path.is_null() {
+            return;
+        }
+        if body_height > 0. {
+            let start = p(a, 0.);
+            CGPathMoveToPoint(path, std::ptr::null(), start.0, start.1);
+            for (control, end) in [
+                (Some(p(a, lip)), p(a - lip, lip)),
+                (None, p(r, lip)),
+                (Some(p(0., lip)), p(0., lip + r)),
+                (None, p(0., b - lip - r)),
+                (Some(p(0., b - lip)), p(r, b - lip)),
+                (None, p(a - lip, b - lip)),
+                (Some(p(a, b - lip)), p(a, b)),
+            ] {
+                if let Some(c) = control {
+                    CGPathAddQuadCurveToPoint(path, std::ptr::null(), c.0, c.1, end.0, end.1);
+                } else {
+                    CGPathAddLineToPoint(path, std::ptr::null(), end.0, end.1);
+                }
+            }
+            CGPathCloseSubpath(path);
+        }
+        if let Some((x, w, h)) = notch {
+            // Only the two visible flanks share the material; the hardware hole stays empty.
+            for left in [x - 10., x + w] {
+                let rect = NSRect::new(
+                    NSPoint::new(shell.origin.x + left.max(0.), shell.origin.y + height - h),
+                    NSSize::new(10., h),
+                );
+                CGPathAddRect(path, std::ptr::null(), rect);
+            }
+        }
+        apply(path);
+        CGPathRelease(path);
     }
 }
 
