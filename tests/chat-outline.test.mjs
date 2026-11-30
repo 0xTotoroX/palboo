@@ -1221,11 +1221,30 @@ test('Chat hot reload, disable and foreign origins clean up without a Work runti
 });
 
 test('Chat lease expiry removes the runtime and controls with an isolated virtual clock', async (t) => {
-  const page = await setup(t, 'en', { virtualClock: true });
-  await page.clock.fastForward(10001);
-  assert.equal(await page.evaluate(() => Boolean(window.__palbooChatOutline)), false);
-  assert.equal(await page.locator('[data-palboo-outline-reply]').count(), 0);
-  assert.equal(await page.locator(surface).count(), 0);
+  for (const correction of [86_400_000, -86_400_000, 0]) {
+    const page = await setup(t, 'en', { virtualClock: true });
+    await pausePageClock(page);
+    const wall = await page.evaluate(() => Date.now());
+    const active = () => page.evaluate(() => Boolean(window.__palbooChatOutline));
+    const renew = () =>
+      page.evaluate(() => window.__palbooChatOutline.update({ enabled: true, language: 'en' }));
+    await renew();
+    await page.clock.setSystemTime(wall + correction);
+    await page.clock.fastForward(6000);
+    assert.ok(await active(), 'still within lease, clock correction ' + correction);
+    await renew();
+    await page.clock.setSystemTime(wall);
+    await page.clock.fastForward(8000);
+    assert.ok(await active(), 'renewed lease includes its deadline, correction ' + correction);
+    await page.clock.fastForward(2001);
+    assert.equal(
+      await active(),
+      false,
+      'next watchdog expires the lease, correction ' + correction,
+    );
+    assert.equal(await page.locator('[data-palboo-outline-reply]').count(), 0);
+    assert.equal(await page.locator(surface).count(), 0);
+  }
 });
 
 test('Chat rejects old row identities for an identical new answer and respects reduced motion', async (t) => {
