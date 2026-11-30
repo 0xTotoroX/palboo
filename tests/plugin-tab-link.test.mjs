@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 
 const compiled = await build({
   stdin: {
-    contents: `import {syncLauncher,stopLauncher} from './ui/surfaces/embedded/launcher.js';window.stopBuddy=stopLauncher;syncLauncher({pluginTabPreview:window.previewEnabled,open:false,root:null,click:()=>window.legacyClicks++,pointerDown:()=>{},keyDown:()=>{},settings:()=>window.settingsClicks++,pluginOpened:()=>window.opened++});`,
+    contents: `import {syncLauncher,stopLauncher} from './ui/surfaces/embedded/launcher.js';window.stopBuddy=stopLauncher;window.setPreview=(pluginTabPreview)=>syncLauncher({pluginTabPreview,open:false,root:null,click:()=>window.legacyClicks++,pointerDown:()=>{},keyDown:()=>{},settings:()=>window.settingsClicks++,pluginOpened:()=>window.opened++});window.setPreview(window.previewEnabled);`,
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -17,8 +17,8 @@ const compiled = await build({
   format: 'iife',
   define: { PALBOO_DEVELOPMENT: 'true' },
 });
-async function fixture(previewEnabled = true, { manualClock = false } = {}) {
-  const browser = await chromium.launch({ headless: true });
+async function fixture(previewEnabled = true, { manualClock = false, sharedBrowser } = {}) {
+  const browser = sharedBrowser ?? (await chromium.launch({ headless: true }));
   const page = await browser.newPage();
   await page.setContent(
     `<nav class="group/sidebar-rail"><span>官方导航</span></nav><div class="app-shell-main-content-frame" data-conversation-id="A"><div class="thread-scroll-container">合成聊天</div></div><button id="toggle" aria-label="显示/隐藏侧边面板" aria-pressed="false">侧边面板</button><div id="right" data-app-shell-focus-area="right-panel" hidden><button id="new" aria-label="打开侧边面板标签页">＋</button><div id="tabs"></div></div>`,
@@ -255,71 +255,88 @@ test('current host conversation marker and New tab context menu open the plugin 
   }
 });
 
-test('two visible main conversations remain ambiguous instead of choosing the first', async () => {
-  const { browser, page, button } = await fixture();
+test('plugin entry requires one identified main chat and uses the visible controls in an empty or existing panel', async () => {
+  const sharedBrowser = await chromium.launch({ headless: true });
   try {
-    await page.evaluate(() => {
-      const extra = document.createElement('div');
-      extra.setAttribute('data-conversation-id', 'other');
-      extra.innerHTML = '<div class="thread-scroll-container">another fixture</div>';
-      document.body.append(extra);
-    });
-    await button.click();
-    await page.waitForFunction(() =>
-      document
-        .querySelector('[data-palboo-launcher]')
-        .shadowRoot.querySelector('button')
-        .getAttribute('aria-description')
-        .includes('无法唯一识别'),
-    );
-    assert.equal(await page.evaluate(() => window.menuClicks), 0);
-  } finally {
-    await browser.close();
-  }
-});
-
-test('empty official panel opens through New tab and keyboard-operated More tools, ignoring hidden duplicates', async () => {
-  const { browser, page, button } = await fixture();
-  try {
-    await page.evaluate(() => {
-      const plus = document.getElementById('new');
-      const right = document.getElementById('right');
-      const originalMenu = plus.onclick;
-      document.getElementById('toggle').remove();
-      plus.remove();
-      const start = document.createElement('button');
-      start.textContent = '新建标签页';
-      start.onclick = () => {
-        start.remove();
-        right.hidden = false;
-        const more = document.createElement('button');
-        more.textContent = '更多工具…';
-        more.setAttribute('aria-haspopup', 'menu');
-        // Match the host's menu primitive: a naked click is not its activation event.
-        more.onkeydown = (event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            originalMenu.call(plus, event);
+    for (const entry of ['existing', 'empty']) {
+      for (const marker of ['ancestor', 'composer']) {
+        for (const second of ['absent', 'main', 'right-panel', 'dialog']) {
+          const { page, button } = await fixture(true, { manualClock: true, sharedBrowser });
+          try {
+            await page.evaluate(
+              ({ marker, second }) => {
+                const main = document.querySelector('.app-shell-main-content-frame');
+                if (marker === 'composer') {
+                  main.removeAttribute('data-conversation-id');
+                  const composer = document.createElement('div');
+                  composer.setAttribute('data-above-composer-conversation-id', 'A');
+                  main.firstElementChild.append(composer);
+                }
+                if (second !== 'absent') {
+                  const other = document.createElement('section');
+                  if (second === 'right-panel')
+                    other.setAttribute('data-app-shell-focus-area', 'right-panel');
+                  if (second === 'dialog') other.setAttribute('role', 'dialog');
+                  other.setAttribute('data-conversation-id', 'B');
+                  other.innerHTML = '<div class="thread-scroll-container">another fixture</div>';
+                  document.body.append(other);
+                }
+              },
+              { marker, second },
+            );
+            if (entry === 'empty')
+              await page.evaluate(() => {
+                const plus = document.getElementById('new');
+                const right = document.getElementById('right');
+                const originalMenu = plus.onclick;
+                document.getElementById('toggle').remove();
+                plus.remove();
+                const start = document.createElement('button');
+                start.textContent = '新建标签页';
+                start.onclick = () => {
+                  start.remove();
+                  right.hidden = false;
+                  const more = document.createElement('button');
+                  more.textContent = '更多工具…';
+                  more.setAttribute('aria-haspopup', 'menu');
+                  // Match the host's menu primitive: a naked click is not its activation event.
+                  more.onkeydown = (event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      originalMenu.call(plus, event);
+                    }
+                  };
+                  right.append(more);
+                };
+                document.body.append(start);
+                const hidden = document.createElement('div');
+                hidden.setAttribute('aria-hidden', 'true');
+                hidden.innerHTML = '<button aria-label="新建标签页">hidden duplicate</button>';
+                document.body.append(hidden);
+                const offscreen = document.createElement('button');
+                offscreen.textContent = '新建标签页';
+                offscreen.style.cssText = 'position:absolute;left:-2000px';
+                document.body.append(offscreen);
+              });
+            await button.evaluate((node) => node.click());
+            await page.clock.runFor(6000);
+            const expected = second === 'main' ? 0 : 1;
+            const label = JSON.stringify({ entry, marker, second });
+            assert.deepEqual(
+              await page.evaluate(() => [window.opened, window.menuClicks, window.legacyClicks]),
+              [expected, expected, 0],
+              label,
+            );
+            if (!expected)
+              assert.match(await button.getAttribute('aria-description'), /无法唯一识别/, label);
+          } finally {
+            await page.close();
           }
-        };
-        right.append(more);
-      };
-      document.body.append(start);
-      const hidden = document.createElement('div');
-      hidden.setAttribute('aria-hidden', 'true');
-      hidden.innerHTML = '<button aria-label="新建标签页">hidden duplicate</button>';
-      document.body.append(hidden);
-      const offscreen = document.createElement('button');
-      offscreen.textContent = '新建标签页';
-      offscreen.style.cssText = 'position:absolute;left:-2000px';
-      document.body.append(offscreen);
-    });
-    await button.click();
-    await page.waitForFunction(() => window.opened === 1);
-    assert.equal(await page.evaluate(() => window.menuClicks), 1);
-    assert.equal(await page.evaluate(() => window.legacyClicks), 0);
+        }
+      }
+    }
   } finally {
-    await browser.close();
+    await sharedBrowser.close();
   }
 });
 
@@ -437,16 +454,27 @@ test('occluded duplicate controls do not block the active official control', asy
   }
 });
 
-test('normal Dev entry keeps the legacy workbench and does not activate the retained plugin experiment', async () => {
-  const { browser, page, button } = await fixture(false);
+test('only explicit preview enables plugin clicks and disabling it cancels session following', async () => {
+  const { browser, page, button } = await fixture(false, { manualClock: true });
   try {
-    await button.click();
-    assert.equal(await page.evaluate(() => window.legacyClicks), 1);
-    assert.equal(await page.evaluate(() => window.menuClicks), 0);
+    let legacy = 0,
+      opened = 0;
+    for (const value of [undefined, false, 'true', true, false]) {
+      await page.evaluate((value) => window.setPreview(value), value);
+      await button.evaluate((node) => node.click());
+      await page.clock.runFor(600);
+      if (value === true) opened++;
+      else legacy++;
+      assert.deepEqual(
+        await page.evaluate(() => [window.legacyClicks, window.menuClicks, window.opened]),
+        [legacy, opened, opened],
+        String(value),
+      );
+      assert.equal(await button.getAttribute('title'), null);
+    }
     await page.evaluate(() => window.switchSession('B'));
-    await page.waitForTimeout(1100);
-    assert.equal(await page.evaluate(() => window.menuClicks), 0);
-    assert.equal(await button.getAttribute('title'), null);
+    await page.clock.runFor(1100);
+    assert.deepEqual(await page.evaluate(() => [window.menuClicks, window.opened]), [1, 1]);
   } finally {
     await browser.close();
   }

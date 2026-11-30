@@ -1,5 +1,5 @@
 // [INPUT]: 本机 CDP 端点、WebSocket、assets 胶囊脚本与受限 binding。
-// [OUTPUT]: 全目标只读发现供 Chat 独立筛选和超时后的页面身份核验，主 Work 目标范围不变；目标发现、设置外观与宿主排版的按需刷新、Client 请求/事件/注入、桌面实例归属标识与检查及宿主窗口只读逻辑坐标；独立模型及额度适配器的文档生命周期与有界执行；暂停失败恢复完整脚本，开发重连仅回收本进程注入对象、正式注入保留接管语义，关闭只清理本实例，已消失的页面仅关闭传输。
+// [OUTPUT]: 全目标只读发现供 Chat 独立筛选和超时后的页面身份核验，主 Work 目标范围不变；目标发现、设置外观与宿主排版的按需刷新、Client 请求/事件/注入、桌面实例归属标识与检查及宿主窗口只读逻辑坐标；独立模型及额度适配器的文档生命周期与有界执行；开发页按实际应用修订重试草稿暂缓的更新，暂停失败恢复完整脚本，开发重连仅回收本进程注入对象、正式注入保留接管语义，关闭只清理本实例，已消失的页面仅关闭传输。
 // [POS]: 宿主连接基础层，被 state.rs 和 requests.rs 使用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -156,7 +156,7 @@ pub struct Client {
     events: Mutex<Option<mpsc::Receiver<Value>>>,
     script_id: Mutex<Option<String>>,
     model_control_script_id: Mutex<Option<String>>,
-    dev_revision: Mutex<String>,
+    registered_dev_revision: Mutex<String>,
     desktop_installed: AtomicBool,
     // 仅开发连接拒绝接管其他实例；正式模式保留旧版本及崩溃残留的既有接管语义。
     protect_existing: bool,
@@ -191,7 +191,7 @@ impl Client {
             events: Mutex::new(Some(events_rx)),
             script_id: Mutex::new(None),
             model_control_script_id: Mutex::new(None),
-            dev_revision: Mutex::new(String::new()),
+            registered_dev_revision: Mutex::new(String::new()),
             desktop_installed: AtomicBool::new(false),
             protect_existing: crate::assets::development().is_some(),
         });
@@ -307,6 +307,72 @@ impl Client {
         Ok(result["result"]["value"].clone())
     }
 
+    async fn sync_dev_panel(&self, next_revision: &str, source: &str) -> Result<()> {
+        let mut registered = self.registered_dev_revision.lock().await;
+        let state = self
+            .evaluate(format!(
+                r#"(async () => {{
+            if (!({available})) return 'foreign';
+            const panel = window.__companionFloatingPanel;
+            if (window.__buddyDev?.revision === {revision} && window.__companionDesktop &&
+                panel && !panel.state?.destroyed) return 'current';
+            if (document.readyState === 'loading') return 'pending';
+            const update = window.__buddyDevUpdate;
+            if (!update) return 'stale';
+            // Observe each update once, including updates started by the navigation script.
+            let observed = window.__palbooObservedDevUpdate;
+            if (observed?.update !== update) {{
+                observed = window.__palbooObservedDevUpdate = {{update, pending:true}};
+                const settled = () => {{ observed.pending = false; }};
+                update.then(settled, settled);
+                await Promise.resolve();
+            }}
+            return observed.pending ? 'pending' : 'stale';
+        }})()"#,
+                available = desktop_available(),
+                revision = json!(next_revision)
+            ))
+            .await?;
+        let retry = match state.as_str() {
+            Some("stale") => true,
+            Some("current" | "pending") => false,
+            Some("foreign") => bail!("窗口已由其他胶囊接管，开发版停止覆盖"),
+            _ => bail!("无法确认开发面板的更新状态"),
+        };
+        if *registered == next_revision && !retry {
+            return Ok(());
+        }
+        let script = owned_script(source, true, true);
+        if *registered != next_revision {
+            let mut installed = self.script_id.lock().await;
+            if let Some(identifier) = installed.as_ref() {
+                self.request(
+                    "Page.removeScriptToEvaluateOnNewDocument",
+                    json!({"identifier":identifier}),
+                )
+                .await?;
+                *installed = None;
+            }
+            let result = self
+                .request(
+                    "Page.addScriptToEvaluateOnNewDocument",
+                    json!({"source":script}),
+                )
+                .await?;
+            *installed = Some(
+                result["identifier"]
+                    .as_str()
+                    .context("开发面板脚本未登记")?
+                    .to_owned(),
+            );
+            *registered = next_revision.to_owned();
+        }
+        if retry {
+            self.evaluate(script).await?;
+        }
+        Ok(())
+    }
+
     pub async fn desktop_status(
         &self,
         detached: bool,
@@ -315,38 +381,20 @@ impl Client {
         launcher_action: Value,
         typography: Value,
         refresh_appearance: bool,
-    ) -> Result<Value> {
-        if let Some(dev) = crate::assets::development() {
-            if self.evaluate(desktop_available()).await? != true {
-                bail!("窗口已由其他胶囊接管，开发版停止覆盖");
-            }
-            let mut revision = self.dev_revision.lock().await;
-            if *revision != dev.revision {
-                let mut installed = self.script_id.lock().await;
-                if let Some(identifier) = installed.take() {
-                    self.request(
-                        "Page.removeScriptToEvaluateOnNewDocument",
-                        json!({"identifier":identifier}),
-                    )
-                    .await?;
-                }
-                let script = owned_script(&dev.script, true, true);
-                let result = self
-                    .request(
-                        "Page.addScriptToEvaluateOnNewDocument",
-                        json!({"source":script}),
-                    )
-                    .await?;
-                *installed = result["identifier"].as_str().map(str::to_owned);
-                self.evaluate(script).await?;
-                *revision = dev.revision.clone();
-            }
+    ) -> Result<Option<Value>> {
+        let development = crate::assets::development();
+        if let Some(dev) = &development {
+            self.sync_dev_panel(&dev.revision, &dev.script).await?;
         }
         let expression = format!(
             "(() => {{const p=window.__companionFloatingPanel; if (!window.__companionDesktop || !p || p.state.destroyed) return null; p.syncTypography?.({typography}); p.syncPanelPreferences({ui}, {revision}, {detached}, {launcher_action}); return {{desktop:p.desktopStatus(),ui:p.panelPreferences(),theme:p.state.theme,colors:p.panelAppearance().colors,fontBase:p.state.hostTypography.baseItemFontSize,typography:p.typography?.({refresh_appearance}),settingsAppearance:p.settingsAppearance?.({refresh_appearance})}};}})()"
         );
         let mut value = self.evaluate(expression.clone()).await?;
         if value.is_null() {
+            if development.is_some() {
+                // A new document may still be loading or waiting for a draft flush.
+                return Ok(None);
+            }
             self.evaluate(owned_script(
                 &crate::assets::panel_script(),
                 true,
@@ -355,7 +403,7 @@ impl Client {
             .await?;
             value = self.evaluate(expression).await?;
         }
-        Ok(value)
+        Ok(Some(value))
     }
 
     pub async fn install_desktop(
@@ -548,6 +596,100 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(second.evaluate(desktop_available()).await.unwrap(), true);
+        // Reuse the owned page. Poll once while the draft is pending, then settle it.
+        // The latest revision must win, even if it arrived while the old update was waiting.
+        for outcome in ["saved", "deferred", "failed"] {
+            for superseded in [false, true] {
+                let first = format!("{outcome}-{superseded}");
+                let desired = if superseded {
+                    format!("{first}-next")
+                } else {
+                    first.clone()
+                };
+                let update = |revision: &str| {
+                    format!(
+                        r#"
+                    window.fixtureStarts.push({revision});
+                    window.__buddyDevUpdate = new Promise((resolve, reject) => {{
+                        window.fixtureFinish = outcome => outcome === 'failed'
+                            ? reject(Error('fixture draft unavailable')) : resolve(outcome === 'saved');
+                    }}).then(saved => {{ if (saved) window.__buddyDev = {{revision:{revision}}}; }});
+                "#,
+                        revision = json!(revision)
+                    )
+                };
+                second
+                    .evaluate("window.fixtureStarts = []; true".into())
+                    .await
+                    .unwrap();
+                second
+                    .sync_dev_panel(&first, &update(&first))
+                    .await
+                    .unwrap();
+                second
+                    .sync_dev_panel(&desired, &update(&desired))
+                    .await
+                    .unwrap();
+                let registered = second.script_id.lock().await.clone();
+                assert_eq!(
+                    second
+                        .evaluate("window.fixtureStarts".into())
+                        .await
+                        .unwrap(),
+                    json!([first])
+                );
+                second
+                    .evaluate(format!(
+                        "window.fixtureFinish({}); window.__buddyDevUpdate.catch(() => null)",
+                        json!(outcome)
+                    ))
+                    .await
+                    .unwrap();
+                second
+                    .sync_dev_panel(&desired, &update(&desired))
+                    .await
+                    .unwrap();
+                let needs_update = superseded || outcome != "saved";
+                let expected = if needs_update {
+                    json!([first, desired])
+                } else {
+                    json!([first])
+                };
+                assert_eq!(
+                    second
+                        .evaluate("window.fixtureStarts".into())
+                        .await
+                        .unwrap(),
+                    expected,
+                    "outcome={outcome}, superseded={superseded}"
+                );
+                if needs_update {
+                    second
+                        .evaluate("window.fixtureFinish('saved'); window.__buddyDevUpdate".into())
+                        .await
+                        .unwrap();
+                }
+                second
+                    .sync_dev_panel(&desired, &update(&desired))
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    second
+                        .evaluate("window.__buddyDev.revision".into())
+                        .await
+                        .unwrap(),
+                    desired
+                );
+                assert_eq!(
+                    second
+                        .evaluate("window.fixtureStarts".into())
+                        .await
+                        .unwrap(),
+                    expected
+                );
+                assert_eq!(*second.script_id.lock().await, registered);
+            }
+        }
         second.evaluate("window.__companionDesktop = {__palbooOwner:'foreign', destroy(){window.foreignDestroyed=true}}; true".into()).await.unwrap();
         // 旧连接关闭也不能销毁已被其他实例替换的对象。
         second.close().await;
