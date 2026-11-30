@@ -1,5 +1,5 @@
 /* [INPUT]: Original expression resolver/context geometry and the real launcher adapter.
- * [OUTPUT]: Dynamic faces/source dots without replacing the button or its interactions.
+ * [OUTPUT]: Dynamic faces/source dots, composer editing and IME motion pause/resume without replacing the button or its interactions.
  * [POS]: Synthetic host only; never reads real conversations or calls a model.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -94,6 +94,56 @@ test('the retired embedded capsule never regains a hit target or tab stop when t
       }
     }
   }
+});
+
+test('composer input pauses only rail eye motion and resumes after the final edit', async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.clock.install({ time: new Date('2025-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2025-01-01T00:00:01Z'));
+  await page.setContent(`
+    <nav class="group/sidebar-rail" style="width:52px;height:200px"><div data-footer></div></nav>
+    <input type="search"><form><div class="ProseMirror" contenteditable="true"></div></form>
+  `);
+  await page.addScriptTag({ content: compiled.outputFiles[0].text });
+  const editor = page.locator('.ProseMirror');
+  const eye = page.locator('[data-palboo-launcher] .csw-fab-eye').first();
+  const motion = () => eye.evaluate((node) => getComputedStyle(node).animationPlayState);
+  await page.locator('input').focus();
+  await page.keyboard.type('search');
+  await editor.dispatchEvent('beforeinput');
+  assert.equal(await motion(), 'running');
+  await editor.focus();
+  await page.keyboard.type('a');
+  assert.equal(await motion(), 'paused', 'a real composer edit pauses the rail animation');
+  await page.clock.runFor(200);
+  const session = await page.context().newCDPSession(page);
+  await session.send('Input.imeSetComposition', { text: '中', selectionStart: 1, selectionEnd: 1 });
+  await session.send('Input.insertText', { text: '中' });
+  await page.evaluate(() => window.refresh('ready'));
+  await page.clock.runFor(100);
+  assert.equal(await motion(), 'paused', 'the last edit extends the pause');
+  const button = page.locator('[data-palboo-launcher] .csw-launcher-face');
+  assert.equal(await button.getAttribute('data-expression'), 'ready');
+  assert.equal(await editor.textContent(), 'a中');
+  await page.clock.runFor(150);
+  assert.equal(await motion(), 'running');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.keyboard.type('b');
+  assert.equal(await button.getAttribute('data-composer-editing'), null);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.keyboard.type('c');
+  assert.equal(await motion(), 'paused');
+  await page.evaluate(() => window.stopLauncher());
+  assert.equal(
+    await page.evaluate(() => window.originalEye.hasAttribute('data-composer-editing')),
+    false,
+  );
+  await page.keyboard.type('d');
+  await page.clock.runFor(300);
+  assert.equal(await editor.textContent(), 'a中bcd');
+  assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
 });
 
 test('launcher reuses original expressions and source geometry while retaining its menu', async () => {
