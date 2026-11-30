@@ -59,14 +59,28 @@ impl Fixture {
 #[test]
 fn multiword_snippet_uses_the_body_hit_at_its_original_position() {
     let f = Fixture::new();
-    let content = format!("{}needle{}", "İ".repeat(180), "尾".repeat(180));
-    std::fs::write(f.vault.join("project.md"), content).unwrap();
-    let page = f.index().search("project NEEDLE", 0);
-    let snippet = page["results"][0]["snippet"].as_str().unwrap();
-    assert!(snippet.starts_with(&format!("{}needle", "İ".repeat(35))));
-    assert_eq!(snippet.chars().count(), 150);
+    let prefs = f.library.preferences.lock().unwrap().clone();
+    let mut index = Index::default();
+    for unit in ["İ", "中", "𐐀", "a"] {
+        for count in [0usize, 34, 35, 36, 180] {
+            let prefix = unit.repeat(count);
+            let text = format!("{prefix}needle{}", "尾".repeat(180));
+            std::fs::write(f.vault.join("project.md"), &text).unwrap();
+            index.refresh(&prefs).unwrap();
+            for q in ["project NEEDLE", "NEEDLE project"] {
+                let page = index.search(q, 0);
+                let snippet = page["results"][0]["snippet"].as_str().unwrap();
+                let expected: String = text
+                    .chars()
+                    .skip(count.saturating_sub(35))
+                    .take(150)
+                    .collect();
+                assert_eq!(snippet, expected, "{q} unit={unit} count={count}");
+                assert_eq!(snippet.chars().count(), 150);
+            }
+        }
+    }
 }
-
 #[test]
 fn search_pages_match_instant_title_order_before_body_matches() {
     let f = Fixture::new();
@@ -274,6 +288,36 @@ fn no_follow_descriptors_refuse_symlinks_traversal_hidden_and_ungranted_images()
     std::fs::write(&outside, "private").unwrap();
     std::os::unix::fs::symlink(&outside, f.vault.join("leak.png")).unwrap();
     std::os::unix::fs::symlink(outside.parent().unwrap(), f.vault.join("escape")).unwrap();
+    // A read only succeeds for a granted root and when all source bytes fit.
+    let roots = [
+        f.vault.clone(),
+        f._dir.path().canonicalize().unwrap().join("附件"),
+    ];
+    std::fs::create_dir(&roots[1]).unwrap();
+    for (source, root) in roots.iter().enumerate() {
+        for length in 0..=3 {
+            let path = root.join("fixture.txt");
+            let original = vec![b'a' + source as u8; length];
+            std::fs::write(&path, &original).unwrap();
+            for mask in 0..4 {
+                let granted: Vec<_> = roots
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| mask & (1 << i) != 0)
+                    .map(|(_, p)| p.clone())
+                    .collect();
+                for limit in 0..=3 {
+                    let actual = files::read(&granted, &path, limit);
+                    if mask & (1 << source) != 0 && length <= limit as usize {
+                        assert_eq!(actual.unwrap(), original);
+                    } else {
+                        assert!(actual.is_err());
+                    }
+                }
+            }
+            assert_eq!(std::fs::read(path).unwrap(), original);
+        }
+    }
     let index = f.index();
     let p = f.library.preferences.lock().unwrap().clone();
     for path in [
@@ -555,20 +599,46 @@ fn markdown_save_is_versioned_atomic_and_keeps_newlines_permissions_and_indexes(
 }
 
 #[test]
-fn index_budget_counts_restored_bom_and_crlf_before_replacing_a_file() {
-    let f = Fixture::new();
-    let original = "\u{feff}a\r\n";
-    let file = f.vault.join("首页.md");
-    std::fs::write(&file, original).unwrap();
-    let result = edit::save(
-        &f.vault,
-        "首页.md",
-        &edit::version(original.as_bytes()),
-        "a\nb\n",
-        7,
-    );
-    assert!(result.is_err());
-    assert_eq!(std::fs::read_to_string(file).unwrap(), original);
+fn normalized_save_budget_uses_stored_bytes_and_preserves_rejected_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().canonicalize().unwrap();
+    let file = vault.join("note.md");
+    // Original EOL convention, existing BOM, draft BOM and draft EOL are independent.
+    for (original_line, stored_eol) in [
+        ("a", "\n"),
+        ("a\n", "\n"),
+        ("a\r\n", "\r\n"),
+        ("a\r\nb\n", "\n"),
+    ] {
+        for original_bom in ["", "\u{feff}"] {
+            let original = format!("{original_bom}{original_line}");
+            let version = edit::version(original.as_bytes());
+            for draft_bom in ["", "\u{feff}"] {
+                for draft_eol in ["\n", "\r\n"] {
+                    for lines in [&[""][..], &["a", "b", ""][..], &["一", "İ"][..]] {
+                        let draft = format!("{draft_bom}{}", lines.join(draft_eol));
+                        let bom = if original_bom.is_empty() {
+                            draft_bom
+                        } else {
+                            original_bom
+                        };
+                        let expected = format!("{bom}{}", lines.join(stored_eol));
+                        for budget in expected.len().saturating_sub(2)..=expected.len() + 1 {
+                            std::fs::write(&file, &original).unwrap();
+                            let result = edit::save(&vault, "note.md", &version, &draft, budget);
+                            if expected.len() <= budget {
+                                assert_eq!(result.unwrap(), expected);
+                                assert_eq!(std::fs::read(&file).unwrap(), expected.as_bytes());
+                            } else {
+                                assert!(result.unwrap_err().to_string().contains("128 MB"));
+                                assert_eq!(std::fs::read(&file).unwrap(), original.as_bytes());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 #[test]
 fn markdown_save_refuses_external_edits_links_hidden_and_ungranted_files() {
@@ -1081,4 +1151,126 @@ fn index_refresh_requires_the_same_no_follow_root_before_publication() {
     symlink(&moved, &alias).unwrap();
     assert!(files::check_root(&alias, &root).is_err());
     assert!(files::check_root(&moved, &root).is_ok());
+}
+
+#[test]
+fn incremental_backlinks_and_search_agree_with_rebuilding_the_live_two_note_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().canonicalize().unwrap();
+    let p = crate::web_library::Preferences {
+        vault: Some(vault.clone()),
+        ..Default::default()
+    };
+    let ids = ["a", "b"];
+    // 0 means absent. For a live note the two low bits of (state - 1) select links.
+    let body = |state: usize| {
+        let mut text = format!("value{state}");
+        for (i, id) in ids.iter().enumerate() {
+            if (state - 1) & (1 << i) != 0 {
+                text.push_str(&format!(" [[{id}]] [[{id}]]"));
+            }
+        }
+        text
+    };
+    // Every ordered pair of five states occurs once as adjacent entries, including no-ops.
+    let cycle = [
+        0, 0, 1, 0, 2, 0, 3, 0, 4, 1, 1, 2, 1, 3, 1, 4, 2, 2, 3, 2, 4, 3, 3, 4, 4, 0,
+    ];
+    assert_eq!(
+        cycle
+            .windows(2)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        25
+    );
+    for peer in 0..5 {
+        for target in 0..2 {
+            let mut world = [0, 0];
+            world[1 - target] = peer;
+            for (i, id) in ids.iter().enumerate() {
+                let path = vault.join(format!("{id}.md"));
+                if world[i] != 0 {
+                    std::fs::write(path, body(world[i])).unwrap();
+                } else if path.exists() {
+                    std::fs::remove_file(path).unwrap();
+                }
+            }
+            let mut index = Index::default();
+            index.refresh(&p).unwrap();
+            for &next in &cycle[1..] {
+                let id = format!("{}.md", ids[target]);
+                let path = vault.join(&id);
+                match (world[target], next) {
+                    (0, 0) => {
+                        index.refresh(&p).unwrap();
+                    }
+                    (_, 0) => {
+                        std::fs::remove_file(path).unwrap();
+                        index.refresh(&p).unwrap();
+                    }
+                    (0, _) => {
+                        std::fs::write(path, body(next)).unwrap();
+                        index.refresh(&p).unwrap();
+                    }
+                    (old, _) => {
+                        index
+                            .save(&p, &id, &edit::version(body(old).as_bytes()), &body(next))
+                            .unwrap();
+                    }
+                }
+                world[target] = next;
+                let live = index.catalog()["notes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v["id"].as_str().unwrap().to_owned())
+                    .collect::<Vec<_>>();
+                let expected: Vec<_> = (0..2)
+                    .filter(|&i| world[i] != 0)
+                    .map(|i| format!("{}.md", ids[i]))
+                    .collect();
+                assert_eq!(live, expected, "{world:?}");
+                for i in 0..2 {
+                    if world[i] == 0 {
+                        continue;
+                    }
+                    let source = 1 - i;
+                    let note = index.note(&p, &format!("{}.md", ids[i])).unwrap();
+                    let backlinks: Vec<_> = note["backlinks"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|v| v["id"].as_str().unwrap())
+                        .collect();
+                    let edge = world[source] != 0 && (world[source] - 1) & (1 << i) != 0;
+                    assert_eq!(
+                        backlinks,
+                        if edge {
+                            vec![format!("{}.md", ids[source])]
+                        } else {
+                            vec![]
+                        },
+                        "{world:?} {i}"
+                    );
+                }
+                for value in 1..5 {
+                    let hits: Vec<_> = (0..2)
+                        .filter(|&i| world[i] == value)
+                        .map(|i| format!("{}.md", ids[i]))
+                        .collect();
+                    let result = index.search(&format!("VALUE{value}"), 0);
+                    assert_eq!(result["total"], hits.len());
+                    assert_eq!(
+                        result["results"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|v| v["id"].as_str().unwrap())
+                            .collect::<Vec<_>>(),
+                        hits
+                    );
+                }
+            }
+        }
+    }
 }

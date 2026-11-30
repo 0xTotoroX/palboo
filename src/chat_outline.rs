@@ -294,6 +294,7 @@ mod tests {
         let sections = [
             ("", true),
             ("c", true),
+            ("index.html", true),
             ("apiary", true),
             ("assets-notes", true),
             ("api", false),
@@ -306,7 +307,14 @@ mod tests {
         for kind in ["webview", "page", "iframe"] {
             for (origin, official) in origins {
                 for (section, document) in sections {
-                    for tail in ["", "/fixture", "?next=https://chatgpt.com", "#assets"] {
+                    for tail in [
+                        "",
+                        "/fixture",
+                        "/auth/session",
+                        "/models",
+                        "?next=https://chatgpt.com",
+                        "#assets",
+                    ] {
                         let url = format!("{origin}/{section}{tail}");
                         let target = Target {
                             id: "fixture".into(),
