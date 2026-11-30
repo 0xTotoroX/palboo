@@ -83,13 +83,18 @@ test('worktree discovery handles spaces, dirty files, shared preferences and rej
     worktrees(root).map((s) => s.branch),
     ['main', 'Stepwise'],
   );
-  const nested = join(root, 'extracted-source');
-  mkdirSync(nested);
-  assert.equal(sourcePreference(nested), join(nested, 'target/dev/source.json'));
-  assert.deepEqual(
-    worktrees(nested).map(({ path }) => path),
-    [nested],
-  );
+  for (const parent of [root, other, directory]) {
+    for (const relative of ['archive', 'with space/子目录']) {
+      const nested = join(parent, relative);
+      mkdirSync(nested, { recursive: true });
+      assert.equal(sourcePreference(nested), join(nested, 'target/dev/source.json'));
+      assert.deepEqual(
+        worktrees(nested).map(({ path }) => path),
+        [nested],
+      );
+      assert.deepEqual(await inspectWorktrees(nested), worktrees(nested));
+    }
+  }
   assert.equal(sourcePreference(root), sourcePreference(other));
   assert.throws(() => selectSource(root, directory), /清单/);
   assert.throws(() => selectSource(root, other), /尚未准备/);
@@ -105,7 +110,6 @@ test('worktree discovery handles spaces, dirty files, shared preferences and rej
   }
   assert.equal(selectSource(root, other).dirty, true);
   assert.deepEqual(await inspectWorktrees(root), worktrees(root));
-  assert.deepEqual(await inspectWorktrees(nested), worktrees(nested));
 });
 test('a target lease excludes another worktree, normalizes localhost and never releases a replacement', (t) => {
   const directory = temporary(t);
@@ -146,6 +150,32 @@ test('leases left by an exited process recover while live and invalid records st
     assert.equal(readFileSync(file, 'utf8'), record);
     assert.equal(existsSync(file + '.recovery'), false);
   }
+});
+
+test('unreadable recovery records preserve the previous owner and all existing data', (t) => {
+  const root = temporary(t);
+  const runtime = join(root, 'target/dev/real');
+  mkdirSync(runtime, { recursive: true });
+  const lease = join(root, 'lease.json');
+  const previous = JSON.stringify({ root, pid: 2147483647 });
+  for (const path of [
+    lease,
+    join(root, 'target/dev/session.json'),
+    join(runtime, 'runtime.json'),
+  ]) {
+    for (const invalid of ['null', 'false', '0', '""', '"text"', '[]', '[{}]', '{']) {
+      writeFileSync(lease, previous);
+      writeFileSync(path, invalid);
+      assert.throws(() => claimLease(lease, { root }), /未自动清理/);
+      assert.equal(readFileSync(path, 'utf8'), invalid);
+      assert.equal(readFileSync(lease, 'utf8'), path === lease ? invalid : previous);
+      assert.equal(existsSync(lease + '.recovery'), false);
+    }
+    rmSync(path);
+  }
+  writeFileSync(lease, previous);
+  claimLease(lease, { root })();
+  assert.equal(existsSync(lease), false);
 });
 
 test('recovery refuses uncertain process status and an interrupted recovery guard', (t) => {

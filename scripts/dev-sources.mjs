@@ -113,9 +113,12 @@ export function selectSource(root, path) {
     throw new Error('此 worktree 缺少界面运行入口');
   return selected;
 }
-export function readRecord(path) {
+export function readRecord(path, { requireObject = false } = {}) {
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    const record = JSON.parse(readFileSync(path, 'utf8'));
+    if (requireObject && (record === null || typeof record !== 'object' || Array.isArray(record)))
+      throw new TypeError('开发占用记录必须是 JSON 对象。');
+    return record;
   } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw error;
@@ -123,7 +126,7 @@ export function readRecord(path) {
 }
 function leaseRecord(path) {
   try {
-    return readRecord(path);
+    return readRecord(path, { requireObject: true });
   } catch (error) {
     throw new Error(`开发占用记录无法读取，未自动清理：${path}`, { cause: error });
   }
