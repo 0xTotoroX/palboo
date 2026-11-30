@@ -1126,8 +1126,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn host_waits_for_presentation_and_failed_dock_preserves_window() {
+    async fn isolated_window() -> (tempfile::TempDir, std::sync::Arc<App>) {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::new(Some(dir.path().into())).unwrap();
         let app = App::new(paths, crate::config::Config::default(), None, true);
@@ -1136,53 +1135,99 @@ mod tests {
             panel.popout_supported = true;
             panel.test_window = true;
         }
-        app.detach_panel(Some(Ui::default())).await.unwrap();
-        let lease = app.panel.lock().await.lease.clone();
-        let mut input = panel_input(lease);
-        assert!(!app.panel_host_state().await.0);
-        let preparing = app.appearance().await;
-        let mut stale_host_ui = preparing.ui.clone();
-        stale_host_ui.open = false;
-        stale_host_ui.width += 40.;
-        app.observe_panel_ui(preparing.revision, json!(stale_host_ui))
-            .await
-            .unwrap();
-        assert_eq!(
-            app.appearance().await,
-            preparing,
-            "a late host observation cannot change the preparing window snapshot"
-        );
-        app.ready_panel(&input).await.unwrap();
-        assert!(app.panel.lock().await.ready);
-        assert!(!app.panel_host_state().await.0);
-        assert!(app.presented_panel(&input).await.is_err());
-        assert!(app.panel_host_state().await.0);
-        input.presentation = Some(ReadingState {
-            task_view: None,
-            view_token: "view".into(),
-            content_token: "content".into(),
-            active_tab: "outline".into(),
-            scroll_top: 240.,
-            prompt_preview_index: 0,
-            prompt_scroll_top: 12.,
-            panes: None,
-        });
-        assert!(app.dock_panel(&input).await.is_err());
-        let panel = app.panel.lock().await;
-        assert!(panel.ready && panel.presented && !panel.lease.is_empty());
-        assert!(panel.prefs.detached && !panel.docking);
+        (dir, app)
+    }
+
+    #[tokio::test]
+    async fn offline_panel_acknowledgements_preserve_visibility_lease_and_geometry() {
+        // Each prefix is reached through the real commands. No native child or CDP peer is needed.
+        for phase in ["closed", "preparing", "ready", "presented"] {
+            for event in ["open", "ready", "presented", "dock"] {
+                for stale in [false, true] {
+                    if stale && event == "open" {
+                        continue; // open takes no lease
+                    }
+                    let (_dir, app) = isolated_window().await;
+                    if phase != "closed" {
+                        app.detach_panel(Some(Ui::default())).await.unwrap();
+                    }
+                    let lease = app.panel.lock().await.lease.clone();
+                    let mut input = panel_input(lease.clone());
+                    let ready = matches!(phase, "ready" | "presented");
+                    if ready {
+                        app.ready_panel(&input).await.unwrap();
+                    }
+                    if phase == "presented" {
+                        assert!(app.presented_panel(&input).await.is_err()); // offline peer
+                    }
+                    let before = app.appearance().await;
+                    if phase != "closed" {
+                        let mut late = before.ui.clone();
+                        late.open = false;
+                        late.width += 40.;
+                        app.observe_panel_ui(before.revision, json!(late))
+                            .await
+                            .unwrap();
+                        assert_eq!(app.appearance().await, before);
+                    }
+                    if stale {
+                        input.lease = "retired-owner".into();
+                    }
+                    input.presentation = Some(ReadingState {
+                        task_view: None,
+                        view_token: "view".into(),
+                        content_token: "content".into(),
+                        active_tab: "outline".into(),
+                        scroll_top: 240.,
+                        prompt_preview_index: 0,
+                        prompt_scroll_top: 12.,
+                        panes: None,
+                    });
+                    let valid = !stale && phase != "closed";
+                    let exit = valid && event == "dock" && !ready;
+                    let ok = match event {
+                        "open" => app.detach_panel(Some(Ui::default())).await.is_ok(),
+                        "ready" => app.ready_panel(&input).await.is_ok(),
+                        "presented" => app.presented_panel(&input).await.is_ok(),
+                        "dock" => app.dock_panel(&input).await.is_ok(),
+                        _ => unreachable!(),
+                    };
+                    let context = (phase, event, stale);
+                    assert_eq!(
+                        ok,
+                        event == "open" || valid && event == "ready" || exit,
+                        "{context:?}"
+                    );
+                    let hidden = phase == "presented" || valid && ready && event == "presented";
+                    assert_eq!(app.panel_host_state().await.0, hidden, "{context:?}");
+                    let panel = app.panel.lock().await;
+                    assert_eq!(
+                        panel.ready,
+                        ready || valid && event == "ready",
+                        "{context:?}"
+                    );
+                    assert_eq!(panel.presented, hidden, "{context:?}");
+                    assert_eq!(panel.prefs.detached, panel.ready, "{context:?}");
+                    assert!(!panel.docking, "{context:?}");
+                    if phase == "closed" && event == "open" {
+                        assert!(!panel.lease.is_empty());
+                    } else if exit {
+                        assert!(panel.lease.is_empty());
+                        assert_eq!(Preferences::read(&app.paths), panel.prefs);
+                    } else {
+                        assert_eq!(panel.lease, lease, "{context:?}");
+                    }
+                    if stale || ready && event == "dock" {
+                        assert_eq!(panel.prefs, before, "{context:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[tokio::test]
     async fn stale_dock_cannot_overwrite_new_sidebar_preferences() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(Some(dir.path().into())).unwrap();
-        let app = App::new(paths, crate::config::Config::default(), None, true);
-        {
-            let mut panel = app.panel.lock().await;
-            panel.popout_supported = true;
-            panel.test_window = true;
-        }
+        let (_dir, app) = isolated_window().await;
         app.detach_panel(Some(Ui::default())).await.unwrap();
         let lease = app.panel.lock().await.lease.clone();
         let mut input = panel_input(lease);
