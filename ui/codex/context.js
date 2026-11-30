@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重，身份标记或子树变动时立即复核、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -211,39 +211,6 @@ function resetContextContent() {
 
 let editorPin = null;
 
-function releaseEditorPin() {
-  editorPin?.markers?.disconnect();
-  editorPin = null;
-}
-
-// Only used after the root's own thread ID and the sole mounted pane have matched.
-// Higher-priority IDs inside that root can still change before observer delivery.
-function editorSessionMatches(root, id) {
-  const pin = editorPin;
-  if (pin.markers && !pin.markers.takeRecords().length) return true;
-  pin.markers?.disconnect();
-  pin.markers = null;
-  if (sessionIdForRoot(root) !== id) return false;
-  const watch = new MutationObserver(() => {
-    watch.disconnect();
-    if (pin.markers === watch) pin.markers = null;
-  });
-  watch.observe(root, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    attributeFilter: [
-      'data-above-composer-conversation-id',
-      'data-response-annotation-conversation',
-      'data-conversation-id',
-      'data-session-id',
-      'data-thread-id',
-    ],
-  });
-  pin.markers = watch;
-  return true;
-}
-
 function sameEditorCaret(target) {
   const editor = document.activeElement;
   if (
@@ -269,7 +236,7 @@ function sameEditorCaret(target) {
     threads.length === 1 &&
     threads[0] === paneRoot &&
     stablePaneKeyForRoot(paneRoot, true) === paneKey &&
-    editorSessionMatches(paneRoot, sessionId)
+    sessionIdForRoot(paneRoot) === sessionId
   );
 }
 
@@ -301,7 +268,7 @@ function installContextTracking() {
 }
 
 function removeContextTracking() {
-  releaseEditorPin();
+  editorPin = null;
   rememberChatTarget(null);
   if (contextState.pointerHandler)
     document.removeEventListener('pointerdown', contextState.pointerHandler, true);
@@ -524,7 +491,7 @@ function pinThreadFromTarget(target, reason) {
     return false;
   const root = interactionThreadRoot(target);
   if (!root) return false;
-  releaseEditorPin();
+  editorPin = null;
   contextState.pinnedPaneKey = stablePaneKeyForRoot(root);
   contextState.pinnedSessionId = sessionIdForRoot(root);
   contextState.pinnedThreadRoot = root;
