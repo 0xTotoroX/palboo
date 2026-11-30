@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 胶囊 DOM、几何、外观与指针/键盘事件。
- * [OUTPUT]: 内嵌表情单击收放、双击切换窗口，按指针输入时间识别双击，左栏只为可执行的双击动作延迟单击；浮层标题空白处拖动与取消、缩放和键盘操作。
+ * [OUTPUT]: 内嵌表情单击收放、双击切换窗口，按指针输入时间识别双击，左栏只为可执行的双击动作延迟单击，聊天内动作按原始点击时间计时；浮层标题空白处拖动与取消、缩放和键盘操作。
  * [POS]: 外壳交互层；效果在 effects，原生手势经 desktop/legacy/transport 转发。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -633,7 +633,9 @@ export function onLauncherClick(event, activate, doubleActivate) {
   const needsWindow = ['outside', 'toggle'].includes(shellState.launcherDoubleAction);
   const doubleAvailable = !needsWindow || runtimeState.settings?.popoutSupported === true;
   // 打开设置/桌面会产生不可撤销的外部副作用，等待完整双击窗口再提交。
-  const singleDelay = shellState.launcherAction === 'inside' ? 100 : 500;
+  // A busy host can deliver the click late. Count that time toward the reversible action.
+  const inputAge = event.isTrusted ? Math.max(0, performance.now() - event.timeStamp) : 0;
+  const singleDelay = shellState.launcherAction === 'inside' ? Math.max(0, 100 - inputAge) : 500;
   onFaceClick(event, 'launcher', activate, doubleAvailable ? doubleActivate : null, singleDelay);
 }
 
