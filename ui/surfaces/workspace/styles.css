@@ -624,8 +624,8 @@
   .csw-workbench {
     --feature-refresh-opacity: 0;
   }
-  /* The slot still receives hover while its moving content is inert. */
-  [data-palboo-dock][data-dock-motion]:hover .csw-workbench,
+  /* The slot receives hover until its newly interactive content can take over. */
+  [data-palboo-dock]:is([data-dock-motion], [data-dock-hover-handoff]):hover .csw-workbench,
   .csw-workbench:hover {
     --feature-refresh-opacity: 1;
   }

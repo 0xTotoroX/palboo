@@ -163,14 +163,55 @@ update();
     ),
     '0',
   );
-  await page.evaluate(() =>
-    document.querySelector('[data-palboo-dock]').getAnimations()[0].finish(),
-  );
-  await page.waitForFunction(() => !panel.inert);
-  await page.evaluate(() => {
-    toggle();
-    window.setTimeout(toggle, 65);
+  await page.mouse.move(inside.x, inside.y);
+  await page.waitForFunction(() => {
+    const button = document.querySelector('[data-refresh="outline"]');
+    return (
+      panel.inert &&
+      getComputedStyle(button).getPropertyValue('--feature-refresh-opacity').trim() === '1'
+    );
   });
+  const afterReveal = await refresh.evaluate(async (button) => {
+    const slot = button.closest('[data-palboo-dock]');
+    const animation = slot.getAnimations()[0];
+    animation.finish();
+    await animation.finished;
+    return {
+      interactive: !button.closest('[inert]'),
+      opacityTarget: getComputedStyle(button).getPropertyValue('--feature-refresh-opacity').trim(),
+    };
+  });
+  assert.deepEqual(
+    afterReveal,
+    { interactive: true, opacityTarget: '1' },
+    'a stationary pointer keeps controls visible as the opening animation releases input',
+  );
+  await page.mouse.move(8, 8);
+  await page.waitForFunction(() => {
+    const button = document.querySelector('[data-refresh="outline"]');
+    return (
+      !button.closest('[data-dock-hover-handoff]') &&
+      getComputedStyle(button).getPropertyValue('--feature-refresh-opacity').trim() === '0'
+    );
+  });
+  const clearedOnReverse = await page.evaluate(async () => {
+    const slot = document.querySelector('[data-palboo-dock]');
+    const finish = async () => {
+      const motion = slot.getAnimations()[0];
+      motion.finish();
+      await motion.finished;
+    };
+    toggle();
+    await finish();
+    toggle();
+    await finish();
+    const handingOff = slot.hasAttribute('data-dock-hover-handoff');
+    toggle();
+    const cleared = !slot.hasAttribute('data-dock-hover-handoff');
+    window.setTimeout(toggle, 65);
+    return handingOff && cleared;
+  });
+  assert.equal(clearedOnReverse, true, 'closing during hover handoff clears it immediately');
   await page.waitForFunction(
     () => opened && !document.querySelector('[data-dock-motion]') && last.status === 'open',
   );
