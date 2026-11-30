@@ -93,6 +93,16 @@ function measurePanel() {
   };
 }
 
+export function isDevPanelInput(path) {
+  if (path.endsWith('.md') || path.endsWith('.log')) return false;
+  return (
+    path === 'ui/settings/api.ts' ||
+    ['panel', 'bridge', 'board', 'codex', 'surfaces', 'shared', 'features', 'terminology'].some(
+      (directory) => path.startsWith(`ui/${directory}/`),
+    )
+  );
+}
+
 export async function buildDevPanel(root, output) {
   const builder = join(root, 'scripts/dev-panel.mjs');
   if (resolve(root) !== resolve(import.meta.dirname, '..') && existsSync(builder)) {

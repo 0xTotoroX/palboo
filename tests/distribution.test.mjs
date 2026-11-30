@@ -109,6 +109,9 @@ test(
       'swiftc',
       '-D',
       'LAUNCHER_TEST',
+      '-D',
+      'LAUNCHER_PROPERTY_TEST',
+      join(root, 'tests/launcher-window-checks.swift'),
       '-target',
       'arm64-apple-macosx14.0',
       join(root, 'scripts/lifecycle-notice.swift'),
@@ -158,6 +161,9 @@ esac
         encoding: 'utf8',
       });
     };
+    const policies = run('', ['--window-properties']);
+    assert.equal(policies.status, 0, policies.stderr);
+    assert.equal(existsSync(log), false, 'window properties must not launch the CLI');
     const checked = run('', ['--check']);
     assert.equal(checked.status, 0, checked.stderr || String(checked.signal));
     assert.equal(
