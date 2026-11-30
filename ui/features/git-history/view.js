@@ -76,9 +76,22 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   // The workbench can reparent the pane before handoff. Chromium then reports zero even
   // with the same viewport height, without delivering a user scroll event.
   const positions = new WeakMap();
+  let visibility;
   function writeTop(viewport, top) {
     positions.set(viewport, top);
     writeWorkbenchScroll(viewport, top);
+    // A destination can finish loading while its workbench tab is still hidden.
+    // Apply the saved offset once that viewport can actually scroll.
+    if (top > 0 && !viewport.clientHeight) {
+      visibility ??= new doc.defaultView.ResizeObserver((entries) => {
+        for (const { target } of entries) {
+          if (alive && target.clientHeight) writeTop(target, positions.get(target));
+        }
+      });
+      visibility.observe(viewport);
+    } else {
+      visibility?.unobserve(viewport);
+    }
   }
   function savedTop(viewport) {
     return positions.get(viewport) ?? readWorkbenchScroll(viewport);
@@ -587,6 +600,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     cancelReads,
     destroy() {
       alive = false;
+      visibility?.disconnect();
       request?.abort();
       clearPageRead();
       host.remove();
