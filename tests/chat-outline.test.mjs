@@ -1406,7 +1406,7 @@ test('Chat retains one model entry as navigation appears, hides, moves or is rep
   await page.evaluate(() => {
     window.__palbooChatOutline.destroy();
     const old = window.originalEntry.cloneNode(true);
-    old.removeAttribute('id');
+    old.removeAttribute('class');
     document.querySelector('nav').append(old);
     const textCopy = old.cloneNode(true);
     document.querySelector('[data-content-search-turn-key] p').append(textCopy);
