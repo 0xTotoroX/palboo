@@ -49,7 +49,7 @@ panel 的 settingsAccent 默认跟随宿主，独立保存来源及自定义 #RR
 
 - [assets.rs](assets.rs)：正式内嵌与开发快照的资源边界；额外提供独立 Chat 大纲脚本及修订；只有 debug 程序接受显式 PALBOO_DEV_ASSETS，release 始终使用内嵌资源；debug 通过 PALBOO_DEV_SETTINGS 接收经验证的本机统一设置地址。
 
-- [chat_outline.rs](chat_outline.rs)：在已连接宿主端点独立监督官方 ChatGPT webview 的只读大纲；限定 HTTPS 官方来源，维护导航脚本和租约、开发资源修订及语言，暂停/失联/退出清理，不替换 Work 连接或安装请求绑定。
+- [chat_outline.rs](chat_outline.rs)：在已连接宿主端点独立监督官方 ChatGPT webview 的大纲与页内模型选择器；仅接入 HTTPS 官方页面，跳过认证与 API 文档，按功能和新聊天范围传递偏好，维护导航脚本、租约及开发修订，暂停/失联/退出清理，不替换 Work 连接或安装请求绑定。
 - [cdp.rs](cdp.rs)：discover_all 供独立 Chat 筛选和超时后核验页面是否仍在，主连接发现仍排除 Chat webview；宿主连接基础层，被 state.rs 和 requests.rs 使用；目标发现与 Client 请求/事件/注入生命周期，内嵌共享胶囊，开发时以本进程随机标记核对实际注入对象，断线重连仅接续本进程残留，其他实例拒绝覆盖；正式模式保留旧接管语义，关闭/暂停只清理自有对象并取消等待 DOM 就绪的本实例注入；确认页面消失时只关闭传输；更新当前与导航后的脚本，将存活、显示同步和不含正文的状态摘要合并读取。
 - [config.rs](config.rs)：Rust 配置基础层，以 PALBOO_HOME 或 palboo 默认目录管理独立数据；Config、HostRestartPolicy（旧配置默认 ask）、Paths、默认参数及私有文件读写；Codex CLI 发现兼容新版包内 CodexCLI.app 与旧版资源路径，Finder 启动不依赖终端 PATH，显式配置仍优先。
 - [requests.rs](requests.rs)：renderer 与独立后台的受限操作边界，下一步按请求与桌面实例等待一个可取消的 CDP Promise，Jev、生成阶段和交付时复核来源及配置；按 maxInputChars=0 传递完整最近一问一答，正数预算由 Exchange 优先保留用户问题并标记截断，生成请求豁免普通设置请求的字节上限；桌面请求分发、建议 items 转换及结果回送。

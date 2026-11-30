@@ -496,10 +496,9 @@ impl App {
         }
     }
 
-    pub(crate) async fn chat_outline_source(&self) -> Option<(String, String)> {
+    pub(crate) async fn chat_outline_source(&self) -> Option<(String, serde_json::Value)> {
         if *self.closing.borrow()
             || !self.desired.read().await.enabled
-            || !self.model.read().await.options.answer_outline_enabled
             || self
                 .session
                 .read()
@@ -509,9 +508,16 @@ impl App {
         {
             return None;
         }
+        let outline = self.model.read().await.options.answer_outline_enabled;
+        let model = self.model_control.lock().await.preferences.enabled;
+        if !outline && !model {
+            return None;
+        }
+        let panel = self.panel.lock().await;
         Some((
             self.view().connection.endpoint?,
-            self.appearance().await.language,
+            json!({"enabled":outline,"modelSwitching":model,"newChat":panel.prefs.ui.sidebar_new_chat,
+                   "language":panel.prefs.language,"systemLanguage":crate::i18n::system_locale()}),
         ))
     }
 

@@ -7,3 +7,22 @@
   outline-offset: 4px !important;
   border-radius: 6px !important;
 }
+
+button[data-palboo-chat-models] {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+button[data-palboo-chat-models]:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+button[data-palboo-chat-models] svg {
+  width: 18px;
+  height: 18px;
+}

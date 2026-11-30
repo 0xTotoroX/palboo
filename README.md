@@ -34,7 +34,7 @@ Desktop windows use native macOS traffic-light controls and reuse the existing P
 | **Git** | Browse commits, inspect changed files, and compare worktrees for the current local chat. |
 | **Palboo Agents** | Delegate to local Antigravity sessions, follow up, and collect results in the originating Codex chat. |
 
-In ordinary Chat mode, use the outline icon beside **Copy / Read aloud** under a completed reply. It opens a local outline for that reply; older replies remain selectable and scrolling keeps the cached outline visible. It leaves the draft unchanged and never sends a message.
+In ordinary Chat mode, use the outline icon beside **Copy / Read aloud** under a completed reply. It opens a local outline for that reply; older replies remain selectable and scrolling keeps the cached outline visible. It leaves the draft unchanged and never sends a message. In the official Chat webview, the Palboo model button opens an in-panel list of this chat’s ChatGPT models when model switching is enabled. The new-chat scope setting also applies to empty chats.
 
 A right-side Side Chat has two actions beside Outline under completed replies. Hover each icon for its name:
 
