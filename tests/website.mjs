@@ -5,7 +5,7 @@
 // Run with test:site in the Website workflow; App verification covers shared components separately.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { finishAnimations } from './browser-motion.mjs';
+import { finishAnimations, pausePageClock } from './browser-motion.mjs';
 import { build, preview } from 'vite';
 import { chromium } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -363,7 +363,8 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
       await page.clock.runFor(500);
       const origin = mode === 'footer' ? 'feature-tab-outline' : 'feature-tab-git-history';
       await mascot.and(page.locator(`[data-target="${origin}"]`)).waitFor();
-      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5000);
+      await pausePageClock(page);
+      await page.clock.fastForward(5000);
       await page.evaluate((mode) => {
         window.handoffFrames = new Promise((resolve) => {
           const node = document.querySelector('.brand-journey');

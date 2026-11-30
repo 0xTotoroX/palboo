@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时核对 tests/AGENTS.md；入口与地图由主任务维护。
  */
 import assert from 'node:assert/strict';
+import { pausePageClock } from './browser-motion.mjs';
 import { showRetainedSettings } from './workbench-actions.mjs';
 import { independentFeatureCases } from './independent-features.mjs';
 import { featureSurfaceCases } from './feature-surfaces.mjs';
@@ -1465,8 +1466,7 @@ const cases = [
     'rail launcher waits only for available double-click actions',
     async (page) => {
       await mode(page, false);
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePageClock(page);
       let revision = 50;
       for (const supported of [false, null, true]) {
         for (const doubleAction of ['toggle', 'outside', 'settings', 'inside']) {
@@ -1494,13 +1494,13 @@ const cases = [
           const delayed = supported === true || ['settings', 'inside'].includes(doubleAction);
           const label = `${supported}/${doubleAction}`;
           assert.equal(immediate, !delayed, `first click: ${label}`);
-          await page.clock.runFor(60);
+          await page.clock.runFor(99);
           assert.equal(
             await page.evaluate(() => window.__companionFloatingPanel.state.open),
             !delayed,
             `before double-click delay: ${label}`,
           );
-          await page.clock.runFor(40);
+          await page.clock.runFor(1);
           assert.equal(await page.evaluate(() => window.__companionFloatingPanel.state.open), true);
         }
       }
@@ -1534,6 +1534,7 @@ const cases = [
         'custom double click remains available without native window support',
       );
     },
+    { virtualClock: true },
   ],
   [
     'rail launcher replaces capsule and survives navigation without duplicating the workspace',

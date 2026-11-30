@@ -2,6 +2,7 @@
  * [OUTPUT]: Idle bridge/export counts, prepared-return timing, host zoom, split-pane visibility, change delivery, external owners, close and disconnect recovery.
  * [POS]: Embedded feature refresh browser cases. [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
+import { pausePageClock } from './browser-motion.mjs';
 
 async function setup(page, mode, { legacy = false, versioned = true } = {}) {
   await mode(page, true);
@@ -271,7 +272,8 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
       'prepared desktop return reads the current owners without an idle debounce',
       async (page) => {
         await mode(page, true);
-        await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 100)));
+        await pausePageClock(page);
+        await page.clock.fastForward(100);
         await page.evaluate(() => {
           const panel = window.__companionFloatingPanel;
           const original = window.__companionHostRequest;
