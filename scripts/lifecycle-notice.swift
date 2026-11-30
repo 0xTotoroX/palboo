@@ -436,9 +436,12 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func centerNotice() {
         guard let screen = hostScreen(preferLast: live && exiting) else { return }
-        let v = screen.visibleFrame
-        let frame = NSRect(x: (v.midX - reportedSize.width / 2).rounded(), y: (v.midY - reportedSize.height / 2).rounded(), width: reportedSize.width, height: reportedSize.height)
+        let frame = Self.centeredFrame(in: screen.visibleFrame, size: reportedSize)
         if panel.frame != frame { panel.setFrame(frame, display: true, animate: false) }
+    }
+    static func centeredFrame(in visible: CGRect, size: CGSize) -> CGRect {
+        CGRect(x: (visible.midX - size.width / 2).rounded(), y: (visible.midY - size.height / 2).rounded(),
+               width: size.width, height: size.height)
     }
     // Match the existing edge container's largest-overlap rule; WindowServer uses a top-left origin.
     static func screenIndex(window: CGRect, screens: [CGRect], primaryTop: CGFloat) -> Int? {
