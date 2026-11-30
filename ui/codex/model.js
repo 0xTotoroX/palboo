@@ -3,7 +3,7 @@
  * [OUTPUT]: 原生模型 snapshot/apply/codexCatalog、输入目标、可见状态及操作取消与清理。
  * [POS]: include_str / Page.addScriptToEvaluateOnNewDocument 可独立安装的宿主边界。
  * [PROTOCOL]: 父任务维护集成和地图；本文件不写 React、持久存储或发送模型生成请求。
- * snapshot(false) 不操作 DOM；目录缺失时合并、按单调时间限频读取 model/list。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
+ * snapshot(false) 不操作 DOM；目录缺失时合并、按单调时间限频读取 model/list；观察到的宿主请求按本地编号、方法与放弃事件核对。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
  * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。切换后回读确认。
  * 显式 snapshot/apply 附有界阶段诊断，不含目标、聊天正文或 DOM；被动读取不产生诊断。
  * 速度菜单在写入前消失时，复核同一配置后最多重开一次。
@@ -298,15 +298,25 @@
     if (
       !disposed &&
       event?.type === 'codex-message-from-view' &&
-      detail?.type === 'mcp-request' &&
-      (detail.hostId == null || detail.hostId === 'local') &&
-      request?.method === 'model/list' &&
-      request.id != null
+      (detail?.hostId == null || detail.hostId === 'local')
     ) {
-      const now = performance.now();
-      for (const [key, value] of requests) if (now - value.at > 60000) requests.delete(key);
-      if (requests.size >= 128) requests.delete(requests.keys().next().value);
-      requests.set(JSON.stringify(request.id), { sequence: ++requestSequence, at: now });
+      if (detail?.type === 'mcp-request-abandon') requests.delete(detail.requestId);
+      else if (detail?.type === 'mcp-request' && request) {
+        const id = request.id;
+        if (typeof id === 'string' || Number.isFinite(id)) {
+          // Reuse supersedes the previous method and moves this ID to the newest slot.
+          requests.delete(id);
+          if (request.method === 'model/list') {
+            const now = performance.now();
+            for (const [key, value] of requests) {
+              if (now - value.at <= 60000) break;
+              requests.delete(key);
+            }
+            if (requests.size >= 128) requests.delete(requests.keys().next().value);
+            requests.set(id, { sequence: ++requestSequence, at: now });
+          }
+        }
+      }
     }
     return originalDispatch.call(this, event);
   }
@@ -328,7 +338,7 @@
       if (data?.type !== 'mcp-response') return;
       const rpc = data.message ?? data.response;
       if (receiveCatalog(data, rpc)) return;
-      const key = JSON.stringify(rpc?.id),
+      const key = rpc?.id,
         pending = requests.get(key);
       if (!pending) return;
       requests.delete(key);

@@ -1648,6 +1648,92 @@ try {
     { noCapabilities: true, bridge: true, manualCatalog: true },
   );
   check(
+    'observed catalog replies belong to the outstanding local method and request identifier',
+    async (page) => {
+      const results = await page.evaluate(() => {
+        const rows = [];
+        const dispatch = (detail) =>
+          window.dispatchEvent(new CustomEvent('codex-message-from-view', { detail }));
+        const ids = () => document[Symbol.for('palboo.modelCapabilities.v2')].map((r) => r.model);
+        for (const id of [1, '1']) {
+          for (const op of ['abandon', 'other-method']) {
+            for (const hostId of [null, 'local', 'remote']) {
+              for (const same of [true, false]) {
+                capability('baseline', host.records.slice(0, 1));
+                dispatch({ type: 'mcp-request', request: { id, method: 'model/list' } });
+                const other = same ? id : id === 1 ? '1' : 1;
+                dispatch(
+                  op === 'abandon'
+                    ? { type: 'mcp-request-abandon', hostId, requestId: other }
+                    : {
+                        type: 'mcp-request',
+                        hostId,
+                        request: { id: other, method: 'thread/list' },
+                      },
+                );
+                catalogResponse(id, { data: host.records.slice(1) });
+                rows.push({ id, op, hostId, same, ids: ids() });
+              }
+            }
+          }
+        }
+        host.unexpected.length = 0;
+        return rows;
+      });
+      for (const row of results) {
+        assert.deepEqual(
+          row.ids,
+          [row.same && row.hostId !== 'remote' ? 'alpha' : 'beta'],
+          JSON.stringify(row),
+        );
+      }
+    },
+  );
+  check(
+    'the bounded observed catalog retains the most recent distinct outstanding identifiers',
+    async (page) => {
+      const results = await page.evaluate(() => {
+        const rows = [];
+        for (const size of [127, 128]) {
+          for (const repeated of [0, 63, size - 1]) {
+            for (const extend of [false, true]) {
+              const order = Array.from({ length: size }, (_, i) => i);
+              order.push(repeated);
+              if (extend) order.push(size);
+              for (const probe of new Set([0, 1, repeated, size - 1, size])) {
+                window.dispatchEvent(
+                  new MessageEvent('message', {
+                    data: { type: 'codex-app-server-connection-changed' },
+                  }),
+                );
+                for (const id of order)
+                  window.dispatchEvent(
+                    new CustomEvent('codex-message-from-view', {
+                      detail: { type: 'mcp-request', request: { id, method: 'model/list' } },
+                    }),
+                  );
+                catalogResponse(probe, { data: host.records });
+                const present = document[Symbol.for('palboo.modelCapabilities.v2')].length > 0;
+                const newest = [...new Set([...order].reverse())].slice(0, 128);
+                rows.push({
+                  size,
+                  repeated,
+                  extend,
+                  probe,
+                  present,
+                  expected: newest.includes(probe),
+                });
+                host.unexpected.length = 0;
+              }
+            }
+          }
+        }
+        return rows;
+      });
+      for (const row of results) assert.equal(row.present, row.expected, JSON.stringify(row));
+    },
+  );
+  check(
     'unmatched/wrong-method/replayed/out-of-order model/list responses do not change capabilities',
     async (page) => {
       const empty = await snapshot(page);
