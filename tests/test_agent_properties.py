@@ -3,7 +3,7 @@
 import asyncio
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import io
 import itertools
 import json
@@ -175,6 +175,58 @@ class RecoveryProperties(unittest.TestCase):
 
 
 class StreamProperties(unittest.IsolatedAsyncioTestCase):
+    async def test_backpressured_rpc_honors_cancel_before_and_during_the_write(self):
+        for fallback, stop_at in itertools.product((False, True), ("before", "write", "drain", "never")):
+            with self.subTest(fallback=fallback, stop_at=stop_at), tempfile.TemporaryDirectory() as folder:
+                job = Path(folder)
+                marker = job / "cancel"
+                turn = acp.Turn(job, {}, {}, ())
+                turn.deadline = asyncio.get_running_loop().time() + 5
+                reader = asyncio.StreamReader()
+                reader.feed_data(b'{"id":1,"result":{"ok":true}}\n')
+                writes = []
+                draining = asyncio.Event()
+                release = asyncio.Event()
+
+                def write(data):
+                    writes.append(json.loads(data))
+                    if stop_at == "write":
+                        marker.touch()
+
+                async def drain():
+                    draining.set()
+                    await release.wait()
+
+                async def request():
+                    with turn.watch_controls():
+                        return await turn.request_rpc("session/prompt")
+
+                turn.proc = SimpleNamespace(returncode=None, stdout=reader,
+                                            stdin=SimpleNamespace(write=write, drain=drain))
+                events = patch.object(acp, "directory_events", return_value=nullcontext(None))
+                with events if fallback else nullcontext():
+                    if stop_at == "before":
+                        marker.touch()
+                    task = asyncio.create_task(request())
+                    try:
+                        if stop_at in ("drain", "never"):
+                            await asyncio.wait_for(draining.wait(), 2)
+                            if stop_at == "drain":
+                                marker.touch()
+                            else:
+                                release.set()
+                        if stop_at == "never":
+                            self.assertEqual(await asyncio.wait_for(task, 2), {"ok": True})
+                        else:
+                            with self.assertRaises(acp.Cancelled):
+                                await asyncio.wait_for(task, 2)
+                    finally:
+                        release.set()
+                        task.cancel()
+                        await asyncio.gather(task, return_exceptions=True)
+                self.assertEqual([msg["method"] for msg in writes],
+                                 [] if stop_at == "before" else ["session/prompt"])
+
     async def test_buffered_frames_follow_session_role_and_prompt_boundaries(self):
         samples = [("mine", "agent_message_chunk", "text", "一"),
                    ("mine", "agent_message_chunk", "text", "🌙\n"),
