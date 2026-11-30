@@ -84,7 +84,7 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
     );
   // Standard e2e drives the legacy popout in a browser page; native-check owns its own gate.
   node('e2e', 'e2e', ['release']);
-  // The enabled legacy model preference can restore an AppKit edge window even without --native.
+  // The ordinary headless feature checks also exercise the browser clipboard.
   node('features', 'features-e2e', ['debug'], 'desktop');
   // Installs/signs temporary Apps, checks the launcher with --check, starts services with --no-open.
   node('lifecycle', 'lifecycle-test', ['release'], 'desktop', 0);

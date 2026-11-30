@@ -116,6 +116,7 @@ impl Entry {
     }
 }
 pub struct Features {
+    pub(crate) headless_fixture: bool,
     saved_revision: u64,
     entries: BTreeMap<String, Entry>,
     main: MainSurface,
@@ -160,6 +161,7 @@ impl Features {
             );
         }
         Self {
+            headless_fixture: false,
             saved_revision: 0,
             main: MainSurface::new(main),
             can_restore_missing,
