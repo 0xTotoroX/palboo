@@ -33,7 +33,7 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 - [verify.mjs](verify.mjs)：统一验证入口。每轮取得本工作树独占记录，清理局部工作台筛选条件，给每项检查分配当轮日志；记录公开输入摘要及网页、两个程序的构建身份，结束时回读，变化则整轮失败。持续写 verify-progress.json，完成后将 verify.json 和分项报告保存在 target/reports。失败阻止依赖项，其他检查继续。原生验收显式选择。
 - [verify-schedule.mjs](verify-schedule.mjs)：声明每个真实门禁及所需产物。根据 CPU 和物理内存同时运行最多四项，为 Workbench、可能启动浏览器的 Node 测试文件、model-host 及其他浏览器套件预留共享并发额度；传入 PALBOO_WORKBENCH_WORKERS 和 PALBOO_NODE_WORKERS，限制子进程 Cargo 编译作业与 Rust 测试线程，Cargo 写入串行，原生窗口验收与可能显示测试窗口的业务/生命周期套件互斥，lifecycle 仍占桌面互斥，临时 App 安装与调试 CLI 模式测试均不占浏览器名额，后者运行一个 Node 文件进程；启用额外原生启动器用例时原生验收独占。每项沿用十五分钟上限，超时清理本项进程组。
 - [verify-artifacts.mjs](verify-artifacts.mjs)：为独立测试、整轮验收、安装及打包核对当前网页输入/四个入口和程序摘要。Dev 与 verify 共用 target/verified-web.json，源码、构建环境及输出字节一致时保留文件时间戳；构建写入互斥，Dev 异步等待本工作树的活动构建并重新核验，退出时取消等待。完整验证每次做类型检查；release、debug 共用网页。Bot、App 模式夹具使用 debug，正式端到端和生命周期使用 release。
-- [test-node.mjs](test-node.mjs)：test:node 显式发现全部 *.test.mjs 并共享构建网页；完整门禁拆出直接读取 debug CLI 的 app-mode 文件，其余文件在网页就绪时即可运行，两组穷尽且互斥。独立运行默认至多四个 Node 文件，完整门禁使用分配的 PALBOO_NODE_WORKERS，子运行器清除继承的 node:test 父进程标记。
+- [test-node.mjs](test-node.mjs)：test:node 显式发现全部 *.test.mjs 并共享构建网页；完整门禁逐文件分三组。已审定无需浏览器、构建产物的文件以一个 Node 进程并行于构建或 Workbench；可选原生反馈在这一组取得桌面互斥。app-mode 单独等待 debug CLI。其余文件（含新文件）等待网页并按浏览器名额运行。原 --web-tests 保留全部非 debug 文件。独立运行默认至多四个 Node 文件，完整门禁使用分配的 PALBOO_NODE_WORKERS，子运行器清除继承的 node:test 父进程标记。
 - [verify-web.mjs](verify-web.mjs)：`npm run verify:web` 执行前端构建、格式/源码检查、Node 测试和合成工作台/液态/模型宿主测试，复用已构建网页及共享 Node 测试入口，逐项记录失败并返回非零；官网另由 test:site 验证；支持两种现有浏览器路径变量，Linux 优先复用系统 Chromium。结果位于 `target/reports/web-pilot/`，明确排除原生与完整发布验收；Node 许可集成测试仍需 Cargo，不因缺失而跳过。
 
 - [build-panel.mjs](build-panel.mjs)：从 ui/codex/runtime/lifecycle.js 入口解析 ES modules，输出可重复注入的脚本，供 Cargo 内嵌；buildChatOutline 单独构建普通 Chat 的只读大纲脚本，不包含 Work 入口或请求桥。

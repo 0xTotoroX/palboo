@@ -31,7 +31,7 @@ export function gateEnvironment(gate, budget, env) {
   }
   if (gate.id === 'workbench') base.PALBOO_WORKBENCH_WORKERS = String(gate.browserSlots);
   if (gate.id === 'node') base.PALBOO_NODE_WORKERS = String(gate.browserSlots);
-  if (gate.id === 'node-debug') base.PALBOO_NODE_WORKERS = '1';
+  if (gate.id === 'node-debug' || gate.id === 'node-cpu') base.PALBOO_NODE_WORKERS = '1';
   return base;
 }
 
@@ -59,13 +59,15 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
     browserSlots < 4 ? 'exclusive' : undefined,
     Math.min(4, browserSlots),
   );
-  const nodeResource = process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1' ? 'desktop' : undefined;
+  // Only startup-progress in the CPU group can opt into a native test window.
+  const cpuResource = process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1' ? 'desktop' : undefined;
+  add('node-cpu', process.execPath, ['scripts/test-node.mjs', '--cpu-tests'], [], cpuResource);
   add(
     'node',
     process.execPath,
-    ['scripts/test-node.mjs', '--web-tests'],
+    ['scripts/test-node.mjs', '--browser-tests'],
     ['web'],
-    nodeResource,
+    undefined,
     Math.max(1, Math.min(4, browserSlots - 1)),
   );
   // app-mode uses a copied debug CLI, isolated Node adapters and loopback HTTP.
