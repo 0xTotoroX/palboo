@@ -4,9 +4,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { useFileBrowser } from './file-browser.mjs';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+
+const getBrowser = useFileBrowser();
+
 const script = (
   await build({
     stdin: {
@@ -58,9 +61,9 @@ window.request=async input=>{
   })
 ).outputFiles[0].text;
 async function fixture(t, viewport = { width: 1050, height: 920 }) {
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
+  const browser = await getBrowser();
   const page = await browser.newPage({ viewport });
+  t.after(() => page.context().close());
   page.setDefaultTimeout(8000);
   await page.route('http://edge.test/**', (r) =>
     r.fulfill({
