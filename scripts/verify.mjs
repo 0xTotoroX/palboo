@@ -5,7 +5,13 @@
 import './brand.mjs';
 import { publicSourceFiles } from './source-audit.mjs';
 import { digestFiles, webOutput, isolatedEnvironment } from './verify-artifacts.mjs';
-import { runPlan, runCommand, verificationPlan } from './verify-schedule.mjs';
+import {
+  runPlan,
+  runCommand,
+  gateEnvironment,
+  verificationBudget,
+  verificationPlan,
+} from './verify-schedule.mjs';
 import { claimLease } from './dev-sources.mjs';
 import {
   mkdirSync,
@@ -17,7 +23,6 @@ import {
   openSync,
   closeSync,
 } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -38,8 +43,8 @@ async function verify() {
     : process.argv.includes('--native-appearance')
       ? 'appearance'
       : 'not-run';
-  const plan = verificationPlan(native);
-  const limit = Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2)));
+  const budget = verificationBudget();
+  const plan = verificationPlan(native, budget);
   const runId = randomUUID();
   const logs = join('verify', runId);
   const release = claimLease(join(reports, 'verify.lock'));
@@ -70,16 +75,17 @@ async function verify() {
     process.once('SIGINT', cancel);
     process.once('SIGTERM', cancel);
     steps = await runPlan(plan, {
-      limit,
+      ...budget,
       signal: stop.signal,
       changed: (current) => {
         steps = current;
-        save('verify-progress.json', { runId, startedAt, steps });
+        save('verify-progress.json', { runId, startedAt, budget, steps });
       },
       execute: async (gate) => {
         const log = join(logs, gate.id + '.log');
         const fd = openSync(join(reports, log), 'w');
-        const base = { ...env, PALBOO_TEST_WEB_DIR: join(root, 'target/web') };
+        const base = gateEnvironment(gate, budget, env);
+        base.PALBOO_TEST_WEB_DIR = join(root, 'target/web');
         if (gate.command === 'cargo') base.CARGO_TARGET_DIR = join(root, 'target');
         if (gate.needs?.includes('release'))
           base.PALBOO_TEST_BINARY = join(root, 'target/release/palboo');
@@ -130,7 +136,8 @@ async function verify() {
       const report = {
         runId,
         startedAt,
-        limit,
+        limit: budget.limit,
+        budget,
         passed,
         durationMs: Date.now() - startedAt,
         steps: steps.map((s) => (s.startedAt ? { ...s, log: join(logs, s.id + '.log') } : s)),

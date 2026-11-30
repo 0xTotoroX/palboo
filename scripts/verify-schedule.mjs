@@ -1,32 +1,80 @@
-/* [INPUT]: Gate commands, prerequisites, exclusive resources and a concurrency limit.
+/* [INPUT]: Gate commands, prerequisites, exclusive resources and CPU/memory budgets.
  * [OUTPUT]: Exactly one terminal result per gate, including blocked dependencies and process failures.
  * [POS]: Full verification scheduler. [PROTOCOL]: Keep scripts/AGENTS.md in sync. */
 import { spawn } from 'node:child_process';
+import { availableParallelism, totalmem } from 'node:os';
+
+// One slot admits a browser case, a Node test file or a single browser suite.
+// Chromium renderers and compiler threads also need room outside these slots.
+export function verificationBudget(cpus = availableParallelism(), bytes = totalmem()) {
+  const browserSlots = Math.max(
+    1,
+    Math.min(6, Math.floor(cpus / 2), Math.floor(bytes / (4 * 1024 ** 3))),
+  );
+  return {
+    limit: Math.min(4, browserSlots),
+    browserSlots,
+    compilerJobs: Math.min(4, browserSlots),
+  };
+}
+
+// Full-gate limits apply to children, including Cargo called by a Node build wrapper.
+export function gateEnvironment(gate, budget, env) {
+  const base = { ...env };
+  for (const key of ['CARGO_BUILD_JOBS', 'RUST_TEST_THREADS']) {
+    let requested = Number(base[key]);
+    if (key === 'CARGO_BUILD_JOBS' && Number.isInteger(requested) && requested < 0)
+      requested = Math.max(1, availableParallelism() + requested);
+    base[key] = String(
+      requested > 0 ? Math.min(requested, budget.compilerJobs) : budget.compilerJobs,
+    );
+  }
+  if (gate.id === 'workbench') base.PALBOO_WORKBENCH_WORKERS = String(gate.browserSlots);
+  if (gate.id === 'node' || gate.id === 'node-debug')
+    base.PALBOO_NODE_WORKERS = String(gate.browserSlots);
+  return base;
+}
 
 // These names are stable report keys. Dependencies describe the files a command consumes.
-export function verificationPlan(native) {
+export function verificationPlan(native, { browserSlots } = verificationBudget()) {
   const gates = [];
-  const add = (id, command, args, needs = [], resource) =>
-    gates.push({ id, command, args, needs, resource });
-  const node = (id, file, needs, resource) =>
-    add(id, process.execPath, ['tests/' + file + '.mjs'], needs, resource);
+  const add = (id, command, args, needs = [], resource, slots = 0) =>
+    gates.push({ id, command, args, needs, resource, browserSlots: slots });
+  const node = (id, file, needs, resource, slots = 1) =>
+    add(id, process.execPath, ['tests/' + file + '.mjs'], needs, resource, slots);
   const build = (profile, needs) =>
     add(profile, process.execPath, ['scripts/verify-artifacts.mjs', profile], needs, 'cargo');
   // Start long compiler and browser chains as soon as their real inputs exist.
   add('web', process.execPath, ['scripts/verify-artifacts.mjs', 'web']);
-  node('workbench', 'workbench');
+  node('workbench', 'workbench', [], undefined, browserSlots);
   build('release', ['web']);
   build('debug', ['web']);
   add('clippy', 'cargo', ['clippy', '--locked', '--', '-D', 'warnings'], ['web'], 'cargo');
   add('rust-tests', 'cargo', ['test', '--locked'], ['web'], 'cargo');
+  // model-host starts four fixed cases. On smaller machines it runs alone, including CPU jobs.
+  node(
+    'model-host',
+    'model-control-host',
+    [],
+    browserSlots < 4 ? 'exclusive' : undefined,
+    Math.min(4, browserSlots),
+  );
   const nodeResource = process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1' ? 'desktop' : 'node-files';
-  add('node', process.execPath, ['scripts/test-node.mjs', '--web-tests'], ['web'], nodeResource);
+  add(
+    'node',
+    process.execPath,
+    ['scripts/test-node.mjs', '--web-tests'],
+    ['web'],
+    nodeResource,
+    Math.max(1, Math.min(4, browserSlots - 1)),
+  );
   add(
     'node-debug',
     process.execPath,
     ['scripts/test-node.mjs', '--debug-tests'],
     ['debug'],
     nodeResource,
+    1,
   );
   if (native !== 'not-run')
     add(
@@ -35,6 +83,7 @@ export function verificationPlan(native) {
       ['tests/native-check.mjs', ...(native === 'appearance' ? ['--appearance-only'] : [])],
       ['release'],
       process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1' ? 'exclusive' : 'desktop',
+      1,
     );
   node('e2e', 'e2e', ['release'], 'desktop');
   node('features', 'features-e2e', ['debug'], 'desktop');
@@ -52,27 +101,37 @@ export function verificationPlan(native) {
     '-p',
     'test_agent*.py',
   ]);
-  node('model-host', 'model-control-host');
 
-  node('feature-views', 'feature-views', ['debug']);
+  node('feature-views', 'feature-views', ['web']);
 
   node('model', 'model-control-e2e', ['release'], 'desktop');
   node('board', 'board', ['release']);
-  node('config', 'config-cli', ['release']);
-  node('backup', 'backup-e2e', ['release']);
+  node('config', 'config-cli', ['release'], undefined, 0);
+  node('backup', 'backup-e2e', ['release'], undefined, 0);
   node('git', 'chat-git-route', ['release']);
   node('library', 'web-library', ['release']);
   return gates;
 }
 
-export async function runPlan(plan, { limit, execute, changed = () => {}, signal }) {
+export async function runPlan(
+  plan,
+  { limit, browserSlots = Infinity, execute, changed = () => {}, signal },
+) {
   if (!Number.isInteger(limit) || limit < 1) throw Error('Invalid verification concurrency');
+  if (browserSlots !== Infinity && (!Number.isSafeInteger(browserSlots) || browserSlots < 1))
+    throw Error('Invalid browser slot capacity');
+  for (const { browserSlots: slots = 0 } of plan) {
+    if (!Number.isSafeInteger(slots) || slots < 0 || slots > browserSlots)
+      throw Error('Invalid gate browser slot reservation');
+  }
+  let usedSlots = 0;
   const states = new Map(
-    plan.map(({ id, command, args }) => [
+    plan.map(({ id, command, args, browserSlots = 0 }) => [
       id,
       {
         id,
         name: [command === process.execPath ? 'node' : command, ...(args || [])].join(' '),
+        browserSlots,
         status: 'pending',
         passed: false,
       },
@@ -102,12 +161,14 @@ export async function runPlan(plan, { limit, execute, changed = () => {}, signal
       }
       if (
         active.size >= limit ||
+        usedSlots + (gate.browserSlots ?? 0) > browserSlots ||
         dependencies.some((s) => !s.passed) ||
         resources.has('exclusive') ||
         (gate.resource === 'exclusive' && active.size) ||
         (gate.resource && resources.has(gate.resource))
       )
         continue;
+      usedSlots += gate.browserSlots ?? 0;
       step.status = 'running';
       step.startedAt = Date.now();
       if (gate.resource) resources.add(gate.resource);
@@ -131,6 +192,7 @@ export async function runPlan(plan, { limit, execute, changed = () => {}, signal
           )
           .finally(() => {
             step.durationMs = Date.now() - step.startedAt;
+            usedSlots -= gate.browserSlots ?? 0;
             if (gate.resource) resources.delete(gate.resource);
             active.delete(gate.id);
             changed(snapshot());
