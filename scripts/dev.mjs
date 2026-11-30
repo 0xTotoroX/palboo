@@ -24,7 +24,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'vite';
-import { buildDevPanel } from './dev-panel.mjs';
+import { buildDevPanel, isDevPanelInput } from './dev-panel.mjs';
 import { nativeSourceFingerprint, prepareNativeBinary } from './dev-native.mjs';
 import { isWebInput, prepareWebAssets } from './dev-web.mjs';
 import { startGateway, command, stopChild, until } from './dev-runtime.mjs';
@@ -347,17 +347,7 @@ async function flush() {
 }
 function changed(path) {
   if (path.endsWith('.md') || path.endsWith('.log')) return;
-  if (
-    path === 'ui/shared/tokens.css' ||
-    ['ui/panel/', 'ui/bridge/', 'ui/board/'].some((prefix) => path.startsWith(prefix)) ||
-    path.startsWith('ui/codex/') ||
-    path.startsWith('ui/surfaces/') ||
-    path.startsWith('ui/shared/') ||
-    path.startsWith('ui/features/') ||
-    path.startsWith('ui/terminology/') ||
-    path === 'ui/settings/api.ts'
-  )
-    pendingPanel = true;
+  if (isDevPanelInput(path)) pendingPanel = true;
   if (
     isWebInput(path) ||
     path.startsWith('src/') ||

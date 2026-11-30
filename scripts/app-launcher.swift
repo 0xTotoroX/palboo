@@ -308,6 +308,36 @@ if CommandLine.arguments.dropFirst().elementsEqual(["--check"]) {
 
 }
 
+enum ReopenAction: Equatable {
+    case raiseAlert, showNotice, wait, launch(silent: Bool)
+
+    static func resolve(alert: Bool, starting: Bool, exiting: Bool, outcome: String?,
+                        silent: Bool, noticeHidden: Bool) -> Self {
+        if alert { return .raiseAlert }
+        if starting || (exiting && outcome == nil) {
+            return noticeHidden || (starting && silent) ? .wait : .showNotice
+        }
+        return .launch(silent: !exiting && outcome == "ready")
+    }
+}
+
+struct DevelopmentFocus {
+    enum Next { case done, retry, notify }
+    private var attempt = 0
+    private var requested = false
+
+    mutating func advance(active: Bool?, request: () -> Void) -> Next {
+        if active == true { return .done }
+        if active == false && !requested {
+            requested = true
+            request()
+        }
+        if attempt == 40 { return .notify }
+        attempt += 1
+        return .retry
+    }
+}
+
 #if !LAUNCHER_TEST
 final class Launcher: NSObject, NSApplicationDelegate {
     let notice = LifecycleNotice()
@@ -391,32 +421,36 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         refresh()
-        if let window = activeAlertWindow { window.makeKeyAndOrderFront(nil) }
-        else if starting || (startupProgress?.exiting == true && startupProgress?.outcome == nil) {
-            if (!starting || !silentReopen) && notice.displayPicker.indexOfSelectedItem != 2 { notice.show() }
-        } else {
-            begin(reopening: startupProgress?.outcome == "ready" && startupProgress?.exiting == false)
+        switch ReopenAction.resolve(alert: activeAlertWindow != nil, starting: starting,
+                                    exiting: startupProgress?.exiting == true, outcome: startupProgress?.outcome,
+                                    silent: silentReopen, noticeHidden: notice.displayPicker.indexOfSelectedItem == 2) {
+        case .raiseAlert: activeAlertWindow?.makeKeyAndOrderFront(nil)
+        case .showNotice: notice.show()
+        case .wait: break
+        case .launch(let silent): begin(reopening: silent)
         }
         return false
     }
-    private func finishDevelopment(generation: Int, attempt: Int = 0, requested: Bool = false) {
+    private func finishDevelopment(generation: Int, focus: DevelopmentFocus = DevelopmentFocus()) {
         guard notice.generation == generation, startupProgress?.exiting != true else { return }
         let targets = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex")
         let target = developmentTarget.flatMap { NSRunningApplication(processIdentifier: $0) }
             ?? (developmentTarget == nil && targets.count == 1 ? targets.first : nil)
-        if target?.isActive == true { return }
-        var didRequest = requested
-        if let target, !requested {
+        var next = focus
+        let action = next.advance(active: target?.isActive) {
+            guard let target else { return }
             target.unhide()
             NSApp.yieldActivation(to: target)
             _ = target.activate(from: NSRunningApplication.current, options: [.activateAllWindows])
-            didRequest = true
         }
-        if attempt < 40 {
+        switch action {
+        case .done: return
+        case .retry:
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                self.finishDevelopment(generation: generation, attempt: attempt + 1, requested: didRequest)
+                self.finishDevelopment(generation: generation, focus: next)
             }
             return
+        case .notify: break
         }
         // Non-blocking feedback if macOS declines focus; never request Automation permission.
         let source = localized(
@@ -567,6 +601,12 @@ final class Launcher: NSObject, NSApplicationDelegate {
 #endif
 @main struct PalbooLauncher {
     static func main() {
+        #if LAUNCHER_PROPERTY_TEST
+        if CommandLine.arguments.dropFirst().elementsEqual(["--window-properties"]) {
+            checkWindowProperties()
+            return
+        }
+        #endif
         launcherCommandModes()
         #if LAUNCHER_TEST
 // 合成 CLI 的编译期测试入口，正式 App 不包含此分支。
