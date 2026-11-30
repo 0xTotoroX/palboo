@@ -466,6 +466,95 @@ test('Chat retains completed reply buttons during streaming and waits for the ne
   await page.locator('[data-palboo-outline-reply="a-latest"]').waitFor();
 });
 
+test('Chat streams without searching the document for Stop on each token and recovers a CSS-hidden stop', async (t) => {
+  const page = await setup(t);
+  await page.evaluate(() => {
+    const stop = document.createElement('button');
+    stop.id = 'stop-stream';
+    stop.setAttribute('aria-label', 'Stop generating');
+    document.querySelector('form').append(stop);
+  });
+  await page.waitForFunction(
+    () => !document.querySelector('[data-palboo-outline-reply="a-latest"]'),
+  );
+  const reads = await page.evaluate(async () => {
+    const query = Document.prototype.querySelectorAll;
+    let searches = 0;
+    document.querySelectorAll = function (selector) {
+      if (selector.includes('aria-label^="stop"')) searches++;
+      return query.call(this, selector);
+    };
+    try {
+      const text = document.querySelector(
+        '[data-content-search-turn-key="a-latest"] .markdownContent-fixture p',
+      ).firstChild;
+      for (let i = 0; i < 12; i++) {
+        text.appendData(' token');
+        await new Promise(requestAnimationFrame);
+      }
+      return searches;
+    } finally {
+      delete document.querySelectorAll;
+    }
+  });
+  assert.equal(reads, 0);
+  assert.equal(await page.locator('[data-palboo-outline-reply="z-old"]').count(), 1);
+  await page.evaluate(() => {
+    document.querySelector('#stop-stream').style.display = 'none';
+  });
+  await page.locator('[data-palboo-outline-reply="a-latest"]').waitFor();
+});
+
+test('a route-confirmed transcript preempts a queued scroll scan, while address-only navigation waits for its owner', async (t) => {
+  const page = await setup(t);
+  await openLatest(page);
+  const result = await page.evaluate(async () => {
+    const root = document.querySelector('.thread-scroll-container');
+    const turn = root.lastElementChild;
+    const heading = () =>
+      document
+        .querySelector('[data-palboo-chat-outline]')
+        .shadowRoot.querySelector('[data-outline-id]')?.textContent;
+    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+    root.dataset.threadId = 'synthetic';
+    turn.dataset.responseAnnotationConversation = 'synthetic';
+    root.dispatchEvent(new Event('scroll'));
+    history.pushState(null, '', '/c/new-owner');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await nextTask();
+    const original = heading();
+    const updated = turn.cloneNode(true);
+    updated.dataset.contentSearchTurnKey = 'other-turn';
+    updated.dataset.responseAnnotationConversation = 'new-owner';
+    updated.querySelector('h2').textContent = 'New conversation heading';
+    root.dataset.threadId = 'new-owner';
+    root.replaceChildren(updated);
+    // Flush the mutation callback, then run its immediate scan before the old scroll timer.
+    await Promise.resolve();
+    await nextTask();
+    const second = heading();
+    // The router can publish its new address after the transcript has already mounted.
+    updated.dataset.responseAnnotationConversation = root.dataset.threadId = 'third-owner';
+    updated.querySelector('h2').textContent = 'Back/forward heading';
+    await Promise.resolve();
+    history.replaceState(null, '', '/c/third-owner');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await nextTask();
+    return {
+      original,
+      updated: second,
+      popstate: heading(),
+      controls: [...root.querySelectorAll('[data-palboo-outline-reply]')].map(
+        (b) => b.dataset.palbooOutlineReply,
+      ),
+    };
+  });
+  assert.match(result.original, /Latest section 1/);
+  assert.match(result.updated, /New conversation heading/);
+  assert.match(result.popstate, /Back\/forward heading/);
+  assert.deepEqual(result.controls, ['other-turn']);
+});
+
 test('Chat hot reload, disable and foreign origins clean up without a Work runtime', async (t) => {
   const page = await setup(t);
   await openLatest(page);

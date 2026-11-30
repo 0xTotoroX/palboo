@@ -1,5 +1,5 @@
 /* [INPUT]: Leased read-only Chat settings, Chat DOM adapter and shared outline controller/view.
- * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; draft edits and unfinished answer tokens do not rescan history.
+ * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans, and a size observer tracks the stop control during streaming.
  * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
@@ -38,6 +38,8 @@ if (
     let enabled = false;
     let lease = Date.now();
     let scanTimer = 0;
+    let immediateScan = false;
+    let streamingStop = null;
     let streamingReply = null;
     let session = chatConversationId();
     let rendered = '';
@@ -98,13 +100,48 @@ if (
       }
       syncOutlineAvailability(body, outline, !context.bindingSourceReady());
     };
-    const schedule = (delay = 80) => {
-      if (!active || !enabled || scanTimer) return;
+    const schedule = (delay = 80, urgent = false) => {
+      if (!active || !enabled || (scanTimer && (!urgent || immediateScan))) return;
+      if (scanTimer) clearTimeout(scanTimer);
+      immediateScan = delay === 0;
       scanTimer = window.setTimeout(() => {
         scanTimer = 0;
         scan();
       }, delay);
     };
+    // A width change can end generation without removing the stop button. Observe its
+    // rendered size once instead of forcing layout after each appended text node.
+    const checkStop = () => {
+      if (
+        streamingStop &&
+        (!streamingStop.isConnected || !streamingStop.getBoundingClientRect().width)
+      )
+        schedule(0, true);
+    };
+    const stopSize = new ResizeObserver(checkStop);
+    function trackStreaming(reply = null, stop = null) {
+      streamingReply = reply;
+      if (stop === streamingStop) return;
+      stopSize.disconnect();
+      streamingStop = stop;
+      if (stop) stopSize.observe(stop, { box: 'border-box' });
+    }
+    function prioritizeRoute() {
+      if (!active || !enabled) return false;
+      const current = chatConversationId();
+      if (!current || current === session) return false;
+      const root = context.chatRoot();
+      const thread = root?.getAttribute('data-thread-id');
+      if (!root || (thread && thread !== current)) return false;
+      // During navigation the address can change while the old transcript is still visible.
+      // Only bypass a queued scan when the mounted replies independently confirm this route.
+      const attr = 'data-response-annotation-conversation';
+      const matches = `[${attr}="${CSS.escape(current)}"]`;
+      if (!root.querySelector(matches) || root.querySelector(`[${attr}]:not(${matches})`))
+        return false;
+      schedule(0, true);
+      return true;
+    }
     const controller = createOutlineController({
       ...context,
       outlineState: outline,
@@ -155,15 +192,16 @@ if (
       }
       const root = context.chatRoot();
       if (!context.bindingSourceReady(root)) {
-        streamingReply = null;
+        trackStreaming();
         controller.clearOutlineReplyControls();
         render();
         return;
       }
       const turns = context.conversationTurnElements(root);
       const latest = context.latestConversationTurn(root, turns);
-      const busy = Boolean(latest && context.chatBusy());
-      streamingReply = busy ? latest.assistantNode : null;
+      const stop = latest && context.visibleStopButton();
+      const busy = Boolean(stop);
+      trackStreaming(busy ? latest.assistantNode : null, stop || null);
       controller.syncOutlineReplyControls(reveal, latest?.turnKey, turns, busy);
       if (container.hidden || modelPanel.active()) return;
       if (outline.outlineSelectedTurnKey) controller.syncSelectedOutline();
@@ -191,8 +229,7 @@ if (
         ),
       );
     const observer = new MutationObserver((records) => {
-      if (scanTimer || !enabled) return;
-      let stillBusy;
+      if (!enabled || (scanTimer && immediateScan) || prioritizeRoute() || scanTimer) return;
       if (
         records.some((record) => {
           const target =
@@ -204,8 +241,8 @@ if (
             streamingReply?.contains(target) &&
             textMutation(record) &&
             target.closest('.markdown,[data-markdown-text-style],[class*="markdownContent"]') &&
-            session === chatConversationId() &&
-            (stillBusy ??= context.chatBusy())
+            streamingStop?.isConnected &&
+            session === chatConversationId()
           )
             return false;
           return (
@@ -234,9 +271,11 @@ if (
     const activation = () => schedule(0);
     document.addEventListener('visibilitychange', activation);
     window.addEventListener('resize', activation);
+    window.addEventListener('popstate', prioritizeRoute);
     const watchdog = window.setInterval(() => {
       if (Date.now() - lease > 8000) api.destroy();
       else if (enabled && session !== chatConversationId()) schedule(0);
+      else checkStop();
     }, 2000);
     const api = {
       update(settings) {
@@ -264,7 +303,7 @@ if (
           } else {
             controller.clearOutlineReplyControls();
             controller.resetOutlineFeature();
-            streamingReply = null;
+            trackStreaming();
             if (!modelPanel.active()) {
               container.remove();
               container.hidden = true;
@@ -285,12 +324,14 @@ if (
         if (!active) return;
         active = false;
         modelPanel.destroy();
+        trackStreaming();
         observer.disconnect();
         clearTimeout(scanTimer);
         clearInterval(watchdog);
         document.removeEventListener('scroll', scroll, true);
         document.removeEventListener('visibilitychange', activation);
         window.removeEventListener('resize', activation);
+        window.removeEventListener('popstate', prioritizeRoute);
         controller.clearOutlineReplyControls();
         controller.resetOutlineFeature();
         clearTimeout(outline.flashTimer);

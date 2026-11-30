@@ -21,9 +21,10 @@ const visible = (node) =>
 const shown = (selector, root = document) => [...root.querySelectorAll(selector)].filter(visible);
 
 export function chatModelTarget() {
-  const buttons = shown(triggerSelector);
   const editors = shown(editorSelector).filter((e) => !e.closest('[role="dialog"],aside,nav'));
-  if (buttons.length !== 1 || editors.length !== 1) return null;
+  if (editors.length !== 1) return null;
+  const buttons = shown(triggerSelector);
+  if (buttons.length !== 1) return null;
   return { button: buttons[0], editor: editors[0], path: location.pathname };
 }
 
