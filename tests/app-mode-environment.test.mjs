@@ -3,7 +3,7 @@
  * [POS]: No real compiler, host or mode changes. [PROTOCOL]: See tests/AGENTS.md. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, existsSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -72,6 +72,7 @@ test('cold Dev open prebuilds source and reuses cached web assets before startin
     join(bin, 'build-web'),
     `#!/bin/sh
 echo "npm run build:web:\${CARGO_TARGET_DIR:-}" >> ${JSON.stringify(log)}
+[ ! -e fail-web ] || exit 1
 mkdir -p target/web
 printf 'index' > target/web/index.html
 cat ui/reader/main.tsx > target/web/reader.html
@@ -84,6 +85,7 @@ cat ui/reader/main.tsx > target/web/reader.html
       `#!/bin/sh
 if [ "$1" = "--version" ]; then echo "${tool}-fixture"; exit 0; fi
 echo "${tool} $*:\${CARGO_TARGET_DIR:-}" >> ${JSON.stringify(log)}
+[ ! -e fail-native ] || exit 1
 mkdir -p target/debug
 printf '%s\\n' '#!/bin/sh' '[ "$1 $2" = "--native-desktop --version" ]' > target/debug/palboo
 chmod 700 target/debug/palboo
@@ -123,29 +125,40 @@ chmod 700 target/debug/palboo
   writeFileSync(
     join(root, 'scripts/dev.mjs'),
     `import fs from 'node:fs';
+fs.appendFileSync('starts.log', 'start\\n');
 fs.mkdirSync('target/dev/real', { recursive: true });
 fs.writeFileSync('target/dev/owner.json', JSON.stringify({ pid: ${process.pid} }));
 fs.writeFileSync('target/dev/real/runtime.json', JSON.stringify({ nativeDesktop: true, pid: ${process.pid}, port: ${runtimeServer.address().port}, token: 'fixture' }));
 fs.writeFileSync('target/dev/session.json', JSON.stringify({ nativeDesktop: true, supervisorPid: process.pid, runtime: process.cwd() + '/target/dev/real', url: 'http://127.0.0.1:${runtimeServer.address().port}', token: 'fixture' }));
 `,
   );
-  await developmentAction(root, 'prepare');
   const targetDir = join(root, 'target');
-  assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
-    `npm run build:web:${targetDir}`,
-    `cargo build --locked:${targetDir}`,
-  ]);
-  const opened = await developmentAction(root, 'open');
-  assert.equal(opened.pid, process.pid);
-  assert.deepEqual(
-    readFileSync(log, 'utf8').trim().split('\n'),
-    [`npm run build:web:${targetDir}`, `cargo build --locked:${targetDir}`],
-    'unchanged web assets and native program are reused on cold open',
-  );
-  await developmentAction(root, 'open');
-  assert.equal(
-    readFileSync(log, 'utf8').trim().split('\n').length,
-    2,
-    'live owner reuses running session without rebuilding',
-  );
+  const expectedBuilds = [`npm run build:web:${targetDir}`, `cargo build --locked:${targetDir}`];
+  const builds = () => readFileSync(log, 'utf8').trim().split('\n');
+  for (const failing of ['web', 'native']) {
+    const marker = join(root, 'fail-' + failing);
+    writeFileSync(marker, '');
+    await assert.rejects(developmentAction(root, 'open'), /开发源码构建失败/);
+    assert.deepEqual(builds(), failing === 'web' ? expectedBuilds.slice(0, 1) : expectedBuilds);
+    assert.equal(existsSync(join(root, 'starts.log')), false);
+    rmSync(marker);
+    rmSync(targetDir, { recursive: true, force: true });
+    rmSync(log);
+  }
+  for (const prepared of [false, true]) {
+    if (prepared) {
+      await developmentAction(root, 'prepare');
+      assert.deepEqual(builds(), expectedBuilds);
+      assert.equal(existsSync(join(root, 'starts.log')), false);
+    }
+    const opened = await developmentAction(root, 'open');
+    assert.equal(opened.pid, process.pid);
+    assert.deepEqual(builds(), expectedBuilds);
+    await developmentAction(root, 'open');
+    assert.deepEqual(builds(), expectedBuilds, 'live owner reuses both builds');
+    assert.equal(readFileSync(join(root, 'starts.log'), 'utf8'), 'start\n');
+    rmSync(targetDir, { recursive: true });
+    rmSync(join(root, 'starts.log'));
+    rmSync(log);
+  }
 });
