@@ -428,13 +428,12 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
       async (page) => {
         await setup(page, mode, { legacy, versioned });
         const before = await counts(page);
-        const start = Date.now();
-        await page.waitForTimeout(7000);
+        await page.clock.runFor(7000);
         const after = await counts(page);
         const delta = Object.fromEntries(Object.keys(before).map((k) => [k, after[k] - before[k]]));
         console.log(
           'Embedded idle',
-          JSON.stringify({ legacy, versioned, ms: Date.now() - start, ...delta }),
+          JSON.stringify({ legacy, versioned, logicalMs: 7000, ...delta }),
         );
         assert.ok(delta.siteReads >= 4, 'external sources keep refreshing');
         if (!versioned) {
@@ -455,7 +454,8 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
             { timeout: 1000 },
           );
           const { siteReads } = await counts(page);
-          await page.waitForFunction((previous) => refreshFixture.siteReads > previous, siteReads);
+          await page.clock.runFor(1500);
+          assert.ok((await counts(page)).siteReads > siteReads);
           assert.equal(
             (await counts(page)).exports,
             after.exports,
@@ -476,19 +476,17 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
           refreshFixture.site = '外部目录更新';
           refreshFixture.label = '无通知更新';
         });
-        await page.getByText('外部目录更新', { exact: true }).waitFor({ timeout: 2800 });
-        await page
-          .getByText('无通知更新', { exact: true })
-          .first()
-          .waitFor({ timeout: versioned ? 14000 : 4500 });
+        await page.clock.runFor(2800);
+        assert.equal(await page.getByText('外部目录更新', { exact: true }).isVisible(), true);
+        await page.clock.runFor(versioned ? 14000 : 4500);
+        assert.equal(await page.getByText('无通知更新', { exact: true }).first().isVisible(), true);
         if (!versioned) {
           // A silent external close still has five seconds to collect the draft.
           await page.evaluate(() => {
             refreshFixture.entries[0].closing = true;
           });
-          await page.waitForFunction(() => refreshFixture.closedBy === 'outline-fixture', null, {
-            timeout: 4200,
-          });
+          await page.clock.runFor(4200);
+          assert.equal(await page.evaluate(() => refreshFixture.closedBy), 'outline-fixture');
           await page.locator('[data-feature="outline"]').waitFor({ state: 'detached' });
           await page.evaluate(() => {
             refreshFixture.label = '重新显现';
@@ -497,6 +495,7 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
           await page.getByText('重新显现', { exact: true }).first().waitFor({ timeout: 1000 });
         }
       },
+      { virtualClock: true },
     ]),
     [
       'embedded refresh follows changes during a pending projection and discards stopped work',
