@@ -159,6 +159,25 @@ test('task creation stays locked until the saved revision has returned', async (
   await page.getByRole('button', { name: '添加待办', exact: true }).click();
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
   await input.fill('等待最新版本');
+  for (const signal of ['native', 'legacy', 'composition']) {
+    if (signal === 'composition') await input.dispatchEvent('compositionstart', { data: '候选' });
+    const prevented = await input.evaluate((node, signal) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+        isComposing: signal === 'native',
+        keyCode: signal === 'legacy' ? 229 : 13,
+      });
+      node.dispatchEvent(event);
+      if (signal === 'composition') node.form.requestSubmit();
+      return event.defaultPrevented;
+    }, signal);
+    assert.equal(prevented, true, signal);
+    assert.equal(await page.evaluate(() => writes.length), 0, signal);
+    assert.equal(await input.inputValue(), '等待最新版本', signal);
+    if (signal === 'composition') await input.dispatchEvent('compositionend', { data: '候选' });
+  }
   await page.evaluate(() => {
     window.holdBoardRead = true;
   });
@@ -248,6 +267,7 @@ test('list stays flat, aligned and keyboard accessible in narrow and short actua
         .locator('main.csw-workbench-pane')
         .evaluate((n, width) => (n.style.width = width + 'px'), width);
       const add = page.locator('.task-list-add input');
+      await add.focus();
       const layout = await add.evaluate((input) => {
         const root = input.closest('.board-app'),
           title = root.querySelector('.task-list-title');
@@ -256,6 +276,8 @@ test('list stays flat, aligned and keyboard accessible in narrow and short actua
         return {
           aligned:
             Math.abs(input.getBoundingClientRect().left - title.getBoundingClientRect().left) < 1,
+          focused: input.getRootNode().activeElement === input && input.matches(':focus-visible'),
+          outline: s.outlineStyle,
           shadow: s.boxShadow,
           inputLeft: input.getBoundingClientRect().left,
           titleLeft: title.getBoundingClientRect().left,
@@ -266,6 +288,8 @@ test('list stays flat, aligned and keyboard accessible in narrow and short actua
         };
       });
       assert.equal(layout.aligned, true, JSON.stringify(layout));
+      assert.equal(layout.focused, true);
+      assert.equal(layout.outline, 'none');
       assert.equal(layout.shadow, 'none');
       assert.equal(layout.formShadow, 'none');
       assert.equal(layout.background, 'rgba(0, 0, 0, 0)');
@@ -554,6 +578,9 @@ test('one checklist fills narrow and wide embedded, desktop and edge allocations
       await page
         .locator('main.csw-workbench-pane')
         .evaluate((node, width) => (node.style.width = width + 'px'), width);
+      const addGroup = { name: '新增分组', exact: true };
+      assert.equal(await page.locator('main').getByRole('button', addGroup).count(), 0);
+      assert.equal(await page.locator('#settings').getByRole('button', addGroup).isVisible(), true);
       const layout = await page.locator('[data-list-task="a"]').evaluate((node) => {
         const app = node.closest('.board-app'),
           title = node.querySelector('.task-list-title'),
@@ -670,14 +697,31 @@ test('task detail actions stay visible while the short drawer body scrolls', asy
   await page.getByRole('button', { name: '任务详情：整理本周笔记', exact: true }).click();
   const dialog = page.getByRole('dialog');
   const save = dialog.getByRole('button', { name: '保存', exact: true });
-  for (const bottom of [false, true]) {
-    await page
-      .locator('.task-details-fields')
-      .evaluate((n, bottom) => (n.scrollTop = bottom ? n.scrollHeight : 0), bottom);
-    const rect = await save.boundingBox();
-    assert.ok(rect.y >= 0 && rect.y + rect.height <= 350, JSON.stringify(rect));
-    assert.equal(await save.isVisible(), true);
+  for (const [width, height] of [
+    [380, 350],
+    [320, 300],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const positions = [];
+    for (const fraction of [0, 0.5, 1]) {
+      const offset = await dialog.locator('.task-details-fields').evaluate((n, fraction) => {
+        n.scrollTop = (n.scrollHeight - n.clientHeight) * fraction;
+        return n.scrollTop;
+      }, fraction);
+      positions.push(offset);
+      const rect = await save.boundingBox();
+      assert.ok(
+        rect.y >= 0 && rect.y + rect.height <= height,
+        JSON.stringify({ width, height, rect }),
+      );
+      assert.equal(await save.isVisible(), true);
+    }
+    assert.ok(
+      positions[0] < positions[1] && positions[1] < positions[2],
+      JSON.stringify(positions),
+    );
   }
+  assert.equal(await page.evaluate(() => writes.length), 0);
 });
 
 test('three-level outline supports category/task collapse, subtask creation, Tab/Shift+Tab, and category move', async (t) => {
