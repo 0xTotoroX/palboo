@@ -40,11 +40,10 @@ export function FeatureSettings({
   const writing = useRef(false),
     generation = useRef(0);
   useEffect(() => {
-    if (!live) {
+    if (!live || !active) {
       setReady(false);
       return;
     }
-    if (!active) return;
     let disposed = false;
     let reading = false;
     const read = async () => {
@@ -73,7 +72,11 @@ export function FeatureSettings({
   }, [live, active]);
   const primary = state.mainPlacement || 'sidebar';
   useEffect(() => onPlacement(primary), [primary, onPlacement]);
-  useEffect(() => onSnapshot?.(ready ? state : null), [state, ready, onSnapshot]);
+  // Other pages can show the last snapshot while placement controls wait for a fresh owner.
+  useEffect(() => {
+    if (!live) onSnapshot?.(null);
+    else if (ready) onSnapshot?.(state);
+  }, [live, state, ready, onSnapshot]);
   async function change(input: object) {
     if (writing.current) return false;
     feedback.capture();

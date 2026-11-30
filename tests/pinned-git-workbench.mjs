@@ -266,7 +266,31 @@ export async function pinnedGitWorkbench({
   await toggle(true);
   await gitTab.waitFor();
   assert.deepEqual(await tabGroups(), groups);
-  await navigate('surfaces');
+  // Disabling and re-enabling Git gives it a new owner while this page is away.
+  // Hold the re-entry read so the previous owner's controls cannot win a timing race.
+  const pendingReads = [];
+  let holdingReads = true;
+  const holdState = (route) => {
+    const request = route.request();
+    if (holdingReads && request.method() === 'POST' && request.postDataJSON()?.op === 'state') {
+      pendingReads.push(route);
+      return;
+    }
+    return route.continue();
+  };
+  await settings.route('**/api/features', holdState);
+  try {
+    await navigate('surfaces');
+    await expect.poll(() => pendingReads.length).toBeGreaterThan(0);
+    assert.ok(
+      await settings.locator('#feature-placements:visible #placement-git-history').isDisabled(),
+      'a returning page waits for the current owner before accepting a placement change',
+    );
+  } finally {
+    holdingReads = false;
+    await Promise.all(pendingReads.map((route) => route.continue()));
+    await settings.unroute('**/api/features', holdState);
+  }
   await placement.selectOption('menu');
   await page.bringToFront();
   await tabNode.waitFor({ state: 'detached' });
