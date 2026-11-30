@@ -54,6 +54,7 @@ export function prepareModelPanel(kind) {
   if (kind === 'tab' || kind === 'floating') {
     const other = addChat('background');
     if (kind === 'tab') {
+      form.dataset.pickerHeader = 'true';
       pane.setAttribute('role', 'tabpanel');
       pane.dataset.appShellTabPanelController = 'right';
       pane.dataset.tabId = 'sidechat:chat-a';
@@ -91,8 +92,10 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     const opened = await request('features', { op: 'reveal', id: 'model' });
     assert.equal(opened.status, 200, JSON.stringify(opened.body));
   }
-  async function navigate(kind) {
-    await page.goto(fixtureOrigin + '/fixture?modern&modelSurface=' + kind);
+  async function navigate(kind, nativeChat = false) {
+    await page.goto(
+      fixtureOrigin + '/fixture?modern&modelSurface=' + kind + (nativeChat ? '&chatPicker' : ''),
+    );
     await page.waitForFunction(() => window.__palbooModelControl && window.host);
     await page.evaluate(() => capability('panel'));
   }
@@ -165,14 +168,15 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     assert.equal(await page.evaluate(() => host.changes.every((c) => c.id === 'chat-a')), true);
     record('panel click, backend and selected composer readback: ' + kind);
   }
+  // Work exercises a late picker mount. Tabs and popouts get their official picker on page load.
+  await page.addInitScript({
+    content: `if (new URLSearchParams(location.search).has('chatPicker')) {
+      document.addEventListener('DOMContentLoaded', () => { ${chatBundle} }, { once: true });
+    }`,
+  });
   for (const kind of ['Work', 'tab', 'floating']) {
-    await navigate(kind);
-    await page.evaluate((kind) => {
-      document.querySelector('[data-codex-composer]').closest('form').dataset.pickerHeader = String(
-        kind === 'tab',
-      );
-    }, kind);
-    await page.addScriptTag({ content: chatBundle });
+    await navigate(kind, kind !== 'Work');
+    if (kind === 'Work') await page.addScriptTag({ content: chatBundle });
     await reveal();
     const buttons = page.locator('[data-feature="model"] [data-chatgpt-model]');
     await buttons.first().waitFor();
