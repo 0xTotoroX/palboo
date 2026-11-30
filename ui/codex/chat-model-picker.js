@@ -13,11 +13,13 @@ const editorSelector = '#prompt-textarea,main .ProseMirror[contenteditable="true
 const stale = '目标来源已变化，请刷新后重选';
 const unavailable = '无法确认当前聊天的模型菜单';
 const norm = (v) => v?.trim().replace(/\s+/g, ' ') || '';
+/** @param {unknown} node @returns {node is HTMLElement} */
 const visible = (node) =>
   node instanceof HTMLElement &&
   node.isConnected &&
   node.getClientRects().length > 0 &&
   getComputedStyle(node).visibility === 'visible';
+/** @param {string} selector @param {ParentNode} [root] */
 const shown = (selector, root = document) => [...root.querySelectorAll(selector)].filter(visible);
 
 // Hosts may name the popup, one of its options, or the container around it.
