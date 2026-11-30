@@ -649,6 +649,11 @@ impl App {
     }
 
     #[cfg(test)]
+    pub(crate) async fn attach_fixture_client(&self, client: Arc<Client>) {
+        *self.session.write().await = Some(Session { client });
+    }
+
+    #[cfg(test)]
     pub(crate) async fn hold_desktop_session(&self) -> impl Drop + '_ {
         self.session.write().await
     }
