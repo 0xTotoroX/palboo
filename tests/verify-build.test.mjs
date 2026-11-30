@@ -19,6 +19,8 @@ import {
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import { prepareWebAssets } from '../scripts/dev-web.mjs';
@@ -634,4 +636,109 @@ test('browser admission limits nested suite fan-out and releases every reservati
     browserSlots: 4,
     compilerJobs: 4,
   });
+});
+
+test('standard headless acceptance can overlap lifecycle while native window owners stay serialized', async () => {
+  for (const mode of ['not-run', 'appearance', 'full']) {
+    const plan = verificationPlan(mode, { browserSlots: 4 });
+    const gate = (id) => plan.find((item) => item.id === id);
+    for (const [id, file] of [
+      ['e2e', 'e2e'],
+      ['model', 'model-control-e2e'],
+    ]) {
+      assert.deepEqual(gate(id).args, ['tests/' + file + '.mjs']);
+      assert.deepEqual(gate(id).needs, ['release']);
+      assert.equal(gate(id).browserSlots, 1);
+    }
+    assert.deepEqual(gate('features').args, ['tests/features-e2e.mjs']);
+    assert.deepEqual(gate('features').needs, ['debug']);
+    assert.equal(gate('features').browserSlots, 1);
+    assert.equal(gate('lifecycle').browserSlots, 0);
+    const owners = ['lifecycle', 'features', ...(mode === 'not-run' ? [] : ['native'])];
+    assert.equal(Boolean(gate('native')), mode !== 'not-run');
+    const exclusiveNative = process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1';
+    for (const id of owners)
+      assert.equal(gate(id).resource, id === 'native' && exclusiveNative ? 'exclusive' : 'desktop');
+
+    // Admit each pair after its actual build prerequisites have completed.
+    for (const first of owners) {
+      for (const second of ['e2e', 'model', ...owners.filter((id) => id !== first)]) {
+        const active = new Set();
+        let overlapped = false;
+        const pair = [gate('web'), gate('release'), gate('debug'), gate(first), gate(second)];
+        const steps = await runPlan(pair, {
+          limit: 4,
+          browserSlots: 4,
+          execute: async ({ id }) => {
+            if (id !== first && id !== second) return;
+            if (active.size) overlapped = true;
+            active.add(id);
+            await new Promise((resolve) => setImmediate(resolve));
+            active.delete(id);
+          },
+        });
+        assert.ok(steps.every((step) => step.passed));
+        assert.equal(
+          overlapped,
+          ['e2e', 'model'].includes(second) && !(first === 'native' && exclusiveNative),
+          [mode, first, second].join('/'),
+        );
+      }
+    }
+  }
+});
+
+test('concurrent Chromium fixtures read only the port bound in their own profile', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'palboo debug profiles '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const endpoints = await Promise.all(
+    ['first', 'second'].map(async (name) => {
+      const listener = createServer();
+      listener.listen(0, '127.0.0.1');
+      await once(listener, 'listening');
+      t.after(() => new Promise((resolve) => listener.close(resolve)));
+      const profile = join(dir, name);
+      mkdirSync(profile);
+      const port = listener.address().port;
+      writeFileSync(join(profile, 'DevToolsActivePort'), port + '\n/devtools/browser/' + name);
+      return { profile, port };
+    }),
+  );
+  // Playwright exposes the local child process; its documented spawnargs includes the profile.
+  const child = (...args) => ({ process: () => ({ spawnargs: ['chromium', ...args] }) });
+  assert.deepEqual(fixtureDebugArgs, [
+    '--remote-debugging-address=127.0.0.1',
+    '--remote-debugging-port=0',
+  ]);
+  const read = (profile) =>
+    fixtureDebugPort(child(...fixtureDebugArgs, '--user-data-dir=' + profile));
+  assert.notEqual(endpoints[0].port, endpoints[1].port);
+  for (const { profile, port } of endpoints) assert.equal(read(profile), port);
+  const profile = endpoints[0].profile;
+  const arg = '--user-data-dir=' + profile;
+  for (const args of [
+    [],
+    [arg],
+    [...fixtureDebugArgs],
+    [...fixtureDebugArgs, arg, arg],
+    [...fixtureDebugArgs, '--user-data-dir=relative'],
+  ])
+    assert.throws(
+      () => fixtureDebugPort(child(...args)),
+      /Missing isolated Chromium debug profile/,
+    );
+  for (const receipt of [
+    '',
+    '0\n/devtools/browser/id',
+    '65536\n/devtools/browser/id',
+    '123\n',
+    '123\n/devtools/page/id',
+    '-5\n/devtools/browser/id',
+  ]) {
+    writeFileSync(join(profile, 'DevToolsActivePort'), receipt);
+    assert.throws(() => read(profile), /Invalid Chromium debug port/);
+    assert.equal(read(endpoints[1].profile), endpoints[1].port);
+  }
+  rmSync(join(profile, 'DevToolsActivePort'));
+  assert.throws(() => read(profile), { code: 'ENOENT' });
 });
