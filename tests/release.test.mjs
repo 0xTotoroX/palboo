@@ -358,12 +358,27 @@ test('main advancing during upload prevents publication and leaves recoverable v
   assert.deepEqual(writes(state), [{ method: 'PATCH', path: 'releases/7' }]);
 });
 
-test('missing tag uses ref 404, annotated tags resolve, conflicts and disappearing commits stop before writes', async () => {
-  const absent = service();
-  await checkTag(absent.api, plan.tag, sha);
-  assert.ok(!absent.state.requests.some(({ path }) => path === `commits/${plan.tag}`));
-  for (const annotated of [false, true])
-    await checkTag(service({ tag: sha, annotated }).api, plan.tag, sha);
+test('tag verification resolves only existing refs and accepts exactly the candidate commit', async () => {
+  for (const tagName of ['v1.0.1', 'v1.0.1-rc.1']) {
+    for (const required of [false, true]) {
+      for (const tag of [null, sha, newer]) {
+        for (const annotated of tag ? [false, true] : [false]) {
+          for (const missingCommit of tag ? [false, true] : [false]) {
+            const { api, state } = service({ tagName, tag, annotated, missingCommit });
+            const check = checkTag(api, tagName, sha, required);
+            if (tag ? tag === sha && !missingCommit : !required) await check;
+            else await assert.rejects(check);
+            const expectedPaths = [`git/ref/tags/${tagName}`];
+            if (tag) expectedPaths.push(`commits/${tagName}`);
+            assert.deepEqual(
+              state.requests,
+              expectedPaths.map((path) => ({ method: 'GET', path })),
+            );
+          }
+        }
+      }
+    }
+  }
   for (const options of [{ tag: newer }, { tag: sha, missingCommit: true }]) {
     const { api, state } = service(options);
     await assert.rejects(publishCandidate(api, candidate, plan, notes));
