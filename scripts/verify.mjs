@@ -60,7 +60,13 @@ async function verify() {
   try {
     mkdirSync(join(reports, logs), { recursive: true });
     rmSync(join(reports, 'verify.json'), { force: true });
-    input = inputDigest();
+    try {
+      input = inputDigest();
+    } catch (error) {
+      // Source-audit failures must not suppress unrelated executable gates.
+      validationError = 'Cannot attest verification inputs: ' + error.message;
+      console.error(validationError);
+    }
     process.once('SIGINT', cancel);
     process.once('SIGTERM', cancel);
     steps = await runPlan(plan, {
@@ -74,6 +80,7 @@ async function verify() {
         const log = join(logs, gate.id + '.log');
         const fd = openSync(join(reports, log), 'w');
         const base = { ...env, PALBOO_TEST_WEB_DIR: join(root, 'target/web') };
+        if (gate.command === 'cargo') base.CARGO_TARGET_DIR = join(root, 'target');
         if (gate.needs?.includes('release'))
           base.PALBOO_TEST_BINARY = join(root, 'target/release/palboo');
         console.log(`RUN ${gate.id} → target/reports/${log}`);
@@ -99,8 +106,8 @@ async function verify() {
         }
       },
     });
-    passed = steps.length === plan.length && steps.every((step) => step.passed);
-    if (input !== inputDigest()) throw Error('Verification inputs changed during the run');
+    passed = !!input && steps.length === plan.length && steps.every((step) => step.passed);
+    if (input && input !== inputDigest()) throw Error('Verification inputs changed during the run');
     for (const [name, record] of Object.entries(outputs)) {
       const latest = JSON.parse(readFileSync(join(root, `target/verified-${name}.json`), 'utf8'));
       if (!record.generation || record.generation !== latest.generation)
