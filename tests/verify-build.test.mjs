@@ -386,10 +386,10 @@ test('full CLI reports all independent results after failure and never reuses a 
     assert.equal(process.env.PALBOO_TEST_BINARY,release?process.cwd()+'/target/release/palboo':undefined);
     if(name==='web-library' && process.env.MUTATE) {
       for(let i=0; i<500; i++){
-        if(fs.existsSync('target/node-calls') && fs.readFileSync('target/node-calls','utf8').trim().split('\\n').length===3)break;
+        if(fs.existsSync('target/node-calls') && fs.readFileSync('target/node-calls','utf8').trim().split('\\n').length===4)break;
         await new Promise(resolve=>setTimeout(resolve,10));
       }
-      assert.equal(fs.readFileSync('target/node-calls','utf8').trim().split('\\n').length,3);
+      assert.equal(fs.readFileSync('target/node-calls','utf8').trim().split('\\n').length,4);
       const file={source:'ui/entry.js',web:'target/web/index.html',release:'target/release/palboo'}[process.env.MUTATE];
       fs.appendFileSync(file,'changed');
     }
@@ -397,7 +397,12 @@ test('full CLI reports all independent results after failure and never reuses a 
   `,
     );
   // Include a browser-free file and an unknown file to exercise the conservative fallback.
-  for (const name of ['brand.test.mjs', 'app-mode.test.mjs', 'new.test.mjs'])
+  for (const name of [
+    'brand.test.mjs',
+    'app-mode.test.mjs',
+    'cdp-ownership.test.mjs',
+    'new.test.mjs',
+  ])
     writeFileSync(
       join(dir, 'tests', name),
       `import fs from 'node:fs';import assert from 'node:assert/strict';
@@ -450,6 +455,8 @@ test('full CLI reports all independent results after failure and never reuses a 
     'app-mode.test.mjs',
     'brand.test.mjs',
     'brand.test.mjs',
+    'cdp-ownership.test.mjs',
+    'cdp-ownership.test.mjs',
     'new.test.mjs',
     'new.test.mjs',
   ]);
