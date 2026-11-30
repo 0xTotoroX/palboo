@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台合成宿主、既有布局/投影测试辅助。
- * [OUTPUT]: 悬停动效终态、跟随/锁定、切换扫描次数、已完成回答的大纲显示与建议等待、草稿过滤及宿主操作栏重挂载、建议缓存恢复与失效、失联恢复、迟到结果、误写保护、相邻输入区的光标归属与冷启动行为回归。
+ * [OUTPUT]: 悬停动效终态、跟随/锁定、切换扫描次数、已完成回答的大纲显示与建议等待、草稿过滤及宿主操作栏重挂载、建议缓存恢复与失效、失联恢复、迟到结果、误写保护、相邻输入区的光标归属、跨标签和嵌套消息区的身份隔离与冷启动行为回归。
  * [POS]: workbench.mjs 的关联场景；不调用真实模型。
  * [PROTOCOL]: 变更时检查 tests/AGENTS.md。
  */
@@ -197,6 +197,177 @@ export function chatBindingCases({
           0,
           'unchanged caret motion must not search transcript markers',
         );
+      },
+    ],
+    [
+      'chat identity stays inside the active transcript and its own surface',
+      async (page) => {
+        const result = await page.evaluate(() => {
+          const root = document.querySelector('.thread-scroll-container');
+          root.append(document.querySelector('#composer-form'));
+          const editor = root.querySelector('.ProseMirror');
+          const panel = window.__companionFloatingPanel;
+          root.removeAttribute('data-thread-id');
+          root
+            .querySelector('[data-response-annotation-conversation]')
+            .removeAttribute('data-response-annotation-conversation');
+          editor.textContent = 'Synthetic draft';
+          editor.focus();
+          const pin = () => {
+            editor.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+            return panel.state.pinnedSessionId;
+          };
+          const owners = [];
+          const emptyFirst = [];
+          const foreign = document.createElement('span');
+          const local = document.createElement('span');
+          const wrapper = document.createElement('div');
+          wrapper.append(foreign);
+          const boundaries = [
+            ['role', 'dialog'],
+            ['data-app-shell-tab-panel-controller', 'child-tab'],
+            ['class', 'thread-scroll-container'],
+            ['hidden', ''],
+            ['inert', ''],
+            ['aria-hidden', 'true'],
+            ['data-app-shell-active-page', 'false'],
+            ['data-palboo-features-root', ''],
+            ['class', 'ordinary-host-wrapper'],
+          ];
+          for (const attr of [
+            'data-above-composer-conversation-id',
+            'data-response-annotation-conversation',
+            'data-conversation-id',
+            'data-session-id',
+            'data-thread-id',
+          ]) {
+            foreign.setAttribute(attr, 'foreign-id');
+            local.setAttribute(attr, 'local-id');
+            for (const [name, value] of boundaries) {
+              wrapper.setAttribute(name, value);
+              if (value === 'ordinary-host-wrapper') local.removeAttribute(attr);
+              for (const first of [true, false]) {
+                if (first) root.prepend(wrapper, local);
+                else root.prepend(local, wrapper);
+                owners.push({ attr, name, value, first, actual: pin() });
+              }
+              wrapper.removeAttribute(name);
+              local.setAttribute(attr, 'local-id');
+            }
+            root.prepend(wrapper, local);
+            foreign.setAttribute(attr, '');
+            emptyFirst.push(pin());
+            foreign.removeAttribute(attr);
+            local.removeAttribute(attr);
+          }
+          const form = editor.closest('form');
+          root.after(form);
+          form.dataset.aboveComposerConversationId = 'sibling-id';
+          editor.focus();
+          document.getSelection().collapse(editor, 0);
+          local.remove();
+          foreign.setAttribute('data-above-composer-conversation-id', 'temporary-id');
+          const caret = () => {
+            document.dispatchEvent(new Event('selectionchange'));
+            return panel.state.pinnedSessionId;
+          };
+          const liveOwners = [];
+          for (const [name, value] of [
+            ['role', 'dialog'],
+            ['hidden', ''],
+            ['data-palboo-features-root', ''],
+          ]) {
+            wrapper.setAttribute(name, value);
+            liveOwners.push([caret(), caret()]);
+            wrapper.removeAttribute(name);
+            liveOwners.push([caret(), caret()]);
+          }
+          wrapper.className = 'thread-scroll-container';
+          wrapper.style.display = 'none';
+          const separateComposer = caret();
+          delete form.dataset.aboveComposerConversationId;
+          const noSiblingMarker = caret();
+          wrapper.className = '';
+          wrapper.style.display = '';
+          root.append(form);
+          wrapper.hidden = true;
+          foreign.setAttribute('data-above-composer-conversation-id', 'foreign-id');
+          history.replaceState(null, '', '/c/route-only');
+          const route = pin();
+          const canLockRoute = panel.exportPanelState().association.canLock;
+          wrapper.remove();
+
+          const surface = document.createElement('div');
+          const outer = root.parentElement;
+          outer.insertBefore(surface, root);
+          surface.append(root);
+          outer.dataset.conversationId = 'outer-chat';
+          surface.setAttribute('data-app-shell-tab-panel-controller', 'child');
+          surface.dataset.tabId = 'sidechat:active';
+          const nestedTab = pin();
+          surface.removeAttribute('data-app-shell-tab-panel-controller');
+          delete surface.dataset.tabId;
+          surface.setAttribute('role', 'dialog');
+          const unnamedDialog = pin();
+          const canLockUnnamedDialog = panel.exportPanelState().association.canLock;
+          surface.dataset.sessionId = 'dialog-chat';
+          const namedDialog = pin();
+          const projectedDialog = panel.exportPanelState().context.sessionId;
+          const outerThread = document.createElement('section');
+          outerThread.className = 'thread-scroll-container';
+          outerThread.dataset.threadId = 'ancestor-thread';
+          surface.before(outerThread);
+          outerThread.append(surface);
+          surface.removeAttribute('role');
+          delete surface.dataset.sessionId;
+          surface.setAttribute('data-app-shell-tab-panel-controller', 'child');
+          surface.append(form);
+          form.dataset.aboveComposerConversationId = 'child-composer';
+          editor.focus();
+          const nestedComposer = pin();
+          const projectedComposer = panel.exportPanelState().context.sessionId;
+          return {
+            owners,
+            emptyFirst,
+            liveOwners,
+            separateComposer,
+            noSiblingMarker,
+            route,
+            canLockRoute,
+            nestedTab,
+            unnamedDialog,
+            canLockUnnamedDialog,
+            namedDialog,
+            projectedDialog,
+            nestedComposer,
+            projectedComposer,
+            draft: editor.textContent,
+            sends: window.submitCount,
+          };
+        });
+        const wrong = result.owners.filter(
+          (row) =>
+            row.actual !== (row.value === 'ordinary-host-wrapper' ? 'foreign-id' : 'local-id'),
+        );
+        assert.equal(wrong.length, 0, JSON.stringify(wrong[0]));
+        assert.deepEqual(result.emptyFirst, Array(5).fill('local-id'));
+        assert.deepEqual(
+          result.liveOwners,
+          Array.from({ length: 6 }, (_, i) => Array(2).fill(i % 2 ? 'temporary-id' : 'sibling-id')),
+        );
+        assert.equal(result.separateComposer, 'sibling-id');
+        assert.match(result.noSiblingMarker, /^pane:/);
+        assert.equal(result.route, 'route-only');
+        assert.equal(result.canLockRoute, false);
+        assert.equal(result.nestedTab, 'sidechat:active');
+        assert.match(result.unnamedDialog, /^pane:/);
+        assert.equal(result.canLockUnnamedDialog, false);
+        assert.equal(result.namedDialog, 'dialog-chat');
+        assert.equal(result.projectedDialog, 'dialog-chat');
+        assert.equal(result.nestedComposer, 'child-composer');
+        assert.equal(result.projectedComposer, 'child-composer');
+        assert.equal(result.draft, 'Synthetic draft');
+        assert.equal(result.sends, 0);
       },
     ],
     [

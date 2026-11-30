@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 宿主可见对话框、聊天滚动区和输入框结构。
- * [OUTPUT]: 可按需复用候选节点并实时过滤归属和可见性；最近操作的聊天记录、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
+ * [OUTPUT]: 可按需复用候选节点并实时过滤归属和可见性，只在当前消息区及承载内读取身份标记；最近操作的聊天记录、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
  * [POS]: 布局和聊天关联共用的只读宿主识别，不读取正文。
  * [PROTOCOL]: 变更时检查 codex/AGENTS.md。
  */
@@ -10,7 +10,7 @@ export const MAIN_CONTENT =
   '[data-app-shell-main-content-layout],main[data-app-shell-active-page="true"]';
 const MAIN = `.app-shell-main-content-frame,[class*="_MainContentFrame_"],${MAIN_CONTENT},${TAB}`;
 const CHAT = 'section[role="dialog"][class*="floatingSurface"]';
-const BOUNDARY = `[role="dialog"],dialog,${TAB}`;
+export const CHAT_BOUNDARY = `[role="dialog"],dialog,${TAB}`;
 const OWN =
   '[data-companion-stepwise-root],[data-palboo-features-root],[data-palboo-launcher],[data-palboo-dock]';
 const INACTIVE =
@@ -57,16 +57,39 @@ export function queryChatNodes(scope, selector, first = false) {
   return first ? scope.querySelector(selector) : scope.querySelectorAll(selector);
 }
 
+function inChatSurface(node, boundary) {
+  return !node.closest(OWN) && node.closest(CHAT_BOUNDARY) === boundary;
+}
+
+// A transcript can contain another surface's identifiers ahead of its own.
+export function readTranscriptMarker(root, selector, valueOf, read = queryChatNodes) {
+  const first = read(root, selector, true);
+  if (!first) return '';
+  const boundary = root.closest(CHAT_BOUNDARY);
+  const value = (node) =>
+    node.closest('.thread-scroll-container') === root &&
+    inChatSurface(node, boundary) &&
+    !node.closest(INACTIVE)
+      ? valueOf(node)
+      : '';
+  const firstValue = value(first);
+  if (firstValue) return firstValue;
+  for (const node of read(root, selector)) {
+    if (node === first) continue;
+    const next = value(node);
+    if (next) return next;
+  }
+  return '';
+}
+
 // 主聊天可包住侧聊标签、浮层甚至 Palboo 自身，后代节点只归实际承载所有。
 export function scopedChatNodes(scope, selector, marker = false, read = queryChatNodes) {
-  const boundary = scope.closest?.(BOUNDARY) || null;
+  const boundary = scope.closest?.(CHAT_BOUNDARY) || null;
   const nodes = [...read(scope, selector)];
   if (scope.matches?.(selector)) nodes.unshift(scope);
   return nodes.filter(
     (node) =>
-      !node.closest(OWN) &&
-      node.closest(BOUNDARY) === boundary &&
-      (marker ? !node.closest(INACTIVE) : visibleSurface(node)),
+      inChatSurface(node, boundary) && (marker ? !node.closest(INACTIVE) : visibleSurface(node)),
   );
 }
 
