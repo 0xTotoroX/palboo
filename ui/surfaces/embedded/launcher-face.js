@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Original capsule expression and activePaneCue, supplied by the runtime.
- * [OUTPUT]: Compact shared face, source dot and interruptible action acknowledgement without replacing the runtime expression.
+ * [OUTPUT]: Compact shared face, source dot and interruptible action acknowledgement, and a brief decorative motion pause during composer edits. Runtime expressions stay current.
  * [POS]: Presentation adapter; no new context selection, task reads or click handlers.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { eyeOffset } from './shell/effects.js';
@@ -11,6 +11,9 @@ export const launcherFaceStyles = `${faceStyles}
 button.csw-launcher-face {position:relative;--buddy-space-4:16px;--buddy-radius-pill:999px;--csw-text:currentColor;}
 .csw-launcher-face .csw-status-stage {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.5,.7);pointer-events:none;}
 .csw-launcher-face .csw-fab-happy-arc path {stroke-width:1.6;}
+.csw-launcher-face[data-composer-editing] .csw-fab-eye,
+.csw-launcher-face[data-composer-editing] .csw-fab-eye::before,
+.csw-launcher-face[data-composer-editing] .csw-fab-eye::after {animation-play-state:paused;transition-duration:0s;}
 .csw-launcher-source {position:absolute;left:var(--source-x,18px);top:var(--source-y,18px);width:3.5px;height:3.5px;border-radius:50%;background:currentColor;opacity:.7;transform:translate(-50%,-50%);pointer-events:none;transition:opacity 120ms ease-out;}
 .csw-launcher-source[hidden] {display:none;}
 @media(prefers-reduced-motion:reduce){.csw-launcher-source{transition:none;}}
@@ -29,6 +32,31 @@ export function createLauncherFace(button) {
     expression = 'idle',
     pointerFrame = 0,
     pointer;
+  // A moving rail face can cost a presentation frame in a long chat. Keep its status live.
+  let editingTimer = 0;
+  function resumeEyes() {
+    clearTimeout(editingTimer);
+    editingTimer = 0;
+    button.removeAttribute('data-composer-editing');
+  }
+  document.addEventListener(
+    'beforeinput',
+    (event) => {
+      if (
+        !event.isTrusted ||
+        reduced.matches ||
+        !(event.target instanceof HTMLElement) ||
+        !event.target.matches(
+          ':is(.ProseMirror,[data-composer-markdown],[data-codex-composer])[contenteditable="true"],textarea#prompt-textarea,textarea[data-codex-composer],[data-codex-composer-root] textarea',
+        )
+      )
+        return;
+      if (!editingTimer) button.setAttribute('data-composer-editing', '');
+      clearTimeout(editingTimer);
+      editingTimer = window.setTimeout(resumeEyes, 250);
+    },
+    { capture: true, passive: true, signal: events.signal },
+  );
   let feedback = null;
   function clearFeedback() {
     feedback?.cancel();
@@ -72,13 +100,23 @@ export function createLauncherFace(button) {
   );
   window.addEventListener('blur', resetEyes, { signal: events.signal });
   document.addEventListener('pointerleave', resetEyes, { signal: events.signal });
-  document.addEventListener('visibilitychange', resetEyes, { signal: events.signal });
-  reduced.addEventListener('change', resetEyes, { signal: events.signal });
-  reduced.addEventListener('change', clearFeedback, { signal: events.signal });
+  reduced.addEventListener(
+    'change',
+    () => {
+      resetEyes();
+      clearFeedback();
+      if (reduced.matches) resumeEyes();
+    },
+    { signal: events.signal },
+  );
   document.addEventListener(
     'visibilitychange',
     () => {
-      if (document.hidden) clearFeedback();
+      resetEyes();
+      if (document.hidden) {
+        clearFeedback();
+        resumeEyes();
+      }
     },
     { signal: events.signal },
   );
@@ -154,6 +192,7 @@ export function createLauncherFace(button) {
     },
     destroy() {
       events.abort();
+      resumeEyes();
       clearFeedback();
       cancelAnimationFrame(frame);
       resetEyes();
