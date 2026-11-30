@@ -41,7 +41,7 @@ settings-theme 覆盖宿主主题、双明暗颜色、导航和控件几何、�
 
 贯穿品牌动效由website用例覆盖屏幕／材质背景交接、背景逐步加深、正反向同路、快速切页从当前画面位置接续、短跳途中进入页尾或反向离开时的跨区接续、目录落点避开图标和文字、页尾停留后双O及离开复位。补验1609／1063／896px、窄屏自然流、深色与减少动态效果；仅推进JS时钟不会结束CSS形变，截图前等待实际计算样式完成。
 
-- `website.mjs`：独立 `npm run test:site` / Website workflow 运行，App 默认验证不重复执行官网动画；共用菜单的展开／键盘取消／字号切换与草稿保留，924px宿主侧栏、副屏圆角裁切及真实按钮命中；官网作品集样本数量、大纲本地定位、Bot回复、草稿和语言保留；真实静态构建与隔离Chromium覆盖十一项功能顺序和合成归档会话筛选、固定目录／外框、上下滚动与自然退出、缩窗后无滚轮事件的滚动恢复、点选／方向键／Home／End／Tab、有限页面长度；常用语展开／完整填入／名称切换／未完成编辑跨页及语言保留，大纲与下一步命令，任务编辑／新增，模型／Fast／额度／测速，Bot最近消息、阅读默认正文、笔记搜索/链接、编辑/草稿跨页与语言保留、工作表切换、示例网页页签与窄屏键盘目录切换、提示词优化／还原／草稿保护，术语卡片离页关闭与收藏保留。验证只在可见页执行一次示范、手动接管、减少动态效果、中英文、明暗、320–1440px及矮窗口无横向溢出，保留原品牌11时刻几何回归。阻断并报告非测试静态资源、业务API或WebSocket请求，不接触宿主、模型或个人配置。测试专用构建和合成截图位于target/reports/site-features，避免覆盖target/site中的用户预览。共享设置组件另由settings-preview-controls、settings-live-previews验证。
+- `website.mjs`：独立 `npm run test:site` / Website workflow 运行，App 默认验证不重复执行官网动画；共用菜单的展开／键盘取消／字号切换与草稿保留，924px宿主侧栏、副屏圆角裁切及真实按钮命中；官网作品集样本数量、大纲本地定位、Bot回复、草稿和语言保留；真实静态构建与隔离Chromium覆盖十一项功能顺序和合成归档会话筛选、固定目录／外框、上下滚动与自然退出、缩窗后无滚轮事件的滚动恢复、点选／方向键／Home／End／Tab、有限页面长度；常用语展开／完整填入／名称切换／未完成编辑跨页及语言保留，大纲与下一步命令，任务编辑／新增，模型／Fast／额度／测速，Bot最近消息、阅读默认正文、笔记搜索/链接、编辑/草稿跨页与语言保留、工作表切换、示例网页页签与窄屏键盘目录切换、提示词优化／还原／草稿保护，术语卡片离页关闭与收藏保留。验证只在可见页执行一次示范、手动接管、减少动态效果、中英文、明暗、320–1440px及矮窗口无横向溢出，保留原品牌11时刻几何回归，并交叉验证首个滚轮增量、点击及键盘重播、减少动态效果。阻断并报告非测试静态资源、业务API或WebSocket请求，不接触宿主、模型或个人配置。测试专用构建和合成截图位于target/reports/site-features，避免覆盖target/site中的用户预览。共享设置组件另由settings-preview-controls、settings-live-previews验证。
 
 - [local-work.test.mjs](local-work.test.mjs)、[workbench-local-work.mjs](workbench-local-work.mjs)：本机最新问答的来源与分页边界、未完成／错误回退、切换后旧回读不再触发新聊天扫描、屏外 Markdown、历史与增补标题导航、锁定及取消、云端交付时的完整问题复核。e2e 的延迟模型夹具在两次旧轮询间隔内检查阶段校验次数保持不变。
 
@@ -121,7 +121,7 @@ model-control-host 覆盖能力延迟到达、空列表刷新超时及重试、�
 - [lifecycle-test.mjs](lifecycle-test.mjs)：进程生命周期测试入口，不使用真实聊天数据；验证启动器在不支持浮窗时保留内嵌、其他错误仍提示，以及旧默认目录迁移、安装、服务复用、升级、回滚和模型请求取消；完整 App 路径验证外置 CLI 接续、App 移动及版本变化换后台、拒绝单文件升级并保留配置。报告写入 target/reports/lifecycle.json。正式程序冷启动覆盖旧胶囊配置、工作台开合意图与独立宽度/比例。
 - [startup-progress.test.mjs](startup-progress.test.mjs)：事件文件权限/大小/阶段限制和完成后失效；显式 PALBOO_NATIVE_LAUNCHER_TEST=1 编译原生反馈夹具，核对中英文无边框几何、离线首帧缓存主题、失败重试、启动中重复打开、就绪后重复打开保持静默及确需重开时恢复提示，以及等待自有测试后台实际退出后才完成，无截图。
 - [distribution.test.mjs](distribution.test.mjs)：补丁/预发布 DMG 命名、成品隐私审计及 Swift 启动器移动、暂停、取消与失败回归，已管理共享主界面不会调用旧 popout。实际 DMG 读回和签名由 package 验收。
-- [release.test.mjs](release.test.mjs)：真实 HTTP 适配器与有状态 GitHub 替身，覆盖稳定版 DMG/清单配对、预发布隔离、各阶段响应丢失/进程中断、草稿恢复、starter 清理、公开对象零修改、标签/Latest/摘要/说明校验、只读重试，以及官方 run/job/artifact 与候选祖先/变更范围；可在无 npm 依赖的 Linux 预检查中运行，不访问远端。
+- [release.test.mjs](release.test.mjs)：真实 HTTP 适配器与有状态 GitHub 替身，覆盖稳定版 DMG/清单配对、预发布隔离、各阶段响应丢失/进程中断、草稿恢复、starter 清理、公开对象零修改、标签存在性、类型、提交可解析性与必需性组合，Latest/摘要/说明校验、只读重试，以及官方 run/job/artifact 与候选祖先/变更范围；可在无 npm 依赖的 Linux 预检查中运行，不访问远端。
 - [verify-build.test.mjs](verify-build.test.mjs)：通过真实调度入口与隔离编译器验证 Dev、独立测试与 verify 在两个顺序下保留网页时间戳，活动写入期间 Dev 可响应和取消等待，来源变化后重验，归属不明的锁保持原样；覆盖网页跨配置复用、损坏或缺少四个入口的拒绝、失败恢复、两轮报告隔离、成功后输入和产物漂移，以及 Node 两组无遗漏无重复。穷举 12 个运行期变量的所有子集，保留独立测试选项。枚举三节点依赖图、失败组合及执行顺序，核验并发上限、互斥、阻塞传播和独立用例继续执行。
 - [native-check.mjs](native-check.mjs)：macOS 原生背景验收。可见测试窗口停留在工作台，材质与液态变体经真实面板偏好同步；隐藏设置模板只在无头浏览器验兼容。--header-only 仅验证三材质透明头部与真实置顶开关层级、偏好保存、置顶/取消/恢复时的原生 Managed 单桌面属性和退出，写入 native-header，不发送鼠标事件；--genie-only 额外启用开发版私有网格，在哑光、磨砂和液态 Regular/Clear 中确认接口实际成功、形变完成后复位及收回取消，结果写入 target/reports/native-genie，追加 --chip-anchor 验证 84×36 胶囊锚点并写入 native-genie-chip；--motion-only 免截图单测提起、三材质回程取消、不同高度与中间偏好隔离，报告写入 target/reports/native-motion；验证闲置后的投影持续更新、窗口/WebView 与宿主主题一致及语义色同步、明暗材质与展开尺寸；`--workbench-only` 免截图检查原生工作台双轴布局、交换/重置与双面板、设置入口隐藏、独立滚动及三材质缩放，先只读预检事件投递权限，无权限时在打开测试窗口前退出且不请求授权；使用系统鼠标事件验证面板拖拽合并/专注/拆分且原生窗口不移动，并验证左右下角真实拖动缩放、固定对角和可信指针输入；默认走免截图的 appearance-only，只有显式 --screenshots 才运行像素采样；`--appearance-only` 可免截图检查主题、材质能力、通过保留的设置测试入口切换三材质后的 传统磨砂 HUDWindow/Active 状态/液态星星的 Regular/Clear 切换和拒绝收起及 AppKit 回读、跨材质保持展开与原生尺寸同步；同时验证 WebKit 的共同标题栏与盒模型，不证明原生折射像素。 主动交互使用隔离服务按原采样周期驱动探针，后台驻留验收仍保留 WebView 定时器与完整闲置时长。
 - [native-backdrop.test.mjs](native-backdrop.test.mjs)：暂停动画帧时仍发送原生材质与收放状态通知，背景按宿主明暗设置自有窗口；不提供系统切换 IPC，且不重复发送未变状态；并发尺寸请求保留最后展开尺寸；旧样式迁入新材质后不覆盖后续选择。
@@ -233,7 +233,7 @@ workbench的closed independent views定向用例检查全部视图关闭后释�
 
 `prompt-enhancement.test.mjs`：隔离浏览器检查优化/还原、取消、用户输入/IME、会话或输入节点变化、复杂引用、错误、单实例清理及随状态更新的双语悬停名称；用实际 DOM 和键盘 Enter/Shift+Enter 验证裸文本与 P/DIV/BR 混排、首尾/连续空行、末尾占位及原始换行/$字符往返。列表只验证读取，不代表浏览器富文本列表写入验收。直接测试宿主inputTarget在无模型能力、新草稿和重复身份下的行为。Rust prompt_enhancement测试三种协议与完整输入、不依赖Stepwise开关/方向；ignored的live_prompt_enhancement需显式PALBOO_PROMPT_SMOKE_DATA，只用合成草稿调用配置模型，不接触真实输入框。
 
-- `model-preset-draft.test.mjs`：真实 FeatureView/ModelView 与合成 owner 交接/重新挂载，验证新增和改名草稿、捕获模型配置、保存失败、成功/取消/Esc 清空，以及输入后同一任务内卸载的同步 capture；覆盖单条阻塞提示、无重复空态/忙碌文案、换聊天清除旧错误、操作前发起的被动回读不得覆盖新结果；不启动原生窗口或操作真实宿主。
+- `model-preset-draft.test.mjs`：真实 FeatureView/ModelView 与合成 owner 交接/重新挂载，验证新增和改名草稿、捕获模型配置、保存失败、成功/取消/Esc 清空，以及输入后同一任务内卸载的同步 capture；覆盖单条阻塞提示、无重复空态/忙碌文案、换聊天清除旧错误、操作前发起的被动回读不得覆盖新结果；不启动原生窗口或操作真实宿主。 覆盖开合、归属和交接三种状态的组合，仅活动来源保留周期保存。
 
 settings-connection.test.mjs验证多标签初次连接、旧页恢复、凭据轮换、关闭全部标签后重开、隔离浏览器存储、旧session迁移及写入不重试；响应头先到而快照延迟时保持离线，不使用真实凭据。
 
