@@ -222,6 +222,10 @@ test('launcher reuses original expressions and source geometry while retaining i
     });
     assert.equal(await eye.locator('.csw-launcher-source').isHidden(), true);
     const single = await page.evaluate(() => {
+      const background = document.createElement('div');
+      background.setAttribute('data-app-shell-active-page', 'false');
+      background.innerHTML = '<div class="thread-scroll-container"></div>';
+      document.body.append(background);
       const root = document.getElementById('left');
       const measure = root.getBoundingClientRect;
       let reads = 0;
@@ -233,6 +237,7 @@ test('launcher reuses original expressions and source geometry while retaining i
         return { direction: window.activePaneCue().direction, reads };
       } finally {
         delete root.getBoundingClientRect;
+        background.remove();
       }
     });
     assert.deepEqual(single, { direction: 'single', reads: 0 });

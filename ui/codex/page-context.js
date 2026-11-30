@@ -68,8 +68,12 @@ export function rememberChatTarget(target) {
   selectedTopChat = [...document.querySelectorAll(CHAT)].filter(visibleSurface).at(-1) || null;
 }
 
+export function activeSurfaceCandidate(node) {
+  return node instanceof HTMLElement && !node.closest(INACTIVE);
+}
+
 export function visibleSurface(node) {
-  if (!(node instanceof HTMLElement) || node.closest(INACTIVE)) return false;
+  if (!activeSurfaceCandidate(node)) return false;
   const rect = node.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility === 'visible';
 }

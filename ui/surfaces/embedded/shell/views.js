@@ -55,6 +55,7 @@ import {
   installContentFadeTracking,
   restoreViewScroll,
   savedPosition,
+  shellLayout,
   settleMorph,
 } from './geometry.js';
 import { attachSettingsEvents, settingsHtml, statusTone } from './settings-view.js';
@@ -249,18 +250,20 @@ function renderFloat(options = {}) {
     const docked = featurePlacement() === 'sidebar' && shellState.dockStatus === 'open';
     if (!docked && shellState.root.parentNode !== document.body)
       document.body.append(shellState.root);
+    shellState.root.dataset.hidden = 'false';
+    delete shellState.root.dataset.dockVisible;
+    delete shellState.root.dataset.dockSuspended;
+    // The mounted slot sets the outer width and height independently of its feature content.
+    const dockLayout = docked ? shellLayout() : null;
     const theme = featureTheme();
     if (theme) {
       shellState.root.dataset.surfaceTheme = theme.theme;
       shellState.root.dataset.surfaceVariant = theme.liquidVariant;
     }
     syncTheme();
-    shellState.root.dataset.hidden = 'false';
     shellState.fab.dataset.expression = resolveFabExpression(Date.now());
     if (docked || shellState.open) shellState.root.dataset.workbench = 'true';
     else delete shellState.root.dataset.workbench;
-    delete shellState.root.dataset.dockVisible;
-    delete shellState.root.dataset.dockSuspended;
     if (featurePlacement() === 'sidebar') shellState.open = docked;
     renderFeatureShell(onWorkbenchFaceClick);
     if (featurePlacement() === 'desktop') {
@@ -269,7 +272,7 @@ function renderFloat(options = {}) {
       return;
     }
     applyMaterial({ animate: false });
-    applyPosition();
+    applyPosition(dockLayout);
     installPanelDrag();
     if (!options.preserveMorph && !shellState.morphAnimation) settleMorph(shellState.open ? 1 : 0);
     syncEyeTracking();
