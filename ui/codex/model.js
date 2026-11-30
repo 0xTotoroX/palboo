@@ -1147,7 +1147,14 @@
           const power = state.chat.power;
           if (!power?.id) return null;
           const selected = one(state.available.filter((row) => row.id === power.id));
-          return selected && selected.powerSettingIndex === power.powerSettingIndex && state;
+          if (!selected) return null;
+          // The applied ID is sufficient for a read-only confirmation on older pickers.
+          if (
+            power.id === state.match.id &&
+            (selected.powerSettingIndex == null || power.powerSettingIndex == null)
+          )
+            return state;
+          return selected.powerSettingIndex === power.powerSettingIndex && state;
         },
         1600,
         mismatch,
