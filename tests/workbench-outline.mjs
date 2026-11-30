@@ -279,6 +279,49 @@ export function outlineCases({ mode, createPopout, project }) {
       },
     ],
     [
+      'outline controls retain focus across nested action markers and discard foreign copies',
+      async (page) => {
+        await mode(page, true);
+        await setReplyTimeline(page, 3);
+        await expectReplySource(page, 2);
+        const results = await page.evaluate((keys) => {
+          const panel = window.__companionFloatingPanel;
+          const selector = '[data-palboo-outline-reply]';
+          const initial = [...document.querySelectorAll(selector)];
+          const [first, second, third] = initial;
+          second.focus();
+          const rows = initial.map((button) => button.parentElement);
+          const checks = [];
+          for (const key of [null, keys[1], 'nested-row']) {
+            if (key) rows[1].setAttribute('data-content-search-turn-key', key);
+            else rows[1].removeAttribute('data-content-search-turn-key');
+            for (const duplicate of [false, true]) {
+              if (duplicate) rows[0].prepend(first.cloneNode(true));
+              panel.scan();
+              checks.push({
+                same: rows.every((row, i) => row.querySelector(selector) === initial[i]),
+                count: document.querySelectorAll(selector).length,
+                focused: document.activeElement === second,
+              });
+            }
+          }
+          rows[0].prepend(third);
+          panel.scan();
+          return {
+            checks,
+            movedReplaced: !third.isConnected,
+            firstPreserved: first.isConnected,
+            finalKeys: [...document.querySelectorAll(selector)].map(
+              (button) => button.dataset.palbooOutlineReply,
+            ),
+          };
+        }, replyKeys);
+        assert.deepEqual(results.checks, Array(6).fill({ same: true, count: 3, focused: true }));
+        assert.ok(results.movedReplaced && results.firstPreserved);
+        assert.deepEqual(results.finalKeys, replyKeys);
+      },
+    ],
+    [
       '大纲：App 普通 Chat 的嵌套角色和正文外操作栏复用现有工作台',
       async (page) => {
         await mode(page, true);

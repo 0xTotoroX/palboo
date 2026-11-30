@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 本机 Markdown 与当前回答 DOM、context 的统一最新轮次身份与上下文、窗口投影和大纲状态。
- * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，先量取原生操作行再批量挂载按钮并返回本次核验的归属，核对重挂载后点击归属；复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。
+ * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，先量取原生操作行，按已登记的轮次保留按钮并清理副本，核对重挂载后点击归属；复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。
  * [POS]: Codex 大纲协调；outline-parser 解析原文，features/outline 渲染列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -172,29 +172,34 @@ function createOutlineController(overrides = {}) {
     busy = undefined,
   ) {
     // 先读取所有原生操作行的几何，再写入任何按钮，避免每一轮都强制宿主重新布局。
+    const rowsByTurn = new Map();
     const rows = turns.map((turn) => {
       const key = turnKeyForElement(turn);
       const reply = key && labeledMessageContainer(turn, 'assistant');
       const row = reply && !(key === newest && (busy ?? chatBusy())) && actionRowForMessage(reply);
-      return { turn, key, reply, row };
+      const entry = { turn, key, reply, row, previous: null };
+      rowsByTurn.set(turn, entry);
+      return entry;
     });
-    const turnSet = new Set(turns);
+    // Action bars can carry their own turn key. A cloned button has no registered owner.
     document.querySelectorAll(`[${REPLY_ACTION}]`).forEach((button) => {
-      if (!turnSet.has(button.closest(CONVERSATION_TURN_SELECTOR))) button.remove();
-    });
-    for (const { turn, key, reply, row } of rows) {
-      const previous = turn.querySelector(`[${REPLY_ACTION}]`);
-      if (!row) {
-        previous?.remove();
-        continue;
-      }
+      const owner = replyTargets.get(button);
+      const entry = owner && rowsByTurn.get(owner.turn);
       if (
-        previous &&
-        replyTargets.get(previous)?.reply === reply &&
-        replyTargets.get(previous)?.turn === turn &&
-        row.contains(previous) &&
-        previous.getAttribute(REPLY_ACTION) === key
+        entry?.row &&
+        !entry.previous &&
+        owner.reply === entry.reply &&
+        entry.row.contains(button) &&
+        button.getAttribute(REPLY_ACTION) === entry.key
       ) {
+        entry.previous = button;
+      } else {
+        button.remove();
+      }
+    });
+    for (const { turn, key, reply, row, previous } of rows) {
+      if (!row) continue;
+      if (previous) {
         if (previous.parentElement !== row) row.append(previous);
         syncOutlineReplyStyle(previous, row);
         const pressed = String(outlineState.outlineSelectedTurnKey === key);
@@ -202,7 +207,6 @@ function createOutlineController(overrides = {}) {
           previous.setAttribute('aria-pressed', pressed);
         continue;
       }
-      previous?.remove();
       const button = document.createElement('button');
       button.type = 'button';
       button.setAttribute(REPLY_ACTION, key);
