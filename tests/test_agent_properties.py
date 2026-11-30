@@ -84,7 +84,9 @@ class RecoveryProperties(unittest.TestCase):
     def test_follow_retries_accept_equivalent_parent_identifiers_without_replaying_the_turn(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            parent, other, job = (str(uuid.uuid4()) for _ in range(3))
+            parent = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+            other = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeef"
+            job = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeff"
             for key in (parent, other, job):
                 (root / key).mkdir()
                 jobs.save(root / key / "state.json", {"job": key, "agent": "test", "status": "completed",
