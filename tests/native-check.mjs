@@ -179,7 +179,7 @@ const taskState = {
 const events = [];
 const requests = [];
 const script = await buildPanel();
-function probePage() {
+function probePage(driverTimed) {
   const pointerEvents = [];
   let trustedPointerDowns = 0;
   for (const name of [
@@ -209,7 +209,7 @@ function probePage() {
     );
   }
   let busy = false;
-  setInterval(async () => {
+  async function sample() {
     if (busy) return;
     busy = true;
     try {
@@ -453,9 +453,17 @@ function probePage() {
     } finally {
       busy = false;
     }
-  }, 80);
+  }
+  if (driverTimed) {
+    // Drive active native interactions from paced loopback replies. Background WKWebView
+    // timers can suspend between materials while the real window is still healthy.
+    async function drive() {
+      while (true) await sample();
+    }
+    void drive();
+  } else setInterval(sample, 80);
 }
-const probe = `(${probePage.toString()})();`;
+const probe = `(${probePage.toString()})(${motionOnly || workbenchOnly});`;
 let refuseReturn = false;
 let refusedAt = 0;
 let cancelSample = null;
@@ -517,6 +525,7 @@ const server = createServer(async (req, res) => {
   if (req.url === '/probe') {
     telemetry = data;
     events.push(data);
+    if (motionOnly || workbenchOnly) await delay(80);
     res.end(JSON.stringify(commands.splice(0)));
     return;
   }
