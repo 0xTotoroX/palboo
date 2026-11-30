@@ -79,6 +79,8 @@ function Picker({ modelListConfig, powerSelections, selectedPowerSelection, onCo
                   <div
                     data-reasoning-slider
                     onKeyDown={(event) => {
+                      if (['ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key))
+                        window.host.powerKeyCount = (window.host.powerKeyCount || 0) + 1;
                       if (event.key === 'Enter' && preview !== null) {
                         onCommitPower(powerSelections[preview]);
                         close();
@@ -163,7 +165,14 @@ function Chat() {
         window.host.changes.push({ id });
         setTimeout(() => {
           select(id);
-          setPower(powersFor(id)[0]);
+          const resetPower = () => {
+            setPower(powersFor(id)[0]);
+            window.host.lastPowerReset = id;
+          };
+          // A host can publish the new catalog one render before its selected power.
+          const timing = params.get('powerCommit');
+          if (timing === 'split') setTimeout(resetPower, 240);
+          else if (timing !== 'stale') resetPower();
         }, 80);
       }}
     />

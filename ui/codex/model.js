@@ -863,7 +863,7 @@
           cleanupError: op.cleanupError || null,
         }
       : null;
-  async function waitFor(op, read, timeout = 1600) {
+  async function waitFor(op, read, timeout = 1600, timeoutMessage) {
     const deadline = performance.now() + timeout;
     do {
       guard(op);
@@ -875,7 +875,7 @@
     // 主线程繁忙时，唤醒可能跨过局部截止；先读取已完成的状态，总事务截止仍由guard约束。
     const value = read();
     if (value) return value;
-    throw new Error(tr('模型配置未能确认，请刷新后重试'));
+    throw new Error(timeoutMessage || tr('模型配置未能确认，请刷新后重试'));
   }
   function activate(op, node, mutation = false, readNode = null) {
     guard(op, node);
@@ -1118,11 +1118,11 @@
   async function retainChatPower(op, version) {
     const previous = op.chat.power;
     if (!previous?.id) return;
-    const mismatch = () => new Error(tr('模型版本已切换，请核对回答档位'));
+    const mismatch = tr('模型版本已切换，请核对回答档位');
     function read() {
       guard(op);
       const chat = chatPicker(op.target.trigger);
-      if (chat?.current?.model !== version || !chat.power?.id) throw mismatch();
+      if (chat?.current?.model !== version) throw new Error(mismatch);
       const available = chat.powers || [];
       const match =
         one(available.filter((row) => row.id === previous.id)) ||
@@ -1135,16 +1135,34 @@
               row.isMaximum === previous.isMaximum,
           ),
         );
-      if (!match || match.isLocked) throw mismatch();
+      if (!match || match.isLocked) throw new Error(mismatch);
       return { chat, match, available };
     }
-    const { chat, match } = read();
-    if (chat.power.id === match.id) return match.id;
-    if (chat.powerDisabled) throw mismatch();
+    function ready() {
+      // Model version, catalog and current slider selection can commit on separate renders.
+      return waitFor(
+        op,
+        () => {
+          const state = read();
+          const power = state.chat.power;
+          if (!power?.id) return null;
+          const selected = one(state.available.filter((row) => row.id === power.id));
+          return selected && selected.powerSettingIndex === power.powerSettingIndex && state;
+        },
+        1600,
+        mismatch,
+      );
+    }
+    const initial = await ready();
+    if (initial.chat.power.id === initial.match.id) return initial.match.id;
+    if (initial.chat.powerDisabled) throw new Error(mismatch);
     const main = await openMain(op);
+    const { chat, match } = await ready();
+    if (chat.power.id === match.id) return match.id;
+    if (chat.powerDisabled) throw new Error(mismatch);
     const track = one(all(main, '[data-reasoning-slider]').filter(visible));
     const slider = track && one(all(track, '[role="slider"]').filter(visible));
-    if (!slider || disabled(track) || disabled(slider)) throw mismatch();
+    if (!slider || disabled(track) || disabled(slider)) throw new Error(mismatch);
     const end = match.powerSettingIndex;
     let position = chat.power.powerSettingIndex;
     const step = Math.sign(end - position);
@@ -1156,16 +1174,16 @@
       Number(slider.getAttribute('aria-valuenow')) !== position ||
       Math.abs(end - position) >= chat.powers.length
     )
-      throw mismatch();
+      throw new Error(mismatch);
     const route = [];
     for (let i = position + step; step > 0 ? i <= end : i >= end; i += step) {
       const slot = one(chat.powers.filter((row) => row.powerSettingIndex === i));
-      if (!slot?.id || slot.isLocked) throw mismatch();
+      if (!slot?.id || slot.isLocked) throw new Error(mismatch);
       route.push(slot);
     }
     for (const expected of route) {
       const current = read();
-      if (current.match.id !== match.id || current.chat.powerDisabled) throw mismatch();
+      if (current.match.id !== match.id || current.chat.powerDisabled) throw new Error(mismatch);
       const next = position + step;
       const slot = one(current.available.filter((p) => p.powerSettingIndex === next));
       if (
@@ -1174,24 +1192,24 @@
         !slider.isConnected ||
         Number(slider.getAttribute('aria-valuenow')) !== position
       )
-        throw mismatch();
+        throw new Error(mismatch);
       const right = getComputedStyle(slider).direction === 'rtl' ? step < 0 : step > 0;
       pressKey(op, track, right ? 'ArrowRight' : 'ArrowLeft', true);
       await waitFor(
         op,
         () =>
-          read().chat.power.id === match.id ||
+          read().chat.power?.id === match.id ||
           (slider.isConnected && Number(slider.getAttribute('aria-valuenow')) === next),
       );
-      if (read().chat.power.id === match.id) return match.id;
+      if (read().chat.power?.id === match.id) return match.id;
       position = next;
     }
     // Some hosts preview slider positions until the user confirms the highlighted choice.
     guard(op, track);
     if (read().match.id !== match.id || Number(slider.getAttribute('aria-valuenow')) !== end)
-      throw mismatch();
+      throw new Error(mismatch);
     pressKey(op, track, 'Enter', true);
-    await waitFor(op, () => read().chat.power.id === match.id);
+    await waitFor(op, () => read().chat.power?.id === match.id);
     return match.id;
   }
   function nativePickerSelection(trigger, path = committedPath(trigger)) {
