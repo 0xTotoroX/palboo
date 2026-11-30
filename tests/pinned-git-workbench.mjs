@@ -35,10 +35,10 @@ export async function pinnedGitWorkbench({
       .evaluateAll((lists) =>
         lists.map((list) => Array.from(list.children, (tab) => tab.dataset.paneTab)),
       );
-  async function choose(role, name) {
-    await workbench.getByRole('button', { name: '工作台菜单', exact: true }).click();
-    await workbench.getByRole(role, { name, exact: true }).click();
-    await workbench.getByRole('menu').waitFor({ state: 'hidden' });
+  async function choose(role, name, scope = workbench) {
+    await scope.getByRole('button', { name: '工作台菜单', exact: true }).click();
+    await scope.getByRole(role, { name, exact: true }).click();
+    await scope.getByRole('menu').waitFor({ state: 'hidden' });
   }
 
   await prompts.waitFor();
@@ -129,6 +129,14 @@ export async function pinnedGitWorkbench({
     );
     await expect(restored).toHaveJSProperty('scrollTop', detailTop);
     const owner = handoff.find((call) => call.op === 'ready')?.owner;
+    assert.ok(owner && owner === source.pendingOwner && owner !== source.owner);
+    if (surface === 'overlay') {
+      // Applying a preset moves the already populated detail to a new pane.
+      const overlay = page.locator('.csw-workbench').filter({ has: moved });
+      await choose('menuitemradio', '双栏', overlay);
+      await overlay.getByRole('separator', { name: '调整分栏比例', exact: true }).waitFor();
+      await expect(restored).toHaveJSProperty('scrollTop', detailTop);
+    }
     const queries = handoff.filter(
       (call) => call.op === 'read' && call.owner === owner && call.data,
     );
