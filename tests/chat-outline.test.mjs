@@ -239,6 +239,36 @@ test('Chat navigation wait rejects transient alignment, wrong targets and incomp
   assert.equal(advanceJumpStability(first, sample(300), 473).done, false);
 });
 
+test('a direct speaker label stays inside its turn and hides controls for inseparable speakers', async (t) => {
+  const page = await setup(t, 'en', { virtualClock: true });
+  await page.evaluate(() => {
+    const root = document.querySelector('.thread-scroll-container');
+    const actions = root.querySelector('.native-actions').cloneNode(true);
+    actions.querySelectorAll('[data-palboo-outline-reply]').forEach((node) => node.remove());
+    root.innerHTML =
+      '<section data-content-search-turn-key="direct"><h4 data-conversation-role="assistant">Assistant</h4><div class="markdown"><h2>Only this answer</h2><p>Synthetic response.</p></div></section>';
+    actions.id = 'direct-controls';
+    root.after(actions);
+  });
+  const controls = page.locator('[data-palboo-outline-reply="direct"]');
+  await page.clock.runFor(500);
+  assert.equal(await controls.count(), 0);
+  await page.evaluate(() =>
+    document
+      .querySelector('[data-content-search-turn-key="direct"]')
+      .append(document.querySelector('#direct-controls')),
+  );
+  await page.clock.runFor(500);
+  assert.equal(await controls.count(), 1);
+  await page.evaluate(() => {
+    const user = document.createElement('h4');
+    user.setAttribute('data-conversation-role', 'user');
+    document.querySelector('[data-content-search-turn-key="direct"]').prepend(user);
+  });
+  await page.clock.runFor(500);
+  assert.equal(await controls.count(), 0);
+});
+
 test('Chat uses the native copy/read row, bilingual labels, theme, keyboard, and no composer actions', async (t) => {
   const page = await setup(t);
   const button = page.locator('[data-palboo-outline-reply="a-latest"]');
