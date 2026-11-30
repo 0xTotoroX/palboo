@@ -1,5 +1,5 @@
 /* [INPUT]: 合成 Git 有向无环图、真实工作台样式及跨 document 的 Chromium 渲染。
- * [OUTPUT]: 验证父边/页界、工作树对比、二级详情导航、延迟回读、刷新分页和窄栏几何。
+ * [OUTPUT]: 验证父边/页界、工作树对比、二级详情导航、延迟回读、刷新分页、系统校时边界和窄栏几何。
  * [POS]: Git 历史展示模块的独立回归；不启动应用，不读取真实仓库或聊天。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md */
 import test, { before, after } from 'node:test';
@@ -115,6 +115,69 @@ const sample = {
   ],
   commits: merge.map((c) => (c.id === 'merge' ? { ...c, subject } : c)),
 };
+
+test('pinned Git refresh tracks elapsed time across wall clock corrections', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const component = await build({
+    stdin: {
+      contents: `
+        import { createElement } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { flushSync } from 'react-dom';
+        import { GitHistoryFeature } from './ui/features/git-history/feature.tsx';
+        window.mountPinnedGit = (state, session, call) => {
+          const root = createRoot(document.body.appendChild(document.createElement('div')));
+          flushSync(() => root.render(createElement(GitHistoryFeature, {
+            state, session, call, connected: true, locked: false, reading: {}
+          })));
+        };
+      `,
+      resolveDir: process.cwd(),
+    },
+    bundle: true,
+    write: false,
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  await page.addScriptTag({ content: component.outputFiles[0].text });
+  const cases = await page.evaluate(async () => {
+    const projection = { status: 'ready', chatIdentity: { hostId: 'local', threadId: 'alpha' } };
+    const session = {};
+    let elapsed = 100;
+    let wall = Date.UTC(2026, 0, 1);
+    let calls = 0;
+    Object.defineProperty(performance, 'now', { value: () => elapsed });
+    Date.now = () => wall;
+    window.mountPinnedGit(projection, session, async () => {
+      calls++;
+      return { status: 'empty' };
+    });
+    const settle = () => new Promise((done) => setTimeout(done, 0));
+    await settle();
+    const results = [];
+    for (const correction of [-86_400_000, -1, 0, 1, 86_400_000]) {
+      for (const gap of [0, 1, 14_999, 15_000, 15_001, 30_000]) {
+        // Returning to a visible chat starts a fresh read at this monotonic time.
+        const beforeResume = calls;
+        session.observe(null);
+        session.observe(projection);
+        await settle();
+        const before = calls;
+        elapsed += gap;
+        wall += gap + correction;
+        session.observe(projection);
+        await settle();
+        results.push({ correction, gap, resumed: before - beforeResume, reads: calls - before });
+      }
+    }
+    return results;
+  });
+  for (const entry of cases) {
+    assert.equal(entry.resumed, 1, JSON.stringify(entry));
+    assert.equal(entry.reads, Number(entry.gap >= 15_000), JSON.stringify(entry));
+  }
+});
 
 async function mount(t, locale = 'en') {
   const page = await browser.newPage({

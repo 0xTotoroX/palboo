@@ -75,7 +75,7 @@ export function GitHistoryFeature({
     }
     const previous = threadId && reading.git?.threadId === threadId ? reading.git : undefined;
     let limit = Math.max(PAGE_SIZE, Math.min(500, previous?.limit || PAGE_SIZE));
-    let lastListRead = 0;
+    let lastListRead = -Infinity;
     let fingerprint = '';
     let hidden = false;
     setPaused(false);
@@ -110,7 +110,7 @@ export function GitHistoryFeature({
         fingerprint = key;
         return result;
       } finally {
-        if (!signal.aborted) lastListRead = Date.now();
+        if (!signal.aborted) lastListRead = performance.now();
       }
     }
     const history = mountGitHistory(
@@ -149,7 +149,7 @@ export function GitHistoryFeature({
         const resumed = hidden;
         hidden = false;
         if (resumed) setPaused(false);
-        if (threadId && (resumed || Date.now() - lastListRead >= REFRESH_MS))
+        if (threadId && (resumed || performance.now() - lastListRead >= REFRESH_MS))
           void history.refresh(false);
       };
     }

@@ -219,6 +219,8 @@ export async function pinnedGitWorkbench({
     await initialHead.isVisible(),
     'the active Git pane shows the commit list before reload',
   );
+  // Install before reload so all timers on the new host share the browser clock.
+  await page.clock.install();
   await page.reload();
   await split.waitFor();
   assert.deepEqual(await tabGroups(), groups);
@@ -233,7 +235,9 @@ export async function pinnedGitWorkbench({
   });
   const newHead = appendCommit();
   const latest = pinned.locator(`li:first-child [data-commit="${newHead}"]`);
-  await latest.waitFor({ timeout: 35_000 });
+  // Keep the real host projection, Git read and DOM update; advance only the idle interval.
+  await page.clock.fastForward(15_000);
+  await latest.waitFor({ timeout: 20_000 });
   console.log('PASS new HEAD appears in the visible pinned pane without a click or a chat change');
   await latest.click();
   await detail.getByText('workbench.txt', { exact: true }).waitFor();
