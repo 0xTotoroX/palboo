@@ -90,7 +90,13 @@ export async function readChatModels(target, groups, choice, isCurrent) {
   )
     throw Error(unavailable);
   let opened = null;
-  const focus = document.activeElement;
+  // The host may focus its trigger on open or Escape. Retain the last actual
+  // control outside that menu, including a Palboo button inside its shadow root.
+  let focus = document.activeElement?.shadowRoot?.activeElement || document.activeElement;
+  function trackFocus(event) {
+    const node = event.composedPath()[0];
+    if (node instanceof HTMLElement && node !== button && !node.closest(menuSelector)) focus = node;
+  }
   const openedMenus = [];
   async function open(trigger, owner) {
     const before = new Set(shown(menuSelector));
@@ -135,6 +141,7 @@ export async function readChatModels(target, groups, choice, isCurrent) {
     )
       button.click();
   }
+  document.addEventListener('focusin', trackFocus, true);
   try {
     opened = await walk();
     let entries = menuEntries(opened);
@@ -171,8 +178,10 @@ export async function readChatModels(target, groups, choice, isCurrent) {
     if (!entries.length) throw Error(unavailable);
     return entries.map(({ key, label, selected, group }) => ({ key, label, selected, group }));
   } finally {
+    document.removeEventListener('focusin', trackFocus, true);
     close();
     if (
+      isCurrent() &&
       focus instanceof HTMLElement &&
       focus.isConnected &&
       (document.activeElement === button || document.activeElement === document.body)

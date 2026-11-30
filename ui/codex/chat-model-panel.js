@@ -70,50 +70,62 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     reset();
     if (entry.isConnected) entry.focus({ preventScroll: true });
   }
-  async function load(choice) {
+  async function load(choice = null, nextGroups = groups) {
     if (!owner || busy) return;
     const session = generation,
       target = owner;
     const current = () => session === generation && inScope() && !view.hidden && !container.hidden;
-    const hadFocus = shadow.activeElement;
+    const previousGroups = groups;
+    groups = nextGroups;
     busy = true;
-    refresh.disabled = true;
+    refresh.setAttribute('aria-disabled', 'true');
     body.setAttribute('aria-busy', 'true');
     try {
       const entries = await readChatModels(target, groups, choice, current);
       if (!current()) return;
+      // A menu read may outlive a Tab or a click outside. Use focus at replacement time.
+      const active = shadow.activeElement;
+      const focusedRow = body.contains(active) ? active : null;
+      const parentGroup =
+        active === back && groups.length < previousGroups.length ? previousGroups.at(-1) : null;
+      const sameGroup = previousGroups === groups;
+      const key = sameGroup ? focusedRow?.dataset.modelKey : parentGroup;
+      const isGroup = Boolean(parentGroup || focusedRow?.hasAttribute('aria-haspopup'));
+      let nextFocus = null;
+      if (focusedRow || parentGroup) nextFocus = !sameGroup && groups.length ? back : refresh;
       const fragment = document.createDocumentFragment();
       for (const option of entries) {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'chat-model-option';
+        row.dataset.modelKey = option.key;
         row.textContent = option.label;
+        if (key === option.key && isGroup === option.group) nextFocus = row;
         if (option.group) row.setAttribute('aria-haspopup', 'true');
         else row.setAttribute('aria-pressed', String(option.selected));
         if (option.selected) row.insertAdjacentHTML('beforeend', iconSvg('check'));
         row.addEventListener('click', () => {
           if (!current() || busy) return;
-          if (option.group) {
-            groups.push(option.key);
-            void load();
-          } else void load(option);
+          if (option.group) void load(null, [...groups, option.key]);
+          else void load(option);
         });
         fragment.append(row);
       }
       body.replaceChildren(fragment);
-      if (hadFocus && !hadFocus.isConnected) {
-        const focus = [...body.querySelectorAll('button')].find(
-          (el) => el.textContent === hadFocus.textContent,
-        );
-        (focus || refresh).focus({ preventScroll: true });
-      }
+      back.hidden = !groups.length;
+      nextFocus?.focus({ preventScroll: true });
     } catch (err) {
-      if (current()) body.textContent = tr(err instanceof Error ? err.message : '刷新失败，请重试');
+      if (current()) {
+        const active = shadow.activeElement;
+        const removingFocus = body.contains(active) || (active === back && !groups.length);
+        back.hidden = !groups.length;
+        body.textContent = tr(err instanceof Error ? err.message : '刷新失败，请重试');
+        if (removingFocus) refresh.focus({ preventScroll: true });
+      }
     } finally {
       if (current()) {
         busy = false;
-        refresh.disabled = false;
-        back.hidden = !groups.length;
+        refresh.removeAttribute('aria-disabled');
         body.removeAttribute('aria-busy');
       }
     }
@@ -184,10 +196,7 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
   closeButton.addEventListener('click', close);
   refresh.addEventListener('click', () => void load());
   back.addEventListener('click', () => {
-    if (!busy && groups.length) {
-      groups.pop();
-      void load();
-    }
+    if (!busy && groups.length) void load(null, groups.slice(0, -1));
   });
   view.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
