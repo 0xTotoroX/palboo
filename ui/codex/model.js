@@ -547,18 +547,19 @@
   }
   function generating(target) {
     if (!target) return false;
+    // 先找停止信号；普通复制、反馈按钮无需触发布局读取或逐个遍历 SVG。
+    const stopIcons = all(
+      target.scope,
+      'svg path[d*="H14.25C14.9404 4.5 15.5 5.05964 15.5 5.75V14.25C15.5 14.9404"]',
+    );
     return all(target.scope, 'button,[role="button"],[data-is-streaming],[data-streaming]').some(
       (node) =>
-        !owned(node) &&
-        visible(node) &&
-        (/^(stop(?: generating| response)?|停止(?:生成|回答)?)$/i.test(text(node)) ||
-          node.getAttribute('data-is-streaming') === 'true' ||
+        (node.getAttribute('data-is-streaming') === 'true' ||
           node.getAttribute('data-streaming') === 'true' ||
-          all(node, 'svg path').some((path) =>
-            /H14\.25C14\.9404 4\.5 15\.5 5\.05964 15\.5 5\.75V14\.25C15\.5 14\.9404/.test(
-              path.getAttribute('d') || '',
-            ),
-          )),
+          /^(stop(?: generating| response)?|停止(?:生成|回答)?)$/i.test(text(node)) ||
+          stopIcons.some((path) => node.contains(path))) &&
+        !owned(node) &&
+        visible(node),
     );
   }
   const triggerStamp = (target, native) =>

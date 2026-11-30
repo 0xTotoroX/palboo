@@ -1454,6 +1454,60 @@ try {
     { inherited: true },
   );
   await check(
+    'generation polls ignore reply-action geometry and recognize only a visible host stop signal',
+    async (page) => {
+      await page.evaluate(() => {
+        const thread = document.querySelector('.thread-scroll-container');
+        window.actionReads = { geometry: 0, descendants: 0 };
+        for (let i = 0; i < 160; i++) {
+          const action = document.createElement('button');
+          action.setAttribute('aria-label', 'Copy');
+          action.innerHTML = '<svg><path d="M0 0"/></svg>';
+          for (const [name, key] of [
+            ['getBoundingClientRect', 'geometry'],
+            ['querySelectorAll', 'descendants'],
+          ]) {
+            const original = action[name];
+            action[name] = function (...args) {
+              window.actionReads[key]++;
+              return original.apply(this, args);
+            };
+          }
+          thread.append(action);
+        }
+      });
+      assert.equal((await snapshot(page)).generating, false);
+      assert.deepEqual(await page.evaluate(() => actionReads), { geometry: 0, descendants: 0 });
+      await page.evaluate(() => {
+        const stop = document.createElement('button');
+        stop.id = 'stop-icon';
+        stop.innerHTML =
+          '<svg><path d="M0 0 H14.25C14.9404 4.5 15.5 5.05964 15.5 5.75V14.25C15.5 14.9404 Z"/></svg>';
+        document.querySelector('form').append(stop);
+      });
+      assert.equal((await snapshot(page)).generating, true);
+      await page.evaluate(() => (document.getElementById('stop-icon').hidden = true));
+      assert.equal((await snapshot(page)).generating, false);
+      await page.evaluate(() => {
+        const own = document.createElement('div');
+        own.setAttribute('data-palboo-dock', '');
+        own.innerHTML = '<button aria-label="Stop generating">Stop</button>';
+        document.querySelector('form').append(own);
+        const marker = document.createElement('span');
+        marker.id = 'stream-marker';
+        marker.dataset.isStreaming = 'true';
+        marker.textContent = 'Streaming';
+        document.querySelector('form').append(marker);
+      });
+      assert.equal((await snapshot(page)).generating, true);
+      await page.evaluate(
+        () => (document.getElementById('stream-marker').dataset.isStreaming = 'false'),
+      );
+      assert.equal((await snapshot(page)).generating, false);
+      assert.deepEqual(await page.evaluate(() => actionReads), { geometry: 0, descendants: 0 });
+    },
+  );
+  await check(
     'generation alone permits next-configuration changes; disabled official controls still refuse',
     async (page) => {
       await page.evaluate(() => {
