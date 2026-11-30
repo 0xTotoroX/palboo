@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Playwright Chromium、buildPanel、合成宿主与设置 fixture。
- * [OUTPUT]: 工作台真实布局、内外双向可见动画、新聊天/Dots 范围、入口按能力处理双击等待、键盘与宿主生命周期回归；两个隔离上下文并行、分阶段限时、可选截图及浏览器清理。
+ * [OUTPUT]: 工作台真实布局、内外双向可见动画、新聊天/Dots 范围、入口按能力处理双击等待、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
  * [POS]: 独立浏览器验收；只模拟后台桥，不请求模型、不读取真实聊天。
  * [PROTOCOL]: 变更时核对 tests/AGENTS.md；入口与地图由主任务维护。
  */
@@ -13,6 +13,7 @@ import { localWorkCases } from './workbench-local-work.mjs';
 import { outlineCases } from './workbench-outline.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { availableParallelism } from 'node:os';
 import { chromium } from 'playwright';
 import { buildPanel } from '../scripts/build-panel.mjs';
 import { gitHistoryInWorkbench } from './workbench-git-history.mjs';
@@ -56,7 +57,8 @@ const settle = (page) =>
 const near = (actual, expected, message) =>
   assert.ok(Math.abs(actual - expected) <= 1, `${message}: ${actual} vs ${expected}`);
 
-async function setup(page) {
+async function setup(page, { virtualClock = false } = {}) {
+  if (virtualClock) await page.clock.install();
   await page.goto(hostUrl);
   await page.evaluate((settings) => {
     const workspace = document.querySelector('.workspace');
@@ -137,6 +139,10 @@ async function setup(page) {
     };
   }, fixtureSettings);
   await page.evaluate(bundle);
+  if (virtualClock) {
+    await page.waitForFunction(() => window.__companionFloatingPanel?.state.lastAssistantHash);
+    await page.clock.runFor(1500);
+  }
   await page.waitForFunction(() => {
     const state = window.__companionFloatingPanel?.state;
     return state?.settingsLoaded && state.runtimeActive && state.outlineItems.length > 0;
@@ -4307,16 +4313,16 @@ const cases = [
     'sidebar reload removes orphan slots and restores the full chat width',
     async (page, baseline) => {
       await mode(page, true);
-      for (let reload = 0; reload < 3; reload++) {
-        await page.evaluate(() => {
+      for (const orphanCount of [0, 1, 2, 3, 3, 3]) {
+        await page.evaluate((orphanCount) => {
           const row = document.querySelector('#fixture-dock-row');
-          for (let i = 0; i < 3; i++) {
+          for (let i = 0; i < orphanCount; i++) {
             const stale = document.createElement('aside');
             stale.dataset.palbooDock = 'true';
             stale.style.cssText = 'width:100px;flex:none;padding:0;border:0';
             row.append(stale);
           }
-        });
+        }, orphanCount);
         await page.evaluate(bundle);
         await page.waitForFunction(() => window.__companionFloatingPanel?.state.runtimeActive);
         await mode(page, true);
@@ -4351,19 +4357,35 @@ const cases = [
         globalName: 'dockFixture',
       });
       await page.addScriptTag({ content: result.outputFiles[0].text });
-      await page.evaluate(() => {
-        const dock = window.dockFixture.createDock(() => {});
-        const root = document.createElement('div');
-        dock.attachRoot(root);
-        dock.update({ width: 340, open: true, detached: false });
-        window.dispatchEvent(new Event('resize'));
-        dock.destroy();
-        dock.update({ width: 340, open: true, detached: false });
-        dock.attachRoot(root);
-        dock.reopen();
-        dock.destroy();
-        root.remove();
+      const traces = await page.evaluate(async () => {
+        const options = { width: 340, open: true, detached: false };
+        const actions = ['update', 'attachRoot', 'reopen', 'destroy'];
+        const words = actions.flatMap((a) => actions.map((b) => [a, b]));
+        words.push(actions); // Preserve the full late-callback order seen on reload.
+        for (const word of words) {
+          const dock = window.dockFixture.createDock(() => {});
+          const root = document.createElement('div');
+          dock.attachRoot(root);
+          dock.update(options);
+          if (document.querySelectorAll('[data-palboo-dock]').length !== 1)
+            throw Error('live dock must own exactly one slot before ' + word.join(','));
+          window.dispatchEvent(new Event('resize'));
+          dock.destroy();
+          root.remove();
+          for (const action of word) {
+            if (action === 'update') dock.update(options);
+            else if (action === 'attachRoot') dock.attachRoot(root);
+            else dock[action]();
+            if (root.isConnected || document.querySelector('[data-palboo-dock]'))
+              throw Error('destroyed dock revived: ' + word.join(',') + ' at ' + action);
+          }
+          await new Promise(requestAnimationFrame);
+          if (document.querySelector('[data-palboo-dock]'))
+            throw Error('queued layout revived destroyed dock: ' + word.join(','));
+        }
+        return words.length;
       });
+      assert.equal(traces, 17);
       await settle(page);
       assert.equal(
         await page.locator(slotSelector).count(),
@@ -4390,10 +4412,11 @@ const cases = [
 ];
 
 // Each case owns a fresh browser context, including its popout pages and bridge state.
-// Two workers overlap browser waits without adding another CI job or shared fixture state.
+// Leave cores available for Chromium rendering and other gate processes.
+const workers = Math.max(2, Math.min(8, availableParallelism() - 2));
 const remaining = cases.entries();
 async function worker() {
-  for (const [index, [name, run]] of remaining) {
+  for (const [index, [name, run, options]] of remaining) {
     if (process.env.WORKBENCH_CASE && !name.includes(process.env.WORKBENCH_CASE)) continue;
     if (!browser.isConnected()) {
       results.push({ name, status: 'failed', error: 'Test browser disconnected before this case' });
@@ -4429,7 +4452,7 @@ async function worker() {
             return route.abort();
           });
           stage = 'host: setup';
-          const baseline = await setup(page);
+          const baseline = await setup(page, options);
           stage = 'case assertions';
           await run(page, baseline);
           assert.deepEqual(errors, [], 'no uncaught browser errors');
@@ -4493,7 +4516,7 @@ async function worker() {
   }
 }
 try {
-  await Promise.all([worker(), worker()]);
+  await Promise.all(Array.from({ length: Math.min(workers, cases.length) }, worker));
 } finally {
   saveResults();
   // This server owns only the isolated fixture browser, never a user application.
