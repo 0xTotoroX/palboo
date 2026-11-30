@@ -1,11 +1,54 @@
 /* [INPUT]: Isolated directory, verified binary and the production Swift launcher/icon builder.
- * [OUTPUT]: A self-contained synthetic App identity for native window acceptance.
+ * [OUTPUT]: A self-contained synthetic App and a worktree-local geometry probe keyed by source, compiler and SDK.
  * [POS]: Test-only bundle; never installs or changes the user's Dock preferences.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { installIcon } from '../scripts/launcher.mjs';
+
+// Only the probe executable is shared. Every process, PID filter, fixture and report is per run.
+export function nativeGeometryProbe() {
+  const source = resolve(import.meta.dirname, 'native-probe.swift');
+  const compiler = execFileSync('swiftc', ['-print-target-info']);
+  const sdk = execFileSync('xcrun', ['--show-sdk-build-version']);
+  const key = createHash('sha256')
+    .update(readFileSync(source))
+    .update(compiler)
+    .update(sdk)
+    .update(
+      JSON.stringify([
+        process.env.SDKROOT,
+        process.env.DEVELOPER_DIR,
+        process.env.MACOSX_DEPLOYMENT_TARGET,
+      ]),
+    )
+    .digest('hex');
+  const cache = resolve(import.meta.dirname, '../target/native-probes');
+  const binary = join(cache, key);
+  if (!existsSync(binary)) {
+    mkdirSync(cache, { recursive: true });
+    const stage = mkdtempSync(join(cache, 'compile-'));
+    try {
+      const built = join(stage, 'probe');
+      execFileSync('swiftc', [source, '-o', built]);
+      renameSync(built, binary);
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
+  }
+  return binary;
+}
 
 export function nativeApp(directory, binary) {
   const app = join(directory, 'Palboo.app');

@@ -3,7 +3,7 @@
  * [POS]: Shared feature browser regression. [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
 
-export async function desktopResizeCases(page) {
+export async function desktopResizeCases(page, stateReads) {
   const originalSize = page.viewportSize();
   const label = page.locator('[data-feature="outline"] .csw-outline-label').first();
   await label.waitFor();
@@ -58,6 +58,7 @@ export async function desktopResizeCases(page) {
       'none',
       'native resize also disables text selection inside feature Shadow DOM',
     );
+    const initialReads = stateReads();
     // Move over real feature text while the viewport changes and two state polls run.
     for (const [width, height] of [
       [1100, 760],
@@ -68,9 +69,14 @@ export async function desktopResizeCases(page) {
       await page.setViewportSize({ width, height });
       const text = await label.boundingBox();
       await page.mouse.move(text.x + text.width / 2, text.y + text.height / 2, { steps: 6 });
-      await page.waitForTimeout(110);
     }
-    await page.waitForTimeout(450);
+    while (stateReads() < initialReads + 2)
+      await page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/features') &&
+          response.request().postDataJSON()?.op === 'state',
+      );
+    await page.waitForFunction(() => window.resizeProbe.frames > 10);
     assert.equal(await page.evaluate(() => window.getSelection().toString()), '');
     assert.equal(
       await handle(corner).evaluate((node) => node.hasPointerCapture(window.resizeProbe.pointerId)),
