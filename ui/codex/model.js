@@ -47,7 +47,7 @@
     '[data-companion-stepwise-root],[data-palboo-dock],[data-palboo-features-root],[data-palboo-launcher],[data-codexpp-qmp-root],[data-palboo-prompt]';
   const EDITOR = '.ProseMirror,[contenteditable="true"],textarea';
   const PANE =
-    '[role="tabpanel"],[role="dialog"],dialog,.messaging-root.messaging-embedded,.thread-pane,main';
+    '[role="tabpanel"],[role="dialog"],dialog,.messaging-root.messaging-embedded,.thread-pane,[data-pip-anchor-host="codex-main-thread"],main:not(.thread-scroll-container)';
   const AUXILIARY =
     '[data-question-transcript],[data-codex-composer-request-navigation],[data-codex-composer-request],[data-app-shell-active-page="false"]';
   const MENU =
@@ -343,19 +343,23 @@
     },
     { capture: true, signal: life.signal },
   );
+  // 正文滚动区也可能使用 main。只有共同的聊天容器才能把旁边的输入框归给它。
+  function chatPane(node) {
+    return node.closest(PANE) || node.closest('main.thread-scroll-container');
+  }
   function identity(root, scope, roots, draft = false) {
-    const pane = root.closest(PANE);
+    const pane = chatPane(root);
     const values = new Set();
+    const localMarker = (node) =>
+      !owned(node) && !node.closest(AUXILIARY) && chatPane(node) === pane;
     // Composer/ancestor identity is authoritative. A referenced answer may expose a
     // response-annotation marker for another conversation inside message content.
     const composerMarkers = all(scope, '[data-above-composer-conversation-id]');
     if (root.hasAttribute('data-above-composer-conversation-id')) composerMarkers.push(root);
-    composerMarkers
-      .filter((node) => !owned(node))
-      .forEach((node) => {
-        const id = node.getAttribute('data-above-composer-conversation-id');
-        if (id) values.add(id);
-      });
+    composerMarkers.filter(localMarker).forEach((node) => {
+      const id = node.getAttribute('data-above-composer-conversation-id');
+      if (id) values.add(id);
+    });
     for (let node = root; node && node !== document.body; node = node.parentElement) {
       if (pane && !pane.contains(node)) break;
       if (roots.filter((entry) => node.contains(entry)).length > 1) break;
@@ -367,7 +371,7 @@
       const annotations = all(root, '[data-response-annotation-conversation]');
       if (root.hasAttribute('data-response-annotation-conversation')) annotations.push(root);
       annotations
-        .filter((node) => !owned(node))
+        .filter(localMarker)
         .forEach((node) => values.add(node.getAttribute('data-response-annotation-conversation')));
     }
     // Only the sole main chat may inherit the route; never links in message content or pane/tab indices.
@@ -391,10 +395,10 @@
     const control = composer.closest(
       '[data-codex-composer-root],form,[class*="ComposerLayoutRoot"]',
     );
-    const pane = composer.closest(PANE);
+    const pane = chatPane(composer);
     // 标题栏和工具栏可以是输入框的兄弟；只有同一承载内唯一编辑器可以使用它们。
     const boundary =
-      pane && editors.filter((node) => node.closest(PANE) === pane).length === 1 ? pane : scope;
+      pane && editors.filter((node) => chatPane(node) === pane).length === 1 ? pane : scope;
     function pick(root, fallback) {
       const buttons = all(
         root,
@@ -403,7 +407,7 @@
         (node) =>
           !owned(node) &&
           !node.closest(AUXILIARY) &&
-          node.closest(PANE) === pane &&
+          chatPane(node) === pane &&
           !(node instanceof HTMLButtonElement && node.form && node.type === 'submit') &&
           (root === control ||
             !node.closest('[data-message-author-role],[data-message-id],[data-turn-id]')) &&
@@ -442,11 +446,11 @@
     const official = (node) =>
       node.closest('[data-codex-composer],[data-codex-composer-root],[data-composer-input]');
     const chats = roots.flatMap((root) => {
-      const pane = root.closest(PANE);
+      const pane = chatPane(root);
       for (let scope = root; scope && scope !== document.body; scope = scope.parentElement) {
         if (pane && !pane.contains(scope)) break;
         if (roots.filter((entry) => scope.contains(entry)).length !== 1) break;
-        const local = editors.filter((node) => scope.contains(node) && node.closest(PANE) === pane);
+        const local = editors.filter((node) => scope.contains(node) && chatPane(node) === pane);
         const marked = local.filter(official);
         const usable = marked.length
           ? marked
@@ -476,7 +480,8 @@
           composer.closest('[data-codex-composer-root],form,[class*="ComposerLayoutRoot"]') ||
           composer.parentElement;
         if (!root) return [];
-        const pane = root.closest(PANE);
+        const pane = chatPane(root);
+        if (!pane && roots.length) return [];
         if (roots.some((thread) => (pane || root).contains(thread) || thread.contains(root)))
           return [];
         if (editors.filter((node) => root.contains(node) && official(node)).length !== 1) return [];
