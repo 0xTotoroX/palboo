@@ -754,40 +754,45 @@ test('a host-opened independent chat receives its history without navigating bac
 });
 
 test('automatic navigation to an unrelated chat, wrong host or ambiguous editor cannot claim a promotion', async () => {
-  for (const change of ['id', 'host', 'ambiguous']) {
-    const page = await fixture();
-    try {
-      await replies(page);
-      await page.evaluate((change) => {
-        window.hooks.inject = () => {
-          document.querySelector('aside').hidden = true;
-          const editor = document.querySelector('main .ProseMirror');
-          const route = {
-            conversationId: change === 'id' ? 'unrelated' : 'independent-a',
-            hostId: change === 'host' ? 'remote' : 'local',
-            routeKind: 'local-thread',
-          };
-          window.attachScope(editor, route);
-          if (change === 'ambiguous')
-            editor.closest('form').after(editor.closest('form').cloneNode(true));
-        };
-      }, change);
-      await clickReply(page, 'independent');
-      await settle(page);
-      const r = await result(page);
-      assert.equal(r.recovery, true, change);
-      assert.ok(r.status.includes('已变化'));
-      assert.equal(
-        r.log.some(([k]) => ['thread/name/set', 'navigate', 'close', 'hide'].includes(k)),
-        false,
-      );
-      assert.equal(await page.locator('[data-palboo-side-chat=transcript]').count(), 0);
-      noSend(r);
-      await page.getByRole('button', { name: '放弃恢复副本' }).click();
-      assert.equal((await result(page)).recovery, false);
-      assert.equal((await result(page)).text, 'parent draft');
-    } finally {
-      await page.close();
+  for (const stage of ['start', 'inject']) {
+    for (const change of ['id', 'host', 'ambiguous']) {
+      const page = await fixture();
+      try {
+        await replies(page);
+        await page.evaluate(
+          ({ change, stage }) => {
+            window.hooks[stage] = () => {
+              document.querySelector('aside').hidden = true;
+              const editor = document.querySelector('main .ProseMirror');
+              const route = {
+                conversationId: change === 'id' ? 'unrelated' : 'independent-a',
+                hostId: change === 'host' ? 'remote' : 'local',
+                routeKind: 'local-thread',
+              };
+              window.attachScope(editor, route);
+              if (change === 'ambiguous')
+                editor.closest('form').after(editor.closest('form').cloneNode(true));
+            };
+          },
+          { change, stage },
+        );
+        await clickReply(page, 'independent');
+        await settle(page);
+        const r = await result(page);
+        assert.equal(r.recovery, true, [change, stage]);
+        assert.ok(r.status.includes('已变化'));
+        assert.equal(
+          r.log.some(([k]) => ['thread/name/set', 'navigate', 'close', 'hide'].includes(k)),
+          false,
+        );
+        assert.equal(await page.locator('[data-palboo-side-chat=transcript]').count(), 0);
+        noSend(r);
+        await page.getByRole('button', { name: '放弃恢复副本' }).click();
+        assert.equal((await result(page)).recovery, false);
+        assert.equal((await result(page)).text, 'parent draft');
+      } finally {
+        await page.close();
+      }
     }
   }
 });
