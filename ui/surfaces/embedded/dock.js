@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
- * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时让浏览器暂缓排版视口外的自有侧聊记录。
+ * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，展开末帧保持悬停到内容接手。
  * [POS]: 宿主布局适配；不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -140,6 +140,7 @@ export function createDock(onChange, beforeMove = () => {}) {
   let chatReserve = CHAT_PREFERRED_WIDTH;
   let hostResize = null;
   let restoreHistory = null;
+  let hoverHandoffFrame = 0;
   let motion = null,
     motionWidth = 0,
     desiredOpen = null,
@@ -147,12 +148,15 @@ export function createDock(onChange, beforeMove = () => {}) {
     instant = false;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   function stopMotion() {
+    cancelAnimationFrame(hoverHandoffFrame);
+    hoverHandoffFrame = 0;
     motion?.cancel();
     motion = null;
     restoreHistory?.();
     restoreHistory = null;
     if (slot) {
       delete slot.dataset.dockMotion;
+      delete slot.dataset.dockHoverHandoff;
       slot.style.removeProperty('--csw-dock-motion-width');
       slot.style.overflow = 'visible';
     }
@@ -423,6 +427,17 @@ export function createDock(onChange, beforeMove = () => {}) {
         .then(() => {
           if (destroyed || motion !== animation) return;
           stopMotion();
+          if (expanded && slot) {
+            // Let the browser move hover from the slot to the newly interactive workbench.
+            const revealed = slot;
+            revealed.dataset.dockHoverHandoff = '';
+            hoverHandoffFrame = requestAnimationFrame(() => {
+              hoverHandoffFrame = requestAnimationFrame(() => {
+                delete revealed.dataset.dockHoverHandoff;
+                hoverHandoffFrame = 0;
+              });
+            });
+          }
           update();
         })
         .catch(() => {});
