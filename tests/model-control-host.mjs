@@ -238,6 +238,62 @@ try {
     );
   }
   await check(
+    'a sibling main transcript owns its composer until the chat is cleared or replaced',
+    async (page) => {
+      await page.evaluate(() => {
+        history.replaceState(null, '', '/fixture');
+        const pane = document.querySelector('section');
+        pane.dataset.pipAnchorHost = 'codex-main-thread';
+        pane.removeAttribute('data-thread-id');
+        const thread = document.createElement('main');
+        thread.className = 'thread-scroll-container';
+        thread.dataset.threadId = 'chat-a';
+        thread.textContent = 'Saved conversation';
+        pane.querySelector('.thread-scroll-container').replaceWith(thread);
+      });
+      const saved = await snapshot(page);
+      assert.equal(saved.target.id, 'chat-a');
+      const savedCommand = { target: saved.target, expectedRevision: saved.revision };
+      const message = page.locator('main.thread-scroll-container');
+      await message.evaluate((thread) => thread.remove());
+      const draft = await snapshot(page);
+      assert.match(draft.target.id, /^draft:/);
+      assert.equal((await apply(page, targetBeta, savedCommand)).status, 'failed');
+      await page.evaluate(() => {
+        const thread = document.createElement('main');
+        thread.className = 'thread-scroll-container';
+        thread.textContent = 'Another conversation';
+        thread.dataset.threadId = 'chat-b';
+        document.querySelector('form').before(thread);
+      });
+      assert.equal((await snapshot(page)).target.id, 'chat-b');
+      assert.equal(
+        (await apply(page, targetBeta, { target: draft.target, expectedRevision: draft.revision }))
+          .status,
+        'failed',
+      );
+      await message.evaluate((thread) => thread.after(thread.cloneNode(true)));
+      assert.equal(await page.evaluate(() => window.__palbooModelControl.inputTarget()), null);
+      assert.equal(await page.locator('.ProseMirror').innerText(), 'Draft chat-a');
+      assert.deepEqual(await page.evaluate(() => host.clicks), []);
+    },
+  );
+  await check(
+    'an unscoped editor cannot borrow a different pane’s conversation or become a draft',
+    async (page) => {
+      await page.evaluate(() => {
+        const pane = document.querySelector('section');
+        pane.classList.add('thread-pane');
+        document.body.append(pane.querySelector('form'));
+      });
+      await page.locator('.ProseMirror').focus();
+      assert.equal(await page.evaluate(() => window.__palbooModelControl.inputTarget()), null);
+      assert.equal((await apply(page, targetBeta)).status, 'failed');
+      assert.deepEqual(await page.evaluate(() => host.clicks), []);
+      assert.equal(await page.locator('.ProseMirror').innerText(), 'Draft chat-a');
+    },
+  );
+  await check(
     'unsent new chat supports full model switching without a persisted chat ID',
     async (page) => {
       await newChat(page);

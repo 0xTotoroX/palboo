@@ -30,7 +30,13 @@ export function prepareModelPanel(kind) {
   if (kind === 'Codex') {
     const notes = document.createElement('textarea');
     notes.value = 'temporary annotation';
-    thread.append(notes);
+    const transcript = document.createElement('main');
+    transcript.className = thread.className;
+    transcript.dataset.threadId = pane.dataset.threadId;
+    transcript.append(...thread.childNodes, notes);
+    thread.replaceWith(transcript);
+    pane.removeAttribute('data-thread-id');
+    pane.dataset.pipAnchorHost = 'codex-main-thread';
   }
   if (kind === 'Dots' || kind === 'new') {
     pane.removeAttribute('data-thread-id');
