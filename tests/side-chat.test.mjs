@@ -72,17 +72,22 @@ test('composer has no side-chat buttons or spacing; reply actions and optimizer 
       await page.getByRole('button', { name: 'Bring to original chat', exact: true }).count(),
       0,
     );
-    await page.evaluate(() => {
-      document.querySelector('aside').dataset.appShellFocusArea = 'bottom-panel';
-      window.__palbooSideChat.refresh();
-    });
-    assert.equal(await page.locator('[data-palboo-side-chat=reply]').count(), 0);
-    await page.evaluate(() => {
-      document.querySelector('aside').dataset.appShellFocusArea = 'right-panel';
-      document.querySelector('[role=tabpanel]').hidden = true;
-      window.__palbooSideChat.refresh();
-    });
-    assert.equal(await page.locator('[data-palboo-side-chat=reply]').count(), 0);
+    for (const area of ['bottom-panel', 'right-panel']) {
+      for (const hidden of [true, false, true]) {
+        await page.evaluate(
+          ({ area, hidden }) => {
+            document.querySelector('aside').dataset.appShellFocusArea = area;
+            document.querySelector('[role=tabpanel]').hidden = hidden;
+            window.__palbooSideChat.refresh();
+          },
+          { area, hidden },
+        );
+        const expected = area === 'right-panel' && !hidden ? 2 : 0;
+        const row = page.locator('aside .answer-actions [data-palboo-side-chat=reply]');
+        assert.equal(await row.count(), expected, JSON.stringify({ area, hidden }));
+        assert.equal(await page.locator('[data-palboo-side-chat]').count(), expected);
+      }
+    }
     assert.deepEqual(await actions(page), []);
   } finally {
     await page.close();

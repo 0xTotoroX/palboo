@@ -1011,6 +1011,49 @@ printf '%s' '{"ok":true}' > "$output"
     }
 
     #[test]
+    fn stepwise_request_separates_user_intent_from_exchange_data() {
+        let mut model = Model::synthetic("http://127.0.0.1:1/v1".into());
+        for count in [1, 3, 6] {
+            model.options.max_items = count;
+            for (question, answer) in [
+                ("只讨论方案甲，暂不实施。", "候选做法甲和乙互斥。"),
+                (
+                    "请实施并验证方案乙。",
+                    "需要共同完成三个步骤，是否全部按推荐？",
+                ),
+                ("为什么采用方案丙？", "本轮只解释原因。"),
+            ] {
+                let input =
+                    json!({"exchange":crate::directions::Exchange::new(question, answer, 0), "directionSource":"auto","suppliedDirections":[]}).to_string();
+                let messages =
+                    model.chat_body(&input, &json!({"type":"object"}))["messages"].clone();
+                assert_eq!(messages.as_array().unwrap().len(), 2);
+                assert_eq!(messages[0]["role"], "system");
+                assert_eq!(messages[1], json!({"role":"user","content":input}));
+                let policy = messages[0]["content"].as_str().unwrap();
+                for rule in [
+                    "站在用户立场",
+                    "起草用户对该确认的回应",
+                    "只有用户选择发送后",
+                    "互斥方案不能一起执行",
+                    "不固定为承接、追问、解释等角色",
+                ] {
+                    assert!(
+                        policy.contains(rule),
+                        "missing {rule} for {count}: {question}"
+                    );
+                }
+                assert!(policy.contains(&format!("最多生成 {count} 条建议")));
+                assert!(
+                    !policy.contains("第一条必须")
+                        && !policy.contains(question)
+                        && !policy.contains(answer)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn bigmodel_chat_contract_is_scoped_to_official_host() {
         let mut model = Model::load(&crate::config::Config {
             provider: Some("api".into()),

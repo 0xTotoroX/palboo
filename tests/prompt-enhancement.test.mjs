@@ -176,7 +176,7 @@ test('multiline editor DOM keeps line boundaries and empty lines through optimiz
   const page = await (await getBrowser()).newPage();
   try {
     await page.setContent(
-      '<main><div contenteditable="true" aria-label="草稿" style="white-space:pre-wrap"></div></main>',
+      '<main data-codex-composer-root><div contenteditable="true" aria-label="草稿" style="white-space:pre-wrap"></div><div style="display:flex;align-items:center"><span id="native"><button></button></span></div></main>',
     );
     await page.addScriptTag({ content: bundle });
     const cases = [
@@ -193,20 +193,56 @@ test('multiline editor DOM keeps line boundaries and empty lines through optimiz
       ['原始文本换行', '\nfirst\n\nsecond\n\n', '\nfirst\n\nsecond\n\n'],
       ['代码与特殊字符', '<pre>  $&amp;\n\n$1\n</pre>', '  $&\n\n$1\n'],
     ];
-    for (const [name, html, original] of cases) {
-      await page.evaluate((html) => {
-        window.__palbooPromptEnhancer.destroy();
-        document.querySelector('[contenteditable]').innerHTML = html;
-        window.setup();
-      }, html);
+    for (const [index, [name, html, original]] of cases.entries()) {
+      const nativeLabel = ['听写', 'Dictate', '发送消息', 'Send message'][index % 4];
+      const size = [28, 32, 36][index % 3];
+      await page.evaluate(
+        ({ html, nativeLabel, size, index }) => {
+          window.__palbooPromptEnhancer.destroy();
+          document.querySelector('[contenteditable]').innerHTML = html;
+          const wrapper = document.querySelector('#native');
+          wrapper.style.display = index % 2 ? 'contents' : 'flex';
+          const action = wrapper.querySelector('button');
+          action.setAttribute('aria-label', nativeLabel);
+          action.style.cssText = `height:${size}px;width:${size}px`;
+          window.setup();
+        },
+        { html, nativeLabel, size, index },
+      );
+      const button = page.locator('[data-palboo-prompt] button');
+      const originalButton = await button.elementHandle();
+      async function checkButton(icon) {
+        const actual = await button.evaluate((node, first) => {
+          const r = node.getBoundingClientRect();
+          const native = document.querySelector('#native button').getBoundingClientRect();
+          return {
+            same: node === first,
+            text: node.textContent.trim(),
+            icon: node.querySelector('svg')?.dataset.icon,
+            size: [r.width, r.height],
+            aligned:
+              Math.abs(r.y + r.height / 2 - native.y - native.height / 2) <= 1 &&
+              r.right <= native.left,
+          };
+        }, originalButton);
+        assert.deepEqual(
+          actual,
+          { same: true, text: '', icon, size: [size, size], aligned: true },
+          JSON.stringify({ name, nativeLabel, size, icon }),
+        );
+      }
+      await checkButton('prompt-improve');
       assert.equal(await page.evaluate(() => window.readDraft()), original, name);
       await page.getByRole('button', { name: '优化提示词', exact: true }).click();
       assert.equal(await page.evaluate(() => window.calls.at(-1).payload.text), original, name);
       await page.evaluate(() => window.replies.shift()({ prompt: '改写第一行\n\n改写第二行' }));
       await page.getByRole('button', { name: '恢复原提示词' }).waitFor();
+      await checkButton('return');
       assert.equal(await page.evaluate(() => window.readDraft()), '改写第一行\n\n改写第二行', name);
       await page.getByRole('button', { name: '恢复原提示词' }).click();
       await page.getByRole('button', { name: '优化提示词', exact: true }).waitFor();
+      await checkButton('prompt-improve');
+      await originalButton.dispose();
       assert.equal(await page.evaluate(() => window.readDraft()), original, `${name}还原`);
     }
     await page.evaluate(() => {
