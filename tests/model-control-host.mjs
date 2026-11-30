@@ -433,23 +433,37 @@ try {
       assert.equal(await page.locator('.ProseMirror').innerText(), 'Draft chat-a');
     },
   );
-  check(
-    'unsent new chat supports full model switching without a persisted chat ID',
-    async (page) => {
-      await newChat(page);
-      const before = await snapshot(page);
-      assert.match(before.target.id, /^draft:/);
-      assert.equal(before.status, 'waiting');
-      assert.equal(await page.evaluate(() => host.clicks.length), 0);
-      assert.equal((await snapshot(page, true)).status, 'ready');
-      const result = await apply(page, targetBeta);
-      assert.equal(result.status, 'success', result.message);
-      assert.deepEqual(result.snapshot.current, targetBeta);
-      assert.deepEqual(await page.evaluate(() => host.configs['chat-a']), targetBeta);
-      assert.equal(await page.locator('[role="menu"]').count(), 0);
-    },
-    { modern: true, openPlaceholder: true, speedFlyout: true },
-  );
+  for (const refresh of [true, false]) {
+    check(
+      refresh
+        ? 'unsent new chat supports full model switching without a persisted chat ID'
+        : 'unsent new chat accepts the first selection before an explicit refresh',
+      async (page) => {
+        await newChat(page);
+        const before = await snapshot(page);
+        assert.match(before.target.id, /^draft:/);
+        assert.equal(before.status, 'waiting');
+        assert.equal(await page.evaluate(() => host.clicks.length), 0);
+        await page.evaluate(() => {
+          window.submits = 0;
+          document.querySelector('form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            window.submits++;
+          });
+        });
+        if (refresh) assert.equal((await snapshot(page, true)).status, 'ready');
+        const result = await apply(page, targetBeta);
+        assert.equal(result.status, 'success', result.message);
+        assert.deepEqual(result.snapshot.current, targetBeta);
+        assert.equal(result.snapshot.target.id, before.target.id);
+        assert.deepEqual(await page.evaluate(() => host.configs['chat-a']), targetBeta);
+        assert.equal(await page.locator('.ProseMirror').innerText(), 'Draft chat-a');
+        assert.equal(await page.evaluate(() => window.submits), 0);
+        assert.equal(await page.locator('[role="menu"]').count(), 0);
+      },
+      { modern: true, openPlaceholder: true, speedFlyout: true },
+    );
+  }
   for (const kind of ['editor-only', 'dots-root-only']) {
     check(`single official marker supports ${kind} input and model switching`, async (page) => {
       await newChat(page);
@@ -1833,6 +1847,10 @@ try {
     async (page) => {
       for (const refresh of [false, true]) {
         const before = await snapshot(page, refresh);
+        assert.deepEqual(
+          before.models.map((m) => m.id),
+          ['alpha', 'beta'],
+        );
         if (refresh) assert.ok(before.current);
         await page.evaluate(() => {
           host.clicks.length = 0;
@@ -1840,11 +1858,11 @@ try {
           window.__palbooModelControl.dispose();
         });
         await page.addScriptTag({ content: source });
-        if (!refresh) await page.evaluate(() => capability());
         const reloaded = await snapshot(page);
         assert.deepEqual(reloaded.models, before.models);
         assert.equal(reloaded.current, null);
         assert.notEqual(reloaded.revision, before.revision);
+        if (!refresh) await page.evaluate(() => capability());
         assert.equal(
           (await apply(page, targetBeta, { expectedRevision: before.revision })).status,
           'failed',
