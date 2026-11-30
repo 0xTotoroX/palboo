@@ -656,33 +656,57 @@ mod tests {
     }
 
     #[test]
-    fn uncached_prefix_matches_agree_with_whole_unicode_text_and_word_priority() {
-        let mut note = Note {
-            title: "report".into(),
-            text: format!("İ ΟΣ\nmarker {}ΟΣΑ tail", "中".repeat(600)).into(),
-            links: Arc::from([]),
-            folded: None,
-            stamp: None,
-        };
-        let mut bytes = SEARCH_CACHE_BYTES;
-        let whole = note.text.to_lowercase();
-        for words in [
-            vec!["ος", "report"],
-            vec!["i"],
-            vec!["οσα", "i"],
-            vec!["report", "tail"],
-            vec!["i", "missing"],
-            vec!["tail", "marker"],
-            vec!["report"],
-        ] {
-            let expected = words
-                .iter()
-                .all(|word| "report".contains(word) || whole.contains(word))
-                .then(|| words.iter().find_map(|word| whole.find(word)).unwrap_or(0));
-            assert_eq!(note.match_offset(&words, "report", &mut bytes), expected);
+    fn cached_and_uncached_matches_agree_with_whole_text_at_prefix_boundaries() {
+        let mut sources = vec![format!("İ ΟΣ\nmarker {}ΟΣΑ tail", "中".repeat(600))];
+        for newline in [0, 1, 510, 511, 512, 513] {
+            for suffix in ["ΟΣΑ", "İ", "𐐀", "无"] {
+                sources.push(format!(
+                    "{}\n{suffix} marker ΟΣ\n{} tail",
+                    "x".repeat(newline),
+                    "中".repeat(180)
+                ));
+            }
         }
-        assert_eq!(bytes, SEARCH_CACHE_BYTES);
-        assert!(note.folded.is_none());
+        for source in sources {
+            let whole = source.to_lowercase();
+            for available in [0, whole.len() - 1, whole.len(), SEARCH_CACHE_BYTES] {
+                let mut note = Note {
+                    title: "report".into(),
+                    text: source.as_str().into(),
+                    folded: None,
+                    links: Arc::from([]),
+                    stamp: None,
+                };
+                let initial = SEARCH_CACHE_BYTES - available;
+                let mut bytes = initial;
+                for first in [
+                    "", "ος", "i", "οσα", "report", "tail", "marker", "𐐨", "missing",
+                ] {
+                    for second in ["", "i", "report", "tail", "marker", "missing"] {
+                        let words: Vec<_> = [first, second]
+                            .into_iter()
+                            .filter(|word| !word.is_empty())
+                            .collect();
+                        let expected = words
+                            .iter()
+                            .all(|w| "report".contains(w) || whole.contains(w))
+                            .then(|| words.iter().find_map(|w| whole.find(w)).unwrap_or(0));
+                        assert_eq!(
+                            note.match_offset(&words, "report", &mut bytes),
+                            expected,
+                            "words={words:?}, available={available}, source bytes={}",
+                            source.len()
+                        );
+                        assert_eq!(
+                            bytes,
+                            initial + note.folded.as_ref().map_or(0, |text| text.len())
+                        );
+                        assert!(bytes <= SEARCH_CACHE_BYTES);
+                    }
+                }
+                assert_eq!(note.folded.is_some(), whole.len() <= available);
+            }
+        }
     }
 
     #[test]

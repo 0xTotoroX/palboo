@@ -85,81 +85,59 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn prompt_enhancement_toggle_persists_without_invalidating_stepwise() {
-        let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(Some(temp.path().into())).unwrap();
-        let legacy: Config = serde_json::from_str(r#"{"stepwise":{"enabled":true}}"#).unwrap();
-        assert!(legacy.stepwise.prompt_enhancement_enabled);
-        let app = App::new(paths.clone(), legacy, None, false);
-        let before = app.settings().await;
-        let saved = app.save_settings(serde_json::from_value(json!({"promptEnhancementEnabled":false,"expectedRevision":before["configurationRevision"]})).unwrap()).await.unwrap();
-        assert_eq!(saved["promptEnhancementEnabled"], false);
-        assert_eq!(saved["generationRevision"], before["generationRevision"]);
-        assert_eq!(saved["enabled"], before["enabled"]);
-        assert!(!paths.load().unwrap().stepwise.prompt_enhancement_enabled);
-        assert!(app.save_settings(serde_json::from_value(json!({"promptEnhancementEnabled":true,"expectedRevision":before["configurationRevision"]})).unwrap()).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn git_history_toggle_defaults_on_and_persists_without_invalidating_generation() {
-        let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(Some(temp.path().into())).unwrap();
-        let legacy: Config = serde_json::from_str(r#"{"stepwise":{"enabled":true}}"#).unwrap();
-        assert!(legacy.stepwise.git_history_enabled);
-        let app = App::new(paths.clone(), legacy, None, false);
-        let before = app.settings().await;
-        let patch = serde_json::from_value(json!({
-            "gitHistoryEnabled": false,
-            "expectedRevision": before["configurationRevision"]
-        }))
-        .unwrap();
-        let saved = app.save_settings(patch).await.unwrap();
-        assert_eq!(saved["gitHistoryEnabled"], false);
-        assert_eq!(saved["generationRevision"], before["generationRevision"]);
-        assert!(!app.model.read().await.options.git_history_enabled);
-        assert!(!paths.load().unwrap().stepwise.git_history_enabled);
-    }
-
-    #[tokio::test]
-    async fn token_meter_toggle_persists_without_invalidating_generation() {
+    async fn non_generation_switches_obey_revisions_and_persist_only_the_requested_value() {
         use crate::model_requests::Scope;
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::new(Some(dir.path().into())).unwrap();
         let legacy: Config = serde_json::from_str(r#"{"stepwise":{"enabled":true}}"#).unwrap();
-        assert!(legacy.stepwise.token_meter_enabled);
+        let switches = [
+            ("promptEnhancementEnabled", true),
+            ("gitHistoryEnabled", true),
+            ("tokenMeterEnabled", true),
+            ("grokbotEnabled", false),
+            ("grokbotAutoSync", true),
+            ("answerOutlineEnabled", true),
+            ("chatArchiveEnabled", true),
+            ("quickPromptsEnabled", true),
+        ];
+        let mut expected = serde_json::to_value(&legacy.stepwise).unwrap();
+        for (key, default) in switches {
+            assert_eq!(expected[key], default, "legacy default for {key}");
+        }
         let app = App::new(paths.clone(), legacy, None, false);
-        let before = app.settings().await;
-        let step = app.model_requests.lease(Scope::Stepwise);
-        let prompt = app.model_requests.lease(Scope::Prompt);
-        let saved = app.save_settings(serde_json::from_value(json!({"tokenMeterEnabled":false,"expectedRevision":before["configurationRevision"]})).unwrap()).await.unwrap();
-        assert_eq!(saved["tokenMeterEnabled"], false);
-        assert_eq!(saved["generationRevision"], before["generationRevision"]);
-        assert!(step.check().is_ok() && prompt.check().is_ok());
-        assert!(!paths.load().unwrap().stepwise.token_meter_enabled);
-        assert!(app.save_settings(serde_json::from_value(json!({"tokenMeterEnabled":true,"expectedRevision":before["configurationRevision"]})).unwrap()).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn bot_toggle_is_opt_in_and_does_not_invalidate_generation() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(Some(dir.path().into())).unwrap();
-        let config: Config = serde_json::from_str(r#"{"stepwise":{"enabled":true}}"#).unwrap();
-        assert!(!config.stepwise.grokbot_enabled);
-        assert!(config.stepwise.grokbot_auto_sync);
-        let app = App::new(paths.clone(), config, None, false);
-        let before = app.settings().await;
-        let lease = app
-            .model_requests
-            .lease(crate::model_requests::Scope::Stepwise);
-        let saved = app.save_settings(serde_json::from_value(json!({"grokbotEnabled":true,"expectedRevision":before["configurationRevision"]})).unwrap()).await.unwrap();
-        assert!(paths.load().unwrap().stepwise.grokbot_enabled);
-        assert_eq!(saved["generationRevision"], before["generationRevision"]);
-        assert!(lease.check().is_ok());
-        let manual = app.save_settings(serde_json::from_value(json!({"grokbotAutoSync":false,"expectedRevision":saved["configurationRevision"]})).unwrap()).await.unwrap();
-        assert!(!paths.load().unwrap().stepwise.grokbot_auto_sync);
-        assert_eq!(manual["generationRevision"], before["generationRevision"]);
-        assert!(lease.check().is_ok());
-        assert!(app.save_settings(serde_json::from_value(json!({"grokbotEnabled":false,"expectedRevision":before["configurationRevision"]})).unwrap()).await.is_err());
+        let mut state = app.settings().await;
+        let generation = state["generationRevision"].clone();
+        for invert in [false, true, true, false] {
+            for (key, default) in switches {
+                let desired = default ^ invert;
+                let revision = state["configurationRevision"].as_u64().unwrap();
+                let patch = |value, rev| {
+                    serde_json::from_value(json!({(key):value,"expectedRevision":rev})).unwrap()
+                };
+                let step = app.model_requests.lease(Scope::Stepwise);
+                let prompt = app.model_requests.lease(Scope::Prompt);
+                let changed = expected[key] != desired;
+                state = app.save_settings(patch(desired, revision)).await.unwrap();
+                expected[key] = json!(desired);
+                assert_eq!(state["configurationRevision"], revision + 1, "{key}");
+                assert_eq!(state["generationRevision"], generation);
+                assert!(step.check().is_ok());
+                assert_eq!(
+                    prompt.check().is_err(),
+                    key == "promptEnhancementEnabled" && changed
+                );
+                assert!(app.save_settings(patch(!desired, revision)).await.is_err());
+                assert_eq!(app.settings().await, state);
+                let live = serde_json::to_value(&app.model.read().await.options).unwrap();
+                let disk = serde_json::to_value(paths.load().unwrap().stepwise).unwrap();
+                for (other, _) in switches {
+                    assert_eq!(state[other], expected[other], "response after {key}");
+                    assert_eq!(live[other], expected[other], "live after {key}");
+                    assert_eq!(disk[other], expected[other], "disk after {key}");
+                }
+                assert_eq!(state["enabled"], true);
+            }
+        }
     }
 
     #[tokio::test]
