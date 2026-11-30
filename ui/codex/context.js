@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；聊天编号仅采用本消息区及其承载内的标记；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -148,10 +148,8 @@ function nodeIdentity(node, prefix = 'node') {
   return contextState.nodeKeys.get(node);
 }
 
-const conversationMarkers = [
-  'data-above-composer-conversation-id',
-  'data-response-annotation-conversation',
-];
+const composerMarker = 'data-above-composer-conversation-id';
+const conversationMarkers = [composerMarker, 'data-response-annotation-conversation'];
 const sessionAttributes = ['data-conversation-id', 'data-session-id', 'data-thread-id'];
 const sessionSelector = sessionAttributes.map((name) => `[${name}]`).join(', ');
 
@@ -211,17 +209,46 @@ function sessionIdForRoot(root, read = queryChatNodes) {
   return paneKey;
 }
 
-function siblingConversationId(root, read = queryChatNodes) {
+function siblingMarkers(root, selector, read = queryChatNodes) {
   const scope = composerScope(root, read);
-  if (scope === root) return '';
+  if (scope === root) return [];
   const enclosingThread = root.parentElement?.closest('.thread-scroll-container');
+  return scopedChatNodes(scope, selector, true, read).filter(
+    (node) => node.closest('.thread-scroll-container') === enclosingThread,
+  );
+}
+
+function siblingConversationId(root, read = queryChatNodes) {
   const ids = new Set(
-    scopedChatNodes(scope, '[data-above-composer-conversation-id]', true, read)
-      .filter((node) => node.closest('.thread-scroll-container') === enclosingThread)
-      .map((node) => node.getAttribute('data-above-composer-conversation-id'))
+    siblingMarkers(root, `[${composerMarker}]`, read)
+      .map((node) => node.getAttribute(composerMarker))
       .filter(Boolean),
   );
   return ids.size === 1 ? [...ids][0] : '';
+}
+
+function conflictingConversationMarker(root, id) {
+  // The common ID alphabet can be compared by CSS without escaping. Other
+  // IDs are compared as DOM strings, including controls and Unicode.
+  const simple = /^[\w.:-]+$/.test(id);
+  const selectors = conversationMarkers.map((name) =>
+    simple ? `[${name}]:not([${name}=""]):not([${name}="${id}"])` : `[${name}]`,
+  );
+  const selector = selectors.join(',');
+  const surface = root.closest(CHAT_BOUNDARY) || document;
+  if (!surface.matches?.(selector) && !surface.querySelector(selector)) return false;
+  const different = (node) => {
+    for (const name of conversationMarkers) {
+      const value = node.getAttribute(name);
+      if (value && value !== id) return value;
+    }
+    return '';
+  };
+  if (different(root) || readTranscriptMarker(root, selector, different)) return true;
+  return siblingMarkers(root, selectors[0]).some((node) => {
+    const value = node.getAttribute(composerMarker);
+    return value && value !== id;
+  });
 }
 
 function assistantMessageId(message) {
@@ -365,22 +392,26 @@ function removeContextTracking() {
 }
 
 // 只允许宿主明确标记的聊天身份用于长期锁定；位置、引用链接不能代替聊天身份。
-function lockableRoot(root) {
-  if (!(root instanceof Element) || !root.isConnected) return false;
+function lockableSessionId(root) {
+  if (!(root instanceof Element) || !root.isConnected) return '';
   const id = sessionIdForRoot(root);
-  if (!id || id.startsWith('pane:') || id.length > 256) return false;
+  if (!id || id.startsWith('pane:') || id.length > 256) return '';
   let hasExplicitAncestor = false;
   for (const ancestor of chatAncestors(root)) {
     for (const name of sessionAttributes) {
       const explicit = ancestor.getAttribute(name);
       if (!explicit) continue;
-      if (explicit !== id) return false;
+      if (explicit !== id) return '';
       hasExplicitAncestor = true;
     }
   }
-  return (
-    hasExplicitAncestor || markedConversationId(root) === id || siblingConversationId(root) === id
-  );
+  if (
+    !hasExplicitAncestor &&
+    markedConversationId(root) !== id &&
+    siblingConversationId(root) !== id
+  )
+    return '';
+  return conflictingConversationMarker(root, id) ? '' : id;
 }
 
 // 插件入口只跟随可见主聊天，不受工作台阅读锁定影响，也不采用位置或最近事件猜身份。
@@ -388,8 +419,7 @@ function mainChatSessionId() {
   const roots = threadRoots().filter(
     (root) => !root.closest('section[role="dialog"],[data-app-shell-focus-area="right-panel"]'),
   );
-  if (roots.length !== 1 || !lockableRoot(roots[0])) return null;
-  return sessionIdForRoot(roots[0]);
+  return roots.length === 1 ? lockableSessionId(roots[0]) || null : null;
 }
 
 function sourceLabel(root) {
@@ -420,12 +450,13 @@ function chatBindingStatus() {
   const binding = contextState.chatBinding;
   const current = contextState.activeContext.paneRoot;
   const selected = selectedThreadRoot();
+  const selectedId = lockableSessionId(selected);
   return {
     ...binding,
     available: binding.mode !== 'locked' || contextState.bindingAvailable,
-    canLock: lockableRoot(current),
-    canRetarget: lockableRoot(selected) && sessionIdForRoot(selected) !== binding.sessionId,
-    selectedSessionId: lockableRoot(selected) ? sessionIdForRoot(selected) : '',
+    canLock: Boolean(current === selected ? selectedId : lockableSessionId(current)),
+    canRetarget: Boolean(selectedId && selectedId !== binding.sessionId),
+    selectedSessionId: selectedId,
   };
 }
 
@@ -433,15 +464,13 @@ function changeChatBinding(action, expectedSessionId = '') {
   if (!['follow', 'lock', 'current'].includes(action))
     return { ok: false, message: tr('不支持的聊天关联操作。') };
   const root = action === 'lock' ? resolveActiveThreadRoot() : selectedThreadRoot();
-  if (
-    action !== 'follow' &&
-    (!lockableRoot(root) || (expectedSessionId && sessionIdForRoot(root) !== expectedSessionId))
-  )
+  const id = action === 'follow' ? '' : lockableSessionId(root);
+  if (action !== 'follow' && (!id || (expectedSessionId && id !== expectedSessionId)))
     return { ok: false, message: tr('聊天来源已经变化或无法确认身份，请重新选择。') };
   contextState.chatBinding =
     action === 'follow'
       ? { mode: 'follow', sessionId: '', label: '' }
-      : { mode: 'locked', sessionId: sessionIdForRoot(root), label: sourceLabel(root) };
+      : { mode: 'locked', sessionId: id, label: sourceLabel(root) };
   storage.set(CHAT_BINDING_KEY, JSON.stringify(contextState.chatBinding));
   if (root) setActiveThreadRoot(root, 'binding');
   if (action !== 'follow') resolveActiveThreadRoot();
@@ -453,8 +482,7 @@ function changeChatBinding(action, expectedSessionId = '') {
 function lockedThreadRoot(roots) {
   const matches = roots.filter(
     (root) =>
-      lockableRoot(root) &&
-      sessionIdForRoot(root) === contextState.chatBinding.sessionId &&
+      lockableSessionId(root) === contextState.chatBinding.sessionId &&
       getComputedStyle(root).visibility === 'visible' &&
       !root.closest('[inert],[aria-hidden="true"]'),
   );
