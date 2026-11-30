@@ -3,6 +3,7 @@
  * [POS]: Ordinary Chat behavior tests; no real conversations, model calls or composer writes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import assert from 'node:assert/strict';
+import { pausePageClock } from './browser-motion.mjs';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
@@ -583,7 +584,8 @@ for (const finish of ['remove', 'hide'])
 test('a route-confirmed transcript preempts a queued scroll scan in either event order', async (t) => {
   const page = await setup(t, 'en', { virtualClock: true });
   await openLatest(page);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 150));
+  await pausePageClock(page);
+  await page.clock.fastForward(150);
   const heading = () => page.locator(items).first().textContent();
   let owner = 'synthetic';
   let previous = await heading();
@@ -639,7 +641,8 @@ test('a route-confirmed transcript preempts a queued scroll scan in either event
 test('fresh confirmed Chat routes yield a frame, retire stale controls and cancel pending mounts', async (t) => {
   const page = await setup(t, 'en', { virtualClock: true });
   await openLatest(page);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 150));
+  await pausePageClock(page);
+  await page.clock.fastForward(150);
   const controls = '[data-palboo-outline-reply]';
   const replace = (id) =>
     page.evaluate(
