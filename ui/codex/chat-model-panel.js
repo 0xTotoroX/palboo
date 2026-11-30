@@ -54,7 +54,7 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     busy = false;
   const entry = document.createElement('button');
   entry.type = 'button';
-  entry.id = 'palboo-chat-model-entry';
+  entry.className = 'palboo-chat-model-entry';
   entry.dataset.palbooChatModels = '';
   entry.innerHTML = iconSvg('feature-model');
   const view = document.createElement('section');
@@ -172,13 +172,19 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
   }
   let mounted = null,
     rail = null;
+  const liveEntries = document.getElementsByClassName(entry.className);
   let firstMount = true;
   function clearCopies() {
-    // A host remount can clone markup without its listeners. An ID lookup keeps renewals
-    // independent of transcript length; older builds used only the data attribute.
-    const copies = document.querySelectorAll(
-      firstMount ? 'button[data-palboo-chat-models]' : '#palboo-chat-model-entry',
-    );
+    // Older entries only had a data attribute. Later leases use the live collection and
+    // take a snapshot only when a host has copied our button without its listeners.
+    if (
+      !firstMount &&
+      (!liveEntries.length || (liveEntries.length === 1 && liveEntries[0] === entry))
+    )
+      return;
+    const copies = firstMount
+      ? document.querySelectorAll('button[data-palboo-chat-models]')
+      : [...liveEntries];
     firstMount = false;
     for (const node of copies) {
       if (
