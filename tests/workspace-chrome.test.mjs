@@ -26,6 +26,16 @@ test('shared header never exposes legacy source text before association initiali
         }, source);
         const header = page.locator('.csw-workbench-head');
         await header.hover();
+        const oldFace = header.locator('.csw-workbench-face');
+        assert.equal(await oldFace.isVisible(), false);
+        assert.equal(
+          await oldFace.evaluate((node) => {
+            node.focus();
+            return node === document.activeElement;
+          }),
+          false,
+        );
+
         assert.equal(await header.innerText(), '', 'only icons are painted in the header');
         assert.equal(await header.locator('[title]').count(), 0, 'no native hover tooltip');
         assert.equal(await header.locator('.csw-workbench-source').isVisible(), false);
@@ -108,6 +118,8 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
           return {
             name: n.getAttribute('aria-label'),
             title: n.title,
+            background: getComputedStyle(n).backgroundColor,
+            underline: getComputedStyle(n).textDecorationLine,
             text: n.textContent.trim(),
             w: r.width,
             h: r.height,
@@ -124,6 +136,8 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
       for (const i of icons) {
         assert.equal(i.name, i.title);
         assert.equal(i.text, '');
+        assert.equal(i.background, 'rgba(0, 0, 0, 0)', i.name);
+        assert.equal(i.underline, 'none', i.name);
         assert.equal(i.w, 28);
         assert.equal(i.h, 28);
         assert.equal(i.sw, 18);

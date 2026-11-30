@@ -1028,25 +1028,45 @@ const cases = [
       await mode(page, true);
       await page.evaluate(() => {
         const original = window.__companionHostRequest;
+        const fixture = window.workbenchFixture;
+        const state = {
+          mainManaged: true,
+          mainPlacement: 'sidebar',
+          pendingPlacement: null,
+          features: ['outline', 'next', 'board', 'model'].map((id) => ({
+            id,
+            placement: id === 'model' ? 'edge' : 'sidebar',
+            open: false,
+            pending: null,
+            owner: id,
+            reveal: 0,
+          })),
+          appearance: { themes: { sidebar: { theme: 'matte' } } },
+        };
+        fixture.reopened = [];
         window.__companionHostRequest = (raw) => {
           const { id, path, payload } = JSON.parse(raw);
-          if (path !== '/features' || payload.op !== 'state') return original(raw);
-          queueMicrotask(() =>
-            window.__companionDesktop.complete(id, {
-              mainManaged: true,
-              mainPlacement: 'sidebar',
-              pendingPlacement: null,
-              features: ['outline', 'next', 'board'].map((id) => ({
-                id,
-                placement: 'sidebar',
-                open: false,
-                pending: null,
-                owner: id,
-                reveal: 0,
-              })),
-              appearance: { themes: { sidebar: { theme: 'matte' } } },
-            }),
-          );
+          if (
+            path === '/features' &&
+            payload.op === 'read' &&
+            ['outline', 'next'].includes(payload.id)
+          ) {
+            queueMicrotask(() =>
+              window.__companionDesktop.complete(id, {
+                snapshot: window.__companionFloatingPanel.exportPanelState(),
+              }),
+            );
+            return;
+          }
+          if (path !== '/features' || !['state', 'reveal'].includes(payload.op))
+            return original(raw);
+          if (payload.op === 'reveal') {
+            fixture.reopened.push(payload.id);
+            const feature = state.features.find((f) => f.id === payload.id);
+            feature.open = true;
+            feature.reveal++;
+          }
+          queueMicrotask(() => window.__companionDesktop.complete(id, structuredClone(state)));
         };
       });
       await page.waitForFunction(
@@ -1073,6 +1093,19 @@ const cases = [
             ),
         ),
       );
+      assert.deepEqual(await page.evaluate(() => window.workbenchFixture.reopened), []);
+      await syncSettings(page, { enabled: true, answerOutlineEnabled: true });
+      const launcher = page.getByRole('button', { name: 'Palboo', exact: true });
+      await launcher.press('Enter');
+      await page.waitForFunction(() => window.workbenchFixture.reopened.length >= 2);
+      for (const id of ['outline', 'next']) await page.locator(`[data-pane-tab="${id}"]`).waitFor();
+      // Once the group is open, the same gesture just toggles its visibility.
+      await launcher.press('Enter');
+      await settle(page);
+      assert.deepEqual(await page.evaluate(() => window.workbenchFixture.reopened), [
+        'outline',
+        'next',
+      ]);
     },
   ],
 
@@ -2396,26 +2429,29 @@ const cases = [
         () => getComputedStyle(document.querySelector('.csw-workbench-controls')).opacity === '0',
       );
       assert.equal(await opacity(refresh), 0);
-      await page.locator('[data-view-body="next"]').hover();
-      await page.waitForFunction(
-        () => getComputedStyle(document.querySelector('.csw-workbench-controls')).opacity === '1',
-      );
-      await page.waitForFunction(
-        () => getComputedStyle(document.querySelector('[data-refresh="next"]')).opacity === '1',
-      );
-      assert.equal(await opacity(page.locator('[data-refresh="outline"]')), 1);
-      await page.locator('[data-refresh="outline"]').click();
-      near(
-        (await box(page, '.csw-workbench-head')).x,
-        face.x,
-        'revealing controls never shifts the header',
-      );
-      await page.mouse.move(10, 10);
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll('.csw-workbench-controls, [data-refresh]')].every(
-          (node) => getComputedStyle(node).opacity === '0',
-        ),
-      );
+      for (const hovered of [
+        '[data-view-body="next"]',
+        '[data-view-body="outline"]',
+        '.csw-workbench-head',
+      ]) {
+        await page.locator(hovered).hover();
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll('.csw-workbench-controls, [data-refresh]')].every(
+            (node) => getComputedStyle(node).opacity === '1',
+          ),
+        );
+        if (hovered === '[data-view-body="next"]')
+          await page.locator('[data-refresh="outline"]').click();
+        const current = await box(page, '.csw-workbench-head');
+        for (const axis of ['x', 'y', 'width', 'height'])
+          near(current[axis], face[axis], hovered + ' ' + axis);
+        await page.mouse.move(10, 10);
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll('.csw-workbench-controls, [data-refresh]')].every(
+            (node) => getComputedStyle(node).opacity === '0',
+          ),
+        );
+      }
       await page.keyboard.press('Tab');
       await refresh.focus();
       await page.waitForFunction(
@@ -4147,49 +4183,71 @@ const cases = [
   [
     'saved open overlay survives preferences arriving before runtime startup',
     async (page) => {
-      await page.evaluate(() => {
-        window.__companionFloatingPanel.destroy();
-        const fixture = window.workbenchFixture;
-        const original = window.__companionHostRequest;
-        fixture.heldStartupSettings = [];
-        window.__companionHostRequest = (raw) => {
-          if (JSON.parse(raw).path === '/stepwise/settings') fixture.heldStartupSettings.push(raw);
-          else original(raw);
-        };
-        fixture.releaseStartupSettings = () => {
-          window.__companionHostRequest = original;
-          for (const raw of fixture.heldStartupSettings.splice(0)) original(raw);
-        };
-      });
-      await page.evaluate(bundle);
-      await page.waitForFunction(() => window.workbenchFixture.heldStartupSettings.length > 0);
-      const before = await page.evaluate(() => {
-        const panel = window.__companionFloatingPanel;
-        panel.syncPanelPreferences(
-          {
-            ...panel.panelPreferences(),
-            layoutMode: 'capsule',
-            open: true,
-            width: 620,
-            height: 520,
-          },
-          0,
-          false,
-          { restoreSavedUi: true },
-        );
-        const restored = { active: panel.state.runtimeActive, open: panel.state.open };
-        window.workbenchFixture.releaseStartupSettings();
-        return restored;
-      });
-      assert.deepEqual(before, { active: false, open: true });
-      await page.waitForFunction(() => window.__companionFloatingPanel?.state.runtimeActive);
-      const restored = await page.evaluate(() =>
-        window.__companionFloatingPanel.panelPreferences(),
-      );
-      assert.equal(restored.open, true, 'installing the shell must not discard the restored state');
-      const panel = await box(page, panelSelector);
-      near(panel.width, 620, 'saved overlay width');
-      near(panel.height, 520, 'saved overlay height');
+      for (const order of ['before', 'after']) {
+        for (const open of [true, false]) {
+          await page.evaluate(() => {
+            window.__companionFloatingPanel.destroy();
+            const fixture = window.workbenchFixture;
+            const original = window.__companionHostRequest;
+            fixture.heldStartupSettings = [];
+            window.__companionHostRequest = (raw) => {
+              if (JSON.parse(raw).path === '/stepwise/settings')
+                fixture.heldStartupSettings.push(raw);
+              else original(raw);
+            };
+            fixture.releaseStartupSettings = () => {
+              window.__companionHostRequest = original;
+              for (const raw of fixture.heldStartupSettings.splice(0)) original(raw);
+            };
+          });
+          await page.evaluate(bundle);
+          await page.waitForFunction(() => window.workbenchFixture.heldStartupSettings.length > 0);
+          if (order === 'after') {
+            await page.evaluate(() => window.workbenchFixture.releaseStartupSettings());
+            await page.waitForFunction(() => window.__companionFloatingPanel?.state.runtimeActive);
+          }
+          const before = await page.evaluate(
+            ({ open, order }) => {
+              const panel = window.__companionFloatingPanel;
+              panel.syncPanelPreferences(
+                {
+                  ...panel.panelPreferences(),
+                  layoutMode: 'capsule',
+                  open,
+                  width: 620,
+                  height: 520,
+                },
+                order === 'before' ? 0 : 1,
+                false,
+                { restoreSavedUi: true },
+              );
+              const restored = { active: panel.state.runtimeActive, open: panel.state.open };
+              if (order === 'before') window.workbenchFixture.releaseStartupSettings();
+              return restored;
+            },
+            { open, order },
+          );
+          assert.deepEqual(
+            before,
+            { active: order === 'after', open },
+            JSON.stringify({ order, open }),
+          );
+          await page.waitForFunction(() => window.__companionFloatingPanel?.state.runtimeActive);
+          const restored = await page.evaluate(() =>
+            window.__companionFloatingPanel.panelPreferences(),
+          );
+          assert.equal(
+            restored.open,
+            open,
+            'installing the shell must not discard the restored state',
+          );
+          assert.equal(await page.locator('.csw-workbench:visible').count(), Number(open));
+          if (!open) continue;
+          const panel = await box(page, panelSelector);
+          near(panel.width, 620, 'saved overlay width');
+          near(panel.height, 520, 'saved overlay height');
+        }
+      }
     },
   ],
   [
