@@ -11,14 +11,25 @@ const options = [
   { id: 'limited-version', label: 'Locked', isRateLimited: true },
   { id: 'older-thinking', label: 'Thinking' },
 ];
-const powers = ['Instant', 'Standard', 'Extended'].map((sliderLabel, powerSettingIndex) => ({
-  id: sliderLabel,
-  sliderLabel,
-  powerSettingIndex,
-  reasoningEffort: ['none', 'medium', 'high'][powerSettingIndex],
-  isMaximum: false,
-}));
-const surface = new URLSearchParams(location.search).get('modelSurface');
+const params = new URLSearchParams(location.search);
+const surface = params.get('modelSurface');
+const initialPower = params.get('initialPower') || 'Extended';
+const powerLevels = [
+  ['Instant', 'none'],
+  ['Standard', 'medium'],
+  ['Extended', 'high'],
+  ['Max', 'max'],
+  ['Pro', 'medium'],
+];
+function powersFor(version) {
+  return powerLevels.map(([sliderLabel, reasoningEffort], powerSettingIndex) => ({
+    id: reasoningEffort === 'medium' ? version + '/' + sliderLabel : sliderLabel,
+    sliderLabel,
+    powerSettingIndex,
+    reasoningEffort,
+    isMaximum: sliderLabel === 'Pro',
+  }));
+}
 function Picker({ modelListConfig, powerSelections, selectedPowerSelection, onCommitPower }) {
   const [preview, setPreview] = useState(null);
   const position = preview ?? selectedPowerSelection.powerSettingIndex;
@@ -35,6 +46,7 @@ function Picker({ modelListConfig, powerSelections, selectedPowerSelection, onCo
         type="button"
         aria-label="Select ChatGPT model"
         data-selected-reasoning-effort={selectedPowerSelection.reasoningEffort}
+        data-selected-power-id={selectedPowerSelection.id}
         aria-haspopup="menu"
         aria-controls="cloud-menu"
         aria-expanded={open}
@@ -113,6 +125,7 @@ function Picker({ modelListConfig, powerSelections, selectedPowerSelection, onCo
   );
 }
 function ChatPickerOwner({ selectedModel, models, onModelChange, power, setPower }) {
+  const powers = powersFor(selectedModel.slug);
   const rows = models.map((row) => ({
     ...row,
     selected: row.id === selectedModel.slug,
@@ -126,7 +139,9 @@ function ChatPickerOwner({ selectedModel, models, onModelChange, power, setPower
           ? powers
           : surface === 'Work'
             ? powers.slice(0, 2)
-            : powers.map((row, i) => ({ ...row, isLocked: i === (surface === 'tab' ? 2 : 1) }))
+            : powers
+                .filter((row) => row.sliderLabel !== 'Pro')
+                .map((row, i) => ({ ...row, isLocked: i === (surface === 'tab' ? 2 : 1) }))
       }
       selectedPowerSelection={power}
       onCommitPower={setPower}
@@ -134,7 +149,9 @@ function ChatPickerOwner({ selectedModel, models, onModelChange, power, setPower
   );
 }
 function Chat() {
-  const [power, setPower] = useState(powers[2]);
+  const [power, setPower] = useState(() =>
+    powersFor('chat-instant').find((row) => row.sliderLabel === initialPower),
+  );
   const [slug, select] = useState('chat-instant');
   return (
     <ChatPickerOwner
@@ -146,7 +163,7 @@ function Chat() {
         window.host.changes.push({ id });
         setTimeout(() => {
           select(id);
-          setPower(powers[0]);
+          setPower(powersFor(id)[0]);
         }, 80);
       }}
     />

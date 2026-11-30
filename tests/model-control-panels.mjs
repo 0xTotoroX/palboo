@@ -92,9 +92,13 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     const opened = await request('features', { op: 'reveal', id: 'model' });
     assert.equal(opened.status, 200, JSON.stringify(opened.body));
   }
-  async function navigate(kind, nativeChat = false) {
+  async function navigate(kind, nativeChat = false, initialPower = '') {
     await page.goto(
-      fixtureOrigin + '/fixture?modern&modelSurface=' + kind + (nativeChat ? '&chatPicker' : ''),
+      fixtureOrigin +
+        '/fixture?modern&modelSurface=' +
+        kind +
+        (nativeChat ? '&chatPicker' : '') +
+        (initialPower ? '&initialPower=' + initialPower : ''),
     );
     await page.waitForFunction(() => window.__palbooModelControl && window.host);
     await page.evaluate(() => capability('panel'));
@@ -251,5 +255,47 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       'native ChatGPT picker: real panel/backend, same-label option, confirmed selection and intact draft: ' +
         (kind === 'Work' ? 'main' : kind),
     );
+  }
+  for (const level of ['Standard', 'Pro']) {
+    await navigate('tab', true, level);
+    await reveal();
+    const trigger = page.getByRole('button', { name: 'Select ChatGPT model' });
+    const composer = page.locator('[data-codex-composer]');
+    const originalDraft = await composer.innerHTML();
+    for (const version of ['chat-instant', 'older-thinking', 'chat-instant']) {
+      const button = page.locator(`[data-feature="model"] [data-chatgpt-model="${version}"]`);
+      if ((await button.getAttribute('aria-pressed')) !== 'true') {
+        await button.click();
+        await waitFor(
+          async () => (await button.getAttribute('aria-pressed')) === 'true',
+          'Palboo selected ' + version,
+        );
+      }
+      assert.equal(await trigger.getAttribute('data-selected-power-id'), version + '/' + level);
+      assert.equal(await trigger.getAttribute('data-selected-reasoning-effort'), 'medium');
+      assert.equal(await composer.innerHTML(), originalDraft);
+      assert.equal(await page.evaluate(() => window.submits), 0);
+    }
+    assert.deepEqual(await page.evaluate(() => host.changes), [
+      { id: 'older-thinking' },
+      { id: 'chat-instant' },
+    ]);
+    record('native ChatGPT version round trip preserves exact ' + level + ' level and draft');
+    if (level === 'Pro') {
+      const before = (await api('state')).snapshot;
+      const { result } = await api('apply', {
+        source: 'chatgpt',
+        target: before.target,
+        expectedRevision: before.revision,
+        selection: { model: 'chat-thinking' },
+      });
+      assert.equal(result.status, 'partial');
+      assert.match(result.message, /回答档位/);
+      assert.deepEqual(result.snapshot.selectedModelIds, ['chat-thinking']);
+      assert.equal(await trigger.getAttribute('data-selected-power-id'), 'Instant');
+      assert.equal(await composer.innerHTML(), originalDraft);
+      assert.equal(await page.evaluate(() => window.submits), 0);
+      record('missing Pro is reported even when Standard has the same nominal effort');
+    }
   }
 }
