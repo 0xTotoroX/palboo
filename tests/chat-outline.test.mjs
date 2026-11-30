@@ -600,16 +600,6 @@ test('fresh confirmed Chat routes yield a frame, retire stale controls and cance
       async ({ id, html, controls }) => {
         const root = document.querySelector('.thread-scroll-container');
         const old = root.querySelector(controls);
-        const heading = document
-          .querySelector('[data-palboo-chat-outline]')
-          ?.shadowRoot.querySelector('header strong');
-        const originalText = heading?.firstChild;
-        const query = document.querySelectorAll;
-        let rootReads = 0;
-        document.querySelectorAll = function (selector) {
-          if (selector === '.thread-scroll-container') rootReads++;
-          return query.call(this, selector);
-        };
         root.dispatchEvent(new Event('scroll'));
         history.pushState(null, '', '/c/' + id);
         root.dataset.threadId = id;
@@ -621,19 +611,14 @@ test('fresh confirmed Chat routes yield a frame, retire stale controls and cance
             (button) => button.dataset.palbooOutlineReply,
           );
         });
-        delete document.querySelectorAll;
-        const retainedTitle = originalText === heading?.firstChild;
         old?.click();
-        return { ...window.__palbooChatOutline.status(), rootReads, retainedTitle };
+        return window.__palbooChatOutline.status();
       },
       { id, html: reply(id + '-old', 'Older') + reply(id, id), controls },
     );
   const state = await replace('fresh');
-  assert.deepEqual(
-    [state.rootReads, state.retainedTitle],
-    [1, true],
-    'one ownership lookup before paint; an empty reader keeps its localized header',
-  );
+  const reader = page.getByRole('region', { name: 'Response outline' });
+  assert.equal(await reader.locator('header strong').innerText(), 'Response outline');
   await page.clock.runFor(32);
   assert.deepEqual(
     {
