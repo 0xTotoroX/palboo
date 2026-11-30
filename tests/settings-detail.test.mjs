@@ -14,15 +14,27 @@ const script = (
       loader: 'jsx',
       resolveDir: process.cwd(),
       contents: `
-import React,{useState}from'react';import{createRoot}from'react-dom/client';
+import React,{useState}from'react';import{createRoot}from'react-dom/client';import{flushSync}from'react-dom';
 import{SettingsDetail}from'./ui/settings/settings-detail';
 import{SettingsForm}from'./ui/settings/settings-controls';
-import{useSettingsPage}from'./ui/settings/settings-outline';
+import{SettingsOutline,useSettingsPage}from'./ui/settings/settings-outline';
 import{SettingsSearch}from'./ui/settings/settings-search';
 import{ConfirmationButton}from'./ui/settings/settings-confirmation';
 function App(){const{page,navigate}=useSettingsPage(true);const[draft,setDraft]=useState('原始内容');window.counts??={blur:0,submit:0,delete:0};
 const editor={dirty:false,saving:false,remoteChanged:false,form:{},schedule:()=>window.counts.blur++,save:()=>{window.counts.submit++;return Promise.resolve(null)}};
-return <div className="settings-app"><SettingsSearch navigate={navigate}/><button data-settings-navigation onClick={()=>navigate('features','#settings-features')}>功能</button><button data-settings-navigation onClick={()=>navigate('model','#settings-model')}>系统</button><main className="settings-content"><SettingsForm editor={editor} notify={()=>{}} active><section data-settings-page="model" hidden={page!=='model'}><SettingsDetail id="settings-limits" title="高级设置"><label htmlFor="timeout">超时草稿</label><input id="timeout" required value={draft} onChange={e=>setDraft(e.target.value)}/><button type="button">普通操作</button><ConfirmationButton title="删除测试内容？" confirmLabel="确认删除" description="合成测试" onConfirm={async()=>{window.counts.delete++;return true}}>删除测试</ConfirmationButton><div style={{height:1200}}>滚动测试区域</div></SettingsDetail></section><section data-settings-page="features" hidden={page!=='features'}><SettingsDetail id="library" title="词库管理"><label htmlFor="term">术语草稿</label><input id="term" defaultValue="词条"/></SettingsDetail></section><button type="submit">提交测试</button></SettingsForm></main></div>};createRoot(document.getElementById('root')).render(<App/>);`,
+return <div className="settings-app"><SettingsSearch navigate={navigate}/><button data-settings-navigation onClick={()=>navigate('features','#settings-features')}>功能</button><button data-settings-navigation onClick={()=>navigate('model','#settings-model')}>系统</button><main className="settings-content"><SettingsForm editor={editor} notify={()=>{}} active><section data-settings-page="model" hidden={page!=='model'}><SettingsDetail id="settings-limits" title="高级设置"><label htmlFor="timeout">超时草稿</label><input id="timeout" required value={draft} onChange={e=>setDraft(e.target.value)}/><button type="button">普通操作</button><ConfirmationButton title="删除测试内容？" confirmLabel="确认删除" description="合成测试" onConfirm={async()=>{window.counts.delete++;return true}}>删除测试</ConfirmationButton><div style={{height:1200}}>滚动测试区域</div></SettingsDetail></section><section data-settings-page="features" hidden={page!=='features'}><SettingsDetail id="library" title="词库管理"><label htmlFor="term">术语草稿</label><input id="term" defaultValue="词条"/></SettingsDetail></section><button type="submit">提交测试</button></SettingsForm></main></div>}
+const root=createRoot(document.getElementById('root'));
+root.render(<App/>);
+function Directory(){
+  const state=useSettingsPage(false);
+  return <main data-current={state.page}><SettingsOutline {...state}/></main>;
+}
+let instance=0;
+window.openFixtureRoute=(url,saved)=>{
+  history.replaceState(null,'',url);
+  sessionStorage.setItem('buddy-settings-page',saved);
+  flushSync(()=>root.render(<Directory key={++instance}/>));
+};`,
     },
     bundle: true,
     write: false,
@@ -108,30 +120,121 @@ test('detail navigation keeps one native form, drafts, history, focus and readin
     await browser.close();
   }
 });
-test('Escape can return as soon as the detail heading receives focus', async () => {
+test('Escape returns from the visible detail at first focus or after render and respects a consumed key', async (t) => {
   const { browser, page } = await fixture();
-  try {
-    const open = page.getByRole('button', { name: '高级设置', exact: true });
-    const detail = page.getByRole('region', { name: '高级设置', exact: true });
-    await page.evaluate(() => {
-      function escapeAtFirstFocus(event) {
-        const heading = event.target;
-        if (!heading.matches?.('#settings-limits-detail [data-settings-detail-heading]')) return;
-        document.removeEventListener('focusin', escapeAtFirstFocus);
-        window.earlyEscapeHandled = !heading.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+  t.after(() => browser.close());
+  for (const [parent, title, id] of [
+    ['系统', '高级设置', 'settings-limits'],
+    ['功能', '词库管理', 'library'],
+  ]) {
+    await page.getByRole('button', { name: parent, exact: true }).click();
+    const parentHash = new URL(page.url()).hash;
+    const open = page.getByRole('button', { name: title, exact: true });
+    const detail = page.getByRole('region', { name: title, exact: true });
+    for (const early of [true, false]) {
+      for (const consumed of [false, true]) {
+        const label = JSON.stringify({ id, early, consumed });
+        await page.evaluate(
+          ({ id, early, consumed }) => {
+            delete window.escapeHandled;
+            const dispatch = (heading) => {
+              const event = new KeyboardEvent('keydown', {
+                key: 'Escape',
+                bubbles: true,
+                cancelable: true,
+              });
+              if (consumed) event.preventDefault();
+              heading.dispatchEvent(event);
+              window.escapeHandled = event.defaultPrevented;
+            };
+            if (early) {
+              const onFocus = (event) => {
+                if (!event.target.matches('#' + id + '-detail [data-settings-detail-heading]'))
+                  return;
+                document.removeEventListener('focusin', onFocus);
+                dispatch(event.target);
+              };
+              document.addEventListener('focusin', onFocus);
+            } else window.dispatchFixtureEscape = dispatch;
+          },
+          { id, early, consumed },
         );
+        await open.evaluate((button) => button.click());
+        if (!early)
+          await detail
+            .getByRole('heading')
+            .evaluate((heading) => window.dispatchFixtureEscape(heading));
+        await page.waitForFunction(() => typeof window.escapeHandled === 'boolean');
+        assert.equal(await page.evaluate(() => window.escapeHandled), true, label);
+        if (consumed) {
+          assert.equal(await detail.isVisible(), true, label);
+          await detail.press('Escape');
+        }
+        await detail.waitFor({ state: 'hidden' });
+        assert.equal(await open.evaluate((n) => n === document.activeElement), true, label);
+        assert.equal(new URL(page.url()).hash, parentHash, label);
       }
-      document.addEventListener('focusin', escapeAtFirstFocus);
-    });
-    await open.evaluate((button) => button.click());
-    await page.waitForFunction(() => typeof window.earlyEscapeHandled === 'boolean');
-    assert.equal(await page.evaluate(() => window.earlyEscapeHandled), true);
-    await detail.waitFor({ state: 'hidden' });
-    assert.equal(await open.evaluate((node) => node === document.activeElement), true);
-    assert.equal(new URL(page.url()).hash, '#settings-model');
-  } finally {
-    await browser.close();
+    }
+  }
+});
+
+test('settings entry routes resolve fields, legacy pages and saved pages independently of the feature directory', async (t) => {
+  const { browser, page } = await fixture();
+  t.after(() => browser.close());
+  const expectedPages = [
+    'features',
+    'outline',
+    'next',
+    'prompts',
+    'terminology',
+    'board',
+    'model-control',
+    'bots',
+    'sites',
+    'prompt-enhancement',
+    'chat-archive',
+    'git-history',
+  ];
+  const cases = [
+    ['#settings-model/timeout', 'model'],
+    ['#settings-model/%74imeout', 'model'],
+    ['#settings-features/api-key-env', 'model'],
+    ['#settings-model/quick-prompt-label', 'prompts'],
+    ['#settings-app-mode', 'general'],
+    ['#settings-app-update', 'general'],
+    ['#settings-app-development', 'general'],
+    ['#settings-features/app-mode-release', 'general'],
+    ['#settings-performance', 'connection'],
+    ['#settings-simple', 'features'],
+    ['#settings-overview', 'features'],
+    ['?open=sites', 'sites'],
+    ['?open=layout-presets', 'surfaces'],
+    ['?open=sites#settings-backup', 'backup'],
+    ['?open=layout-presets#settings-fonts', 'appearance'],
+    ['#unknown', null],
+    ['', null],
+  ];
+  for (const saved of ['board', 'appearance']) {
+    for (const [entry, target] of cases) {
+      const result = await page.evaluate(
+        ({ entry, saved }) => {
+          window.openFixtureRoute('/' + entry, saved);
+          const nav = document.querySelector('.settings-nav-group[aria-label="功能"]');
+          return {
+            page: document.querySelector('main').dataset.current,
+            remembered: sessionStorage.getItem('buddy-settings-page'),
+            destinations: [...nav.querySelectorAll('a')].map((a) =>
+              a.hash.slice('#settings-'.length),
+            ),
+          };
+        },
+        { entry, saved },
+      );
+      const label = JSON.stringify({ entry, saved });
+      assert.equal(result.page, target ?? saved, label);
+      assert.equal(result.remembered, result.page, label);
+      assert.deepEqual(result.destinations, expectedPages, label);
+    }
   }
 });
 test('initial links and search open the right detail page and retain its fields', async () => {
@@ -159,6 +262,47 @@ test('initial links and search open the right detail page and retain its fields'
   }
 });
 
+test('form blur schedules only an editable source leaving for an ordinary destination', async (t) => {
+  const { browser, page } = await fixture();
+  t.after(() => browser.close());
+  const rows = await page.evaluate(() => {
+    const form = document.querySelector('form');
+    const rows = [];
+    for (const tag of ['input', 'textarea', 'select', 'editable', 'button', 'link']) {
+      const source = document.createElement(
+        tag === 'editable' ? 'div' : tag === 'link' ? 'a' : tag,
+      );
+      if (tag === 'editable') source.contentEditable = 'true';
+      if (tag === 'link') source.href = '#';
+      form.append(source);
+      for (const navigation of [false, true]) {
+        source.toggleAttribute('data-settings-navigation', navigation);
+        for (const to of ['ordinary', 'navigation', 'submit', 'none']) {
+          const target = document.createElement('button');
+          target.type = to === 'submit' ? 'submit' : 'button';
+          target.toggleAttribute('data-settings-navigation', to === 'navigation');
+          form.append(target);
+          source.focus();
+          if (document.activeElement !== source) throw Error('fixture cannot focus ' + tag);
+          const before = window.counts.blur;
+          if (to === 'none') source.blur();
+          else target.focus();
+          rows.push({ tag, navigation, to, scheduled: window.counts.blur - before });
+          target.remove();
+        }
+      }
+      source.remove();
+    }
+    return rows;
+  });
+  for (const row of rows) {
+    const expected =
+      ['input', 'textarea', 'select', 'editable'].includes(row.tag) &&
+      !row.navigation &&
+      ['ordinary', 'none'].includes(row.to);
+    assert.equal(row.scheduled, Number(expected), JSON.stringify(row));
+  }
+});
 test('manual submit reveals invalid hidden detail fields without discarding their draft', async () => {
   const { browser, page } = await fixture();
   try {

@@ -226,6 +226,17 @@ test('advanced model fields track provider changes and preserve the environment-
       assert.equal(await page.locator('#base-url').isVisible(), provider === 'api', label);
       assert.equal(await env.isVisible(), false, label);
       assert.equal(await remove.isVisible(), false, label);
+      assert.equal(
+        await page.locator('input#api-key').isVisible(),
+        provider === 'api' && !storedApiKey,
+        label,
+      );
+      assert.equal(
+        await page.getByRole('button', { name: '更换密钥', exact: true }).isVisible(),
+        provider === 'api' && storedApiKey,
+        label,
+      );
+      assert.equal(await page.getByRole('button', { name: /显示.*密钥/ }).count(), 0, label);
       await mode.click();
       assert.equal(await advanced.isVisible(), false, label);
       assert.equal(await page.locator('#provider').isVisible(), true, label);

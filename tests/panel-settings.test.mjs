@@ -14,10 +14,11 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     stdin: {
       contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
+        import { flushSync } from 'react-dom';
         import { PanelSettings } from './ui/settings/panel-settings';
         import { LauncherSettings } from './ui/settings/launcher-settings';
-        const root = createRoot(document.getElementById('root')); window.renderSettings = (value) => root.render(
-          <><LauncherSettings value={value} outsideAvailable={true} /><PanelSettings value={value} /><PanelSettings value={value} section="next" /></>);`,
+        const root = createRoot(document.getElementById('root')); window.renderSettings = (value) => flushSync(() => root.render(
+          <><LauncherSettings value={value} outsideAvailable={true} /><PanelSettings value={value} /><PanelSettings value={value} section="next" /></>));`,
       resolveDir: new URL('..', import.meta.url).pathname,
       loader: 'tsx',
     },
@@ -45,7 +46,7 @@ test('workbench settings save only their own preference fields', { timeout: 7500
         width: 510,
         height: 600,
         layoutMode: 'capsule',
-        dockWidth: 340,
+        dockWidth: 340.6875,
         splitRatio: 0.45,
         dockOpen: true,
         material: 'frosted',
@@ -127,9 +128,36 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     assert.deepEqual(saves.at(-1).ui, { sidebarNewChat: false });
     assert.equal(await dots.getAttribute('aria-checked'), 'true');
     const width = page.getByLabel('侧栏宽度（px）', { exact: true });
-    await width.fill('640');
-    await width.press('Tab');
-    await page.waitForFunction(() => document.querySelector('#dock-width')?.value === '640');
+    assert.equal(await width.inputValue(), '341');
+    assert.equal(prefs.ui.dockWidth, 340.6875, 'displaying a legacy width must not rewrite it');
+    for (const [input, rounded, writes] of [
+      ['341.2', 341, 0],
+      ['510.49', 510, 1],
+      ['510.5', 511, 1],
+      ['510.99', 511, 0],
+      ['640', 640, 1],
+    ]) {
+      const before = saves.length;
+      const previous = prefs;
+      await width.fill(input);
+      const saved = writes
+        ? page.waitForResponse((r) => r.url().endsWith('/api/appearance'))
+        : null;
+      await width.press('Tab');
+      if (saved) await (await saved).finished();
+      await page.waitForFunction(() => !document.querySelector('#dock-width').matches(':disabled'));
+      assert.equal(await width.inputValue(), String(rounded), input);
+      assert.equal(saves.length - before, writes, input);
+      if (writes) {
+        assert.deepEqual(saves.at(-1).ui, { dockWidth: rounded });
+        // A late snapshot of the previous revision must not undo the acknowledged width.
+        for (const snapshot of [previous, prefs]) {
+          await page.evaluate((value) => window.renderSettings(value), snapshot);
+          assert.equal(await width.inputValue(), String(rounded), input);
+        }
+        assert.equal(saves.length - before, 1, input);
+      }
+    }
     await source.selectOption('session');
     await scale.fill('115');
     await scale.blur();
