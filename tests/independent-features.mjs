@@ -295,7 +295,29 @@ export function independentFeatureCases({ mode, syncSettings }) {
         assert.equal(await outline.locator('.feature-pane-head strong').count(), 0);
         await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
         await page.waitForFunction(() => !window.__companionFloatingPanel.state.dockOpen);
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        const open = await page.evaluate(async () => {
+          const panel = window.__companionFloatingPanel;
+          panel.samplePerformance();
+          try {
+            document
+              .querySelector('[data-palboo-launcher]')
+              .shadowRoot.querySelector('button')
+              .click();
+            await Promise.resolve();
+            await Promise.resolve();
+            return {
+              status: panel.state.dockStatus,
+              renders: panel.samplePerformance().work.render?.count,
+            };
+          } finally {
+            panel.stopPerformance();
+          }
+        });
+        assert.deepEqual(
+          open,
+          { status: 'open', renders: 1 },
+          'one click renders the final dock geometry once',
+        );
         await outline.getByRole('navigation', { name: '回答大纲' }).waitFor();
         const widthHandle = page.getByRole('separator', { name: '调整工作台宽度' });
         const beforeWidth = Number(await widthHandle.getAttribute('aria-valuenow'));

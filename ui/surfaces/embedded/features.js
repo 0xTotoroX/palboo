@@ -65,6 +65,7 @@ let state = null,
 let composition = null;
 let handoffMotion = null;
 let layoutMenu = null;
+let syncingDock = false;
 let dockValue = { status: '', rect: null };
 let primary = 'overlay';
 let selected = '';
@@ -310,7 +311,6 @@ function frame(container, faceClick) {
       shellState.dockWidth = width;
       shellState.dockOpen = open;
       dock?.resize(width);
-      updateDock();
       emitSignal('render', undefined);
     },
   );
@@ -350,9 +350,8 @@ export function renderFeatureShell(faceClick) {
   if (projectionChanged()) scheduleProjection();
   const root = frame(shellState.panel, faceClick);
   content(root, primary);
-  updateDock();
 }
-function updateDock() {
+export function syncFeatureDock() {
   if (!state || !shellState.root) return;
   const entries =
     primary === 'sidebar' ? group('sidebar').filter((entry) => entry.open || entry.pending) : [];
@@ -367,9 +366,9 @@ function updateDock() {
       if (primary === 'sidebar') {
         shellState.dockStatus = value.status;
         shellState.dockRect = value.rect;
-        // createDock already deduplicates geometry; a resize needs shell layout even
-        // when the business state and the dock's open status remain unchanged.
-        emitSignal('render', undefined);
+        // The current render consumes synchronous geometry below. Observer-driven
+        // changes still need a render, including resizes with the same open status.
+        if (!syncingDock) emitSignal('render', undefined);
       }
     });
   if (!dock) return;
@@ -378,14 +377,19 @@ function updateDock() {
     shellState.dockRect = null;
     shellState.dockStatus = '';
   }
-  dock.attachRoot(shellState.root);
-  dock.update({
-    width: shellState.dockWidth,
-    open: entries.length > 0 && shellState.dockOpen,
-    detached: false,
-    sidebarNewChat: shellState.sidebarNewChat,
-    sidebarDots: shellState.sidebarDots,
-  });
+  syncingDock = true;
+  try {
+    dock.attachRoot(shellState.root);
+    dock.update({
+      width: shellState.dockWidth,
+      open: entries.length > 0 && shellState.dockOpen,
+      detached: false,
+      sidebarNewChat: shellState.sidebarNewChat,
+      sidebarDots: shellState.sidebarDots,
+    });
+  } finally {
+    syncingDock = false;
+  }
 }
 /** @param {import('../../shared/features').FeatureState} next */
 function render(next) {
