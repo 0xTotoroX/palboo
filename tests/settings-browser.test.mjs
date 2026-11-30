@@ -223,18 +223,44 @@ for (const tagged of [false, true]) {
 test('a browser tab named New tab is not the create-tab button', async (t) => {
   const page = await syntheticBrowser(t, () => {
     const existing = document.createElement('button');
+    existing.id = 'existing';
     existing.setAttribute('role', 'tab');
-    existing.setAttribute('aria-label', '新标签页');
-    existing.textContent = '新标签页';
-    existing.onclick = () => window.clicks++;
+    window.tabClicks = 0;
+    existing.onclick = () => window.tabClicks++;
     document.querySelector('#new').before(existing);
   });
-  assert.deepEqual(
-    await page.evaluate(() => window.openSettingsBrowser('http://127.0.0.1:12345/')),
-    { status: 'submitted' },
-  );
-  assert.equal(await page.evaluate(() => window.clicks), 1);
-  assert.equal(await page.evaluate(() => window.submits), 1);
+  let requests = 0;
+  for (const name of ['新标签页', 'New tab', '新建标签页']) {
+    for (const position of ['before', 'after']) {
+      await page.evaluate(
+        ({ name, position }) => {
+          const create = document.querySelector('#new');
+          const tab = document.querySelector('#existing');
+          create.setAttribute('aria-label', name);
+          tab.setAttribute('aria-label', name);
+          tab.textContent = name;
+          if (position === 'before') create.before(tab);
+          else create.after(tab);
+          document.querySelector('#panels').replaceChildren();
+        },
+        { name, position },
+      );
+      const url = 'http://127.0.0.1:12345/';
+      const outcome = await page.evaluate((url) => window.openSettingsBrowser(url), url);
+      assert.deepEqual(outcome, { status: 'submitted' }, name + ' ' + position);
+      requests++;
+      assert.deepEqual(
+        await page.evaluate(() => [
+          window.clicks,
+          window.submits,
+          window.tabClicks,
+          window.submitted,
+        ]),
+        [requests, requests, 0, url],
+        name + ' ' + position,
+      );
+    }
+  }
 });
 async function blankBrowser(t, mode = 'empty') {
   return syntheticBrowser(

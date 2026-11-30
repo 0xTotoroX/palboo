@@ -30,6 +30,7 @@ async function fixture() {
       right.hidden = !right.hidden;
       toggle.setAttribute('aria-pressed', String(!right.hidden));
     };
+    window.createdTabs = 0;
     document.getElementById('new').onclick = () => {
       const menu = document.createElement('div');
       menu.setAttribute('role', 'menu');
@@ -37,6 +38,7 @@ async function fixture() {
       item.setAttribute('role', 'menuitem');
       item.textContent = 'Palboo';
       item.onclick = () => {
+        window.createdTabs++;
         menu.remove();
         document.getElementById('tabs').innerHTML =
           '<button role="tab" aria-selected="true">Palboo</button>';
@@ -101,15 +103,54 @@ test('official entry toggles without navigation, removes duplicate icon and keep
     assert.equal(await page.evaluate(() => window.browserSettings), 1);
     assert.equal(await page.evaluate(() => window.nativeSettings), 1);
     assert.equal(await page.evaluate(() => window.toggles), 2);
-    await page.evaluate(() => window.openSettings());
-    await page.waitForFunction(
-      () =>
-        document.querySelector('#official').dataset.buddySettingsStatus ===
-        '设置已在官方侧边页签打开。',
-    );
-    assert.equal(await page.locator('#right').isVisible(), true);
-    assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
-    assert.equal(await page.locator('#official').getAttribute('title'), 'Palboo');
+    let created = 0;
+    for (const [aria, text, title] of [
+      [null, 'Palboo', 'Palboo'],
+      ['Palboo 看板', 'Board', 'Host title'],
+      [null, '', 'PALBOO'],
+    ]) {
+      await page.locator('#official').evaluate(
+        (node, [aria, text, title]) => {
+          if (aria === null) node.removeAttribute('aria-label');
+          else node.setAttribute('aria-label', aria);
+          node.textContent = text;
+          node.title = title;
+        },
+        [aria, text, title],
+      );
+      for (const existing of [false, true]) {
+        await page.evaluate((existing) => {
+          if (!existing) {
+            document.querySelector('#tabs').replaceChildren();
+            document.querySelector('#right').hidden = true;
+            document.querySelector('#toggle').setAttribute('aria-pressed', 'false');
+          }
+          delete document.querySelector('#official').dataset.buddySettingsStatus;
+          window.openSettings();
+        }, existing);
+        await page.waitForFunction(
+          () =>
+            document.querySelector('#official').dataset.buddySettingsStatus ===
+            '设置已在官方侧边页签打开。',
+        );
+        if (!existing) created++;
+        assert.equal(await page.evaluate(() => window.createdTabs), created);
+        assert.equal(await page.locator('#right [role=tab][aria-selected=true]').count(), 1);
+        assert.equal(await page.locator('#right').isVisible(), true);
+        assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
+        assert.deepEqual(
+          await page
+            .locator('#official')
+            .evaluate((node) => [
+              window.launcherButton() === node,
+              node.getAttribute('aria-label'),
+              node.textContent,
+              node.title,
+            ]),
+          [true, aria, text, title],
+        );
+      }
+    }
     assert.deepEqual(
       await page.evaluate(() => ({
         native: window.nativeSettings,
