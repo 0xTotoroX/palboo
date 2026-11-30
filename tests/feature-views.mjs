@@ -112,6 +112,11 @@ try {
         const m = JSON.parse(raw);
         window.nativeMessages.push(m);
         if (m.kind === 'return') queueMicrotask(() => window.__companionPopout.returned(true));
+        if (m.kind === 'cancel-return')
+          queueMicrotask(() => {
+            window.__companionPopout.returned(false);
+            window.__companionPopout.motionFinished();
+          });
         if (m.kind === 'show')
           queueMicrotask(() => {
             window.__companionPopout.presented();
