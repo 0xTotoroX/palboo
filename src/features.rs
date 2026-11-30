@@ -44,6 +44,12 @@ pub const IDS: [&str; 9] = [
     GIT_HISTORY,
 ];
 
+/// Compare an explicit CLI guard with the same typed snapshot used by layout writers.
+pub(crate) fn same_layout_snapshot(expected: &Value, stored: &Value) -> Result<bool> {
+    Ok(Option::<FeatureLayout>::deserialize(expected)?
+        == Option::<FeatureLayout>::deserialize(stored)?)
+}
+
 pub(crate) fn backup_preferences(value: &Value) -> Result<Value> {
     let (main, features) = serde_json::from_value::<SavedFeatures>(value.clone())?.parts();
     Ok(json!({"main":main,"features":features}))

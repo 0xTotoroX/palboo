@@ -402,7 +402,10 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
                 let placement = patch["placement"].as_str().context("缺少placement")?;
                 let old = before["layouts"][placement].clone();
                 if let Some(expected) = patch.get("expectedLayout") {
-                    ensure!(expected == &old, "布局已变化，请重新读取");
+                    ensure!(
+                        crate::features::same_layout_snapshot(expected, &old)?,
+                        "布局已变化，请重新读取"
+                    );
                 } else {
                     patch["expectedLayout"] = old;
                 }
@@ -809,6 +812,93 @@ mod tests {
         assert!(prepare(Scope::Layout, prepared, &state).is_err());
         assert!(prepare(Scope::Layout, unpin, &json!({"features":[]})).is_err());
     }
+    #[tokio::test]
+    async fn layout_cli_and_backend_agree_on_preset_and_layout_guards() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("features.json"), json!({"main":{"placement":"sidebar"},"features":{"outline":{"open":true,"placement":"sidebar"}}}).to_string()).unwrap();
+        let app = crate::state::App::new(
+            Paths::new(Some(dir.path().into())).unwrap(),
+            Default::default(),
+            None,
+            false,
+        );
+        let layout = json!({"axis":"vertical","groups":[{"ids":["outline"],"active":"outline","weight":1.0}],"visible":["outline"]});
+        app.feature_request(
+            json!({"op":"main-layout","placement":"sidebar","expectedLayout":null,"layout":layout}),
+        )
+        .await
+        .unwrap();
+        let state = app.feature_request(json!({"op":"main-preset-save","name":"fixture","placement":"sidebar","expectedRevision":0,"expectedLayout":layout,"layout":layout})).await.unwrap();
+        let id = &state["layoutPresets"][0]["id"];
+        let mut revision = 1;
+        for op in ["main-layout", "main-preset-save", "main-preset-apply"] {
+            for weight in [json!(1), json!(1.0), json!(0.5)] {
+                for collapsed in [None, Some(false), Some(true)] {
+                    let mut original = layout.clone();
+                    original["groups"][0]["weight"] = weight.clone();
+                    if let Some(collapsed) = collapsed {
+                        original["groups"][0]["collapsed"] = json!(collapsed);
+                    }
+                    let layout_matches = weight.as_f64() == Some(1.) && collapsed != Some(true);
+                    let revisions: &[&str] = if op == "main-layout" {
+                        &["omitted"]
+                    } else {
+                        &["omitted", "current", "stale"]
+                    };
+                    for &version in revisions {
+                        let before = app.feature_state().await;
+                        assert_eq!(before["layoutPresetsRevision"], revision);
+                        let mut request =
+                            json!({"op":op,"placement":"sidebar","expectedLayout":original});
+                        if op != "main-preset-apply" {
+                            request["layout"] = layout.clone();
+                        }
+                        if op != "main-layout" {
+                            request["id"] = id.clone();
+                        }
+                        if op == "main-preset-save" {
+                            request["name"] = json!("fixture");
+                        }
+                        match version {
+                            "current" => request["expectedRevision"] = json!(revision),
+                            "stale" => request["expectedRevision"] = json!(revision - 1),
+                            _ => (),
+                        }
+                        let prepared = prepare(Scope::Layout, request.clone(), &before);
+                        let accept = layout_matches && version != "stale";
+
+                        // Submit the same explicit guard to the owner even when CLI preflight refuses it.
+                        if op != "main-layout" && version == "omitted" {
+                            request["expectedRevision"] = json!(revision);
+                        }
+                        let result = app.feature_request(request.clone()).await;
+                        assert_eq!(result.is_ok(), accept, "{request}: {result:?}");
+                        assert_eq!(
+                            prepared.is_ok(),
+                            accept,
+                            "{request}; backend accepted = {}, CLI: {prepared:?}",
+                            result.is_ok()
+                        );
+                        if let Ok(prepared) = prepared {
+                            assert_eq!(
+                                dangerous(Scope::Layout, &prepared, &before),
+                                op == "main-preset-save"
+                            );
+                            assert_eq!(prepared, request);
+                        }
+                        if accept && op == "main-preset-save" {
+                            revision += 1;
+                        }
+                        let after = app.feature_state().await;
+                        assert_eq!(after["layoutPresetsRevision"], revision);
+                        assert_eq!(after["layoutPresets"], before["layoutPresets"]);
+                        assert_eq!(after["layouts"], before["layouts"]);
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn partial_objects_preserve_siblings_and_guards() {
         let original = json!({"revision":4,"typography":{"mode":"custom","customSize":21,"source":"composer","scale":120}});
