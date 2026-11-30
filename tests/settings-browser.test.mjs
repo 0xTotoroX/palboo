@@ -244,7 +244,7 @@ for (const mode of ['draft', 'unselected', 'mismatch']) {
         .openSettingsBrowser('http://127.0.0.1:12345/')
         .catch((e) => ({ error: e.message }));
     });
-    await page.clock.fastForward(10001);
+    await page.clock.runFor(10001);
     assert.match((await page.evaluate(() => window.pending)).error, /未找到宿主的新标签页入口/);
     assert.equal(await page.evaluate(() => window.submits), 0);
     assert.equal(await page.locator('input').inputValue(), before);
@@ -288,7 +288,7 @@ test('recreated New tab button is not clicked again while waiting for address', 
       .openSettingsBrowser('http://127.0.0.1:12345/')
       .catch((e) => ({ error: e.message }));
   });
-  await page.clock.fastForward(10001);
+  await page.clock.runFor(10001);
   assert.match((await page.evaluate(() => window.pending)).error, /未确认新浏览器标签/);
   assert.equal(await page.evaluate(() => window.clicks), 1);
 });
