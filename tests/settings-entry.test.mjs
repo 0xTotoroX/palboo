@@ -31,11 +31,14 @@ test('workbench preserves breathing room and keeps native window actions on the 
     assert.equal(await page.locator('[data-settings-entry]').count(), 0);
     assert.equal(await page.locator('.csw-workbench-face').isVisible(), false);
     assert.equal(await page.locator('.csw-fab-eye').count(), 0);
-    assert.equal(
-      await page.locator('.csw-workbench [title], .csw-workbench [role=tooltip]').count(),
-      0,
-    );
-    await page.evaluate(() => window.renderHeader(true));
+    for (const desktop of [false, true]) {
+      await page.evaluate((desktop) => window.renderHeader(desktop), desktop);
+      assert.equal(
+        await page.locator('.csw-workbench [title], .csw-workbench [role=tooltip]').count(),
+        0,
+      );
+      assert.ok(await page.locator('.csw-workbench-face').getAttribute('aria-label'));
+    }
     await page
       .locator('.csw-workbench-controls')
       .evaluate(

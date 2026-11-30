@@ -12,7 +12,10 @@ const output = await build({
   stdin: {
     contents: `export * from './ui/shared/i18n.js';
       export * from './ui/features/model/catalog.ts';
-      export * from './ui/settings/direction-copy.ts';`,
+      export * from './ui/settings/direction-copy.ts';
+      export { titles } from './ui/shared/features';
+      export { pageTitles } from './ui/settings/settings-outline';
+      export { featurePages } from './ui/website/feature-examples';`,
     resolveDir: process.cwd(),
   },
   platform: 'node',
@@ -29,6 +32,9 @@ const {
   modelGroup,
   directionCopy,
   manufacturerValue,
+  titles,
+  pageTitles,
+  featurePages,
 } = await import(
   `data:text/javascript;base64,${Buffer.from(output.outputFiles[0].text).toString('base64')}`
 );
@@ -81,6 +87,32 @@ test('built-in display names translate without changing model group identities o
   assert.equal(directionCopy({ ...direction, id: 'custom' }, originals), '整体推进');
   assert.equal(JSON.stringify({ prefs, direction, originals }), snapshot);
   setLocale('zh-CN');
+});
+
+test('Git and Notes & Web retain their IDs and public names across locale changes', () => {
+  const features = [
+    { id: 'git-history', zh: 'Git', en: 'Git' },
+    { id: 'sites', zh: '阅读与网页', en: 'Notes & Web' },
+  ];
+  for (const [preference, system, english] of [
+    ['en', 'zh-CN', true],
+    ['system', 'zh-CN', false],
+    ['system', 'en', true],
+    ['zh-CN', 'en', false],
+  ]) {
+    setLocale(preference, system);
+    for (const { id, zh, en } of features) {
+      const expected = english ? en : zh;
+      assert.equal(titles[id], expected, id);
+      assert.equal(pageTitles[id], expected, id);
+      assert.deepEqual(
+        featurePages.filter((page) => page.id === id).map((page) => page.title),
+        [expected],
+        id,
+      );
+    }
+  }
+  setLocale('zh-CN', 'zh-CN');
 });
 
 test('app system language comes from the backend and explicit choices still win', () => {
