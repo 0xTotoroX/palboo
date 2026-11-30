@@ -442,7 +442,15 @@ function installFloat() {
   document.querySelectorAll?.(`[${ROOT_ATTR}="true"]`).forEach((node) => {
     if (node !== shellState.root) node.remove();
   });
-  if (shellState.root && document.body.contains(shellState.root)) return;
+  if (shellState.root) {
+    if (document.body.contains(shellState.root)) return;
+    // Replacing a foreground chat can detach the entire slot before its dock
+    // observer runs. Keep the live shell, its reading state and its listeners.
+    if (shellState.root.contains(shellState.panel) && shellState.root.contains(shellState.fab)) {
+      document.body.append(shellState.root);
+      return;
+    }
+  }
 
   shellState.position = savedPosition();
   shellState.root = document.createElement('div');

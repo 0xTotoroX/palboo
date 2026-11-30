@@ -152,11 +152,11 @@ export function renderWorkbench(nextHtml, attachNextEvents, clearPromptTimers) {
         if (pane.enabled()) void pane.refresh();
       });
     }
+    const panes = panel.querySelector('.csw-workbench-panes');
     const observer = new ResizeObserver(() => {
-      const panes = panel.querySelector('.csw-workbench-panes');
-      if (panes?.clientHeight) updateSplit();
+      if (shellState.panel === panel && panel.contains(panes) && panes.clientHeight) updateSplit();
     });
-    observer.observe(panel.querySelector('.csw-workbench-panes'));
+    observer.observe(panes);
     const events = new AbortController();
     document.addEventListener(
       'pointerdown',
