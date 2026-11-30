@@ -17,7 +17,7 @@ test('settings previews show actionable models and visible materials without ser
         resolveDir: process.cwd(),
         loader: 'jsx',
         contents: `
-import React,{useState}from'react';import{createRoot}from'react-dom/client';
+import React,{useState}from'react';import{flushSync}from'react-dom';import{createRoot}from'react-dom/client';
 import{LayoutPreview}from'./ui/settings/layout-preview';
 import{ModelPreview}from'./ui/settings/model-preview';
 import{SettingsPreview}from'./ui/settings/settings-preview';import{createDemoTasks}from'./ui/shared/demo-state';
@@ -25,8 +25,8 @@ import{NativeSelect}from'./ui/settings/components/ui/native-select';
 import{FeatureSwitch}from'./ui/settings/settings-controls';
 const features={mainPlacement:'sidebar',features:[{id:'outline',open:true,placement:'sidebar'}],layouts:{}};
 window.requests=[];window.fetch=(...args)=>{window.requests.push(args);throw Error('No service calls in previews')};
-const tasks=await createDemoTasks().request('tasks/state'); const bots={stale:false,bots:[{id:'review',name:'代码审查'},{id:'research',name:'资料整理'},{id:'general',name:'通用'}]};function App(){const[surfaces,setSurfaces]=useState({preferences:{themes:Object.fromEntries(['sidebar','overlay','desktop','edge'].map(id=>[id,{theme:'matte'}])),edge:{edge:'right',position:.5}}});
-return <div className="settings-app"><LayoutPreview appearance features={features} surfaces={surfaces} live/>
+const tasks=await createDemoTasks().request('tasks/state'); const bots={stale:false,bots:[{id:'review',name:'代码审查'},{id:'research',name:'资料整理'},{id:'general',name:'通用'}]};function App(){const[size,setSize]=useState(16);window.setSampleSize=size=>flushSync(()=>setSize(size));const[surfaces,setSurfaces]=useState({preferences:{themes:Object.fromEntries(['sidebar','overlay','desktop','edge'].map(id=>[id,{theme:'matte'}])),edge:{edge:'right',position:.5}}});
+return <div className="settings-app"><aside className="settings-preview" data-preview-kind="workspace"><LayoutPreview appearance features={features} surfaces={surfaces} live typographyPreferences={{mode:'custom',customSize:size}}/></aside>
 <button onClick={()=>setSurfaces(s=>({...s,preferences:{...s.preferences,themes:{...s.preferences.themes,desktop:{theme:'frosted'}}}}))}>更改桌面磨砂</button>
 <button onClick={()=>setSurfaces(s=>({...s,preferences:{...s.preferences,themes:{...s.preferences.themes,desktop:{theme:'native-glass',liquidVariant:'regular'}}}}))}>更改桌面液态</button>
 <button onClick={()=>setSurfaces(s=>({...s,preferences:{...s.preferences,themes:{...s.preferences.themes,desktop:{theme:'native-glass',liquidVariant:'clear'}}}}))}>更改桌面Clear</button>
@@ -79,6 +79,13 @@ return <div className="settings-app"><LayoutPreview appearance features={feature
     await page.goto('http://127.0.0.1:49390/');
     const material = page.locator('[data-preview-workspace]');
     await material.waitFor();
+    for (const size of [14, 20, 16]) {
+      await page.evaluate((size) => window.setSampleSize(size), size);
+      const fontSize = await material.evaluate((node) =>
+        parseFloat(getComputedStyle(node).fontSize),
+      );
+      assert.ok(Math.abs(fontSize - size * 0.65) < 0.01, JSON.stringify({ size, fontSize }));
+    }
     const readMaterial = () =>
       material.evaluate((n) => {
         const s = getComputedStyle(n);
@@ -165,6 +172,14 @@ return <div className="settings-app"><LayoutPreview appearance features={feature
       assert.notEqual(colors.selected, colors.unselected);
       for (const width of [360, 550, 904, 1360]) {
         await page.setViewportSize({ width, height: 1041 });
+        const boardFrame = page.locator('[data-preview-kind=board] .preview-frame').first();
+        const boardSize = await boardFrame.evaluate((frame) => ({
+          width: frame.getBoundingClientRect().width,
+          available: frame.parentElement.clientWidth,
+          ratio: getComputedStyle(frame).aspectRatio,
+        }));
+        assert.ok(Math.abs(boardSize.width - boardSize.available) <= 1, JSON.stringify(boardSize));
+        assert.equal(boardSize.ratio, 'auto');
         const modelWidth = await preview.evaluate((e) => ({
           client: e.clientWidth,
           scroll: e.scrollWidth,

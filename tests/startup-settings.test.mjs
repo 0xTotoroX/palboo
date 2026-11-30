@@ -518,7 +518,6 @@ test(
     try {
       const page = await browser.newPage();
       page.setDefaultTimeout(5000);
-      page.setDefaultTimeout(5000);
       await page.route('http://settings.test/**', (route) =>
         route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }),
       );
@@ -532,8 +531,13 @@ test(
         window.devHost = host;
       });
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
-      for (let i = 0; i < 2; i++) {
+      for (const arrival of ['before-mount', 'after-mount']) {
+        if (arrival === 'after-mount') await page.evaluate(() => window.devHost.remove());
         await page.evaluate(() => window.mountSettings());
+        if (arrival === 'after-mount') {
+          await page.locator('#settings-dev-content').waitFor({ state: 'attached' });
+          await page.evaluate(() => document.body.prepend(window.devHost));
+        }
         await page.waitForFunction(() =>
           document.querySelector('#settings-dev-content > #buddy-dev-sources'),
         );
