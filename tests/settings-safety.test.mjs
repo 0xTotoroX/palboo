@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { fixtureSettings } from './fixtures.mjs';
+import { finishAnimations } from './browser-motion.mjs';
 
 test(
   'settings confirm destructive actions, preserve drafts and queue arbitrary files',
@@ -234,21 +235,41 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       await page.getByRole('button', { name: '内置方向', exact: true }).click();
       await builtIns.getByRole('button', { name: '整体推进', exact: true }).click();
       const beforeDirections = structuredClone(settings.directionLibrary);
-      await page
-        .getByRole('button', { name: `删除方向 ${beforeDirections[0].name}`, exact: true })
-        .click();
-      await cancel();
+      const direction = beforeDirections[0];
+      const library = page.getByRole('region', { name: '方向库', exact: true });
+      const removeDirection = library.getByRole('button', {
+        name: `删除方向 ${direction.name}`,
+        exact: true,
+      });
+      const directionDialog = page.getByRole('dialog', {
+        name: `删除方向“${direction.name}”？`,
+        exact: true,
+      });
+      // Selecting an entry moves the whole editor, including its delete button.
+      await finishAnimations(library.locator('.direction-library'));
+      const beforeDirectionWrites = writes.length;
+      await removeDirection.click();
+      await directionDialog.getByRole('button', { name: '取消', exact: true }).click();
+      await directionDialog.waitFor({ state: 'hidden' });
       assert.deepEqual(settings.directionLibrary, beforeDirections);
-      await page
-        .getByRole('button', { name: `删除方向 ${beforeDirections[0].name}`, exact: true })
-        .click();
-      await accept('确认删除');
+      assert.equal(writes.length, beforeDirectionWrites);
+      assert.equal(await removeDirection.evaluate((node) => node === document.activeElement), true);
+      // Reopen from the restored focus, just as a keyboard user would.
+      await page.keyboard.press('Enter');
+      await directionDialog.waitFor();
+      assert.equal(writes.length, beforeDirectionWrites);
+      await directionDialog.getByRole('button', { name: '确认删除', exact: true }).click();
       await dialog.waitFor({ state: 'hidden' }).catch(async (error) => {
         throw Error(
           `${error.message}\nDialog: ${await dialog.textContent()}\nWrites: ${JSON.stringify(writes.map((w) => ({ path: w.path, keys: Object.keys(w.body), revision: w.body.expectedRevision })))}`,
         );
       });
       assert.equal(settings.directionLibrary.length, beforeDirections.length - 1);
+      assert.equal(writes.length, beforeDirectionWrites + 1);
+      assert.deepEqual(
+        settings.directionLibrary,
+        beforeDirections.filter((item) => item.id !== direction.id),
+      );
       assert.equal(settings.selectedDirections.includes(beforeDirections[0].id), false);
       await page.getByRole('button', { name: '返回设置', exact: true }).click();
       const prompts = structuredClone(settings.quickPrompts);
