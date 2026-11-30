@@ -132,12 +132,15 @@ export function outlineCacheCases({ mode, setAnswer }) {
   ]);
 }
 
-export async function checkCachedOutlineProjection(page, outline) {
+export async function checkCachedOutlineProjection(page, outline, advanceProjectionPolls) {
   const projection = outline.locator('.feature-projection');
   await projection.evaluate((node) => {
     window.cachedProjectionRows = [...node.querySelectorAll('[data-outline-id]')];
     window.workbenchFixture.outlineProjection.outlineStatus = 'unavailable';
   });
+  // The synthetic legacy bridge changes silently. Run the ordinary reconciliation
+  // timers before checking the same mounted rows and their real rendered state.
+  await advanceProjectionPolls();
   await outline.locator('[data-outline-id]:disabled').first().waitFor();
   assert.equal(await outline.locator('[data-outline-id]').count(), 60);
   assert.equal(
@@ -148,6 +151,7 @@ export async function checkCachedOutlineProjection(page, outline) {
   await page.evaluate(() => {
     window.workbenchFixture.outlineProjection.outlineStatus = 'ready';
   });
+  await advanceProjectionPolls();
   await outline.locator('[data-outline-id]:enabled').first().waitFor();
   assert.equal(
     await page.evaluate(() =>
