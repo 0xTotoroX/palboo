@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 胶囊 DOM、几何、外观与指针/键盘事件。
- * [OUTPUT]: 内嵌表情单击收放、双击切换窗口，左栏只为可执行的双击动作延迟单击；浮层标题空白处拖动与取消、缩放和键盘操作。
+ * [OUTPUT]: 内嵌表情单击收放、双击切换窗口，按指针输入时间识别双击，左栏只为可执行的双击动作延迟单击；浮层标题空白处拖动与取消、缩放和键盘操作。
  * [POS]: 外壳交互层；效果在 effects，原生手势经 desktop/legacy/transport 转发。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -509,6 +509,12 @@ function cancelFaceClick() {
   window.removeEventListener('blur', cancelFaceClick);
 }
 
+function withinFaceClickWindow(event, previous) {
+  return event.isTrusted && previous.inputTime !== undefined
+    ? event.timeStamp - previous.inputTime <= 500
+    : performance.now() - previous.time <= 500;
+}
+
 function consumeFaceDoubleClick(event) {
   if (shellState.suppressFabClick || shellState.suppressHeadFaceClick || shellState.drag?.moved) {
     cancelFaceClick();
@@ -519,7 +525,11 @@ function consumeFaceDoubleClick(event) {
   const matched =
     event.detail !== 0 &&
     previous &&
-    performance.now() - previous.time <= 500 &&
+    (withinFaceClickWindow(event, previous) ||
+      (event.isTrusted &&
+        event.detail === 2 &&
+        previous.secondPress &&
+        previous.launcher === event.currentTarget)) &&
     Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 6;
   cancelFaceClick();
   if (!matched || (!previous.doubleActivate && !canSwitchWindow)) return false;
@@ -547,7 +557,9 @@ function onFaceClick(event, source, activate = null, doubleActivate = null, sing
   if (event.detail !== 0) {
     shellState.lastFaceClick = {
       doubleActivate,
+      launcher: source === 'launcher' ? event.currentTarget : null,
       time: performance.now(),
+      inputTime: event.isTrusted ? event.timeStamp : undefined,
       x: event.clientX,
       y: event.clientY,
       open: shellState.open,
@@ -591,13 +603,17 @@ function onDockFaceSecondClick(event) {
 
 function onFaceSecondPress(event) {
   const previous = shellState.lastFaceClick;
+  if (previous) previous.secondPress = false;
   if (
     event.button !== 0 ||
     !previous ||
-    performance.now() - previous.time > 500 ||
+    !withinFaceClickWindow(event, previous) ||
     Math.hypot(event.clientX - previous.x, event.clientY - previous.y) > 6
   )
     return;
+  // A timely second press can be released after the window. Chromium still reports
+  // click detail 2 on the same launcher; keep the first click's return position.
+  previous.secondPress = previous.launcher === event.currentTarget;
   // 第二击已按下时，不让单击计时器在按下与松开之间改变命中区域。
   window.clearTimeout(shellState.faceClickTimer);
   shellState.faceClickTimer = 0;
