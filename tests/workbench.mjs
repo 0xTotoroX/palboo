@@ -2120,6 +2120,67 @@ const cases = [
       assert.equal(await page.locator(slotSelector).count(), 1);
     },
   ],
+  [
+    'sidebar recognizes the desktop ChatGPT home composer only in the active main chat',
+    async (page) => {
+      await mode(page, true);
+      await page.evaluate(() => {
+        const p = window.__companionFloatingPanel;
+        p.syncPanelPreferences({ ...p.panelPreferences(), sidebarNewChat: true }, 1, false);
+        const content = document.querySelector('#fixture-host-content');
+        content.setAttribute('data-app-shell-main-content-layout', 'default');
+        content.querySelector('.thread-scroll-container').remove();
+        const form = content.querySelector('form');
+        const editor = form.querySelector('.ProseMirror');
+        form.removeAttribute('data-codex-composer-root');
+        editor.removeAttribute('data-codex-composer');
+        form.setAttribute('data-composer-placement', 'home');
+        editor.setAttribute('data-composer-markdown', '');
+        const home = document.createElement('div');
+        home.setAttribute('data-home-feed-composer', '');
+        home.style.display = 'contents';
+        form.replaceWith(home);
+        home.append(form);
+        p.renderFloat();
+      });
+      const slot = page.locator('#fixture-dock-row > [data-palboo-dock]');
+      const home = page.locator('[data-home-feed-composer]');
+      await page.waitForFunction(
+        () => window.__companionFloatingPanel.desktopStatus().pageKind === 'new-chat',
+        undefined,
+        { timeout: 2500 },
+      );
+      await slot.waitFor({ state: 'attached' });
+      await home.evaluate((node) => node.removeAttribute('data-home-feed-composer'));
+      await slot.waitFor({ state: 'detached' });
+      await page
+        .locator('#fixture-host-content form')
+        .evaluate((form) => form.parentElement.setAttribute('data-home-feed-composer', ''));
+      await slot.waitFor({ state: 'attached' });
+      const editor = home.locator('[contenteditable="true"]');
+      await editor.evaluate((node) => node.after(node.cloneNode(true)));
+      await slot.waitFor({ state: 'detached' });
+      await editor.last().evaluate((node) => node.remove());
+      await slot.waitFor({ state: 'attached' });
+      await page
+        .locator('#fixture-host-content')
+        .evaluate((node) => node.setAttribute('data-app-shell-active-page', 'false'));
+      await slot.waitFor({ state: 'detached' });
+      await page
+        .locator('#fixture-host-content')
+        .evaluate((node) => node.setAttribute('data-app-shell-active-page', 'true'));
+      await slot.waitFor({ state: 'attached' });
+      await page.evaluate(() => {
+        const p = window.__companionFloatingPanel;
+        p.syncPanelPreferences({ ...p.panelPreferences(), sidebarNewChat: false }, 2, false);
+      });
+      await slot.waitFor({ state: 'detached' });
+      assert.equal(
+        await page.evaluate(() => window.__companionFloatingPanel.hostPageAllowed()),
+        false,
+      );
+    },
+  ],
   ...['new chat', 'Dots'].map((kind) => [
     `sidebar opts into ${kind} independently with one official composer marker and no message list`,
     async (page, baseline) => {
