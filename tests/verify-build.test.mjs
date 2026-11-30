@@ -82,7 +82,8 @@ if (name === 'npm') {
   if (process.env.BUILD_FAIL) { fs.writeFileSync('target/web/index.html', 'partial'); process.exit(1); }
   fs.writeFileSync('target/web/font.woff2',Buffer.from([255]));
   for (const entry of ['index','board','feature','reader'])
-    if(entry!==process.env.OMIT_ENTRY)fs.writeFileSync('target/web/' + entry + '.html', fs.readFileSync('ui/entry.js'));
+    if(entry!==process.env.OMIT_ENTRY)fs.writeFileSync('target/web/' + entry + '.html', process.env.VITE_FIXTURE_VARIANT
+      ? process.env.NODE_ENV + '/' + process.env.VITE_FIXTURE_VARIANT : fs.readFileSync('ui/entry.js'));
 } else if(name==='cargo' && process.argv[2]==='build') {
   const profile = process.argv.includes('--release') ? 'release' : 'debug';
   fs.mkdirSync('target/' + profile, {recursive:true});
@@ -217,6 +218,51 @@ for (const [first, second] of [
     assert.equal(bundleCount(), 5, 'a different Vite build mode invalidates the shared receipt');
   });
 }
+
+test('Dev and verification identify a bundle by the environment of the compiler child', async (t) => {
+  const { dir, builds } = buildFixture(t);
+  const receipt = () => JSON.parse(readFileSync(join(dir, 'target/verified-web.json'), 'utf8'));
+  const initialMode = process.env.NODE_ENV;
+  t.after(() => {
+    if (initialMode === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = initialMode;
+  });
+  // Starting the Vite development server changes its parent process environment.
+  process.env.NODE_ENV = 'development';
+  let previous;
+  for (const [mode, variant, first] of [
+    ['production', 'a', 'verify'],
+    ['production', 'b', 'dev'],
+    ['development', 'b', 'verify'],
+  ]) {
+    const env = {
+      ...process.env,
+      NODE_ENV: mode,
+      VITE_FIXTURE_VARIANT: variant,
+      PATH: join(dir, 'bin') + ':' + process.env.PATH,
+    };
+    const invoke = (file, args) => {
+      const result = spawnSync(file, args, { cwd: dir, env, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    const verify = () => invoke(process.execPath, ['scripts/verify-artifacts.mjs', 'web']);
+    const dev = () =>
+      prepareWebAssets(dir, () => invoke('npm', ['run', 'build:web']), undefined, env);
+    const [produce, consume] = first === 'dev' ? [dev, verify] : [verify, dev];
+    await produce();
+    const fresh = receipt();
+    assert.equal(readFileSync(join(dir, 'target/web/reader.html'), 'utf8'), mode + '/' + variant);
+    if (previous) {
+      assert.notEqual(fresh.output, previous.output);
+      assert.notEqual(fresh.source, previous.source);
+      assert.notEqual(fresh.generation, previous.generation);
+    }
+    await consume();
+    assert.deepEqual(receipt(), fresh, 'both producers preserve the same verified generation');
+    previous = fresh;
+  }
+  assert.equal(builds().filter((line) => line.startsWith('npm run build:web')).length, 3);
+});
 
 test('Dev stays responsive while verify writes and revalidates the completed web bundle', async (t) => {
   for (const changeSource of [false, true]) {
