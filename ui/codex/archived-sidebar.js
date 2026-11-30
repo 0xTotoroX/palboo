@@ -1,14 +1,25 @@
 /*
  * [INPUT]: 宿主侧栏行、经宿主确认的归档 ID 与当前 Palboo 生命周期。
- * [OUTPUT]: 对已归档的残留行应用可撤销的显示标记。
+ * [OUTPUT]: 仅对已归档的独立会话行应用可撤销的显示标记，保留项目与分组。
  * [POS]: 只调整侧栏呈现；按宿主和会话 ID 核对，不写入归档或项目目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 const sidebarSelector = 'aside.app-shell-left-panel';
-const rowSelector = '[data-app-action-sidebar-thread-row]';
+const rowAttribute = 'data-app-action-sidebar-thread-row';
+const rowSelector = `[${rowAttribute}]`;
+const projectAttributes = [
+  'data-app-action-sidebar-project-row',
+  'data-sidebar-project-container-id',
+];
+const projectSelector = projectAttributes.map((attribute) => `[${attribute}]`).join(',');
+const structureSelector = `${rowSelector},${projectSelector}`;
+// A recycled project or group can still carry its former conversation's attributes.
+const individualRow = `${rowSelector}:not(${projectSelector}):not(:has(${structureSelector}))`;
 const marker = 'data-palboo-sidebar-archived';
 const styleId = 'palboo-sidebar-archived-style';
 const rowAttributes = [
+  rowAttribute,
+  ...projectAttributes,
   'data-app-action-sidebar-thread-id',
   'data-app-action-sidebar-thread-host-id',
   'data-app-action-sidebar-thread-kind',
@@ -70,7 +81,7 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
         continue;
       const { source, key } = result;
       needed.add(source);
-      if (snapshots.get(source)?.ids?.has(key)) next.add(row);
+      if (snapshots.get(source)?.ids?.has(key) && row.matches(individualRow)) next.add(row);
     }
     for (const row of marked) {
       if (!next.has(row)) {
@@ -123,7 +134,7 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
               [...addedNodes, ...removedNodes].some(
                 (node) =>
                   node instanceof Element &&
-                  (node.matches(rowSelector) || node.querySelector(rowSelector)),
+                  (node.matches(structureSelector) || node.querySelector(structureSelector)),
               ),
           )
         )
@@ -184,7 +195,7 @@ export function createArchivedSidebar({ read, isCurrent, doc = document }) {
       if (enabled) {
         style = doc.createElement('style');
         style.id = styleId;
-        style.textContent = `${sidebarSelector} ${rowSelector}[${marker}] { display: none !important; }`;
+        style.textContent = `${sidebarSelector} ${individualRow}[${marker}] { display: none !important; }`;
         doc.head.append(style);
         doc.defaultView?.addEventListener('message', onNotification);
         doc.addEventListener('visibilitychange', onVisible);
