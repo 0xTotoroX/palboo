@@ -8,6 +8,7 @@ import { tr } from '../../shared/i18n.js';
 import {
   foregroundSurface,
   MAIN_CONTENT,
+  HOME_COMPOSER_ATTRIBUTES,
   TAB,
   visibleSurface,
   scopedChatNodes,
@@ -156,6 +157,8 @@ export function createDock(onChange, beforeMove = () => {}) {
               record.attributeName === 'role' ||
               record.attributeName === 'data-codex-composer-root' ||
               record.attributeName === 'data-codex-composer' ||
+              (HOME_COMPOSER_ATTRIBUTES.includes(record.attributeName || '') &&
+                !!target.closest('[data-app-shell-main-content-layout="default"]')) ||
               (!target.closest('.thread-scroll-container') &&
                 !!target.querySelector('[role="dialog"],dialog'))
             );
@@ -195,6 +198,7 @@ export function createDock(onChange, beforeMove = () => {}) {
       'data-tab-id',
       'data-codex-composer-root',
       'data-codex-composer',
+      ...HOME_COMPOSER_ATTRIBUTES,
     ],
   });
   window.addEventListener('resize', settleMotion);

@@ -33,6 +33,15 @@ export const CHAT_SCOPE_ATTRIBUTES = new Set([
 
 const EDITOR =
   '.ProseMirror,[contenteditable="true"],textarea[data-codex-composer],[data-codex-composer-root] textarea';
+// The ChatGPT home composer has no transcript or Codex composer marker.
+const HOME_EDITOR =
+  '[data-app-shell-main-content-layout="default"] [data-home-feed-composer] form[data-composer-placement] [data-composer-markdown][contenteditable="true"]';
+export const HOME_COMPOSER_ATTRIBUTES = [
+  'data-home-feed-composer',
+  'data-composer-placement',
+  'data-composer-markdown',
+  'contenteditable',
+];
 const REQUEST_CARD =
   '[data-question-transcript],[data-codex-composer-request-navigation],[data-codex-composer-request]';
 let selectedSurface = null;
@@ -117,7 +126,9 @@ function chatParts(scope) {
   const editors = scopedChatNodes(scope, EDITOR).filter(
     (node) =>
       !node.closest(REQUEST_CARD) &&
-      (threads.length || node.closest('[data-codex-composer],[data-codex-composer-root]')),
+      (threads.length ||
+        node.closest('[data-codex-composer],[data-codex-composer-root]') ||
+        node.matches(HOME_EDITOR)),
   );
   if (threads.length > 1 || editors.length !== 1) return null;
   const [editor] = editors;
