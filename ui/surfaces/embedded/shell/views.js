@@ -11,13 +11,14 @@ import {
 } from '../../workspace/legacy-content.js';
 /*
  * [INPUT]: 独立功能视图、外壳状态、交互和设置视图。
- * [OUTPUT]: 紧凑胶囊及唯一展开工作台的组合渲染，业务内容委托 workspace/legacy-content；侧栏收起复用胶囊并清理编排，宿主暂时让位保留节点。
+ * [OUTPUT]: 同步停靠位置后组合渲染紧凑胶囊及唯一展开工作台，业务内容委托 workspace/legacy-content；侧栏收起复用胶囊并清理编排，宿主暂时让位保留节点。
  * [POS]: 视图组合层，设置请求由 codex/runtime/settings-sync 负责。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import {
   independentFeatures,
   renderFeatureShell,
+  syncFeatureDock,
   featurePlacement,
   featureTheme,
 } from '../features.js';
@@ -244,6 +245,7 @@ function renderFloat(options = {}) {
     installStyle();
     installFloat();
     shellState.root.style.removeProperty('display');
+    syncFeatureDock();
     const docked = featurePlacement() === 'sidebar' && shellState.dockStatus === 'open';
     if (!docked && shellState.root.parentNode !== document.body)
       document.body.append(shellState.root);
