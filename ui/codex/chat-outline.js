@@ -265,9 +265,11 @@ if (
             controller.clearOutlineReplyControls();
             controller.resetOutlineFeature();
             streamingReply = null;
-            container.remove();
-            hostStyle.remove();
-            container.hidden = true;
+            if (!modelPanel.active()) {
+              container.remove();
+              container.hidden = true;
+            }
+            if (!settings.modelSwitching) hostStyle.remove();
           }
         }
         modelPanel.update(settings);

@@ -118,13 +118,27 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
       }
     }
   }
+  let mounted = null;
   function sync() {
     if (!inScope()) {
       entry.remove();
+      mounted = null;
       if (owner) reset();
       return;
     }
+    // Stable Chat leases use the retained controls; every explicit selection re-resolves identity.
+    if (
+      mounted &&
+      mounted.path === location.pathname &&
+      entry.isConnected &&
+      mounted.button.isConnected &&
+      mounted.editor.isConnected &&
+      mounted.button.getClientRects().length &&
+      mounted.editor.getClientRects().length
+    )
+      return;
     const target = chatModelTarget();
+    mounted = target;
     if (
       owner &&
       (target?.editor !== owner.editor ||
@@ -187,6 +201,7 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
         scope = Boolean(settings.newChat);
       if (on && !css.isConnected) document.head.append(css);
       if (!on && !enabled) return;
+      if (!on && !settings.enabled) css.remove();
       enabled = on;
       allowNew = scope;
       labels();
