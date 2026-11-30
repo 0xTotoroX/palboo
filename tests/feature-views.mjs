@@ -5,10 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { chromium } from 'playwright';
-import { prepareTestBinary } from '../scripts/verify.mjs';
+import { execFileSync } from 'node:child_process';
 import { desktopResizeCases } from './desktop-resize.mjs';
 const root = resolve(import.meta.dirname, '..');
-prepareTestBinary();
+const webDir = process.env.PALBOO_TEST_WEB_DIR || join(root, 'target/web');
+if (!process.env.PALBOO_TEST_WEB_DIR)
+  execFileSync('npm', ['run', 'build:web'], { cwd: root, stdio: 'inherit' });
 const output = join(root, 'target/reports/feature-views');
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch({
@@ -254,7 +256,7 @@ try {
       }
       return route.fulfill({ json: value });
     }
-    const path = join(root, 'target/web', url.pathname);
+    const path = join(webDir, url.pathname);
     await route.fulfill({
       body: readFileSync(path),
       contentType: path.endsWith('.html')

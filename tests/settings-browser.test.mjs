@@ -16,8 +16,13 @@ const compiled = await build({
   write: false,
   define: { PALBOO_DEVELOPMENT: 'true' },
 });
+let browser;
+test.before(async () => {
+  browser = await chromium.launch({ headless: true });
+});
+test.after(() => browser?.close());
+
 test('web settings use native browser address controls and return to split view', async () => {
-  const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   try {
     await page.setContent(
@@ -60,14 +65,13 @@ test('web settings use native browser address controls and return to split view'
     assert.equal(await page.evaluate(() => window.externalCalls), 0);
     await assert.rejects(page.evaluate(() => window.openSettingsBrowser('https://example.com')));
   } finally {
-    await browser.close();
+    await page.close();
   }
 });
 
 async function syntheticBrowser(t, setup, argument) {
-  const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
-  t.after(() => browser.close());
+  t.after(() => page.close());
   await page.setContent(
     '<div data-conversation-id="fixture-A"><div class="thread-scroll-container" style="width:300px;height:100px">Synthetic</div></div><button aria-label="新标签页" id="new">New</button><div id="panels"></div>',
   );
@@ -240,7 +244,7 @@ for (const mode of ['draft', 'unselected', 'mismatch']) {
         .openSettingsBrowser('http://127.0.0.1:12345/')
         .catch((e) => ({ error: e.message }));
     });
-    await page.clock.runFor(10001);
+    await page.clock.fastForward(10001);
     assert.match((await page.evaluate(() => window.pending)).error, /未找到宿主的新标签页入口/);
     assert.equal(await page.evaluate(() => window.submits), 0);
     assert.equal(await page.locator('input').inputValue(), before);
@@ -284,7 +288,7 @@ test('recreated New tab button is not clicked again while waiting for address', 
       .openSettingsBrowser('http://127.0.0.1:12345/')
       .catch((e) => ({ error: e.message }));
   });
-  await page.clock.runFor(10001);
+  await page.clock.fastForward(10001);
   assert.match((await page.evaluate(() => window.pending)).error, /未确认新浏览器标签/);
   assert.equal(await page.evaluate(() => window.clicks), 1);
 });
