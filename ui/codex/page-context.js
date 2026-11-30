@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 宿主可见对话框、聊天滚动区和输入框结构。
- * [OUTPUT]: 最近操作的聊天记录、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
+ * [OUTPUT]: 可按需复用候选节点并实时过滤归属和可见性；最近操作的聊天记录、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
  * [POS]: 布局和聊天关联共用的只读宿主识别，不读取正文。
  * [PROTOCOL]: 变更时检查 codex/AGENTS.md。
  */
@@ -53,10 +53,14 @@ export function recentChatSurface() {
   return selectedSurface?.isConnected && visibleSurface(selectedSurface) ? selectedSurface : null;
 }
 
+export function queryChatNodes(scope, selector, first = false) {
+  return first ? scope.querySelector(selector) : scope.querySelectorAll(selector);
+}
+
 // 主聊天可包住侧聊标签、浮层甚至 Palboo 自身，后代节点只归实际承载所有。
-export function scopedChatNodes(scope, selector, marker = false) {
+export function scopedChatNodes(scope, selector, marker = false, read = queryChatNodes) {
   const boundary = scope.closest?.(BOUNDARY) || null;
-  const nodes = [...scope.querySelectorAll(selector)];
+  const nodes = [...read(scope, selector)];
   if (scope.matches?.(selector)) nodes.unshift(scope);
   return nodes.filter(
     (node) =>

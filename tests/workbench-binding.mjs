@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台合成宿主、既有布局/投影测试辅助。
- * [OUTPUT]: 悬停动效终态、跟随/锁定、切换扫描次数、已完成回答的大纲显示与建议等待、草稿过滤及宿主操作栏重挂载、建议缓存恢复与失效、失联恢复、迟到结果、误写保护与冷启动行为回归。
+ * [OUTPUT]: 悬停动效终态、跟随/锁定、切换扫描次数、已完成回答的大纲显示与建议等待、草稿过滤及宿主操作栏重挂载、建议缓存恢复与失效、失联恢复、迟到结果、误写保护、相邻输入区的光标归属与冷启动行为回归。
  * [POS]: workbench.mjs 的关联场景；不调用真实模型。
  * [PROTOCOL]: 变更时检查 tests/AGENTS.md。
  */
@@ -100,22 +100,103 @@ export function chatBindingCases({
             if (selector === '.thread-scroll-container') scans++;
             return query.call(this, selector);
           };
+          let historyReads = 0;
+          const firstMatch = root.querySelector;
+          root.querySelector = function (selector) {
+            if (selector === '[data-above-composer-conversation-id]') historyReads++;
+            return firstMatch.call(this, selector);
+          };
+          const caret = () => {
+            document.dispatchEvent(new Event('selectionchange'));
+            return window.__companionFloatingPanel.state.pinnedSessionId;
+          };
           const observations = [];
           for (const id of ['native-chat-a', 'native-chat-a', 'native-chat-b', 'native-chat-b']) {
-            form.dataset.aboveComposerConversationId = id;
+            if (form.dataset.aboveComposerConversationId !== id)
+              form.dataset.aboveComposerConversationId = id;
             scans = 0;
-            document.dispatchEvent(new Event('selectionchange'));
-            observations.push([window.__companionFloatingPanel.state.pinnedSessionId, scans]);
+            observations.push([caret(), scans]);
           }
-          return observations;
+          caret();
+          historyReads = 0;
+          for (let i = 0; i < 4; i++) caret();
+          const stableReads = historyReads;
+
+          // Check the fast selection path against a full focus lookup after each change,
+          // including CSS-only visibility changes and same-task reuse of the same nodes.
+          const annotation = document.createElement('span');
+          const other = document.createElement('span');
+          other.dataset.aboveComposerConversationId = 'conflicting-chat';
+          other.hidden = true;
+          const transcriptEditor = document.createElement('textarea');
+          transcriptEditor.style.display = 'none';
+          const owners = [];
+          for (const change of [
+            () => root.prepend(annotation),
+            () => {
+              annotation.dataset.responseAnnotationConversation = 'answer-chat';
+            },
+            () => {
+              annotation.dataset.aboveComposerConversationId = 'priority-chat';
+            },
+            () => annotation.remove(),
+            () => {
+              form.parentElement.dataset.tabId = 'tab-chat';
+            },
+            () => {
+              delete form.parentElement.dataset.tabId;
+            },
+            () => form.after(other),
+            () => {
+              other.hidden = false;
+            },
+            () => {
+              other.hidden = true;
+            },
+            () => root.prepend(transcriptEditor),
+            () => {
+              transcriptEditor.style.display = 'block';
+            },
+            () => {
+              transcriptEditor.style.display = 'none';
+            },
+          ]) {
+            caret();
+            change();
+            const selected = caret();
+            editor.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+            owners.push([selected, window.__companionFloatingPanel.state.pinnedSessionId]);
+          }
+          return { observations, stableReads, owners };
         });
         assert.deepEqual(
-          state.map((row) => row[0]),
+          state.observations.map((row) => row[0]),
           ['native-chat-a', 'native-chat-a', 'native-chat-b', 'native-chat-b'],
         );
-        assert.equal(state[1][1], 0);
-        assert.ok(state[2][1] > 0);
-        assert.equal(state[3][1], 0);
+        assert.equal(state.observations[1][1], 0);
+        assert.ok(state.observations[2][1] > 0);
+        assert.equal(state.observations[3][1], 0);
+        for (const [selected, full] of state.owners) assert.equal(selected, full);
+        assert.deepEqual(
+          state.owners.slice(0, 7).map(([id]) => id),
+          [
+            'native-chat-b',
+            'answer-chat',
+            'priority-chat',
+            'native-chat-b',
+            'tab-chat',
+            'native-chat-b',
+            'native-chat-b',
+          ],
+        );
+        assert.notEqual(state.owners[7][0], 'native-chat-b');
+        assert.notEqual(state.owners[10][0], 'native-chat-b');
+        assert.equal(state.owners.at(-1)[0], 'native-chat-b');
+        assert.equal(
+          state.stableReads,
+          0,
+          'unchanged caret motion must not search transcript markers',
+        );
       },
     ],
     [
