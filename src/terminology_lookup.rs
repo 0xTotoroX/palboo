@@ -535,21 +535,33 @@ mod tests {
     fn context() -> Value {
         json!({"title":"界面设计","question":"卡片背景用磨砂或液态，透明度跟主题走。","answer":"保留哑光、磨砂、液态和自定义背景。"})
     }
-    #[tokio::test]
-    async fn terminology_budget_completes_without_changing_suggestion_settings() {
+    async fn chat_fixture(
+        reply: impl Fn(Value) -> Value + Clone + Send + Sync + 'static,
+    ) -> (Model, tokio::task::JoinHandle<()>) {
         use axum::{Json, Router, routing::post};
-        let router = Router::new().route("/{*path}", post(|Json(body): Json<Value>| async move {
-            let complete = body["max_completion_tokens"].as_u64().unwrap() >= 8192;
-            Json(json!({"choices":[{"finish_reason":if complete {"stop"} else {"length"},
-                "message":{"content":if complete {r#"{"candidates":[]}"#} else {r#"{"candidates":["#}}}]}))
-        }));
+        let router = Router::new().route(
+            "/{*path}",
+            post(move |Json(body): Json<Value>| {
+                let value = reply(body);
+                async move { Json(value) }
+            }),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let mut model = Model::synthetic(format!("http://{}/v1", listener.local_addr().unwrap()));
+        model.options.protocol = "chat_completions".into();
         let server = tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
-        let mut model = Model::synthetic(base);
-        model.options.protocol = "chat_completions".into();
+        (model, server)
+    }
+
+    #[tokio::test]
+    async fn terminology_budget_completes_without_changing_suggestion_settings() {
+        let (mut model, server) = chat_fixture(|body| {
+            let complete = body["max_completion_tokens"].as_u64().unwrap() >= 8192;
+            json!({"choices":[{"finish_reason":if complete {"stop"} else {"length"},
+                "message":{"content":if complete {r#"{"candidates":[]}"#} else {r#"{"candidates":["#}}}]})
+        }).await;
         model.options.max_output_tokens = 2000;
         let schema = json!({"type":"object"});
         assert!(
@@ -566,50 +578,255 @@ mod tests {
             r#"{"candidates":[]}"#
         );
         assert_eq!(model.options.max_output_tokens, 2000);
-        model.options.max_output_tokens = 16000;
-        assert_eq!(analysis_model(&model).options.max_output_tokens, 16000);
+        for budget in [128, 2000, 8191, 8192, 8193, 16000] {
+            model.options.max_output_tokens = budget;
+            let analysis = analysis_model(&model);
+            assert_eq!(analysis.options.max_output_tokens, budget.max(8192));
+            assert_eq!(model.options.max_output_tokens, budget);
+        }
         server.abort();
     }
     #[tokio::test]
     async fn disambiguation_sends_context_and_all_senses_and_rejects_foreign_ids() {
-        use axum::{Json, Router, routing::post};
-        let router=Router::new().route("/{*path}",post(|Json(body):Json<Value>| async move {
-            let input:Value=serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+        let mut library = terms();
+        let mut other = library[0].clone();
+        other.id = "debounce".into();
+        other.name = "防抖".into();
+        other.english = "Debouncing".into();
+        library.push(other);
+        let candidates = [candidate(), json!({"name":"防抖","english":"Debouncing"})];
+        let reply = Arc::new(std::sync::Mutex::new(Value::Null));
+        let next = reply.clone();
+        let (model, server) = chat_fixture(move |body| {
+            let input: Value = serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
             assert!(body["messages"][0]["content"].as_str().unwrap().contains("\"choices\""));
-            if input["context"]["invalid"] == true {
-                return Json(json!({"choices":[{"finish_reason":"stop","message":{"content":"[]"}}]}));
+            assert_eq!(input["context"], context());
+            let options = &input["candidates"][0]["options"];
+            assert_eq!(options[0]["id"], "physics");
+            assert_eq!(options[1]["id"], "ui");
+            assert_eq!(options.as_array().unwrap().len(), 2);
+            assert_eq!(input["candidates"][1]["options"][0]["id"], "debounce");
+            json!({"choices":[{"finish_reason":"stop","message":{"content":next.lock().unwrap().to_string()}}]})
+        }).await;
+        for index in [0, 1, 999] {
+            for id in ["physics", "ui", "debounce", "", "foreign"] {
+                *reply.lock().unwrap() = json!({"choices":[{"index":index, "id":id}]});
+                let actual = resolve_known(&model, &context(), &candidates, &library)
+                    .await
+                    .unwrap();
+                let allowed = match index {
+                    0 => ["physics", "ui"].contains(&id),
+                    1 => id == "debounce",
+                    _ => false,
+                };
+                let expected = if allowed {
+                    BTreeMap::from([(index, id.to_owned())])
+                } else {
+                    BTreeMap::new()
+                };
+                assert_eq!(actual, expected, "index={index} id={id}");
             }
-            assert_eq!(input["context"],context());
-            assert_eq!(input["candidates"][0]["options"].as_array().unwrap().len(),2);
-            Json(json!({"choices":[{"finish_reason":"stop","message":{"content":json!({"choices":[{"index":0,"id":"ui"},{"index":1,"id":"physics"},{"index":999,"id":"ui"}]}).to_string()}}]}))
-        }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            axum::serve(listener, router).await.unwrap();
-        });
-        let mut model = Model::load(&crate::config::Config {
-            provider: Some("api".into()),
-            model: Some("fixture".into()),
-            base_url: Some(format!("http://{address}/v1")),
-            ..Default::default()
-        })
-        .with_key(Some("fixture".into()));
-        model.options.protocol = "chat_completions".into();
-        let actual = resolve_known(
-            &model,
-            &context(),
-            &[candidate(), json!({"name":"防抖","english":"Debouncing"})],
-            &terms(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(actual, BTreeMap::from([(0, "ui".into())]));
-        let malformed =
-            resolve_known(&model, &json!({"invalid":true}), &[candidate()], &terms()).await;
-        assert!(malformed.unwrap_err().to_string().contains("缺少 choices"));
+        }
+        *reply.lock().unwrap() = json!({"choices":[{"index":0,"id":"ui"},{"index":1,"id":"physics"},{"index":999,"id":"ui"}]});
+        assert_eq!(
+            resolve_known(&model, &context(), &candidates, &library)
+                .await
+                .unwrap(),
+            BTreeMap::from([(0, "ui".into())])
+        );
+        for malformed in [
+            json!([]),
+            json!({}),
+            json!({"choices":null}),
+            json!({"choices":{}}),
+        ] {
+            *reply.lock().unwrap() = malformed;
+            let error = resolve_known(&model, &context(), &candidates, &library)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("缺少 choices"));
+        }
         server.abort();
     }
+
+    #[tokio::test]
+    async fn definition_requires_context_support_and_a_matching_source_quote() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        const SOURCE: &str = "甲乙丙丁戊己庚辛壬癸子丑。甲乙丙丁戊己\n庚辛壬癸子丑。";
+        let evidence = Arc::new(std::sync::Mutex::new(Value::Null));
+        let evidence_reply = evidence.clone();
+        let definitions = Arc::new(AtomicUsize::new(0));
+        let count = definitions.clone();
+        let (model, server) = chat_fixture(move |body| {
+            let input: Value =
+                serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+            assert_eq!(input["context"], context());
+            assert_eq!(input["candidate"], candidate());
+            assert_eq!(input["sourceText"], SOURCE);
+            let response = if input.get("categories").is_some() {
+                count.fetch_add(1, Ordering::Relaxed);
+                json!({"relevant":true,"definition":"合成释义","category":["界面设计"]})
+            } else {
+                evidence_reply.lock().unwrap().clone()
+            };
+            json!({"choices":[{"finish_reason":"stop","message":{"content":response.to_string()}}]})
+        })
+        .await;
+        let categories = BTreeSet::from([vec!["界面设计".to_owned()]]);
+        for support in [false, true] {
+            for (quote, grounded) in [
+                ("", false),
+                ("甲乙丙丁戊己庚辛壬癸子", false),
+                ("甲乙丙丁戊己庚辛壬癸子丑", true),
+                ("甲乙丙丁戊己 庚辛壬癸子丑", true),
+                ("甲乙丙丁戊己庚辛壬癸子错", false),
+            ] {
+                *evidence.lock().unwrap() =
+                    json!({"supportsContext":support,"sourceMeaning":"合成词义","evidence":quote});
+                let before = definitions.load(Ordering::Relaxed);
+                let value = define_term(&model, &context(), &candidate(), SOURCE, &categories)
+                    .await
+                    .unwrap();
+                let expected = support && grounded;
+                assert_eq!(
+                    definitions.load(Ordering::Relaxed) - before,
+                    usize::from(expected)
+                );
+                let expected_value = if expected {
+                    json!({"relevant":true,"definition":"合成释义","category":["界面设计"]})
+                } else {
+                    json!({"relevant":false,"definition":"","category":[]})
+                };
+                assert_eq!(value, expected_value);
+            }
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn analysis_publishes_confirmed_matches_only_while_the_exchange_is_current() {
+        use futures_util::{SinkExt, StreamExt};
+        use std::sync::Mutex;
+        use tokio_tungstenite::{accept_async, tungstenite::Message};
+
+        let profile = tempfile::tempdir().unwrap();
+        let paths = crate::config::Paths::new(Some(profile.path().into())).unwrap();
+        let app = App::new(paths, Default::default(), None, true);
+        let root = &app.paths.root;
+        store::save(root, "terminology-library.json", &terms()).unwrap();
+        let mut prefs = Preferences {
+            auto_expand: false,
+            ..Default::default()
+        };
+        let trace = Arc::new(Mutex::new(Vec::new()));
+        let http_trace = trace.clone();
+        let (model, http) = chat_fixture(move |body| {
+            let schema = &body["response_format"]["json_schema"]["schema"]["properties"];
+            let payload: Value =
+                serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+            let response = if schema.get("candidates").is_some() {
+                assert_eq!(payload, context());
+                http_trace.lock().unwrap().push("recognize");
+                json!({"candidates":[candidate()]})
+            } else {
+                assert_eq!(payload["context"], context());
+                http_trace.lock().unwrap().push("resolve");
+                json!({"choices":[{"index":0,"id":"ui"}]})
+            };
+            json!({"choices":[{"finish_reason":"stop","message":{"content":response.to_string()}}]})
+        })
+        .await;
+        *app.model.write().await = model;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+        let valid_checks = Arc::new(Mutex::new(0_usize));
+        let remaining = valid_checks.clone();
+        let host_trace = trace.clone();
+        let expected_matches = json!([{"quote":candidate()["quote"],"id":"ui"}]);
+        let progress = format!(
+            "window.__palbooTerminology?.progress?.({}, {}) ?? false",
+            json!("fixture"),
+            expected_matches
+        );
+        let peer = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            while let Some(Ok(Message::Text(raw))) = socket.next().await {
+                let request: Value = serde_json::from_str(&raw).unwrap();
+                let expression = &request["params"]["expression"];
+                let value = if expression
+                    == r#"Boolean(window.__palbooTerminology?.verify("fixture", true))"# {
+                    host_trace.lock().unwrap().push("verify");
+                    let mut n = remaining.lock().unwrap();
+                    let valid = *n > 0;
+                    *n = n.saturating_sub(1);
+                    valid
+                } else if expression
+                    == r#"Boolean(window.__palbooTerminology?.verify("fixture", false))"#
+                {
+                    true // The request identity remains current even if the exchange changed.
+                } else {
+                    assert_eq!(expression, &progress);
+                    host_trace.lock().unwrap().push("progress");
+                    true
+                };
+                let reply = json!({"id":request["id"],"result":{"result":{"value":value}}});
+                socket
+                    .send(Message::Text(reply.to_string().into()))
+                    .await
+                    .unwrap();
+            }
+        });
+        let client = Client::connect(&endpoint).await.unwrap();
+        app.attach_fixture_client(client.clone()).await;
+        let mut input = context();
+        input["requestId"] = "fixture".into();
+        let all = [
+            "verify",
+            "recognize",
+            "verify",
+            "resolve",
+            "verify",
+            "progress",
+        ];
+        for (checks, mastered, events) in [
+            (0, false, 1),
+            (1, false, 3),
+            (2, false, 5),
+            (3, true, 5),
+            (3, false, 6),
+        ] {
+            *valid_checks.lock().unwrap() = checks;
+            if mastered {
+                prefs.mastered.insert("ui".into());
+            } else {
+                prefs.mastered.clear();
+            }
+            store::save(root, "terminology-settings.json", &prefs).unwrap();
+            let result = analyze(&app, &client, &input).await;
+            assert_eq!(
+                std::mem::take(&mut *trace.lock().unwrap()),
+                all[..events],
+                "checks={checks} mastered={mastered}"
+            );
+            if checks == 3 {
+                assert_eq!(
+                    result.unwrap()["matches"],
+                    if mastered {
+                        json!([])
+                    } else {
+                        expected_matches.clone()
+                    }
+                );
+            } else {
+                assert!(result.unwrap_err().to_string().contains("聊天已变化"));
+            }
+        }
+        client.close().await;
+        peer.await.unwrap();
+        http.abort();
+    }
+
     #[tokio::test]
     #[ignore = "Explicit public-source and configured-model smoke test, synthetic context only, no glossary writes"]
     async fn live_public_definition() {
