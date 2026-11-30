@@ -394,11 +394,12 @@ export function FeatureView({
       window.removeEventListener('feature-size', resize);
     };
   }, [active, call, capture, saveView]);
-  // Save transient drafts/read position in memory; never persist task text in preferences.
+  // Only the active owner periodically saves drafts and reading position.
   useEffect(() => {
+    if (!active) return;
     if (git) {
       const save = () => {
-        if (active && !gate.current) void saveGitReading().catch(() => {});
+        if (!gate.current) void saveGitReading().catch(() => {});
       };
       gitSession.saveReading = save;
       const timer = setInterval(save, 2000);
@@ -410,7 +411,7 @@ export function FeatureView({
     let saved = '',
       saving = false;
     const timer = setInterval(() => {
-      if (!active || gate.current || saving) return;
+      if (gate.current || saving) return;
       const view = capture();
       const fingerprint = JSON.stringify(view);
       if (fingerprint === saved) return;

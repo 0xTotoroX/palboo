@@ -233,7 +233,7 @@ workbench的closed independent views定向用例检查全部视图关闭后释�
 
 `prompt-enhancement.test.mjs`：隔离浏览器检查优化/还原、取消、用户输入/IME、会话或输入节点变化、复杂引用、错误、单实例清理及随状态更新的双语悬停名称；用实际 DOM 和键盘 Enter/Shift+Enter 验证裸文本与 P/DIV/BR 混排、首尾/连续空行、末尾占位及原始换行/$字符往返。列表只验证读取，不代表浏览器富文本列表写入验收。直接测试宿主inputTarget在无模型能力、新草稿和重复身份下的行为。Rust prompt_enhancement测试三种协议与完整输入、不依赖Stepwise开关/方向；ignored的live_prompt_enhancement需显式PALBOO_PROMPT_SMOKE_DATA，只用合成草稿调用配置模型，不接触真实输入框。
 
-- `model-preset-draft.test.mjs`：真实 FeatureView/ModelView 与合成 owner 交接/重新挂载，验证新增和改名草稿、捕获模型配置、保存失败、成功/取消/Esc 清空，以及输入后同一任务内卸载的同步 capture；覆盖单条阻塞提示、无重复空态/忙碌文案、换聊天清除旧错误、操作前发起的被动回读不得覆盖新结果；不启动原生窗口或操作真实宿主。
+- `model-preset-draft.test.mjs`：真实 FeatureView/ModelView 与合成 owner 交接/重新挂载，验证新增和改名草稿、捕获模型配置、保存失败、成功/取消/Esc 清空，以及输入后同一任务内卸载的同步 capture；覆盖单条阻塞提示、无重复空态/忙碌文案、换聊天清除旧错误、操作前发起的被动回读不得覆盖新结果；不启动原生窗口或操作真实宿主。 覆盖开合、归属和交接三种状态的组合，仅活动来源保留周期保存。
 
 settings-connection.test.mjs验证多标签初次连接、旧页恢复、凭据轮换、关闭全部标签后重开、隔离浏览器存储、旧session迁移及写入不重试；响应头先到而快照延迟时保持离线，不使用真实凭据。
 
