@@ -248,19 +248,29 @@ test('lost responses after creation, upload and publication reconcile without du
 });
 
 test('process interruptions after draft or upload resume the same Release and never repeat completed stages', async () => {
-  for (const stage of ['draft', 'uploaded']) {
-    const { api, state } = service();
-    await assert.rejects(
-      publishCandidate(api, candidate, plan, notes, ({ status }) => {
-        if (status === stage) throw new Error('simulated process exit');
-      }),
-      /simulated process exit/,
-    );
-    assert.equal(state.release.draft, true);
-    await publishCandidate(api, candidate, plan, notes);
-    assert.equal(state.release.draft, false);
-    assert.equal(writes(state).filter(({ path }) => path === 'releases').length, 1);
-    assert.equal(writes(state).filter(({ path }) => path === 'releases/7/assets').length, 2);
+  for (const text of [
+    notes.trimEnd(),
+    '## 修复记录\n\n保留已审核正文。',
+    '## Checksums\n\n用户已审核的 `sha256` 示例。',
+  ]) {
+    for (const ending of ['', '\n', '\r\n']) {
+      const reviewed = text.replaceAll('\n', ending || '\n') + ending;
+      for (const stage of ['draft', 'uploaded']) {
+        const { api, state } = service();
+        await assert.rejects(
+          publishCandidate(api, candidate, plan, reviewed, ({ status }) => {
+            if (status === stage) throw new Error('simulated process exit');
+          }),
+          /simulated process exit/,
+        );
+        assert.equal(state.release.draft, true);
+        await publishCandidate(api, candidate, plan, reviewed);
+        assert.equal(state.release.draft, false);
+        assert.equal(state.release.body, reviewed);
+        assert.equal(writes(state).filter(({ path }) => path === 'releases').length, 1);
+        assert.equal(writes(state).filter(({ path }) => path === 'releases/7/assets').length, 2);
+      }
+    }
   }
 });
 
