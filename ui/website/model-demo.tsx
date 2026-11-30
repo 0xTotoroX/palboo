@@ -88,7 +88,7 @@ const presets = [
 const initial = (): ModelState => ({
   revision: 0,
   snapshot: {
-    target: { preview: true },
+    target: { id: 'website-model-demo' },
     revision: 'website-example',
     status: 'ready',
     message: '',

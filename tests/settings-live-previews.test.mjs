@@ -74,6 +74,8 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
 <SettingsPreview page={page} tasks={state} model={model} bots={bots} form={{maxItems:2,quickPrompts:[{label:'已保存',prompt:'已保存的指令'}],grokbotEnabled:true}} features={features} surfaces={{preferences:{themes:{},edge:{}}}} view={null} dirty={false} live/>
 {page==='board'&&<TaskSettings tasks={{state,error:'',busy:false,command}}/>}
 <button onClick={()=>{setTasks(s=>({...s,store:{...s.store,tasks:s.store.tasks.map((t,i)=>i? t:{...t,fields:{...t.fields,title:'已同步任务'}})}}));setModel(m=>({...m,preferences:{...m.preferences,pinned:['model-1'],presets:[]}}));setBots(b=>({...b,bots:b.bots.map(t=>t.id==='a'?{...t,name:'已同步助手'}:t)}));}}>同步配置</button>
+<button onClick={()=>setModel(m=>({...m,snapshot:{...m.snapshot,source:'chatgpt',current:null,selectedModelIds:['model-2']}}))}>Chat 模型</button>
+<button onClick={()=>setModel(initialModel)}>恢复 Codex 模型</button>
 <button onClick={()=>setTasks(s=>({...s,store:{...s.store,boardEnabled:!s.store.boardEnabled}}))}>启停测试</button><output data-task-count>{state.store.tasks.length}</output>
 <button onClick={()=>{setFeatures({...initialFeatures,layouts:{sidebar:{axis:'vertical',groups:[{ids:['bots'],active:'bots',weight:1,collapsed:true},{ids:['board','model','terms','next','prompts'],active:'board',weight:1}]}}});setBots({stale:false,bots:Array.from({length:12},(_,i)=>({id:'long-'+i,name:'预览助手 '+i,available:true}))});}}>多分栏测试</button>
 </div>};createRoot(document.getElementById('root')).render(<App/>);`,
@@ -146,6 +148,16 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       );
       await page.getByRole('button', { name: 'model-control', exact: true }).click();
       const model = preview.locator('.preview-model-control');
+      await page.getByRole('button', { name: 'Chat 模型', exact: true }).click();
+      const chatChoice = model.getByRole('button', { name: '当前模型 0', exact: true });
+      await model.locator('[data-chatgpt-model="model-2"][aria-pressed=true]').waitFor();
+      await chatChoice.click();
+      await model.locator('[data-chatgpt-model="model-0"][aria-pressed=true]').waitFor();
+      assert.equal(
+        await model.locator('[data-chatgpt-model="model-2"]').getAttribute('aria-pressed'),
+        'false',
+      );
+      await page.getByRole('button', { name: '恢复 Codex 模型', exact: true }).click();
       await model.locator('.model-row').first().waitFor();
       assert.equal(await model.locator('.model-row').count(), 3, 'all pinned models, not only two');
       assert.equal(

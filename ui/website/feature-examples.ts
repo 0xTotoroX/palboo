@@ -132,7 +132,7 @@ export function modelExample(): ModelState {
   return {
     revision: 0,
     snapshot: {
-      target: { preview: true },
+      target: { id: 'website-model-example' },
       revision: 'website-example',
       status: 'ready',
       message: '',
