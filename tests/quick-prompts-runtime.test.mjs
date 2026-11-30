@@ -260,7 +260,14 @@ function runtimeFixture(draft = '') {
     'submitComposerWhenReady',
   ]);
   load(context, 'ui/codex/next.js', ['quickInputTarget', 'fillComposer']);
-  load(context, 'ui/codex/context.js', ['chatRoot', 'findWorkAssistantMessage']);
+  load(context, 'ui/codex/context.js', [
+    'composerMarker',
+    'adjacentChatForm',
+    'lastReadReplies',
+    'adjacentReplySlots',
+    'chatRoot',
+    'findWorkAssistantMessage',
+  ]);
   load(context, 'ui/codex/runtime/lifecycle.js', [
     'streamingControls',
     'releaseStreamingControls',
