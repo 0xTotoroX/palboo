@@ -886,3 +886,97 @@ test('fresh Dev serve preserves the selected endpoint, window and pause intent',
     }
   }
 });
+
+test('source confirmation survives reload before or after the switch reply and requires fresh target resources', async (t) => {
+  const { build } = await import('esbuild');
+  const widget = (
+    await build({
+      entryPoints: ['ui/settings/dev-sources.js'],
+      bundle: true,
+      format: 'iife',
+      write: false,
+    })
+  ).outputFiles[0].text;
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  for (const phase of ['reply', 'early-reload', 'rejected']) {
+    const page = await browser.newPage();
+    try {
+      await page.route('**/*', (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/')
+          return route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><body><script defer src="/widget.js"></script>',
+          });
+        if (path === '/widget.js')
+          return route.fulfill({ contentType: 'text/javascript', body: widget });
+        return route.abort();
+      });
+      await page.addInitScript((phase) => {
+        const sources = ['A', 'B'].map((path) => ({ path, branch: path }));
+        window.fixtureReply = { active: 'A', sources, loaded: true, busy: false };
+        window.setInterval = (fn) => {
+          window.fixtureRefresh = fn;
+          return 1;
+        };
+        window.fetch = async (url, init) => {
+          if (url !== '/api/dev/sources') throw Error('unexpected fixture URL');
+          if (init.method === 'GET') return Response.json(window.fixtureReply);
+          if (init.method !== 'POST' || JSON.parse(init.body).path !== 'B')
+            throw Error('unexpected fixture request');
+          sessionStorage.fixturePosts = String(Number(sessionStorage.fixturePosts || 0) + 1);
+          if (phase === 'early-reload') return new Promise(() => {});
+          if (phase === 'rejected')
+            return Response.json({ message: 'fixture rejected' }, { status: 409 });
+          return Response.json({});
+        };
+      }, phase);
+      await page.goto('http://127.0.0.1/#token=fixture');
+      const host = page.locator('#buddy-dev-sources');
+      await host.locator('input[value="B"]').check();
+      const button = host.locator('button[type="submit"]');
+      if (phase === 'reply') {
+        await Promise.all([page.waitForEvent('domcontentloaded'), button.click()]);
+      } else {
+        await button.click();
+        await page.waitForFunction(() => sessionStorage.fixturePosts === '1');
+        if (phase === 'rejected') await host.locator('[data-state][data-error="true"]').waitFor();
+        await page.reload();
+      }
+      // Simulate status reads in each new document, without waiting for a five-second polling timer.
+      for (let documentIndex = 0; documentIndex < 2; documentIndex++) {
+        if (documentIndex) await page.reload();
+        await host.locator('input[value="A"]').waitFor();
+        for (const active of ['A', 'B'])
+          for (const loaded of [false, true]) {
+            for (const busy of [false, true])
+              for (const error of ['', 'fixture build error']) {
+                const status = { active, loaded, busy, error };
+                const observed = await page.evaluate(async (status) => {
+                  Object.assign(window.fixtureReply, status);
+                  await window.fixtureRefresh();
+                  const view = document.querySelector('#buddy-dev-sources').shadowRoot;
+                  const state = view.querySelector('[data-state]');
+                  return [
+                    state.dataset.complete,
+                    state.dataset.error,
+                    view.querySelector('[data-active="true"] input').value,
+                    sessionStorage.fixturePosts,
+                  ];
+                }, status);
+                const complete =
+                  phase !== 'rejected' && active === 'B' && loaded && !busy && !error;
+                assert.deepEqual(
+                  observed,
+                  [String(complete), String(Boolean(error)), active, '1'],
+                  JSON.stringify({ phase, documentIndex, ...status }),
+                );
+              }
+          }
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});

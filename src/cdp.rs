@@ -596,50 +596,100 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(second.evaluate(desktop_available()).await.unwrap(), true);
-        // Reuse this live, owned CDP page. The second poll occurs while the first
-        // draft flush is pending; a deferred write must be retried on a later poll.
-        let revision = "fixture-new";
-        let update = r#"
-            window.fixtureStarts = (window.fixtureStarts || 0) + 1;
-            window.__buddyDevUpdate = new Promise(resolve => window.fixtureFlush = resolve)
-                .then(saved => { if (saved) window.__buddyDev = {revision:'fixture-new'}; });
-        "#;
-        second.sync_dev_panel(revision, update).await.unwrap();
-        let registered = second.script_id.lock().await.clone();
-        second.sync_dev_panel(revision, update).await.unwrap();
-        assert_eq!(
-            second
-                .evaluate("window.fixtureStarts".into())
-                .await
-                .unwrap(),
-            1
-        );
-        second
-            .evaluate("window.fixtureFlush(false); window.__buddyDevUpdate".into())
-            .await
-            .unwrap();
-        second.sync_dev_panel(revision, update).await.unwrap();
-        assert_eq!(
-            second
-                .evaluate("window.fixtureStarts".into())
-                .await
-                .unwrap(),
-            2,
-            "a completed, unapplied revision must retry"
-        );
-        second
-            .evaluate("window.fixtureFlush(true); window.__buddyDevUpdate".into())
-            .await
-            .unwrap();
-        second.sync_dev_panel(revision, update).await.unwrap();
-        assert_eq!(
-            second
-                .evaluate("window.fixtureStarts".into())
-                .await
-                .unwrap(),
-            2
-        );
-        assert_eq!(*second.script_id.lock().await, registered);
+        // Reuse the owned page. Poll once while the draft is pending, then settle it.
+        // The latest revision must win, even if it arrived while the old update was waiting.
+        for outcome in ["saved", "deferred", "failed"] {
+            for superseded in [false, true] {
+                let first = format!("{outcome}-{superseded}");
+                let desired = if superseded {
+                    format!("{first}-next")
+                } else {
+                    first.clone()
+                };
+                let update = |revision: &str| {
+                    format!(
+                        r#"
+                    window.fixtureStarts.push({revision});
+                    window.__buddyDevUpdate = new Promise((resolve, reject) => {{
+                        window.fixtureFinish = outcome => outcome === 'failed'
+                            ? reject(Error('fixture draft unavailable')) : resolve(outcome === 'saved');
+                    }}).then(saved => {{ if (saved) window.__buddyDev = {{revision:{revision}}}; }});
+                "#,
+                        revision = json!(revision)
+                    )
+                };
+                second
+                    .evaluate("window.fixtureStarts = []; true".into())
+                    .await
+                    .unwrap();
+                second
+                    .sync_dev_panel(&first, &update(&first))
+                    .await
+                    .unwrap();
+                second
+                    .sync_dev_panel(&desired, &update(&desired))
+                    .await
+                    .unwrap();
+                let registered = second.script_id.lock().await.clone();
+                assert_eq!(
+                    second
+                        .evaluate("window.fixtureStarts".into())
+                        .await
+                        .unwrap(),
+                    json!([first])
+                );
+                second
+                    .evaluate(format!(
+                        "window.fixtureFinish({}); window.__buddyDevUpdate.catch(() => null)",
+                        json!(outcome)
+                    ))
+                    .await
+                    .unwrap();
+                second
+                    .sync_dev_panel(&desired, &update(&desired))
+                    .await
+                    .unwrap();
+                let needs_update = superseded || outcome != "saved";
+                let expected = if needs_update {
+                    json!([first, desired])
+                } else {
+                    json!([first])
+                };
+                assert_eq!(
+                    second
+                        .evaluate("window.fixtureStarts".into())
+                        .await
+                        .unwrap(),
+                    expected,
+                    "outcome={outcome}, superseded={superseded}"
+                );
+                if needs_update {
+                    second
+                        .evaluate("window.fixtureFinish('saved'); window.__buddyDevUpdate".into())
+                        .await
+                        .unwrap();
+                }
+                second
+                    .sync_dev_panel(&desired, &update(&desired))
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    second
+                        .evaluate("window.__buddyDev.revision".into())
+                        .await
+                        .unwrap(),
+                    desired
+                );
+                assert_eq!(
+                    second
+                        .evaluate("window.fixtureStarts".into())
+                        .await
+                        .unwrap(),
+                    expected
+                );
+                assert_eq!(*second.script_id.lock().await, registered);
+            }
+        }
         second.evaluate("window.__companionDesktop = {__palbooOwner:'foreign', destroy(){window.foreignDestroyed=true}}; true".into()).await.unwrap();
         // 旧连接关闭也不能销毁已被其他实例替换的对象。
         second.close().await;
