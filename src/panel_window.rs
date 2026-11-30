@@ -1346,79 +1346,81 @@ mod motion_tests {
     }
 
     #[test]
-    fn reversing_a_return_starts_at_its_current_pose() {
-        let from = Pose {
-            x: 700.,
-            y: 200.,
-            width: 428.,
-            height: 649.,
-            scale: 1.,
-            alpha: 1.,
-        };
-        let to = Pose {
-            x: 300.,
-            y: 400.,
-            width: 428.,
-            height: 400.,
-            scale: 0.98,
-            alpha: 1.,
-        };
-        let mut motion = WindowTransition::new(from, to, Motion::Return, true);
-        let time = motion.started + std::time::Duration::from_millis(100);
-        motion.last_frame = time;
-        let (current, _, bend) = motion.frame(time);
-        let reversed = motion.reverse(Motion::Recover);
-        assert_eq!(reversed.bend(reversed.started), bend);
-        let (first, _) = reversed.value(reversed.started);
-        assert_eq!(first.x, current.x);
-        assert_eq!(first.y, current.y);
-        assert_eq!(first.height, current.height);
-        assert_eq!(first.scale, current.scale);
-        assert_eq!(first.alpha, 1.);
-        let (end, finished) = reversed.value(reversed.started + reversed.duration);
-        assert!(finished);
-        assert_eq!(end.x, from.x);
-        assert_eq!(end.height, from.height);
-    }
-
-    #[test]
-    fn interrupted_entry_and_completed_return_keep_the_same_path() {
-        let source = Pose {
-            x: 200.,
-            y: 300.,
-            scale: 0.98,
-            width: 420.,
-            height: 400.,
-            alpha: 1.,
-        };
-        let desktop = Pose {
-            x: 800.,
-            y: 100.,
-            scale: 1.,
-            width: 680.,
-            height: 700.,
-            alpha: 1.,
-        };
-        let mut entry = WindowTransition::new(source, desktop, Motion::Enter, true);
-        let time = entry.started + entry.duration.mul_f64(0.4);
-        entry.last_frame = time;
-        let (visible, _, bend) = entry.frame(time);
-        let mut returning = entry.reverse(Motion::Return);
-        let (first, _) = returning.value(returning.started);
-        assert_eq!(first.x, visible.x);
-        assert_eq!(first.y, visible.y);
-        assert_eq!(returning.bend(returning.started), bend);
-        assert_eq!(returning.duration.as_millis(), 64);
-        let end = returning.started + returning.duration;
-        returning.last_frame = end;
-        let (arrived, finished, _) = returning.frame(end);
-        assert!(finished);
-        assert_eq!(arrived.x, source.x);
-        let recover = returning.reverse(Motion::Recover);
-        assert_eq!(recover.value(recover.started).0.height, source.height);
-        assert_eq!(
-            recover.value(recover.started + recover.duration).0.height,
-            desktop.height
-        );
+    fn reversal_preserves_the_displayed_frame_and_returns_to_the_requested_endpoint() {
+        for (source, desktop) in [
+            ((300., 400., 428., 400.), (700., 200., 428., 649.)),
+            ((200., 300., 420., 400.), (800., 100., 680., 700.)),
+            ((-1200., 260., 84., 36.), (180., -600., 680., 700.)),
+        ] {
+            for spatial in [false, true] {
+                let make_pose = |(x, y, width, height), scale, alpha| Pose {
+                    x,
+                    y,
+                    width,
+                    height,
+                    scale,
+                    alpha,
+                };
+                let source = make_pose(source, 0.98, if spatial { 1. } else { 0. });
+                let desktop = make_pose(desktop, 1., 1.);
+                for (kind, from, to, reverse) in [
+                    (Motion::Return, desktop, source, Motion::Recover),
+                    (Motion::Enter, source, desktop, Motion::Return),
+                ] {
+                    for progress in [0., 0.0625, 0.25, 0.4, 0.625, 0.9375, 1.] {
+                        let mut motion = WindowTransition::new(from, to, kind, spatial);
+                        let time = motion.started + motion.duration.mul_f64(progress);
+                        motion.last_frame = time;
+                        let (visible, _, bend) = motion.frame(time);
+                        let mut reversed = motion.reverse(reverse);
+                        let (first, _) = reversed.value(reversed.started);
+                        assert_eq!(
+                            (
+                                first.x,
+                                first.y,
+                                first.width,
+                                first.height,
+                                first.scale,
+                                first.alpha
+                            ),
+                            (
+                                visible.x,
+                                visible.y,
+                                visible.width,
+                                visible.height,
+                                visible.scale,
+                                visible.alpha
+                            )
+                        );
+                        assert_eq!(reversed.bend(reversed.started), bend);
+                        if spatial && kind == Motion::Enter && progress == 0.4 {
+                            assert_eq!(reversed.duration.as_millis(), 64);
+                        }
+                        let end = reversed.started + reversed.duration;
+                        reversed.last_frame = end;
+                        let (arrived, finished, _) = reversed.frame(end);
+                        assert!(finished);
+                        assert_eq!(
+                            (
+                                arrived.x,
+                                arrived.width,
+                                arrived.height,
+                                arrived.scale,
+                                arrived.alpha
+                            ),
+                            (from.x, from.width, from.height, from.scale, from.alpha)
+                        );
+                        assert!((arrived.y - from.y).abs() < 1e-9);
+                        // A reversal is also legal while the final frame is held for confirmation.
+                        let again = reversed.reverse(kind);
+                        assert_eq!(again.value(again.started).0.height, from.height);
+                        assert_eq!(
+                            again.value(again.started + again.duration).0.height,
+                            to.height
+                        );
+                    }
+                }
+            }
+        }
     }
 }
