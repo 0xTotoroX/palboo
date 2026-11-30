@@ -1,7 +1,8 @@
-/* [INPUT]: Matching debug binary (isolated Bot fixtures), Chrome and optional AppKit window probe.
+/* [INPUT]: Matching debug binary, private Chromium, legacy edge window and optional AppKit probe.
  * [OUTPUT]: Real HTTP/CDP ownership, capability-gated recovery, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
+import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { nativeGeometryProbe } from './native-app.mjs';
 import assert from 'node:assert/strict';
 // Synthetic roster filename encoding; no product adapter is bundled.
@@ -73,14 +74,11 @@ const fixture = createServer((req, res) => {
 let chrome, browser, service, runtime;
 try {
   await new Promise((r) => fixture.listen(0, '127.0.0.1', r));
-  const reserve = createServer();
-  await new Promise((r) => reserve.listen(0, '127.0.0.1', r));
-  const debugPort = reserve.address().port;
-  await new Promise((r) => reserve.close(r));
   chrome = await chromium.launchServer({
+    host: '127.0.0.1',
     executablePath: process.env.PALBOO_CHROME_BIN || undefined,
     headless: true,
-    args: [`--remote-debugging-port=${debugPort}`],
+    args: fixtureDebugArgs,
   });
   browser = await chromium.connect(chrome.wsEndpoint());
   report.browser = browser.version();
@@ -108,6 +106,7 @@ try {
   });
   const cdp = await context.newCDPSession(page);
   const { targetInfo } = await cdp.send('Target.getTargetInfo');
+  const debugPort = fixtureDebugPort(chrome);
   await cdp.detach();
   writeFileSync(
     join(directory, 'config.json'),
@@ -140,6 +139,7 @@ try {
   );
   for (const key of Object.keys(env))
     if (/^(PALBOO_|CODEX_BUDDY_|COMPANION_)/.test(key)) delete env[key];
+  env.PALBOO_LAUNCHER_HOME = join(directory, 'launcher');
   env.PALBOO_PANEL_TEST = '1';
   env.PALBOO_TEST_GROKBOT_CACHE = directory;
   env.PALBOO_TEST_GROKBOT_URL = `http://127.0.0.1:${fixture.address().port}`;
