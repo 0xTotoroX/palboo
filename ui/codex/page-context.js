@@ -61,17 +61,20 @@ function inChatSurface(node, boundary) {
   return !node.closest(OWN) && node.closest(CHAT_BOUNDARY) === boundary;
 }
 
+export function transcriptNodeFilter(root) {
+  const boundary = root.closest(CHAT_BOUNDARY);
+  return (node) =>
+    node.closest('.thread-scroll-container') === root &&
+    inChatSurface(node, boundary) &&
+    !node.closest(INACTIVE);
+}
+
 // A transcript can contain another surface's identifiers ahead of its own.
 export function readTranscriptMarker(root, selector, valueOf, read = queryChatNodes) {
   const first = read(root, selector, true);
   if (!first) return '';
-  const boundary = root.closest(CHAT_BOUNDARY);
-  const value = (node) =>
-    node.closest('.thread-scroll-container') === root &&
-    inChatSurface(node, boundary) &&
-    !node.closest(INACTIVE)
-      ? valueOf(node)
-      : '';
+  const belongs = transcriptNodeFilter(root);
+  const value = (node) => (belongs(node) ? valueOf(node) : '');
   const firstValue = value(first);
   if (firstValue) return firstValue;
   for (const node of read(root, selector)) {

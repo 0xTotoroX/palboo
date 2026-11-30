@@ -4,7 +4,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
 import { createChatModelPanel } from './chat-model-panel.js';
-import { createChatContext, chatConversationId } from './chat-context.js';
+import { createChatContext, chatConversationId, chatRouteOwnership } from './chat-context.js';
 import { composerDraftText, streamingReplyChange, textMutation } from './message-dom.js';
 import { assistantMessageFromTurnAnchor } from './context.js';
 import { createOutlineController, observeOutlineRowSizes } from './outline.js';
@@ -152,22 +152,13 @@ if (
       routeFrame = 0;
       schedule(0, true);
     }
-    function routeOwnership(current, root) {
-      if (!root || !current) return 'unknown';
-      const thread = root.getAttribute('data-thread-id');
-      if (thread && thread !== current) return 'conflict';
-      const attr = 'data-response-annotation-conversation';
-      const matches = `[${attr}="${CSS.escape(current)}"]`;
-      if (root.querySelector(`[${attr}]:not(${matches})`)) return 'conflict';
-      return root.querySelector(matches) ? 'confirmed' : 'unknown';
-    }
     function prioritizeRoute() {
       if (!active || !enabled) return false;
       const current = chatConversationId();
       if (
         !current ||
         current === session ||
-        routeOwnership(current, context.chatRoot()) !== 'confirmed'
+        chatRouteOwnership(current, context.chatRoot()) !== 'confirmed'
       )
         return false;
       if (!document.hidden && !document.querySelector('[data-palboo-outline-reply]')) {
@@ -229,7 +220,7 @@ if (
       const current = chatConversationId();
       const root = context.chatRoot();
       if (verifyAfterFrame) {
-        const owner = routeOwnership(current, root);
+        const owner = chatRouteOwnership(current, root);
         if (owner === 'conflict') return;
         if (current !== session && prioritizeRoute()) return;
         verifyAfterFrame = false;
