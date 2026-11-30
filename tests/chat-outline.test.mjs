@@ -748,7 +748,14 @@ test('unrelated or empty annotations do not stall a confirmed Chat switch', asyn
         history.pushState(null, '', '/c/' + id);
         root.dataset.threadId = id;
         root.innerHTML = html;
-        root.firstElementChild.dataset.responseAnnotationConversation = id;
+        const historical = root.firstElementChild;
+        historical.dataset.responseAnnotationConversation = id;
+        const query = historical.querySelectorAll;
+        window.historicalSpeakerQueries = 0;
+        historical.querySelectorAll = function (selector) {
+          if (selector === 'h4[data-conversation-role]') window.historicalSpeakerQueries++;
+          return query.call(this, selector);
+        };
         const area = document.createElement('div');
         const mark = document.createElement('i');
         mark.dataset.responseAnnotationConversation = boundary === 'empty' ? '' : 'other';
@@ -762,7 +769,12 @@ test('unrelated or empty annotations do not stall a confirmed Chat switch', asyn
         area.append(mark);
         root.append(area);
       },
-      { id, html: reply(id, id), foreign: reply('other', 'Foreign'), boundary },
+      {
+        id,
+        html: reply(id + '-old', 'Earlier') + reply(id, id),
+        foreign: reply('other', 'Foreign'),
+        boundary,
+      },
     );
     await page.clock.runFor(32);
     assert.equal(
@@ -774,6 +786,11 @@ test('unrelated or empty annotations do not stall a confirmed Chat switch', asyn
       await page.locator('[data-palboo-outline-reply="other"]').count(),
       0,
       boundary + ' foreign control',
+    );
+    assert.equal(
+      await page.evaluate(() => window.historicalSpeakerQueries),
+      0,
+      boundary + ' repeated historical role lookup',
     );
     assert.match(
       await page.locator(items).first().textContent(),

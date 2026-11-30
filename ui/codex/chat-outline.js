@@ -236,11 +236,19 @@ if (
         render();
         return;
       }
-      const turns = context.conversationTurnElements(root);
-      const latest = context.latestConversationTurn(root, turns);
+      // This index belongs to this synchronous scan only. Each later click rereads its turn.
+      const speakersByTurn = new Map();
+      const turns = context.conversationTurnElements(root, speakersByTurn);
+      const latest = context.latestConversationTurn(root, turns, speakersByTurn);
       const stop = latest && context.visibleStopButton();
       const busy = Boolean(stop);
-      const rows = controller.syncOutlineReplyControls(reveal, latest?.turnKey, turns, busy);
+      const rows = controller.syncOutlineReplyControls(
+        reveal,
+        latest?.turnKey,
+        turns,
+        busy,
+        speakersByTurn,
+      );
       trackStreaming(busy ? latest.assistantNode : null, stop || null, rows, latest?.turnKey);
       if (container.hidden || modelPanel.active()) return;
       if (outline.outlineSelectedTurnKey) controller.syncSelectedOutline();
