@@ -280,31 +280,49 @@ mod tests {
 
     #[test]
     fn only_official_chat_webviews_on_the_connected_host_are_eligible() {
-        let target = |kind: &str, url: &str| Target {
-            id: "fixture".into(),
-            title: String::new(),
-            url: url.into(),
-            kind: kind.into(),
-            web_socket_debugger_url: String::new(),
-        };
-        assert!(is_chat_target(&target(
-            "webview",
-            "https://chatgpt.com/c/fixture"
-        )));
-        assert!(is_chat_target(&target("webview", "https://chatgpt.com/")));
-        for (kind, url) in [
-            ("page", "https://chatgpt.com/c/fixture"),
-            ("iframe", "https://chatgpt.com/"),
-            ("webview", "https://chatgpt.com/api/auth/session"),
-            ("webview", "https://chatgpt.com/backend-api/models"),
-            ("webview", "http://chatgpt.com/"),
-            ("webview", "https://chatgpt.com.evil.test/"),
-            ("webview", "https://example.com/?next=https://chatgpt.com"),
-            ("webview", "https://chatgpt.com:8443/"),
-            ("webview", "https://user@chatgpt.com/"),
-            ("page", "app://-/index.html"),
-        ] {
-            assert!(!is_chat_target(&target(kind, url)), "{kind} {url}");
+        // Independent factors: target type, parsed origin and first path component.
+        let origins = [
+            ("https://chatgpt.com", true),
+            ("https://CHATGPT.com:443", true),
+            ("http://chatgpt.com", false),
+            ("https://chatgpt.com:8443", false),
+            ("https://example.com", false),
+            ("https://chatgpt.com.evil.test", false),
+            ("https://user@chatgpt.com", false),
+            ("app://-", false),
+        ];
+        let sections = [
+            ("", true),
+            ("c", true),
+            ("apiary", true),
+            ("assets-notes", true),
+            ("api", false),
+            ("backend-api", false),
+            ("auth", false),
+            ("cdn", false),
+            ("assets", false),
+            ("_next", false),
+        ];
+        for kind in ["webview", "page", "iframe"] {
+            for (origin, official) in origins {
+                for (section, document) in sections {
+                    for tail in ["", "/fixture", "?next=https://chatgpt.com", "#assets"] {
+                        let url = format!("{origin}/{section}{tail}");
+                        let target = Target {
+                            id: "fixture".into(),
+                            title: String::new(),
+                            url: url.clone(),
+                            kind: kind.into(),
+                            web_socket_debugger_url: String::new(),
+                        };
+                        assert_eq!(
+                            is_chat_target(&target),
+                            kind == "webview" && official && document,
+                            "{kind} {url}"
+                        );
+                    }
+                }
+            }
         }
     }
 }

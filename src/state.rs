@@ -648,6 +648,11 @@ impl App {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) async fn hold_desktop_session(&self) -> impl Drop + '_ {
+        self.session.write().await
+    }
+
     pub(crate) async fn desktop_client(&self) -> Option<Arc<Client>> {
         self.session
             .read()
