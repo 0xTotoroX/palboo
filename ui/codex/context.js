@@ -32,6 +32,7 @@ import { pushDiagnostic, rectSummary, visibleElement, visibleRect } from './runt
 
 import {
   CHAT_BOUNDARY,
+  activeSurfaceCandidate,
   readTranscriptMarker,
   transcriptNodeFilter,
   foregroundSurface,
@@ -65,16 +66,19 @@ function roleFromElement(node) {
   return '';
 }
 
-function threadRoots(candidates = document.querySelectorAll('.thread-scroll-container')) {
-  return Array.from(candidates)
-    .filter((node) => node instanceof HTMLElement)
-    .filter(
-      (node) =>
-        visibleElement(node) &&
-        visibleSurface(node) &&
-        !node.closest('[data-palboo-dock],[data-palboo-features-root]') &&
-        !shellState.root?.contains(node),
-    );
+function threadRootCandidates() {
+  return Array.from(document.querySelectorAll('.thread-scroll-container')).filter(
+    (node) =>
+      activeSurfaceCandidate(node) &&
+      !node.closest('[data-palboo-dock],[data-palboo-features-root]') &&
+      !shellState.root?.contains(node),
+  );
+}
+
+function threadRoots(candidates = threadRootCandidates()) {
+  return candidates.filter(
+    (node) => visibleElement(node) && getComputedStyle(node).visibility === 'visible',
+  );
 }
 
 function threadRootOf(node) {
@@ -827,7 +831,7 @@ function activePaneCue() {
   const active = contextState.activeContext.paneRoot;
   const centerCue = paneCueForTrack({ direction: 'single', angle: null }, CHIP_HEIGHT);
   if (!active?.isConnected) return centerCue;
-  const candidates = document.querySelectorAll('.thread-scroll-container');
+  const candidates = threadRootCandidates();
   // A directional cue needs two visible panes. Avoid forcing chat layout for a lone pane.
   if (candidates.length < 2) return centerCue;
   const roots = threadRoots(candidates);

@@ -626,10 +626,13 @@ function panelDragPosition(drag, dx, dy) {
   };
 }
 
-function applyPosition() {
+function applyPosition(measuredLayout = null) {
   if (!shellState.popover || !shellState.fab || !shellState.position) return;
-  if (overlayMotionState()) settleMorph(shellState.open ? 1 : 0);
-  shellState.layout = shellLayout();
+  if (overlayMotionState()) {
+    settleMorph(shellState.open ? 1 : 0);
+    measuredLayout = null;
+  }
+  shellState.layout = measuredLayout || shellLayout();
   shellState.position = shellState.layout.anchor;
   shellState.popover.style.left = `${shellState.layout.left}px`;
   shellState.popover.style.top = `${shellState.layout.top}px`;
