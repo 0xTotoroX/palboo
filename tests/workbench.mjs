@@ -3573,6 +3573,18 @@ const cases = [
           return window.__companionFloatingPanel.panelPreferences();
         });
         const readingBefore = await reading(page);
+        for (const action of ['click', 'dispatch']) {
+          await page.locator('[data-legacy-settings]').evaluate((button, action) => {
+            if (action === 'click') button.click();
+            else button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          }, action);
+          await settle(page);
+          assert.equal(
+            await page.locator('.csw-workbench-settings').isVisible(),
+            false,
+            surface + ' reopened retired settings via ' + action,
+          );
+        }
         assert.equal(
           await page.getByRole('button', { name: '旧版内置设置', exact: true }).count(),
           0,
