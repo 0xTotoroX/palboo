@@ -495,6 +495,8 @@ test('secondary pages restore their entry point and ignore superseded file reads
 
 test('a moved Git detail keeps the source reading across visibility, file delivery and layout changes', async (t) => {
   const { page } = await mount(t);
+  // A development reload evaluates the bundle again in an already registered document.
+  await page.addScriptTag({ content: bundle });
   const results = await page.evaluate(async (snapshot) => {
     const files = Array.from({ length: 60 }, (_, i) => ({
       path: 'file-' + i,

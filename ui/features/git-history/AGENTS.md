@@ -3,7 +3,7 @@
 > L2 | 父级：[ui/features/AGENTS.md](../AGENTS.md)
 
 - `feature.tsx` 将固定窗格的 `/features` 读取接入同一视图。普通 `{op:"read",id:"git-history",owner}` 只读身份和外观，ready 携带宿主 `gitChatTarget()` 确认的本机 `chatIdentity`，noChat 为 null，unavailable 缺省。列表在同一请求的 `data` 内平铺 `hostId/threadId/limit`，文件或比较平铺相同身份与 `op/commit` 或 `op/base/other`。首次及切聊天读 50 条，分页按 50 累加至 500。返回使用原 Git 业务快照。
-- `view.js` 导出纯 DOM 入口 `mountGitHistory(container, snapshot, options?)`。也支持 `mountGitHistory(container, options?)` 先显示加载态。所有节点由 `container.ownerDocument` 创建，样式与事件属于新增的 Shadow DOM，容器可为元素或 ShadowRoot。 文件返回、目标标签显示及工作台重排可按不同顺序到达。视图在所属文档内重新接入时恢复内层位置，滚动范围不足时随内容回读或视口变更重试，销毁时解除观察。
+- `view.js` 导出纯 DOM 入口 `mountGitHistory(container, snapshot, options?)`。也支持 `mountGitHistory(container, options?)` 先显示加载态。所有节点由 `container.ownerDocument` 创建，样式与事件属于新增的 Shadow DOM，容器可为元素或 ShadowRoot。文件返回、目标标签显示及工作台重排可按不同顺序到达。每个实例监听自身节点的重接事件并恢复内层位置，同文档热重载可复用已登记的元素。滚动范围不足时随内容回读或视口变更重试，销毁时移除监听和观察。
 - `graph.js` 导出 `layoutGitHistory(commits, head)`。按提交 ID 和直接父边排列轨道，第一父边留在原轨，合并与共同祖先在真实节点连接。页外父边为短虚线，当前 HEAD 的定位虚线只在该提交已加载时出现。
 - `content.js` 根据仓库、工作树和引用生成节点、图线、工作树目录、提交详情、文件变更与双向独有提交列表。英文优先复用共享词表，仅在本模块保存 Git 专用译文。提交、作者、路径和引用名均显示原文。首页每行最多显示一个引用，HEAD 行省略顶部已显示的分支和工作树。提交详情保留全部引用。
 - `styles.js` 提供可直接注入影子根的 CSS 文本，继承工作台颜色和字体。仓库与分支固定在列表外。提交标题按同一列对齐，中性细线连接真实父边，当前 HEAD 使用主题强调色。正文独立滚动，极多并行轨道时可横向滚动。
