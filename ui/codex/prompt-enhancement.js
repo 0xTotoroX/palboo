@@ -5,6 +5,7 @@ import { measureWork } from '../shared/performance.js';
  * [POS]: Composer adapter; keeps only a temporary draft backup and no conversation history.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { rawComposerText, setEditableText, setNativeValue } from './composer.js';
+import { PALBOO_SURFACES } from './page-context.js';
 import { iconSvg } from '../shared/icons/index.js';
 import {
   mountComposerAction,
@@ -13,6 +14,7 @@ import {
   observeComposerAction,
 } from './composer-actions.js';
 
+const OWN = `[data-palboo-prompt],${PALBOO_SURFACES}`;
 const EDITOR = '[data-codex-composer-root],.ProseMirror,[contenteditable],textarea';
 const SURFACE = `${EDITOR},[role="dialog"],dialog,[data-conversation-id],[data-thread-id],[role="tabpanel"]`;
 
@@ -220,7 +222,7 @@ export function installPromptEnhancer({
       measureWork('composer', checkComposer);
     });
   }
-  const insideOwn = (node) => node instanceof Element && !!node.closest('[data-palboo-prompt]');
+  const insideOwn = (node) => node instanceof Element && !!node.closest(OWN);
   const local = new MutationObserver((records) => {
     let remount = false;
     let draftChanged = false;

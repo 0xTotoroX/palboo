@@ -11,7 +11,7 @@ export const MAIN_CONTENT =
 const MAIN = `.app-shell-main-content-frame,[class*="_MainContentFrame_"],${MAIN_CONTENT},${TAB}`;
 const CHAT = 'section[role="dialog"][class*="floatingSurface"]';
 export const CHAT_BOUNDARY = `[role="dialog"],dialog,${TAB}`;
-const OWN =
+export const PALBOO_SURFACES =
   '[data-companion-stepwise-root],[data-palboo-features-root],[data-palboo-launcher],[data-palboo-dock]';
 const INACTIVE =
   '[hidden],[inert],[aria-hidden="true"],[data-app-shell-active-page="false"],[role="tabpanel"][data-state="inactive"]';
@@ -53,7 +53,8 @@ export function rememberChatTarget(target) {
     selectedSurface = selectedTopChat = null;
     return;
   }
-  if (!(target instanceof Element) || target.closest(OWN) || target.closest(INACTIVE)) return;
+  if (!(target instanceof Element) || target.closest(PALBOO_SURFACES) || target.closest(INACTIVE))
+    return;
   const dialog = target.closest('[role="dialog"],dialog');
   if (dialog && !dialog.matches(CHAT)) return;
   const surface = dialog || target.closest(MAIN);
@@ -87,7 +88,7 @@ export function queryChatNodes(scope, selector, first = false) {
 }
 
 function inChatSurface(node, boundary) {
-  return !node.closest(OWN) && node.closest(CHAT_BOUNDARY) === boundary;
+  return !node.closest(PALBOO_SURFACES) && node.closest(CHAT_BOUNDARY) === boundary;
 }
 
 export function transcriptNodeFilter(root) {
@@ -147,7 +148,7 @@ function chatParts(scope) {
 
 export function foregroundSurface() {
   const dialogs = [...document.querySelectorAll('[role="dialog"],dialog[open]')].filter(
-    (node) => !node.closest(OWN) && visibleSurface(node),
+    (node) => !node.closest(PALBOO_SURFACES) && visibleSurface(node),
   );
   const modal = dialogs.filter(
     (node) => node.getAttribute('aria-modal') === 'true' || node.matches(':modal'),
