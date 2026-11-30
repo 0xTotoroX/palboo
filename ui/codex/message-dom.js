@@ -1,5 +1,5 @@
 /* [INPUT]: Explicit Chat role labels and a native action-row reader.
- * [OUTPUT]: Single-speaker containers scoped to the owning turn, sibling reply controls, and draft/text mutation predicates.
+ * [OUTPUT]: Single-speaker containers scoped to the owning turn, sibling reply controls, and draft/streamed-text mutation predicates.
  * [POS]: Shared DOM boundary for App Chat and embedded Chat; no runtime, route or composer state.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { CONVERSATION_TURN_SELECTOR as TURN } from '../shared/constants.js';
@@ -13,6 +13,46 @@ export function textMutation(record) {
         (node) => node.nodeType === Node.TEXT_NODE,
       ))
   );
+}
+
+const inlineFormatting = new Set(['span', 'strong', 'em', 'b', 'i', 's', 'del', 'code', 'br']);
+
+function plainInlineElement(node) {
+  return (
+    node instanceof HTMLElement && !node.hasAttributes() && inlineFormatting.has(node.localName)
+  );
+}
+
+// A rewrap can deliver an extra childList record on the old, now detached span.
+// Its removal from the live answer (or a historical row) is checked independently.
+export function streamingReplyChange(record, reply) {
+  if (!reply || record.type === 'attributes') return false;
+  const target = record.target instanceof Element ? record.target : record.target.parentElement;
+  if (!target) return false;
+  if (target.isConnected) {
+    if (
+      !reply.contains(target) ||
+      !target.closest('.markdown,[data-markdown-text-style],[class*="markdownContent"]') ||
+      target.closest(
+        'button,[role="button"],h4.sr-only,h4[data-conversation-role],form,[contenteditable="true"]',
+      ) ||
+      target.closest(TURN) !== reply.closest(TURN)
+    )
+      return false;
+  } else if (!plainInlineElement(target)) return false;
+  if (textMutation(record)) return true;
+  if (record.type !== 'childList') return false;
+  let remaining = 64;
+  function plain(node) {
+    if (--remaining < 0) return false;
+    if (node.nodeType === Node.TEXT_NODE) return true;
+    if (!plainInlineElement(node)) return false;
+    for (const child of node.childNodes) if (!plain(child)) return false;
+    return true;
+  }
+  for (const node of record.addedNodes) if (!plain(node)) return false;
+  for (const node of record.removedNodes) if (!plain(node)) return false;
+  return true;
 }
 
 function plainDraftNode(node) {

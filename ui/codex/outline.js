@@ -21,6 +21,7 @@ import {
   STREAM_IDLE_MS,
 } from '../shared/constants.js';
 import {
+  MAX_ACTION_ROW_HEIGHT,
   actionRowForMessage,
   assistantMessageId,
   chatBusy,
@@ -85,6 +86,21 @@ const outlineBindings = {
   decorateReplyButton: (button) => {},
   scrollBehavior: () => /** @type {ScrollBehavior} */ ('smooth'),
 };
+
+export function observeOutlineRowSizes(rows, invalidate) {
+  const size = new ResizeObserver((entries) => {
+    // A stylesheet on an ancestor can hide a native row without changing the transcript.
+    if (
+      entries.some(({ borderBoxSize }) => {
+        const box = borderBoxSize[0];
+        return !box || !box.inlineSize || !box.blockSize || box.blockSize > MAX_ACTION_ROW_HEIGHT;
+      })
+    )
+      invalidate();
+  });
+  for (const { row } of rows) size.observe(row, { box: 'border-box' });
+  return size;
+}
 
 /** @param {Partial<typeof outlineBindings>} overrides */
 function createOutlineController(overrides = {}) {

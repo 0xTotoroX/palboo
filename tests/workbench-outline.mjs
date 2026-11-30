@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台真实浏览器夹具、合成回答与 outline-cache 的卸载缓存回归。
- * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、历史缓存/定位/草稿保护；生成中核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
+ * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
  * [POS]: 由 workbench.mjs 执行；不读取真实聊天，不调用模型或外部服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -145,7 +145,18 @@ export function outlineCases({ mode, createPopout, project }) {
           document.querySelector('form').append(stop);
           root.replaceChildren(...turns);
           const text = turns.at(-1).querySelector('.markdown p').firstChild;
-          window.streamTimer = setInterval(() => text.appendData(' x'), 40);
+          let packet = 0;
+          window.streamTimer = setInterval(() => {
+            if (++packet % 2) text.appendData(' x');
+            else {
+              const strong = document.createElement('strong');
+              const em = document.createElement('em');
+              em.textContent = 'x';
+              strong.append(em);
+              text.parentElement.append(strong);
+              if (packet % 4 === 0) strong.replaceWith(em);
+            }
+          }, 40);
         });
         try {
           await page.waitForFunction(() =>

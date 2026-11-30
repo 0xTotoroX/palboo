@@ -1,5 +1,5 @@
 /* [INPUT]: Standalone Chat bundle, synthetic current Chat DOM and isolated Chromium.
- * [OUTPUT]: Single-speaker reply ownership and placement, remount continuity, stable real-clock navigation and isolated lease regressions.
+ * [OUTPUT]: Single-speaker reply ownership and placement, remount continuity, streamed inline edits and structural rescans, stable real-clock navigation and isolated leases.
  * [POS]: Ordinary Chat behavior tests; no real conversations, model calls or composer writes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import assert from 'node:assert/strict';
@@ -525,7 +525,7 @@ for (const finish of ['remove', 'hide'])
         editor.append(line);
         const trace = [];
         for (const draft of ['characterData', 'paragraph']) {
-          for (const token of ['characterData', 'childList']) {
+          for (const token of ['characterData', 'childList', 'inline']) {
             const previous = line.textContent;
             if (draft === 'characterData') line.firstChild.appendData('!');
             else {
@@ -536,7 +536,16 @@ for (const finish of ['remove', 'hide'])
             }
             for (let i = 0; i < 12; i++) {
               if (token === 'characterData') answer.firstChild.appendData(' token');
-              else answer.append(' token');
+              else if (token === 'childList') answer.append(' token');
+              else {
+                const strong = document.createElement('strong');
+                const code = document.createElement('code');
+                code.textContent = 'x';
+                strong.append(code);
+                answer.append(strong);
+                if (i % 2) strong.replaceWith(code);
+                if (i % 3 === 0) code.remove();
+              }
               await new Promise(requestAnimationFrame);
             }
             trace.push({ draft, token, stops, historical, text: line.textContent });
@@ -580,6 +589,96 @@ for (const finish of ['remove', 'hide'])
     }, finish);
     await page.locator('[data-palboo-outline-reply="a-latest"]').waitFor();
   });
+
+test('streaming rechecks history for structural changes and retains it for plain inline markup', async (t) => {
+  const page = await setup(t, 'en', { virtualClock: true });
+  await pausePageClock(page);
+  await page.evaluate(() => {
+    const stop = document.createElement('button');
+    stop.ariaLabel = 'Stop generating';
+    document.querySelector('form').append(stop);
+    const slot = document.createElement('div');
+    slot.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden';
+    const body = (key) =>
+      document.querySelector(`[data-content-search-turn-key="${key}"] .markdownContent-fixture`);
+    const latest = slot.cloneNode();
+    const history = slot.cloneNode();
+    const button = document.createElement('button');
+    const nested = document.createElement('span');
+    nested.dataset.contentSearchTurnKey = 'nested';
+    latest.append(button, nested);
+    body('a-latest').append(latest);
+    body('z-old').append(history);
+    window.streamSlots = { latest, history, button, nested };
+    window.historyReads = 0;
+    const turn = history.closest('[data-content-search-turn-key]');
+    const query = turn.querySelectorAll;
+    turn.querySelectorAll = function (selector) {
+      window.historyReads++;
+      return query.call(this, selector);
+    };
+  });
+  await page.clock.runFor(300);
+  for (const [scope, shape, rescan] of [
+    ['latest', 'plain', false],
+    ['latest', '64 nodes', false],
+    ['latest', '65 nodes', true],
+    ['latest', 'attribute', true],
+    ['latest', 'control', true],
+    ['latest', 'mixed', true],
+    ['button', 'plain', true],
+    ['nested', 'plain', true],
+    ['history', 'plain', true],
+  ]) {
+    await page.evaluate(
+      ({ scope, shape }) => {
+        const node = document.createElement('em');
+        const span = document.createElement('span');
+        node.append(span);
+        if (shape.endsWith(' nodes')) {
+          // Two elements and the remaining individual text nodes.
+          for (let i = 2; i < parseInt(shape, 10); i++) span.append(document.createTextNode('x'));
+        } else if (shape === 'attribute') span.dataset.turn = 'marked';
+        else if (shape === 'control') span.append(document.createElement('button'));
+        else span.textContent = 'x';
+        window.historyReads = 0;
+        const nodes = shape === 'mixed' ? [node, document.createElement('h3')] : [node];
+        window.streamSlots[scope].append(...nodes);
+        window.removePacket = () => nodes.forEach((n) => n.remove());
+      },
+      { scope, shape },
+    );
+    await page.clock.runFor(180);
+    assert.equal(
+      await page.evaluate(() => window.historyReads > 0),
+      rescan,
+      scope + '/' + shape + ' add',
+    );
+    await page.evaluate(() => {
+      window.historyReads = 0;
+      window.removePacket();
+    });
+    await page.clock.runFor(180);
+    assert.equal(
+      await page.evaluate(() => window.historyReads > 0),
+      rescan,
+      scope + '/' + shape + ' remove',
+    );
+  }
+  assert.equal(await page.locator('[data-palboo-outline-reply="z-old"]').count(), 1);
+  assert.equal(await page.locator('[data-palboo-outline-reply="a-latest"]').count(), 0);
+  await page.clock.resume();
+  // Pure inline markup may still hide a historical row through a host stylesheet.
+  await page.addStyleTag({
+    content:
+      'body:has([data-content-search-turn-key="a-latest"] s) [data-content-search-turn-key="z-old"] .turn-action-controls{display:none}',
+  });
+  const historical = page.locator('[data-palboo-outline-reply="z-old"]');
+  await page.evaluate(() => window.streamSlots.latest.append(document.createElement('s')));
+  await historical.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.streamSlots.latest.querySelector('s').remove());
+  await historical.waitFor();
+});
 
 test('a route-confirmed transcript preempts a queued scroll scan in either event order', async (t) => {
   const page = await setup(t, 'en', { virtualClock: true });
