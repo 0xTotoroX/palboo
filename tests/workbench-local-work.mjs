@@ -253,9 +253,14 @@ export function localWorkCases({ mode }) {
         });
         await page.waitForFunction(() => !!window.workSource.finishRead);
         await addSecondChat(page);
-        await page.waitForFunction(() =>
-          window.__companionFloatingPanel.state.outlineItems.some((i) => i.text === '聊天 B'),
-        );
+        // The readable B outline now precedes B's normal suggestion-settling scan.
+        // Release A only after B is idle so the count measures the late read itself.
+        await page.waitForFunction(() => {
+          const state = window.__companionFloatingPanel.state;
+          return (
+            state.scanStatus === 'ready' && state.outlineItems.some((i) => i.text === '聊天 B')
+          );
+        });
         const scans = await page.evaluate(() => {
           const before = window.__companionFloatingPanel.state.scans;
           window.workSource.finishRead();
