@@ -1086,17 +1086,26 @@ const cases = [
         '四、用 API 完成本轮需要的内容处理。',
         '(5) 用 CLI 核对实际生成的结果。',
         '6. A guide for the next stage.',
+        ...['七、', '八．', '（9）', '(10)', '11)', '12.'].flatMap((prefix) =>
+          ['用 API 验证', 'A B guide', '检查中英混排'].map((title) => prefix + ' ' + title),
+        ),
       ];
       await page.evaluate((headings) => {
         const answer = document.querySelector('#answer');
         answer.replaceChildren();
-        for (const title of [...headings, '7．', '只有一段加粗的解释文字，并不是章节标题。']) {
+        const titles = [
+          ...headings,
+          '7．',
+          '(10)',
+          '七、',
+          '只有一段加粗的解释文字，并不是章节标题。',
+        ];
+        for (const [index, title] of titles.entries()) {
           const paragraph = document.createElement('p');
-          const strong = document.createElement('strong');
-          const span = document.createElement('span');
+          const plain = index >= 6 && index < headings.length && index % 2 === 1;
+          const label = plain ? paragraph : paragraph.appendChild(document.createElement('strong'));
+          const span = label.appendChild(document.createElement('span'));
           span.textContent = title;
-          strong.append(span);
-          paragraph.append(strong);
           const body = document.createElement('p');
           body.textContent = '这是一段用于验证大纲解析和定位的合成正文。'.repeat(8);
           answer.append(paragraph, body);
