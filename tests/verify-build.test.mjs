@@ -4,7 +4,15 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  copyFileSync,
+  symlinkSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -276,6 +284,26 @@ test('full CLI reports all independent results after failure and never reuses a 
     assert.equal(result.passed, false);
     assert.match(result.validationError, new RegExp(message));
   }
+  // The audit rejects this fixture link. A missing web entry separately blocks its consumers.
+  symlinkSync('ui/entry.js', join(dir, 'invalid-source-link'));
+  rmSync(join(dir, 'target/web'), { recursive: true });
+  assert.equal(invoke(['--native'], { OMIT_ENTRY: 'reader' }).status, 1);
+  const partial = read();
+  assert.equal(partial.passed, false);
+  assert.match(partial.validationError, /Cannot attest verification inputs/);
+  assert.deepEqual(
+    partial.steps
+      .filter((s) => s.passed)
+      .map((s) => s.id)
+      .sort(),
+    ['audit', 'format', 'model-host', 'python', 'rustfmt', 'workbench'],
+  );
+  assert.deepEqual(
+    partial.steps.filter((s) => s.status === 'failed').map((s) => s.id),
+    ['web'],
+  );
+  assert.equal(partial.steps.filter((s) => s.status === 'blocked').length, 17);
+  assert.equal(partial.native, 'not-run');
 });
 
 test('bounded scheduler runs exactly the reachable successful prerequisites and independent failures', async () => {
