@@ -1,6 +1,6 @@
 /*
  * [INPUT]: e2e 的独立 Chromium 合成聊天、真实 Rust API 和当前二进制。
- * [OUTPUT]: 真实 Wry 大纲点击经 Rust/CDP 定位正文，以及呈现/收回/重开验收。
+ * [OUTPUT]: 真实 Wry 大纲点击经 Rust/CDP 定位正文，以及呈现、收回至宿主可操作与进程退出的分段时间。
  * [POS]: 显式 --native-popout 的原生交接子流程；探针只注入自有测试窗口，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -13,6 +13,15 @@ import { join } from 'node:path';
 
 const probeScript = `
 const errors = [];
+let clickedAt, dispatchedAt;
+const send = window.fetch.bind(window);
+window.fetch = (url, options) => {
+  if (url === '/api/panel/anchor' && clickedAt) {
+    options = {...options, headers: {...options.headers, 'X-Test-Click': String(clickedAt),
+      'X-Test-Dispatch': String(dispatchedAt)}};
+  }
+  return send(url, options);
+};
 addEventListener('error', e => errors.push(e.message));
 addEventListener('unhandledrejection', e => errors.push(String(e.reason)));
 async function poll() {
@@ -36,6 +45,17 @@ async function poll() {
         row.click();
       }
       if (command.kind === 'dock') {
+        const api = window.__companionPopout;
+        const dock = api.dock;
+        api.dock = (...args) => {
+          dispatchedAt = Date.now();
+          return dock(...args);
+        };
+        clickedAt = Date.now();
+        if (command.nativeButton) {
+          window.ipc.postMessage(JSON.stringify({kind:'native-window-button',button:'close'}));
+          continue;
+        }
         if (window.__buddyNativeChrome) {
           window.__companionPopout.dock();
           continue;
@@ -67,7 +87,7 @@ export async function checkNativePopout({
   const dir = mkdtempSync(join(tmpdir(), 'palboo-native-popout-'));
   rmSync(join(output, 'native-failure.json'), { force: true });
   const helper = join(dir, 'probe');
-  let latest, child;
+  let latest, child, timing;
   let commands = [];
   const responses = [],
     checks = [];
@@ -75,6 +95,12 @@ export async function checkNativePopout({
     try {
       let body = '';
       for await (const chunk of req) body += chunk;
+      if (req.url === '/api/panel/anchor' && timing && req.headers['x-test-click']) {
+        timing.click = Number(req.headers['x-test-click']);
+        timing.dispatched = Number(req.headers['x-test-dispatch']);
+        timing.anchor = Date.now();
+      }
+      if (req.url === '/api/panel/dock' && timing) timing.arrived = Date.now();
       if (req.url === '/native-test-probe') {
         latest = JSON.parse(body);
         res.setHeader('Content-Type', 'application/json');
@@ -97,6 +123,7 @@ export async function checkNativePopout({
         signal: AbortSignal.timeout(15000),
       });
       let content = await upstream.text();
+      if (req.url === '/api/panel/dock' && timing && upstream.ok) timing.ack = Date.now();
       if (req.url === '/panel')
         content = content.replace(
           '</body>',
@@ -227,7 +254,39 @@ export async function checkNativePopout({
       assert.ok(navigation.highlighted && navigation.visible && navigation.scrollTop > before);
       assert.deepEqual(latest.errors, []);
       assert.ok(!latest.notice, latest.notice);
-      commands.push({ kind: 'dock' });
+      const root = desktop.locator('[data-companion-stepwise-root]');
+      const draft = desktop.locator('[data-codex-composer]');
+      await draft.fill('合成草稿 ' + cycle);
+      // Observe the original host DOM, independently of the window's HTTP acknowledgement.
+      await root.evaluate((node) => {
+        window.nativeHostUsableAt = null;
+        const observe = () => {
+          if (
+            node.inert ||
+            node.dataset.detached === 'true' ||
+            getComputedStyle(node).visibility === 'hidden'
+          )
+            return;
+          for (const button of node.querySelectorAll('button:enabled')) {
+            const box = button.getBoundingClientRect();
+            if (!box.width || !box.height) continue;
+            const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            if (!button.contains(hit) || hit.closest('[inert]')) continue;
+            button.focus({ preventScroll: true });
+            if (document.activeElement !== button) continue;
+            window.nativeHostUsableAt = Date.now();
+            observer.disconnect();
+            return;
+          }
+        };
+        const observer = new MutationObserver(observe);
+        observer.observe(node, { attributes: true, childList: true, subtree: true });
+      });
+      timing = {};
+      child.once('exit', () => {
+        timing.exit = Date.now();
+      });
+      commands.push({ kind: 'dock', nativeButton: binary.endsWith('/debug/palboo') });
       await waitFor(() => child.exitCode !== null, 'native return control did not close', 15000);
       assert.equal(child.exitCode, 0, log);
       await waitFor(
@@ -241,11 +300,30 @@ export async function checkNativePopout({
             ),
         'host did not restore after native return',
       );
+      await waitFor(
+        () => desktop.evaluate(() => window.nativeHostUsableAt),
+        'host control cannot receive input',
+      );
+      timing.usable = await desktop.evaluate(() => window.nativeHostUsableAt);
+      assert.equal(await draft.textContent(), '合成草稿 ' + cycle);
+      assert.equal(await desktop.evaluate(() => window.submitCount), 0);
+      assert.ok(
+        timing.click <= timing.anchor &&
+          timing.anchor <= timing.arrived &&
+          timing.arrived <= timing.usable &&
+          timing.arrived <= timing.ack &&
+          timing.ack <= timing.exit,
+        JSON.stringify(timing),
+      );
+      const elapsed = Object.fromEntries(
+        Object.entries(timing).map(([key, at]) => [key, at - timing.click]),
+      );
       const preferences = JSON.parse(readFileSync(join(dataDir, 'panel.json')));
       assert.equal(preferences.detached, false);
       checks.push({
         cycle: cycle + 1,
         nativeBounds: bounds,
+        elapsedMs: elapsed,
         navigation,
         presented: true,
         nativeExitCode: child.exitCode,
@@ -253,14 +331,22 @@ export async function checkNativePopout({
       });
       record(`原生浮窗第 ${cycle + 1} 轮：弹出、真实大纲定位、收回并恢复宿主`);
     }
+    await desktop.emulateMedia({ reducedMotion: 'reduce' });
+    const reduced = await desktop.evaluate(async () => {
+      const panel = window.__companionFloatingPanel;
+      await panel.setDetached(true);
+      await panel.setDetached(false);
+      return { inert: panel.state.root.inert, animations: panel.state.root.getAnimations().length };
+    });
+    assert.deepEqual(reduced, { inert: false, animations: 0 });
     writeFileSync(
       join(output, 'native-checks.json'),
-      JSON.stringify({ checks, screenshots: false }, null, 2),
+      JSON.stringify({ checks, reduced, screenshots: false }, null, 2),
     );
   } catch (error) {
     writeFileSync(
       join(output, 'native-failure.json'),
-      JSON.stringify({ error: String(error), latest, checks }, null, 2),
+      JSON.stringify({ error: String(error), latest, checks, timing }, null, 2),
     );
     throw error;
   } finally {

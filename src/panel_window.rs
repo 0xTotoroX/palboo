@@ -1,5 +1,5 @@
 // [INPUT]: Tao/Wry、Runtime、Preferences、Palboo.app 身份、共享 native_backdrop 与 AppKit 手势。
-// [OUTPUT]: 原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用可逆路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、双向短过渡回退及同帧缩放。
+// [OUTPUT]: 原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用可逆路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
 // [POS]: 窗口子进程实现；原生最小宽度包含 320pt 内容与 24pt 外框，系统管理最小化/放大/全屏，关闭沿用收回，普通几何独立于临时窗口状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -160,7 +160,9 @@ impl WindowTransition {
     fn new(from: Pose, to: Pose, motion: Motion, spatial: bool) -> Self {
         let ms = match (motion, spatial) {
             (Motion::Enter, true) => 320,
-            (Motion::Return | Motion::Recover, true) => 260,
+            (Motion::Return, true) => 160,
+            (Motion::Return, false) => 90,
+            (Motion::Recover, true) => 260,
             (Motion::Close, _) => 90,
             _ => 140,
         };
@@ -963,7 +965,7 @@ pub fn run_surface(
                     gesture = None;
                     window.set_ignore_cursor_events(true).ok();
                     let from = motion_pose.unwrap_or_else(|| macos::pose(&window));
-                    if macos::reduce_motion() || from.alpha <= 0. {
+                    if held_return.is_some() || macos::reduce_motion() || from.alpha <= 0. {
                         *control = ControlFlow::Exit;
                     } else {
                         window_transition = Some(WindowTransition::new(from, Pose { alpha: 0., ..from }, Motion::Close, false));
@@ -1406,7 +1408,7 @@ mod motion_tests {
         assert_eq!(first.x, visible.x);
         assert_eq!(first.y, visible.y);
         assert_eq!(returning.bend(returning.started), bend);
-        assert_eq!(returning.duration.as_millis(), 104);
+        assert_eq!(returning.duration.as_millis(), 64);
         let end = returning.started + returning.duration;
         returning.last_frame = end;
         let (arrived, finished, _) = returning.frame(end);
