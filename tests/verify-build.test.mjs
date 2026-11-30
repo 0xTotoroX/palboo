@@ -575,7 +575,12 @@ test('browser admission limits nested suite fan-out and releases every reservati
       assert.equal(slots('workbench'), budget.browserSlots);
       assert.equal(slots('model-host'), Math.min(4, budget.browserSlots));
       if (budget.browserSlots < 4) assert.equal(byId.get('model-host').resource, 'exclusive');
-      assert.equal(slots('node-debug'), 1);
+      assert.equal(slots('node-debug'), 0);
+      assert.deepEqual(byId.get('node-debug').needs, ['debug']);
+      assert.equal(byId.get('node-debug').resource, undefined);
+      assert.equal(slots('lifecycle'), 0);
+      assert.deepEqual(byId.get('lifecycle').needs, ['release']);
+      assert.equal(byId.get('lifecycle').resource, 'desktop');
       assert.ok(slots('node') >= 1 && slots('node') <= 4);
       for (const gate of plan) {
         const env = gateEnvironment(gate, budget, Object.freeze({ RUST_TEST_THREADS: '1' }));
@@ -583,8 +588,8 @@ test('browser admission limits nested suite fan-out and releases every reservati
         assert.equal(env.RUST_TEST_THREADS, '1');
         if (gate.id === 'workbench')
           assert.equal(Number(env.PALBOO_WORKBENCH_WORKERS), slots(gate.id));
-        if (['node', 'node-debug'].includes(gate.id))
-          assert.equal(Number(env.PALBOO_NODE_WORKERS), slots(gate.id));
+        if (gate.id === 'node-debug') assert.equal(env.PALBOO_NODE_WORKERS, '1');
+        if (gate.id === 'node') assert.equal(Number(env.PALBOO_NODE_WORKERS), slots(gate.id));
       }
       for (const failing of ['workbench', 'node', 'model-host']) {
         let used = 0;
