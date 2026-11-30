@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台真实浏览器夹具、合成回答与 outline-cache 的卸载缓存回归。
- * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、相邻输入框先切换时旧正文的保留、克隆、重挂载与恢复，历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
+ * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、相邻输入框先切换时旧正文的保留、克隆、重挂载、仅剩历史末行与恢复，历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
  * [POS]: 由 workbench.mjs 执行；不读取真实聊天，不调用模型或外部服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -492,6 +492,101 @@ export function outlineCases({ mode, createPopout, project }) {
             assert.equal(recovered.buttons, 1);
             assert.equal(await page.locator('.ProseMirror').innerText(), draft);
             assert.equal(recovered.sends, 0);
+          }
+        }
+      },
+      { virtualClock: true },
+    ],
+    [
+      'desktop Chat does not adopt a virtualized tail of the prior transcript when its last reply is gone',
+      async (page) => {
+        const editor = page.locator('.ProseMirror');
+        await editor.fill('Draft for the visible composer');
+        const read = () =>
+          page.evaluate(() => {
+            const s = window.__companionFloatingPanel.state;
+            return {
+              editor: s.activeContext.sessionId,
+              owner: s.outlineContext?.sessionId,
+              title: s.outlineItems[0]?.text,
+              buttons: document.querySelectorAll('[data-palboo-outline-reply]').length,
+            };
+          });
+        for (const clone of [false, true]) {
+          for (const recovery of ['cancel', 'edit', 'confirm', 'new-turn']) {
+            await page.evaluate(
+              (prefix) => {
+                const root = document.querySelector('main.thread-scroll-container');
+                root.removeAttribute('data-thread-id');
+                document.querySelector('form').dataset.aboveComposerConversationId = 'history-a';
+                const template = root.querySelector('[data-content-search-turn-key]');
+                root.replaceChildren(
+                  ...['first', 'middle', 'last'].map((key) => {
+                    const turn = template.cloneNode(true);
+                    turn.dataset.contentSearchTurnKey = prefix + key;
+                    turn
+                      .querySelectorAll(
+                        '[data-response-annotation-conversation],[data-palboo-outline-reply]',
+                      )
+                      .forEach((node) => {
+                        if (node.hasAttribute('data-palboo-outline-reply')) node.remove();
+                        else node.removeAttribute('data-response-annotation-conversation');
+                      });
+                    turn.querySelector('h2').textContent = 'A ' + key;
+                    return turn;
+                  }),
+                );
+                root.scrollTop = root.scrollHeight;
+                window.__companionFloatingPanel.scan();
+              },
+              String(clone) + recovery,
+            );
+            await page.clock.runFor(1900);
+            assert.equal((await read()).title, 'A last', String(clone) + recovery + ' initial');
+            await page.evaluate((clone) => {
+              const root = document.querySelector('main.thread-scroll-container');
+              document.querySelector('form').dataset.aboveComposerConversationId = 'history-b';
+              const rows = [...root.children].slice(0, 2);
+              if (clone) root.replaceChildren(...rows.map((turn) => turn.cloneNode(true)));
+              else root.lastElementChild.remove();
+              root
+                .querySelectorAll('[data-palboo-outline-reply]')
+                .forEach((button) => button.remove());
+              window.__companionFloatingPanel.scan();
+            }, clone);
+            await page.clock.runFor(1750);
+            const pending = await read();
+            assert.equal(pending.editor, 'history-b');
+            assert.notEqual(pending.owner, 'history-b', 'old middle answer accepted');
+            assert.equal(pending.buttons, 0);
+            await page.evaluate((recovery) => {
+              const root = document.querySelector('main.thread-scroll-container'),
+                tail = root.lastElementChild;
+              if (recovery === 'cancel')
+                document.querySelector('form').dataset.aboveComposerConversationId = 'history-a';
+              if (recovery === 'edit') tail.querySelector('h2').textContent = 'B middle';
+              if (recovery === 'confirm')
+                tail.querySelector('article').dataset.responseAnnotationConversation = 'history-b';
+              if (recovery === 'new-turn') {
+                const next = tail.cloneNode(true);
+                next.dataset.contentSearchTurnKey = 'new';
+                next.querySelector('h2').textContent = 'B new';
+                root.replaceChildren(next);
+              }
+            }, recovery);
+            await page.clock.runFor(2300);
+            const restored = await read();
+            assert.equal(
+              restored.owner,
+              recovery === 'cancel' ? 'history-a' : 'history-b',
+              recovery,
+            );
+            assert.equal(
+              restored.title,
+              recovery === 'new-turn' ? 'B new' : recovery === 'edit' ? 'B middle' : 'A middle',
+            );
+            assert.equal(await editor.innerText(), 'Draft for the visible composer');
+            assert.equal(await page.evaluate(() => window.submitCount), 0);
           }
         }
       },
