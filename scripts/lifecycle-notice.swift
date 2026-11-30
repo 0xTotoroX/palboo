@@ -457,11 +457,25 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let bundle = app?.bundleIdentifier else { return false }
         return bundle == "com.openai.chat" || bundle == "com.openai.codex"
     }
-    func hostScreen(preferLast: Bool = false) -> NSScreen? {
-        let screens = NSScreen.screens
+    // Stable display IDs survive enumeration order changes. On exit, avoid polling a departing host.
+    static func noticeScreen<Screen>(_ screens: [Screen], lastID: inout Int?, preferLast: Bool,
+                                    id: (Screen) -> Int?, main: @autoclosure () -> Screen?,
+                                    observe: ([Screen], Screen) -> Screen?) -> Screen? {
         guard let primary = screens.first else { return nil }
-        let lastScreen = screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue == lastHostScreen }
-        if preferLast, let lastScreen { return lastScreen }
+        let previous = lastID.flatMap { saved in screens.first { id($0) == saved } }
+        if preferLast, let previous { return previous }
+        if let current = observe(screens, primary) {
+            lastID = id(current)
+            return current
+        }
+        return previous ?? main() ?? primary
+    }
+    func hostScreen(preferLast: Bool = false) -> NSScreen? {
+        Self.noticeScreen(NSScreen.screens, lastID: &lastHostScreen, preferLast: preferLast,
+                          id: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue },
+                          main: NSScreen.main, observe: Self.frontHostScreen)
+    }
+    private static func frontHostScreen(_ screens: [NSScreen], _ primary: NSScreen) -> NSScreen? {
         let candidates = NSWorkspace.shared.runningApplications.filter { Self.isHost($0) }
         // Current ChatGPT builds also use the Codex bundle identity; prefer the named ChatGPT app.
         let chatGPT = candidates.filter { $0.bundleURL?.lastPathComponent.lowercased() == "chatgpt.app" }
@@ -475,10 +489,9 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
                   let bounds = window[kCGWindowBounds as String] as? [String: Any],
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.width >= 280, rect.height >= 180,
                   let index = Self.screenIndex(window: rect, screens: screens.map { $0.frame }, primaryTop: primary.frame.maxY) else { continue }
-            lastHostScreen = (screens[index].deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue
             return screens[index]
         }
-        return lastScreen ?? NSScreen.main ?? primary
+        return nil
     }
 
     @objc func toggle() { panel.isVisible ? hide() : show() }

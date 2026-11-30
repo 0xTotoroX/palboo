@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   mkdtempSync,
+  mkdirSync,
   cpSync,
   readFileSync,
   appendFileSync,
@@ -17,7 +18,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { buildDevPanel } from '../scripts/dev-panel.mjs';
+import { buildDevPanel, isDevPanelInput } from '../scripts/dev-panel.mjs';
 
 test('dev snapshots publish CSS independently and preserve the last successful bundle on error', async () => {
   const root = mkdtempSync(join(tmpdir(), 'buddy-dev-panel-'));
@@ -70,4 +71,41 @@ test('dev snapshots publish CSS independently and preserve the last successful b
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('selected source owns its panel build and feature file changes invalidate only panel inputs', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'palboo-source-build-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const output = join(root, 'snapshot');
+  for (const name of ['current', 'source with spaces']) {
+    const source = join(root, name);
+    mkdirSync(join(source, 'scripts'), { recursive: true });
+    writeFileSync(
+      join(source, 'scripts/dev-panel.mjs'),
+      `import { writeFileSync } from 'node:fs';
+       export function buildDevPanel(root, output) {
+         writeFileSync(output, JSON.stringify([${JSON.stringify(name)}, root]));
+       }`,
+    );
+  }
+  for (const selected of ['current', 'source with spaces', 'current']) {
+    const source = join(root, selected);
+    await buildDevPanel(source, output);
+    assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), [selected, source]);
+  }
+  for (const directory of [
+    'ui/features/model',
+    'ui/board',
+    'ui/surfaces/edge',
+    'ui/featurestore',
+    'src',
+  ]) {
+    const watched = ['ui/features/model', 'ui/board', 'ui/surfaces/edge'].includes(directory);
+    for (const suffix of ['tsx', 'css', 'md', 'log']) {
+      const input = `${directory}/view.${suffix}`;
+      assert.equal(isDevPanelInput(input), watched && ['tsx', 'css'].includes(suffix), input);
+    }
+  }
+  assert.equal(isDevPanelInput('ui/settings/api.ts'), true);
+  assert.equal(isDevPanelInput('ui/settings/api.ts.old'), false);
 });
