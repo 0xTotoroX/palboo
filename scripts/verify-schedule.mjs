@@ -12,8 +12,33 @@ export function verificationPlan(native) {
     add(id, process.execPath, ['tests/' + file + '.mjs'], needs, resource);
   const build = (profile, needs) =>
     add(profile, process.execPath, ['scripts/verify-artifacts.mjs', profile], needs, 'cargo');
+  // Start long compiler and browser chains as soon as their real inputs exist.
   add('web', process.execPath, ['scripts/verify-artifacts.mjs', 'web']);
   node('workbench', 'workbench');
+  build('release', ['web']);
+  build('debug', ['web']);
+  add('clippy', 'cargo', ['clippy', '--locked', '--', '-D', 'warnings'], ['web'], 'cargo');
+  add('rust-tests', 'cargo', ['test', '--locked'], ['web'], 'cargo');
+  const nodeResource = process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1' ? 'desktop' : 'node-files';
+  add('node', process.execPath, ['scripts/test-node.mjs', '--web-tests'], ['web'], nodeResource);
+  add(
+    'node-debug',
+    process.execPath,
+    ['scripts/test-node.mjs', '--debug-tests'],
+    ['debug'],
+    nodeResource,
+  );
+  if (native !== 'not-run')
+    add(
+      'native',
+      process.execPath,
+      ['tests/native-check.mjs', ...(native === 'appearance' ? ['--appearance-only'] : [])],
+      ['release'],
+      process.env.PALBOO_NATIVE_LAUNCHER_TEST === '1' ? 'exclusive' : 'desktop',
+    );
+  node('e2e', 'e2e', ['release'], 'desktop');
+  node('features', 'features-e2e', ['debug'], 'desktop');
+  node('lifecycle', 'lifecycle-test', ['release'], 'desktop');
   add('format', 'npm', ['run', 'format:check']);
   add('rustfmt', 'cargo', ['fmt', '--check']);
   add('audit', 'npm', ['run', 'audit:source']);
@@ -28,29 +53,15 @@ export function verificationPlan(native) {
     'test_agent*.py',
   ]);
   node('model-host', 'model-control-host');
-  build('debug', ['web']);
-  build('release', ['web']);
-  add('node', 'npm', ['run', 'test:node'], ['debug']);
-  node('features', 'features-e2e', ['debug']);
+
   node('feature-views', 'feature-views', ['debug']);
-  node('e2e', 'e2e', ['release']);
-  node('lifecycle', 'lifecycle-test', ['release']);
-  node('model', 'model-control-e2e', ['release']);
+
+  node('model', 'model-control-e2e', ['release'], 'desktop');
   node('board', 'board', ['release']);
   node('config', 'config-cli', ['release']);
   node('backup', 'backup-e2e', ['release']);
   node('git', 'chat-git-route', ['release']);
   node('library', 'web-library', ['release']);
-  add('clippy', 'cargo', ['clippy', '--locked', '--', '-D', 'warnings'], ['web'], 'cargo');
-  add('rust-tests', 'cargo', ['test', '--locked'], ['web'], 'cargo');
-  if (native !== 'not-run')
-    add(
-      'native',
-      process.execPath,
-      ['tests/native-check.mjs', ...(native === 'appearance' ? ['--appearance-only'] : [])],
-      ['release'],
-      'exclusive',
-    );
   return gates;
 }
 
