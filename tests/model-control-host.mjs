@@ -15,12 +15,18 @@ const browser = await chromium.launch({
   executablePath: process.env.PALBOO_CHROME_BIN || process.env.CHROME_PATH || undefined,
   headless: true,
 });
-async function fixture(page, options = {}) {
-  await page.route('http://model-host.test/**', (route) =>
-    route.fulfill({ body: '<!doctype html><body></body>', contentType: 'text/html' }),
-  );
-  if (options.early) await page.addInitScript({ content: source });
-  await page.goto('http://model-host.test/c/chat-a');
+// Browser clocks and init scripts outlive navigation. Retire those tabs after the case.
+const retire = new WeakSet();
+async function installClock(page) {
+  retire.add(page);
+  await page.clock.install();
+}
+async function fixture(page, options = {}, origin = new URL(page.url()).origin) {
+  if (options.early) {
+    retire.add(page);
+    await page.addInitScript({ content: source });
+  }
+  await page.goto(origin + '/c/chat-a');
   const catalog = options.ultraSpeed
     ? records.map((record) =>
         record.model === 'alpha'
@@ -59,19 +65,143 @@ async function newChat(page) {
 }
 const targetBeta = { model: 'beta', reasoning: 'high', speed: 'standard' };
 let count = 0;
-async function check(name, test, options) {
-  const page = await browser.newPage({ locale: 'zh-CN' });
+const cases = [];
+function check(name, test, options) {
+  cases.push({ name, test, options, index: cases.length });
+}
+async function runCases(queue) {
+  let page;
   try {
-    await fixture(page, options);
-    await test(page);
-    assert.deepEqual(await page.evaluate(() => host.unexpected), []);
-    console.log(`ok ${++count} - ${name}`);
+    for (const { name, test, options, index } of queue) {
+      if (!page) {
+        page = await browser.newPage({ locale: 'zh-CN' });
+        await page.route('http://*.model-host.test/**', (route) =>
+          route.fulfill({ body: '<!doctype html><body></body>', contentType: 'text/html' }),
+        );
+      }
+      // Each case gets a fresh document and origin, even when the renderer stays warm.
+      await fixture(page, options, `http://case-${index}.model-host.test`);
+      await test(page);
+      assert.deepEqual(await page.evaluate(() => host.unexpected), []);
+      console.log(`ok ${++count} - ${name}`);
+      if (retire.has(page)) {
+        await page.close();
+        page = null;
+      }
+    }
   } finally {
-    await page.close();
+    await page?.close();
   }
 }
 try {
-  await check(
+  check('Chat confirms the requested model key after reopening a same-label menu', async (page) => {
+    const adapter = readFileSync(
+      new URL('../ui/codex/chat-model-picker.js', import.meta.url),
+      'utf8',
+    );
+    const results = await page.evaluate(async (source) => {
+      const { chatModelTarget, readChatModels } = await import(
+        'data:text/javascript,' + encodeURIComponent(source)
+      );
+      document.body.innerHTML =
+        '<main><textarea id="prompt-textarea">Temporary draft</textarea><button data-testid="model-selector-button" aria-controls="picker">Picker</button></main>';
+      const trigger = document.querySelector('button');
+      const results = [];
+      for (const sharedLabel of [false, true]) {
+        for (const order of [
+          ['a', 'b'],
+          ['b', 'a'],
+        ]) {
+          for (const key of order) {
+            const label = (id) => (sharedLabel || id === 'a' ? 'Thinking' : 'Instant');
+            for (const evidence of ['requested', 'other', 'trigger alone', 'cancelled']) {
+              const writes = [];
+              let opens = 0,
+                current = true;
+              trigger.onclick = () => {
+                opens++;
+                const menu = document.createElement('div');
+                menu.id = 'picker';
+                menu.setAttribute('role', 'menu');
+                trigger.setAttribute('aria-expanded', 'true');
+                const close = () => {
+                  trigger.setAttribute('aria-expanded', 'false');
+                  menu.remove();
+                };
+                menu.onkeydown = (event) => {
+                  if (event.key === 'Escape') close();
+                };
+                for (const id of order) {
+                  const row = document.createElement('button');
+                  row.dataset.testid = id;
+                  row.setAttribute('role', 'menuitemradio');
+                  const selected =
+                    opens > 1 &&
+                    (evidence === 'requested' ? id === key : evidence === 'other' && id !== key);
+                  row.setAttribute('aria-checked', String(selected));
+                  row.textContent = label(id);
+                  row.onclick = () => {
+                    writes.push(id);
+                    trigger.textContent = label(id);
+                    if (evidence === 'cancelled') current = false;
+                    close();
+                  };
+                  menu.append(row);
+                }
+                document.body.append(menu);
+              };
+              let selected, error;
+              try {
+                selected = (
+                  await readChatModels(
+                    chatModelTarget(),
+                    [],
+                    { key, label: label(key) },
+                    () => current,
+                  )
+                )
+                  .filter((r) => r.selected)
+                  .map((r) => r.key);
+              } catch (e) {
+                error = e.message;
+              }
+              results.push({
+                sharedLabel,
+                order,
+                key,
+                evidence,
+                selected,
+                error,
+                writes,
+                opens,
+                closed: !document.getElementById('picker'),
+                draft: document.querySelector('textarea').value,
+              });
+            }
+          }
+        }
+      }
+      return results;
+    }, adapter);
+    for (const row of results) {
+      const note = JSON.stringify(row);
+      const confirmed =
+        row.evidence === 'requested' || (row.evidence === 'trigger alone' && !row.sharedLabel);
+      if (confirmed) assert.deepEqual(row.selected, [row.key], note);
+      else
+        assert.match(
+          row.error || '',
+          row.evidence === 'cancelled' ? /目标来源已变化/ : /模型切换结果尚未确认/,
+          note,
+        );
+      assert.deepEqual(row.writes, [row.key], note);
+      assert.equal(row.opens, row.evidence === 'cancelled' ? 1 : 2, note);
+      assert.equal(row.closed, true, note);
+      assert.equal(row.draft, 'Temporary draft', note);
+    }
+    assert.equal(results.length, 32);
+  });
+  check(
     'a request card hides the picker without taking the chat or submitting its draft',
     async (page) => {
       await page.evaluate(() => {
@@ -112,7 +242,7 @@ try {
       assert.equal(await page.evaluate(() => window.submits), 0);
     },
   );
-  await check(
+  check(
     'a tab never inherits an unrelated main route, and duplicate official pickers fail closed',
     async (page) => {
       await page.evaluate(() => {
@@ -134,7 +264,7 @@ try {
       assert.equal(await page.evaluate(() => host.triggerEvents), 0);
     },
   );
-  await check(
+  check(
     'two floating chats require an explicit editor before an official menu can open',
     async (page) => {
       await page.evaluate(() => {
@@ -149,7 +279,7 @@ try {
     },
   );
   for (const interruption of ['closed', 'already applied', 'changed reasoning', 'closed again']) {
-    await check(
+    check(
       `a preset rechecks its speed menu after host redraw: ${interruption}`,
       async (page) => {
         assert.equal((await apply(page, targetBeta)).status, 'success');
@@ -202,7 +332,7 @@ try {
     );
   }
   for (const speedLabels of [undefined, { standard: '标准', fast: '快速', ultrafast: '超快' }]) {
-    await check(
+    check(
       `Ultra Fast uses the official ${speedLabels ? 'Chinese' : 'English'} speed flyout`,
       async (page) => {
         assert.equal((await snapshot(page, true)).current.speed, 'standard');
@@ -237,48 +367,91 @@ try {
       { modern: true, speedFlyout: true, ultraSpeed: true, speedLabels },
     );
   }
-  await check(
-    'a sibling main transcript owns its composer until the chat is cleared or replaced',
+  check(
+    "a saved sibling, cleared draft and replacement cannot accept each other's writes",
     async (page) => {
-      await page.evaluate(() => {
-        history.replaceState(null, '', '/fixture');
+      const results = await page.evaluate(async (selection) => {
+        const adapter = window.__palbooModelControl;
         const pane = document.querySelector('section');
-        pane.dataset.pipAnchorHost = 'codex-main-thread';
+        const form = pane.querySelector('form');
+        const editor = form.querySelector('.ProseMirror');
+        history.replaceState(null, '', '/fixture');
         pane.removeAttribute('data-thread-id');
-        const thread = document.createElement('main');
-        thread.className = 'thread-scroll-container';
-        thread.dataset.threadId = 'chat-a';
-        thread.textContent = 'Saved conversation';
-        pane.querySelector('.thread-scroll-container').replaceWith(thread);
-      });
-      const saved = await snapshot(page);
-      assert.equal(saved.target.id, 'chat-a');
-      const savedCommand = { target: saved.target, expectedRevision: saved.revision };
-      const message = page.locator('main.thread-scroll-container');
-      await message.evaluate((thread) => thread.remove());
-      const draft = await snapshot(page);
-      assert.match(draft.target.id, /^draft:/);
-      assert.equal((await apply(page, targetBeta, savedCommand)).status, 'failed');
-      await page.evaluate(() => {
-        const thread = document.createElement('main');
-        thread.className = 'thread-scroll-container';
-        thread.textContent = 'Another conversation';
-        thread.dataset.threadId = 'chat-b';
-        document.querySelector('form').before(thread);
-      });
-      assert.equal((await snapshot(page)).target.id, 'chat-b');
-      assert.equal(
-        (await apply(page, targetBeta, { target: draft.target, expectedRevision: draft.revision }))
-          .status,
-        'failed',
-      );
-      await message.evaluate((thread) => thread.after(thread.cloneNode(true)));
-      assert.equal(await page.evaluate(() => window.__palbooModelControl.inputTarget()), null);
-      assert.equal(await page.locator('.ProseMirror').innerText(), 'Draft chat-a');
-      assert.deepEqual(await page.evaluate(() => host.clicks), []);
+        pane.querySelector('.thread-scroll-container').remove();
+        const results = [];
+        for (const tag of ['main', 'div']) {
+          for (const boundary of ['pip', 'thread-pane']) {
+            pane.classList.toggle('thread-pane', boundary === 'thread-pane');
+            if (boundary === 'pip') pane.dataset.pipAnchorHost = 'codex-main-thread';
+            else delete pane.dataset.pipAnchorHost;
+            for (const card of [
+              null,
+              'data-question-transcript',
+              'data-codex-composer-request',
+              'data-codex-composer-request-navigation',
+            ]) {
+              const aux = document.createElement('div');
+              if (card) {
+                aux.setAttribute(card, '');
+                aux.innerHTML =
+                  '<div contenteditable="true" class="ProseMirror" data-above-composer-conversation-id="foreign">Temporary answer</div>';
+                form.prepend(aux);
+              }
+              const transcript = document.createElement(tag);
+              transcript.className = 'thread-scroll-container';
+              transcript.dataset.threadId = 'chat-a';
+              transcript.textContent = 'Saved conversation';
+              form.before(transcript);
+              const saved = await adapter.snapshot(false);
+              transcript.remove();
+              const draft = await adapter.snapshot(false);
+              const applyFrom = (s) =>
+                adapter.apply({ target: s.target, expectedRevision: s.revision, selection });
+              const staleSaved = await applyFrom(saved);
+              transcript.dataset.threadId = 'chat-b';
+              form.before(transcript);
+              const replaced = await adapter.snapshot(false);
+              const staleDraft = await applyFrom(draft);
+              const duplicate = transcript.cloneNode(true);
+              transcript.after(duplicate);
+              results.push({
+                tag,
+                boundary,
+                card,
+                saved: saved.target.id,
+                draft: draft.target.id,
+                replaced: replaced.target.id,
+                staleSaved: staleSaved.status,
+                staleDraft: staleDraft.status,
+                ambiguous: adapter.inputTarget() === null,
+                editor: editor.innerText,
+                answer: aux.textContent,
+                clicks: host.clicks.length,
+              });
+              transcript.remove();
+              duplicate.remove();
+              aux.remove();
+            }
+          }
+        }
+        return results;
+      }, targetBeta);
+      for (const row of results) {
+        const note = JSON.stringify(row);
+        assert.equal(row.saved, 'chat-a', note);
+        assert.match(row.draft, /^draft:/, note);
+        assert.equal(row.replaced, 'chat-b', note);
+        assert.equal(row.staleSaved, 'failed', note);
+        assert.equal(row.staleDraft, 'failed', note);
+        assert.equal(row.ambiguous, true, note);
+        assert.equal(row.editor, 'Draft chat-a', note);
+        assert.equal(row.answer, row.card ? 'Temporary answer' : '', note);
+        assert.equal(row.clicks, 0, note);
+      }
+      assert.equal(results.length, 16);
     },
   );
-  await check(
+  check(
     'an unscoped editor cannot borrow a different pane’s conversation or become a draft',
     async (page) => {
       await page.evaluate(() => {
@@ -293,7 +466,7 @@ try {
       assert.equal(await page.locator('.ProseMirror').innerText(), 'Draft chat-a');
     },
   );
-  await check(
+  check(
     'unsent new chat supports full model switching without a persisted chat ID',
     async (page) => {
       await newChat(page);
@@ -311,32 +484,29 @@ try {
     { modern: true, openPlaceholder: true, speedFlyout: true },
   );
   for (const kind of ['editor-only', 'dots-root-only']) {
-    await check(
-      `single official marker supports ${kind} input and model switching`,
-      async (page) => {
-        await newChat(page);
-        await page.evaluate((kind) => {
-          const editor = document.querySelector('.ProseMirror'),
-            form = document.querySelector('form');
-          if (kind === 'editor-only') form.removeAttribute('data-codex-composer-root');
-          else {
-            editor.removeAttribute('data-codex-composer');
-            form.classList.add('messaging-root', 'messaging-embedded');
-          }
-        }, kind);
-        const before = await snapshot(page, true);
-        assert.ok(before.target?.id.startsWith('draft:'));
-        assert.ok(await page.evaluate(() => window.__palbooModelControl.inputTarget()?.token));
-        assert.equal((await apply(page, targetBeta)).status, 'success');
-        await page.evaluate(() => {
-          window.__companionFloatingPanel = { hostPageAllowed: () => false };
-        });
-        assert.equal(await page.evaluate(() => window.__palbooModelControl.inputTarget()), null);
-        assert.equal((await snapshot(page, true)).status, 'unavailable');
-      },
-    );
+    check(`single official marker supports ${kind} input and model switching`, async (page) => {
+      await newChat(page);
+      await page.evaluate((kind) => {
+        const editor = document.querySelector('.ProseMirror'),
+          form = document.querySelector('form');
+        if (kind === 'editor-only') form.removeAttribute('data-codex-composer-root');
+        else {
+          editor.removeAttribute('data-codex-composer');
+          form.classList.add('messaging-root', 'messaging-embedded');
+        }
+      }, kind);
+      const before = await snapshot(page, true);
+      assert.ok(before.target?.id.startsWith('draft:'));
+      assert.ok(await page.evaluate(() => window.__palbooModelControl.inputTarget()?.token));
+      assert.equal((await apply(page, targetBeta)).status, 'success');
+      await page.evaluate(() => {
+        window.__companionFloatingPanel = { hostPageAllowed: () => false };
+      });
+      assert.equal(await page.evaluate(() => window.__palbooModelControl.inputTarget()), null);
+      assert.equal((await snapshot(page, true)).status, 'unavailable');
+    });
   }
-  await check(
+  check(
     'replacing a new-chat composer invalidates cached selection and old requests',
     async (page) => {
       await newChat(page);
@@ -356,22 +526,19 @@ try {
       assert.equal(await page.evaluate(() => host.changes.length), 0);
     },
   );
-  await check(
-    'new chat acquiring a saved identity aborts the pending menu operation',
-    async (page) => {
-      await newChat(page);
-      await page.evaluate(() => {
-        host.onOpen = (pane) => {
-          pane.dataset.threadId = 'saved-chat';
-        };
-      });
-      const result = await apply(page, targetBeta);
-      assert.equal(result.status, 'failed');
-      assert.equal(result.snapshot.target.id, 'saved-chat');
-      assert.equal(await page.evaluate(() => host.changes.length), 0);
-    },
-  );
-  await check(
+  check('new chat acquiring a saved identity aborts the pending menu operation', async (page) => {
+    await newChat(page);
+    await page.evaluate(() => {
+      host.onOpen = (pane) => {
+        pane.dataset.threadId = 'saved-chat';
+      };
+    });
+    const result = await apply(page, targetBeta);
+    assert.equal(result.status, 'failed');
+    assert.equal(result.snapshot.target.id, 'saved-chat');
+    assert.equal(await page.evaluate(() => host.changes.length), 0);
+  });
+  check(
     'draft fallback rejects conflicting identity, unrelated editors and ambiguous composers',
     async (page) => {
       await newChat(page);
@@ -395,7 +562,7 @@ try {
       assert.equal(await page.evaluate(() => host.clicks.length), 0);
     },
   );
-  await check(
+  check(
     'new chat and saved chat stay separate and follow the interacted official composer',
     async (page) => {
       await newChat(page);
@@ -416,7 +583,7 @@ try {
       ]);
     },
   );
-  await check(
+  check(
     'new-chat fallback cannot bypass a visible message pane whose input is ambiguous',
     async (page) => {
       await page.evaluate(() => {
@@ -430,7 +597,7 @@ try {
       assert.equal(await page.evaluate(() => host.clicks.length), 0);
     },
   );
-  await check(
+  check(
     'Ultra round trips bind the correct model across all supported levels',
     async (page) => {
       await page.evaluate(() => {
@@ -477,7 +644,7 @@ try {
     },
     { modern: true, defaultRecommendation: true, openPlaceholder: true },
   );
-  await check(
+  check(
     'modern same-popup model view, canonical reasoning slider and Fast checkbox round trip',
     async (page) => {
       assert.equal((await snapshot(page, true)).status, 'ready');
@@ -499,7 +666,7 @@ try {
     { modern: true, defaultRecommendation: true, openPlaceholder: true, speedFlyout: true },
   );
   for (const evidence of ['unrelated', 'duplicate', 'invalid']) {
-    await check(
+    check(
       `nested Fast control preserves semantic identity checks (${evidence})`,
       async (page) => {
         await page.locator('form button').click();
@@ -520,7 +687,7 @@ try {
     );
   }
   for (const fastLabel of ['启用快速模式', 'Enable fast mode']) {
-    await check(
+    check(
       `Fast state remains readable when max-power metadata moves to its parent (${fastLabel})`,
       async (page) => {
         const state = await snapshot(page, true);
@@ -537,7 +704,7 @@ try {
       },
       { modern: true, semanticFastCheckbox: true, semanticFastWrapper: true, fastLabel },
     );
-    await check(
+    check(
       `advanced view reads the nested semantic Fast state (${fastLabel})`,
       async (page) => {
         await page.evaluate(() => (host.configs['chat-a'].speed = 'fast'));
@@ -559,7 +726,7 @@ try {
         fastLabel,
       },
     );
-    await check(
+    check(
       `new semantic Fast checkbox reads and toggles safely (${fastLabel})`,
       async (page) => {
         assert.equal((await snapshot(page, true)).current.speed, 'standard');
@@ -573,7 +740,7 @@ try {
       },
       { modern: true, semanticFastCheckbox: true, fastLabel },
     );
-    await check(
+    check(
       `advanced picker reads hidden semantic Fast evidence (${fastLabel})`,
       async (page) => {
         await page.evaluate(() => (host.configs['chat-a'].speed = 'fast'));
@@ -586,7 +753,7 @@ try {
       { modern: true, advancedOnly: true, semanticFastCheckbox: true, fastLabel },
     );
   }
-  await check(
+  check(
     'semantic Fast item may remount after pointerdown without losing ownership or toggling twice',
     async (page) => {
       for (const speed of ['fast', 'standard']) {
@@ -600,7 +767,7 @@ try {
     },
     { modern: true, semanticFastCheckbox: true, remountFastOnPointerDown: true },
   );
-  await check(
+  check(
     'Fast reopening waits for the owned menu exit animation before reading back',
     async (page) => {
       for (const speed of ['fast', 'standard']) {
@@ -620,7 +787,7 @@ try {
       removeMenuOnFrame: true,
     },
   );
-  await check(
+  check(
     'completed menu closing is rechecked when a delayed wake crosses the local wait deadline',
     async (page) => {
       const state = await snapshot(page, true);
@@ -631,7 +798,7 @@ try {
     },
     { modern: true, closeAcrossWaitDeadline: true },
   );
-  await check(
+  check(
     'invisible closed menus do not delay confirmation for a lingering animation',
     async (page) => {
       const state = await snapshot(page, true);
@@ -651,7 +818,7 @@ try {
     },
     { modern: true, closingMenuMs: 5000, invisibleClosingMenu: true },
   );
-  await check(
+  check(
     'newly mounted native menu may be replaced before its first configuration read',
     async (page) => {
       const state = await snapshot(page, true);
@@ -662,7 +829,7 @@ try {
     },
     { modern: true, semanticFastCheckbox: true, remountMainAfterOpen: true },
   );
-  await check(
+  check(
     'unknown maximum-power checkbox never substitutes for Fast state',
     async (page) => {
       const result = await snapshot(page, true);
@@ -672,7 +839,7 @@ try {
     },
     { modern: true, semanticFastCheckbox: true, fastLabel: 'Enable maximum power' },
   );
-  await check(
+  check(
     'first manual selection preserves actual speed inside one menu session',
     async (page) => {
       await page.evaluate(() => {
@@ -689,7 +856,7 @@ try {
     },
     { modern: true, openPlaceholder: true, speedFlyout: true },
   );
-  await check(
+  check(
     'already-open advanced picker reads configuration without selecting a model',
     async (page) => {
       await page.locator('form button').click();
@@ -701,7 +868,7 @@ try {
     },
     { modern: true, openPlaceholder: true },
   );
-  await check(
+  check(
     'newly opened menu uses its trigger label when aria-controls points inside the popup',
     async (page) => {
       const state = await snapshot(page, true);
@@ -713,7 +880,7 @@ try {
     },
     { modern: true, labelledMenu: true },
   );
-  await check(
+  check(
     'advanced-only picker reads live hidden Fast metadata and switches without returning to simple',
     async (page) => {
       await page.evaluate(() => {
@@ -734,7 +901,7 @@ try {
     { modern: true, openPlaceholder: true, advancedOnly: true, checkedModelBehavior: 'stay' },
   );
   for (const checkedModelBehavior of ['stay', 'close']) {
-    await check(
+    check(
       `advanced picker with ${checkedModelBehavior} checked item does not block refresh or switching`,
       async (page) => {
         await page.locator('form button').click();
@@ -759,7 +926,7 @@ try {
     );
   }
   for (const metadata of ['missing', 'conflicting', 'duplicate']) {
-    await check(
+    check(
       `advanced-only picker rejects ${metadata} Fast evidence without changing configuration`,
       async (page) => {
         await page.locator('form button').click();
@@ -779,7 +946,7 @@ try {
       { modern: true, openPlaceholder: true, advancedOnly: true },
     );
   }
-  await check(
+  check(
     'same model closing its picker confirms unchanged selection before adjusting reasoning',
     async (page) => {
       const desired = { model: 'alpha', reasoning: 'high', speed: 'standard' };
@@ -790,7 +957,7 @@ try {
     },
     { modern: true, checkedModelBehavior: 'close' },
   );
-  await check(
+  check(
     'inline model submenu without Model prefix and flat reasoning options',
     async (page) => {
       assert.equal((await snapshot(page, true)).status, 'ready');
@@ -801,7 +968,7 @@ try {
     },
     { inlineModel: true, flatReasoning: true },
   );
-  await check(
+  check(
     'locked advanced choices are not selected and their menu is cleaned',
     async (page) => {
       const result = await apply(page, targetBeta);
@@ -812,7 +979,7 @@ try {
     },
     { modern: true, lockedModel: 'beta' },
   );
-  await check(
+  check(
     'an already-open modern picker is adopted and closed',
     async (page) => {
       await page.locator('form button').click();
@@ -824,7 +991,7 @@ try {
     },
     { modern: true },
   );
-  await check(
+  check(
     'unrecognized owned popup is cleaned after parsing fails and repeat remains usable',
     async (page) => {
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -840,7 +1007,7 @@ try {
     },
     { unknownMenu: true },
   );
-  await check(
+  check(
     'permanent listboxes and closing overlays do not occupy the official model menu',
     async (page) => {
       await page.evaluate(() => {
@@ -861,7 +1028,7 @@ try {
       assert.equal(await page.locator('#tasks').isVisible(), true);
     },
   );
-  await check(
+  check(
     'existing target model menu is adopted instead of rejected or toggled shut',
     async (page) => {
       await page.locator('form button').click();
@@ -875,7 +1042,7 @@ try {
       assert.deepEqual(await page.evaluate(() => host.configs['chat-a']), targetBeta);
     },
   );
-  await check(
+  check(
     'existing target submenu closes before parent and does not poison the next readback',
     async (page) => {
       await page.locator('form button').click();
@@ -898,28 +1065,25 @@ try {
       assert.equal((await apply(page, targetBeta)).status, 'success');
     },
   );
-  await check(
-    'foreign open menu is preserved and never closes or mutates another chat',
-    async (page) => {
-      await page.locator('form button').click();
-      await page.evaluate(() => {
-        const foreign = document.createElement('div');
-        foreign.id = 'foreign-menu';
-        foreign.setAttribute('role', 'menu');
-        foreign.dataset.state = 'open';
-        foreign.textContent = 'Unrelated menu';
-        foreign.addEventListener('keydown', () => host.unexpected.push('foreign-key'));
-        document.body.append(foreign);
-      });
-      const result = await apply(page, targetBeta);
-      assert.equal(result.status, 'failed');
-      assert.match(result.message, /另一个官方菜单/);
-      assert.equal(await page.locator('#foreign-menu').isVisible(), true);
-      assert.equal(await page.locator('#main-chat-a').isVisible(), true);
-      assert.equal(await page.evaluate(() => host.changes.length), 0);
-    },
-  );
-  await check(
+  check('foreign open menu is preserved and never closes or mutates another chat', async (page) => {
+    await page.locator('form button').click();
+    await page.evaluate(() => {
+      const foreign = document.createElement('div');
+      foreign.id = 'foreign-menu';
+      foreign.setAttribute('role', 'menu');
+      foreign.dataset.state = 'open';
+      foreign.textContent = 'Unrelated menu';
+      foreign.addEventListener('keydown', () => host.unexpected.push('foreign-key'));
+      document.body.append(foreign);
+    });
+    const result = await apply(page, targetBeta);
+    assert.equal(result.status, 'failed');
+    assert.match(result.message, /另一个官方菜单/);
+    assert.equal(await page.locator('#foreign-menu').isVisible(), true);
+    assert.equal(await page.locator('#main-chat-a').isVisible(), true);
+    assert.equal(await page.evaluate(() => host.changes.length), 0);
+  });
+  check(
     'composer identity survives references to another conversation and generic trigger labels',
     async (page) => {
       await page.evaluate(() => {
@@ -936,7 +1100,7 @@ try {
       assert.deepEqual(await page.evaluate(() => host.configs['chat-a']), targetBeta);
     },
   );
-  await check(
+  check(
     'conflicting composer and ancestor identities never fall back to a guessed target',
     async (page) => {
       await page.evaluate(() =>
@@ -949,7 +1113,7 @@ try {
       assert.equal(await page.evaluate(() => host.changes.length), 0);
     },
   );
-  await check(
+  check(
     'passive snapshot has no clicks/focus changes; explicit refresh reads full config and restores focus',
     async (page) => {
       await page.locator('.ProseMirror').focus();
@@ -970,7 +1134,7 @@ try {
       assert.equal(await page.evaluate(() => host.clicks.length), clicks);
     },
   );
-  await check(
+  check(
     'first apply works without refresh; full preset survives model resetting defaults',
     async (page) => {
       const result = await apply(page, targetBeta);
@@ -982,7 +1146,7 @@ try {
       assert.deepEqual(restore.snapshot.current, result.previous);
     },
   );
-  await check(
+  check(
     'fast selection and unsupported full preset rejects before any menu mutation',
     async (page) => {
       for (const selection of [
@@ -999,7 +1163,7 @@ try {
       assert.deepEqual((await apply(page, targetBeta)).snapshot.current, targetBeta);
     },
   );
-  await check(
+  check(
     'ambiguous split targets refuse; last interacted composer overrides unrelated locked workbench',
     async (page) => {
       assert.equal((await snapshot(page)).status, 'unavailable');
@@ -1020,7 +1184,7 @@ try {
     },
     { two: true },
   );
-  await check('foreground chat wins; unknown foreground modal refuses', async (page) => {
+  check('foreground chat wins; unknown foreground modal refuses', async (page) => {
     await page.locator('.ProseMirror').click();
     await page.evaluate(() => addChat('foreground', true));
     assert.equal((await snapshot(page)).target.id, 'foreground');
@@ -1034,7 +1198,7 @@ try {
     });
     assert.equal((await snapshot(page)).status, 'unavailable');
   });
-  await check(
+  check(
     'stable explicit identity required; duplicate identities refuse; pane index is never identity',
     async (page) => {
       await page.evaluate(() => {
@@ -1049,63 +1213,31 @@ try {
       assert.equal((await snapshot(page)).status, 'unavailable');
     },
   );
-  await check('stale revisions and old document nonce reject without clicks', async (page) => {
-    const before = await snapshot(page);
-    await page.evaluate(() => window.__palbooModelControl.dispose());
-    await page.addScriptTag({ content: source });
-    await page.evaluate(() => capability());
-    assert.notEqual((await snapshot(page)).revision, before.revision);
-    const result = await apply(page, targetBeta, { expectedRevision: before.revision });
+  check('composer replacement while opening submenu aborts before selection', async (page) => {
+    await page.evaluate(() => {
+      host.onSubmenu = (_, pane) =>
+        pane
+          .querySelector('.ProseMirror')
+          .replaceWith(pane.querySelector('.ProseMirror').cloneNode(true));
+    });
+    const result = await apply(page, targetBeta);
     assert.equal(result.status, 'failed');
-    assert.equal(await page.evaluate(() => host.clicks.length), 0);
+    assert.equal(await page.evaluate(() => host.changes.length), 0);
+    assert.equal((await page.evaluate(() => host.clicks)).at(-1).action, 'model');
   });
-  await check(
-    'target switch after model selection aborts with partial and no more clicks',
-    async (page) => {
-      await page.evaluate(() => {
-        host.onSelect = () => {
-          const pane = addChat('chat-b');
-          pane.querySelector('.ProseMirror').focus();
-        };
-      });
-      const result = await apply(page, targetBeta);
-      assert.equal(result.status, 'partial');
-      assert.equal(result.snapshot.target.id, 'chat-b');
-      assert.equal(result.snapshot.current, null);
-      assert.equal((await page.evaluate(() => host.clicks)).at(-1).action, 'select:model:beta');
-    },
-  );
-  await check(
-    'composer replacement while opening submenu aborts before selection',
-    async (page) => {
-      await page.evaluate(() => {
-        host.onSubmenu = (_, pane) =>
-          pane
-            .querySelector('.ProseMirror')
-            .replaceWith(pane.querySelector('.ProseMirror').cloneNode(true));
-      });
-      const result = await apply(page, targetBeta);
-      assert.equal(result.status, 'failed');
-      assert.equal(await page.evaluate(() => host.changes.length), 0);
-      assert.equal((await page.evaluate(() => host.clicks)).at(-1).action, 'model');
-    },
-  );
-  await check(
-    'delayed official commit is awaited before reasoning and full readback',
-    async (page) => {
-      await page.evaluate(() => {
-        host.delay = 200;
-      });
-      const result = await apply(page, targetBeta);
-      assert.equal(result.status, 'success', result.message);
-      assert.deepEqual(result.snapshot.current, targetBeta);
-      assert.deepEqual(
-        (await page.evaluate(() => host.changes)).map((entry) => entry.reasoning),
-        ['medium', 'high'],
-      );
-    },
-  );
-  await check(
+  check('delayed official commit is awaited before reasoning and full readback', async (page) => {
+    await page.evaluate(() => {
+      host.delay = 200;
+    });
+    const result = await apply(page, targetBeta);
+    assert.equal(result.status, 'success', result.message);
+    assert.deepEqual(result.snapshot.current, targetBeta);
+    assert.deepEqual(
+      (await page.evaluate(() => host.changes)).map((entry) => entry.reasoning),
+      ['medium', 'high'],
+    );
+  });
+  check(
     'stale legacy menu after delayed commit reopens and confirms without replaying writes',
     async (page) => {
       const fast = { model: 'alpha', reasoning: 'high', speed: 'fast' };
@@ -1151,7 +1283,7 @@ try {
     },
     { openPlaceholder: true },
   );
-  await check(
+  check(
     'transient modern menu lag behind trigger settles in place without reopening or writes',
     async (page) => {
       const fast = { model: 'alpha', reasoning: 'high', speed: 'fast' };
@@ -1183,7 +1315,7 @@ try {
     },
     { modern: true, semanticFastCheckbox: true },
   );
-  await check(
+  check(
     'persistent trigger/menu mismatch stops after bounded reopens and cleans owned menus',
     async (page) => {
       await page.evaluate(() => {
@@ -1206,7 +1338,7 @@ try {
       assert.equal(await page.locator('[data-fixture-menu]').count(), 0);
     },
   );
-  await check(
+  check(
     'hot attachment reads the modern bridge without opening menus, then applies a saved preset',
     async (page) => {
       await page.locator('.ProseMirror').focus();
@@ -1232,7 +1364,7 @@ try {
     },
     { noCapabilities: true, bridge: true },
   );
-  await check(
+  check(
     'catalog reads share a request, validate host and identity, and publish complete paginated results',
     async (page) => {
       for (let i = 0; i < 10; i++) await snapshot(page);
@@ -1267,10 +1399,10 @@ try {
     },
     { noCapabilities: true, bridge: true, manualCatalog: true },
   );
-  await check(
+  check(
     'catalog timeout is bounded and throttled; explicit refresh retries without waiting for the cooldown',
     async (page) => {
-      await page.clock.install();
+      await installClock(page);
       await snapshot(page);
       await page.clock.runFor(3501);
       const first = await page.evaluate(() => host.catalogRequests[0].id);
@@ -1297,7 +1429,7 @@ try {
     },
     { noCapabilities: true, bridge: true, manualCatalog: true },
   );
-  await check(
+  check(
     'account and connection changes cancel old reads and recover without inheriting stale capabilities',
     async (page) => {
       await snapshot(page);
@@ -1337,10 +1469,10 @@ try {
     },
     { noCapabilities: true, bridge: true, manualCatalog: true },
   );
-  await check(
+  check(
     'catalog failures retry on later reads and cancellation/disposal abandon only owned requests',
     async (page) => {
-      await page.clock.install();
+      await installClock(page);
       await page.evaluate(() => {
         host.rejectCatalog = true;
       });
@@ -1377,10 +1509,10 @@ try {
     },
     { noCapabilities: true, bridge: true, manualCatalog: true },
   );
-  await check(
+  check(
     'partial catalog loops are discarded and an older bridge read cannot replace newer observed capabilities',
     async (page) => {
-      await page.clock.install();
+      await installClock(page);
       await snapshot(page);
       await page.evaluate(() => {
         catalogResponse(host.catalogRequests[0].id, {
@@ -1408,7 +1540,7 @@ try {
     },
     { noCapabilities: true, bridge: true, manualCatalog: true },
   );
-  await check(
+  check(
     'directory reads wait for an eligible unique input',
     async (page) => {
       await page.evaluate(() => {
@@ -1422,7 +1554,7 @@ try {
     },
     { noCapabilities: true, bridge: true, manualCatalog: true },
   );
-  await check(
+  check(
     'unmatched/wrong-method/replayed/out-of-order model/list responses do not change capabilities',
     async (page) => {
       const empty = await snapshot(page);
@@ -1475,10 +1607,16 @@ try {
     },
     { noCapabilities: true },
   );
-  await check(
+  check(
     'empty refresh reports timeout and a retry waits for delayed capabilities before readback',
     async (page) => {
-      const empty = await snapshot(page, true);
+      await installClock(page);
+      await page.evaluate(() => {
+        window.reading = window.__palbooModelControl.snapshot(true);
+      });
+      await page.waitForFunction(() => host.triggerEvents > 0);
+      await page.clock.runFor(3501);
+      const empty = await page.evaluate(() => window.reading);
       assert.equal(empty.status, 'unavailable');
       assert.match(empty.message, /未收到官方模型列表/);
       assert.equal(await page.locator('[role="menu"]').count(), 0);
@@ -1495,7 +1633,7 @@ try {
     },
     { noCapabilities: true },
   );
-  await check(
+  check(
     'active legacy conflict preserves plugin and inherited cache; external removal enables operation',
     async (page) => {
       assert.equal((await snapshot(page)).status, 'conflict');
@@ -1509,61 +1647,67 @@ try {
     },
     { inherited: true },
   );
-  await check(
-    'generation polls ignore reply-action geometry and recognize only a visible host stop signal',
+  check(
+    'poll geometry is independent of reply count; only visible host stop signals count',
     async (page) => {
-      await page.evaluate(() => {
+      const results = await page.evaluate(async () => {
         const thread = document.querySelector('.thread-scroll-container');
-        window.actionReads = { geometry: 0, descendants: 0 };
-        for (let i = 0; i < 160; i++) {
-          const action = document.createElement('button');
-          action.setAttribute('aria-label', 'Copy');
-          action.innerHTML = '<svg><path d="M0 0"/></svg>';
-          for (const [name, key] of [
-            ['getBoundingClientRect', 'geometry'],
-            ['querySelectorAll', 'descendants'],
-          ]) {
-            const original = action[name];
-            action[name] = function (...args) {
-              window.actionReads[key]++;
-              return original.apply(this, args);
-            };
+        const form = document.querySelector('form');
+        const results = [];
+        const reads = { geometry: 0, descendants: 0 };
+        let count = 0;
+        for (const replies of [0, 1, 16, 160]) {
+          while (count < replies) {
+            const action = document.createElement('button');
+            action.setAttribute('aria-label', 'Copy');
+            action.innerHTML = '<svg><path d="M0 0"/></svg>';
+            for (const [method, key] of [
+              ['getBoundingClientRect', 'geometry'],
+              ['querySelectorAll', 'descendants'],
+            ]) {
+              const original = action[method];
+              action[method] = function (...args) {
+                reads[key]++;
+                return original.apply(this, args);
+              };
+            }
+            thread.append(action);
+            count++;
           }
-          thread.append(action);
+          for (const [signal, html] of [
+            ['none', '<span data-is-streaming="false">Streaming</span>'],
+            ['label', '<button aria-label="停止生成"></button>'],
+            [
+              'icon',
+              '<button><svg><path d="M0 0 H14.25C14.9404 4.5 15.5 5.05964 15.5 5.75V14.25C15.5 14.9404 Z"/></svg></button>',
+            ],
+            ['stream', '<span data-is-streaming="true">Streaming</span>'],
+          ]) {
+            for (const owner of ['host', 'hidden', 'palboo']) {
+              const container = document.createElement('div');
+              container.innerHTML = html;
+              container.hidden = owner === 'hidden';
+              if (owner === 'palboo') container.setAttribute('data-palboo-dock', '');
+              form.append(container);
+              reads.geometry = reads.descendants = 0;
+              const { generating } = await window.__palbooModelControl.snapshot(false);
+              results.push({ replies, signal, owner, generating, ...reads });
+              container.remove();
+            }
+          }
         }
+        return results;
       });
-      assert.equal((await snapshot(page)).generating, false);
-      assert.deepEqual(await page.evaluate(() => actionReads), { geometry: 0, descendants: 0 });
-      await page.evaluate(() => {
-        const stop = document.createElement('button');
-        stop.id = 'stop-icon';
-        stop.innerHTML =
-          '<svg><path d="M0 0 H14.25C14.9404 4.5 15.5 5.05964 15.5 5.75V14.25C15.5 14.9404 Z"/></svg>';
-        document.querySelector('form').append(stop);
-      });
-      assert.equal((await snapshot(page)).generating, true);
-      await page.evaluate(() => (document.getElementById('stop-icon').hidden = true));
-      assert.equal((await snapshot(page)).generating, false);
-      await page.evaluate(() => {
-        const own = document.createElement('div');
-        own.setAttribute('data-palboo-dock', '');
-        own.innerHTML = '<button aria-label="Stop generating">Stop</button>';
-        document.querySelector('form').append(own);
-        const marker = document.createElement('span');
-        marker.id = 'stream-marker';
-        marker.dataset.isStreaming = 'true';
-        marker.textContent = 'Streaming';
-        document.querySelector('form').append(marker);
-      });
-      assert.equal((await snapshot(page)).generating, true);
-      await page.evaluate(
-        () => (document.getElementById('stream-marker').dataset.isStreaming = 'false'),
-      );
-      assert.equal((await snapshot(page)).generating, false);
-      assert.deepEqual(await page.evaluate(() => actionReads), { geometry: 0, descendants: 0 });
+      for (const row of results) {
+        const note = JSON.stringify(row);
+        assert.equal(row.generating, row.signal !== 'none' && row.owner === 'host', note);
+        assert.equal(row.geometry, 0, note);
+        assert.equal(row.descendants, 0, note);
+      }
+      assert.equal(results.length, 48);
     },
   );
-  await check(
+  check(
     'generation alone permits next-configuration changes; disabled official controls still refuse',
     async (page) => {
       await page.evaluate(() => {
@@ -1585,7 +1729,7 @@ try {
       assert.equal(await page.evaluate(() => host.changes.length), changes);
     },
   );
-  await check(
+  check(
     'partial failure reports actual changed config, previous, and never fake rollback',
     async (page) => {
       await page.evaluate(() => {
@@ -1598,7 +1742,7 @@ try {
       assert.equal(await page.evaluate(() => host.changes.length), 1);
     },
   );
-  await check(
+  check(
     'one operation at a time, busy passive snapshots, explicit cancel stops pending clicks',
     async (page) => {
       await page.evaluate(() => {
@@ -1622,7 +1766,7 @@ try {
       assert.equal(await page.evaluate(() => host.clicks.length), clicks);
     },
   );
-  await check(
+  check(
     'dispose cancels waits/restores observer hook, old API cannot click and new installation rejects old revision',
     async (page) => {
       await page.evaluate(() => {
@@ -1644,7 +1788,7 @@ try {
       assert.equal(await page.evaluate(() => host.clicks.length), 1);
     },
   );
-  await check(
+  check(
     'new-document installation and hidden trigger labels still resolve without guessing current selection',
     async (page) => {
       await page.evaluate(() => {
@@ -1660,26 +1804,23 @@ try {
     },
     { early: true },
   );
-  await check(
-    'caller mutation after apply cannot alter the validated full preset',
-    async (page) => {
-      const state = await snapshot(page);
-      const result = await page.evaluate(async (state) => {
-        const selection = { model: 'beta', reasoning: 'high', speed: 'standard' };
-        const pending = window.__palbooModelControl.apply({
-          target: state.target,
-          expectedRevision: state.revision,
-          selection,
-        });
-        selection.speed = 'fast';
-        selection.reasoning = 'ultra';
-        return pending;
-      }, state);
-      assert.equal(result.status, 'success');
-      assert.deepEqual(result.snapshot.current, targetBeta);
-    },
-  );
-  await check(
+  check('caller mutation after apply cannot alter the validated full preset', async (page) => {
+    const state = await snapshot(page);
+    const result = await page.evaluate(async (state) => {
+      const selection = { model: 'beta', reasoning: 'high', speed: 'standard' };
+      const pending = window.__palbooModelControl.apply({
+        target: state.target,
+        expectedRevision: state.revision,
+        selection,
+      });
+      selection.speed = 'fast';
+      selection.reasoning = 'ultra';
+      return pending;
+    }, state);
+    assert.equal(result.status, 'success');
+    assert.deepEqual(result.snapshot.current, targetBeta);
+  });
+  check(
     'DOM detach and reinsert during submenu is an invalidated frozen identity',
     async (page) => {
       await page.evaluate(() => {
@@ -1694,9 +1835,10 @@ try {
       assert.equal(await page.evaluate(() => host.changes.length), 0);
     },
   );
-  await check(
+  check(
     'reinjection preserves capabilities, resets current and revision, and new documents start empty',
     async (page) => {
+      const cold = await snapshot(page);
       const before = await snapshot(page, true);
       assert.ok(before.current);
       await page.evaluate(() => {
@@ -1713,6 +1855,14 @@ try {
         (await apply(page, targetBeta, { expectedRevision: before.revision })).status,
         'failed',
       );
+      // Replaying capabilities cannot make a command from the prior installation current.
+      await page.evaluate(() => capability());
+      assert.notEqual((await snapshot(page)).revision, cold.revision);
+      assert.equal(
+        (await apply(page, targetBeta, { expectedRevision: cold.revision })).status,
+        'failed',
+      );
+      assert.equal(await page.evaluate(() => host.clicks.length), 0);
       assert.equal(await page.evaluate(() => host.triggerEvents), 0);
       assert.deepEqual((await snapshot(page, true)).current, before.current);
       assert.deepEqual(await page.evaluate(() => host.changes), []);
@@ -1721,7 +1871,7 @@ try {
       assert.equal((await snapshot(page)).current, null);
     },
   );
-  await check('capability change after selection aborts without more menu events', async (page) => {
+  check('capability change after selection aborts without more menu events', async (page) => {
     await page.evaluate(() => {
       host.onSelect = () => capability('new-capabilities', host.records.slice(1));
     });
@@ -1731,29 +1881,37 @@ try {
     assert.match(result.message, /能力/);
     assert.equal((await page.evaluate(() => host.clicks)).at(-1).action, 'select:model:beta');
   });
-  await check(
-    'late commit after target switch cannot become the new target current config',
-    async (page) => {
-      await page.evaluate(() => {
-        host.delay = 200;
-        host.onSelect = () => addChat('chat-b').querySelector('.ProseMirror').focus();
-      });
-      const result = await apply(page, targetBeta);
-      assert.equal(result.status, 'partial');
-      const count = await page.evaluate(() => host.triggerEvents);
-      await page.waitForTimeout(300);
-      assert.equal(await page.evaluate(() => host.triggerEvents), count);
-      const state = await snapshot(page);
-      assert.equal(state.target.id, 'chat-b');
-      assert.equal(state.current, null);
-      assert.deepEqual(await page.evaluate(() => host.configs['chat-b']), {
-        model: 'alpha',
-        reasoning: 'low',
-        speed: 'standard',
-      });
-    },
-  );
-  await check('11 second absolute deadline cancels all later adapter clicks', async (page) => {
+  for (const commitDelay of [0, 200]) {
+    check(
+      `switching owner after selection blocks later clicks (commit delay ${commitDelay} ms)`,
+      async (page) => {
+        await page.evaluate((delay) => {
+          host.delay = delay;
+          host.onSelect = () => addChat('chat-b').querySelector('.ProseMirror').focus();
+        }, commitDelay);
+        const result = await apply(page, targetBeta);
+        assert.equal(result.status, 'partial');
+        assert.equal(result.snapshot.target.id, 'chat-b');
+        assert.equal(result.snapshot.current, null);
+        const stateOfHost = () =>
+          page.evaluate(() => ({ clicks: host.clicks, opens: host.triggerEvents }));
+        const before = await stateOfHost();
+        assert.equal(before.clicks.at(-1).action, 'select:model:beta');
+        if (commitDelay) await page.waitForTimeout(300);
+        assert.deepEqual(await stateOfHost(), before);
+        const state = await snapshot(page);
+        assert.equal(state.target.id, 'chat-b');
+        assert.equal(state.current, null);
+        assert.deepEqual(await page.evaluate(() => host.configs['chat-b']), {
+          model: 'alpha',
+          reasoning: 'low',
+          speed: 'standard',
+        });
+      },
+    );
+  }
+  check('11 second absolute deadline cancels all later adapter clicks', async (page) => {
+    await installClock(page);
     await page.evaluate(() => {
       host.onSelect = () => {
         const original = performance.now.bind(performance);
@@ -1771,7 +1929,7 @@ try {
     const clicks = await page.evaluate(
       () => host.triggerEvents + host.clicks.filter((entry) => entry.action !== 'open').length,
     );
-    await page.waitForTimeout(1700);
+    await page.clock.runFor(1700);
     assert.equal(
       await page.evaluate(
         () => host.triggerEvents + host.clicks.filter((entry) => entry.action !== 'open').length,
@@ -1779,7 +1937,7 @@ try {
       clicks,
     );
   });
-  await check(
+  check(
     'input targeting works in existing and empty chats without sampling model telemetry',
     async (page) => {
       const target = () =>
@@ -1800,21 +1958,21 @@ try {
       assert.equal(await page.evaluate(() => host.triggerEvents), 0);
     },
   );
-  await check(
-    'modern Fast icon changes invalidate the cached writable configuration',
-    async (page) => {
-      assert.equal((await snapshot(page, true)).current.speed, 'standard');
-      await page.evaluate(() => {
-        window.__palbooModelControl
-          .inputTarget()
-          .trigger.insertAdjacentHTML(
-            'afterbegin',
-            '<svg class="ModelPickerTriggerInlineModeIcon-test"><path d="M11.9125 21.4125Z"/></svg>',
-          );
-      });
-      assert.equal((await snapshot(page)).current, null);
-    },
-  );
+  check('modern Fast icon changes invalidate the cached writable configuration', async (page) => {
+    assert.equal((await snapshot(page, true)).current.speed, 'standard');
+    await page.evaluate(() => {
+      window.__palbooModelControl
+        .inputTarget()
+        .trigger.insertAdjacentHTML(
+          'afterbegin',
+          '<svg class="ModelPickerTriggerInlineModeIcon-test"><path d="M11.9125 21.4125Z"/></svg>',
+        );
+    });
+    assert.equal((await snapshot(page)).current, null);
+  });
+  const queue = cases.values();
+  const workers = await Promise.allSettled(Array.from({ length: 4 }, () => runCases(queue)));
+  for (const worker of workers) if (worker.status === 'rejected') throw worker.reason;
   console.log(`${count} synthetic host checks passed`);
 } finally {
   await browser.close();
