@@ -652,34 +652,33 @@ export function independentFeatureCases({ mode, syncSettings }) {
           oldTop,
         );
         const originalHeight = await preview.evaluate((node) => node.clientHeight);
-        await preview.evaluate((node) => {
-          node.style.height = `${node.clientHeight + 200}px`;
-        });
-        await page.waitForFunction(
-          ({ height }) => {
-            const host = [...document.querySelectorAll('[data-palboo-features-root]')].find(
-              (node) => node.shadowRoot?.querySelector('[data-feature="next"]'),
-            );
-            return (
-              host?.shadowRoot.querySelector('.csw-prompt-preview-scroll')?.clientHeight ===
-              height + 200
-            );
-          },
-          { height: originalHeight },
-        );
-        await page.evaluate(
-          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-        );
+        // The fixture clock drives rAF, while Chromium delivers ResizeObserver after real layout.
+        const resizePreview = (height, styleHeight) =>
+          preview.evaluate(
+            (node, target) =>
+              new Promise((resolve) => {
+                const observer = new ResizeObserver(() => {
+                  if (node.clientHeight !== target.height) return;
+                  observer.disconnect();
+                  resolve(node.scrollTop);
+                });
+                observer.observe(node);
+                node.style.height = target.styleHeight;
+              }),
+            { height, styleHeight },
+          );
         assert.ok(
-          (await preview.evaluate((node) => node.scrollTop)) < oldTop,
+          (await resizePreview(originalHeight + 200, `${originalHeight + 200}px`)) < oldTop,
           'larger preview clamps the visible scroll',
         );
-        await preview.evaluate((node) => node.style.removeProperty('height'));
-        await page.evaluate(
-          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        await advanceProjectionPolls();
+        assert.equal(
+          await page.evaluate(() => window.workbenchFixture.features.get('next').view.previewTop),
+          oldTop,
+          'projection retains the intended reading position while the viewport is clamped',
         );
         assert.equal(
-          await preview.evaluate((node) => node.scrollTop),
+          await resizePreview(originalHeight, ''),
           oldTop,
           'preview restores reading after a resize clamp',
         );
