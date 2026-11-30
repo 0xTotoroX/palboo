@@ -1450,6 +1450,43 @@ const cases = [
     'native App Chat sidebar and popout follow the active page over a retained Work editor',
     async (page) => {
       await mode(page, true);
+      const slot = page.locator(slotSelector);
+      for (const marker of [
+        'data-question-transcript',
+        'data-codex-composer-request-navigation',
+        'data-codex-composer-request',
+      ]) {
+        // Start each recovery with two indistinguishable editors. Replacing the second with a
+        // marked request card restores the same chat without moving or writing to its editor.
+        await page.evaluate(() => {
+          document.getElementById('fixture-extra-editor')?.remove();
+          const editor = document.querySelector('#composer-form .ProseMirror');
+          const extra = document.createElement('div');
+          extra.id = 'fixture-extra-editor';
+          extra.append(editor.cloneNode(false));
+          editor.after(extra);
+          window.workbenchFixture.primaryEditor = editor;
+        });
+        await slot.waitFor({ state: 'detached' });
+        await page.evaluate((marker) => {
+          const extra = document.getElementById('fixture-extra-editor');
+          const card = extra.cloneNode(true);
+          card.setAttribute(marker, '');
+          extra.replaceWith(card);
+        }, marker);
+        await slot.waitFor({ state: 'visible' });
+        assert.equal(await slot.count(), 1, marker);
+        assert.equal(
+          await page.evaluate(
+            () =>
+              window.workbenchFixture.primaryEditor ===
+              document.querySelector('#composer-form .ProseMirror'),
+          ),
+          true,
+          marker,
+        );
+      }
+      await page.locator('#fixture-extra-editor').evaluate((node) => node.remove());
       const stale = await page.evaluate(() => window.__companionFloatingPanel.exportPanelState());
       await page.evaluate(() => {
         const work = document.querySelector('#fixture-host-content');
