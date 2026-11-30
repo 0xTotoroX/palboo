@@ -16,7 +16,7 @@ import { createTypographyTracker } from '../typography.js';
 import { installTerminology } from '../../terminology/host.js';
 /*
  * [INPUT]: 宿主上下文、本地轮次缓存及失效通知、页面回退、独立功能、设置协调、外壳与通知。
- * [OUTPUT]: 只读颜色与排版接口，支持显式重读排版；生成期间维护历史大纲入口，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；术语侧路分别读取聊天身份与显式分析所需的问答；过滤宿主内的自有控件变动，单次扫描复用已核对的聊天、轮次与忙碌状态；流式正文不推迟已排队的结构扫描，草稿文字不扫描，已完成的另一聊天先更新大纲，文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
+ * [OUTPUT]: 只读颜色与排版接口，支持显式重读排版；生成期间复用已核验的历史入口，正文以外的变动恢复完整核验，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；术语侧路分别读取聊天身份与显式分析所需的问答；过滤宿主内的自有控件变动，单次扫描复用已核对的聊天、轮次与忙碌状态；流式正文不推迟已排队的结构扫描，草稿文字不扫描，已完成的另一聊天先更新大纲，文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
  * [POS]: 模块组合入口；含独立侧边聊天入口，随宿主设置启停归档，统一回收观察器、定时器、订阅与旧浮窗字体资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -45,6 +45,7 @@ import {
   CONVERSATION_TURN_SELECTOR,
   INSTANCE_ID,
   IS_POPOUT,
+  MARK_ATTR,
   NEW_ANSWER_EXPRESSION_MS,
   ROOT_ATTR,
   SCAN_DELAY_MS,
@@ -53,6 +54,7 @@ import {
   STYLE_ID,
 } from '../../shared/constants.js';
 import {
+  MAX_ACTION_ROW_HEIGHT,
   assistantMessageId,
   activePaneCue,
   chatBusy,
@@ -192,6 +194,63 @@ function hasCompletedReplyControl(message, turns) {
 }
 
 let lastScannedSession = '';
+let streamingControls = null;
+
+function releaseStreamingControls() {
+  streamingControls?.disconnect();
+  streamingControls = null;
+}
+
+// Only reuse a fully verified set during the existing busy timer. A missing or hidden
+// historical row stays on the full path so it can appear without a transcript mutation.
+function observeStreamingControls(root, rows, newest, session) {
+  const latest = rows.at(-1);
+  const body = latest?.reply?.querySelector(
+    '.markdown,[data-markdown-text-style],[class*="markdownContent"]',
+  );
+  if (!body || latest.key !== newest || rows.length < 2) return;
+  const history = rows.slice(0, -1);
+  if (history.some(({ row }) => !row)) return;
+  const invalidate = () => {
+    if (streamingControls === watch) releaseStreamingControls();
+  };
+  const changed = new MutationObserver((records) => {
+    if (
+      records.every(
+        (record) =>
+          (record.type === 'attributes' && record.attributeName === MARK_ATTR) ||
+          (body.contains(record.target) && textMutation(record)),
+      )
+    )
+      return;
+    invalidate();
+  });
+  const size = new ResizeObserver((entries) => {
+    // For example, an ancestor stylesheet can hide an action row without mutating it.
+    if (
+      entries.some(({ borderBoxSize }) => {
+        const box = borderBoxSize[0];
+        return !box || !box.inlineSize || !box.blockSize || box.blockSize > MAX_ACTION_ROW_HEIGHT;
+      })
+    )
+      invalidate();
+  });
+  const watch = {
+    root,
+    session,
+    turn: latest.turn,
+    selected: outlineState.outlineSelectedTurnKey,
+    timer: 0,
+    disconnect() {
+      changed.disconnect();
+      size.disconnect();
+    },
+  };
+  streamingControls = watch;
+  // Subscribe after installing the verified controls; those writes are not host changes.
+  changed.observe(root, { subtree: true, attributes: true, childList: true, characterData: true });
+  for (const { row } of history) size.observe(row, { box: 'border-box' });
+}
 
 function scan(generation = runtimeState.runtimeGeneration, timerId = 0) {
   return measureWork('scan', () => scanCurrent(generation, timerId));
@@ -206,6 +265,7 @@ function scanCurrent(generation, timerId) {
   const stepwiseActive = stepwiseEnabled();
   const outlineActive = outlineEnabled();
   if (!stepwiseActive && !outlineActive) {
+    releaseStreamingControls();
     localWork.clear();
     renderFloat();
     return;
@@ -213,6 +273,7 @@ function scanCurrent(generation, timerId) {
 
   const root = chatRoot();
   if (!root && contextState.chatBinding.mode === 'locked') {
+    releaseStreamingControls();
     localWork.clear();
     cancelStepwiseRequest();
     clearOutlineReplyControls();
@@ -223,6 +284,7 @@ function scanCurrent(generation, timerId) {
   const busy = Boolean(root && chatBusy(root));
   const ready = root && !busy;
   if (ready) {
+    releaseStreamingControls();
     const read = prepareWorkExchange(false, root);
     if (read) {
       void read.then((current) => {
@@ -237,20 +299,27 @@ function scanCurrent(generation, timerId) {
   const session = root ? contextState.activeContext.sessionId : '';
   const switched = Boolean(session && lastScannedSession && session !== lastScannedSession);
   lastScannedSession = session;
-  const turns = outlineActive ? conversationTurnElements(root) : undefined;
+  const reuseControls =
+    busy &&
+    outlineActive &&
+    timerId &&
+    streamingControls?.timer === timerId &&
+    streamingControls.root === root &&
+    streamingControls.session === session &&
+    streamingControls.selected === outlineState.outlineSelectedTurnKey &&
+    streamingControls.turn === contextState.latestTurnAnchor?.turnNode;
+  if (!reuseControls) releaseStreamingControls();
+  const turns = outlineActive && !reuseControls ? conversationTurnElements(root) : undefined;
   const message = ready ? findWorkAssistantMessage(root, turns) : null;
-  if (outlineActive) {
+  if (outlineActive && !reuseControls) {
     // 操作入口属于已完成的回答；当前一轮生成不能清掉历史回答的入口。
     // 生成期间只核对轮次身份，不为挂载按钮反复解析全部正文。
     if (!ready) updateMountedTurnAnchor(root, turns, false);
-    syncOutlineReplyControls(
-      revealReplyOutline,
-      message?.turnKey || contextState.latestTurnAnchor?.turnKey || '',
-      turns,
-      busy,
-    );
+    const newest = message?.turnKey || contextState.latestTurnAnchor?.turnKey || '';
+    const rows = syncOutlineReplyControls(revealReplyOutline, newest, turns, busy);
+    if (busy) observeStreamingControls(root, rows, newest, session);
     if (outlineState.outlineHistorical) syncSelectedOutline();
-  } else clearOutlineReplyControls();
+  } else if (!outlineActive) clearOutlineReplyControls();
   if (!ready) {
     if (
       outlineActive &&
@@ -260,8 +329,11 @@ function scanCurrent(generation, timerId) {
       invalidateOutline(null, busy);
     const statusChanged = setScanStatus('not-ready', { busy });
     if (statusChanged) renderFloat();
-    // Local readiness checks also catch a stop button disappearing without a text mutation.
-    if (busy) scheduleScan(STREAM_IDLE_MS);
+    // Always recheck the live stop control, even when the native rows can be reused.
+    if (busy) {
+      scheduleScan(STREAM_IDLE_MS);
+      if (streamingControls) streamingControls.timer = runtimeState.timer;
+    }
     return;
   }
   const followLatest = outlineActive && !outlineState.outlineHistorical;
@@ -494,6 +566,7 @@ function onWorkNotification(event) {
 }
 
 function stopRuntime() {
+  releaseStreamingControls();
   window.removeEventListener('message', onWorkNotification);
   cancelStepwiseRequest();
   localWork.clear();

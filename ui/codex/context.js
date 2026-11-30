@@ -1163,13 +1163,15 @@ function latestMessageByDocumentOrder(candidates) {
   );
 }
 
+export const MAX_ACTION_ROW_HEIGHT = 96;
+
 function nativeActionRowForMessage(root) {
   const buttons = Array.from(root.querySelectorAll("button,[role='button']")).filter(actionButton);
   for (const button of buttons) {
     let current = button.parentElement;
     for (let depth = 0; current && depth < 5; depth += 1, current = current.parentElement) {
       const rect = visibleRect(current);
-      if (!rect || rect.height > 96) continue;
+      if (!rect || rect.height > MAX_ACTION_ROW_HEIGHT) continue;
       const count = Array.from(current.querySelectorAll("button,[role='button']")).filter(
         actionButton,
       ).length;
@@ -1209,7 +1211,7 @@ function allActionRows(root = chatRoot()) {
       if (seen.has(current)) continue;
       if (!visibleElement(current)) continue;
       const rect = visibleRect(current);
-      if (!rect || rect.height > 96) continue;
+      if (!rect || rect.height > MAX_ACTION_ROW_HEIGHT) continue;
       const count = Array.from(current.querySelectorAll("button,[role='button']")).filter(
         actionButton,
       ).length;
