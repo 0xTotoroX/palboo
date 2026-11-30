@@ -10,6 +10,10 @@
   color: inherit;
   overflow-wrap: anywhere;
 }
+[data-palboo-side-chat='transcript'][data-palboo-dock-reflow] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: var(--palboo-history-block-size);
+}
 [data-palboo-side-chat='transcript'] [data-speaker='user'] {
   align-self: flex-end;
   max-width: 85%;

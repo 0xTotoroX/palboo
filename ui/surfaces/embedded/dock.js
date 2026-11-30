@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
- * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。
+ * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时让浏览器暂缓排版视口外的自有侧聊记录。
  * [POS]: 宿主布局适配；不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -96,6 +96,35 @@ export function dockWidthLimit() {
   return Math.max(DOCK_MIN_WIDTH, available / elementScale(host.row).x - CHAT_PREFERRED_WIDTH);
 }
 
+// Historical messages restored by Palboo may be many screens above the current turn.
+// Keep their actual height during motion. Chromium can lay them out immediately
+// if the reader scrolls to them, selects text there or uses find-in-page.
+function deferOffscreenHistory(content) {
+  const sections = scopedChatNodes(content, 'section[data-palboo-side-chat="transcript"]', true);
+  if (sections.length !== 1) return null;
+  const [section] = sections;
+  const scroll = section.closest('.thread-scroll-container');
+  if (!scroll || !content.contains(scroll) || section.hasAttribute('data-before-composer'))
+    return null;
+  const viewport = scroll.getBoundingClientRect();
+  const bounds = section.getBoundingClientRect();
+  if (
+    !viewport.height ||
+    !bounds.height ||
+    (bounds.bottom > viewport.top && bounds.top < viewport.bottom)
+  )
+    return null;
+  const style = getComputedStyle(section);
+  const contentHeight =
+    section.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  section.style.setProperty('--palboo-history-block-size', contentHeight + 'px');
+  section.setAttribute('data-palboo-dock-reflow', '');
+  return () => {
+    section.removeAttribute('data-palboo-dock-reflow');
+    section.style.removeProperty('--palboo-history-block-size');
+  };
+}
+
 export function createDock(onChange, beforeMove = () => {}) {
   let host = null,
     slot = null,
@@ -110,6 +139,7 @@ export function createDock(onChange, beforeMove = () => {}) {
   let preferredWidth = null;
   let chatReserve = CHAT_PREFERRED_WIDTH;
   let hostResize = null;
+  let restoreHistory = null;
   let motion = null,
     motionWidth = 0,
     desiredOpen = null,
@@ -119,6 +149,8 @@ export function createDock(onChange, beforeMove = () => {}) {
   function stopMotion() {
     motion?.cancel();
     motion = null;
+    restoreHistory?.();
+    restoreHistory = null;
     if (slot) {
       delete slot.dataset.dockMotion;
       slot.style.removeProperty('--csw-dock-motion-width');
@@ -362,8 +394,7 @@ export function createDock(onChange, beforeMove = () => {}) {
     const changed = desiredOpen !== null && desiredOpen !== expanded;
     const from = previousRect.width / scale;
     if (changed || instant || (motion && motionWidth !== requestedWidth)) stopMotion();
-    if (slot.style.width !== `${width}px`) slot.style.width = `${width}px`;
-    if (
+    const animate =
       changed &&
       enough &&
       !options.detached &&
@@ -371,8 +402,10 @@ export function createDock(onChange, beforeMove = () => {}) {
       !reduced.matches &&
       !instant &&
       attachedRoot &&
-      Math.abs(from - width) > 1
-    ) {
+      Math.abs(from - width) > 1;
+    if (animate) restoreHistory = deferOffscreenHistory(host.content);
+    if (slot.style.width !== `${width}px`) slot.style.width = `${width}px`;
+    if (animate) {
       motionWidth = requestedWidth;
       slot.dataset.dockMotion = 'true';
       slot.style.overflow = 'hidden';
