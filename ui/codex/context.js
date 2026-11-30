@@ -666,6 +666,9 @@ function ignoredComposerContainer(node, targetRoot = null, surface = foregroundS
       `[${ROOT_ATTR}="true"]`,
       '[data-palboo-dock]',
       '[data-palboo-features-root]',
+      '[data-question-transcript]',
+      '[data-codex-composer-request-navigation]',
+      '[data-codex-composer-request]',
       'nav',
       "[role='dialog']",
       "[aria-modal='true']",
@@ -712,8 +715,13 @@ function mainComposerCandidate(candidates, targetRoot = null) {
     .map((node) => ({ node, score: composerCandidateScore(node, rootRect, root, surface) }))
     .filter((item) => Number.isFinite(item.score))
     .sort((left, right) => right.score - left.score);
-  if (ranked.filter(({ node }) => node.matches('textarea,[contenteditable="true"]')).length > 1)
-    return null;
+  const editable = ranked.filter(({ node }) => node.matches('textarea,[contenteditable="true"]'));
+  if (editable.length > 1) {
+    const official = editable.filter(({ node }) =>
+      node.closest('[data-codex-composer],[data-codex-composer-root],[data-composer-input]'),
+    );
+    return official.length === 1 ? official[0].node : null;
+  }
   if (ranked[0]?.node) return ranked[0].node;
 
   if (targetRoot || threadRoots().length > 1) return null;

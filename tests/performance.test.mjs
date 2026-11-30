@@ -74,6 +74,7 @@ window.contextApi={chatBusy,composerCandidates,mainComposerCandidate};`,
     }
     await page.evaluate(() => {
       const editor = document.querySelector('.ProseMirror');
+      editor.setAttribute('data-codex-composer', '');
       for (let i = 0; i < 50; i++) {
         const candidate = document.createElement('textarea');
         candidate.style.cssText = 'position:absolute;top:0;width:600px;height:60px';
@@ -83,6 +84,12 @@ window.contextApi={chatBusy,composerCandidates,mainComposerCandidate};`,
     const composer = await measure('composer');
     assert.equal(composer.value, true);
     assert.ok(composer.queries <= 4);
+    const other = page.locator('textarea').first();
+    await other.evaluate((node) => node.setAttribute('data-codex-composer', ''));
+    assert.equal((await measure('composer')).value, false, 'two official editors are ambiguous');
+    await other.evaluate((node) => node.setAttribute('data-question-transcript', ''));
+    assert.equal((await measure('composer')).value, true, 'question inputs do not own chat');
+
     await page.evaluate(() => {
       const stop = document.createElement('button');
       stop.id = 'official-stop';
