@@ -1,5 +1,5 @@
 // [INPUT]: Synthetic vaults, local-only router and reader-specific authorization.
-// [OUTPUT]: Read hashes, stable search pagination, text and spreadsheet previews, guarded edits and HTTP/endpoint tests.
+// [OUTPUT]: Search consistency, normalized save budgets, file boundaries and concurrent reader grant tests.
 // [POS]: No real user notes, host, network websites or credentials.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use super::*;
@@ -78,7 +78,7 @@ fn search_pages_match_instant_title_order_before_body_matches() {
         .unwrap();
     }
     std::fs::write(f.vault.join("a-body.md"), "# Body\nproject group").unwrap();
-    let index = f.index();
+    let mut index = f.index();
     let first = index.search("project group", 0);
     let second = index.search("project group", 50);
     assert_eq!(first["total"], 61);
@@ -141,7 +141,7 @@ fn previews_are_bounded_plain_text_and_respect_anchors_and_ambiguity() {
 #[test]
 fn searches_chinese_content_paths_and_resolves_real_backlinks() {
     let f = Fixture::new();
-    let index = f.index();
+    let mut index = f.index();
     assert_eq!(index.catalog()["notes"].as_array().unwrap().len(), 4);
     assert_eq!(index.search("中文检索", 0)["results"][0]["id"], "首页.md");
     assert_eq!(index.search("NEEDLE", 0)["total"], 1);
@@ -627,7 +627,7 @@ fn spreadsheet_catalog_resolution_and_csv_paging_are_inert() {
     let f = Fixture::new();
     let csv = "名称,数值\n\"文本,带逗号\",=1+1\n<script>alert(1)</script>,12\n";
     std::fs::write(f.vault.join("项目/表格.csv"), csv).unwrap();
-    let index = f.index();
+    let mut index = f.index();
     let p = f.library.preferences.lock().unwrap().clone();
     assert_eq!(
         index.resolve("首页.md", "项目/表格.csv").unwrap().0,
@@ -771,6 +771,39 @@ fn legacy_folder_configuration_loads_without_rewriting_sources_or_settings() {
     assert_eq!(restored.snapshot()["revision"], 12);
 }
 
+async fn request(
+    router: &axum::Router,
+    path: &str,
+    folder: &str,
+    token: &str,
+    body: Option<Value>,
+) -> (u16, Value) {
+    let mut request = Request::builder()
+        .method(if body.is_some() { "POST" } else { "GET" })
+        .uri(path)
+        .header("Host", "127.0.0.1:12345")
+        .header("Origin", "http://127.0.0.1:12345")
+        .header("X-Palboo-Folder", folder)
+        .header("Authorization", format!("Bearer {token}"));
+    let payload = if let Some(body) = body {
+        request = request.header("Content-Type", "application/json");
+        Body::from(body.to_string())
+    } else {
+        Body::empty()
+    };
+    let response = router
+        .clone()
+        .oneshot(request.body(payload).unwrap())
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let bytes = to_bytes(response.into_body(), 1_000_000).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
 #[tokio::test]
 async fn multiple_folder_tabs_isolate_reads_writes_tokens_and_revocation() {
     let f = Fixture::new();
@@ -800,38 +833,6 @@ async fn multiple_folder_tabs_isolate_reads_writes_tokens_and_revocation() {
         appearance: None,
         app: None,
     });
-    async fn request(
-        router: &axum::Router,
-        path: &str,
-        folder: &str,
-        token: &str,
-        body: Option<Value>,
-    ) -> (u16, Value) {
-        let mut request = Request::builder()
-            .method(if body.is_some() { "POST" } else { "GET" })
-            .uri(path)
-            .header("Host", "127.0.0.1:12345")
-            .header("Origin", "http://127.0.0.1:12345")
-            .header("X-Palboo-Folder", folder)
-            .header("Authorization", format!("Bearer {token}"));
-        let payload = if let Some(body) = body {
-            request = request.header("Content-Type", "application/json");
-            Body::from(body.to_string())
-        } else {
-            Body::empty()
-        };
-        let response = router
-            .clone()
-            .oneshot(request.body(payload).unwrap())
-            .await
-            .unwrap();
-        let status = response.status().as_u16();
-        let bytes = to_bytes(response.into_body(), 1_000_000).await.unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
-    }
     assert_eq!(
         request(&router, "/api/catalog", "second", &token, None)
             .await
@@ -926,4 +927,158 @@ async fn multiple_folder_tabs_isolate_reads_writes_tokens_and_revocation() {
         "saved in second"
     );
     assert_eq!(f.library.indexes.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn regranting_the_same_folder_rejects_reads_and_writes_queued_on_the_old_index() {
+    let f = Fixture::new();
+    f.library.endpoint.lock().unwrap().port = 12345;
+    let url = f.library.destination("obsidian").unwrap();
+    let token = url.split_once("#reader=").unwrap().1;
+    let folders = f.library.snapshot()["folders"].clone();
+    let router = http::router(http::HttpState {
+        library: f.library.clone(),
+        port: 12345,
+        appearance: None,
+        app: None,
+    });
+    let path = "/api/note?id=%E9%A6%96%E9%A1%B5.md";
+    let (status, original) = request(&router, path, "obsidian", token, None).await;
+    assert_eq!(status, 200);
+    let index = f.library.indexes.lock().unwrap()["obsidian"].clone();
+    let (release, held) = std::sync::mpsc::channel();
+    let (ready, acquired) = tokio::sync::oneshot::channel();
+    let busy = tokio::task::spawn_blocking(move || {
+        let _guard = index.lock().unwrap();
+        ready.send(()).unwrap();
+        let _ = held.recv();
+    });
+    acquired.await.unwrap();
+    let mut read = std::pin::pin!(request(&router, path, "obsidian", token, None));
+    let body =
+        json!({"id":"首页.md","expectedVersion":original["version"],"markdown":"old queued write"});
+    let mut save = std::pin::pin!(request(&router, "/api/save", "obsidian", token, Some(body)));
+
+    // Poll the actual router through authorization and into each blocking operation.
+    let handles = || Arc::strong_count(&f.library.indexes.lock().unwrap()["obsidian"]);
+    let initial = handles();
+    assert!(futures_util::poll!(&mut read).is_pending());
+    assert!(handles() > initial);
+    let with_read = handles();
+    assert!(futures_util::poll!(&mut save).is_pending());
+    assert!(handles() > with_read);
+    for (revision, folders) in [(1, json!([])), (2, folders)] {
+        let patch = json!({"expectedRevision":revision,"folders":folders});
+        f.library
+            .save(serde_json::from_value(patch).unwrap())
+            .unwrap();
+    }
+    release.send(()).unwrap();
+    busy.await.unwrap();
+    for (status, result) in [read.await, save.await] {
+        assert_eq!(status, 400);
+        assert!(
+            result["message"]
+                .as_str()
+                .unwrap()
+                .contains("授权目录已更新")
+        );
+    }
+    assert_eq!(request(&router, path, "obsidian", token, None).await.0, 401);
+    let url = f.library.destination("obsidian").unwrap();
+    let fresh = url.split_once("#reader=").unwrap().1;
+    assert_ne!(fresh, token);
+    assert_eq!(
+        request(&router, path, "obsidian", fresh, None).await,
+        (200, original)
+    );
+}
+
+#[test]
+fn full_index_accepts_normalized_saves_at_128_mib_and_releases_shrunk_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().canonicalize().unwrap();
+    let p = crate::web_library::Preferences {
+        vault: Some(vault.clone()),
+        ..Default::default()
+    };
+    let block = vec![b'x'; files::MAX_NOTE as usize];
+    let crlf = "\u{feff}a\r\n";
+    let lf = "x\n";
+    for i in 0..15 {
+        std::fs::write(vault.join(format!("pad-{i}.md")), &block).unwrap();
+    }
+    std::fs::write(
+        vault.join("pad-last.md"),
+        &block[..block.len() - crlf.len() - lf.len()],
+    )
+    .unwrap();
+    std::fs::write(vault.join("crlf.md"), crlf).unwrap();
+    std::fs::write(vault.join("lf.md"), lf).unwrap();
+    let mut index = Index::default();
+    index.refresh(&p).unwrap();
+    let saved = index
+        .save(&p, "lf.md", &edit::version(lf.as_bytes()), "y\r\n")
+        .unwrap();
+    assert_eq!(saved["markdown"], "y\n");
+    let version = edit::version(crlf.as_bytes());
+    let revision = index.revision;
+    let error = index.save(&p, "crlf.md", &version, "ab\n").unwrap_err();
+    assert!(error.to_string().contains("128 MB"));
+    assert_eq!(
+        std::fs::read_to_string(vault.join("crlf.md")).unwrap(),
+        crlf
+    );
+    assert_eq!(index.revision, revision);
+    index
+        .save(&p, "lf.md", saved["version"].as_str().unwrap(), "y")
+        .unwrap();
+    let saved = index.save(&p, "crlf.md", &version, "ab\n").unwrap();
+    assert_eq!(saved["markdown"], "\u{feff}ab\r\n");
+    index.refresh(&p).unwrap();
+    std::fs::write(vault.join("extra.md"), "z").unwrap();
+    let revision = index.revision;
+    assert!(
+        index
+            .refresh(&p)
+            .unwrap_err()
+            .to_string()
+            .contains("128 MB")
+    );
+    assert_eq!(index.revision, revision);
+    assert_eq!(index.note(&p, "crlf.md").unwrap(), saved);
+}
+
+#[test]
+fn index_refresh_requires_the_same_no_follow_root_before_publication() {
+    use std::{os::unix::fs::symlink, path::Path};
+    let f = Fixture::new();
+    for invalid in [Path::new("/"), Path::new("relative"), &f.vault.join("..")] {
+        assert!(files::open_root(invalid).is_err());
+    }
+    let root = files::open_root(&f.vault).unwrap();
+    let moved = f.vault.with_file_name("original");
+    std::fs::rename(&f.vault, &moved).unwrap();
+    std::fs::create_dir(&f.vault).unwrap();
+    std::fs::write(f.vault.join("outside.md"), "outside").unwrap();
+    assert!(files::check_root(&f.vault, &root).is_err());
+    assert!(files::read_note_at(&root, Path::new("outside.md")).is_err());
+    symlink(&f.vault, moved.join("linked")).unwrap();
+    symlink(f.vault.join("outside.md"), moved.join("linked.md")).unwrap();
+    for invalid in [
+        "linked.md",
+        "linked/outside.md",
+        ".obsidian/秘密.md",
+        "../outside.md",
+        "/outside.md",
+    ] {
+        assert!(
+            files::read_note_at(&root, Path::new(invalid)).is_err(),
+            "{invalid}"
+        );
+    }
+    let alias = moved.with_file_name("alias");
+    symlink(&moved, &alias).unwrap();
+    assert!(files::check_root(&alias, &root).is_err());
+    assert!(files::check_root(&moved, &root).is_ok());
 }

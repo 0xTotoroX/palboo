@@ -60,7 +60,7 @@ panel 的 settingsAccent 默认跟随宿主，独立保存来源及自定义 #RR
 - [notice_cache.rs](notice_cache.rs)：监听实际宿主外观与提示偏好，仅有变化时原子写入共享启动器的0600配色缓存；断开保留最后颜色，其他未连接环境不接管，不含聊天/令牌/业务配置。
 - [main.rs](main.rs)：独立可执行文件入口，区分后台、任务 CLI 和窗口子进程；palboo 命令分发与进程入口。
 - [model.rs](model.rs)：模型适配层，统一 CLI 与 API 请求和结构化结果、三种方向来源的共享生成、总超时及有序方向 ID 校验；隔离无关 Agent 配置时保留 Codex 的 openai_base_url 和已选供应商路由，仅在本次 CLI 参数中关闭主机 Skill 发现、终端快照、Hook、插件及 App 初始化，不修改外部配置或 CODEX_HOME；智谱官方端点按文本/视觉模型适配 JSON 模式、输出上限与思考参数，只解析完整的最终回答包装，其他服务商保留严格 schema；Model、ModelInfo、Suggestion 与生成/测试/模型查询。
-- [panel.rs](panel.rs)：后台系统浮窗管理层，从准备租约起忽略迟到的宿主外观回传，避免改写窗口快照；窗口呈现确认后才隐藏内嵌胶囊，宿主恢复失败时保留浮窗；携带 ui 的收回请求必须匹配 expectedRevision，有效偏好先按修订号保存，过期请求不覆盖 Web 新选择；Panel、Preferences、临时 ReadingState 及弹出/收回/受限命令协调，普通建议与快捷词填入成功后唤起宿主；reveal_panel 保留现有呈现方式和实例，提供开发入口的唤起目标；统一检测 macOS 15+ arm64 弹出能力，限制手动/自动恢复及窗口子进程入口；旧玻璃偏好迁移为磨砂，弹出偏好始终展开且忽略宿主收起同步，外观 PATCH（含 liquidVariant 和四功能 fontSizes）验证与版本控制，旧整份 ui 写回保留独立字号，Web 修改和宿主回传分开同步，不提供 Codex 主题写入 API。
+- [panel.rs](panel.rs)：后台系统浮窗管理层，从准备租约起忽略迟到的宿主外观回传，避免改写窗口快照；窗口呈现确认后才隐藏内嵌胶囊，宿主恢复失败时保留浮窗；携带 ui 的收回请求必须匹配 expectedRevision，有效偏好先按修订号保存，过期请求不覆盖 Web 新选择；Panel、Preferences、临时 ReadingState 及弹出/收回/受限命令协调，普通建议与快捷词填入成功后唤起宿主；reveal_panel 保留现有呈现方式和实例，提供开发入口的唤起目标；按进程检测并缓存 macOS 15+ arm64 弹出能力，限制手动/自动恢复及窗口子进程入口；旧玻璃偏好迁移为磨砂，弹出偏好始终展开且忽略宿主收起同步，外观 PATCH（含 liquidVariant 和四功能 fontSizes）验证与版本控制，旧整份 ui 写回保留独立字号，Web 修改和宿主回传分开同步，不提供 Codex 主题写入 API。
 - [window_warp.rs](window_warp.rs)：panel_window 的开发版整窗形变后端；私有 ABI 动态加载、独立曲面网格、错误回退和复位，网格身份/四方向顺序测试同文件维护。
 - [panel_window.rs](panel_window.rs)：窗口子进程实现，被 main.rs 调用；系统窗口事件循环、只允许展开尺寸的 WebView IPC、位置恢复、原生 resize 同事务更新玻璃与 WebView、拒绝过期网页尺寸、只读宿主主题对应的窗口外观及 macOS 原生手势；通过共享 native_backdrop 按材质实时切换传统磨砂 NSVisualEffectView HUDWindow/BehindWindow/Active 与系统液态 NSGlassEffectView（始终展开，由 liquidVariant 选择 Regular/Clear），回读实际状态；应用侧圆角父视图限制外溢绘制，液态通过 contentView 承载 WebView，磨砂位于透明 WebView 下方；哑光关闭原生背景，macOS 15–25 的弹出液态回退哑光；弹出进程禁止后台任务暂停以维持浮窗投影和租约。
 - [server.rs](server.rs)：本机 loopback 和实例私有配置套接字共享路由及鉴权，公开状态剔除聊天正文；serve、HTTP/SSE API，内嵌 target/web 设置页与 ui/surfaces/desktop/legacy 页面；仅在认证 HTTP/SSE 状态附带 Dev 设置地址，供普通入口跳转，不注入宿主状态；开发模式按快照替换胶囊及独立功能页面资源，受鉴权保护的 development API 报告内嵌/原生实例、材质能力及限定的数值几何，桌面/贴边各自回报真实功能 bundle 修订号；development/reveal 仅开发快照启用时开放，展开并定位原宿主或返回已有浮窗 PID，由前台启动器交接焦点，不另建窗口。
@@ -151,11 +151,11 @@ panel::Ui.sidebar_new_chat/sidebar_dots 默认 false，经 appearance 修订逐�
 
 settings 的 directionCatalogVersion 仅由后台维护并随常规保存持久化；config.load 在内存补齐新增系统方向，不在读取时改写配置。settings 回读 builtInDirections 与 directionLibraryLimit，前端不提交目录元数据。系统方向通过稳定内置 ID 识别，修改名称和说明仍保留其系统来源，其余 ID 属于用户自定义。
 
-- `terminology_import.rs`：私有版本化词库保存基础、个人和自动补词，旧普通内容保守保留为基础；名称及任意格式文件形成有身份的主聊天任务，原文件仅在私有目录保存。Agent 结果按任务/尝试身份、大小和词条 schema 校验，后台仅在待处理时检查预期结果文件；重试与重置使旧结果失效。server 的认证 /terminology/file 仅对上传开放 8 MB 限制，其他接口维持原限制。
+- `terminology_import.rs`：一次状态或面板读取复用同一份词库快照生成词条和任务摘要。私有版本化词库保存基础、个人和自动补词，旧普通内容保守保留为基础；名称及任意格式文件形成有身份的主聊天任务，原文件仅在私有目录保存。Agent 结果按任务/尝试身份、大小和词条 schema 校验，后台仅在待处理时检查预期结果文件；重试与重置使旧结果失效。server 的认证 /terminology/file 仅对上传开放 8 MB 限制，其他接口维持原限制。
 
 - `i18n.rs`：只读系统首选语言并结合保存的 language，为原生提示和标题选择中英文。panel Preferences 默认 system，通过 appearance 修订校验与保存；只刷新显示，不改变模型或生成配置。features/surfaces 和宿主 syncPanelPreferences 投影共享语言；旧字符串 launcherAction 仍兼容。
 
-DesktopStatus.pageKind 接收共享宿主分类；host_page_allowed 读取旧 sidebarNewChat/sidebarDots 开关。features.scopeAllowed 与 surfaces/window 投影临时范围，桌面 scope-visible IPC 和贴边 scope_hidden 只控制可见性，不终止窗口或写回开合偏好。appearance 新增 launcherDoubleAction/launcherContextAction，默认 toggle/settings，沿原修订校验保存并与 launcherAction 一同投影宿主；config CLI 暴露同一白名单。
+DesktopStatus.pageKind 接收共享宿主分类；host_page_allowed 仅在 new-chat 或 dots 读取对应的 sidebarNewChat/sidebarDots 开关。features.scopeAllowed 与 surfaces/window 投影临时范围，桌面 scope-visible IPC 和贴边 scope_hidden 只控制可见性，不终止窗口或写回开合偏好。appearance 新增 launcherDoubleAction/launcherContextAction，默认 toggle/settings，沿原修订校验保存并与 launcherAction 一同投影宿主；config CLI 暴露同一白名单。
 
 - [app_mode.rs](app_mode.rs)：正式/开发模式私有记录、修订及跨安装/启动/切换互斥；临时 loopback 进度页在浏览器确认后交接，编译/启动失败回滚，保留两套业务数据；注册来源、完整 App 绑定与无活动 Dev 时的正式恢复；保留 Node.js 稳定符号链接并自动将失效 Homebrew Cellar 路径恢复到对应 `bin/node` 或 `opt/node@*/bin/node`；替换来源前核对旧监督进程、owner PID、控制器及当前/会话/关联 worktree 后台；活动或损坏记录拒绝覆盖及恢复正式模式。正式后台 HTTP 可用后仍等待 Codex connected（最多20秒），固定交接同时核对端点和窗口；成功才保存模式；回传已恢复共享主界面的归属和窗口 PID，避免前台再调用旧胶囊弹出。实际模式和保存偏好不一致时允许按当前修订纠正，失败提示不预先声称已恢复。
 
@@ -174,8 +174,8 @@ panel_window::WindowPath 以0=聊天来源、1=桌面终点定义唯一空间路
 
 - `host_fonts.rs`：只读已安装 ChatGPT/Codex App 的受支持 OpenAI Sans/Serif 字形。核验 App 标识、资源在包内、ASAR 索引/成员边界、CSS 本地引用与 SHA-256；限制大小并按包文件身份缓存，不接受 HTTP 路径、不联网、不安装字体。server 的认证 GET /api/host-fonts 和 /api/host-fonts/{id} 仅暴露白名单元数据与 WOFF2，不支持的包安全回退。包内字体不属于 Palboo 分发产物。
 
-- `web_library.rs`：可选阅读与网页功能、独立 web-library.json 修订、多个文件夹授权和宿主打开动作；vault/attachments 兼容首个目录，folders 为完整列表。每个目录独立凭证和内存索引，重命名/排序/增删其他目录保留其凭证；变更或移除本目录即时撤销。记录均位于 Palboo 数据目录；reader-runtime.json 在同一授权下复用本机端口和各凭证，Obsidian 登记路径只供选择。
-- `reader.rs` / [reader/AGENTS.md](reader/AGENTS.md)：独立端口与凭证的 Obsidian 阅读、Markdown版本保护保存与表格/文本预览服务；目录描述符拒绝符号链接、隐藏文件与越界；不共享设置页 origin 或凭证。
+- `web_library.rs`：可选阅读与网页功能、独立 web-library.json 修订、多个文件夹授权和宿主打开动作；vault/attachments 兼容首个目录，folders 为完整列表。每个目录独立凭证和索引锁。重命名、排序和增删其他目录保留凭证。更换授权路径或移除目录时，在同一偏好锁内轮换凭证并移除旧索引；同路径重新授权也使用新凭证。记录均位于 Palboo 数据目录；reader-runtime.json 在同一授权下复用本机端口和各凭证，Obsidian 登记路径只供选择。
+- `reader.rs` / [reader/AGENTS.md](reader/AGENTS.md)：独立端口与凭证的 Obsidian 阅读、Markdown版本保护保存与表格/文本预览服务；目录描述符拒绝符号链接、隐藏文件与越界。每个目录的正文上限为 128 MiB，首次非空搜索才构建小写正文缓存。阅读器使用独立于设置页的 origin 和凭证。
 
 web_library::choose_directory 使用单飞/超时的系统文件夹选择器，只返回候选路径、不写授权；鉴权 API 的 choose-directory 和 vaults 供设置与CLI使用。settings_navigation 允许 sites 目的地。
 

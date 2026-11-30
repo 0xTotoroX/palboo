@@ -1,5 +1,5 @@
 // [INPUT]: Authorized vault files and CommonMark/Obsidian links parsed without executing HTML.
-// [OUTPUT]: Bounded search cache, link resolution and incremental save backlinks, on-demand workbook and text reads.
+// [OUTPUT]: Lazy bounded search cache, link resolution and incremental save backlinks, on-demand workbook and text reads.
 // [POS]: In-memory derived state; refreshed explicitly/on reader focus, never persisted into the vault.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use super::{edit, files, spreadsheet};
@@ -65,19 +65,51 @@ struct Note {
     stamp: Option<FileStamp>,
 }
 impl Note {
-    fn cache_folded(&mut self, remaining: &mut usize) {
-        if self.text.len() > *remaining {
-            self.folded = None;
-            return;
+    fn match_offset(
+        &mut self,
+        words: &[&str],
+        name: &str,
+        cached_bytes: &mut usize,
+    ) -> Option<usize> {
+        let Some((first, rest)) = words.split_first() else {
+            return Some(0);
+        };
+        // On a cache miss beyond the budget, an early hit for the first word fixes the
+        // snippet offset. End at a newline so Unicode lowercasing has the same context.
+        if self.folded.is_none()
+            && self.text.len() > SEARCH_CACHE_BYTES - *cached_bytes
+            && let Some(start) = self.text.as_bytes().get(..512)
+            && let Some(end) = start.iter().rposition(|&byte| byte == b'\n')
+        {
+            let prefix = self.text[..end].to_lowercase();
+            if let Some(hit) = prefix.find(first)
+                && rest
+                    .iter()
+                    .all(|word| name.contains(word) || prefix.contains(word))
+            {
+                return Some(hit);
+            }
         }
-        let folded = self
-            .folded
-            .get_or_insert_with(|| self.text.to_lowercase().into());
-        if folded.len() <= *remaining {
-            *remaining -= folded.len();
+        let text = self.search_text(cached_bytes);
+        if words
+            .iter()
+            .all(|word| name.contains(word) || text.contains(word))
+        {
+            Some(words.iter().find_map(|word| text.find(word)).unwrap_or(0))
         } else {
-            self.folded = None;
+            None
         }
+    }
+    fn search_text(&mut self, cached_bytes: &mut usize) -> Cow<'_, str> {
+        if self.folded.is_none() {
+            let folded = self.text.to_lowercase();
+            if folded.len() > SEARCH_CACHE_BYTES - *cached_bytes {
+                return Cow::Owned(folded);
+            }
+            *cached_bytes += folded.len();
+            self.folded = Some(folded.into());
+        }
+        Cow::Borrowed(self.folded.as_ref().unwrap())
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -195,6 +227,7 @@ impl Index {
             .vault
             .as_ref()
             .context("尚未选择 Obsidian 笔记库")?;
+        let root = files::open_root(vault)?;
         let mut paths = Vec::new();
         walk(vault, &mut paths)?;
         paths.sort();
@@ -203,7 +236,7 @@ impl Index {
         let mut images = Vec::new();
         let mut skipped = 0;
         let mut total = 0usize;
-        let mut fold_budget = SEARCH_CACHE_BYTES;
+        let mut folded_bytes = 0;
         let mut links_changed = false;
         for path in paths {
             if let Some(kind) = DocumentKind::from_path(&path) {
@@ -230,42 +263,42 @@ impl Index {
             {
                 continue;
             }
-            let id = path.strip_prefix(vault)?.to_string_lossy().into_owned();
-            let stamp = FileStamp::from(&std::fs::symlink_metadata(&path)?);
+            let relative = path.strip_prefix(vault)?;
+            let id = relative.to_string_lossy().into_owned();
             let previous = self
                 .notes
                 .get(&id)
                 .filter(|_| self.vault.as_ref() == Some(vault));
-            let mut note =
-                if let Some(note) = previous.filter(|note| note.stamp.as_ref() == Some(&stamp)) {
-                    note.clone()
-                } else {
-                    let content = files::read(std::slice::from_ref(vault), &path, files::MAX_NOTE)
-                        .and_then(|b| Ok(String::from_utf8(b)?));
-                    let Ok(text) = content else {
-                        skipped += 1;
-                        continue;
-                    };
-                    let links: Arc<[String]> = links(&text).into();
-                    links_changed |= previous.is_none_or(|old| old.links != links);
-                    Note {
-                        title: path
-                            .file_stem()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into(),
-                        links,
-                        text: text.into(),
-                        folded: None,
-                        stamp: Some(stamp),
-                    }
+            let note = if let Some(old) = previous
+                && let Some(stamp) = &old.stamp
+                && stamp == &FileStamp::from(&std::fs::symlink_metadata(&path)?)
+            {
+                old.clone()
+            } else {
+                let Ok((text, metadata)) = files::read_note_at(&root, relative) else {
+                    skipped += 1;
+                    continue;
                 };
+                let links: Arc<[String]> = links(&text).into();
+                links_changed |= previous.is_none_or(|old| old.links != links);
+                Note {
+                    title: path
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into(),
+                    links,
+                    text: text.into(),
+                    folded: None,
+                    stamp: Some(FileStamp::from(&metadata)),
+                }
+            };
             total += note.text.len();
             ensure!(
                 total <= MAX_INDEX_TEXT,
                 "笔记正文超过 128 MB 索引上限，请选择较小的目录"
             );
-            note.cache_folded(&mut fold_budget);
+            folded_bytes += note.folded.as_ref().map_or(0, |text| text.len());
             notes.insert(id, note);
         }
         for root in &preferences.attachments {
@@ -275,6 +308,7 @@ impl Index {
         }
         images.sort_unstable();
         images.dedup();
+        files::check_root(vault, &root)?;
         let targets_changed = self.vault.as_ref() != Some(vault)
             || !self.notes.keys().eq(notes.keys())
             || !self.documents.keys().eq(documents.keys());
@@ -296,7 +330,7 @@ impl Index {
         self.documents = documents;
         self.images = images;
         self.text_bytes = total;
-        self.folded_bytes = SEARCH_CACHE_BYTES - fold_budget;
+        self.folded_bytes = folded_bytes;
         self.skipped = skipped;
         self.revision += 1;
         if targets_changed || links_changed {
@@ -352,48 +386,49 @@ impl Index {
             "total": candidates.len(), "anchor": anchor, "excerpt": excerpt
         }))
     }
-    pub fn search(&self, query: &str, offset: usize) -> Value {
+    pub fn search(&mut self, query: &str, offset: usize) -> Value {
         let query = query.trim().to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();
         let mut matches = Vec::new();
-        for (id, note) in &self.notes {
+        for (id, note) in &mut self.notes {
             let title = note.title.to_lowercase();
             let name = format!("{title} {}", id.to_lowercase());
-            let text = note
-                .folded
-                .as_deref()
-                .map_or_else(|| Cow::Owned(note.text.to_lowercase()), Cow::Borrowed);
-            if words.iter().all(|w| name.contains(w) || text.contains(w)) {
+            if let Some(hit) = note.match_offset(&words, &name, &mut self.folded_bytes) {
                 let rank = if words.iter().all(|word| name.contains(word)) {
                     usize::from(!title.starts_with(&query))
                 } else {
                     2
                 };
-                let hit = words.iter().find_map(|word| text.find(word)).unwrap_or(0);
-                matches.push((rank, 0, id, hit));
+                matches.push((
+                    (rank, 0, id),
+                    "markdown",
+                    &note.title,
+                    Some((note.text.as_ref(), hit)),
+                ));
             }
         }
         for (id, document) in &self.documents {
             let title = document.title.to_lowercase();
             let name = format!("{title} {}", id.to_lowercase());
             if words.iter().all(|word| name.contains(word)) {
-                matches.push((usize::from(!title.starts_with(&query)), 1, id, 0));
+                matches.push((
+                    (usize::from(!title.starts_with(&query)), 1, id),
+                    document.kind.name(),
+                    &document.title,
+                    None,
+                ));
             }
         }
         // Match the catalog's stable title-first ordering used by instant search.
-        matches.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+        matches.sort_by_key(|entry| entry.0);
         let results: Vec<_> = matches
             .iter()
             .skip(offset)
             .take(50)
-            .map(|(_, _, id, hit)| {
-                let mut result = self.summary(id);
-                result["snippet"] = json!(
-                    self.notes
-                        .get(*id)
-                        .map_or_else(String::new, |note| { search_snippet(&note.text, *hit) })
-                );
-                result
+            .map(|((_, _, id), kind, title, body)| {
+                let snippet =
+                    body.map_or_else(String::new, |(source, hit)| search_snippet(source, hit));
+                json!({"id":id,"title":title,"kind":kind,"snippet":snippet})
             })
             .collect();
         json!({ "total": matches.len(), "offset": offset, "results": results })
@@ -478,10 +513,6 @@ impl Index {
         let vault = p.vault.as_ref().context("尚未选择笔记库")?;
         let other_bytes = self.text_bytes - old.text.len();
         let available = MAX_INDEX_TEXT - other_bytes;
-        ensure!(
-            markdown.len() <= available,
-            "笔记正文超过 128 MB 索引上限，请选择较小的目录"
-        );
         let text = edit::save(vault, id, version, markdown, available)?;
         let new_links = links(&text);
         if old.links.as_ref() != new_links.as_slice() {
@@ -502,15 +533,12 @@ impl Index {
                     .insert(id.into());
             }
         }
-        let other_folded = self.folded_bytes - old.folded.as_ref().map_or(0, |text| text.len());
-        let mut fold_budget = SEARCH_CACHE_BYTES - other_folded;
+        self.folded_bytes -= old.folded.as_ref().map_or(0, |text| text.len());
         let note = self.notes.get_mut(id).unwrap();
         note.text = text.as_str().into();
         note.links = new_links.into();
         note.stamp = None;
         note.folded = None;
-        note.cache_folded(&mut fold_budget);
-        self.folded_bytes = SEARCH_CACHE_BYTES - fold_budget;
         self.text_bytes = other_bytes + text.len();
         self.revision += 1;
         Ok(
@@ -583,5 +611,96 @@ impl Index {
             }
         }
         anyhow::bail!("图片不存在、未授权或格式不受支持")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_nonempty_searches_populate_the_cache_and_only_unchanged_notes_keep_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path().canonicalize().unwrap();
+        let p = Preferences {
+            vault: Some(vault.clone()),
+            ..Default::default()
+        };
+        std::fs::write(vault.join("a.md"), "İ").unwrap();
+        std::fs::write(vault.join("b.md"), "Ω").unwrap();
+        let mut index = Index::default();
+        index.refresh(&p).unwrap();
+        assert_eq!(index.search("  ", 0)["total"], 2);
+        assert_eq!(index.folded_bytes, 0);
+        assert_eq!(index.search("i", 0)["total"], 1);
+        assert_eq!(index.folded_bytes, "i\u{307}ω".len());
+        let retained = index.notes["b.md"].folded.clone().unwrap();
+        index.refresh(&p).unwrap();
+        assert!(Arc::ptr_eq(
+            index.notes["b.md"].folded.as_ref().unwrap(),
+            &retained
+        ));
+        let saved = index
+            .save(&p, "a.md", &edit::version("İ".as_bytes()), "new")
+            .unwrap();
+        assert_eq!(saved["markdown"], "new");
+        assert_eq!(index.folded_bytes, "ω".len());
+        assert_eq!(index.search("new", 0)["total"], 1);
+        std::fs::write(vault.join("a.md"), "external").unwrap();
+        index.refresh(&p).unwrap();
+        assert_eq!(index.folded_bytes, "ω".len());
+        assert_eq!(index.search("new", 0)["total"], 0);
+        std::fs::remove_file(vault.join("b.md")).unwrap();
+        index.refresh(&p).unwrap();
+        assert_eq!(index.folded_bytes, "external".len());
+    }
+
+    #[test]
+    fn uncached_prefix_matches_agree_with_whole_unicode_text_and_word_priority() {
+        let mut note = Note {
+            title: "report".into(),
+            text: format!("İ ΟΣ\nmarker {}ΟΣΑ tail", "中".repeat(600)).into(),
+            links: Arc::from([]),
+            folded: None,
+            stamp: None,
+        };
+        let mut bytes = SEARCH_CACHE_BYTES;
+        let whole = note.text.to_lowercase();
+        for words in [
+            vec!["ος", "report"],
+            vec!["i"],
+            vec!["οσα", "i"],
+            vec!["report", "tail"],
+            vec!["i", "missing"],
+            vec!["tail", "marker"],
+            vec!["report"],
+        ] {
+            let expected = words
+                .iter()
+                .all(|word| "report".contains(word) || whole.contains(word))
+                .then(|| words.iter().find_map(|word| whole.find(word)).unwrap_or(0));
+            assert_eq!(note.match_offset(&words, "report", &mut bytes), expected);
+        }
+        assert_eq!(bytes, SEARCH_CACHE_BYTES);
+        assert!(note.folded.is_none());
+    }
+
+    #[test]
+    fn unicode_expansion_over_the_cache_budget_is_searched_without_retention() {
+        let mut note = Note {
+            title: "a".into(),
+            text: "İ".into(),
+            links: Arc::from([]),
+            folded: None,
+            stamp: None,
+        };
+        let mut bytes = SEARCH_CACHE_BYTES - 2;
+        assert_eq!(note.search_text(&mut bytes), "i\u{307}");
+        assert!(note.folded.is_none());
+        assert_eq!(bytes, SEARCH_CACHE_BYTES - 2);
+        bytes -= 1;
+        assert_eq!(note.search_text(&mut bytes), "i\u{307}");
+        assert_eq!(bytes, SEARCH_CACHE_BYTES);
+        assert!(note.folded.is_some());
     }
 }
