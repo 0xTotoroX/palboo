@@ -368,17 +368,23 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         await page.clock.runFor(60);
         const queuedReads = await delays(queued);
 
-        await page.evaluate(() => {
-          returnFixture.hold = true;
-          returnFixture.heartbeat('ordinary-held');
-        });
-        await page.clock.runFor(59);
-        assert.equal(
-          await page.evaluate(() => !!returnFixture.release),
-          false,
-          'ordinary hints still coalesce',
-        );
-        await page.clock.runFor(1);
+        const ordinaryDelays = [];
+        for (const hold of [false, true]) {
+          const mark = await page.evaluate((hold) => {
+            const f = returnFixture;
+            const mark = { start: performance.now(), offset: f.events.length };
+            f.hold = hold;
+            f.heartbeat(hold ? 'ordinary-held' : 'ordinary-control');
+            return mark;
+          }, hold);
+          assert.deepEqual(await delays(mark), [], 'ordinary hints do not read synchronously');
+          await page.clock.runFor(60);
+          const [first] = await delays(mark);
+          assert.ok(first >= 0 && first <= 60, 'each ordinary hint is covered by its deadline');
+          ordinaryDelays.push(first);
+        }
+        // One independent 750 ms poll can cover at most one of the adjacent 60 ms windows.
+        assert.ok(ordinaryDelays.includes(60), 'an uninterrupted hint keeps its debounce');
         assert.equal(await page.evaluate(() => typeof returnFixture.release), 'function');
         await page.evaluate(() => {
           returnFixture.prepared = true;
@@ -387,9 +393,15 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         await page.clock.runFor(25);
         assert.deepEqual(await delays(busy), [], 'one owner read at a time');
         await page.evaluate(() => returnFixture.release());
-        await page.clock.runFor(60);
-        await page.evaluate(() => returnFixture.ready.promise);
         const busyReads = await delays(busy);
+        assert.deepEqual(busyReads, [25], 'read immediately after the in-flight response');
+        // While the target waits to commit, its independent transition poll remains active.
+        await page.clock.runFor(1500);
+        await page.evaluate(() => returnFixture.ready.promise);
+        assert.ok(
+          (await delays(busy)).some((delay) => delay > 25),
+          'pending return is rechecked',
+        );
         assert.deepEqual(
           await page.evaluate(() =>
             returnFixture.events.filter((e) => e.op === 'ready').map((e) => e.owner),
@@ -417,7 +429,6 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         );
         assert.deepEqual(idleReads, [0]);
         assert.deepEqual(queuedReads, [0]);
-        assert.deepEqual(busyReads, [25], 'read immediately after the in-flight response');
       },
       { virtualClock: true },
     ],
