@@ -558,3 +558,109 @@ test('Chat queued document installs are replaced and cancellation prevents late 
   assert.equal(await page.locator('[data-palboo-outline-reply="a-latest"]').count(), 1);
   assert.equal(await page.evaluate(() => Boolean(window.__palbooChatOutlinePending)), false);
 });
+
+test('ordinary Chat selects a ChatGPT model inside Palboo and verifies it without touching the draft', async (t) => {
+  const page = await setup(t);
+  await page.evaluate(() => {
+    const nav = document.createElement('nav');
+    nav.setAttribute('aria-label', 'Sidebar');
+    nav.style.width = '200px';
+    document.body.prepend(nav);
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.dataset.testid = 'model-switcher-dropdown-button';
+    trigger.setAttribute('aria-controls', 'official-choices');
+    trigger.setAttribute('aria-expanded', 'false');
+    document.querySelector('main').prepend(trigger);
+    let current = 'Instant';
+    window.modelChanges = 0;
+    window.nativeMenuOpens = 0;
+    const close = () => {
+      document.querySelector('#official-choices')?.remove();
+      trigger.setAttribute('aria-expanded', 'false');
+    };
+    trigger.textContent = current;
+    trigger.onclick = () => {
+      if (document.querySelector('#official-choices')) {
+        close();
+        return;
+      }
+      window.nativeMenuOpens++;
+      const menu = document.createElement('div');
+      menu.id = 'official-choices';
+      menu.setAttribute('role', 'menu');
+      for (const name of ['Instant', 'Thinking']) {
+        const row = document.createElement('div');
+        row.setAttribute('role', 'menuitemradio');
+        row.textContent = name;
+        row.setAttribute('aria-checked', String(current === name));
+        row.onclick = () => {
+          current = name;
+          trigger.textContent = name;
+          window.modelChanges++;
+          close();
+        };
+        menu.append(row);
+      }
+      const settings = document.createElement('button');
+      settings.textContent = 'Settings';
+      settings.setAttribute('role', 'menuitem');
+      menu.append(settings);
+      menu.onkeydown = (e) => {
+        if (e.key === 'Escape') close();
+      };
+      trigger.setAttribute('aria-expanded', 'true');
+      document.body.append(menu);
+    };
+    window.updateModel = (enabled = true, newChat = true) =>
+      window.__palbooChatOutline.update({
+        enabled: false,
+        modelSwitching: enabled,
+        newChat,
+        language: 'en',
+      });
+    window.updateModel();
+  });
+  const entry = page.locator('[data-palboo-chat-models]');
+  assert.equal(await page.evaluate(() => window.nativeMenuOpens), 0);
+  await entry.click();
+  const picker = page.locator('.chat-model-view');
+  assert.equal(
+    await picker.getByRole('button', { name: 'Instant' }).getAttribute('aria-pressed'),
+    'true',
+  );
+  assert.equal(await picker.getByRole('button', { name: 'Settings' }).count(), 0);
+  await picker.getByRole('button', { name: 'Thinking' }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-testid="model-switcher-dropdown-button"]').textContent ===
+      'Thinking',
+  );
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('[data-palboo-chat-outline]')
+        .shadowRoot.querySelector('.chat-model-option[aria-pressed="true"]')
+        ?.textContent.trim() === 'Thinking',
+  );
+  assert.equal(await page.locator('#official-choices').count(), 0);
+  assert.equal(await page.evaluate(() => window.modelChanges), 1);
+  // The old options must never apply to the next conversation.
+  await page.evaluate(() => history.pushState(null, '', '/'));
+  await picker.getByRole('button', { name: 'Instant' }).click();
+  assert.equal(await page.evaluate(() => window.modelChanges), 1);
+  await page.evaluate(() => window.updateModel(true, false));
+  assert.equal(await entry.count(), 0);
+  await page.evaluate(() => window.updateModel());
+  await entry.click();
+  await picker.getByRole('button', { name: 'Instant' }).waitFor();
+  await page.evaluate(() => window.updateModel(false));
+  assert.equal(await entry.count(), 0);
+  assert.equal(await picker.isVisible(), false);
+  assert.equal(
+    await page.evaluate(() =>
+      Boolean(window.__companionHostRequest || window.__companionFloatingPanel),
+    ),
+    false,
+  );
+});

@@ -110,18 +110,15 @@ pub fn panel_script() -> String {
     )
 }
 
-pub fn chat_outline_script() -> (String, String) {
-    if let Some(dev) = development()
+pub fn chat_outline_script(dev: Option<&Development>) -> (&str, &str) {
+    if let Some(dev) = dev
         && !dev.chat_outline_script.is_empty()
     {
-        return (
-            dev.chat_outline_revision.clone(),
-            dev.chat_outline_script.clone(),
-        );
+        return (&dev.chat_outline_revision, &dev.chat_outline_script);
     }
     (
-        "embedded".into(),
-        include_str!(concat!(env!("OUT_DIR"), "/chat-outline.js")).into(),
+        "embedded",
+        include_str!(concat!(env!("OUT_DIR"), "/chat-outline.js")),
     )
 }
 

@@ -3,6 +3,7 @@
  * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
+import { createChatModelPanel } from './chat-model-panel.js';
 import { createChatContext, chatConversationId } from './chat-context.js';
 import { composerDraftText, textMutation } from './message-dom.js';
 import { assistantMessageFromTurnAnchor } from './context.js';
@@ -60,6 +61,7 @@ if (
       '<header class="feature-head"><strong></strong><button type="button" data-refresh></button><button type="button" data-close></button></header><div class="feature-body"></div>';
     shadow.append(view);
     const body = view.querySelector('.feature-body');
+    const modelPanel = createChatModelPanel(container, shadow, view, hostStyle);
     const shellState = {
       activeTab: 'outline',
       layoutMode: /** @type {const} */ ('workbench'),
@@ -135,6 +137,7 @@ if (
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
     const reveal = () => {
+      modelPanel.leave();
       opener = document.activeElement;
       if (!container.isConnected) document.body.append(container);
       container.hidden = false;
@@ -162,7 +165,7 @@ if (
       const busy = Boolean(latest && context.chatBusy());
       streamingReply = busy ? latest.assistantNode : null;
       controller.syncOutlineReplyControls(reveal, latest?.turnKey, turns, busy);
-      if (container.hidden) return;
+      if (container.hidden || modelPanel.active()) return;
       if (outline.outlineSelectedTurnKey) controller.syncSelectedOutline();
       else {
         const message = assistantMessageFromTurnAnchor(latest);
@@ -267,17 +270,19 @@ if (
             container.hidden = true;
           }
         }
+        modelPanel.update(settings);
         if (changed) schedule(0);
       },
       handoff: () => ({
         session,
-        open: !container.hidden,
+        open: !container.hidden && !modelPanel.active(),
         selected: outline.outlineSelectedTurnKey,
         scroll: body.scrollTop,
       }),
       destroy() {
         if (!active) return;
         active = false;
+        modelPanel.destroy();
         observer.disconnect();
         clearTimeout(scanTimer);
         clearInterval(watchdog);

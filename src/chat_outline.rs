@@ -1,6 +1,6 @@
 // [INPUT]: Connected host endpoint, outline/language preferences and standalone Chat script.
-// [OUTPUT]: Separate leased read-only outline clients for ChatGPT webviews; cleanup on disable/disconnect/exit.
-// [POS]: Ordinary Chat integration; never replaces the Work session or installs a write/model binding.
+// [OUTPUT]: Separate leased outline and in-page model selector for eligible ChatGPT webviews; cleanup on disable/disconnect/exit.
+// [POS]: Ordinary Chat integration; does not expose a native binding to remote documents.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use crate::{
     cdp::{Client, Target},
@@ -49,7 +49,12 @@ impl Connection {
         self.client.close().await;
     }
 
-    async fn sync(&mut self, revision: &str, script: &str, language: &str) -> Result<()> {
+    async fn sync(
+        &mut self,
+        revision: &str,
+        script: &str,
+        settings: &serde_json::Value,
+    ) -> Result<()> {
         if self.revision != revision {
             if let Some(id) = self.script_id.take() {
                 self.client
@@ -76,20 +81,14 @@ impl Connection {
             self.client.evaluate(script.into()).await?;
             self.revision = revision.into();
         }
-        // Reinstall after an expired lease or a document that loaded before Page.enable.
-        let ready = self
-            .client
-            .evaluate("Boolean(window.__palbooChatOutline)".into())
-            .await?;
-        if ready != true {
+        let renew = format!(
+            "(() => {{ const api = window.__palbooChatOutline; if (!api) return false; api.update({settings}); return true; }})()"
+        );
+        if self.client.evaluate(renew.clone()).await? != true {
+            // A lease may expire between ticks or a new document may precede Page.enable.
             self.client.evaluate(script.into()).await?;
+            self.client.evaluate(renew).await?;
         }
-        let settings = json!({"enabled":true,"language":language,"systemLanguage":crate::i18n::system_locale()});
-        self.client
-            .evaluate(format!(
-                "window.__palbooChatOutline?.update({settings}); true"
-            ))
-            .await?;
         Ok(())
     }
 }
@@ -107,7 +106,7 @@ impl Connections {
         self.endpoint.clear();
     }
 
-    async fn sync(&mut self, endpoint: &str, language: &str) -> Result<()> {
+    async fn sync(&mut self, endpoint: &str, settings: &serde_json::Value) -> Result<()> {
         if self.endpoint != endpoint {
             self.clear().await;
             self.endpoint = endpoint.into();
@@ -125,7 +124,11 @@ impl Connections {
                 connection.close().await;
             }
         }
-        let (revision, script) = crate::assets::chat_outline_script();
+        if targets.is_empty() {
+            return Ok(());
+        }
+        let assets = crate::assets::development();
+        let (revision, script) = crate::assets::chat_outline_script(assets.as_deref());
         for target in targets {
             let id = target.id.clone();
             if !self.clients.contains_key(&id) {
@@ -147,7 +150,7 @@ impl Connections {
                 .clients
                 .get_mut(&id)
                 .unwrap()
-                .sync(&revision, &script, language)
+                .sync(revision, script, settings)
                 .await
                 .is_err()
                 && let Some(connection) = self.clients.remove(&id)
@@ -169,9 +172,9 @@ pub(crate) async fn watch(app: Arc<App>) {
             _ = interval.tick() => {}
         }
         let mut connections = app.chat_outline.lock().await;
-        if let Some((endpoint, language)) = app.chat_outline_source().await {
+        if let Some((endpoint, settings)) = app.chat_outline_source().await {
             // Failure never changes the Work connection; the page lease expires without renewals.
-            let _ = connections.sync(&endpoint, &language).await;
+            let _ = connections.sync(&endpoint, &settings).await;
         } else {
             connections.clear().await;
         }
@@ -224,15 +227,27 @@ mod tests {
             revision: String::new(),
         };
         connection
-            .sync("one", "/* synthetic outline */", "zh-CN")
+            .sync(
+                "one",
+                "/* synthetic outline */",
+                &json!({"enabled":true,"language":"zh-CN"}),
+            )
             .await
             .unwrap();
         connection
-            .sync("one", "/* synthetic outline */", "en")
+            .sync(
+                "one",
+                "/* synthetic outline */",
+                &json!({"enabled":false,"modelSwitching":true,"language":"en"}),
+            )
             .await
             .unwrap();
         connection
-            .sync("two", "/* updated outline */", "en")
+            .sync(
+                "two",
+                "/* updated outline */",
+                &json!({"enabled":true,"language":"en"}),
+            )
             .await
             .unwrap();
         connection.close().await;

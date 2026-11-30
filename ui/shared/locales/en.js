@@ -935,6 +935,8 @@ export default {
   沿用当前模型: 'Use current model',
   '模型 ID': 'Model ID',
   选择模型: 'Choose model',
+  无法确认当前聊天的模型菜单: 'Could not identify this chat’s model menu.',
+  '模型切换结果尚未确认，请刷新核对': 'The model change is unconfirmed. Refresh to check.',
   '请先保存连接配置，再读取模型列表；也可直接输入模型 ID。':
     'Save the connection settings before loading models, or enter a model ID directly.',
   等待配置: 'Awaiting configuration',

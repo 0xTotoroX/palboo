@@ -67,3 +67,30 @@
     max-height: none;
   }
 }
+
+.feature-view[hidden],
+.feature-head button[hidden] {
+  display: none;
+}
+.chat-model-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.chat-model-option:hover,
+.chat-model-option:focus-visible {
+  background: var(--hover);
+}
+.chat-model-option svg {
+  width: 16px;
+  height: 16px;
+}
