@@ -50,7 +50,8 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
   build('release', ['web']);
   build('debug', ['web']);
   add('clippy', 'cargo', ['clippy', '--locked', '--', '-D', 'warnings'], ['web'], 'cargo');
-  add('rust-tests', 'cargo', ['test', '--locked'], ['web'], 'cargo');
+  // The Rust CDP reconnect regression starts one isolated Chromium through its Node peer.
+  add('rust-tests', 'cargo', ['test', '--locked'], ['web'], 'cargo', 1);
   // model-host starts four fixed cases. On smaller machines it runs alone, including CPU jobs.
   node(
     'model-host',
