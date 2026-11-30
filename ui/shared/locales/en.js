@@ -1732,6 +1732,7 @@ export default {
   关闭自有菜单: 'Close this menu',
   '官方简洁滑块不提供持续强度，请在官方菜单选择':
     'This reasoning level is unavailable on the compact slider. Select it in the host menu.',
+  '模型版本已切换，请核对回答档位': 'Model version changed. Check the response mode.',
   官方推理滑块不可用: 'The host reasoning slider is unavailable',
   调整推理滑块: 'Adjust reasoning effort',
   '官方滑块同时改变了模型，请核对当前配置':
