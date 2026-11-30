@@ -23,49 +23,48 @@ test.before(async () => {
 test.after(() => browser?.close());
 
 test('web settings use native browser address controls and return to split view', async () => {
-  const page = await browser.newPage();
-  try {
-    await page.setContent(
-      '<div class="app-shell-main-content-frame" data-conversation-id="fixture-A"><div class="thread-scroll-container">Chat</div></div><button id="show" aria-label="显示标签页">Show tabs</button><button id="new" aria-label="新标签页" hidden>New</button><div id="browser"></div>',
-    );
-    await page.evaluate(() => {
-      document.querySelector('#show').onclick = () => {
-        document.querySelector('#new').hidden = false;
-        document.querySelector('#show').hidden = true;
-      };
-      window.externalCalls = 0;
-      window.open = () => window.externalCalls++;
-      document.querySelector('#new').onclick = () => {
-        document.querySelector('#browser').innerHTML =
-          '<input placeholder="搜索或输入网址"><button id="split" aria-label="进入分屏视图" aria-pressed="false">Split</button>';
-        const input = document.querySelector('input');
-        input.onkeydown = (e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            window.submitted = input.value;
-            input.blur();
-          }
+  for (const url of [
+    'http://127.0.0.1:12345/#token=fixture',
+    'http://localhost:23456/#settings-model',
+  ]) {
+    const page = await browser.newPage();
+    try {
+      await page.setContent(
+        '<div class="app-shell-main-content-frame" data-conversation-id="fixture-A"><div class="thread-scroll-container">Chat</div></div><button id="show" aria-label="显示标签页">Show tabs</button><button id="new" aria-label="新标签页" hidden>New</button><div id="browser"></div>',
+      );
+      await page.evaluate(() => {
+        document.querySelector('#show').onclick = () => {
+          document.querySelector('#new').hidden = false;
+          document.querySelector('#show').hidden = true;
         };
-        document.querySelector('#split').onclick = (e) =>
-          e.currentTarget.setAttribute('aria-pressed', 'true');
-      };
-    });
-    await page.addScriptTag({ content: compiled.outputFiles[0].text });
-    assert.deepEqual(
-      await page.evaluate(() =>
-        window.openSettingsBrowser('http://127.0.0.1:12345/#token=fixture'),
-      ),
-      { status: 'submitted' },
-    );
-    assert.equal(
-      await page.evaluate(() => window.submitted),
-      'http://127.0.0.1:12345/#token=fixture',
-    );
-    assert.equal(await page.locator('#split').getAttribute('aria-pressed'), 'true');
-    assert.equal(await page.evaluate(() => window.externalCalls), 0);
-    await assert.rejects(page.evaluate(() => window.openSettingsBrowser('https://example.com')));
-  } finally {
-    await page.close();
+        window.externalCalls = 0;
+        window.open = () => window.externalCalls++;
+        document.querySelector('#new').onclick = () => {
+          document.querySelector('#browser').innerHTML =
+            '<input placeholder="搜索或输入网址"><button id="split" aria-label="进入分屏视图" aria-pressed="false">Split</button>';
+          const input = document.querySelector('input');
+          input.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              window.submitted = input.value;
+              input.blur();
+            }
+          };
+          document.querySelector('#split').onclick = (e) =>
+            e.currentTarget.setAttribute('aria-pressed', 'true');
+        };
+      });
+      await page.addScriptTag({ content: compiled.outputFiles[0].text });
+      assert.deepEqual(await page.evaluate((url) => window.openSettingsBrowser(url), url), {
+        status: 'submitted',
+      });
+      assert.equal(await page.evaluate(() => window.submitted), url);
+      assert.equal(await page.locator('#split').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.evaluate(() => window.externalCalls), 0);
+      await assert.rejects(page.evaluate(() => window.openSettingsBrowser('https://example.com')));
+    } finally {
+      await page.close();
+    }
   }
 });
 
