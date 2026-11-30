@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 完整 dev.mjs、临时双 worktree、模拟编译器/CDP/后台及真实 Vite/Chromium。
- * [OUTPUT]: 固定地址下切换源码、回退、阅读器改动构建并重连、资源更新、前端选择器、失效租约恢复与有界清理的进程级验收及超时阶段诊断。
+ * [INPUT]: 完整 dev.mjs、临时双 worktree、模拟编译器/CDP/后台及真实 Vite；来源交接另用 Chromium。
+ * [OUTPUT]: 首次 Dev 后台进程参数、选中端点与暂停/重连意图；固定地址下切换源码、回退、阅读器改动构建并重连、资源更新、前端选择器、失效租约恢复与有界清理的进程级验收及超时阶段诊断。
  * [POS]: 开发调试集成回归；所有端口、进程、配置均为隔离夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -19,6 +19,7 @@ import {
   symlinkSync,
   chmodSync,
   appendFileSync,
+  readdirSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -30,6 +31,64 @@ import { chromium } from 'playwright';
 import { until, stopChild } from '../scripts/dev-runtime.mjs';
 import { readRecord } from '../scripts/dev-sources.mjs';
 import { fixtureSettings } from './fixtures.mjs';
+
+async function fixtureHost(ids, focused) {
+  const host = createServer((_req, res) =>
+    res.end(
+      JSON.stringify(
+        ids.map((id) => ({
+          type: 'page',
+          id,
+          url: 'app://-/index.html',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${host.address().port}/${id}`,
+        })),
+      ),
+    ),
+  );
+  const sockets = new wsServer({ server: host });
+  sockets.on('connection', (socket, request) =>
+    socket.on('message', (message) =>
+      socket.send(
+        JSON.stringify({
+          id: JSON.parse(message).id,
+          result: {
+            result: { value: { occupied: false, focused: request.url === '/' + focused() } },
+          },
+        }),
+      ),
+    ),
+  );
+  host.listen(0, '127.0.0.1');
+  await once(host, 'listening');
+  return {
+    endpoint: `http://127.0.0.1:${host.address().port}`,
+    async closeHost() {
+      for (const socket of sockets.clients) socket.terminate();
+      sockets.close();
+      host.closeAllConnections();
+      await new Promise((resolve) => host.close(resolve));
+    },
+  };
+}
+
+function prepareFixtureSource(project, main) {
+  for (const dir of ['ui', 'scripts'])
+    cpSync(join(project, dir), join(main, dir), { recursive: true });
+  mkdirSync(join(main, 'src'));
+  mkdirSync(join(main, '.cargo'));
+  for (const file of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'src/main.rs', '.cargo/config.toml'])
+    writeFileSync(join(main, file), '// fixture');
+  writeFileSync(join(main, 'package.json'), '{"type":"module"}');
+  for (const file of ['package-lock.json', 'tsconfig.json']) writeFileSync(join(main, file), '{}');
+  writeFileSync(join(main, '.gitignore'), 'node_modules/\ntarget/\nfail-*\n');
+}
+
+function installFixtureTools(project, bin) {
+  for (const command of ['cargo', 'rustc', 'npm']) {
+    copyFileSync(join(project, 'tests/dev-source-fixture.mjs'), join(bin, command));
+    chmodSync(join(bin, command), 0o755);
+  }
+}
 
 test(
   'Dev switches isolated worktrees without restarting its host or losing the settings address',
@@ -55,40 +114,13 @@ test(
       stage = 'prepare fixture',
       cleanupPromise;
     const errors = [];
-    const host = createServer((req, res) =>
-      res.end(
-        JSON.stringify([
-          {
-            type: 'page',
-            id: 'fixture-window',
-            url: 'app://-/index.html',
-            webSocketDebuggerUrl: `ws://127.0.0.1:${host.address().port}/fixture`,
-          },
-        ]),
-      ),
-    );
-    const sockets = new wsServer({ server: host });
-    sockets.on('connection', (socket) =>
-      socket.on('message', (message) =>
-        socket.send(
-          JSON.stringify({
-            id: JSON.parse(message).id,
-            result: { result: { value: { occupied: false, focused: true } } },
-          }),
-        ),
-      ),
-    );
-    host.listen(0, '127.0.0.1');
-    await once(host, 'listening');
+    const { endpoint, closeHost } = await fixtureHost(['fixture-window'], () => 'fixture-window');
     const cleanup = () =>
       (cleanupPromise ||= (async () => {
         // Terminate only this fixture's browser process, including pending page evaluations.
         await browserServer?.kill();
         await stopChild(dev);
-        for (const socket of sockets.clients) socket.terminate();
-        sockets.close();
-        host.closeAllConnections();
-        await new Promise((r) => host.close(r));
+        await closeHost();
         rmSync(base, { recursive: true, force: true });
       })());
     context.after(async () => {
@@ -97,22 +129,7 @@ test(
       await cleanup();
     });
     try {
-      for (const dir of ['ui', 'scripts'])
-        cpSync(join(project, dir), join(main, dir), { recursive: true });
-      mkdirSync(join(main, 'src'));
-      mkdirSync(join(main, '.cargo'));
-      for (const file of [
-        'Cargo.toml',
-        'Cargo.lock',
-        'build.rs',
-        'src/main.rs',
-        '.cargo/config.toml',
-      ])
-        writeFileSync(join(main, file), '// fixture');
-      writeFileSync(join(main, 'package.json'), '{"type":"module"}');
-      for (const file of ['package-lock.json', 'tsconfig.json'])
-        writeFileSync(join(main, file), '{}');
-      writeFileSync(join(main, '.gitignore'), 'node_modules/\ntarget/\nfail-*\n');
+      prepareFixtureSource(project, main);
       git('init', '-b', 'main');
       git('config', 'user.name', 'Fixture');
       git('config', 'user.email', 'fixture@example.invalid');
@@ -121,11 +138,7 @@ test(
       git('worktree', 'add', '-b', 'Stepwise', other);
       for (const root of [main, other])
         symlinkSync(join(project, 'node_modules'), join(root, 'node_modules'));
-      for (const command of ['cargo', 'rustc', 'npm']) {
-        copyFileSync(join(project, 'tests/dev-source-fixture.mjs'), join(bin, command));
-        chmodSync(join(bin, command), 0o755);
-      }
-      const endpoint = `http://127.0.0.1:${host.address().port}`;
+      installFixtureTools(project, bin);
       const launch = () => {
         dev = spawn(
           process.execPath,
@@ -545,7 +558,7 @@ test(
         .trim()
         .split('\n')
         .map(JSON.parse);
-      for (const event of events.filter((e) => e.action === 'connect')) {
+      for (const event of events.filter((e) => e.action === 'spawn')) {
         assert.equal(event.target, 'fixture-window');
         assert.equal(event.endpoint, endpoint);
       }
@@ -599,3 +612,116 @@ test(
     }
   },
 );
+
+test('fresh Dev serve preserves the selected endpoint, window and pause intent', async (t) => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'palboo-dev-serve-')));
+  const root = join(base, 'source');
+  const install = join(base, 'install');
+  const directory = join(root, 'target/dev');
+  const data = join(directory, 'real');
+  const bin = join(base, 'bin');
+  const home = join(base, 'home');
+  const project = resolve(import.meta.dirname, '..');
+  let focused = 'window-a';
+  const { endpoint, closeHost } = await fixtureHost(['window-a', 'window-b'], () => focused);
+  t.after(async () => {
+    await closeHost();
+    rmSync(base, { recursive: true, force: true });
+  });
+  for (const dir of [root, install, bin, home]) mkdirSync(dir);
+  prepareFixtureSource(project, root);
+  installFixtureTools(project, bin);
+  const modules = join(root, 'node_modules');
+  mkdirSync(modules);
+  // Let Vite create its temporary config beside the fixture's own dependency links.
+  for (const name of readdirSync(join(project, 'node_modules')).filter((n) => !n.startsWith('.')))
+    symlinkSync(join(project, 'node_modules', name), join(modules, name));
+  writeFileSync(
+    join(root, 'ui/settings/vite.config.ts'),
+    'export default { optimizeDeps: { noDiscovery: true } };',
+  );
+  writeFileSync(join(base, 'settings.json'), '{}');
+  for (const pinned of [false, true]) {
+    for (focused of ['window-a', 'window-b']) {
+      const targetId = pinned ? 'window-b' : focused;
+      for (const phase of ['connected', 'disconnected', 'connecting', 'paused']) {
+        const label = JSON.stringify({ pinned, focused, phase });
+        const enabled = phase !== 'paused';
+        const status = enabled ? phase : 'disconnected';
+        const config = { performance: { integrationEnabled: enabled } };
+        writeFileSync(join(install, 'config.json'), JSON.stringify(config));
+        rmSync(data, { recursive: true, force: true });
+        const eventsPath = join(base, 'events.jsonl');
+        writeFileSync(eventsPath, '');
+        const dev = spawn(
+          process.execPath,
+          [
+            join(root, 'scripts/dev.mjs'),
+            '--no-open',
+            '--cdp',
+            endpoint,
+            ...(pinned ? ['--target', targetId] : []),
+          ],
+          {
+            cwd: root,
+            env: {
+              HOME: home,
+              TMPDIR: base,
+              PALBOO_HOME: install,
+              BUDDY_FIXTURE_DIRECTORY: base,
+              BUDDY_FIXTURE_CONNECTION: status,
+              PATH: [bin, resolve(process.execPath, '..'), '/usr/bin', '/bin'].join(':'),
+            },
+            stdio: ['ignore', 'pipe', 'pipe'],
+          },
+        );
+        let log = '';
+        for (const stream of [dev.stdout, dev.stderr])
+          stream.on('data', (chunk) => {
+            log += chunk;
+          });
+        try {
+          const session = await until(
+            () => {
+              if (dev.exitCode !== null || dev.signalCode) throw new Error(label + '\n' + log);
+              return readRecord(join(directory, 'session.json'));
+            },
+            'Dev startup ' + label,
+            30000,
+          );
+          const events = readFileSync(eventsPath, 'utf8').trim().split('\n').map(JSON.parse);
+          const [start] = events;
+          assert.equal(start.action, 'spawn', label);
+          const args = ['--native-desktop', '--data-dir', data, 'serve', '--port', '0'];
+          if (!pinned) args.push('--cdp', endpoint);
+          assert.deepEqual(start.argv, args, label);
+          assert.equal(start.endpoint, endpoint, label);
+          assert.equal(start.target, targetId, label);
+          assert.equal(start.enabled, enabled, label);
+          assert.equal(session.endpoint, endpoint, label);
+          assert.deepEqual(
+            session.launchConnection,
+            pinned ? { endpoint, targetId } : undefined,
+            label,
+          );
+          assert.deepEqual(
+            events.filter((e) => e.action === 'reconnect').map((e) => e.body),
+            phase === 'disconnected' ? [{ endpoint, targetId }] : [],
+            label,
+          );
+          const states = events.filter((e) => e.action === 'state').map((e) => e.status);
+          assert.equal(states[0], status, label);
+          assert.equal(states.at(-1), enabled ? 'connected' : 'disconnected', label);
+          assert.equal(
+            events.some((e) => e.action === 'development'),
+            enabled,
+            label,
+          );
+          assert.deepEqual(readRecord(join(install, 'config.json')), config, label);
+        } finally {
+          await stopChild(dev);
+        }
+      }
+    }
+  }
+});
