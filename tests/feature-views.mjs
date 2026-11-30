@@ -5,12 +5,21 @@ import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { chromium } from 'playwright';
-import { prepareTestBinary } from '../scripts/verify.mjs';
 import { desktopResizeCases } from './desktop-resize.mjs';
 const root = resolve(import.meta.dirname, '..');
-prepareTestBinary();
 const output = join(root, 'target/reports/feature-views');
 mkdirSync(output, { recursive: true });
+// The full gate may supply the verified web bundle. A standalone run builds the
+// same production feature entry without compiling an unused native executable.
+const web = process.env.PALBOO_TEST_WEB_DIR || join(output, 'web');
+if (!process.env.PALBOO_TEST_WEB_DIR) {
+  const { build } = await import('vite');
+  await build({
+    configFile: join(root, 'ui/settings/vite.config.ts'),
+    logLevel: 'error',
+    build: { outDir: web, rollupOptions: { input: join(root, 'ui/settings/feature.html') } },
+  });
+}
 const browser = await chromium.launch({
   executablePath: process.env.PALBOO_CHROME_BIN || undefined,
   headless: true,
@@ -99,6 +108,7 @@ try {
   let rejectPresetSave = false;
   let rejectPinnedSave = false;
   let handoffs = 0;
+  let stateReads = 0;
   let pendingPlacement = null;
   await page.addInitScript(() => {
     window.prompt = () => {
@@ -153,6 +163,7 @@ try {
     if (url.pathname === '/api/features') {
       const p = route.request().postDataJSON();
       let value;
+      if (p.op === 'state') stateReads++;
       if (p.op === 'edge-tabs') {
         assert.deepEqual(p.expected, edgeTabs);
         edgeTabs = p.tabs;
@@ -254,7 +265,7 @@ try {
       }
       return route.fulfill({ json: value });
     }
-    const path = join(root, 'target/web', url.pathname);
+    const path = join(web, url.pathname);
     await route.fulfill({
       body: readFileSync(path),
       contentType: path.endsWith('.html')
@@ -921,11 +932,16 @@ try {
   const failedHandoffs = handoffs;
   assert.ok(failedHandoffs >= 1);
   rejectHandoff = false;
+  const prepared = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/features') &&
+      response.request().postDataJSON()?.op === 'main-return-prepared',
+  );
   await page.locator('[data-window-menu]').press('Alt+Enter');
   await page.waitForFunction(
     () => window.nativeMessages.filter((m) => m.kind === 'return').length === 2,
   );
-  await page.waitForTimeout(500);
+  await prepared;
   assert.equal(handoffs, failedHandoffs + 2);
   assert.equal(entries.find((e) => e.id === 'model').pending.ready, true);
   record(
@@ -987,7 +1003,7 @@ try {
   ];
   const outlineView = page.locator('[data-feature="outline"]');
   await outlineView.locator('[data-outline-id="outline-child"]').waitFor();
-  await desktopResizeCases(page);
+  await desktopResizeCases(page, () => stateReads);
   record(
     'native corner gestures block text selection, preserve content and release all input guards',
   );

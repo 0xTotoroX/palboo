@@ -83,7 +83,7 @@ model-control-host 覆盖能力延迟到达、空列表刷新超时及重试、�
 - [dev-source-fixture.mjs](dev-source-fixture.mjs)：上项测试的可控编译器和单实例后台夹具，不连接用户应用。
 
 - [model-control-host.mjs](model-control-host.mjs)：官方能力响应关联、唯一输入目标、新聊天临时目标及其替换/身份建立/双聊天隔离、引用身份隔离、新旧菜单/内联/隐藏视图、菜单打开占位文字/速度可访问标签/高级视图完整回读、推理滑块、锁定选项、重复失败清理与完整回读、单次菜单事务、打开速度菜单时消失或配置已变化、延迟提交重叠时的旧版过期菜单重开/新版原位收敛与持久不一致有界失败、生成期间调整与官方禁用、迟到/部分失败及清理的合成宿主回归；覆盖只能停留高级视图、已选项无动作或关闭菜单、共享根 Fast 语义状态及缺失/冲突/重复状态拒绝，不依赖返回简洁视图。Fast标记移到父容器时继续核对中英文读写、隐藏高级状态；无关复选项忽略，重复语义控件与非布尔状态拒绝且零修改。
-- [feature-views.mjs](feature-views.mjs)：真实通用页面的贴边收起/标签草稿保留、模型回读、标题同行 Fast 与独立列宽控件、无文字目录入口与独立内凹预设标签、常用和预设增删/改名、禁用原生 prompt 时的名称输入/取消/失败重试与完整配置保留、四功能独立字号同步且不放大标签、桌面长模型名称完整换行及超280px列宽保存、原桌面头部、共享标签草稿、Shadow DOM 内真实鼠标拖放、原生唤起、纯黑切回宿主色及返回失败恢复/重试的浏览器验收。
+- [feature-views.mjs](feature-views.mjs)：支持 PALBOO_TEST_WEB_DIR 复用已验构建，独立运行只构建真实功能页；贴边收起/标签草稿保留、模型回读、标题同行 Fast 与独立列宽控件、无文字目录入口与独立内凹预设标签、常用和预设增删/改名、禁用原生 prompt 时的名称输入/取消/失败重试与完整配置保留、四功能独立字号同步且不放大标签、桌面长模型名称完整换行及超280px列宽保存、原桌面头部、共享标签草稿、Shadow DOM 内真实鼠标拖放、原生唤起、纯黑切回宿主色及返回失败恢复/重试的浏览器验收。
 - [desktop-resize.mjs](desktop-resize.mjs)：feature-views 中的真实主浮窗缩放回归；左右角可信指针拖过正文并连续改变视口，验证默认拖选被阻止、Shadow DOM 禁选、轮询中正文节点持续存在且不替换；松手恢复正常选字，原生结束/失焦/取消清除手势状态。不宣称浏览器几何可替代 AppKit 像素验收。
 - [model-control-fixture.mjs](model-control-fixture.mjs)：共享的合成官方模型菜单与能力响应宿主；支持旧Fast标记及新复选框在开启后将可访问名称改为启用标准模式的中英文夹具，并可在pointerdown时重绘Fast子项以验证单次切换及冻结所有权，并提供首次挂载替换菜单、退出动画期间拒绝重开菜单与隐藏关闭节点仍有动画、在首次读取后推进合成时钟以跨过关闭等待截止的夹具。
 - [model-control-e2e.mjs](model-control-e2e.mjs)：经 [model-control-panels.mjs](model-control-panels.mjs) 从真实 Palboo 面板点击合成的原生 Chat、Work、Codex、Dots、新聊天、标签页及浮层，核对选项 ID、选中状态和草稿；覆盖真实 Rust HTTP/CDP 到合成官方菜单的链路、鉴权、延迟提交与旧版菜单重开重叠恢复、新聊天无保存身份时切换与完整回读、旧目标拒绝及设置页四形式主题隔离/持久化及贴边位置保存及私有末次诊断验收。
@@ -431,7 +431,7 @@ Fast/普通预设按闪电标记独立消歧：model-groups 覆盖同组编号�
 
 `compact-feature-layout.test.mjs` 通过实际 mountFeature 与完整标题/正文外壳验证 240px 窄栏、280px 矮面板、长列表、中英文及20px大字号：术语图标筛选在标题槽、正文只有一层12px边距、按钮至少28px且键盘可用；模型操作初始可见，滚动模型不移动底栏，Esc 退出预设编辑。settings-preview-controls 以真实 Bot/下一步/看板组件验证徽章、按需消息、停止及填入仅更新示例内存；settings-modes 同时检查外框高度和 Shadow DOM 正文边界，防止实际内容遮挡下方表单；performance 检查关闭前后均无空仪表、无新增采样。
 
-- `native-app.mjs`：用正式 Swift 入口、原始图标及已核验程序在隔离目录组装自包含合成 App，程序不从真实源码目录加载；不安装或修改 Dock 固定项。`window-controls-native.mjs` 核对真实 bundle 路径/标识、Dock reopen 的同 PID/草稿保留，并通过本次 ready PID 回执清理未呈现的窗口；裸 CLI 的 `native-check --header-only` 则必须是 accessory。`window_process` 的忽略原生用例显式验证 LaunchServices→exec 的身份、真实 PID、自然退出和主动回收。
+- `native-app.mjs`：提供按 Swift 源码、工具链及 SDK 标识缓存的窗口几何探针；用正式 Swift 入口、原始图标及已核验程序在隔离目录组装自包含合成 App，程序不从真实源码目录加载；不安装或修改 Dock 固定项。`window-controls-native.mjs` 核对真实 bundle 路径/标识、Dock reopen 的同 PID/草稿保留，并通过本次 ready PID 回执清理未呈现的窗口；裸 CLI 的 `native-check --header-only` 则必须是 accessory。`window_process` 的忽略原生用例显式验证 LaunchServices→exec 的身份、真实 PID、自然退出和主动回收。
 
 常用语内容优先验收：quick-prompts-editor 验三行实际溢出、展开与执行分离、只读可展开、空名称保存及回退、隐藏挂载/缩放/双语/减少动态效果；settings-safety 验显示开关独立保存且保留未完成正文。website 验常用语预览的完整填入、名称切换、编辑跨页保留，以及提示词预览的优化/还原、手动接管与双语状态保护；Rust 验可选名称、显示偏好持久化/旧默认/冲突及生成请求不失效。
 
