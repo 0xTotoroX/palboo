@@ -176,12 +176,38 @@ mod tests {
     #[test]
     fn mach_cpu_time_uses_the_system_ratio_without_overflow() {
         assert_eq!(mach_ticks_to_ns(24_000_000, 125, 3), Some(1_000_000_000));
-        assert_eq!(mach_ticks_to_ns(1_000_000_000, 1, 1), Some(1_000_000_000));
-        assert_eq!(mach_ticks_to_ns(3, 125, 3), Some(125));
-        assert_eq!(mach_ticks_to_ns(u64::MAX, 3, 3), Some(u64::MAX));
-        assert_eq!(mach_ticks_to_ns(u64::MAX, 125, 3), None);
-        assert_eq!(mach_ticks_to_ns(1, 0, 3), None);
-        assert_eq!(mach_ticks_to_ns(1, 125, 0), None);
+        let ratios = [0, 1, 2, 3, 125, u32::MAX - 1, u32::MAX];
+        for ticks in [
+            0,
+            1,
+            2,
+            3,
+            24_000_000,
+            1_000_000_000,
+            u64::MAX - 1,
+            u64::MAX,
+        ] {
+            for numer in ratios {
+                for denom in ratios {
+                    let scaled = u128::from(ticks) * u128::from(numer);
+                    let unit = u128::from(denom);
+                    match mach_ticks_to_ns(ticks, numer, denom) {
+                        Some(ns) => {
+                            assert!(numer > 0 && denom > 0);
+                            let lower = u128::from(ns) * unit;
+                            assert!(lower <= scaled && scaled < lower + unit);
+                        }
+                        None => {
+                            assert!(
+                                numer == 0
+                                    || denom == 0
+                                    || scaled >= (u128::from(u64::MAX) + 1) * unit
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
     #[test]
     #[cfg(target_os = "macos")]
