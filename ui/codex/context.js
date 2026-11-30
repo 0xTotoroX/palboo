@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重（锁定时重新核验锁定证据）及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -326,8 +326,7 @@ function sameEditorCaret(target) {
     !editorPin ||
     editorPin.editor !== editor ||
     !editor.contains(target) ||
-    editorPin.context !== contextState.activeContext ||
-    contextState.chatBinding.mode === 'locked'
+    editorPin.context !== contextState.activeContext
   )
     return false;
   const { paneRoot, paneKey, sessionId } = editorPin.context;
@@ -342,15 +341,23 @@ function sameEditorCaret(target) {
   // With one mounted thread, a full lookup can only find this root or no root.
   // Recheck the live IDs: the host can reuse both DOM nodes for a different chat.
   const threads = document.getElementsByClassName('thread-scroll-container');
-  return (
-    threads.length === 1 &&
-    threads[0] === paneRoot &&
-    stablePaneKeyForRoot(paneRoot, true) === paneKey &&
-    sessionIdForRoot(
-      paneRoot,
-      paneRoot.contains(editor) ? queryChatNodes : adjacentCaretRead(paneRoot),
-    ) === sessionId
-  );
+  if (
+    threads.length !== 1 ||
+    threads[0] !== paneRoot ||
+    stablePaneKeyForRoot(paneRoot, true) !== paneKey ||
+    editor.closest(CHAT_BOUNDARY) !== paneRoot.closest(CHAT_BOUNDARY)
+  )
+    return false;
+  const read = paneRoot.contains(editor) ? queryChatNodes : adjacentCaretRead(paneRoot);
+  if (contextState.chatBinding.mode === 'locked') {
+    return (
+      contextState.bindingAvailable &&
+      contextState.chatBinding.sessionId === sessionId &&
+      visibleSurface(paneRoot) &&
+      lockableSessionId(paneRoot, read) === sessionId
+    );
+  }
+  return sessionIdForRoot(paneRoot, read) === sessionId;
 }
 
 function installContextTracking() {
@@ -395,9 +402,9 @@ function removeContextTracking() {
 }
 
 // 只允许宿主明确标记的聊天身份用于长期锁定；位置、引用链接不能代替聊天身份。
-function lockableSessionId(root) {
+function lockableSessionId(root, read = queryChatNodes) {
   if (!(root instanceof Element) || !root.isConnected) return '';
-  const id = sessionIdForRoot(root);
+  const id = sessionIdForRoot(root, read);
   if (!id || id.startsWith('pane:') || id.length > 256) return '';
   let hasExplicitAncestor = false;
   for (const ancestor of chatAncestors(root)) {
@@ -410,8 +417,8 @@ function lockableSessionId(root) {
   }
   if (
     !hasExplicitAncestor &&
-    markedConversationId(root) !== id &&
-    siblingConversationId(root) !== id
+    markedConversationId(root, read) !== id &&
+    siblingConversationId(root, read) !== id
   )
     return '';
   return hasConversationMarker(root, id, 'different') ? '' : id;
@@ -620,13 +627,11 @@ function pinThreadFromTarget(target, reason) {
   contextState.pinnedSessionId = sessionIdForRoot(root);
   contextState.pinnedThreadRoot = root;
   contextState.pinnedThreadAt = Date.now();
-  if (contextState.chatBinding.mode === 'locked') {
-    emitSignal('render', undefined);
-    return false;
-  }
-  const changed = setActiveThreadRoot(root, reason);
+  const locked = contextState.chatBinding.mode === 'locked';
+  const changed = !locked && setActiveThreadRoot(root, reason);
   const editor = document.activeElement;
   if (
+    root === contextState.activeContext.paneRoot &&
     editor?.contains(target) &&
     editor.matches(
       '.ProseMirror[contenteditable="true"],[data-codex-composer][contenteditable="true"]',
@@ -634,6 +639,7 @@ function pinThreadFromTarget(target, reason) {
   ) {
     editorPin = { editor, context: contextState.activeContext };
   }
+  if (locked) emitSignal('render', undefined);
   return changed;
 }
 

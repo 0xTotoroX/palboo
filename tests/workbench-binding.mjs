@@ -1231,6 +1231,51 @@ export function chatBindingCases({
           () => window.__companionFloatingPanel.state.prompts.length === 1,
         );
         await associate(page, 'lock');
+        const caret = await page.evaluate(() => {
+          const root = document.querySelector('.thread-scroll-container');
+          const form = document.querySelector('#composer-form');
+          root.after(form);
+          const editor = form.querySelector('.ProseMirror');
+          editor.focus();
+          document.getSelection().collapse(editor, 0);
+          const box = editor.parentElement;
+          const query = box.querySelectorAll;
+          let lookups = 0;
+          box.querySelectorAll = function (selector) {
+            if (selector === '.thread-scroll-container') lookups++;
+            return query.call(this, selector);
+          };
+          const move = () => document.dispatchEvent(new Event('selectionchange'));
+          move();
+          lookups = 0;
+          for (let i = 0; i < 4; i++) move();
+          const stable = lookups;
+          const marker = document.createElement('span');
+          marker.dataset.responseAnnotationConversation = 'different-chat';
+          root.append(marker);
+          lookups = 0;
+          move();
+          const conflict = lookups;
+          const panel = window.__companionFloatingPanel;
+          panel.scan();
+          const conflicted = panel.exportPanelState().association.available;
+          marker.remove();
+          panel.scan();
+          const restored = panel.exportPanelState().association.available;
+          const duplicate = document.createElement('div');
+          duplicate.className = 'thread-scroll-container';
+          form.after(duplicate);
+          lookups = 0;
+          move();
+          const multiple = lookups;
+          duplicate.remove();
+          delete box.querySelectorAll;
+          return { stable, conflict, conflicted, restored, multiple };
+        });
+        assert.equal(caret.stable, 0);
+        assert.ok(caret.conflict > 0 && caret.multiple > 0);
+        assert.equal(caret.conflicted, false);
+        assert.equal(caret.restored, true);
         const rows = await page.evaluate(async () => {
           const panel = window.__companionFloatingPanel;
           const root = document.querySelector('.thread-scroll-container');
@@ -1253,12 +1298,13 @@ export function chatBindingCases({
                 marker.hidden = hidden;
                 (place === 'composer' ? form : root).append(marker);
                 editor.textContent = 'Synthetic draft';
+                const conflict = !hidden && value === 'another-chat';
+                const fill = () =>
+                  panel.panelCommand({ ...source, kind: 'fill', index: 0, submit: false });
+                const immediate = conflict ? await fill() : null;
                 panel.scan();
                 const current = panel.exportPanelState();
-                const conflict = !hidden && value === 'another-chat';
-                const write = conflict
-                  ? await panel.panelCommand({ ...source, kind: 'fill', index: 0, submit: false })
-                  : null;
+                const write = conflict ? await fill() : null;
                 const draft = editor.textContent;
                 marker.remove();
                 panel.scan();
@@ -1269,6 +1315,7 @@ export function chatBindingCases({
                   hidden,
                   conflict,
                   available: current.association.available,
+                  immediateAccepted: immediate?.ok,
                   writeAccepted: write?.ok,
                   draft,
                   restored: panel.exportPanelState().association.available,
@@ -1281,7 +1328,10 @@ export function chatBindingCases({
         });
         for (const row of rows) {
           assert.equal(row.available, !row.conflict, JSON.stringify(row));
-          if (row.conflict) assert.equal(row.writeAccepted, false, JSON.stringify(row));
+          if (row.conflict) {
+            assert.equal(row.immediateAccepted, false, JSON.stringify(row));
+            assert.equal(row.writeAccepted, false, JSON.stringify(row));
+          }
           assert.equal(row.draft, 'Synthetic draft');
           assert.equal(row.restored, true);
           assert.equal(row.sends, 0);
