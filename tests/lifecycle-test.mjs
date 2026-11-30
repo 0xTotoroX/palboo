@@ -94,7 +94,24 @@ try {
     run(source, ['--version']).trim(),
   );
   assert.ok(existsSync(join(appDir, 'Palboo.app/Contents/Resources/manifest.json')));
-  record('完整 App 启动器、签名和包内主程序有效');
+  const decoded = join(scratch, 'installed.iconset');
+  run('/usr/bin/iconutil', [
+    '-c',
+    'iconset',
+    join(appDir, 'Palboo.app/Contents/Resources', appInfo.CFBundleIconFile),
+    '-o',
+    decoded,
+  ]);
+  for (const points of [16, 32, 128, 256, 512]) {
+    for (const scale of [1, 2]) {
+      const name = `icon_${points}x${points}${scale === 2 ? '@2x' : ''}.png`;
+      const png = readFileSync(join(decoded, name));
+      assert.equal(png.toString('ascii', 12, 16), 'IHDR', name);
+      assert.equal(png.readUInt32BE(16), points * scale, name);
+      assert.equal(png.readUInt32BE(20), points * scale, name);
+    }
+  }
+  record('完整 App 启动器、签名、十种图标规格和包内主程序有效');
   const oldHost = join(scratch, 'old-host');
   const witness = join(scratch, 'old-host-called');
   writeFileSync(oldHost, '#!/bin/sh\ntouch "$PALBOO_TEST_HOST_WITNESS"\nexit 1\n', { mode: 0o700 });
