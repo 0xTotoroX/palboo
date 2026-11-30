@@ -9,34 +9,35 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { fixtureSettings } from './fixtures.mjs';
 
-test(
-  'credentials keep saved keys, hide empty reveal, and require scoped confirmed deletion',
-  { timeout: 30000 },
-  async () => {
-    const script = (
-      await build({
-        stdin: {
-          loader: 'jsx',
-          resolveDir: process.cwd(),
-          contents: `
+const script = (
+  await build({
+    stdin: {
+      loader: 'jsx',
+      resolveDir: process.cwd(),
+      contents: `
 import React,{useEffect,useState}from'react';import{createRoot}from'react-dom/client';
 import{ModelSettings}from'./ui/settings/model-settings';
 import{SettingsForm}from'./ui/settings/settings-controls';
 import{useSettingsForm}from'./ui/settings/use-settings-form';
 import{fixtureSettings}from'./tests/fixtures.mjs';
 function App(){const[simple,setSimple]=useState(false);const editor=useSettingsForm(false,undefined,v=>Object.fromEntries(["enabled", "answerOutlineEnabled", "promptEnhancementEnabled", "generationMode", "hostRestartPolicy", "provider", "protocol", "model", "baseUrl", "apiKeyEnv", "maxItems", "directionSource", "directionLibrary", "selectedDirections", "jev", "quickPrompts", "maxInputChars", "maxOutputTokens", "timeoutMs"].map(key=>[key,v[key]])),()=>{});
-useEffect(()=>{editor.load({...fixtureSettings,storedApiKey:true});window.receiveSettings=editor.load},[]);
+useEffect(()=>{editor.load({...fixtureSettings,storedApiKey:true,...window.initialSettings});window.receiveSettings=editor.load},[]);
 return <div className="settings-app"><SettingsForm editor={editor} notify={()=>{}} active>
 <button type="button" data-settings-navigation onClick={()=>setSimple(!simple)}>切换模式</button>
 <ModelSettings editor={editor} simple={simple}/></SettingsForm></div>}
 createRoot(document.getElementById('root')).render(<App/>);`,
-        },
-        bundle: true,
-        write: false,
-        jsx: 'automatic',
-        define: { 'process.env.NODE_ENV': '"production"' },
-      })
-    ).outputFiles[0].text;
+    },
+    bundle: true,
+    write: false,
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"production"' },
+  })
+).outputFiles[0].text;
+
+test(
+  'credentials keep saved keys, hide empty reveal, and require scoped confirmed deletion',
+  { timeout: 30000 },
+  async () => {
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage();
@@ -192,3 +193,64 @@ createRoot(document.getElementById('root')).render(<App/>);`,
     }
   },
 );
+
+test('advanced model fields track provider changes and preserve the environment-name draft across navigation', async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const requests = [];
+  await page.route('http://credentials.test/**', (route) => {
+    if (new URL(route.request().url()).pathname.startsWith('/api/')) {
+      requests.push(route.request().url());
+      return route.fulfill({ status: 500, json: { message: 'unexpected request' } });
+    }
+    return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+  });
+  const advanced = page.getByRole('button', { name: '高级设置', exact: true });
+  const back = page.getByRole('button', { name: '返回设置', exact: true });
+  const remove = page.getByRole('button', { name: '删除已保存的密钥', exact: true });
+  const env = page.locator('#api-key-env');
+  const generation = page.locator('#timeout');
+  const mode = page.getByRole('button', { name: '切换模式' });
+  for (const provider of ['api', 'codex']) {
+    for (const storedApiKey of [false, true]) {
+      const settings = { ...fixtureSettings, provider, storedApiKey, apiKeyEnv: 'FIXTURE_ENV' };
+      const label = JSON.stringify({ provider, storedApiKey });
+      await page.goto('http://credentials.test/');
+      await page.evaluate((initial) => {
+        window.initialSettings = initial;
+      }, settings);
+      await page.addScriptTag({ content: script });
+      await advanced.waitFor();
+      assert.equal(await page.locator('#model').isVisible(), true, label);
+      assert.equal(await page.locator('#base-url').isVisible(), provider === 'api', label);
+      assert.equal(await env.isVisible(), false, label);
+      assert.equal(await remove.isVisible(), false, label);
+      await mode.click();
+      assert.equal(await advanced.isVisible(), false, label);
+      assert.equal(await page.locator('#provider').isVisible(), true, label);
+      await mode.click();
+      await advanced.click();
+      for (const next of [provider, provider === 'api' ? 'codex' : 'api', 'api']) {
+        settings.provider = next;
+        settings.configurationRevision++;
+        await page.evaluate((update) => window.receiveSettings(update), settings);
+        await page.waitForFunction(
+          (next) => document.querySelector('#provider').value === next,
+          next,
+        );
+        assert.equal(await generation.isVisible(), true, label);
+        assert.equal(await env.isVisible(), next === 'api', label);
+        assert.equal(await remove.isVisible(), next === 'api' && storedApiKey, label);
+      }
+      assert.equal(await env.inputValue(), 'FIXTURE_ENV', label);
+      const draft = 'DRAFT_' + provider + Number(storedApiKey);
+      await env.fill(draft);
+      await back.click();
+      assert.equal(await env.isVisible(), false, label);
+      await advanced.click();
+      assert.equal(await env.inputValue(), draft, label);
+      assert.deepEqual(requests, [], label);
+    }
+  }
+});
