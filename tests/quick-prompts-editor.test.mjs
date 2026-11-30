@@ -261,10 +261,22 @@ test('disclosure follows actual wrapping and responds to resizing, language and 
   });
   await page.evaluate(() => (document.querySelector('#root').hidden = false));
   await page.getByRole('button', { name: 'Show full text' }).waitFor();
-  await page.setViewportSize({ width: 1200, height: 760 });
-  await page.getByRole('button', { name: 'Show full text' }).waitFor({ state: 'hidden' });
-  await page.setViewportSize({ width: 240, height: 760 });
-  await page.getByRole('button', { name: 'Show full text' }).waitFor();
+  for (const [width, visible] of [
+    [360, true],
+    [1200, false],
+    [240, true],
+  ]) {
+    await page.setViewportSize({ width, height: 760 });
+    await page
+      .getByRole('button', { name: 'Show full text' })
+      .waitFor({ state: visible ? 'visible' : 'hidden' });
+    const text = page.locator('.csw-quick-text');
+    assert.equal(await text.isVisible(), true);
+    assert.equal(
+      await text.textContent(),
+      await page.evaluate(() => snapshot.settings.quickPrompts[0].prompt),
+    );
+  }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.getByRole('button', { name: 'Show full text' }).click();

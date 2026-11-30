@@ -120,7 +120,7 @@ test('dock appearances remember independent choices and leave shared window pref
   }
 });
 
-test('opaque black host remains dark with a light system preference', async () => {
+test('host background chooses the panel theme before the system fallback', async () => {
   const browser = await chromium.launch({
     executablePath: process.env.PALBOO_CHROME_BIN || process.env.CHROME_PATH || undefined,
     headless: true,
@@ -135,10 +135,25 @@ test('opaque black host remains dark with a light system preference', async () =
     );
     await page.goto('http://fixture.test/');
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
-    assert.equal(await page.evaluate(() => window.probe.panelAppearance().theme), 'dark');
-    await page.evaluate(() => (document.body.style.background = 'rgb(255,255,255)'));
-    await page.emulateMedia({ colorScheme: 'dark' });
-    assert.equal(await page.evaluate(() => window.probe.panelAppearance().theme), 'light');
+    for (const system of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: system });
+      for (const [background, expected] of [
+        ['rgb(0,0,0)', 'dark'],
+        ['rgb(5,5,5)', 'dark'],
+        ['rgb(127,127,127)', 'dark'],
+        ['rgb(129,129,129)', 'light'],
+        ['rgb(255,255,255)', 'light'],
+        ['rgba(0,0,0,.04)', system],
+        ['rgba(0,0,0,.06)', 'dark'],
+        ['transparent', system],
+      ]) {
+        const theme = await page.evaluate((background) => {
+          document.body.style.backgroundColor = background;
+          return window.probe.panelAppearance().theme;
+        }, background);
+        assert.equal(theme, expected, JSON.stringify({ background, system }));
+      }
+    }
   } finally {
     await browser.close();
   }
