@@ -77,7 +77,7 @@ model-control-host 覆盖能力延迟到达、空列表刷新超时及重试、�
 - [dev-dock.test.mjs](dev-dock.test.mjs)：隔离 Foundation 偏好域验收旧 Dev 固定项原位迁移、书签清理、重复项合并、重复执行及未固定时零新增，验证备份权限和其他偏好不变；不写真实 Dock。
 
 - [dev-sources.test.mjs](dev-sources.test.mjs)：Git 清单/共享偏好、路径限制、跨目标互斥、异常退出恢复、并发抢占、孤儿后台保护、并发切换、各阶段失败组合、清理异常后的重试与认证开发 API 回归。
-- [dev-sources-integration.test.mjs](dev-sources-integration.test.mjs)：完整监督脚本的 Node 夹具枚举固定/聚焦窗口及已连、断连、连接中、暂停，核对后台实际参数、端点与补连接请求。真实 Vite/浏览器夹具核对断点宽度的正文对齐、两来源各自的实际优化缓存及嵌套 React/renderer 的模块身份；临时双 worktree 的进程级交接/回退、热更新、稳定设置地址、旧标签页写保护与重开恢复及失效 controller/target 租约启动；全部使用合成宿主。覆盖完整 React 设置表单与常驻展开的来源选择器、切换加载动画/减少动态效果/失败重试/刷新及额外 Vite 重载后回读成功，以及缺失/过期凭据提示；主动在切换请求返回前重载文档，验证目标意图接续与失败清理，不剥离主页面模块。
+- [dev-sources-integration.test.mjs](dev-sources-integration.test.mjs)：完整监督脚本的 Node 夹具枚举固定/聚焦窗口及已连、断连、连接中、暂停，核对后台实际参数、端点与补连接请求。真实 Vite/浏览器夹具核对断点宽度的正文对齐、同时运行的设置 Vite 与监督进程分别读取各自的优化缓存，校验同名异内容依赖、嵌套 React/renderer 模块身份和切换后的旧缓存；临时双 worktree 的进程级交接/回退、热更新、稳定设置地址、旧标签页写保护与重开恢复及失效 controller/target 租约启动；全部使用合成宿主。覆盖完整 React 设置表单与常驻展开的来源选择器、切换加载动画/减少动态效果/失败重试/刷新及额外 Vite 重载后回读成功，以及缺失/过期凭据提示；主动在切换请求返回前重载文档，验证目标意图接续与失败清理，不剥离主页面模块。
 - [dev-web.test.mjs](dev-web.test.mjs)：隔离源码/产物的冷启动、无变化缓存、阅读器与共享资源变化、产物被覆盖/缺失、编译失败和构建中变化恢复。
 - [dev-native.test.mjs](dev-native.test.mjs)：持久复用原生程序，验证内容不变/仅时间与文档变化不编译，源码/资源/工具链/选项变化、程序覆盖或缺失必须重建，失败及编译中变化不登记成功。
 - [local-signing.test.mjs](local-signing.test.mjs)：合成证书清单验证唯一身份选择、保留旧签名者、缺失或歧义时拒绝静默更换；不读写真实钥匙串或系统权限。
