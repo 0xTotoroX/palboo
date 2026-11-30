@@ -16,7 +16,6 @@ const cpuFiles = new Set(
     'app-mode-environment',
     'brand',
     'bridge-requests',
-    'cdp-ownership',
     'desktop-size',
     'dev-dock',
     'dev-host',
