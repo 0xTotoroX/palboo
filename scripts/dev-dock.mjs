@@ -9,6 +9,51 @@ import { mkdirSync, chmodSync, rmdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+// Executed by JavaScript for Automation. Keep opaque Foundation objects (including bookmarks)
+// intact for unrelated apps; only the first owned item receives a new file identity.
+export function migrateDockItems(apps, unified, destination) {
+  let changed = 0;
+  const next = $.NSMutableArray.alloc.init;
+  let found = false;
+  for (let i = 0; i < apps.count; i++) {
+    const entry = apps.objectAtIndex(i);
+    const data = entry.objectForKey('tile-data');
+    const id = data.isNil() ? $() : data.objectForKey('bundle-identifier');
+    const owned =
+      !id.isNil() &&
+      [
+        'local.codex-buddy.dev-launcher',
+        'local.palboo.dev-launcher',
+        ...(unified ? ['local.palboo.launcher'] : []),
+      ].includes(ObjC.unwrap(id));
+    if (!owned) {
+      next.addObject(entry);
+      continue;
+    }
+    if (found) {
+      changed++;
+      continue;
+    }
+    found = true;
+    // 不携带 book/file-data 的旧文件身份，否则 Dock 会跟随被移入归档的 App。
+    const replacement = $({
+      'tile-type': 'file-tile',
+      'tile-data': {
+        'file-data': {
+          _CFURLString: 'file://' + encodeURI(destination) + '/',
+          _CFURLStringType: 15,
+        },
+        'file-label': unified ? 'Palboo' : 'Palboo Dev',
+        'bundle-identifier': unified ? 'local.palboo.launcher' : 'local.palboo.dev-launcher',
+        'file-type': 41,
+      },
+    });
+    next.addObject(replacement);
+    if (!entry.isEqualToDictionary(replacement)) changed++;
+  }
+  return { next, changed };
+}
+
 export function repairDevelopmentDock({
   domain = 'com.apple.dock',
   unified = false,
@@ -25,6 +70,7 @@ export function repairDevelopmentDock({
   const result = spawnSync('/usr/bin/osascript', ['-l', 'JavaScript', '-'], {
     encoding: 'utf8',
     input: `ObjC.import('Foundation');
+${migrateDockItems.toString()}
 const domain = ${JSON.stringify(domain)};
 const backup = ${JSON.stringify(backup)};
 const unified = ${JSON.stringify(unified)};
@@ -34,29 +80,9 @@ const current = defaults.persistentDomainForName(domain);
 const apps = current.isNil() ? $() : current.objectForKey('persistent-apps');
 let changed = 0;
 if (!apps.isNil()) {
-  const next = $.NSMutableArray.alloc.init;
-  let found = false;
-  for (let i = 0; i < apps.count; i++) {
-    const entry = apps.objectAtIndex(i);
-    const data = entry.objectForKey('tile-data');
-    const id = data.isNil() ? $() : data.objectForKey('bundle-identifier');
-    const owned = !id.isNil() && ['local.codex-buddy.dev-launcher', 'local.palboo.dev-launcher', ...(unified ? ['local.palboo.launcher'] : [])].includes(ObjC.unwrap(id));
-    if (!owned) { next.addObject(entry); continue; }
-    if (found) { changed++; continue; }
-    found = true;
-    // 不携带 book/file-data 的旧文件身份，否则 Dock 会跟随被移入归档的 App。
-    const replacement = $({
-      'tile-type': 'file-tile',
-      'tile-data': {
-        'file-data': {'_CFURLString': 'file://' + encodeURI(destination) + '/', '_CFURLStringType': 15},
-        'file-label': unified ? 'Palboo' : 'Palboo Dev',
-        'bundle-identifier': unified ? 'local.palboo.launcher' : 'local.palboo.dev-launcher',
-        'file-type': 41
-      }
-    });
-    next.addObject(replacement);
-    if (!entry.isEqualToDictionary(replacement)) changed++;
-  }
+  const plan = migrateDockItems(apps, unified, destination);
+  const next = plan.next;
+  changed = plan.changed;
   if (changed) {
     const bytes = $.NSPropertyListSerialization.dataWithPropertyListFormatOptionsError(apps, $.NSPropertyListXMLFormat_v1_0, 0, null);
     if (!$.NSFileManager.defaultManager.createFileAtPathContentsAttributes(backup, bytes, $({'NSFilePosixPermissions': 384}))) throw Error('无法保存 Dock 恢复副本');

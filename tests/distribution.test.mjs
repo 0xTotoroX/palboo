@@ -132,10 +132,7 @@ case "$1" in
 --version) echo 'palboo 1.0.0';;
 app-mode)
   case "$SCENARIO" in
-  pause) echo '{"mode":"release","paused":true}';;
-  development-pause) echo '{"mode":"development","paused":true,"url":"http://127.0.0.1:9/#token=synthetic"}';;
-  development) echo '{"mode":"development"}';;
-  managed-main) echo '{"mode":"release","mainManaged":true,"pid":55}';;
+  receipt) printf '%s' "$RECEIPT";;
   cancel) echo '已取消重开' >&2; exit 1;;
   failure) echo 'synthetic launch failure' >&2; exit 2;;
   wrapped-failure) echo 'Error: Error: synthetic launch failure (-600)' >&2; exit 2;;
@@ -149,14 +146,17 @@ esac
 `,
       { mode: 0o755 },
     );
-    const run = (scenario, args = []) => {
+    const run = (scenario, args = [], receipt = {}) => {
       rmSync(log, { force: true });
       return spawnSync(join(app, 'Contents/MacOS/PalbooLauncher'), args, {
         env: {
           ...process.env,
+          HOME: dir,
+          CFFIXED_USER_HOME: dir,
           PALBOO_LAUNCHER_HOME: join(dir, 'launcher'),
           CALLS: log,
           SCENARIO: scenario,
+          RECEIPT: JSON.stringify(receipt),
         },
         encoding: 'utf8',
       });
@@ -172,20 +172,32 @@ esac
       JSON.stringify({ checked, calls: existsSync(log) ? readFileSync(log, 'utf8') : 'missing' }),
     );
     assert.equal(readFileSync(log, 'utf8').trim(), '--version');
-    for (const scenario of ['', 'cancel', 'unsupported', 'development', 'managed-main']) {
-      assert.equal(run(scenario).status, 0);
-      const commands = readFileSync(log, 'utf8').trim().split('\n');
-      assert.equal(commands[0], 'app-mode launch');
-      assert.deepEqual(
-        commands.slice(1),
-        ['cancel', 'development', 'managed-main'].includes(scenario) ? [] : ['popout'],
-      );
+    for (const mode of [undefined, 'release', 'development']) {
+      for (const managed of [undefined, false, true]) {
+        for (const paused of [false, true]) {
+          const result = run('receipt', [], {
+            mode,
+            paused,
+            mainManaged: managed,
+            pid: 55,
+            url: 'http://127.0.0.1:9/#token=synthetic',
+          });
+          assert.equal(result.status, paused ? 1 : 0, result.stderr);
+          if (paused) assert.match(result.stderr, /ChatGPT/);
+          const fallback = !paused && mode !== 'development' && managed !== true;
+          assert.deepEqual(
+            readFileSync(log, 'utf8').trim().split('\n'),
+            fallback ? ['app-mode launch', 'popout'] : ['app-mode launch'],
+          );
+        }
+      }
     }
-    for (const scenario of ['pause', 'development-pause']) {
-      const paused = run(scenario);
-      assert.equal(paused.status, 1);
-      assert.match(paused.stderr, /ChatGPT/);
-      assert.equal(readFileSync(log, 'utf8').trim(), 'app-mode launch');
+    for (const scenario of ['', 'cancel', 'unsupported']) {
+      assert.equal(run(scenario).status, 0);
+      assert.deepEqual(
+        readFileSync(log, 'utf8').trim().split('\n'),
+        scenario === 'cancel' ? ['app-mode launch'] : ['app-mode launch', 'popout'],
+      );
     }
     for (const scenario of ['failure', 'broken-window']) assert.equal(run(scenario).status, 1);
     const wrappedFailure = run('wrapped-failure');

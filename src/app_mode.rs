@@ -933,21 +933,17 @@ mod tests {
         );
         *state.write().await = json!({"connection":{"status":"connected","endpoint":"http://127.0.0.1:1","targetId":"expected"}});
         waiting.await.unwrap().unwrap();
-        let expected = json!({"endpoint":"http://127.0.0.1:1","targetId":"expected"});
-        wait_for_release(&runtime, Some(&expected), Duration::from_secs(1))
-            .await
-            .unwrap();
-        for wrong in [
-            json!({"endpoint":"http://127.0.0.1:2","targetId":"expected"}),
-            json!({"endpoint":"http://127.0.0.1:1","targetId":"other"}),
-        ] {
-            assert!(
-                wait_for_release(&runtime, Some(&wrong), Duration::from_secs(1))
-                    .await
-                    .unwrap_err()
-                    .to_string()
-                    .contains("目标不一致")
-            );
+        for endpoint in ["http://127.0.0.1:1", "http://127.0.0.1:2"] {
+            for target in ["expected", "other"] {
+                let expected = json!({"endpoint": endpoint, "targetId": target});
+                let result =
+                    wait_for_release(&runtime, Some(&expected), Duration::from_secs(1)).await;
+                if endpoint.ends_with(":1") && target == "expected" {
+                    result.unwrap();
+                } else {
+                    assert!(result.unwrap_err().to_string().contains("目标不一致"));
+                }
+            }
         }
         *state.write().await = json!({"connection":{"status":"connecting"}});
         let error = wait_for_release(&runtime, None, Duration::from_millis(80))

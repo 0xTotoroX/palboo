@@ -770,15 +770,17 @@ mod connection_tests {
         let client = Client::connect(&format!("ws://{address}")).await.unwrap();
         let guard = app.transition.lock().await;
         let endpoint = format!("http://{address}");
-        let pending = tokio::spawn({
-            let app = app.clone();
-            let endpoint = endpoint.clone();
-            async move {
-                app.connect(Some(endpoint), Some("synthetic-target".into()))
-                    .await
-            }
-        });
-        tokio::task::yield_now().await;
+        let mut pending = Vec::new();
+        for spelling in [
+            endpoint.clone(),
+            address.port().to_string(),
+            format!("{endpoint}/"),
+        ] {
+            let mut request =
+                Box::pin(app.connect(Some(spelling), Some("synthetic-target".into())));
+            assert!(futures_util::poll!(&mut request).is_pending());
+            pending.push(request);
+        }
         *app.desired.write().await = Desired {
             endpoint: Some("obsolete invalid saved endpoint".into()),
             target_id: None,
@@ -793,11 +795,15 @@ mod connection_tests {
             v.connection.target_id = Some("synthetic-target".into());
         });
         drop(guard);
-        tokio::time::timeout(Duration::from_secs(2), pending)
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
+        let results = tokio::time::timeout(
+            Duration::from_secs(2),
+            futures_util::future::join_all(pending),
+        )
+        .await
+        .unwrap();
+        for result in results {
+            result.unwrap();
+        }
         assert!(Arc::ptr_eq(&app.desktop_client().await.unwrap(), &client));
         assert!(!client.is_closed());
         assert!(

@@ -33,10 +33,10 @@ test('host-exit cleanup freezes handoff, awaits the backend and leaves installat
   const source = readFileSync(new URL('../scripts/dev.mjs', import.meta.url), 'utf8');
   const start = source.indexOf('function cleanup(');
   const body = source.slice(start, source.indexOf('for (const signal of', start));
-  for (const hostExited of [true, false, 'inaccessible-source']) {
+  async function check(hostExited, alive, canRestore, sourceFailure, owner) {
     const events = [];
     let finishSwitch;
-    const service = { pid: 2, exitCode: null, signalCode: null };
+    const service = { pid: 2, exitCode: alive ? null : 0, signalCode: null };
     const context = {
       closing: false,
       cleanupTask: undefined,
@@ -64,18 +64,20 @@ test('host-exit cleanup freezes handoff, awaits the backend and leaves installat
       vite: undefined,
       httpServer: undefined,
       gateway: undefined,
-      canRestore: true,
+      canRestore,
       restoreInstallation: async () => events.push('restore'),
       journal: '/synthetic/journal',
       directory: '/synthetic/source',
       controllerDirectory: '/synthetic/controller',
       join,
-      readRecord: () => null,
-      rmSync: () => {},
+      readRecord: (path) => ({
+        token: path.includes('/controller/') ? 'synthetic' : owner,
+      }),
+      rmSync: (path) => events.push('remove:' + path),
       token: 'synthetic',
       releaseSource: () => {
         events.push('source');
-        if (hostExited === 'inaccessible-source') throw new Error('EPERM');
+        if (sourceFailure) throw new Error('EPERM');
       },
       releaseTarget: () => events.push('target'),
       releaseController: () => events.push('controller'),
@@ -89,17 +91,27 @@ test('host-exit cleanup freezes handoff, awaits the backend and leaves installat
       true,
       'cancel web waits before awaiting handoff',
     );
-    assert.equal(cleanup({ hostExited }), pending);
+    assert.equal(cleanup({ hostExited: !hostExited }), pending);
     await Promise.resolve();
     assert.equal(events.includes('shutdown'), false);
     finishSwitch();
     await pending;
-    assert.equal(events.includes('restore'), !hostExited);
-    assert.equal(events.includes('await-backend'), Boolean(hostExited));
-    if (hostExited) assert.ok(events.indexOf('shutdown') < events.indexOf('backend:25000'));
+    assert.equal(events.includes('restore'), canRestore && !hostExited);
+    assert.equal(events.includes('remove:/synthetic/source/session.json'), owner === 'synthetic');
+    assert.equal(events.includes('remove:/synthetic/controller/session.json'), true);
+    assert.equal(events.includes('shutdown'), hostExited && alive);
+    assert.equal(events.includes('await-backend'), hostExited && alive);
+    if (hostExited && alive)
+      assert.ok(events.indexOf('shutdown') < events.indexOf('backend:25000'));
     assert.equal(events.filter((event) => event === 'source').length, 1);
     assert.ok(events.includes('target') && events.includes('controller'));
   }
+  for (const hostExited of [false, true])
+    for (const alive of [false, true])
+      for (const canRestore of [false, true])
+        for (const sourceFailure of [false, true])
+          for (const owner of ['synthetic', 'replacement'])
+            await check(hostExited, alive, canRestore, sourceFailure, owner);
 });
 
 test('source handoff keeps each data directory without passing on legacy ownership', () => {
@@ -227,39 +239,64 @@ test('App sessions clean up after host exit and concurrent reopen starts one rep
   );
 });
 
-test('host monitoring preserves uncertain processes and detects reused process identities', async () => {
+test('host monitoring requires two consecutive identity losses and honours cancellation during inspection', async (t) => {
   const identity = await readHostProcess(process.pid);
-  let exited = false,
-    errors = 0;
-  const observations = [
-    null,
-    new Error('inspection unavailable'),
-    identity,
-    { ...identity, startedAt: 'replacement' },
-    { ...identity, startedAt: 'replacement' },
-  ];
-  const stop = watchHostProcess(
-    identity,
-    () => {
-      exited = true;
-    },
-    {
-      interval: 10,
-      read: async () => {
-        const value = observations.shift();
-        if (value instanceof Error) throw value;
-        return value ?? null;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const samples = {
+    same: identity,
+    gone: null,
+    pid: { ...identity, pid: identity.pid + 1 },
+    start: { ...identity, startedAt: 'replacement' },
+    path: { ...identity, executable: 'replacement' },
+    error: new Error('inspection unavailable'),
+  };
+  async function check(sequence, cancelLast) {
+    let exits = 0,
+      errors = 0,
+      reads = 0,
+      pending;
+    const stop = watchHostProcess(identity, () => exits++, {
+      interval: 1,
+      read(pid) {
+        assert.equal(pid, identity.pid);
+        reads++;
+        pending = Promise.withResolvers();
+        return pending.promise;
       },
       onError: () => errors++,
-    },
-  );
-  try {
-    await until(() => exited, 'changed process identity');
-  } finally {
-    stop();
+    });
+    // The first pair of uninterrupted negative observations ends the session.
+    const losses = sequence.map((key) => key !== 'same' && key !== 'error');
+    let ended = false,
+      expectedErrors = 0;
+    try {
+      for (const [i, key] of sequence.entries()) {
+        t.mock.timers.tick(1);
+        assert.equal(reads, i + 1);
+        const cancelled = cancelLast && i === sequence.length - 1;
+        if (cancelled) stop();
+        if (key === 'error') pending.reject(samples.error);
+        else pending.resolve(samples[key]);
+        await pending.promise.catch(() => {});
+        if (!cancelled && key === 'error' && sequence[i - 1] !== 'error') expectedErrors++;
+        ended = !cancelled && losses[i] && !!losses[i - 1];
+        assert.equal(exits, Number(ended), JSON.stringify({ sequence, i, cancelLast }));
+        assert.equal(errors, expectedErrors);
+        if (ended || cancelled) {
+          t.mock.timers.tick(2);
+          assert.equal(reads, i + 1, 'shutdown and cancellation stop the watcher');
+          break;
+        }
+      }
+    } finally {
+      stop();
+    }
   }
-  assert.equal(errors, 1);
-  assert.equal(observations.length, 0, 'uncertain or recovered checks must not close the session');
+  for (const a of Object.keys(samples))
+    for (const b of Object.keys(samples))
+      for (const c of Object.keys(samples))
+        for (const cancel of [false, true]) await check([a, b, c], cancel);
+  await check(['gone', 'error', 'same', 'start', 'start'], false);
 });
 
 test('development launcher respects a live owner and leaves stale records for dev cleanup', () => {
@@ -325,113 +362,83 @@ test('reopening an old Dev backend leaves the old process and window alone', asy
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), runtime);
 });
 
-test('reveal retries an exited window and returns the replacement without reconnecting', async (t) => {
-  let reveals = 0;
+test('reopening follows the saved session once, respects pause, and reveals only a surviving window', async (t) => {
+  let connected, reconnectFails, replies;
   const { root, requests } = await developmentFixture(t, (req, res) => {
-    res.end(
-      JSON.stringify(
-        req.url === '/api/state'
-          ? { connection: { status: 'connected' } }
-          : { ok: true, pid: ++reveals === 1 ? 2147483647 : process.pid },
-      ),
-    );
+    if (req.url === '/api/connect') {
+      if (reconnectFails) res.statusCode = 400;
+      else connected = true;
+    }
+    if (req.url === '/api/state')
+      res.end(JSON.stringify({ connection: { status: connected ? 'connected' : 'disconnected' } }));
+    else if (req.url === '/api/development/reveal') {
+      const pid = replies.length > 1 ? replies.shift() : replies[0];
+      res.end(JSON.stringify({ ok: true, pid }));
+    } else res.end('{}');
   });
-  assert.deepEqual(await revealDevelopment(root, { timeout: 2000, interval: 5 }), {
-    ok: true,
-    pid: process.pid,
-  });
-  assert.equal(reveals, 2);
-  assert.deepEqual(
-    requests.map((r) => r.path),
-    ['/api/state', '/api/development/reveal', '/api/state', '/api/development/reveal'],
-  );
-});
-
-test('reveal never reports an exited window as ready', async (t) => {
-  const { root } = await developmentFixture(t, (req, res) => {
-    res.end(
-      JSON.stringify(
-        req.url === '/api/state'
-          ? { connection: { status: 'connected' } }
-          : { ok: true, pid: 2147483647 },
-      ),
-    );
-  });
-  await assert.rejects(
-    revealDevelopment(root, { timeout: 150, interval: 5 }),
-    /开发工作台尚未就绪.*开发浮窗进程已退出/,
-  );
-});
-
-test('reopening reveals the connected workbench without reconnecting or opening a panel', async (t) => {
-  const { root, requests } = await developmentFixture(t, (req, res) => {
-    res.end(
-      JSON.stringify(
-        req.url === '/api/state' ? { connection: { status: 'connected' } } : { ok: true },
-      ),
-    );
-  });
-  await revealDevelopment(root, { timeout: 500, interval: 5 });
-  await revealDevelopment(root, { timeout: 500, interval: 5 });
-  assert.deepEqual(
-    requests.map((r) => r.path),
-    ['/api/state', '/api/development/reveal', '/api/state', '/api/development/reveal'],
-  );
-});
-
-test('disconnected development reconnects the original target once, then reveals', async (t) => {
-  let connected = false;
-  const { root, requests } = await developmentFixture(t, (req, res) => {
-    if (req.url === '/api/connect') connected = true;
-    res.end(
-      JSON.stringify(
-        req.url === '/api/state'
-          ? { connection: { status: connected ? 'connected' : 'disconnected' } }
-          : { ok: true },
-      ),
-    );
-  });
-  await revealDevelopment(root, { timeout: 500, interval: 5 });
-  assert.deepEqual(
-    requests.filter((r) => r.path === '/api/connect'),
-    [
-      {
-        path: '/api/connect',
-        body: { endpoint: 'http://127.0.0.1:9231', targetId: 'original-window' },
-      },
-    ],
-  );
-  assert.equal(requests.at(-1).path, '/api/development/reveal');
-});
-
-test('reopening a paused integration keeps the service available without reconnecting', async (t) => {
-  const { root, requests } = await developmentFixture(t, (_req, res) => {
-    res.end(JSON.stringify({ connection: { status: 'disconnected' } }));
-  });
-  const config = join(root, 'target/dev/real/config.json');
-  writeFileSync(
-    config,
-    JSON.stringify({
-      cdpEndpoint: 'http://127.0.0.1:9231',
-      targetId: 'original-window',
-      performance: { integrationEnabled: false },
-    }),
-  );
-  assert.deepEqual(await revealDevelopment(root, { timeout: 500, interval: 5 }), { paused: true });
-  assert.deepEqual(
-    requests.map((r) => r.path),
-    ['/api/state'],
-  );
-});
-
-test('failed reconnect is bounded and does not restart a host or select another target', async (t) => {
-  const { root, requests } = await developmentFixture(t, (req, res) => {
-    if (req.url === '/api/connect') res.statusCode = 400;
-    res.end(JSON.stringify({ connection: { status: 'disconnected' } }));
-  });
-  await assert.rejects(revealDevelopment(root, { timeout: 100, interval: 5 }), /尚未就绪/);
-  assert.equal(requests.filter((r) => r.path === '/api/connect').length, 1);
-  assert.ok(requests.every((r) => ['/api/state', '/api/connect'].includes(r.path)));
+  const pinned = { endpoint: 'http://127.0.0.1:9231', targetId: 'original-window' };
+  const dead = 2147483647;
+  for (const initial of ['connected', 'disconnected', 'paused', 'refused']) {
+    for (const sequence of [[undefined], [process.pid], [dead, process.pid], [dead]]) {
+      connected = initial === 'connected';
+      reconnectFails = initial === 'refused';
+      replies = [...sequence];
+      requests.length = 0;
+      writeFileSync(
+        join(root, 'target/dev/real/config.json'),
+        JSON.stringify({
+          cdpEndpoint: pinned.endpoint,
+          targetId: pinned.targetId,
+          performance: { integrationEnabled: initial !== 'paused' },
+        }),
+      );
+      const failed = initial === 'refused' || (initial !== 'paused' && sequence.at(-1) === dead);
+      const timeout =
+        initial === 'refused' ? 100 : failed ? 150 : sequence[0] === dead ? 2000 : 500;
+      const run = () => revealDevelopment(root, { timeout, interval: 5 });
+      if (failed)
+        await assert.rejects(
+          run(),
+          initial === 'refused' ? /尚未就绪/ : /开发工作台尚未就绪.*开发浮窗进程已退出/,
+        );
+      else if (initial === 'paused') assert.deepEqual(await run(), { paused: true });
+      else {
+        const expected = { ok: true };
+        if (sequence.at(-1) !== undefined) expected.pid = sequence.at(-1);
+        assert.deepEqual(await run(), expected);
+        // Reopening an already revealed workbench repeats state + reveal without reconnecting.
+        const first = requests.length;
+        assert.deepEqual(await run(), expected);
+        assert.deepEqual(
+          requests.splice(first).map((r) => r.path),
+          ['/api/state', '/api/development/reveal'],
+        );
+      }
+      const connects = requests.filter((r) => r.path === '/api/connect');
+      assert.deepEqual(
+        connects,
+        ['disconnected', 'refused'].includes(initial)
+          ? [{ path: '/api/connect', body: pinned }]
+          : [],
+      );
+      if (initial === 'paused')
+        assert.deepEqual(
+          requests.map((r) => r.path),
+          ['/api/state'],
+        );
+      else if (initial === 'refused')
+        assert.ok(requests.every((r) => ['/api/state', '/api/connect'].includes(r.path)));
+      else if (!failed)
+        assert.deepEqual(
+          requests.map((r) => r.path),
+          [
+            ...(initial === 'disconnected' ? ['/api/state', '/api/connect'] : []),
+            ...sequence.flatMap(() => ['/api/state', '/api/development/reveal']),
+          ],
+        );
+      else assert.ok(requests.filter((r) => r.path === '/api/development/reveal').length > 0);
+    }
+  }
 });
 
 test('a failed terminal startup is reported without waiting for the full readiness timeout', async (t) => {
@@ -695,22 +702,25 @@ test('Dev settings use the authenticated host route and preserve failure without
   });
   const runtime = JSON.parse(readFileSync(join(root, 'target/dev/real/runtime.json')));
   writeFileSync(join(root, 'target/dev/owner.json'), JSON.stringify({ pid: process.pid }));
-  writeFileSync(
-    join(root, 'target/dev/session.json'),
-    JSON.stringify({
-      nativeDesktop: true,
-      url: `http://127.0.0.1:${runtime.port}`,
-      token: runtime.token,
-      sourceEpoch,
-    }),
-  );
-  assert.deepEqual(await openDevelopmentSettings(root), { ok: true, status: 'submitted' });
-  failed = true;
-  await assert.rejects(() => openDevelopmentSettings(root), /宿主尚未就绪/);
-  assert.deepEqual(requests, [
-    { path: '/api/settings/open', body: {} },
-    { path: '/api/settings/open', body: {} },
-  ]);
+  for (const epoch of [sourceEpoch, 'previous-source', undefined]) {
+    for (failed of [false, true]) {
+      requests.length = 0;
+      writeFileSync(
+        join(root, 'target/dev/session.json'),
+        JSON.stringify({
+          nativeDesktop: true,
+          url: `http://127.0.0.1:${runtime.port}`,
+          token: runtime.token,
+          sourceEpoch: epoch,
+        }),
+      );
+      if (epoch !== sourceEpoch)
+        await assert.rejects(openDevelopmentSettings(root), /开发来源已改变/);
+      else if (failed) await assert.rejects(openDevelopmentSettings(root), /宿主尚未就绪/);
+      else assert.deepEqual(await openDevelopmentSettings(root), { ok: true, status: 'submitted' });
+      assert.deepEqual(requests, [{ path: '/api/settings/open', body: {} }]);
+    }
+  }
 });
 
 test('stableNodePath normalizes Homebrew Cellar Node binaries to their matching stable symlinks', (t) => {

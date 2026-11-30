@@ -2,7 +2,7 @@
 
 - `settings-disclosure-motion.test.mjs`：隔离验证 `SettingsCollapse` 展开/收起、快速反向接续、`keepMounted` 收起期间持续接收新数据与草稿保留、`unmountOnExit` 卸载清理、`ready` 异步初载零动效、`useHeightTransition` 同模式撑高（80→160→60）无回跳、看板/清单与顶部预览同步高度、归档详情鼠标/Enter 分流。`settings-modes.test.mjs` 用真实设置壳层验证点击左侧菜单（含重复点击与窄屏目录）单次轻眨 PALBOO 字标双眼（不排队、不闪字母、Enter/减少动效/初载/历史/分类标题零触发）。官网专项位于 `website.mjs`，覆盖窄屏键盘收起和桌面归档展开后的滚动导航。
 - `model-speed-menu.test.mjs`：共享模型速度菜单在 Light DOM / Shadow DOM 与浅深主题下的禁用态外观与光标、键盘导航与焦点恢复、页面/祖先滚动自动收起且菜单内滚动与无关容器滚动不误关，以及 inert/hidden/失活/目录切换/卸载后的顶层清理与 Escape 放行回归。
-- `launcher-window-checks.swift` 随 distribution 的合成 App 编译，直接核对原生提示最后宿主屏幕的保留、拔屏回退、启动器重开优先级与有界焦点请求，无窗口或系统激活动作。
+- `launcher-window-checks.swift` 随 distribution 的合成 App 编译，直接核对原生提示最后宿主屏幕的保留、拔屏回退、分数坐标与奇偶尺寸下的居中误差、启动器重开优先级与有界焦点请求，无窗口或系统激活动作。
 - `lifecycle-preview.test.mjs`：实际设置组件/编译样式与隔离 API 的保存重载、旧位置读取后仍居中、流程取消、无弹窗、中英文/窄屏/减少动态效果验收；原生几何由独立工具 --check/--motion-check 负责，核对完成停留后实际隐藏、真实模式回调晚于关闭、晚到异常保留及减少动态效果收起；startup-progress 的原生用例同时检查逐条阶段、实际开发/正式模式、失败重开与启动完成后交接顺序；隐藏提示立即交接，异步旧绑定不能覆盖新流程。不重启真实宿主或截图。
 - `test_agent_delegation.py` 验证委派、去重、隔离、权限、失败与进程回收；慢工具超过 10 秒、等待者退出及供应商收尾期间取消时均从原聊天取回真实终态；`test_agent_history.py` 验证只读旧记录和归属。
 - `test_agent_properties.py` 穷举取消、退出、读取的顺序并检查原始回答；生成 ACP 会话、消息角色、缓冲退出与旧历史正文组合。
@@ -75,7 +75,7 @@ model-control-host 覆盖能力延迟到达、空列表刷新超时及重试、�
 
 成员清单：
 
-- [dev-dock.test.mjs](dev-dock.test.mjs)：隔离 Foundation 偏好域验收旧 Dev 固定项原位迁移、书签清理、重复项合并、重复执行及未固定时零新增，验证备份权限和其他偏好不变；不写真实 Dock。
+- [dev-dock.test.mjs](dev-dock.test.mjs)：在 Foundation 内存数组中枚举当前统一 App 对旧书签、未固定项与重复项的处理，隔离偏好域另验旧 Dev 固定项原位迁移、书签清理、重复项合并、重复执行及未固定时零新增，验证备份权限和其他偏好不变；不写真实 Dock。
 
 - [dev-sources.test.mjs](dev-sources.test.mjs)：Git 清单/共享偏好、路径限制、跨目标互斥、异常退出恢复、并发抢占、孤儿后台保护、并发切换、各阶段失败组合、清理异常后的重试与认证开发 API 回归。
 - [dev-sources-integration.test.mjs](dev-sources-integration.test.mjs)：完整监督脚本的 Node 夹具枚举固定/聚焦窗口及已连、断连、连接中、暂停，核对后台实际参数、端点与补连接请求。真实 Vite/浏览器夹具核对断点宽度的正文对齐、同时运行的设置 Vite 与监督进程分别读取各自的优化缓存，校验同名异内容依赖、嵌套 React/renderer 模块身份和切换后的旧缓存；临时双 worktree 的进程级交接/回退、热更新、稳定设置地址、旧标签页写保护与重开恢复及失效 controller/target 租约启动；全部使用合成宿主。覆盖完整 React 设置表单与常驻展开的来源选择器、切换加载动画/减少动态效果/失败重试/刷新及额外 Vite 重载后回读成功，以及缺失/过期凭据提示；主动在切换请求返回前重载文档，验证目标意图接续与失败清理，不剥离主页面模块。
@@ -95,7 +95,7 @@ model-control-host 覆盖能力延迟到达、空列表刷新超时及重试、�
 
 - [startup-settings.test.mjs](startup-settings.test.mjs)：实际 React 启动选项默认值、强退提示、完整/限长上下文切换、失焦/选择自动保存、串行在途编辑、失败重试/冲突保护、快捷词及三种方向配置/位置排序/自定义积木/Jev 同意与密钥编辑、无效草稿及在途失败不阻止停用/撤回同意、页面重载恢复；合成本机 API，不退出真实宿主。
 
-- [dev-launcher.test.mjs](dev-launcher.test.mjs)：开发 App 后台启动/日志/进程存续/正常退出及身份保护、启动策略参数传递、残留双锁下并发重开、原目标重连、失效窗口 PID 重查及超时拒绝、失败边界、固定目标合法长度及会话目标被替换时拒停、失效记录交由监督进程恢复、早期具体错误透传、其他会话保护；实际 --run 入口继续覆盖旧启动器兼容。 新增真实 cleanup 函数隔离执行，验证宿主退出先冻结交接、等待后台、清理幂等与不恢复死宿主。
+- [dev-launcher.test.mjs](dev-launcher.test.mjs)：开发 App 后台启动/日志/进程存续/正常退出及身份保护、启动策略参数传递、残留双锁下并发重开、原目标重连、失效窗口 PID 重查及超时拒绝、失败边界、固定目标合法长度及会话目标被替换时拒停、失效记录交由监督进程恢复、早期具体错误透传、其他会话保护；实际 --run 入口继续覆盖旧启动器兼容。 按宿主身份观测序列与取消时点核对退出，以归属令牌、后台存活和恢复意愿交叉验证清理与幂等。
 
 - [bridge-requests.test.mjs](bridge-requests.test.mjs)：弹出请求失联后的超时释放、重试与迟到响应隔离，保留模型请求的长超时。
 
