@@ -6,7 +6,12 @@
  */
 export async function showRetainedSettings(page, visible) {
   if ((await page.locator('.csw-workbench-settings').isVisible()) !== visible)
-    await page.locator('[data-legacy-settings]').evaluate((node) => node.click());
+    await page.locator('[data-legacy-settings]').evaluate((node) => {
+      // Exercise the retained renderer on a detached fixture control. The product button stays disabled.
+      const fixture = document.createElement('button');
+      fixture.onclick = node.onclick;
+      fixture.click();
+    });
 }
 
 export async function showWorkbenchView(page, name) {

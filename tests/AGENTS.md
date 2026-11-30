@@ -140,7 +140,7 @@ model-control-host 覆盖能力延迟到达、空列表刷新超时及重试、�
 - [source-audit.test.mjs](source-audit.test.mjs)：公开边界、固定 GPL 元数据/正文、历史 MIT 保留、打包许可与真实依赖声明的行为测试；覆盖嵌套署名、显式路径、精确版本许可元数据补充和原文引用，以及无 Git 源码清单和私有文件/符号链接拒绝。
 
 - [popout-preferences.test.mjs](popout-preferences.test.mjs)：位置写入延迟时并发置顶/外观串行推进修订号，真实外部冲突仍拒绝。
-- [workbench-actions.mjs](workbench-actions.mjs)：端到端检查通过标题/标签双击或 Esc 选择内容；showRetainedSettings 显式调用隐藏旧入口，仅供保留模板的兼容回归，不代表产品入口。
+- [workbench-actions.mjs](workbench-actions.mjs)：端到端检查通过标题/标签双击或 Esc 选择内容；showRetainedSettings 在合成页面用未挂载的按钮调用保留模板的处理器。产品按钮保持隐藏且禁用；独立断言核对直接点击和派发事件均不打开旧页。
 
 workbench 用例覆盖三材质、标签/分栏/专注、旧 capsule 偏好弹出时公共表情与明确收回入口，以及紧凑双击的出发状态。窄入口无额外解释或替代菜单，缩窄优先保留240px侧栏；侧栏宽度排除文件侧栏并保持保存偏好，来源文字与关联菜单均隐藏。
 
