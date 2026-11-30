@@ -281,18 +281,41 @@ async fn direction_settings_persist_keys_are_private_and_revisions_follow_active
 async fn rechecks_context_after_judgment_before_starting_generation() {
     let (mut model, state, task) = setup("").await;
     model.options.direction_source = DirectionSource::Smart;
-    let checks = std::sync::atomic::AtomicUsize::new(0);
-    let result = model
-        .generate_exchange_checked(&exchange(), || async {
-            if checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
-                anyhow::bail!("context changed");
-            }
-            Ok(())
-        })
-        .await;
-    assert!(result.is_err());
-    assert_eq!(state.lock().await.calls.len(), 1);
-    assert_eq!(state.lock().await.calls[0]["stage"], "judge");
+    // First stale checkpoint: before judging, before generation, after its reply, or never.
+    for (stale_at, expected_calls) in [
+        (0, &[][..]),
+        (1, &["judge"]),
+        (2, &["judge", "generate"]),
+        (3, &["judge", "generate"]),
+    ] {
+        let checks = std::sync::atomic::AtomicUsize::new(0);
+        let result = model
+            .generate_exchange_checked(&exchange(), || async {
+                if checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= stale_at {
+                    anyhow::bail!("context changed");
+                }
+                Ok(())
+            })
+            .await;
+        let calls = std::mem::take(&mut state.lock().await.calls);
+        assert_eq!(
+            calls
+                .iter()
+                .map(|call| call["stage"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected_calls
+        );
+        assert_eq!(
+            checks.load(std::sync::atomic::Ordering::SeqCst),
+            (stale_at + 1).min(3)
+        );
+        if stale_at == 3 {
+            let generated = result.unwrap();
+            assert!(generated.generation_attempted && !generated.suggestions.is_empty());
+        } else {
+            assert_eq!(result.err().unwrap().to_string(), "context changed");
+        }
+    }
     task.abort();
 }
 
