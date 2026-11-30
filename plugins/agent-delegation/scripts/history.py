@@ -3,10 +3,12 @@
 
 import argparse
 from collections import Counter
+from contextlib import closing
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import sys
 
 
@@ -212,6 +214,50 @@ def grok_messages(root, native):
     return "grok_updates", messages
 
 
+def zcode_messages(root, native):
+    path = root / "cli/db/db.sqlite"
+    if not regular(root, path):
+        raise HistoryError("zcode_database_missing")
+
+    def snapshot_identity():
+        # immutable=1 avoids creating a shared-memory file beside a retired database.
+        # It also ignores journals, so never use it on an uncheckpointed snapshot.
+        for suffix in ("-wal", "-journal"):
+            sidecar = path.with_name(path.name + suffix)
+            if sidecar.is_symlink() or (sidecar.exists() and sidecar.stat().st_size):
+                raise HistoryError("zcode_snapshot_not_settled")
+        st = path.stat()
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+
+    snapshot = snapshot_identity()
+    messages = []
+    kinds = {"user": ("user_prompt", "real_user"), "assistant": ("assistant_response", "agent_runtime")}
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            if db.execute("SELECT id FROM session WHERE id=?", (native,)).fetchall() != [(native,)]:
+                raise HistoryError("zcode_session_missing")
+            for meta, body in db.execute("""
+                    SELECT m.data, p.data FROM message m JOIN part p
+                    ON p.session_id=m.session_id AND p.message_id=m.id
+                    WHERE m.session_id=? ORDER BY m.sequence, m.id, p.sequence, p.id""", (native,)):
+                msg = object_json(meta)
+                role, semantics = msg.get("role"), msg.get("semantics")
+                if not isinstance(semantics, dict) or not isinstance(role, str) or msg.get("synthetic"):
+                    continue
+                if kinds.get(role) != (semantics.get("kind"), semantics.get("origin")):
+                    continue
+                if semantics.get("uiVisibility") != "visible" or semantics.get("transcriptVisibility") != "visible":
+                    continue
+                part = object_json(body)
+                if part.get("type") == "text" and not part.get("synthetic") and not part.get("ignored"):
+                    message(messages, role, part.get("text"))
+    except (sqlite3.Error, TypeError) as error:
+        raise HistoryError("unreadable_zcode_database") from error
+    if snapshot != snapshot_identity():
+        raise HistoryError("zcode_snapshot_not_settled")
+    return "zcode_sqlite", messages
+
+
 def codex_messages(root, native):
     matches = []
     for folder in ("sessions/*/*/*", "archived_sessions"):
@@ -267,7 +313,8 @@ def read_body(catalog, row, roots):
             native = key
         if not file_id(native):
             raise HistoryError("native_id_unknown")
-        readers = {"antigravity": antigravity_messages, "grok": grok_messages, "codex": codex_messages}
+        readers = {"antigravity": antigravity_messages, "grok": grok_messages, "codex": codex_messages,
+                   "zcode": zcode_messages}
         source, messages = readers[provider](roots[provider], native)
     roles = Counter(m["role"] for m in messages)
     availability = "available" if len(roles) == 2 else "partial" if roles else "unavailable"
@@ -298,6 +345,8 @@ def cli():
     parser.add_argument("--codex-home", type=Path, default=default_root("CODEX_HOME", ".codex"))
     parser.add_argument("--grok-home", type=Path, default=default_root("GROK_HOME", ".grok"))
     parser.add_argument("--agy-home", type=Path, default=Path.home() / ".gemini/antigravity-cli")
+    parser.add_argument("--zcode-home", type=Path, default=Path(os.environ.get("ZCODE_DATA_BASE_DIR") or Path.home()) / ".zcode",
+                        help="ZCode data directory containing a settled cli/db/db.sqlite snapshot")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("summary", help="print aggregate counts only (default)")
     sub.add_parser("list", help="print thread identifiers and metadata")
@@ -305,11 +354,12 @@ def cli():
     edges.add_argument("id", nargs="?", help="filter by a parent or child thread ID")
     read = sub.add_parser("read", help="print conversational text for one thread")
     read.add_argument("id")
-    read.add_argument("--source", choices=("antigravity", "grok", "codex"), help="read an explicit native ID directly")
+    read.add_argument("--source", choices=("antigravity", "grok", "codex", "zcode"), help="read an explicit native ID directly")
     args = parser.parse_args()
     host = args.host_dir.expanduser().resolve()
     roots = {k: p.expanduser().resolve() for k, p in (
-        ("antigravity", args.agy_home), ("grok", args.grok_home), ("codex", args.codex_home))}
+        ("antigravity", args.agy_home), ("grok", args.grok_home), ("codex", args.codex_home),
+        ("zcode", args.zcode_home))}
     if args.command == "read" and args.source:
         row = dict(id=args.id, nativeId=args.id, origin="native", provider=args.source)
         return read_result(None, row, roots)

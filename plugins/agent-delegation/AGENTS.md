@@ -23,7 +23,7 @@ flowchart LR
 | `scripts/guard.py` | 持有本轮进程组，观察供应商退出与工作进程的生命期管道，回收 Agent 与同组工具 |
 | `scripts/jobs.py` | 原子更新私有记录、工作进程锁、任务目录变更通知与适配器解析 |
 | `adapters/antigravity.json` | 启动本机已登录的 `agy acp` |
-| `scripts/history.py` | 按需读取旧会话，格式、覆盖范围见 [HISTORY.md](HISTORY.md) |
+| `scripts/history.py` | 按需读取旧会话，包括从归档的 ZCode 数据库核对可见文字。格式、覆盖范围见 [HISTORY.md](HISTORY.md) |
 
 **聊天和故障恢复。** Codex 保存主聊天和它已经收到的结果。插件在当前用户的 `~/Library/Application Support/palboo/agent-delegation/<Codex 聊天 UUID>/<任务 UUID>/` 保存本次请求、工作目录、供应商会话 ID、状态及原始回答文本。流式回答按片段落盘。Antigravity 的工具过程和完整上下文由它自己的会话库保存。下次追问沿用原工作目录和会话 ID。终端关闭、切换聊天后可重新查询；中途异常退出时，已经接受取消的轮次显示为已取消，其余未完成轮次显示为中断。两种情况都可取回已落盘的回答。无人收取的结果留在本地，用户回到原聊天时可取回。卸载插件后，这些文件仍按原路径保存。
 

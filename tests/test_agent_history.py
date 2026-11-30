@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -163,6 +164,57 @@ class HistoryTest(unittest.TestCase):
         records[0]["payload"]["id"] = "another"
         self.write(live, records, lines=True)
         self.assertEqual(self.run_cli("read", "native-1", "--source", "codex", code=2)["reason"], "no_matching_codex_rollout")
+
+    def test_zcode_offline_visible_parts_are_scoped_and_ordered(self):
+        self.mapping(native="session-a", provider="zcode")
+        root = self.root / "zcode"
+        folder = root / "cli/db"
+        folder.mkdir(parents=True)
+        path = folder / "db.sqlite"
+        db = sqlite3.connect(path)
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE session(id TEXT);
+            CREATE TABLE message(id TEXT, session_id TEXT, sequence INTEGER, data TEXT);
+            CREATE TABLE part(id TEXT, message_id TEXT, session_id TEXT, sequence INTEGER, data TEXT);
+            INSERT INTO session VALUES ('session-a'), ('session-b'), ('empty');
+        """)
+
+        def add(session, mid, seq, role, kind, parts, *, visible=True, synthetic=False):
+            origin = "real_user" if role == "user" else "agent_runtime"
+            meta = {"role": role, "synthetic": synthetic, "semantics": {
+                "origin": origin, "kind": kind, "uiVisibility": "visible",
+                "transcriptVisibility": "visible" if visible else "hidden"}}
+            db.execute("INSERT INTO message VALUES (?,?,?,?)", (mid, session, seq, json.dumps(meta)))
+            for index, body in reversed(list(enumerate(parts))):
+                db.execute("INSERT INTO part VALUES (?,?,?,?,?)",
+                           (mid + str(index), mid, session, index, json.dumps(body)))
+
+        answered = [dict(type="reasoning", text="private"), dict(type="text", text="A"), dict(type="text", text="B")]
+        add("session-a", "a", 5, "assistant", "assistant_response", answered)
+        add("session-a", "q", 2, "user", "user_prompt", [dict(type="text", text="Q")])
+        add("session-a", "sys", 3, "user", "user_prompt", [dict(type="text", text="private")], synthetic=True)
+        add("session-a", "hidden", 4, "assistant", "assistant_response", [dict(type="text", text="private")], visible=False)
+        add("session-a", "err", 6, "assistant", "assistant_response", [
+            dict(type="step-start"), dict(type="text", text="private", synthetic=True),
+            dict(type="text", text="private", ignored=True)])
+        # Even re-used message identifiers must not join to another chat's parts.
+        add("session-b", "a", 0, "user", "user_prompt", [dict(type="text", text="other")])
+        db.commit()
+        db.close()
+        before = (path.stat().st_mtime_ns, path.read_bytes(), set(folder.iterdir()))
+        args = ("--zcode-home", str(root), "read")
+        result = self.run_cli(*args, "host-1")
+        self.assertEqual(result["messages"], [{"role": "user", "text": "Q"}, {"role": "assistant", "text": "A"},
+                                               {"role": "assistant", "text": "B"}])
+        self.assertEqual(result["source"], "zcode_sqlite")
+        self.assertEqual(self.run_cli(*args, "session-a", "--source", "zcode")["messages"], result["messages"])
+        self.assertEqual(self.run_cli(*args, "session-b", "--source", "zcode")["availability"], "partial")
+        self.assertEqual(self.run_cli(*args, "empty", "--source", "zcode", code=2)["reason"], "no_supported_message_text")
+        self.assertEqual(self.run_cli(*args, "missing", "--source", "zcode", code=2)["reason"], "zcode_session_missing")
+        self.assertEqual(before, (path.stat().st_mtime_ns, path.read_bytes(), set(folder.iterdir())))
+        path.with_name("db.sqlite-wal").write_bytes(b"unmerged")
+        self.assertEqual(self.run_cli(*args, "host-1", code=2)["reason"], "zcode_snapshot_not_settled")
 
     def test_directory_boundaries_and_no_writes(self):
         self.mapping(native="../escape")
