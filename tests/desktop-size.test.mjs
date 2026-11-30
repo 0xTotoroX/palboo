@@ -1,5 +1,5 @@
 /* [INPUT]: Actual desktop resize callback and native minimum geometry declarations.
- * [OUTPUT]: The native minimum emits a saveable 320px content width; large sizes and transient geometry guards remain intact.
+ * [OUTPUT]: The resize listener persists the last ordinary viewport only when all debounce-time guards permit it.
  * [POS]: Pure synthetic resize events, paired with the Rust main-size persistence regression; no native window.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -21,19 +21,26 @@ const minimum = native
   .split(',')
   .map((value) => nativeDimension(value.trim()));
 
-function fixture(size, overrides = {}) {
-  const calls = [],
-    timers = new Map();
-  let sequence = 0;
+// Register the shipped listener, including its real debounce and guard ordering.
+const start = source.indexOf('  function scheduleResize()');
+const registration = "  window.addEventListener('resize', scheduleResize);";
+const end = source.indexOf(registration, start);
+assert.ok(start >= 0 && end > start);
+const listener = new vm.Script(source.slice(start, end + registration.length));
+
+function fixture() {
+  const calls = [];
+  const timers = new Map();
+  let callback,
+    sequence = 0;
   const context = vm.createContext({
-    state: { pendingPlacement: null },
-    moving: false,
     resizeTimer: 0,
-    innerWidth: size[0],
-    innerHeight: size[1],
-    windowControls: { geometryTransient: () => false },
     window: {
-      setTimeout: (fn, delay) => {
+      addEventListener(type, fn) {
+        assert.equal(type, 'resize');
+        callback = fn;
+      },
+      setTimeout(fn, delay) {
         timers.set(++sequence, { fn, delay });
         return sequence;
       },
@@ -45,30 +52,34 @@ function fixture(size, overrides = {}) {
     },
     poll: () => {},
     error: assert.fail,
-    ...overrides,
   });
-  const start = source.indexOf('  function scheduleResize()');
-  const end = source.indexOf("  window.addEventListener('resize', scheduleResize)", start);
-  assert.ok(start >= 0 && end > start);
-  vm.runInContext(source.slice(start, end), context);
+  listener.runInContext(context);
   return {
-    calls,
-    resize(width = size[0], height = size[1]) {
-      Object.assign(context, { innerWidth: width, innerHeight: height });
-      vm.runInContext('scheduleResize()', context);
+    resize([innerWidth, innerHeight]) {
+      Object.assign(context, { innerWidth, innerHeight });
+      callback();
+    },
+    guards(attached, moving, pendingPlacement, geometryTransient) {
+      Object.assign(context, {
+        state: attached ? { pendingPlacement } : null,
+        moving,
+        windowControls: { geometryTransient: () => geometryTransient },
+      });
     },
     flush() {
       assert.equal(timers.size, 1, 'resize saves coalesce into one timer');
-      const [id, { fn, delay }] = [...timers][0];
-      timers.delete(id);
+      const [{ fn, delay }] = timers.values();
+      timers.clear();
       assert.equal(delay, 350);
       fn();
+      return calls.splice(0);
     },
   };
 }
 
-test('native minimum and larger desktop widths emit compatible content sizes', () => {
-  for (const [viewport, content] of [
+test('native resize persists the last compatible content size iff ordinary at debounce completion', () => {
+  const ui = fixture();
+  for (const [size, content] of [
     [minimum, [320, 340]],
     [
       [minimum[0] + 1, minimum[1]],
@@ -83,28 +94,21 @@ test('native minimum and larger desktop widths emit compatible content sizes', (
       [20000, 20000],
     ],
   ]) {
-    const ui = fixture(viewport);
-    ui.resize();
-    ui.flush();
-    assert.deepEqual(ui.calls, [{ op: 'size', size: content }]);
-  }
-});
-
-test('desktop resize coalesces and never saves animation, handoff or system geometry', () => {
-  const ui = fixture([1920, 1200]);
-  ui.resize();
-  ui.resize(...minimum);
-  ui.flush();
-  assert.deepEqual(ui.calls, [{ op: 'size', size: [320, 340] }]);
-  for (const overrides of [
-    { moving: true },
-    { state: { pendingPlacement: 'sidebar' } },
-    { windowControls: { geometryTransient: () => true } },
-    { state: null },
-  ]) {
-    const ui = fixture(minimum, overrides);
-    ui.resize();
-    ui.flush();
-    assert.deepEqual(ui.calls, []);
+    for (const attached of [true, false])
+      for (const moving of [false, true])
+        for (const pending of [null, 'sidebar', 'overlay'])
+          for (const transient of [false, true]) {
+            ui.guards(true, false, null, false);
+            ui.resize([1920, 1200]);
+            ui.resize(size);
+            ui.guards(attached, moving, pending, transient);
+            const expected =
+              attached && !moving && !pending && !transient ? [{ op: 'size', size: content }] : [];
+            assert.deepEqual(
+              ui.flush(),
+              expected,
+              JSON.stringify({ size, attached, moving, pending, transient }),
+            );
+          }
   }
 });
