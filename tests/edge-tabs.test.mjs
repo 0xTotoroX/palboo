@@ -327,8 +327,63 @@ test('six icon tabs remain reachable beside model headings and catalog controls 
   const body = await page.locator('#edge-views').boundingBox();
   assert.ok(Math.max(...icons.map((icon) => icon.box.bottom)) <= head.y + head.height);
   assert.ok(body.y >= head.y + head.height, 'wrapping is included in native content height');
-  await page.getByRole('button', { name: '所有模型', exact: true }).click();
-  await page.getByRole('button', { name: '关闭所有模型', exact: true }).waitFor();
+  // The old disclosure and settings button have been replaced by catalog controls.
+  // Exercise the actual closed toolbar and the open catalog's portalled header.
+  for (const width of [840, 600, 420]) {
+    await page.setViewportSize({ width, height: 920 });
+    await page.evaluate((width) => {
+      window.ipc.postMessage(JSON.stringify({ action: 'content-size', width, height: 600 }));
+    }, width - 40);
+    await page.waitForFunction((expected) => {
+      const panel = document.querySelector('#edge-panel');
+      return Math.abs(panel.getBoundingClientRect().width - expected) <= 1;
+    }, width - 40);
+    for (const open of [false, true]) {
+      if (open) await page.locator('[data-model-picker]').click();
+      const group = page.locator(open ? '[data-model-catalog-actions]' : '.model-preset-actions');
+      await group.waitFor();
+      const boxes = await group.evaluate((row) => {
+        const bounds = row.getBoundingClientRect();
+        const parent = row.parentElement.getBoundingClientRect();
+        return {
+          row: bounds.toJSON(),
+          parent: parent.toJSON(),
+          buttons: [...row.querySelectorAll('button')].map((button) => {
+            const r = button.getBoundingClientRect();
+            const x = r.x + r.width / 2,
+              y = r.y + r.height / 2;
+            const root = button.getRootNode();
+            const outer = document.elementFromPoint(x, y);
+            const hit =
+              button.contains(root.elementFromPoint(x, y)) &&
+              (root === document || outer === root.host);
+            return {
+              x: r.x,
+              right: r.right,
+              cy: y,
+              width: r.width,
+              height: r.height,
+              hit,
+              disabled: button.disabled,
+            };
+          }),
+        };
+      });
+      const { buttons, row, parent } = boxes;
+      assert.equal(buttons.length, open ? 2 : 3);
+      for (const [i, button] of buttons.entries()) {
+        assert.ok(Math.abs(button.cy - (row.y + row.height / 2)) <= 1, `center ${width}/${open}`);
+        assert.equal(button.width, open ? 28 : 32);
+        assert.equal(button.height, button.width);
+        if (i) assert.ok(buttons[i - 1].right <= button.x + 0.5);
+        if (!button.disabled) assert.ok(button.hit, `hit ${width}/${open}/${i}`);
+      }
+      assert.ok(Math.abs(buttons.at(-1).right - row.right) <= 1);
+      if (!open) assert.ok(Math.abs(row.right - parent.right) <= 1);
+    }
+    if (width !== 420)
+      await page.getByRole('button', { name: '关闭所有模型', exact: true }).click();
+  }
   assert.ok(
     (await inspect()).every((icon) => icon.reachable),
     'catalog retains every feature switch',
