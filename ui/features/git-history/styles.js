@@ -85,7 +85,8 @@ button:hover:not([aria-disabled="true"]), .commit:focus { background: var(--tint
 .more { display: block; margin: 6px auto; }
 .back { gap: 4px; color: var(--muted-ink); }
 
-.detail { padding: 2px 3px; overflow-wrap: anywhere; user-select: text; }
+/* The detail restores a pixel offset. Wrapping rows in a narrower pane must keep it. */
+.detail { padding: 2px 3px; overflow-wrap: anywhere; overflow-anchor: none; user-select: text; }
 .detail h3, .detail h4 { font: inherit; font-weight: 600; margin: 0; }
 .detail h3 { margin-block: .4em .7em; }
 .detail h4 { margin-block-end: .35em; }
