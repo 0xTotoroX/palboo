@@ -281,7 +281,10 @@ test('late full-text results enrich title matches without duplicates or moving t
         reply = Promise.withResolvers();
         try {
           // Distinct queries exercise the real debounce but have identical local title matches.
-          await page.getByRole('searchbox').fill('项目' + ' '.repeat(sequence++));
+          await Promise.all([
+            page.waitForRequest('**/api/search?*'),
+            page.getByRole('searchbox').fill('项目' + ' '.repeat(sequence++)),
+          ]);
           await page.waitForFunction(
             () => document.querySelectorAll('.reader-results button').length === 2,
           );
