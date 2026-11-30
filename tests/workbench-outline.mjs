@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台真实浏览器夹具、合成回答与 outline-cache 的卸载缓存回归。
- * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、历史缓存/定位/草稿保护；生成中保留历史大纲入口、云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
+ * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、历史缓存/定位/草稿保护；生成中核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
  * [POS]: 由 workbench.mjs 执行；不读取真实聊天，不调用模型或外部服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -123,9 +123,10 @@ export function outlineCases({ mode, createPopout, project }) {
         await page.evaluate(() => {
           const root = document.querySelector('.thread-scroll-container');
           root.dataset.threadId = 'stream-switch';
-          const turns = ['history', 'streaming'].map((key) => {
+          const turns = ['history', 'other', 'streaming'].map((key) => {
             const turn = root.querySelector('.contents').cloneNode(true);
             turn.dataset.contentSearchTurnKey = key;
+            turn.querySelector('h2').textContent = key + ' title';
             turn.querySelector(
               '[data-response-annotation-conversation]',
             ).dataset.responseAnnotationConversation = root.dataset.threadId;
@@ -136,14 +137,114 @@ export function outlineCases({ mode, createPopout, project }) {
           stop.setAttribute('aria-label', 'Stop generating');
           document.querySelector('form').append(stop);
           root.replaceChildren(...turns);
-          const text = turns[1].querySelector('.markdown p').firstChild;
+          const text = turns.at(-1).querySelector('.markdown p').firstChild;
           window.streamTimer = setInterval(() => text.appendData(' x'), 40);
         });
         try {
           await page.waitForFunction(() =>
             document.querySelector('[data-palboo-outline-reply="history"]'),
           );
-          assert.equal(await page.locator('[data-palboo-outline-reply="streaming"]').count(), 0);
+          const history = page.locator('[data-content-search-turn-key="history"]');
+          const button = history.locator('[data-palboo-outline-reply="history"]');
+          const buttons = () =>
+            page
+              .locator('[data-palboo-outline-reply]')
+              .evaluateAll((nodes) => nodes.map((node) => node.dataset.palbooOutlineReply));
+          assert.deepEqual(await buttons(), ['history', 'other']);
+          const scans = await history.evaluate((turn) => {
+            const query = turn.querySelectorAll;
+            window.historyRoleReads = 0;
+            turn.querySelectorAll = function (selector) {
+              if (selector === 'h4.sr-only') window.historyRoleReads++;
+              return query.call(this, selector);
+            };
+            return window.__companionFloatingPanel.state.scans;
+          });
+          await page.waitForFunction(
+            (start) => window.__companionFloatingPanel.state.scans >= start + 2,
+            scans,
+          );
+          assert.equal(
+            await page.evaluate(() => window.historyRoleReads),
+            0,
+            'busy checks still run but do not resolve untouched historical roles',
+          );
+          await button.click();
+          await page.waitForFunction(() => window.__companionFloatingPanel.state.outlineHistorical);
+          for (const part of ['.assistant-actions', 'article', 'turn']) {
+            await history.evaluate((turn, part) => {
+              const old = part === 'turn' ? turn : turn.querySelector(part);
+              const clone = old.cloneNode(true);
+              window.copiedOutlineButton = clone.querySelector('[data-palboo-outline-reply]');
+              old.replaceWith(clone);
+            }, part);
+            await page.waitForFunction(() => !window.copiedOutlineButton.isConnected);
+            await button.click();
+            assert.equal(await button.getAttribute('aria-pressed'), 'true', part);
+            assert.deepEqual(await buttons(), ['history', 'other'], part);
+          }
+          await history
+            .locator('h2')
+            .first()
+            .evaluate((heading) => {
+              heading.textContent = 'Edited history title';
+            });
+          await page.waitForFunction(() =>
+            window.__companionFloatingPanel.state.outlineItems.some(
+              (i) => i.text === 'Edited history title',
+            ),
+          );
+          // A stylesheet outside the observed transcript can hide and restore a native row.
+          const css = await page.addStyleTag({
+            content: '[data-content-search-turn-key="history"] .assistant-actions{display:none}',
+          });
+          await button.waitFor({ state: 'detached' });
+          assert.deepEqual(await buttons(), ['other']);
+          await css.evaluate((node) => node.remove());
+          await button.waitFor();
+          await history.evaluate((turn) => {
+            window.removedActions = turn.querySelector('.assistant-actions');
+            window.removedActions.remove();
+          });
+          await button.waitFor({ state: 'detached' });
+          await history.locator('article').evaluate((node) => node.append(window.removedActions));
+          await button.waitFor();
+          assert.deepEqual(await buttons(), ['history', 'other']);
+          await mode(page, true);
+          await page.locator('[data-association="lock"]').evaluate((b) => b.click());
+          const setIdentity = (id) =>
+            history.evaluate((turn, id) => {
+              const root = turn.closest('.thread-scroll-container');
+              root.dataset.threadId = id;
+              for (const message of root.querySelectorAll(
+                '[data-response-annotation-conversation]',
+              ))
+                message.dataset.responseAnnotationConversation = id;
+              root.append(document.createComment('transcript updated'));
+            }, id);
+          await setIdentity('different-chat');
+          await page.waitForFunction(() => {
+            const state = window.__companionFloatingPanel.exportPanelState();
+            return state.association.mode === 'locked' && !state.association.available;
+          });
+          await button.waitFor({ state: 'detached' });
+          assert.deepEqual(await buttons(), []);
+          await setIdentity('stream-switch');
+          await button.waitFor();
+          assert.deepEqual(await buttons(), ['history', 'other']);
+          assert.equal(
+            await page.evaluate(
+              () =>
+                window.workbenchFixture.requests.filter((r) => r.path === '/stepwise/generate')
+                  .length,
+            ),
+            0,
+          );
+          await page.locator('button[aria-label="Stop generating"]').evaluate((b) => {
+            b.hidden = true;
+          });
+          await page.locator('[data-palboo-outline-reply="streaming"]').waitFor();
+          assert.deepEqual(await buttons(), ['history', 'other', 'streaming']);
         } finally {
           await page.evaluate(() => clearInterval(window.streamTimer));
         }
