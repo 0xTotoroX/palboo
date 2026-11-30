@@ -512,6 +512,22 @@ test(
         );
         assert.equal((await view.locator('.model-name').first().boundingBox()).width, 140);
       }
+      // Without a saved width, the column follows visible model names. Saving 140 takes precedence.
+      for (const length of [4, 45]) {
+        const snapshot = structuredClone(state);
+        for (const model of snapshot.snapshot.models)
+          model.label = model.id.slice(-1) + 'M'.repeat(length);
+        snapshot.preferences.pinned = [snapshot.snapshot.models[0].id];
+        delete snapshot.preferences.modelColumnWidth;
+        await page.evaluate((snapshot) => {
+          window.viewRoot.unmount();
+          window.viewRoot = null;
+          window.render(snapshot);
+        }, snapshot);
+        const width = (await view.locator('.model-name').first().boundingBox()).width;
+        if (length === 4) assert.equal(width, 140);
+        else assert.ok(width > 140, 'long names use more space when width is not set');
+      }
       await page.evaluate((state) => window.render(state), state);
       await view.locator('[data-model-row="favorite-4"] .model-route').waitFor();
       await page.mouse.move(850, 950);
@@ -1549,6 +1565,22 @@ test(
           'true',
       );
       assert.equal(enabled, true);
+      // Focusing a visible settings page picks up external changes without saving them back.
+      await page.evaluate(() => {
+        window.fixtureHidden = false;
+      });
+      for (const value of [false, true]) {
+        enabled = value;
+        const refreshed = page.waitForResponse('**/api/model-control/state');
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await refreshed;
+        await page.waitForFunction(
+          (checked) =>
+            document.querySelector('[aria-label="启用模型切换"]').getAttribute('aria-checked') ===
+            String(checked),
+          value,
+        );
+      }
       assert.deepEqual(writes, ['/api/model-control/close', '/api/model-control/open']);
       assert.deepEqual(errors, []);
     } finally {
