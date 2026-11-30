@@ -227,28 +227,31 @@ function siblingConversationId(root, read = queryChatNodes) {
   return ids.size === 1 ? [...ids][0] : '';
 }
 
-function conflictingConversationMarker(root, id) {
+function hasConversationMarker(root, id, comparison) {
   // The common ID alphabet can be compared by CSS without escaping. Other
   // IDs are compared as DOM strings, including controls and Unicode.
+  const equal = comparison === 'equal';
+  const accepts = (value) => value && (equal ? value === id : value !== id);
   const simple = /^[\w.:-]+$/.test(id);
-  const selectors = conversationMarkers.map((name) =>
-    simple ? `[${name}]:not([${name}=""]):not([${name}="${id}"])` : `[${name}]`,
-  );
+  const selectors = conversationMarkers.map((name) => {
+    if (!simple) return `[${name}]`;
+    const exact = `[${name}="${id}"]`;
+    return equal ? exact : `[${name}]:not([${name}=""]):not(${exact})`;
+  });
   const selector = selectors.join(',');
   const surface = root.closest(CHAT_BOUNDARY) || document;
   if (!surface.matches?.(selector) && !surface.querySelector(selector)) return false;
-  const different = (node) => {
+  const read = (node) => {
     for (const name of conversationMarkers) {
       const value = node.getAttribute(name);
-      if (value && value !== id) return value;
+      if (accepts(value)) return value;
     }
     return '';
   };
-  if (different(root) || readTranscriptMarker(root, selector, different)) return true;
-  return siblingMarkers(root, selectors[0]).some((node) => {
-    const value = node.getAttribute(composerMarker);
-    return value && value !== id;
-  });
+  if (read(root) || readTranscriptMarker(root, selector, read)) return true;
+  return siblingMarkers(root, selectors[0]).some((node) =>
+    accepts(node.getAttribute(composerMarker)),
+  );
 }
 
 function assistantMessageId(message) {
@@ -411,7 +414,7 @@ function lockableSessionId(root) {
     siblingConversationId(root) !== id
   )
     return '';
-  return conflictingConversationMarker(root, id) ? '' : id;
+  return hasConversationMarker(root, id, 'different') ? '' : id;
 }
 
 // 插件入口只跟随可见主聊天，不受工作台阅读锁定影响，也不采用位置或最近事件猜身份。
@@ -480,13 +483,25 @@ function changeChatBinding(action, expectedSessionId = '') {
 }
 
 function lockedThreadRoot(roots) {
-  const matches = roots.filter(
+  const id = contextState.chatBinding.sessionId;
+  const visible = roots.filter(
     (root) =>
-      lockableSessionId(root) === contextState.chatBinding.sessionId &&
       getComputedStyle(root).visibility === 'visible' &&
       !root.closest('[inert],[aria-hidden="true"]'),
   );
-  const root = matches.length === 1 ? matches[0] : null;
+  // A contradictory source can still claim the locked ID. Count it before
+  // validating any single candidate, so the lock cannot jump to its duplicate.
+  const candidates =
+    visible.length < 2
+      ? visible
+      : visible.filter((root) => {
+          for (const ancestor of chatAncestors(root)) {
+            if (sessionAttributes.some((name) => ancestor.getAttribute(name) === id)) return true;
+          }
+          return hasConversationMarker(root, id, 'equal');
+        });
+  const root =
+    candidates.length === 1 && lockableSessionId(candidates[0]) === id ? candidates[0] : null;
   const available = Boolean(root);
   if (contextState.bindingAvailable !== available) {
     contextState.bindingAvailable = available;
