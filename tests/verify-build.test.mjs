@@ -396,10 +396,13 @@ test('full CLI reports all independent results after failure and never reuses a 
     fs.appendFileSync('target/suite-calls',${JSON.stringify(name + '\n')});
   `,
     );
-  for (const name of ['a.test.mjs', 'app-mode.test.mjs', 'new.test.mjs'])
+  // Include a browser-free file and an unknown file to exercise the conservative fallback.
+  for (const name of ['brand.test.mjs', 'app-mode.test.mjs', 'new.test.mjs'])
     writeFileSync(
       join(dir, 'tests', name),
-      `import fs from 'node:fs';fs.appendFileSync('target/node-calls',${JSON.stringify(name + '\n')});`,
+      `import fs from 'node:fs';import assert from 'node:assert/strict';
+       assert.equal(Boolean(process.env.PALBOO_TEST_WEB_DIR), ${JSON.stringify(name !== 'brand.test.mjs')});
+       fs.mkdirSync('target',{recursive:true});fs.appendFileSync('target/node-calls',${JSON.stringify(name + '\n')});`,
     );
   const invoke = (args, extra) =>
     spawnSync(process.execPath, ['scripts/verify.mjs', ...args], {
@@ -425,7 +428,7 @@ test('full CLI reports all independent results after failure and never reuses a 
     ['format'],
   );
   assert.equal(first.native, 'full');
-  assert.equal(first.steps.length, 24);
+  assert.equal(first.steps.length, 25);
   assert.equal(
     first.steps.find((s) => s.id === 'workbench').browserSlots,
     first.budget.browserSlots,
@@ -443,10 +446,10 @@ test('full CLI reports all independent results after failure and never reuses a 
   for (const name of suites) assert.equal(calls.filter((n) => n === name).length, 2, name);
   const nodeCalls = readFileSync(join(dir, 'target/node-calls'), 'utf8').trim().split('\n').sort();
   assert.deepEqual(nodeCalls, [
-    'a.test.mjs',
-    'a.test.mjs',
     'app-mode.test.mjs',
     'app-mode.test.mjs',
+    'brand.test.mjs',
+    'brand.test.mjs',
     'new.test.mjs',
     'new.test.mjs',
   ]);
@@ -495,7 +498,7 @@ test('full CLI reports all independent results after failure and never reuses a 
       .filter((s) => s.passed)
       .map((s) => s.id)
       .sort(),
-    ['audit', 'format', 'model-host', 'python', 'rustfmt', 'workbench'],
+    ['audit', 'format', 'model-host', 'node-cpu', 'python', 'rustfmt', 'workbench'],
   );
   assert.deepEqual(
     partial.steps.filter((s) => s.status === 'failed').map((s) => s.id),
@@ -575,6 +578,8 @@ test('browser admission limits nested suite fan-out and releases every reservati
       assert.equal(slots('workbench'), budget.browserSlots);
       assert.equal(slots('model-host'), Math.min(4, budget.browserSlots));
       if (budget.browserSlots < 4) assert.equal(byId.get('model-host').resource, 'exclusive');
+      assert.equal(slots('node-cpu'), 0);
+      assert.deepEqual(byId.get('node-cpu').needs, []);
       assert.equal(slots('node-debug'), 0);
       assert.deepEqual(byId.get('node-debug').needs, ['debug']);
       assert.equal(byId.get('node-debug').resource, undefined);
@@ -588,7 +593,8 @@ test('browser admission limits nested suite fan-out and releases every reservati
         assert.equal(env.RUST_TEST_THREADS, '1');
         if (gate.id === 'workbench')
           assert.equal(Number(env.PALBOO_WORKBENCH_WORKERS), slots(gate.id));
-        if (gate.id === 'node-debug') assert.equal(env.PALBOO_NODE_WORKERS, '1');
+        if (['node-cpu', 'node-debug'].includes(gate.id))
+          assert.equal(env.PALBOO_NODE_WORKERS, '1');
         if (gate.id === 'node') assert.equal(Number(env.PALBOO_NODE_WORKERS), slots(gate.id));
       }
       for (const failing of ['workbench', 'node', 'model-host']) {
