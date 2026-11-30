@@ -134,10 +134,21 @@ let pendingNative = false,
   pendingPanel = false,
   timer;
 const webBuildStop = new AbortController();
-const execute = (program, args) => {
+// Vite sets the server process to development after startup. Keep the packaged build mode.
+const packagedNodeEnv = process.env.NODE_ENV || 'production';
+const execute = (program, args, buildOptions = options) => {
   if (closing) throw new Error('开发会话正在退出，不再启动构建进程');
-  return command(program, args, options, children);
+  return command(program, args, buildOptions, children);
 };
+function prepareSourceWeb(path, buildOptions) {
+  const buildEnv = { ...buildOptions.env, NODE_ENV: packagedNodeEnv };
+  return prepareWebAssets(
+    path,
+    () => execute('npm', ['run', 'build:web'], { ...buildOptions, env: buildEnv }),
+    webBuildStop.signal,
+    buildEnv,
+  );
+}
 const token = randomUUID();
 let nativeFingerprint, switcher, settingsUrl, switchTask;
 let buildError = '';
@@ -274,7 +285,7 @@ async function startService() {
 }
 async function rebuildNative() {
   if (closing) return;
-  await prepareWebAssets(root, () => execute('npm', ['run', 'build:web']), webBuildStop.signal);
+  await prepareSourceWeb(root, options);
   if (closing) return;
   const before = nativeSourceFingerprint(root);
   if (before === nativeFingerprint && existsSync(binary)) return;
@@ -534,11 +545,7 @@ function createSourceSwitcher() {
           if (alive) throw new Error('目标 worktree 的后台仍在运行，请先从原会话正常退出。');
         }
         await buildDevPanel(next.root, next.snapshot);
-        await prepareWebAssets(
-          next.root,
-          () => command('npm', ['run', 'build:web'], next.options, children),
-          webBuildStop.signal,
-        );
+        await prepareSourceWeb(next.root, next.options);
         webBuildStop.signal.throwIfAborted();
         const prepared = await prepareNativeBinary(
           next.root,
@@ -688,7 +695,7 @@ try {
     async () => {
       // Build before any host restart; use current source, not an older installed CLI.
       console.log('正在准备宿主启动器；将按「启动行为」设置处理没有调试连接的应用…');
-      await prepareWebAssets(root, () => execute('npm', ['run', 'build:web']), webBuildStop.signal);
+      await prepareSourceWeb(root, options);
       await prepareNativeBinary(root, () => execute('cargo', ['build', '--locked']), env);
       if (closing) throw new Error('开发模式退出中');
       return command(

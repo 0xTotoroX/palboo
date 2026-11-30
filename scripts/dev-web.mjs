@@ -34,11 +34,11 @@ export function webFingerprint(root) {
     ].filter((path) => existsSync(join(root, path))),
   ]);
 }
-export async function prepareWebAssets(root, build, signal) {
+export async function prepareWebAssets(root, build, signal, env) {
   const helper = join(root, 'scripts/verify-artifacts.mjs');
   if (existsSync(helper)) {
     const { prepareDevWebBuild } = await import(pathToFileURL(helper).href);
-    if (prepareDevWebBuild) return prepareDevWebBuild(build, signal);
+    if (prepareDevWebBuild) return prepareDevWebBuild(build, signal, env);
   }
   // A controller can open a source predating the shared verifier.
   const record = join(root, 'target/dev/web-build.json');
