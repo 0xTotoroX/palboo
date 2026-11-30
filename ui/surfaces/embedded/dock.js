@@ -305,9 +305,34 @@ export function createDock(onChange, beforeMove = () => {}) {
         slot.style.order = getComputedStyle(host.content).order;
         host.content.after(slot);
       } else host.row.append(slot);
-      observer = new ResizeObserver(schedule);
+      // During the width animation, the slot borrows space from the same chat.
+      // ResizeObserver delivers both sizes after layout. Keep native resizes,
+      // including a sibling taking space while the row itself stays the same size.
+      const chat = host.content;
+      const dockSlot = slot;
+      let lastChatSize = null;
+      let lastSlotSize = null;
+      observer = new ResizeObserver((entries) => {
+        if (dockSlot !== slot) return;
+        const chatSize = entries.find((entry) => entry.target === chat)?.contentRect;
+        const slotSize = entries.find((entry) => entry.target === dockSlot)?.contentRect;
+        const onlyMotion =
+          motion &&
+          entries.length === 2 &&
+          chatSize &&
+          slotSize &&
+          lastChatSize &&
+          lastSlotSize &&
+          chatSize.height === lastChatSize.height &&
+          slotSize.height === lastSlotSize.height &&
+          chatSize.width + slotSize.width === lastChatSize.width + lastSlotSize.width;
+        if (chatSize) lastChatSize = chatSize;
+        if (slotSize) lastSlotSize = slotSize;
+        if (!onlyMotion && !(entries.length === 1 && slotSize)) schedule();
+      });
       observer.observe(host.row);
-      observer.observe(host.content);
+      observer.observe(chat);
+      observer.observe(dockSlot);
       if (host.dialog) observer.observe(host.dialog);
     }
     const bounds = host.row.getBoundingClientRect();

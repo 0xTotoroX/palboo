@@ -99,6 +99,46 @@ update();
     return { x: rect.right - 10, y: rect.top + 90 };
   });
   await page.mouse.move(inside.x, inside.y);
+  // While the row's allocation is constant, the slot and chat trade exactly
+  // the same width. A native sibling can also animate without DOM mutations.
+  const geometry = await page.evaluate(async () => {
+    const row = document.querySelector('#row');
+    const slot = document.querySelector('[data-palboo-dock]');
+    const motion = slot.getAnimations()[0];
+    const frames = async () => {
+      for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    };
+    const sibling = document.createElement('aside');
+    sibling.style.cssText = 'order:-1;flex:0 0 auto;width:0';
+    row.prepend(sibling);
+    await frames();
+    const limit = last.rect.maxWidth;
+    const measure = row.getBoundingClientRect;
+    let rowReads = 0;
+    row.getBoundingClientRect = function () {
+      rowReads++;
+      return measure.call(this);
+    };
+    let nativeMotion;
+    try {
+      motion.currentTime = 70;
+      await frames();
+      const selfResizeReads = rowReads;
+      nativeMotion = sibling.animate([{ width: '0px' }, { width: '100px' }], 200);
+      nativeMotion.pause();
+      nativeMotion.currentTime = 100;
+      await frames();
+      return { selfResizeReads, nativeWidthChange: limit - last.rect.maxWidth };
+    } finally {
+      delete row.getBoundingClientRect;
+      nativeMotion?.cancel();
+      sibling.remove();
+      motion.currentTime = 120;
+      await frames();
+    }
+  });
+  assert.equal(geometry.nativeWidthChange, 50, 'native sibling resize updates the width limit');
+  assert.equal(geometry.selfResizeReads, 0, 'the sliding slot does not remeasure its host row');
   const refresh = page.locator('[data-refresh="outline"]');
   assert.deepEqual(
     await refresh.evaluate(
