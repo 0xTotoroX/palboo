@@ -2,6 +2,7 @@
  * [OUTPUT]: Real HTTP/CDP ownership, capability-gated recovery, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
+import { prepareFixtureClipboard } from './fixture-clipboard.mjs';
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { nativeGeometryProbe } from './native-app.mjs';
 import assert from 'node:assert/strict';
@@ -29,6 +30,7 @@ const root = resolve(import.meta.dirname, '..'),
   // Bot URL/cache overrides are deliberately absent from release builds.
   artifact = prepareTestBinary('debug'),
   native = process.argv.includes('--native');
+const executablePath = process.env.PALBOO_CHROME_BIN || undefined;
 const directory = mkdtempSync(join(tmpdir(), 'buddy-features-')),
   output = join(root, 'target/reports', native ? 'independent-native' : 'features-e2e');
 mkdirSync(output, { recursive: true });
@@ -76,7 +78,7 @@ try {
   await new Promise((r) => fixture.listen(0, '127.0.0.1', r));
   chrome = await chromium.launchServer({
     host: '127.0.0.1',
-    executablePath: process.env.PALBOO_CHROME_BIN || undefined,
+    executablePath,
     headless: true,
     args: fixtureDebugArgs,
   });
@@ -1000,6 +1002,10 @@ try {
   await page.getByRole('button', { name: '手动新增 Bot', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.submitCount), sends);
   const settingsPage = await context.newPage();
+  report.clipboard = await prepareFixtureClipboard(settingsPage, base, {
+    executablePath,
+    browserClipboard: process.argv.includes('--browser-clipboard'),
+  });
   await settingsPage.goto(`${base}/#token=${runtime.token}`);
   await settingsPage.evaluate(() => {
     location.hash = 'settings-bots';
@@ -1081,7 +1087,11 @@ try {
   assert.match(prompt, /当前官方文档|当前官方/);
   assert.match(prompt, /不新建 Bot/);
   assert.doesNotMatch(prompt, /Users\/Totoro|grokbot setup|0\.2\.27/);
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
+  if (report.clipboard === 'fixture-memory')
+    assert.ok(
+      await settingsPage.evaluate(() => Object.hasOwn(navigator, 'clipboard')),
+      'custom browser clipboard fixture did not install',
+    );
   await setupDetail.getByRole('button', { name: '复制接入 Prompt', exact: true }).click();
   await settingsPage
     .locator('#settings-feedback-center')
