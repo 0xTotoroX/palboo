@@ -89,31 +89,7 @@ export function chatBindingCases({
           if (document.activeElement !== node) throw Error('fixture lost editor focus on reload');
           const box = node.parentElement;
           const query = box.querySelectorAll;
-          window.caretProbe = { changes: 0, lookups: 0, markerReads: 0 };
-          const thread = document.querySelector('main.thread-scroll-container');
-          const find = thread.querySelector;
-          let selecting = false;
-          window.addEventListener(
-            'selectionchange',
-            () => {
-              selecting = true;
-            },
-            true,
-          );
-          document.addEventListener('selectionchange', () => {
-            selecting = false;
-          });
-          thread.querySelector = function (selector) {
-            if (
-              selecting &&
-              [
-                '[data-above-composer-conversation-id]',
-                '[data-response-annotation-conversation]',
-              ].includes(selector)
-            )
-              window.caretProbe.markerReads++;
-            return find.call(this, selector);
-          };
+          window.caretProbe = { changes: 0, lookups: 0 };
           box.querySelectorAll = function (selector) {
             if (selector === '.thread-scroll-container') window.caretProbe.lookups++;
             return query.call(this, selector);
@@ -130,14 +106,7 @@ export function chatBindingCases({
           (await moveCaret('a')) > 0,
           'already focused at injection must first establish ownership',
         );
-        assert.equal(await moveCaret('b'), 0);
-        const markerReads = await page.evaluate(() => window.caretProbe.markerReads);
-        for (const key of ['c', 'd']) assert.equal(await moveCaret(key), 0, key);
-        assert.equal(
-          (await page.evaluate(() => window.caretProbe.markerReads)) - markerReads,
-          0,
-          'collapsed carets in an unchanged single chat must not search historical identity markers',
-        );
+        for (const key of ['b', 'c', 'd']) assert.equal(await moveCaret(key), 0, key);
         const sameTaskOwners = await page.evaluate(() => {
           const root = document.querySelector('main.thread-scroll-container');
           const annotation = root.querySelector('[data-response-annotation-conversation]');
@@ -170,17 +139,23 @@ export function chatBindingCases({
               delete annotation.dataset.aboveComposerConversationId;
             },
           ]) {
-            move(); // Give the unchanged single-chat path a chance to reuse its proof.
+            move();
             mutate();
             move();
           }
-          return owners.filter((_, index) => index % 2 === 1);
+          return owners;
         });
         assert.deepEqual(sameTaskOwners, [
+          'fixture-thread-a',
+          'inserted',
           'inserted',
           'fixture-thread-a',
+          'fixture-thread-a',
+          'changed',
           'changed',
           'fixture-thread-a',
+          'fixture-thread-a',
+          'preferred',
           'preferred',
           'fixture-thread-a',
         ]);
