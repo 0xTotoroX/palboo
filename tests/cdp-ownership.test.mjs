@@ -198,52 +198,63 @@ test('real development reload retains ownership after async flush and rejects a 
       join(dir, 'panel.json'),
     );
     const client = await connection(peer.endpoint);
-    await client.evaluate(
-      owned(
-        `${panel}\nwindow.__companionFloatingPanel.panelPreferences = () => null; window.__companionFloatingPanel.state = {};`,
-      ),
-    );
-    await client.evaluate(
-      'window.__buddyFeatureFlush = () => new Promise(resolve => {window.finishFlush = resolve;}); true',
-    );
-    await client.evaluate(owned(snapshot.script));
-    await client.evaluate('window.finishFlush(true); window.__buddyDevUpdate');
-    assert.equal(
-      await client.evaluate(available()),
-      true,
-      'async replacement remains owned by this connection',
-    );
-    assert.equal(await client.evaluate('window.__companionDesktop.__palbooOwner'), owner);
-    assert.equal(await client.evaluate('window.__companionFloatingPanel.__palbooOwner'), owner);
-    assert.equal(
-      await client.evaluate(cleanup()),
-      true,
-      'normal shutdown can remove the new objects',
-    );
-    assert.equal(
-      await client.evaluate(
-        'Boolean(window.__companionDesktop || window.__companionFloatingPanel)',
-      ),
-      false,
-    );
-
-    await client.evaluate(
-      owned(
-        `${panel}\nwindow.__companionFloatingPanel.panelPreferences = () => null; window.__companionFloatingPanel.state = {};`,
-      ),
-    );
-    await client.evaluate(
-      'window.__buddyFeatureFlush = () => new Promise(resolve => {window.finishFlush = resolve;}); true',
-    );
-    await client.evaluate(owned(snapshot.script));
-    await client.evaluate(
-      'window.__companionDesktop = {__palbooOwner:"different-connection",destroy(){window.foreignDestroyed=true;}}; window.finishFlush(true); window.__buddyDevUpdate',
-    );
-    assert.equal(
-      await client.evaluate('window.__companionDesktop.__palbooOwner'),
-      'different-connection',
-    );
-    assert.equal(await client.evaluate('Boolean(window.foreignDestroyed)'), false);
+    const keys = ['__companionDesktop', '__companionFloatingPanel', '__palbooModelControl'];
+    const setup = owned(`${panel}
+      window.__companionFloatingPanel.panelPreferences = () => null;
+      window.__companionFloatingPanel.state = {};
+      window.__palbooModelControl = {dispose() {delete window.__palbooModelControl;}};
+      window.__buddyFeatureFlush = () => new Promise(resolve => {window.finishFlush = resolve;});`);
+    for (const saved of [false, true]) {
+      for (let mask = 0; mask < 8; mask++) {
+        await peer.page.reload();
+        await client.evaluate(setup);
+        await client.evaluate(owned(snapshot.script));
+        const result = await peer.page.evaluate(
+          async ({ keys, mask, saved }) => {
+            const original = keys.map((key) => window[key]);
+            const touched = [];
+            const expected = keys.map((key, i) => {
+              if (!(mask & (1 << i))) return original[i];
+              const changed = () => touched.push(key);
+              return (window[key] = {
+                __palbooOwner: 'another-fixture',
+                destroy: changed,
+                dispose: changed,
+              });
+            });
+            window.finishFlush(saved);
+            await window.__buddyDevUpdate;
+            return {
+              retained: keys.map((key, i) => window[key] === expected[i]),
+              owners: keys.map((key) => window[key]?.__palbooOwner ?? null),
+              revision: window.__buddyDev?.revision ?? null,
+              touched,
+            };
+          },
+          { keys, mask, saved },
+        );
+        const applied = saved && mask === 0;
+        const label = JSON.stringify({ mask, saved });
+        assert.deepEqual(result.retained, [!applied, !applied, true], label);
+        assert.deepEqual(
+          result.owners,
+          keys.map((_, i) => (mask & (1 << i) ? 'another-fixture' : owner)),
+          label,
+        );
+        assert.deepEqual(result.touched, [], label);
+        assert.equal(result.revision, applied ? snapshot.revision : null, label);
+        assert.equal(await client.evaluate(available()), mask === 0, label);
+        if (applied) {
+          assert.equal(await client.evaluate(cleanup()), true);
+          assert.equal(
+            await client.evaluate(
+              'Boolean(window.__companionDesktop || window.__companionFloatingPanel || window.__palbooModelControl)',
+            ),
+            false,
+          );
+        }
+      }
+    }
     client.close();
   } finally {
     await peer.close();
