@@ -38,6 +38,8 @@ const bundle = await buildPanel(root);
 const hostUrl = 'http://127.0.0.1:47839/workbench-fixture';
 const slotSelector = '[data-palboo-dock]';
 const panelSelector = '[data-companion-stepwise-root] .csw-panel';
+const nativeChatTurn =
+  '<div data-content-search-turn-key="native-chat-turn"><div class="group"><div><h4 data-conversation-role="user">You said:</h4><p>合成提问</p></div><div data-chatgpt-search-unit-key="native-unit"><h4 data-conversation-role="assistant">ChatGPT said:</h4><div class="markdownContent-native-chat"><h2>原生 Chat 标题</h2><p>合成普通聊天答复。</p></div></div></div></div>';
 const wide = { width: 1440, height: 960 };
 
 const browserServer = await chromium.launchServer({
@@ -207,6 +209,210 @@ async function mode(page, enabled) {
       : state.layoutMode === 'capsule' && !document.querySelector('[data-palboo-dock]');
   }, enabled);
   await settle(page);
+}
+
+// Switch the mounted host through every ordered pair. An empty host may own
+// layout without owning the previous conversation's commands or draft.
+async function checkHostOwnership(page, layout) {
+  const kinds = ['work', 'chat', 'new-chat', 'dots'];
+  await page.evaluate(
+    ({ nativeChatTurn, kinds }) => {
+      const content = document.querySelector('#fixture-host-content');
+      const work = content.querySelector('.thread-scroll-container');
+      const form = content.querySelector('form');
+      const chat = work.cloneNode(false);
+      chat.removeAttribute('data-thread-id');
+      chat.innerHTML = nativeChatTurn;
+      const forms = Object.fromEntries(
+        kinds.map((kind) => {
+          const node = kind === 'work' ? form : form.cloneNode(true);
+          const editor = node.querySelector('.ProseMirror');
+          node.onsubmit = form.onsubmit;
+          editor.textContent = 'draft-' + kind;
+          if (kind === 'chat') node.setAttribute('data-above-composer-conversation-id', 'app-chat');
+          return [kind, node];
+        }),
+      );
+      const annotation = document.createElement('section');
+      annotation.setAttribute('role', 'dialog');
+      annotation.setAttribute('aria-modal', 'false');
+      annotation.innerHTML = '<textarea>annotation draft</textarea>';
+      annotation.style.cssText = 'position:fixed;top:0;right:0';
+      const root = window.__companionFloatingPanel.state.root;
+      window.workbenchFixture.ownership = {
+        content,
+        forms,
+        work,
+        chat,
+        annotation,
+        root,
+        revision: 100,
+      };
+    },
+    { nativeChatTurn, kinds },
+  );
+  await page.addScriptTag({ path: resolve(root, 'ui/codex/model.js') });
+
+  async function mount(kind, flags, marker, annotationPosition) {
+    return page.evaluate(
+      ({ kind, flags, marker, annotationPosition }) => {
+        const api = window.__companionFloatingPanel;
+        const f = window.workbenchFixture.ownership;
+        for (const form of Object.values(f.forms)) form.remove();
+        f.work.remove();
+        f.chat.remove();
+        if (kind === 'work' || kind === 'chat') f.content.append(f[kind]);
+        f.content.classList.toggle('messaging-root', kind === 'dots');
+        f.content.classList.toggle('messaging-embedded', kind === 'dots');
+        const form = f.forms[kind];
+        const editor = form.querySelector('.ProseMirror');
+        if (kind === 'new-chat' || kind === 'dots') {
+          editor.toggleAttribute('data-codex-composer', marker === 'editor');
+          form.toggleAttribute('data-codex-composer-root', marker === 'wrapper');
+        }
+        f.content.append(form);
+        // Vary document order independently of the editor. A non-modal annotation
+        // with its own textarea must neither suspend docking nor become a target.
+        if (annotationPosition === 'absent') f.annotation.remove();
+        else if (annotationPosition === 'before') document.body.prepend(f.annotation);
+        else document.body.append(f.annotation);
+        editor.focus();
+        api.syncPanelPreferences(
+          {
+            ...api.panelPreferences(),
+            sidebarNewChat: Boolean(flags & 1),
+            sidebarDots: Boolean(flags & 2),
+          },
+          ++f.revision,
+          false,
+        );
+        api.scan();
+        return api.exportPanelState();
+      },
+      { kind, flags, marker, annotationPosition },
+    );
+  }
+
+  for (const from of kinds) {
+    // A command captured from this editor really can write here. The existing
+    // draft forces append-only, even when the caller asks for immediate submit.
+    const positive = await mount(from, 3, 'editor', 'absent');
+    const accepted = await page.evaluate(
+      async ({ from, positive }) => {
+        const f = window.workbenchFixture.ownership;
+        const command = await window.__companionFloatingPanel.panelCommand({
+          ...positive,
+          kind: 'quick-fill',
+          index: 0,
+          submit: true,
+        });
+        const editor = f.forms[from].querySelector('.ProseMirror');
+        const drafts = Object.values(f.forms).map(
+          (form) => form.querySelector('.ProseMirror').innerText,
+        );
+        editor.textContent = 'draft-' + from;
+        return { ok: command.ok, drafts, submits: window.submitCount };
+      },
+      { from, positive },
+    );
+    assert.deepEqual(
+      accepted,
+      {
+        ok: true,
+        drafts: kinds.map(
+          (kind) =>
+            'draft-' +
+            kind +
+            (kind === from ? '\n' + positive.settings.quickPrompts[0].prompt : ''),
+        ),
+        submits: 0,
+      },
+      from,
+    );
+    for (const to of kinds.filter((kind) => kind !== from)) {
+      const empty = to === 'new-chat' || to === 'dots';
+      for (const marker of empty ? ['editor', 'wrapper'] : ['editor']) {
+        for (const annotationPosition of ['absent', 'before', 'after']) {
+          for (const flags of [0, 1, 2, 3]) {
+            const source = await mount(from, 3, 'editor', 'absent');
+            const current = await mount(to, flags, marker, annotationPosition);
+            const trace = JSON.stringify({ layout, from, to, flags, marker, annotationPosition });
+            const allowed = !empty || Boolean(flags & (to === 'dots' ? 2 : 1));
+            const result = await page.evaluate(
+              async ({ source, current, empty, allowed, to }) => {
+                const api = window.__companionFloatingPanel;
+                const f = window.workbenchFixture.ownership;
+                const stale = await api.panelCommand({
+                  ...source,
+                  kind: 'quick-fill',
+                  index: 0,
+                  submit: true,
+                });
+                const generation = empty
+                  ? await api.panelCommand({ ...current, kind: 'generate' })
+                  : null;
+                const disabledWrite = allowed
+                  ? null
+                  : await api.panelCommand({
+                      ...current,
+                      kind: 'quick-fill',
+                      index: 0,
+                      submit: true,
+                    });
+                const slots = [...document.querySelectorAll('[data-palboo-dock]')];
+                const owner = document.querySelector('#fixture-marked-chat') || f.content;
+                const slot = slots[0];
+                const editor = f.forms[to].getBoundingClientRect();
+                const bounds = owner.getBoundingClientRect();
+                return {
+                  kind: api.desktopStatus().pageKind,
+                  session: current.context.sessionId,
+                  slots: slots.length,
+                  sameRoot:
+                    document.querySelectorAll('[data-companion-stepwise-root]').length === 1 &&
+                    api.state.root === f.root &&
+                    f.root.isConnected,
+                  owner: !!slot && slot.previousElementSibling === owner && slot.contains(f.root),
+                  fits:
+                    !!slot &&
+                    editor.left >= bounds.left - 1 &&
+                    editor.right <= slot.getBoundingClientRect().left + 1,
+                  stale: stale.ok,
+                  disabledWrite: disabledWrite?.ok,
+                  generation: generation?.ok,
+                  drafts: Object.entries(f.forms).map(([key, form]) => [
+                    key,
+                    form.querySelector('.ProseMirror').textContent,
+                  ]),
+                  annotation: f.annotation.querySelector('textarea').value,
+                  submits: window.submitCount,
+                };
+              },
+              { source, current, empty, allowed, to },
+            );
+            assert.deepEqual(
+              result,
+              {
+                kind: empty ? to : 'chat',
+                session: empty ? '' : to === 'work' ? 'fixture-thread-a' : 'app-chat',
+                slots: Number(allowed),
+                sameRoot: true,
+                owner: allowed,
+                fits: allowed,
+                stale: false,
+                disabledWrite: allowed ? undefined : false,
+                generation: empty ? false : undefined,
+                drafts: kinds.map((kind) => [kind, 'draft-' + kind]),
+                annotation: 'annotation draft',
+                submits: 0,
+              },
+              trace,
+            );
+          }
+        }
+      }
+    }
+  }
 }
 
 async function box(page, selector) {
@@ -1524,7 +1730,7 @@ const cases = [
       }
       await page.locator('#fixture-extra-editor').evaluate((node) => node.remove());
       const stale = await page.evaluate(() => window.__companionFloatingPanel.exportPanelState());
-      await page.evaluate(() => {
+      await page.evaluate((nativeChatTurn) => {
         const work = document.querySelector('#fixture-host-content');
         work.dataset.appShellActivePage = 'false';
         work.querySelector('.ProseMirror').textContent = 'Work draft';
@@ -1536,8 +1742,7 @@ const cases = [
         const thread = document.createElement('div');
         thread.className = 'thread-scroll-container';
         thread.style.cssText = 'flex:1;min-height:0;height:auto';
-        thread.innerHTML =
-          '<div data-content-search-turn-key="native-chat-turn"><div class="group"><div><h4 data-conversation-role="user">You said:</h4><p>合成提问</p></div><div data-chatgpt-search-unit-key="native-unit"><h4 data-conversation-role="assistant">ChatGPT said:</h4><div class="markdownContent-native-chat"><h2>原生 Chat 标题</h2><p>合成普通聊天答复。</p></div></div></div></div>';
+        thread.innerHTML = nativeChatTurn;
         const form = work.querySelector('form').cloneNode(true);
         thread.querySelector('.markdownContent-native-chat p').textContent =
           '这是一段用来量测原生聊天目录和浮窗投影的合成答复。'.repeat(20);
@@ -1549,7 +1754,7 @@ const cases = [
         // 原生 Chat 的回复标记和共同横排足以定位；这个承载没有旧 Work frame。
         document.querySelector('.workspace').classList.remove('app-shell-main-content-frame');
         window.__companionFloatingPanel.scan();
-      });
+      }, nativeChatTurn);
       await page.waitForSelector('#ordinary-app-chat + [data-palboo-dock][data-expanded="true"]');
       await page.waitForFunction(() =>
         window.__companionFloatingPanel.state.outlineItems.some(
@@ -1691,7 +1896,7 @@ const cases = [
       assert.equal(await page.locator('[data-palboo-launcher]').count(), 1);
     },
   ],
-  ...['tabbed chat', 'thread-edge-scroll main chat'].map((layout) => [
+  ...['tabbed chat', 'thread-edge-scroll main chat', 'marked split chat'].map((layout) => [
     `sidebar recognizes the current ${layout} container`,
     async (page) => {
       await page.evaluate((layout) => {
@@ -1702,6 +1907,21 @@ const cases = [
           document
             .querySelector('#fixture-host-content')
             .setAttribute('data-app-shell-tab-panel-controller', 'right');
+        } else if (layout === 'marked split chat') {
+          const content = document.querySelector('#fixture-host-content');
+          const clip = document.createElement('main');
+          clip.id = 'fixture-marked-chat';
+          clip.dataset.appShellMainContentLayout = 'thread-edge-scroll';
+          clip.style.cssText =
+            'flex:1;min-width:0;overflow:hidden;display:flex;flex-direction:column';
+          content.before(clip);
+          clip.append(content);
+          const files = document.createElement('aside');
+          files.style.cssText = 'flex:0 0 120px';
+          clip.after(files);
+          content.classList.add('@container/app-shell-main-content');
+          content.style.cssText +=
+            ';align-self:flex-end;min-width:100%;width:' + clip.clientWidth + 'px';
         } else {
           const viewport = document.createElement('div');
           viewport.setAttribute('data-app-shell-main-content-layout', 'thread-edge-scroll');
@@ -1722,6 +1942,7 @@ const cases = [
       await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       assert.equal(await page.locator(slotSelector).count(), 1);
+      await checkHostOwnership(page, layout);
     },
     { virtualClock: true },
   ]),
