@@ -252,6 +252,7 @@ impl Features {
         })
     }
     pub(super) fn ensure_desktop(&mut self, paths: &Paths) -> Result<()> {
+        ensure!(!self.headless_fixture, "无头验收不能启动桌面窗口");
         if self.main.child.is_none() {
             let lease = uuid::Uuid::new_v4().to_string();
             self.main.child = Some(spawn(paths, "main", &lease)?);

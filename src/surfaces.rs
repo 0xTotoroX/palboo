@@ -124,6 +124,7 @@ impl Preferences {
     }
 }
 pub struct Surfaces {
+    pub(crate) headless_fixture: bool,
     pub preferences: Preferences,
     pub revision: u64,
     child: Option<Child>,
@@ -203,6 +204,7 @@ impl Surfaces {
             }
         };
         Self {
+            headless_fixture: false,
             preferences,
             revision: 1,
             child: None,
@@ -231,10 +233,11 @@ impl Surfaces {
         }
     }
     pub fn open(&mut self, paths: &Paths, reveal: bool) -> Result<()> {
-        if self
-            .child
-            .as_mut()
-            .is_none_or(|c| !matches!(c.try_wait(), Ok(None)))
+        if !self.headless_fixture
+            && self
+                .child
+                .as_mut()
+                .is_none_or(|c| !matches!(c.try_wait(), Ok(None)))
         {
             if !reveal
                 && self

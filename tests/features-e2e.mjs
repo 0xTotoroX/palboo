@@ -1,4 +1,4 @@
-/* [INPUT]: Matching debug binary, private Chromium, legacy edge window and optional AppKit probe.
+/* [INPUT]: Matching debug binary, private Chromium, legacy edge placement and explicit --native AppKit probe.
  * [OUTPUT]: Real HTTP/CDP ownership, capability-gated recovery, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
@@ -140,7 +140,7 @@ try {
   for (const key of Object.keys(env))
     if (/^(PALBOO_|CODEX_BUDDY_|COMPANION_)/.test(key)) delete env[key];
   env.PALBOO_LAUNCHER_HOME = join(directory, 'launcher');
-  env.PALBOO_PANEL_TEST = '1';
+  env.PALBOO_PANEL_TEST = native ? '1' : 'headless';
   env.PALBOO_TEST_GROKBOT_CACHE = directory;
   env.PALBOO_TEST_GROKBOT_URL = `http://127.0.0.1:${fixture.address().port}`;
   service = spawn(
@@ -208,7 +208,9 @@ try {
     .locator('[data-feature="prompts"]')
     .getByRole('button', { name: '继续', exact: true })
     .waitFor();
-  assert.equal((await entry('model')).placement, 'edge');
+  const restoredModel = await entry('model');
+  assert.equal(restoredModel.placement, 'edge');
+  assert.equal(restoredModel.open, true);
   record(
     'legacy floating layout, separate quick phrases and model edge survive cold startup with Stepwise enabled',
   );
@@ -238,6 +240,11 @@ try {
     report.idlePanel.states <= 2 && report.idlePanel.exports <= 2,
     JSON.stringify(report.idlePanel),
   );
+  if (!native) {
+    assert.equal((await api('surfaces', { op: 'window' })).pid, null);
+    assert.equal((await state()).mainWindow.pid, null);
+    record('headless legacy edge restore keeps the model open without a native window process');
+  }
   // The remaining ownership and Bot cases use the original fixture with Stepwise disabled.
   const disabling = Date.now();
   await api('settings', { enabled: false });
@@ -1302,6 +1309,7 @@ try {
     );
     const recovered = await state();
     assert.equal(recovered.mainPlacement, placement === 'desktop' ? 'sidebar' : placement);
+    if (!native) assert.equal(recovered.mainWindow.pid, null);
     assert.deepEqual(
       recovered.features
         .filter((e) => e.placement !== 'edge' && e.open)
