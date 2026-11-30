@@ -38,13 +38,17 @@ async function bundle(contents) {
   ).outputFiles[0].text;
 }
 
-async function openBrowser(t) {
-  const browser = await chromium.launch({
+let browser;
+test.before(async () => {
+  browser = await chromium.launch({
     headless: true,
     executablePath: process.env.PALBOO_CHROME_BIN || undefined,
   });
-  t.after(() => browser.close());
+});
+test.after(() => browser?.close());
+async function openBrowser(t) {
   const page = await browser.newPage({ reducedMotion: 'reduce' });
+  t.after(() => page.close());
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -142,14 +146,15 @@ test('connection edits and reconnect do not save a retained model draft', async 
   );
 });
 
+let websiteScript;
 async function websites(t) {
-  const script = await bundle(`
+  const script = await (websiteScript ||= bundle(`
     import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
     import {WebLibrarySettings} from './ui/settings/web-library-settings';
     function App(){const [active,setActive]=useState(true);window.setActive=setActive;
       return <WebLibrarySettings live active={active} enablementTarget={null} onSnapshot={s=>{window.snapshot=s}}/>;}
     createRoot(document.getElementById('root')).render(<App/>);
-  `);
+  `));
   const page = await openBrowser(t);
   const service = {
     state: {
