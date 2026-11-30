@@ -213,12 +213,22 @@ update();
     scroll.replaceChildren(section, native);
     scroll.scrollTop = scroll.scrollHeight;
     const height = section.offsetHeight;
+    const beforeStart = document.timeline.currentTime;
     toggle();
     const animation = document.querySelector('[data-palboo-dock]').getAnimations()[0];
+    const startsThisFrame =
+      animation.startTime !== null &&
+      animation.startTime >= beforeStart - 0.01 &&
+      animation.startTime <= document.timeline.currentTime + 0.01;
     animation.pause();
     animation.currentTime = 120;
-    return { height, count: section.childElementCount };
+    return { height, count: section.childElementCount, startsThisFrame };
   });
+  assert.equal(
+    history.startsThisFrame,
+    true,
+    'first visible frame uses the current animation timeline',
+  );
   const transcript = page.locator('section[data-palboo-side-chat="transcript"]');
   await page.waitForFunction(
     () => {
