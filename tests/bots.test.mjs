@@ -323,8 +323,9 @@ test('saved sidebar groups reorder without losing calls, hide stale actions and 
       import {BotSettings} from './ui/settings/bot-settings';
       import {createRoot} from 'react-dom/client';
       window.__palbooModelControl={inputTarget:()=>({id:'a',scope:document.querySelector('main'),composer:document.querySelector('textarea')})};
+      import {flushSync} from 'react-dom';
       window.api=installBots();window.root=createRoot(document.querySelector('#view'));
-      window.render=c=>{window.api.setCatalog(c);window.root.render(<BotsView state={{snapshot:window.api.read()}} disabled={false} action={d=>window.last=window.api.fill(d)}/>)};
+      window.render=c=>{window.api.setCatalog(c);flushSync(()=>window.root.render(<BotsView state={{snapshot:window.api.read()}} disabled={false} action={d=>window.last=window.api.fill(d)}/>))};
       window.settings=createRoot(document.querySelector('#settings'));
       window.showSettings=()=>window.settings.render(<BotSettings active live editor={{form:{grokbotAutoSync:false},saved:{grokbotAutoSync:false,grokbotEnabled:true}}}/>);
     `,
@@ -366,6 +367,26 @@ test('saved sidebar groups reorder without losing calls, hide stale actions and 
     await page.addStyleTag({ content: readFileSync('ui/features/bots/style.css', 'utf8') });
     await page.addStyleTag({ content: settingsCss });
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    // The group's role controls the heading even when the visible name is identical.
+    for (const name of ['置顶', '常用']) {
+      for (const kind of ['section', 'pinned']) {
+        const group = { id: 'fixture', kind, name, botIds: ['bot-2'] };
+        await page.evaluate((v) => window.render(v), {
+          ...value,
+          sidebar: { version: 1, groups: [group] },
+        });
+        const section = page.locator('#view').getByRole('region', { name, exact: true });
+        assert.equal(
+          await section.getByRole('button', { name: value.bots[2].name, exact: true }).isVisible(),
+          true,
+        );
+        assert.equal(
+          await section.getByRole('heading', { name, exact: true }).count(),
+          Number(kind === 'section'),
+        );
+        assert.equal(await page.locator('textarea').inputValue(), '保留草稿');
+      }
+    }
     await page.evaluate((v) => window.render(v), value);
     await page.getByRole('heading', { name: '工作', exact: true }).waitFor();
     assert.equal(
