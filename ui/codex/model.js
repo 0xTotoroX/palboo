@@ -405,7 +405,7 @@
       requests.delete(key);
       if (
         performance.now() - pending.at > 60000 ||
-        pending.sequence < acceptedSequence ||
+        (pending.parentSequence ?? pending.sequence) < acceptedSequence ||
         rpc.error ||
         !Array.isArray(rpc?.result?.data)
       )
