@@ -531,15 +531,12 @@
   .csw-window-controls,
   .csw-workbench-controls,
   .csw-workbench-pane > header [data-refresh] {
-    opacity: 0;
+    opacity: var(--feature-refresh-opacity, 0);
     transition: opacity 140ms ease-out;
   }
-  .csw-workbench:hover .csw-window-controls,
   .csw-workbench-head:has(:focus-visible) .csw-window-controls,
-  .csw-workbench:hover .csw-workbench-controls,
   .csw-workbench-controls:focus-within,
   .csw-workbench-head:has(:focus-visible) .csw-workbench-controls,
-  .csw-workbench:hover .csw-workbench-pane > header [data-refresh],
   .csw-workbench-pane > header:has(:focus-visible) [data-refresh] {
     opacity: 1;
   }
@@ -627,6 +624,8 @@
   .csw-workbench {
     --feature-refresh-opacity: 0;
   }
+  /* The slot still receives hover while its moving content is inert. */
+  [data-palboo-dock][data-dock-motion]:hover .csw-workbench,
   .csw-workbench:hover {
     --feature-refresh-opacity: 1;
   }

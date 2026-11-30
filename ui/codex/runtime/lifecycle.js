@@ -954,8 +954,7 @@ function install() {
             runtimeState.settingsOpenStatus = '';
             emitSignal('render', undefined);
           },
-          colors: panelAppearance().colors,
-          theme: shellState.theme,
+          appearance: panelAppearance,
           outsideAvailable: runtimeState.settings?.popoutSupported === true,
           switching: independentFeatures() && featureTransitioning(),
           action: (action) => launcherAction(action),

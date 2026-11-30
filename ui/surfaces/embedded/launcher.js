@@ -159,7 +159,7 @@ export function launcherButton() {
   return entry?.isConnected ? entry.shadowRoot.querySelector('button') : null;
 }
 
-/** @param {{open:boolean,root:HTMLElement|null,click:(event:MouseEvent)=>void,pointerDown:(event:PointerEvent)=>void,keyDown:(event:KeyboardEvent)=>void,settings:()=>void,settingsStatus?:string,settingsBusy?:boolean,dismissSettingsStatus?:()=>void,currentLocation?:'inside'|'outside',outsideAvailable?:boolean,switching?:boolean,theme?:string,colors?:Record<string,string>,expression?:string,expressionLabel?:string,sourceCue?:{direction:string,angle:number|null},action?:(action:string)=>Promise<void>|void,settingsBrowser?:()=>void,reuseOfficial?:boolean,pluginOpened?:()=>void,pluginTabPreview?:boolean,canUseOfficial?:()=>boolean}} options */
+/** @param {{open:boolean,root:HTMLElement|null,click:(event:MouseEvent)=>void,pointerDown:(event:PointerEvent)=>void,keyDown:(event:KeyboardEvent)=>void,settings:()=>void,settingsStatus?:string,settingsBusy?:boolean,dismissSettingsStatus?:()=>void,currentLocation?:'inside'|'outside',outsideAvailable?:boolean,switching?:boolean,theme?:string,colors?:Record<string,string>,appearance?:()=>{theme:string,colors:Record<string,string>},expression?:string,expressionLabel?:string,sourceCue?:{direction:string,angle:number|null},action?:(action:string)=>Promise<void>|void,settingsBrowser?:()=>void,reuseOfficial?:boolean,pluginOpened?:()=>void,pluginTabPreview?:boolean,canUseOfficial?:()=>boolean}} options */
 export function syncLauncher(options) {
   return measureWork('launcher', () => renderLauncher(options));
 }
@@ -336,15 +336,16 @@ function renderLauncher(options) {
     .querySelector('button')
     .setAttribute('aria-busy', String(options.settingsBusy === true));
   if (message) {
+    const { colors, theme } = options.appearance?.() || options;
     feedback.style.setProperty(
       '--feedback-bg',
-      options.colors?.['surface-opaque'] || (options.theme === 'dark' ? '#252525' : '#fff'),
+      colors?.['surface-opaque'] || (theme === 'dark' ? '#252525' : '#fff'),
     );
     feedback.style.setProperty(
       '--feedback-fg',
-      options.colors?.text || (options.theme === 'dark' ? '#eee' : '#222'),
+      colors?.text || (theme === 'dark' ? '#eee' : '#222'),
     );
-    feedback.style.setProperty('--feedback-border', options.colors?.divider || '#8884');
+    feedback.style.setProperty('--feedback-border', colors?.divider || '#8884');
     if (!feedback.matches(':popover-open')) feedback.showPopover();
     const anchor = launcherButton().getBoundingClientRect();
     const box = feedback.getBoundingClientRect();

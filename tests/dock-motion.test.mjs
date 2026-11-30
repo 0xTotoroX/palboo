@@ -81,6 +81,54 @@ update();
   assert.equal(await page.getByLabel('面板草稿').inputValue(), '保留草稿');
   await page.evaluate(() => {
     toggle();
+    document.querySelector('[data-palboo-dock]').getAnimations()[0].finish();
+  });
+  await page.waitForFunction(() => last.status === 'closed');
+  const inside = await page.evaluate(() => {
+    const workbench = document.createElement('div');
+    workbench.className = 'csw-workbench';
+    workbench.innerHTML =
+      '<div class="csw-feature-header-actions"><button data-refresh="outline">Refresh</button></div>';
+    panel.append(workbench);
+    toggle();
+    const slot = document.querySelector('[data-palboo-dock]');
+    const motion = slot.getAnimations()[0];
+    motion.pause();
+    motion.currentTime = 120;
+    const rect = slot.getBoundingClientRect();
+    return { x: rect.right - 10, y: rect.top + 90 };
+  });
+  await page.mouse.move(inside.x, inside.y);
+  const refresh = page.locator('[data-refresh="outline"]');
+  assert.deepEqual(
+    await refresh.evaluate(
+      (button, { x, y }) => ({
+        exposed: document.elementFromPoint(x, y) === button.closest('[data-palboo-dock]'),
+        inert: !!button.closest('[inert]'),
+        reveal: getComputedStyle(button).getPropertyValue('--feature-refresh-opacity').trim(),
+      }),
+      inside,
+    ),
+    { exposed: true, inert: true, reveal: '1' },
+    'the hovered slot starts revealing controls while motion still blocks input',
+  );
+  await page.waitForFunction(() => {
+    const button = document.querySelector('[data-refresh="outline"]');
+    return panel.inert && Number(getComputedStyle(button).opacity) >= 0.5;
+  });
+  await page.mouse.move(8, 8);
+  assert.equal(
+    await refresh.evaluate((button) =>
+      getComputedStyle(button).getPropertyValue('--feature-refresh-opacity').trim(),
+    ),
+    '0',
+  );
+  await page.evaluate(() =>
+    document.querySelector('[data-palboo-dock]').getAnimations()[0].finish(),
+  );
+  await page.waitForFunction(() => !panel.inert);
+  await page.evaluate(() => {
+    toggle();
     window.setTimeout(toggle, 65);
   });
   await page.waitForFunction(

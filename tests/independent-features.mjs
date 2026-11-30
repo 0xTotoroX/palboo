@@ -297,6 +297,12 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.waitForFunction(() => !window.__companionFloatingPanel.state.dockOpen);
         const open = await page.evaluate(async () => {
           const panel = window.__companionFloatingPanel;
+          const read = CSSStyleDeclaration.prototype.getPropertyValue;
+          let paletteReads = 0;
+          CSSStyleDeclaration.prototype.getPropertyValue = function (name) {
+            if (name === '--csw-danger') paletteReads++;
+            return read.call(this, name);
+          };
           panel.samplePerformance();
           try {
             document
@@ -308,14 +314,16 @@ export function independentFeatureCases({ mode, syncSettings }) {
             return {
               status: panel.state.dockStatus,
               renders: panel.samplePerformance().work.render?.count,
+              paletteReads,
             };
           } finally {
+            CSSStyleDeclaration.prototype.getPropertyValue = read;
             panel.stopPerformance();
           }
         });
         assert.deepEqual(
           open,
-          { status: 'open', renders: 1 },
+          { status: 'open', renders: 1, paletteReads: 0 },
           'one click renders the final dock geometry once',
         );
         await outline.getByRole('navigation', { name: '回答大纲' }).waitFor();
