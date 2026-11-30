@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Git worktree 清单、私有进程记录与开发服务交接回调。
- * [OUTPUT]: 可选源码清单、原子发布且可安全恢复失效记录的独占租约、串行且可回退的来源切换。
+ * [OUTPUT]: 可选源码清单、原子发布且可安全恢复失效记录的独占租约、串行且可回退的来源切换及清理失败后的重试。
  * [POS]: dev.mjs 的跨 worktree 协调层；不操作宿主或终止其他进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -263,8 +263,14 @@ export function sourceSwitcher({ initial, prepare, activate, rollback, commit })
         } else phase = 'ready';
         throw new Error(error);
       } finally {
-        prepared?.dispose?.(current === path);
-        busy = false;
+        try {
+          prepared?.dispose?.(current === path);
+        } catch (cleanup) {
+          error = [error, `清理开发来源失败：${cleanup.message}`].filter(Boolean).join('；');
+          throw new Error(error);
+        } finally {
+          busy = false;
+        }
       }
     },
   };

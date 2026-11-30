@@ -1,7 +1,7 @@
 """Private turn records and single-writer leases for the Palboo delegation CLI."""
 
 import fcntl
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 import json
 import os
 import re
@@ -80,15 +80,19 @@ def directory_events(job):
             os.close(fd)
 
 
-def state(job):
+def state(job, *, control_held=False):
     record = load(job / "state.json")
     if record["status"] in ACTIVE:
         handle = lease(job / "worker.lock")
         if handle:
-            with handle:
+            with handle, (nullcontext() if control_held else control(job)):
                 record = load(job / "state.json")
                 if record["status"] in ACTIVE:
-                    record.update(status="interrupted", error="Worker exited before recording completion.")
+                    if (job / "cancel").exists():
+                        record["status"] = "cancelled"
+                        record.pop("error", None)
+                    else:
+                        record.update(status="interrupted", error="Worker exited before recording completion.")
                     record.pop("permission", None)
                     save(job / "state.json", record)
     return record

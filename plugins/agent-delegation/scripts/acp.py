@@ -206,7 +206,7 @@ class Turn:
     async def exchange(self):
         self.update("running")
         init = await self.request_rpc("initialize", protocolVersion=1, clientCapabilities={},
-                                      clientInfo={"name": "palboo", "version": "0.1.2"})
+                                      clientInfo={"name": "palboo", "version": "0.1.3"})
         if init.get("protocolVersion") != 1:
             raise ValueError("Agent does not support ACP v1.")
         setup = dict(cwd=self.record["cwd"], mcpServers=[])

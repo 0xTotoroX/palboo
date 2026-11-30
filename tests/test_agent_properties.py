@@ -1,0 +1,175 @@
+"""Enumerate turn recovery and replay schedules against the plugin's actual readers."""
+
+import asyncio
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import io
+import itertools
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins/agent-delegation/scripts"))
+import acp
+import delegate
+import history
+import jobs
+
+
+class RecoveryProperties(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+
+    def test_cancel_crash_and_observers_preserve_final_status_and_partial_text(self):
+        # Cover each transition out of every reachable state, including repeat calls.
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
+            "PALBOO_AGENT_DATA": folder, "CODEX_THREAD_ID": str(uuid.uuid4())
+        }):
+            for initial in sorted(jobs.ACTIVE | jobs.TERMINAL):
+                pending = deque([((initial, True, False), ())])
+                visited = set()
+                while pending:
+                    current, prefix = pending.popleft()
+                    if current in visited:
+                        continue
+                    visited.add(current)
+                    for event in ("cancel", "exit", "read"):
+                        status, live, marker = current
+                        if event == "exit":
+                            live = False
+                        elif status in jobs.ACTIVE:
+                            if not live:
+                                status = "cancelled" if marker else "interrupted"
+                            elif event == "cancel":
+                                marker = True
+                        schedule = prefix + (event,)
+                        with self.subTest(initial=initial, schedule=schedule):
+                            self.check_schedule(initial, schedule, status, marker)
+                        pending.append(((status, live, marker), schedule))
+
+    def check_schedule(self, initial, schedule, expected_status, expected_marker):
+        job = jobs.thread_root() / str(uuid.uuid4())
+        job.mkdir()
+        original = {"job": job.name, "status": initial}
+        if initial == "permission":
+            original["permission"] = {"token": "choice"}
+        jobs.save(job / "state.json", original)
+        (job / "answer.txt").write_text("partial 中", encoding="utf-8")
+        with jobs.lease(job / "worker.lock") as worker:
+            for event in schedule:
+                if event == "cancel":
+                    with patch.object(sys, "argv", ["delegate", "cancel", job.name]):
+                        delegate.cli()
+                elif event == "exit":
+                    worker.close()
+                else:
+                    record = delegate.inspect(job, 0)
+                    if record["status"] in jobs.TERMINAL:
+                        self.assertEqual(record["answer"], "partial 中")
+            record = jobs.load(job / "state.json")
+            self.assertEqual(record["status"], expected_status)
+            self.assertEqual((job / "cancel").exists(), expected_marker)
+            if expected_status in jobs.TERMINAL:
+                self.assertNotIn("permission", record)
+            self.assertEqual((job / "answer.txt").read_text(encoding="utf-8"), "partial 中")
+
+    def test_cancel_during_orphan_recovery_is_serialized(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
+            "PALBOO_AGENT_DATA": folder, "CODEX_THREAD_ID": str(uuid.uuid4())
+        }):
+            job = jobs.thread_root() / str(uuid.uuid4())
+            job.mkdir()
+            jobs.save(job / "state.json", {"job": job.name, "status": "running"})
+            cancelling = threading.Event()
+            inspecting = threading.Event()
+            acquire = jobs.control
+
+            @contextmanager
+            def pause_after_lock(path):
+                with acquire(path):
+                    cancelling.set()
+                    if not inspecting.wait(3):
+                        raise TimeoutError("orphan inspection did not start")
+                    yield
+
+            @contextmanager
+            def signal_before_lock(path):
+                inspecting.set()
+                with acquire(path):
+                    yield
+
+            with patch.object(jobs, "control", signal_before_lock), patch.object(
+                delegate, "control", pause_after_lock
+            ), patch.object(sys, "argv", ["delegate", "cancel", job.name]), ThreadPoolExecutor(max_workers=2) as pool:
+                cancellation = pool.submit(delegate.cli)
+                self.assertTrue(cancelling.wait(3))
+                recovery = pool.submit(jobs.state, job)
+                cancellation.result(timeout=4)
+                self.assertTrue((job / "cancel").exists())
+                self.assertEqual(recovery.result(timeout=4)["status"], "cancelled")
+
+
+class StreamProperties(unittest.IsolatedAsyncioTestCase):
+    async def test_buffered_frames_follow_session_role_and_prompt_boundaries(self):
+        samples = [("mine", "agent_message_chunk", "text", "一"),
+                   ("mine", "agent_message_chunk", "text", "🌙\n"),
+                   ("other", "agent_message_chunk", "text", "foreign"),
+                   ("mine", "user_message_chunk", "text", "replay"),
+                   ("mine", "agent_message_chunk", "image", "image")]
+        with tempfile.TemporaryDirectory() as folder:
+            for frames, prompting, exited in itertools.product(itertools.product(samples, repeat=2),
+                                                                 (True, False), (True, False)):
+                with self.subTest(frames=frames, prompting=prompting, exited=exited):
+                    turn = acp.Turn(Path(folder), {}, {"session": "mine"}, ())
+                    turn.watching = True
+                    turn.prompting = prompting
+                    turn.output = io.StringIO()
+                    turn.deadline = asyncio.get_running_loop().time() + 3
+                    reader = asyncio.StreamReader()
+                    def feed(message):
+                        reader.feed_data((json.dumps(message) + "\n").encode())
+                    feed({"id": 33, "result": {"wrong": True}})
+                    for session, role, kind, value in frames:
+                        feed({"method": "session/update", "params": {"sessionId": session, "update": {
+                            "sessionUpdate": role, "content": {"type": kind, "text": value}}}})
+                    feed({"id": 1, "result": {"ok": True}})
+                    reader.feed_eof()
+                    async def drain():
+                        if exited:
+                            turn.proc.returncode = 0
+                    turn.proc = SimpleNamespace(stdout=reader, returncode=None,
+                                                stdin=SimpleNamespace(write=lambda data: None, drain=drain))
+                    self.assertEqual(await turn.request_rpc("session/prompt" if prompting else "session/load"),
+                                     {"ok": True})
+                    expected = "".join(value for session, role, kind, value in frames if
+                                       prompting and (session, role, kind) == ("mine", "agent_message_chunk", "text"))
+                    self.assertEqual(turn.output.getvalue(), expected)
+
+
+class HistoryProperties(unittest.TestCase):
+    def test_cache_retains_each_visible_message_verbatim_in_original_role_and_order(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "cache.json"
+            values = ["a", "🌙\n b", " ", "", None]
+            for user, reply, visible in itertools.product(values, values, (False, True)):
+                first = {"input": [{"type": "text", "text": user}, {"type": "image", "text": "attachment"}],
+                         "items": [{"item": {"type": "agentMessage" if visible else "tool", "text": reply}}]}
+                last = {"input": [], "items": [{"item": {"type": "agentMessage", "text": "尾"}}]}
+                path.write_text(json.dumps({"formatVersion": 1, "nativeSessionId": "one", "turns": [first, last]}))
+                expected = []
+                if user and user.strip():
+                    expected.append({"role": "user", "text": user})
+                if visible and reply and reply.strip():
+                    expected.append({"role": "assistant", "text": reply})
+                expected.append({"role": "assistant", "text": "尾"})
+                self.assertEqual(history.cache_messages(path, "one"), (expected, "one"))
+                with self.assertRaisesRegex(history.HistoryError, "cache_identity_mismatch"):
+                    history.cache_messages(path, "two")

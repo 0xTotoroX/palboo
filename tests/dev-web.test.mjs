@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fingerprint } from '../scripts/dev-panel.mjs';
 import { prepareWebAssets, isWebInput } from '../scripts/dev-web.mjs';
 
 test('Dev rebuilds reader and shared changes, reuses unchanged assets and recovers failed builds', async (t) => {
@@ -82,4 +83,23 @@ test('web cache compares binary output as bytes even when both decode to the sam
   await prepareWebAssets(root, build);
   assert.equal(builds, 2);
   assert.deepEqual(readFileSync(font), Buffer.from([0xff]));
+});
+
+test('source fingerprints distinguish file boundaries and all one-byte asset values', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'palboo-fingerprint-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const digests = new Set();
+  for (let byte = 0; byte <= 255; byte++) {
+    for (const split of [0, 1, 2]) {
+      const data = Buffer.from([0, byte]);
+      writeFileSync(join(root, 'a'), data.subarray(0, split));
+      writeFileSync(join(root, 'b'), data.subarray(split));
+      digests.add(fingerprint(root, ['a', 'b']));
+    }
+  }
+  assert.equal(digests.size, 256 * 3);
+  const original = fingerprint(root, ['a', 'b']);
+  writeFileSync(join(root, 'c'), readFileSync(join(root, 'b')));
+  assert.notEqual(fingerprint(root, ['a', 'c']), original);
+  assert.equal(fingerprint(root, ['a', 'b']), original);
 });
