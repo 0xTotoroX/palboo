@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Synthetic model records and fixture options, installed in an isolated browser only.
- * [OUTPUT]: Official-style composer/menu DOM with fixture-owned cleanup, optional read-only electronBridge, correlated capability messages and test observations.
+ * [OUTPUT]: Official-style composer/menu DOM with fixture-owned cleanup, optional read-only electronBridge, correlated capability messages and observations that retain unexpected events.
  * [POS]: Shared fixture for host adapter unit scenarios and real-backend/CDP integration tests.
  * [PROTOCOL]: Parent task owns maps; contains no host adapter injection or real chat/model calls.
  */
@@ -36,18 +36,19 @@ export function installModelControlFixture({ records, options = {} }) {
   window.addEventListener('codex-message-from-view', (event) =>
     state.unexpected.push(event.detail),
   );
+  window.sendHostEvent = (detail) => {
+    const index = state.unexpected.length;
+    window.dispatchEvent(new CustomEvent('codex-message-from-view', { detail }));
+    if (state.unexpected[index] !== detail) throw Error('Fixture did not receive its host event');
+    state.unexpected.splice(index, 1);
+  };
   window.capability = (id = 1, data = records) => {
-    window.dispatchEvent(
-      new CustomEvent('codex-message-from-view', {
-        detail: { type: 'mcp-request', request: { id, method: 'model/list' } },
-      }),
-    );
+    sendHostEvent({ type: 'mcp-request', request: { id, method: 'model/list' } });
     window.dispatchEvent(
       new MessageEvent('message', {
         data: { type: 'mcp-response', message: { id, result: { data } } },
       }),
     );
-    state.unexpected.length = 0;
   };
   window.catalogResponse = (id, result, hostId = 'local', error = undefined) =>
     window.dispatchEvent(
