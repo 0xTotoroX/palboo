@@ -237,8 +237,16 @@ test(
               pending: null,
             });
           }
-          if (body?.op === 'unpin' && body.owner === 'git-owner')
-            features.features = features.features.filter((entry) => entry.id !== body.id);
+          if (body?.op === 'unpin') {
+            const pinned = features.features.find((entry) => entry.id === 'git-history');
+            if (!pinned || pinned.id !== body.id || pinned.owner !== body.owner) {
+              res
+                .writeHead(409, { 'Content-Type': 'application/json' })
+                .end('{"message":"功能归属已变化"}');
+              return;
+            }
+            features.features = features.features.filter((entry) => entry !== pinned);
+          }
           if (body?.op === 'main-placement') {
             features.mainPlacement = body.placement;
             for (const entry of features.features)
@@ -819,16 +827,42 @@ test(
       const gitPlacement = page.getByRole('combobox', { name: 'Git默认位置' });
       await gitPlacement.waitFor();
       assert.equal(await gitPlacement.inputValue(), 'menu');
-      await gitPlacement.selectOption('sidebar');
+      const selectGitPlacement = async (placement, op) => {
+        const [response] = await Promise.all([
+          page.waitForResponse((response) => {
+            if (!response.url().endsWith('/api/features')) return false;
+            const input = response.request().postDataJSON();
+            return input?.op === op && input.id === 'git-history';
+          }),
+          gitPlacement.selectOption(placement),
+        ]);
+        const snapshot = await response.json();
+        assert.equal(response.status(), 200, JSON.stringify(snapshot));
+        return {
+          input: response.request().postDataJSON(),
+          git: snapshot.features.find((entry) => entry.id === 'git-history'),
+        };
+      };
+      const pin = await selectGitPlacement('sidebar', 'move');
+      assert.equal(pin.git?.placement, 'sidebar');
+      assert.equal(pin.git.owner, 'git-owner');
       const placementPreview = page.locator('.layout-demo');
       const gitTab = placementPreview.locator('[data-pane-tab="git-history"]');
       await gitTab.waitFor();
       await gitTab.click();
       await placementPreview.getByRole('button', { name: '合并作品页', exact: true }).click();
       await placementPreview.getByRole('heading', { name: '合并作品页', exact: true }).waitFor();
-      await gitPlacement.selectOption('menu');
-      await gitTab.waitFor({ state: 'detached' });
+      // The selected tab remains mounted while the owner-checked write is pending.
+      const unpinDeadline = performance.now() + 8000;
+      const unpin = await selectGitPlacement('menu', 'unpin');
+      assert.equal(unpin.input.owner, pin.git.owner);
+      assert.equal(unpin.git, undefined);
+      await gitTab.waitFor({
+        state: 'detached',
+        timeout: Math.max(1, unpinDeadline - performance.now()),
+      });
       assert.equal(await gitPlacement.inputValue(), 'menu');
+      assert.equal(await gitPlacement.isEnabled(), true);
       await category('features');
       const archiveEntry = featureLinks.filter({ hasText: '聊天归档' });
       const archiveSwitch = page.getByRole('switch', { name: '启用聊天归档', exact: true });
