@@ -660,44 +660,56 @@ test('an open Chat outline waits for the observed stop without polling verified 
 });
 
 test('a streaming Chat rechecks historical actions whose hidden geometry cannot be observed', async (t) => {
-  const page = await setup(t, 'en', { virtualClock: true });
-  await openLatest(page);
-  await pausePageClock(page);
-  await page.evaluate(() => {
-    const css = document.createElement('style');
-    css.id = 'hide-history';
-    css.textContent = '[data-content-search-turn-key="z-old"] .turn-action-controls {display:none}';
-    document.head.append(css);
-    const stop = document.createElement('button');
-    stop.setAttribute('aria-label', 'Stop generating');
-    document.querySelector('form').append(stop);
-  });
-  await page.clock.runFor(350);
-  const historical = page.locator('[data-palboo-outline-reply="z-old"]');
-  assert.equal(await historical.count(), 0);
-  // The stylesheet changes without producing a DOM mutation or resizing a watched row.
-  await page.evaluate(() => document.querySelector('#hide-history').sheet.deleteRule(0));
-  await page.clock.runFor(1500);
-  assert.equal(await historical.count(), 1);
-  assert.equal(await page.locator('[data-palboo-outline-reply="a-latest"]').count(), 0);
-  await page.evaluate(() => {
-    document.querySelector(
-      '[data-content-search-turn-key="z-old"] .native-actions',
-    ).parentElement.hidden = true;
-  });
-  await page.clock.runFor(240);
-  assert.equal(await historical.count(), 0);
-  await page.evaluate(() =>
-    document
-      .querySelector('button[aria-label="Stop generating"]')
-      .setAttribute('aria-label', 'Send reply'),
-  );
-  await page.clock.runFor(240);
-  assert.equal(
-    await page.locator('[data-palboo-outline-reply="a-latest"]').count(),
-    1,
-    'a pending geometry retry cannot delay an observed stop change',
-  );
+  for (const panel of ['closed', 'historical', 'latest']) {
+    const page = await setup(t, 'en', { virtualClock: true });
+    if (panel === 'latest') await openLatest(page);
+    else if (panel === 'historical') {
+      await page
+        .locator('[data-palboo-outline-reply="z-old"]')
+        .evaluate((button) => button.click());
+      await page.waitForFunction(() => window.__palbooChatOutline.status().historical);
+    }
+    await pausePageClock(page);
+    await page.evaluate(() => {
+      const css = document.createElement('style');
+      css.id = 'hide-history';
+      css.textContent =
+        '[data-content-search-turn-key="z-old"] .turn-action-controls {display:none}';
+      document.head.append(css);
+      const stop = document.createElement('button');
+      stop.setAttribute('aria-label', 'Stop generating');
+      document.querySelector('form').append(stop);
+    });
+    await page.clock.runFor(350);
+    const historical = page.locator('[data-palboo-outline-reply="z-old"]');
+    assert.equal(await historical.count(), 0);
+    // The stylesheet changes without producing a DOM mutation or resizing a watched row.
+    await page.evaluate(() => document.querySelector('#hide-history').sheet.deleteRule(0));
+    await page.clock.runFor(1500);
+    assert.equal(await historical.count(), 1);
+    assert.equal(await page.locator('[data-palboo-outline-reply="a-latest"]').count(), 0);
+    await page.evaluate(() => {
+      document.querySelector(
+        '[data-content-search-turn-key="z-old"] .native-actions',
+      ).parentElement.hidden = true;
+    });
+    await page.clock.runFor(240);
+    assert.equal(await historical.count(), 0);
+    await page.evaluate(() =>
+      document
+        .querySelector('button[aria-label="Stop generating"]')
+        .setAttribute('aria-label', 'Send reply'),
+    );
+    await page.clock.runFor(240);
+    assert.equal(
+      await page.locator('[data-palboo-outline-reply="a-latest"]').count(),
+      1,
+      'a pending geometry retry cannot delay an observed stop change',
+    );
+    const status = await page.evaluate(() => window.__palbooChatOutline.status());
+    assert.equal(status.open, panel !== 'closed');
+    assert.equal(status.historical, panel === 'historical');
+  }
 });
 
 test('streaming rechecks history for structural changes and retains it for plain inline markup', async (t) => {

@@ -132,8 +132,28 @@ if (
       streamingRows = null;
       if (stop && reply && rows.at(-1)?.key === newest) {
         const history = rows.slice(0, -1);
-        if (history.every(({ row }) => row))
-          streamingRows = observeOutlineRowSizes(history, () => schedule(0, true));
+        if (history.every((entry) => entry.reply)) {
+          const missing = history.filter((entry) => !entry.row);
+          const visible = missing.length ? history.filter((entry) => entry.row) : history;
+          streamingRows = observeOutlineRowSizes(visible, () => schedule(0, true));
+          // A hidden action row cannot be observed yet. Check only those replies, even
+          // when the outline is closed or showing history. DOM changes still trigger scans.
+          if (missing.length) {
+            const checkMissing = () => {
+              streamingRetry = 0;
+              if (
+                !stop.isConnected ||
+                session !== chatConversationId() ||
+                missing.some(
+                  ({ reply }) => !reply.isConnected || context.actionRowForMessage(reply),
+                )
+              )
+                schedule(0, true);
+              else streamingRetry = window.setTimeout(checkMissing, STREAM_IDLE_MS);
+            };
+            streamingRetry = window.setTimeout(checkMissing, STREAM_IDLE_MS);
+          }
+        }
       }
       streamingReply = reply;
       if (stop === streamingStop) return;
