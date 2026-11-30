@@ -590,6 +590,99 @@ test('a route-confirmed transcript preempts a queued scroll scan in either event
   }
 });
 
+test('fresh confirmed Chat routes yield a frame, retire stale controls and cancel pending mounts', async (t) => {
+  const page = await setup(t, 'en', { virtualClock: true });
+  await openLatest(page);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 150));
+  const controls = '[data-palboo-outline-reply]';
+  const replace = (id) =>
+    page.evaluate(
+      async ({ id, html, controls }) => {
+        const root = document.querySelector('.thread-scroll-container');
+        const old = root.querySelector(controls);
+        root.dispatchEvent(new Event('scroll'));
+        history.pushState(null, '', '/c/' + id);
+        root.dataset.threadId = id;
+        root.innerHTML = html;
+        for (const turn of root.children) turn.dataset.responseAnnotationConversation = id;
+        await Promise.resolve(); // Let the route observer register its frame callback first.
+        requestAnimationFrame(() => {
+          window.firstFrameKeys = [...root.querySelectorAll(controls)].map(
+            (button) => button.dataset.palbooOutlineReply,
+          );
+        });
+        old?.click();
+        return window.__palbooChatOutline.status();
+      },
+      { id, html: reply(id + '-old', 'Older') + reply(id, id), controls },
+    );
+  const state = await replace('fresh');
+  await page.clock.runFor(32);
+  assert.deepEqual(
+    {
+      staleItems: state.items,
+      historical: state.historical,
+      firstFrameKeys: await page.evaluate(() => window.firstFrameKeys),
+    },
+    { staleItems: 0, historical: false, firstFrameKeys: [] },
+    'invalidate the old reader immediately and leave the first native frame free of new buttons',
+  );
+  assert.equal(await page.locator(controls).count(), 2);
+  assert.match(await page.locator(items).first().textContent(), /fresh section/);
+
+  // The address can change again while the previous route is waiting to mount.
+  await replace('superseded');
+  await page.evaluate(() => history.pushState(null, '', '/c/later'));
+  await page.clock.runFor(2200); // Even a lease watchdog scan must reject the old transcript.
+  assert.equal(await page.locator(controls).count(), 0);
+  assert.equal(await page.locator(items).count(), 0);
+  await replace('later');
+  await page.clock.runFor(32);
+  assert.match(await page.locator(items).first().textContent(), /later section/);
+  assert.deepEqual(
+    await page
+      .locator(controls)
+      .evaluateAll((rows) => rows.map((b) => b.dataset.palbooOutlineReply)),
+    ['later-old', 'later'],
+  );
+
+  await replace('background');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.runFor(1);
+  assert.equal(
+    await page.locator(controls).count(),
+    2,
+    'hidden pages can finish without another frame',
+  );
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.runFor(1);
+
+  for (const action of ['disable', 'destroy']) {
+    await replace(action);
+    await page.evaluate((action) => {
+      // Also cancel after the frame has already queued its immediate scan.
+      if (action === 'destroy') requestAnimationFrame(() => window.__palbooChatOutline.destroy());
+      else window.__palbooChatOutline.update({ enabled: false, language: 'en' });
+    }, action);
+    await page.clock.runFor(160);
+    assert.equal(await page.locator(controls).count(), 0, action);
+    assert.equal(await page.locator(surface).count(), 0, action);
+    if (action === 'disable') {
+      await page.evaluate(() =>
+        window.__palbooChatOutline.update({ enabled: true, language: 'en' }),
+      );
+      await page.clock.runFor(1);
+      assert.equal(await page.locator(controls).count(), 2, 'explicit re-enable scans immediately');
+    }
+  }
+});
+
 test('Chat hot reload, disable and foreign origins clean up without a Work runtime', async (t) => {
   const page = await setup(t);
   await openLatest(page);
