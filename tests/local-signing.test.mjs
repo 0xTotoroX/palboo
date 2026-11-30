@@ -6,27 +6,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chooseLocalSigner } from '../scripts/local-signing.mjs';
 
-const first = '1'.repeat(40),
-  second = '2'.repeat(40);
-const one = `  1) ${first} "Apple Development: Fixture (TEAM1)"\n  1 valid identities found`;
-const two = one + `\n  2) ${second} "Developer ID Application: Other (TEAM2)"`;
-test('local installation uses the single certificate and retains it across updates', () => {
-  assert.equal(chooseLocalSigner(one, 'Signature=adhoc\nTeamIdentifier=not set'), first);
-  assert.equal(chooseLocalSigner(two, 'Authority=Apple Development: Fixture (TEAM1)'), first);
-  assert.equal(chooseLocalSigner('', 'Signature=adhoc'), '-');
-});
-test('missing or ambiguous signing identity cannot silently reset authorization', () => {
-  assert.throws(() => chooseLocalSigner(two), /多个/);
+test('upgrade selects the unique matching installed signer across missing, duplicate and foreign identities', () => {
+  const names = ['Apple Development: Fixture (TEAM1)', 'Developer ID Application: Other (TEAM2)'];
+  for (const first of [0, 1, 2])
+    for (const other of [0, 1, 2]) {
+      const entries = [...Array(first).fill(names[0]), ...Array(other).fill(names[1])].map(
+        (name, i) => ({ name, hash: String(i + 1).repeat(40) }),
+      );
+      const list =
+        entries.map(({ name, hash }, i) => ` ${i + 1}) ${hash} "${name}"`).join('\n') +
+        '\n  9) ' +
+        'f'.repeat(40) +
+        ' "Unrelated Fixture"';
+      for (const installed of [
+        '',
+        'Signature=adhoc\nTeamIdentifier=not set',
+        ...names.map((name) => 'Authority=' + name),
+      ]) {
+        const authority = installed.startsWith('Authority=') ? installed.slice(10) : '';
+        const eligible = entries.filter((entry) => !authority || entry.name === authority);
+        if (eligible.length === 1)
+          assert.equal(chooseLocalSigner(list, installed), eligible[0].hash);
+        else if (authority)
+          assert.throws(() => chooseLocalSigner(list, installed), /唯一的原 Palboo/);
+        else if (entries.length) assert.throws(() => chooseLocalSigner(list, installed), /多个/);
+        else assert.equal(chooseLocalSigner(list, installed), '-');
+      }
+    }
+  // Repeated rows for one certificate are also ambiguous during upgrade.
+  const duplicate = '  1) ' + '1'.repeat(40) + ' "' + names[0] + '"';
   assert.throws(
-    () => chooseLocalSigner('', 'Authority=Apple Development: Fixture (TEAM1)'),
-    /原 Palboo/,
-  );
-  assert.throws(
-    () => chooseLocalSigner(one, 'Authority=Developer ID Application: Other (TEAM2)'),
-    /原 Palboo/,
-  );
-  assert.throws(
-    () => chooseLocalSigner(one + one, 'Authority=Apple Development: Fixture (TEAM1)'),
-    /唯一/,
+    () => chooseLocalSigner(duplicate + '\n' + duplicate, 'Authority=' + names[0]),
+    /唯一的原 Palboo/,
   );
 });

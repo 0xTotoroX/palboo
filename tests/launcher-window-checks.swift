@@ -5,6 +5,7 @@ import AppKit
 
 func checkWindowProperties() {
     checkNoticeDisplays()
+    checkCenteredNotices()
     checkReopenActions()
     checkFocusReplies()
 }
@@ -55,6 +56,22 @@ private func checkNoticeDisplays() {
                         precondition(actual == (observed ?? previous ?? main ?? screens.first), "wrong notice screen")
                         precondition(cached == (observed ?? initial) && polls == (poll ? 1 : 0))
                     }
+                }
+            }
+        }
+    }
+}
+
+private func checkCenteredNotices() {
+    for x in [-1280.5, 0, 1440] as [CGFloat] {
+        for y in [-900, 0, 35.5] as [CGFloat] {
+            for screen in [CGSize(width: 1440, height: 870), CGSize(width: 801, height: 601)] {
+                let visible = CGRect(origin: CGPoint(x: x, y: y), size: screen)
+                for size in [CGSize(width: 324, height: 184), CGSize(width: 329, height: 215)] {
+                    let frame = LifecycleNotice.centeredFrame(in: visible, size: size)
+                    precondition(frame.size == size && visible.contains(frame))
+                    precondition(frame.minX == frame.minX.rounded() && frame.minY == frame.minY.rounded())
+                    precondition(abs(frame.midX - visible.midX) <= 0.5 && abs(frame.midY - visible.midY) <= 0.5)
                 }
             }
         }

@@ -141,7 +141,6 @@ async fn open_application(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
     fn open_fixture(directory: &Path, failures: u32, message: &str) -> tokio::process::Command {
         let mut command = tokio::process::Command::new("/bin/sh");
@@ -248,80 +247,55 @@ if [ "$count" -le "$2" ]; then printf '%s\n' "$3" >&2; exit 1; fi
     const MISSING: &str = "_LSOpenURLsWithCompletionHandler() failed for the application /Fixture.app with error -600.";
 
     #[tokio::test]
-    async fn retries_stale_launch_services_record_with_a_bound() {
-        for failures in 0..=3 {
-            let directory = tempfile::tempdir().unwrap();
-            let mut command = open_fixture(directory.path(), failures, MISSING);
-            let result = open_application(&mut command, || Ok(false), true, Duration::ZERO).await;
-            assert_eq!(attempts(directory.path()), (failures + 1).min(3));
-            if failures < 3 {
-                result.unwrap();
-            } else {
-                assert_eq!(
-                    result.unwrap_err().to_string(),
-                    format!("系统无法打开 Codex：{MISSING}")
-                );
+    async fn launch_retry_stops_at_the_first_identity_decision() {
+        for (message, retry, failures, probes, launches) in [
+            (MISSING, true, 0, 0, 1),
+            (MISSING, true, 1, 2, 2),
+            ("procNotFound", true, 2, 4, 3),
+            (MISSING, true, 3, 5, 3),
+            ("permission denied (-54)", true, 3, 0, 1),
+            ("error -6000.", true, 3, 0, 1),
+            (MISSING, false, 3, 0, 1),
+        ] {
+            // Enumerate every reachable inspection before/after a retry, plus no interruption.
+            for cut in 0u32..=probes {
+                for ambiguous in [false, true] {
+                    if cut == 0 && ambiguous {
+                        continue;
+                    }
+                    let directory = tempfile::tempdir().unwrap();
+                    let mut command = open_fixture(directory.path(), failures, message);
+                    let mut checks = 0;
+                    let result = open_application(
+                        &mut command,
+                        || {
+                            checks += 1;
+                            if checks == cut && ambiguous {
+                                anyhow::bail!("ambiguous host identity");
+                            }
+                            Ok(checks == cut)
+                        },
+                        retry,
+                        Duration::ZERO,
+                    )
+                    .await;
+                    assert_eq!(checks, if cut == 0 { probes } else { cut });
+                    assert_eq!(
+                        attempts(directory.path()),
+                        if cut == 0 { launches } else { cut.div_ceil(2) }
+                    );
+                    if ambiguous {
+                        assert_eq!(result.unwrap_err().to_string(), "ambiguous host identity");
+                    } else if cut == 0 && launches <= failures {
+                        assert_eq!(
+                            result.unwrap_err().to_string(),
+                            format!("系统无法打开 Codex：{message}")
+                        );
+                    } else {
+                        result.unwrap();
+                    }
+                }
             }
         }
-    }
-
-    #[tokio::test]
-    async fn stops_reopening_when_a_host_appears_before_or_during_the_wait() {
-        for appears_at in [1, 2] {
-            let directory = tempfile::tempdir().unwrap();
-            let mut command = open_fixture(directory.path(), 3, MISSING);
-            let checks = Cell::new(0);
-            open_application(
-                &mut command,
-                || {
-                    checks.set(checks.get() + 1);
-                    Ok(checks.get() == appears_at)
-                },
-                true,
-                Duration::ZERO,
-            )
-            .await
-            .unwrap();
-            assert_eq!(checks.get(), appears_at);
-            assert_eq!(attempts(directory.path()), 1);
-        }
-    }
-
-    #[tokio::test]
-    async fn preserves_other_errors_and_does_not_retry_isolated_profiles() {
-        for (message, retry) in [
-            ("permission denied (-54)", true),
-            ("error -6000.", true),
-            (MISSING, false),
-        ] {
-            let directory = tempfile::tempdir().unwrap();
-            let mut command = open_fixture(directory.path(), 3, message);
-            let error = open_application(
-                &mut command,
-                || panic!("must not inspect or reuse another instance"),
-                retry,
-                Duration::ZERO,
-            )
-            .await
-            .unwrap_err();
-            assert_eq!(error.to_string(), format!("系统无法打开 Codex：{message}"));
-            assert_eq!(attempts(directory.path()), 1);
-        }
-    }
-
-    #[tokio::test]
-    async fn stops_when_process_identity_cannot_be_verified() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut command = open_fixture(directory.path(), 3, MISSING);
-        let error = open_application(
-            &mut command,
-            || anyhow::bail!("ambiguous host identity"),
-            true,
-            Duration::ZERO,
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(error.to_string(), "ambiguous host identity");
-        assert_eq!(attempts(directory.path()), 1);
     }
 }
