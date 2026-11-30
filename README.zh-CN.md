@@ -84,7 +84,7 @@ codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-
 codex plugin add agent-delegation@palboo-local
 ```
 
-源码开发可使用仓库根目录作为市场路径。插件由 Codex 按需加载。旧记录保存在原位置。[插件架构与适配器](plugins/agent-delegation/AGENTS.md) · [读取旧会话](plugins/agent-delegation/HISTORY.md)
+源码开发可使用仓库根目录作为市场路径。插件由 Codex 按需加载。旧记录保存在原位置。按需读取旧记录时，也可按会话编号打开归档的 ZCode 数据库。[插件架构与适配器](plugins/agent-delegation/AGENTS.md) · [读取旧会话](plugins/agent-delegation/HISTORY.md)
 
 ## 开始使用
 

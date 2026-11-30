@@ -84,7 +84,7 @@ codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-
 codex plugin add agent-delegation@palboo-local
 ```
 
-For source builds, use the repository root as the marketplace path. Codex loads the plugin on demand. Existing histories stay in their original locations. [Plugin architecture](plugins/agent-delegation/AGENTS.md) · [Historical conversations](plugins/agent-delegation/HISTORY.md)
+For source builds, use the repository root as the marketplace path. Codex loads the plugin on demand. Existing histories stay in their original locations. The on-demand history reader also opens archived ZCode databases by session ID. [Plugin architecture](plugins/agent-delegation/AGENTS.md) · [Historical conversations](plugins/agent-delegation/HISTORY.md)
 
 ## Get started
 
