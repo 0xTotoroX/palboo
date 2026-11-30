@@ -4,6 +4,7 @@
  * [POS]: 只创建本工具合成窗口；不连接、读取或重启官方宿主。运行前 cargo build --locked。
  * [PROTOCOL]: 由集成任务同步 tests/AGENTS.md。
  */
+import { nativeGeometryProbe } from './native-app.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFileSync, execFile, spawn } from 'node:child_process';
@@ -21,9 +22,8 @@ const binary =
 const dir = mkdtempSync(join(tmpdir(), 'buddy-model-control-'));
 const output = join(root, 'target/reports/edge-native');
 mkdirSync(output, { recursive: true });
-const geometryProbe = join(dir, 'geometry-probe');
+const geometryProbe = nativeGeometryProbe();
 const inputProbe = join(dir, 'input-probe');
-execFileSync('swiftc', [join(root, 'tests/native-probe.swift'), '-o', geometryProbe]);
 execFileSync('swiftc', [join(root, 'tests/model-control-probe.swift'), '-o', inputProbe]);
 const environment = JSON.parse(execFileSync(inputProbe, ['state'], { encoding: 'utf8' }));
 const pointerInputEnabled = environment.canPostEvents && !process.argv.includes('--no-input');

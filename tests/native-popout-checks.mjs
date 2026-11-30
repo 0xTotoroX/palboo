@@ -4,6 +4,7 @@
  * [POS]: 显式 --native-popout 的原生交接子流程；探针只注入自有测试窗口，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
+import { nativeGeometryProbe } from './native-app.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
@@ -82,11 +83,9 @@ export async function checkNativePopout({
   output,
   record,
   waitFor,
-  delay,
 }) {
   const dir = mkdtempSync(join(tmpdir(), 'palboo-native-popout-'));
   rmSync(join(output, 'native-failure.json'), { force: true });
-  const helper = join(dir, 'probe');
   let latest, child, timing;
   let commands = [];
   const responses = [],
@@ -153,7 +152,7 @@ export async function checkNativePopout({
     );
   };
   try {
-    execFileSync('swiftc', [join(import.meta.dirname, 'native-probe.swift'), '-o', helper]);
+    const helper = nativeGeometryProbe();
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     writeFileSync(
       join(dir, 'runtime.json'),
@@ -236,21 +235,26 @@ export async function checkNativePopout({
         .find((r) => r.request.command?.kind === 'outline-jump');
       assert.equal(result.status, 200);
       assert.deepEqual(result.result, { ok: true });
-      await delay(1300);
-      const navigation = await desktop.evaluate((id) => {
-        const target = document.querySelector(
-          '[data-companion-stepwise-outline-id="' + CSS.escape(id) + '"]',
-        );
-        const scroll = target.closest('.thread-scroll-container');
-        const box = target.getBoundingClientRect(),
-          viewport = scroll.getBoundingClientRect();
-        window.nativeJumpObserver.disconnect();
-        return {
-          highlighted: window.nativeJumpObserved,
-          scrollTop: scroll.scrollTop,
-          visible: box.top >= viewport.top - 1 && box.bottom <= viewport.bottom + 1,
-        };
-      }, id);
+      const navigation = await waitFor(
+        () =>
+          desktop.evaluate((id) => {
+            const target = document.querySelector(
+              '[data-companion-stepwise-outline-id="' + CSS.escape(id) + '"]',
+            );
+            const scroll = target.closest('.thread-scroll-container');
+            const box = target.getBoundingClientRect(),
+              viewport = scroll.getBoundingClientRect();
+            const visible = box.top >= viewport.top - 1 && box.bottom <= viewport.bottom + 1;
+            if (!window.nativeJumpObserved || !visible || scroll.scrollTop <= 0) return false;
+            window.nativeJumpObserver.disconnect();
+            return {
+              highlighted: window.nativeJumpObserved,
+              scrollTop: scroll.scrollTop,
+              visible,
+            };
+          }, id),
+        'native outline target was not highlighted and visible after scrolling',
+      );
       assert.ok(navigation.highlighted && navigation.visible && navigation.scrollTop > before);
       assert.deepEqual(latest.errors, []);
       assert.ok(!latest.notice, latest.notice);
