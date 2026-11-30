@@ -1,5 +1,5 @@
 /* [INPUT]: Actual dock adapter/styles and a synthetic chat row.
- * [OUTPUT]: Reversible sidebar occupancy, stable live content, current-frame Dots opening, immediate keyboard/reduced motion and cleanup checks.
+ * [OUTPUT]: Reversible sidebar occupancy, stable live content, host-only input remeasurement, current-frame Dots opening, immediate keyboard/reduced motion and cleanup checks.
  * [POS]: Browser-only acceptance; no real chat or native capture.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -53,6 +53,52 @@ update();
   await page.waitForFunction(limitMatchesRow);
   await page.locator('#row').evaluate((row) => row.style.removeProperty('margin-left'));
   await page.waitForFunction(limitMatchesRow);
+  const interactionReads = await page.evaluate(async () => {
+    const row = document.querySelector('#row');
+    const launcher = document.createElement('div');
+    launcher.dataset.palbooLauncher = 'true';
+    document.body.append(launcher);
+    const shadow = launcher.attachShadow({ mode: 'open' });
+    const entry = document.createElement('button');
+    shadow.append(entry);
+    const settle = async () => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    };
+    await settle();
+    const measure = row.getBoundingClientRect;
+    let reads = 0;
+    row.getBoundingClientRect = function () {
+      reads++;
+      return measure.call(this);
+    };
+    async function count(target, type) {
+      reads = 0;
+      const EventType = type === 'focusin' ? FocusEvent : PointerEvent;
+      target.dispatchEvent(new EventType(type, { bubbles: true, composed: true }));
+      await settle();
+      return reads;
+    }
+    try {
+      const panelEditor = document.querySelector('[data-companion-stepwise-root] textarea');
+      const chatEditor = document.querySelector('#chat .ProseMirror');
+      const own = [],
+        host = [];
+      for (const type of ['focusin', 'pointerdown']) {
+        own.push(await count(entry, type), await count(panelEditor, type));
+        host.push(await count(chatEditor, type));
+      }
+      return { own, host };
+    } finally {
+      delete row.getBoundingClientRect;
+      launcher.remove();
+    }
+  });
+  assert.ok(
+    interactionReads.host.every((n) => n > 0),
+    'native chat interactions recheck the layout',
+  );
+  assert.deepEqual(interactionReads.own, [0, 0, 0, 0], 'Palboo controls keep the same host');
   const samples = await page.evaluate(async () => {
     toggle();
     const samples = [];
