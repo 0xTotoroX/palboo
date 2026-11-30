@@ -3309,7 +3309,7 @@ const cases = [
     'workbench surfaces omit settings buttons without replacing content',
     async (host) => {
       await mode(host, true);
-      const { page: popout, errors } = await createPopout(host);
+      const { page: popout, projection, errors } = await createPopout(host);
       await scrollPanes(popout, 43, 37, 31);
       for (const surface of ['dock', 'floating', 'popout']) {
         const page = surface === 'popout' ? popout : host;
@@ -3346,6 +3346,24 @@ const cases = [
         ),
         0,
       );
+      // Old saved tabs and Web Settings updates reach the same native window projection.
+      for (const material of ['matte', 'frosted', 'native-glass']) {
+        for (const liquidVariant of ['regular', 'clear']) {
+          Object.assign(projection.preferences.ui, {
+            material,
+            liquidVariant,
+            activeTab: 'settings',
+          });
+          projection.preferences.webRevision++;
+          await project(popout, projection, false);
+          const prefs = await popout.evaluate(() =>
+            window.__companionFloatingPanel.panelPreferences(),
+          );
+          assert.deepEqual([prefs.material, prefs.liquidVariant], [material, liquidVariant]);
+          assert.equal(await popout.locator('.csw-workbench-panes').isVisible(), true);
+          assert.equal(await popout.locator('.csw-workbench-settings').isVisible(), false);
+        }
+      }
       assert.equal(await popout.evaluate(() => window.popoutFixture.settingsOpens), 0);
       assert.deepEqual(errors, []);
     },
