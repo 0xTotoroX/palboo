@@ -585,6 +585,8 @@ test('browser admission limits nested suite fan-out and releases every reservati
       assert.equal(slots('workbench'), budget.browserSlots);
       assert.equal(slots('model-host'), Math.min(4, budget.browserSlots));
       if (budget.browserSlots < 4) assert.equal(byId.get('model-host').resource, 'exclusive');
+      assert.equal(slots('rust-tests'), 1);
+      assert.equal(byId.get('rust-tests').resource, 'cargo');
       assert.equal(slots('node-cpu'), 0);
       assert.deepEqual(byId.get('node-cpu').needs, []);
       assert.equal(slots('node-debug'), 0);
