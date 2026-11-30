@@ -461,7 +461,7 @@ test(
       state.preferences.modelOrder = state.snapshot.models.map((m) => m.id);
       state.preferences.modelOverrides = {};
       state.preferences.groups = [];
-      state.preferences.expandedGroups = [];
+      state.preferences.expandedGroups = ['vendor:OpenAI', 'unknown'];
       state.preferences.groupOrder = [];
       state.preferences.presets = [
         {
@@ -486,6 +486,11 @@ test(
       if ((await chooser.getAttribute('aria-expanded')) === 'true')
         await view.getByRole('button', { name: '关闭所有模型' }).click();
       await view.locator('[data-model-row="favorite-4"] .model-route').waitFor();
+      const homeRows = () =>
+        view
+          .locator('[data-model-row]:visible')
+          .evaluateAll((rows) => rows.map((row) => row.dataset.modelRow));
+      assert.deepEqual(await homeRows(), state.preferences.pinned);
       // Native width survives reopening, including snapshots with retired external metadata.
       for (const agent of ['codex', 'synthetic-external']) {
         const saved = structuredClone(state);
@@ -517,7 +522,10 @@ test(
       assert.ok(line.y >= head.y + head.height, 'divider starts below the Fast button');
       if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
         await view.screenshot({ path: 'target/reports/model-groups/model-compact.png' });
+      const beforeBrowse = writes;
       await chooser.click();
+      assert.equal(await view.getByRole('region', { name: '所有模型' }).isVisible(), true);
+      assert.deepEqual(await homeRows(), []);
       const list = view.locator('.model-other-list');
       assert.ok(
         await list.evaluate((node) => node.scrollHeight > node.clientHeight),
@@ -553,6 +561,9 @@ test(
         await view.screenshot({ path: 'target/reports/model-groups/model-expanded.png' });
 
       await view.getByRole('button', { name: '关闭所有模型' }).click();
+      assert.deepEqual(await homeRows(), state.preferences.pinned);
+      assert.deepEqual(state.preferences.expandedGroups, ['vendor:OpenAI', 'unknown']);
+      assert.equal(writes, beforeBrowse, 'browsing preserves saved expansion and favorites');
       const fixedFrame = await view.boundingBox();
       await view.evaluate((node, height) => (node.style.height = `${height}px`), fixedFrame.height);
       const separator = view.getByRole('button', { name: '调整模型名称宽度' });
