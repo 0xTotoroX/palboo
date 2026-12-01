@@ -32,7 +32,7 @@ Desktop windows use native macOS traffic-light controls and reuse the existing P
 | **Notes & Web** | Read and edit local Markdown, preview spreadsheets and plain text files, and open saved web pages inside ChatGPT. |
 | **Chat archive** | Filter local chats by CLI, project, and date, then review matching sessions before archiving. |
 | **Git** | Browse commits, inspect changed files, and compare worktrees for the current local chat. |
-| **Palboo Agents** | Delegate to local Antigravity sessions, follow up, and collect results in the originating Codex chat. |
+| **Palboo Agents** | Send tasks to a local agent and follow up in the same Codex chat. Antigravity has a bundled adapter. |
 
 In ordinary Chat mode, use the outline icon beside **Copy / Read aloud** under a completed reply. It opens a local outline for that reply; older replies remain selectable and scrolling keeps the cached outline visible. It leaves the draft unchanged and never sends a message. With model switching enabled, choose a ChatGPT model directly in the Palboo panel in the desktop app’s ordinary Chat or in the official Chat webview. Palboo confirms the selection against the active chat’s own model menu. Work and local Codex use their own model lists. The new-chat scope setting also applies to empty chats.
 
@@ -77,11 +77,17 @@ The published v1.2.0 and earlier do not contain this updater. Install the first 
 
 ## Palboo Agents
 
-After installation, ask “Have Antigravity review this change” in a Codex chat. A follow-up in the same chat can resume the same agent session. Install and sign in to the Antigravity CLI and have Python 3.9+ available.
+Install Python 3.9+ and sign in to the local agent CLI you want to use. With the bundled Antigravity adapter, ask “Have Antigravity review this change” in a Codex chat. In the same chat, ask “Have it explain the second finding” to resume that agent session.
 
 ```sh
 codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
 codex plugin add agent-delegation@palboo-local
+```
+
+To use Grok, save the following configuration in `~/.config/palboo/agent-adapters/grok.json`, then ask “Have Grok review this change.” Each adapter names the command that starts its Agent Client Protocol (ACP) session over standard input and output.
+
+```json
+{ "command": ["grok", "agent", "--no-leader", "stdio"] }
 ```
 
 For source builds, use the repository root as the marketplace path. Codex loads the plugin on demand. Existing histories stay in their original locations. The on-demand history reader also opens archived ZCode databases by session ID. [Plugin architecture](plugins/agent-delegation/AGENTS.md) · [Historical conversations](plugins/agent-delegation/HISTORY.md)
