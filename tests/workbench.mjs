@@ -1476,13 +1476,16 @@ const cases = [
         );
         await assertLocation(detached ? 'outside' : 'inside');
       }
+      await pausePageClock(page);
       await page.evaluate(() => {
         const original = window.__companionHostRequest;
         window.workbenchFixture.location = { mainPlacement: 'sidebar', pendingPlacement: null };
         window.__companionHostRequest = (raw) => {
           const { id, path, payload } = JSON.parse(raw);
           if (path !== '/features' || payload.op !== 'state') return original(raw);
-          const location = window.workbenchFixture.location;
+          const fixture = window.workbenchFixture;
+          const location = fixture.location;
+          fixture.polledLocation = location;
           queueMicrotask(() =>
             window.__companionDesktop.complete(id, {
               mainManaged: true,
@@ -1509,14 +1512,17 @@ const cases = [
         ['overlay', null],
         ['sidebar', null],
       ]) {
-        await page.evaluate(
-          (location) => {
-            window.workbenchFixture.location = location;
-          },
-          { mainPlacement, pendingPlacement },
+        const location = { mainPlacement, pendingPlacement };
+        await page.evaluate((next) => {
+          window.workbenchFixture.location = next;
+          window.workbenchFixture.polledLocation = null;
+        }, location);
+        // Let the no-heartbeat fallback read this state even when the visible mark stays put.
+        await page.clock.runFor(3750);
+        assert.deepEqual(
+          await page.evaluate(() => window.workbenchFixture.polledLocation),
+          location,
         );
-        // The real feature adapter polls every 700ms; let unchanged source states reach it too.
-        await page.waitForTimeout(850);
         await assertLocation(mainPlacement === 'desktop' ? 'outside' : 'inside');
       }
       assert.equal(
@@ -1524,6 +1530,7 @@ const cases = [
         'settings',
       );
     },
+    { advanceInitialOutline: true },
   ],
   [
     'rail launcher waits only for available double-click actions',
