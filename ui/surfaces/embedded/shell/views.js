@@ -103,6 +103,7 @@ import { reloadSettings, openSettings } from '../../../codex/runtime/settings-sy
 
 import { isWorkbench, syncWorkbench, setWorkbench, attachWorkbenchRoot } from '../legacy.js';
 import { renderWorkbench } from '../../workspace/legacy.js';
+import { rememberWorkbenchReading } from '../../workspace/reading.js';
 
 function viewTabHtml(view) {
   const isNext = view === 'next';
@@ -230,7 +231,12 @@ function refreshCurrentView() {
 function renderFloat(options = {}) {
   if (!isCurrentRuntime()) return;
   if (!IS_POPOUT && !hostPageAllowed(shellState)) {
-    if (!independentFeatures()) syncWorkbench();
+    if (!independentFeatures()) {
+      syncWorkbench();
+      // If the dock has not unmounted yet, hiding its root would erase the visible scroll offset.
+      if (shellState.dockStatus === 'open' && shellState.root?.style.display !== 'none')
+        rememberWorkbenchReading(shellState.panel);
+    }
     if (shellState.root) shellState.root.style.display = 'none';
     return;
   }
