@@ -5,8 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { useFileBrowser } from './file-browser.mjs';
 import { mkdir } from 'node:fs/promises';
+const getBrowser = useFileBrowser();
 const compiled = await build({
   stdin: {
     contents: `import {createLauncherMenu} from './ui/surfaces/embedded/launcher-menu.js';window.options={currentLocation:'inside',defaultAction:'settings',outsideAvailable:true,colors:{text:'#272727','surface-opaque':'#fafafa'},action:async action=>window.actions.push(action)};window.actions=[];window.menu=createLauncherMenu(document.querySelector('#eyes'),()=>window.options);`,
@@ -16,7 +17,7 @@ const compiled = await build({
   write: false,
 });
 test('inline expanding menu preserves eyes hit target and has stable hover, keyboard and cleanup', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await getBrowser();
   const page = await browser.newPage({
     viewport: { width: 520, height: 460 },
     reducedMotion: 'reduce',
@@ -79,23 +80,6 @@ test('inline expanding menu preserves eyes hit target and has stable hover, keyb
       document.querySelector('[data-palboo-launcher-menu]').hasAttribute('data-open'),
     );
     await host.getByRole('menuitem', { name: '在桌面打开' }).hover();
-    for (const location of ['inside', 'outside', 'inside']) {
-      await page.evaluate((location) => {
-        window.options.currentLocation = location;
-        window.menu.update();
-      }, location);
-      const marked = host.locator('button[aria-current="true"]');
-      assert.equal(await marked.count(), 1);
-      assert.equal(await marked.getAttribute('data-action'), location);
-      assert.notEqual(
-        await marked.evaluate((node) => getComputedStyle(node, '::after').content),
-        'none',
-      );
-      assert.equal(
-        await host.locator('[data-action=settings]').getAttribute('aria-current'),
-        'false',
-      );
-    }
     assert.equal(await host.locator('.glass,.rim,[data-csw-optics]').count(), 0);
     await page.evaluate(() => {
       window.options.switching = true;
@@ -165,6 +149,51 @@ test('inline expanding menu preserves eyes hit target and has stable hover, keyb
     await page.evaluate(() => window.menu.destroy());
     assert.equal(await host.count(), 0);
   } finally {
-    await browser.close();
+    await page.close();
+  }
+});
+
+test('launcher location follows each confirmed handoff independently of the default click action', async () => {
+  const browser = await getBrowser();
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  try {
+    await page.setContent('<button id="eyes">Palboo</button>');
+    await page.addScriptTag({ content: compiled.outputFiles[0].text });
+    await page.locator('#eyes').press('ArrowRight');
+    const menu = page.locator('[data-palboo-launcher-menu]');
+    assert.equal(await menu.getAttribute('data-open'), '');
+    await menu.locator('[data-action=outside]').hover();
+
+    const buttons = menu.getByRole('menuitem');
+    for (const defaultAction of ['inside', 'outside', 'settings']) {
+      for (const location of ['inside', 'outside', 'inside']) {
+        const indicators = await buttons.evaluateAll(
+          (items, options) => {
+            Object.assign(window.options, options);
+            window.menu.update();
+            return {
+              marked: items
+                .filter((b) => b.getAttribute('aria-current') === 'true')
+                .map((b) => b.dataset.action),
+              dots: items
+                .filter((b) => getComputedStyle(b, '::after').content !== 'none')
+                .map((b) => b.dataset.action),
+              settings: items
+                .find((b) => b.dataset.action === 'settings')
+                .getAttribute('aria-current'),
+            };
+          },
+          { defaultAction, currentLocation: location },
+        );
+        assert.deepEqual(
+          indicators,
+          { marked: [location], dots: [location], settings: 'false' },
+          `default=${defaultAction}, confirmed=${location}`,
+        );
+      }
+    }
+    assert.deepEqual(await page.evaluate(() => window.actions), []);
+  } finally {
+    await page.close();
   }
 });
