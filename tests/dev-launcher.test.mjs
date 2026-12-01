@@ -29,6 +29,74 @@ import {
 import { readHostProcess, watchHostProcess } from '../scripts/dev-host.mjs';
 import { until, stopChild } from '../scripts/dev-runtime.mjs';
 
+test('install:dev upgrades an incapable app before registration and reuses a capable app', async () => {
+  const source = readFileSync(new URL('../scripts/dev-launcher.mjs', import.meta.url), 'utf8');
+  // Exercise the no-argument CLI path. All filesystem, Dock and subprocess calls stay in this fixture.
+  const entry = ['command', 'install', 'main']
+    .map((name) => {
+      const declaration = source.match(new RegExp(`^(?:async )?function ${name}\\([^]*?^}`, 'm'));
+      assert.ok(declaration, name);
+      return declaration[0];
+    })
+    .join('\n');
+  const app = '/Applications/Palboo.app';
+  const cli = join(app, 'Contents/MacOS/palboo');
+  const root = '/fixture/source';
+  const node = '/fixture/node';
+  async function run(available, help, marker, installOk) {
+    const actions = [];
+    const start = runInNewContext(entry + '\nmain', {
+      root,
+      join,
+      process: { platform: 'darwin', argv: [node, 'dev-launcher.mjs'], execPath: node },
+      existsSync: (file) => file === cli && available,
+      hasDevelopmentOwner: () => false,
+      stableNodePath: () => node,
+      repairDevelopmentDock: () => ({ changed: false }),
+      console: { log() {} },
+      spawnSync(program, args) {
+        if (program === cli && args.slice(-2).join(' ') === 'app-mode --help')
+          return { status: help ? 0 : 1 };
+        if (program === '/usr/libexec/PlistBuddy') {
+          assert.deepEqual(
+            [...args],
+            ['-c', 'Print :PalbooWindowHostVersion', join(app, 'Contents/Info.plist')],
+          );
+          return { status: marker === null ? 1 : 0, stdout: marker === null ? '' : marker + '\n' };
+        }
+        if (program === node && args[0] === join(root, 'scripts/install.mjs')) {
+          actions.push('install');
+          return { status: installOk ? 0 : 1, stdout: '', stderr: 'fixture install failed' };
+        }
+        if (program === cli && args.join(' ') === 'app-mode status')
+          return { status: 0, stdout: '{}' };
+        assert.equal(program, cli);
+        assert.deepEqual([...args], ['app-mode', 'register', '--source', root, '--node', node]);
+        actions.push('register');
+        return { status: 0, stdout: '' };
+      },
+    });
+    if (installOk) await start();
+    else await assert.rejects(start(), /fixture install failed/);
+    return actions;
+  }
+  for (const [available, help] of [
+    [false, false],
+    [true, false],
+    [true, true],
+  ]) {
+    for (const marker of [null, '0', '1', '2']) {
+      const reuse = available && help && marker === '1';
+      assert.deepEqual(
+        await run(available, help, marker, true),
+        reuse ? ['register'] : ['install', 'register'],
+        JSON.stringify({ available, help, marker }),
+      );
+    }
+  }
+  assert.deepEqual(await run(true, true, null, false), ['install']);
+});
+
 test('host-exit cleanup freezes handoff, awaits the backend and leaves installation disconnected', async () => {
   const source = readFileSync(new URL('../scripts/dev.mjs', import.meta.url), 'utf8');
   const start = source.indexOf('function cleanup(');
