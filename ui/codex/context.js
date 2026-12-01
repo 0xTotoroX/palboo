@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重（锁定时重新核验锁定证据）及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；为已替换的 Work 正文提供经末轮与容器共同确认的扫描提示；相邻输入框或 Work 正文容器切换身份后，正式读取与快捷填入核对旧回答及暂留历史末行；已确认的历史节点只保留弱引用；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描；只有多个候选消息区时才测量来源指示方向。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重（锁定时重新核验锁定证据）及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；为已替换的 Work 正文提供经末轮与容器共同确认的扫描提示；相邻输入框或 Work 正文容器切换身份后，正式读取与快捷填入核对旧回答及暂留历史末行；已确认的历史节点只保留弱引用；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；排除正文内 Markdown 编辑器的相邻输入区与输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描；只有多个候选消息区时才测量来源指示方向。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -40,7 +40,9 @@ import {
   recentChatSurface,
   rememberChatTarget,
   scopedChatNodes,
+  scopedComposerNodes,
   TAB,
+  TRANSCRIPT_MARKDOWN,
   visibleSurface,
 } from './page-context.js';
 import {
@@ -984,7 +986,8 @@ function horizontalOverlapRatio(left, right) {
 
 function ignoredComposerContainer(node, targetRoot = null, surface = foregroundSurface()) {
   if (!(node instanceof Element)) return true;
-  if (shellState.root?.contains(node) || !visibleSurface(node)) return true;
+  if (shellState.root?.contains(node) || node.closest(TRANSCRIPT_MARKDOWN) || !visibleSurface(node))
+    return true;
   const activeRoot = targetRoot || chatRoot();
   if (
     activeRoot &&
@@ -1122,7 +1125,7 @@ function composerScope(root, read = queryChatNodes) {
       scopedChatNodes(scope, '.thread-scroll-container', false, read).length !== 1
     )
       break;
-    if (scopedChatNodes(scope, selector, false, read).length) return scope;
+    if (scopedComposerNodes(scope, selector, read).length) return scope;
     if (
       scope.matches(
         `${TAB},[role="dialog"],dialog,[data-app-shell-main-content-layout],main[data-app-shell-active-page]`,

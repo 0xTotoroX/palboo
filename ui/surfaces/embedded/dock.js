@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
- * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
+ * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
  * [POS]: 宿主布局适配；不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -198,6 +198,7 @@ export function createDock(onChange, beforeMove = () => {}) {
               record.attributeName === 'role' ||
               record.attributeName === 'data-codex-composer-root' ||
               record.attributeName === 'data-codex-composer' ||
+              record.attributeName === 'data-markdown-copy-content' ||
               (HOME_COMPOSER_ATTRIBUTES.includes(record.attributeName || '') &&
                 !!target.closest('[data-app-shell-main-content-layout="default"]')) ||
               (!target.closest('.thread-scroll-container') &&
@@ -239,6 +240,7 @@ export function createDock(onChange, beforeMove = () => {}) {
       'data-tab-id',
       'data-codex-composer-root',
       'data-codex-composer',
+      'data-markdown-copy-content',
       ...HOME_COMPOSER_ATTRIBUTES,
     ],
   });
