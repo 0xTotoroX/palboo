@@ -21,6 +21,16 @@ import type { GitProjection, GitSession } from '../../features/git-history/featu
 import type { PanelSnapshot } from '../../shared/contracts';
 import { surfaceStyle, type Appearance } from '../theme/appearance';
 import { featureFontSize, type Entry, type Request, type Reading } from '../../shared/features';
+function hasVisibleBox(node: Element | null, header = false) {
+  if (!node) return false;
+  // The legacy option name also covers engines that predate visibilityProperty.
+  if (node.checkVisibility)
+    return node.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true });
+  if (!node.getClientRects().length) return false;
+  const visibility = getComputedStyle(node).visibility;
+  return header ? visibility === 'visible' : visibility !== 'hidden';
+}
+
 function modelNoticeTarget(value: FeatureData | null) {
   const snapshot = value?.snapshot as { target?: { id?: string } } | undefined;
   return snapshot?.target?.id || '';
@@ -210,22 +220,17 @@ export function FeatureView({
           slot.closest('[hidden],[inert]'))
       )
         return false;
-      const node = body.current;
-      if (
-        node?.getClientRects().length &&
+      // A compact sidebar hides the body. Its separate action slot may still be visible.
+      if (projectedHeader?.closest('.csw-workbench-pane[data-compact="true"]')) {
+        const refresh = projectedHeader.querySelector('[data-refresh]');
+        if (!refresh || refresh.closest('[hidden]')) return false;
+        const lock = refresh.closest('[inert]');
+        return (!lock || (revealing === true && lock === dockRoot)) && hasVisibleBox(refresh, true);
+      }
+      return (
         (!git || intersects) &&
         (!(git || edgeModel) || !host?.closest('[inert],[hidden]')) &&
-        getComputedStyle(node).visibility !== 'hidden'
-      )
-        return true;
-      // 紧凑行只折叠正文；标题操作仍需收到当前聊天的投影。
-      if (!projectedHeader?.closest('.csw-workbench-pane[data-compact="true"]')) return false;
-      const refresh = projectedHeader.querySelector('[data-refresh]');
-      return (
-        !!refresh?.getClientRects().length &&
-        !refresh.closest('[hidden]') &&
-        (!refresh.closest('[inert]') || (revealing && refresh.closest('[inert]') === dockRoot)) &&
-        getComputedStyle(refresh).visibility === 'visible'
+        hasVisibleBox(body.current)
       );
     };
     let wasVisible = viewVisible();
