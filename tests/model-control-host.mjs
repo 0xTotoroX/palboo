@@ -1231,6 +1231,55 @@ try {
         (await page.evaluate(() => host.changes)).every((entry) => entry.id === 'chat-b'),
         true,
       );
+
+      // 从 B 导航回 A。标题栏模型按钮和一条历史菜单就足以复现切页前的逐行几何读取。
+      await page.evaluate(() => {
+        const [a, b] = document.querySelectorAll('section');
+        a.hidden = true;
+        for (const pane of [a, b])
+          pane.querySelector('header').append(pane.querySelector('form button'));
+        history.replaceState(null, '', '/c/chat-b');
+        const rowMenu = document.createElement('button');
+        rowMenu.setAttribute('aria-haspopup', 'menu');
+        b.querySelector('.thread-scroll-container').append(rowMenu);
+        const rect = rowMenu.getBoundingClientRect.bind(rowMenu);
+        let reads = 0;
+        rowMenu.getBoundingClientRect = () => {
+          reads++;
+          return rect();
+        };
+
+        const nav = document.createElement('button');
+        nav.textContent = 'Switch to chat A';
+        document.body.prepend(nav);
+        host.navigationReads = {};
+        const resetReads = () => {
+          reads = 0;
+        };
+        const recordReads = (event) => {
+          host.navigationReads[event.type] = reads;
+        };
+        for (const type of ['pointerdown', 'focusin']) {
+          window.addEventListener(type, resetReads, { capture: true, once: true });
+          nav.addEventListener(type, recordReads, { once: true });
+        }
+        nav.onclick = () => {
+          b.hidden = true;
+          a.hidden = false;
+          history.replaceState(null, '', '/c/chat-a');
+        };
+      });
+      await page.getByRole('button', { name: 'Switch to chat A' }).click();
+      assert.deepEqual(await page.evaluate(() => host.navigationReads), {
+        pointerdown: 0,
+        focusin: 0,
+      });
+      assert.equal(
+        await page
+          .locator('[data-thread-id="chat-a"] header button')
+          .evaluate((button) => window.__palbooModelControl.inputTarget()?.trigger === button),
+        true,
+      );
     },
     { two: true },
   );
