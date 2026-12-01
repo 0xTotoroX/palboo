@@ -1,5 +1,5 @@
-/* [INPUT]: Actual quick-prompt view, runtime guards and composer functions with synthetic targets.
- * [OUTPUT]: Delayed clicks cannot adopt a new target; locked phrases fill/send without answer scanning, preserve drafts and cancel sends after replacement or user edits.
+/* [INPUT]: Actual Stepwise requests, quick-prompt view, runtime guards and composer functions with synthetic targets.
+ * [OUTPUT]: Suggestion results stay bounded and owned across chat switches; delayed clicks cannot adopt a new target; locked phrases fill/send without answer scanning, preserve drafts and cancel sends after replacement or user edits.
  * [POS]: In-memory regression tests; no host, services, configuration or generated files.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
@@ -20,6 +20,18 @@ function load(context, path, names) {
     );
   }
   const source = sources.get(path);
+  if (names === undefined) {
+    // Evaluate the whole feature with its own module-local state; imports come from the fixture.
+    const declarations = source.statements.filter(
+      (node) => !ts.isImportDeclaration(node) && !ts.isExportDeclaration(node),
+    );
+    runInContext(
+      declarations.map((node) => node.getText(source).replace(/^export\s+/, '')).join('\n'),
+      context,
+      { filename: path },
+    );
+    return;
+  }
   if (typeof names === 'function')
     names = source.statements
       .filter(ts.isFunctionDeclaration)
@@ -483,3 +495,145 @@ for (const field of ['sessionId', 'generation', 'runtimeGeneration', 'missing so
     assert.equal(fixture.timers.pending.size, 0);
   });
 }
+
+function suggestionFixture(mode) {
+  const requests = [];
+  const message = { node: { isConnected: true }, text: '', id: '' };
+  const contextState = {
+    activeContext: { sessionId: '', generation: 0 },
+    chatBinding: { mode: 'follow' },
+  };
+  const context = createContext({
+    INSTANCE_ID: 'fixture',
+    IS_POPOUT: false,
+    MAX_PROMPT_SUMMARY_LENGTH: 80,
+    document: { title: 'fixture' },
+    location: { href: 'about:blank' },
+    runtimeState: { runtimeGeneration: 1, settings: { enabled: true, generationMode: mode } },
+    shellState: {},
+    contextState,
+    isCurrentRuntime: () => true,
+    bindingSourceReady: () => true,
+    chatRoot: () => message.node,
+    chatBusy: () => false,
+    findWorkAssistantMessage: () => message,
+    assistantMessageId: (reply) => reply.id,
+    findPreviousUserText: () => 'same question',
+    configuredMaxPromptItems: () => 3,
+    emitSignal() {},
+    pushDiagnostic() {},
+    bridgeCall(path, { request }) {
+      assert.equal(path, '/stepwise/generate');
+      return new Promise((resolve, reject) => requests.push({ request, resolve, reject }));
+    },
+  });
+  load(context, 'ui/shared/text.js', ['hashText', 'normalizeText']);
+  load(context, 'ui/codex/runtime/state.js', [
+    'createStepwiseState',
+    'stepwiseEnabled',
+    'stepwiseGenerationMode',
+    'normalizeGenerationMode',
+    'stepwiseInputText',
+  ]);
+  load(context, 'ui/codex/context.js', ['contextSnapshot', 'contextMatches']);
+  load(context, 'ui/codex/next.js');
+  const state = context.createStepwiseState({});
+  context.stepwiseState = state;
+  function read(sessionId, turn) {
+    const active = contextState.activeContext;
+    if (active.sessionId !== sessionId) {
+      active.sessionId = sessionId;
+      active.generation++;
+      context.resetStepwiseFeature('idle', { preserveCache: true });
+    }
+    active.paneKey = 'shared-pane';
+    active.assistantMessageId = message.id = 'reply-' + turn;
+    message.text = 'answer ' + turn;
+    contextState.lastAssistantHash = context.hashText(message.text);
+    const question = context.findPreviousUserText();
+    const key = context.bridgeRequestKey(question, message.text);
+    state.bridgeActiveKey = key;
+    const count = requests.length;
+    context.requestBridgeStepwise(key, question, message.text, mode, {
+      userInitiated: mode === 'manual',
+    });
+    return { sent: requests[count], prompt: () => state.bridgeCache.get(key)?.prompts[0]?.prompt };
+  }
+  return { read, requests, state };
+}
+
+async function finishSuggestion(sent, text, fail = false) {
+  assert.ok(sent, 'expected a new generation request');
+  if (fail) sent.reject(new Error(text));
+  else sent.resolve({ items: [{ prompt: text, label: text, summary: text }] });
+  // Let the production verification, delivery and finally handlers all settle.
+  await new Promise(setImmediate);
+}
+
+test('Stepwise keeps completed suggestions with their chat when a superseded request settles', async (t) => {
+  for (const mode of ['auto', 'manual']) {
+    for (const lateFirst of [false, true]) {
+      for (const fail of [false, true]) {
+        await t.test(
+          `${mode}, stale ${fail ? 'error' : 'success'} ${lateFirst ? 'before' : 'after'} delivery`,
+          async () => {
+            const { read, requests, state } = suggestionFixture(mode);
+            await finishSuggestion(read('A', 0).sent, 'original A');
+            const superseded = read('A', 1);
+            const current = read('B', 0);
+            assert.equal(current.prompt(), undefined);
+            if (lateFirst) {
+              await finishSuggestion(superseded.sent, 'obsolete A', fail);
+              assert.equal(state.bridgeStatus, 'pending');
+              assert.equal(current.prompt(), undefined);
+            }
+            await finishSuggestion(current.sent, 'only B');
+            if (!lateFirst) await finishSuggestion(superseded.sent, 'obsolete A', fail);
+            assert.equal(state.bridgeStatus, 'ok');
+            assert.equal(state.bridgeError, '');
+            assert.equal(current.prompt(), 'only B');
+            assert.equal(superseded.prompt(), undefined);
+            const restored = read('A', 0);
+            assert.equal(restored.prompt(), 'original A');
+            assert.equal(restored.sent, undefined);
+            await finishSuggestion(read('A', 1).sent, 'fresh A');
+            assert.equal(read('B', 0).prompt(), 'only B');
+            assert.deepEqual(
+              requests.map(({ request }) => [request.sessionId, request.answerId]),
+              [
+                ['A', 'reply-0'],
+                ['A', 'reply-1'],
+                ['B', 'reply-0'],
+                ['A', 'reply-1'],
+              ],
+            );
+          },
+        );
+      }
+    }
+  }
+});
+
+test('Stepwise reuses the last 32 completed results and can request the evicted answer again', async (t) => {
+  for (const mode of ['auto', 'manual']) {
+    for (const count of [31, 32, 33]) {
+      await t.test(`${mode}, ${count} completed answers`, async () => {
+        const { read, requests } = suggestionFixture(mode);
+        for (let i = 0; i < count; i++) await finishSuggestion(read('A', i).sent, 'result ' + i);
+        for (let i = Math.max(0, count - 32); i < count; i++) {
+          const retained = read('A', i);
+          assert.equal(retained.prompt(), 'result ' + i);
+          assert.equal(retained.sent, undefined);
+        }
+        assert.equal(requests.length, count);
+        if (count > 32) {
+          const evicted = read('A', 0);
+          assert.equal(evicted.prompt(), undefined, 'oldest answer must leave the cache');
+          await finishSuggestion(evicted.sent, 'regenerated');
+          assert.equal(read('A', 0).prompt(), 'regenerated');
+          assert.equal(requests.length, count + 1);
+        }
+      });
+    }
+  }
+});

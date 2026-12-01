@@ -436,7 +436,7 @@ Fast/普通预设按闪电标记独立消歧：model-groups 覆盖同组编号�
 
 模式恢复回归覆盖 HTTP 已就绪但宿主延迟连接、端点/窗口不匹配和有界超时，真实 CLI 在确认连接后才改写模式；实际正式/偏好开发的纠正与旧修订拒绝继续保留。app-mode-environment.test.mjs 用合成 Homebrew/CARGO_HOME 可执行文件验证 Finder 路径、继承优先级、工具缺失预检及有无 prepare 时首次打开、网页/Rust 准备失败时不启动监督进程；dev-host.test.mjs 覆盖冷启动宿主初始页面替换后的未固定目标更新与固定目标拒绝。Bot 浏览器回归验证过期/断连可打开应用、交接禁用且零填入，Rust 验证打开失败；功能端到端拒绝旧 owner 的打开请求，不在合成测试中启动真实 Grok Bot。
 
-常用语拆分回归：quick-prompts-editor 使用独立视图覆盖增删改、冲突草稿、三种点击模式及建议刷新隔离，并在合成富文本输入框验证首次发送等待期间的换行、改后还原与宿主重绘；quick-prompts-runtime 覆盖延迟点击换目标、只开常用语的锁定来源、纯空行草稿及重试期间的编辑和输入法接管。features-e2e 验证保存后立即填入、Stepwise/大纲关闭时独立工作、已有草稿不发送；合成 composer 保持真实输入框宽度。settings-modes/startup-settings 验独立设置页与旧锚点、开关和保存队列。model-control-e2e 验设置目录与快切一致、快切停用时可读、读取不改选择，并覆盖开关保存不重复加锁。
+常用语拆分回归：quick-prompts-editor 使用独立视图覆盖增删改、冲突草稿、三种点击模式及建议刷新隔离，并在合成富文本输入框验证首次发送等待期间的换行、改后还原与宿主重绘；quick-prompts-runtime 覆盖延迟点击换目标、只开常用语的锁定来源、纯空行草稿及重试期间的编辑和输入法接管。同一 Node 夹具覆盖 Stepwise 换聊天时旧请求成功或失败的交付顺序，以及 32 份结果边界上的复用与重新请求。features-e2e 验证保存后立即填入、Stepwise/大纲关闭时独立工作、已有草稿不发送；合成 composer 保持真实输入框宽度。settings-modes/startup-settings 验独立设置页与旧锚点、开关和保存队列。model-control-e2e 验设置目录与快切一致、快切停用时可读、读取不改选择，并覆盖开关保存不重复加锁。
 
 `compact-feature-layout.test.mjs` 通过实际 mountFeature 与完整标题/正文外壳验证 240px 窄栏、280px 矮面板、长列表、中英文及20px大字号：术语图标筛选在标题槽、正文只有一层12px边距、按钮至少28px且键盘可用；模型操作初始可见，滚动模型不移动底栏，Esc 退出预设编辑。settings-preview-controls 以真实 Bot/下一步/看板组件验证徽章、按需消息、停止及填入仅更新示例内存；settings-modes 同时检查外框高度和 Shadow DOM 正文边界，防止实际内容遮挡下方表单；performance 检查关闭前后均无空仪表、无新增采样。
 
