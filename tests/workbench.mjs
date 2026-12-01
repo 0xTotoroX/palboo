@@ -4060,8 +4060,9 @@ const cases = [
       if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
         await page.screenshot({ path: resolve(output, 'space-collapsed.png') });
       await page.setViewportSize(wide);
-      await settle(page);
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
+      assert.equal(await page.locator('.csw-workbench').isVisible(), true);
+      await entry.press('Enter');
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',
       );
