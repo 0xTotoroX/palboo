@@ -1188,7 +1188,7 @@ export function outlineCases({ mode, createPopout, project }) {
             .fixture-actions .fixture-native-action{display:flex;align-items:center;justify-content:center;width:26px;height:26px;min-height:0;padding:4px;margin:0;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--fixture-action-color);cursor:pointer}
             .fixture-native-action:hover{background:var(--fixture-action-hover)}
             .fixture-native-action:focus-visible{outline:2px solid currentColor}
-            @layer host{.fixture-native-icon{width:16px;height:16px}}`,
+            @layer host{.fixture-native-icon{width:16px;height:16px;fill:lime;stroke:hotpink;stroke-width:6px}}`,
         });
         for (const english of [false, true]) {
           for (const dark of [false, true]) {
@@ -1235,10 +1235,19 @@ export function outlineCases({ mode, createPopout, project }) {
                   icon: [icon.width, icon.height],
                 };
               };
+              const glyph = button.querySelector('svg');
+              const path = getComputedStyle(glyph.querySelector('path'));
               return {
                 sameRow: button.parentElement === group,
                 count: document.querySelectorAll('[data-palboo-outline-reply]').length,
-                glyph: button.querySelector('svg').getAttribute('data-icon'),
+                glyph: glyph.getAttribute('data-icon'),
+                paint: {
+                  fill: path.fill,
+                  stroke: path.stroke,
+                  width: path.strokeWidth,
+                  cap: path.strokeLinecap,
+                  join: path.strokeLinejoin,
+                },
                 reference: read(buttons[0]),
                 previous: read(buttons.at(-2)),
                 actual: read(button),
@@ -1248,6 +1257,13 @@ export function outlineCases({ mode, createPopout, project }) {
             assert.equal(metrics.sameRow, true);
             assert.equal(metrics.count, 1);
             assert.equal(metrics.glyph, 'feature-outline');
+            assert.deepEqual(metrics.paint, {
+              fill: 'none',
+              stroke: metrics.reference.color,
+              width: '1.8px',
+              cap: 'round',
+              join: 'round',
+            });
             for (const key of ['y', 'width', 'height', 'color', 'padding', 'radius', 'icon'])
               assert.deepEqual(metrics.actual[key], metrics.reference[key], key);
             assert.ok(
