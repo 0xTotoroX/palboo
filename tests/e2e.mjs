@@ -1,10 +1,15 @@
 /*
  * [INPUT]: 独立 Chromium 及其已绑定的调试端口、合成 fixture、release/debug 程序与模型 stub。
- * [OUTPUT]: target/reports/e2e 下的 CDP、设置与侧栏／正文排版刷新与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告。
+ * [OUTPUT]: target/reports/e2e 下的 CDP、设置与侧栏／正文排版刷新与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告；设置页 reload 失败时保留驱动侧阶段记录。
  * [POS]: 端到端测试入口，委托 popout-checks 验证窗口协议；--native-popout 以真实 Wry 窗口验收大纲定位与往返，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
-import { closeFailedBrowser, diagnosticTimeout, reportFixtureFailure } from './e2e-failure.mjs';
+import {
+  closeFailedBrowser,
+  diagnosticTimeout,
+  observeSettingsReload,
+  reportFixtureFailure,
+} from './e2e-failure.mjs';
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { openSettingsPage } from './settings-navigation.mjs';
 import { showWorkbenchView } from './workbench-actions.mjs';
@@ -535,6 +540,7 @@ let serviceLog = '';
 let runtime;
 let desktop;
 let page;
+let settingsReload;
 const errors = [];
 try {
   chromeServer = await chromium.launchServer({
@@ -1791,8 +1797,22 @@ try {
     });
     await generate();
     record('旧格式 JSON 作为普通正文保留，建议只来自独立模型');
-    await page.reload();
-    await page.locator('nav[aria-label="设置分类"]').waitFor({ state: 'attached' });
+    // Match the built entry exactly: an index-*.js modulepreload can have the same prefix.
+    let entryPath;
+    try {
+      entryPath = readFileSync(join(root, 'target/web/index.html'), 'utf8').match(
+        /<script\b[^>]*\bsrc="(\/assets\/[\w.-]+\.js)"/,
+      )?.[1];
+    } catch {
+      // The other observations still work if the local build metadata is unavailable.
+    }
+    const finishReload = observeSettingsReload(page, base, entryPath);
+    try {
+      await page.reload();
+      await page.locator('nav[aria-label="设置分类"]').waitFor({ state: 'attached' });
+    } finally {
+      settingsReload = finishReload();
+    }
     await delay(300);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: join(output, 'settings-desktop.png'), fullPage: true });
@@ -1981,6 +2001,7 @@ try {
   await reportFixtureFailure(error, {
     PAGE_ERRORS: () => JSON.stringify(errors),
     SERVICE_LOG: () => serviceLog.slice(-3000),
+    SETTINGS_RELOAD: settingsReload && (() => JSON.stringify(settingsReload)),
     SETTINGS_NAV:
       hasPage &&
       (() =>

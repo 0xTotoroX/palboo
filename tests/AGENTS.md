@@ -51,7 +51,7 @@ settings-theme 覆盖宿主主题、双明暗颜色、导航和控件几何、�
 
 Dev 后台夹具与真实监督进程一样，在清理完成后最后释放 owner 租约；不能先发布退出完成，再写清理结果，让停止回读和文件写入产生竞态。
 
-[e2e-failure.mjs](e2e-failure.mjs) 供 e2e 与模拟浮窗在失败后先记录原错误，再限时回读页面、保留截图和释放夹具；浏览器关闭无响应时仅向该测试启动的 Chromium 请求正常退出。
+[e2e-failure.mjs](e2e-failure.mjs) 在设置页 reload 期间从驱动侧保留文档、打包入口脚本、认证事件流的最近请求与 HTTP 状态、请求失败及页面生命周期时间；供 e2e 与模拟浮窗在失败后先记录原错误，再限时回读页面、保留截图和释放夹具；浏览器关闭无响应时仅向该测试启动的 Chromium 请求正常退出。
 
 [fixture-debug-port.mjs](fixture-debug-port.mjs) 供 e2e、features-e2e 和 model-control-e2e 从各自 Chromium 的临时配置目录读取已绑定的回环调试端口。三者的后台各用独立的启动器目录。普通 features-e2e 显式选择无头 panel 夹具，保留旧模型的贴边位置和打开状态，核对贴边与桌面均无窗口进程；只有显式 --native 运行真实贴边和桌面可见性验收。复制按钮和读回共用 navigator.clipboard；锁定的 Headless Shell 使用浏览器进程内剪贴板。自选 PALBOO_CHROME_BIN 时，[fixture-clipboard.mjs](fixture-clipboard.mjs) 使用此页独立的内存剪贴板；单独传 --browser-clipboard 会向自选浏览器授权真实剪贴板，可能覆盖系统的复制内容。报告记录所用路径。
 
