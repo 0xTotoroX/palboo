@@ -189,21 +189,35 @@ export function FeatureView({
     let stopped = false,
       ready = false,
       fingerprint = '';
-    const visibleBody = () => {
+    const projectedHeader =
+      host?.getAttribute('data-placement') === 'sidebar' &&
+      (entry.id === 'outline' || entry.id === 'next')
+        ? headerActions
+        : undefined;
+    const viewVisible = () => {
+      if (document.hidden) return false;
       const node = body.current;
-      return (
-        !document.hidden &&
-        !!node?.getClientRects().length &&
+      if (
+        node?.getClientRects().length &&
         (!git || intersects) &&
         (!(git || edgeModel) || !host?.closest('[inert],[hidden]')) &&
         getComputedStyle(node).visibility !== 'hidden'
+      )
+        return true;
+      // 紧凑行只折叠正文；标题操作仍需收到当前聊天的投影。
+      if (!projectedHeader?.closest('.csw-workbench-pane[data-compact="true"]')) return false;
+      const refresh = projectedHeader.querySelector('[data-refresh]');
+      return (
+        !!refresh?.getClientRects().length &&
+        !refresh.closest('[hidden],[inert]') &&
+        getComputedStyle(refresh).visibility === 'visible'
       );
     };
-    let wasVisible = visibleBody();
+    let wasVisible = viewVisible();
     if (edgeModel) setReadActivation(null);
     const refresh = async (initial = false, activation = false) => {
       if (stopped) return;
-      const nowVisible = visibleBody();
+      const nowVisible = viewVisible();
       if (edgeModel && (activation || nowVisible !== wasVisible)) {
         // 收回时保留节点和快照；重新显示必须等本次回读，旧轮询不能解锁按钮。
         pendingRead?.abort();
@@ -234,7 +248,7 @@ export function FeatureView({
         if (controller.signal.aborted || gate.current || version !== operationVersion.current)
           return;
         if (git && !gitHandoff) {
-          if (!visibleBody()) {
+          if (!viewVisible()) {
             gitSession.observe?.(null);
             return;
           }
@@ -281,12 +295,12 @@ export function FeatureView({
         if (pendingRead === controller) pendingRead = null;
       }
     };
-    let initialIntersection = visibleBody();
+    let initialIntersection = viewVisible();
     readAgain.current = () => refresh(true);
     void refresh(true);
     const visible = () => void refresh();
     const visibilityChanged = () => {
-      if (visibleBody() !== wasVisible) visible();
+      if (viewVisible() !== wasVisible) visible();
     };
     const observer = new IntersectionObserver((entries) => {
       intersects = entries.some((item) => item.isIntersecting);
@@ -334,7 +348,17 @@ export function FeatureView({
       document.removeEventListener('visibilitychange', visible);
       if (git || entry.id === 'board') window.removeEventListener('focus', visible);
     };
-  }, [call, entry.id, update, subscribeRefresh, git, gitHandoff, pauseGit, gitSession]);
+  }, [
+    call,
+    entry.id,
+    update,
+    subscribeRefresh,
+    git,
+    gitHandoff,
+    pauseGit,
+    gitSession,
+    headerActions,
+  ]);
   useEffect(() => {
     const node = body.current;
     if (!node) return;
