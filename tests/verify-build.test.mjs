@@ -23,7 +23,7 @@ import { createServer } from 'node:net';
 import { runInNewContext } from 'node:vm';
 import { prepareFixtureClipboard } from './fixture-clipboard.mjs';
 import { closeFailedBrowser, reportFixtureFailure } from './e2e-failure.mjs';
-import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
+import { fixtureDebugArgs, fixtureDebugEndpoint, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { prepareWebAssets } from '../scripts/dev-web.mjs';
@@ -916,11 +916,18 @@ test('stalled E2E diagnostics preserve the original failure and other observatio
   t.mock.method(console, 'error', (...parts) => messages.push(parts));
   const original = new Error('Popout did not become ready');
   const stuck = Promise.withResolvers();
+  const signals = [];
   await reportFixtureFailure(
     original,
     {
-      PANEL_STATE: () => stuck.promise,
-      PAGE_ERRORS: () => [],
+      PANEL_STATE: (signal) => {
+        signals.push(signal);
+        return stuck.promise;
+      },
+      PAGE_ERRORS: (signal) => {
+        signals.push(signal);
+        return [];
+      },
       SETTINGS_NAV: () => {
         throw new Error('page closed');
       },
@@ -929,6 +936,8 @@ test('stalled E2E diagnostics preserve the original failure and other observatio
     10,
   );
   assert.deepEqual(messages[0], [original]);
+  assert.equal(signals[0], signals[1], 'both probes share the same deadline');
+  assert.equal(signals[0].aborted, true);
   assert.deepEqual(messages.slice(1).sort(), [
     ['PAGE_ERRORS', []],
     ['PANEL_STATE', 'unavailable:', 'timed out'],
@@ -970,7 +979,7 @@ test('concurrent Chromium fixtures read only the port bound in their own profile
       mkdirSync(profile);
       const port = listener.address().port;
       writeFileSync(join(profile, 'DevToolsActivePort'), port + '\n/devtools/browser/' + name);
-      return { profile, port };
+      return { name, profile, port };
     }),
   );
   // Playwright exposes the local child process; its documented spawnargs includes the profile.
@@ -979,10 +988,16 @@ test('concurrent Chromium fixtures read only the port bound in their own profile
     '--remote-debugging-address=127.0.0.1',
     '--remote-debugging-port=0',
   ]);
-  const read = (profile) =>
-    fixtureDebugPort(child(...fixtureDebugArgs, '--user-data-dir=' + profile));
+  const fixture = (profile) => child(...fixtureDebugArgs, '--user-data-dir=' + profile);
+  const read = (profile) => fixtureDebugPort(fixture(profile));
   assert.notEqual(endpoints[0].port, endpoints[1].port);
-  for (const { profile, port } of endpoints) assert.equal(read(profile), port);
+  for (const { name, profile, port } of endpoints) {
+    assert.equal(read(profile), port);
+    assert.deepEqual(fixtureDebugEndpoint(fixture(profile)), {
+      port,
+      browserSocket: `ws://127.0.0.1:${port}/devtools/browser/${name}`,
+    });
+  }
   const profile = endpoints[0].profile;
   const arg = '--user-data-dir=' + profile;
   for (const args of [

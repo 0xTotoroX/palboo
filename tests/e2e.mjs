@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 独立 Chromium 及其已绑定的调试端口、合成 fixture、release/debug 程序与模型 stub。
- * [OUTPUT]: target/reports/e2e 下的 CDP、设置与侧栏／正文排版刷新与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告；设置页 reload 失败时保留驱动侧阶段记录。
+ * [OUTPUT]: target/reports/e2e 下的 CDP、设置与侧栏／正文排版刷新与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告；设置页 reload 失败时保留驱动侧阶段记录，导航挂载失败另核对三条应答。
  * [POS]: 端到端测试入口，委托 popout-checks 验证窗口协议；--native-popout 以真实 Wry 窗口验收大纲定位与往返，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -9,6 +9,7 @@ import {
   diagnosticTimeout,
   observeSettingsReload,
   reportFixtureFailure,
+  settingsReloadProbes,
 } from './e2e-failure.mjs';
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { openSettingsPage } from './settings-navigation.mjs';
@@ -541,6 +542,7 @@ let runtime;
 let desktop;
 let page;
 let settingsReload;
+let reloadNavProbes;
 const errors = [];
 try {
   chromeServer = await chromium.launchServer({
@@ -1809,7 +1811,13 @@ try {
     const finishReload = observeSettingsReload(page, base, entryPath);
     try {
       await page.reload();
-      await page.locator('nav[aria-label="设置分类"]').waitFor({ state: 'attached' });
+      await page
+        .locator('nav[aria-label="设置分类"]')
+        .waitFor({ state: 'attached' })
+        .catch((error) => {
+          reloadNavProbes = settingsReloadProbes(page, chromeServer, base);
+          throw error;
+        });
     } finally {
       settingsReload = finishReload();
     }
@@ -1998,10 +2006,7 @@ try {
   process.exitCode = 1;
   const hasPage = page && !page.isClosed();
   const hasDesktop = desktop && !desktop.isClosed();
-  await reportFixtureFailure(error, {
-    PAGE_ERRORS: () => JSON.stringify(errors),
-    SERVICE_LOG: () => serviceLog.slice(-3000),
-    SETTINGS_RELOAD: settingsReload && (() => JSON.stringify(settingsReload)),
+  const probes = {
     SETTINGS_NAV:
       hasPage &&
       (() =>
@@ -2050,6 +2055,12 @@ try {
           timeout: diagnosticTimeout,
         });
       }),
+  };
+  await reportFixtureFailure(error, {
+    PAGE_ERRORS: () => JSON.stringify(errors),
+    SERVICE_LOG: () => serviceLog.slice(-3000),
+    SETTINGS_RELOAD: settingsReload && (() => JSON.stringify(settingsReload)),
+    ...(reloadNavProbes ?? probes),
   });
 } finally {
   service?.kill('SIGTERM');
