@@ -15,7 +15,7 @@ from pathlib import Path
 from jobs import ACTIVE, TERMINAL, adapter, control, directory_events, identifier, lease, load, record_terminal, save, state, thread_root
 
 
-def submit(root, args):
+def submit(root, args, *, model=None, effort=None):
     prompt = sys.stdin.read()
     if not prompt.strip():
         raise ValueError("Supply the task on stdin.")
@@ -28,8 +28,14 @@ def submit(root, args):
     agent = parent["agent"] if parent else args.agent
     cwd = parent["cwd"] if parent else str(Path.cwd().resolve())
     conversation = parent["conversation"] if parent else job_id
-    options = load(root / follow / "request.json").get("sessionOptions", {}) if follow else {}
-    options.update((key, value) for key, value in (("model", args.model), ("thought_level", args.effort))
+    options = {}
+    if follow:
+        try:
+            options = load(root / follow / "request.json").get("sessionOptions", {})
+        except FileNotFoundError:
+            # A recovered legacy session can have its state and vendor ID without the request.
+            pass
+    options.update((key, value) for key, value in (("model", model), ("thought_level", effort))
                    if value is not None)
     locks = root / "locks"
     locks.mkdir(exist_ok=True)
@@ -160,7 +166,7 @@ def cli():
     if args.action in ("start", "follow"):
         if not 1 <= args.timeout <= 86400:
             raise ValueError("Timeout must be between 1 and 86400 seconds.")
-        return submit(root, args)
+        return submit(root, args, model=args.model, effort=args.effort)
     if args.action == "list":
         rows = (state(p.parent) for p in root.glob("*/state.json") if not p.parent.name.startswith("."))
         return sorted(({k: v for k, v in row.items() if k != "permission"} for row in rows),
