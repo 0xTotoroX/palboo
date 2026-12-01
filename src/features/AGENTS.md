@@ -22,6 +22,8 @@ Bot 的 open-app 动作沿用功能 owner 和开关校验，通过 LaunchService
 
 main-placement 对相同目标的在途整组交接返回原快照，不新建 owner、不重置超时或草稿；不同目标及其他业务操作继续按原交接互斥和归属校验拒绝。
 
+功能操作与窗口交接继续串行。模型面板动作及直接模型应用可在本次请求内短暂等待后台巡检释放窗口状态锁，已有前台命令时立即拒绝，取得锁后仍核对原归属与模型目标。
+
 主窗口 `main-settings` 与独立功能 `settings` 经共享 `settings_navigation` 在 ChatGPT 内打开完整设置及预设目的地，原 lease/owner 校验保留。预设保存/应用/改名/删除同时提供 `config layout` 写入，复用上述事务；CLI 删除及覆盖需确认。
 
 LayoutPreset.scope 兼容旧 all/sidebar/overlay/desktop。新建按主界面位置写入 sidebar 或 overlay；旧 all 缺省视为侧栏，旧 desktop 视为悬浮。应用和覆盖校验归属，名称在组内唯一，改名保留归属。应用只替换当前 placement 对应布局。

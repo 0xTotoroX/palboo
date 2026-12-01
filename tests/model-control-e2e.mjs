@@ -398,10 +398,9 @@ integration: try {
   const pending = api('apply', command(applied.snapshot, beta));
   await page.waitForFunction(() => typeof host.pendingCommit === 'function');
   assert.equal((await api('state')).snapshot.status, 'busy');
-  assert.equal(
-    (await request('model-control/apply', command(applied.snapshot, initial))).status,
-    400,
-  );
+  const competing = await request('model-control/apply', command(applied.snapshot, initial));
+  assert.equal(competing.status, 400);
+  assert.equal(competing.body.message, '已有功能操作正在进行');
   await page.evaluate(() => {
     host.forcedOverlap = false;
     host.onOpen = () => {

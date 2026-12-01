@@ -15,6 +15,7 @@ use std::{
     process::Stdio,
     time::{Duration, Instant},
 };
+use tokio::sync::{Mutex, MutexGuard};
 
 use crate::window_process::WindowProcess;
 #[cfg(test)]
@@ -297,6 +298,51 @@ impl Features {
 fn valid_placement(p: &str) -> bool {
     crate::surfaces::PLACEMENTS.contains(&p)
 }
+
+const FEATURE_BUSY: &str = "已有功能操作正在进行";
+
+#[derive(Default)]
+pub(crate) struct FeatureOperation {
+    commands: Mutex<()>,
+    lifecycle: Mutex<()>,
+}
+
+pub(crate) struct FeatureOperationGuard<'a> {
+    _lifecycle: MutexGuard<'a, ()>,
+    _command: MutexGuard<'a, ()>,
+}
+
+impl FeatureOperation {
+    pub(crate) async fn lock(&self) -> FeatureOperationGuard<'_> {
+        let command = self.commands.lock().await;
+        FeatureOperationGuard {
+            _lifecycle: self.lifecycle.lock().await,
+            _command: command,
+        }
+    }
+
+    pub(crate) async fn lock_action(&self, feature: &str) -> Result<FeatureOperationGuard<'_>> {
+        let command = self.commands.try_lock().context(FEATURE_BUSY)?;
+        // A model click may wait for a supervisor tick, but never queues behind another command.
+        let lifecycle = if feature == "model" {
+            tokio::time::timeout(Duration::from_millis(400), self.lifecycle.lock())
+                .await
+                .context(FEATURE_BUSY)?
+        } else {
+            self.lifecycle.try_lock().context(FEATURE_BUSY)?
+        };
+        Ok(FeatureOperationGuard {
+            _lifecycle: lifecycle,
+            _command: command,
+        })
+    }
+
+    fn try_supervise(&self) -> Option<MutexGuard<'_, ()>> {
+        // Supervision never reserves a command slot or waits on foreground work.
+        self.lifecycle.try_lock().ok()
+    }
+}
+
 fn spawn(paths: &Paths, id: &str, owner: &str) -> Result<WindowProcess> {
     crate::window_process::spawn(
         &[
@@ -679,9 +725,7 @@ impl App {
         }
         // Moving and writing share a gate. State polling remains available during business operations.
         let _operation = if op == "action" {
-            self.feature_operation
-                .try_lock()
-                .map_err(|_| anyhow::anyhow!("已有功能操作正在进行"))?
+            self.feature_operation.lock_action(id).await?
         } else {
             self.feature_operation.lock().await
         };
@@ -1202,7 +1246,7 @@ impl App {
         Ok(())
     }
     pub async fn supervise_features(&self) {
-        let Ok(_operation) = self.feature_operation.try_lock() else {
+        let Some(_operation) = self.feature_operation.try_supervise() else {
             return;
         };
         if let Err(error) = self.restore_unregistered_main_features().await {
@@ -1276,6 +1320,34 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn model_action_waits_for_supervision_and_keeps_commands_exclusive() {
+        let operations = FeatureOperation::default();
+        let supervising = operations.try_supervise().unwrap();
+        assert!(operations.lock_action("outline").await.is_err());
+
+        let action = operations.lock_action("model");
+        tokio::pin!(action);
+        assert!(futures_util::poll!(action.as_mut()).is_pending());
+        assert!(operations.lock_action("model").await.is_err());
+        let move_window = operations.lock();
+        tokio::pin!(move_window);
+        assert!(futures_util::poll!(move_window.as_mut()).is_pending());
+
+        drop(supervising);
+        let applying = action.await.unwrap();
+        assert!(operations.try_supervise().is_none());
+        assert!(futures_util::poll!(move_window.as_mut()).is_pending());
+        drop(applying);
+
+        let moving = move_window.await;
+        assert!(operations.lock_action("model").await.is_err());
+        assert!(operations.try_supervise().is_none());
+        drop(moving);
+        assert!(operations.try_supervise().is_some());
+    }
+
     #[test]
     fn model_edge_restore_does_not_take_ownership_of_legacy_main() {
         let dir = tempfile::tempdir().unwrap();

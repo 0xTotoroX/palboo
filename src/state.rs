@@ -73,7 +73,7 @@ pub struct App {
     pub(crate) chat_outline: Mutex<crate::chat_outline::Connections>,
     pub(crate) chat_archive_access: std::sync::Mutex<crate::chat_archive::Access>,
     pub(crate) features: Mutex<crate::features::Features>,
-    pub(crate) feature_operation: Mutex<()>,
+    pub(crate) feature_operation: crate::features::FeatureOperation,
     pub(crate) settings_opening: Mutex<Option<crate::settings_navigation::Opening>>,
     settings_appearance_requested: watch::Sender<bool>,
     pub(crate) terminology_operation: Mutex<()>,
@@ -186,7 +186,7 @@ impl App {
             chat_archive_access: std::sync::Mutex::new(crate::chat_archive::Access::new(
                 config.stepwise.chat_archive_enabled,
             )),
-            feature_operation: Mutex::new(()),
+            feature_operation: Default::default(),
             settings_opening: Mutex::new(None),
             settings_appearance_requested: watch::channel(false).0,
             terminology_operation: Mutex::new(()),
