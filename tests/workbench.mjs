@@ -198,39 +198,52 @@ async function setup(page, { virtualClock = false, advanceInitialOutline = false
   return page.locator('#fixture-host-content').boundingBox();
 }
 
+async function mountChatSurface(page, width, emptyKind) {
+  await page.evaluate(
+    ({ width, emptyKind }) => {
+      const dialog = document.createElement('section');
+      dialog.id = 'foreground-chat';
+      dialog.className = '_floatingSurface_fixture';
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'false');
+      dialog.style.cssText = `position:fixed;left:280px;top:62px;width:${width}px;height:820px;display:flex;flex-direction:column;z-index:50;overflow:hidden;background:white`;
+      const column = document.createElement('div');
+      column.style.cssText =
+        'display:flex;flex-direction:column;flex:1;min-height:0;position:relative';
+      const header = document.createElement('header');
+      header.style.cssText = 'height:46px;flex:none';
+      header.textContent = '合成独立聊天';
+      const row = document.createElement('div');
+      row.style.cssText =
+        'display:flex;flex-direction:column;flex:1;min-height:0;position:relative';
+      const content = row.cloneNode();
+      if (emptyKind === 'dots') content.classList.add('messaging-root', 'messaging-embedded');
+      if (!emptyKind) {
+        const thread = document.querySelector('.thread-scroll-container').cloneNode(true);
+        thread.querySelector('form')?.remove();
+        thread.dataset.sessionId = 'foreground-fixture';
+        thread.style.cssText = 'flex:1;min-height:0;height:auto;overflow:auto';
+        content.append(thread);
+      }
+      const composer = document.querySelector('#composer-form').cloneNode(true);
+      composer.id = 'foreground-composer';
+      if (emptyKind) composer.onsubmit = document.querySelector('#composer-form').onsubmit;
+      composer.style.cssText = 'position:relative;flex:none;width:100%;inset:auto;transform:none';
+      composer.querySelector('.ProseMirror').textContent = emptyKind ? 'foreground draft' : '';
+      content.append(composer);
+      row.append(content);
+      column.append(header, row);
+      dialog.append(column);
+      document.body.append(dialog);
+      window.__companionFloatingPanel.scan();
+      window.__companionFloatingPanel.renderFloat();
+    },
+    { width, emptyKind },
+  );
+}
+
 async function openChatSurface(page, width = 1000) {
-  await page.evaluate((width) => {
-    const dialog = document.createElement('section');
-    dialog.id = 'foreground-chat';
-    dialog.className = '_floatingSurface_fixture';
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'false');
-    dialog.style.cssText = `position:fixed;left:280px;top:62px;width:${width}px;height:820px;display:flex;flex-direction:column;z-index:50;overflow:hidden;background:white`;
-    const column = document.createElement('div');
-    column.style.cssText =
-      'display:flex;flex-direction:column;flex:1;min-height:0;position:relative';
-    const header = document.createElement('header');
-    header.style.cssText = 'height:46px;flex:none';
-    header.textContent = '合成独立聊天';
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex;flex-direction:column;flex:1;min-height:0;position:relative';
-    const content = row.cloneNode();
-    const thread = document.querySelector('.thread-scroll-container').cloneNode(true);
-    thread.querySelector('form')?.remove();
-    thread.dataset.sessionId = 'foreground-fixture';
-    thread.style.cssText = 'flex:1;min-height:0;height:auto;overflow:auto';
-    const composer = document.querySelector('#composer-form').cloneNode(true);
-    composer.id = 'foreground-composer';
-    composer.style.cssText = 'position:relative;flex:none;width:100%;inset:auto;transform:none';
-    composer.querySelector('.ProseMirror').textContent = '';
-    content.append(thread, composer);
-    row.append(content);
-    column.append(header, row);
-    dialog.append(column);
-    document.body.append(dialog);
-    window.__companionFloatingPanel.scan();
-    window.__companionFloatingPanel.renderFloat();
-  }, width);
+  await mountChatSurface(page, width);
   await page.waitForFunction(() => document.querySelector('#foreground-chat [data-palboo-dock]'));
   await settle(page);
 }
@@ -1986,6 +1999,91 @@ const cases = [
         assert.equal(await page.evaluate(() => window.submitCount), 0);
       } finally {
         await pop.page.close();
+      }
+    },
+  ],
+  [
+    'first sidebar opening in an already empty floating chat stays separate from retained Work',
+    async (page) => {
+      await mode(page, true);
+      let revision = 10;
+      const prefer = (kind, enabled) =>
+        page.evaluate(
+          ({ kind, enabled, revision }) => {
+            const api = window.__companionFloatingPanel;
+            api.syncPanelPreferences(
+              {
+                ...api.panelPreferences(),
+                sidebarNewChat: kind === 'new-chat' ? enabled : !enabled,
+                sidebarDots: kind === 'dots' ? enabled : !enabled,
+              },
+              revision,
+              false,
+            );
+          },
+          { kind, enabled, revision: ++revision },
+        );
+      for (const kind of ['new-chat', 'dots']) {
+        for (const enabledBeforeMount of [false, true]) {
+          const label = JSON.stringify({ kind, enabledBeforeMount });
+          await prefer(kind, enabledBeforeMount);
+          const work = await page.evaluate(() => {
+            document.querySelector('#composer-form .ProseMirror').textContent =
+              'retained Work draft';
+            return window.__companionFloatingPanel.exportPanelState();
+          });
+          assert.equal(work.context.sessionId, 'fixture-thread-a', label);
+          await mountChatSurface(page, 1000, kind);
+          await settle(page);
+          assert.deepEqual(
+            await page.evaluate(() => {
+              const api = window.__companionFloatingPanel;
+              return [api.desktopStatus().pageKind, api.exportPanelState().context.sessionId];
+            }),
+            [kind, ''],
+            label,
+          );
+          if (!enabledBeforeMount) {
+            assert.equal(await page.locator('[data-palboo-dock]').count(), 0, label);
+            await prefer(kind, true);
+          }
+          await page.waitForSelector('#foreground-chat [data-palboo-dock][data-expanded="true"]');
+          assert.equal(await page.locator('[data-palboo-dock]').count(), 1, label);
+          const result = await page.evaluate(async (work) => {
+            const api = window.__companionFloatingPanel;
+            const reply = await api.panelCommand({
+              ...work,
+              kind: 'quick-fill',
+              index: 0,
+              submit: true,
+            });
+            return {
+              accepted: reply.ok,
+              background: document.querySelector('#composer-form .ProseMirror').innerText,
+              foreground: document.querySelector('#foreground-composer .ProseMirror').innerText,
+              sends: window.submitCount,
+            };
+          }, work);
+          assert.deepEqual(
+            result,
+            {
+              accepted: false,
+              background: 'retained Work draft',
+              foreground: 'foreground draft',
+              sends: 0,
+            },
+            label,
+          );
+          await page.evaluate(() => {
+            document.querySelector('#foreground-chat').remove();
+            window.__companionFloatingPanel.scan();
+          });
+          await page.waitForFunction(
+            () =>
+              window.__companionFloatingPanel.exportPanelState().context.sessionId ===
+                'fixture-thread-a' && window.__companionFloatingPanel.state.dockStatus === 'open',
+          );
+        }
       }
     },
   ],
