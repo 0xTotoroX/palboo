@@ -424,12 +424,12 @@ export function createDock(onChange, beforeMove = () => {}) {
         duration: 220 * Math.min(1, Math.abs(from - width) / requestedWidth),
         easing: 'cubic-bezier(.22,1,.36,1)',
       });
-      // On Dots and long side-chat histories, layout can run past the next frame.
+      // Home, Dots and long side-chat histories can take a frame to lay out.
       // Start a fully closed reveal on this frame; keep reversals on their own timeline.
       if (
         expanded &&
         from === 0 &&
-        (found.kind === 'dots' || restoreHistory) &&
+        (found.kind === 'new-chat' || found.kind === 'dots' || restoreHistory) &&
         document.timeline.currentTime !== null
       )
         animation.startTime = document.timeline.currentTime;
