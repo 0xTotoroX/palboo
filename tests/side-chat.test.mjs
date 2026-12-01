@@ -153,7 +153,33 @@ test('streamed main text never refreshes Side Chat; late panel and native contro
       });
     await stream();
     assert.equal(await page.evaluate(() => targetReads), 1, 'only the install read');
-    await page.evaluate(() => document.body.append(detachedSide));
+    const replacement = await page.evaluate(async () => {
+      const thread = document.querySelector('main .thread-scroll-container');
+      let perTurnReads = 0;
+      const turns = () =>
+        Array.from({ length: 16 }, () => {
+          const turn = document.createElement('article');
+          turn.append(document.createElement('p'));
+          const query = turn.querySelector;
+          turn.querySelector = function (selector) {
+            if (selector.includes('sidechat:')) perTurnReads++;
+            return query.call(this, selector);
+          };
+          return turn;
+        });
+      thread.replaceChildren(...turns());
+      await Promise.resolve();
+      const before = perTurnReads;
+      thread.replaceChildren(...turns());
+      await Promise.resolve();
+      return perTurnReads - before;
+    });
+    assert.equal(replacement, 0, 'a plain transcript replacement does not inspect each turn');
+    assert.equal(await page.evaluate(() => targetReads), 1);
+    await page.evaluate(() => {
+      const thread = document.querySelector('main .thread-scroll-container');
+      thread.replaceChildren(document.createElement('article'), detachedSide);
+    });
     await page.waitForFunction(() => targetReads > 1);
     await page.evaluate(() => {
       const panel = document.querySelector('[role=tabpanel]');

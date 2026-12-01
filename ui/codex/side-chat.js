@@ -529,6 +529,17 @@ export function installSideChatSwitcher({
           return scheduleRefresh();
         continue;
       }
+      // 没有可失效的侧聊时，只需检查新正文是否带来了面板。
+      if (
+        !recovery &&
+        !observedPanels.size &&
+        mutation.addedNodes.length &&
+        mutation.removedNodes.length &&
+        target.matches('.thread-scroll-container') &&
+        !target.closest(PANEL) &&
+        !target.querySelector(PANEL)
+      )
+        continue;
       const changed = [...mutation.addedNodes, ...mutation.removedNodes];
       if (touches(changed, PANEL)) return scheduleRefresh();
       if (
