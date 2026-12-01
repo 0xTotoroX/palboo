@@ -3879,12 +3879,15 @@ const cases = [
         const s = window.__companionFloatingPanel.state;
         return s.scanStatus === 'ready' && s.outlineItems.at(-1)?.text === '前景目录 24';
       });
-      const readingBefore = await page
-        .locator('[data-pane="outline"] .csw-body')
-        .evaluate((node) => {
-          node.scrollTop = 60;
-          return node.scrollTop;
-        });
+      const outline = page.locator('#foreground-chat [data-pane="outline"] .csw-body');
+      const lastHeading = outline.getByText('前景目录 24', { exact: true });
+      await lastHeading.waitFor();
+      const readingKey = await outline.getAttribute('data-reading-key');
+      assert.ok(readingKey);
+      const readingBefore = await outline.evaluate((node) => {
+        node.scrollTop = 60;
+        return node.scrollTop;
+      });
       assert.equal(readingBefore, 60);
       const prefs = await page.evaluate(() => window.__companionFloatingPanel.panelPreferences());
       await page.evaluate(() => {
@@ -3894,6 +3897,8 @@ const cases = [
         modal.setAttribute('aria-modal', 'true');
         modal.style.cssText = 'position:fixed;inset:100px;z-index:100;background:white';
         document.body.append(modal);
+        // The host can rescan before the dock receives its next layout frame.
+        window.__companionFloatingPanel.scan();
       });
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'suspended',
@@ -3908,8 +3913,10 @@ const cases = [
         await page.locator('#foreground-chat [data-companion-stepwise-root]').count(),
         1,
       );
+      await lastHeading.waitFor();
+      assert.equal(await outline.getAttribute('data-reading-key'), readingKey);
       near(
-        await page.locator('[data-pane="outline"] .csw-body').evaluate((node) => node.scrollTop),
+        await outline.evaluate((node) => node.scrollTop),
         readingBefore,
         'modal preserves reading',
       );
