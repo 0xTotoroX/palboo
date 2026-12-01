@@ -134,7 +134,10 @@ export function ProjectedContent({
       aria-label={refreshLabel}
       title={refreshLabel}
       disabled={
-        disabled || snapshot.scanBusy || (id === 'next' && snapshot.bridgeStatus === 'pending')
+        disabled ||
+        snapshot.scanBusy ||
+        (id === 'outline' && snapshot.outlineSourceAvailable === false) ||
+        (id === 'next' && snapshot.bridgeStatus === 'pending')
       }
       onClick={() => void command(id === 'outline' ? 'outline-refresh' : 'generate')}
     >

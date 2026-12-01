@@ -416,7 +416,7 @@ export function createDock(onChange, beforeMove = () => {}) {
     if (slot.style.width !== `${width}px`) slot.style.width = `${width}px`;
     if (animate) {
       motionWidth = requestedWidth;
-      slot.dataset.dockMotion = 'true';
+      slot.dataset.dockMotion = expanded ? 'opening' : 'closing';
       slot.style.overflow = 'hidden';
       slot.style.setProperty('--csw-dock-motion-width', `${requestedWidth}px`);
       attachedRoot.inert = true;

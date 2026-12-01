@@ -66,7 +66,7 @@ export function FeatureView({
     setValue(next);
   }, []);
   const [connected, setConnected] = useState(true);
-  const modelActivation = useRef(0);
+  const viewActivation = useRef(0);
   const [readActivation, setReadActivation] = useState<number | null>(0);
   const [appearance, setAppearance] = useState<Appearance>({});
   const active = entry.owner === owner && entry.open && !entry.pending;
@@ -194,8 +194,22 @@ export function FeatureView({
       (entry.id === 'outline' || entry.id === 'next')
         ? headerActions
         : undefined;
+    const dockRoot = projectedHeader
+      ? host?.closest<HTMLElement>('[data-companion-stepwise-root]')
+      : null;
+    const requireVisibleRead = edgeModel || !!dockRoot;
     const viewVisible = () => {
       if (document.hidden) return false;
+      const slot = dockRoot?.parentElement;
+      const revealing = slot?.matches('[data-palboo-dock][data-dock-motion="opening"]');
+      if (
+        dockRoot &&
+        (!slot?.matches('[data-palboo-dock][data-expanded="true"]') ||
+          (dockRoot.inert && !revealing) ||
+          host?.matches('[hidden],[inert]') ||
+          slot.closest('[hidden],[inert]'))
+      )
+        return false;
       const node = body.current;
       if (
         node?.getClientRects().length &&
@@ -209,20 +223,21 @@ export function FeatureView({
       const refresh = projectedHeader.querySelector('[data-refresh]');
       return (
         !!refresh?.getClientRects().length &&
-        !refresh.closest('[hidden],[inert]') &&
+        !refresh.closest('[hidden]') &&
+        (!refresh.closest('[inert]') || (revealing && refresh.closest('[inert]') === dockRoot)) &&
         getComputedStyle(refresh).visibility === 'visible'
       );
     };
     let wasVisible = viewVisible();
-    if (edgeModel) setReadActivation(null);
+    if (requireVisibleRead) setReadActivation(null);
     const refresh = async (initial = false, activation = false) => {
       if (stopped) return;
       const nowVisible = viewVisible();
-      if (edgeModel && (activation || nowVisible !== wasVisible)) {
+      if (requireVisibleRead && (activation || nowVisible !== wasVisible)) {
         // 收回时保留节点和快照；重新显示必须等本次回读，旧轮询不能解锁按钮。
         pendingRead?.abort();
         pendingRead = null;
-        modelActivation.current++;
+        viewActivation.current++;
         setReadActivation(null);
       }
       wasVisible = nowVisible;
@@ -260,7 +275,8 @@ export function FeatureView({
         }
         const connected = !['outline', 'next', 'prompts'].includes(entry.id) || !!value.snapshot;
         setConnected(connected);
-        if (edgeModel && nowVisible) setReadActivation(modelActivation.current);
+        if (requireVisibleRead && nowVisible && connected)
+          setReadActivation(viewActivation.current);
         // 写入后的首次回读即使与上次轮询相同，也要接续命令结果或清除读取错误。
         const nextFingerprint = version + ':' + JSON.stringify(value);
         if (nextFingerprint === fingerprint) {
@@ -304,14 +320,14 @@ export function FeatureView({
     };
     const observer = new IntersectionObserver((entries) => {
       intersects = entries.some((item) => item.isIntersecting);
-      if (git || edgeModel) visibilityChanged();
+      if (git || requireVisibleRead) visibilityChanged();
       else if (!initialIntersection && intersects) visible();
       initialIntersection = false;
     });
     if (body.current) observer.observe(body.current);
     // A collapsed workbench or edge window can keep its viewport and mark an ancestor inert.
     const visibilityChanges =
-      git && host
+      (git && host) || dockRoot
         ? new MutationObserver((records) => {
             if (
               records.some(
@@ -322,7 +338,18 @@ export function FeatureView({
               visibilityChanged();
           })
         : null;
-    if (visibilityChanges) {
+    if (visibilityChanges && dockRoot && host) {
+      visibilityChanges.observe(dockRoot, {
+        attributes: true,
+        attributeOldValue: true,
+        attributeFilter: ['data-dock-mounted', 'inert'],
+      });
+      visibilityChanges.observe(host, {
+        attributes: true,
+        attributeOldValue: true,
+        attributeFilter: ['hidden', 'inert'],
+      });
+    } else if (visibilityChanges) {
       for (let node = host; node; node = node.parentElement ?? undefined)
         visibilityChanges.observe(node, {
           attributes: true,
@@ -533,11 +560,15 @@ export function FeatureView({
           id={entry.id}
           reading={reading.current}
           value={value}
-          locked={locked}
+          locked={
+            locked ||
+            ((entry.id === 'outline' || entry.id === 'next') &&
+              readActivation !== viewActivation.current)
+          }
           connected={connected}
           call={call}
           operation={operation}
-          isModelSnapshotCurrent={() => readActivation === modelActivation.current}
+          isModelSnapshotCurrent={() => readActivation === viewActivation.current}
           update={update}
         />
       </div>
