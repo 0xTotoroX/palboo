@@ -1,10 +1,11 @@
 /*
  * [INPUT]: 工作台真实浏览器夹具、合成回答与 outline-cache 的卸载缓存回归。
- * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、新回答完成时合并重绘、相邻输入框先切换时旧正文的保留、克隆、重挂载、仅剩历史末行与恢复，历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
+ * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、新回答完成时合并重绘、Work 正文替换时提前核验的正反例、相邻输入框先切换时旧正文的保留、克隆、重挂载、仅剩历史末行与恢复，历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
  * [POS]: 由 workbench.mjs 执行；不读取真实聊天，不调用模型或外部服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import assert from 'node:assert/strict';
+import { pausePageClock } from './browser-motion.mjs';
 import {
   checkNestedSpeakers,
   nestedSpeakerCase,
@@ -404,6 +405,100 @@ export function outlineCases({ mode, createPopout, project }) {
         await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
         await expectReplySource(page, 0, true);
       },
+    ],
+    [
+      'Work wakes the normal outline scan only for a confirmed keyed transcript replacement',
+      async (page) => {
+        await pausePageClock(page);
+        await setReplyTimeline(page, 2);
+        const root = page.locator('main.thread-scroll-container');
+        const next = 'next-work-chat';
+        const draft = 'A draft that survives the switch';
+        await page.locator('.ProseMirror').fill(draft);
+        await root.evaluate((pane) => {
+          const turns = pane.cloneNode(true);
+          turns.querySelectorAll('[data-palboo-outline-reply]').forEach((entry) => entry.remove());
+          window.workbenchFixture.initialTurns = turns;
+        });
+        for (const [scenario, immediate] of [
+          ['changed', true],
+          ['same chat', false],
+          ['anchor retained', false],
+          ['composer still A', false],
+          ['composer switched', true],
+          ['unmarked old clone', false],
+          ['conflicting reply', false],
+          ['mixed transcript', false],
+        ]) {
+          const old = `before-${scenario.replaceAll(' ', '-')}`;
+          await root.evaluate((pane, old) => {
+            const copy = window.workbenchFixture.initialTurns.cloneNode(true);
+            for (const article of copy.querySelectorAll('article'))
+              article.dataset.responseAnnotationConversation = old;
+            pane.replaceChildren(...copy.children);
+            pane.dataset.threadId = old;
+            delete document.querySelector('form').dataset.aboveComposerConversationId;
+            window.__companionFloatingPanel.scan();
+          }, old);
+          await page.clock.runFor(1800);
+          const before = await root.evaluate(
+            (pane, { scenario, old, next }) => {
+              const { scans, outlineContext, latestTurnAnchor } =
+                window.__companionFloatingPanel.state;
+              if (
+                outlineContext.sessionId !== old ||
+                latestTurnAnchor.turnNode !== pane.lastElementChild
+              )
+                throw Error('fixture did not establish the previous chat and its last turn');
+              const form = document.querySelector('form');
+              const target = scenario === 'same chat' ? old : next;
+              pane.dataset.threadId = scenario === 'composer switched' ? old : target;
+              if (scenario.startsWith('composer'))
+                form.dataset.aboveComposerConversationId =
+                  scenario === 'composer switched' ? next : old;
+              const initial = window.workbenchFixture.initialTurns;
+              const turn = initial.lastElementChild.cloneNode(true);
+              const article = turn.querySelector('article');
+              if (scenario === 'unmarked old clone')
+                delete article.dataset.responseAnnotationConversation;
+              else {
+                article.dataset.responseAnnotationConversation =
+                  scenario === 'conflicting reply' ? old : target;
+                turn.dataset.contentSearchTurnKey = 'new-reply';
+                turn.querySelector('h2').textContent = 'New Work heading';
+              }
+              if (scenario === 'anchor retained') {
+                const anchor = pane.lastElementChild;
+                delete anchor.querySelector('article').dataset.responseAnnotationConversation;
+                pane.replaceChildren(anchor, turn);
+              } else if (scenario === 'mixed transcript') {
+                const other = pane.firstElementChild.cloneNode(true);
+                pane.replaceChildren(other, turn);
+              } else pane.replaceChildren(turn);
+              return scans;
+            },
+            { scenario, old, next },
+          );
+          await page.clock.runFor(1);
+          const result = await page.evaluate(() => {
+            const { scans, outlineContext, outlineItems } = window.__companionFloatingPanel.state;
+            return { scans, owner: outlineContext?.sessionId, title: outlineItems[0]?.text };
+          });
+          assert.equal(result.owner, immediate ? next : old, scenario);
+          assert.equal(result.scans - before, Number(immediate), scenario);
+          if (immediate) assert.equal(result.title, 'New Work heading', scenario);
+          else {
+            await page.clock.runFor(250);
+            assert.ok(
+              (await page.evaluate(() => window.__companionFloatingPanel.state.scans)) > before,
+              scenario,
+            );
+          }
+        }
+        assert.equal(await page.locator('.ProseMirror').innerText(), draft);
+        assert.equal(await page.evaluate(() => window.submitCount), 0);
+      },
+      { virtualClock: true },
     ],
     [
       'desktop Chat keeps a retained reply out of the next composer session until its transcript arrives',
