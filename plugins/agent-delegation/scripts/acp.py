@@ -231,7 +231,7 @@ class Turn:
         self.update("running")
         try:
             init = await self.request_rpc("initialize", protocolVersion=1, clientCapabilities={},
-                                          clientInfo={"name": "palboo", "version": "0.1.5"})
+                                          clientInfo={"name": "palboo", "version": "0.1.6"})
         except ConnectionError:
             # stdout may close before the final diagnostic is delivered on stderr.
             await asyncio.wait({self.stderr_reader}, timeout=0.1)

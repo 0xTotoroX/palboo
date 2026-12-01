@@ -1,6 +1,7 @@
 """Enumerate turn recovery and replay schedules against the plugin's actual readers."""
 
 import asyncio
+import fcntl
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, nullcontext
@@ -117,6 +118,62 @@ class RecoveryProperties(unittest.TestCase):
                         with self.subTest(order=order, schedule=schedule), tempfile.TemporaryDirectory(dir=folder) as data:
                             with patch.dict(os.environ, {"PALBOO_AGENT_DATA": data}):
                                 self.check_live_chat_registration(Path(data), order, schedule)
+
+    def test_concurrent_submissions_resolve_an_unpublished_request_id(self):
+        # Hold the first caller between taking its conversation lease and publishing the job.
+        # Release it when the contender waits for registration or returns a result/error.
+        for follow, same_prompt in itertools.product((False, True), repeat=2):
+            with self.subTest(follow=follow, same_prompt=same_prompt), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                parent = str(uuid.uuid4()) if follow else None
+                if parent:
+                    (root / parent).mkdir()
+                    jobs.save(root / parent / "state.json", dict(status="completed", session="resumable",
+                              agent="fixture", cwd=folder, conversation=parent))
+                args = SimpleNamespace(request_id=str(uuid.uuid4()), follow=parent, agent="fixture", timeout=5)
+                preparing, contender_arrived = threading.Event(), threading.Event()
+                caller = threading.local()
+                flock = fcntl.flock
+
+                def observe_wait(fd, operation):
+                    if caller.contender and operation == fcntl.LOCK_EX:
+                        contender_arrived.set()
+                    return flock(fd, operation)
+
+                def prepare_adapter(name):
+                    preparing.set()
+                    if not contender_arrived.wait(5):
+                        raise AssertionError("concurrent retry did not reach registration")
+                    return [sys.executable]
+
+                def submit(contender):
+                    caller.contender = contender
+                    try:
+                        return delegate.submit(root, args)
+                    finally:
+                        if contender:
+                            contender_arrived.set()
+
+                stdin = SimpleNamespace(read=lambda: "retry with other text" if caller.contender and not same_prompt else "task")
+                with ExitStack() as workers, patch.object(sys, "stdin", stdin), patch.object(
+                    fcntl, "flock", observe_wait
+                ), patch.object(delegate, "adapter", prepare_adapter), patch.object(
+                    delegate.subprocess, "Popen"
+                ) as spawn, ThreadPoolExecutor(1) as pool:
+                    def inherit(*args, pass_fds, **kwargs):
+                        for fd in pass_fds:
+                            workers.callback(os.close, os.dup(fd))
+                    spawn.side_effect = inherit
+                    first = pool.submit(submit, False)
+                    self.assertTrue(preparing.wait(5))
+                    if same_prompt:
+                        self.assertEqual(submit(True), first.result())
+                    else:
+                        with self.assertRaisesRegex(ValueError, "different task"):
+                            submit(True)
+                        self.assertEqual(first.result()["status"], "starting")
+                    self.assertEqual(spawn.call_count, 1)
+                    self.assertEqual(jobs.load(root / args.request_id / "request.json")["prompt"], "task")
 
     def check_live_chat_registration(self, data, order, schedule):
         request_id = str(uuid.UUID(int=3))

@@ -1,7 +1,7 @@
 """Dispatch, resume and inspect external agent turns from their originating Codex chat."""
 
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import json
 import os
 import shutil
@@ -41,36 +41,37 @@ def submit(root, args):
 
     if job.exists():
         return existing()
-    guard = lease(locks / conversation)
-    if not guard:
-        if job.exists():
-            return existing()
-        raise ValueError("This agent conversation already has a turn in progress.")
-    with guard:
-        if job.exists():
-            return existing()
-        command = adapter(agent)
-        stage = Path(tempfile.mkdtemp(dir=root, prefix=".staging-"))
-        try:
-            record = dict(job=job_id, agent=agent, cwd=cwd, conversation=conversation,
-                          session=parent["session"] if parent else None, status="starting", created=time.time())
-            save(stage / "request.json", dict(prompt=prompt, command=command, follow=follow, timeout=args.timeout))
-            save(stage / "state.json", record)
-            with lease(stage / "worker.lock") as worker:
+    with ExitStack() as worker_leases:
+        # Serialize publication within this Codex chat. Only the two worker leases survive it.
+        with control(locks):
+            if job.exists():
+                return existing()
+            guard = lease(locks / conversation)
+            if not guard:
+                raise ValueError("This agent conversation already has a turn in progress.")
+            worker_leases.enter_context(guard)
+            command = adapter(agent)
+            stage = Path(tempfile.mkdtemp(dir=root, prefix=".staging-"))
+            try:
+                record = dict(job=job_id, agent=agent, cwd=cwd, conversation=conversation,
+                              session=parent["session"] if parent else None, status="starting", created=time.time())
+                save(stage / "request.json", dict(prompt=prompt, command=command, follow=follow, timeout=args.timeout))
+                save(stage / "state.json", record)
+                worker = worker_leases.enter_context(lease(stage / "worker.lock"))
                 stage.rename(job)
-                try:
-                    subprocess.Popen(
-                        [sys.executable, "-B", __file__, "_worker", job_id,
-                         str(guard.fileno()), str(worker.fileno())],
-                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        start_new_session=True, pass_fds=(guard.fileno(), worker.fileno()),
-                    )
-                except OSError as exc:
-                    with control(job):
-                        record_terminal(job, record, "failed", str(exc))
-        finally:
-            if stage.exists():
-                shutil.rmtree(stage)
+            finally:
+                if stage.exists():
+                    shutil.rmtree(stage)
+        try:
+            subprocess.Popen(
+                [sys.executable, "-B", __file__, "_worker", job_id,
+                 str(guard.fileno()), str(worker.fileno())],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True, pass_fds=(guard.fileno(), worker.fileno()),
+            )
+        except OSError as exc:
+            with control(job):
+                record_terminal(job, record, "failed", str(exc))
     return record
 
 
