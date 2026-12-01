@@ -22,6 +22,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { runInNewContext } from 'node:vm';
 import { prepareFixtureClipboard } from './fixture-clipboard.mjs';
+import { closeFailedBrowser, reportFixtureFailure } from './e2e-failure.mjs';
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -907,6 +908,52 @@ test('standard headless acceptance can overlap lifecycle while native window own
         );
       }
     }
+  }
+});
+
+test('stalled E2E diagnostics preserve the original failure and other observations', async (t) => {
+  const messages = [];
+  t.mock.method(console, 'error', (...parts) => messages.push(parts));
+  const original = new Error('Popout did not become ready');
+  const stuck = Promise.withResolvers();
+  await reportFixtureFailure(
+    original,
+    {
+      PANEL_STATE: () => stuck.promise,
+      PAGE_ERRORS: () => [],
+      SETTINGS_NAV: () => {
+        throw new Error('page closed');
+      },
+      SKIPPED: false,
+    },
+    10,
+  );
+  assert.deepEqual(messages[0], [original]);
+  assert.deepEqual(messages.slice(1).sort(), [
+    ['PAGE_ERRORS', []],
+    ['PANEL_STATE', 'unavailable:', 'timed out'],
+    ['SETTINGS_NAV', 'unavailable:', 'page closed'],
+  ]);
+  stuck.resolve('late panel state');
+  await Promise.resolve();
+  assert.equal(messages.length, 4);
+});
+
+test('only a still-running failed fixture browser receives a graceful signal after close stalls', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  for (const [closes, exitCode, signalCode, expected] of [
+    [true, null, null, []],
+    [false, 0, null, []],
+    [false, null, 'SIGTERM', []],
+    [false, null, null, ['SIGTERM']],
+  ]) {
+    const sent = [];
+    const server = {
+      close: () => (closes ? Promise.resolve() : new Promise(() => {})),
+      process: () => ({ exitCode, signalCode, kill: (signal) => sent.push(signal) }),
+    };
+    await closeFailedBrowser(server, 10);
+    assert.deepEqual(sent, expected);
   }
 });
 
