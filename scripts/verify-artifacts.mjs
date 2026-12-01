@@ -1,5 +1,5 @@
 /* [INPUT]: Worktree sources, installed toolchains and built web assets.
- * [OUTPUT]: Verified web bytes and debug/release binaries shared across acceptance workers.
+ * [OUTPUT]: Verified web bytes and profile-specific native binaries shared across acceptance workers.
  * [POS]: Shared packaged-web receipt for Dev and verify; synchronous binary prerequisite for tests and distribution.
  * [PROTOCOL]: Keep scripts/AGENTS.md in sync. */
 import './brand.mjs';
@@ -183,7 +183,7 @@ export function prepareWebBuild({ checkTypes = false } = {}) {
     build.release();
   }
 }
-function nativeSource(env, web) {
+function nativeSource(profile, env, web) {
   const paths = [
     'Cargo.toml',
     'Cargo.lock',
@@ -199,12 +199,18 @@ function nativeSource(env, web) {
     'CARGO_BUILD_TARGET',
     'MACOSX_DEPLOYMENT_TARGET',
   ].map((k) => env[k] || '');
+  // Cargo uses the dev profile for the debug binary and release for the shipped binary.
+  const profilePrefix = profile === 'debug' ? 'CARGO_PROFILE_DEV_' : 'CARGO_PROFILE_RELEASE_';
+  const overrides = Object.entries(env)
+    .filter(([key]) => key.startsWith(profilePrefix))
+    .sort();
   return hash(
     JSON.stringify([
       web.source,
       web.output,
       execFileSync('rustc', ['-Vv'], { env, encoding: 'utf8' }),
       flags,
+      overrides,
       digestFiles(paths.filter((p) => !p.endsWith('.md'))),
     ]),
   );
@@ -240,7 +246,7 @@ export function prepareTestBinary(profile) {
     delete env.CARGO_BUILD_TARGET;
   }
   const web = prepareWebBuild();
-  const source = nativeSource(env, web);
+  const source = nativeSource(profile, env, web);
   let previous = readRecord(manifestPath);
   if (
     !existsSync(binary) ||
@@ -249,7 +255,7 @@ export function prepareTestBinary(profile) {
   ) {
     run('cargo', ['build', '--locked', ...(profile === 'release' ? ['--release'] : [])], env);
     if (
-      nativeSource(env, web) !== source ||
+      nativeSource(profile, env, web) !== source ||
       web.source !== webSource() ||
       web.output !== webOutput()
     )
