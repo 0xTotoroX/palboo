@@ -1,5 +1,5 @@
 /* [INPUT]: Actual dock adapter/styles and a synthetic chat row.
- * [OUTPUT]: Reversible sidebar occupancy, stable live content, host-only input remeasurement, current-frame Dots opening, immediate keyboard/reduced motion and cleanup checks.
+ * [OUTPUT]: Reversible sidebar occupancy, stable live content, host-only input remeasurement, current-frame Dots and home opening, immediate keyboard/reduced motion and cleanup checks.
  * [POS]: Browser-only acceptance; no real chat or native capture.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -23,7 +23,7 @@ window.original=root.firstChild;window.panel=root;
 window.last=null;window.opened=false;
 window.dock=createDock(value=>{window.last=value;root.style.display=value.status==='open'?'':'none'});
 dock.attachRoot(root);
-window.update=()=>dock.update({width:340,open:opened,detached:false,sidebarDots:true});
+window.update=()=>dock.update({width:340,open:opened,detached:false,sidebarDots:true,sidebarNewChat:true});
 window.toggle=()=>{opened=!opened;update()};
 document.querySelector('#toggle').onclick=toggle;
 update();
@@ -384,33 +384,38 @@ update();
   await page.setViewportSize({ width: 1080, height: 780 });
   assert.equal(await page.locator('[data-palboo-dock]').count(), 0);
   assert.equal(await page.evaluate(() => panel.inert), false);
-  await page.goto('about:blank');
-  await page.setContent(
-    '<button id="toggle">切换</button><div class="app-shell-main-content-frame" style="height:700px"><div style="display:flex;height:100%"><main style="flex:1;min-width:0"><div class="messaging-root messaging-embedded" data-codex-composer-root><div class="ProseMirror" contenteditable="true">Dots 草稿</div></div></main></div></div>',
-  );
-  await page.addScriptTag({ content: script });
-  const dots = await page.evaluate(() => {
-    const slot = document.querySelector('[data-palboo-dock]');
-    const before = document.timeline.currentTime;
-    toggle();
-    const opening = slot.getAnimations()[0];
-    return {
-      startsThisFrame:
-        opening.startTime !== null &&
-        // The two Web Animations clocks can round the same frame differently.
-        opening.startTime >= before - 0.01 &&
-        opening.startTime <= document.timeline.currentTime + 0.01,
-      duration: opening.effect.getTiming().duration,
-      inert: panel.inert,
-    };
-  });
-  assert.deepEqual(
-    dots,
-    { startsThisFrame: true, duration: 220, inert: true },
-    'Dots opens on the current timeline and protects controls throughout its reveal',
-  );
-  await page.waitForFunction(() => !panel.inert && last.status === 'open');
-  assert.equal(await page.locator('[contenteditable=true]').innerText(), 'Dots 草稿');
-  await page.evaluate(() => dock.destroy());
+  for (const [scene, attributes] of [
+    ['Dots', 'class="messaging-root messaging-embedded" data-codex-composer-root'],
+    ['Home', 'data-home-feed-composer data-codex-composer-root'],
+  ]) {
+    await page.goto('about:blank');
+    await page.setContent(
+      `<button id="toggle">切换</button><div class="app-shell-main-content-frame" style="height:700px"><div style="display:flex;height:100%"><main style="flex:1;min-width:0"><div ${attributes}><div class="ProseMirror" contenteditable="true">${scene} 草稿</div></div></main></div></div>`,
+    );
+    await page.addScriptTag({ content: script });
+    const reveal = await page.evaluate(() => {
+      const slot = document.querySelector('[data-palboo-dock]');
+      const before = document.timeline.currentTime;
+      toggle();
+      const opening = slot.getAnimations()[0];
+      return {
+        startsThisFrame:
+          opening.startTime !== null &&
+          // The two Web Animations clocks can round the same frame differently.
+          opening.startTime >= before - 0.01 &&
+          opening.startTime <= document.timeline.currentTime + 0.01,
+        duration: opening.effect.getTiming().duration,
+        inert: panel.inert,
+      };
+    });
+    assert.deepEqual(
+      reveal,
+      { startsThisFrame: true, duration: 220, inert: true },
+      `${scene} opens on the current timeline and protects controls throughout its reveal`,
+    );
+    await page.waitForFunction(() => !panel.inert && last.status === 'open');
+    assert.equal(await page.locator('[contenteditable=true]').innerText(), `${scene} 草稿`);
+    await page.evaluate(() => dock.destroy());
+  }
   assert.deepEqual(errors, []);
 });
