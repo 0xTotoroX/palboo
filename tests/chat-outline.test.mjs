@@ -1,5 +1,5 @@
 /* [INPUT]: Standalone Chat bundle, synthetic current Chat DOM and isolated Chromium.
- * [OUTPUT]: Single-speaker reply ownership and placement, remount continuity, streamed inline edits and structural rescans, stable real-clock navigation, isolated leases and owned model-menu cleanup.
+ * [OUTPUT]: Single-speaker reply ownership and placement, remount continuity, streamed inline edits and structural rescans, stable browser-frame navigation, isolated leases and owned model-menu cleanup.
  * [POS]: Ordinary Chat behavior tests; no real conversations, model calls or composer writes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import assert from 'node:assert/strict';
@@ -154,13 +154,29 @@ async function jumpToFourthSection(page, key) {
           status,
         };
       };
+      // Observe the rendered scroll on the browser clock. Driver scheduling can
+      // delay collecting frames, but gaps between actual frames still break stability.
+      const frames = [];
+      let frame = 0;
+      const observe = () => {
+        frames.push(sample());
+        frame = requestAnimationFrame(observe);
+      };
+      const start = () => {
+        frame = requestAnimationFrame(observe);
+      };
+      row.addEventListener('click', start, { once: true, capture: true });
       const scrollends = [];
       const onScrollEnd = () => scrollends.push(sample());
       scroller.addEventListener('scrollend', onScrollEnd);
       window.outlineJumpProbe = {
-        sample,
+        frames,
         scrollends,
-        cleanup: () => scroller.removeEventListener('scrollend', onScrollEnd),
+        cleanup() {
+          row.removeEventListener('click', start, true);
+          cancelAnimationFrame(frame);
+          scroller.removeEventListener('scrollend', onScrollEnd);
+        },
       };
       return expected;
     },
@@ -177,10 +193,12 @@ async function jumpToFourthSection(page, key) {
     );
     await page.locator(items).nth(3).click({ timeout: jumpTimeoutMs });
     while (performance.now() - started < jumpTimeoutMs) {
-      const sample = await page.evaluate(() => window.outlineJumpProbe.sample());
-      samples.push(sample);
-      progress = advanceJumpStability(progress, sample, expected.scrollTop);
-      if (progress.done && performance.now() - started < jumpTimeoutMs) return;
+      const frames = await page.evaluate(() => window.outlineJumpProbe.frames.splice(0));
+      for (const sample of frames) {
+        samples.push(sample);
+        progress = advanceJumpStability(progress, sample, expected.scrollTop);
+      }
+      if (progress?.done && performance.now() - started < jumpTimeoutMs) return;
       await delay(25);
     }
     const scrollends = await page.evaluate(() => window.outlineJumpProbe.scrollends);
@@ -1856,7 +1874,7 @@ test('ordinary Chat selects a ChatGPT model inside Palboo and verifies it withou
   );
 });
 
-// Each case has its own context, DOM, clock and lease. Keep real scrolling on the native clock.
-describe('ordinary Chat', { concurrency: 5 }, () => {
+// The outer Node worker owns one browser slot. Run its isolated pages one at a time.
+describe('ordinary Chat', { concurrency: 1 }, () => {
   for (const [name, run] of cases) it(name, run);
 });
