@@ -6,6 +6,7 @@
  * snapshot(false) 不操作 DOM；目录缺失时合并、按单调时间限频读取 model/list；宿主目录按请求编号与分页游标核对，保留完整列表，缺页时按需补读。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
  * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。切换后回读确认。
  * 显式 snapshot/apply 附有界阶段诊断，不含目标、聊天正文或 DOM；被动读取不产生诊断。
+ * 最近交互只跟踪聊天归属；解析模型目标时才读取该聊天的官方按钮。
  * 速度菜单在写入前消失时，复核同一配置后最多重开一次。
  * restore 是调用方恢复意图标记，无隐式回滚；selection 须通过能力校验。
  * revision 是实例内不透明的乐观并发令牌，包含目标/DOM/能力/可观察配置变化。
@@ -538,7 +539,6 @@
             root,
             scope,
             composer,
-            trigger: modelTrigger(scope, composer, editors),
           },
         ];
       }
@@ -567,15 +567,14 @@
             root,
             scope,
             composer,
-            trigger: modelTrigger(scope, composer, editors),
           },
         ];
       });
-    return [...chats, ...drafts];
+    return { targets: [...chats, ...drafts], editors };
   }
   function resolveTarget(requireTrigger = true) {
     if (window.__companionFloatingPanel?.hostPageAllowed?.() === false) return null;
-    const allChoices = candidates();
+    const { targets: allChoices, editors } = candidates();
     let choices = allChoices;
     const dialogs = all(document, '[role="dialog"],dialog[open]').filter(
       (node) => visible(node) && !owned(node),
@@ -613,13 +612,10 @@
         ),
       );
     const target = tracked || focused || one(choices);
-    if (
-      !target?.id ||
-      (requireTrigger && !target.trigger) ||
-      allChoices.filter((entry) => entry.id === target.id).length !== 1
-    )
+    if (!target?.id || allChoices.filter((entry) => entry.id === target.id).length !== 1)
       return null;
-    return target;
+    const trigger = modelTrigger(target.scope, target.composer, editors);
+    return requireTrigger && !trigger ? null : { ...target, trigger };
   }
   function generating(target) {
     if (!target) return false;
@@ -657,7 +653,9 @@
     if (dispatching || disposed || !(event.target instanceof Element) || owned(event.target))
       return;
     if (event.type === 'keydown' && !operation && !event.target.closest(MENU)) return;
-    const candidate = one(candidates().filter((entry) => entry.scope.contains(event.target)));
+    const candidate = one(
+      candidates().targets.filter((entry) => entry.scope.contains(event.target)),
+    );
     if (candidate) {
       lastInteraction = candidate;
       interactionPopup = all(document, 'section[role="dialog"][class*="floatingSurface"]')
