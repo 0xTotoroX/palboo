@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Git worktrees、Rust/Node、来源选择器与独立开发数据目录。
- * [OUTPUT]: 设置页热更新、胶囊热加载及阅读器网页先构建后内嵌；宿主准备与内嵌资源跨进程共用内容及工具链验证后的程序缓存，后台启动或交接时确认目标替换后同步刷新租约与配置；显式 --target 通过配置绑定后台；Rust/内嵌资源编译成功后交接后台；显式 --restart-running 复用宿主准备，安全恢复失效租约，启动错误传回 App；App 会话按宿主身份冻结交接、等待 Palboo 后台退出。
+ * [OUTPUT]: 原子发布私有会话记录，设置页热更新、胶囊热加载及阅读器网页先构建后内嵌；宿主准备与内嵌资源跨进程共用内容及工具链验证后的程序缓存，后台启动或交接时确认目标替换后同步刷新租约与配置；显式 --target 通过配置绑定后台；Rust/内嵌资源编译成功后交接后台；显式 --restart-running 复用宿主准备，安全恢复失效租约，启动错误传回 App；App 会话按宿主身份冻结交接、等待 Palboo 后台退出。
  * [POS]: 持久开发编排与统一设置入口；先绑定稳定地址供后台齿轮打开，各来源隔离 Vite 缓存；持有目标租约并串行交接 worktree，仅构建输入变化延后热更新，显式启用时委托共享宿主启动策略，暂停并恢复安装版连接，不改写官方应用包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -481,8 +481,16 @@ function saveSession() {
     supervisorPid: process.pid,
     nativeDesktop: true,
   });
-  for (const destination of new Set([directory, controllerDirectory]))
-    writeFileSync(join(destination, 'session.json'), record, { mode: 0o600 });
+  for (const destination of new Set([directory, controllerDirectory])) {
+    const path = join(destination, 'session.json');
+    const temporary = path + '.' + randomUUID() + '.tmp';
+    try {
+      writeFileSync(temporary, record, { flag: 'wx', mode: 0o600 });
+      renameSync(temporary, path);
+    } finally {
+      rmSync(temporary, { force: true });
+    }
+  }
 }
 async function connectionReport() {
   let connected = false,

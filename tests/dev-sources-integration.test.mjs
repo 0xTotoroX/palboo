@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 完整 dev.mjs、临时双 worktree、模拟编译器/CDP/后台及真实 Vite；来源交接另用 Chromium。
- * [OUTPUT]: 首次 Dev 后台进程参数、选中端点与暂停/重连意图；固定地址下切换源码、回退、阅读器改动构建并重连、无关文件持续更新时的单次源码编辑、资源更新、前端选择器、失效租约恢复与有界清理的进程级验收及超时阶段诊断。
+ * [OUTPUT]: 首次 Dev 后台进程参数、选中端点与暂停/重连意图；会话记录发布时已打开的旧记录仍完整；固定地址下切换源码、回退、阅读器改动构建并重连、无关文件持续更新时的单次源码编辑、资源更新、前端选择器、失效租约恢复与有界清理的进程级验收及超时阶段诊断。
  * [POS]: 开发调试集成回归；所有端口、进程、配置均为隔离夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -17,6 +17,7 @@ import {
   rmSync,
   realpathSync,
   symlinkSync,
+  linkSync,
   chmodSync,
   appendFileSync,
   readdirSync,
@@ -350,9 +351,17 @@ test(
         main,
         'failed connection restores original',
       );
+      // A reader may still hold the previous inode while the supervisor publishes a new source.
+      const previousSession = join(base, 'held-session.json');
+      linkSync(join(main, 'target/dev/session.json'), previousSession);
       const switched = await switchAfterBuild();
       assert.equal(switched.status, 200, await switched.clone().text());
       assert.equal((await switched.json()).active, other);
+      assert.equal(
+        readRecord(previousSession).source,
+        main,
+        'in-flight reads retain the original session',
+      );
       const staleSave = await fetch(session.url + '/api/settings', {
         method: 'POST',
         headers: {
