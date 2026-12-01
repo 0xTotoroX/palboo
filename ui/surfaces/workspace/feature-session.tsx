@@ -208,36 +208,39 @@ export function FeatureView({
       ? host?.closest<HTMLElement>('[data-companion-stepwise-root]')
       : null;
     const requireVisibleRead = edgeModel || !!dockRoot;
-    const viewVisible = () => {
-      if (document.hidden) return false;
+    const visibilityTarget = () => {
+      if (document.hidden) return null;
       const slot = dockRoot?.parentElement;
       const revealing = slot?.matches('[data-palboo-dock][data-dock-motion="opening"]');
       if (
         dockRoot &&
         (!slot?.matches('[data-palboo-dock][data-expanded="true"]') ||
+          dockRoot.hidden ||
           (dockRoot.inert && !revealing) ||
           host?.matches('[hidden],[inert]') ||
           slot.closest('[hidden],[inert]'))
       )
-        return false;
+        return null;
       // A compact sidebar hides the body. Its separate action slot may still be visible.
       if (projectedHeader?.closest('.csw-workbench-pane[data-compact="true"]')) {
         const refresh = projectedHeader.querySelector('[data-refresh]');
-        if (!refresh || refresh.closest('[hidden]')) return false;
+        if (!refresh || refresh.closest('[hidden]')) return null;
         const lock = refresh.closest('[inert]');
-        return (!lock || (revealing === true && lock === dockRoot)) && hasVisibleBox(refresh, true);
+        return !lock || (revealing && lock === dockRoot) ? refresh : null;
       }
-      return (
-        (!git || intersects) &&
-        (!(git || edgeModel) || !host?.closest('[inert],[hidden]')) &&
-        hasVisibleBox(body.current)
-      );
+      if ((git && !intersects) || ((git || edgeModel) && host?.closest('[inert],[hidden]')))
+        return null;
+      return body.current;
+    };
+    const viewVisible = () => {
+      const node = visibilityTarget();
+      return hasVisibleBox(node, node !== body.current);
     };
     let wasVisible = viewVisible();
     if (requireVisibleRead) setReadActivation(null);
-    const refresh = async (initial = false, activation = false) => {
+    const refresh = async (initial = false, activation = false, measuredVisible?: boolean) => {
       if (stopped) return;
-      const nowVisible = viewVisible();
+      const nowVisible = measuredVisible ?? viewVisible();
       if (requireVisibleRead && (activation || nowVisible !== wasVisible)) {
         // 收回时保留节点和快照；重新显示必须等本次回读，旧轮询不能解锁按钮。
         pendingRead?.abort();
@@ -316,12 +319,12 @@ export function FeatureView({
         if (pendingRead === controller) pendingRead = null;
       }
     };
-    let initialIntersection = viewVisible();
+    let initialIntersection = wasVisible;
     readAgain.current = () => refresh(true);
-    void refresh(true);
+    void refresh(true, false, wasVisible);
     const visible = () => void refresh();
-    const visibilityChanged = () => {
-      if (viewVisible() !== wasVisible) visible();
+    const visibilityChanged = (nowVisible = viewVisible()) => {
+      if (nowVisible !== wasVisible) void refresh(false, false, nowVisible);
     };
     const observer = new IntersectionObserver((entries) => {
       intersects = entries.some((item) => item.isIntersecting);
@@ -330,17 +333,31 @@ export function FeatureView({
       initialIntersection = false;
     });
     if (body.current) observer.observe(body.current);
+    // Dock mutations precede layout. Invalidate hidden views immediately, and check
+    // a possible reveal once after layout, even if the action itself has no CSS box.
+    const afterDockLayout = dockRoot
+      ? new ResizeObserver((_, delivery) => {
+          delivery.disconnect();
+          if (!stopped) visibilityChanged();
+        })
+      : null;
     // A collapsed workbench or edge window can keep its viewport and mark an ancestor inert.
     const visibilityChanges =
       (git && host) || dockRoot
         ? new MutationObserver((records) => {
             if (
-              records.some(
+              !records.some(
                 ({ target, attributeName, oldValue }) =>
                   (target as Element).getAttribute(attributeName!) !== oldValue,
               )
             )
-              visibilityChanged();
+              return;
+            if (!afterDockLayout) visibilityChanged();
+            else if (visibilityTarget()) afterDockLayout.observe(document.documentElement);
+            else {
+              afterDockLayout.disconnect();
+              visibilityChanged(false);
+            }
           })
         : null;
     if (visibilityChanges && dockRoot && host) {
@@ -376,6 +393,7 @@ export function FeatureView({
       clearInterval(timer);
       observer.disconnect();
       visibilityChanges?.disconnect();
+      afterDockLayout?.disconnect();
       if (edgeModel) host?.removeEventListener('edge-model-visibility', modelVisibility);
       document.removeEventListener('visibilitychange', visible);
       if (git || entry.id === 'board') window.removeEventListener('focus', visible);
