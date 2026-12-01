@@ -958,13 +958,16 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
       'embedded refresh rechecks foreign and legacy sources, closing owners and reconnection',
       async (page) => {
         await setup(page, mode);
+        // Keep each observation live while the page delivers the real heartbeat and fallback polls.
+        const during = (ms, observation) => Promise.all([observation, page.clock.runFor(ms)]);
         const label = (text) =>
-          page.getByText(text, { exact: true }).first().waitFor({ timeout: 3000 });
+          during(3000, page.getByText(text, { exact: true }).first().waitFor({ timeout: 3000 }));
         await page.evaluate(() => {
           refreshFixture.foreign = true;
           refreshFixture.label = '异宿主一';
         });
         await syncSettings(page, { quickPromptLabelOnly: true });
+        await pausePageClock(page);
         await label('异宿主一');
         await page.evaluate(() => {
           refreshFixture.label = '异宿主二';
@@ -985,14 +988,24 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         await label('本机恢复');
         await page.evaluate(() => {
           refreshFixture.bridgeDown = true;
+          refreshFixture.label = '断线期间未确认';
         });
         const offline = page.getByText('连接已断开，保留上次内容。', { exact: true });
-        await offline.first().waitFor({ timeout: 4000 });
+        await during(4000, offline.first().waitFor({ timeout: 4000 }));
+        const lastConfirmed = page.getByText('本机恢复', { exact: true }).first();
+        const unconfirmed = page.getByText('断线期间未确认', { exact: true });
+        assert.equal(await lastConfirmed.isVisible(), true);
+        assert.equal(await unconfirmed.count(), 0);
         await page.evaluate(() => {
           refreshFixture.offline = true;
           refreshFixture.bridgeDown = false;
         });
-        await page.waitForFunction(() => refreshFixture.nullReads >= 2);
+        await during(
+          6000,
+          page.waitForFunction(() => refreshFixture.nullReads >= 2),
+        );
+        assert.equal(await lastConfirmed.isVisible(), true);
+        assert.equal(await unconfirmed.count(), 0);
         assert.equal(await offline.count(), 2);
         await page.evaluate(() => {
           refreshFixture.offline = false;
@@ -1004,14 +1017,16 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
           refreshFixture.entries.find((e) => e.id === 'prompts').closing = true;
           refreshFixture.revision++;
         });
-        await page.waitForFunction(
-          () => refreshFixture.closedBy === 'prompts-fixture',
-          {},
-          { timeout: 2800 },
+        await during(
+          2800,
+          page.waitForFunction(() => refreshFixture.closedBy === 'prompts-fixture', null, {
+            timeout: 2800,
+          }),
         );
-        await page
-          .locator('[data-feature="prompts"]')
-          .waitFor({ state: 'detached', timeout: 2500 });
+        await during(
+          2500,
+          page.locator('[data-feature="prompts"]').waitFor({ state: 'detached', timeout: 2500 }),
+        );
         await page.evaluate(() => {
           const e = refreshFixture.entries.find((e) => e.id === 'prompts');
           Object.assign(e, { open: true, owner: 'new-owner', reveal: 2 });
@@ -1020,17 +1035,21 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         });
         await label('新归属内容');
         await page.waitForFunction(() =>
-          refreshFixture.batches.at(-1).some((r) => r.owner === 'new-owner'),
+          refreshFixture.batches.at(-1).some((r) => r.id === 'prompts' && r.owner === 'new-owner'),
         );
         await page.evaluate(() => {
           refreshFixture.entries.length = 0;
           clearInterval(refreshFixture.heartbeatTimer);
         });
-        await page
-          .locator('[data-palboo-features-root]')
-          .first()
-          .waitFor({ state: 'detached', timeout: 4500 });
+        await during(
+          4500,
+          page
+            .locator('[data-palboo-features-root]')
+            .first()
+            .waitFor({ state: 'detached', timeout: 4500 }),
+        );
       },
+      { virtualClock: true },
     ],
   ];
 }
