@@ -128,6 +128,8 @@ export function installFeatureLayout(root, { save, error, inlineMenu = false }) 
   }
   function rememberReading(item) {
     if (item.node.hidden || !item.node.isConnected) return;
+    // Nested Git viewports may have scrolled before their browser event is delivered.
+    item.mount?.captureReading?.();
     const nodes = [
       item.node,
       ...item.node.querySelectorAll('*'),
