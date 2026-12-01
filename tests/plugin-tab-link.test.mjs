@@ -117,24 +117,18 @@ test('manual launcher opens official plugin once and follows sessions without st
   }
 });
 test('missing plugin stops with an error and never opens legacy UI or loops', async () => {
-  const { browser, page, button } = await fixture();
+  const { browser, page, button } = await fixture(true, { manualClock: true });
   try {
     await page.evaluate(() => {
       window.pluginAvailable = false;
     });
     await button.click();
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector('[data-palboo-launcher]')
-          .shadowRoot.querySelector('button')
-          .getAttribute('aria-description')
-          .includes('未找到官方 Palboo'),
-      {},
-      { timeout: 7000 },
-    );
+    await page.clock.runFor(7000);
+    assert.match(await button.getAttribute('aria-description'), /未找到官方 Palboo/);
     await page.evaluate(() => window.switchSession('B'));
-    await page.waitForTimeout(650);
+    // Let the 250 ms session poll observe B and its 750 ms stability window elapse.
+    await page.clock.runFor(1250);
+    assert.equal(await page.locator('#right').isVisible(), false);
     assert.equal(await page.evaluate(() => window.menuClicks), 1);
     assert.equal(await page.evaluate(() => window.legacyClicks), 0);
   } finally {
