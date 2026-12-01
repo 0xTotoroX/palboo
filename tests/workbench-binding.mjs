@@ -203,6 +203,7 @@ export function chatBindingCases({
           'unchanged caret motion must not search transcript markers',
         );
       },
+      { advanceInitialOutline: true },
     ],
     [
       'chat identity stays inside the active transcript and its own surface',
@@ -374,6 +375,7 @@ export function chatBindingCases({
         assert.equal(result.draft, 'Synthetic draft');
         assert.equal(result.sends, 0);
       },
+      { advanceInitialOutline: true },
     ],
     [
       'binding scans each A/B switch once and observes mixed host and outline mutations',
@@ -1209,6 +1211,7 @@ export function chatBindingCases({
         );
         assert.equal(stale.ok, false);
       },
+      { advanceInitialOutline: true },
     ],
     [
       'binding retarget invalidates late A while B generation remains current',
@@ -1234,6 +1237,7 @@ export function chatBindingCases({
         );
         assert.equal((await snapshot(page)).prompts[0].label, 'B');
       },
+      { advanceInitialOutline: true },
     ],
     [
       'locked chat rejects conflicting transcript and sibling markers before filling the draft',
@@ -1430,6 +1434,7 @@ export function chatBindingCases({
         });
         for (const values of checks) assert.deepEqual(values, [true, false, true]);
       },
+      { advanceInitialOutline: true },
     ],
     [
       'binding missing or replaced source stays locked and revalidates remount',
@@ -1535,6 +1540,7 @@ export function chatBindingCases({
         });
         assert.equal((await snapshot(page)).association.available, true);
       },
+      { advanceInitialOutline: true },
     ],
     [
       'binding source loss rejects pending response even after recovery',
@@ -1550,6 +1556,7 @@ export function chatBindingCases({
         assert.equal((await snapshot(page)).association.available, true);
         assert.equal(await page.evaluate(() => window.workbenchFixture.deferred.length), 1);
       },
+      { advanceInitialOutline: true },
     ],
     [
       'binding layout popout disconnection and cold start preserve verified association',

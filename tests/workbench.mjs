@@ -71,8 +71,8 @@ const settle = (page) =>
 const near = (actual, expected, message) =>
   assert.ok(Math.abs(actual - expected) <= 1, `${message}: ${actual} vs ${expected}`);
 
-async function setup(page, { virtualClock = false } = {}) {
-  if (virtualClock) await page.clock.install();
+async function setup(page, { virtualClock = false, advanceInitialOutline = false } = {}) {
+  if (virtualClock || advanceInitialOutline) await page.clock.install();
   await page.goto(hostUrl);
   await page.evaluate((settings) => {
     const workspace = document.querySelector('.workspace');
@@ -157,10 +157,44 @@ async function setup(page, { virtualClock = false } = {}) {
     await page.waitForFunction(() => window.__companionFloatingPanel?.state.lastAssistantHash);
     await page.clock.runFor(1500);
   }
-  await page.waitForFunction(() => {
+  const isFixtureReady = () => {
     const state = window.__companionFloatingPanel?.state;
     return state?.settingsLoaded && state.runtimeActive && state.outlineItems.length > 0;
-  });
+  };
+  if (advanceInitialOutline) {
+    // Bound fixture advancement by the original six-second real readiness deadline.
+    // The outer 60-second case deadline and independent cleanup continue to apply.
+    await deadline(
+      (async () => {
+        const began = performance.now();
+        await page.waitForFunction(() => {
+          const s = window.__companionFloatingPanel?.state;
+          return (
+            s?.settingsLoaded && s.runtimeActive && (s.outlineItems.length || s.lastAssistantHash)
+          );
+        });
+        if (!(await page.evaluate(isFixtureReady)) && performance.now() - began < 4500) {
+          await pausePageClock(page);
+          const pausedAt = performance.now();
+          const headStart = Math.min(1500, Math.max(0, Math.floor(6000 - (pausedAt - began))));
+          await page.clock.runFor(headStart);
+          // A still-pending result must not get 1500 extra ms to beat the original deadline.
+          if (!(await page.evaluate(isFixtureReady))) {
+            await new Promise((done) =>
+              setTimeout(done, Math.max(0, pausedAt + headStart - performance.now())),
+            );
+          }
+          await page.clock.resume();
+        }
+        await page.waitForFunction(isFixtureReady);
+      })(),
+      6000,
+      'initial fixture',
+      () => 'wait for ready',
+    );
+  } else {
+    await page.waitForFunction(isFixtureReady);
+  }
   return page.locator('#fixture-host-content').boundingBox();
 }
 
@@ -1108,6 +1142,7 @@ const cases = [
         'next',
       ]);
     },
+    { advanceInitialOutline: true },
   ],
 
   [
@@ -1215,6 +1250,7 @@ const cases = [
         root.remove();
       });
     },
+    { advanceInitialOutline: true },
   ],
   [
     'scaled feature arrangement preserves preview, allocations and CSS resize limits',
@@ -1973,6 +2009,7 @@ const cases = [
       await page.waitForSelector('nav:not(#next-rail) > [data-palboo-launcher]');
       assert.equal(await page.locator('[data-palboo-launcher]').count(), 1);
     },
+    { advanceInitialOutline: true },
   ],
   ...['tabbed chat', 'thread-edge-scroll main chat', 'marked split chat'].map((layout) => [
     `sidebar recognizes the current ${layout} container`,
@@ -2165,6 +2202,7 @@ const cases = [
       });
       assert.ok(hostClassRule, 'the active host width rule targets the specific container class');
     },
+    { advanceInitialOutline: true },
   ],
   [
     'sidebar recognizes the desktop ChatGPT home composer only in the active main chat',
@@ -2226,6 +2264,7 @@ const cases = [
         false,
       );
     },
+    { advanceInitialOutline: true },
   ],
   ...['new chat', 'Dots'].map((kind) => [
     `sidebar opts into ${kind} independently with one official composer marker and no message list`,
@@ -2396,6 +2435,7 @@ const cases = [
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       await hostUnchanged(page);
     },
+    { advanceInitialOutline: true },
   ]),
   [
     'sidebar rejects unmarked editors and hidden or self-owned composer markers',
@@ -2426,6 +2466,7 @@ const cases = [
       assert.equal(await page.locator(slotSelector).count(), 0);
       assert.equal(await page.locator('.csw-workbench').count(), 0);
     },
+    { advanceInitialOutline: true },
   ],
   [
     'sidebar follows the last interacted chat while another floating chat stays open',
@@ -2449,6 +2490,7 @@ const cases = [
       );
       assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
     },
+    { advanceInitialOutline: true },
   ],
   ...featureSurfaceCases({ mode, createPopout, settle, output, bundle }),
   ...independentFeatureCases({ mode, syncSettings }),
@@ -3625,6 +3667,7 @@ const cases = [
         'main reading restored',
       );
     },
+    { advanceInitialOutline: true },
   ],
 
   [
@@ -3687,6 +3730,7 @@ const cases = [
       near((await layout(page)).slot.width, before.slot.width, 'main width restored');
       await hostUnchanged(page);
     },
+    { advanceInitialOutline: true },
   ],
   [
     'narrow foreground chat preserves saved open state and width',
@@ -4257,6 +4301,7 @@ const cases = [
       for (let i = 0; i < 10; i += 1) await settle(page);
       assert.equal(await page.evaluate(() => window.workbenchFixture.mounts), mounts);
     },
+    { advanceInitialOutline: true },
   ],
   [
     'large popout dimensions survive embedded rendering and preference handoff',
@@ -4397,6 +4442,7 @@ const cases = [
       for (const key of ['layoutMode', 'dockWidth', 'splitRatio', 'dockOpen'])
         assert.equal(restored[key], saved[key], key);
     },
+    { advanceInitialOutline: true },
   ],
   [
     'real layout reserves host space and shows both panes',
@@ -4810,6 +4856,7 @@ const cases = [
         assert.equal(await page.locator('[data-palboo-launcher]').count(), 1);
       }
     },
+    { advanceInitialOutline: true },
   ],
   [
     'host remount reattaches exactly one slot without moving chat nodes',
