@@ -46,6 +46,7 @@ const icon = (name: string) => <span dangerouslySetInnerHTML={{ __html: iconSvg(
 type ModelViewProps = {
   hasNotice?: boolean;
   active?: boolean;
+  isSnapshotCurrent?: () => boolean;
   headerActions?: HTMLElement;
   reading: Reading;
   state: ModelState;
@@ -62,6 +63,12 @@ export function ModelView(props: ModelViewProps) {
 function ChatModelView(props: ModelViewProps) {
   useLocale();
   const { snapshot } = props.state;
+  const canSelect = () =>
+    !props.busy &&
+    props.active !== false &&
+    props.state.preferences.enabled &&
+    snapshot.status === 'ready' &&
+    props.isSnapshotCurrent?.() !== false;
   return (
     <div className="feature-model">
       <div className="model-tiles" aria-label="ChatGPT">
@@ -72,13 +79,9 @@ function ChatModelView(props: ModelViewProps) {
             className="model-tile"
             data-chatgpt-model={model.id}
             aria-pressed={snapshot.selectedModelIds?.includes(model.id) === true}
-            disabled={
-              props.busy ||
-              props.active === false ||
-              !props.state.preferences.enabled ||
-              snapshot.status !== 'ready'
-            }
-            onClick={() =>
+            disabled={!canSelect()}
+            onClick={() => {
+              if (!canSelect()) return;
               void props.action(
                 {
                   source: 'chatgpt',
@@ -87,8 +90,8 @@ function ChatModelView(props: ModelViewProps) {
                   selection: { model: model.id },
                 },
                 'apply',
-              )
-            }
+              );
+            }}
           >
             {model.label}
           </button>
@@ -106,6 +109,7 @@ function CodexModelView({
   headerActions,
   hasNotice = false,
   active = true,
+  isSnapshotCurrent = () => true,
 }: ModelViewProps) {
   useLocale();
   const [tools, setTools] = useState(reading.modelTools || false),
@@ -214,9 +218,16 @@ function CodexModelView({
     (preset) => preset.agent === 'codex' && !preset.catalogPin,
   );
   const currentModel = s.models.find((model) => model.id === s.current?.model);
-  const allowed = !!targetId && ['ready', 'waiting'].includes(s.status) && prefs.enabled;
-  const apply = (selection: Selection, preserveSpeed = false) =>
-    action({ target: s.target, expectedRevision: s.revision, selection, preserveSpeed }, 'apply');
+  const snapshotReady = isSnapshotCurrent();
+  const allowed =
+    snapshotReady && !!targetId && ['ready', 'waiting'].includes(s.status) && prefs.enabled;
+  const apply = async (selection: Selection, preserveSpeed = false) => {
+    if (!isSnapshotCurrent()) return null;
+    return action(
+      { target: s.target, expectedRevision: s.revision, selection, preserveSpeed },
+      'apply',
+    );
+  };
   const selectSpeed = async (speed: ModelSpeed, doubleClick = false) => {
     if (
       !allowed ||
@@ -249,7 +260,7 @@ function CodexModelView({
   };
   const save = (patch: object) => action({ revision: state.revision, patch }, 'preferences');
   const addPreset = async () => {
-    if (busy || !allowed || !s.current) return;
+    if (busy || !allowed || !s.current || !isSnapshotCurrent()) return;
     closeTools();
     setOthers(false);
     const preset = {
@@ -304,6 +315,7 @@ function CodexModelView({
       (p) => p.catalogPin && p.agent === 'codex' && p.selection.model === model.id,
     );
   const toggleModel = async (model: ModelState['snapshot']['models'][number]) => {
+    if (!isSnapshotCurrent()) return null;
     const preset = boundPreset(model);
     const wasPinned = prefs.pinned.includes(model.id) || !!preset;
     return save({
@@ -419,7 +431,13 @@ function CodexModelView({
         }}
         onDrop={(event) => {
           setDrop('');
-          if (busy || !prefs.enabled || !event.dataTransfer.types.includes(dragType)) return;
+          if (
+            busy ||
+            !prefs.enabled ||
+            !isSnapshotCurrent() ||
+            !event.dataTransfer.types.includes(dragType)
+          )
+            return;
           event.preventDefault();
           event.stopPropagation();
           const id = event.dataTransfer.getData(dragType);
@@ -441,7 +459,7 @@ function CodexModelView({
       >
         <div className="model-name">
           <strong
-            draggable={!busy && prefs.enabled}
+            draggable={!busy && prefs.enabled && snapshotReady}
             onDragStart={(event) => {
               event.stopPropagation();
               event.dataTransfer.setData(dragType, m.id);
@@ -891,7 +909,7 @@ function CodexModelView({
                         data-model-tile={m.id}
                         aria-label={m.label}
                         aria-pressed={!!boundPreset(m) || prefs.pinned.includes(m.id)}
-                        disabled={busy || !prefs.enabled}
+                        disabled={busy || !prefs.enabled || !snapshotReady}
                         onClick={async (event) => {
                           const button = event.currentTarget;
                           const pointer = event.detail > 0;
