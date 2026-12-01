@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { emulateMedia, finishAnimations } from './browser-motion.mjs';
+import { emulateMedia, finishAnimations, pausePageClock } from './browser-motion.mjs';
 import { fixtureSettings } from './fixtures.mjs';
 import { build } from 'esbuild';
 
@@ -1560,6 +1560,7 @@ test(
       await backFromLimits.click();
       // Previews consume existing saved snapshots; rejected saves never look successful.
       await page.setViewportSize({ width: 1360, height: 900 });
+      await page.clock.install();
       await page.getByRole('link', { name: '布局与位置', exact: true }).click();
       const preview = page.getByRole('complementary', { name: '联动预览' });
       await preview.locator('[data-ready="true"]').waitFor();
@@ -1626,27 +1627,48 @@ test(
       assert.equal(writes.length, previewWrites, 'preview navigation never moves real features');
 
       await page.bringToFront();
-      features.layouts.overlay = {
-        axis: 'vertical',
-        groups: [
-          { ids: ['outline'], active: 'outline', weight: 1 },
-          {
-            axis: 'horizontal',
-            weight: 2,
-            groups: [
-              { ids: ['board'], active: 'board', weight: 1 },
-              { ids: ['next'], active: 'next', weight: 2 },
-            ],
-          },
-        ],
+      const pollPreview = async (change) => {
+        await pausePageClock(page);
+        try {
+          change();
+          await Promise.all([
+            page.waitForResponse(
+              (response) =>
+                response.url() === origin + '/api/features' &&
+                response.request().postDataJSON()?.op === 'state' &&
+                response.ok(),
+            ),
+            page.clock.runFor(2000),
+          ]);
+        } finally {
+          await page.clock.resume();
+        }
       };
+      await pollPreview(() => {
+        features.layouts.overlay = {
+          axis: 'vertical',
+          groups: [
+            { ids: ['outline'], active: 'outline', weight: 1 },
+            {
+              axis: 'horizontal',
+              weight: 2,
+              groups: [
+                { ids: ['board'], active: 'board', weight: 1 },
+                { ids: ['next'], active: 'next', weight: 2 },
+              ],
+            },
+          ],
+        };
+      });
       await preview.locator('[data-axis="vertical"] [data-axis="horizontal"]').waitFor();
       assert.equal(
         await preview.locator('.csw-workbench-pane').count(),
         3,
         'nested layout comes from the saved tree',
       );
-      features.features.find((entry) => entry.id === 'board').open = false;
+      await pollPreview(() => {
+        features.features.find((entry) => entry.id === 'board').open = false;
+      });
       await page.waitForFunction(
         () => document.querySelectorAll('.csw-workbench-pane').length === 2,
       );
