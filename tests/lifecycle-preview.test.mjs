@@ -5,9 +5,29 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { pausePageClock } from './browser-motion.mjs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
+
+// Stop the page clock at the actual rendered state so the caller can inspect it.
+// Keep the normal Playwright wait (including its 30s deadline) running throughout.
+async function drivePlayback(page, observation, reached) {
+  let waiting = true;
+  async function advance() {
+    for (let elapsed = 0; elapsed < 30_000 && waiting; elapsed += 100) {
+      if (await reached()) return;
+      await page.clock.runFor(100);
+    }
+  }
+  const results = await Promise.allSettled([
+    observation.finally(() => {
+      waiting = false;
+    }),
+    advance(),
+  ]);
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
+}
 
 // This component is mounted inside the same General settings card/hidden page boundary.
 test(
@@ -96,16 +116,23 @@ test(
     });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
-    const browser = await chromium.launch({ headless: true });
+    let browser;
     t.after(async () => {
-      await browser.close();
-      server.closeAllConnections();
-      server.close();
+      try {
+        await browser?.close();
+      } finally {
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+      }
     });
+    browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 800, height: 1100 } });
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const url = `http://127.0.0.1:${server.address().port}`;
+    await page.clock.install();
     await page.goto(url);
     await page.locator('#lifecycle-display').waitFor();
     const choose = async (id, value) => {
@@ -192,14 +219,20 @@ test(
       `Progress jumped: ${cells}`,
     );
     await assertCentered();
-    await page.getByRole('button', { name: '播放退出', exact: true }).click();
-    await page.waitForFunction(
-      () =>
+    await pausePageClock(page);
+    try {
+      await page.getByRole('button', { name: '播放退出', exact: true }).click();
+      await page.getByText('正在退出 Palboo', { exact: true }).waitFor();
+      const finished = () =>
         document.querySelector('.lifecycle-notification strong').textContent ===
-        'Palboo 已完全退出',
-    );
-    assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '4');
-    await page.locator('.lifecycle-notification').waitFor({ state: 'hidden' });
+        'Palboo 已完全退出';
+      await drivePlayback(page, page.waitForFunction(finished), () => page.evaluate(finished));
+      assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '4');
+      const notice = page.locator('.lifecycle-notification');
+      await drivePlayback(page, notice.waitFor({ state: 'hidden' }), () => notice.isHidden());
+    } finally {
+      await page.clock.resume();
+    }
     await choose('#lifecycle-display', 'menu');
     await page.getByRole('button', { name: '播放启动', exact: true }).click();
     assert.equal(await page.locator('.lifecycle-notification').count(), 0);
