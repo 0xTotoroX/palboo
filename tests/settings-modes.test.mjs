@@ -1,5 +1,5 @@
 /* [INPUT]: Built settings page, synthetic authenticated services and isolated Chromium.
- * [OUTPUT]: Shared drafts/DOM, compact folder navigation above save feedback, content-sized previews.
+ * [OUTPUT]: Shared drafts/DOM, compact folder navigation above save feedback, content-sized previews and failure evidence for Git preview unpin.
  * [POS]: No real user data, model requests or host restarts.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { openSettingsPage } from './settings-navigation.mjs';
@@ -238,6 +238,10 @@ test(
             });
           }
           if (body?.op === 'unpin') {
+            const write = writes.at(-1);
+            res.once('finish', () => {
+              write.replyStatus = res.statusCode;
+            });
             const pinned = features.features.find((entry) => entry.id === 'git-history');
             if (!pinned || pinned.id !== body.id || pinned.owner !== body.owner) {
               res
@@ -852,17 +856,53 @@ test(
       await gitTab.click();
       await placementPreview.getByRole('button', { name: '合并作品页', exact: true }).click();
       await placementPreview.getByRole('heading', { name: '合并作品页', exact: true }).waitFor();
-      // The selected tab remains mounted while the owner-checked write is pending.
-      const unpinDeadline = performance.now() + 8000;
-      const unpin = await selectGitPlacement('menu', 'unpin');
-      assert.equal(unpin.input.owner, pin.git.owner);
-      assert.equal(unpin.git, undefined);
-      await gitTab.waitFor({
-        state: 'detached',
-        timeout: Math.max(1, unpinDeadline - performance.now()),
-      });
-      assert.equal(await gitPlacement.inputValue(), 'menu');
-      assert.equal(await gitPlacement.isEnabled(), true);
+      const writeStart = writes.length;
+      const marker = 'fixture:settings-preview-git-change';
+      const beforeUnpin = await gitPlacement.evaluate((select, marker) => {
+        select.addEventListener('change', () => console.debug(marker), {
+          once: true,
+          capture: true,
+        });
+        return ['menu', 'sidebar', 'edge'].includes(select.value) ? select.value : 'other';
+      }, marker);
+      let changeObserved = false;
+      const onConsole = (message) => {
+        if (message.type() === 'debug' && message.text() === marker) changeObserved = true;
+      };
+      page.on('console', onConsole);
+      try {
+        // The selected tab remains mounted while the owner-checked write is pending.
+        const unpinDeadline = performance.now() + 8000;
+        const unpin = await selectGitPlacement('menu', 'unpin');
+        assert.equal(unpin.input.owner, pin.git.owner);
+        assert.equal(unpin.git, undefined);
+        await gitTab.waitFor({
+          state: 'detached',
+          timeout: Math.max(1, unpinDeadline - performance.now()),
+        });
+        assert.equal(await gitPlacement.inputValue(), 'menu');
+        assert.equal(await gitPlacement.isEnabled(), true);
+      } catch (error) {
+        const write = writes
+          .slice(writeStart)
+          .find(
+            ({ path, body }) =>
+              path === '/api/features' && body.op === 'unpin' && body.id === 'git-history',
+          );
+        console.error(
+          'SETTINGS_PREVIEW_GIT_UNPIN',
+          JSON.stringify({
+            before: beforeUnpin,
+            changeObserved,
+            serverReceived: !!write,
+            serverReplyStatus: write?.replyStatus ?? null,
+            ownerMatches: write ? write.body.owner === pin.git.owner : null,
+          }),
+        );
+        throw error;
+      } finally {
+        page.off('console', onConsole);
+      }
       await category('features');
       const archiveEntry = featureLinks.filter({ hasText: '聊天归档' });
       const archiveSwitch = page.getByRole('switch', { name: '启用聊天归档', exact: true });
