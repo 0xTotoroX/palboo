@@ -66,9 +66,11 @@ export function FeatureView({
     setValue(next);
   }, []);
   const [connected, setConnected] = useState(true);
+  const modelActivation = useRef(0);
+  const [readActivation, setReadActivation] = useState<number | null>(0);
   const [appearance, setAppearance] = useState<Appearance>({});
   const active = entry.owner === owner && entry.open && !entry.pending;
-  const locked = !active || !!entry.closing || busy;
+  const locked = !active || !!entry.closing || busy || readActivation === null;
   const git = entry.id === 'git-history';
   const gitSession = useRef<GitSession>({}).current;
   const gitHandoff = git && entry.pending?.owner === owner;
@@ -181,6 +183,7 @@ export function FeatureView({
   useEffect(() => {
     if (pauseGit) return;
     const host = (body.current?.getRootNode() as ShadowRoot | undefined)?.host;
+    const edgeModel = entry.id === 'model' && host?.getAttribute('data-placement') === 'edge';
     let pendingRead: AbortController | null = null;
     let intersects = !git;
     let stopped = false,
@@ -191,14 +194,24 @@ export function FeatureView({
       return (
         !document.hidden &&
         !!node?.getClientRects().length &&
-        (!git || (intersects && !host?.closest('[inert],[hidden]'))) &&
+        (!git || intersects) &&
+        (!(git || edgeModel) || !host?.closest('[inert],[hidden]')) &&
         getComputedStyle(node).visibility !== 'hidden'
       );
     };
     let wasVisible = visibleBody();
-    const refresh = async (initial = false) => {
+    if (edgeModel) setReadActivation(null);
+    const refresh = async (initial = false, activation = false) => {
       if (stopped) return;
-      wasVisible = visibleBody();
+      const nowVisible = visibleBody();
+      if (edgeModel && (activation || nowVisible !== wasVisible)) {
+        // 收回时保留节点和快照；重新显示必须等本次回读，旧轮询不能解锁按钮。
+        pendingRead?.abort();
+        pendingRead = null;
+        modelActivation.current++;
+        setReadActivation(null);
+      }
+      wasVisible = nowVisible;
       if (!wasVisible) {
         if (git && !gitHandoff) {
           pendingRead?.abort();
@@ -233,6 +246,7 @@ export function FeatureView({
         }
         const connected = !['outline', 'next', 'prompts'].includes(entry.id) || !!value.snapshot;
         setConnected(connected);
+        if (edgeModel && nowVisible) setReadActivation(modelActivation.current);
         // 写入后的首次回读即使与上次轮询相同，也要接续命令结果或清除读取错误。
         const nextFingerprint = version + ':' + JSON.stringify(value);
         if (nextFingerprint === fingerprint) {
@@ -276,7 +290,7 @@ export function FeatureView({
     };
     const observer = new IntersectionObserver((entries) => {
       intersects = entries.some((item) => item.isIntersecting);
-      if (git) visibilityChanged();
+      if (git || edgeModel) visibilityChanged();
       else if (!initialIntersection && intersects) visible();
       initialIntersection = false;
     });
@@ -302,6 +316,8 @@ export function FeatureView({
           attributeFilter: ['hidden', 'inert', 'data-open', 'data-hidden'],
         });
     }
+    const modelVisibility = () => void refresh(false, true);
+    if (edgeModel) host?.addEventListener('edge-model-visibility', modelVisibility);
     document.addEventListener('visibilitychange', visible);
     if (git || entry.id === 'board') window.addEventListener('focus', visible);
     const unsubscribe = subscribeRefresh?.(visible);
@@ -314,6 +330,7 @@ export function FeatureView({
       clearInterval(timer);
       observer.disconnect();
       visibilityChanges?.disconnect();
+      if (edgeModel) host?.removeEventListener('edge-model-visibility', modelVisibility);
       document.removeEventListener('visibilitychange', visible);
       if (git || entry.id === 'board') window.removeEventListener('focus', visible);
     };
@@ -358,7 +375,12 @@ export function FeatureView({
     };
   }, []);
   async function operation<T>(fn: () => Promise<T>, propagate = false) {
-    if (gate.current || !active || document.documentElement.dataset.buddyReloading === 'true') {
+    if (
+      gate.current ||
+      !active ||
+      readActivation !== modelActivation.current ||
+      document.documentElement.dataset.buddyReloading === 'true'
+    ) {
       if (propagate) throw Error(tr('功能正在交接，请稍后重试'));
       return null;
     }
