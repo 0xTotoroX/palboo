@@ -24,6 +24,7 @@ async function setup(page, mode, { legacy = false, versioned = true } = {}) {
         states: 0,
         exports: 0,
         singles: 0,
+        outlineSingles: 0,
         siteReads: 0,
         batches: [],
         site: '外部目录',
@@ -73,7 +74,7 @@ async function setup(page, mode, { legacy = false, versioned = true } = {}) {
             mainPlacement: 'sidebar',
             ...(f.appearance && { appearance: f.appearance }),
             layouts: {
-              sidebar: {
+              sidebar: f.layout || {
                 axis: 'vertical',
                 groups: entries.map((e) => ({ ids: [e.id], active: e.id, weight: 1 })),
               },
@@ -115,7 +116,12 @@ async function setup(page, mode, { legacy = false, versioned = true } = {}) {
             });
           }
           f.singles++;
+          if (p.id === 'outline') f.outlineSingles++;
           return finish({ snapshot: snapshot() });
+        }
+        if (p.op === 'action' && p.id === 'outline') {
+          f.command = p;
+          return finish({ ok: true });
         }
         if (p.op === 'disable-ready') {
           f.closedBy = p.owner;
@@ -143,6 +149,151 @@ const counts = (page) =>
 
 export function embeddedRefreshCases({ mode, syncSettings }) {
   return [
+    ...['Work', 'Chat'].map((home) => [
+      `compact outline refresh follows the current chat only while its header is available (${home} home)`,
+      async (page) => {
+        await setup(page, mode);
+        const refresh = page.locator('[data-refresh="outline"]');
+        const outlineReads = () =>
+          page.evaluate(
+            () =>
+              refreshFixture.outlineSingles +
+              refreshFixture.batches.filter((batch) => batch.some((read) => read.id === 'outline'))
+                .length,
+          );
+        await page.evaluate(() => {
+          const api = window.__companionFloatingPanel;
+          api.syncPanelPreferences({ ...api.panelPreferences(), sidebarNewChat: true }, 100, false);
+          const stop = document.createElement('button');
+          stop.type = 'button';
+          stop.setAttribute('aria-label', 'Stop');
+          document.querySelector('#composer-form').append(stop);
+          api.scan();
+        });
+        await page.waitForFunction(() => {
+          const snap = window.__companionFloatingPanel.exportPanelState();
+          return (
+            snap.context.sessionId === 'fixture-thread-a' &&
+            snap.scanBusy &&
+            document.querySelector('[data-refresh="outline"]:disabled')
+          );
+        });
+        const previous = await page.evaluate(
+          () => window.__companionFloatingPanel.exportPanelState().viewToken,
+        );
+        await pausePageClock(page);
+        await page.evaluate(() => {
+          const f = refreshFixture;
+          f.layout = {
+            axis: 'vertical',
+            groups: [
+              { ids: ['outline', 'prompts'], active: 'outline', weight: 1, collapsed: true },
+              { ids: ['sites'], active: 'sites', weight: 1 },
+            ],
+          };
+          f.revision++;
+          f.heartbeat();
+        });
+        await page.clock.runFor(1600);
+        const compact = page.locator('[data-pane="outline"][data-compact="true"]');
+        const body = compact.locator('[data-feature="outline"] .feature-body');
+        assert.deepEqual(
+          await body.evaluate((n) => [n.getClientRects().length, getComputedStyle(n).visibility]),
+          [1, 'hidden'],
+        );
+        assert.equal(await refresh.isVisible(), true);
+        await page.evaluate(() => window.__companionFloatingPanel.setOpen(false));
+        await page.clock.runFor(200);
+        const closed = await outlineReads();
+        await page.evaluate((home) => {
+          const api = window.__companionFloatingPanel;
+          document.querySelector('#composer-form [aria-label="Stop"]').remove();
+          document.querySelector('.thread-scroll-container').remove();
+          const editor = document.querySelector('#composer-form .ProseMirror');
+          if (home === 'Chat') {
+            const form = editor.closest('form');
+            form
+              .closest('#fixture-host-content')
+              .setAttribute('data-app-shell-main-content-layout', 'default');
+            editor.removeAttribute('data-codex-composer');
+            form.setAttribute('data-composer-placement', 'home');
+            const homeFeed = document.createElement('div');
+            homeFeed.setAttribute('data-home-feed-composer', '');
+            homeFeed.style.display = 'contents';
+            form.replaceWith(homeFeed);
+            homeFeed.append(form);
+          }
+          editor.focus();
+          api.scan();
+        }, home);
+        await page.clock.runFor(4000);
+        const current = await page.evaluate(() => {
+          const api = window.__companionFloatingPanel;
+          const snap = api.exportPanelState();
+          return {
+            instance: snap.instanceId,
+            token: snap.viewToken,
+            session: snap.context.sessionId,
+            busy: snap.scanBusy,
+            kind: api.desktopStatus().pageKind,
+          };
+        });
+        assert.equal(current.kind, 'new-chat');
+        assert.ok(
+          !current.session && !current.busy && current.token !== previous,
+          JSON.stringify(current),
+        );
+        assert.equal(
+          await outlineReads(),
+          closed,
+          'closed sidebar stays idle during the route change',
+        );
+        await page.evaluate(() => window.__companionFloatingPanel.setOpen(true));
+        await page.clock.runFor(4000);
+        assert.equal(await refresh.isVisible(), true);
+        assert.equal(
+          await refresh.isEnabled(),
+          true,
+          'visible compact header still holds the answering chat',
+        );
+        await refresh.click();
+        const command = await page.evaluate(() => refreshFixture.command);
+        assert.equal(command.owner, 'outline-fixture');
+        assert.equal(command.data.kind, 'outline-refresh');
+        assert.equal(command.data.instanceId, current.instance);
+        assert.equal(command.data.viewToken, current.token);
+        assert.equal(command.data.context.sessionId, current.session);
+
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        const background = await outlineReads();
+        await page.clock.runFor(15000);
+        assert.equal(
+          await outlineReads(),
+          background,
+          'background page stays idle through reconciliation',
+        );
+        await page.evaluate(() => {
+          delete document.hidden;
+          document.dispatchEvent(new Event('visibilitychange'));
+          refreshFixture.layout.groups[0].active = 'prompts';
+          refreshFixture.revision++;
+          refreshFixture.heartbeat();
+        });
+        await page.clock.runFor(1600);
+        assert.equal(await refresh.isVisible(), false);
+        const inactive = await outlineReads();
+        await page.clock.runFor(15000);
+        assert.equal(
+          await outlineReads(),
+          inactive,
+          'unselected tab stays idle through reconciliation',
+        );
+      },
+      { virtualClock: true },
+    ]),
     [
       'host zoom keeps the empty outline centered and adjacent sidebar content reachable',
       async (page) => {
