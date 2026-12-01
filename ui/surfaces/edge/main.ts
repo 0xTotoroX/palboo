@@ -155,8 +155,10 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
       navigation.selected() === 'model' ? 1500 : 450,
     );
   }
-  function visibility() {
+  function visibility(revealModel = false) {
+    panel.inert = !expanded;
     for (const item of mounts.values()) {
+      const wasInert = item.node.inert;
       item.node.hidden = item.id !== navigation.selected();
       item.headerActions.hidden = item.node.hidden || item.node.dataset.active !== 'true';
       item.node.inert =
@@ -164,8 +166,12 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
         item.id !== navigation.selected() ||
         document.documentElement.dataset.buddyReloading === 'true';
       item.headerActions.inert = item.node.inert;
+      if (
+        item.id === 'model' &&
+        (wasInert !== item.node.inert || (revealModel && !item.node.inert))
+      )
+        item.node.dispatchEvent(new Event('edge-model-visibility'));
     }
-    panel.inert = !expanded;
     for (const item of mounts.values()) {
       if (item.node.hidden) continue;
       const rect = item.node.getBoundingClientRect();
@@ -261,8 +267,9 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
           mounts.delete(key);
         }
       navigation.update(ids, state);
+      const alreadyShowingModel = revealed === 'model' && navigation.selected() === revealed;
       if (revealed) navigation.select(revealed);
-      visibility();
+      visibility(alreadyShowingModel);
       measure();
       for (const item of mounts.values())
         if (item.node.dataset.active !== 'true') item.node.hidden = true;
@@ -335,6 +342,7 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
     buttons = detail.buttons;
     clearTimeout(enter);
     if (inside) {
+      if (!wasInside && expanded && navigation.selected() === 'model') visibility(true);
       clearTimeout(leave);
       leave = 0;
       collapsePending = false;

@@ -35,7 +35,7 @@ window.request=async input=>{
  if(input.op==='save'){entry.view=input.view;return {};}
  if(input.op==='action'&&input.id==='board'){writes.push(input);task.fields=input.data.fields;tasks.store.revision++;return structuredClone(tasks);}
  return {};
-};startEdge(request);
+};startEdge((input, signal) => window.request(input, signal));
 `,
     },
     bundle: true,
@@ -60,7 +60,7 @@ window.request=async input=>{
     ],
   })
 ).outputFiles[0].text;
-async function fixture(t, viewport = { width: 1050, height: 920 }) {
+async function fixture(t, viewport = { width: 1050, height: 920 }, prepare) {
   const browser = await getBrowser();
   const page = await browser.newPage({ viewport });
   t.after(() => page.context().close());
@@ -71,6 +71,7 @@ async function fixture(t, viewport = { width: 1050, height: 920 }) {
       body: '<div id="root"></div><script>' + script + '</script>',
     }),
   );
+  await prepare?.(page);
   await page.goto('http://edge.test');
   await page.locator('.task-list-title').waitFor();
   return page;
@@ -118,6 +119,130 @@ test('edge tabs drag and keyboard reorder, persist selection, retain drafts and 
   assert.equal(await page.evaluate(() => prefs.edgeTabs.selected), 'model');
   assert.equal(await page.evaluate(() => writes.some((w) => w.op === 'action')), false);
 });
+test('edge Chat model buttons wait for the current revision when reopened or reselected', async (t) => {
+  const page = await fixture(t, undefined, async (page) => {
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(60_000);
+  });
+  await page.evaluate(() => {
+    const transport = window.request;
+    const snapshot = model.snapshot;
+    Object.assign(snapshot, {
+      source: 'chatgpt',
+      revision: 'power-1',
+      current: null,
+      selectedModelIds: ['latest'],
+      models: ['latest', 'older'].map((id) => ({
+        id,
+        label: 'Thinking',
+        reasoning: [],
+        fast: false,
+      })),
+    });
+    window.reads = [];
+    window.presses = [];
+    window.pending = [];
+    window.request = async (input, signal) => {
+      if (input.id === 'model' && input.op === 'action') {
+        presses.push([input.data.selection.model, input.data.expectedRevision]);
+        if (input.data.expectedRevision !== snapshot.revision) throw Error('目标或修订号已过期');
+        return structuredClone(model);
+      }
+      const result = await transport(input, signal);
+      if (input.id === 'model' && input.op === 'read') {
+        reads.push(result.snapshot.revision);
+        if (window.hold) await new Promise((resolve) => pending.push(resolve));
+      }
+      return result;
+    };
+    document.querySelector('[data-edge-tab="model"]').click();
+  });
+  const button = page.locator('[data-chatgpt-model="older"]');
+  await page.clock.runFor(1600);
+  await button.waitFor();
+  for (const [phase, revision] of [
+    ['collapse', 'power-2'],
+    ['tab', 'power-3'],
+    ['pointer', 'power-4'],
+    ['reveal', 'power-5'],
+  ]) {
+    const hidden = phase === 'collapse' || phase === 'tab';
+    const oldRead = phase === 'collapse';
+    await page.evaluate(() => {
+      window.hold = true;
+    });
+    if (oldRead) {
+      await page.clock.runFor(1500);
+      assert.equal(await page.evaluate(() => pending.length), 1);
+    }
+    await page.evaluate((phase) => {
+      if (phase === 'tab') document.querySelector('[data-edge-tab="board"]').click();
+      if (phase === 'collapse') {
+        window.expanded = false;
+        geometry();
+      }
+      if (phase === 'pointer')
+        window.dispatchEvent(
+          new CustomEvent('edge-pointer', { detail: { inside: false, buttons: 0 } }),
+        );
+    }, phase);
+    await page.clock.runFor(32);
+    const readsBefore = await page.evaluate(() => reads.length);
+    await page.evaluate((revision) => {
+      model.snapshot.revision = revision;
+    }, revision);
+    if (hidden) {
+      await page.clock.runFor(1600);
+      assert.equal(await page.evaluate(() => reads.length), readsBefore);
+    }
+    await page.evaluate((phase) => {
+      if (phase === 'tab') document.querySelector('[data-edge-tab="model"]').click();
+      if (phase === 'collapse') {
+        window.expanded = true;
+        geometry();
+      }
+      if (phase === 'pointer')
+        window.dispatchEvent(
+          new CustomEvent('edge-pointer', { detail: { inside: true, buttons: 0 } }),
+        );
+      if (phase === 'reveal') features.find((entry) => entry.id === 'model').reveal++;
+      else {
+        // Exercise even the old React handler, before the disabled state commits.
+        document
+          .querySelector('.edge-view[data-active="true"]:not([hidden])')
+          .shadowRoot.querySelector('[data-chatgpt-model="older"]')
+          .click();
+      }
+    }, phase);
+    await page.clock.runFor(phase === 'reveal' ? 600 : 32);
+    // AX-style activation can arrive without focus or a prior DOM pointerdown.
+    await button.evaluate((node) => node.click());
+    assert.deepEqual(
+      await page.evaluate(() => presses.splice(0)),
+      [],
+      phase + ': stale activation',
+    );
+    assert.equal(await button.isDisabled(), true);
+    assert.deepEqual(await page.evaluate(() => reads.slice(-1)), [revision]);
+    await page.evaluate(() => {
+      geometry();
+      geometry();
+      window.hold = false;
+      pending.pop()();
+    });
+    await page.clock.runFor(32);
+    if (oldRead) {
+      // A bridge can return even after cancellation. Deliver the old result last.
+      await page.evaluate(() => pending.shift()());
+      await page.clock.runFor(32);
+    }
+    assert.equal(await button.isEnabled(), true);
+    await button.evaluate((node) => node.click());
+    assert.deepEqual(await page.evaluate(() => presses.splice(0)), [['older', revision]]);
+    assert.equal(await page.evaluate(() => reads.length), readsBefore + 1);
+  }
+});
+
 test('edge outline uses an opaque detail surface within native bounds with reachable save', async (t) => {
   const page = await fixture(t);
   const board = page.locator('[data-feature="board"]');
