@@ -1,7 +1,7 @@
 /*
  * [INPUT]: Git worktrees、Rust/Node、来源选择器与独立开发数据目录。
  * [OUTPUT]: 设置页热更新、胶囊热加载及阅读器网页先构建后内嵌；宿主准备与内嵌资源跨进程共用内容及工具链验证后的程序缓存，后台启动或交接时确认目标替换后同步刷新租约与配置；显式 --target 通过配置绑定后台；Rust/内嵌资源编译成功后交接后台；显式 --restart-running 复用宿主准备，安全恢复失效租约，启动错误传回 App；App 会话按宿主身份冻结交接、等待 Palboo 后台退出。
- * [POS]: 持久开发编排与统一设置入口；先绑定稳定地址供后台齿轮打开，各来源隔离 Vite 缓存；持有目标租约并串行交接 worktree，管理开发进程，显式启用时委托共享宿主启动策略，暂停并恢复安装版连接，不改写官方应用包。
+ * [POS]: 持久开发编排与统一设置入口；先绑定稳定地址供后台齿轮打开，各来源隔离 Vite 缓存；持有目标租约并串行交接 worktree，仅构建输入变化延后热更新，显式启用时委托共享宿主启动策略，暂停并恢复安装版连接，不改写官方应用包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { compatibleEnvironment, sourceBinaryName } from './brand.mjs';
@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { parseArgs } from 'node:util';
+import { debuglog, parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
@@ -121,6 +121,7 @@ function syncHostTarget(target = host.target) {
 }
 const children = new Set();
 const watchers = [];
+const watchLog = debuglog('palboo-dev-watch');
 let service,
   runtime,
   gateway,
@@ -285,6 +286,7 @@ async function startService() {
 }
 async function rebuildNative() {
   if (closing) return;
+  watchLog('checking native rebuild inputs');
   await prepareSourceWeb(root, options);
   if (closing) return;
   const before = nativeSourceFingerprint(root);
@@ -359,8 +361,8 @@ async function flush() {
 }
 function changed(path) {
   if (path.endsWith('.md') || path.endsWith('.log')) return;
-  if (isDevPanelInput(path)) pendingPanel = true;
-  if (
+  const panel = isDevPanelInput(path);
+  const native =
     isWebInput(path) ||
     path.startsWith('src/') ||
     path === 'ui/codex/model.js' ||
@@ -372,11 +374,13 @@ function changed(path) {
       'ui/panel/icons/index.js',
     ].includes(path) ||
     path.startsWith('.cargo/') ||
-    ['build.rs', 'Cargo.toml', 'Cargo.lock'].includes(path)
-  )
-    pendingNative = true;
+    ['build.rs', 'Cargo.toml', 'Cargo.lock'].includes(path);
   if (/^(scripts\/|package(-lock)?\.json)/.test(path))
     console.log('开发工具或依赖已变更，请 Ctrl+C 后重新运行 npm run dev。');
+  if (!panel && !native) return;
+  pendingPanel ||= panel;
+  pendingNative ||= native;
+  watchLog('queued %s', path);
   clearTimeout(timer);
   timer = setTimeout(flush, 200);
 }
