@@ -529,6 +529,9 @@ function readPanelState() {
     outlineItems: outline,
     outlineStatus: outlineState.outlineStatus,
     outlineHistorical: outlineState.outlineHistorical,
+    // Presence only. The command verifies the current answer and its identity on click.
+    outlineSourceAvailable:
+      !!contextState.activeContext.paneRoot?.isConnected && source.association.available,
     outlineError: outlineState.outlineError,
     bridgeStatus: stepwiseState.bridgeStatus,
     bridgeError: stepwiseState.bridgeError,

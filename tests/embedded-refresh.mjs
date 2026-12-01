@@ -2,7 +2,7 @@
  * [OUTPUT]: Idle bridge/export counts, prepared-return timing, host zoom, split-pane visibility, change delivery, external owners, close and disconnect recovery.
  * [POS]: Embedded feature refresh browser cases. [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
-import { pausePageClock } from './browser-motion.mjs';
+import { emulateMedia, pausePageClock } from './browser-motion.mjs';
 
 async function setup(page, mode, { legacy = false, versioned = true } = {}) {
   await mode(page, true);
@@ -54,6 +54,7 @@ async function setup(page, mode, { legacy = false, versioned = true } = {}) {
           return null;
         }
         const snap = panel.exportPanelState();
+        if (f.legacy) delete snap.outlineSourceAvailable;
         if (f.emptyOutline) Object.assign(snap, { outlineItems: [], outlineStatus: 'ok' });
         if (f.foreign) snap.instanceId = 'external-host';
         if (f.label)
@@ -63,8 +64,16 @@ async function setup(page, mode, { legacy = false, versioned = true } = {}) {
       window.__companionHostRequest = (raw) => {
         const { id, path, payload: p } = JSON.parse(raw);
         if (path !== '/features') return original(raw);
-        const finish = (value) =>
-          queueMicrotask(() => window.__companionDesktop.complete(id, value));
+        const finish = (value) => {
+          const deliver = () => queueMicrotask(() => window.__companionDesktop.complete(id, value));
+          if (
+            f.onOutlineRead &&
+            ((p.op === 'read' && p.id === 'outline') ||
+              p.projections?.some((r) => r.id === 'outline'))
+          )
+            return f.onOutlineRead(deliver);
+          deliver();
+        };
         if (p.op === 'state') {
           f.states++;
           f.checkedRevision = f.revision;
@@ -120,8 +129,11 @@ async function setup(page, mode, { legacy = false, versioned = true } = {}) {
           return finish({ snapshot: snapshot() });
         }
         if (p.op === 'action' && p.id === 'outline') {
+          if (!entries.some((e) => e.open && e.id === p.id && e.owner === p.owner))
+            return finish({ error: '归属已变化' });
           f.command = p;
-          return finish({ ok: true });
+          f.commandResult = panel.panelCommand(p.data);
+          return finish(f.commandResult);
         }
         if (p.op === 'disable-ready') {
           f.closedBy = p.owner;
@@ -147,6 +159,49 @@ const counts = (page) =>
     return { states, exports, singles, siteReads };
   });
 
+function compactLayout() {
+  const f = refreshFixture;
+  f.layout = {
+    axis: 'vertical',
+    groups: [
+      { ids: ['outline', 'prompts'], active: 'outline', weight: 1, collapsed: true },
+      { ids: ['sites'], active: 'sites', weight: 1 },
+    ],
+  };
+  f.revision++;
+  f.heartbeat();
+}
+
+function startAnswer() {
+  const stop = document.createElement('button');
+  stop.type = 'button';
+  stop.setAttribute('aria-label', 'Stop');
+  document.querySelector('#composer-form').append(stop);
+  window.__companionFloatingPanel.scan();
+}
+
+function openHome(home) {
+  const api = window.__companionFloatingPanel;
+  document.querySelector('#composer-form [aria-label="Stop"]')?.remove();
+  document.querySelector('.thread-scroll-container').remove();
+  const editor = document.querySelector('#composer-form .ProseMirror');
+  if (home === 'Chat') {
+    const form = editor.closest('form');
+    form
+      .closest('#fixture-host-content')
+      .setAttribute('data-app-shell-main-content-layout', 'default');
+    editor.removeAttribute('data-codex-composer');
+    form.setAttribute('data-composer-placement', 'home');
+    const homeFeed = document.createElement('div');
+    homeFeed.setAttribute('data-home-feed-composer', '');
+    homeFeed.style.display = 'contents';
+    form.replaceWith(homeFeed);
+    homeFeed.append(form);
+  }
+  editor.focus();
+  api.scan();
+}
+
 export function embeddedRefreshCases({ mode, syncSettings }) {
   return [
     ...['Work', 'Chat'].map((home) => [
@@ -164,12 +219,8 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         await page.evaluate(() => {
           const api = window.__companionFloatingPanel;
           api.syncPanelPreferences({ ...api.panelPreferences(), sidebarNewChat: true }, 100, false);
-          const stop = document.createElement('button');
-          stop.type = 'button';
-          stop.setAttribute('aria-label', 'Stop');
-          document.querySelector('#composer-form').append(stop);
-          api.scan();
         });
+        await page.evaluate(startAnswer);
         await page.waitForFunction(() => {
           const snap = window.__companionFloatingPanel.exportPanelState();
           return (
@@ -182,18 +233,7 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
           () => window.__companionFloatingPanel.exportPanelState().viewToken,
         );
         await pausePageClock(page);
-        await page.evaluate(() => {
-          const f = refreshFixture;
-          f.layout = {
-            axis: 'vertical',
-            groups: [
-              { ids: ['outline', 'prompts'], active: 'outline', weight: 1, collapsed: true },
-              { ids: ['sites'], active: 'sites', weight: 1 },
-            ],
-          };
-          f.revision++;
-          f.heartbeat();
-        });
+        await page.evaluate(compactLayout);
         await page.clock.runFor(1600);
         const compact = page.locator('[data-pane="outline"][data-compact="true"]');
         const body = compact.locator('[data-feature="outline"] .feature-body');
@@ -205,33 +245,15 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         await page.evaluate(() => window.__companionFloatingPanel.setOpen(false));
         await page.clock.runFor(200);
         const closed = await outlineReads();
-        await page.evaluate((home) => {
-          const api = window.__companionFloatingPanel;
-          document.querySelector('#composer-form [aria-label="Stop"]').remove();
-          document.querySelector('.thread-scroll-container').remove();
-          const editor = document.querySelector('#composer-form .ProseMirror');
-          if (home === 'Chat') {
-            const form = editor.closest('form');
-            form
-              .closest('#fixture-host-content')
-              .setAttribute('data-app-shell-main-content-layout', 'default');
-            editor.removeAttribute('data-codex-composer');
-            form.setAttribute('data-composer-placement', 'home');
-            const homeFeed = document.createElement('div');
-            homeFeed.setAttribute('data-home-feed-composer', '');
-            homeFeed.style.display = 'contents';
-            form.replaceWith(homeFeed);
-            homeFeed.append(form);
-          }
-          editor.focus();
-          api.scan();
-        }, home);
+        await page.evaluate(openHome, home);
         await page.clock.runFor(4000);
         const current = await page.evaluate(() => {
           const api = window.__companionFloatingPanel;
           const snap = api.exportPanelState();
           return {
-            instance: snap.instanceId,
+            available: snap.outlineSourceAvailable,
+            items: snap.outlineItems.length,
+            reading: snap.viewToken + ':' + snap.outlineToken,
             token: snap.viewToken,
             session: snap.context.sessionId,
             busy: snap.scanBusy,
@@ -251,18 +273,16 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         await page.evaluate(() => window.__companionFloatingPanel.setOpen(true));
         await page.clock.runFor(4000);
         assert.equal(await refresh.isVisible(), true);
+        assert.equal(current.available, false, 'home has no verifiable transcript');
+        assert.equal(current.items, 0);
+        assert.equal(await refresh.isDisabled(), true);
         assert.equal(
-          await refresh.isEnabled(),
-          true,
-          'visible compact header still holds the answering chat',
+          await body.getAttribute('data-reading-key'),
+          current.reading,
+          'read the actual empty home even though both old and new buttons are disabled',
         );
-        await refresh.click();
-        const command = await page.evaluate(() => refreshFixture.command);
-        assert.equal(command.owner, 'outline-fixture');
-        assert.equal(command.data.kind, 'outline-refresh');
-        assert.equal(command.data.instanceId, current.instance);
-        assert.equal(command.data.viewToken, current.token);
-        assert.equal(command.data.context.sessionId, current.session);
+        assert.equal(await body.locator('[data-outline-id]').count(), 0);
+        assert.ok((await outlineReads()) > closed);
 
         await page.evaluate(() => {
           Object.defineProperty(document, 'hidden', { value: true, configurable: true });
@@ -293,6 +313,160 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         );
       },
       { virtualClock: true },
+    ]),
+    ...['immediate', 'held until unlock'].map((delivery) => [
+      `compact outline first mouse click refreshes the newly revealed idle chat (${delivery})`,
+      async (page) => {
+        await setup(page, mode);
+        await page.evaluate(compactLayout);
+        const refresh = page.locator(
+          '[data-pane="outline"][data-compact="true"] [data-refresh="outline"]',
+        );
+        await refresh.waitFor();
+        assert.equal(await refresh.isEnabled(), true, 'old session has a clickable outline');
+        if (delivery === 'immediate') {
+          await page.evaluate(startAnswer);
+          await page.waitForFunction(
+            () =>
+              document.querySelector('[data-refresh="outline"]').disabled &&
+              window.__companionFloatingPanel.exportPanelState().scanBusy,
+          );
+        }
+        await emulateMedia(page, { reducedMotion: 'no-preference' });
+        const launcher = page.getByRole('button', { name: 'Palboo', exact: true });
+        await page.evaluate(() => {
+          const f = refreshFixture;
+          const root = document.querySelector('[data-companion-stepwise-root]');
+          const button = document.querySelector('[data-refresh="outline"]');
+          const slot = root.parentElement;
+          f.closingReads = 0;
+          f.onOutlineRead = (deliver) => {
+            if (root.inert || !root.hasAttribute('data-dock-mounted')) f.closingReads++;
+            deliver();
+          };
+          const observer = new MutationObserver(() => {
+            if (!root.inert) return;
+            observer.disconnect();
+            f.closingLocked = true;
+            // Reconcile while the closing animation still presents the header.
+            f.revision++;
+            f.heartbeat();
+          });
+          observer.observe(root, { attributes: true, attributeFilter: ['inert'] });
+          f.observeReveal = (held) => {
+            f.readAt = null;
+            const start = performance.now();
+            f.onOutlineRead = (deliver) => {
+              if (f.readAt == null) {
+                f.readAt = performance.now() - start;
+                f.readLocked = root.inert && slot.contains(root);
+              }
+              if (held) (f.heldReads ??= []).push(deliver);
+              else deliver();
+            };
+            const changes = new MutationObserver(() => {
+              if (root.inert && slot.contains(root)) f.lockAt ??= performance.now() - start;
+              if (f.lockAt != null && !root.inert && slot.contains(root)) {
+                f.unlockAt = performance.now() - start;
+                f.disabledAtUnlock = button.disabled;
+                changes.disconnect();
+              }
+            });
+            changes.observe(root, { attributes: true, attributeFilter: ['inert'] });
+            button.addEventListener('click', (e) => {
+              if (e.isTrusted) f.hits = (f.hits ?? 0) + 1;
+            });
+          };
+        });
+        await launcher.click();
+        await page.waitForFunction(
+          () =>
+            refreshFixture.closingLocked &&
+            window.__companionFloatingPanel.state.dockStatus === 'closed',
+        );
+        await page.evaluate(() => {
+          document.querySelector('#composer-form [aria-label="Stop"]')?.remove();
+          const old = document.querySelector('.thread-scroll-container');
+          const next = old.cloneNode(true);
+          next.dataset.threadId = 'fixture-thread-b';
+          document.body.dataset.companionThreadId = next.dataset.threadId;
+          const answer = next.querySelector('[data-message-author-role="assistant"]');
+          answer.setAttribute('data-response-annotation-conversation', next.dataset.threadId);
+          answer.setAttribute('data-response-annotation-target', 'fixture-answer-b');
+          next.querySelector('#answer h2').textContent = '合成新章节';
+          old.replaceWith(next);
+          window.__companionFloatingPanel.scan();
+        });
+        await page.waitForFunction(() => {
+          const snap = window.__companionFloatingPanel.exportPanelState();
+          return snap.context.sessionId === 'fixture-thread-b' && !snap.scanBusy;
+        });
+        assert.equal(await page.evaluate(() => refreshFixture.closingReads), 0);
+        const held = delivery !== 'immediate';
+        await page.evaluate((held) => refreshFixture.observeReveal(held), held);
+        await launcher.click();
+        await page.waitForFunction(() => refreshFixture.unlockAt != null);
+        const times = await page.evaluate(() => {
+          const { lockAt, readAt, readLocked, unlockAt, disabledAtUnlock } = refreshFixture;
+          return { lockAt, readAt, readLocked, unlockAt, disabledAtUnlock };
+        });
+        console.log('compact outline reveal', delivery, times);
+        assert.ok(
+          times.readLocked && times.readAt <= times.unlockAt,
+          'request the current projection during the real reveal',
+        );
+        assert.equal(times.disabledAtUnlock, held, 'first unlocked frame follows delivery');
+        const r = await refresh.boundingBox();
+        const point = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        await page.mouse.move(point.x, point.y);
+        await page.waitForFunction(
+          ({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-refresh="outline"]'),
+          point,
+        );
+        if (held) {
+          await page.mouse.click(point.x, point.y);
+          assert.equal(
+            await page.evaluate(() => refreshFixture.command),
+            undefined,
+            'the old clickable session cannot dispatch while the home reply is held',
+          );
+          await page.evaluate(() => {
+            const f = refreshFixture;
+            delete f.onOutlineRead;
+            f.heldReads.splice(0).forEach((deliver) => deliver());
+          });
+          await page.waitForFunction(
+            () => !document.querySelector('[data-refresh="outline"]').disabled,
+          );
+        }
+        await page.mouse.click(point.x, point.y);
+        await page.waitForFunction(() => refreshFixture.commandResult);
+        const result = await page.evaluate(() => ({
+          result: refreshFixture.commandResult,
+          hits: refreshFixture.hits,
+          current: window.__companionFloatingPanel.exportPanelState().viewToken,
+          sent: refreshFixture.command.data.viewToken,
+          session: refreshFixture.command.data.context.sessionId,
+          generation: refreshFixture.command.data.context.generation,
+          currentGeneration: window.__companionFloatingPanel.exportPanelState().context.generation,
+          owner: refreshFixture.command.owner,
+          kind: refreshFixture.command.data.kind,
+          available: window.__companionFloatingPanel.exportPanelState().outlineSourceAvailable,
+        }));
+        assert.deepEqual(result.result, { ok: true });
+        assert.equal(result.sent, result.current);
+        assert.equal(result.hits, 1);
+        assert.equal(result.generation, result.currentGeneration);
+        assert.equal(result.session, 'fixture-thread-b');
+        assert.equal(result.owner, 'outline-fixture');
+        assert.equal(result.kind, 'outline-refresh');
+        assert.equal(result.available, true);
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel
+            .exportPanelState()
+            .outlineItems.some((item) => item.text.includes('合成新章节')),
+        );
+      },
     ]),
     [
       'host zoom keeps the empty outline centered and adjacent sidebar content reachable',
@@ -591,6 +765,12 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
       `embedded idle refresh counts and external updates (${versioned ? 'versioned heartbeat' : legacy ? 'legacy single reads' : 'unversioned batches'})`,
       async (page) => {
         await setup(page, mode, { legacy, versioned });
+        if (legacy)
+          assert.equal(
+            await page.locator('[data-refresh="outline"]').isEnabled(),
+            true,
+            'older projections omit source availability',
+          );
         const before = await counts(page);
         await page.clock.runFor(7000);
         const after = await counts(page);

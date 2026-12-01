@@ -246,6 +246,7 @@ export interface PanelSnapshot {
   outlineItems: OutlineItem[];
   outlineStatus: string;
   outlineHistorical?: boolean;
+  outlineSourceAvailable?: boolean;
   outlineError: string;
   bridgeStatus: string;
   bridgeError: string;
