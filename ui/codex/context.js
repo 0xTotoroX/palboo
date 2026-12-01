@@ -1697,7 +1697,6 @@ function findPreviousUserText(message) {
 }
 
 export {
-  adjacentChatForm,
   availableTranscriptRoot,
   replacementSessionHint,
   nextLatestTurnAnchor,
