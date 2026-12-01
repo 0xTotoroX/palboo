@@ -787,6 +787,75 @@ test('task detail actions stay visible while the short drawer body scrolls', asy
   assert.equal(await page.evaluate(() => writes.length), 0);
 });
 
+test('collapse shows only saved task and group state across overlapping clicks, rejection and remount', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    const child = structuredClone(state.store.tasks[0]);
+    child.id = 'child';
+    child.fields.parentId = 'a';
+    state.store.tasks.push(child);
+    window.remount();
+    window.waitSave = true;
+  });
+  const task = page.locator('[data-list-task="a"] .task-list-subtasks-toggle');
+  const group = page.locator('[data-task-group="todo"] .task-group-toggle');
+  const child = page.locator('[data-list-task="child"]');
+  await task.click();
+  await page.waitForFunction(() => typeof window.releaseSave === 'function');
+  // Deliver a second physical click during the outstanding task write.
+  const box = await group.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const overlap = await group.evaluate((node) => ({
+    taskExpanded:
+      node
+        .closest('section')
+        .querySelector('.task-list-subtasks-toggle')
+        ?.getAttribute('aria-expanded') ?? null,
+    groupExpanded: node.getAttribute('aria-expanded'),
+    groupDisabled: node.disabled,
+    writes: window.writes.map(({ target, id }) => [target, id]),
+  }));
+  assert.deepEqual(overlap, {
+    taskExpanded: 'true',
+    groupExpanded: 'true',
+    groupDisabled: true,
+    writes: [['task', 'a']],
+  });
+  await page.evaluate(() => {
+    window.waitSave = false;
+    window.releaseSave();
+  });
+  await child.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => state.store.collapsedTasks), ['a']);
+  await page.evaluate(() => {
+    window.failSave = true;
+  });
+  await group.click();
+  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).first().waitFor();
+  assert.equal(await group.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await page.evaluate(() => state.store.collapsedColumns), []);
+  await page.evaluate(() => {
+    window.failSave = false;
+  });
+  await group.click();
+  await task.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => state.store.collapsedColumns), ['todo']);
+  await page.evaluate(() => window.remount());
+  assert.equal(await group.getAttribute('aria-expanded'), 'false');
+  await group.click();
+  assert.equal(await task.getAttribute('aria-expanded'), 'false');
+
+  // An adapter with no persisted group disclosure still supports local reading.
+  const previousWrites = await page.evaluate(() => {
+    delete state.store.collapsedColumns;
+    window.remount();
+    return writes.length;
+  });
+  await group.click();
+  assert.equal(await group.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.evaluate(() => writes.length), previousWrites);
+});
+
 test('three-level outline supports category/task collapse, subtask creation, Tab/Shift+Tab, and category move', async (t) => {
   const page = await fixture(t);
   // Category collapse hides and restores group tasks via collapse op.

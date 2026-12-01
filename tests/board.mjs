@@ -198,6 +198,9 @@ try {
       .getAttribute('aria-expanded'),
     'false',
   );
+  state = await api('tasks/state');
+  assert.ok(state.store.collapsedTasks.includes(parentTask.id));
+  assert.ok(state.store.collapsedColumns.includes('todo'));
   await page.getByRole('button', { name: '待办（3）', exact: true }).click();
   await page.getByRole('button', { name: '展开子任务：完善大纲交互', exact: true }).click();
   await page.locator('[data-level="3"]').getByText('拆分子任务步骤', { exact: true }).waitFor();
