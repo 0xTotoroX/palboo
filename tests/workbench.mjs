@@ -2136,6 +2136,17 @@ const cases = [
       );
       assert.equal(await nativeTab.locator('.ProseMirror').innerText(), '合成草稿');
       assert.equal(await page.locator(slotSelector).count(), 1);
+      const hostClassRule = await page.locator('#fixture-host-content').evaluate((node) => {
+        const rules = document.getElementById('companion-stepwise-panel-style').sheet.cssRules;
+        const target = '.' + CSS.escape('@container/app-shell-main-content');
+        return [...rules].some(
+          (r) =>
+            r.style?.maxWidth === '100%' &&
+            r.selectorText?.endsWith(target) &&
+            node.matches(r.selectorText),
+        );
+      });
+      assert.ok(hostClassRule, 'the active host width rule targets the specific container class');
     },
   ],
   [

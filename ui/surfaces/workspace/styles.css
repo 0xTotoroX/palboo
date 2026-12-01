@@ -11,11 +11,12 @@
   flex: 1 1 0% !important;
   min-width: 0 !important;
 }
-/* Codex 的内层仍按原生分屏宽度靠右排版，停靠时收进聊天实际分配的空间。 */
+/* Codex 的内层仍按原生分屏宽度靠右排版，停靠时收进聊天实际分配的空间。
+ * 用类选择器让 Chromium 按这个类名限定样式重算范围。 */
 [data-app-shell-main-content-layout='thread-edge-scroll']:has(
     + [data-palboo-dock][data-expanded='true']
   )
-  > [class~='@container/app-shell-main-content'] {
+  > .\@container\/app-shell-main-content {
   max-width: 100%;
 }
 [data-companion-stepwise-root][data-dock-mounted='true'] {
