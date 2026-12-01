@@ -204,6 +204,79 @@ function openHome(home) {
 
 export function embeddedRefreshCases({ mode, syncSettings }) {
   return [
+    [
+      'compact outline visibility checks the header box before the clipped body',
+      async (page) => {
+        await setup(page, mode);
+        await pausePageClock(page);
+        await page.evaluate(compactLayout);
+        await page.clock.runFor(1600);
+        const body = page.locator('[data-feature="outline"] .feature-body');
+        const session = await page.context().newCDPSession(page);
+        await session.send('Performance.enable');
+        const layouts = async () =>
+          (await session.send('Performance.getMetrics')).metrics.find(
+            (m) => m.name === 'LayoutCount',
+          ).value;
+        for (const native of [true, false]) {
+          const before = await layouts();
+          const counts = await body.evaluate(async (body, native) => {
+            const root = body.getRootNode().host.closest('[data-companion-stepwise-root]');
+            const slot = root.parentElement;
+            const header = root.querySelector('[data-refresh="outline"]');
+            const counts = { bodyRects: 0, headerRects: 0, headerChecks: 0 };
+            const rects = Element.prototype.getClientRects;
+            const check = Element.prototype.checkVisibility;
+            body.getClientRects = () => {
+              counts.bodyRects++;
+              return rects.call(body);
+            };
+            header.getClientRects = () => {
+              counts.headerRects++;
+              return rects.call(header);
+            };
+            header.checkVisibility = native
+              ? (options) => {
+                  counts.headerChecks++;
+                  return check.call(header, options);
+                }
+              : undefined;
+            if (!native) body.checkVisibility = undefined;
+            try {
+              // Invalidate layout and deliver the actual dock observer before the next frame.
+              // Both the opening lock and its release keep the compact header readable.
+              for (let i = 0; i < 8; i++) {
+                slot.dataset.dockMotion = 'opening';
+                root.inert = true;
+                await Promise.resolve();
+                delete slot.dataset.dockMotion;
+                root.inert = false;
+                await Promise.resolve();
+              }
+              return counts;
+            } finally {
+              delete body.getClientRects;
+              delete header.getClientRects;
+              delete body.checkVisibility;
+              delete header.checkVisibility;
+            }
+          }, native);
+          console.log('Compact header observer', {
+            native,
+            layouts: (await layouts()) - before,
+            ...counts,
+          });
+          assert.equal(counts.bodyRects, 0, 'the compact body is never measured');
+          if (native) {
+            assert.ok(counts.headerChecks >= 16, 'checked the actual portal on lock and release');
+            assert.equal(counts.headerRects, 0);
+          } else {
+            assert.ok(counts.headerRects >= 16, 'old engines measure the actual portal');
+          }
+        }
+      },
+      { virtualClock: true },
+    ],
     ...['Work', 'Chat'].map((home) => [
       `compact outline refresh follows the current chat only while its header is available (${home} home)`,
       async (page) => {
