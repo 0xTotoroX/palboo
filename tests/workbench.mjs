@@ -2558,6 +2558,7 @@ const cases = [
       if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
         await page.screenshot({ path: resolve(output, 'workbench-hover.png') });
     },
+    { virtualClock: true },
   ],
 
   [
@@ -3560,6 +3561,7 @@ const cases = [
       );
       assert.equal(await page.locator(slotSelector).count(), 0);
     },
+    { virtualClock: true },
   ],
   [
     'main reading position returns after foreground chat closes',
@@ -3691,6 +3693,7 @@ const cases = [
       await settle(page);
       await layout(page);
     },
+    { virtualClock: true },
   ],
   [
     'workbench surfaces omit settings buttons without replacing content',
@@ -3919,6 +3922,7 @@ const cases = [
         0,
       );
     },
+    { virtualClock: true },
   ],
 
   [
@@ -4063,6 +4067,7 @@ const cases = [
       );
       await hostUnchanged(page, baseline);
     },
+    { virtualClock: true },
   ],
   [
     'dock fits available chat width without counting the file panel or overwriting saved width',
@@ -4117,6 +4122,7 @@ const cases = [
         'saved width returns when file panel closes',
       );
     },
+    { virtualClock: true },
   ],
   [
     'unsupported host stays compact without prompts on click or keyboard activation',
@@ -4379,6 +4385,7 @@ const cases = [
       );
       await hostUnchanged(page);
     },
+    { virtualClock: true },
   ],
   [
     'three close/open cycles restore host geometry without host style writes',
@@ -4394,6 +4401,7 @@ const cases = [
       await mode(page, false);
       await hostUnchanged(page, baseline);
     },
+    { virtualClock: true },
   ],
   [
     'width keyboard resizing exports bounded preferences independently of capsule size',
@@ -4438,6 +4446,7 @@ const cases = [
       near((await layout(page)).slot.width, 240, 'drag stops at the minimum without hiding');
       await hostUnchanged(page);
     },
+    { virtualClock: true },
   ],
   [
     'host and dock dividers stay independent across page zoom and narrow chat widths',
@@ -4568,6 +4577,7 @@ const cases = [
         );
       }
     },
+    { virtualClock: true },
   ],
   [
     'ratio keyboard resizing adjusts both panes and exports bounded ratio',
@@ -4611,6 +4621,7 @@ const cases = [
         );
       }
     },
+    { virtualClock: true },
   ],
   [
     'insufficient width/height temporarily hides the sidebar without changing open intent',
@@ -4671,6 +4682,7 @@ const cases = [
       }
       await hostUnchanged(page);
     },
+    { virtualClock: true },
   ],
   [
     'disabled features stay disabled through workbench toggles',
@@ -4713,6 +4725,7 @@ const cases = [
       await mode(page, true);
       await layout(page);
     },
+    { virtualClock: true },
   ],
   [
     'new and remounted chats preserve open closed and detached sidebar state',
@@ -4809,6 +4822,7 @@ const cases = [
       await mode(page, true);
       await layout(page);
     },
+    { virtualClock: true },
   ],
   [
     'sidebar reload removes orphan slots and restores the full chat width',
