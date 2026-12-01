@@ -1,5 +1,5 @@
 /* [INPUT]: 实际宿主字体采样器、共用术语卡/工作台与设置页字体同步。
- * [OUTPUT]: 三种来源、切换保留、显式 CSSOM 刷新、比例/自定义和各表面实际排版一致性验证。
+ * [OUTPUT]: 三种来源、晚到的会话列表、切换保留、显式 CSSOM 刷新、比例/自定义和各表面实际排版一致性验证。
  * [POS]: 合成浏览器回归，不读取真实聊天，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -172,6 +172,75 @@ test('stable heartbeat reads reuse all sources and a changed stylesheet is sampl
     await page.waitForTimeout(230);
     assert.equal(await page.evaluate(() => window.tracker.snapshot().sources.body.fontSize), 23);
     await page.evaluate(() => window.tracker.destroy());
+  } finally {
+    await page.close();
+  }
+});
+
+test('missing session font skips transcript branches and follows newly mounted sidebar rows', async () => {
+  const page = await (await getBrowser()).newPage();
+  try {
+    await page.setContent(`<main><div class="markdown"><p>正文</p></div>
+      <div contenteditable>草稿</div><section id="transcript"></section></main>`);
+    await page.addScriptTag({ content: bundle });
+    const result = await page.evaluate(() => {
+      const tracker = window.tracker;
+      const changes = new MutationObserver(() => {});
+      changes.observe(document.body, { subtree: true, childList: true });
+      const deliver = () => tracker.addedSources(changes.takeRecords());
+      const row = (size) => `<div data-app-action-sidebar-thread-row>
+        <span data-marquee-text><span data-marquee-content style="font-size:${size}px">会话</span></span></div>`;
+      const initial = tracker.snapshot(true);
+      const revision = tracker.revision();
+      const transcript = document.querySelector('#transcript');
+      const original = Element.prototype.querySelector;
+      let irrelevantReads = 0;
+      Element.prototype.querySelector = function (selector) {
+        if (
+          this.hasAttribute('data-fixture-turn') &&
+          selector.includes('aside.app-shell-left-panel')
+        )
+          irrelevantReads++;
+        return original.call(this, selector);
+      };
+      try {
+        transcript.innerHTML = '<article data-fixture-turn><p>新正文</p></article>'.repeat(64);
+        deliver();
+      } finally {
+        Element.prototype.querySelector = original;
+      }
+      const unchanged = tracker.revision() === revision && tracker.snapshot() === initial;
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = `<aside class="app-shell-left-panel">${row(19)}</aside>`;
+      document.body.append(document.createElement('div'), wrapper);
+      deliver();
+      const mountedRevision = tracker.revision();
+      const mounted = tracker.snapshot(true).sources.session?.fontSize;
+      const sidebar = wrapper.querySelector('aside');
+      sidebar.replaceChildren();
+      deliver();
+      tracker.snapshot();
+      sidebar.insertAdjacentHTML('beforeend', row(21));
+      deliver();
+      const lateRowRevision = tracker.revision();
+      const lateRow = tracker.snapshot(true).sources.session?.fontSize;
+      changes.disconnect();
+      return {
+        irrelevantReads,
+        unchanged,
+        revision,
+        mountedRevision,
+        mounted,
+        lateRowRevision,
+        lateRow,
+      };
+    });
+    assert.equal(result.irrelevantReads, 0);
+    assert.equal(result.unchanged, true);
+    assert.ok(result.mountedRevision > result.revision);
+    assert.equal(result.mounted, 19);
+    assert.ok(result.lateRowRevision > result.mountedRevision);
+    assert.equal(result.lateRow, 21);
   } finally {
     await page.close();
   }

@@ -4349,6 +4349,15 @@ const cases = [
     'dock fits available chat width without counting the file panel or overwriting saved width',
     async (page) => {
       await mode(page, true);
+      // The host resize notification can arrive after the dock reports open.
+      const waitForDockWidth = (width) =>
+        page.waitForFunction(
+          ({ selector, width }) => {
+            const slot = document.querySelector(selector);
+            return slot && Math.abs(slot.getBoundingClientRect().width - width) <= 1;
+          },
+          { selector: slotSelector, width },
+        );
       for (let i = 0; i < 8; i++)
         await page.getByRole('separator', { name: '调整工作台宽度' }).press('ArrowLeft');
       await settle(page);
@@ -4362,7 +4371,7 @@ const cases = [
         panel.textContent = '文件预览';
         document.querySelector('#fixture-dock-row').append(panel);
       });
-      await settle(page);
+      await waitForDockWidth(240);
       assert.equal(
         await page.evaluate(() => window.__companionFloatingPanel.state.dockStatus),
         'open',
@@ -4377,7 +4386,7 @@ const cases = [
         .locator('#fixture-file-panel')
         .evaluate((node) => (node.style.flexBasis = '325px'));
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
-      await settle(page);
+      await waitForDockWidth(340);
       assert.equal(await page.locator('.csw-dock-menu,.csw-dock-warning').count(), 0);
       near(
         (await box(page, '#fixture-host-content')).width,
@@ -4391,7 +4400,7 @@ const cases = [
       );
       assert.equal(await page.locator('.csw-workbench-source').isVisible(), false);
       await page.locator('#fixture-file-panel').evaluate((node) => node.remove());
-      await settle(page);
+      await waitForDockWidth(savedWidth);
       near(
         (await box(page, slotSelector)).width,
         savedWidth,
