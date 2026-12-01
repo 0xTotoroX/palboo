@@ -355,7 +355,7 @@ declare global {
   const PALBOO_DEVELOPMENT: boolean;
   interface Window {
     __palbooModelControl?: {
-      inputTarget(): {
+      inputTarget(options?: { includeTrigger?: boolean }): {
         id: string;
         token?: string;
         selection?: { model: string; reasoning: string; speed: string } | null;

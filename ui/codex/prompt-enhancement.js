@@ -22,7 +22,7 @@ const SURFACE = `${EDITOR},[role="dialog"],dialog,[data-conversation-id],[data-t
 export function installPromptEnhancer({
   request,
   isEnabled = () => true,
-  getTarget = () => window.__palbooModelControl?.inputTarget(),
+  getTarget = () => window.__palbooModelControl?.inputTarget({ includeTrigger: false }),
 }) {
   window.__palbooPromptEnhancer?.destroy();
   const life = new AbortController();
