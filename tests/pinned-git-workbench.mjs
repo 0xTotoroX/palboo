@@ -1,5 +1,5 @@
 /* [INPUT]: The isolated chat-git-route host, authenticated settings service and real commit IDs.
- * [OUTPUT]: Saved Git placement, owner-scoped reads, navigation, named splits and temporary access.
+ * [OUTPUT]: Saved Git placement, first-pin failure diagnostics, owner-scoped reads, navigation, named splits and temporary access.
  * [POS]: Browser acceptance called by chat-git-route.mjs. See tests/AGENTS.md. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -78,9 +78,76 @@ export async function pinnedGitWorkbench({
   await placement.waitFor();
   assert.equal(await placement.inputValue(), 'menu');
   assert.equal(await gitTab.count(), 0);
-  await placement.selectOption('sidebar');
-  await page.bringToFront();
-  await gitTab.click();
+  const firstPinStart = requests.length;
+  const featureUrl = new URL('/api/features', settings.url()).href;
+  let moveHttp = null,
+    pendingInMove = null;
+  const onMove = async (response) => {
+    const request = response.request();
+    if (response.url() !== featureUrl || request.method() !== 'POST') return;
+    try {
+      const input = request.postDataJSON();
+      if (input?.op !== 'move' || input.id !== id || input.placement !== 'sidebar') return;
+      moveHttp = response.status();
+      const reply = await response.json();
+      pendingInMove = !!reply.features?.some((entry) => entry.id === id && entry.pending);
+    } catch {
+      // A missing response body leaves pendingInMove unknown.
+    }
+  };
+  // A settings re-render can replace the select between the initial check and the gesture.
+  const changeMarker = 'fixture: first Git placement changed to sidebar';
+  let change = false;
+  const onConsole = (message) => {
+    if (message.type() === 'debug' && message.text() === changeMarker) change = true;
+  };
+  await settings.evaluate((marker) => {
+    const observe = ({ target }) => {
+      if (target.id !== 'placement-git-history' || target.value !== 'sidebar') return;
+      document.removeEventListener('change', observe, true);
+      console.debug(marker);
+    };
+    document.addEventListener('change', observe, true);
+  }, changeMarker);
+  settings.on('console', onConsole);
+  settings.on('response', onMove);
+  let stage = 'selectOption';
+  try {
+    await placement.selectOption('sidebar');
+    stage = 'bringToFront';
+    await page.bringToFront();
+    stage = 'click';
+    await gitTab.click();
+  } catch (error) {
+    const hostOps = requests
+      .slice(firstPinStart)
+      .filter(({ path, payload }) => path === '/features' && payload.id === id)
+      .map(({ payload }) => payload.op);
+    // Rust first saves this initially absent pin when it accepts the target's ready.
+    let savedOpenInSidebar = null;
+    try {
+      const entry = saved().features[id];
+      savedOpenInSidebar = entry?.open === true && entry.placement === 'sidebar';
+    } catch {
+      // Keep the original action error even if the fixture file is unreadable.
+    }
+    console.error(
+      'First Git pin:',
+      JSON.stringify({
+        stage,
+        change,
+        moveHttp,
+        pendingInMove,
+        hostRead: hostOps.includes('read'),
+        hostReady: hostOps.includes('ready'),
+        savedOpenInSidebar,
+      }),
+    );
+    throw error;
+  } finally {
+    settings.off('console', onConsole);
+    settings.off('response', onMove);
+  }
   const rows = pinned.locator('button[data-commit]');
   await rows.nth(49).waitFor({ state: 'attached' });
   assert.equal(await rows.count(), 50);
