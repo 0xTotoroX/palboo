@@ -953,6 +953,7 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         assert.equal(await page.locator('[data-palboo-features-root]').count(), 0);
         assert.deepEqual(await counts(page), atStop, 'stopped scheduler stays silent');
       },
+      { advanceInitialOutline: true },
     ],
     [
       'embedded refresh rechecks foreign and legacy sources, closing owners and reconnection',

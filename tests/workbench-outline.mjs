@@ -156,6 +156,7 @@ export function outlineCases({ mode, createPopout, project }) {
           .getByRole('button', { name: /新的合成标题/ })
           .waitFor();
       },
+      { advanceInitialOutline: true },
     ],
     [
       '持续流式输出时仍挂载已完成回答的入口',
@@ -300,6 +301,7 @@ export function outlineCases({ mode, createPopout, project }) {
           await page.evaluate(() => clearInterval(window.streamTimer));
         }
       },
+      { advanceInitialOutline: true },
     ],
     [
       '大纲：跟随最新回复时保留全部历史入口，只读取最新问答正文',
@@ -1044,6 +1046,7 @@ export function outlineCases({ mode, createPopout, project }) {
           await expectReplySource(page, 2);
         }
       },
+      { advanceInitialOutline: true },
     ],
     [
       '大纲：云端普通容器与侧聊双操作共存且忽略重复正文子单元',
@@ -1326,6 +1329,7 @@ export function outlineCases({ mode, createPopout, project }) {
           await popout.page.close();
         }
       },
+      { advanceInitialOutline: true },
     ],
     [
       '大纲：乱序 UUID 的最新回复卸载、历史回挂载及正文重新加载',
