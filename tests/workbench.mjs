@@ -1807,6 +1807,17 @@ const cases = [
         const form = work.querySelector('form').cloneNode(true);
         thread.querySelector('.markdownContent-native-chat p').textContent =
           '这是一段用来量测原生聊天目录和浮窗投影的合成答复。'.repeat(20);
+        const answer = thread.querySelector('.markdownContent-native-chat');
+        for (const editable of ['false', 'true']) {
+          const block = document.createElement('div');
+          block.setAttribute('data-markdown-copy-content', '');
+          const mirror = document.createElement('div');
+          mirror.className = 'ProseMirror';
+          mirror.contentEditable = editable;
+          mirror.textContent = '合成 Markdown 表格';
+          block.append(mirror);
+          answer.append(block);
+        }
         form.id = 'native-chat-form';
         form.querySelector('.ProseMirror').textContent = 'Chat draft';
         form.setAttribute('data-above-composer-conversation-id', 'native-chat-owner');
@@ -1816,6 +1827,12 @@ const cases = [
         document.querySelector('.workspace').classList.remove('app-shell-main-content-frame');
         window.__companionFloatingPanel.scan();
       }, nativeChatTurn);
+      await page.waitForSelector('#ordinary-app-chat + [data-palboo-dock][data-expanded="true"]');
+      const markdownBlock = page.locator('#ordinary-app-chat [data-markdown-copy-content]').last();
+      const block = await markdownBlock.elementHandle();
+      await block.evaluate((node) => node.removeAttribute('data-markdown-copy-content'));
+      await slot.waitFor({ state: 'detached' });
+      await block.evaluate((node) => node.setAttribute('data-markdown-copy-content', ''));
       await page.waitForSelector('#ordinary-app-chat + [data-palboo-dock][data-expanded="true"]');
       await page.waitForFunction(() =>
         window.__companionFloatingPanel.state.outlineItems.some(

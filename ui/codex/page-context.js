@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 宿主可见对话框、聊天滚动区和输入框结构。
- * [OUTPUT]: 可按需复用候选节点并实时过滤归属和可见性，只在当前消息区及承载内读取身份标记；最近操作的聊天记录、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
+ * [OUTPUT]: 可按需复用候选节点并实时过滤归属和可见性，排除回答内的 Markdown 编辑器，只在当前消息区及承载内读取身份标记；最近操作的聊天记录、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
  * [POS]: 布局和聊天关联共用的只读宿主识别，不读取正文。
  * [PROTOCOL]: 变更时检查 codex/AGENTS.md。
  */
@@ -31,6 +31,7 @@ export const CHAT_SCOPE_ATTRIBUTES = new Set([
   'data-palboo-dock',
 ]);
 
+export const TRANSCRIPT_MARKDOWN = '.thread-scroll-container [data-markdown-copy-content]';
 const EDITOR =
   '.ProseMirror,[contenteditable="true"],textarea[data-codex-composer],[data-codex-composer-root] textarea';
 // The ChatGPT home composer has no transcript or Codex composer marker.
@@ -126,9 +127,17 @@ export function scopedChatNodes(scope, selector, marker = false, read = queryCha
   );
 }
 
+// ChatGPT can render both editable and read-only Markdown blocks in ProseMirror.
+// Recheck their ancestry even when the caller reuses a list of matching nodes.
+export function scopedComposerNodes(scope, selector, read = queryChatNodes) {
+  return scopedChatNodes(scope, selector, true, read).filter(
+    (node) => !node.closest(TRANSCRIPT_MARKDOWN) && visibleSurface(node),
+  );
+}
+
 function chatParts(scope) {
   const threads = scopedChatNodes(scope, '.thread-scroll-container');
-  const editors = scopedChatNodes(scope, EDITOR).filter(
+  const editors = scopedComposerNodes(scope, EDITOR).filter(
     (node) =>
       !node.closest(REQUEST_CARD) &&
       (threads.length ||
