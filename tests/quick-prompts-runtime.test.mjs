@@ -1,5 +1,5 @@
 /* [INPUT]: Actual quick-prompt view, runtime guards and composer functions with synthetic targets.
- * [OUTPUT]: Delayed clicks cannot adopt a new target; locked phrases fill/send without answer scanning, preserve drafts and cancel sends after node replacement.
+ * [OUTPUT]: Delayed clicks cannot adopt a new target; locked phrases fill/send without answer scanning, preserve drafts and cancel sends after replacement or user edits.
  * [POS]: In-memory regression tests; no host, services, configuration or generated files.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
@@ -20,6 +20,11 @@ function load(context, path, names) {
     );
   }
   const source = sources.get(path);
+  if (typeof names === 'function')
+    names = source.statements
+      .filter(ts.isFunctionDeclaration)
+      .map((node) => node.name.text)
+      .filter(names);
   const declarations = names.map((name) => {
     for (const node of source.statements) {
       if (ts.isFunctionDeclaration(node) && node.name?.text === name)
@@ -228,6 +233,7 @@ function runtimeFixture(draft = '') {
     HTMLElement: TextArea,
     HTMLTextAreaElement: TextArea,
     HTMLInputElement: class {},
+    AbortController,
     InputEvent: Input,
     Event,
     // The final host send action is synthetic; readiness/identity/retry guards are real.
@@ -251,14 +257,8 @@ function runtimeFixture(draft = '') {
     'runtimeEnabled',
   ]);
   load(context, 'ui/codex/context.js', ['bindingSourceReady', 'contextSnapshot', 'contextMatches']);
-  load(context, 'ui/codex/composer.js', [
-    'composerRootForContext',
-    'composerTargetForContext',
-    'composerText',
-    'setNativeValue',
-    'rawComposerText',
-    'submitComposerWhenReady',
-  ]);
+  // Load the complete composer logic except the host's final send action (recorded above).
+  load(context, 'ui/codex/composer.js', (name) => name !== 'submitComposer');
   load(context, 'ui/codex/next.js', ['quickInputTarget', 'fillComposer']);
   load(context, 'ui/codex/context.js', [
     'composerMarker',
@@ -381,14 +381,73 @@ test('locked direct quick phrases cancel a pending send after an identical compo
 });
 
 test('locked direct quick phrases append to an existing draft without attempting to send', () => {
-  const fixture = runtimeFixture('保留草稿');
-  const result = fixture.context.panelCommand({ ...fixture.command(), submit: true });
-  assert.equal(result.ok, true, result.message);
-  assert.equal(fixture.composer.value, '保留草稿\n继续当前方案');
-  assert.deepEqual(fixture.sendAttempts, []);
-  assert.deepEqual(fixture.counters(), { inputEvents: 1, sends: 0, unrelatedInputReads: 0 });
-  assert.equal(fixture.timers.pending.size, 0);
+  for (const [draft, separator] of [
+    ['保留草稿', '\n'],
+    ['\n', ''],
+    ['\n\n', ''],
+    ['  ', '\n'],
+  ]) {
+    const fixture = runtimeFixture(draft);
+    const result = fixture.context.panelCommand({ ...fixture.command(), submit: true });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(fixture.composer.value, draft + separator + '继续当前方案');
+    assert.deepEqual(fixture.sendAttempts, []);
+    assert.deepEqual(fixture.counters(), { inputEvents: 1, sends: 0, unrelatedInputReads: 0 });
+    assert.equal(fixture.timers.pending.size, 0);
+  }
 });
+
+// The VM has no browser input device. Mark only simulated user events as trusted.
+class UserEdit extends Event {
+  get isTrusted() {
+    return true;
+  }
+}
+
+for (const action of [
+  'newline',
+  'edit and restore',
+  'beforeinput',
+  'start IME',
+  'silent newline',
+  'host refresh',
+]) {
+  test(`locked quick phrase awaiting its send button: ${action}`, () => {
+    const fixture = runtimeFixture();
+    const { composer, timers } = fixture;
+    fixture.setSendReady(false);
+    assert.equal(fixture.context.panelCommand({ ...fixture.command(), submit: true }).ok, true);
+    assert.deepEqual(fixture.sendAttempts, [composer]);
+    assert.equal(timers.pending.size, 1);
+    const filled = composer.value;
+    let expected = filled;
+    if (action === 'newline' || action === 'silent newline') {
+      expected += '\n';
+      composer.value = expected;
+      if (action === 'newline') composer.dispatchEvent(new UserEdit('input'));
+    } else if (action === 'edit and restore') {
+      composer.value += 'x';
+      composer.dispatchEvent(new UserEdit('input'));
+      composer.value = filled;
+      composer.dispatchEvent(new UserEdit('input'));
+    } else if (action === 'beforeinput') {
+      composer.dispatchEvent(new UserEdit('beforeinput'));
+    } else if (action === 'start IME') {
+      composer.dispatchEvent(new UserEdit('compositionstart'));
+    } else {
+      // A controlled host can briefly reset its view while reconciling the same draft.
+      composer.value = '';
+      composer.dispatchEvent(new Event('input'));
+      composer.value = filled;
+      composer.dispatchEvent(new Event('input'));
+    }
+    fixture.setSendReady(true);
+    timers.flush();
+    assert.equal(composer.value, expected, 'the waiting send must leave the draft alone');
+    assert.deepEqual(fixture.sentTargets, action === 'host refresh' ? [composer] : []);
+    assert.equal(timers.pending.size, 0);
+  });
+}
 
 for (const draft of ['', '保留草稿']) {
   test(`locked quick phrases fill ${draft ? 'after an existing draft' : 'an empty input'} on cold start without next or outline`, () => {

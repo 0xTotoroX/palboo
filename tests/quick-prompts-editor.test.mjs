@@ -1,5 +1,5 @@
 /* [INPUT]: Actual standalone phrase view, retained reading state and synthetic revision-checked settings.
- * [OUTPUT]: Content disclosure and optional-name display, add/edit/delete confirmation, retained failure drafts and guarded execution.
+ * [OUTPUT]: Content disclosure and optional-name display, add/edit/delete confirmation, retained failure drafts and guarded execution through the host editor.
  * [POS]: Isolated browser tests; no real settings or chat writes. [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -285,4 +285,114 @@ test('disclosure follows actual wrapping and responds to resizing, language and 
     'true',
   );
   assert.deepEqual(await page.evaluate(() => calls), []);
+});
+
+test('rich direct phrases preserve line breaks and yield to edits during the initial send delay', async (t) => {
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.clock.install({ time: new Date('2025-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2025-01-01T00:00:01Z'));
+  await page.route('**/*', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<main><div contenteditable="true" style="white-space:pre-wrap"></div><button aria-label="Send" style="height:32px;width:64px">Send</button></main>',
+    }),
+  );
+  await page.goto('http://fixture.invalid/');
+  const { outputFiles } = await build({
+    stdin: {
+      resolveDir: process.cwd(),
+      contents: `
+        import { fillComposer } from './ui/codex/next.js';
+        import { rawComposerText } from './ui/codex/composer.js';
+        import { initializeState, runtimeState } from './ui/codex/runtime/state.js';
+        import { API_KEY, INSTANCE_ID } from './ui/shared/constants.js';
+        initializeState({ diagnostics: [] });
+        runtimeState.runtimeActive = true;
+        runtimeState.settings = { quickPromptsEnabled: true, quickPrompts: [] };
+        window[API_KEY] = { instanceId: INSTANCE_ID };
+        const scope = document.querySelector('main'), composer = scope.firstElementChild;
+        window.__palbooModelControl = {inputTarget: () => ({scope, composer, token: 'fixture'})};
+        window.fill = text => fillComposer(text, true, { quick: true });
+        window.draft = () => rawComposerText(composer);
+        window.sends = 0;
+        scope.lastElementChild.onclick = () => window.sends++;
+      `,
+    },
+    bundle: true,
+    write: false,
+  });
+  await page.addScriptTag({ content: outputFiles[0].text });
+  assert.deepEqual(pageErrors, []);
+  const editor = page.locator('[contenteditable]');
+  const multiline = 'first\n\nsecond\n\nthird';
+  const results = {};
+  for (const action of [
+    'host render',
+    'paragraph spacing',
+    'hidden edit',
+    'Shift+Enter',
+    'type and undo',
+  ]) {
+    await editor.evaluate((node) => {
+      node.innerHTML = '<p><br></p>';
+      window.sends = 0;
+    });
+    const phrase = ['Shift+Enter', 'type and undo'].includes(action) ? 'second' : multiline;
+    let expectedDraft = phrase;
+    assert.equal(await page.evaluate((text) => window.fill(text), phrase), true);
+    assert.deepEqual(await page.evaluate(() => [window.draft(), window.sends]), [phrase, 0]);
+    if (action === 'host render') {
+      // The host represents the same draft with blocks, inline markup and a caret placeholder.
+      await editor.evaluate((node) => {
+        node.innerHTML =
+          '<p>first</p><p><br></p><p><strong>second</strong><br></p><p><br></p><p>third</p>';
+        node.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      });
+    } else if (action === 'paragraph spacing' || action === 'hidden edit') {
+      // Paragraph spacing still displays the exact phrase, even if a hidden edit changed its text.
+      const hidden = action === 'hidden edit';
+      expectedDraft = hidden ? 'first\nsecondx\nthird' : 'first\nsecond\nthird';
+      await editor.evaluate((node, hidden) => {
+        node.innerHTML = '<p>first</p><p>second</p><p>third</p>';
+        if (hidden) node.children[1].insertAdjacentHTML('beforeend', '<span hidden>x</span>');
+      }, hidden);
+      assert.equal(await editor.innerText(), phrase);
+    } else if (action === 'Shift+Enter') {
+      await page.keyboard.press('Shift+Enter');
+    } else {
+      await page.keyboard.type('x');
+      await page.keyboard.press('Backspace');
+    }
+    const edited = await page.evaluate(() => window.draft());
+    if (action === 'Shift+Enter') assert.match(edited, /^second\n+$/);
+    else assert.equal(edited, expectedDraft);
+    await page.clock.fastForward(5000);
+    assert.equal(await page.evaluate(() => window.draft()), edited);
+    results[action] = await page.evaluate(() => window.sends);
+  }
+  // Both encodings below contain a real empty line in addition to the caret placeholder.
+  for (const html of ['<p><br></p><p><br></p>', '<br><br>']) {
+    await editor.evaluate((node, html) => {
+      node.innerHTML = html;
+      window.sends = 0;
+    }, html);
+    assert.equal(await page.evaluate(() => window.draft()), '\n');
+    assert.equal(await page.evaluate(() => window.fill('second')), true);
+    await page.clock.fastForward(5000);
+    results[html] = await page.evaluate(() => [window.draft(), window.sends]);
+  }
+  assert.deepEqual(results, {
+    'host render': 1,
+    'paragraph spacing': 1,
+    'hidden edit': 0,
+    'Shift+Enter': 0,
+    'type and undo': 0,
+    '<p><br></p><p><br></p>': ['\nsecond', 0],
+    '<br><br>': ['\nsecond', 0],
+  });
+  assert.deepEqual(pageErrors, []);
 });
