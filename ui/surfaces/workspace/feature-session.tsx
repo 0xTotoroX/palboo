@@ -70,7 +70,7 @@ export function FeatureView({
   const [readActivation, setReadActivation] = useState<number | null>(0);
   const [appearance, setAppearance] = useState<Appearance>({});
   const active = entry.owner === owner && entry.open && !entry.pending;
-  const locked = !active || !!entry.closing || busy || readActivation === null;
+  const locked = !active || !!entry.closing || busy;
   const git = entry.id === 'git-history';
   const gitSession = useRef<GitSession>({}).current;
   const gitHandoff = git && entry.pending?.owner === owner;
@@ -375,12 +375,7 @@ export function FeatureView({
     };
   }, []);
   async function operation<T>(fn: () => Promise<T>, propagate = false) {
-    if (
-      gate.current ||
-      !active ||
-      readActivation !== modelActivation.current ||
-      document.documentElement.dataset.buddyReloading === 'true'
-    ) {
+    if (gate.current || !active || document.documentElement.dataset.buddyReloading === 'true') {
       if (propagate) throw Error(tr('功能正在交接，请稍后重试'));
       return null;
     }
@@ -518,6 +513,7 @@ export function FeatureView({
           connected={connected}
           call={call}
           operation={operation}
+          isModelSnapshotCurrent={() => readActivation === modelActivation.current}
           update={update}
         />
       </div>

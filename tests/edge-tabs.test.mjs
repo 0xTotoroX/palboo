@@ -243,6 +243,75 @@ test('edge Chat model buttons wait for the current revision when reopened or res
   }
 });
 
+test('edge model closes with its reading state while its first snapshot is pending or failed', async (t) => {
+  const page = await fixture(t, undefined, async (page) => {
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(60_000);
+  });
+  await page.evaluate(() => {
+    const transport = window.request;
+    window.modelEntry = features.find((entry) => entry.id === 'model');
+    window.reads = [];
+    window.closes = [];
+    window.request = async (input, signal) => {
+      if (input.id === 'model' && input.op === 'read') {
+        reads.push(input.owner);
+        if (window.failRead) throw Error('模拟回读失败');
+        return new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+        );
+      }
+      if (input.op === 'close') {
+        closes.push([input.id, input.owner, input.view.previewTop]);
+        const entry = features.find(
+          (entry) => entry.id === input.id && entry.owner === input.owner,
+        );
+        if (entry) entry.open = false;
+        return {};
+      }
+      return transport(input, signal);
+    };
+  });
+  const results = [];
+  for (const expand of [false, true]) {
+    for (const fail of [false, true]) {
+      const owner = (expand ? 'expand' : 'mount') + (fail ? '-failed' : '-pending');
+      await page.evaluate(
+        ({ expand, fail, owner }) => {
+          window.expanded = !expand;
+          geometry();
+          window.failRead = fail;
+          window.features = [{ ...modelEntry, owner, view: { previewTop: 47 } }];
+        },
+        { expand, fail, owner },
+      );
+      await page.clock.runFor(650);
+      assert.ok(await page.evaluate((owner) => reads.includes(owner), owner), owner);
+      if (expand) {
+        const before = await page.evaluate(() => reads.length);
+        await page.evaluate(() => {
+          window.expanded = true;
+          geometry();
+        });
+        await page.clock.runFor(32);
+        assert.ok((await page.evaluate(() => reads.length)) > before, owner);
+      }
+      await page.getByText('正在读取模型…', { exact: true }).waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event('feature-close')));
+      await page.clock.runFor(32);
+      results.push([
+        owner,
+        await page.evaluate(() => closes.splice(0)),
+        await page.locator('.edge-view').count(),
+      ]);
+    }
+  }
+  assert.deepEqual(
+    results,
+    results.map(([owner]) => [owner, [['model', owner, 47]], 0]),
+  );
+});
+
 test('edge outline uses an opaque detail surface within native bounds with reachable save', async (t) => {
   const page = await fixture(t);
   const board = page.locator('[data-feature="board"]');

@@ -38,6 +38,7 @@ export function FeatureContent({
   connected,
   call,
   operation,
+  isModelSnapshotCurrent,
   update,
   headerActions,
   refreshIdentity,
@@ -55,6 +56,7 @@ export function FeatureContent({
   connected: boolean;
   call: FeatureCall;
   operation: FeatureOperation;
+  isModelSnapshotCurrent: () => boolean;
   update: (value: FeatureData) => void;
 }) {
   useLocale();
@@ -163,6 +165,7 @@ export function FeatureContent({
         state={value as unknown as ModelState}
         reading={reading}
         busy={locked || !connected}
+        isSnapshotCurrent={isModelSnapshotCurrent}
         action={(data, action) =>
           operation(async () => {
             const result = await call<
