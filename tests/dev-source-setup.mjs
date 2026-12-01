@@ -16,7 +16,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { wsServer } from 'playwright-core/lib/utilsBundle';
 
-export async function fixtureHost(ids, focused) {
+export async function fixtureHost(ids, focused, onHandshake) {
   const host = createServer((_req, res) =>
     res.end(
       JSON.stringify(
@@ -29,9 +29,15 @@ export async function fixtureHost(ids, focused) {
       ),
     ),
   );
+  if (onHandshake) {
+    host.on('request', () => onHandshake('list'));
+    host.on('upgrade', () => onHandshake('upgrade'));
+  }
   const sockets = new wsServer({ server: host });
-  sockets.on('connection', (socket, request) =>
-    socket.on('message', (message) =>
+  sockets.on('connection', (socket, request) => {
+    onHandshake?.('accepted');
+    socket.on('message', (message) => {
+      onHandshake?.('request received');
       socket.send(
         JSON.stringify({
           id: JSON.parse(message).id,
@@ -39,9 +45,9 @@ export async function fixtureHost(ids, focused) {
             result: { value: { occupied: false, focused: request.url === '/' + focused() } },
           },
         }),
-      ),
-    ),
-  );
+      );
+    });
+  });
   host.listen(0, '127.0.0.1');
   await once(host, 'listening');
   return {
