@@ -226,6 +226,7 @@ test('reply-based follow-up rejects stale catalogs, accounts, missing replies an
     results.stale = window.api.fill(input);
     window.api.setCatalog({ ...window.catalog, account: 'different-account' });
     results.account = window.api.fill(input);
+    results.accountAsk = window.api.fill({ ...input, action: 'ask' });
     window.reset();
     window.observe({ threadId: 'b', itemId: 'other-chat', status: 'running' });
     results.occupied = window.api.fill(window.input());
