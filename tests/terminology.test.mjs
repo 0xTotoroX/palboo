@@ -56,6 +56,7 @@ test.after(() => browser?.close());
 test('hover, style, mastery, navigation and cleanup preserve host content', async () => {
   const page = await browser.newPage({ viewport: { width: 1050, height: 720 } });
   try {
+    await page.clock.install();
     await page.setContent(
       '<main style="margin:100px;font:18px/1.7 system-ui"><p>这里出现竞态<strong>条件</strong>，请查看。</p><p>旧请求回来覆盖新页面，该怎么处理？</p><pre>竞态条件</pre><textarea>未发送草稿：竞态条件</textarea></main>',
     );
@@ -110,7 +111,7 @@ test('hover, style, mastery, navigation and cleanup preserve host content', asyn
     await page.evaluate(() =>
       window.semanticReply({ matches: [{ id: 'TERM-1', quote: '旧请求回来覆盖新页面' }] }),
     );
-    await page.waitForTimeout(1100);
+    await page.clock.runFor(1100);
     assert.equal(await page.getByRole('dialog').count(), 0);
     await page.evaluate(() => window.__palbooTerminology.destroy());
     assert.equal(await page.locator('[data-buddy-terms]').count(), 0);
@@ -339,6 +340,7 @@ test('semantic spans cross paragraphs, whitespace and formatting without reading
 test('semantic response paints a multi-paragraph phrase without a literal term and is cached', async () => {
   const page = await browser.newPage();
   try {
+    await page.clock.install();
     await page.setContent(
       '<main style="margin:80px"><p>旧请求回来</p><p>覆盖新页面，该怎么处理？</p></main>',
     );
@@ -362,7 +364,7 @@ test('semantic response paints a multi-paragraph phrase without a literal term a
     assert.ok(text.includes('旧请求回来') && text.includes('覆盖新页面'));
     assert.ok(!text.includes('竞态条件'));
     await page.evaluate(() => window.__palbooTerminology.refresh());
-    await page.waitForTimeout(1300);
+    await page.clock.runFor(1300);
     assert.equal(
       await page.evaluate(
         () => window.calls.filter((c) => c.path === '/terminology/analyze').length,
@@ -378,6 +380,7 @@ test('semantic response paints a multi-paragraph phrase without a literal term a
 test('long phrase popover anchors at entry, clamps to viewport and stays still for reading', async () => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 700 } });
   try {
+    await page.clock.install();
     const phrase = '多个操作的执行先后不可预测，最终结果随完成顺序变化';
     await page.setContent(
       `<main style="margin:100px;font:24px/1.8 system-ui"><p>${phrase}</p></main>`,
@@ -455,7 +458,7 @@ test('long phrase popover anchors at entry, clamps to viewport and stays still f
         document.documentElement.style.setProperty('--font-ui-family', 'monospace');
         document.documentElement.style.setProperty('--text-base', '24px');
       }, zoom);
-      await page.waitForTimeout(1100);
+      await page.clock.runFor(1100);
       const styles = await card.evaluate((c) => {
         const body = getComputedStyle(c.querySelector('p')),
           title = getComputedStyle(c.querySelector('strong'));
