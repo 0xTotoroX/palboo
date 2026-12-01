@@ -48,19 +48,23 @@ const replyKeys = [
   '00000000-0000-4000-8000-000000000000',
 ];
 
-async function setReplyTimeline(page, count) {
+async function setReplyTimeline(
+  page,
+  count,
+  { keys = replyKeys, session = 'outline-order-fixture' } = {},
+) {
   await page.evaluate(
-    (keys) => {
+    ({ keys, session }) => {
       const root = document.querySelector('.thread-scroll-container');
       const template = root.querySelector('[data-content-search-turn-key]').cloneNode(true);
-      root.dataset.threadId = 'outline-order-fixture';
+      root.dataset.threadId = session;
       const turns = keys.map((key, index) => {
         const turn = template.cloneNode(true);
         turn.setAttribute('data-content-search-turn-key', key);
         turn.querySelectorAll('[data-palboo-outline-reply]').forEach((node) => node.remove());
         turn
           .querySelector('[data-response-annotation-conversation]')
-          .setAttribute('data-response-annotation-conversation', 'outline-order-fixture');
+          .setAttribute('data-response-annotation-conversation', session);
         const answer = turn.querySelector('[data-markdown-text-style="assistant-message"]');
         answer.id = index ? `answer-${index}` : 'answer';
         answer.innerHTML = `<h2>第 ${index + 1} 条合成回复</h2><p>回答标识只用于身份校验，不代表回答出现的先后顺序。</p>`;
@@ -69,7 +73,7 @@ async function setReplyTimeline(page, count) {
       root.replaceChildren(...turns);
       window.__companionFloatingPanel.scan();
     },
-    replyKeys.slice(0, count),
+    { keys: keys.slice(0, count), session },
   );
 }
 
@@ -1343,6 +1347,49 @@ export function outlineCases({ mode, createPopout, project }) {
         await outline.getByRole('button', { name: '跟随最新回答' }).click();
         await outline.getByRole('button', { name: '更新后的最新回答' }).waitFor();
         assert.equal(await outline.getByRole('button', { name: '跟随最新回答' }).count(), 0);
+      },
+      { advanceInitialOutline: true },
+    ],
+    [
+      '大纲：三条回复标识的六种排列都跟随聊天里的末轮',
+      async (page) => {
+        await mode(page, true);
+        const orders = replyKeys.flatMap((latest) => {
+          const [first, second] = replyKeys.filter((key) => key !== latest);
+          return [
+            [first, second, latest],
+            [second, first, latest],
+          ];
+        });
+        const outline = page.locator('[data-view-body="outline"]');
+        const controls = page.locator('[data-palboo-outline-reply]');
+        for (const [index, keys] of orders.entries()) {
+          const session = `outline-permutation-${index}`;
+          await setReplyTimeline(page, keys.length, { keys, session });
+          await page.waitForFunction(
+            ({ session, message }) => {
+              const { outlineContext, outlineHistorical, outlineStatus } =
+                window.__companionFloatingPanel.state;
+              return (
+                outlineContext?.sessionId === session &&
+                outlineContext.assistantMessageId === message &&
+                !outlineHistorical &&
+                outlineStatus === 'ready'
+              );
+            },
+            { session, message: `turn:${keys.at(-1)}` },
+          );
+          const latest = outline.getByRole('button', { name: '第 3 条合成回复' });
+          await latest.waitFor();
+          assert.equal(await latest.isEnabled(), true, session);
+          assert.equal(await outline.locator('[data-outline-latest]').count(), 0, session);
+          assert.deepEqual(
+            await controls.evaluateAll((buttons) =>
+              buttons.map((button) => button.dataset.palbooOutlineReply),
+            ),
+            keys,
+          );
+        }
       },
       { advanceInitialOutline: true },
     ],
