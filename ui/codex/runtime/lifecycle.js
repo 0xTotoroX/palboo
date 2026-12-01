@@ -1038,7 +1038,7 @@ function install() {
   if (!IS_POPOUT)
     window.__palbooTypography = createTypographyTracker(
       chatRoot,
-      () => window.__palbooModelControl?.inputTarget()?.composer,
+      () => window.__palbooModelControl?.inputTarget({ includeTrigger: false })?.composer,
     );
   let appliedTypography;
   let appliedRoot;

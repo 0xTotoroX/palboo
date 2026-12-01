@@ -8,7 +8,7 @@ import { rawComposerText, setEditableText, setNativeValue } from './composer.js'
 
 /** @param {{getTarget?:()=>any, isEnabled?:()=>boolean}} options */
 export function installBots({
-  getTarget = () => window.__palbooModelControl?.inputTarget(),
+  getTarget = () => window.__palbooModelControl?.inputTarget({ includeTrigger: false }),
   isEnabled = () => true,
 } = {}) {
   window.__palbooBots?.destroy();

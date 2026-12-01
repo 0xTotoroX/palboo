@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
-test('terminology handoff preserves the user draft and binds to one deliberate send', async () => {
+test('terminology handoff preserves the user draft and binds to one deliberate send', async (t) => {
   const script = (
     await build({
       stdin: {
         resolveDir: process.cwd(),
         contents: `
     import {installTerminologyImports} from './ui/codex/terminology-import.js';
+    window.installHostImports = () => installTerminologyImports({request: async (...args) => window.calls.push(args)});
     window.install = () => installTerminologyImports({
       getTarget:()=>window.target, getSubmit:()=>document.querySelector('#send'), isBusy:()=>window.busy,
       isEnabled:()=>window.enabled,
@@ -157,6 +158,50 @@ test('terminology handoff preserves the user draft and binds to one deliberate s
     });
     await page.locator('#send').click();
     assert.equal(await page.evaluate(() => window.calls.length), 0);
+    await t.test('typing skips historical menus while model lookup keeps its trigger', async () => {
+      await page.setContent(`<main data-thread-id="a">
+        <header><button aria-haspopup="menu" data-selected-reasoning-effort="low">Alpha</button></header>
+        <article class="thread-scroll-container"><button aria-haspopup="menu">More actions</button></article>
+        <form data-codex-composer-root><textarea></textarea><button type="submit">Send</button></form>
+      </main>`);
+      await page.addScriptTag({ path: 'ui/codex/model.js' });
+      await page.evaluate(() => window.installHostImports());
+      const editor = page.locator('textarea');
+      await editor.focus();
+      await page.evaluate(() => {
+        const menu = document.querySelector('article button');
+        const rect = menu.getBoundingClientRect.bind(menu);
+        window.historyReads = 0;
+        window.calls = [];
+        menu.getBoundingClientRect = () => {
+          window.historyReads++;
+          return rect();
+        };
+      });
+      await editor.press('x');
+      assert.equal(await editor.inputValue(), 'x');
+      assert.deepEqual(
+        await page.evaluate(() => [window.historyReads, window.calls.length]),
+        [0, 0],
+      );
+      const targets = await page.evaluate(() => {
+        const api = window.__palbooModelControl;
+        const input = api.inputTarget({ includeTrigger: false });
+        const reads = window.historyReads;
+        const full = api.inputTarget();
+        const main = document.querySelector('main');
+        main.after(main.cloneNode(true));
+        return {
+          reads,
+          duplicate: api.inputTarget({ includeTrigger: false }) === null,
+          same: ['id', 'token', 'composer', 'scope', 'root'].every(
+            (key) => input[key] === full[key],
+          ),
+          official: full.trigger === document.querySelector('header button'),
+        };
+      });
+      assert.deepEqual(targets, { reads: 0, duplicate: true, same: true, official: true });
+    });
   } finally {
     await browser.close();
   }

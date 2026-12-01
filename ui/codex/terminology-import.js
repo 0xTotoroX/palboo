@@ -7,7 +7,7 @@ import { nearbySubmitButton, composerBusy } from './context.js';
 
 export function installTerminologyImports({
   request,
-  getTarget = () => window.__palbooModelControl?.inputTarget(),
+  getTarget = () => window.__palbooModelControl?.inputTarget({ includeTrigger: false }),
   isEnabled = () => true,
   getSubmit = nearbySubmitButton,
   isBusy = composerBusy,

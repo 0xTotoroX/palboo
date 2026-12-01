@@ -416,7 +416,7 @@ function clearPromptsForNewAssistant(hash) {
 
 export function quickInputTarget() {
   if (IS_POPOUT || contextState.chatBinding.mode === 'locked') return null;
-  const target = window.__palbooModelControl?.inputTarget();
+  const target = window.__palbooModelControl?.inputTarget({ includeTrigger: false });
   return target?.token && !target.scope.querySelector('.thread-scroll-container') ? target : null;
 }
 
