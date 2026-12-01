@@ -826,11 +826,7 @@ async fn model_control_apply(
     headers: HeaderMap,
     Json(command): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    let _guard = service
-        .app
-        .feature_operation
-        .try_lock()
-        .map_err(|_| ApiError::from(anyhow::anyhow!("已有功能操作正在进行")))?;
+    let _guard = service.app.feature_operation.lock_action("model").await?;
     if let Some(lease) = headers.get("x-model-control-lease") {
         service
             .app
