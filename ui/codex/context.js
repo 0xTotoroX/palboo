@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 宿主 DOM（角色属性及旧版可访问标签）、共享嵌套角色/正文外操作栏边界、上下文状态和基础可见性工具。
- * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重（锁定时重新核验锁定证据）及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；为已替换的 Work 正文提供经末轮与容器共同确认的扫描提示；相邻输入框切换身份后核对旧回答与暂留的历史末行；已确认的历史节点只保留弱引用；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描；只有多个候选消息区时才测量来源指示方向。
+ * [OUTPUT]: 供 Chat 复用的纯轮次缓存与正文读取；宿主交互目标记录、唯一聊天内已核验编辑器的折叠光标去重（锁定时重新核验锁定证据）及相邻输入区的节点查找复用、工作台跟随/锁定策略、稳定聊天身份重绑与来源可用性、唯一可见主聊天身份；本地/云端共用轮次节点识别，排除重复正文子单元，为 Work 按已核验本地轮次匹配挂载节点，回退按 DOM 顺序读取问答，生成期间可只刷新身份；为已替换的 Work 正文提供经末轮与容器共同确认的扫描提示；相邻输入框或 Work 正文容器切换身份后，正式读取与快捷填入核对旧回答及暂留历史末行；已确认的历史节点只保留弱引用；聊天编号仅采用本消息区及其承载内的标记，锁定和写入前排除相互矛盾的聊天编号；限定容器内的输入目标、忙碌状态、按需向前读取最近三轮已完成问答、轻量聊天身份及上下文变更通知；常用语可仅核验聊天身份而不依赖回答扫描；只有多个候选消息区时才测量来源指示方向。
  * [POS]: App 普通 Chat 与 Work 的宿主读取边界；保留 Work 直接父级规则，Chat 回退只读正文与同轮次操作栏；主扫描按轮次身份维护顺序，仅解析最新候选的正文；候选循环复用本次前景快照，不跨调用缓存目标或修改 Stepwise/大纲状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -192,9 +192,12 @@ function* chatAncestors(root) {
 let lastReadReplies = new WeakMap();
 let adjacentReplySlots = new WeakMap();
 
-function adjacentChatForm(root) {
+function adjacentChatForm(root, allowKeyedPane = false) {
   const form = root?.nextElementSibling;
-  return form?.tagName === 'FORM' && form.hasAttribute(composerMarker) ? form : null;
+  return form?.tagName === 'FORM' &&
+    (form.hasAttribute(composerMarker) || (allowKeyedPane && root.hasAttribute('data-thread-id')))
+    ? form
+    : null;
 }
 
 function replyConfirmsSession(root, turn, reply, session) {
@@ -243,19 +246,27 @@ function retainsPreviousReply(root, previous, session) {
       : '';
   });
   if (retained) return true;
-  if (!previous.history?.size) return false;
+  if (!previous.history?.size && !previous.historyKeys?.size) return false;
 
   const belongs = transcriptNodeFilter(root);
-  const turns = root.querySelectorAll(CONVERSATION_TURN_SELECTOR);
+  // Work normally ends in a direct turn. Inspect it without listing the new chat's history.
+  // A wrapper, nested turn or trailing question still needs the last owned assistant turn.
+  const tail = root.lastElementChild;
+  const tailReply =
+    tail?.matches(CONVERSATION_TURN_SELECTOR) &&
+    belongs(tail) &&
+    !tail.querySelector(CONVERSATION_TURN_SELECTOR) &&
+    labeledMessageContainer(tail, 'assistant');
+  const turns = tailReply ? [tail] : root.querySelectorAll(CONVERSATION_TURN_SELECTOR);
   for (let i = turns.length - 1; i >= 0; i--) {
     const turn = turns[i];
     if (!belongs(turn)) continue;
-    const reply = labeledMessageContainer(turn, 'assistant');
+    const reply = tailReply || labeledMessageContainer(turn, 'assistant');
     if (!reply) continue;
     const key = turn.getAttribute('data-content-search-turn-key');
     if (
       key === previous.rawKey ||
-      !previous.history.has(key) ||
+      (!previous.history?.has(key) && !previous.historyKeys?.has(normalizeText(key))) ||
       replyConfirmsSession(root, turn, reply, session)
     )
       return false;
@@ -264,7 +275,7 @@ function retainsPreviousReply(root, previous, session) {
     // A retained node can be edited in place after the composer switches.
     // Freeze its first conflicting text so fresh content on the same key can recover.
     if (previous.ambiguousHistory?.key !== key) {
-      const oldTurn = previous.history.get(key)?.deref();
+      const oldTurn = previous.history?.get(key)?.deref();
       const oldReply = oldTurn && oldTurn !== turn && labeledMessageContainer(oldTurn, 'assistant');
       previous.ambiguousHistory = { key, text: oldReply ? labeledMessageText(oldReply) : text };
     }
@@ -712,8 +723,7 @@ function contextSnapshot() {
 function contextMatches(snapshot, { answer = true } = {}) {
   if (!snapshot) return false;
   if (!isCurrentRuntime(snapshot.runtimeGeneration)) return false;
-  if (!bindingSourceReady() || (!IS_POPOUT && !(answer ? chatRoot() : resolveActiveThreadRoot())))
-    return false;
+  if (!bindingSourceReady() || (!IS_POPOUT && !chatRoot(answer))) return false;
   const current = contextState.activeContext;
   if (answer && contextState.chatBinding.mode === 'locked') {
     const message = findWorkAssistantMessage();
@@ -926,24 +936,35 @@ function capsuleBoundaryPoint(angle, width, height) {
   };
 }
 
-function chatRoot() {
+function chatRoot(answer = true) {
   const root = resolveActiveThreadRoot();
-  if (!root) return null;
+  return root && availableTranscriptRoot(root, contextState.activeContext.sessionId, answer);
+}
+
+function availableTranscriptRoot(root, session, answer) {
   let previous = lastReadReplies.get(root);
   if (!previous) {
-    const form = adjacentChatForm(root);
+    const form = adjacentChatForm(root, true);
     previous = lastReadReplies.get(form);
     const slot = form && adjacentReplySlots.get(root.parentElement);
     if (!previous && slot && !slot.root.deref()?.isConnected) previous = slot.reply;
   }
-  const session = contextState.activeContext.sessionId;
+  if (!previous) return root;
+  const paneId = root.getAttribute('data-thread-id');
+  // The annotation on A's old reply can still resolve to A after the verified pane switches to B.
+  if (previous.keyed && paneId && paneId !== previous.sessionId) {
+    const composerId = adjacentChatForm(root)?.getAttribute(composerMarker);
+    if (paneId !== session || (composerId && composerId !== session)) return null;
+  }
+  if (previous.sessionId === session) return root;
+  if (paneId !== session && siblingConversationId(root) !== session) return root;
+  // A separately identified composer can accept an answer-independent command during handoff.
   if (
-    previous &&
-    previous.sessionId !== session &&
-    retainsPreviousReply(root, previous, session) &&
-    siblingConversationId(root) === session
+    !answer &&
+    (paneId !== session || adjacentChatForm(root)?.getAttribute(composerMarker) === session)
   )
-    return null;
+    return root;
+  if (retainsPreviousReply(root, previous, session)) return null;
   return root;
 }
 
@@ -1433,6 +1454,7 @@ function latestConversationTurn() {
 
 // 虚拟滚动需要已挂载轮次的顺序；只有最后一个有效候选可能提供新的问答正文。
 function updateMountedTurnAnchor(root, nodes, readText) {
+  if (!root) return null;
   const turns = nodes.map((node) => ({
     node,
     turnKey: normalizeText(node.getAttribute('data-content-search-turn-key') || ''),
@@ -1447,22 +1469,25 @@ function updateMountedTurnAnchor(root, nodes, readText) {
   );
   const anchor = contextState.latestTurnAnchor;
   if (
-    root &&
     latest &&
     anchor?.sessionId &&
     anchor.turnNode === latest.node &&
     anchor.assistantNode?.isConnected &&
     anchor.assistantText
   ) {
-    const form = adjacentChatForm(root);
+    const form = adjacentChatForm(root, true);
+    const keyed = root.getAttribute('data-thread-id') === anchor.sessionId;
     const previous = lastReadReplies.get(root);
     const witness = {
-      history:
-        form &&
-        retainedHistoryRows(
-          nodes,
-          previous?.sessionId === anchor.sessionId ? previous.history : null,
-        ),
+      keyed,
+      // The anchor already recorded these keys while resolving the latest mounted turn.
+      historyKeys: keyed ? anchor.previousTurnKeys : null,
+      history: form?.hasAttribute(composerMarker)
+        ? retainedHistoryRows(
+            nodes,
+            previous?.sessionId === anchor.sessionId ? previous.history : null,
+          )
+        : null,
       sessionId: anchor.sessionId,
       rawKey: anchor.turnNode.getAttribute('data-content-search-turn-key'),
       assistantText: anchor.assistantText,
@@ -1670,6 +1695,7 @@ function findPreviousUserText(message) {
 
 export {
   adjacentChatForm,
+  availableTranscriptRoot,
   replacementSessionHint,
   nextLatestTurnAnchor,
   assistantMessageFromTurnAnchor,

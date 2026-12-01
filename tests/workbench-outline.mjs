@@ -1,10 +1,11 @@
 /*
  * [INPUT]: 工作台真实浏览器夹具、合成回答与 outline-cache 的卸载缓存回归。
- * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、新回答完成时合并重绘、Work 正文替换时提前核验的正反例、相邻输入框先切换时旧正文的保留、克隆、重挂载、仅剩历史末行与恢复，历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
+ * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、新回答完成时合并重绘、Work 正文替换时提前核验的正反例、容器先换身份后的正式读取、写入与恢复，相邻输入框先切换时旧正文的保留、克隆、重挂载、仅剩历史末行与恢复，历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
  * [POS]: 由 workbench.mjs 执行；不读取真实聊天，不调用模型或外部服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { pausePageClock } from './browser-motion.mjs';
 import {
   checkNestedSpeakers,
@@ -496,6 +497,190 @@ export function outlineCases({ mode, createPopout, project }) {
           }
         }
         assert.equal(await page.locator('.ProseMirror').innerText(), draft);
+        assert.equal(await page.evaluate(() => window.submitCount), 0);
+      },
+      { virtualClock: true },
+    ],
+    [
+      'Work never projects or generates from the prior reply during a keyed pane handoff',
+      async (page) => {
+        await mode(page, true);
+        await pausePageClock(page);
+        const editor = page.locator('.ProseMirror');
+        const heading = page.locator('[data-view-body="outline"] [data-outline-id]');
+        const initialDraft = 'Draft before switching';
+        await editor.fill(initialDraft);
+        await setReplyTimeline(page, 2);
+        await page.clock.runFor(1800);
+        await page.evaluate(() => {
+          window.workbenchFixture.deferred = [];
+          const template = document.querySelector('main').cloneNode(true);
+          template
+            .querySelectorAll('[data-palboo-outline-reply]')
+            .forEach((button) => button.remove());
+          window.workbenchFixture.originalPane = template;
+        });
+        await page.addScriptTag({
+          path: fileURLToPath(new URL('../ui/codex/model.js', import.meta.url)),
+        });
+        const snapshot = () =>
+          page.evaluate(() => window.__companionFloatingPanel.exportPanelState());
+        const command = (options, source) =>
+          page.evaluate(
+            ({ options, source }) => {
+              const panel = window.__companionFloatingPanel;
+              return panel.panelCommand({ ...(source ?? panel.exportPanelState()), ...options }).ok;
+            },
+            { options, source },
+          );
+        const quickFill = { kind: 'quick-fill', index: 0, submit: true };
+        for (const [index, variant] of [
+          'latest clone',
+          'historical clone',
+          'remounted pane',
+          'old annotation',
+          'previous composer',
+          'nested composer',
+        ].entries()) {
+          const a = 'keyed-a-' + index,
+            b = 'keyed-b-' + index;
+          await page.evaluate(
+            ({ a, variant }) => {
+              const root = document.querySelector('main');
+              const template = window.workbenchFixture.originalPane.cloneNode(true);
+              for (const article of template.querySelectorAll('article'))
+                article.dataset.responseAnnotationConversation = a;
+              root.dataset.threadId = a;
+              root.replaceChildren(...template.children);
+              if (variant === 'nested composer') root.append(document.querySelector('form'));
+            },
+            { a, variant },
+          );
+          await page.clock.runFor(1800);
+          const original = await snapshot();
+          assert.equal(original.context.sessionId, a);
+          assert.equal(original.outlineItems[0].text, '第 2 条合成回复');
+          await page.evaluate(
+            ({ b, variant }) => {
+              let root = document.querySelector('main');
+              if (variant === 'remounted pane') {
+                const copy = root.cloneNode(true);
+                root.replaceWith(copy);
+                root = copy;
+              }
+              const form = document.querySelector('form');
+              const turns = root.querySelectorAll(':scope > [data-content-search-turn-key]');
+              const clone =
+                turns[variant === 'historical clone' ? 0 : turns.length - 1].cloneNode(true);
+              if (variant !== 'old annotation')
+                delete clone.querySelector('article').dataset.responseAnnotationConversation;
+              if (variant === 'previous composer') {
+                form.dataset.aboveComposerConversationId = root.dataset.threadId;
+                clone.querySelector('article').dataset.responseAnnotationConversation = b;
+                clone.querySelector('h2').textContent = 'B heading ' + b;
+              }
+              root.dataset.threadId = b;
+              root.replaceChildren(clone);
+              if (variant === 'nested composer') root.append(form);
+            },
+            { b, variant },
+          );
+          for (const elapsed of [251, 1700]) {
+            await page.clock.runFor(elapsed);
+            const pending = await snapshot();
+            assert.equal(pending.outlineItems.length, 0, variant + ': retained A outline');
+            if (variant === 'nested composer') {
+              const fallback = await page.evaluate(() => {
+                const target = window.__palbooModelControl.inputTarget({ includeTrigger: false });
+                return [
+                  target?.id,
+                  target?.scope === document.querySelector('main'),
+                  target?.root === target?.scope,
+                ];
+              });
+              assert.deepEqual(fallback, [b, true, true]);
+            }
+            assert.equal(await heading.count(), 0, variant);
+            assert.equal(await page.locator('[data-palboo-outline-reply]').count(), 0, variant);
+            assert.equal(await command(quickFill, original), false, variant);
+            assert.equal(await command({ kind: 'generate' }, pending), false, variant);
+            assert.equal(await command(quickFill, pending), false, variant);
+            assert.equal(await editor.innerText(), initialDraft);
+            assert.equal(await page.evaluate(() => window.workbenchFixture.deferred.length), index);
+            if (variant === 'latest clone' && elapsed === 251)
+              assert.equal(
+                await command({ kind: 'association', action: 'lock', sessionId: b }),
+                true,
+              );
+          }
+          await page.evaluate(
+            ({ b, variant }) => {
+              if (variant === 'previous composer')
+                delete document.querySelector('form').dataset.aboveComposerConversationId;
+              const article = document.querySelector('main article');
+              article.querySelector('h2').textContent = 'B heading ' + b;
+              if (variant !== 'latest clone' && variant !== 'historical clone')
+                article.dataset.responseAnnotationConversation = b;
+            },
+            { b, variant },
+          );
+          await page.clock.runFor(1800);
+          assert.equal(await heading.first().innerText(), 'B heading ' + b);
+          assert.equal(await command({ kind: 'generate' }), true);
+          const request = await page.evaluate(() => {
+            const entry = window.workbenchFixture.deferred.at(-1);
+            window.__companionDesktop.complete(entry.id, {
+              items: [{ label: 'B', prompt: 'Suggestion for B', summary: 'Synthetic' }],
+            });
+            return entry.payload.request;
+          });
+          assert.equal(request.sessionId, b);
+          assert.ok(request.lastAssistantMessage.includes('B heading ' + b));
+          await page.clock.runFor(100);
+          assert.equal(
+            await page.evaluate(() => window.__companionFloatingPanel.state.prompts.length),
+            1,
+          );
+          assert.equal(await command({ kind: 'fill', index: 0, submit: true }), true);
+          assert.equal(await editor.innerText(), initialDraft + '\nSuggestion for B');
+          assert.equal(await page.evaluate(() => window.submitCount), 0);
+          await editor.fill(initialDraft);
+          if (variant === 'latest clone')
+            assert.equal(await command({ kind: 'association', action: 'follow' }), true);
+        }
+        await page.evaluate(() => {
+          const root = document.querySelector('main');
+          const panel = window.__companionFloatingPanel;
+          panel.syncPanelPreferences(
+            { ...panel.panelPreferences(), sidebarNewChat: true },
+            100,
+            false,
+          );
+          root.after(document.querySelector('form'));
+          root.remove();
+        });
+        await page.clock.runFor(1800);
+        await editor.press('End');
+        await page.keyboard.insertText(' typed');
+        assert.equal(await editor.innerText(), initialDraft + ' typed');
+        const empty = await page.evaluate(() => {
+          const panel = window.__companionFloatingPanel;
+          const target = window.__palbooModelControl.inputTarget({ includeTrigger: false });
+          const command = {
+            ...panel.exportPanelState(),
+            kind: 'quick-fill',
+            index: 0,
+            submit: true,
+          };
+          return {
+            draftId: target?.id,
+            accepted: panel.panelCommand(command).ok,
+            prompt: panel.state.settings.quickPrompts[0].prompt,
+          };
+        });
+        assert.match(empty.draftId, /^draft:/);
+        assert.equal(empty.accepted, true);
+        assert.equal(await editor.innerText(), initialDraft + ' typed\n' + empty.prompt);
         assert.equal(await page.evaluate(() => window.submitCount), 0);
       },
       { virtualClock: true },

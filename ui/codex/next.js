@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 本地或页面问答、事件取消与模型阶段复核、独立生成版本、模型桥接与宿主写入接口。
- * [OUTPUT]: 独立常用语填入、空行草稿保留、建议生成、按聊天/回答/完整用户问题保留的有限内存缓存与普通/快捷词只补齐必要换行并直接追加草稿且不发送；来源失联时禁止生成和填入；空聊天快捷词使用唯一官方编辑器临时身份。
+ * [OUTPUT]: 独立常用语填入、空行草稿保留、建议生成、按聊天/回答/完整用户问题保留的有限内存缓存与普通/快捷词只补齐必要换行并直接追加草稿且不发送；来源失联时禁止生成和填入；空聊天快捷词使用唯一官方编辑器临时身份，编辑器位于正文内时复核该正文的归属。
  * [POS]: 下一步与常用语的 Codex 业务协调；不依赖大纲，通过通知请求外壳反馈。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -17,6 +17,7 @@ import {
   chatBusy,
   composerCandidates,
   bindingSourceReady,
+  availableTranscriptRoot,
   contextMatches,
   contextSnapshot,
   findWorkAssistantMessage,
@@ -417,7 +418,15 @@ function clearPromptsForNewAssistant(hash) {
 export function quickInputTarget() {
   if (IS_POPOUT || contextState.chatBinding.mode === 'locked') return null;
   const target = window.__palbooModelControl?.inputTarget({ includeTrigger: false });
-  return target?.token && !target.scope.querySelector('.thread-scroll-container') ? target : null;
+  if (!target?.token || target.scope.querySelector('.thread-scroll-container')) return null;
+  // querySelector excludes the scope itself. A nested Work composer shares the transcript
+  // as its scope and must also pass the live ownership check before accepting a quick prompt.
+  if (
+    target.root?.matches('.thread-scroll-container') &&
+    !availableTranscriptRoot(target.root, target.id, false)
+  )
+    return null;
+  return target;
 }
 
 function fillComposer(prompt, submit = false, options = {}) {
