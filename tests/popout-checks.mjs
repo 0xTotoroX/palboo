@@ -4,6 +4,7 @@
  * [POS]: 端到端测试的弹出窗口子流程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
+import { diagnosticTimeout, failureStep, reportFixtureFailure } from './e2e-failure.mjs';
 import { showWorkbenchView } from './workbench-actions.mjs';
 
 import assert from 'node:assert/strict';
@@ -1025,19 +1026,22 @@ export async function checkPopout({
     assert.equal((await api('panel/dock', { lease: reopened })).status, 200);
     record('窗口心跳消失恢复宿主、保留启动模式、再次打开使用新凭据');
   } catch (error) {
-    await pop.screenshot({ path: join(output, 'popout-failure.png') }).catch(() => {});
-    console.error('POPOUT_STATE', await state().catch(() => null));
-    console.error('POPOUT_COMMANDS', JSON.stringify(commandResults));
-    console.error('POPOUT_HANDOFF', JSON.stringify(handoffResponses.slice(-30)));
-    console.error(
-      'POPOUT_NOTICE',
-      await pop
-        .locator('#popout-notice')
-        .textContent()
-        .catch(() => null),
-    );
+    await reportFixtureFailure(error, {
+      POPOUT_SHOW_OBSERVED: () => native.some((message) => message.kind === 'show'),
+      POPOUT_COMMANDS: () => JSON.stringify(commandResults),
+      POPOUT_HANDOFF: () => JSON.stringify(handoffResponses.slice(-30)),
+      POPOUT_STATE: state,
+      POPOUT_NOTICE: () =>
+        pop.locator('#popout-notice').textContent({ timeout: diagnosticTimeout }),
+      POPOUT_SCREENSHOT: async () => {
+        await pop.screenshot({
+          path: join(output, 'popout-failure.png'),
+          timeout: diagnosticTimeout,
+        });
+      },
+    });
+    await failureStep('POPOUT_CONTEXT_CLOSE', () => context.close());
     throw error;
-  } finally {
-    await context.close();
   }
+  await context.close();
 }

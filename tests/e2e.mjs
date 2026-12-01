@@ -4,6 +4,7 @@
  * [POS]: 端到端测试入口，委托 popout-checks 验证窗口协议；--native-popout 以真实 Wry 窗口验收大纲定位与往返，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
+import { closeFailedBrowser, diagnosticTimeout, reportFixtureFailure } from './e2e-failure.mjs';
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { openSettingsPage } from './settings-navigation.mjs';
 import { showWorkbenchView } from './workbench-actions.mjs';
@@ -528,6 +529,7 @@ await new Promise((resolve) => fixture.listen(0, '127.0.0.1', resolve));
 const fixturePort = fixture.address().port;
 const executablePath = process.env.PALBOO_CHROME_BIN || undefined;
 let chromeServer, browser;
+let failed = false;
 let service;
 let serviceLog = '';
 let runtime;
@@ -1972,31 +1974,32 @@ try {
     console.log(`All ${reports.length} desktop/settings checks passed`);
   }
 } catch (error) {
-  console.error(error);
-  console.error('PAGE_ERRORS', JSON.stringify(errors));
-  if (page && !page.isClosed()) {
-    console.error(
-      'SETTINGS_NAV',
-      await page.evaluate(() => ({
-        scrollY,
-        height: innerHeight,
-        total: document.documentElement.scrollHeight,
-        hash: location.hash,
-        current: document.querySelector('[aria-current="location"]')?.getAttribute('href'),
-        sections: [...document.querySelectorAll('main section[id]')].map((n) => ({
-          id: n.id,
-          top: n.getBoundingClientRect().top,
-        })),
-      })),
-    );
-  }
-  console.error('SERVICE_LOG', serviceLog.slice(-3000));
-  if (desktop && !desktop.isClosed()) {
-    console.error(
-      'PANEL_STATE',
-      JSON.stringify(
-        await desktop
-          .evaluate(() => {
+  failed = true;
+  process.exitCode = 1;
+  const hasPage = page && !page.isClosed();
+  const hasDesktop = desktop && !desktop.isClosed();
+  await reportFixtureFailure(error, {
+    PAGE_ERRORS: () => JSON.stringify(errors),
+    SERVICE_LOG: () => serviceLog.slice(-3000),
+    SETTINGS_NAV:
+      hasPage &&
+      (() =>
+        page.evaluate(() => ({
+          scrollY,
+          height: innerHeight,
+          total: document.documentElement.scrollHeight,
+          hash: location.hash,
+          current: document.querySelector('[aria-current="location"]')?.getAttribute('href'),
+          sections: [...document.querySelectorAll('main section[id]')].map((n) => ({
+            id: n.id,
+            top: n.getBoundingClientRect().top,
+          })),
+        }))),
+    PANEL_STATE:
+      hasDesktop &&
+      (async () =>
+        JSON.stringify(
+          await desktop.evaluate(() => {
             const p = window.__companionFloatingPanel;
             return (
               p && {
@@ -2015,17 +2018,25 @@ try {
                 diagnostics: p.diagnostics().slice(-8),
               }
             );
-          })
-          .catch(() => null),
-      ),
-    );
-    if (!nativePopout)
-      await desktop.screenshot({ path: join(output, 'desktop-failure.png') }).catch(() => {});
-  }
-  process.exitCode = 1;
+          }),
+        )),
+    DESKTOP_SCREENSHOT:
+      hasDesktop &&
+      !nativePopout &&
+      (async () => {
+        await desktop.screenshot({
+          path: join(output, 'desktop-failure.png'),
+          timeout: diagnosticTimeout,
+        });
+      }),
+  });
 } finally {
   service?.kill('SIGTERM');
-  await chromeServer?.close();
-  await new Promise((resolve) => fixture.close(resolve));
+  if (failed) await closeFailedBrowser(chromeServer);
+  else await chromeServer?.close();
+  await new Promise((resolve) => {
+    fixture.close(resolve);
+    if (failed) fixture.closeAllConnections();
+  });
   rmSync(dataDir, { recursive: true, force: true });
 }
