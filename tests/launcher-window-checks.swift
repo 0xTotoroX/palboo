@@ -8,6 +8,7 @@ func checkWindowProperties() {
     checkCenteredNotices()
     checkReopenActions()
     checkFocusReplies()
+    checkLateFocusRetries()
 }
 
 private func checkNoticeDisplays() {
@@ -112,4 +113,96 @@ private func checkFocusReplies() {
             precondition(requests == (arrives <= 40 && arrives < active ? [arrives] : []))
         }
     }
+}
+
+// distribution.test.mjs compiles the real retry callback as an extension of this host.
+private final class FocusRetryProbe {
+    struct Notice {
+        var generation = 1
+        func hide() { effects.append("hide") }
+    }
+    struct Progress { let exiting: Bool }
+    static var effects: [String] = []
+    static var active: Bool?
+    var notice = Notice()
+    var startupProgress: Progress?
+    let developmentTarget: Int32? = nil
+
+    private struct NSRunningApplication {
+        let isActive: Bool
+        init(active: Bool) { isActive = active }
+        init?(processIdentifier: Int32) { return nil }
+        static let current = Self(active: false)
+        static func runningApplications(withBundleIdentifier _: String) -> [Self] {
+            effects.append("poll")
+            return active.map { [Self(active: $0)] } ?? []
+        }
+        func unhide() { effects.append("unhide") }
+        enum Option { case activateAllWindows }
+        func activate(from _: Self, options _: [Option]) -> Bool {
+            effects.append("activate")
+            return false
+        }
+    }
+    private enum NSApp {
+        static func yieldActivation(to _: NSRunningApplication) { effects.append("yield") }
+    }
+    private struct NSAppleScript {
+        init?(source: String) {}
+        func executeAndReturnError(_: Any?) { effects.append("notify") }
+    }
+    private final class DispatchQueue {
+        static let main = DispatchQueue()
+        var pending: (() -> Void)?
+        func asyncAfter(deadline _: DispatchTime, execute: @escaping () -> Void) {
+            precondition(pending == nil, "two focus retries scheduled")
+            pending = execute
+        }
+        func tick() {
+            guard let job = pending else { preconditionFailure("missing focus retry") }
+            pending = nil
+            job()
+        }
+    }
+
+    private func localized(_ chinese: String, _ english: String) -> String { english }
+
+    func check(tick: Int, replaced: Bool, exiting: Bool?, target: Bool?) {
+        let queue = DispatchQueue.main
+        queue.pending = nil
+        Self.active = nil
+        startupProgress = Progress(exiting: false)
+        finishDevelopment(generation: notice.generation)
+        for _ in 1..<tick { queue.tick() }
+
+        if replaced { notice.generation += 1 }
+        startupProgress = exiting.map { Progress(exiting: $0) }
+        Self.active = target
+        Self.effects = []
+        queue.tick()
+        let current = !replaced && exiting != true
+        var expected: [String] = current ? ["poll"] : []
+        if current && target == false { expected += ["unhide", "yield", "activate"] }
+        if current && target != true && tick == 40 { expected.append("notify") }
+        let scenario = "tick=\(tick), replaced=\(replaced), exiting=\(String(describing: exiting)), target=\(String(describing: target))"
+        precondition(Self.effects == expected, "\(scenario): \(Self.effects), expected \(expected)")
+        precondition((queue.pending != nil) == (current && target != true && tick < 40), scenario)
+        queue.pending = nil
+    }
+}
+
+private func checkLateFocusRetries() {
+    let states: [Bool?] = [false, true, nil]
+    var checked = 0
+    for tick in [1, 40] {
+        for replaced in [true, false] {
+            for exiting in states {
+                for target in states {
+                    FocusRetryProbe().check(tick: tick, replaced: replaced, exiting: exiting, target: target)
+                    checked += 1
+                }
+            }
+        }
+    }
+    print("Checked \(checked) late focus retries")
 }

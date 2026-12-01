@@ -105,17 +105,33 @@ test(
       join(app, 'Contents/Info.plist'),
       '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>PalbooLauncher</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>',
     );
+    // Compile the actual retry closure against an in-memory clock and application lookup.
+    const launcher = join(root, 'scripts/app-launcher.swift');
+    const callback = readFileSync(launcher, 'utf8').match(
+      /^    private func finishDevelopment\([^]*?^    }$/m,
+    );
+    assert.ok(callback, 'missing launcher focus callback');
+    const checks = join(dir, 'WindowChecks.swift');
+    writeFileSync(
+      checks,
+      [
+        readFileSync(join(root, 'tests/launcher-window-checks.swift'), 'utf8'),
+        'extension FocusRetryProbe {',
+        callback[0],
+        '}',
+      ].join('\n'),
+    );
     execFileSync('xcrun', [
       'swiftc',
       '-D',
       'LAUNCHER_TEST',
       '-D',
       'LAUNCHER_PROPERTY_TEST',
-      join(root, 'tests/launcher-window-checks.swift'),
+      checks,
       '-target',
       'arm64-apple-macosx14.0',
       join(root, 'scripts/lifecycle-notice.swift'),
-      join(root, 'scripts/app-launcher.swift'),
+      launcher,
       '-o',
       join(app, 'Contents/MacOS/PalbooLauncher'),
     ]);
@@ -163,6 +179,7 @@ esac
     };
     const policies = run('', ['--window-properties']);
     assert.equal(policies.status, 0, policies.stderr);
+    assert.match(policies.stdout, /^Checked 36 late focus retries$/m);
     assert.equal(existsSync(log), false, 'window properties must not launch the CLI');
     const checked = run('', ['--check']);
     assert.equal(checked.status, 0, checked.stderr || String(checked.signal));
