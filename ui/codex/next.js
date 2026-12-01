@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 本地或页面问答、事件取消与模型阶段复核、独立生成版本、模型桥接与宿主写入接口。
- * [OUTPUT]: 独立常用语填入、建议生成、按聊天/回答/完整用户问题保留的有限内存缓存与普通/快捷词只补齐必要换行并直接追加草稿且不发送；来源失联时禁止生成和填入；空聊天快捷词使用唯一官方编辑器临时身份。
+ * [OUTPUT]: 独立常用语填入、空行草稿保留、建议生成、按聊天/回答/完整用户问题保留的有限内存缓存与普通/快捷词只补齐必要换行并直接追加草稿且不发送；来源失联时禁止生成和填入；空聊天快捷词使用唯一官方编辑器临时身份。
  * [POS]: 下一步与常用语的 Codex 业务协调；不依赖大纲，通过通知请求外壳反馈。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -45,6 +45,7 @@ import {
 import {
   composerRootForContext,
   rawComposerText,
+  scheduleComposerSubmit,
   setEditableText,
   setNativeValue,
   submitComposerWhenReady,
@@ -480,7 +481,7 @@ function fillComposer(prompt, submit = false, options = {}) {
   if (!matches()) return false;
   const existing = rawComposerText(target);
   let append = false;
-  if (existing.trim()) {
+  if (existing.length) {
     // 草稿无论是否与建议相同都不发送；相同内容不重复追加。
     submit = false;
     if (normalizeText(existing) === normalizeText(prompt)) return true;
@@ -507,11 +508,7 @@ function fillComposer(prompt, submit = false, options = {}) {
       new InputEvent('input', { bubbles: true, inputType: 'insertText', data: prompt }),
     );
     pushDiagnostic('fill:editable', { valueLength: normalizeText(target.textContent).length });
-    if (submit)
-      window.setTimeout(
-        () => submitComposerWhenReady(target, intent, prompt),
-        EDITABLE_SUBMIT_DELAY_MS,
-      );
+    if (submit) scheduleComposerSubmit(target, intent, prompt, EDITABLE_SUBMIT_DELAY_MS);
     return true;
   }
 

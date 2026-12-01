@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 宿主输入框、已校验上下文与显式写入意图。
- * [OUTPUT]: 输入框定位、保留多行/空行的草稿读取与写入、发送就绪重试。
+ * [OUTPUT]: 输入框定位、保留多行/空行的草稿读取与写入、在原草稿未被接管时重试发送。
  * [POS]: 宿主写入边界，不生成建议或调用大纲。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -113,6 +113,45 @@ function submitComposer(target, allowFallback = false) {
   return false;
 }
 
+function submitDraftMatches(target, expectedText) {
+  // 原生控件按 LF 回读；富文本编辑器还会用 NBSP 保留连续空格。
+  const rich = !(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement);
+  const comparable = (text) => {
+    const lines = text.replace(/\r\n?/g, '\n');
+    return rich ? lines.replace(/\u00a0/g, ' ') : lines;
+  };
+  const actual = comparable(rawComposerText(target));
+  const expected = comparable(expectedText);
+  if (actual === expected) return true;
+  if (!rich || actual.length >= expected.length || comparable(target.innerText) !== expected)
+    return false;
+  // 宿主有时用段落间距表示换行。仅允许可见原文比草稿多布局换行，不能吞掉草稿中的字符。
+  let offset = 0;
+  for (let i = 0; i < expected.length; i++) {
+    if (actual[offset] === expected[i]) offset++;
+    else if (expected[i] !== '\n') return false;
+  }
+  return offset === actual.length;
+}
+
+function scheduleComposerSubmit(target, intent, expectedText, delay, attempt = 0) {
+  const waiting = new AbortController();
+  const timer = window.setTimeout(() => {
+    waiting.abort();
+    submitComposerWhenReady(target, intent, expectedText, attempt);
+  }, delay);
+  function edited(event) {
+    if (!event.isTrusted && !event.isComposing && event.type !== 'compositionstart') return;
+    if (event.type === 'input' && !event.isComposing && submitDraftMatches(target, expectedText))
+      return;
+    clearTimeout(timer);
+    waiting.abort();
+  }
+  // 只监听这一次等待；程序填入已结束。用户接管后，即使撤销回原文也不再发送。
+  for (const type of ['beforeinput', 'input', 'compositionstart'])
+    target.addEventListener(type, edited, { capture: true, signal: waiting.signal });
+}
+
 function submitComposerWhenReady(target, intent, expectedText = '', attempt = 0) {
   let currentTarget = target;
   if (!intent.isCurrent()) return false;
@@ -131,18 +170,15 @@ function submitComposerWhenReady(target, intent, expectedText = '', attempt = 0)
     });
     if (!currentTarget) {
       if (attempt >= SUBMIT_RETRY_LIMIT) return false;
-      window.setTimeout(
-        () => submitComposerWhenReady(target, intent, expectedText, attempt + 1),
-        SUBMIT_RETRY_DELAY_MS,
-      );
+      scheduleComposerSubmit(target, intent, expectedText, SUBMIT_RETRY_DELAY_MS, attempt + 1);
       return false;
     }
   }
-  if (normalizeText(expectedText) && composerText(currentTarget) !== normalizeText(expectedText)) {
+  if (!submitDraftMatches(currentTarget, expectedText)) {
     pushDiagnostic('submit:composer-changed', {
       attempt,
-      expectedLength: normalizeText(expectedText).length,
-      actualLength: composerText(currentTarget).length,
+      expectedLength: expectedText.length,
+      actualLength: rawComposerText(currentTarget).length,
     });
     return false;
   }
@@ -161,18 +197,12 @@ function submitComposerWhenReady(target, intent, expectedText = '', attempt = 0)
       });
       return false;
     }
-    window.setTimeout(
-      () => submitComposerWhenReady(currentTarget, intent, expectedText, attempt + 1),
-      SUBMIT_RETRY_DELAY_MS,
-    );
+    scheduleComposerSubmit(currentTarget, intent, expectedText, SUBMIT_RETRY_DELAY_MS, attempt + 1);
     return false;
   }
   if (submitComposer(currentTarget, attempt >= SUBMIT_RETRY_LIMIT)) return true;
   if (attempt >= SUBMIT_RETRY_LIMIT) return false;
-  window.setTimeout(
-    () => submitComposerWhenReady(currentTarget, intent, expectedText, attempt + 1),
-    SUBMIT_RETRY_DELAY_MS,
-  );
+  scheduleComposerSubmit(currentTarget, intent, expectedText, SUBMIT_RETRY_DELAY_MS, attempt + 1);
   return false;
 }
 
@@ -233,6 +263,7 @@ function rawComposerText(target) {
 export {
   composerRootForContext,
   rawComposerText,
+  scheduleComposerSubmit,
   setEditableText,
   setNativeValue,
   submitComposerWhenReady,
