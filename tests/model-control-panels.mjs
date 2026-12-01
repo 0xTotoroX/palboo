@@ -259,6 +259,7 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     await reveal();
     const trigger = page.getByRole('button', { name: 'Select ChatGPT model' });
     const composer = page.locator('[data-codex-composer]');
+    const background = page.locator('[data-thread-id="background"] .ProseMirror');
     const originalDraft = await composer.innerHTML();
     for (const version of ['chat-instant', 'older-thinking', 'chat-instant']) {
       const button = page.locator(`[data-feature="model"] [data-chatgpt-model="${version}"]`);
@@ -273,6 +274,7 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       assert.equal(await trigger.getAttribute('data-selected-power-id'), version + '/' + level);
       assert.equal(await trigger.getAttribute('data-selected-reasoning-effort'), 'medium');
       assert.equal(await composer.innerHTML(), originalDraft);
+      assert.equal(await background.innerHTML(), 'another temporary draft');
       assert.equal(await page.evaluate(() => window.submits), 0);
     }
     assert.deepEqual(await page.evaluate(() => host.changes), [
@@ -296,6 +298,7 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       await page.waitForFunction(() => host.lastPowerReset === 'chat-thinking');
       assert.equal(await trigger.getAttribute('data-selected-power-id'), 'Instant');
       assert.equal(await composer.innerHTML(), originalDraft);
+      assert.equal(await background.innerHTML(), 'another temporary draft');
       assert.equal(await page.evaluate(() => window.submits), 0);
       record('missing Pro is reported even when Standard has the same nominal effort');
     }
