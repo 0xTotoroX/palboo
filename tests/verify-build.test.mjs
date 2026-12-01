@@ -659,7 +659,7 @@ test('full CLI reports all independent results after failure and never reuses a 
   assert.equal(first.steps.length, 25);
   assert.equal(
     first.steps.find((s) => s.id === 'workbench').browserSlots,
-    first.budget.browserSlots,
+    first.budget.browserSlots === 4 ? 3 : first.budget.browserSlots,
   );
   assert.equal(invoke(['--native-appearance'], {}).status, 0);
   const second = read();
@@ -805,7 +805,7 @@ test('browser admission limits nested suite fan-out and releases every reservati
       const plan = verificationPlan('full', budget);
       const byId = new Map(plan.map((gate) => [gate.id, gate]));
       const slots = (id) => byId.get(id).browserSlots;
-      assert.equal(slots('workbench'), budget.browserSlots);
+      assert.equal(slots('workbench'), budget.browserSlots === 4 ? 3 : budget.browserSlots);
       assert.equal(slots('model-host'), Math.min(4, budget.browserSlots));
       if (budget.browserSlots < 4) assert.equal(byId.get('model-host').resource, 'exclusive');
       assert.equal(slots('rust-tests'), 1);

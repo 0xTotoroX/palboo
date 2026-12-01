@@ -46,7 +46,9 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
     add(profile, process.execPath, ['scripts/verify-artifacts.mjs', profile], needs, 'cargo');
   // Start long compiler and browser chains as soon as their real inputs exist.
   add('web', process.execPath, ['scripts/verify-artifacts.mjs', 'web']);
-  node('workbench', 'workbench', [], undefined, browserSlots);
+  // On the measured four-slot layout, leave one slot for the release-dependent browser checks.
+  const workbenchSlots = browserSlots === 4 ? 3 : browserSlots;
+  node('workbench', 'workbench', [], undefined, workbenchSlots);
   build('release', ['web']);
   build('debug', ['web']);
   add('clippy', 'cargo', ['clippy', '--locked', '--', '-D', 'warnings'], ['web'], 'cargo');
