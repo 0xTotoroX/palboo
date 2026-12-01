@@ -36,6 +36,7 @@ function modelNoticeTarget(value: FeatureData | null) {
   return snapshot?.target?.id || '';
 }
 export function FeatureView({
+  gitSession: initialGitSession,
   entry,
   owner,
   request,
@@ -54,6 +55,7 @@ export function FeatureView({
   onState: () => void;
   onReady?: () => Promise<void>;
   subscribeRefresh?: (refresh: () => void) => () => void;
+  gitSession?: GitSession;
   registerReload?: (handler: () => Promise<boolean>) => void;
   beforeHandoff?: () => Promise<unknown>;
   onHandoffError?: (pendingOwner: string) => void;
@@ -82,9 +84,9 @@ export function FeatureView({
   const active = entry.owner === owner && entry.open && !entry.pending;
   const locked = !active || !!entry.closing || busy;
   const git = entry.id === 'git-history';
-  const gitSession = useRef<GitSession>({}).current;
   const gitHandoff = git && entry.pending?.owner === owner;
   const pauseGit = git && (!!entry.closing || (!active && !gitHandoff));
+  const gitSession = useRef<GitSession>(initialGitSession ?? {}).current;
   const readAgain = useRef<() => Promise<void>>(undefined);
   const refreshIdentity = useCallback(async () => {
     await readAgain.current?.();

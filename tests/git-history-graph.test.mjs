@@ -556,6 +556,93 @@ test('secondary pages restore their entry point and ignore superseded file reads
   ]);
 });
 
+async function checkPendingScrollDuringLayout(page) {
+  const { outputFiles } = await build({
+    stdin: {
+      resolveDir: process.cwd(),
+      contents: [
+        "export { mountFeature } from './ui/surfaces/workspace/mount.tsx';",
+        "export { installFeatureLayout } from './ui/surfaces/workspace/layout.js';",
+      ].join('\n'),
+    },
+    bundle: true,
+    format: 'iife',
+    globalName: 'gitLayout',
+    loader: { '.css': 'text' },
+    write: false,
+  });
+  await page.setContent(
+    '<div id="layout" class="csw-workbench" style="width:600px;height:260px"></div>',
+  );
+  await page.addScriptTag({ content: outputFiles[0].text });
+  await page.evaluate((snapshot) => {
+    const root = document.querySelector('#layout');
+    const layout = gitLayout.installFeatureLayout(root, {
+      save: async () => {},
+      error: (e) => {
+        throw e;
+      },
+    });
+    const git = { id: 'git-history', open: true, placement: 'sidebar', owner: 'source' };
+    const node = document.createElement('div');
+    node.style.height = '220px';
+    const files = Array.from({ length: 60 }, (_, i) => ({
+      path: 'fixture-' + i,
+      added: 1,
+      deleted: 0,
+    }));
+    const request = async ({ op, data }) => {
+      if (op !== 'read') return {};
+      if (data?.op === 'files') return { status: 'ready', files };
+      if (data) return snapshot;
+      return { status: 'ready', chatIdentity: { hostId: 'local', threadId: 'fixture' } };
+    };
+    const mount = gitLayout.mountFeature(node, git, git.owner, git.placement, request, () => {});
+    const items = [
+      { ...git, node, mount, active: true },
+      { id: 'prompts', node: document.createElement('div'), active: true },
+    ];
+    const groups = items.map(({ id }) => ({ ids: [id], active: id, weight: 1 }));
+    window.showGit = (shown) =>
+      layout.update(items, 'sidebar', {
+        axis: 'vertical',
+        groups,
+        visible: shown ? items.map((i) => i.id) : ['prompts'],
+      });
+    showGit(true);
+  }, sample);
+  await page.locator('[data-commit="merge"]').click();
+  const region = page.locator('.detail');
+  await region.getByText('fixture-59', { exact: true }).waitFor();
+  for (const [prior, intended] of [
+    [0, 180],
+    [180, 0],
+  ]) {
+    const observed = await region.evaluate(
+      async (node, [prior, intended]) => {
+        // Deliver the old position's event. The user's next scroll and the real layout
+        // change then happen in a single task, before Chromium can dispatch another event.
+        node.scrollTop = prior;
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        node.scrollTop = intended;
+        const source = node.scrollTop;
+        showGit(false);
+        const parkedHeight = node.clientHeight;
+        showGit(true);
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return { source, parkedHeight, restored: node.scrollTop, connected: node.isConnected };
+      },
+      [prior, intended],
+    );
+    assert.deepEqual(observed, {
+      source: intended,
+      parkedHeight: 0,
+      restored: intended,
+      connected: true,
+    });
+  }
+}
+
 test('a moved Git detail keeps the source reading across visibility, file delivery and layout changes', async (t) => {
   const { page } = await mount(t);
   // A development reload evaluates the bundle again in an already registered document.
@@ -674,4 +761,5 @@ test('a moved Git detail keeps the source reading across visibility, file delive
     assert.equal(row.final, row.manual, label);
     assert.equal(row.finalReading, row.manual, label);
   }
+  await checkPendingScrollDuringLayout(page);
 });
