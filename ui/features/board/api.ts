@@ -167,9 +167,7 @@ export function useTasks(
       if (result.presentationError) setError(result.presentationError);
       return result;
     } catch (e) {
-      if (data.op !== 'collapse' || !/Unsupported|Unexpected/i.test(errorMessage(e))) {
-        setError(errorMessage(e));
-      }
+      setError(errorMessage(e));
       return null;
     } finally {
       // The next edit needs the revision produced by this one.

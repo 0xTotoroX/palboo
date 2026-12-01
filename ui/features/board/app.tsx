@@ -168,44 +168,19 @@ export function Board({
       `${t.fields.title}\n${t.fields.notes}`.toLowerCase().includes(search.toLowerCase()),
   );
   const isColumnCollapsed = (id: string) =>
-    id in localCollapsedCols
-      ? localCollapsedCols[id]
-      : (state.store.collapsedColumns ?? []).includes(id);
+    state.store.collapsedColumns?.includes(id) ?? !!localCollapsedCols[id];
   const isTaskCollapsed = (id: string) =>
-    id in localCollapsedTasks
-      ? localCollapsedTasks[id]
-      : (state.store.collapsedTasks ?? []).includes(id);
-  async function setColumnCollapsed(id: string, collapsed: boolean) {
-    setLocalCollapsedCols((prev) => ({ ...prev, [id]: collapsed }));
-    const result = (await command({
-      op: 'collapse',
-      target: 'column',
-      id,
-      collapsed,
-    })) as TaskState | null;
-    if (result && Array.isArray(result.store?.collapsedColumns)) {
-      setLocalCollapsedCols((prev) => {
-        const next = { ...prev };
-        delete next[id];
-        return next;
-      });
+    state.store.collapsedTasks?.includes(id) ?? !!localCollapsedTasks[id];
+  async function setCollapsed(target: 'column' | 'task', id: string, collapsed: boolean) {
+    if (locked || !state) return;
+    const saved = target === 'column' ? state.store.collapsedColumns : state.store.collapsedTasks;
+    if (saved === undefined) {
+      // Older adapters expose no persisted disclosure state.
+      const update = target === 'column' ? setLocalCollapsedCols : setLocalCollapsedTasks;
+      update((previous) => ({ ...previous, [id]: collapsed }));
+      return;
     }
-  }
-  async function setTaskCollapsed(id: string, collapsed: boolean) {
-    setLocalCollapsedTasks((prev) => ({ ...prev, [id]: collapsed }));
-    const result = (await command({
-      op: 'collapse',
-      target: 'task',
-      id,
-      collapsed,
-    })) as TaskState | null;
-    if (result && Array.isArray(result.store?.collapsedTasks)) {
-      setLocalCollapsedTasks((prev) => {
-        const next = { ...prev };
-        delete next[id];
-        return next;
-      });
-    }
+    await command({ op: 'collapse', target, id, collapsed });
   }
   const editTask = (task: Task) => {
     if (draft?.task.id === task.id) return updateDraft({ ...draft, open: true });
@@ -378,8 +353,8 @@ export function Board({
           searching={searchOpen && !!search.trim()}
           isColumnCollapsed={isColumnCollapsed}
           isTaskCollapsed={isTaskCollapsed}
-          onToggleColumnCollapse={(id) => void setColumnCollapsed(id, !isColumnCollapsed(id))}
-          onToggleTaskCollapse={(id) => void setTaskCollapsed(id, !isTaskCollapsed(id))}
+          onToggleColumnCollapse={(id) => void setCollapsed('column', id, !isColumnCollapsed(id))}
+          onToggleTaskCollapse={(id) => void setCollapsed('task', id, !isTaskCollapsed(id))}
           onStartCategoryAdd={(columnId, origin) => {
             addOrigin.current = origin;
             setSearchOpen(false);
@@ -388,7 +363,7 @@ export function Board({
               origin?.focus({ preventScroll: true });
               return;
             }
-            if (isColumnCollapsed(columnId)) void setColumnCollapsed(columnId, false);
+            if (isColumnCollapsed(columnId)) void setCollapsed('column', columnId, false);
             setQuickAdd((cur) => ({
               column: columnId,
               title: cur && !cur.parentId && cur.column === columnId ? cur.title : '',
@@ -405,10 +380,7 @@ export function Board({
               return;
             }
             const col = task.fields.column === 'waiting' ? 'todo' : task.fields.column;
-            if (isColumnCollapsed(col)) {
-              setLocalCollapsedCols((prev) => ({ ...prev, [col]: false }));
-            }
-            if (isTaskCollapsed(task.id)) void setTaskCollapsed(task.id, false);
+            if (isTaskCollapsed(task.id)) void setCollapsed('task', task.id, false);
             setQuickAdd((cur) => ({
               column: col,
               title: cur?.parentId === task.id ? cur.title : '',
@@ -418,7 +390,6 @@ export function Board({
           }}
           onIndent={async (task, parent) => {
             const wasCollapsed = isTaskCollapsed(parent.id);
-            if (wasCollapsed) setLocalCollapsedTasks((prev) => ({ ...prev, [parent.id]: false }));
             const result = await command({
               op: 'update',
               id: task.id,
@@ -429,9 +400,7 @@ export function Board({
                 parentId: parent.id,
               },
             });
-            if (result && (state.store.collapsedTasks ?? []).includes(parent.id)) {
-              void setTaskCollapsed(parent.id, false);
-            }
+            if (result && wasCollapsed) await setCollapsed('task', parent.id, false);
             return !!result;
           }}
           onOutdent={async (task) => {

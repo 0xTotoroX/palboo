@@ -424,6 +424,7 @@ export function Checklist({
             <button
               type="button"
               className="task-list-subtasks-toggle"
+              disabled={busy || !!finishing}
               aria-expanded={!taskCollapsed}
               aria-label={tr(taskCollapsed ? '展开子任务：{{value1}}' : '收起子任务：{{value1}}', {
                 value1: task.fields.title,
@@ -570,6 +571,7 @@ export function Checklist({
                 <button
                   type="button"
                   className="task-group-toggle"
+                  disabled={busy || !!finishing}
                   aria-expanded={!colCollapsed}
                   aria-label={tr('{{name}}（{{count}}）', {
                     name: col.title,
