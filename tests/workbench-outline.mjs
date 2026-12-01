@@ -327,6 +327,7 @@ export function outlineCases({ mode, createPopout, project }) {
         assert.deepEqual([...new Set(reads)], [replyKeys[2]]);
         assert.equal(await page.locator('[data-palboo-outline-reply]').count(), 3);
       },
+      { advanceInitialOutline: true },
     ],
     [
       'outline controls retain focus across nested action markers and discard foreign copies',
@@ -370,6 +371,7 @@ export function outlineCases({ mode, createPopout, project }) {
         assert.ok(results.movedReplaced && results.firstPreserved);
         assert.deepEqual(results.finalKeys, replyKeys);
       },
+      { advanceInitialOutline: true },
     ],
     ...[
       [nestedSpeakerCase, checkNestedSpeakers],
@@ -406,6 +408,7 @@ export function outlineCases({ mode, createPopout, project }) {
         await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
         await expectReplySource(page, 0, true);
       },
+      { advanceInitialOutline: true },
     ],
     [
       'Work wakes the normal outline scan only for a confirmed keyed transcript replacement',
@@ -994,6 +997,7 @@ export function outlineCases({ mode, createPopout, project }) {
         await expectReplySource(page, 1, false);
         assert.equal(await page.locator('.ProseMirror').innerText(), 'preserved native Chat draft');
       },
+      { advanceInitialOutline: true },
     ],
     [
       '大纲：生成新回答时保留历史入口并允许阅读旧回答',
@@ -1084,6 +1088,7 @@ export function outlineCases({ mode, createPopout, project }) {
         assert.equal(await page.locator('[data-palboo-outline-reply]').count(), 0);
         assert.equal(await page.locator('[data-palboo-side-chat=reply]').count(), 0);
       },
+      { advanceInitialOutline: true },
     ],
     [
       '大纲：目录入口与新版回答操作栏同排并沿用宿主按钮样式',
@@ -1185,6 +1190,7 @@ export function outlineCases({ mode, createPopout, project }) {
         });
         await page.waitForFunction(() => !document.querySelector('[data-palboo-outline-reply]'));
       },
+      { advanceInitialOutline: true },
     ],
     [
       '大纲：选择旧回复，定位原文，再恢复跟随最新回答',
@@ -1254,6 +1260,7 @@ export function outlineCases({ mode, createPopout, project }) {
         await outline.getByRole('button', { name: '更新后的最新回答' }).waitFor();
         assert.equal(await outline.getByRole('button', { name: '跟随最新回答' }).count(), 0);
       },
+      { advanceInitialOutline: true },
     ],
     [
       '大纲：乱序 UUID 的自动跟随、手选最新与历史返回使用相同轮次',
@@ -1386,6 +1393,7 @@ export function outlineCases({ mode, createPopout, project }) {
         await setReplyTimeline(page, 3);
         await expectReplySource(page, 2);
       },
+      { advanceInitialOutline: true },
     ],
     [
       '大纲：乱序 UUID 的未知历史窗口不替换已确认最新回复',
@@ -1422,6 +1430,7 @@ export function outlineCases({ mode, createPopout, project }) {
         }, replyKeys[2]);
         await expectReplySource(page, 2);
       },
+      { advanceInitialOutline: true },
     ],
     ...outlineContentCases(mode),
   ];

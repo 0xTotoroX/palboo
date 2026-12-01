@@ -229,6 +229,7 @@ export function localWorkCases({ mode }) {
         );
         assert.deepEqual((await state()).labels, ['B on this Mac']);
       },
+      { advanceInitialOutline: true },
     ],
     [
       '本地 Work：旧聊天的迟到回读不会唤起新聊天的扫描',
@@ -305,6 +306,7 @@ export function localWorkCases({ mode }) {
           0,
         );
       },
+      { advanceInitialOutline: true },
     ],
   ];
 }
