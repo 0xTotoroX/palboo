@@ -184,6 +184,8 @@ export function createDock(onChange, beforeMove = () => {}) {
   }
   const mutations = new MutationObserver((records) =>
     measureWork('dock-observer', () => {
+      // The queued frame already reads the latest host and slot.
+      if (frame) return;
       if (
         (slot && !slot.isConnected) ||
         records.some((record) => {
