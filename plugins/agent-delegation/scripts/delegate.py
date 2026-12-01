@@ -28,6 +28,9 @@ def submit(root, args):
     agent = parent["agent"] if parent else args.agent
     cwd = parent["cwd"] if parent else str(Path.cwd().resolve())
     conversation = parent["conversation"] if parent else job_id
+    options = load(root / follow / "request.json").get("sessionOptions", {}) if follow else {}
+    options.update((key, value) for key, value in (("model", args.model), ("thought_level", args.effort))
+                   if value is not None)
     locks = root / "locks"
     locks.mkdir(exist_ok=True)
 
@@ -35,7 +38,9 @@ def submit(root, args):
         req = load(job / "request.json")
         record = state(job)
         stored_follow = identifier(req["follow"]) if req["follow"] is not None else None
-        if (req["prompt"], stored_follow, record["agent"], record["cwd"]) != (prompt, follow, agent, cwd):
+        if (req["prompt"], stored_follow, record["agent"], record["cwd"], req.get("sessionOptions", {})) != (
+            prompt, follow, agent, cwd, options
+        ):
             raise ValueError("Request ID already belongs to a different task.")
         return record
 
@@ -55,7 +60,8 @@ def submit(root, args):
             try:
                 record = dict(job=job_id, agent=agent, cwd=cwd, conversation=conversation,
                               session=parent["session"] if parent else None, status="starting", created=time.time())
-                save(stage / "request.json", dict(prompt=prompt, command=command, follow=follow, timeout=args.timeout))
+                save(stage / "request.json", dict(prompt=prompt, command=command, follow=follow,
+                                                 timeout=args.timeout, sessionOptions=options))
                 save(stage / "state.json", record)
                 worker = worker_leases.enter_context(lease(stage / "worker.lock"))
                 stage.rename(job)
@@ -135,6 +141,8 @@ def cli():
         p.add_argument("follow" if name == "follow" else "agent")
         p.add_argument("--request-id", required=True, help="fresh UUID; reuse for retries of this turn")
         p.add_argument("--timeout", default=1800, type=int)
+        p.add_argument("--model", help="ACP session model value ID")
+        p.add_argument("--effort", help="ACP session thought_level value ID")
         p.set_defaults(**({"agent": None} if name == "follow" else {"follow": None}))
     for name in ("status", "wait", "cancel", "decide", "_worker"):
         p = cmds.add_parser(name)

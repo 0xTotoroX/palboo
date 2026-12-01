@@ -4,11 +4,50 @@ import asyncio
 from contextlib import contextmanager
 import json
 import os
+import re
 import sys
+import urllib.request
 from pathlib import Path
 import uuid
 
-from jobs import control, directory_events, load, save
+from jobs import PLUGIN, control, directory_events, load, save
+
+
+def use_system_proxy(env):
+    if sys.platform != "darwin" or any(env.get(key) for key in (
+        "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy",
+    )):
+        return
+    # agy's HTTP stack reads proxy environment variables, not macOS system preferences.
+    proxies = urllib.request.getproxies_macosx_sysconf()
+    for scheme in ("http", "https"):
+        if proxies.get(scheme):
+            env[scheme.upper() + "_PROXY"] = proxies[scheme]
+    if not any(scheme in proxies for scheme in ("http", "https")):
+        return
+    from _scproxy import _get_proxy_settings
+
+    local = ["localhost", "127.0.0.0/8", "::1"]
+    exceptions = _get_proxy_settings().get("exceptions", [])
+    bypass = env.get("NO_PROXY") or env.get("no_proxy")
+    env["NO_PROXY"] = ",".join([*local, *(bypass.split(",") if bypass else exceptions)])
+
+
+def option_settings(result):
+    return {option["id"]: option for option in result.get("configOptions") or []}
+
+
+def option_values(option):
+    return [value["value"] for entry in option.get("options", [])
+            for value in (entry["options"] if "group" in entry else [entry])]
+
+
+def antigravity_error(answer):
+    # agy can emit a standalone terminal provider error as text and report end_turn.
+    with answer.open("rb") as output:
+        output.seek(max(0, answer.stat().st_size - 8192))
+        tail = output.read().decode("utf-8", errors="replace").rstrip()
+    return re.search(r"(?m)^⚠(?:️)? ([A-Z][A-Z_]+) \(code ([45][0-9]{2})\): [^\r\n]+\Z", tail)
 
 
 class Cancelled(Exception):
@@ -177,6 +216,8 @@ class Turn:
         self.deadline = asyncio.get_running_loop().time() + self.request["timeout"]
         self.check_stop()
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CODEX_", "CODEXHOST_", "CODEX_HOST_", "PALBOO_"))}
+        if self.record["agent"] == "antigravity":
+            use_system_proxy(env)
         reader, lifetime = os.pipe()
         try:
             self.proc = await asyncio.create_subprocess_exec(
@@ -227,11 +268,35 @@ class Turn:
                     self.stderr_reader.cancel()
                     await asyncio.gather(self.stderr_reader, return_exceptions=True)
 
+    async def configure_session(self, result):
+        requested = self.request.get("sessionOptions", {})
+        options = option_settings(result)
+        for key in ("model", "thought_level"):
+            if key not in requested:
+                continue
+            value = requested[key]
+            choice = options.get(key)
+            if choice is not None:
+                available = option_values(choice)
+                if value not in available:
+                    raise ValueError(f"Agent does not offer {key}={value}. Available: {', '.join(available)}.")
+            if choice is None or choice.get("currentValue") != value:
+                result = await self.request_rpc("session/set_config_option", sessionId=self.session,
+                                                configId=key, value=value)
+                options = option_settings(result)
+        selected = {key: options[key]["currentValue"] for key in ("model", "thought_level")
+                    if key in options and "currentValue" in options[key]}
+        for key, value in requested.items():
+            if selected.get(key) != value:
+                raise ValueError(f"Agent did not confirm {key}={value}.")
+        if selected:
+            self.update("running", sessionOptions=selected)
+
     async def exchange(self):
         self.update("running")
         try:
             init = await self.request_rpc("initialize", protocolVersion=1, clientCapabilities={},
-                                          clientInfo={"name": "palboo", "version": "0.1.6"})
+                                          clientInfo={"name": "palboo", "version": load(PLUGIN / "plugin.json")["version"]})
         except ConnectionError:
             # stdout may close before the final diagnostic is delivered on stderr.
             await asyncio.wait({self.stderr_reader}, timeout=0.1)
@@ -247,9 +312,9 @@ class Turn:
         if self.session:
             caps = init.get("agentCapabilities", {})
             if isinstance(caps.get("sessionCapabilities", {}).get("resume"), dict):
-                await self.request_rpc("session/resume", sessionId=self.session, **setup)
+                result = await self.request_rpc("session/resume", sessionId=self.session, **setup)
             elif caps.get("loadSession"):
-                await self.request_rpc("session/load", sessionId=self.session, **setup)
+                result = await self.request_rpc("session/load", sessionId=self.session, **setup)
             else:
                 raise RuntimeError("Adapter cannot reopen this session.")
         else:
@@ -258,7 +323,9 @@ class Turn:
             if not isinstance(self.session, str) or not self.session:
                 raise ValueError("Agent returned no session ID.")
             self.update("running", session=self.session)
-        with (self.job / "answer.txt").open("x", encoding="utf-8") as self.output:
+        await self.configure_session(result)
+        answer = self.job / "answer.txt"
+        with answer.open("x", encoding="utf-8") as self.output:
             self.prompting = True
             result = await self.request_rpc("session/prompt", sessionId=self.session,
                                             prompt=[{"type": "text", "text": self.request["prompt"]}])
@@ -268,6 +335,11 @@ class Turn:
             raise Cancelled()
         if reason != "end_turn":
             raise RuntimeError(f"Agent ended with {reason}. Partial output retained.")
-        if not (self.job / "answer.txt").stat().st_size:
+        if not answer.stat().st_size:
             detail = " after permission was declined" if self.record.get("lastPermission") == "reject_once" else ""
             raise RuntimeError(f"Agent ended without returning answer text{detail}.")
+        if self.record["agent"] == "antigravity":
+            error = antigravity_error(answer)
+            if error:
+                status, code = error.groups()
+                raise RuntimeError(f"Antigravity provider error {status} (HTTP {code}). Original output retained.")

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agent-delegation",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Delegate from a Codex chat to local ACP agents, follow up and read results.",
   "author": {
     "name": "Palboo"
