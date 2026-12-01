@@ -437,7 +437,15 @@ test('fresh Dev serve preserves the selected endpoint, window and pause intent',
   const home = join(base, 'home');
   const project = resolve(import.meta.dirname, '..');
   let focused = 'window-a';
-  const { endpoint, closeHost } = await fixtureHost(['window-a', 'window-b'], () => focused);
+  const handshake = [];
+  const { endpoint, closeHost } = await fixtureHost(
+    ['window-a', 'window-b'],
+    () => focused,
+    (stage) => {
+      if (handshake.length === 16) handshake.shift();
+      handshake.push(stage);
+    },
+  );
   t.after(async () => {
     await closeHost();
     rmSync(base, { recursive: true, force: true });
@@ -468,6 +476,7 @@ test('fresh Dev serve preserves the selected endpoint, window and pause intent',
     for (focused of ['window-a', 'window-b']) {
       const targetId = pinned ? 'window-b' : focused;
       for (const phase of ['connected', 'disconnected', 'connecting', 'paused']) {
+        handshake.length = 0;
         const label = JSON.stringify({ pinned, focused, phase });
         const enabled = phase !== 'paused';
         const status = enabled ? phase : 'disconnected';
@@ -479,6 +488,8 @@ test('fresh Dev serve preserves the selected endpoint, window and pause intent',
         const dev = spawn(
           process.execPath,
           [
+            '--import',
+            new URL('./dev-source-handshake.mjs', import.meta.url).href,
             join(root, 'scripts/dev.mjs'),
             '--no-open',
             '--cdp',
@@ -549,7 +560,10 @@ test('fresh Dev serve preserves the selected endpoint, window and pause intent',
           );
           assert.deepEqual(readRecord(join(install, 'config.json')), config, label);
         } catch (cause) {
-          throw new Error(`Dev startup ${label}\n${log}`, { cause });
+          throw new Error(
+            `Dev startup ${label}\nFixture CDP server: ${JSON.stringify(handshake)}\n${log}`,
+            { cause },
+          );
         } finally {
           await stopChild(dev);
         }
