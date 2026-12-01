@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { readFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { closeOwnedBrowser } from './cdp-ownership-peer.mjs';
 const catalog = await build({
   entryPoints: ['ui/features/model/catalog.ts'],
   bundle: true,
@@ -781,8 +782,10 @@ test(
       bundle: true,
       write: false,
     });
-    const browser = await chromium.launch({ headless: true });
+    const server = await chromium.launchServer({ headless: true, host: '127.0.0.1' });
+    let browser;
     try {
+      browser = await chromium.connect(server.wsEndpoint());
       const page = await browser.newPage({
         viewport: { width: 320, height: 235 },
         reducedMotion: 'reduce',
@@ -980,7 +983,7 @@ test(
       );
       assert.deepEqual(errors, []);
     } finally {
-      await browser.close();
+      await closeOwnedBrowser(browser, server);
     }
   },
 );
