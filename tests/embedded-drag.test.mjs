@@ -1,6 +1,6 @@
-/* [INPUT]: Shipped overlay pointer listener, synthetic handle and window events.
- * [OUTPUT]: Interrupting a drag restores the previous anchor and discards late releases.
- * [POS]: Headless companion to the rendered workbench header drag check. */
+/* [INPUT]: Shipped embedded pointer handlers, synthetic events and a virtual clock.
+ * [OUTPUT]: Interrupted drag recovery and single/double-click actions at the rail's timing boundary.
+ * [POS]: Headless companion to the rendered workbench pointer checks. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -29,6 +29,98 @@ class Header extends EventTarget {
     return null;
   }
 }
+
+test('rail launcher counts a timely second press even when its release or delivery is late', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const first = source.indexOf('let dockFaceTimer = 0;');
+  const last = source.indexOf('export function onLauncherKeyDown(', first);
+  assert.ok(first >= 0 && last > first);
+  const handlers = new vm.Script(
+    source.slice(first, last).replace(/^export /gm, '') +
+      '\n({ onLauncherClick, onLauncherPointerDown })',
+  );
+
+  // Times are relative to the first click. A busy host can dispatch both second events late.
+  function replay(initiallyOpen, second, lag) {
+    const shellState = {
+      open: initiallyOpen,
+      dockOpen: initiallyOpen,
+      layoutMode: 'workbench',
+      launcherAction: 'inside',
+      launcherDoubleAction: 'toggle',
+    };
+    const { onLauncherClick, onLauncherPointerDown } = handlers.runInNewContext({
+      shellState,
+      window: Object.assign(new EventTarget(), { setTimeout, clearTimeout }),
+      document: new EventTarget(),
+      performance: { now: Date.now },
+      IS_POPOUT: false,
+      runtimeState: { settings: { popoutSupported: true } },
+      isCurrentRuntime: () => true,
+      emitSignal: (signal) => {
+        assert.equal(signal, 'render');
+        shellState.open = shellState.dockOpen;
+      },
+    });
+    const launcher = { blur() {} };
+    const event = (timeStamp, detail) => ({
+      currentTarget: launcher,
+      timeStamp,
+      detail,
+      button: 0,
+      clientX: 26,
+      clientY: 26,
+      isTrusted: true,
+      preventDefault() {},
+    });
+    const actions = [];
+    const single = () => {
+      shellState.dockOpen = !shellState.dockOpen;
+      shellState.open = shellState.dockOpen;
+      actions.push(['single', shellState.dockOpen]);
+    };
+    const double = () => actions.push(['double', shellState.dockOpen]);
+    onLauncherPointerDown(event(Date.now(), 0));
+    t.mock.timers.tick(10);
+    const origin = Date.now();
+    onLauncherClick(event(origin, 1), single, double);
+    if (second) {
+      const [down, up] = second;
+      t.mock.timers.tick(down + lag);
+      onLauncherPointerDown(event(origin + down, 0));
+      t.mock.timers.tick(up - down);
+      onLauncherClick(event(origin + up, 2), single, double);
+    }
+    t.mock.timers.tick(1000);
+    return actions;
+  }
+
+  const observed = {};
+  const expected = {};
+  for (const open of [false, true]) {
+    const single = ['single', !open];
+    const double = ['double', open]; // Window switching must see the state before the first click.
+    observed[`open=${open} single`] = replay(open, null, 0);
+    expected[`open=${open} single`] = [single];
+    for (const [down, up] of [
+      [99, 501],
+      [499, 499],
+      [499, 501],
+      [500, 500],
+      [500, 501],
+      [501, 501],
+    ]) {
+      for (const lag of [0, 25]) {
+        const key = `open=${open} down=${down} up=${up} lag=${lag}`;
+        observed[key] = replay(open, [down, up], lag);
+        if (down > 500) expected[key] = [single, ['single', open]];
+        else if (down + lag < 100) expected[key] = [double];
+        else expected[key] = [single, double];
+      }
+    }
+  }
+  assert.deepEqual(observed, expected, 'rail click action sequences');
+});
 
 test('interrupted overlay drags restore the anchor and never persist a late release', () => {
   for (const reason of ['pointercancel', 'lostpointercapture', 'blur']) {
