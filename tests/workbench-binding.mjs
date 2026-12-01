@@ -937,6 +937,7 @@ export function chatBindingCases({
           before,
         );
       },
+      { advanceInitialOutline: true },
     ],
     ...['fill', 'direct', 'hybrid'].map((clickMode) => [
       `binding quick prompts follow ${clickMode} click mode and protect drafts`,

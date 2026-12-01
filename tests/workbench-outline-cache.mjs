@@ -129,6 +129,7 @@ export function outlineCacheCases({ mode, setAnswer }) {
       });
       assert.deepEqual(changed, [false, false, false]);
     },
+    { advanceInitialOutline: true },
   ]);
 }
 

@@ -227,6 +227,7 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         await page.getByLabel('显示功能', { exact: true }).selectOption('board');
         await board.getByRole('button', { name: '搜索任务', exact: true }).waitFor();
       },
+      { advanceInitialOutline: true },
     ],
   ];
 }

@@ -274,6 +274,7 @@ export function localWorkCases({ mode }) {
         });
         assert.deepEqual(current, [scans, 'fixture-thread-b', '聊天 B']);
       },
+      { advanceInitialOutline: true },
     ],
     [
       '云端 Work：交付前直接改写正文或问题会拒绝迟到建议',

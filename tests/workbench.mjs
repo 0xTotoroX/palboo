@@ -708,6 +708,7 @@ const cases = [
   [
     'Git tracking follows the current chat and discards stale reads',
     (page) => gitHistoryInWorkbench(page, mode),
+    { advanceInitialOutline: true },
   ],
   [
     'embedded presets use the shared menu and host settings through the full shell; only overlay headers move the panel',
@@ -1212,6 +1213,7 @@ const cases = [
         headings[2],
       );
     },
+    { advanceInitialOutline: true },
   ],
   [
     'feature layout clears stale split handles during surface handoff',
@@ -1443,6 +1445,7 @@ const cases = [
         });
       }
     },
+    { advanceInitialOutline: true },
   ],
   [
     'launcher location follows committed surfaces instead of the default click action',
@@ -2012,6 +2015,7 @@ const cases = [
         await pop.page.close();
       }
     },
+    { advanceInitialOutline: true },
   ],
   [
     'first sidebar opening in an already empty floating chat stays separate from retained Work',
@@ -2097,6 +2101,7 @@ const cases = [
         }
       }
     },
+    { advanceInitialOutline: true },
   ],
   ...['new-chat', 'dots'].map((kind) => [
     `sidebar follows the independent ${kind} floating editor without inheriting the Work thread`,
@@ -2175,6 +2180,7 @@ const cases = [
       );
       assert.equal(await page.evaluate(() => window.submitCount), 0);
     },
+    { advanceInitialOutline: true },
   ]),
   [
     'sidebar launcher belongs only to the active native rail when both windows keep their DOM',
@@ -2963,6 +2969,7 @@ const cases = [
       if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
         await page.screenshot({ path: resolve(output, 'unified-icons-dock.png') });
     },
+    { advanceInitialOutline: true },
   ],
 
   [
@@ -3112,6 +3119,7 @@ const cases = [
       assert.deepEqual(errors, []);
       await page.close();
     },
+    { advanceInitialOutline: true },
   ],
 
   ...chatBindingCases({ mode, settle, chooseLayout, createPopout, project, bundle, output }),
@@ -3253,6 +3261,7 @@ const cases = [
       );
       await reopened.page.close();
     },
+    { advanceInitialOutline: true },
   ],
   [
     'arrangement drag previews commits only on drop and cancels without reverting new content',
@@ -3320,6 +3329,7 @@ const cases = [
       assert.deepEqual(await page.evaluate(() => window.popoutFixture.unexpected), []);
       await page.close();
     },
+    { advanceInitialOutline: true },
   ],
 
   [
@@ -3472,6 +3482,7 @@ const cases = [
       assert.deepEqual(errors, []);
       assert.deepEqual(await reopened.page.evaluate(() => window.popoutFixture.unexpected), []);
     },
+    { advanceInitialOutline: true },
   ],
   [
     '回答生成期间大纲统一等待，完成后恢复，弹出使用同一状态',
@@ -3529,6 +3540,7 @@ const cases = [
         await popout.page.close();
       }
     },
+    { advanceInitialOutline: true },
   ],
   [
     'complete workbench flow isolates late results and preserves layout and reading',
@@ -3760,6 +3772,7 @@ const cases = [
         'only the two explicit clicks generate',
       );
     },
+    { advanceInitialOutline: true },
   ],
   [
     'chat content replacement keeps the workbench on the right and rebinds its layout',
@@ -4020,6 +4033,7 @@ const cases = [
       assert.equal(await popout.evaluate(() => window.popoutFixture.settingsOpens), 0);
       assert.deepEqual(errors, []);
     },
+    { advanceInitialOutline: true },
   ],
   ...[false, true].map((foreground) => [
     `annotation editor keeps ${foreground ? 'foreground chat' : 'main chat'} docking stable`,
@@ -4114,6 +4128,7 @@ const cases = [
         0,
       );
     },
+    { advanceInitialOutline: true },
   ]),
   [
     'modal suspends docking and restores foreground chat without changing preferences',
@@ -4226,6 +4241,7 @@ const cases = [
       assert.deepEqual(await page.evaluate(() => window.popoutFixture.unexpected), []);
       assert.deepEqual(errors, []);
     },
+    { advanceInitialOutline: true },
   ],
   [
     'popout rejects stale reading per pane and for a different task',
@@ -4270,6 +4286,7 @@ const cases = [
       assert.deepEqual(await page.evaluate(() => window.popoutFixture.unexpected), []);
       assert.deepEqual(errors, []);
     },
+    { advanceInitialOutline: true },
   ],
   [
     'collapsed capsule frees the sidebar without prompts when space is insufficient',
@@ -4464,6 +4481,7 @@ const cases = [
         'workbench',
       );
     },
+    { advanceInitialOutline: true },
   ],
   [
     'host that refuses to shrink releases the slot without repeated mounting',
@@ -4536,6 +4554,7 @@ const cases = [
       assert.equal(returned.height, 900);
       await popout.page.close();
     },
+    { advanceInitialOutline: true },
   ],
   [
     'saved open overlay survives preferences arriving before runtime startup',
@@ -5128,6 +5147,7 @@ const cases = [
         assert.equal(await page.locator('.csw-fab:not(.csw-launcher-face)').isVisible(), false);
       }
     },
+    { advanceInitialOutline: true },
   ],
   [
     'destroy removes slot and resize/mutations cannot resurrect it',
@@ -5219,6 +5239,7 @@ const cases = [
       await mode(page, true);
       await layout(page);
     },
+    { advanceInitialOutline: true },
   ],
 ];
 
