@@ -119,6 +119,96 @@ async function move(page) {
   return captured.view;
 }
 
+test('feature body restores clamped reading after content changes at fixed viewport size', async (t) => {
+  const context = await (await getBrowser()).newContext();
+  t.after(() => context.close());
+  const page = await fixture(context);
+  await page.addStyleTag({
+    content: `
+    .feature-body { width: 120px; height: 80px; overflow: auto; overflow-anchor: none }
+    .feature-body > :not(.reading-page) { display: none }
+  `,
+  });
+  await page.evaluate(() => {
+    window.root.unmount();
+    window.entry.view = { top: 180, left: 90 };
+    window.mount();
+  });
+  const body = page.locator('.feature-body');
+  await body.waitFor();
+  // Each replacement invalidates the layout but leaves the scrollport the same size.
+  // Let mutation observers run before releasing the task, without forcing layout in the probe.
+  const replaceContent = (height) =>
+    body.evaluate(async (node, height) => {
+      const getter = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight').get;
+      let reads = 0;
+      Object.defineProperty(node, 'clientHeight', {
+        configurable: true,
+        get() {
+          reads++;
+          return getter.call(this);
+        },
+      });
+      try {
+        const content = document.createElement('div');
+        content.className = 'reading-page';
+        content.style.cssText = 'width:360px;height:' + height + 'px';
+        const old = node.querySelector('.reading-page');
+        if (old) old.replaceWith(content);
+        else node.append(content);
+        await Promise.resolve();
+        return reads;
+      } finally {
+        delete node.clientHeight;
+      }
+    }, height);
+  const expectPosition = (top, left) =>
+    page.waitForFunction(
+      ([top, left]) => {
+        const body = document.querySelector('.feature-body');
+        return body.scrollTop === top && body.scrollLeft === left;
+      },
+      [top, left],
+      { timeout: 3000 },
+    );
+  const reads = [await replaceContent(110)];
+  await expectPosition(30, 90);
+  reads.push(await replaceContent(400));
+  await expectPosition(180, 90);
+  reads.push(await replaceContent(110));
+  await expectPosition(30, 90);
+  await body.evaluate((node) => {
+    node.parentElement.hidden = true;
+  });
+  await body.waitFor({ state: 'hidden' });
+  reads.push(await replaceContent(420));
+  await body.evaluate((node) => {
+    node.parentElement.hidden = false;
+  });
+  await expectPosition(180, 90);
+  // After a deliberate scroll the new position takes precedence over the saved one.
+  await body.evaluate((node) => {
+    node.dispatchEvent(new WheelEvent('wheel'));
+    node.scrollTo(42, 70);
+  });
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  reads.push(await replaceContent(360));
+  await expectPosition(70, 42);
+  const saved = await page.evaluate(() => {
+    window.root.unmount();
+    const { top, left } = window.calls.findLast((call) => call.op === 'save').view;
+    return { top, left };
+  });
+  assert.deepEqual(saved, { top: 70, left: 42 });
+  assert.deepEqual(
+    reads,
+    [0, 0, 0, 0, 0],
+    'no synchronous reading-restore measurement on a content mutation',
+  );
+});
+
 test('only the active owner keeps a periodic reading save while a view is mounted', async () => {
   const context = await (await getBrowser()).newContext();
   try {
