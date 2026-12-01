@@ -1092,6 +1092,9 @@ test(
           if (started)
             window.motionFrames.push({
               phase,
+              filled: fast.dataset.filled,
+              pressed: fast.getAttribute('aria-pressed'),
+              animations: document.querySelector('.model-discharge').getAnimations().length,
               clip: getComputedStyle(fast.querySelector('.model-fast-fill')).clipPath,
             });
           if (!started || phase !== 'idle') requestAnimationFrame(sample);
@@ -1099,47 +1102,36 @@ test(
         requestAnimationFrame(sample);
       });
       await fast.click();
-      await page.waitForFunction(
-        () => document.querySelector('.model-fast').dataset.phase === 'charging',
-      );
-      assert.equal(
-        await page.locator('.model-discharge').evaluate((n) => n.getAnimations().length),
-        0,
-      );
-      assert.equal(
-        await fast.getAttribute('data-filled'),
-        'false',
-        'readback cannot skip charging',
-      );
-      await page.waitForFunction(
-        () => document.querySelector('.model-fast').dataset.phase === 'charged',
-      );
-      assert.equal(
-        await fast.getAttribute('aria-pressed'),
-        'false',
-        'charge holds while the backend is pending',
-      );
-      assert.equal(
-        await fast.locator('.model-fast-fill').evaluate((n) => getComputedStyle(n).clipPath),
-        'inset(0px)',
-      );
-      await page.waitForFunction(
-        () => document.querySelector('.model-fast').dataset.phase === 'striking',
-      );
-      assert.equal(
-        await page.locator('.model-discharge').evaluate((n) => n.getAnimations().length),
-        1,
-      );
-      await page.waitForFunction(
-        () => document.querySelector('.model-fast').dataset.phase === 'idle',
-      );
+      // Short-lived phases and their animations must be observed in the same render frame.
+      await page.waitForFunction(() => window.motionFrames.at(-1)?.phase === 'idle');
       assert.equal(await fast.getAttribute('data-filled'), 'true');
       const motionFrames = await page.evaluate(() => {
         window.delay = 0;
         return window.motionFrames;
       });
-      const completedCharge = motionFrames.findIndex((frame) => frame.phase === 'charged');
-      assert.ok(completedCharge >= 0);
+      const phases = motionFrames.map((frame) => frame.phase);
+      assert.deepEqual(
+        phases.filter((phase, i) => phase !== phases[i - 1]),
+        ['charging', 'charged', 'striking', 'idle'],
+      );
+      assert.ok(
+        motionFrames
+          .filter((frame) => frame.phase === 'charging')
+          .every((frame) => frame.animations === 0 && frame.filled === 'false'),
+        'readback cannot skip charging or start the discharge early',
+      );
+      assert.ok(
+        motionFrames.some(
+          (frame) =>
+            frame.phase === 'charged' && frame.pressed === 'false' && frame.clip === 'inset(0px)',
+        ),
+        'charge holds while the backend is pending',
+      );
+      assert.ok(
+        motionFrames.some((frame) => frame.phase === 'striking' && frame.animations === 1),
+        'a strike frame must contain one divider animation',
+      );
+      const completedCharge = phases.indexOf('charged');
       assert.ok(
         motionFrames.slice(completedCharge).every((frame) => parseFloat(frame.clip.slice(6)) === 0),
         'charged -> strike -> confirmed state never shows an empty frame',
