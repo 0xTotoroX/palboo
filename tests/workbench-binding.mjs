@@ -39,6 +39,11 @@ async function replaceIdentity(page, id) {
     window.__companionFloatingPanel.scan();
   }, id);
 }
+// Observe the settled reply with the original timeout while running the scheduled
+// callbacks through the first 1200 ms of its 1300 ms quiet period.
+async function waitForCacheAfterSwitch(page, predicate) {
+  await Promise.all([page.waitForFunction(predicate), page.clock.runFor(1200)]);
+}
 export async function addSecondChat(page) {
   await page.evaluate(() => {
     const root = document.querySelector('#fixture-host-content .thread-scroll-container');
@@ -1001,7 +1006,8 @@ export function chatBindingCases({
 
         // 同一栏位换聊天，回答文字相同也不能复用另一个 session 的建议。
         await replaceIdentity(page, 'fixture-thread-b');
-        await page.waitForFunction(
+        await waitForCacheAfterSwitch(
+          page,
           () => window.__companionFloatingPanel.state.scanStatus === 'ready',
         );
         assert.equal((await snapshot(page)).prompts.length, 0);
@@ -1018,7 +1024,8 @@ export function chatBindingCases({
           node.replaceWith(node.cloneNode(true));
         });
         await replaceIdentity(page, 'fixture-thread-a');
-        await page.waitForFunction(
+        await waitForCacheAfterSwitch(
+          page,
           () => window.__companionFloatingPanel.state.prompts[0]?.label === 'A',
         );
         const restored = await snapshot(page);
@@ -1031,11 +1038,13 @@ export function chatBindingCases({
         assert.equal(filled.ok, true);
         assert.equal(await page.locator('#composer-form .ProseMirror').innerText(), 'A 的合成建议');
         await replaceIdentity(page, 'fixture-thread-b');
-        await page.waitForFunction(
+        await waitForCacheAfterSwitch(
+          page,
           () => window.__companionFloatingPanel.state.prompts[0]?.label === 'B',
         );
         assert.equal(await page.evaluate(() => window.workbenchFixture.deferred.length), 2);
       },
+      { virtualClock: true },
     ]),
     [
       'binding suggestion cache checks the complete user question beyond the old prefix',
@@ -1055,12 +1064,14 @@ export function chatBindingCases({
           node.textContent = text + '仅讨论方案不要执行';
         }, question);
         await replaceIdentity(page, 'fixture-thread-a');
-        await page.waitForFunction(
+        await waitForCacheAfterSwitch(
+          page,
           () => window.__companionFloatingPanel.state.scanStatus === 'ready',
         );
         assert.equal((await snapshot(page)).prompts.length, 0);
         assert.equal(await page.evaluate(() => window.workbenchFixture.deferred.length), 1);
       },
+      { virtualClock: true },
     ],
     [
       'binding suggestion cache invalidates changed answer and generation settings',
@@ -1079,7 +1090,8 @@ export function chatBindingCases({
             node.textContent = '新的回答';
           });
         await replaceIdentity(page, 'fixture-thread-a');
-        await page.waitForFunction(
+        await waitForCacheAfterSwitch(
+          page,
           () => window.__companionFloatingPanel.state.scanStatus === 'ready',
         );
         assert.equal((await snapshot(page)).prompts.length, 0);
@@ -1097,12 +1109,14 @@ export function chatBindingCases({
           await window.__companionFloatingPanel.syncSettings();
         });
         await replaceIdentity(page, 'fixture-thread-a');
-        await page.waitForFunction(
+        await waitForCacheAfterSwitch(
+          page,
           () => window.__companionFloatingPanel.state.scanStatus === 'ready',
         );
         assert.equal((await snapshot(page)).prompts.length, 0);
         assert.equal(await page.evaluate(() => window.workbenchFixture.deferred.length), 2);
       },
+      { virtualClock: true },
     ],
     [
       'binding same target preserves pending generation reading and request count',
