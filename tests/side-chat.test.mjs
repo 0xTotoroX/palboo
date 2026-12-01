@@ -477,7 +477,7 @@ test('source edits, replaced tabs, parent navigation, disabling and destruction 
 });
 
 test('latest parent edits are preserved; parent IME, streaming, rich text or wrong identity is never overwritten', async () => {
-  for (const change of ['draft', 'ime', 'streaming', 'rich', 'wrong', 'account']) {
+  for (const change of ['draft', 'ime', 'streaming', 'rich', 'wrong', 'account', 'focus-source']) {
     const page = await fixture();
     try {
       await page.evaluate(
@@ -488,6 +488,13 @@ test('latest parent edits are preserved; parent IME, streaming, rich text or wro
       await page.evaluate((change) => {
         const editor = document.querySelector('main .ProseMirror');
         if (change === 'draft') editor.textContent = 'newest parent draft\n\n';
+        if (change === 'focus-source') {
+          const source = document.querySelector('aside .ProseMirror');
+          source.focus();
+          editor.addEventListener('focus', () => (source.textContent = 'edit on focus'), {
+            once: true,
+          });
+        }
         if (change === 'ime')
           editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
         if (change === 'streaming')
@@ -518,7 +525,10 @@ test('latest parent edits are preserved; parent IME, streaming, rich text or wro
       await settled(page);
       const text = await mainText(page);
       if (change === 'draft') assert.ok(text.startsWith('newest parent draft\n\n上下文交接'));
-      else assert.equal(text, change === 'rich' ? 'referencedraft' : 'parent draft');
+      else if (change === 'focus-source') {
+        assert.equal(await page.locator('aside .ProseMirror').textContent(), 'edit on focus');
+        assert.equal(text, 'parent draft');
+      } else assert.equal(text, change === 'rich' ? 'referencedraft' : 'parent draft');
     } finally {
       await page.close();
     }
