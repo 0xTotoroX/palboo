@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { readFile, mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { pausePageClock } from './browser-motion.mjs';
 const targets = [
   { id: 'current', label: '当前运行环境', path: '/synthetic/dev', version: '1.6.0', current: true },
   { id: 'release', label: '正式版', path: '/synthetic/release', version: '1.6.0', current: false },
@@ -22,7 +23,26 @@ const script = build({
   stdin: {
     resolveDir: process.cwd(),
     loader: 'tsx',
-    contents: `import React from 'react';import{createRoot}from'react-dom/client';import{BackupSettings}from'./ui/settings/backup-settings';import{setLocale}from'./ui/shared/i18n.js';window.locale=setLocale;function App(){const[dirty,setDirty]=React.useState(false);window.dirty=setDirty;const[active,setActive]=React.useState(true);window.setBackupActive=setActive;const[,render]=React.useState(0);window.repaint=()=>render(v=>v+1);return <div className="settings-app"><main className="settings-content"><div className="settings-form-column"><h1>Backup fixture</h1><BackupSettings active={active} live dirty={dirty}/></div></main></div>}createRoot(document.getElementById('root')).render(<App/>);`,
+    contents: `
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { BackupSettings } from './ui/settings/backup-settings';
+      import { setLocale } from './ui/shared/i18n.js';
+      window.locale = setLocale;
+      function App() {
+        const [dirty, setDirty] = React.useState(false);
+        const [active, setActive] = React.useState(true);
+        const [repaints, render] = React.useState(0);
+        window.dirty = setDirty;
+        window.setBackupActive = setActive;
+        window.repaint = () => render(v => v + 1);
+        return <div className="settings-app" data-repaints={repaints}>
+          <main className="settings-content"><div className="settings-form-column">
+            <h1>Backup fixture</h1><BackupSettings active={active} live dirty={dirty}/>
+          </div></main>
+        </div>;
+      }
+      createRoot(document.getElementById('root')).render(<App/>);`,
   },
   bundle: true,
   write: false,
@@ -37,6 +57,7 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
     viewport: { width: 1040, height: 1000 },
     reducedMotion: 'reduce',
   });
+  await page.clock.install();
   page.setDefaultTimeout(5000);
   const writes = [],
     errors = [];
@@ -95,20 +116,40 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   assert.equal(await exportButton.isDisabled(), true);
   await exportForm.getByLabel('备份密码', { exact: true }).fill('synthetic backup password');
   const before = await restore.boundingBox();
-  const download = page.waitForEvent('download');
-  await exportButton.click();
-  await download;
-  const exported = writes.find((w) => w.op === 'export');
-  assert.equal(exported.includeSecrets, true);
-  assert.equal(exported.includeData, false);
-  await page.getByRole('status').filter({ hasText: '备份已生成' }).waitFor();
-  assert.deepEqual(await restore.boundingBox(), before, 'fixed feedback must not move the actions');
-  const repaint = await page.evaluate(() => setInterval(window.repaint, 100));
-  await page
-    .getByRole('status')
-    .filter({ hasText: '备份已生成' })
-    .waitFor({ state: 'hidden', timeout: 7500 });
-  await page.evaluate((timer) => clearInterval(timer), repaint);
+  const feedback = page.getByRole('status').filter({ hasText: '备份已生成' });
+  await pausePageClock(page);
+  let repaint;
+  try {
+    await Promise.all([page.waitForEvent('download'), exportButton.click()]);
+    const exported = writes.find((w) => w.op === 'export');
+    assert.equal(exported.includeSecrets, true);
+    assert.equal(exported.includeData, false);
+    await feedback.waitFor();
+    assert.deepEqual(
+      await restore.boundingBox(),
+      before,
+      'fixed feedback must not move the actions',
+    );
+    repaint = await page.evaluate(() => setInterval(window.repaint, 100));
+    // Keep the original expiry deadline active while React commits real parent updates.
+    const driveRepaints = async () => {
+      await page.clock.runFor(3000);
+      await page.locator('.settings-app[data-repaints="30"]').waitFor();
+      assert.ok(await feedback.isVisible());
+      await page.clock.runFor(2900);
+      await page.locator('.settings-app[data-repaints="59"]').waitFor();
+      assert.ok(await feedback.isVisible());
+      await page.clock.runFor(1600);
+    };
+    const results = await Promise.allSettled([
+      feedback.waitFor({ state: 'hidden', timeout: 7500 }),
+      driveRepaints(),
+    ]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+  } finally {
+    if (repaint !== undefined) await page.evaluate((timer) => clearInterval(timer), repaint);
+    await page.clock.resume();
+  }
 
   let restoreForm = page.getByRole('region', { name: '从文件恢复', exact: true });
   assert.equal(await restoreForm.getByRole('group', { name: '恢复范围' }).count(), 0);
