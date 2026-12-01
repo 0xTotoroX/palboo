@@ -1362,7 +1362,18 @@ const cases = [
           first.height,
           'a second pointer does not resize the divider',
         );
-        await page.mouse.move(handle.x + handle.width / 2, handle.y + 32);
+        for (const distance of [48, -48]) {
+          await page.mouse.move(
+            handle.x + handle.width / 2,
+            handle.y + handle.height / 2 + distance,
+          );
+          const resized = await scope.locator('[data-pane="board"]').boundingBox();
+          near(
+            (resized.height - first.height) / zoom,
+            distance / zoom,
+            `zoom ${zoom}: pointer travel ${distance} converts to layout pixels`,
+          );
+        }
         await page.evaluate(() => window.dispatchEvent(new Event('blur')));
         await page.mouse.up();
         near(
