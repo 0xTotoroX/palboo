@@ -32,7 +32,7 @@
 | **阅读与网页**    | 在 ChatGPT 内阅读／编辑本地笔记、预览表格和文本文件，支持搜索、双链与图片，一键打开自定义网站。 |
 | **聊天归档** | 按 CLI、项目和时间筛选本地聊天，确认前逐条查看会话。 |
 | **Git** | 查看当前本地聊天对应的提交历史、变更文件和工作树差异。 |
-| **Palboo Agents** | 在原 Codex 聊天里把任务交给本机 Antigravity、追问和取回结果。 |
+| **Palboo Agents** | 在原 Codex 聊天里向本机 Agent 派活、取回结果并追问。插件自带 Antigravity 适配器。 |
 
 普通 Chat 模式下，点击已完成回答下方与**复制、朗读**同排的大纲图标，查看该回答的本地目录。支持选择历史回答，滚动时保留已识别目录，不改草稿、不发送消息。启用模型快切后，在桌面 App 的普通 Chat 和独立的官方 Chat 网页都可以直接在 Palboo 面板点选 ChatGPT 模型。Palboo 会从当前聊天的官方菜单确认选中结果。Work 和本地 Codex 分别使用各自的模型列表。空白聊天沿用「在新聊天中启用 Palboo」的设置。
 
@@ -77,11 +77,17 @@ DMG 包含完整 App，日常使用无需终端指令、Node.js 或 Rust。可�
 
 ## Palboo Agents
 
-安装插件后，在原聊天里说「让 Antigravity 审一下这个改动」。随后说「让它继续查第二点」即可找回同一条子会话。需要本机已登录的 Antigravity CLI 和 Python 3.9+。
+准备好 Python 3.9+，在本机登录你想使用的 Agent CLI。安装插件后，使用自带的 Antigravity 适配器时，可以在 Codex 聊天里说「让 Antigravity 审一下这个改动」，再说「让它解释第二条发现」，继续同一个 Agent 会话。
 
 ```sh
 codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
 codex plugin add agent-delegation@palboo-local
+```
+
+要使用 Grok，将下面的配置保存为 `~/.config/palboo/agent-adapters/grok.json`，就可以在原聊天里说「让 Grok 审一下这个改动」。每份适配配置指定一条启动命令，插件通过标准输入和输出与支持 Agent Client Protocol（ACP）的程序通信。
+
+```json
+{ "command": ["grok", "agent", "--no-leader", "stdio"] }
 ```
 
 源码开发可使用仓库根目录作为市场路径。插件由 Codex 按需加载。旧记录保存在原位置。按需读取旧记录时，也可按会话编号打开归档的 ZCode 数据库。[插件架构与适配器](plugins/agent-delegation/AGENTS.md) · [读取旧会话](plugins/agent-delegation/HISTORY.md)
