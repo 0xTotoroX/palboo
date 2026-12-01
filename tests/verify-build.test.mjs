@@ -154,6 +154,34 @@ test('verification reuses web bytes across profiles and rebuilds changed or dama
   assert.equal(builds().filter((line) => line.startsWith('cargo')).length, 5);
 });
 
+test('Cargo profile overrides rebuild the affected verification binary only', (t) => {
+  const { run, builds } = buildFixture(t);
+  const verify = (devDebug, releaseDebug, jobs = '1') => {
+    const result = run({
+      CARGO_PROFILE_DEV_DEBUG: devDebug,
+      CARGO_PROFILE_RELEASE_DEBUG: releaseDebug,
+      CARGO_BUILD_JOBS: jobs,
+    });
+    assert.equal(result.status, 0, result.stderr);
+  };
+
+  verify('full', 'none');
+  const original = ['npm run build:web', 'cargo build --locked', 'cargo build --locked --release'];
+  assert.deepEqual(builds(), original);
+  verify('full', 'none', '2');
+  assert.deepEqual(builds(), original, 'a different job limit keeps both built binaries');
+
+  verify('line-tables-only', 'none');
+  const newDebug = [...original, 'cargo build --locked'];
+  assert.deepEqual(builds(), newDebug, 'changing dev debug info rebuilds only the debug binary');
+
+  verify('line-tables-only', 'line-tables-only');
+  const newRelease = [...newDebug, 'cargo build --locked --release'];
+  assert.deepEqual(builds(), newRelease, 'changing release debug info rebuilds only release');
+  verify('line-tables-only', 'line-tables-only');
+  assert.deepEqual(builds(), newRelease, 'identical compiler inputs reuse both rebuilt binaries');
+});
+
 for (const [first, second] of [
   ['dev', 'verify'],
   ['verify', 'dev'],
