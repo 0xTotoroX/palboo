@@ -1,5 +1,6 @@
 """Regression checks for chat ownership, ACP permissions, restart, and process reclamation."""
 
+import importlib.util
 import json
 import os
 import signal
@@ -7,9 +8,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 CLI = Path(__file__).resolve().parents[1] / "plugins/agent-delegation/scripts/delegate.py"
 FAKE = r'''
@@ -20,6 +23,13 @@ def send(**data):
     print(json.dumps({"jsonrpc":"2.0", **data}), flush=True)
 
 session = "fixture-session"
+model, level = "native", "high"
+def choices():
+    return [
+        {"id":"model","currentValue":model,"options":[{"group":"test","options":[{"value":"native"},{"value":"neon"}]}]},
+        {"id":"thought_level","currentValue":level,"options":[{"value":"high"},{"value":"xhigh"}]},
+    ]
+
 for line in sys.stdin:
     msg = json.loads(line)
     method, params = msg.get("method"), msg.get("params", {})
@@ -28,7 +38,7 @@ for line in sys.stdin:
         assert params["clientInfo"] == {"name":"palboo", "version":Path("plugin-version").read_text()}
         send(id=msg["id"], result={"protocolVersion":1, "agentCapabilities":{"loadSession":True}})
     elif method == "session/new":
-        send(id=msg["id"], result={"sessionId":session})
+        send(id=msg["id"], result={"sessionId":session,"configOptions":choices()})
         if Path("stop-reading").exists():
             Path("runtime-pids").write_text(f"{os.getppid()} {os.getpid()}")
             time.sleep(120)
@@ -37,9 +47,20 @@ for line in sys.stdin:
         send(method="session/update", params={"sessionId":session, "update":{
             "sessionUpdate":"agent_message_chunk", "content":{"type":"text","text":"replayed old answer"}}})
         send(id=msg["id"], result={})
+    elif method == "session/set_config_option":
+        assert params["sessionId"] == session
+        if params["configId"] == "model":
+            model = params["value"]
+        elif params["configId"] == "thought_level":
+            level = params["value"]
+        send(id=msg["id"], result={"configOptions":choices()})
     elif method == "session/prompt":
         prompt_id = msg["id"]
         text = params["prompt"][0]["text"]
+        if text == "selected":
+            text = model + "/" + level
+        elif text == "provider error":
+            text = "\n⚠ FAILED_PRECONDITION (code 400): User location is not supported for the API use.\n"
         Path("runtime-pids").write_text(f"{os.getppid()} {os.getpid()}")
         if text == "slow tool":
             subprocess.run([sys.executable, "-c",
@@ -104,6 +125,52 @@ class DelegationTest(unittest.TestCase):
     def start(self, prompt, timeout=20):
         return self.call("start", "test", "--request-id", str(uuid.uuid4()),
                          "--timeout", str(timeout), prompt=prompt)["job"]
+
+    def test_session_options_are_verified_and_inherited_on_follow(self):
+        ident = str(uuid.uuid4())
+        first = self.call("start", "test", "--request-id", ident, "--model", "neon", "--effort", "xhigh", prompt="selected")
+        result = self.call("wait", first["job"])
+        self.assertEqual(result["answer"], "neon/xhigh")
+        self.assertEqual(result["sessionOptions"], {"model": "neon", "thought_level": "xhigh"})
+        second = self.call("follow", first["job"], "--request-id", str(uuid.uuid4()), prompt="selected")
+        result = self.call("wait", second["job"])
+        self.assertEqual(result["answer"], "neon/xhigh")
+        self.assertEqual(result["session"], first.get("session") or "fixture-session")
+        self.assertIn("different task", self.call("start", "test", "--request-id", ident,
+                                                  "--effort", "high", prompt="selected", error=True))
+        refused = self.call("start", "test", "--request-id", str(uuid.uuid4()), "--model", "missing", prompt="selected")
+        result = self.call("wait", refused["job"])
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("Available: native, neon", result["error"])
+        self.assertNotIn("answer", result)
+
+    def test_antigravity_provider_error_is_failed_with_original_output(self):
+        agy = self.dir / "agy"
+        agy.write_text(f"#!{sys.executable}\n" + FAKE)
+        agy.chmod(0o700)
+        env = {**self.env, "PATH": str(self.dir) + os.pathsep + os.environ["PATH"]}
+        job = self.call("start", "antigravity", "--request-id", str(uuid.uuid4()), prompt="provider error", env=env)
+        result = self.call("wait", job["job"])
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("FAILED_PRECONDITION (HTTP 400)", result["error"])
+        self.assertIn("User location is not supported", result["answer"])
+
+    def test_system_proxy_defaults_preserve_explicit_proxy_and_local_bypass(self):
+        spec = importlib.util.spec_from_file_location("delegation_acp", CLI.with_name("acp.py"))
+        acp = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "path", [str(CLI.parent), *sys.path]):
+            spec.loader.exec_module(acp)
+        preferences = types.SimpleNamespace(_get_proxy_settings=lambda: {"exceptions": ["*.local"]})
+        with patch.object(acp.sys, "platform", "darwin"), patch.dict(sys.modules, {"_scproxy": preferences}), \
+             patch.object(acp.urllib.request, "getproxies_macosx_sysconf",
+                          return_value={"https": "http://127.0.0.1:1234"}, create=True):
+            explicit = {"https_proxy": "http://proxy.example:4321"}
+            acp.use_system_proxy(explicit)
+            self.assertEqual(explicit, {"https_proxy": "http://proxy.example:4321"})
+            env = {}
+            acp.use_system_proxy(env)
+            self.assertEqual(env["HTTPS_PROXY"], "http://127.0.0.1:1234")
+            self.assertEqual(env["NO_PROXY"], "localhost,127.0.0.0/8,::1,*.local")
 
     def test_startup_disconnect_reports_only_explicit_auth_diagnostic(self):
         fake = self.dir / "fake.py"

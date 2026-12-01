@@ -19,7 +19,7 @@ flowchart LR
 | --- | --- |
 | `skills/delegate/SKILL.md` | 点名派活、选择此前的子会话、等待、向用户展示授权请求和结果 |
 | `scripts/delegate.py` | 校验来源聊天，同一请求编号在登记期间并发重试也只派出一次。同一子会话串行处理，每轮启动有时限的工作进程 |
-| `scripts/acp.py` | 协商 ACP v1，创建或恢复原生会话，收集本轮回答，仅转发供应商请求的一次性权限，正常退出或取消后回收本轮进程组 |
+| `scripts/acp.py` | 协商 ACP v1，创建或恢复原生会话，在发题前选择并回读请求指定的模型和档位，保留供应商输出与失败状态，转发一次性权限，回收本轮进程组 |
 | `scripts/guard.py` | 持有本轮进程组，观察供应商退出与工作进程的生命期管道，回收 Agent 与同组工具 |
 | `scripts/jobs.py` | 原子更新私有记录、工作进程锁、任务目录变更通知与适配器解析 |
 | `adapters/antigravity.json` | 启动本机已登录的 `agy acp` |
@@ -30,6 +30,8 @@ flowchart LR
 **生命周期。** 供应商完成本轮后工作进程收尾；取消、超时以及协议失败都进入回收路径。供应商建立 ACP 连接前退出，且标准错误中出现明确认证提示时，原聊天会提示检查该 Agent 的登录状态。插件只记录错误类别。用户审批和执行均计入本轮时限，默认 30 分钟。外部 Agent 依照其本机权限设置执行。它通过 ACP 要求批准时，插件只接受用户针对该请求的一次性选择。宿主浏览器、Computer Use、MCP 与 Palboo 窗口均沿用自己的生命周期。
 
 **接入下一个 Agent。** 在插件的 `adapters/<名称>.json` 或用户的 `~/.config/palboo/agent-adapters/<名称>.json` 登记 `{"command":["已安装的程序","ACP子命令"]}`。命令以独立参数启动。新 Agent 需能创建 ACP v1 会话；跨进程追问需支持 resume 或 load。用该 Agent 实测创建、跨进程续问、权限、取消和退出后再声明支持。首个随包适配器为 Antigravity。
+
+Antigravity 未配置代理环境变量时，工作进程把 macOS 已启用的 HTTP/HTTPS 系统代理及绕过地址传给 agy，保留本机环回直连。来自启动环境的代理优先。每次派活读取当时的系统偏好。路由和节点仍由用户现有的代理规则决定。
 
 **本机安装。** 在 Palboo 仓库根目录运行以下命令。需要 Python 3.9+、带插件命令的 Codex，以及已安装并登录的 Agent CLI。移除入口用 `codex plugin remove agent-delegation@palboo-local`。
 
