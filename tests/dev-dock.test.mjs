@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 独立 Foundation 偏好域、旧/新 Dev Dock 固定项和私有临时备份目录。
- * [OUTPUT]: 原位迁移、旧书签清理、重复项去重、无固定项零新增及其他偏好保留回归。
+ * [OUTPUT]: 原位迁移、旧书签清理、追加重复固定项后迁移结果不变、无固定项零新增及其他偏好保留回归。
  * [POS]: 开发安装器的系统偏好集成验收；不读写用户 Dock 或刷新 Dock。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync, statSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { runInNewContext } from 'node:vm';
 import { migrateDockItems, repairDevelopmentDock } from '../scripts/dev-dock.mjs';
 
 function run(source) {
@@ -87,6 +88,78 @@ test(
       assert.equal(actual[i].changed, owned);
       assert.equal(actual[i].repeated, 0);
       assert.equal(actual[i].identical, true);
+    }
+  },
+);
+
+// Exercise the installed-App branch of install:dev. Only its requests to migrate Dock
+// pins feed the real in-memory planner. No filesystem or process commands are exposed.
+async function layoutsAfterInstall(pairs) {
+  const source = readFileSync(new URL('../scripts/dev-launcher.mjs', import.meta.url), 'utf8');
+  const install = source.match(/^async function install\(\) \{[\s\S]*?^\}/m);
+  assert.ok(install, 'install:dev entry');
+  const plans = [];
+  await runInNewContext(`(${install[0]})()`, {
+    root: '/fixture/source',
+    join,
+    process: { execPath: '/fixture/node' },
+    existsSync: (path) => path.endsWith('/Contents/MacOS/palboo'),
+    spawnSync: () => ({ status: 0, stdout: '1' }),
+    hasDevelopmentOwner: () => false,
+    stableNodePath: (path) => path,
+    command: () => '{}',
+    repairDevelopmentDock(options) {
+      plans.push(options);
+      return { changed: 0 };
+    },
+  });
+  return run(`
+    ${migrateDockItems.toString()}
+    const plans = ${JSON.stringify(plans)};
+    const installed = pins => ObjC.deepUnwrap(plans.reduce(
+      (apps, plan) => migrateDockItems(apps, plan.unified, plan.destination).next, $(pins)));
+    JSON.stringify(${JSON.stringify(pairs)}.map(pair => pair.map(installed)))`);
+}
+
+test(
+  'inserting a duplicate Dev pin after the first pin leaves the installed Dock layout identical',
+  { skip: process.platform !== 'darwin' },
+  async () => {
+    const pinned = {
+      'tile-type': 'file-tile',
+      'tile-data': {
+        'bundle-identifier': 'local.palboo.dev-launcher',
+        'file-label': 'Palboo Dev',
+        'file-type': 41,
+        'file-data': {
+          _CFURLString: 'file:///Applications/Palboo%20Dev.app/',
+          _CFURLStringType: 15,
+        },
+      },
+    };
+    const legacy = {
+      'tile-data': { 'bundle-identifier': 'local.codex-buddy.dev-launcher', book: 'old' },
+    };
+    const foreign = (guid) => ({
+      GUID: guid,
+      'tile-data': { 'bundle-identifier': 'other', book: 'keep' },
+    });
+    const pairs = [];
+    for (const prefix of [[], [foreign(1)]]) {
+      for (const suffix of [[], [foreign(2)], [foreign(2), foreign(3)]]) {
+        const base = [...prefix, pinned, ...suffix];
+        for (let gap = 0; gap <= suffix.length; gap++) {
+          const at = prefix.length + 1 + gap;
+          for (const extra of [pinned, legacy])
+            pairs.push([base, [...base.slice(0, at), extra, ...base.slice(at)]]);
+        }
+      }
+    }
+    const layouts = await layoutsAfterInstall(pairs);
+    assert.equal(layouts.length, pairs.length);
+    for (const [i, [single, duplicate]] of layouts.entries()) {
+      assert.equal(single.length, pairs[i][0].length);
+      assert.deepEqual(duplicate, single, `input pair ${JSON.stringify(pairs[i])}`);
     }
   },
 );
