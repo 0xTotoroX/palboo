@@ -369,18 +369,26 @@ function scanCurrent(generation, timerId) {
     shellState.surpriseUntil = now + NEW_ANSWER_EXPRESSION_MS;
     scheduleExpressionRefresh(NEW_ANSWER_EXPRESSION_MS);
     setScanStatus('assistant-changed', { hash, textLength: assistantText.length });
-    if (stepwiseActive) {
-      clearPromptsForNewAssistant(hash);
-    } else {
-      emitSignal('render', undefined);
-    }
     // 已完成的另一聊天可马上阅读。生成仍使用同一稳定窗口和上下文校验。
-    if (
+    const refreshOnSwitch =
       switched &&
       followLatest &&
-      (message.outlineSource || hasCompletedReplyControl(message, turns))
-    )
-      void refreshOutline({ message, assistantHash: hash });
+      (message.outlineSource || hasCompletedReplyControl(message, turns));
+    const renderTogether =
+      refreshOnSwitch &&
+      (shellState.layoutMode === 'workbench' || shellState.activeTab === 'outline');
+    if (stepwiseActive) {
+      clearPromptsForNewAssistant(hash, { render: !renderTogether });
+    } else if (!renderTogether) {
+      emitSignal('render', undefined);
+    }
+    if (refreshOnSwitch) {
+      const refresh = refreshOutline({ message, assistantHash: hash, render: !renderTogether });
+      if (renderTogether)
+        void refresh.finally(() => {
+          if (isCurrentRuntime(generation)) emitSignal('render', undefined);
+        });
+    }
     scheduleScan(STREAM_IDLE_MS + 120);
     return;
   }

@@ -398,7 +398,7 @@ async function forceRefreshStepwise() {
   emitSignal('render', undefined);
 }
 
-function clearPromptsForNewAssistant(hash) {
+function clearPromptsForNewAssistant(hash, { render = true } = {}) {
   cancelStepwiseRequest();
   stepwiseState.stepwiseEpoch += 1;
   stepwiseState.bridgeActiveKey = '';
@@ -412,7 +412,7 @@ function clearPromptsForNewAssistant(hash) {
   stepwiseState.promptContext = contextSnapshot();
   shellState.promptPreviewIndex = 0;
   stepwiseState.bridgeError = '';
-  emitSignal('render', undefined);
+  if (render) emitSignal('render', undefined);
 }
 
 export function quickInputTarget() {

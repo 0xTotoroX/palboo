@@ -155,6 +155,58 @@ export function outlineCases({ mode, createPopout, project }) {
           .locator('[data-view-body="outline"]')
           .getByRole('button', { name: /新的合成标题/ })
           .waitFor();
+
+        await page.evaluate(() => {
+          window.workbenchFixture.deferred = [];
+        });
+        await page.locator('[data-refresh="next"]').click();
+        await page.waitForFunction(() => window.workbenchFixture.deferred.length === 1);
+        await page.evaluate(() => {
+          const [request] = window.workbenchFixture.deferred;
+          window.__companionDesktop.complete(request.id, {
+            items: [{ label: '旧聊天建议', prompt: '旧聊天合成建议正文' }],
+          });
+        });
+        await page.waitForFunction(() =>
+          window.__companionFloatingPanel.state.prompts.some((item) => item.label === '旧聊天建议'),
+        );
+        const switched = await page.evaluate(() => {
+          const panel = window.__companionFloatingPanel;
+          const thread = document.querySelector('.thread-scroll-container');
+          const turn = thread.querySelector('[data-content-search-turn-key]').cloneNode(true);
+          turn.dataset.contentSearchTurnKey = 'render-b';
+          const reply = turn.querySelector('article');
+          reply.dataset.responseAnnotationConversation = 'render-chat-b';
+          reply.dataset.responseAnnotationTarget = 'render-b';
+          const heading = document.createElement('h2');
+          heading.textContent = '切换后已完成的合成回答';
+          turn.querySelector('#answer').prepend(heading);
+          turn.querySelectorAll('[data-palboo-outline-reply]').forEach((button) => button.remove());
+          const editor = document.querySelector('form .ProseMirror');
+          editor.textContent = '换聊期间保留的合成草稿';
+          thread.dataset.threadId = document.body.dataset.companionThreadId = 'render-chat-b';
+          thread.replaceChildren(turn);
+          panel.samplePerformance();
+          panel.scan();
+          const renders = panel.samplePerformance().work.render?.count ?? 0;
+          panel.stopPerformance();
+          return { renders, prompts: panel.state.prompts.length, draft: editor.textContent };
+        });
+        assert.deepEqual(switched, { renders: 1, prompts: 0, draft: '换聊期间保留的合成草稿' });
+        await page.waitForFunction(() => {
+          const state = window.__companionFloatingPanel.state;
+          return (
+            state.outlineContext?.sessionId === 'render-chat-b' &&
+            state.outlineContext?.assistantMessageId === 'turn:render-b' &&
+            state.outlineStatus === 'ready'
+          );
+        });
+        await page
+          .locator('[data-view-body="outline"]')
+          .getByRole('button', { name: '切换后已完成的合成回答', exact: true })
+          .waitFor();
+        assert.equal(await page.locator('form .ProseMirror').innerText(), '换聊期间保留的合成草稿');
+        assert.equal(await page.evaluate(() => window.submitCount), 0);
       },
       { advanceInitialOutline: true },
     ],

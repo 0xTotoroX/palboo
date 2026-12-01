@@ -721,7 +721,10 @@ function createOutlineController(overrides = {}) {
       .finally(() => {
         if (outlineState.outlineRefreshPromise === task) outlineState.outlineRefreshPromise = null;
         if (!requestCurrent()) return;
-        if (shellState.layoutMode === 'workbench' || shellState.activeTab === 'outline')
+        if (
+          options.render !== false &&
+          (shellState.layoutMode === 'workbench' || shellState.activeTab === 'outline')
+        )
           emitSignal('render', { preserveMorph: true });
       });
     outlineState.outlineRefreshPromise = task;
