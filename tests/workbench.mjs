@@ -3305,6 +3305,35 @@ const cases = [
       await settle(page);
       await page.mouse.up();
       assert.deepEqual(await pref(), original);
+      await page.evaluate(() => {
+        window.addEventListener(
+          'pointerdown',
+          (event) => (window.arrangementPointerId = event.pointerId),
+          { capture: true, once: true },
+        );
+      });
+      await dragOver();
+      const resized = await page.evaluate(() => {
+        const panes = document.querySelector('.csw-workbench-panes');
+        const previousWidth = panes.style.width;
+        const before = panes.clientWidth;
+        panes.style.width = `${before - 32}px`;
+        const after = panes.clientWidth;
+        const target = panes.querySelector('[data-pane="next"]').getBoundingClientRect();
+        // ResizeObserver cannot deliver this change before the release in this task.
+        window.dispatchEvent(
+          new PointerEvent('pointerup', {
+            pointerId: window.arrangementPointerId,
+            clientX: target.x + target.width / 2,
+            clientY: target.y + target.height / 2,
+          }),
+        );
+        panes.style.width = previousWidth;
+        return before !== after;
+      });
+      assert.equal(resized, true, 'drop probe changes pane geometry');
+      await page.mouse.up();
+      assert.deepEqual(await pref(), original, 'resize cancels drop before observer delivery');
       await dragOver();
       await page.mouse.up();
       assert.equal((await pref()).group, 'tabs');

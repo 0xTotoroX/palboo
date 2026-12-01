@@ -39,6 +39,7 @@ export function installArrangement(
   let suppressClick = false;
   let suppressTimer;
   let activationTimer;
+  const paneSize = () => `${panes.clientWidth}:${panes.clientHeight}`;
   const bounds = () => {
     const style = getComputedStyle(panes);
     return {
@@ -209,6 +210,7 @@ export function installArrangement(
         pointerId: event.pointerId,
         x: event.clientX,
         y: event.clientY,
+        size: paneSize(),
         moved: false,
         target: null,
       };
@@ -307,7 +309,8 @@ export function installArrangement(
         }, 0);
         return;
       }
-      const target = drag.moved ? destination(event) : null;
+      // A release can arrive before ResizeObserver delivers the new pane size.
+      const target = drag.moved && drag.size === paneSize() ? destination(event) : null;
       const { pane, moved } = drag;
       cancel();
       if (moved) {
@@ -325,7 +328,7 @@ export function installArrangement(
   panes.addEventListener('lostpointercapture', cancel, { signal: events.signal });
   let lastSize = '';
   const observer = new ResizeObserver(() => {
-    const size = `${panes.clientWidth}:${panes.clientHeight}`;
+    const size = paneSize();
     if (lastSize && lastSize !== size) cancel();
     lastSize = size;
   });
