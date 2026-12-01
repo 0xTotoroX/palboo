@@ -40,7 +40,13 @@ export function outlineHtml(snapshot) {
     : '';
   if (snapshot.outlineStatus === 'pending' && !snapshot.outlineItems.length) {
     return `${source}<div class="csw-progress" data-kind="outline" role="status" aria-label="${tr('回答完成后显示大纲')}">
-        <span class="csw-progress-ring" aria-hidden="true"></span>
+        <span class="csw-progress-ring" aria-hidden="true">
+          <svg class="csw-outline-progress-arc" viewBox="0 0 18 18" focusable="false">
+            <path d="M3.343 3.343A8 8 0 0 1 14.657 3.343" fill="none" stroke="currentColor" stroke-width="2">
+              <animateTransform attributeName="transform" type="rotate" from="0 9 9" to="360 9 9" dur="0.82s" repeatCount="indefinite"/>
+            </path>
+          </svg>
+        </span>
         <span class="csw-progress-copy"><span class="csw-progress-title">${tr('回答完成后显示大纲')}</span></span>
       </div>`;
   }

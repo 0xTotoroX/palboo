@@ -624,6 +624,27 @@
   animation: csw-progress-spin 0.82s linear infinite;
 }
 
+.csw-outline-progress-arc {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .csw-progress[data-kind='outline'] > .csw-progress-ring {
+    animation: none;
+    border-top-color: color-mix(in srgb, var(--csw-text) 11%, transparent);
+    color: var(--csw-accent, var(--csw-text));
+    position: relative;
+  }
+
+  .csw-outline-progress-arc {
+    display: block;
+    height: 18px;
+    inset: -2px;
+    position: absolute;
+    width: 18px;
+  }
+}
+
 .csw-outline-toolbar {
   transition:
     opacity 150ms ease-out,

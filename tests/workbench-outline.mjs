@@ -1080,8 +1080,37 @@ export function outlineCases({ mode, createPopout, project }) {
             0,
           );
           const pending = page.locator('[data-view-body="outline"]');
-          await pending.getByRole('status').filter({ hasText: '回答完成后显示大纲' }).waitFor();
+          const waiting = pending.getByRole('status').filter({ hasText: '回答完成后显示大纲' });
+          await waiting.waitFor();
           assert.equal(await pending.locator('[data-outline-id]').count(), 0);
+          if (label === '停止生成') {
+            const ring = waiting.locator('.csw-progress-ring');
+            const arc = ring.locator('svg');
+            assert.equal(await arc.count(), 1);
+            assert.equal(await arc.isVisible(), false);
+            assert.equal(await ring.evaluate((node) => node.offsetWidth), 18);
+            await page.emulateMedia({ reducedMotion: 'no-preference' });
+            await arc.waitFor({ state: 'visible' });
+            const ringArc = await arc.elementHandle();
+            try {
+              const initial = await ringArc.evaluate(
+                (svg) => svg.querySelector('path').transform.animVal.getItem(0).angle,
+              );
+              await page.waitForFunction(
+                ({ svg, initial }) => {
+                  const angle = svg.querySelector('path').transform.animVal.getItem(0).angle;
+                  return Number.isFinite(angle) && angle !== initial;
+                },
+                { svg: ringArc, initial },
+                { timeout: 2000 },
+              );
+            } finally {
+              await ringArc.dispose();
+            }
+            await page.emulateMedia({ reducedMotion: 'reduce' });
+            await arc.waitFor({ state: 'hidden' });
+            assert.equal(await ring.isVisible(), true);
+          }
           for (const index of history) {
             await page.locator(`[data-palboo-outline-reply="${replyKeys[index]}"]`).click();
             await expectReplySource(page, index, true);
