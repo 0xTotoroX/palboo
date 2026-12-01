@@ -1807,6 +1807,26 @@ const cases = [
           window.workbenchFixture.primaryEditor = editor;
         });
         await slot.waitFor({ state: 'detached' });
+        if (marker === 'data-question-transcript') {
+          const refused = await page.evaluate(async () => {
+            const api = window.__companionFloatingPanel;
+            const editors = [...document.querySelectorAll('#composer-form .ProseMirror')];
+            const drafts = editors.map((editor) => editor.textContent);
+            const reply = await api.panelCommand({
+              ...api.exportPanelState(),
+              kind: 'quick-fill',
+              index: 0,
+              submit: true,
+            });
+            return (
+              !reply.ok &&
+              editors.length === 2 &&
+              editors.every((editor, index) => editor.textContent === drafts[index]) &&
+              window.submitCount === 0
+            );
+          });
+          assert.ok(refused, 'two genuine editors must reject even a current quick prompt');
+        }
         await page.evaluate((marker) => {
           const extra = document.getElementById('fixture-extra-editor');
           const card = extra.cloneNode(true);
@@ -1861,22 +1881,83 @@ const cases = [
         row.append(page);
         // 原生 Chat 的回复标记和共同横排足以定位；这个承载没有旧 Work frame。
         document.querySelector('.workspace').classList.remove('app-shell-main-content-frame');
-        window.__companionFloatingPanel.scan();
       }, nativeChatTurn);
       await page.waitForSelector('#ordinary-app-chat + [data-palboo-dock][data-expanded="true"]');
       const markdownBlock = page.locator('#ordinary-app-chat [data-markdown-copy-content]').last();
       const block = await markdownBlock.elementHandle();
-      await block.evaluate((node) => node.removeAttribute('data-markdown-copy-content'));
+      const beforeDrop = await block.evaluate((node) => {
+        node.removeAttribute('data-markdown-copy-content');
+        return window.__companionFloatingPanel.state.scans;
+      });
       await slot.waitFor({ state: 'detached' });
+      // Let the already mounted, ambiguous reply be observed before publishing its marker.
+      await page.waitForFunction((previous) => {
+        const s = window.__companionFloatingPanel.state;
+        return (
+          s.scans > previous &&
+          s.activeContext.paneRoot ===
+            document.querySelector('#ordinary-app-chat .thread-scroll-container') &&
+          !s.timer &&
+          !s.outlineRefreshPromise
+        );
+      }, beforeDrop);
       await block.evaluate((node) => node.setAttribute('data-markdown-copy-content', ''));
       await page.waitForSelector('#ordinary-app-chat + [data-palboo-dock][data-expanded="true"]');
-      await page.waitForFunction(() =>
-        window.__companionFloatingPanel.state.outlineItems.some(
-          (item) => item.text === '原生 Chat 标题',
-        ),
-      );
-      const current = await page.evaluate(() => window.__companionFloatingPanel.exportPanelState());
+      try {
+        await page.waitForFunction(() => {
+          const s = window.__companionFloatingPanel.state;
+          return (
+            s.activeContext.sessionId === 'native-chat-owner' &&
+            s.outlineContext?.sessionId === s.activeContext.sessionId &&
+            s.outlineContext.generation === s.activeContext.generation &&
+            s.outlineItems.some((item) => item.text === '原生 Chat 标题')
+          );
+        });
+      } catch (error) {
+        const diagnostic = await page
+          .evaluate(() => {
+            const state = window.__companionFloatingPanel.state;
+            const chat = document.querySelector('#ordinary-app-chat .thread-scroll-container');
+            const owners = new Map([
+              ['native-chat-owner', 'chat'],
+              ['fixture-thread-a', 'work'],
+              ['pane:anchor:main', 'pane'],
+              ['', 'none'],
+            ]);
+            const owner = (id) => owners.get(id || '') || 'other';
+            return {
+              chatRoot: state.activeContext.paneRoot === chat,
+              owner: owner(state.activeContext.sessionId),
+              generation: state.activeContext.generation,
+              outlineOwner: owner(state.outlineContext?.sessionId),
+              outline: state.outlineStatus,
+              items: state.outlineItems.length,
+              pendingOutline: Boolean(state.outlineRefreshPromise),
+              scan: state.scanStatus,
+              busy: state.scanBusy,
+              scheduled: Boolean(state.timer),
+              scans: state.scans,
+              request: state.bridgeStatus,
+              pendingRequests: window.__companionDesktop.pending(),
+              unexpectedRequests: window.workbenchFixture.unexpected.length,
+              recent: state.diagnostics
+                .filter(({ event }) => event === 'context:changed' || event.startsWith('scan:'))
+                .slice(-8)
+                .map(({ event, details }) =>
+                  event === 'context:changed' ? owner(details.sessionId) : event,
+                ),
+            };
+          })
+          .catch(() => null);
+        console.error('Native Chat outline at timeout', diagnostic);
+        throw error;
+      }
+      const { current, outlineContext } = await page.evaluate(() => {
+        const api = window.__companionFloatingPanel;
+        return { current: api.exportPanelState(), outlineContext: api.state.outlineContext };
+      });
       assert.equal(current.context.sessionId, 'native-chat-owner');
+      assert.deepEqual(outlineContext, current.context);
       assert.equal(current.outlineItems[0]?.text, '原生 Chat 标题');
       const pop = await createPopout(page, true);
       try {

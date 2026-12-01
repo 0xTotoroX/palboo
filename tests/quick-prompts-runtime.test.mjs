@@ -327,6 +327,46 @@ function runtimeFixture(draft = '') {
   };
 }
 
+test('only a conflicting visible adjacent chat form blocks a positional transcript', () => {
+  const paneKey = 'pane:anchor:main';
+  const boundary = {};
+  const form = { tagName: 'FORM', hasAttribute: () => true };
+  const root = { nextElementSibling: form, closest: () => boundary };
+  const ctx = createContext({
+    CHAT_BOUNDARY: '[role="dialog"]',
+    contextState: { activeContext: { paneKey, paneRoot: root } },
+    visibleSurface: (node) => node.visible,
+  });
+  load(ctx, 'ui/codex/context.js', [
+    'adjacentChatForm',
+    'composerMarker',
+    'lastReadReplies',
+    'adjacentReplySlots',
+    'availableTranscriptRoot',
+  ]);
+  for (const [session, formId, visible, sameBoundary, blocked] of [
+    [paneKey, 'native-chat-owner', true, true, true],
+    [paneKey, paneKey, true, true, false],
+    [paneKey, 'native-chat-owner', false, true, false],
+    [paneKey, 'native-chat-owner', true, false, false],
+    ['pane:official-id', 'native-chat-owner', true, true, false],
+    [paneKey, '', true, true, false],
+  ]) {
+    Object.assign(form, {
+      getAttribute: () => formId,
+      visible,
+      closest: () => (sameBoundary ? boundary : form),
+    });
+    for (const answer of [true, false]) {
+      assert.equal(
+        ctx.availableTranscriptRoot(root, session, answer),
+        blocked ? null : root,
+        JSON.stringify({ session, formId, visible, sameBoundary, answer }),
+      );
+    }
+  }
+});
+
 for (const waitForSendButton of [false, true]) {
   test(`locked direct quick phrases send to the original node ${waitForSendButton ? 'after a readiness retry' : 'immediately'} without answer scanning`, () => {
     const fixture = runtimeFixture();
