@@ -1,5 +1,5 @@
 /* [INPUT]: 已识别的聊天正文、侧栏会话标签与输入框，宿主字体变量和祖先 CSS zoom。
- * [OUTPUT]: 按来源稳定缓存的只读快照，支持显式刷新及缺少实测时从宿主外观变量回退；分窗口字体解析与有效布局缩放。
+ * [OUTPUT]: 按来源稳定缓存的只读快照，大批挂载时跳过不含缺失来源的子树；支持显式刷新、外观回退和有效布局缩放。
  * [POS]: 宿主排版适配；由统一字体跟随、术语与工作台消费，不修改宿主样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { measureWork } from '../shared/performance.js';
@@ -158,8 +158,11 @@ export function createTypographyTracker(getRoot, getComposer) {
       .filter((name) => !anchors.has(name))
       .map((name) => sourceSelectors[name])
       .join(',');
-    for (const record of records) {
-      for (const node of record.addedNodes) {
+    for (const { target, addedNodes } of records) {
+      // 整批换文时先查一次目标容器。命中后仍核对实际新增元素和自有界面归属。
+      if (addedNodes.length > 1 && target instanceof Element && !target.querySelector(selectors))
+        continue;
+      for (const node of addedNodes) {
         if (
           node instanceof Element &&
           !node.closest('[data-companion-stepwise-root],[data-palboo-features-root]') &&
