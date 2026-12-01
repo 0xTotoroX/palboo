@@ -99,6 +99,37 @@ update();
     'native chat interactions recheck the layout',
   );
   assert.deepEqual(interactionReads.own, [0, 0, 0, 0], 'Palboo controls keep the same host');
+  const queuedUpdate = await page.evaluate(async () => {
+    const thread = document.querySelector('#chat .thread-scroll-container');
+    const added = document.createElement('div');
+    const query = added.querySelector;
+    let reads = 0;
+    added.querySelector = function (selector) {
+      reads++;
+      return query.call(this, selector);
+    };
+    thread.append(added);
+    await Promise.resolve();
+    const idleReads = reads;
+    added.remove();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+
+    reads = 0;
+    thread.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    thread.append(added);
+    await Promise.resolve();
+    const pendingReads = reads;
+    const previous = document.querySelector('[data-palboo-dock]');
+    previous.remove();
+    await new Promise(requestAnimationFrame);
+    const slots = [...document.querySelectorAll('[data-palboo-dock]')];
+    added.remove();
+    return { idleReads, pendingReads, recovered: slots.length === 1 && slots[0] !== previous };
+  });
+  assert.ok(queuedUpdate.idleReads > 0, 'idle mutations still check for a new host');
+  assert.equal(queuedUpdate.pendingReads, 0, 'mutations do not repeat a queued host check');
+  assert.ok(queuedUpdate.recovered, 'the queued check restores the removed slot');
   const samples = await page.evaluate(async () => {
     toggle();
     const samples = [];
