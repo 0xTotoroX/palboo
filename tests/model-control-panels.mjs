@@ -319,7 +319,13 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
     const { initialPower, powerCommit } = scenario;
     await navigate('tab', true, { initialPower, powerCommit });
     await reveal();
-    const before = (await api('state')).snapshot;
+    // A concurrent panel read can return the previous document's snapshot marked busy.
+    const before = await waitFor(async () => {
+      const { snapshot } = await api('state');
+      return snapshot.status === 'ready' && snapshot.source === 'chatgpt' && snapshot;
+    }, 'initial Chat picker readback for ' + powerCommit);
+    assert.equal(before.target.id, 'chat-a');
+    assert.deepEqual(before.selectedModelIds, ['chat-instant']);
     const composer = page.locator('[data-codex-composer]');
     const originalDraft = await composer.innerHTML();
     const { result } = await api('apply', {
