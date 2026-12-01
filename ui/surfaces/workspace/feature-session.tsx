@@ -419,10 +419,15 @@ export function FeatureView({
       node.scrollLeft = reading.current.left || 0;
       if (node.scrollHeight - node.clientHeight >= top) restored.current = true;
     };
-    const changes = new MutationObserver(restore);
-    changes.observe(node, { childList: true, subtree: true });
     const sizes = new ResizeObserver(restore);
     sizes.observe(node);
+    const changes = new MutationObserver(() => {
+      // The scroll range can grow inside an unchanged viewport. Rearm its initial
+      // size delivery so restore reads the new range after layout.
+      sizes.unobserve(node);
+      sizes.observe(node);
+    });
+    changes.observe(node, { childList: true, subtree: true });
     const intention = () => {
       if (node.clientHeight) writeWorkbenchScroll(node, node.scrollTop);
       restored.current = true;
