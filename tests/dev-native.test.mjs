@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { prepareNativeBinary } from '../scripts/dev-native.mjs';
+import { nativeSourceFingerprint, prepareNativeBinary } from '../scripts/dev-native.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'palboo-native-cache-'));
@@ -42,6 +42,27 @@ test('native cache survives a fresh call and ignores timestamps and documentatio
   writeFileSync(join(f.root, 'ui/shared/AGENTS.md'), 'updated documentation');
   assert.equal((await prepareNativeBinary(f.root, f.build, f.env)).reused, true);
   assert.equal(f.builds(), 1);
+});
+
+test('editing an embedded dependency changes the native fingerprint until its bytes are restored', (t) => {
+  const { root } = fixture(t);
+  const dependencies = [
+    'ui/codex/model-usage.js', // Older source trees still have this separate embedded script.
+    'ui/codex/model.js',
+    'ui/terminology/host.js',
+    'ui/settings/api.ts',
+  ].map((file) => join(root, file));
+  for (const file of dependencies) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, 'original');
+  }
+  const baseline = nativeSourceFingerprint(root);
+  for (const file of dependencies) {
+    writeFileSync(file, 'modified');
+    assert.notEqual(nativeSourceFingerprint(root), baseline, file);
+    writeFileSync(file, 'original');
+    assert.equal(nativeSourceFingerprint(root), baseline, file);
+  }
 });
 
 test('a build from an old worktree is rejected before handoff and never cached', async (t) => {
