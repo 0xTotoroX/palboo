@@ -3,7 +3,7 @@
 import asyncio
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 import io
 import itertools
 import json
@@ -103,6 +103,63 @@ class RecoveryProperties(unittest.TestCase):
                             delegate.submit(root, args)
                     else:
                         self.assertEqual(delegate.submit(root, args)["job"], job)
+
+    def test_same_request_id_in_live_chats_isolates_retries_and_cancellation(self):
+        chats = (str(uuid.UUID(int=1)), str(uuid.UUID(int=2)))
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"HOME": folder}, clear=True):
+            adapter = Path(folder) / ".config/palboo/agent-adapters/fixture.json"
+            adapter.parent.mkdir(parents=True)
+            adapter.write_text(json.dumps({"command": [sys.executable]}))
+            for order in itertools.permutations(chats):
+                for cancelled in chats:
+                    probes = [(cancelled, "cancel"), (chats[0], "retry"), (chats[1], "retry")]
+                    for schedule in itertools.permutations(probes):
+                        with self.subTest(order=order, schedule=schedule), tempfile.TemporaryDirectory(dir=folder) as data:
+                            with patch.dict(os.environ, {"PALBOO_AGENT_DATA": data}):
+                                self.check_live_chat_registration(Path(data), order, schedule)
+
+    def check_live_chat_registration(self, data, order, schedule):
+        request_id = str(uuid.UUID(int=3))
+        start = ("start", "fixture", "--request-id", request_id)
+        prompts = dict(zip(order, ("检查草稿", "复核计划")))
+        launches, records, cancelled = [], {}, set()
+
+        def call(chat, *args, prompt=""):
+            with patch.dict(os.environ, {"CODEX_THREAD_ID": chat}), patch.object(
+                sys, "argv", ["delegate", *args]
+            ), patch.object(sys, "stdin", io.StringIO(prompt)):
+                return delegate.cli()
+
+        with ExitStack() as workers:
+            def hold_worker_leases(*args, pass_fds, **kwargs):
+                # Keep the actual inherited locks alive, without running an agent.
+                launches.append(os.environ["CODEX_THREAD_ID"])
+                for fd in pass_fds:
+                    workers.callback(os.close, os.dup(fd))
+
+            with patch.object(delegate.subprocess, "Popen", side_effect=hold_worker_leases):
+                for chat in order:
+                    records[chat] = call(chat, *start, prompt=prompts[chat])
+                    self.assertEqual((records[chat]["job"], records[chat]["status"]), (request_id, "starting"))
+                for chat, event in schedule:
+                    if event == "cancel":
+                        call(chat, "cancel", request_id)
+                        cancelled.add(chat)
+                    else:
+                        self.assertEqual(call(chat, *start, prompt=prompts[chat]), records[chat])
+                        other = next(peer for peer in order if peer != chat)
+                        with self.assertRaisesRegex(ValueError, "different task"):
+                            call(chat, *start, prompt=prompts[other])
+                    markers = {peer for peer in order if (data / peer / request_id / "cancel").exists()}
+                    self.assertEqual(markers, cancelled)
+                self.assertEqual(launches, list(order))
+
+        # The worker leases have now exited without writing a final status.
+        for chat in order:
+            status = call(chat, "status", request_id)["status"]
+            self.assertEqual(status, "cancelled" if chat in cancelled else "interrupted")
+            saved = json.loads((data / chat / request_id / "request.json").read_text())
+            self.assertEqual(saved["prompt"], prompts[chat])
 
     def test_spawn_error_and_retries_observe_accepted_cancellation(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
