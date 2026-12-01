@@ -263,6 +263,7 @@ function runtimeFixture(draft = '') {
   load(context, 'ui/codex/context.js', [
     'composerMarker',
     'adjacentChatForm',
+    'availableTranscriptRoot',
     'lastReadReplies',
     'adjacentReplySlots',
     'chatRoot',
