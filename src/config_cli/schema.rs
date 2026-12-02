@@ -89,6 +89,7 @@ impl Scope {
                 "viewMode",
                 "displayMode",
                 "syncEnabled",
+                "progressSyncEnabled",
                 "bindings",
                 "iCloudConfirmed",
                 "confirmRepair",

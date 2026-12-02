@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^(update_plan|create_goal|update_goal|mcp__codex_app__update_running_summary)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"For a substantial multi-stage task, use the Palboo task-progress skill when a milestone actually changes. Reuse the same run ID. Skip short tasks and unchanged progress.\"}}'",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}

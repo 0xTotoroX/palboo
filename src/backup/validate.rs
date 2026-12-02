@@ -186,6 +186,7 @@ pub fn prepare(
             value["inflight"] = Value::Null;
             if selected.contains("data") || selected.contains("machine") {
                 value["syncEnabled"] = false.into();
+                value["progressSyncEnabled"] = false.into();
             }
             let store: crate::tasks::model::Store = serde_json::from_value(value.clone())?;
             let mut ids = BTreeSet::new();

@@ -208,9 +208,24 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
         &mut out,
         "machine",
         "tasks.json",
-        take(&mut tasks, &["bindings", "bindingSource", "syncEnabled"]),
+        take(
+            &mut tasks,
+            &[
+                "bindings",
+                "bindingSource",
+                "syncEnabled",
+                "progressSyncEnabled",
+            ],
+        ),
     );
     if data {
+        if let Some(runs) = tasks.get_mut("progress").and_then(Value::as_object_mut) {
+            for run in runs.values_mut() {
+                if let Some(thread) = run["threadId"].as_str() {
+                    run["threadId"] = json!(crate::tasks::progress::source_key(thread));
+                }
+            }
+        }
         section(&mut out, "data", "tasks.json", tasks);
     }
     let mut terms = load(
@@ -373,7 +388,14 @@ fn check_fields(id: &str, file: &str, value: &Value) -> Result<()> {
         ("terminology", _) => without(value, &["favorites", "mastered"]),
         ("data", "tasks.json") => only(
             value,
-            &["schema", "tasks", "deletedReminders", "collapsedTasks"],
+            &[
+                "schema",
+                "tasks",
+                "deletedReminders",
+                "collapsedTasks",
+                "progress",
+                "removedProgress",
+            ],
         ),
         ("data", "terminology-settings.json") => only(value, &["favorites", "mastered"]),
         ("machine", "config.json") => {
@@ -398,7 +420,15 @@ fn check_fields(id: &str, file: &str, value: &Value) -> Result<()> {
             only(value, &["edge"]) && value.get("edge").is_none_or(|v| only(v, &["screen"]))
         }
         ("machine", "web-library.json") => only(value, &["vault", "attachments", "folders"]),
-        ("machine", "tasks.json") => only(value, &["bindings", "bindingSource", "syncEnabled"]),
+        ("machine", "tasks.json") => only(
+            value,
+            &[
+                "bindings",
+                "bindingSource",
+                "syncEnabled",
+                "progressSyncEnabled",
+            ],
+        ),
         _ => true,
     };
     ensure!(valid, "备份字段不属于所选模块");

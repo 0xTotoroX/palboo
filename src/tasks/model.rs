@@ -291,6 +291,8 @@ pub struct Store {
     #[serde(default)]
     pub display_mode: TaskDisplayMode,
     pub sync_enabled: bool,
+    #[serde(default)]
+    pub progress_sync_enabled: bool,
     pub bindings: Bindings,
     #[serde(default)]
     pub binding_source: Option<String>,
@@ -301,6 +303,10 @@ pub struct Store {
     #[serde(default)]
     pub collapsed_tasks: Vec<String>,
     pub tasks: Vec<Task>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub progress: std::collections::BTreeMap<String, super::progress::Progress>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_progress: Vec<String>,
     #[serde(default)]
     pub deleted_reminders: Vec<ReminderIdentity>,
     pub inflight: Option<Intent>,
@@ -315,12 +321,15 @@ impl Default for Store {
             view_mode: BoardViewMode::default(),
             display_mode: TaskDisplayMode::default(),
             sync_enabled: false,
+            progress_sync_enabled: false,
             bindings: Bindings::default(),
             binding_source: None,
             columns: default_columns(),
             collapsed_columns: vec![],
             collapsed_tasks: vec![],
             tasks: vec![],
+            progress: Default::default(),
+            removed_progress: Vec::new(),
             deleted_reminders: vec![],
             inflight: None,
             window_size: [1120, 740],

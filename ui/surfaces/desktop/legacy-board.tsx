@@ -14,7 +14,7 @@ import { Board } from '../../features/board/app';
 import '../../shared/tokens.css';
 import '../../features/board/styles.css';
 function DesktopBoard() {
-  const { view } = useCompanion();
+  const { view } = useCompanion(false);
   const locale = useLocale();
   const preferences = surfaceTypography(
     'desktop',

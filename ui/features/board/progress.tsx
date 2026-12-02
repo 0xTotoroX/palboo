@@ -1,0 +1,246 @@
+/* [INPUT]: One root task's ordered module projection from the task store.
+ * [OUTPUT]: Module status, route history and revision-checked next-step edits.
+ * [POS]: Task board content. Status glyphs represent module and plan states.
+ * [PROTOCOL]: Keep board/AGENTS.md in sync. */
+import { useId, useRef, useState } from 'react';
+import { tr } from '../../shared/i18n.js';
+import { Icon } from '../../shared/icons/react';
+import type { ProgressModule } from './api';
+
+const labels = {
+  running: '运行中',
+  pending: '待开始',
+  blocked: '受阻',
+  waiting: '等待中',
+  done: '已完成',
+  deferred: '已暂缓',
+};
+
+function ProgressStatus({ status }: { status: ProgressModule['status'] }) {
+  const label = tr(labels[status]);
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={label}
+      data-progress-status={status}
+    >
+      <title>{label}</title>
+      {status !== 'done' && (
+        <circle cx="8" cy="8" r="6" strokeDasharray={status === 'waiting' ? '2.6 2' : undefined} />
+      )}
+      {status === 'running' && <circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none" />}
+      {status === 'waiting' && <path d="M8 4.7V8l2.1 1.5" />}
+      {status === 'blocked' && <path d="m6 6 4 4m0-4-4 4" />}
+      {status === 'deferred' && <path d="M6.5 5.6v4.8m3-4.8v4.8" />}
+      {status === 'done' && <path d="m2.7 8.2 3.5 3.4 7-7.3" />}
+    </svg>
+  );
+}
+
+function TurnArrow({ label }: { label?: string }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role={label ? 'img' : undefined}
+      aria-hidden={label ? undefined : true}
+      aria-label={label}
+    >
+      <path d="M3.5 2v6a2 2 0 0 0 2 2h7m-3-3 3 3-3 3" />
+    </svg>
+  );
+}
+
+function RouteChange({ reason, step }: ProgressModule['changes'][number]) {
+  return (
+    <div className="task-progress-change">
+      {reason && <div>{reason}</div>}
+      {step && (
+        <div className="task-progress-turn">
+          <TurnArrow label={tr('转到')} />
+          <span>{step}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Guidance = {
+  locked: boolean;
+  guide: (module: string, title: string, deferred: boolean) => Promise<unknown>;
+};
+type Next = NonNullable<ProgressModule['next']>;
+function NextPlan({ next, moduleId, locked, guide }: Guidance & { next: Next; moduleId: string }) {
+  const [draft, setDraft] = useState<{ original: Next; title: string } | null>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const editor = useRef<HTMLFormElement>(null);
+  const stale =
+    draft &&
+    (draft.original.title !== next.title ||
+      draft.original.deferred !== next.deferred ||
+      draft.original.edited !== next.edited);
+  function closeEditor() {
+    const focused = (editor.current?.getRootNode() as ShadowRoot | Document)?.activeElement;
+    const refocus = !focused || editor.current?.contains(focused);
+    setDraft(null);
+    if (refocus) requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
+  }
+  return (
+    <div className="task-progress-plan">
+      <div className="task-progress-turn">
+        <TurnArrow />
+        <ProgressStatus status={next.deferred ? 'deferred' : 'pending'} />
+        <span>
+          <span className="task-progress-plan-label">{tr('下一步计划')}</span>
+          {next.title}
+        </span>
+      </div>
+      {draft ? (
+        <form
+          ref={editor}
+          className="task-progress-editor"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const title = draft.title.trim();
+            if (!title || locked || stale) return;
+            if (await guide(moduleId, title, next.deferred)) closeEditor();
+          }}
+        >
+          <input
+            aria-label={tr('下一步计划')}
+            value={draft.title}
+            autoFocus
+            readOnly={locked}
+            onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+                if (event.key === 'Enter') event.preventDefault();
+                return;
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeEditor();
+              }
+            }}
+          />
+          {stale && (
+            <p className="error" role="alert">
+              {tr('计划已更新，请取消后重新编辑。')}
+            </p>
+          )}
+          <div className="task-progress-actions">
+            <button type="submit" disabled={locked || !draft.title.trim() || !!stale}>
+              {tr('保存')}
+            </button>
+            <button type="button" disabled={locked} onClick={closeEditor}>
+              {tr('取消')}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="task-progress-actions">
+          <button
+            type="button"
+            disabled={locked}
+            onClick={() => void guide(moduleId, next.title, !next.deferred)}
+          >
+            {tr(next.deferred ? '恢复计划' : '暂缓计划')}
+          </button>
+          <button
+            ref={editButton}
+            type="button"
+            disabled={locked}
+            onClick={() => setDraft({ original: next, title: next.title })}
+          >
+            {tr('修改下一步')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ModuleRow({ module, locked, guide }: Guidance & { module: ProgressModule }) {
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const latest = module.changes.at(-1);
+  const historyLabel = tr('之前的转向：{{value1}}', { value1: module.title });
+  const hasHistory = module.changes.length > 1;
+  const hasDetails = hasHistory || !!module.next;
+  const heading = (
+    <>
+      <ProgressStatus status={module.status} />
+      <strong>{module.title}</strong>
+      {module.owner && <span className="task-progress-owner">{module.owner}</span>}
+    </>
+  );
+  return (
+    <li className="task-progress-module">
+      {hasDetails ? (
+        <button
+          type="button"
+          className="task-progress-head"
+          aria-expanded={open}
+          aria-controls={detailsId}
+          title={tr('模块详情：{{value1}}', { value1: module.title })}
+          onClick={() => setOpen(!open)}
+        >
+          {heading}
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} />
+        </button>
+      ) : (
+        <div className="task-progress-head">{heading}</div>
+      )}
+      {module.step && module.step !== latest?.step && (
+        <div className="task-progress-step">{module.step}</div>
+      )}
+      {latest && <RouteChange {...latest} />}
+      {hasDetails && (
+        <div id={detailsId} hidden={!open}>
+          {module.next && (
+            <NextPlan moduleId={module.id} next={module.next} locked={locked} guide={guide} />
+          )}
+          {open && hasHistory && (
+            <ol aria-label={historyLabel} className="task-progress-history">
+              {module.changes.slice(0, -1).map((change, index) => (
+                <li key={index}>
+                  <RouteChange {...change} />
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function ProgressChecklist({
+  title,
+  modules,
+  locked,
+  guide,
+}: Guidance & { title: string; modules: ProgressModule[] }) {
+  return (
+    <ul className="task-progress" aria-label={tr('模块清单：{{value1}}', { value1: title })}>
+      {modules.map((module) => (
+        <ModuleRow key={module.id} module={module} locked={locked} guide={guide} />
+      ))}
+    </ul>
+  );
+}

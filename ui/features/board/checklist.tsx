@@ -1,11 +1,19 @@
 /* [INPUT]: 同一任务存储的有序投影与分组、折叠状态、保存命令、详情入口、新建草稿及空输入失焦回调。
  * [OUTPUT]: 三级可折叠大纲清单（分类→任务→子任务）、Tab/Shift+Tab 缩进、完成划线/收走、图标恢复及无底板内联添加行；失败保留原任务。
- * [POS]: 统一的任务大纲呈现，保留任务身份、分组与同步关联。
+ * [POS]: 统一的任务大纲呈现；按根任务 ID 挂载模块清单与后续计划，保留原任务操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
-import { emptyFields, taskGroup, type BoardColumn, type Task } from './api';
+import {
+  emptyFields,
+  rootProgress,
+  taskGroup,
+  type BoardColumn,
+  type Task,
+  type TaskState,
+} from './api';
+import { ProgressChecklist } from './progress';
 import { Recovery } from './recovery';
 
 type Command = (data: Record<string, unknown>) => Promise<unknown>;
@@ -15,6 +23,7 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 export function Checklist({
   tasks,
   allTasks,
+  progress,
   columns,
   history,
   busy,
@@ -41,6 +50,7 @@ export function Checklist({
 }: {
   tasks: Task[];
   allTasks: Task[];
+  progress?: TaskState['store']['progress'];
   columns: BoardColumn[];
   history: boolean;
   busy: boolean;
@@ -355,6 +365,8 @@ export function Checklist({
       !!task.remote?.recurring;
     const subtasks = options.subtasks ?? [];
     const hasSubtasks = subtasks.length > 0;
+    const execution = rootProgress(task, progress);
+    const hasModules = !!execution?.modules.length;
     const addingChildHere =
       !history &&
       adding &&
@@ -368,6 +380,7 @@ export function Checklist({
       !readonly &&
       options.level === 2 &&
       !task.fields.parentId &&
+      !execution &&
       !options.hasChildrenInStore &&
       !!options.prevRoot;
     const canOutdent = !history && !readonly && !!task.fields.parentId;
@@ -420,20 +433,29 @@ export function Checklist({
           >
             <span>{task.fields.title}</span>
           </button>
-          {!history && hasSubtasks && (
+          {!history && (hasSubtasks || hasModules) && (
             <button
               type="button"
               className="task-list-subtasks-toggle"
               disabled={busy || !!finishing}
               aria-expanded={!taskCollapsed}
-              aria-label={tr(taskCollapsed ? '展开子任务：{{value1}}' : '收起子任务：{{value1}}', {
-                value1: task.fields.title,
-              })}
-              title={tr(taskCollapsed ? '展开子任务' : '收起子任务')}
+              aria-label={tr(
+                hasModules
+                  ? taskCollapsed
+                    ? '展开任务内容：{{value1}}'
+                    : '收起任务内容：{{value1}}'
+                  : taskCollapsed
+                    ? '展开子任务：{{value1}}'
+                    : '收起子任务：{{value1}}',
+                {
+                  value1: task.fields.title,
+                },
+              )}
+              title={hasModules ? undefined : tr(taskCollapsed ? '展开子任务' : '收起子任务')}
               onClick={() => onToggleTaskCollapse(task.id)}
             >
               <Icon name={taskCollapsed ? 'chevron-right' : 'chevron-down'} />
-              <span>{subtasks.length}</span>
+              {hasSubtasks && <span>{subtasks.length}</span>}
             </button>
           )}
           {canBeParent && (
@@ -466,6 +488,17 @@ export function Checklist({
         </div>
         {(task.conflict || task.remoteMissing) && (
           <Recovery task={task} busy={busy} command={command} />
+        )}
+        {execution && hasModules && (history || !taskCollapsed) && (
+          <ProgressChecklist
+            key={JSON.stringify([execution.threadId, execution.runId])}
+            title={task.fields.title}
+            modules={execution.modules}
+            locked={readonly || history}
+            guide={(module, title, deferred) =>
+              command({ op: 'progressGuidance', id: task.id, module, title, deferred })
+            }
+          />
         )}
         {!history && ((hasSubtasks && !taskCollapsed) || addingChildHere) && (
           <ul

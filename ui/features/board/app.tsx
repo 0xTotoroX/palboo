@@ -2,7 +2,7 @@ import { titles } from '../../shared/features';
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Task API, optional surface-supplied state, header slot and polling policy.
- * [OUTPUT]: Unified 3-level outline checklist with inline search/add disclosure, retained drafts and existing task identities.
+ * [OUTPUT]: Unified checklist with optional root progress, inline search/add disclosure and retained task drafts.
  * [POS]: Task-only application entry; no Codex/model dependencies.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -338,6 +338,7 @@ export function Board({
         <Checklist
           tasks={visible}
           allTasks={tasks}
+          progress={state.store.progress}
           columns={columns}
           history={history}
           busy={busy}
