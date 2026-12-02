@@ -62,7 +62,7 @@ export function buildApplication({
   const pluginFiles = [
     'plugin.json',
     '.codex-plugin/plugin.json',
-    'skills/delegate/SKILL.md',
+    'skills/palboo/SKILL.md',
     'adapters/antigravity.json',
     'scripts/delegate.py',
     'scripts/jobs.py',

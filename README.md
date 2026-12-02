@@ -77,7 +77,7 @@ The published v1.2.0 and earlier do not contain this updater. Install the first 
 
 ## Palboo Agents
 
-Install Python 3.9+ and sign in to the local agent CLI you want to use. With the bundled Antigravity adapter, ask “Have Antigravity review this change” in a Codex chat. In the same chat, ask “Have it explain the second finding” to resume that agent session.
+Install Python 3.9+ and sign in to the local agent CLI you want to use. The plugin includes the `palboo` skill. With the bundled Antigravity adapter, ask “Have Antigravity review this change” in a Codex chat. In the same chat, ask “Have it explain the second finding” to resume that agent session.
 
 ```sh
 codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"

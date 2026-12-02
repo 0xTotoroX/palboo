@@ -1,5 +1,5 @@
 ---
-name: delegate
+name: palboo
 description: 在当前 Codex 聊天中按用户要求把任务交给本机 Antigravity 或其他已登记的 ACP Agent。支持原聊天取回结果、续问、查看进度、权限选择、停止，以及按需查看 CodexHost 旧会话。
 ---
 
