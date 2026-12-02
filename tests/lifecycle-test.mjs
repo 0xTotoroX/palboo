@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { prepareTestBinary } from '../scripts/verify.mjs';
 import { spawn, spawnSync, execFile } from 'node:child_process';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
@@ -28,6 +29,7 @@ import {
 } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { resolve, join } from 'node:path';
+import { armLifecycleCleanup } from './lifecycle-cleanup.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const scratch = mkdtempSync(join(tmpdir(), 'companion-lifecycle-'));
@@ -65,35 +67,7 @@ function run(program, args, expected = 0) {
 const cli = (args, expected = 0) => run(binary, ['--data-dir', dataDir, ...args], expected);
 const runtime = () => JSON.parse(readFileSync(join(dataDir, 'runtime.json')));
 
-// A detached service survives cancellation of the verification process group. This
-// cleanup process also survives and notices cancellation when the owner pipe closes.
-const cleanup = spawn(
-  '/bin/sh',
-  [
-    '-c',
-    `if ! IFS= read -r finished && [ -f "$2/service.log" ]; then
-      # An interrupted start can still publish its runtime within the CLI startup budget.
-      pending=80
-      while [ ! -f "$2/runtime.json" ] && [ "$pending" -gt 0 ]; do
-        sleep 0.1
-        pending=$((pending - 1))
-      done
-    fi
-    attempts=3
-    while [ -f "$2/runtime.json" ] && [ "$attempts" -gt 0 ]; do
-      "$1" --data-dir "$2" stop || exit $?
-      attempts=$((attempts - 1))
-    done
-    [ ! -f "$2/runtime.json" ]`,
-    'lifecycle-cleanup',
-    source,
-    dataDir,
-  ],
-  { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: lifecycleEnv },
-);
-cleanup.stdin.on('error', () => {});
-await once(cleanup, 'spawn');
-const cleanupExit = once(cleanup, 'close');
+const cleanup = await armLifecycleCleanup(source, dataDir, lifecycleEnv);
 let blocker;
 let completed = false;
 try {
@@ -441,12 +415,88 @@ try {
   await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
   cli(['serve', '--port', String(blocker.address().port)], 1);
   record('停止后清理运行信息及端口冲突报错');
+
+  // Use the same guard as this test with a disposable owner that can actually be killed.
+  const abortData = join(scratch, 'aborted');
+  mkdirSync(abortData);
+  writeFileSync(join(abortData, 'config.json'), JSON.stringify(config));
+  const owner = spawn(
+    process.execPath,
+    [
+      '--input-type=module',
+      '--eval',
+      `import { armLifecycleCleanup } from './lifecycle-cleanup.mjs';
+       const [executable, dataDir] = process.argv.slice(1);
+       process.stdin.on('end', () => process.exit(0));
+       process.stdin.resume();
+       await armLifecycleCleanup(executable, dataDir, process.env);
+       console.log('armed');`,
+      source,
+      abortData,
+    ],
+    {
+      cwd: import.meta.dirname,
+      detached: true,
+      env: lifecycleEnv,
+      stdio: ['pipe', 'pipe', 'inherit'],
+    },
+  );
+  owner.stdin.on('error', () => {});
+  await once(owner, 'spawn');
+  const ownerExited = once(owner, 'exit');
+  const fixture = (args) => run(source, ['--data-dir', abortData, ...args]);
+  try {
+    const [ready] = await once(owner.stdout, 'data', { signal: AbortSignal.timeout(10000) });
+    assert.equal(String(ready).trim(), 'armed');
+    fixture(['start', '--port', '0', '--no-open']);
+    const abortRuntimePath = join(abortData, 'runtime.json');
+    const active = JSON.parse(readFileSync(abortRuntimePath));
+    const url = `http://127.0.0.1:${active.port}/api/state`;
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${active.token}`, Connection: 'close' },
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(response.ok, true);
+    await response.body.cancel();
+
+    process.kill(-owner.pid, 'SIGKILL');
+    assert.deepEqual(await ownerExited, [null, 'SIGKILL']);
+    function serviceRunning() {
+      try {
+        process.kill(active.pid, 0);
+        return true;
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+        return false;
+      }
+    }
+    const deadline = performance.now() + 5000;
+    while (serviceRunning() && performance.now() < deadline) await delay(20);
+    assert.equal(serviceRunning(), false, 'aborted fixture still has a running process');
+    assert.equal(
+      existsSync(abortRuntimePath),
+      false,
+      'aborted fixture still has a running service',
+    );
+    await assert.rejects(
+      fetch(url, { signal: AbortSignal.timeout(2000) }),
+      (error) => error.cause?.code === 'ECONNREFUSED',
+      'aborted fixture port still accepts connections',
+    );
+    record('强制结束测试所有者及同组进程后，独立测试后台和端口退出');
+  } finally {
+    owner.stdin.end();
+    if (owner.pid && owner.exitCode === null && owner.signalCode === null) {
+      process.kill(-owner.pid, 'SIGKILL');
+      await ownerExited;
+    }
+    if (existsSync(join(abortData, 'runtime.json'))) fixture(['stop']);
+  }
   completed = true;
 } finally {
-  cleanup.stdin.end(completed ? 'done\n' : undefined);
+  const stopped = cleanup(completed);
   if (blocker) await new Promise((resolve) => blocker.close(resolve));
-  const [cleanupStatus] = await cleanupExit;
-  assert.equal(cleanupStatus, 0, `Cleanup failed for lifecycle fixture ${dataDir}`);
+  await stopped;
   rmSync(scratch, { recursive: true, force: true });
 }
 
