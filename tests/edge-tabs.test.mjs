@@ -73,7 +73,7 @@ async function fixture(t, viewport = { width: 1050, height: 920 }, prepare) {
   );
   await prepare?.(page);
   await page.goto('http://edge.test');
-  await page.locator('.task-list-title').waitFor();
+  await page.locator('[data-board-entry=todo]').waitFor();
   return page;
 }
 const labels = (page) =>
@@ -316,7 +316,7 @@ test('edge outline uses an opaque detail surface within native bounds with reach
   const page = await fixture(t);
   const board = page.locator('[data-feature="board"]');
   await board.locator('.board-app[data-view-mode="list"]').waitFor();
-  assert.ok((await board.locator('.task-group').count()) >= 1);
+  await board.locator('[data-board-entry=todo]').click();
   await board.getByRole('button', { name: '任务详情：测试任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '任务详情' });
   await dialog.waitFor();
@@ -417,6 +417,7 @@ test('outline stays within screen bounds as tasks grow and scrolls on a constrai
   const page = await fixture(t);
   const panel = page.locator('#edge-panel');
   await page.locator('.board-app[data-view-mode="list"]').waitFor();
+  await page.locator('[data-board-entry=todo]').click();
   await page.waitForFunction(() => {
     const measured = messages.filter((message) => message.action === 'content-size').at(-1);
     return measured && document.querySelector('#edge-panel').offsetHeight >= measured.height;
@@ -449,7 +450,7 @@ test('outline stays within screen bounds as tasks grow and scrolls on a constrai
     const list = root.querySelector('.task-list');
     return list && list.scrollHeight > list.clientHeight;
   });
-  assert.ok((await page.locator('.task-group').count()) >= 1);
+  assert.equal(await page.locator('[data-list-task]').count(), 18);
   const rect = await panel.boundingBox();
   assert.ok(rect.x >= 0 && rect.x + rect.width <= 420 && rect.y + rect.height <= 600);
 });

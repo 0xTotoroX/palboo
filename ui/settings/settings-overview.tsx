@@ -137,6 +137,7 @@ export function SettingsOverview({
     next: settings.enabled,
     prompts: settings.quickPromptsEnabled,
     board: tasks.store.boardEnabled,
+    'task-progress': settings.taskProgressEnabled === true,
     model: models.preferences.enabled,
     terms: features.features.some((entry) => entry.id === 'terms' && entry.open),
   };

@@ -2,10 +2,12 @@
 
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
-看板和同步分别启停，与模型快切、Codex 会话和模型请求无业务依赖。支持默认列表或全部实际列表，同步 title/notes/completed；保留远端列表身份并尊重只读属性。默认列表承接未指定列表的新建和长任务摘要；column 和 archived 属于本地，旧 due/priority 保留但不再同步。tasks.json 原子保存本地 UUID、字段、上次同步快照、冲突和在途意图。归档和删除只影响本地，不提供双端删除；remove 移除任务并持久保存远端身份，后续同步不再导入，删除在途任务需先完成核对。远端消失保留恢复记录，身份不明、读取失败与授权撤销不推断删除。重复任务保留规则，共享字段只读，可本地归档。
+看板和同步分别启停，与模型快切、Codex 会话和模型请求无业务依赖。支持默认列表或全部实际列表，同步 title/notes/completed；保留远端列表身份并尊重只读属性。默认列表承接未指定列表的新建事项；column 和 archived 属于本地，旧 due/priority 保留但不再同步。tasks.json 原子保存本地 UUID、字段、上次同步快照、冲突和在途意图。归档和删除只影响本地，不提供双端删除；remove 移除任务并持久保存远端身份，后续同步不再导入，删除在途任务需先完成核对。远端消失保留恢复记录，身份不明、读取失败与授权撤销不推断删除。重复任务保留规则，共享字段只读，可本地归档。
 
 - [apple_lists.rs](apple_lists.rs)、[hierarchy.rs](hierarchy.rs)：EventKit 提供可读列表与事项身份。已有本机提醒事项连接器补充群组、分区与顺序，连接失效时保留上次的归属。缓存不参与备份。
-- [progress.rs](progress.rs)：Codex 来源聊天和运行 UUID 绑定一个根任务。模块、换路原因、负责人及用户调整存本机，系统提醒只更新该根任务的摘要、标题及完成状态。单条同步按原标记或系统身份核对，单独开启摘要同步时仅处理进度根记录。
+- [progress.rs](progress.rs) 按 run UUID 和来源聊天保存目标、完成、归档、摘要和模块。模块保留负责人、步骤、换路原因及可编辑或暂缓的下一步。报告和回读校验来源聊天，模块完成后收走下一步。
+- [progress_store.rs](progress_store.rs) 单独读写私有 `progress.json`，拥有独立写锁与修订号。文件与备份数据使用 `{schema:1,revision,runs,removedRuns}`，移除标记阻止迟到报告重建 run。`GET /api/progress/state` 返回 `{revision,runs}`，每个 run 包含 `runId,threadId,goal,summary,completed,archived,modules`，来源聊天存哈希。模块含 `id,title,status,owner,step,changes,next?`，其中 changes 为 `{reason,step}[]`，next 为 `{title,deferred,edited}`。用户调整通过 `POST /api/progress/command` 提交 `{action:"set-guidance",revision,runId,moduleId,guidance,deferred}`，成功返回完整进度状态，旧修订或无效调整返回 400。CLI 同一端点使用 `{action:"report",report}`、`{action:"status",runId,threadId}`。两条 CLI 都接受 `--local-only` 能力标志；显式同步和旧看板进度写入均拒绝。
+- [progress_migration.rs](progress_migration.rs) 在服务或离线 CLI 持有数据目录锁时迁移。先保存进度，再原子移出清单根任务并提升其普通子事项。保留旧 Apple 摘要的本机 ID、限定列表的外部 ID、两个版本的创建标记及在途基线。普通同步在恢复写入、对账与导入前过滤这些身份，晚到的创建只补记身份。迁移不调用 Apple。
 - [model.rs](model.rs)：纯任务结构、3级大纲 `parentId`（`Fields` 可选父任务 ID，默认 `None`）、`Store.collapsedColumns`/`collapsedTasks` 折叠状态、删除记录的远端身份（不保存正文，旧文件默认空）、可改名的稳定分组 ID（旧文件缺省三组）、BoardViewMode（merged/expanded，旧文件缺省merged）及TaskDisplayMode（board/list，旧文件缺省board）、单列表绑定、日期校验及三个共享字段合并/写入意图判断；远端身份仅使用唯一 ID/外部 ID/本工具创建标记，Reminders 同步忽略 `column` 与 `parentId`。
 - [mod.rs](mod.rs)：schema 1→2 自动暂停、原文件恢复副本、任务与在途创建身份保留、旧删除意图停止；任务存储、view命令按同一revision局部保存displayMode/viewMode而不修改任务/模块/同步，非法选择或旧修订不落盘，分组新增/改名/删除（`deleteColumn` 禁止删 `todo`/`done` 或清空活动列，任务迁回默认列并清理折叠状态）、折叠开关（`collapse`）、3级大纲层级校验与子任务列联动（父任务移列联动子任务、删除/归档父任务时提升直接子任务为一级任务）、修订保护、模块与窗口生命周期、持久化待同步变更、15 秒完整核对及冲突恢复；同步启动和重新开启先读后写。
 - [native.rs](native.rs)：辅助 App 的单进程 EventKit 执行上下文、显式授权、选定列表读取、原对象局部更新及写前核对；通过公共 API 保留未编辑字段，不跨线程传递原生对象。

@@ -71,7 +71,7 @@ panel 的 settingsAccent 默认跟随宿主，独立保存来源及自定义 #RR
 [PROTOCOL]: 变更时更新本文，然后检查父级 AGENTS.md。
 
 - [tasks/AGENTS.md](tasks/AGENTS.md)：独立本地任务服务、3级大纲 `parentId` 与 `collapsedColumns`/`collapsedTasks` 持久化、`deleteColumn`/`collapse`、全部或单列表的标题、备注、完成状态双向合并与旧数据安全升级、原生 EventKit 辅助 App 与可调整大小的看板窗口；App 持有服务但不绑定 Codex 会话或模型调用。server 的 tasks API 共用认证，后台退出回收独立工作线程与窗口。
-- [tasks_cli.rs](tasks_cli.rs)：`palboo tasks` CLI（`list`/`add`/`toggle`/`collapse`/`sync`，以及按当前 Codex 聊天校验的 `progress`、`progress-status`、`sync-progress`）；`toggle --completed <true|false>` 支持指定完成状态，重复请求复用已达成的状态。默认按 `app-mode.json` 解析数据目录，有活动开发会话时按监督进程的 `session.json` 和 worktree 归属确认当前后台，交接中等待重试。后台持有 `service.lock` 时经其 `/api/tasks/*` 认证接口执行，离线命令持有同一锁后读取并原子写入 `0600` 任务文件，避免覆盖其他进程已保存的任务。
+- [tasks_cli.rs](tasks_cli.rs)：`palboo tasks` CLI（`list`/`add`/`toggle`/`collapse`/`sync`，以及按当前 Codex 聊天校验的 `progress`、`progress-status`）；`toggle --completed <true|false>` 支持指定完成状态，重复请求复用已达成的状态。默认按 `app-mode.json` 解析数据目录，有活动开发会话时按监督进程的 `session.json` 和 worktree 归属确认当前后台，交接中等待重试。后台持有 `service.lock` 时经其 `/api/tasks/*` 认证接口执行，离线命令持有同一锁后读取并原子写入 `0600` 任务文件，避免覆盖其他进程已保存的任务。
 
 工作台 Ui.feature 选择兼容组合/大纲/看板；ReadingState.taskView 不使用聊天 token，接续自定义分组、快速新建草稿与横向位置；editor 字段接续详情快照和编辑草稿。panel 的 expand 交接意图只来自显式位置选择。requests 对宿主任务操作限制为视图命令；桌面本机 HTTP 仍使用既有 bearer 认证。
 

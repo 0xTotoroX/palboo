@@ -61,9 +61,6 @@ import{TaskSettings}from'./ui/settings/task-settings';
 import{createDemoTasks}from'./ui/shared/demo-state';
 import{setLocale}from'./ui/shared/i18n.js';
 const tasks=await createDemoTasks().request('tasks/state');tasks.store.columns=[{id:'todo',title:'准备发布'},{id:'doing',title:'开发验证'},{id:'done',title:'已交付'}];
-const review = {id:'review',title:'核验样本',status:'running',owner:'',step:'读取回执',changes:[],next:{title:'核对五条',deferred:false,edited:false}};
-tasks.store.progress={'sample-0':{threadId:'preview',runId:'run',modules:[review]}};
-tasks.store.tasks[0].fields.notes=['进行中 · 核验样本','读取回执','下一步 · 核对五条'].join(String.fromCharCode(10));
 const models=Array.from({length:5},(_,i)=>({id:'model-'+i,label:'当前模型 '+i,reasoning:['low','high'],fast:true}));
 const initialModel={revision:3,snapshot:{target:{privateIdentity:'never pass through'},revision:'real-revision',status:'ready',message:'',models,current:{model:'model-2',reasoning:'high',speed:'fast'}},preferences:{enabled:true,showUsage:false,pinned:['model-2','model-0','model-4'],modelOrder:['model-4','model-2','model-0','model-1','model-3'],groups:[{id:'work',name:'工作模型'}],modelOverrides:{'model-2':{groupId:'work'}},presets:[{id:'preset-1',agent:'codex',name:'日常检查',selection:{model:'model-2',reasoning:'high',speed:'fast'}}]}};
 const initialBots={stale:false,sidebar:{version:1,groups:[{id:'pinned',kind:'pinned',name:'置顶',botIds:['b']},{id:'section',kind:'section',name:'我的助手',botIds:['a','hidden']}]},bots:[{id:'a',name:'当前审查助手',available:true,avatar:{shape:'circle',color:'green'}},{id:'b',name:'当前资料助手',available:true,avatar:{shape:'circle',color:'violet'}},{id:'hidden',name:'不显示的助手',available:true,hidden:true}]};
@@ -126,45 +123,26 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       await page.goto('http://127.0.0.1:49391/');
       const preview = page.locator('.settings-preview');
       const board = preview.locator('[data-settings-feature=board]');
-      await board.getByRole('button', { name: '准备发布（2）', exact: true }).waitFor();
+      await board.getByRole('button', { name: '准备发布', exact: true }).waitFor();
       assert.equal(
         await preview.locator('[data-preview-scene]').count(),
         1,
         'a dedicated page mounts only its first visible preview',
       );
-      assert.equal(await board.locator('.task-group').count(), 2);
-      assert.equal(await board.locator('[data-level="3"]').count(), 2);
+      assert.equal(await board.locator('[data-board-entry]').count(), 2);
+      assert.equal(await board.locator('[data-list-task]').count(), 0);
       assert.equal(await page.locator('#task-display-mode,#board-view-mode').count(), 0);
       assert.equal(await page.locator('#board-groups').isVisible(), true);
       assert.equal(await page.locator('#reminders-enabled').isVisible(), true);
-      const module = board.locator('.task-progress-module').filter({ hasText: '核验样本' });
-      await module.getByRole('button', { name: /核验样本/ }).click();
-      await module.getByRole('button', { name: '暂缓计划' }).click();
-      await module.getByRole('button', { name: '恢复计划' }).click();
-      await module.getByRole('button', { name: '修改下一步' }).click();
-      const nextTitle = module.getByRole('textbox', { name: '下一步计划' });
-      await nextTitle.fill('  只核对三条  ');
-      await nextTitle.press('Enter');
-      await module.getByText('只核对三条', { exact: false }).waitFor();
-      await board.locator('[data-list-task="sample-0"] > .task-list-row .task-list-title').click();
-      assert.equal(
-        await board.getByLabel('备注', { exact: true }).inputValue(),
-        '进行中 · 核验样本\n读取回执\n下一步 · 只核对三条',
-      );
-      await board.getByRole('button', { name: '关闭任务详情' }).click();
-      const realSummary = page.getByRole('region', { name: '长任务摘要' });
-      assert.equal(
-        await realSummary
-          .getByText('进行中 · 核验样本\n读取回执\n下一步 · 核对五条', { exact: true })
-          .count(),
-        1,
-      );
+      assert.equal(await board.locator('.task-progress-module').count(), 0);
+      assert.equal(await page.locator('#progress-sync-enabled').count(), 0);
       assert.deepEqual(await page.evaluate(() => window.commands), []);
       await page.getByRole('button', { name: '启停测试', exact: true }).click();
       await board.getByText('任务清单已停用，请在设置页开启。', { exact: true }).waitFor();
       await page.getByRole('button', { name: '启停测试', exact: true }).click();
       await board.locator('[data-view-mode=list]').waitFor();
-      await board.getByRole('button', { name: '在准备发布中添加待办', exact: true }).click();
+      await board.locator('[data-board-entry=todo]').click();
+      await board.getByRole('button', { name: '添加待办', exact: true }).click();
       await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('仅预览任务');
       await board.getByRole('textbox', { name: '添加待办', exact: true }).press('Enter');
       await board.getByText('仅预览任务', { exact: true }).waitFor();
@@ -250,7 +228,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       assert.equal(await board.getByText('仅预览任务', { exact: true }).count(), 0);
       for (const width of [1080, 390]) {
         await page.setViewportSize({ width, height: 1000 });
-        assert.equal(await board.locator('.task-group').count(), 2);
+        assert.ok(await board.getByText('已同步任务', { exact: true }).isVisible());
         assert.equal(await board.locator('[data-view-mode=list]').count(), 1);
         await board.getByRole('button', { name: '搜索任务', exact: true }).click();
         await board.getByRole('searchbox', { name: '搜索任务', exact: true }).press('Escape');
@@ -283,6 +261,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
         await page.getByRole('button', { name: section, exact: true }).click();
         const workspace = preview.locator('[data-preview-workspace]');
         await workspace.getByRole('tab', { name: '任务清单', exact: true }).click();
+        await workspace.locator('[data-board-entry=todo]').click();
         await workspace.getByText('已同步任务', { exact: true }).waitFor();
         await workspace.getByRole('tab', { name: '模型切换', exact: true }).click();
         await workspace.locator('.model-row:visible').waitFor();

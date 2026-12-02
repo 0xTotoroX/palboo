@@ -36,10 +36,13 @@ import type { EditableSettings, View } from './api';
 import surfaceStyles from '../surfaces/workspace/content.css?inline';
 import workspaceStyles from '../surfaces/workspace/styles.css?inline';
 import contentStyles from '../features/content.css?inline';
+import { ProgressPreview } from './progress-preview';
+import type { ProgressState } from '../features/task-progress/state';
+import progressStyles from '../features/task-progress/styles.css?inline';
 import boardStyles from '../features/board/styles.css?inline';
 import botStyles from '../features/bots/style.css?inline';
 
-type Kind = 'outline' | 'next' | 'prompts' | 'board' | 'bots' | 'terms' | 'sites';
+type Kind = 'outline' | 'next' | 'prompts' | 'board' | 'task-progress' | 'bots' | 'terms' | 'sites';
 export type FeaturePreviewExample = {
   projection?: (explore: boolean) => PanelSnapshot;
   taskRequest?: TaskRequest;
@@ -63,7 +66,7 @@ const theme = `
 .feature-view:hover .csw-outline-toolbar,.csw-outline-toolbar:focus-within{opacity:1;pointer-events:auto;transform:none}
 @media(hover:hover) and (pointer:fine){:host{--feature-refresh-opacity:0}:host(:hover),:host(:focus-within){--feature-refresh-opacity:1}}
 `;
-const styles = `${boardStyles.replaceAll(':root', ':host').replace(/\bbody\s*\{/g, '.board-app {')}\n${workspaceStyles}\n${surfaceStyles}\n${contentStyles}\n${botStyles}\n${theme}`;
+const styles = `${boardStyles.replaceAll(':root', ':host').replace(/\bbody\s*\{/g, '.board-app {')}\n${workspaceStyles}\n${surfaceStyles}\n${contentStyles}\n${botStyles}\n${progressStyles}\n${theme}`;
 
 function Surface({
   id,
@@ -354,6 +357,7 @@ export function FeaturePreviewContent({
   form,
   view,
   tasks,
+  progress = null,
   bots = null,
   sites = null,
   mode = 'example',
@@ -372,6 +376,7 @@ export function FeaturePreviewContent({
   form: EditableSettings | null;
   view: View | null;
   tasks: TaskState | null;
+  progress?: ProgressState | null;
   bots?: BotCatalog | null;
   sites?: WebLibrary | null;
   mode?: 'current' | 'example';
@@ -437,6 +442,8 @@ export function FeaturePreviewContent({
                 );
               }}
             />
+          ) : id === 'task-progress' ? (
+            <ProgressPreview state={progress} />
           ) : id === 'board' ? (
             <BoardPreview
               tasks={tasks}

@@ -138,6 +138,10 @@ impl App {
                         crate::features::GIT_HISTORY,
                         model.options.git_history_enabled,
                     ),
+                    (
+                        crate::features::TASK_PROGRESS,
+                        model.options.task_progress_enabled,
+                    ),
                     ("sites", web_library.enabled()),
                     (
                         "board",

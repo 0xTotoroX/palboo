@@ -171,6 +171,53 @@ fn identity_keys<'a>(
     .into_iter()
     .flatten()
 }
+impl ReminderIdentity {
+    fn keys<'a>(&'a self, bindings: &'a Bindings) -> impl Iterator<Item = IdentityKey<'a>> {
+        identity_keys(
+            &self.id,
+            self.marker.as_deref(),
+            self.external_id.as_deref(),
+            self.calendar_id.as_deref(),
+            bindings,
+        )
+    }
+}
+
+impl Store {
+    pub(super) fn isolate(&mut self, mut identity: ReminderIdentity) {
+        // Resolve an old single-list external ID before a future rebind changes its scope.
+        if identity.external_id.is_some() && identity.calendar_id.is_none() {
+            identity.calendar_id = Some(self.bindings.calendar_id.clone());
+        }
+        if !self.isolated_reminders.contains(&identity) {
+            self.isolated_reminders.push(identity);
+        }
+    }
+
+    pub(super) fn exclude_isolated(&mut self, snapshot: &mut Snapshot) {
+        if self.isolated_reminders.is_empty() {
+            return;
+        }
+        let reserved: std::collections::HashSet<_> = self
+            .isolated_reminders
+            .iter()
+            .flat_map(|r| r.keys(&self.bindings))
+            .collect();
+        let mut observed = Vec::new();
+        snapshot.reminders.retain(|r| {
+            if r.keys(&self.bindings).any(|key| reserved.contains(&key)) {
+                // An interrupted create may have had only a marker at migration time.
+                observed.push(ReminderIdentity::from(r));
+                false
+            } else {
+                true
+            }
+        });
+        for identity in observed {
+            self.isolate(identity);
+        }
+    }
+}
 impl Remote {
     fn keys<'a>(&'a self, bindings: &'a Bindings) -> impl Iterator<Item = IdentityKey<'a>> {
         identity_keys(
@@ -405,8 +452,6 @@ pub struct Store {
     #[serde(default)]
     pub display_mode: TaskDisplayMode,
     pub sync_enabled: bool,
-    #[serde(default)]
-    pub progress_sync_enabled: bool,
     pub bindings: Bindings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apple_lists: Vec<super::AppleList>,
@@ -423,10 +468,9 @@ pub struct Store {
     #[serde(default)]
     pub collapsed_tasks: Vec<String>,
     pub tasks: Vec<Task>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub progress: std::collections::BTreeMap<String, super::progress::Progress>,
+    // Historical Apple summaries are reserved by identity even after they move or arrive late.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub removed_progress: Vec<String>,
+    pub isolated_reminders: Vec<ReminderIdentity>,
     #[serde(default)]
     pub deleted_reminders: Vec<ReminderIdentity>,
     pub inflight: Option<Intent>,
@@ -441,7 +485,6 @@ impl Default for Store {
             view_mode: BoardViewMode::default(),
             display_mode: TaskDisplayMode::default(),
             sync_enabled: false,
-            progress_sync_enabled: false,
             bindings: Bindings::default(),
             apple_lists: Vec::new(),
             apple_sections: Default::default(),
@@ -451,8 +494,7 @@ impl Default for Store {
             collapsed_columns: vec![],
             collapsed_tasks: vec![],
             tasks: vec![],
-            progress: Default::default(),
-            removed_progress: Vec::new(),
+            isolated_reminders: vec![],
             deleted_reminders: vec![],
             inflight: None,
             window_size: [1120, 740],

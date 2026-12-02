@@ -42,6 +42,7 @@ export function SurfaceSettings({
   active = true,
   desktopSupported,
   gitEnabled,
+  progressEnabled,
   appearance,
   simple = false,
   page,
@@ -56,6 +57,7 @@ export function SurfaceSettings({
   active?: boolean;
   desktopSupported: boolean;
   gitEnabled: boolean;
+  progressEnabled: boolean;
   appearance?: AppearanceSettings;
   onFeatures?: (state: FeatureState | null) => void;
   onSnapshot?: (state: SurfaceState | null) => void;
@@ -147,6 +149,7 @@ export function SurfaceSettings({
           active={active}
           desktopSupported={desktopSupported}
           gitEnabled={gitEnabled}
+          progressEnabled={progressEnabled}
           onPlacement={setPrimary}
           onSnapshot={onFeatures}
           simple={simple}

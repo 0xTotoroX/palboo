@@ -78,16 +78,17 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
   assert.notEqual(invoke('progress').status, 0);
   env.CODEX_THREAD_ID = randomUUID();
   const id = randomUUID();
-  for (const cmd of ['progress', 'progress-status', 'sync-progress']) {
+  for (const cmd of ['progress', 'progress-status']) {
     const args = [cmd, '--run-id', id];
     if (cmd === 'progress') args.push('--next', 'Check `one` sample $(only)');
     assert.deepEqual(
       output(invoke(...args))
         .trimEnd()
         .split('\n'),
-      [env.CODEX_THREAD_ID, 'tasks', ...args],
+      [env.CODEX_THREAD_ID, 'tasks', ...args, '--local-only'],
     );
   }
+  assert.notEqual(invoke('sync-progress').status, 0);
   assert.notEqual(invoke('sync').status, 0);
   assert.notEqual(invoke('list').status, 0);
 });
@@ -182,8 +183,12 @@ test(
     assert.equal(store.syncEnabled, false);
     // Simulate a user edit in this offline fixture; neither the App nor Reminders is running here.
     const next = { title: 'Check one', edited: true, deferred: true };
-    store.progress[id].modules[0].next = next;
-    writeFileSync(storePath, JSON.stringify(store));
+    const progressPath = join(env.PALBOO_HOME, 'progress.json');
+    const progress = readJson(progressPath);
+    const savedRun = progress.runs.find((item) => item.runId === id);
+    assert.ok(savedRun);
+    savedRun.modules[0].next = next;
+    writeFileSync(progressPath, JSON.stringify(progress));
     assert.deepEqual(read().modules[0].next, next);
     output(
       report(
@@ -204,11 +209,11 @@ test(
     assert.notEqual(
       call('sync-progress', ...scope).status,
       0,
-      'single-task sync requires a live backend',
+      'progress does not support Apple Reminders sync',
     );
     assert.equal(readJson(storePath).syncEnabled, false);
     output(report('--status', 'deferred', '--step', 'Closed with check deferred', '--finish'));
     assert.equal(read().completed, true);
-    assert.equal(readJson(storePath).tasks.filter((task) => task.id === id).length, 1);
+    assert.deepEqual(readJson(storePath), store);
   },
 );

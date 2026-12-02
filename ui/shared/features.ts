@@ -10,6 +10,9 @@ export const titles = {
   get board() {
     return tr('任务清单');
   },
+  get 'task-progress'() {
+    return tr('长任务进度');
+  },
   get next() {
     return tr('下一步建议');
   },
@@ -40,6 +43,7 @@ export type FeatureId = keyof typeof titles;
 export const featureIcons: Record<FeatureId, string> = {
   outline: 'feature-outline',
   board: 'feature-board',
+  'task-progress': 'feature-progress',
   next: 'feature-next',
   prompts: 'feature-prompts',
   model: 'feature-model',
@@ -54,6 +58,7 @@ export const defaultFontSizes: Record<FeatureId, number> = {
   next: 16,
   prompts: 16,
   board: 15,
+  'task-progress': 15,
   model: 14,
   terms: 14,
   bots: 14,
@@ -94,6 +99,7 @@ export type Reading = {
   selected?: number;
   previewTop?: number;
   board?: BoardView;
+  progress?: import('../features/task-progress/state').ModuleReading[];
   termsFilter?: 'current' | 'favorites' | 'mastered';
   termsSelected?: string;
   quickPromptEditing?: boolean;

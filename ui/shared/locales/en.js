@@ -1286,13 +1286,32 @@ export default {
     'An earlier creation result is unconfirmed. Review recovery records on the board first.',
   同步列表: 'Sync list',
   上次读取的分区归属: 'Last known section membership',
+  '正在读取进度…': 'Loading progress…',
+  暂无长任务进度: 'No long tasks yet',
+  长任务进度: 'Long Task Progress',
+  返回清单目录: 'Back to lists',
+  清单目录: 'Lists',
+  '进度已在别处更新，请刷新后再试': 'Progress changed elsewhere. Refresh and try again.',
+  当前长任务无法修改: 'This long task cannot be edited.',
+  '进度文件损坏，已保留原数据':
+    'The progress file is damaged. The original data has been preserved.',
+  长任务进度版本不受支持: 'This progress data version is unsupported.',
+  长任务修订号超限: 'The progress revision limit has been reached.',
+  任务修订号超限: 'The task revision limit has been reached.',
+  '旧长任务的编号不一致，已保留原数据':
+    'Legacy run IDs do not match. The original data has been preserved.',
+  '同一长任务编号的来源聊天不一致，已保留原数据':
+    'This run has conflicting source chats. The original data has been preserved.',
+  '旧长任务缺少目标记录，已保留原数据':
+    'A legacy run is missing its goal. The original data has been preserved.',
+  '长任务进度仅保存在本机，已停用提醒事项摘要同步':
+    'Long-task progress is stored locally. Reminder summary sync has been retired.',
   全部提醒事项列表: 'All Reminders lists',
   默认列表: 'Default list',
   提醒事项列表只读: 'This Reminders list is read-only',
   列表信息暂缺: 'List details unavailable',
   本地任务: 'Local tasks',
-  '同步时，新待办和长任务摘要默认写入已绑定列表。':
-    'New tasks and long task summaries sync to the bound list by default.',
+  '新待办默认写入已绑定列表。': 'New tasks use the bound list by default.',
   '我确认使用这个 iCloud 列表作为默认列表。': 'Use this iCloud list as the default list.',
   选择提醒事项列表: 'Choose a Reminders list',
   '我确认这是要同步的 iCloud 列表；启用后会导入其中的任务，并同步本地未归档任务。':
@@ -1385,17 +1404,8 @@ export default {
   受阻: 'Blocked',
   等待中: 'Waiting',
   已暂缓: 'Deferred',
-  长任务摘要: 'Long task summaries',
-  仅同步长任务摘要: 'Sync only long task summaries',
-  同步长任务摘要: 'Sync long task summaries',
-  '长任务摘要随全部任务同步。': 'Summaries are included in full task sync.',
-  '仅同步长任务摘要，每个长任务对应一条提醒。':
-    'Only summaries sync, with one reminder per long task.',
-  '打开后只同步长任务摘要，普通待办保留在本地。':
-    'Turn on to sync long task summaries. Other tasks stay local.',
-  '我确认使用这个 iCloud 列表。开启全部任务同步后会导入列表中的任务；仅开启摘要同步时，每个长任务只更新一条提醒。':
-    'Use this iCloud list. Full task sync imports its tasks. Summary-only sync updates one reminder per long task.',
-  '已与 Apple 提醒事项核对长任务摘要': 'Long task summaries checked against Apple Reminders',
+  '我确认使用这个 iCloud 列表。开启同步后会导入其中的待办。':
+    'Use this iCloud list and import its tasks when sync is enabled.',
   保存待办: 'Save task',
   显示更多: 'Show more',
   '请输入 {{min}}–{{max}} 之间的数值': 'Enter a value between {{min}} and {{max}}',

@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { FeaturePreviewExample } from '../settings/feature-preview';
 import { FeatureChatPreview } from '../settings/feature-chat-preview';
 import type { EditableSettings } from '../settings/api';
+import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
 import {
   createPortfolioTasks,
@@ -23,7 +24,7 @@ export function FeatureContentExample({
   form,
   active,
 }: {
-  id: 'outline' | 'next' | 'prompts' | 'terms' | 'board' | 'bots';
+  id: 'outline' | 'next' | 'prompts' | 'terms' | 'board' | 'bots' | 'task-progress';
   form: EditableSettings;
   active: boolean;
 }) {
@@ -47,6 +48,34 @@ export function FeatureContentExample({
         mode="example"
         active={active}
         example={example}
+        progress={
+          id === 'task-progress'
+            ? {
+                revision: 1,
+                runs: [
+                  {
+                    runId: 'portfolio',
+                    threadId: 'website-demo',
+                    goal: tr('作品集方案'),
+                    summary: '',
+                    completed: false,
+                    archived: false,
+                    modules: [
+                      {
+                        id: 'review',
+                        title: tr('检查移动端'),
+                        owner: '',
+                        status: 'running',
+                        step: tr('核对作品集导航'),
+                        changes: [],
+                        next: { title: tr('整理移动端交互细节'), deferred: false, edited: false },
+                      },
+                    ],
+                  },
+                ],
+              }
+            : undefined
+        }
         question={portfolioQuestion()}
         sections={id === 'terms' ? undefined : portfolioSections()}
       />

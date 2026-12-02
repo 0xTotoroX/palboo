@@ -443,7 +443,6 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
         || patch["jevConsent"] == true
         || (patch["jev"]["consent"] == true && before["jev"]["consent"] != true)
         || patch["syncEnabled"] == true
-        || patch["progressSyncEnabled"] == true
         || (op == "syncScope" && patch["allLists"] == true)
         || ["import", "reset-library", "remove-import"]
             .contains(&patch["action"].as_str().unwrap_or(""))

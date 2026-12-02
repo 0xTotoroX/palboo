@@ -1,3 +1,4 @@
+import { featurePageOrder, type FeaturePage } from '../shared/feature-order';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有设置表单、认证 API、共用设置控件及 PALBOO 矢量字标。
@@ -7,7 +8,7 @@ import { tr } from '../shared/i18n.js';
 import { BackupSettings } from './backup-settings';
 import { setLocale, getLocale } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BotSettings, BotSetupInstructions, type BotCatalog } from './bot-settings';
 import { WebLibrarySettings } from './web-library-settings';
 import { TerminologySettings } from './terminology-settings';
@@ -40,6 +41,7 @@ import { ConnectionSettings } from './connection-settings';
 import { ChatArchiveSettings } from './chat-archive-settings';
 import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
+import { useProgressPreview } from './progress-preview';
 import { SettingsPreview } from './settings-preview';
 import { PreviewFrame } from './preview-frame';
 import { GitHistoryPreview } from './git-history-preview';
@@ -57,6 +59,7 @@ function editable(value: Settings): EditableSettings {
     promptEnhancementEnabled,
     chatArchiveEnabled = true,
     gitHistoryEnabled = true,
+    taskProgressEnabled = false,
     quickPromptsEnabled,
     quickPromptClickMode,
     quickPromptLabelOnly,
@@ -85,6 +88,7 @@ function editable(value: Settings): EditableSettings {
     promptEnhancementEnabled,
     chatArchiveEnabled,
     gitHistoryEnabled,
+    taskProgressEnabled,
     quickPromptsEnabled,
     quickPromptClickMode,
     quickPromptLabelOnly,
@@ -164,11 +168,121 @@ function App() {
   const { brandRef, blink: blinkBrandEyes } = useBrandEyeBlink();
   const common = page === 'features';
   const surfacesVisible = page === 'surfaces' || page === 'appearance';
+  const progress = useProgressPreview(
+    live &&
+      (page === 'task-progress' ||
+        (surfacesVisible &&
+          !!features?.features.some((entry) => entry.id === 'task-progress' && entry.open))),
+  );
   const tasks = useTasks(live && (common || surfacesVisible || page === 'board'));
   useEffect(() => {
     setNotice((current) => (current.failed ? current : { text: '', failed: false }));
   }, [page]);
   const connected = live && view?.connection.status === 'connected';
+  const featureSwitches = {
+    outline: (
+      <div id="settings-outline-enabled">
+        <FeatureSwitch
+          name={pageTitles.outline}
+          featurePage="outline"
+          checked={editor.form?.answerOutlineEnabled ?? false}
+          disabled={!live || !editor.form}
+          onChange={(v) => editor.change('answerOutlineEnabled', v)}
+        />
+      </div>
+    ),
+    terminology: <div ref={setTermEnablement} />,
+    next: (
+      <div>
+        <FeatureSwitch
+          name={pageTitles.next}
+          featurePage="next"
+          checked={editor.form?.enabled ?? false}
+          disabled={!live || !editor.form}
+          onChange={(v) => editor.change('enabled', v)}
+        />
+      </div>
+    ),
+    prompts: (
+      <div>
+        <FeatureSwitch
+          name={pageTitles.prompts}
+          featurePage="prompts"
+          checked={editor.form?.quickPromptsEnabled ?? false}
+          disabled={!live || !editor.form}
+          onChange={(v) => editor.change('quickPromptsEnabled', v)}
+        />
+      </div>
+    ),
+    'prompt-enhancement': (
+      <div id="settings-prompt-enhancement-enabled">
+        <FeatureSwitch
+          name={pageTitles['prompt-enhancement']}
+          featurePage="prompt-enhancement"
+          checked={editor.form?.promptEnhancementEnabled ?? true}
+          disabled={!live || !editor.form}
+          onChange={(value) => editor.change('promptEnhancementEnabled', value)}
+        />
+      </div>
+    ),
+    'model-control': <div ref={setModelEnablement} />,
+    board: (
+      <div>
+        <FeatureSwitch
+          name={pageTitles.board}
+          featurePage="board"
+          checked={tasks.state?.store.boardEnabled ?? false}
+          disabled={tasks.busy || !tasks.state || !!tasks.state.error}
+          onChange={(boardEnabled) => void tasks.command({ op: 'modules', boardEnabled })}
+        />
+      </div>
+    ),
+    'task-progress': (
+      <div>
+        <FeatureSwitch
+          name={pageTitles['task-progress']}
+          featurePage="task-progress"
+          checked={editor.form?.taskProgressEnabled ?? false}
+          disabled={!live || !editor.form}
+          onChange={(value) => editor.change('taskProgressEnabled', value)}
+        />
+      </div>
+    ),
+    'git-history': (
+      <div>
+        <FeatureSwitch
+          name={pageTitles['git-history']}
+          featurePage="git-history"
+          checked={editor.form?.gitHistoryEnabled ?? true}
+          disabled={!live || !editor.form}
+          onChange={(value) => editor.change('gitHistoryEnabled', value)}
+        />
+      </div>
+    ),
+    sites: <div ref={setSiteEnablement} />,
+    bots: (
+      <div id="settings-grokbot">
+        <FeatureSwitch
+          name={pageTitles.bots}
+          featurePage="bots"
+          checked={editor.form?.grokbotEnabled ?? false}
+          disabled={!live || !editor.form}
+          onChange={(value) => editor.change('grokbotEnabled', value)}
+        />
+      </div>
+    ),
+    'chat-archive': (
+      <div>
+        <FeatureSwitch
+          name={pageTitles['chat-archive']}
+          featurePage="chat-archive"
+          checked={editor.form?.chatArchiveEnabled ?? true}
+          disabled={!live || !editor.form}
+          onChange={(value) => editor.change('chatArchiveEnabled', value)}
+        />
+      </div>
+    ),
+  } satisfies Record<FeaturePage, React.ReactNode>;
   const content = (
     <div className="settings-app" data-settings-category={page}>
       <header className="settings-header">
@@ -264,6 +378,7 @@ function App() {
                 model={model}
                 bots={bots}
                 sites={sites}
+                progress={progress}
                 tasks={tasks.state}
                 view={view}
                 live={live}
@@ -304,81 +419,9 @@ function App() {
                 className="settings-section settings-feature-list"
                 aria-label={tr('功能开关')}
               >
-                <div id="settings-outline-enabled">
-                  <FeatureSwitch
-                    name={pageTitles.outline}
-                    featurePage="outline"
-                    checked={editor.form?.answerOutlineEnabled ?? false}
-                    disabled={!live || !editor.form}
-                    onChange={(v) => editor.change('answerOutlineEnabled', v)}
-                  />
-                </div>
-                <div>
-                  <FeatureSwitch
-                    name={pageTitles.next}
-                    featurePage="next"
-                    checked={editor.form?.enabled ?? false}
-                    disabled={!live || !editor.form}
-                    onChange={(v) => editor.change('enabled', v)}
-                  />
-                </div>
-                <div>
-                  <FeatureSwitch
-                    name={pageTitles.prompts}
-                    featurePage="prompts"
-                    checked={editor.form?.quickPromptsEnabled ?? false}
-                    disabled={!live || !editor.form}
-                    onChange={(v) => editor.change('quickPromptsEnabled', v)}
-                  />
-                </div>
-                <div ref={setTermEnablement} />
-                <div>
-                  <FeatureSwitch
-                    name={pageTitles.board}
-                    featurePage="board"
-                    checked={tasks.state?.store.boardEnabled ?? false}
-                    disabled={tasks.busy || !tasks.state || !!tasks.state.error}
-                    onChange={(boardEnabled) => void tasks.command({ op: 'modules', boardEnabled })}
-                  />
-                </div>
-                <div ref={setModelEnablement} />
-                <div id="settings-grokbot">
-                  <FeatureSwitch
-                    name={pageTitles.bots}
-                    featurePage="bots"
-                    checked={editor.form?.grokbotEnabled ?? false}
-                    disabled={!live || !editor.form}
-                    onChange={(value) => editor.change('grokbotEnabled', value)}
-                  />
-                </div>
-                <div id="settings-prompt-enhancement-enabled">
-                  <div ref={setSiteEnablement} />
-                  <FeatureSwitch
-                    name={pageTitles['prompt-enhancement']}
-                    featurePage="prompt-enhancement"
-                    checked={editor.form?.promptEnhancementEnabled ?? true}
-                    disabled={!live || !editor.form}
-                    onChange={(value) => editor.change('promptEnhancementEnabled', value)}
-                  />
-                </div>
-                <div>
-                  <FeatureSwitch
-                    name={pageTitles['chat-archive']}
-                    featurePage="chat-archive"
-                    checked={editor.form?.chatArchiveEnabled ?? true}
-                    disabled={!live || !editor.form}
-                    onChange={(value) => editor.change('chatArchiveEnabled', value)}
-                  />
-                </div>
-                <div>
-                  <FeatureSwitch
-                    name={pageTitles['git-history']}
-                    featurePage="git-history"
-                    checked={editor.form?.gitHistoryEnabled ?? true}
-                    disabled={!live || !editor.form}
-                    onChange={(value) => editor.change('gitHistoryEnabled', value)}
-                  />
-                </div>
+                {featurePageOrder.map((id) => (
+                  <Fragment key={id}>{featureSwitches[id]}</Fragment>
+                ))}
               </section>
               <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
                 <ChatArchiveSettings
@@ -428,6 +471,7 @@ function App() {
                   active={surfacesVisible}
                   desktopSupported={editor.saved?.popoutSupported === true}
                   gitEnabled={editor.saved?.gitHistoryEnabled !== false}
+                  progressEnabled={editor.saved?.taskProgressEnabled === true}
                   appearance={view?.panelPreferences}
                   page={page === 'appearance' ? 'appearance' : 'surfaces'}
                   appearancePlacement={appearancePlacement}

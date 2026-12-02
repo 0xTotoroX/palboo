@@ -384,7 +384,8 @@ export function FeatureView({
     const modelVisibility = () => void refresh(false, true);
     if (edgeModel) host?.addEventListener('edge-model-visibility', modelVisibility);
     document.addEventListener('visibilitychange', visible);
-    if (git || entry.id === 'board') window.addEventListener('focus', visible);
+    if (git || entry.id === 'board' || entry.id === 'task-progress')
+      window.addEventListener('focus', visible);
     const unsubscribe = subscribeRefresh?.(visible);
     const timer = subscribeRefresh ? undefined : setInterval(visible, 1500);
     return () => {
@@ -398,7 +399,8 @@ export function FeatureView({
       afterDockLayout?.disconnect();
       if (edgeModel) host?.removeEventListener('edge-model-visibility', modelVisibility);
       document.removeEventListener('visibilitychange', visible);
-      if (git || entry.id === 'board') window.removeEventListener('focus', visible);
+      if (git || entry.id === 'board' || entry.id === 'task-progress')
+        window.removeEventListener('focus', visible);
     };
   }, [
     call,

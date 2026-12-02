@@ -6,8 +6,8 @@
 set -eu
 : "${CODEX_THREAD_ID:?Palboo progress requires the current Codex chat}"
 case "${1:-}" in
-  progress|progress-status|sync-progress) ;;
-  *) echo 'Expected progress, progress-status or sync-progress.' >&2; exit 2 ;;
+  progress|progress-status) ;;
+  *) echo 'Expected progress or progress-status.' >&2; exit 2 ;;
 esac
 
 if [ -n "${PALBOO_BIN:-}" ]; then
@@ -24,4 +24,4 @@ if [ ! -x "$cli" ]; then
   echo 'Palboo CLI unavailable. Set PALBOO_BIN to the installed executable.' >&2
   exit 1
 fi
-exec "$cli" tasks "$@"
+exec "$cli" tasks "$@" --local-only

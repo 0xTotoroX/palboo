@@ -29,6 +29,7 @@ pub struct Options {
     pub token_meter_enabled: bool,
     pub chat_archive_enabled: bool,
     pub git_history_enabled: bool,
+    pub task_progress_enabled: bool,
     pub grokbot_enabled: bool,
     pub grokbot_auto_sync: bool,
     pub generation_mode: String,
@@ -93,6 +94,7 @@ mod tests {
         let switches = [
             ("promptEnhancementEnabled", true),
             ("gitHistoryEnabled", true),
+            ("taskProgressEnabled", false),
             ("tokenMeterEnabled", true),
             ("grokbotEnabled", false),
             ("grokbotAutoSync", true),
@@ -471,6 +473,7 @@ impl Default for Options {
             token_meter_enabled: true,
             chat_archive_enabled: true,
             git_history_enabled: true,
+            task_progress_enabled: false,
             grokbot_enabled: false,
             grokbot_auto_sync: true,
             generation_mode: "manual".into(),
@@ -510,6 +513,7 @@ pub struct Update {
     pub token_meter_enabled: Option<bool>,
     pub chat_archive_enabled: Option<bool>,
     pub git_history_enabled: Option<bool>,
+    pub task_progress_enabled: Option<bool>,
     pub grokbot_enabled: Option<bool>,
     pub grokbot_auto_sync: Option<bool>,
     pub generation_mode: Option<String>,
@@ -606,6 +610,12 @@ impl App {
                     .filter(|v| *v != config.stepwise.grokbot_enabled),
             ),
             (
+                crate::features::TASK_PROGRESS,
+                patch
+                    .task_progress_enabled
+                    .filter(|v| *v != config.stepwise.task_progress_enabled),
+            ),
+            (
                 crate::features::GIT_HISTORY,
                 patch
                     .git_history_enabled
@@ -667,6 +677,9 @@ impl App {
         }
         if let Some(value) = patch.grokbot_auto_sync {
             options.grokbot_auto_sync = value;
+        }
+        if let Some(value) = patch.task_progress_enabled {
+            options.task_progress_enabled = value;
         }
         if let Some(value) = patch.git_history_enabled {
             options.git_history_enabled = value;

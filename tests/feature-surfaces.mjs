@@ -74,6 +74,7 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         await page.getByLabel('功能显示位置', { exact: true }).selectOption('sidebar');
         await page.getByLabel('显示功能', { exact: true }).selectOption('board');
         const board = page.locator('.csw-board-mount');
+        await board.locator('[data-board-entry="todo"]').click();
         await board.getByText('试点任务', { exact: true }).waitFor();
         await board.getByRole('button', { name: '任务详情：试点任务', exact: true }).click();
         await board
@@ -84,8 +85,11 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
           .getByRole('dialog', { name: '任务详情' })
           .getByRole('button', { name: '保存', exact: true })
           .click();
+        await board.getByText('试点任务', { exact: true }).waitFor({ state: 'detached' });
+        await board.locator('[data-board-back]').click();
+        await board.locator('[data-board-entry="doing"]').click();
         await board
-          .locator('[data-task-group="doing"]')
+          .locator('[data-board-list="doing"]')
           .getByText('试点任务', { exact: true })
           .waitFor();
         await board.getByRole('button', { name: '搜索任务', exact: true }).click();
@@ -180,6 +184,7 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
             window.__companionFloatingPanel.setDetached(false, ui, presentation),
           { ui: { ...projection.preferences.ui, layoutMode: 'workbench' }, presentation },
         );
+        assert.equal(presentation.taskView.listPage.id, 'doing');
         assert.equal(presentation.taskView.search, '任务');
         await page.getByLabel('功能显示位置', { exact: true }).selectOption('sidebar');
         await board.getByText('试点任务', { exact: true }).waitFor();

@@ -28,6 +28,7 @@ pub const FILES: &[&str] = &[
     "model-control.json",
     "web-library.json",
     "tasks.json",
+    crate::tasks::progress_store::FILE,
     "terminology-settings.json",
     "terminology-store.json",
     "terminology-library.json",
@@ -237,6 +238,19 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
             }
         }
         section(&mut out, "data", "tasks.json", tasks);
+        if let Some(bytes) = read(root, crate::tasks::progress_store::FILE)? {
+            let mut progress: crate::tasks::progress_store::Store = serde_json::from_slice(&bytes)?;
+            for run in &mut progress.runs {
+                run.progress.thread_id =
+                    crate::tasks::progress::source_key(&run.progress.thread_id);
+            }
+            section(
+                &mut out,
+                "data",
+                crate::tasks::progress_store::FILE,
+                serde_json::to_value(progress)?,
+            );
+        }
     }
     let mut terms = load(
         root,
@@ -331,6 +345,7 @@ pub fn check_section(id: &str, files: &Files) -> Result<()> {
         "terminology" => &["terminology-settings.json"],
         "data" => &[
             "tasks.json",
+            crate::tasks::progress_store::FILE,
             "terminology-settings.json",
             "terminology-store.json",
             "terminology-library.json",
@@ -402,6 +417,7 @@ fn check_fields(id: &str, file: &str, value: &Value) -> Result<()> {
                 "schema",
                 "tasks",
                 "deletedReminders",
+                "isolatedReminders",
                 "collapsedTasks",
                 "progress",
                 "removedProgress",

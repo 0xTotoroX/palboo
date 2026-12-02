@@ -19,6 +19,7 @@ type ControlPatch = {
   promptEnhancementEnabled?: boolean;
   chatArchiveEnabled?: boolean;
   gitHistoryEnabled?: boolean;
+  taskProgressEnabled?: boolean;
   grokbotEnabled?: boolean;
   grokbotAutoSync?: boolean;
   directionLibrary?: EditableSettings['directionLibrary'];
@@ -201,6 +202,7 @@ export function useSettingsForm(
               'promptEnhancementEnabled',
               'chatArchiveEnabled',
               'gitHistoryEnabled',
+              'taskProgressEnabled',
               'grokbotEnabled',
               'grokbotAutoSync',
             ] as const) {
@@ -291,6 +293,7 @@ export function useSettingsForm(
       key === 'promptEnhancementEnabled' ||
       key === 'chatArchiveEnabled' ||
       key === 'gitHistoryEnabled' ||
+      key === 'taskProgressEnabled' ||
       key === 'grokbotEnabled' ||
       key === 'grokbotAutoSync'
         ? { [key]: value }

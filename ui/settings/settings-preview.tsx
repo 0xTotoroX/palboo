@@ -30,6 +30,10 @@ type PreviewProps = {
   surfaces: SurfaceState | null;
   model: ModelState | null;
   tasks: TaskState | null;
+  progress?: {
+    state: import('../features/task-progress/state').ProgressState | null;
+    error: string;
+  };
   bots: BotCatalog | null;
   sites?: WebLibrary | null;
   view: View | null;
@@ -120,26 +124,46 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
 
 export function SettingsPreview(props: PreviewProps) {
   useLocale();
-  const { form, view, tasks, bots, model, sites } = props;
+  const { form, view, tasks, bots, model, sites, progress } = props;
   const renderFeature = useCallback(
     (id: string, headerActions: HTMLElement) =>
       id === 'model' ? (
         <ModelPreview model={model} mode="current" headerActions={headerActions} />
       ) : id === 'git-history' ? (
         <GitHistoryPreview />
-      ) : ['outline', 'next', 'prompts', 'board', 'bots', 'terms', 'sites'].includes(id) ? (
+      ) : [
+          'outline',
+          'next',
+          'prompts',
+          'board',
+          'task-progress',
+          'bots',
+          'terms',
+          'sites',
+        ].includes(id) ? (
         <FeaturePreviewContent
-          id={id as 'outline' | 'next' | 'prompts' | 'board' | 'bots' | 'terms' | 'sites'}
+          id={
+            id as
+              | 'outline'
+              | 'next'
+              | 'prompts'
+              | 'board'
+              | 'task-progress'
+              | 'bots'
+              | 'terms'
+              | 'sites'
+          }
           form={form}
           view={view}
           tasks={tasks}
           bots={bots}
+          progress={progress?.state}
           sites={sites}
           mode="current"
           headerActions={headerActions}
         />
       ) : null,
-    [form, view, tasks, bots, model, sites],
+    [form, view, tasks, bots, model, sites, progress?.state],
   );
   if (
     [
@@ -154,6 +178,25 @@ export function SettingsPreview(props: PreviewProps) {
     ].includes(props.page)
   )
     return null;
+  if (props.page === 'task-progress')
+    return (
+      <section className="settings-local-preview" data-settings-page="task-progress">
+        {progress?.error && <p role="alert">{progress.error}</p>}
+        {(!progress?.error || progress.state) && (
+          <Frame title={titles['task-progress']}>
+            <FeaturePreviewContent
+              id="task-progress"
+              mode="current"
+              form={form}
+              view={view}
+              tasks={null}
+              progress={progress?.state}
+            />
+          </Frame>
+        )}
+        <a href="#settings-surfaces/placement-task-progress">{tr('各功能位置')}</a>
+      </section>
+    );
   const workspace = props.page === 'surfaces' || props.page === 'appearance';
   return (
     <aside

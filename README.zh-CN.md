@@ -92,11 +92,11 @@ codex plugin add agent-delegation@palboo-local
 
 源码开发可使用仓库根目录作为市场路径。插件由 Codex 按需加载。旧记录保存在原位置。按需读取旧记录时，也可按会话编号打开归档的 ZCode 数据库。[插件架构与适配器](plugins/agent-delegation/AGENTS.md) · [读取旧会话](plugins/agent-delegation/HISTORY.md)
 
-在任务清单的 Apple 提醒事项同步设置中选择全部列表后，Project、日常等群组下的实际列表都会显示。编辑事项写回所属列表，未指定位置的新任务与长任务摘要写入绑定的默认列表。当前 Palboo 数据环境中的 Codex 聊天共用此设置。本机提醒事项连接器可用时提供群组与分区。
+在任务清单的 Apple 提醒事项同步设置中选择全部列表后，Project、日常等群组下的实际列表都会显示。编辑事项写回所属列表，未指定列表的新待办写入绑定的默认列表。当前 Palboo 数据环境中的 Codex 聊天共用此设置。本机提醒事项连接器可用时提供群组与分区。
 
 ## Codex 长任务进度
 
-希望离开一会儿后能看到长任务做到哪一步时，在 Palboo 中启用任务清单，再给日常使用的本机 Codex 安装进度插件。使用包含 `palboo tasks progress-status` 的 Palboo 版本。标准安装路径如下，源码开发可把市场路径换为仓库根目录。
+希望离开一会儿后能看到长任务做到哪一步时，在 Palboo 中打开「长任务进度」，并给日常使用的本机 Codex 安装进度插件。使用包含 `palboo tasks progress-status` 的 Palboo 版本。标准安装路径如下，源码开发可把市场路径换为仓库根目录。
 
 ```sh
 codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
@@ -106,7 +106,7 @@ codex plugin list --marketplace palboo-local --json
 
 核对 `task-progress` 已安装并启用，在新的 Codex 聊天中正常交办工作。Codex 可按任务描述自动选用技能。在桌面「设置 → Hooks」或 CLI 的 `/hooks` 中审阅该插件的钩子后，原生计划、目标或桌面工作摘要更新时，也会提示代理判断是否需要报告。普通短任务跳过。跨阶段任务在开始、关键转向、遇阻、等待反馈及交付时更新同一条摘要。报告只写简短事实。
 
-在 Palboo 暂缓或改写模块的下一步后，代理在执行该步前回读。已经启动的操作须单独停止。手机端更新沿用已绑定的 Apple 提醒事项列表及同步设置。也可以明确要求「只同步这项任务」。移除插件用 `codex plugin remove task-progress@palboo-local`。[触发机制与验收](plugins/task-progress/AGENTS.md)
+在 Palboo 暂缓或改写模块的下一步后，代理在执行该步前回读。已经启动的操作须单独停止。进度仅存于本机的独立面板。普通待办使用任务清单和 Apple 提醒事项同步。移除插件用 `codex plugin remove task-progress@palboo-local`。[触发机制与验收](plugins/task-progress/AGENTS.md)
 
 ## 开始使用
 

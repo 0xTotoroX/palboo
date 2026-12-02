@@ -11,6 +11,7 @@ import sharedTokens from '../../shared/tokens.css?inline';
 import modelStyles from '../../features/model/styles.css?inline';
 import { Board, type BoardView } from '../../features/board/app';
 import type { TaskRequest } from '../../features/board/api';
+import progressStyles from '../../features/task-progress/styles.css?inline';
 import boardStyles from '../../features/board/styles.css?inline';
 const reloaders = new Map<HTMLElement, () => Promise<boolean>>();
 Object.assign(window, {
@@ -77,6 +78,7 @@ export function mountFeature(
     sharedTokens +
     styles +
     contentStyles +
+    progressStyles +
     `
 .feature-view{--csw-text:var(--ink);--csw-muted:var(--muted);--csw-accent:var(--accent);--csw-hover:var(--hover);--csw-surface-opaque:var(--surface);--csw-item-font:1em;--csw-chrome-font:1em;--csw-label-weight:600;--csw-divider:var(--line);}
 .feature-projection button{border:0}.feature-projection svg{width:18px;height:18px}.feature-view:hover .csw-outline-toolbar,.csw-outline-toolbar:focus-within{opacity:1;pointer-events:auto;transform:none}

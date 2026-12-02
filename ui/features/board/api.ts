@@ -59,16 +59,6 @@ export type Calendar = {
   sections?: BoardColumn[];
 };
 export type BoardColumn = { id: string; title: string };
-export type ProgressModule = {
-  id: string;
-  title: string;
-  status: 'running' | 'pending' | 'blocked' | 'waiting' | 'done' | 'deferred';
-  owner: string;
-  step: string;
-  changes: { reason: string; step: string }[];
-  next?: { title: string; deferred: boolean; edited: boolean } | null;
-};
-export type TaskProgress = { threadId: string; runId: string; modules: ProgressModule[] };
 export type BoardViewMode = 'merged' | 'expanded';
 export type TaskDisplayMode = 'board' | 'list';
 export type TaskState = {
@@ -78,7 +68,6 @@ export type TaskState = {
     viewMode?: BoardViewMode;
     displayMode?: TaskDisplayMode;
     syncEnabled: boolean;
-    progressSyncEnabled?: boolean;
     bindings: Bindings;
     appleLists?: Calendar[];
     appleSections?: Record<string, string>;
@@ -87,7 +76,6 @@ export type TaskState = {
     collapsedColumns?: string[];
     collapsedTasks?: string[];
     tasks: Task[];
-    progress?: Record<string, TaskProgress>;
     inflight: { taskId: string; action: string } | null;
   };
   status: string;
@@ -115,10 +103,6 @@ export function taskReadOnly(task: Task, store: TaskState['store']) {
   return (
     !!task.remote?.readOnly || !!store.appleLists?.some((list) => list.id === id && !list.writable)
   );
-}
-export function rootProgress(task: Task, progress: TaskState['store']['progress']) {
-  if (!task.fields.parentId && progress && Object.hasOwn(progress, task.id))
-    return progress[task.id];
 }
 export const columns: BoardColumn[] = [
   {

@@ -1,5 +1,5 @@
-/* [INPUT]: Actual feature shell, Board/TaskSettings and an isolated revision-checked task service.
- * [OUTPUT]: Checklist behavior, long-task progress, guidance edits, Reminders summaries and rendered layout.
+/* [INPUT]: Actual feature shell, Board and an isolated revision-checked task service.
+ * [OUTPUT]: Directory navigation, scoped task operations, accessibility and rendered layout.
  * [POS]: Synthetic browser regression; never reads user tasks or uses EventKit.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -17,40 +17,18 @@ const bundle = (
       resolveDir: process.cwd(),
       loader: 'tsx',
       contents: `
-import React from 'react';import{createRoot}from'react-dom/client';
 import{mountFeature}from'./ui/surfaces/workspace/mount';
-import{TaskSettings}from'./ui/settings/task-settings';import{useTasks}from'./ui/features/board/api';
 import{setLocale}from'./ui/shared/i18n';import{iconSvg}from'./ui/shared/icons';
 const task=(id,title,column='todo',completed=false,archived=false,parentId=null)=>({id,fields:{title,column,completed,notes:'notes-'+id,priority:3,due:{year:2026,month:12,day:1,hour:9,minute:30,timeZone:'Asia/Shanghai'},parentId},archived,remote:null,remoteMissing:false,conflict:null,deleteRequested:false});
-window.state={status:'ready',store:{revision:1,displayMode:'list',viewMode:'expanded',boardEnabled:true,syncEnabled:false,bindings:{calendarId:''},columns:[{id:'todo',title:'待办'},{id:'doing',title:'进行中'},{id:'custom',title:'自定义分组'},{id:'done',title:'完成'}],collapsedColumns:[],collapsedTasks:[],tasks:[task('a','整理本周笔记'),task('b','确认 Palboo 更新','doing'),task('c','回复设计反馈','custom'),task('d','合成完成记录','todo',true),task('e','历史归档记录','doing',false,true)],inflight:null},appearance:{theme:'dark',colors:{text:'#eee',muted:'#aaa',accent:'#a67df2','surface-opaque':'#000'}}};
+window.state={status:'ready',store:{revision:1,displayMode:'list',viewMode:'expanded',boardEnabled:true,syncEnabled:false,bindings:{calendarId:''},columns:[{id:'todo',title:'待办'},{id:'doing',title:'进行中'},{id:'custom',title:'自定义分组'},{id:'done',title:'完成'}],collapsedColumns:[],collapsedTasks:[],tasks:[task('a','整理本周笔记'),task('b','确认 Palboo 更新'),task('c','回复设计反馈'),task('d','合成完成记录','todo',true),task('e','历史归档记录','todo',false,true)],inflight:null},appearance:{theme:'dark',colors:{text:'#eee',muted:'#aaa',accent:'#a67df2','surface-opaque':'#000'}}};
 window.writes=[];window.entry={id:'board',owner:'fixture',open:true,placement:'sidebar',pending:null,reveal:1,view:{},size:[380,460]};
 const snapshot=()=>structuredClone(window.state);
 async function command(data){window.writes.push(structuredClone(data));if(window.waitSave)await new Promise(r=>window.releaseSave=r);if(window.failSave)throw Error('合成保存失败');if(data.revision!==state.store.revision)throw Error('合成修订冲突');
- if(data.op==='view'){if(data.displayMode)state.store.displayMode=data.displayMode;if(data.viewMode)state.store.viewMode=data.viewMode;}
- else if(data.op==='collapse'){const key=data.target==='task'?'collapsedTasks':'collapsedColumns';const s=new Set(state.store[key]||[]);if(data.collapsed)s.add(data.id);else s.delete(data.id);state.store[key]=[...s];}
- else if(data.op==='createColumn'&&data.title?.trim()){const idx=state.store.columns.findIndex(c=>c.id==='done');const col={id:'col-'+state.store.revision,title:data.title.trim()};state.store.columns.splice(idx<0?state.store.columns.length:idx,0,col);}
- else if(data.op==='renameColumn'&&data.title?.trim()){const col=state.store.columns.find(c=>c.id===data.id);if(!col)throw Error('缺失分组');col.title=data.title.trim();}
- else if(data.op==='deleteColumn'){if(data.id==='todo'||data.id==='done')throw Error('不能删除内置分组');state.store.columns=state.store.columns.filter(c=>c.id!==data.id);state.store.tasks.forEach(t=>{if(t.fields.column===data.id)t.fields.column='todo';});state.store.collapsedColumns=state.store.collapsedColumns.filter(id=>id!==data.id);}
+ if(data.op==='collapse'){const folded=new Set(state.store.collapsedTasks);if(data.collapsed)folded.add(data.id);else folded.delete(data.id);state.store.collapsedTasks=[...folded];}
  else if(data.op==='update'){const t=state.store.tasks.find(t=>t.id===data.id);if(JSON.stringify(t)!==JSON.stringify(data.expectedTask))throw Error('合成任务已更新');const prevCol=t.fields.column;t.fields=structuredClone(data.fields);if(t.fields.column!==prevCol&&!t.fields.parentId){state.store.tasks.forEach(c=>{if(c.fields.parentId===t.id)c.fields.column=t.fields.column;});}if(typeof data.archived==='boolean'){t.archived=data.archived;if(data.archived)state.store.tasks.forEach(c=>{if(c.fields.parentId===t.id)c.fields.parentId=null;});}}
- else if(data.op==='progressGuidance'){
-   const root=state.store.tasks.find(t=>t.id===data.id);
-   const module=state.store.progress[data.id]?.modules.find(m=>m.id===data.module);
-   if(!module?.next||!data.title.trim()||root.fields.completed)throw Error('无法修改计划');
-   module.next={title:data.title,deferred:data.deferred,edited:true};
-   root.fields.notes='摘要 · '+data.title;
- }
- else if(data.op==='syncScope'){state.store.bindings.allLists=data.allLists;}
- else if(data.op==='modules'){
-   for(const key of ['syncEnabled','progressSyncEnabled']){
-     if(typeof data[key]==='boolean')state.store[key]=data[key];
-   }
- }
- else if(data.op==='calendars')return {calendars:[{id:'bound',title:'合成列表',sourceTitle:'iCloud',writable:true}]};
  else if(data.op==='create'){const nextFields=structuredClone(data.fields);state.store.tasks.push({...task('new-'+state.store.revision,'new'),fields:nextFields});}
  else if(data.op==='remove'){state.store.tasks=state.store.tasks.filter(t=>t.id!==data.id);state.store.tasks.forEach(c=>{if(c.fields.parentId===data.id)c.fields.parentId=null;});}
  else throw Error('Unexpected task command');state.store.revision++;return snapshot();}
-const taskRequest=async(path,data)=>data?command(data):snapshot();
-function Settings(){const tasks=useTasks(true,taskRequest);return <TaskSettings tasks={tasks}/>;}createRoot(document.getElementById('settings')).render(<Settings/>);
 window.boardReads=0;const request=async data=>{if(data.op==='read'){boardReads++;if(window.holdBoardRead)await new Promise(r=>window.releaseBoardRead=r);return snapshot();}if(data.op==='action')return command(data.data);if(data.op==='save')entry.view=structuredClone(data.view);return {};};
 document.querySelector('nav button').innerHTML=iconSvg('feature-board');let mounted;window.measure=()=>mounted.measure();window.remount=nextView=>{mounted?.dispose();if(nextView)entry.view=structuredClone(nextView);document.querySelector('.csw-feature-content').innerHTML='<div id="mount" style="height:100%"></div>';mounted=mountFeature(document.getElementById('mount'),entry,'fixture',window.placement||'sidebar',request,()=>{});document.getElementById('actions').replaceChildren(mounted.headerActions);};
 window.language=language=>{state.appearance.language=language;setLocale(language);window.dispatchEvent(new Event('focus'));};window.remount();
@@ -76,7 +54,11 @@ window.language=language=>{state.appearance.language=language;setLocale(language
     ],
   })
 ).outputFiles[0].text;
-async function fixture(t, reducedMotion = 'reduce', { controlledClock = false, ...options } = {}) {
+async function fixture(
+  t,
+  reducedMotion = 'reduce',
+  { controlledClock = false, directory = false, ...options } = {},
+) {
   const browser = await getBrowser();
   const page = await browser.newPage({
     viewport: { width: 1100, height: 760 },
@@ -91,7 +73,7 @@ async function fixture(t, reducedMotion = 'reduce', { controlledClock = false, .
   await page.route('http://board-list.test/', (r) =>
     r.fulfill({
       contentType: 'text/html',
-      body: '<meta charset="utf-8"><main class="csw-workbench csw-workbench-pane" style="display:flex;flex-direction:column;width:380px;height:460px;background:#000;color:#eee;--csw-text:#eee;--csw-muted:#aaa;--csw-accent:#a67df2"><header class="csw-feature-pane-head"><nav class="csw-workbench-tabs" data-icon-tabs><button aria-label="任务看板">任务</button></nav><div class="csw-feature-header-actions" id="actions"></div></header><div class="csw-feature-content"><div id="mount" style="height:100%"></div></div></main><aside id="settings" style="margin-top:40px"></aside>',
+      body: '<meta charset="utf-8"><main class="csw-workbench csw-workbench-pane" style="display:flex;flex-direction:column;width:380px;height:460px;background:#000;color:#eee;--csw-text:#eee;--csw-muted:#aaa;--csw-accent:#a67df2"><header class="csw-feature-pane-head"><nav class="csw-workbench-tabs" data-icon-tabs><button aria-label="任务看板">任务</button></nav><div class="csw-feature-header-actions" id="actions"></div></header><div class="csw-feature-content"><div id="mount" style="height:100%"></div></div></main>',
     }),
   );
   await page.goto('http://board-list.test/');
@@ -99,54 +81,40 @@ async function fixture(t, reducedMotion = 'reduce', { controlledClock = false, .
   if (controlledClock) await page.clock.install();
   await page.addScriptTag({ content: bundle });
   await page.locator('[data-view-mode="list"]').waitFor();
+  if (!directory) await openList(page, 'todo');
   return page;
 }
-test('unified outline renders categories without kanban switching and settings expose group delete and reminders', async (t) => {
-  const page = await fixture(t);
-  const before = await page.evaluate(() => structuredClone(state.store.tasks));
+function openList(page, id) {
+  return page.locator(`button[data-board-entry="${id}"]`).click();
+}
+function back(page) {
+  return page.locator('button[data-board-back]').click();
+}
+test('local categories are directory entries, including empty and custom lists; handoff keeps the current list and draft', async (t) => {
+  const page = await fixture(t, 'reduce', { directory: true });
   assert.deepEqual(
-    await page.locator('[data-list-task]').evaluateAll((ns) => ns.map((n) => n.dataset.listTask)),
-    ['a', 'b', 'c'],
-  );
-  assert.deepEqual(
-    await page.locator('[data-task-group]').evaluateAll((ns) => ns.map((n) => n.dataset.taskGroup)),
+    await page
+      .locator('[data-board-entry]')
+      .evaluateAll((nodes) => nodes.map((n) => n.dataset.boardEntry)),
     ['todo', 'doing', 'custom'],
   );
-  assert.equal(
-    await page
-      .locator('.stage-tabs,.board-grid,.board-column,#task-display-mode,#board-view-mode')
-      .count(),
-    0,
-  );
-  assert.equal(await page.locator('#board-groups').isVisible(), true);
-  assert.equal(await page.locator('#reminders-enabled').isVisible(), true);
-  assert.equal(
-    await page.getByRole('button', { name: '授权并选择列表', exact: true }).isVisible(),
-    true,
-  );
-  assert.equal(await page.getByRole('button', { name: '删除分组：待办', exact: true }).count(), 0);
-  await page.getByRole('button', { name: '删除分组：自定义分组', exact: true }).click();
-  await page.locator('[data-task-group="custom"]').waitFor({ state: 'detached' });
-  assert.equal(
-    await page.evaluate(() => state.store.tasks.find((t) => t.id === 'c').fields.column),
-    'todo',
-  );
-  await page.evaluate((prev) => {
-    state.store.columns.splice(2, 0, { id: 'custom', title: '自定义分组' });
-    state.store.tasks = prev;
-    window.remount();
-  }, before);
-  await page.locator('[data-task-group="custom"]').waitFor();
+  assert.equal(await page.locator('[data-list-task]').count(), 0);
+  await openList(page, 'custom');
+  await page.getByText('暂无待办', { exact: true }).waitFor();
   await page.getByRole('button', { name: '添加待办', exact: true }).click();
-  await page.getByRole('textbox', { name: '添加待办', exact: true }).fill('交接前未提交草稿');
-  await page.waitForTimeout(600);
+  const input = page.getByRole('textbox', { name: '添加待办', exact: true });
+  await input.fill('交接前未提交草稿');
   await page.evaluate(() => window.remount());
-  await page.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
-  assert.equal(
-    await page.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
-    '交接前未提交草稿',
+  assert.equal(await input.inputValue(), '交接前未提交草稿');
+  await input.press('Enter');
+  await page.locator('[data-board-list="custom"] [data-list-task]').waitFor();
+  assert.equal(await page.evaluate(() => writes.at(-1).fields.column), 'custom');
+  await back(page);
+  assert.ok(
+    await page
+      .locator('[data-board-entry=custom]')
+      .evaluate((n) => n === n.getRootNode().activeElement),
   );
-  assert.deepEqual(await page.evaluate(() => writes.map((w) => w.op)), ['deleteColumn']);
 });
 test('a hidden board pauses passive reads and picks up background changes when reopened', async (t) => {
   const page = await fixture(t, 'reduce', { controlledClock: true });
@@ -357,7 +325,8 @@ test('search and task entry open only after an explicit icon action and retain t
   await page.mouse.move(150, 120);
   assert.equal(await addIcon.evaluate((n) => getComputedStyle(n).opacity), '1');
   await page.mouse.move(1000, 700);
-  await addIcon.focus();
+  await page.locator('.csw-workbench-tabs button').press('Tab');
+  assert.ok(await addIcon.evaluate((n) => n.matches(':focus-visible')));
   assert.equal(await addIcon.evaluate((n) => getComputedStyle(n).opacity), '1');
   assert.equal(await page.locator('.board-search,.task-list-add').count(), 0);
   await page.evaluate(() => {
@@ -370,6 +339,7 @@ test('search and task entry open only after an explicit icon action and retain t
       },
     });
   });
+  await openList(page, 'todo');
   await page.locator('[data-list-task="a"]').waitFor();
   assert.equal(await page.locator('.board-search').count(), 0);
   assert.equal(
@@ -518,6 +488,7 @@ test('empty results are distinct and task creation has a reachable icon submit a
     state.store.tasks = [];
     window.remount({});
   });
+  await openList(page, 'todo');
   await page.getByRole('status').filter({ hasText: '暂无待办' }).waitFor();
   await page.getByRole('button', { name: '查看已完成', exact: true }).click();
   await page.getByRole('status').filter({ hasText: '暂无已完成任务' }).waitFor();
@@ -584,21 +555,18 @@ test('one checklist fills narrow and wide embedded, desktop and edge allocations
   await page.evaluate(() => {
     state.store.tasks[0].fields.title =
       '核对跨项目的清单与浮窗布局适配，以及较长的 MyOncode 项目名称';
-    entry.view = {};
   });
   for (const placement of ['sidebar', 'desktop', 'edge']) {
     await page.evaluate((placement) => {
       window.placement = placement;
       window.remount();
     }, placement);
-    await page.locator('[data-view-mode="list"]').waitFor();
+    if (await page.locator('[data-board-page=directory]').count()) await openList(page, 'todo');
+    await page.locator('[data-board-list=todo]').waitFor();
     for (const width of [240, 760]) {
       await page
         .locator('main.csw-workbench-pane')
         .evaluate((node, width) => (node.style.width = width + 'px'), width);
-      const addGroup = { name: '新增分组', exact: true };
-      assert.equal(await page.locator('main').getByRole('button', addGroup).count(), 0);
-      assert.equal(await page.locator('#settings').getByRole('button', addGroup).isVisible(), true);
       const layout = await page.locator('[data-list-task="a"]').evaluate((node) => {
         const app = node.closest('.board-app'),
           title = node.querySelector('.task-list-title'),
@@ -801,7 +769,7 @@ test('task detail actions stay visible while the short drawer body scrolls', asy
   assert.equal(await page.evaluate(() => writes.length), 0);
 });
 
-test('collapse shows only saved task and group state across overlapping clicks, rejection and remount', async (t) => {
+test('subtask collapse waits for the saved state and survives failure and remount', async (t) => {
   const page = await fixture(t);
   await page.evaluate(() => {
     const child = structuredClone(state.store.tasks[0]);
@@ -811,78 +779,44 @@ test('collapse shows only saved task and group state across overlapping clicks, 
     window.remount();
     window.waitSave = true;
   });
-  const task = page.locator('[data-list-task="a"] .task-list-subtasks-toggle');
-  const group = page.locator('[data-task-group="todo"] .task-group-toggle');
+  const toggle = page.locator('[data-list-task="a"] .task-list-subtasks-toggle');
   const child = page.locator('[data-list-task="child"]');
-  await task.click();
+  await toggle.click();
   await page.waitForFunction(() => typeof window.releaseSave === 'function');
-  // Deliver a second physical click during the outstanding task write.
-  const box = await group.boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  const overlap = await group.evaluate((node) => ({
-    taskExpanded:
-      node
-        .closest('section')
-        .querySelector('.task-list-subtasks-toggle')
-        ?.getAttribute('aria-expanded') ?? null,
-    groupExpanded: node.getAttribute('aria-expanded'),
-    groupDisabled: node.disabled,
-    writes: window.writes.map(({ target, id }) => [target, id]),
-  }));
-  assert.deepEqual(overlap, {
-    taskExpanded: 'true',
-    groupExpanded: 'true',
-    groupDisabled: true,
-    writes: [['task', 'a']],
-  });
+  assert.ok(await toggle.isDisabled());
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.ok(await child.isVisible());
   await page.evaluate(() => {
     window.waitSave = false;
     window.releaseSave();
   });
   await child.waitFor({ state: 'detached' });
-  assert.deepEqual(await page.evaluate(() => state.store.collapsedTasks), ['a']);
   await page.evaluate(() => {
     window.failSave = true;
+    window.remount();
   });
-  await group.click();
-  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).first().waitFor();
-  assert.equal(await group.getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(await page.evaluate(() => state.store.collapsedColumns), []);
+  await toggle.click();
+  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).waitFor();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(await page.evaluate(() => state.store.collapsedTasks), ['a']);
   await page.evaluate(() => {
     window.failSave = false;
-  });
-  await group.click();
-  await task.waitFor({ state: 'detached' });
-  assert.deepEqual(await page.evaluate(() => state.store.collapsedColumns), ['todo']);
-  await page.evaluate(() => window.remount());
-  assert.equal(await group.getAttribute('aria-expanded'), 'false');
-  await group.click();
-  assert.equal(await task.getAttribute('aria-expanded'), 'false');
-
-  // An adapter with no persisted group disclosure still supports local reading.
-  const previousWrites = await page.evaluate(() => {
-    delete state.store.collapsedColumns;
+    delete state.store.collapsedTasks;
     window.remount();
-    return writes.length;
   });
-  await group.click();
-  assert.equal(await group.getAttribute('aria-expanded'), 'false');
-  assert.equal(await page.evaluate(() => writes.length), previousWrites);
+  await child.waitFor();
+  await toggle.click();
+  await child.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => writes.length), 2);
 });
-
-test('three-level outline supports category/task collapse, subtask creation, Tab/Shift+Tab, and category move', async (t) => {
+test('list pages support subtask creation, Tab/Shift+Tab and moving a task between categories', async (t) => {
   const page = await fixture(t);
-  // Category collapse hides and restores group tasks via collapse op.
-  const todoToggle = page.getByRole('button', { name: '待办（1）', exact: true });
-  await todoToggle.click();
-  await page.locator('[data-list-task="a"]').waitFor({ state: 'detached' });
-  assert.equal(await todoToggle.getAttribute('aria-expanded'), 'false');
-  await todoToggle.click();
-  await page.locator('[data-list-task="a"]').waitFor();
-  assert.equal(await todoToggle.getAttribute('aria-expanded'), 'true');
-
-  // Add a second Level 2 root task inside `todo` using category header hover `+`.
-  await page.getByRole('button', { name: '在待办中添加待办', exact: true }).click();
+  // The new root follows the previous root on Tab.
+  await page.evaluate(() => {
+    state.store.tasks = state.store.tasks.filter((task) => !['b', 'c'].includes(task.id));
+    window.remount();
+  });
+  await page.getByRole('button', { name: '添加待办', exact: true }).click();
   const catInput = page.getByRole('textbox', { name: '添加待办', exact: true });
   await catInput.fill('同组第二个根任务');
   await catInput.press('Enter');
@@ -956,252 +890,20 @@ test('three-level outline supports category/task collapse, subtask creation, Tab
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('分组', { exact: true }).selectOption('doing');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
-  await page
-    .locator('[data-task-group="doing"]')
-    .getByRole('button', { name: '任务详情：同组第二个根任务', exact: true })
-    .waitFor();
+  await dialog.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('[data-list-task="a"] .task-list-subtasks').count(), 0);
+  await back(page);
+  await openList(page, 'doing');
+  await page.getByRole('button', { name: '任务详情：同组第二个根任务', exact: true }).waitFor();
   const ops = await page.evaluate(() => writes.map((w) => w.op));
   assert.ok(ops.includes('collapse'));
 });
 
-async function loadProgress(page) {
-  await page.evaluate(() => {
-    const [first, second, child] = state.store.tasks;
-    first.fields.notes = '正在抽查旧回答\n无需介入';
-    child.fields.parentId = second.id;
-    child.fields.column = second.fields.column;
-    const modules = ['running', 'pending', 'blocked', 'waiting', 'done', 'deferred'].map(
-      (status, i) => ({
-        id: 'm' + i,
-        title: ['核验正文', '对照编号', '取样', '回执', '整理记录', '全量核对'][i],
-        status,
-        owner: i === 0 ? 'Agent A' : '',
-        step: i === 0 ? '改查回执' : '动作 ' + i,
-        changes:
-          i === 0
-            ? [
-                { reason: '缺少编号', step: '查本地缓存' },
-                { reason: '缓存截断', step: '改查回执' },
-              ]
-            : [],
-      }),
-    );
-    modules[0].next = { title: '全量重扫', deferred: false, edited: false };
-    state.store.progress = {
-      a: { threadId: 'thread', runId: 'run', modules },
-      c: { threadId: 'thread', runId: 'child', modules },
-      missing: { threadId: 'thread', runId: 'missing', modules },
-    };
-    state.store.revision++;
-    window.remount();
-    window.dispatchEvent(new Event('focus'));
-  });
-  await page.getByRole('list', { name: '模块清单：整理本周笔记', exact: true }).waitFor();
-}
-
-test('progress belongs only to its root, with status glyphs, module-local turns and one Reminders summary', async (t) => {
-  const page = await fixture(t);
-  const settingsPage = readFileSync('target/web/index.html', 'utf8');
-  for (const [, href] of settingsPage.matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"/g)) {
-    await page.addStyleTag({ content: readFileSync(`target/web${href}`, 'utf8') });
-  }
-  assert.equal(await page.locator('.task-progress').count(), 0);
-  assert.equal(
-    await page.getByRole('region', { name: '长任务摘要' }).getByRole('listitem').count(),
-    0,
-  );
-  await loadProgress(page);
-  const root = page.locator('[data-list-task="a"]');
-  const modules = root.locator('.task-progress-module');
-  const module = modules.first();
-  const summary = page.getByRole('region', { name: '长任务摘要' });
-  await summary.getByRole('img', { name: '未完成' }).waitFor();
-  assert.equal(await summary.locator('[data-progress-status], [data-icon="check"]').count(), 0);
-  assert.equal(await summary.getByRole('listitem').count(), 1);
-  assert.equal(await summary.getByText('正在抽查旧回答\n无需介入').count(), 1);
-  assert.equal(await page.locator('.task-progress').count(), 1);
-  assert.equal(await modules.count(), 6);
-  assert.deepEqual(
-    await modules
-      .locator('.task-progress-head > svg')
-      .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label'))),
-    ['运行中', '待开始', '受阻', '等待中', '已完成', '已暂缓'],
-  );
-  assert.doesNotMatch(
-    await root.locator('.task-progress').innerText(),
-    /运行中|待开始|受阻|等待中|已完成|已暂缓/,
-  );
-  assert.equal(await module.getByText('改查回执', { exact: true }).count(), 1);
-  assert.ok(await module.getByText('缓存截断').isVisible());
-  assert.equal(await module.getByText('缺少编号').isVisible(), false);
-  const heading = module.getByRole('button', { name: /核验正文/ });
-  await heading.press('Enter');
-  assert.ok(await module.getByText('缺少编号').isVisible());
-  assert.ok(await module.getByRole('list', { name: '之前的转向：核验正文' }).isVisible());
-  assert.equal(await summary.getByText('缓存截断').count(), 0);
-  for (const width of [240, 320, 736]) {
-    await page
-      .locator('main.csw-workbench-pane')
-      .evaluate((n, width) => (n.style.width = width + 'px'), width);
-    const geometry = await module.evaluate((n) => {
-      const status = n.querySelector('.task-progress-head > svg').getBoundingClientRect();
-      const title = n.querySelector('strong').getBoundingClientRect();
-      const reason = n.querySelector('.task-progress-change').getBoundingClientRect();
-      const arrow = n.querySelector('.task-progress-turn svg').getBoundingClientRect();
-      return {
-        before: status.right <= title.left,
-        aligned: Math.abs(reason.left - title.left) < 1,
-        below: arrow.top > title.top,
-        fits: n.scrollWidth <= n.clientWidth,
-      };
-    });
-    assert.deepEqual(
-      geometry,
-      { before: true, aligned: true, below: true, fits: true },
-      String(width),
-    );
-  }
-  await page.evaluate(() => window.language('en'));
-  await module.getByRole('img', { name: 'Running' }).waitFor();
-  const englishSummary = page.getByRole('region', { name: 'Long task summaries' });
-  await englishSummary.getByRole('heading', { name: 'Long task summaries' }).waitFor();
-  assert.equal(await englishSummary.getByText('正在抽查旧回答\n无需介入').count(), 1);
-  assert.equal(await page.evaluate(() => writes.length), 0);
-  await page.getByRole('button', { name: 'Collapse task contents: 整理本周笔记' }).click();
-  await root.locator('.task-progress').waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'Expand task contents: 整理本周笔记' }).click();
-  await root.locator('.task-progress').waitFor();
-});
-
-test('module next step saves scoped guidance, preserves failed or stale drafts, and follows the root into history', async (t) => {
-  const page = await fixture(t);
-  await loadProgress(page);
-  const module = page.locator('[data-list-task="a"] .task-progress-module').first();
-  await module.getByRole('button', { name: /核验正文/ }).click();
-  const btn = (name) => module.getByRole('button', { name, exact: true });
-  await btn('暂缓计划').click();
-  await btn('恢复计划').waitFor();
-  assert.equal(
-    await module.locator('.task-progress-plan').getByRole('img', { name: '已暂缓' }).count(),
-    1,
-  );
-  await btn('恢复计划').click();
-  await btn('修改下一步').click();
-  const input = module.getByRole('textbox', { name: '下一步计划' });
-  await input.fill('   ');
-  assert.equal(await btn('保存').isDisabled(), true);
-  await input.fill('先核验五条');
-  await page.evaluate(() => (window.failSave = true));
-  await input.press('Enter');
-  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).first().waitFor();
-  assert.equal(await input.inputValue(), '先核验五条');
-  await page.evaluate(() => (window.failSave = false));
-  await btn('保存').click();
-  await input.waitFor({ state: 'detached' });
-  await page
-    .getByRole('region', { name: '长任务摘要' })
-    .getByText('摘要 · 先核验五条', { exact: true })
-    .waitFor();
-  assert.deepEqual(
-    await page.evaluate(() =>
-      writes.map(({ op, id, module, title, deferred, revision }) => [
-        op,
-        id,
-        module,
-        title,
-        deferred,
-        revision,
-      ]),
-    ),
-    [
-      ['progressGuidance', 'a', 'm0', '全量重扫', true, 2],
-      ['progressGuidance', 'a', 'm0', '全量重扫', false, 3],
-      ['progressGuidance', 'a', 'm0', '先核验五条', false, 4],
-      ['progressGuidance', 'a', 'm0', '先核验五条', false, 4],
-    ],
-  );
-  await btn('修改下一步').click();
-  await input.fill('尚未提交');
-  await page.evaluate(() => {
-    state.store.progress.a.modules[0].next.title = '其他窗口的计划';
-    state.store.revision++;
-    window.dispatchEvent(new Event('focus'));
-  });
-  await module.getByRole('alert').filter({ hasText: '计划已更新' }).waitFor();
-  assert.equal(await btn('保存').isDisabled(), true);
-  assert.equal(await input.inputValue(), '尚未提交');
-  await input.press('Escape');
-  await module.getByText('其他窗口的计划', { exact: false }).first().waitFor();
-  await page.getByRole('checkbox', { name: '完成任务：整理本周笔记' }).click();
-  await page.getByRole('button', { name: '查看已完成' }).click();
-  await module.getByRole('button', { name: /核验正文/ }).click();
-  await page
-    .getByRole('region', { name: '长任务摘要' })
-    .getByRole('img', { name: '已完成' })
-    .waitFor();
-  const completedSummary = page.getByRole('region', { name: '长任务摘要' });
-  assert.equal(await completedSummary.locator('[data-progress-status]').count(), 0);
-  assert.equal(
-    await completedSummary.getByRole('img', { name: '已完成' }).locator('svg').count(),
-    1,
-  );
-  assert.ok(await btn('修改下一步').isDisabled());
-  assert.ok(await page.getByRole('checkbox', { name: '恢复任务：整理本周笔记' }).isVisible());
-});
-
-test('summary-only Reminders sync works with no tasks and locks the same list as full sync', async (t) => {
-  const page = await fixture(t);
-  await page.evaluate(() => {
-    state.store.tasks = [];
-    state.store.bindings.calendarId = 'bound';
-    window.dispatchEvent(new Event('focus'));
-  });
-  const settings = page.locator('#settings');
-  const summaries = settings.locator('#progress-sync-enabled');
-  const all = settings.locator('#reminders-enabled');
-  const list = settings.getByRole('combobox', { name: '同步列表' });
-  await settings.getByRole('button', { name: '刷新列表' }).click();
-  await list.waitFor();
-  assert.equal(await list.isEnabled(), true);
-  assert.equal(await summaries.getAttribute('aria-checked'), 'false');
-  await summaries.click();
-  await settings.getByText('仅同步长任务摘要，每个长任务对应一条提醒。').waitFor();
-  assert.equal(await all.getAttribute('aria-checked'), 'false');
-  assert.equal(await list.isDisabled(), true);
-  assert.deepEqual(await page.evaluate(() => writes.filter((w) => w.op === 'modules')), [
-    { op: 'modules', revision: 1, progressSyncEnabled: true },
-  ]);
-  await all.click();
-  await settings.getByText('长任务摘要随全部任务同步。').waitFor();
-  assert.equal(await summaries.isDisabled(), true);
-  assert.equal(await summaries.getAttribute('aria-checked'), 'true');
-  await all.click();
-  await settings.getByText('仅同步长任务摘要，每个长任务对应一条提醒。').waitFor();
-  assert.equal(await summaries.isEnabled(), true);
-  await summaries.click();
-  await settings.getByText('打开后只同步长任务摘要，普通待办保留在本地。').waitFor();
-  assert.equal(await list.isEnabled(), true);
-  await all.click();
-  await settings.getByText('长任务摘要随全部任务同步。').waitFor();
-  assert.equal(await summaries.getAttribute('aria-checked'), 'true');
-  assert.equal(await page.evaluate(() => state.store.progressSyncEnabled), false);
-  await all.click();
-  await settings.getByText('打开后只同步长任务摘要，普通待办保留在本地。').waitFor();
-  assert.equal(await summaries.getAttribute('aria-checked'), 'false');
-  await page.evaluate(() => (window.failSave = true));
-  await summaries.click();
-  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).waitFor();
-  assert.equal(await summaries.getAttribute('aria-checked'), 'false');
-  assert.equal(await all.getAttribute('aria-checked'), 'false');
-});
-
 async function appleFixture(t) {
-  const page = await fixture(t);
-  await loadProgress(page);
+  const page = await fixture(t, 'reduce', { directory: true });
   await page.evaluate(() => {
     const store = state.store;
-    store.bindings = { calendarId: 'default', allLists: false };
+    store.bindings = { calendarId: 'default', allLists: true };
     const list = (id, title, group, writable = true, sections = []) => ({
       id,
       title,
@@ -1226,10 +928,7 @@ async function appleFixture(t) {
         recurring: false,
       };
     };
-    // The root summary has no remote yet. Its destination is the bound list.
     const [, b, c, d, e] = store.tasks;
-    c.fields.parentId = null;
-    delete store.progress.c;
     attach(b, 'errands');
     attach(c, 'shared');
     attach(d, 'errands');
@@ -1240,134 +939,200 @@ async function appleFixture(t) {
     window.remount();
     window.dispatchEvent(new Event('focus'));
   });
-  const scope = page.getByRole('switch', { name: '全部提醒事项列表' });
-  await scope.click();
   await page.getByRole('region', { name: 'Project', exact: true }).waitFor();
-  return { page, scope };
+  return page;
 }
 
-test('all Apple lists follow the stored scope, preserve real sections and keep creation list-scoped', async (t) => {
-  const { page, scope } = await appleFixture(t);
-  const region = (name) => page.getByRole('region', { name, exact: true });
-  const list = region('待采购');
-  const bucket = list.getByRole('region', { name: '本周' });
-  const root = region('Project')
-    .getByRole('region', { name: '任务收件箱' })
-    .locator('[data-list-task="a"]');
-  await root.getByRole('list', { name: '模块清单：整理本周笔记' }).waitFor();
-  assert.equal(await page.locator('#board-groups').isVisible(), false);
-  assert.equal(await page.getByRole('combobox', { name: '默认列表' }).inputValue(), 'default');
-  assert.equal(await region('日常').getByRole('region', { name: '空列表' }).isVisible(), true);
-  assert.equal(await region('其他列表').isVisible(), true);
-  assert.equal(await bucket.locator('[data-list-task="b"]').count(), 1);
-  assert.equal(await bucket.locator('.task-group-add').count(), 0);
-  assert.equal(
-    await region('共享只读').locator('[data-apple-level=section], .task-group-add').count(),
-    0,
+test('Apple directory keeps peers aligned across groups and opens only the selected list', async (t) => {
+  const page = await appleFixture(t);
+  const group = (title) => page.getByRole('button', { name: title, exact: true });
+  const dir = page.locator('.board-directory');
+  assert.deepEqual(
+    await dir
+      .locator('[data-board-entry]')
+      .evaluateAll((ns) => ns.map((n) => n.dataset.boardEntry)),
+    ['default', 'errands', 'empty', 'shared', 'elsewhere'],
   );
-  await region('日常').getByRole('button', { name: '日常', exact: true }).click();
-  assert.equal(await list.isVisible(), false);
-  await region('日常').getByRole('button', { name: '日常', exact: true }).click();
-
-  const add = page.getByRole('textbox', { name: '添加待办', exact: true });
-  await list.getByRole('button', { name: '在待采购中添加待办' }).click();
-  await add.fill('给采购列表的待办');
-  await add.press('Enter');
-  await list.getByRole('button', { name: '任务详情：给采购列表的待办' }).waitFor();
+  assert.equal(await page.locator('[data-list-task]').count(), 0);
+  mkdirSync('target/reports/board-list', { recursive: true });
+  await page
+    .locator('main.csw-workbench-pane')
+    .screenshot({ path: 'target/reports/board-list/directory.png' });
+  await group('日常').press('ArrowLeft');
+  assert.equal(await dir.locator('[data-board-entry=errands]').count(), 0);
+  await group('日常').press('ArrowRight');
+  for (const width of [240, 380]) {
+    await page.locator('.csw-workbench-pane').evaluate((n, w) => (n.style.width = w + 'px'), width);
+    const left = await dir
+      .locator('.board-directory-entry')
+      .evaluateAll((nodes) => nodes.map((n) => n.children[1].getBoundingClientRect().left));
+    assert.equal(new Set(left).size, 1);
+    assert.ok(await dir.evaluate((n) => n.scrollWidth <= n.clientWidth));
+  }
+  await openList(page, 'errands');
+  const bucket = page.getByRole('region', { name: '本周', exact: true });
+  await bucket.locator('[data-list-task=b]').waitFor();
+  assert.equal(await page.locator('[data-list-task]').count(), 1);
+  const x = async (locator) => (await locator.boundingBox()).x;
+  const taskText = await x(bucket.locator('.task-list-title'));
+  assert.equal(await x(bucket.locator('.task-group-title')), taskText);
+  assert.equal(await x(page.locator('.board-list-heading h2')), taskText);
+  assert.ok(await page.locator('.task-list').evaluate((n) => n.scrollWidth <= n.clientWidth));
+  const addButton = page.getByRole('button', { name: '添加待办', exact: true });
+  await addButton.click();
+  const input = page.getByRole('textbox', { name: '添加待办', exact: true });
+  assert.equal(await x(input), taskText);
+  await input.fill('给采购列表的待办');
+  await input.press('Enter');
+  await page.getByRole('button', { name: '任务详情：给采购列表的待办' }).waitFor();
   assert.equal(await bucket.getByText('给采购列表的待办').count(), 0);
-  await page.getByRole('button', { name: '添加待办', exact: true }).click();
-  await add.fill('默认待办');
-  await add.press('Enter');
-  await region('任务收件箱').getByRole('button', { name: '任务详情：默认待办' }).waitFor();
+  await bucket.getByRole('button', { name: '添加子任务：确认 Palboo 更新' }).click();
+  const sub = page.getByRole('textbox', { name: '添加子任务', exact: true });
+  await sub.fill('采购子任务');
+  await sub.press('Enter');
+  await bucket.locator('[data-level="3"]').getByText('采购子任务', { exact: true }).waitFor();
   assert.deepEqual(
     await page.evaluate(() =>
-      writes.filter((w) => w.op === 'create').map((w) => w.fields.calendarId),
+      writes.filter((w) => w.op === 'create').map((w) => [w.fields.calendarId, w.fields.parentId]),
     ),
-    ['errands', 'default'],
+    [
+      ['errands', null],
+      ['errands', 'b'],
+    ],
   );
-  assert.deepEqual(await page.evaluate(() => writes.filter((w) => w.op === 'syncScope')), [
-    { revision: 3, op: 'syncScope', allLists: true },
-  ]);
-
-  await page.evaluate(() => window.remount({}));
-  await bucket.locator('[data-list-task="b"]').waitFor();
-  assert.equal(await scope.getAttribute('aria-checked'), 'true');
-  for (const width of [240, 320]) {
-    const pane = page.locator('main.csw-workbench-pane');
-    await pane.evaluate((n, width) => (n.style.width = width + 'px'), width);
-    assert.equal(await root.evaluate((n) => n.scrollWidth <= n.clientWidth), true);
-    assert.equal(
-      await page.locator('.task-list').evaluate((n) => n.scrollWidth <= n.clientWidth),
-      true,
-    );
-  }
-  await root.getByRole('checkbox').click();
-  await page.getByRole('button', { name: '查看已完成' }).click();
-  await root.getByRole('list', { name: '模块清单：整理本周笔记' }).waitFor();
-  assert.equal(await bucket.locator('[data-list-task="d"]').count(), 1);
-  assert.equal(
-    await region('任务收件箱').locator('[data-list-task="e"]').getByRole('checkbox').isDisabled(),
-    true,
-  );
-  await root.getByRole('checkbox', { name: '恢复任务：整理本周笔记' }).click();
-  await root.waitFor({ state: 'detached' });
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page
-    .getByRole('region', { name: '长任务摘要' })
-    .getByRole('img', { name: '未完成' })
-    .waitFor({ state: 'attached' });
-  await scope.click();
-  await page.locator('[data-apple-level]').first().waitFor({ state: 'detached' });
-  assert.equal(await page.locator('[data-list-task="d"]').count(), 0);
-  await page.getByRole('button', { name: '返回待办' }).click();
-  await page.locator('[data-task-group=todo] [data-list-task=a]').waitFor();
-  assert.equal(await page.locator('[data-list-task=b],[data-list-task=c]').count(), 0);
-  assert.equal(await page.getByText('给采购列表的待办', { exact: true }).count(), 0);
-  assert.equal(await page.locator('#board-groups').isVisible(), true);
-  await scope.click();
-  await bucket.locator('[data-list-task="b"]').waitFor();
-  assert.equal(await region('共享只读').locator('[data-list-task=c]').count(), 1);
+    .locator('main.csw-workbench-pane')
+    .screenshot({ path: 'target/reports/board-list/list-page.png' });
+  await back(page);
+  await addButton.click();
+  await input.fill('默认列表任务');
+  await input.press('Enter');
+  await page
+    .locator('[data-board-list=default]')
+    .getByText('默认列表任务', { exact: true })
+    .waitFor();
+  assert.equal(await page.evaluate(() => writes.at(-1).fields.calendarId), 'default');
 });
 
-test('Apple list edits keep the native identity, respect read-only lists and retain matching cached sections', async (t) => {
-  const { page } = await appleFixture(t);
-  const row = (id) => page.locator('[data-list-task="' + id + '"]');
-  await row('b')
-    .getByRole('button', { name: /任务详情/ })
-    .click();
+test('return restores directory focus, scroll, and group disclosure after opening with the keyboard', async (t) => {
+  const page = await appleFixture(t);
+  await page.evaluate(() => {
+    const list = state.store.appleLists[1];
+    state.store.appleLists.push(
+      ...Array.from({ length: 36 }, (_, i) => ({
+        ...list,
+        id: 'more-' + i,
+        title: '测试项目 ' + i,
+      })),
+    );
+    window.remount({});
+  });
+  const directory = page.locator('.board-directory');
+  const project = directory.getByRole('button', { name: 'Project', exact: true });
+  await project.press('ArrowLeft');
+  await project.press('End');
+  const entry = directory.locator('[data-board-entry="elsewhere"]');
+  assert.ok(await entry.evaluate((n) => n === n.getRootNode().activeElement));
+  const scroll = await directory.evaluate((n) => n.scrollTop);
+  assert.ok(scroll > 0);
+  await entry.press('Enter');
+  const backButton = page.locator('button[data-board-back]');
+  assert.ok(await backButton.evaluate((n) => n === n.getRootNode().activeElement));
+  await page.evaluate(() => window.remount());
+  await backButton.press('Escape');
+  await directory.waitFor();
+  assert.equal(await directory.evaluate((n) => n.scrollTop), scroll);
+  assert.ok(await entry.evaluate((n) => n === n.getRootNode().activeElement));
+  assert.equal(await project.getAttribute('aria-expanded'), 'false');
+  await entry.press('Home');
+  assert.ok(await project.evaluate((n) => n === n.getRootNode().activeElement));
+  assert.equal(await page.evaluate(() => writes.length), 0);
+});
+
+test('directory search and history lead to scoped results and restore the originating filter', async (t) => {
+  const page = await appleFixture(t);
+  const searchButton = page.getByRole('button', { name: '搜索任务', exact: true });
+  const search = page.getByRole('searchbox');
+  await page.getByRole('button', { name: '日常', exact: true }).click();
+  await searchButton.click();
+  await search.fill('notes-b');
+  assert.deepEqual(
+    await page
+      .locator('[data-board-entry]')
+      .evaluateAll((ns) => ns.map((n) => n.dataset.boardEntry)),
+    ['errands'],
+  );
+  assert.equal(await page.locator('[data-list-task]').count(), 0);
+  await openList(page, 'errands');
+  assert.equal(await search.inputValue(), 'notes-b');
+  await page.locator('[data-list-task=b]').waitFor();
+  await search.press('Escape');
+  await back(page);
+  assert.equal(await search.inputValue(), 'notes-b');
+  await search.fill('空列表');
+  await openList(page, 'empty');
+  assert.equal(await search.count(), 0);
+  await page.getByRole('status').getByText('暂无待办', { exact: true }).waitFor();
+  await back(page);
+  await search.press('Escape');
+  await page.getByRole('button', { name: '日常', exact: true }).click();
+  await page.getByRole('button', { name: '查看已完成', exact: true }).click();
+  assert.deepEqual(
+    await page
+      .locator('[data-board-entry]')
+      .evaluateAll((ns) => ns.map((n) => n.dataset.boardEntry)),
+    ['default', 'errands'],
+  );
+  await openList(page, 'errands');
+  await page.getByRole('checkbox', { name: '恢复任务：合成完成记录' }).click();
+  await page.getByText('暂无已完成任务', { exact: true }).waitFor();
+  await back(page);
+  assert.equal(await page.locator('[data-board-entry=errands]').count(), 0);
+  await openList(page, 'default');
+  assert.ok(await page.getByRole('checkbox', { name: '恢复任务：历史归档记录' }).isDisabled());
+});
+
+test('Apple list details keep identity and read-only state; changes of sync scope invalidate the open page', async (t) => {
+  const page = await appleFixture(t);
+  await openList(page, 'shared');
+  assert.ok(await page.getByRole('checkbox').isDisabled());
+  assert.ok(await page.getByRole('button', { name: '添加待办', exact: true }).isDisabled());
+  await page.locator('[data-list-task=c] .task-list-title').click();
   const dialog = page.getByRole('dialog');
+  assert.ok(await dialog.getByLabel('标题', { exact: true }).isDisabled());
+  assert.ok(await dialog.getByRole('button', { name: '保存', exact: true }).isDisabled());
+  await dialog.getByRole('button', { name: '返回', exact: true }).click();
+  await back(page);
+  await openList(page, 'errands');
+  await page.locator('[data-list-task=b] .task-list-title').click();
   assert.equal(await dialog.getByLabel('分组', { exact: true }).count(), 0);
-  await dialog.getByLabel('备注').fill('采购备注');
+  await dialog.getByLabel('备注', { exact: true }).fill('采购备注');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => writes.at(-1).expectedTask.remote.calendarId), 'errands');
   assert.equal(await page.evaluate(() => writes.at(-1).fields.notes), '采购备注');
-  assert.equal(await row('c').getByRole('checkbox').isDisabled(), true);
-  await row('c')
-    .getByRole('button', { name: /任务详情/ })
-    .click();
-  assert.equal(await dialog.getByLabel('标题').isDisabled(), true);
-  assert.equal(await dialog.getByRole('button', { name: '保存', exact: true }).isDisabled(), true);
-  await dialog.getByRole('button', { name: '返回' }).click();
   await page.evaluate(() => {
     state.store.appleSectionsFresh = false;
     state.store.revision++;
-    window.remount({});
+    window.dispatchEvent(new Event('focus'));
   });
-  const list = page.getByRole('region', { name: '待采购', exact: true });
-  await list.locator('[data-list-task=b]').waitFor();
-  const cached = list.getByRole('region', { name: '本周' });
-  assert.equal(await cached.locator('[data-list-task=b]').count(), 1);
-  assert.equal(
-    await cached.getByRole('button', { name: '本周' }).getAttribute('title'),
-    '上次读取的分区归属',
+  await page
+    .getByRole('button', { name: '本周', exact: true })
+    .and(page.locator('[title="上次读取的分区归属"]'))
+    .waitFor();
+  await page.evaluate(() => {
+    state.store.bindings.allLists = false;
+    state.store.revision++;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await openList(page, 'todo');
+  assert.deepEqual(
+    await page.locator('[data-list-task]').evaluateAll((ns) => ns.map((n) => n.dataset.listTask)),
+    ['a'],
   );
-  assert.equal(await page.locator('[data-apple-level=list]').count(), 5);
-  await page.getByRole('button', { name: '搜索任务' }).click();
-  await page.locator('.board-search').fill('采购备注');
-  await row('a').waitFor({ state: 'detached' });
-  assert.equal(await page.locator('[data-apple-level=list]').count(), 1);
-  await page.evaluate(() => window.language('en'));
-  await page.getByRole('switch', { name: 'All Reminders lists' }).waitFor();
-  assert.equal(await list.isVisible(), true);
+  await page.getByRole('button', { name: '查看已完成', exact: true }).click();
+  assert.deepEqual(
+    await page.locator('[data-list-task]').evaluateAll((ns) => ns.map((n) => n.dataset.listTask)),
+    ['e'],
+  );
 });

@@ -19,6 +19,7 @@ export function FeatureSettings({
   active = true,
   desktopSupported,
   gitEnabled,
+  progressEnabled,
   onPlacement,
   onSnapshot,
   simple = false,
@@ -28,6 +29,7 @@ export function FeatureSettings({
   active?: boolean;
   desktopSupported: boolean;
   gitEnabled: boolean;
+  progressEnabled: boolean;
   onPlacement: (placement: string) => void;
   onSnapshot?: (state: FeatureState | null) => void;
 }) {
@@ -116,7 +118,9 @@ export function FeatureSettings({
     if (id === 'git-history') return 'menu';
     return id === 'model' ? 'edge' : primary;
   }
-  const ids = Object.keys(titles).filter((id) => placementFor(id) === primary);
+  const ids = Object.keys(titles).filter(
+    (id) => placementFor(id) === primary && (id !== 'task-progress' || progressEnabled),
+  );
   const layout: NonNullable<FeatureState['layouts']>[string] = resolveFeatureLayout(
     state.layouts?.[primary],
     state.legacyLayouts?.[primary],
@@ -241,7 +245,11 @@ export function FeatureSettings({
                   <NativeSelect
                     id={`placement-${id}`}
                     aria-label={tr('{{title}}默认位置', { title: title })}
-                    disabled={moving || (id === 'git-history' && !gitEnabled)}
+                    disabled={
+                      moving ||
+                      (id === 'git-history' && !gitEnabled) ||
+                      (id === 'task-progress' && !progressEnabled)
+                    }
                     value={placementFor(id)}
                     onChange={(e) => {
                       const placement = e.target.value;

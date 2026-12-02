@@ -152,15 +152,16 @@ test('embedded SVG geometry and poses match the approved original at each phase'
 const ids = [
   'outline',
   'next',
-  'prompts',
   'terms',
-  'board',
-  'model',
-  'bots',
-  'sites',
+  'prompts',
   'prompt',
-  'chat-archive',
+  'model',
+  'board',
+  'task-progress',
   'git-history',
+  'sites',
+  'bots',
+  'chat-archive',
 ];
 const lastFeatureIndex = ids.length - 1;
 
@@ -361,7 +362,7 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
     for (const mode of ['footer', 'reverse']) {
       await scrollScene(page, '#features', mode === 'footer' ? 0 : 1);
       await page.clock.runFor(500);
-      const origin = mode === 'footer' ? 'feature-tab-outline' : 'feature-tab-git-history';
+      const origin = mode === 'footer' ? 'feature-tab-outline' : 'feature-tab-chat-archive';
       await mascot.and(page.locator(`[data-target="${origin}"]`)).waitFor();
       await pausePageClock(page);
       await page.clock.fastForward(5000);
@@ -374,7 +375,7 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
           let firstFrame;
           let before;
           let crossedAt;
-          const target = mode === 'footer' ? 'feature-tab-git-history' : 'feature-tab-outline';
+          const target = mode === 'footer' ? 'feature-tab-chat-archive' : 'feature-tab-outline';
           document.getElementById(target).click();
           function record(now) {
             firstFrame ??= now;
@@ -435,7 +436,7 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
     );
     await scrollScene(page, '#features', 1);
     await page.clock.runFor(500);
-    await page.getByRole('tab', { name: 'Git', exact: true }).press('Home');
+    await page.getByRole('tab', { name: '聊天归档', exact: true }).press('Home');
     await page.clock.runFor(500);
     await mascot.and(page.locator('[data-target="feature-tab-outline"]')).waitFor();
     assert.equal(await mascot.getAttribute('data-target'), 'feature-tab-outline');
@@ -740,15 +741,16 @@ test('the monitor opening stays complete in a shorter desktop viewport and manua
 const names = [
   '回答大纲',
   '下一步建议',
-  '常用提示词',
   '术语释义',
-  '任务清单',
-  '模型切换',
-  'Grok Bot',
-  '阅读与网页',
+  '常用提示词',
   '提示词优化',
-  '聊天归档',
+  '模型切换',
+  '任务清单',
+  '长任务进度',
   'Git',
+  '阅读与网页',
+  'Grok Bot',
+  '聊天归档',
 ];
 test('shared menu controls preserve the tour and the tablet clips the same live workspace', async () => {
   const page = await newPage({
@@ -935,7 +937,7 @@ test('one settings-based preview and the settings-ordered tabs replace the combi
       0,
     );
     assert.equal(await page.locator('.feature-panel:not([aria-hidden="true"])').count(), 1);
-    assert.equal(await page.locator('[data-settings-feature]').count(), 6);
+    assert.equal(await page.locator('[data-settings-feature]').count(), 7);
     assert.equal(await page.locator('.brand-opening').count(), 1);
     const bounds = await page.locator('.feature-pin').boundingBox();
     assert.ok(Math.abs(bounds.y) < 2, 'direct features link lands at the stage');
@@ -1149,8 +1151,8 @@ for (const reducedMotion of ['reduce', 'no-preference']) {
           if (orientation === 'horizontal') {
             await tab.focus();
             await tab.press('ArrowRight');
-            await expectFeature(page, 'terms', page.locator('#feature-tab-terms'));
-            const durations = await panel(page, 'terms').evaluate(
+            await expectFeature(page, 'prompt', page.locator('#feature-tab-prompt'));
+            const durations = await panel(page, 'prompt').evaluate(
               (el) => getComputedStyle(el).transitionDuration,
             );
             assert.equal(
@@ -1169,10 +1171,10 @@ for (const reducedMotion of ['reduce', 'no-preference']) {
         await editor.fill(draft);
         await editor.press('ArrowUp');
         assert.ok(await editor.evaluate((el) => el.selectionStart < el.value.length));
-        await scrollScene(page, '#features', 4 / lastFeatureIndex);
+        await scrollScene(page, '#features', ids.indexOf('board') / lastFeatureIndex);
         await expectFeature(page, 'prompts', editor);
         await button.click();
-        await scrollScene(page, '#features', 3 / lastFeatureIndex);
+        await scrollScene(page, '#features', ids.indexOf('terms') / lastFeatureIndex);
         await expectFeature(page, 'prompts', button);
         if (release === 'wheel') {
           await page.mouse.move(2, 420);
@@ -1310,21 +1312,31 @@ test('the real task board can edit and create tasks without leaving the shared f
     await select(page, 'board');
     const board = panel(page, 'board');
     await board.locator('[data-view-mode="list"]').waitFor();
-    assert.equal(await board.locator('.task-group').count(), 2);
-    assert.equal(await board.locator('[data-list-task]').count(), 6);
-    assert.equal(await board.locator('[data-level="3"]').count(), 2);
-    const groups = await board
-      .locator('.task-group')
-      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON()));
-    assert.ok(
-      groups.slice(1).every((g, i) => g.top >= groups[i].bottom),
-      'outline category groups cannot overlap',
+    const entries = board.locator('[data-board-entry]');
+    assert.deepEqual(await entries.evaluateAll((nodes) => nodes.map((n) => n.dataset.boardEntry)), [
+      'todo',
+      'doing',
+    ]);
+    assert.equal(await board.locator('[data-list-task]').count(), 0);
+    const [todo, doing] = await entries.evaluateAll((nodes) =>
+      nodes.map((n) => n.getBoundingClientRect().toJSON()),
     );
+    assert.ok(doing.top >= todo.bottom, 'directory entries cannot overlap');
+    for (const id of ['todo', 'doing']) {
+      await board.locator(`[data-board-entry="${id}"]`).click();
+      const list = board.locator(`[data-board-list="${id}"]`);
+      await list.waitFor();
+      assert.equal(await list.locator('[data-list-task]').count(), 3);
+      assert.equal(await list.locator('[data-level="3"]').count(), 1);
+      if (id === 'todo') await list.locator('[data-board-back]').click();
+    }
     await board.getByRole('button', { name: '任务详情：整理三个代表作品', exact: true }).click();
     await board.getByRole('textbox', { name: '标题', exact: true }).fill('整理作品与截图');
     await board.getByRole('button', { name: '保存', exact: true }).click();
     await board.getByRole('button', { name: '任务详情：整理作品与截图', exact: true }).waitFor();
-    await board.getByRole('button', { name: '在待办中添加待办', exact: true }).click();
+    await board.locator('[data-board-back]').click();
+    await board.locator('[data-board-entry="todo"]').click();
+    await board.getByRole('button', { name: '添加待办', exact: true }).click();
     await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('给作品配上介绍');
     await page.keyboard.press('Enter');
     await select(page, 'model');
@@ -1335,9 +1347,12 @@ test('the real task board can edit and create tasks without leaving the shared f
       .getByRole('button', { name: '任务详情：给作品配上介绍', exact: true })
       .waitFor({ state: 'detached' });
     await board.getByRole('button', { name: '查看已完成', exact: true }).click();
-    await board.getByRole('checkbox', { name: '恢复任务：给作品配上介绍', exact: true }).waitFor();
+    const todoPage = board.locator('[data-board-list="todo"]');
+    await todoPage
+      .getByRole('checkbox', { name: '恢复任务：给作品配上介绍', exact: true })
+      .waitFor();
     await board.getByRole('button', { name: '返回待办', exact: true }).click();
-    await board.locator('[data-view-mode="list"]').waitFor();
+    await todoPage.getByRole('button', { name: '任务详情：检查移动端阅读', exact: true }).waitFor();
     await page.screenshot({ path: resolve(reports, 'desktop-board.png') });
   } finally {
     await page.close();
@@ -1697,7 +1712,7 @@ test('term details close when scrolling to another feature and favorites survive
     const popup = page.locator('.term-popover[data-open=true]');
     await popup.waitFor();
     await popup.getByRole('button', { name: '收藏术语', exact: true }).click();
-    await scrollScene(page, '#features', 4 / lastFeatureIndex);
+    await scrollScene(page, '#features', ids.indexOf('board') / lastFeatureIndex);
     await page.locator('#feature-tab-board[aria-selected=true]').waitFor();
     await popup.waitFor({ state: 'hidden' });
     await select(page, 'terms');
@@ -1981,7 +1996,13 @@ test(
     // Deliberate wheel scrolling still navigates away to adjacent feature.
     // Wheel outside nested navigation and preview scrollers.
     await desktop.mouse.move(2, 420);
-    await desktop.mouse.wheel(0, -420);
+    // Focusing the final panel can move the document past the sticky section.
+    const previousTabDistance = await desktop.locator('#features').evaluate((stage, last) => {
+      const height = stage.offsetHeight - innerHeight;
+      const previousTop = stage.getBoundingClientRect().top + (height * (last - 1)) / last;
+      return Math.floor(previousTop);
+    }, lastFeatureIndex);
+    await desktop.mouse.wheel(0, previousTabDistance);
     await desktop.waitForFunction(
       () =>
         document.querySelector('#feature-tab-chat-archive')?.getAttribute('aria-selected') ===

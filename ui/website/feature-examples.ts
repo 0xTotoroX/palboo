@@ -2,6 +2,7 @@
  * [OUTPUT]: Settings-ordered feature pages and bounded portfolio examples for the real preview components.
  * [POS]: Website-only examples; contains no host identity, provider promise or credential.
  * [PROTOCOL]: Keep website/AGENTS.md in sync. */
+import { featurePageOrder } from '../shared/feature-order';
 import { titles, toolTitles } from '../shared/features';
 import { tr } from '../shared/i18n.js';
 import { previewQuestion, previewSections } from '../shared/preview-conversation';
@@ -17,8 +18,8 @@ import type { BotState } from '../features/bots/view';
 import type { ReplyLoader } from '../features/bots/messages';
 import type { ArchiveSession } from '../settings/chat-archive-sessions';
 
-export const featurePages = [
-  {
+const pages = {
+  outline: {
     id: 'outline',
     get title() {
       return titles.outline;
@@ -26,7 +27,7 @@ export const featurePages = [
     icon: 'feature-outline',
     description: '长回答里的重点，一眼找到。',
   },
-  {
+  next: {
     id: 'next',
     get title() {
       return titles.next;
@@ -34,7 +35,7 @@ export const featurePages = [
     icon: 'feature-next',
     description: '从当前对话出发，找到接下来可以做的事。',
   },
-  {
+  prompts: {
     id: 'prompts',
     get title() {
       return titles.prompts;
@@ -42,7 +43,7 @@ export const featurePages = [
     icon: 'feature-prompts',
     description: '常用的指令，点一下就能填入。',
   },
-  {
+  terminology: {
     id: 'terms',
     get title() {
       return titles.terms;
@@ -50,7 +51,7 @@ export const featurePages = [
     icon: 'feature-terms',
     description: '遇到陌生的词，就地看懂。',
   },
-  {
+  board: {
     id: 'board',
     get title() {
       return titles.board;
@@ -58,7 +59,7 @@ export const featurePages = [
     icon: 'feature-board',
     description: '把聊到的事情，变成看得见的进展。',
   },
-  {
+  'model-control': {
     id: 'model',
     get title() {
       return titles.model;
@@ -66,7 +67,7 @@ export const featurePages = [
     icon: 'feature-model',
     description: '模型、推理强度和常用预设，放在手边。',
   },
-  {
+  bots: {
     id: 'bots',
     get title() {
       return titles.bots;
@@ -74,7 +75,7 @@ export const featurePages = [
     icon: 'feature-bots',
     description: '查看 Bot 的完整回复，也可以从近期回复接着追问。',
   },
-  {
+  sites: {
     id: 'sites',
     get title() {
       return titles.sites;
@@ -82,7 +83,7 @@ export const featurePages = [
     icon: 'feature-sites',
     description: '笔记、表格与常用网页，都在 ChatGPT 页签里。',
   },
-  {
+  'prompt-enhancement': {
     id: 'prompt',
     get title() {
       return toolTitles.promptEnhancement;
@@ -90,7 +91,7 @@ export const featurePages = [
     icon: 'sparkles',
     description: '发送之前，把想法表达得更清楚。',
   },
-  {
+  'chat-archive': {
     id: 'chat-archive',
     get title() {
       return toolTitles.chatArchive;
@@ -98,7 +99,7 @@ export const featurePages = [
     icon: 'folder',
     description: '按来源、项目和时间筛选聊天，确认前查看每条会话。',
   },
-  {
+  'git-history': {
     id: 'git-history',
     get title() {
       return titles['git-history'];
@@ -106,7 +107,16 @@ export const featurePages = [
     icon: 'feature-git',
     description: '从工作台菜单临时查看提交历史，或固定 Git 面板，加入标签、分栏和布局预设。',
   },
-] as const;
+  'task-progress': {
+    id: 'task-progress',
+    get title() {
+      return titles['task-progress'];
+    },
+    icon: 'feature-progress',
+    description: '跟进聊天中的长任务，查看当前进展和下一步。',
+  },
+} as const;
+export const featurePages = featurePageOrder.map((id) => pages[id]);
 
 export function archiveExample(): ArchiveSession[] {
   const rows = [

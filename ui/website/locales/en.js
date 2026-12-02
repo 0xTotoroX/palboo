@@ -3,6 +3,8 @@ export default {
   '按来源、项目和时间筛选聊天，确认前查看每条会话。':
     'Filter chats by source, project, and date, then review every session before archiving.',
   整理移动端交互细节: 'Refine mobile interactions',
+  '跟进聊天中的长任务，查看当前进展和下一步。':
+    'Follow long-running tasks and review their progress and next steps.',
   核对作品集导航: 'Review portfolio navigation',
   比较项目卡片的布局: 'Compare project card layouts',
   '长回答里的重点，一眼找到。': 'Find your way through long answers.',
