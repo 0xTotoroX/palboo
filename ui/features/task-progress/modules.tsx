@@ -14,9 +14,10 @@ const labels = {
   waiting: '等待中',
   done: '已完成',
   deferred: '已暂缓',
+  archived: '已归档',
 };
 
-function ProgressStatus({ status }: { status: ProgressModule['status'] }) {
+export function ProgressStatus({ status }: { status: keyof typeof labels }) {
   const label = tr(labels[status]);
   return (
     <svg
@@ -33,13 +34,14 @@ function ProgressStatus({ status }: { status: ProgressModule['status'] }) {
       data-progress-status={status}
     >
       <title>{label}</title>
-      {status !== 'done' && (
+      {status !== 'done' && status !== 'archived' && (
         <circle cx="8" cy="8" r="6" strokeDasharray={status === 'waiting' ? '2.6 2' : undefined} />
       )}
       {status === 'running' && <circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none" />}
       {status === 'waiting' && <path d="M8 4.7V8l2.1 1.5" />}
       {status === 'blocked' && <path d="m6 6 4 4m0-4-4 4" />}
       {status === 'deferred' && <path d="M6.5 5.6v4.8m3-4.8v4.8" />}
+      {status === 'archived' && <path d="M2 3h12v3H2zM3 6v7h10V6M6 8h4" />}
       {status === 'done' && <path d="m2.7 8.2 3.5 3.4 7-7.3" />}
     </svg>
   );
@@ -100,6 +102,7 @@ function NextPlan({
     if (record) record.draft = value;
     updateDraft(value);
   }
+  const focusEditor = useRef(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const editor = useRef<HTMLFormElement>(null);
   const stale =
@@ -137,7 +140,12 @@ function NextPlan({
           <input
             aria-label={tr('下一步计划')}
             value={draft.title}
-            autoFocus
+            ref={(input) => {
+              if (input && focusEditor.current) {
+                input.focus({ preventScroll: true });
+                focusEditor.current = false;
+              }
+            }}
             readOnly={locked}
             onChange={(event) => setDraft({ ...draft, title: event.target.value })}
             onKeyDown={(event) => {
@@ -179,7 +187,10 @@ function NextPlan({
             ref={editButton}
             type="button"
             disabled={locked}
-            onClick={() => setDraft({ original: next, title: next.title })}
+            onClick={() => {
+              focusEditor.current = true;
+              setDraft({ original: next, title: next.title });
+            }}
           >
             {tr('修改下一步')}
           </button>
@@ -196,11 +207,11 @@ function ModuleRow({
   reading,
   runId,
 }: Guidance & { module: ProgressModule }) {
-  const index =
-    reading?.findIndex((item) => item.runId === runId && item.moduleId === module.id) ?? -1;
-  const [open, setOpen] = useState(reading?.[index]?.open ?? false);
+  const isModule = (item: ModuleReading) => item.runId === runId && item.moduleId === module.id;
+  const [open, setOpen] = useState(() => reading?.find(isModule)?.open ?? false);
   function toggle() {
     if (reading) {
+      const index = reading.findIndex(isModule);
       if (index < 0) reading.push({ runId, moduleId: module.id, open: true });
       else if (open && !reading[index].draft) reading.splice(index, 1);
       else reading[index].open = !open;
@@ -211,12 +222,11 @@ function ModuleRow({
   const latest = module.changes.at(-1);
   const historyLabel = tr('之前的转向：{{value1}}', { value1: module.title });
   const hasHistory = module.changes.length > 1;
-  const hasDetails = hasHistory || !!module.next;
+  const hasDetails = !!(module.owner || module.step || latest || module.next);
   const heading = (
     <>
       <ProgressStatus status={module.status} />
       <strong>{module.title}</strong>
-      {module.owner && <span className="task-progress-owner">{module.owner}</span>}
     </>
   );
   return (
@@ -236,30 +246,35 @@ function ModuleRow({
       ) : (
         <div className="task-progress-head">{heading}</div>
       )}
-      {module.step && module.step !== latest?.step && (
-        <div className="task-progress-step">{module.step}</div>
-      )}
-      {latest && <RouteChange {...latest} />}
       {hasDetails && (
-        <div id={detailsId} hidden={!open}>
-          {module.next && (
-            <NextPlan
-              runId={runId}
-              moduleId={module.id}
-              reading={reading}
-              next={module.next}
-              locked={locked}
-              guide={guide}
-            />
-          )}
-          {open && hasHistory && (
-            <ol aria-label={historyLabel} className="task-progress-history">
-              {module.changes.slice(0, -1).map((change, index) => (
-                <li key={index}>
-                  <RouteChange {...change} />
-                </li>
-              ))}
-            </ol>
+        <div id={detailsId} hidden={!open} className="task-progress-details">
+          {open && (
+            <>
+              {module.owner && <div className="task-progress-owner">{module.owner}</div>}
+              {module.step && module.step !== latest?.step && (
+                <div className="task-progress-step">{module.step}</div>
+              )}
+              {latest && <RouteChange {...latest} />}
+              {module.next && (
+                <NextPlan
+                  runId={runId}
+                  moduleId={module.id}
+                  reading={reading}
+                  next={module.next}
+                  locked={locked}
+                  guide={guide}
+                />
+              )}
+              {hasHistory && (
+                <ol aria-label={historyLabel} className="task-progress-history">
+                  {module.changes.slice(0, -1).map((change, index) => (
+                    <li key={index}>
+                      <RouteChange {...change} />
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </>
           )}
         </div>
       )}

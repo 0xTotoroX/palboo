@@ -100,6 +100,7 @@ export type Reading = {
   previewTop?: number;
   board?: BoardView;
   progress?: import('../features/task-progress/state').ModuleReading[];
+  progressDisclosure?: import('../features/task-progress/state').ProgressDisclosure;
   termsFilter?: 'current' | 'favorites' | 'mastered';
   termsSelected?: string;
   quickPromptEditing?: boolean;
