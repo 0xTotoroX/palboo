@@ -22,13 +22,52 @@ import { Card } from './components/ui/card';
 import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { useConfirmation } from './settings-confirmation';
-import { ArchiveSessions, archiveCliLabel, type ArchiveSession } from './chat-archive-sessions';
+import {
+  ArchiveSessions,
+  ArchiveSourceOptions,
+  archiveSourceLabel,
+  archiveCliLabel,
+  type ArchiveSource,
+  type ArchiveSession,
+} from './chat-archive-sessions';
 import { FeatureDetailsContext, Field } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
 
-type ArchiveSource = 'local' | 'cloud' | 'chatgpt';
+const archiveMessages = {
+  local: {
+    loading: '正在读取本地聊天…',
+    empty: '没有可归档的本地聊天。',
+    noMatches: '没有符合条件的本地聊天。',
+    confirm: '归档 {{count}} 个本地聊天？',
+    success: '已归档 {{archived}} 个本地聊天。',
+  },
+  cloud: {
+    loading: '正在读取 Codex 云端聊天…',
+    empty: '没有可归档的 Codex 云端聊天。',
+    noMatches: '没有符合条件的 Codex 云端聊天。',
+    confirm: '归档 {{count}} 个 Codex 云端聊天？',
+    success: '已归档 {{archived}} 个 Codex 云端聊天。',
+  },
+  chatgpt: {
+    loading: '正在读取普通 ChatGPT 对话…',
+    empty: '没有可归档的普通 ChatGPT 对话。',
+    noMatches: '没有符合条件的普通 ChatGPT 对话。',
+    confirm: '归档 {{count}} 个普通 ChatGPT 对话？',
+    success: '已归档 {{archived}} 个普通 ChatGPT 对话。',
+  },
+  'chatgpt-work': {
+    loading: '正在读取 ChatGPT Work 对话…',
+    empty: '没有可归档的 ChatGPT Work 对话。',
+    noMatches: '没有符合条件的 ChatGPT Work 对话。',
+    confirm: '归档 {{count}} 个 ChatGPT Work 对话？',
+    success: '已归档 {{archived}} 个 ChatGPT Work 对话。',
+  },
+} satisfies Record<
+  ArchiveSource,
+  Record<'loading' | 'empty' | 'noMatches' | 'confirm' | 'success', string>
+>;
 type ArchiveInventory = {
-  source?: 'cloud' | 'chatgpt';
+  source?: Exclude<ArchiveSource, 'local'>;
   total: number;
   groups: { cli: string; count: number }[];
   projects?: { id: string; label: string | null; count: number }[];
@@ -73,6 +112,7 @@ export function ChatArchiveSettings({
   const rules = useState(initialRule);
   const cloudRules = useState(initialRule);
   const chatGptRules = useState(initialRule);
+  const workRules = useState(initialRule);
   if (!enabled) {
     return (
       <Card id="chat-archive">
@@ -101,7 +141,11 @@ export function ChatArchiveSettings({
       {...props}
       pendingRequest={pendingRequest}
       scope={scope}
-      rules={{ local: rules, cloud: cloudRules, chatgpt: chatGptRules }[source]}
+      rules={
+        { local: rules, cloud: cloudRules, chatgpt: chatGptRules, 'chatgpt-work': workRules }[
+          source
+        ]
+      }
       source={source}
       setSource={setSource}
     />
@@ -127,10 +171,8 @@ function ArchiveSessionForm({
   const cloud = source === 'cloud';
   const local = source === 'local';
   const cli = local ? localCli : '';
-  const sourceLabel = tr(local ? '本地聊天' : cloud ? 'Codex 云端聊天' : '普通 ChatGPT 对话');
-  const loadingLabel = tr(
-    local ? '正在读取本地聊天…' : cloud ? '正在读取 Codex 云端聊天…' : '正在读取普通 ChatGPT 对话…',
-  );
+  const copy = archiveMessages[source];
+  const loadingLabel = tr(copy.loading);
   const [listing, setListing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -170,7 +212,7 @@ function ArchiveSessionForm({
               tr(
                 source === 'cloud'
                   ? '当前连接不支持 Codex 云端聊天归档。'
-                  : '当前连接不支持普通 ChatGPT 对话归档。',
+                  : '当前连接不支持 ChatGPT 对话归档。',
               ),
             );
           if (!active || !mounted.current) return;
@@ -246,15 +288,7 @@ function ArchiveSessionForm({
       }
       setInventory(plan);
       if (!plan.count) {
-        notify(
-          tr(
-            local
-              ? '没有符合条件的本地聊天。'
-              : cloud
-                ? '没有符合条件的 Codex 云端聊天。'
-                : '没有符合条件的普通 ChatGPT 对话。',
-          ),
-        );
+        notify(tr(copy.noMatches));
         return;
       }
       const cliCounts = new Map<string, number>();
@@ -312,16 +346,12 @@ function ArchiveSessionForm({
         .join(' ');
       confirm({
         title:
-          source === 'chatgpt'
-            ? tr('归档 {{count}} 个普通 ChatGPT 对话？', { count: plan.count })
-            : cloud
-              ? tr('归档 {{count}} 个 Codex 云端聊天？', { count: plan.count })
-              : plan.cli
-                ? tr('归档 {{label}} 的 {{count}} 个本地聊天？', {
-                    label: archiveCliLabel(plan.cli),
-                    count: plan.count,
-                  })
-                : tr('归档 {{count}} 个本地聊天？', plan),
+          local && plan.cli
+            ? tr('归档 {{label}} 的 {{count}} 个本地聊天？', {
+                label: archiveCliLabel(plan.cli),
+                count: plan.count,
+              })
+            : tr(copy.confirm, { count: plan.count }),
         description: scopeSummary,
         notice: impact ? (
           <div className="archive-confirm-impact" role="note">
@@ -355,11 +385,7 @@ function ArchiveSessionForm({
             tr(
               incomplete
                 ? '已归档 {{archived}} 个聊天，失败 {{failed}} 个，未处理 {{skipped}} 个。'
-                : source === 'chatgpt'
-                  ? '已归档 {{archived}} 个普通 ChatGPT 对话。'
-                  : cloud
-                    ? '已归档 {{archived}} 个 Codex 云端聊天。'
-                    : '已归档 {{archived}} 个本地聊天。',
+                : copy.success,
               result,
             ) +
               (result.verified === false
@@ -374,7 +400,7 @@ function ArchiveSessionForm({
 
   return (
     <Card id="chat-archive">
-      <h2>{sourceLabel}</h2>
+      <h2>{archiveSourceLabel(source)}</h2>
       <Field id="chat-archive-host" label={tr('归档范围')}>
         <NativeSelect
           id="chat-archive-host"
@@ -382,9 +408,7 @@ function ArchiveSessionForm({
           disabled={disabled || loading}
           onChange={(event) => setSource(event.target.value as ArchiveSource)}
         >
-          <option value="local">{tr('本地聊天')}</option>
-          <option value="cloud">{tr('Codex 云端聊天')}</option>
-          <option value="chatgpt">{tr('普通 ChatGPT 对话')}</option>
+          <ArchiveSourceOptions />
         </NativeSelect>
       </Field>
       {inventory && (
@@ -524,7 +548,7 @@ function ArchiveSessionForm({
                 >
                   <option value="none">{tr('无')}</option>
                   <option value="pinned">{tr('保留置顶聊天')}</option>
-                  {source !== 'chatgpt' && (
+                  {(local || cloud) && (
                     <option value="all">{tr('保留置顶、进行中和有计划任务的聊天')}</option>
                   )}
                 </NativeSelect>
@@ -540,13 +564,7 @@ function ArchiveSessionForm({
       )}
       {!disabled && inventory?.total === 0 && (
         <p className="settings-help" role="status">
-          {tr(
-            local
-              ? '没有可归档的本地聊天。'
-              : cloud
-                ? '没有可归档的 Codex 云端聊天。'
-                : '没有可归档的普通 ChatGPT 对话。',
-          )}
+          {tr(copy.empty)}
         </p>
       )}
       <div className="settings-actions" data-settings-navigation>

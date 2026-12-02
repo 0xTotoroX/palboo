@@ -701,11 +701,17 @@ try {
         await control.click();
         await waitFor(async () => (await featureFlags())[id], `${name} did not enable`);
       }
-      const entry = (await api('features', { op: 'state' })).body.features.find((e) => e.id === id);
-      if (!entry?.pending) {
+      // Enabling a feature can begin its handoff between the state read and reveal.
+      await waitFor(async () => {
+        const entry = (await api('features', { op: 'state' })).body.features.find(
+          (e) => e.id === id,
+        );
+        if (entry?.pending) return true;
         const result = await api('features', { op: 'reveal', id });
+        if (result.body.message === '功能正在交接') return false;
         assert.equal(result.status, 200, `${name}: ${JSON.stringify(result.body)}`);
-      }
+        return true;
+      }, `${name} reveal did not settle`);
       await waitFor(
         async () =>
           (await api('features', { op: 'state' })).body.features.some(

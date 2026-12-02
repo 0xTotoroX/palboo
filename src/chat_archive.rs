@@ -131,7 +131,8 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
     let source = match input.get("source") {
         None => None,
         Some(Value::String(value))
-            if matches!(value.as_str(), "cloud" | "chatgpt") && operation != "apply" =>
+            if matches!(value.as_str(), "cloud" | "chatgpt" | "chatgpt-work")
+                && operation != "apply" =>
         {
             Some(value.as_str())
         }

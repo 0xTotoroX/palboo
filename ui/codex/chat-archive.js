@@ -1,10 +1,10 @@
 /*
- * [INPUT]: 本地及云端 Codex、普通 ChatGPT 对话的分页和归档接口。
+ * [INPUT]: 本地及云端 Codex、普通 ChatGPT 及 Work 对话的分页和归档接口。
  * [OUTPUT]: 各 CLI 数量、短时归档预览、按需返回的会话资料及实际结果统计。
  * [POS]: 当前桌面连接内的批量归档，不读聊天正文或直接操作宿主存储。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
-import { chatGptArchiveHost } from './chatgpt-archive.js';
+import { chatGptArchiveHost, isChatGptArchiveSource } from './chatgpt-archive.js';
 import { loadedRuntime, nativeScope } from './side-chat-native.js';
 import {
   archiveProjectGroup,
@@ -55,7 +55,8 @@ async function connect(source) {
     const current = readIdentity();
     return identity.every((value, index) => value === current[index]);
   };
-  if (source === 'chatgpt') return chatGptArchiveHost(runtime, scope, { identity, sameAccount });
+  if (isChatGptArchiveSource(source))
+    return chatGptArchiveHost(runtime, scope, { identity, sameAccount }, source);
   const runtimeStatus = runtime.c.tl5a?.exports?.F9;
   const automations = runtime.c.qKlE?.exports?.Pu;
   const appServerPins = runtime.c.ay73?.exports?.XF;
@@ -230,12 +231,12 @@ const isCloudChat = (thread) =>
   thread.source?.custom === 'codex-cloud-agent' && thread.parentThreadId == null;
 
 function matchesSource(thread, source) {
-  if (source === 'chatgpt') return true; // 适配器在读取摘要时已核对来源。
+  if (isChatGptArchiveSource(source)) return true; // 适配器在读取摘要时已核对来源。
   return source === 'cloud' ? isCloudChat(thread) : isNativeThread(thread);
 }
 
 function projectOf(thread, metadata, source) {
-  return source === 'chatgpt'
+  return isChatGptArchiveSource(source)
     ? (thread.projectId ?? NO_PROJECT)
     : resolveArchiveProject(thread, metadata);
 }
@@ -245,7 +246,7 @@ async function catalog(host, current, source) {
   if (!current()) throw changed();
   return Array.from(threads.values())
     .filter((thread) => isMainChat(thread) && matchesSource(thread, source))
-    .map((thread) => ({ cli: source === 'chatgpt' ? 'chatgpt' : 'codex', thread }));
+    .map((thread) => ({ cli: isChatGptArchiveSource(source) ? source : 'codex', thread }));
 }
 
 export async function archivedSidebarIds(source, isCurrent) {
@@ -422,7 +423,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
     if (!enabled) throw Error('批量归档已关闭。');
     if (
       !['list', 'preview', 'apply'].includes(operation) ||
-      !['local', 'cloud', 'chatgpt'].includes(source)
+      (!['local', 'cloud'].includes(source) && !isChatGptArchiveSource(source))
     )
       throw unsupported();
     if (busy) throw Error('正在处理本地聊天归档，请稍候。');
@@ -450,8 +451,8 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         cli = previous.cli;
       }
       const filters = operation === 'apply' ? previous.filters : normalizeArchiveFilters(input);
-      if (source === 'chatgpt' && (filters.protect || cli !== null))
-        throw Error('普通 ChatGPT 对话支持置顶保护，不支持 CLI 或 Codex 任务保护。');
+      if (isChatGptArchiveSource(source) && (filters.protect || cli !== null))
+        throw Error('ChatGPT 对话支持置顶保护，不支持 CLI 或 Codex 任务保护。');
       const guarded = source !== 'local' || filters.protect || filters.keepPinned;
       const [raw, metadata] = await Promise.all([
         catalog(host, current, source),
@@ -463,7 +464,10 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         (filters.project &&
           filters.project !== NO_PROJECT &&
           !metadata.projects.has(filters.project) &&
-          !(source === 'chatgpt' && raw.some(({ thread }) => thread.projectId === filters.project)))
+          !(
+            isChatGptArchiveSource(source) &&
+            raw.some(({ thread }) => thread.projectId === filters.project)
+          ))
       )
         throw missingProjects();
       const chats = raw.map((chat) => ({
@@ -495,9 +499,12 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
           }),
           ...inventory(chats, metadata),
           count: threads.length,
-          running: source === 'chatgpt' ? null : threads.filter((thread) => thread.active).length,
-          scheduled:
-            source === 'chatgpt' ? null : threads.filter((thread) => thread.scheduled).length,
+          running: isChatGptArchiveSource(source)
+            ? null
+            : threads.filter((thread) => thread.active).length,
+          scheduled: isChatGptArchiveSource(source)
+            ? null
+            : threads.filter((thread) => thread.scheduled).length,
           ...(includeSessions && { sessions: previewSessions(threads, chats, metadata) }),
         };
       }

@@ -13,7 +13,7 @@ import {
 import { GitHistoryPreview } from '../settings/git-history-preview';
 import { ModelPreview } from '../settings/model-preview';
 import { PromptPreview } from '../settings/prompt-preview';
-import { ArchiveSessions } from '../settings/chat-archive-sessions';
+import { ArchiveSessions, ArchiveSourceOptions } from '../settings/chat-archive-sessions';
 import { NativeSelect } from '../settings/components/ui/native-select';
 import { Icon } from '../shared/icons/react';
 import { useLocale } from '../shared/use-locale';
@@ -45,9 +45,7 @@ function ArchiveExample() {
           value={source}
           onChange={(e) => setSource(e.target.value)}
         >
-          <option value="local">{tr('本地聊天')}</option>
-          <option value="cloud">{tr('Codex 云端聊天')}</option>
-          <option value="chatgpt">{tr('普通 ChatGPT 对话')}</option>
+          <ArchiveSourceOptions />
         </NativeSelect>
       </div>
       <ArchiveSessions sessions={sessions} />
