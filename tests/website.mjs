@@ -1677,7 +1677,13 @@ test(
     );
     // Deliberate wheel scrolling still navigates away to adjacent feature.
     await desktop.mouse.move(140, 420);
-    await desktop.mouse.wheel(0, -420);
+    // Focusing the final panel can move the document past the sticky section.
+    const previousTabDistance = await desktop.locator('#features').evaluate((stage, last) => {
+      const height = stage.offsetHeight - innerHeight;
+      const previousTop = stage.getBoundingClientRect().top + (height * (last - 1)) / last;
+      return Math.floor(previousTop);
+    }, lastFeatureIndex);
+    await desktop.mouse.wheel(0, previousTabDistance);
     await desktop.waitForFunction(
       () =>
         document.querySelector('#feature-tab-chat-archive')?.getAttribute('aria-selected') ===
