@@ -110,9 +110,6 @@
   background: var(--buddy-surface);
   box-shadow: var(--settings-menu-shadow);
 }
-.preview-demo[data-enabled='false'] > * {
-  opacity: 0.5;
-}
 .settings-preview .preview-scene .preview-demo.preview-product {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

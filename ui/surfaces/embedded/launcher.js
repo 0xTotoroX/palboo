@@ -78,6 +78,29 @@ export function openPluginSettings() {
     });
   void settingsLink.open();
 }
+// The sidebar can rebuild either new-chat button without replacing its navigation.
+function newChatContext(event) {
+  if (!current?.settingsBrowser || !(event.target instanceof Element)) return;
+  const button = event.target.closest('button, [role="button"]');
+  if (
+    !button?.closest('aside.app-shell-left-panel nav') ||
+    button.matches(':disabled,[aria-disabled="true"]') ||
+    button.closest('[data-app-action-sidebar-thread-row], [data-palboo-launcher]')
+  )
+    return;
+  const label = button.getAttribute('aria-label')?.trim();
+  const name = label || button.textContent?.trim();
+  const newChat = /^(?:new chat|新聊天|新建聊天|新对话|新建对话)$/i.test(name ?? '');
+  const projectAction =
+    label &&
+    button.closest('[data-app-action-sidebar-section]') &&
+    /^(?:在.+中(?:开始|开启|新建)新聊天|(?:start (?:a )?)?new chat in .+)$/i.test(label);
+  if (!newChat && !projectAction) return;
+  if (!label && !button.closest('[data-codex-tab-conversation-drop-target]')) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  current.settingsBrowser();
+}
 function officialContext(event) {
   if (!event.altKey || !canReuseOfficial() || !current?.settingsBrowser) return;
   event.preventDefault();
@@ -147,6 +170,7 @@ export function stopLauncher() {
   railDirty = true;
   cancelAnimationFrame(frame);
   frame = 0;
+  document.removeEventListener('contextmenu', newChatContext, true);
   window.removeEventListener('resize', invalidateRail);
   entry?.remove();
   entry = null;
@@ -223,6 +247,7 @@ function renderLauncher(options) {
         'data-app-shell-active-page',
       ],
     });
+    document.addEventListener('contextmenu', newChatContext, true);
     window.addEventListener('resize', invalidateRail);
   }
   if (railDirty || (rail && !rail.isConnected)) {

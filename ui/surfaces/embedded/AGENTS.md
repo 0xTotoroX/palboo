@@ -21,7 +21,7 @@ features.js 首次接管遵循后台 mainManaged；只有模型贴边时保留 l
 
 官方按钮识别优先 aria-label 与正文，再兼容 title；设置打开状态仅放 data-buddy-settings-status，不改写宿主标题，避免失去匹配后重复注入备用入口。
 
-Option+右键仅在当前聊天入口可用且已提供 settingsBrowser 回调时拦截；普通右键不拦截。兼容眼睛入口共用快捷动作，停止时清除官方 contextmenu 监听。
+Option+右键仅在当前聊天入口可用且已提供 settingsBrowser 回调时拦截；官方 Palboo 插件按钮的普通右键保留宿主菜单。宿主侧栏「新聊天」文字行、图标及项目新聊天按钮的普通右键打开内置设置页，左键沿用宿主行为。兼容眼睛入口共用快捷动作，停止时清除官方 contextmenu 监听。
 
 - `launcher-menu.js`：独立眼睛的栏内快捷菜单，内/外/设置竖排；节点放在眼睛同一 Shadow DOM 内并参与侧栏布局，不使用 body portal 或 fixed 定位。110ms 悬停打开、3000ms 离开缓冲，移回入口或菜单取消收回；220ms 高度伸缩配合按钮错峰显现；菜单显现时读取当前宿主配色，菜单居中位于眼睛上方，栏内自动让位，按钮仍44×50；键盘/Esc、外点、inert、减少动态效果、动作单飞及销毁清理沿用。强调点只读取运行层的 currentLocation：聊天内为 inside，桌面为 outside；不标记默认单击动作或设置按钮。默认单击动作仍来自后台 launcherAction。
 
