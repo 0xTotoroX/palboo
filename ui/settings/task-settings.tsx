@@ -18,7 +18,7 @@ import {
   columnTitle,
   rootProgress,
   columns as defaultColumns,
-  type Bindings,
+  scopedTasks,
   type Calendar,
 } from '../features/board/api';
 const remindersSettingsVisible = true;
@@ -29,23 +29,27 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
   const { state, error, busy, command } = tasks;
   const [groupNames, setGroupNames] = useState<Record<string, string>>({});
   const [newGroup, setNewGroup] = useState('');
-  const [calendars, setCalendars] = useState<Calendar[]>([]);
-  const [bindings, setBindings] = useState<Bindings | null>(null);
+  const [loadedCalendars, setCalendars] = useState<Calendar[] | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   async function load(op: string) {
     feedback.capture();
     const result = await command<{ calendars: Calendar[] }>({ op });
     if (result?.calendars) {
       setCalendars(result.calendars);
-      setBindings(state?.store.bindings ?? { calendarId: '' });
+      setSelectedId(null);
+      setConfirmed(false);
     }
   }
-  const chosen = bindings ?? state?.store.bindings ?? { calendarId: '' };
+  const allLists = !!state?.store.bindings.allLists;
+  const calendars = loadedCalendars ?? state?.store.appleLists ?? [];
   const currentId = state?.store.bindings.calendarId ?? '';
   const hasLinks = state?.store.tasks.some((t) => t.remote !== null);
-  const summaries = state?.store.tasks.filter(
-    (task) => !task.archived && rootProgress(task, state.store.progress),
-  );
+  const summaries =
+    state &&
+    scopedTasks(state.store).filter(
+      (task) => !task.archived && rootProgress(task, state.store.progress),
+    );
   const syncAll = !!state?.store.syncEnabled;
   const syncSummaries = syncAll || !!state?.store.progressSyncEnabled;
   const syncStatus =
@@ -58,7 +62,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
     (!!hasLinks && !!currentId && !needsRepair);
   return (
     <section id="settings-tasks" className="settings-section space-y-5">
-      <section id="board-groups">
+      <section id="board-groups" hidden={allLists}>
         <h2>{tr('清单分组')}</h2>
         <div ref={listRef} data-settings-list="board-groups" className="space-y-3">
           {(state?.store.columns ?? defaultColumns).map((column) => (
@@ -175,6 +179,21 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               }}
             />
           </div>
+          <div className="flex items-center justify-between gap-4" data-settings-feedback-anchor>
+            <label htmlFor="reminders-all-lists" className="settings-row-label">
+              {tr('全部提醒事项列表')}
+            </label>
+            <Switch
+              id="reminders-all-lists"
+              title={!currentId ? tr('请先在任务设置绑定提醒事项列表') : undefined}
+              checked={allLists}
+              disabled={!currentId || busy || !!state?.store.inflight}
+              onCheckedChange={(allLists) => {
+                feedback.capture();
+                void command({ op: 'syncScope', allLists });
+              }}
+            />
+          </div>
           {(!state || syncStatus) && (
             <p role="status" className="settings-description text-muted-foreground">
               {syncStatus ? tr(syncStatus) : tr('正在读取任务设置…')}
@@ -251,10 +270,12 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
           </div>
           <p className="settings-description text-muted-foreground">
             {tr(
-              '一个列表，只同步标题、备注和完成状态。分类分组、子任务层级与归档仅在 Palboo 内管理；归档不会删除提醒事项。',
+              allLists
+                ? '同步时，新待办和长任务摘要默认写入已绑定列表。'
+                : '一个列表，只同步标题、备注和完成状态。分类分组、子任务层级与归档仅在 Palboo 内管理；归档不会删除提醒事项。',
             )}
           </p>
-          {!currentId && hasLinks && (
+          {!allLists && !currentId && hasLinks && (
             <p className="settings-description text-muted-foreground">
               {tr(
                 '旧同步已暂停，所有任务和关联已保留。请先在 Apple 提醒事项中将原列表的任务移入一个列表，再在这里选择它。未找到的任务保留本地，不会自动重建。',
@@ -269,13 +290,13 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
           {calendars.length > 0 && (
             <div className="space-y-3">
               <label className="flex items-center justify-between gap-4">
-                <span className="settings-row-label">{tr('同步列表')}</span>
+                <span className="settings-row-label">{tr(allLists ? '默认列表' : '同步列表')}</span>
                 <NativeSelect
-                  aria-label={tr('同步列表')}
+                  aria-label={tr(allLists ? '默认列表' : '同步列表')}
                   disabled={busy || locked}
-                  value={chosen.calendarId}
+                  value={selectedId ?? currentId}
                   onChange={(e) => {
-                    setBindings({ calendarId: e.target.value });
+                    setSelectedId(e.target.value);
                     setConfirmed(false);
                   }}
                 >
@@ -298,18 +319,20 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
                       onChange={(e) => setConfirmed(e.target.checked)}
                     />
                     {tr(
-                      '我确认使用这个 iCloud 列表。开启全部任务同步后会导入列表中的任务；仅开启摘要同步时，每个长任务只更新一条提醒。',
+                      allLists
+                        ? '我确认使用这个 iCloud 列表作为默认列表。'
+                        : '我确认使用这个 iCloud 列表。开启全部任务同步后会导入列表中的任务；仅开启摘要同步时，每个长任务只更新一条提醒。',
                     )}
                   </label>
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={busy || !confirmed || !chosen.calendarId}
+                    disabled={busy || !confirmed || !(selectedId ?? currentId)}
                     onClick={() => {
                       feedback.capture();
                       void command({
                         op: needsRepair ? 'repairBindings' : 'bindings',
-                        bindings: chosen,
+                        bindings: { ...state?.store.bindings, calendarId: selectedId ?? currentId },
                         iCloudConfirmed: true,
                         confirmRepair: needsRepair,
                       });

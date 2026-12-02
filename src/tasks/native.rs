@@ -40,27 +40,36 @@ fn calendars(store: &EKEventStore) -> Vec<Calendar> {
         store
             .calendarsForEntityType(EKEntityType::Reminder)
             .iter()
-            .filter_map(|c| {
-                let source = c.source()?;
-                Some(Calendar {
+            .map(|c| {
+                let source = c.source();
+                Calendar {
                     id: c.calendarIdentifier().to_string(),
                     title: c.title().to_string(),
-                    source: source.sourceIdentifier().to_string(),
-                    source_title: source.title().to_string(),
+                    source: source
+                        .as_ref()
+                        .map(|s| s.sourceIdentifier().to_string())
+                        .unwrap_or_default(),
+                    source_title: source
+                        .as_ref()
+                        .map(|s| s.title().to_string())
+                        .unwrap_or_default(),
                     writable: c.allowsContentModifications(),
-                })
+                }
             })
             .collect()
     }
 }
+fn marker(reminder: &EKReminder) -> Option<String> {
+    unsafe { reminder.URL() }
+        .and_then(|url| url.absoluteString())
+        .map(|s| s.to_string())
+        .filter(|s| task_marker_id(s).is_some())
+}
 fn remote(reminder: &EKReminder, bindings: &Bindings) -> Result<Remote> {
     unsafe {
-        let calendar = reminder
-            .calendar()
-            .context("提醒事项没有列表")?
-            .calendarIdentifier()
-            .to_string();
-        ensure!(calendar == bindings.calendar_id, "提醒事项已移到同步范围外");
+        let calendar = reminder.calendar().context("提醒事项没有列表")?;
+        let calendar_id = calendar.calendarIdentifier().to_string();
+        ensure!(bindings.includes(&calendar_id), "提醒事项已移到同步范围外");
         let due = reminder.dueDateComponents().map(|d| Due {
             year: d.year() as i32,
             month: d.month() as u32,
@@ -69,18 +78,15 @@ fn remote(reminder: &EKReminder, bindings: &Bindings) -> Result<Remote> {
             minute: (d.minute() != isize::MAX).then(|| d.minute() as u32),
             time_zone: d.timeZone().map(|z| z.name().to_string()),
         });
-        let marker = reminder
-            .URL()
-            .and_then(|url| url.absoluteString())
-            .map(|s| s.to_string())
-            .filter(|s| task_marker_id(s).is_some());
         Ok(Remote {
             id: reminder.calendarItemIdentifier().to_string(),
+            calendar_id: Some(calendar_id),
+            read_only: !calendar.allowsContentModifications(),
             external_id: reminder
                 .calendarItemExternalIdentifier()
                 .map(|s| s.to_string())
                 .filter(|s| !s.is_empty()),
-            marker,
+            marker: marker(reminder),
             fields: Fields {
                 title: reminder.title().to_string(),
                 notes: reminder.notes().map(|s| s.to_string()).unwrap_or_default(),
@@ -89,38 +95,47 @@ fn remote(reminder: &EKReminder, bindings: &Bindings) -> Result<Remote> {
                 column: "todo".into(),
                 completed: reminder.isCompleted(),
                 parent_id: None,
+                calendar_id: None,
             },
             recurring: reminder.hasRecurrenceRules(),
         })
     }
 }
-fn snapshot(store: &EKEventStore, bindings: &Bindings) -> Result<Snapshot> {
+fn snapshot(
+    store: &EKEventStore,
+    bindings: &Bindings,
+    marker_for: Option<&str>,
+) -> Result<Snapshot> {
     ensure!(
         authorized(),
         "未获得提醒事项完整访问权限，请在系统设置中允许 Palboo Reminders"
     );
-    let calendars = calendars(store);
-    bindings.validate(&calendars)?;
-    let selected = bindings
-        .ids()
-        .iter()
-        .map(|id| unsafe {
-            store
-                .calendarWithIdentifier(&NSString::from_str(id))
-                .context("列表已不可用")
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let array = NSArray::from_retained_slice(&selected);
-    let predicate = unsafe { store.predicateForRemindersInCalendars(Some(&array)) };
+    let initial = calendars(store);
+    bindings.validate_scope(&initial)?;
+    let selected = if bindings.all_lists {
+        None // EventKit includes all available reminder calendars, including read-only.
+    } else {
+        let calendar =
+            unsafe { store.calendarWithIdentifier(&NSString::from_str(&bindings.calendar_id)) }
+                .context("列表已不可用")?;
+        Some(NSArray::from_retained_slice(&[calendar]))
+    };
+    let predicate = unsafe { store.predicateForRemindersInCalendars(selected.as_deref()) };
     let (tx, rx) = mpsc::channel();
-    let bindings = bindings.clone();
+    let scope = bindings.clone();
+    let marker_for = marker_for.map(str::to_owned);
     let callback = RcBlock::new(move |items: *mut NSArray<EKReminder>| {
         let value = unsafe { items.as_ref() }
             .context("读取提醒事项失败，未把失败解释为空列表")
             .and_then(|items| {
                 items
                     .iter()
-                    .map(|r| remote(&r, &bindings))
+                    .filter(|r| {
+                        marker_for
+                            .as_ref()
+                            .is_none_or(|id| task_marker_matches(marker(r).as_deref(), id))
+                    })
+                    .map(|r| remote(&r, &scope))
                     .collect::<Result<Vec<_>>>()
             });
         let _ = tx.send(value);
@@ -132,6 +147,23 @@ fn snapshot(store: &EKEventStore, bindings: &Bindings) -> Result<Snapshot> {
     }
     let reminders = result??;
     ensure!(authorized(), "提醒事项权限已变化");
+    let calendars = calendars(store);
+    let scope = |lists: &[Calendar]| -> std::collections::BTreeMap<String, bool> {
+        lists
+            .iter()
+            .filter(|c| bindings.includes(&c.id))
+            .map(|c| (c.id.clone(), c.writable))
+            .collect()
+    };
+    let current = scope(&calendars);
+    ensure!(
+        current == scope(&initial)
+            && reminders
+                .iter()
+                .all(|r| r.calendar_id.as_ref().and_then(|id| current.get(id))
+                    == Some(&!r.read_only)),
+        "读取期间提醒事项列表或权限发生变化，请重新同步"
+    );
     Ok(Snapshot {
         calendars,
         reminders,
@@ -139,11 +171,15 @@ fn snapshot(store: &EKEventStore, bindings: &Bindings) -> Result<Snapshot> {
 }
 fn write(store: &EKEventStore, bindings: &Bindings, intent: Intent) -> Result<Value> {
     ensure!(authorized(), "提醒事项权限已撤销");
-    bindings.validate(&calendars(store))?;
+    let lists = calendars(store);
+    bindings.validate_scope(&lists)?;
     intent.desired.validate()?;
     ensure!(
-        ["create", "update"].contains(&intent.action.as_str()),
-        "不支持的提醒事项写入"
+        matches!(
+            (intent.action.as_str(), &intent.expected),
+            ("create", None) | ("update", Some(_))
+        ),
+        "提醒事项写入操作与远端身份不一致"
     );
     // Fetch a fresh object immediately before changing only the editable fields.
     let item = if let Some(expected) = &intent.expected {
@@ -152,30 +188,34 @@ fn write(store: &EKEventStore, bindings: &Bindings, intent: Intent) -> Result<Va
         let item = item
             .downcast::<EKReminder>()
             .map_err(|_| anyhow::anyhow!("目标不是提醒事项"))?;
-        let current = remote(&item, bindings)?;
+        ensure!(unsafe { item.refresh() }, "提醒事项已移除，请重新同步");
+        let calendar = unsafe { item.calendar() }.context("提醒事项列表已移除")?;
         ensure!(
-            !current.recurring,
-            "重复提醒请在 Apple 提醒事项中编辑，本地只读"
+            unsafe { calendar.refresh() },
+            "提醒事项列表已变化，请重新同步"
         );
-        ensure!(
-            current.fields.synced_eq(&expected.fields),
-            "远端刚刚发生变化，请重新同步后处理冲突"
-        );
+        remote(&item, bindings)?.validate_update(expected, bindings)?;
         item
     } else {
-        ensure!(intent.action == "create", "缺少远端身份");
         let marker = format!("palboo://task/{}", intent.task_id);
-        let existing = snapshot(store, bindings)?
-            .reminders
-            .into_iter()
-            .filter(|r| task_marker_matches(r.marker.as_deref(), &intent.task_id))
-            .collect::<Vec<_>>();
+        let existing = snapshot(store, bindings, Some(&intent.task_id))?.reminders;
         ensure!(existing.len() <= 1, "创建标记重复，请人工核对");
         if let Some(existing) = existing.first() {
             return Ok(json!({"remote":existing}));
         }
+        let target = bindings.create_target(&intent.desired, &lists)?;
+        let calendar = unsafe { store.calendarWithIdentifier(&NSString::from_str(target)) }
+            .context("目标列表已不可用")?;
+        ensure!(
+            unsafe { calendar.refresh() && calendar.allowsContentModifications() },
+            "目标列表已不可写"
+        );
         let reminder = unsafe { EKReminder::reminderWithEventStore(store) };
-        unsafe { reminder.setURL(NSURL::URLWithString(&NSString::from_str(&marker)).as_deref()) };
+        let url = NSURL::URLWithString(&NSString::from_str(&marker)).context("创建标记无效")?;
+        unsafe {
+            reminder.setCalendar(Some(&calendar));
+            reminder.setURL(Some(&url));
+        }
         reminder
     };
     unsafe {
@@ -187,12 +227,6 @@ fn write(store: &EKEventStore, bindings: &Bindings, intent: Intent) -> Result<Va
         if old.is_none_or(|o| o.notes != desired.notes) {
             item.setNotes(Some(&NSString::from_str(&desired.notes)));
         }
-        if old.is_none() {
-            let calendar = store
-                .calendarWithIdentifier(&NSString::from_str(&bindings.calendar_id))
-                .context("目标列表已不可用")?;
-            item.setCalendar(Some(&calendar));
-        }
         if old.is_none_or(|o| o.completed != desired.completed) {
             item.setCompleted(desired.completed);
         }
@@ -203,6 +237,9 @@ fn write(store: &EKEventStore, bindings: &Bindings, intent: Intent) -> Result<Va
     Ok(json!({"remote":remote(&item,bindings)?}))
 }
 fn handle(store: &EKEventStore, request: &Value) -> Result<Value> {
+    // No native objects escape a request. Discard any unsaved edits left by a
+    // failed commit before reading a snapshot or attempting another write.
+    unsafe { store.reset() };
     match request["op"].as_str().unwrap_or("") {
         "status" => Ok(json!({"authorized":authorized()})),
         "authorize" => {
@@ -264,6 +301,7 @@ fn handle(store: &EKEventStore, request: &Value) -> Result<Value> {
         "snapshot" => Ok(serde_json::to_value(snapshot(
             store,
             &serde_json::from_value(request["bindings"].clone())?,
+            None,
         )?)?),
         "write" => write(
             store,

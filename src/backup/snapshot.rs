@@ -202,7 +202,17 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
         "tasks.json",
         take(&mut tasks, TASK_SETTINGS),
     );
-    take(&mut tasks, &["revision", "inflight"]);
+    // Apple hierarchy is a derived, machine-local snapshot, rebuilt after sync.
+    take(
+        &mut tasks,
+        &[
+            "revision",
+            "inflight",
+            "appleLists",
+            "appleSections",
+            "appleSectionsFresh",
+        ],
+    );
     // Bindings are retained for recovery, but imports always pause remote synchronization.
     section(
         &mut out,

@@ -12,11 +12,283 @@ fn fields(title: &str) -> Fields {
 fn remote(id: &str, title: &str) -> Remote {
     Remote {
         id: id.into(),
+        calendar_id: None,
+        read_only: false,
         external_id: Some(format!("ext-{id}")),
         marker: None,
         fields: fields(title),
         recurring: false,
     }
+}
+
+fn all_lists() -> Bindings {
+    Bindings {
+        calendar_id: "inbox".into(),
+        all_lists: true,
+        ..Default::default()
+    }
+}
+
+fn in_list(id: &str, list: &str) -> Remote {
+    Remote {
+        calendar_id: Some(list.into()),
+        ..remote(id, id)
+    }
+}
+
+fn reminders(items: &[Remote]) -> Snapshot {
+    Snapshot {
+        reminders: items.to_vec(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn multi_list_contract_reads_old_store_and_validates_creation_targets() {
+    let mut old = serde_json::to_value(Store::default()).unwrap();
+    old.as_object_mut().unwrap().remove("appleSectionsFresh");
+    old["bindings"] = json!({"calendarId":"inbox"});
+    let mut store: Store = serde_json::from_value(old).unwrap();
+    assert!(!store.bindings.all_lists && !store.apple_sections_fresh);
+    assert!(store.apple_lists.is_empty() && store.apple_sections.is_empty());
+    let encoded = serde_json::to_value(&store).unwrap();
+    assert!(encoded.get("appleLists").is_none() && encoded.get("appleSections").is_none());
+    assert!(encoded["bindings"].get("allLists").is_none());
+    assert_eq!(serde_json::to_value(all_lists()).unwrap()["allLists"], true);
+    let mut old_remote = serde_json::to_value(remote("old", "old")).unwrap();
+    old_remote.as_object_mut().unwrap().remove("readOnly");
+    let legacy: Remote = serde_json::from_value(old_remote).unwrap();
+    assert!(
+        legacy.calendar_id.is_none() && legacy.fields.calendar_id.is_none() && legacy.writable()
+    );
+    reconcile(&mut store, &reminders(&[legacy]));
+    let uuid = store.tasks[0].id.clone();
+    let mut reset = in_list("new-id", "inbox");
+    reset.external_id = Some("ext-old".into());
+    reconcile(&mut store, &reminders(&[reset]));
+    assert_eq!(store.tasks.len(), 1);
+    assert_eq!(store.tasks[0].id, uuid);
+    assert_eq!(
+        store.tasks[0]
+            .remote
+            .as_ref()
+            .unwrap()
+            .calendar_id
+            .as_deref(),
+        Some("inbox")
+    );
+
+    let lists: Vec<_> = [("inbox", true), ("work", true), ("shared", false)]
+        .into_iter()
+        .map(|(id, writable)| Calendar {
+            id: id.into(),
+            title: id.into(),
+            source: "account".into(),
+            source_title: "iCloud".into(),
+            writable,
+        })
+        .collect();
+    let mut desired = fields("new");
+    assert_eq!(
+        store.bindings.create_target(&desired, &lists).unwrap(),
+        "inbox"
+    );
+    desired.calendar_id = Some("work".into());
+    assert!(store.bindings.create_target(&desired, &lists).is_err());
+    store.bindings.all_lists = true;
+    assert_eq!(
+        store.bindings.create_target(&desired, &lists).unwrap(),
+        "work"
+    );
+    for id in ["shared", "gone"] {
+        desired.calendar_id = Some(id.into());
+        assert!(store.bindings.create_target(&desired, &lists).is_err());
+    }
+    // Losing access to the default target must not stop reads of other lists.
+    let shared_only = &lists[2..];
+    assert!(store.bindings.validate_scope(shared_only).is_ok());
+    assert!(store.bindings.validate(shared_only).is_err());
+    assert!(
+        store
+            .bindings
+            .create_target(&fields("new"), shared_only)
+            .is_err()
+    );
+    store.bindings.all_lists = false;
+    assert!(store.bindings.validate_scope(shared_only).is_err());
+}
+
+#[test]
+fn copies_in_different_lists_have_independent_tasks_and_deletion_records() {
+    let mut store = Store {
+        bindings: all_lists(),
+        ..Default::default()
+    };
+    let a = in_list("a", "inbox");
+    let mut b = in_list("b", "work");
+    b.external_id.clone_from(&a.external_id);
+    let snapshot = reminders(&[a.clone(), b.clone()]);
+    reconcile(&mut store, &snapshot);
+    assert_eq!(store.tasks.len(), 2);
+    let uuid = store.tasks[1].id.clone();
+    store.tasks[1].fields.notes = "pending in work".into();
+    store.bindings.all_lists = false;
+    reconcile(&mut store, &reminders(std::slice::from_ref(&a)));
+    let task = &store.tasks[1];
+    assert!(!task.in_scope(&store.bindings) && !task.remote_missing);
+    assert_eq!(task.fields.notes, "pending in work");
+    store.bindings.all_lists = true;
+    store.deleted_reminders.push(ReminderIdentity::from(&a));
+    store.tasks.remove(0);
+    b.id = "work-id-after-reset".into();
+    reconcile(&mut store, &reminders(&[b.clone(), a]));
+    assert_eq!(store.tasks.len(), 1);
+    let task = &store.tasks[0];
+    assert_eq!(task.id, uuid);
+    assert!(task.in_scope(&store.bindings) && !task.remote_missing);
+    assert_eq!(task.sync_intent().unwrap().expected.unwrap(), b);
+}
+
+#[test]
+fn move_preserves_uuid_with_item_id_or_marker_but_never_with_external_id_alone() {
+    for evidence in ["id", "marker", "external"] {
+        let mut store = Store {
+            bindings: all_lists(),
+            ..Default::default()
+        };
+        let mut old = in_list("a", "work");
+        if evidence == "marker" {
+            old.marker = Some("codexbuddy://task/one".into());
+        }
+        reconcile(&mut store, &reminders(std::slice::from_ref(&old)));
+        let uuid = store.tasks[0].id.clone();
+        store.tasks[0].fields.notes = "local change".into();
+        let mut moved = old.clone();
+        moved.calendar_id = Some("inbox".into());
+        moved.fields.completed = true;
+        if evidence != "id" {
+            moved.id = "new-id".into();
+        }
+        if evidence == "marker" {
+            moved.marker = Some("palboo://task/one".into());
+        }
+        assert!(moved.validate_update(&old, &store.bindings).is_err());
+        reconcile(&mut store, &reminders(std::slice::from_ref(&moved)));
+        assert_eq!(store.tasks[0].id, uuid);
+        if evidence == "external" {
+            assert!(store.tasks[0].remote_missing && store.tasks[0].sync_intent().is_none());
+            assert_eq!(store.tasks.len(), 2);
+        } else {
+            assert_eq!(store.tasks.len(), 1);
+            let intent = store.tasks[0].sync_intent().unwrap();
+            assert_eq!(intent.expected.unwrap(), moved);
+            assert!(intent.desired.completed);
+            assert_eq!(intent.desired.notes, "local change");
+        }
+    }
+}
+
+#[test]
+fn readonly_and_recurring_import_remote_changes_and_reject_pending_and_stale_writes() {
+    let mut store = Store {
+        bindings: all_lists(),
+        ..Default::default()
+    };
+    let original = in_list("a", "work");
+    reconcile(&mut store, &reminders(std::slice::from_ref(&original)));
+    store.tasks[0].fields.notes = "pending".into();
+    let expected = store.tasks[0].sync_intent().unwrap().expected.unwrap();
+    assert!(original.validate_update(&expected, &store.bindings).is_ok());
+    for recurring in [false, true] {
+        let mut changed = original.clone();
+        changed.read_only = !recurring;
+        changed.recurring = recurring;
+        assert!(changed.validate_update(&expected, &store.bindings).is_err());
+        changed.fields.completed = true;
+        reconcile(&mut store, &reminders(&[changed]));
+        assert!(store.tasks[0].fields.completed);
+        assert_eq!(store.tasks[0].fields.notes, "pending");
+        assert!(store.tasks[0].sync_intent().is_none());
+    }
+    let mut changed = original.clone();
+    changed.fields.title = "phone edit".into();
+    assert!(changed.validate_update(&expected, &store.bindings).is_err());
+    changed = original.clone();
+    changed.external_id = Some("replacement".into());
+    assert!(changed.validate_update(&expected, &store.bindings).is_err());
+    changed = original.clone();
+    changed.calendar_id = Some("other writable list".into());
+    assert!(changed.validate_update(&expected, &store.bindings).is_err());
+    store.bindings.all_lists = false;
+    assert!(
+        original
+            .validate_update(&expected, &store.bindings)
+            .is_err()
+    );
+}
+
+#[test]
+fn multiple_local_claimants_cannot_write_the_same_apple_item() {
+    let mut store = Store {
+        bindings: all_lists(),
+        ..Default::default()
+    };
+    let mut a = in_list("a", "inbox");
+    let mut b = in_list("b", "work");
+    b.marker = Some("palboo://task/imported".into());
+    reconcile(&mut store, &reminders(&[a.clone(), b.clone()]));
+    for t in &mut store.tasks {
+        t.fields.notes = "pending".into();
+    }
+    a.marker = b.marker;
+    reconcile(&mut store, &reminders(&[a]));
+    assert_eq!(store.tasks.len(), 2);
+    assert!(
+        store
+            .tasks
+            .iter()
+            .all(|t| t.remote_missing && t.sync_intent().is_none())
+    );
+}
+
+#[test]
+fn uncertain_creation_survives_duplicate_markers_then_recovers_after_a_move() {
+    let mut store = Store {
+        bindings: all_lists(),
+        ..Default::default()
+    };
+    let task = Task {
+        id: "uuid".into(),
+        fields: Fields {
+            calendar_id: Some("work".into()),
+            ..fields("new")
+        },
+        archived: false,
+        remote: None,
+        remote_missing: false,
+        conflict: None,
+        delete_requested: false,
+    };
+    store.inflight = task.sync_intent();
+    store.tasks.push(task);
+    let mut a = in_list("a", "work");
+    a.marker = Some("codexbuddy://task/uuid".into());
+    let mut b = in_list("b", "shared");
+    b.marker = Some("palboo://task/uuid".into());
+    b.read_only = true;
+    let duplicate = reminders(&[a, b.clone()]);
+    recover_inflight(&mut store, &duplicate);
+    reconcile(&mut store, &duplicate);
+    assert!(store.inflight.is_some() && store.tasks.len() == 1);
+    let mut store: Store = serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+    let moved = reminders(std::slice::from_ref(&b));
+    recover_inflight(&mut store, &moved);
+    reconcile(&mut store, &moved);
+    assert!(store.inflight.is_none() && store.tasks.len() == 1);
+    assert_eq!(store.tasks[0].id, "uuid");
+    assert_eq!(store.tasks[0].remote.as_ref(), Some(&b));
+    assert_eq!(store.tasks[0].fields.title, b.fields.title);
+    assert!(store.tasks[0].sync_intent().is_none());
 }
 #[test]
 fn merges_independent_fields_and_retains_same_field_conflicts() {
@@ -333,6 +605,13 @@ fn repairing_missing_lists_preserves_valid_bindings_and_recovery_records() {
         ..bindings.clone()
     };
     assert!(bindings.validate_repair(&replacement, &calendars).is_ok());
+    let mut unknown_source = calendars.clone();
+    unknown_source[0].source.clear();
+    assert!(
+        bindings
+            .validate_repair(&replacement, &unknown_source)
+            .is_err()
+    );
     assert!(
         replacement
             .validate_repair(

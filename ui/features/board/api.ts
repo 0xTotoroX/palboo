@@ -24,8 +24,15 @@ export type Fields = {
   column: string;
   completed: boolean;
   parentId?: string | null;
+  calendarId?: string | null;
 };
-export type Remote = { id: string; fields: Fields; recurring: boolean };
+export type Remote = {
+  id: string;
+  fields: Fields;
+  recurring: boolean;
+  calendarId?: string | null;
+  readOnly?: boolean;
+};
 export type Task = {
   id: string;
   fields: Fields;
@@ -35,13 +42,21 @@ export type Task = {
   remoteMissing: boolean;
   conflict: { fields: string[]; remote: Remote } | null;
 };
-export type Bindings = { calendarId: string; todo?: string; doing?: string; waiting?: string };
+export type Bindings = {
+  calendarId: string;
+  allLists?: boolean;
+  todo?: string;
+  doing?: string;
+  waiting?: string;
+};
 export type Calendar = {
   id: string;
   title: string;
-  source: string;
+  source?: string;
   sourceTitle: string;
   writable: boolean;
+  group?: string | null;
+  sections?: BoardColumn[];
 };
 export type BoardColumn = { id: string; title: string };
 export type ProgressModule = {
@@ -65,6 +80,9 @@ export type TaskState = {
     syncEnabled: boolean;
     progressSyncEnabled?: boolean;
     bindings: Bindings;
+    appleLists?: Calendar[];
+    appleSections?: Record<string, string>;
+    appleSectionsFresh?: boolean;
     columns?: BoardColumn[];
     collapsedColumns?: string[];
     collapsedTasks?: string[];
@@ -75,6 +93,29 @@ export type TaskState = {
   status: string;
   error?: string | null;
 };
+export function taskCalendarId(task: Task) {
+  return task.remote ? task.remote.calendarId : task.fields.calendarId;
+}
+export function scopedTasks(store: TaskState['store']) {
+  const { allLists, calendarId } = store.bindings;
+  if (allLists) return store.tasks;
+  return store.tasks.filter((task) => {
+    const id = taskCalendarId(task);
+    return !id || id === calendarId;
+  });
+}
+export function calendarWritable(store: TaskState['store'], id: string) {
+  const list = store.appleLists?.find((list) => list.id === id);
+  return list
+    ? list.writable
+    : !!id && id === store.bindings.calendarId && !store.appleLists?.length;
+}
+export function taskReadOnly(task: Task, store: TaskState['store']) {
+  const id = taskCalendarId(task) || (task.remote ? store.bindings.calendarId : undefined);
+  return (
+    !!task.remote?.readOnly || !!store.appleLists?.some((list) => list.id === id && !list.writable)
+  );
+}
 export function rootProgress(task: Task, progress: TaskState['store']['progress']) {
   if (!task.fields.parentId && progress && Object.hasOwn(progress, task.id))
     return progress[task.id];

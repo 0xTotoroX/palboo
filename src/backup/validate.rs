@@ -187,6 +187,11 @@ pub fn prepare(
             if selected.contains("data") || selected.contains("machine") {
                 value["syncEnabled"] = false.into();
                 value["progressSyncEnabled"] = false.into();
+                for key in ["appleLists", "appleSections", "appleSectionsFresh"] {
+                    if let Some(object) = value.as_object_mut() {
+                        object.remove(key);
+                    }
+                }
             }
             let store: crate::tasks::model::Store = serde_json::from_value(value.clone())?;
             let mut ids = BTreeSet::new();

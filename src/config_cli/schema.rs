@@ -90,6 +90,7 @@ impl Scope {
                 "displayMode",
                 "syncEnabled",
                 "progressSyncEnabled",
+                "allLists",
                 "bindings",
                 "iCloudConfirmed",
                 "confirmRepair",
@@ -144,6 +145,7 @@ impl Scope {
             ],
             Self::Tasks => &[
                 "modules",
+                "syncScope",
                 "view",
                 "bindings",
                 "repairBindings",
@@ -345,9 +347,9 @@ pub(super) fn schema(scope: Scope) -> Value {
         }),
         Scope::Tasks => json!({
             "choices":{"viewMode":["merged","expanded"],"displayMode":["board","list"],"target":["column","task"]},
-            "nestedFields":{"fields":["title","notes","priority","due","column","completed","parentId"],"fields.due":["year","month","day","hour","minute","timeZone"]},
-            "notes":{"fields":"create/update 支持局部字段；due 可为 null；parentId 可为 null 或一级任务 ID（最多三级大纲）；priority 0/1/5/9 对应无/高/中/低，保留旧 0–9","collapse":"target 为 column 或 task，collapsed 为布尔值","deleteColumn":"删除自定义分组并保留 todo/done，原有任务移回默认分组，需 --confirm","guards":"update/remove/archive 自动携带 expectedTask，避免覆盖并发任务修改","legacyReminders":"旧 reminders 命令与 bindings/syncEnabled 仅兼容保留；普通配置读取不申请 Apple 权限"},
-            "examples":[{"op":"modules","boardEnabled":true},{"op":"view","viewMode":"expanded"},{"op":"create","fields":{"title":"Review draft","notes":"Check the outline","priority":5,"parentId":null}},{"op":"collapse","target":"column","id":"todo","collapsed":true},{"op":"deleteColumn","id":"<column-id>"}],
+            "nestedFields":{"fields":["title","notes","priority","due","column","completed","parentId","calendarId"],"fields.due":["year","month","day","hour","minute","timeZone"]},
+            "notes":{"fields":"create/update 支持局部字段；due 可为 null；parentId 可为 null 或一级任务 ID（最多三级大纲）；priority 0/1/5/9 对应无/高/中/低，保留旧 0–9","collapse":"target 为 column 或 task，collapsed 为布尔值","deleteColumn":"删除自定义分组并保留 todo/done，原有任务移回默认分组，需 --confirm","guards":"update/remove/archive 自动携带 expectedTask，避免覆盖并发任务修改","syncScope":"allLists=true 包含全部实际列表，默认列表用于未指定列表的新建任务与长任务摘要。新任务可用 fields.calendarId 指定原生列表；已关联事项在所属列表更新。普通读取不申请 Apple 权限"},
+            "examples":[{"op":"modules","boardEnabled":true},{"op":"syncScope","allLists":true},{"op":"view","viewMode":"expanded"},{"op":"create","fields":{"title":"Review draft","notes":"Check the outline","priority":5,"parentId":null}},{"op":"collapse","target":"column","id":"todo","collapsed":true},{"op":"deleteColumn","id":"<column-id>"}],
         }),
         Scope::Terminology => json!({
             "nestedFields":{"entries[]":["id","name","english","definition","aliases","category","example","source"]},

@@ -22,6 +22,7 @@ export function TaskDetails({
   busy,
   error,
   syncEnabled,
+  calendarReadOnly,
   change,
   close,
   save,
@@ -33,6 +34,7 @@ export function TaskDetails({
   busy: boolean;
   error: string;
   syncEnabled?: boolean;
+  calendarReadOnly?: boolean;
   change: (fields: Fields) => void;
   close: () => void;
   save: () => void;
@@ -51,6 +53,7 @@ export function TaskDetails({
   }, [draft.open]);
   const changed = !!current && JSON.stringify(current) !== JSON.stringify(draft.task);
   const readonly =
+    calendarReadOnly ||
     !current ||
     current.remoteMissing ||
     !!current.conflict ||
@@ -101,7 +104,11 @@ export function TaskDetails({
         </header>
         <div className="task-details-fields">
           {!current && <p role="alert">{tr('任务已被移除，未保存内容仍保留。')}</p>}
-          {readonly && current && <p role="status">{tr('此任务暂时只读，请先处理同步状态。')}</p>}
+          {readonly && current && (
+            <p role="status">
+              {tr(calendarReadOnly ? '提醒事项列表只读' : '此任务暂时只读，请先处理同步状态。')}
+            </p>
+          )}
           {changed && (
             <p role="alert">
               {tr('任务已在其他位置更新，草稿已保留。')}

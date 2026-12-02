@@ -164,7 +164,7 @@ pub fn apply(store: &mut Store, report: Report) -> Result<String> {
                 !task.archived
                     && !task.remote_missing
                     && task.conflict.is_none()
-                    && !task.remote.as_ref().is_some_and(|r| r.recurring),
+                    && task.remote.as_ref().is_none_or(|r| r.writable()),
                 "长任务已归档或需先处理同步状态"
             );
             ensure!(!task.fields.completed || report.finish, "长任务已收尾");
