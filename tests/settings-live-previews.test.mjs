@@ -71,8 +71,8 @@ function App(){const[page,setPage]=useState('board');const[state,setTasks]=useSt
 window.readModelSource=()=>model;
 const command=async data=>{window.commands.push(data);setTasks(s=>{const cols=[...s.store.columns];let tasksList=[...s.store.tasks];if(data.op==='createColumn'&&data.title?.trim()){const idx=cols.findIndex(c=>c.id==='done');cols.splice(idx<0?cols.length:idx,0,{id:'custom-'+s.store.revision,title:data.title.trim()});}else if(data.op==='deleteColumn'){tasksList=tasksList.map(t=>t.fields.column===data.id?{...t,fields:{...t.fields,column:'todo'}}:t);const nextCols=cols.filter(c=>c.id!==data.id);return {...s,store:{...s.store,revision:s.store.revision+1,columns:nextCols,tasks:tasksList}};}else if(data.op==='modules'&&typeof data.syncEnabled==='boolean'){return {...s,store:{...s.store,revision:s.store.revision+1,syncEnabled:data.syncEnabled}};}return {...s,store:{...s.store,revision:s.store.revision+1,columns:cols,...(data.viewMode?{viewMode:data.viewMode}:{}),...(data.displayMode?{displayMode:data.displayMode}:{})}};});return {}};
 return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,margin:'auto',padding:24}}>
-<nav>{['board','model-control','bots','surfaces','appearance'].map(id=><button key={id} onClick={()=>setPage(id)}>{id}</button>)}<button onClick={()=>setDark(!dark)}>主题</button><button onClick={()=>setLocale('en')}>English</button></nav>
-<SettingsPreview page={page} tasks={state} model={model} bots={bots} form={{maxItems:2,quickPrompts:[{label:'已保存',prompt:'已保存的指令'}],grokbotEnabled:true}} features={features} surfaces={{preferences:{themes:{},edge:{}}}} view={null} dirty={false} live/>
+<nav>{['board','model-control','bots','surfaces','appearance','next'].map(id=><button key={id} onClick={()=>setPage(id)}>{id}</button>)}<button onClick={()=>setDark(!dark)}>主题</button><button onClick={()=>setLocale('en')}>English</button></nav>
+<SettingsPreview page={page} tasks={state} model={model} bots={bots} form={{enabled:false,maxItems:2,quickPrompts:[{label:'已保存',prompt:'已保存的指令'}],grokbotEnabled:true}} features={features} surfaces={{preferences:{themes:{},edge:{}}}} view={null} dirty={false} live/>
 {page==='board'&&<TaskSettings tasks={{state,error:'',busy:false,command}}/>}
 <button onClick={()=>{setTasks(s=>({...s,store:{...s.store,tasks:s.store.tasks.map((t,i)=>i? t:{...t,fields:{...t.fields,title:'已同步任务'}})}}));setModel(m=>({...m,preferences:{...m.preferences,pinned:['model-1'],presets:[]}}));setBots(b=>({...b,bots:b.bots.map(t=>t.id==='a'?{...t,name:'已同步助手'}:t)}));}}>同步配置</button>
 <button onClick={()=>setModel(m=>({...m,snapshot:{...m.snapshot,source:'chatgpt',current:null,selectedModelIds:['model-2']}}))}>Chat 模型</button>
@@ -318,6 +318,22 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       await page
         .getByRole('button', { name: 'Authorize and choose a list', exact: true })
         .waitFor();
+      await page.getByRole('button', { name: 'next', exact: true }).click();
+      const answer = preview.locator('[data-preview-scene="next"] .preview-chat-answer');
+      await answer.waitFor();
+      for (let theme = 0; theme < 2; theme++) {
+        assert.equal(
+          await answer.evaluate((node) => {
+            let opacity = 1;
+            for (let el = node; el; el = el.parentElement)
+              opacity *= Number(getComputedStyle(el).opacity);
+            return opacity;
+          }),
+          1,
+          'turning off next steps keeps the example readable in both themes',
+        );
+        await page.getByRole('button', { name: '主题', exact: true }).click();
+      }
       assert.deepEqual(await page.evaluate(() => window.network), []);
       assert.deepEqual(errors, []);
       await writeFile('target/reports/settings-live-previews/fixture.html', html);
