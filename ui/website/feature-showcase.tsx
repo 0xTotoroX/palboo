@@ -35,7 +35,9 @@ type Page = (typeof featurePages)[number];
 
 function ArchiveExample() {
   const [source, setSource] = useState('local');
-  const sessions = archiveExample().filter((session) => session.source === source);
+  const sessions = archiveExample().filter(
+    (session) => source === 'all' || session.source === source,
+  );
   return (
     <div className="feature-archive-example">
       <div className="feature-archive-controls">

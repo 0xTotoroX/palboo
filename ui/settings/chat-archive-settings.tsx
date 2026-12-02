@@ -34,6 +34,13 @@ import { FeatureDetailsContext, Field } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
 
 const archiveMessages = {
+  all: {
+    loading: '正在读取所有范围的聊天…',
+    empty: '所有范围内都没有可归档的聊天。',
+    noMatches: '所有范围内都没有符合条件的聊天。',
+    confirm: '归档所有范围内的 {{count}} 个聊天？',
+    success: '已归档 {{archived}} 个聊天。',
+  },
   local: {
     loading: '正在读取本地聊天…',
     empty: '没有可归档的本地聊天。',
@@ -69,6 +76,7 @@ const archiveMessages = {
 type ArchiveInventory = {
   source?: Exclude<ArchiveSource, 'local'>;
   total: number;
+  scopes?: { source: Exclude<ArchiveSource, 'all'>; total: number; count?: number }[];
   groups: { cli: string; count: number }[];
   projects?: { id: string; label: string | null; count: number }[];
 };
@@ -112,6 +120,7 @@ export function ChatArchiveSettings({
   const rules = useState(initialRule);
   const cloudRules = useState(initialRule);
   const chatGptRules = useState(initialRule);
+  const allRules = useState(initialRule);
   const workRules = useState(initialRule);
   if (!enabled) {
     return (
@@ -142,9 +151,13 @@ export function ChatArchiveSettings({
       pendingRequest={pendingRequest}
       scope={scope}
       rules={
-        { local: rules, cloud: cloudRules, chatgpt: chatGptRules, 'chatgpt-work': workRules }[
-          source
-        ]
+        {
+          all: allRules,
+          local: rules,
+          cloud: cloudRules,
+          chatgpt: chatGptRules,
+          'chatgpt-work': workRules,
+        }[source]
       }
       source={source}
       setSource={setSource}
@@ -207,12 +220,14 @@ function ArchiveSessionForm({
             op: 'list',
             ...(source !== 'local' ? { source } : {}),
           });
-          if (source !== 'local' && inventory.source !== source)
+          if ((inventory.source ?? 'local') !== source)
             throw Error(
               tr(
-                source === 'cloud'
-                  ? '当前连接不支持 Codex 云端聊天归档。'
-                  : '当前连接不支持 ChatGPT 对话归档。',
+                source === 'all'
+                  ? '当前连接不支持所有范围归档。'
+                  : source === 'cloud'
+                    ? '当前连接不支持 Codex 云端聊天归档。'
+                    : '当前连接不支持 ChatGPT 对话归档。',
               ),
             );
           if (!active || !mounted.current) return;
@@ -277,7 +292,7 @@ function ArchiveSessionForm({
       });
       if (!mounted.current) return;
       if (
-        (!local && plan.source !== source) ||
+        (plan.source ?? 'local') !== source ||
         plan.cli !== (cli || null) ||
         appliedRules.some(([key, value]) => plan.filters?.[key] !== value)
       ) {
@@ -323,7 +338,14 @@ function ArchiveSessionForm({
                 )
               : tr('不限时间');
       const scopeSummary = [
-        ...cliSummary,
+        ...(source === 'all'
+          ? (plan.scopes ?? []).map((s) =>
+              tr('{{label}}（{{count}}）', {
+                label: archiveSourceLabel(s.source),
+                count: s.count,
+              }),
+            )
+          : cliSummary),
         project
           ? tr('项目：{{project}}', { project: project.label ?? tr('项目外') })
           : singleProject
@@ -333,7 +355,13 @@ function ArchiveSessionForm({
               : '',
         dateSummary,
         filters.keepRecent ? tr('每项目保留最近 {{count}} 条', { count: filters.keepRecent }) : '',
-        filters.protect ? tr('保护置顶、进行中与计划任务') : '',
+        filters.protect
+          ? tr(
+              source === 'all'
+                ? '保留置顶聊天及进行中或关联计划任务的 Codex 聊天'
+                : '保护置顶、进行中与计划任务',
+            )
+          : '',
         filters.keepPinned ? tr('保留置顶聊天') : '',
       ]
         .filter(Boolean)
@@ -361,7 +389,10 @@ function ArchiveSessionForm({
         ) : undefined,
         details: (
           <ArchiveSessions
-            sessions={sessions}
+            sessions={sessions.map((session) => ({
+              ...session,
+              source: session.source ?? (source === 'all' ? undefined : source),
+            }))}
             dateField={filters.dateField === 'created' ? 'created' : 'updated'}
           />
         ),
@@ -411,6 +442,18 @@ function ArchiveSessionForm({
           <ArchiveSourceOptions />
         </NativeSelect>
       </Field>
+      {source === 'all' && inventory?.scopes && (
+        <p className="settings-help">
+          {inventory.scopes
+            .map((s) =>
+              tr('{{label}}（{{count}}）', {
+                label: archiveSourceLabel(s.source),
+                count: s.total,
+              }),
+            )
+            .join(' · ')}
+        </p>
+      )}
       {inventory && (
         <div
           className="settings-control-group"
@@ -526,7 +569,7 @@ function ArchiveSessionForm({
               />
             </Field>
           </SettingsCollapse>
-          {inventory.projects && (
+          {(inventory.projects || source === 'all') && (
             <>
               <Field id="chat-archive-keep" label={tr('每个项目保留最近（条）')}>
                 <Input
@@ -548,6 +591,11 @@ function ArchiveSessionForm({
                 >
                   <option value="none">{tr('无')}</option>
                   <option value="pinned">{tr('保留置顶聊天')}</option>
+                  {source === 'all' && (
+                    <option value="all">
+                      {tr('保留置顶聊天及进行中或关联计划任务的 Codex 聊天')}
+                    </option>
+                  )}
                   {(local || cloud) && (
                     <option value="all">{tr('保留置顶、进行中和有计划任务的聊天')}</option>
                   )}

@@ -11,6 +11,28 @@ use std::{sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::Notify, time::timeout};
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
+#[test]
+fn chat_archive_combined_receipt_checks_membership_and_counts() {
+    use crate::chat_archive::{verify_sessions, verify_source};
+    let scopes: Vec<_> = ["local", "cloud", "chatgpt", "chatgpt-work"]
+        .into_iter()
+        .map(|source| json!({"source":source, "count":1, "total":1}))
+        .collect();
+    let sessions: Vec<_> = scopes
+        .iter()
+        .map(|s| json!({"source":s["source"],"id":"same-id"}))
+        .collect();
+    let mut result =
+        json!({"source":"all","id":"plan","count":4,"total":4,"scopes":scopes,"sessions":sessions});
+    verify_source(Some("all"), &result).unwrap();
+    verify_sessions(&result).unwrap();
+    assert!(verify_source(None, &result).is_err());
+    result["sessions"][1]["source"] = json!("local");
+    assert!(verify_sessions(&result).is_err());
+    result["scopes"][3]["source"] = json!("local");
+    assert!(verify_source(Some("all"), &result).is_err());
+}
+
 #[tokio::test]
 async fn chat_archive_switch_revokes_signed_and_inflight_previews_without_waiting_for_apply() {
     let dir = tempfile::tempdir().unwrap();

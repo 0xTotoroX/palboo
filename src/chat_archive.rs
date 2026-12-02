@@ -90,21 +90,73 @@ impl Filters {
     }
 }
 
+const SOURCES: [&str; 4] = ["local", "cloud", "chatgpt", "chatgpt-work"];
+
 pub(crate) fn verify_source(source: Option<&str>, result: &Value) -> Result<()> {
     ensure!(
-        source.is_none_or(|value| result["source"] == value),
+        match source {
+            Some(value) => result["source"] == value,
+            None => result["source"].is_null() || result["source"] == "local",
+        },
         "当前 Palboo 连接未确认所选聊天归档来源"
     );
+    if source == Some("all") {
+        let scopes = result["scopes"]
+            .as_array()
+            .context("未能完整读取四个归档范围，请重新预览。")?;
+        ensure!(
+            scopes.len() == SOURCES.len()
+                && SOURCES
+                    .iter()
+                    .all(|source| scopes.iter().any(|s| s["source"] == *source))
+                && ["total", "count"].iter().all(|key| {
+                    if *key == "count" && result.get("id").is_none() {
+                        return true;
+                    }
+                    let sum = scopes
+                        .iter()
+                        .try_fold(0_u64, |sum, s| sum.checked_add(s[*key].as_u64()?));
+                    sum.is_some() && sum == result[*key].as_u64()
+                }),
+            "未能完整读取四个归档范围，请重新预览。"
+        );
+    }
     Ok(())
 }
 
 pub(crate) fn verify_sessions(result: &Value) -> Result<()> {
+    let sessions = result["sessions"]
+        .as_array()
+        .context("当前 Palboo 连接未返回完整的归档会话列表，请重新预览。")?;
     ensure!(
-        result["sessions"]
-            .as_array()
-            .is_some_and(|sessions| Some(sessions.len() as u64) == result["count"].as_u64()),
+        Some(sessions.len() as u64) == result["count"].as_u64(),
         "当前 Palboo 连接未返回完整的归档会话列表，请重新预览。"
     );
+    if result["source"] == "all" {
+        let mut ids = std::collections::HashSet::new();
+        let mut counts = [0_u64; 4];
+        for row in sessions {
+            let index = SOURCES
+                .iter()
+                .position(|source| row["source"] == *source)
+                .context("归档会话来源不明，请重新预览。")?;
+            let id = row["id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .context("缺少有效的归档会话标识")?;
+            ensure!(ids.insert((index, id)), "归档会话重复，请重新预览。");
+            counts[index] += 1;
+        }
+        let scopes = result["scopes"]
+            .as_array()
+            .context("未能完整读取四个归档范围，请重新预览。")?;
+        ensure!(
+            SOURCES.iter().zip(counts).all(|(source, count)| scopes
+                .iter()
+                .any(|s| s["source"] == *source && s["count"] == count)),
+            "各来源的归档会话数量与预览不符，请重新预览。"
+        );
+    }
     Ok(())
 }
 
@@ -131,7 +183,7 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
     let source = match input.get("source") {
         None => None,
         Some(Value::String(value))
-            if matches!(value.as_str(), "cloud" | "chatgpt" | "chatgpt-work")
+            if matches!(value.as_str(), "all" | "cloud" | "chatgpt" | "chatgpt-work")
                 && operation != "apply" =>
         {
             Some(value.as_str())
@@ -183,7 +235,9 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
     if let Some(error) = result["error"].as_str() {
         bail!("{error}");
     }
-    verify_source(source, &result)?;
+    if operation != "apply" {
+        verify_source(source, &result)?;
+    }
     if operation == "preview" {
         filters.verify_preview(&result)?;
         if include_sessions {

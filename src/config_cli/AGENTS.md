@@ -32,6 +32,6 @@ web-library 支持多个文件夹授权、网站增删/排序及开关，与设�
 
 `config set settings --json '{"chatArchiveEnabled":false}'` 关闭归档并撤销旧预览。缺少该字段的配置默认开启。改为 true 后需重新预览并显式确认。
 
-`config archive-local-chats` 通过 `--list` 发现本地 CLI 和项目 ID，不替换现有预览。查询和预览可加 `--cloud` 选择 Codex 云端 Agent，也可用 `--chatgpt` 选择普通 ChatGPT 对话、`--chatgpt-work` 选择 Work 对话，两者均支持项目、日期、保留最近条数和置顶。确认沿用预览来源。projectless 包含归属不明的会话；unresolvedProjects 是该组的子计数。可叠加 `--cli`、`--project`、`--from` / `--through` / `--date-field` 或 `--inactive-days`，以及 `--keep-recent` 与 `--protect`（组合保护）或 `--keep-pinned`（单独保留置顶）。`--sessions` 为只读预览附上候选会话资料。`--confirm <preview-id>` 执行已绑定的范围。保护模式逐条复核、失败停止并报告实际归档和必留状态。
+`config archive-local-chats` 通过 `--list` 发现本地 CLI 和项目 ID，不替换现有预览。查询和预览可加 `--cloud` 选择 Codex 云端 Agent，也可用 `--chatgpt` 选择普通 ChatGPT 对话、`--chatgpt-work` 选择 Work 对话，两者均支持项目、日期、保留最近条数和置顶。`--all` 合并上述四个范围，各自清点、保留项目最近聊天及置顶，共用一次确认；项目和 CLI 标识限于单来源。确认沿用预览来源。projectless 包含归属不明的会话；unresolvedProjects 是该组的子计数。可叠加 `--cli`、`--project`、`--from` / `--through` / `--date-field` 或 `--inactive-days`，以及 `--keep-recent` 与 `--protect`（组合保护）或 `--keep-pinned`（单独保留置顶）。`--sessions` 为只读预览附上候选会话资料。`--confirm <preview-id>` 执行已绑定的范围。保护模式逐条复核、失败停止并报告实际归档和必留状态。
 
 在线配置命令按保存的运行模式选择正式数据目录或经监督进程核验的活动 worktree；App 包内的默认 config 入口在参数解析前识别活动开发 CLI 的固定路径和进程身份。显式 `--data-dir` 或 `PALBOO_HOME` 优先。开发会话缺失或交接不一致时报告错误。schema 可离线查询。已声明套接字的请求失败时不切换传输重放。
