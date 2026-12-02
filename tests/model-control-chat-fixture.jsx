@@ -190,7 +190,8 @@ function Chat() {
 }
 const composer = document.querySelector('[data-codex-composer]');
 const form = composer.closest('form');
-form.querySelector('button')?.remove();
+const pickerScope = surface === 'new' ? composer.closest('.thread-pane') : form;
+pickerScope.querySelector('button[data-selected-reasoning-effort]')?.remove();
 const owner = document.createElement('div');
 if (form.dataset.pickerHeader === 'true') {
   form.closest('section').prepend(owner);

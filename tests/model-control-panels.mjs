@@ -176,6 +176,63 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       document.addEventListener('DOMContentLoaded', () => { ${chatBundle} }, { once: true });
     }`,
   });
+  await navigate('new', true, { initialPower: 'Standard', powerCommit: 'split' });
+  await reveal();
+  const chatPanel = page.locator('[data-palboo-dock] [data-feature="model"]');
+  const newTrigger = page.getByRole('button', { name: 'Select ChatGPT model' });
+  const newComposer = page.locator('[data-codex-composer]');
+  const newDraft = await newComposer.innerHTML();
+  const newBefore = await waitFor(async () => {
+    const { snapshot } = await api('state');
+    return snapshot.source === 'chatgpt' && snapshot.status === 'ready' && snapshot;
+  }, 'official model list in an unsent new chat');
+  assert.match(newBefore.target.id, /^draft:/);
+  assert.deepEqual(newBefore.selectedModelIds, ['chat-instant']);
+  for (const version of ['older-thinking', 'chat-instant']) {
+    const choice = chatPanel.locator(`[data-chatgpt-model="${version}"]`);
+    await choice.click();
+    const selected = await waitFor(async () => {
+      const { snapshot } = await api('state');
+      return (
+        snapshot.status === 'ready' &&
+        snapshot.selectedModelIds[0] === version &&
+        (await choice.getAttribute('aria-pressed')) === 'true' &&
+        snapshot
+      );
+    }, `new chat model ${version} read back`);
+    assert.equal(selected.target.id, newBefore.target.id);
+    assert.equal(await newTrigger.getAttribute('data-selected-power-id'), version + '/Standard');
+    assert.equal(await newComposer.innerHTML(), newDraft);
+    assert.equal(await page.evaluate(() => window.submits), 0);
+  }
+  assert.deepEqual(await page.evaluate(() => host.changes), [
+    { id: 'older-thinking' },
+    { id: 'chat-instant' },
+  ]);
+  record('official new-chat model panel switches both ways with the exact power and unsent draft');
+
+  await navigate('Dots');
+  await page
+    .locator('[data-codex-composer] + button[data-selected-reasoning-effort]')
+    .evaluate((button) => button.remove());
+  await reveal();
+  const unavailable = await waitFor(async () => {
+    const { snapshot } = await api('state');
+    return snapshot.status === 'unavailable' && snapshot.target.id && snapshot;
+  }, 'Dots without an official model picker');
+  assert.match(unavailable.target.id, /^draft:/);
+  assert.notEqual(unavailable.target.id, newBefore.target.id);
+  assert.deepEqual(unavailable.models, []);
+  assert.match(unavailable.message, /官方.*模型.*不可用|official.*model.*unavailable/i);
+  await chatPanel.getByText(unavailable.message, { exact: true }).waitFor();
+  assert.equal(await chatPanel.locator('[data-chatgpt-model], [data-model]').count(), 0);
+  assert.equal(await page.locator('[data-codex-composer]').innerHTML(), newDraft);
+  assert.equal(await page.evaluate(() => window.submits), 0);
+  assert.deepEqual(await page.evaluate(() => host.changes), []);
+  record(
+    'Dots without an official picker reports unavailable and clears the previous model choices',
+  );
+
   for (const kind of ['Work', 'tab', 'floating']) {
     await navigate(kind, kind !== 'Work');
     if (kind === 'Work') await page.addScriptTag({ content: chatBundle });
