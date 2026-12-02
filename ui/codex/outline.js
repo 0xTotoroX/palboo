@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 本机 Markdown 与当前回答 DOM、context 的统一最新轮次身份与上下文、窗口投影和大纲状态。
- * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，先量取原生操作行，按已登记的轮次保留按钮并清理副本，每批仅解析一次新按钮图标，核对重挂载后点击归属；复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。自动解析已取得的最新回答时，完成后通知视图。
+ * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，先量取原生操作行，按已登记的轮次保留按钮并清理副本，每批只构建一次新按钮的图标和固定样式，核对重挂载后点击归属；复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。自动解析已取得的最新回答时，完成后通知视图。
  * [POS]: Codex 大纲协调；outline-parser 解析原文，features/outline 渲染列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -230,13 +230,14 @@ function createOutlineController(overrides = {}) {
         buttonTemplate.type = 'button';
         buttonTemplate.title = tr('查看此回复的大纲');
         buttonTemplate.setAttribute('aria-label', buttonTemplate.title);
+        buttonTemplate.setAttribute('aria-pressed', 'false');
         buttonTemplate.innerHTML = iconSvg('feature-outline');
+        decorateReplyButton(buttonTemplate);
       }
       const button = /** @type {HTMLButtonElement} */ (buttonTemplate.cloneNode(true));
       button.setAttribute(REPLY_ACTION, key);
-      button.setAttribute('aria-pressed', String(outlineState.outlineSelectedTurnKey === key));
+      if (outlineState.outlineSelectedTurnKey === key) button.setAttribute('aria-pressed', 'true');
       syncOutlineReplyStyle(button, row);
-      decorateReplyButton(button);
       button.addEventListener('click', (event) => {
         event.stopPropagation();
         if (!outlineEnabled() || !bindingSourceReady() || !chatRoot()?.contains(turn)) return;
