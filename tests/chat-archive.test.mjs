@@ -520,6 +520,15 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
     { op: 'list', source: 'cloud' },
     { op: 'preview', cli: null, source: 'cloud', includeSessions: true },
   ]);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Archive scope' }).selectOption('chatgpt');
+  await archive.click();
+  await dialog.getByRole('heading', { name: 'Archive 4 standard ChatGPT chats?' }).waitFor();
+  assert.deepEqual(requests.slice(-2), [
+    { op: 'list', source: 'chatgpt' },
+    { op: 'preview', cli: null, source: 'chatgpt', includeSessions: true },
+  ]);
+  assert.equal(await page.locator('#chat-archive-protect option[value="all"]').count(), 0);
 });
 
 test('38-candidate archive dialog keeps first row unclipped, safe focus and keyboard details', async (t) => {
@@ -1340,4 +1349,110 @@ test('packaged archive refresh retains each host snapshot and ignores obsolete r
   await expectHidden(false, false, 'feature disabled');
   assert.equal(await page.locator('[data-palboo-sidebar-archived]').count(), 0);
   assert.deepEqual(await page.evaluate(() => window.archiveFixture.writes), []);
+});
+
+test('ordinary ChatGPT previews page through chat and project summaries and archive only the confirmed account and source', async () => {
+  const { chatGptArchiveHost } = await import('../ui/codex/chatgpt-archive.js');
+  let accountId = 'a';
+  const activeRows = [
+    { id: 'chosen', gizmo_id: 'g-p-p' },
+    { id: 'pin', pinned_time: '2026-10-07T12:00:00Z' },
+    { id: 'work', conversation_origin: 'tpp' },
+    { id: 'temp', is_temporary_chat: true },
+    { id: 'other', gizmo_id: 'g-custom' },
+  ].map((row) => ({
+    title: row.id,
+    is_archived: false,
+    is_temporary_chat: false,
+    create_time: '2026-10-05T09:00:00Z',
+    update_time: '2026-10-07T09:00:00Z',
+    ...row,
+  }));
+  const calls = [];
+  let failArchive = false;
+  function makeHost() {
+    const identity = [accountId, 'user'];
+    const request = {
+      async safeGet(path, { parameters: { query }, expectedIdentity }) {
+        assert.equal(expectedIdentity.accountId, identity[0]);
+        if (path === '/gizmos/snorlax/sidebar') {
+          return {
+            cursor: null,
+            items: [{ gizmo: { gizmo: { id: 'g-p-p', display: { name: 'Example' } } } }],
+          };
+        }
+        assert.equal(path, '/conversations');
+        assert.equal(query.hide_snorlax, false);
+        assert.equal(query.exclude_conversation_origin, 'tpp');
+        assert.equal(query.expand, false);
+        const rows = activeRows.filter((row) => row.is_archived === query.is_archived);
+        return {
+          items: rows.slice(query.offset, query.offset + 2),
+          limit: 2,
+          offset: query.offset,
+          total: rows.length,
+        };
+      },
+      async safePost(path, { requestBody }) {
+        assert.equal(path, '/conversations/batch');
+        assert.equal(requestBody.include_full_history, false);
+        return activeRows.filter((row) => requestBody.conversation_ids.includes(row.id));
+      },
+    };
+    const scope = {};
+    const archive = ({ scope: actual, conversationId }) => {
+      assert.equal(actual, scope);
+      calls.push(conversationId);
+      if (failArchive) return { promise: Promise.reject(Error('denied')) };
+      activeRows.find((row) => row.id === conversationId).is_archived = true;
+      return { promise: Promise.resolve('archived') };
+    };
+    return chatGptArchiveHost(
+      { c: { Kwur: { exports: { Request: request } }, QmkR: { exports: { tx: archive } } } },
+      scope,
+      {
+        identity,
+        sameAccount: () => identity[0] === accountId,
+      },
+    );
+  }
+  const run = createLocalChatArchive({
+    isCurrent: () => true,
+    resolve: async (source) => {
+      assert.equal(source, 'chatgpt');
+      return makeHost();
+    },
+  });
+  const inventory = await run('list', null, null, {}, false, 'chatgpt');
+  assert.equal(inventory.total, 3);
+  assert.deepEqual(inventory.groups, [{ cli: 'chatgpt', count: 3 }]);
+  const preview = () =>
+    run('preview', null, null, { project: 'g-p-p', keepPinned: true }, true, 'chatgpt');
+  const plan = await preview();
+  assert.equal(plan.source, 'chatgpt');
+  assert.deepEqual([plan.running, plan.scheduled], [null, null]);
+  assert.deepEqual(
+    plan.sessions.map(({ id, cli, projectLabel }) => [id, cli, projectLabel]),
+    [['chosen', 'chatgpt', 'Example']],
+  );
+  activeRows[0].is_starred = true;
+  await assert.rejects(run('apply', plan.id), /重新预览/);
+  activeRows[0].is_starred = false;
+  const oldAccount = await preview();
+  accountId = 'b';
+  await assert.rejects(run('apply', oldAccount.id), /重新预览/);
+  assert.deepEqual(calls, []);
+  await assert.rejects(
+    run('preview', null, null, { protect: true }, true, 'chatgpt'),
+    /Codex 任务保护/,
+  );
+  failArchive = true;
+  assert.equal((await run('apply', (await preview()).id)).failed, 1);
+  failArchive = false;
+  const applied = await run('apply', (await preview()).id);
+  assert.deepEqual([applied.source, applied.archived, applied.verified], ['chatgpt', 1, true]);
+  assert.deepEqual(
+    activeRows.filter((row) => row.is_archived).map((row) => row.id),
+    ['chosen'],
+  );
 });

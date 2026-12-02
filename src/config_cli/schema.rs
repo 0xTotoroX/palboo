@@ -374,11 +374,11 @@ pub(super) fn schema(scope: Scope) -> Value {
         }),
         Scope::Performance => {
             json!({
-                "commands":["config archive-local-chats", "config archive-local-chats --list", "config archive-local-chats --cloud --list", "config archive-local-chats --cloud --project projectless --keep-pinned --sessions", "config archive-local-chats --project projectless --keep-pinned", "config archive-local-chats --cli antigravity", "config archive-local-chats --cli antigravity --sessions", "config archive-local-chats --project <id> --date-field created --from 2026-01-01 --through 2026-03-31", "config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect", "config archive-local-chats --confirm <preview-id>"],
+                "commands":["config archive-local-chats", "config archive-local-chats --list", "config archive-local-chats --cloud --list", "config archive-local-chats --chatgpt --list", "config archive-local-chats --chatgpt --keep-pinned --sessions", "config archive-local-chats --cloud --project projectless --keep-pinned --sessions", "config archive-local-chats --project projectless --keep-pinned", "config archive-local-chats --cli antigravity", "config archive-local-chats --cli antigravity --sessions", "config archive-local-chats --project <id> --date-field created --from 2026-01-01 --through 2026-03-31", "config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect", "config archive-local-chats --confirm <preview-id>"],
                 "notes":{
                     "integrationEnabled":"暂停/恢复连接，保留配置与本地任务，不重启 Codex",
                     "monitoringEnabled":"启用可见性能页的低频采样",
-                    "archiveLocalChats":"默认跟随 Palboo 运行模式和活动开发来源，--data-dir 可显式选择实例。--list 查看未归档数量、CLI 和项目 ID。--cloud 查询或预览 Codex 云端 Agent 会话，默认范围为本地。确认沿用预览来源。projectless 包含归属不明的聊天。可叠加 CLI、项目、日期区间或未活动天数。--keep-recent 在截止时间筛选前保留所选 CLI 内每个项目的最近聊天。--keep-pinned 只保留置顶聊天。--protect 保护置顶、运行中和关联任务，遇失败停止并复核。确认绑定预览范围，聊天从宿主归档页恢复。"
+                    "archiveLocalChats":"默认跟随 Palboo 运行模式和活动开发来源，--data-dir 可显式选择实例。--list 查看未归档数量、CLI 和项目 ID。--chatgpt 查询或预览普通 ChatGPT 对话，可按项目、日期、保留最近条数或置顶筛选。--cloud 查询或预览 Codex 云端 Agent 会话，默认范围为本地。确认沿用预览来源。projectless 包含归属不明的聊天。可叠加 CLI、项目、日期区间或未活动天数。--keep-recent 在截止时间筛选前保留所选 CLI 内每个项目的最近聊天。--keep-pinned 只保留置顶聊天。--protect 保护置顶、运行中和关联任务，遇失败停止并复核。确认绑定预览范围，聊天从宿主归档页恢复。"
                 }
             })
         }

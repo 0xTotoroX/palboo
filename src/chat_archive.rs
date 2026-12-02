@@ -90,10 +90,10 @@ impl Filters {
     }
 }
 
-pub(crate) fn verify_source(cloud: bool, result: &Value) -> Result<()> {
+pub(crate) fn verify_source(source: Option<&str>, result: &Value) -> Result<()> {
     ensure!(
-        !cloud || result["source"] == "cloud",
-        "当前 Palboo 连接未确认 Codex 云端会话来源"
+        source.is_none_or(|value| result["source"] == value),
+        "当前 Palboo 连接未确认所选聊天归档来源"
     );
     Ok(())
 }
@@ -128,9 +128,13 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
         }
         _ => bail!("未知的本地聊天归档操作"),
     };
-    let cloud = match input.get("source") {
-        None => false,
-        Some(Value::String(value)) if value == "cloud" && operation != "apply" => true,
+    let source = match input.get("source") {
+        None => None,
+        Some(Value::String(value))
+            if matches!(value.as_str(), "cloud" | "chatgpt") && operation != "apply" =>
+        {
+            Some(value.as_str())
+        }
         _ => bail!("无效的聊天归档来源"),
     };
     let filters = match input.get("filters") {
@@ -172,13 +176,13 @@ pub(crate) async fn command(app: &App, input: Value) -> Result<Value> {
         json!(cli),
         json!(filters),
         include_sessions,
-        json!(if cloud { "cloud" } else { "local" }),
+        json!(source.unwrap_or("local")),
     );
     let result = client.evaluate_with_timeout(expression, TIMEOUT).await?;
     if let Some(error) = result["error"].as_str() {
         bail!("{error}");
     }
-    verify_source(cloud, &result)?;
+    verify_source(source, &result)?;
     if operation == "preview" {
         filters.verify_preview(&result)?;
         if include_sessions {

@@ -16,11 +16,12 @@ export type ArchiveSession = {
   projectLabel: string | null;
   created: number | null;
   updated: number | null;
-  active: boolean;
-  scheduled: boolean;
+  active: boolean | null;
+  scheduled: boolean | null;
 };
 
-export const archiveCliLabel = (cli: string) => (cli === 'codex' ? 'Codex' : cli);
+export const archiveCliLabel = (cli: string) =>
+  cli === 'codex' ? 'Codex' : cli === 'chatgpt' ? 'ChatGPT' : cli;
 
 export function ArchiveSessions({
   sessions,

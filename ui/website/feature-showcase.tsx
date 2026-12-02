@@ -47,6 +47,7 @@ function ArchiveExample() {
         >
           <option value="local">{tr('本地聊天')}</option>
           <option value="cloud">{tr('Codex 云端聊天')}</option>
+          <option value="chatgpt">{tr('普通 ChatGPT 对话')}</option>
         </NativeSelect>
       </div>
       <ArchiveSessions sessions={sessions} />

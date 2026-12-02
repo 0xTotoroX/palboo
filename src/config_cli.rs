@@ -59,13 +59,16 @@ pub enum Command {
     Get { scope: Option<Scope> },
     /// 在 ChatGPT 内打开已保存的网站；obsidian 表示本地阅读器
     OpenWebsite { id: String },
-    /// 查询、预览或确认本地及 Codex 云端聊天归档（默认跟随 Palboo 运行模式）
+    /// 查询、预览或确认本地 Codex、云端 Codex 及普通 ChatGPT 对话归档（默认跟随 Palboo 运行模式）
     ArchiveLocalChats {
         #[arg(long, conflicts_with_all = ["cli", "confirm"])]
         list: bool,
         /// 选择 Codex 云端 Agent 会话
         #[arg(long, conflicts_with = "confirm")]
         cloud: bool,
+        /// 选择普通 ChatGPT 对话
+        #[arg(long, conflicts_with_all = ["cloud", "confirm", "cli", "protect"])]
+        chatgpt: bool,
         #[arg(long, value_name = "CLI_ID", conflicts_with = "confirm")]
         cli: Option<String>,
         #[arg(long, value_name = "PREVIEW_ID")]
@@ -631,6 +634,7 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                 Command::ArchiveLocalChats {
                     list,
                     cloud,
+                    chatgpt,
                     cli,
                     confirm,
                     sessions,
@@ -643,8 +647,15 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                             json!({"op":"preview","cli":cli,"filters":filters,"includeSessions":sessions})
                         }
                     };
-                    if cloud {
-                        request["source"] = json!("cloud");
+                    let source = if chatgpt {
+                        Some("chatgpt")
+                    } else if cloud {
+                        Some("cloud")
+                    } else {
+                        None
+                    };
+                    if let Some(source) = source {
+                        request["source"] = json!(source);
                     }
                     let result = runtime
                         .request_with_timeout(
@@ -653,7 +664,7 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                             Some(crate::chat_archive::TIMEOUT + std::time::Duration::from_secs(5)),
                         )
                         .await?;
-                    crate::chat_archive::verify_source(cloud, &result)?;
+                    crate::chat_archive::verify_source(source, &result)?;
                     if !list && confirm.is_none() {
                         filters.verify_preview(&result)?;
                         if sessions {
