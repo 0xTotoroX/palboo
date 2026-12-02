@@ -59,14 +59,6 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
   if (!visited.includes(activeScene)) setVisited([...visited, activeScene]);
   const mountedScenes = page === 'features' ? scenes : visited;
   const transition = usePreviewTransition(activeScene);
-  const enabled = {
-    outline: form?.answerOutlineEnabled,
-    next: form?.enabled,
-    prompts: form?.quickPromptsEnabled,
-    board: tasks?.store.boardEnabled,
-    model: model?.preferences.enabled,
-    bots: form?.grokbotEnabled,
-  };
   return (
     <Frame
       title={tr('功能如何呈现')}
@@ -94,7 +86,6 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
       </SegmentedGroup>
       <div className="preview-scenes" data-single-scene={page !== 'features'} ref={transition}>
         {mountedScenes.map((scene) => {
-          const active = enabled[scene];
           return (
             <div
               key={scene}
@@ -104,7 +95,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
               aria-hidden={activeScene !== scene}
               inert={activeScene !== scene}
             >
-              <div className="preview-demo preview-product" data-enabled={active !== false}>
+              <div className="preview-demo preview-product">
                 {scene === 'model' ? (
                   <ModelPreview model={model} mode="current" active={activeScene === scene} />
                 ) : (

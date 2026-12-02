@@ -243,3 +243,27 @@ test('default product entry works independently with the plugin button present o
     await browser.close();
   }
 });
+
+test('new-chat sidebar actions open settings on right-click and retain native left click', async () => {
+  const { page, browser } = await fixture();
+  try {
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<aside class="app-shell-left-panel"><nav><div data-codex-tab-conversation-drop-target><button id="new-chat-action"><span>新聊天</span></button></div><button id="icon" aria-label="New chat"></button><section data-app-action-sidebar-section><button id="project-new" aria-label="在 Palboo 中开启新聊天"></button></section><div data-app-action-sidebar-thread-row><button id="thread" aria-label="New chat"></button></div></nav></aside>',
+      );
+      document.querySelector('#new-chat-action').onclick = () => window.toggles++;
+    });
+    for (const target of ['#new-chat-action span', '#icon', '#project-new'])
+      await page.locator(target).dispatchEvent('contextmenu', { button: 2 });
+    assert.equal(await page.evaluate(() => window.browserSettings), 3);
+    await page.locator('#new-chat-action').click();
+    await page.locator('#thread').dispatchEvent('contextmenu', { button: 2 });
+    assert.deepEqual(await page.evaluate(() => [window.browserSettings, window.toggles]), [3, 1]);
+    await page.evaluate(() => window.stopLauncher());
+    await page.locator('#new-chat-action').dispatchEvent('contextmenu', { button: 2 });
+    assert.equal(await page.evaluate(() => window.browserSettings), 3);
+  } finally {
+    await browser.close();
+  }
+});
