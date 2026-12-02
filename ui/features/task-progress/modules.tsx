@@ -1,11 +1,11 @@
-/* [INPUT]: One root task's ordered module projection from the task store.
+/* [INPUT]: One run's ordered modules from the progress service.
  * [OUTPUT]: Module status, route history and revision-checked next-step edits.
- * [POS]: Task board content. Status glyphs represent module and plan states.
- * [PROTOCOL]: Keep board/AGENTS.md in sync. */
+ * [POS]: Independent progress panel content. Status glyphs represent module and plan states.
+ * [PROTOCOL]: Keep task-progress/AGENTS.md in sync. */
 import { useId, useRef, useState } from 'react';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
-import type { ProgressModule } from './api';
+import type { ModuleReading, ProgressModule } from './state';
 
 const labels = {
   running: '运行中',
@@ -81,11 +81,25 @@ function RouteChange({ reason, step }: ProgressModule['changes'][number]) {
 
 type Guidance = {
   locked: boolean;
+  reading?: ModuleReading[];
+  runId: string;
   guide: (module: string, title: string, deferred: boolean) => Promise<unknown>;
 };
 type Next = NonNullable<ProgressModule['next']>;
-function NextPlan({ next, moduleId, locked, guide }: Guidance & { next: Next; moduleId: string }) {
-  const [draft, setDraft] = useState<{ original: Next; title: string } | null>(null);
+function NextPlan({
+  next,
+  moduleId,
+  locked,
+  guide,
+  reading,
+  runId,
+}: Guidance & { next: Next; moduleId: string }) {
+  const record = reading?.find((item) => item.runId === runId && item.moduleId === moduleId);
+  const [draft, updateDraft] = useState(record?.draft ?? null);
+  function setDraft(value: typeof draft) {
+    if (record) record.draft = value;
+    updateDraft(value);
+  }
   const editButton = useRef<HTMLButtonElement>(null);
   const editor = useRef<HTMLFormElement>(null);
   const stale =
@@ -175,8 +189,24 @@ function NextPlan({ next, moduleId, locked, guide }: Guidance & { next: Next; mo
   );
 }
 
-function ModuleRow({ module, locked, guide }: Guidance & { module: ProgressModule }) {
-  const [open, setOpen] = useState(false);
+function ModuleRow({
+  module,
+  locked,
+  guide,
+  reading,
+  runId,
+}: Guidance & { module: ProgressModule }) {
+  const index =
+    reading?.findIndex((item) => item.runId === runId && item.moduleId === module.id) ?? -1;
+  const [open, setOpen] = useState(reading?.[index]?.open ?? false);
+  function toggle() {
+    if (reading) {
+      if (index < 0) reading.push({ runId, moduleId: module.id, open: true });
+      else if (open && !reading[index].draft) reading.splice(index, 1);
+      else reading[index].open = !open;
+    }
+    setOpen(!open);
+  }
   const detailsId = useId();
   const latest = module.changes.at(-1);
   const historyLabel = tr('之前的转向：{{value1}}', { value1: module.title });
@@ -198,7 +228,7 @@ function ModuleRow({ module, locked, guide }: Guidance & { module: ProgressModul
           aria-expanded={open}
           aria-controls={detailsId}
           title={tr('模块详情：{{value1}}', { value1: module.title })}
-          onClick={() => setOpen(!open)}
+          onClick={toggle}
         >
           {heading}
           <Icon name={open ? 'chevron-down' : 'chevron-right'} />
@@ -213,7 +243,14 @@ function ModuleRow({ module, locked, guide }: Guidance & { module: ProgressModul
       {hasDetails && (
         <div id={detailsId} hidden={!open}>
           {module.next && (
-            <NextPlan moduleId={module.id} next={module.next} locked={locked} guide={guide} />
+            <NextPlan
+              runId={runId}
+              moduleId={module.id}
+              reading={reading}
+              next={module.next}
+              locked={locked}
+              guide={guide}
+            />
           )}
           {open && hasHistory && (
             <ol aria-label={historyLabel} className="task-progress-history">
@@ -233,13 +270,22 @@ function ModuleRow({ module, locked, guide }: Guidance & { module: ProgressModul
 export function ProgressChecklist({
   title,
   modules,
+  runId,
+  reading,
   locked,
   guide,
 }: Guidance & { title: string; modules: ProgressModule[] }) {
   return (
     <ul className="task-progress" aria-label={tr('模块清单：{{value1}}', { value1: title })}>
       {modules.map((module) => (
-        <ModuleRow key={module.id} module={module} locked={locked} guide={guide} />
+        <ModuleRow
+          key={module.id}
+          runId={runId}
+          reading={reading}
+          module={module}
+          locked={locked}
+          guide={guide}
+        />
       ))}
     </ul>
   );

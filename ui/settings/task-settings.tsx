@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Independent task API, shared settings controls and action icons.
- * [OUTPUT]: Checklist group management, Apple Reminders sync controls and one summary per projected root.
+ * [OUTPUT]: Checklist group management, Apple Reminders sync controls for ordinary reminders.
  * [POS]: Task settings do not modify model-control or workbench preferences.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useSettingsListMotion } from './settings-list-motion';
@@ -16,9 +16,7 @@ import { useFeedbackTarget } from './settings-feedback';
 import {
   useTasks,
   columnTitle,
-  rootProgress,
   columns as defaultColumns,
-  scopedTasks,
   type Calendar,
 } from '../features/board/api';
 const remindersSettingsVisible = true;
@@ -45,19 +43,13 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
   const calendars = loadedCalendars ?? state?.store.appleLists ?? [];
   const currentId = state?.store.bindings.calendarId ?? '';
   const hasLinks = state?.store.tasks.some((t) => t.remote !== null);
-  const summaries =
-    state &&
-    scopedTasks(state.store).filter(
-      (task) => !task.archived && rootProgress(task, state.store.progress),
-    );
-  const syncAll = !!state?.store.syncEnabled;
-  const syncSummaries = syncAll || !!state?.store.progressSyncEnabled;
+  const syncEnabled = !!state?.store.syncEnabled;
   const syncStatus =
-    state?.status === '同步已暂停；本地修改已保存' && syncSummaries ? '' : state?.status;
+    state?.status === '同步已暂停；本地修改已保存' && syncEnabled ? '' : state?.status;
   const needsRepair =
     !!currentId && calendars.length > 0 && !calendars.some((c) => c.id === currentId && c.writable);
   const locked =
-    syncSummaries ||
+    syncEnabled ||
     (!!state?.store.inflight && !!currentId) ||
     (!!hasLinks && !!currentId && !needsRepair);
   return (
@@ -199,57 +191,6 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               {syncStatus ? tr(syncStatus) : tr('正在读取任务设置…')}
             </p>
           )}
-          <section aria-label={tr('长任务摘要')} className="space-y-2">
-            <div className="flex items-center justify-between gap-4" data-settings-feedback-anchor>
-              <h3 className="settings-row-label">
-                <label htmlFor="progress-sync-enabled">{tr('长任务摘要')}</label>
-              </h3>
-              <Switch
-                id="progress-sync-enabled"
-                aria-label={tr(syncAll ? '同步长任务摘要' : '仅同步长任务摘要')}
-                checked={syncSummaries}
-                disabled={!state || busy || !!state.error || syncAll}
-                onCheckedChange={(progressSyncEnabled) => {
-                  feedback.capture();
-                  void command({ op: 'modules', progressSyncEnabled });
-                }}
-              />
-            </div>
-            {state && (
-              <p className="settings-description text-muted-foreground">
-                {tr(
-                  syncAll
-                    ? '长任务摘要随全部任务同步。'
-                    : syncSummaries
-                      ? '仅同步长任务摘要，每个长任务对应一条提醒。'
-                      : '打开后只同步长任务摘要，普通待办保留在本地。',
-                )}
-              </p>
-            )}
-            {!!summaries?.length && (
-              <ul className="space-y-3">
-                {summaries.map(({ id, fields }) => (
-                  <li key={id} className="flex items-start gap-2">
-                    <span
-                      className="mt-1 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-current text-muted-foreground [--buddy-action-icon-size:12px]"
-                      role="img"
-                      aria-label={tr(fields.completed ? '已完成' : '未完成')}
-                    >
-                      {fields.completed && <Icon name="check" />}
-                    </span>
-                    <div className="min-w-0 [overflow-wrap:anywhere]">
-                      <span className="settings-row-label">{fields.title}</span>
-                      {fields.notes && (
-                        <p className="settings-description whitespace-pre-wrap text-muted-foreground">
-                          {fields.notes}
-                        </p>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
@@ -271,7 +212,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
           <p className="settings-description text-muted-foreground">
             {tr(
               allLists
-                ? '同步时，新待办和长任务摘要默认写入已绑定列表。'
+                ? '新待办默认写入已绑定列表。'
                 : '一个列表，只同步标题、备注和完成状态。分类分组、子任务层级与归档仅在 Palboo 内管理；归档不会删除提醒事项。',
             )}
           </p>
@@ -321,7 +262,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
                     {tr(
                       allLists
                         ? '我确认使用这个 iCloud 列表作为默认列表。'
-                        : '我确认使用这个 iCloud 列表。开启全部任务同步后会导入列表中的任务；仅开启摘要同步时，每个长任务只更新一条提醒。',
+                        : '我确认使用这个 iCloud 列表。开启同步后会导入其中的待办。',
                     )}
                   </label>
                   <Button

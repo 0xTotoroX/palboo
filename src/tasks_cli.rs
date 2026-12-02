@@ -1,12 +1,12 @@
 // [INPUT]: CLI task subcommands, launcher app-mode.json, optional runtime.json and local tasks::Service.
-// [OUTPUT]: Active data-dir resolution, live-or-offline task execution and TaskState JSON output.
+// [OUTPUT]: Live/offline task commands and source-bound local progress reports and status.
 // [POS]: Standalone task CLI entry wired into main.rs; never launches host or touches real user data unless resolved as active data-dir.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 use crate::{
     config::Paths,
     lifecycle::Runtime,
-    tasks::{Service, model::Fields},
+    tasks::{Service, model::Fields, progress_store},
 };
 use anyhow::{Context, Result, bail};
 use clap::{Subcommand, ValueEnum};
@@ -63,8 +63,11 @@ pub enum Command {
         #[arg(long, action = clap::ArgAction::Set)]
         collapsed: Option<bool>,
     },
-    /// 从当前 Codex 聊天报告一个长任务模块（同一 run-id 只对应一条提醒）
+    /// 从当前 Codex 聊天报告一个长任务模块（仅保存在本机）
     Progress {
+        /// 要求支持独立本地进度的 CLI
+        #[arg(long)]
+        local_only: bool,
         #[arg(long)]
         run_id: uuid::Uuid,
         #[arg(long)]
@@ -88,10 +91,14 @@ pub enum Command {
     },
     /// 回读本聊天一个长任务的计划与用户调整
     ProgressStatus {
+        /// 要求支持独立本地进度的 CLI
+        #[arg(long)]
+        local_only: bool,
         #[arg(long)]
         run_id: uuid::Uuid,
     },
-    /// 仅核对并同步当前聊天的一条长任务摘要，不启用全局同步
+    /// 已停用的旧版摘要同步入口
+    #[command(hide = true)]
     SyncProgress {
         #[arg(long)]
         run_id: uuid::Uuid,
@@ -145,60 +152,102 @@ pub fn resolve_paths(data_dir: Option<PathBuf>) -> Result<(Paths, bool)> {
     Ok((Paths::new(None)?, false))
 }
 
+#[derive(Clone, Copy)]
+enum Domain {
+    Tasks,
+    Progress,
+}
+impl Domain {
+    fn state_path(self) -> &'static str {
+        match self {
+            Self::Tasks => "tasks/state",
+            Self::Progress => "progress/state",
+        }
+    }
+    fn command_path(self) -> &'static str {
+        match self {
+            Self::Tasks => "tasks/command",
+            Self::Progress => "progress/command",
+        }
+    }
+}
 enum Backend {
-    Live(Runtime),
-    Offline { service: Arc<Service>, _guard: File },
+    Live(Runtime, Domain),
+    Offline {
+        service: Arc<Service>,
+        _guard: File,
+    },
+    OfflineProgress {
+        service: Arc<progress_store::Service>,
+        _guard: File,
+    },
 }
 
 impl Backend {
-    async fn connect(paths: &Paths, require_live: bool) -> Result<(Self, Option<Value>)> {
-        // Share the server's lifetime lock so offline commands cannot overwrite its store
-        // or the updates of another offline process that loaded the same revision.
+    async fn connect(
+        paths: &Paths,
+        require_live: bool,
+        domain: Domain,
+    ) -> Result<(Self, Option<Value>)> {
+        // Share the server's lifetime lock with every offline writer.
         let guard = open_service_lock(paths)?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         loop {
             match guard.try_lock_exclusive() {
-                Ok(()) if require_live => {
-                    bail!("开发会话后台尚未就绪，请稍后重试待办操作");
-                }
+                Ok(()) if require_live => bail!("开发会话后台尚未就绪，请稍后重试待办操作"),
                 Ok(()) => {
-                    let service = Service::load(paths);
-                    return Ok((
-                        Self::Offline {
-                            service,
+                    let offline = match domain {
+                        Domain::Tasks => Self::Offline {
+                            service: Service::load(paths),
                             _guard: guard,
                         },
-                        None,
-                    ));
+                        Domain::Progress => {
+                            let service = if paths.root.join(progress_store::FILE).try_exists()? {
+                                Arc::new(progress_store::Service::new(&paths.root, None))
+                            } else {
+                                // First use can encounter pre-split data before the server has ever run.
+                                Service::load(paths).progress.clone()
+                            };
+                            Self::OfflineProgress {
+                                service,
+                                _guard: guard,
+                            }
+                        }
+                    };
+                    return Ok((offline, None));
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {}
                 Err(error) => return Err(error).context("无法锁定任务数据目录"),
             }
             if let Ok(runtime) = Runtime::read(paths)
                 && let Ok(Ok(state)) =
-                    tokio::time::timeout_at(deadline, runtime.request("tasks/state", None)).await
-                && state.get("store").is_some_and(Value::is_object)
+                    tokio::time::timeout_at(deadline, runtime.request(domain.state_path(), None))
+                        .await
+                && match domain {
+                    Domain::Tasks => state.get("store").is_some_and(Value::is_object),
+                    Domain::Progress => state.get("runs").is_some_and(Value::is_array),
+                }
             {
-                return Ok((Self::Live(runtime), Some(state)));
+                return Ok((Self::Live(runtime, domain), Some(state)));
             }
             if tokio::time::Instant::now() >= deadline {
-                bail!("Palboo 后台或其他任务命令正在占用数据目录，请稍后重试");
+                bail!("Palboo 后台未响应所需接口或其他命令正在占用数据目录，请确认版本后重试");
             }
             tokio::time::sleep(Duration::from_millis(40)).await;
         }
     }
-
     async fn state(&self) -> Result<Value> {
         match self {
-            Self::Live(runtime) => runtime.request("tasks/state", None).await,
+            Self::Live(runtime, domain) => runtime.request(domain.state_path(), None).await,
             Self::Offline { service, .. } => Ok(service.state().await),
+            Self::OfflineProgress { service, .. } => service.state().await,
         }
     }
-
     async fn command(&self, cmd: Value) -> Result<Value> {
         match self {
-            Self::Live(runtime) => runtime.request("tasks/command", Some(cmd)).await,
+            Self::Live(runtime, domain) => runtime.request(domain.command_path(), Some(cmd)).await,
             Self::Offline { service, .. } => service.command(cmd).await,
+            Self::OfflineProgress { service, .. } => service.command(cmd).await,
         }
     }
 }
@@ -228,10 +277,16 @@ fn current_thread() -> Result<String> {
 }
 
 async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<Value> {
-    let (backend, initial_state) = Backend::connect(paths, require_live).await?;
-    let state = match initial_state {
-        Some(state) => state,
-        None => backend.state().await?,
+    let domain = match command {
+        Command::Progress { .. } | Command::ProgressStatus { .. } => Domain::Progress,
+        Command::SyncProgress { .. } => bail!(progress_store::SYNC_REMOVED),
+        _ => Domain::Tasks,
+    };
+    let (backend, initial_state) = Backend::connect(paths, require_live, domain).await?;
+    let state = match (domain, initial_state) {
+        (Domain::Progress, _) => Value::Null,
+        (_, Some(state)) => state,
+        (_, None) => backend.state().await?,
     };
     match command {
         Command::List => Ok(state),
@@ -347,34 +402,22 @@ async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<
             owner,
             next,
             finish,
+            ..
         } => {
-            let thread = current_thread()?;
-            backend.command(json!({"op":"progress","revision":state["store"]["revision"],
-                "report":{"threadId":thread,"runId":run_id.to_string(),"module":module,
-                "title":title,"goal":goal,"status":status,"step":step,"reason":reason,"owner":owner,"next":next,"finish":finish}})).await
-        }
-        Command::ProgressStatus { run_id } => {
-            let thread = current_thread()?;
-            let id = run_id.to_string();
-            let task = task_in_store(&state, &id).context("长任务不存在")?;
-            let progress = &state["store"]["progress"][&id];
-            anyhow::ensure!(
-                progress["threadId"]
-                    .as_str()
-                    .is_some_and(|t| crate::tasks::progress::belongs_to(t, &thread)),
-                "该长任务属于其他聊天"
-            );
-            Ok(
-                json!({"id":id,"modules":progress["modules"],"completed":task["fields"]["completed"],"archived":task["archived"]}),
-            )
-        }
-        Command::SyncProgress { run_id } => {
-            let thread = current_thread()?;
-            anyhow::ensure!(matches!(backend, Backend::Live(_)), "请先启动 Palboo 后台");
             backend
-                .command(json!({"op":"syncProgress","id":run_id.to_string(),"threadId":thread}))
+                .command(
+                    json!({"action":"report","report":{"threadId":current_thread()?, "runId":run_id.to_string(),
+                "module":module,"title":title,"goal":goal,"status":status,"step":step,
+                "reason":reason,"owner":owner,"next":next,"finish":finish}}),
+                )
                 .await
         }
+        Command::ProgressStatus { run_id, .. } => {
+            backend
+                .command(json!({"action":"status","runId":run_id.to_string(),"threadId":current_thread()?}))
+                .await
+        }
+        Command::SyncProgress { .. } => bail!(progress_store::SYNC_REMOVED),
         Command::Sync => {
             let sync_enabled = state["store"]["syncEnabled"] == true;
             let has_calendar = !state["store"]["bindings"]["calendarId"]
@@ -384,11 +427,11 @@ async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<
                 .is_empty();
             if sync_enabled && has_calendar {
                 match &backend {
-                    Backend::Live(_) => {
+                    Backend::Live(..) => {
                         backend.command(json!({"op": "sync"})).await?;
                         return backend.state().await;
                     }
-                    Backend::Offline { .. } => {
+                    Backend::Offline { .. } | Backend::OfflineProgress { .. } => {
                         bail!("后台服务未运行，无法同步 Apple 提醒事项；请先启动 Palboo");
                     }
                 }

@@ -153,6 +153,7 @@ export interface EditableSettings {
   promptEnhancementEnabled: boolean;
   chatArchiveEnabled: boolean;
   gitHistoryEnabled: boolean;
+  taskProgressEnabled: boolean;
   grokbotEnabled: boolean;
   grokbotAutoSync: boolean;
   generationMode: 'auto' | 'manual';

@@ -98,6 +98,7 @@ function FeaturePage({
     const media = matchMedia('(prefers-reduced-motion: reduce)');
     const { id } = page;
     if (
+      id === 'task-progress' ||
       id === 'chat-archive' ||
       id === 'git-history' ||
       !active ||

@@ -10,6 +10,45 @@ fn profile() -> (tempfile::TempDir, Paths) {
     (dir, paths)
 }
 #[test]
+fn progress_backup_preserves_runs_separately_and_redacts_the_source_chat() {
+    let (_source, source) = profile();
+    let (_target, target) = profile();
+    let file = crate::tasks::progress_store::FILE;
+    let run = uuid::Uuid::new_v4().to_string();
+    let thread = uuid::Uuid::new_v4().to_string();
+    let progress = json!({"schema":1,"revision":3,"removedRuns":[],"runs":[
+        {"runId":run,"threadId":thread,"goal":"Verify samples","summary":"Running","completed":false,"archived":false,"modules":[]}
+    ]});
+    std::fs::write(source.root.join(file), progress.to_string()).unwrap();
+    assert!(
+        !snapshot::capture(&source, false, false)
+            .unwrap()
+            .sections
+            .contains_key("data")
+    );
+    let archive = snapshot::capture(&source, true, false).unwrap();
+    let exported = &archive.sections["data"].files[file];
+    assert_eq!(
+        exported["runs"][0]["threadId"],
+        crate::tasks::progress::source_key(&thread)
+    );
+    assert!(
+        archive.sections["data"].files["tasks.json"]["tasks"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let files = snapshot::build(&target, &archive, &["data".into()]).unwrap();
+    let restored: Value = serde_json::from_slice(&files[file]).unwrap();
+    assert_eq!(restored["runs"], exported["runs"]);
+    assert!(
+        !snapshot::build(&target, &archive, &["tasks".into()])
+            .unwrap()
+            .contains_key(file)
+    );
+}
+
+#[test]
 fn git_history_backup_round_trips_layout_pin_switch_font_and_edge_tabs() {
     let (_source, source) = profile();
     let (_target, target) = profile();

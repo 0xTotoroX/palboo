@@ -219,6 +219,32 @@ test(
             };
           }
           value = settings;
+        } else if (path === '/api/progress/state') {
+          assert.equal(req.method, 'GET');
+          value = {
+            revision: 3,
+            runs: [
+              {
+                runId: 'run',
+                threadId: 'thread',
+                goal: '独立进度示例',
+                summary: '',
+                completed: false,
+                archived: false,
+                modules: [
+                  {
+                    id: 'checks',
+                    title: '核对',
+                    status: 'running',
+                    owner: '',
+                    step: '读取数据',
+                    changes: [],
+                    next: { title: '核对三项', deferred: false, edited: false },
+                  },
+                ],
+              },
+            ],
+          };
         } else if (path === '/api/features') {
           if (body?.op === 'move' && rejectFeature) {
             rejectFeature = false;
@@ -469,6 +495,7 @@ test(
         '常用提示词',
         '术语释义',
         '任务清单',
+        '长任务进度',
         '模型切换',
         'Grok Bot',
         '阅读与网页',
@@ -776,7 +803,7 @@ test(
       await category('features');
       assert.equal(await page.locator('.settings-mode').count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
-      assert.equal(await page.getByRole('switch').count(), 11);
+      assert.equal(await page.getByRole('switch').count(), 12);
       const featureLinks = page.locator('.settings-feature-list .settings-feature-link');
       assert.deepEqual(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
@@ -786,6 +813,7 @@ test(
           '常用提示词',
           '术语释义',
           '任务清单',
+          '长任务进度',
           '模型切换',
           'Grok Bot',
           '阅读与网页',
@@ -800,6 +828,14 @@ test(
         '#settings-features',
         ...(await destinations(featureLinks)),
       ]);
+      await featureLinks.getByText('长任务进度', { exact: true }).click();
+      const progress = page.locator('[data-settings-page="task-progress"]');
+      await progress.getByRole('heading', { name: '独立进度示例' }).waitFor();
+      await progress.getByRole('button', { name: /核对/ }).click();
+      await progress.getByRole('button', { name: '暂缓计划' }).click();
+      await progress.getByRole('button', { name: '恢复计划' }).waitFor();
+      assert.equal(writes.length, 0, 'progress preview edits stay in memory');
+      await category('features');
       await featureLinks.getByText('回答大纲', { exact: true }).click();
       await page.getByRole('heading', { level: 1, name: '回答大纲', exact: true }).waitFor();
       assert.equal(writes.length, 0, 'feature list links open details without toggling features');
@@ -1123,7 +1159,7 @@ test(
           assert.equal(await page.locator('.preview-scene[data-active="true"]').count(), 1);
         if (id === 'features') {
           assert.equal(await page.locator('.settings-preview').count(), 0);
-          assert.equal(await page.getByRole('switch').count(), 11);
+          assert.equal(await page.getByRole('switch').count(), 12);
           assert.equal(
             await page.getByRole('button', { name: '模型分组', exact: true }).isVisible(),
             false,
@@ -1592,7 +1628,7 @@ test(
         await page
           .locator('#feature-placements > .settings-feature-grid > .settings-feature-cell')
           .count(),
-        9,
+        10,
       );
       const neighborOffset = await page
         .locator('#placement-board')
@@ -1824,7 +1860,7 @@ test(
                 0,
                 'common switches have no preview',
               );
-              assert.equal(await page.getByRole('switch').count(), 11);
+              assert.equal(await page.getByRole('switch').count(), 12);
               const top = await page.locator('.settings-body').evaluate((node) => ({
                 body: node.getBoundingClientRect().top,
                 controls: node.querySelector('.settings-form-column').getBoundingClientRect().top,

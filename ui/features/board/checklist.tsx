@@ -1,21 +1,19 @@
-/* [INPUT]: 同一任务存储的有序投影与分组、折叠状态、保存命令、详情入口、新建草稿及空输入失焦回调。
- * [OUTPUT]: 本地分类或 Apple 列表大纲、Tab/Shift+Tab 缩进、完成划线/收走、图标恢复及无底板内联添加行；失败保留原任务。
- * [POS]: 统一的任务大纲呈现；按根任务 ID 挂载模块清单与后续计划，保留原任务操作。
+/* [INPUT]: 当前列表的有序任务、Apple 分区、子任务折叠状态、保存命令、详情入口、新建草稿及空输入失焦回调。
+ * [OUTPUT]: 列表内的分区与待办、Tab/Shift+Tab 缩进、完成划线/收走、图标恢复及无底板内联添加行；失败保留原任务。
+ * [POS]: 普通待办二级页的任务操作与键盘交互。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
 import {
+  calendarWritable,
   emptyFields,
-  rootProgress,
   taskGroup,
   taskReadOnly,
-  type BoardColumn,
   type Task,
   type TaskState,
 } from './api';
-import { AppleLists } from './apple-lists';
-import { ProgressChecklist } from './progress';
+import { listSections, type BoardList } from './apple-lists';
 import { Recovery } from './recovery';
 
 type Command = (data: Record<string, unknown>) => Promise<unknown>;
@@ -25,7 +23,7 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 export function Checklist({
   tasks,
   store,
-  columns,
+  list,
   history,
   busy,
   inflight,
@@ -35,12 +33,8 @@ export function Checklist({
   adding,
   addTarget,
   searching,
-  isColumnCollapsed,
   isTaskCollapsed,
-  onToggleColumnCollapse,
   onToggleTaskCollapse,
-  onStartCategoryAdd,
-  onStartListAdd,
   onStartSubtaskAdd,
   onIndent,
   onOutdent,
@@ -52,7 +46,7 @@ export function Checklist({
 }: {
   tasks: Task[];
   store: TaskState['store'];
-  columns: BoardColumn[];
+  list: BoardList;
   history: boolean;
   busy: boolean;
   inflight?: string;
@@ -62,12 +56,8 @@ export function Checklist({
   adding: boolean;
   addTarget: AddTarget;
   searching: boolean;
-  isColumnCollapsed: (id: string) => boolean;
   isTaskCollapsed: (id: string) => boolean;
-  onToggleColumnCollapse: (id: string) => void;
   onToggleTaskCollapse: (id: string) => void;
-  onStartCategoryAdd: (columnId: string, origin: HTMLButtonElement | null) => void;
-  onStartListAdd: (id: string, origin: HTMLButtonElement) => void;
   onStartSubtaskAdd: (task: Task, origin: HTMLButtonElement | null) => void;
   onIndent: (task: Task, parent: Task) => Promise<boolean>;
   onOutdent: (task: Task) => Promise<boolean>;
@@ -77,7 +67,12 @@ export function Checklist({
   focusFallback: () => void;
   setSettling: (busy: boolean) => void;
 }) {
-  const apple = !!store.bindings.allLists;
+  const [collapsedSections, setCollapsedSections] = useState<string[]>([]);
+  const [collapsedResults, setCollapsedResults] = useState<string[]>([]);
+  useEffect(() => {
+    if (!searching) setCollapsedResults([]);
+  }, [searching]);
+  const canCreate = !store.bindings.allLists || calendarWritable(store, list.id);
   const root = useRef<HTMLDivElement>(null);
   const addForm = useRef<HTMLFormElement>(null);
   const wasAdding = useRef(adding);
@@ -371,8 +366,6 @@ export function Checklist({
       !!task.remote?.recurring;
     const subtasks = options.subtasks ?? [];
     const hasSubtasks = subtasks.length > 0;
-    const execution = rootProgress(task, store.progress);
-    const hasModules = !!execution?.modules.length;
     const addingChildHere =
       !history &&
       adding &&
@@ -380,13 +373,12 @@ export function Checklist({
       !task.fields.parentId &&
       addTarget.parentId === task.id;
     const taskCollapsed = !searching && !addingChildHere && isTaskCollapsed(task.id);
-    const canBeParent = !apple && !history && options.level === 2 && !task.fields.parentId;
+    const canBeParent = !history && options.level === 2 && !task.fields.parentId;
     const canIndent =
       !history &&
       !readonly &&
       options.level === 2 &&
       !task.fields.parentId &&
-      !execution &&
       !options.hasChildrenInStore &&
       !!options.prevRoot;
     const canOutdent = !history && !readonly && !!task.fields.parentId;
@@ -441,29 +433,20 @@ export function Checklist({
           >
             <span>{task.fields.title}</span>
           </button>
-          {!history && (hasSubtasks || hasModules) && (
+          {!history && hasSubtasks && (
             <button
               type="button"
               className="task-list-subtasks-toggle"
               disabled={busy || !!finishing}
               aria-expanded={!taskCollapsed}
-              aria-label={tr(
-                hasModules
-                  ? taskCollapsed
-                    ? '展开任务内容：{{value1}}'
-                    : '收起任务内容：{{value1}}'
-                  : taskCollapsed
-                    ? '展开子任务：{{value1}}'
-                    : '收起子任务：{{value1}}',
-                {
-                  value1: task.fields.title,
-                },
-              )}
-              title={hasModules ? undefined : tr(taskCollapsed ? '展开子任务' : '收起子任务')}
+              aria-label={tr(taskCollapsed ? '展开子任务：{{value1}}' : '收起子任务：{{value1}}', {
+                value1: task.fields.title,
+              })}
+              title={tr(taskCollapsed ? '展开子任务' : '收起子任务')}
               onClick={() => onToggleTaskCollapse(task.id)}
             >
               <Icon name={taskCollapsed ? 'chevron-right' : 'chevron-down'} />
-              {hasSubtasks && <span>{subtasks.length}</span>}
+              <span>{subtasks.length}</span>
             </button>
           )}
           {canBeParent && (
@@ -472,7 +455,7 @@ export function Checklist({
               className="task-list-action task-list-subtask-add"
               aria-label={tr('添加子任务：{{value1}}', { value1: task.fields.title })}
               title={tr('添加子任务')}
-              disabled={calendarReadOnly || busy || !!finishing || inflight === task.id}
+              disabled={!canCreate || readonly}
               onMouseDown={(event) => {
                 if (adding && addTarget.parentId === task.id) event.preventDefault();
               }}
@@ -496,17 +479,6 @@ export function Checklist({
         </div>
         {(task.conflict || task.remoteMissing) && (
           <Recovery task={task} busy={busy || calendarReadOnly} command={command} />
-        )}
-        {execution && hasModules && (history || !taskCollapsed) && (
-          <ProgressChecklist
-            key={JSON.stringify([execution.threadId, execution.runId])}
-            title={task.fields.title}
-            modules={execution.modules}
-            locked={readonly || history}
-            guide={(module, title, deferred) =>
-              command({ op: 'progressGuidance', id: task.id, module, title, deferred })
-            }
-          />
         )}
         {!history && ((hasSubtasks && !taskCollapsed) || addingChildHere) && (
           <ul
@@ -565,131 +537,53 @@ export function Checklist({
     );
   }
 
-  if (apple) {
-    return (
-      <div className="task-list" ref={root} data-busy={busy || !!finishing || undefined}>
-        <AppleLists
-          store={store}
-          tasks={rows}
-          history={history}
-          searching={searching}
-          addingTo={!history && adding ? addTarget.calendarId : undefined}
-          addForm={renderAddForm(addTarget)}
-          startAdd={onStartListAdd}
-          renderRows={renderRows}
-          busy={busy || !!finishing}
-        />
-      </div>
-    );
-  }
-
-  if (history) {
-    return (
-      <div className="task-list" ref={root} data-busy={busy || !!finishing || undefined}>
-        {!rows.length && (
-          <div className="task-list-empty centered" role="status">
-            {tr(searching ? '没有匹配的任务' : '暂无已完成任务')}
-          </div>
-        )}
-        {renderRows(rows, tr('已完成'))}
-      </div>
-    );
-  }
-
-  const activeColumns = columns.filter((col) => col.id !== 'done');
-  const validColIds = new Set(activeColumns.map((col) => col.id));
-  const fallbackColId = activeColumns[0]?.id || 'todo';
-  const resolveCol = (task: Task) => {
-    const group = taskGroup(task);
-    return validColIds.has(group) ? group : fallbackColId;
-  };
-  const grouped = activeColumns.map((col) => {
-    const colTasks = rows.filter((task) => resolveCol(task) === col.id);
-    const isCustom = col.id !== 'todo' && col.id !== 'doing';
-    const addingHere = adding && !addTarget.parentId && addTarget.column === col.id;
-    const addingSubtaskHere =
-      adding && !!addTarget.parentId && colTasks.some((task) => task.id === addTarget.parentId);
-    const visible =
-      colTasks.length > 0 ||
-      (!searching && isCustom) ||
-      (addingHere && (rows.length > 0 || isCustom || col.id !== fallbackColId));
-    return {
-      col,
-      colTasks,
-      addingHere,
-      addingSubtaskHere,
-      visible,
-    };
-  });
-  const visibleGroups = grouped.filter((group) => group.visible);
-  const renderUnscopedAdd =
-    adding && !addTarget.parentId && !visibleGroups.some((group) => group.addingHere);
-
+  const { sections, unsectioned } = listSections(list, store, rows);
   return (
-    <div className="task-list" ref={root} data-busy={busy || !!finishing || undefined}>
-      {!rows.length && !adding && (
-        <div
-          className={`task-list-empty${visibleGroups.length === 0 ? ' centered' : ''}`}
-          role="status"
-        >
-          {tr(searching ? '没有匹配的任务' : '暂无待办')}
-        </div>
-      )}
-      {visibleGroups.map(({ col, colTasks, addingHere, addingSubtaskHere }) => {
-        const colCollapsed =
-          !searching && !addingHere && !addingSubtaskHere && isColumnCollapsed(col.id);
+    <div
+      className="task-list"
+      ref={root}
+      data-busy={busy || !!finishing || undefined}
+      role="region"
+      aria-label={list.title}
+    >
+      {renderRows(unsectioned, list.title)}
+      {!history && adding && !addTarget.parentId && renderAddForm(addTarget)}
+      {sections.map((section) => {
+        if ((history || searching) && !section.tasks.length) return null;
+        const expanded = !(searching ? collapsedResults : collapsedSections).includes(section.id);
         return (
-          <section
-            key={col.id}
-            className="task-group"
-            data-task-group={col.id}
-            data-collapsed={colCollapsed || undefined}
-            aria-label={col.title}
-          >
-            <div className="task-group-header">
-              <button
-                type="button"
-                className="task-group-toggle"
-                disabled={busy || !!finishing}
-                aria-expanded={!colCollapsed}
-                aria-label={tr('{{name}}（{{count}}）', {
-                  name: col.title,
-                  count: colTasks.length,
-                })}
-                onClick={() => onToggleColumnCollapse(col.id)}
-              >
-                <Icon
-                  name={colCollapsed ? 'chevron-right' : 'chevron-down'}
-                  className="task-group-chevron"
-                />
-                <span className="task-group-title">{col.title}</span>
-                <span className="task-group-count">{colTasks.length}</span>
-              </button>
-              <button
-                type="button"
-                className="task-list-action task-group-add"
-                aria-label={tr('在{{name}}中添加待办', { name: col.title })}
-                title={tr('在{{name}}中添加待办', { name: col.title })}
-                disabled={busy || !!finishing}
-                onMouseDown={(event) => {
-                  if (adding && !addTarget.parentId && addTarget.column === col.id)
-                    event.preventDefault();
-                }}
-                onClick={(event) => onStartCategoryAdd(col.id, event.currentTarget)}
-              >
-                <Icon name="plus" />
-              </button>
-            </div>
-            {!colCollapsed && (
-              <>
-                {renderRows(colTasks, col.title)}
-                {addingHere && renderAddForm(addTarget, false)}
-              </>
-            )}
+          <section className="task-group" key={section.id} aria-label={section.title}>
+            <button
+              type="button"
+              className="task-group-toggle"
+              aria-expanded={expanded}
+              title={store.appleSectionsFresh === false ? tr('上次读取的分区归属') : undefined}
+              onClick={() =>
+                (searching ? setCollapsedResults : setCollapsedSections)((ids) =>
+                  expanded ? [...ids, section.id] : ids.filter((id) => id !== section.id),
+                )
+              }
+            >
+              <Icon
+                name={expanded ? 'chevron-down' : 'chevron-right'}
+                className="task-group-chevron"
+              />
+              <span className="task-group-title">{section.title}</span>
+            </button>
+            {expanded && renderRows(section.tasks, section.title)}
           </section>
         );
       })}
-      {renderUnscopedAdd && renderAddForm(addTarget, false)}
+      {!rows.length && (history || !adding) && (
+        <div
+          className={
+            'task-list-empty' + (!sections.length || searching || history ? ' centered' : '')
+          }
+          role="status"
+        >
+          {tr(searching ? '没有匹配的任务' : history ? '暂无已完成任务' : '暂无待办')}
+        </div>
+      )}
     </div>
   );
 }

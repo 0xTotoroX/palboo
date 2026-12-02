@@ -28,8 +28,17 @@ pub fn run(paths: &Paths, lease: &str) -> Result<()> {
     let runtime = Runtime::read(paths)?;
     let mut events = EventLoopBuilder::<Value>::with_user_event().build();
     events.set_activation_policy(ActivationPolicy::Regular);
-    let store = super::Service::load(paths);
-    let size = store.inner.try_lock().unwrap().store.window_size;
+    // Only the serving process owns the task store and runs migrations.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Dimensions {
+        window_size: [u32; 2],
+    }
+    let size = std::fs::read(paths.root.join("tasks.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Dimensions>(&bytes).ok())
+        .map(|s| s.window_size)
+        .unwrap_or_else(|| super::model::Store::default().window_size);
     let window = WindowBuilder::new()
         .with_title(crate::i18n::text(
             "Palboo · 任务清单",

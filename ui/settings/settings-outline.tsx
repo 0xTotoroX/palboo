@@ -1,3 +1,4 @@
+import { featurePageOrder } from '../shared/feature-order';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: URL anchors/authenticated entry queries, saved page preference (legacy mode ignored), shared icons and the Dev source widget.
@@ -51,6 +52,9 @@ export const pageTitles = {
   get terminology() {
     return titles.terms;
   },
+  get 'task-progress'() {
+    return titles['task-progress'];
+  },
   get board() {
     return titles.board;
   },
@@ -89,20 +93,7 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
     get title() {
       return tr('功能');
     },
-    pages: [
-      'features',
-      'outline',
-      'next',
-      'prompts',
-      'terminology',
-      'board',
-      'model-control',
-      'bots',
-      'sites',
-      'prompt-enhancement',
-      'chat-archive',
-      'git-history',
-    ],
+    pages: ['features', ...featurePageOrder],
   },
   {
     get title() {
@@ -126,6 +117,7 @@ const aliases: Record<string, SettingsPage> = {
   'settings-grokbot': 'bots',
   'settings-sites': 'sites',
   'settings-board': 'board',
+  'settings-task-progress': 'task-progress',
   'settings-tasks': 'board',
   'settings-directions': 'next',
   'settings-direction-library': 'next',

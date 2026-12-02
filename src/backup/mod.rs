@@ -216,8 +216,9 @@ impl Coordinator {
                 .context("没有可恢复的上次操作")?
                 .after;
             let mut files = storage::undo_files(&target_paths)?;
-            let has_data =
-                files.contains_key("tasks.json") || files.contains_key("terminology-store.json");
+            let has_data = files.contains_key("tasks.json")
+                || files.contains_key(crate::tasks::progress_store::FILE)
+                || files.contains_key("terminology-store.json");
             snapshot::prepare_undo(&target_paths, &mut files)?;
             let (preview, mut summary) = plan(target, files)?;
             summary["sections"] = if has_data { json!(["data"]) } else { json!([]) };

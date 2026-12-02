@@ -93,7 +93,7 @@ async function syncSettings(patch = {}) {
     Object.keys(normalizedPatch).length > 0 &&
     Object.keys(normalizedPatch).every(
       (key) =>
-        ['chatArchiveEnabled', 'gitHistoryEnabled'].includes(key) &&
+        ['chatArchiveEnabled', 'gitHistoryEnabled', 'taskProgressEnabled'].includes(key) &&
         typeof normalizedPatch[key] === 'boolean',
     );
   if (hasRuntimePatch || passiveToolsOnly) {

@@ -34,6 +34,7 @@ test('board details preserve fields, drafts and priority through failure, extern
     await page.setContent('<div id="root"></div>');
     await page.addStyleTag({ content: readFileSync('ui/features/board/styles.css', 'utf8') });
     await page.addScriptTag({ content: script });
+    await page.locator('[data-board-entry="todo"]').click();
     const open = () =>
       page.getByRole('button', { name: '任务详情：合成任务', exact: true }).click();
     await open();

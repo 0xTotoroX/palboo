@@ -174,6 +174,23 @@ pub fn prepare(
                 }
             }
         }
+        crate::tasks::progress_store::FILE => {
+            let mut store: crate::tasks::progress_store::Store =
+                serde_json::from_value(value.clone())?;
+            ensure!(store.schema == 1, "长任务进度版本不受支持");
+            let mut ids = BTreeSet::new();
+            for run in &mut store.runs {
+                ensure!(
+                    uuid::Uuid::parse_str(&run.progress.run_id).is_ok()
+                        && ids.insert(run.progress.run_id.clone()),
+                    "长任务编号无效或重复"
+                );
+                run.progress.thread_id =
+                    crate::tasks::progress::source_key(&run.progress.thread_id);
+            }
+            *value = serde_json::to_value(store)?;
+            revision(value, prior, "revision");
+        }
         "tasks.json" => {
             // Keep v1 for the existing task migration; never reinterpret a future schema as v2.
             ensure!(
@@ -186,8 +203,12 @@ pub fn prepare(
             value["inflight"] = Value::Null;
             if selected.contains("data") || selected.contains("machine") {
                 value["syncEnabled"] = false.into();
-                value["progressSyncEnabled"] = false.into();
-                for key in ["appleLists", "appleSections", "appleSectionsFresh"] {
+                for key in [
+                    "appleLists",
+                    "appleSections",
+                    "appleSectionsFresh",
+                    "progressSyncEnabled",
+                ] {
                     if let Some(object) = value.as_object_mut() {
                         object.remove(key);
                     }

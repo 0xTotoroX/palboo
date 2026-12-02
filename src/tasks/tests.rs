@@ -1319,3 +1319,181 @@ fn reminders_reconcile_preserves_parent_id_and_local_hierarchy() {
         Some(parent_id.as_str())
     );
 }
+
+#[tokio::test]
+async fn legacy_progress_moves_once_and_late_apple_writes_never_enter_the_board() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(Some(dir.path().into())).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let removed = uuid::Uuid::new_v4().to_string();
+    let thread = uuid::Uuid::new_v4().to_string();
+    let mut old = Store {
+        sync_enabled: true,
+        bindings: all_lists(),
+        ..Store::default()
+    };
+    let apple = in_list("original", "work");
+    reconcile(&mut old, &reminders(std::slice::from_ref(&apple)));
+    let root = &mut old.tasks[0];
+    root.id = id.clone();
+    root.fields.title = "旧目标".into();
+    root.fields.notes = "原摘要".into();
+    root.fields.completed = true;
+    root.archived = true;
+    root.conflict = Some(Conflict {
+        fields: vec!["title".into()],
+        remote: in_list("conflict", "work"),
+    });
+    let mut ordinary = root.clone();
+    ordinary.id = "ordinary".into();
+    ordinary.remote = None;
+    ordinary.conflict = None;
+    ordinary.archived = false;
+    ordinary.fields.completed = false;
+    ordinary.fields.parent_id = Some(id.clone());
+    old.tasks.push(ordinary.clone());
+    old.collapsed_tasks = vec![id.clone(), ordinary.id.clone()];
+    let mut expected = in_list("expected", "work");
+    expected.external_id = Some("stable-server-id".into());
+    let modules = json!([{"id":"audit","title":"核验","status":"deferred","owner":"A","step":"已暂缓",
+        "changes":[{"reason":"用户修改","step":"缩小范围"}],"next":{"title":"抽查","edited":true,"deferred":true}}]);
+    let old_path = paths.root.join("tasks.json");
+    let progress_path = paths.root.join(progress_store::FILE);
+
+    for action in ["create", "update"] {
+        old.inflight = Some(Intent {
+            task_id: id.clone(),
+            action: action.into(),
+            expected: (action == "update").then(|| expected.clone()),
+            desired: fields("旧摘要"),
+        });
+        let mut legacy = serde_json::to_value(&old).unwrap();
+        legacy["progressSyncEnabled"] = true.into();
+        legacy["progress"] = json!({&id:{"runId":id,"threadId":thread,"modules":modules}});
+        legacy["removedProgress"] = json!([removed]);
+        let bytes = serde_json::to_vec(&legacy).unwrap();
+        std::fs::write(&old_path, &bytes).unwrap();
+        let service = Service::load(&paths);
+        let state = service.state().await;
+        assert!(state["error"].is_null(), "{state}");
+        let board = &state["store"];
+        assert!(board.get("progress").is_none() && board.get("progressSyncEnabled").is_none());
+        assert!(board["inflight"].is_null());
+        assert_eq!(board["syncEnabled"], true);
+        assert_eq!(board["tasks"].as_array().unwrap().len(), 1);
+        ordinary.fields.parent_id = None;
+        assert_eq!(board["tasks"][0], serde_json::to_value(&ordinary).unwrap());
+        assert_eq!(board["collapsedTasks"], json!(["ordinary"]));
+        assert_eq!(board["revision"], old.revision + 1);
+
+        let runs = service.progress.state().await.unwrap();
+        assert_eq!(
+            runs["runs"],
+            json!([{"runId":id,"threadId":progress::source_key(&thread),
+            "goal":"旧目标","summary":"原摘要","completed":true,"archived":true,"modules":modules}])
+        );
+        let saved = std::fs::read(&progress_path).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&saved).unwrap()["removedRuns"],
+            json!([removed])
+        );
+        let clean = std::fs::read(&old_path).unwrap();
+        // Simulate a crash after destination installation but before source cleanup.
+        std::fs::write(&old_path, bytes).unwrap();
+        let retry = Service::load(&paths);
+        assert_eq!(retry.progress.state().await.unwrap(), runs);
+        assert_eq!(std::fs::read(&progress_path).unwrap(), saved);
+        assert_eq!(std::fs::read(&old_path).unwrap(), clean);
+        assert_eq!(Service::load(&paths).state().await, state);
+
+        let mut store = retry.inner.lock().await.store.clone();
+        let mut late = in_list("late", "work");
+        late.marker = Some(format!("codexbuddy://task/{id}"));
+        let mut deleted = in_list("removed", "work");
+        deleted.marker = Some(format!("palboo://task/{removed}"));
+        let mut remote_items = vec![
+            apple.clone(),
+            in_list("conflict", "work"),
+            late.clone(),
+            deleted,
+        ];
+        if action == "update" {
+            let mut renumbered = expected.clone();
+            renumbered.id = "new-id".into();
+            remote_items.push(renumbered);
+        }
+        let other_list_copy = in_list("legitimate", "inbox");
+        remote_items.push(Remote {
+            external_id: expected.external_id.clone(),
+            ..other_list_copy
+        });
+        let mut snap = reminders(&remote_items);
+        store.exclude_isolated(&mut snap);
+        assert_eq!(snap.reminders.len(), 1);
+        assert_eq!(snap.reminders[0].id, "legitimate");
+        recover_inflight(&mut store, &snap);
+        reconcile(&mut store, &snap);
+        assert_eq!(store.tasks.len(), 2);
+        assert_eq!(
+            store
+                .tasks
+                .iter()
+                .filter_map(Task::sync_intent)
+                .map(|i| i.task_id)
+                .collect::<Vec<_>>(),
+            ["ordinary"]
+        );
+        // The late receipt is now identifiable even if its URL is removed.
+        late.marker = None;
+        let mut again = reminders(&[late]);
+        store.exclude_isolated(&mut again);
+        assert!(again.reminders.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn progress_migration_preserves_an_ordinary_inflight_and_never_truncates_corrupt_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(Some(dir.path().into())).unwrap();
+    let file = paths.root.join("tasks.json");
+    let other = paths.root.join(progress_store::FILE);
+    let run = uuid::Uuid::new_v4().to_string();
+    let intent = Intent {
+        task_id: "ordinary".into(),
+        action: "create".into(),
+        expected: None,
+        desired: fields("普通任务"),
+    };
+    let mut legacy = serde_json::to_value(Store {
+        inflight: Some(intent.clone()),
+        ..Default::default()
+    })
+    .unwrap();
+    legacy["removedProgress"] = json!([run]);
+    let source = serde_json::to_vec(&legacy).unwrap();
+    std::fs::write(&file, &source).unwrap();
+    std::fs::write(&other, b"invalid").unwrap();
+    let service = Service::load(&paths);
+    assert!(service.state().await["error"].is_string());
+    assert!(service.progress.state().await.is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), source);
+    assert_eq!(std::fs::read(&other).unwrap(), b"invalid");
+    std::fs::remove_file(&other).unwrap();
+    let service = Service::load(&paths);
+    assert_eq!(
+        service.state().await["store"]["inflight"],
+        serde_json::to_value(intent).unwrap()
+    );
+    assert!(
+        service
+            .progress
+            .command(
+                json!({"action":"report","report":{"runId":run,"threadId":uuid::Uuid::new_v4().to_string(),
+        "module":"x","title":"x","goal":"x","step":"x","status":"running"}})
+            )
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("已由用户移除")
+    );
+}

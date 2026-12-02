@@ -84,7 +84,7 @@ export function TaskDetails({
     <dialog
       ref={dialog}
       className="task-details"
-      aria-labelledby="task-details-title"
+      aria-labelledby={`${fieldId}-heading`}
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) close();
@@ -97,7 +97,7 @@ export function TaskDetails({
         }}
       >
         <header>
-          <h2 id="task-details-title">{tr('任务详情')}</h2>
+          <h2 id={`${fieldId}-heading`}>{tr('任务详情')}</h2>
           <button type="button" aria-label={tr('关闭任务详情')} disabled={busy} onClick={close}>
             <Icon name="close" />
           </button>

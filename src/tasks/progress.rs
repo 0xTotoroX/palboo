@@ -1,7 +1,8 @@
 // [INPUT]: Milestones reported by a Codex chat for a stable run and module.
-// [OUTPUT]: Local module history and one ordinary syncable task per run.
-// [POS]: The reminder shares only title, current summary and completion.
-use super::model::{Fields, Store, Task};
+// [OUTPUT]: Source-bound runs, module history and user guidance.
+// [POS]: Independent local progress domain, persisted in progress.json.
+// [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
+use super::progress_store::{Run, Store};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -123,10 +124,16 @@ impl Progress {
     }
 }
 
-pub fn apply(store: &mut Store, report: Report) -> Result<String> {
-    let id = Uuid::parse_str(&report.run_id)
-        .context("长任务编号必须是 UUID")?
-        .to_string();
+impl Report {
+    pub(super) fn run_key(&self) -> Result<String> {
+        Ok(Uuid::parse_str(&self.run_id)
+            .context("长任务编号必须是 UUID")?
+            .to_string())
+    }
+}
+
+pub(super) fn apply(store: &mut Store, report: Report) -> Result<String> {
+    let id = report.run_key()?;
     let thread = Uuid::parse_str(&report.thread_id)
         .context("缺少有效的 Codex 聊天身份")?
         .to_string();
@@ -145,64 +152,33 @@ pub fn apply(store: &mut Store, report: Report) -> Result<String> {
         report.reason.chars().count() <= 600 && report.owner.chars().count() <= 100,
         "转向原因或负责人过长"
     );
-    ensure!(
-        !store.removed_progress.contains(&id),
-        "该长任务已由用户移除"
-    );
-    match store.progress.get(&id) {
-        Some(existing) => {
+    ensure!(!store.removed_runs.contains(&id), "该长任务已由用户移除");
+    let run = match store.runs.iter_mut().find(|r| r.progress.run_id == id) {
+        Some(run) => {
             ensure!(
-                belongs_to(&existing.thread_id, &thread),
+                belongs_to(&run.progress.thread_id, &thread),
                 "该长任务属于其他聊天"
             );
-            let task = store
-                .tasks
-                .iter()
-                .find(|t| t.id == id)
-                .context("长任务已移除")?;
-            ensure!(
-                !task.archived
-                    && !task.remote_missing
-                    && task.conflict.is_none()
-                    && task.remote.as_ref().is_none_or(|r| r.writable()),
-                "长任务已归档或需先处理同步状态"
-            );
-            ensure!(!task.fields.completed || report.finish, "长任务已收尾");
+            ensure!(!run.archived, "长任务已归档");
+            ensure!(!run.completed || report.finish, "长任务已收尾");
+            run
         }
         None => {
-            ensure!(
-                !store.tasks.iter().any(|t| t.id == id),
-                "该编号已经被其他任务使用"
-            );
-            store.progress.insert(
-                id.clone(),
-                Progress {
+            store.runs.push(Run {
+                progress: Progress {
                     thread_id: source_key(&thread),
                     run_id: id.clone(),
                     modules: vec![],
                 },
-            );
-            store.tasks.push(Task {
-                id: id.clone(),
-                fields: Fields {
-                    title: report.goal.trim().into(),
-                    column: if store.columns.iter().any(|c| c.id == "doing") {
-                        "doing"
-                    } else {
-                        "todo"
-                    }
-                    .into(),
-                    ..Fields::default()
-                },
+                goal: report.goal.trim().into(),
+                completed: false,
                 archived: false,
-                delete_requested: false,
-                remote: None,
-                remote_missing: false,
-                conflict: None,
+                summary: String::new(),
             });
+            store.runs.last_mut().unwrap()
         }
-    }
-    let progress = store.progress.get_mut(&id).unwrap();
+    };
+    let progress = &mut run.progress;
     let idx = progress.modules.iter().position(|m| m.id == report.module);
     let mut module = Module {
         id: report.module,
@@ -257,30 +233,30 @@ pub fn apply(store: &mut Store, report: Report) -> Result<String> {
                 .all(|m| matches!(m.status, Status::Done | Status::Deferred)),
         "仍有未收尾的模块"
     );
-    let summary = progress.summary(&progress.modules[idx], report.finish);
-    let task = store.tasks.iter_mut().find(|t| t.id == id).unwrap();
-    task.fields.notes = summary;
-    task.fields.completed = report.finish;
-    task.fields.validate()?;
+    run.summary = progress.summary(&progress.modules[idx], report.finish);
+    run.completed = report.finish;
     Ok(id)
 }
 
-pub fn guide(store: &mut Store, id: &str, key: &str, title: &str, deferred: bool) -> Result<()> {
+pub(super) fn guide(
+    store: &mut Store,
+    id: &str,
+    key: &str,
+    title: &str,
+    deferred: bool,
+) -> Result<()> {
     let title = title.trim();
     ensure!(
         !title.is_empty() && title.chars().count() <= 200,
         "下一步应为 1–200 个字符"
     );
-    let task = store
-        .tasks
+    let run = store
+        .runs
         .iter_mut()
-        .find(|t| t.id == id)
-        .context("长任务已移除")?;
-    ensure!(
-        !task.archived && !task.fields.completed && !task.remote_missing && task.conflict.is_none(),
-        "当前任务无法修改"
-    );
-    let progress = store.progress.get_mut(id).context("长任务不存在")?;
+        .find(|r| r.progress.run_id == id)
+        .context("长任务不存在")?;
+    ensure!(!run.archived && !run.completed, "当前长任务无法修改");
+    let progress = &mut run.progress;
     let idx = progress
         .modules
         .iter()
@@ -295,7 +271,7 @@ pub fn guide(store: &mut Store, id: &str, key: &str, title: &str, deferred: bool
         deferred,
         edited: true,
     };
-    task.fields.notes = progress.summary(&progress.modules[idx], false);
+    run.summary = progress.summary(&progress.modules[idx], false);
     Ok(())
 }
 
@@ -322,11 +298,11 @@ mod tests {
         let mut reopened: Store =
             serde_json::from_value(serde_json::to_value(store).unwrap()).unwrap();
         apply(&mut reopened, report(thread, run, "取回执", "缓存截断")).unwrap();
-        assert_eq!(reopened.tasks.len(), 1);
-        assert_eq!(reopened.tasks[0].sync_intent().unwrap().task_id, id);
-        assert_eq!(reopened.progress[&id].modules[0].changes.len(), 2);
-        assert!(reopened.tasks[0].fields.notes.contains("取回执"));
-        assert!(!reopened.tasks[0].fields.notes.contains("索引不全"));
+        assert_eq!(reopened.runs.len(), 1);
+        assert_eq!(reopened.runs[0].progress.run_id, id);
+        assert_eq!(reopened.runs[0].progress.modules[0].changes.len(), 2);
+        assert!(reopened.runs[0].summary.contains("取回执"));
+        assert!(!reopened.runs[0].summary.contains("索引不全"));
         assert!(apply(&mut reopened, report(Uuid::new_v4(), run, "别的聊天", "")).is_err());
     }
 
@@ -335,7 +311,6 @@ mod tests {
         let thread = Uuid::new_v4();
         let run = Uuid::new_v4();
         let mut store = Store::default();
-        store.columns.retain(|c| c.id != "doing");
         let mut event = report(thread, run, "核对样本", "");
         event.next = Some("全量核验".into());
         let id = apply(&mut store, event).unwrap();
@@ -343,16 +318,14 @@ mod tests {
         let mut repeated = report(thread, run, "核对样本", "");
         repeated.next = Some("全量核验".into());
         apply(&mut store, repeated).unwrap();
-        let root = &store.tasks[0];
-        assert_eq!(root.fields.column, "todo");
-        assert!(root.fields.notes.contains("已暂缓 · 先抽查三条"));
-        assert_eq!(root.sync_intent().unwrap().desired.notes, root.fields.notes);
-        assert_eq!(store.tasks.len(), 1);
+        let root = &store.runs[0];
+        assert!(root.summary.contains("已暂缓 · 先抽查三条"));
+        assert_eq!(store.runs.len(), 1);
         let mut finished = report(thread, run, "已确认三条", "");
         finished.status = Status::Done;
         finished.finish = true;
         apply(&mut store, finished).unwrap();
-        assert!(store.progress[&id].modules[0].next.is_none());
+        assert!(store.runs[0].progress.modules[0].next.is_none());
     }
 
     #[test]
@@ -367,13 +340,13 @@ mod tests {
         second.module = "id-map".into();
         second.status = Status::Done;
         apply(&mut store, second).unwrap();
-        assert!(store.tasks[0].fields.notes.starts_with("受阻"));
+        assert!(store.runs[0].summary.starts_with("受阻"));
         let mut last = report(thread, run, "正文已找回", "");
         last.status = Status::Done;
         last.finish = true;
         apply(&mut store, last).unwrap();
-        assert!(store.tasks[0].fields.completed);
+        assert!(store.runs[0].completed);
         assert!(apply(&mut store, report(thread, run, "较早报告", "")).is_err());
-        assert_eq!(store.tasks.len(), 1);
+        assert_eq!(store.runs.len(), 1);
     }
 }

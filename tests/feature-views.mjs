@@ -295,6 +295,7 @@ try {
   });
   await page.goto('http://127.0.0.1:47991/feature.html#token=fixture&surface=edge');
   const board = page.locator('[data-feature="board"]');
+  await board.locator('[data-board-entry="todo"]').click();
   await board.locator('.task-list-title').first().waitFor();
   assert.equal(
     await board
@@ -326,7 +327,10 @@ try {
     .getByRole('dialog', { name: '任务详情' })
     .getByRole('button', { name: '保存', exact: true })
     .click();
-  await board.locator('[data-task-group="doing"]').getByText('隔离任务', { exact: true }).waitFor();
+  await board.getByText('隔离任务', { exact: true }).waitFor({ state: 'detached' });
+  await board.locator('[data-board-back]').click();
+  await board.locator('[data-board-entry="doing"]').click();
+  await board.locator('[data-board-list="doing"]').getByText('隔离任务', { exact: true }).waitFor();
   assert.equal(task.fields.column, 'doing');
   await board.getByRole('button', { name: '任务详情：隔离任务', exact: true }).click();
   await board
@@ -337,7 +341,10 @@ try {
     .getByRole('dialog', { name: '任务详情' })
     .getByRole('button', { name: '保存', exact: true })
     .click();
-  await board.locator('[data-task-group="todo"]').getByText('隔离任务', { exact: true }).waitFor();
+  await board.getByText('隔离任务', { exact: true }).waitFor({ state: 'detached' });
+  await board.locator('[data-board-back]').click();
+  await board.locator('[data-board-entry="todo"]').click();
+  await board.locator('[data-board-list="todo"]').getByText('隔离任务', { exact: true }).waitFor();
   assert.equal(task.fields.column, 'todo');
   record('TaskDetails category selector moves tasks across outline groups inside Shadow DOM');
   surfaceTheme = 'matte';
@@ -888,6 +895,7 @@ try {
     'none',
   );
   await board.locator('[data-view-mode="list"]').waitFor();
+  await board.locator('[data-board-list="todo"]').getByText('隔离任务', { exact: true }).waitFor();
   const tools = await page.getByRole('button', { name: '搜索任务', exact: true }).boundingBox();
   const boardTab = await page.getByRole('tab', { name: '任务清单', exact: true }).boundingBox();
   assert.ok(

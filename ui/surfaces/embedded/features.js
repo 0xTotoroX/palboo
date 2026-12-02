@@ -134,6 +134,7 @@ export async function reopenMainFeatures() {
     next: 'enabled',
     prompts: 'quickPromptsEnabled',
     board: 'taskBoardEnabled',
+    'task-progress': 'taskProgressEnabled',
     model: 'modelControlEnabled',
     terms: 'terminologyEnabled',
     bots: 'grokbotEnabled',

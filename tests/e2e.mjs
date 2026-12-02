@@ -353,8 +353,8 @@ async function checkSettingsNavigation(page, context, base, runtime) {
             links.map((link) => link.hash).filter((hash) => hash !== '#settings-features'),
           );
         assert.deepEqual(
-          switches.map((item) => item.page).sort(),
-          featurePages.sort(),
+          switches.map((item) => item.page),
+          featurePages,
           'every feature in the settings directory has a switch and a detail page',
         );
         // Composer and archive actions have no workbench placement.

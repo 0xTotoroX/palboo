@@ -256,6 +256,8 @@ fn router(service: Service) -> Router {
         .route("/chat-archive", post(chat_archive))
         .route("/git/history", post(chat_git_history))
         .route("/surfaces", post(surfaces))
+        .route("/progress/state", get(progress_state))
+        .route("/progress/command", post(progress_command))
         .route("/tasks/state", get(tasks_state))
         .route("/tasks/command", post(tasks_command))
         .route("/state", get(state))
@@ -992,6 +994,125 @@ mod tests {
 
     use tower::ServiceExt;
     #[tokio::test]
+    async fn progress_routes_hold_an_independent_revision_and_reject_legacy_writers() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(Some(dir.path().into())).unwrap();
+        let app = App::new(paths.clone(), Default::default(), None, false);
+        let api = router(Service {
+            app: app.clone(),
+            token: "fixture".into(),
+            port: 47831,
+            backup: Arc::new(crate::backup::Coordinator::default()),
+        });
+        let request = |path: &'static str, token: &'static str, body: Option<Value>| {
+            let api = api.clone();
+            async move {
+                let req = Request::builder()
+                    .uri(path)
+                    .method(if body.is_some() { "POST" } else { "GET" })
+                    .header("host", "127.0.0.1:47831")
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.map(|v| v.to_string()).unwrap_or_default()))
+                    .unwrap();
+                let response =
+                    tokio::time::timeout(std::time::Duration::from_secs(2), api.oneshot(req))
+                        .await
+                        .unwrap()
+                        .unwrap();
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), 64000)
+                    .await
+                    .unwrap();
+                (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+            }
+        };
+        let state_path = "/api/progress/state";
+        let cmd_path = "/api/progress/command";
+        let unauthorized = request(state_path, "other", None).await;
+        assert_eq!(unauthorized.0, StatusCode::UNAUTHORIZED);
+        let board_before = app.tasks.state().await;
+        // A slow EventKit read can hold this lock; local progress must still be available.
+        let board = app.tasks.inner.lock().await;
+        assert_eq!(
+            request(state_path, "fixture", None).await,
+            (StatusCode::OK, json!({"revision":1,"runs":[]}))
+        );
+        let run = uuid::Uuid::new_v4().to_string();
+        let thread = uuid::Uuid::new_v4().to_string();
+        let report = json!({"action":"report","report":{"runId":run,"threadId":thread,"module":"review",
+            "title":"核验","goal":"测试进度","step":"阅读","status":"running","next":"检查两项"}});
+        let (status, receipt) = request(cmd_path, "fixture", Some(report.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(receipt["id"], run);
+        assert_eq!(
+            request(cmd_path, "fixture", Some(report.clone())).await.1,
+            receipt
+        );
+        let guidance = json!({"action":"set-guidance","revision":receipt["revision"],"runId":run,
+            "moduleId":"review","guidance":"先检查一项","deferred":true});
+        let (first, second) = tokio::join!(
+            request(cmd_path, "fixture", Some(guidance.clone())),
+            request(cmd_path, "fixture", Some(guidance))
+        );
+        assert!(
+            (first.0 == StatusCode::OK && second.0 == StatusCode::BAD_REQUEST)
+                || (second.0 == StatusCode::OK && first.0 == StatusCode::BAD_REQUEST)
+        );
+        let latest = request(state_path, "fixture", None).await.1;
+        assert_eq!(
+            latest,
+            if first.0 == StatusCode::OK {
+                first.1
+            } else {
+                second.1
+            }
+        );
+        assert_eq!(
+            latest["runs"][0]["modules"][0]["next"],
+            json!({"title":"先检查一项","edited":true,"deferred":true})
+        );
+        let replay = request(cmd_path, "fixture", Some(report)).await;
+        assert_eq!(replay.1["modules"], latest["runs"][0]["modules"]);
+        let get = json!({"action":"status","threadId":thread,"runId":run});
+        assert_eq!(
+            request(cmd_path, "fixture", Some(get.clone())).await.1["modules"],
+            replay.1["modules"]
+        );
+        let mut other = get;
+        other["threadId"] = json!(uuid::Uuid::new_v4().to_string());
+        assert_eq!(
+            request(cmd_path, "fixture", Some(other)).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        drop(board);
+        for legacy in [
+            json!({"op":"syncProgress","id":run,"threadId":thread}),
+            json!({"op":"progress","revision":1}),
+            json!({"op":"progressGuidance","revision":1}),
+            json!({"op":"modules","progressSyncEnabled":true,"revision":1}),
+        ] {
+            assert_eq!(
+                request("/api/tasks/command", "fixture", Some(legacy))
+                    .await
+                    .0,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        assert_eq!(app.tasks.state().await, board_before);
+        assert!(!paths.root.join("tasks.json").exists());
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(paths.root.join("progress.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+
+    #[tokio::test]
     async fn switch_scope_reads_only_the_local_bit_across_host_and_operation_states() {
         let dir = tempfile::tempdir().unwrap();
         let app = App::new(
@@ -1346,6 +1467,16 @@ async fn save_appearance(
 }
 async fn close_panel(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
     Ok(Json(service.app.close_panel().await?))
+}
+
+async fn progress_state(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(service.app.tasks.progress.state().await?))
+}
+async fn progress_command(
+    State(service): State<Service>,
+    Json(command): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(service.app.tasks.progress.command(command).await?))
 }
 
 async fn tasks_state(State(service): State<Service>) -> Json<Value> {

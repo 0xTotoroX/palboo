@@ -10,6 +10,8 @@ import { GitHistoryFeature, type GitProjection, type GitSession } from './git-hi
 import { SitesView } from './sites/view';
 import type { SiteState } from '../shared/web-library';
 import type { BotReply } from './bots/messages';
+import { ProgressOutline } from './task-progress/view';
+import type { ProgressState } from './task-progress/state';
 import { Board } from './board/app';
 import { TerminologyView, type TermData } from './terminology';
 import type { TaskRequest, TaskState } from './board/api';
@@ -144,6 +146,23 @@ export function FeatureContent({
       />
     ) : (
       <p className="feature-placeholder">{tr('正在读取术语…')}</p>
+    );
+  if (id === 'task-progress')
+    return !connected && !value ? (
+      <p role="status">{tr('与本地服务的连接中断，正在重试…')}</p>
+    ) : (
+      <ProgressOutline
+        state={value as ProgressState | null}
+        reading={reading.progress ?? (reading.progress = [])}
+        locked={locked || !connected}
+        guide={(data) =>
+          operation(async () => {
+            const next = await call<ProgressState>('action', { data });
+            update(next);
+            return next;
+          })
+        }
+      />
     );
   if (id === 'board')
     return (

@@ -6,7 +6,8 @@
 
 固定功能共用内容实现，只消费业务投影和受限操作。任务拖放、建议预览及模型选择属于功能；外层窗口、位置、分栏、主题与交接由 surfaces 管理。任务保存和提醒事项同步保留在 Rust，必须读取或操作 Codex DOM 的逻辑保留在 codex。
 
-- [board/AGENTS.md](board/AGENTS.md)：分组任务清单、长任务模块与后续计划、任务详情、完成记录及同步异常处理。
+- [board/AGENTS.md](board/AGENTS.md)：分组任务清单、任务详情、完成记录及同步异常处理。
+- [task-progress/AGENTS.md](task-progress/AGENTS.md)：独立长任务运行、模块与用户计划调整。
 - [outline/AGENTS.md](outline/AGENTS.md)：大纲列表、编号对齐及定位操作。
 - [next/AGENTS.md](next/AGENTS.md)：建议列表、预览与点击规则。
 - [model/AGENTS.md](model/AGENTS.md)：模型矩阵、预设和选择操作。

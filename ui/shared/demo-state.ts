@@ -7,10 +7,8 @@ import type { PanelSnapshot, PromptItem } from './contracts';
 import {
   columns as defaultColumns,
   emptyFields,
-  rootProgress,
   type BoardViewMode,
   type Fields,
-  type ProgressModule,
   type Task,
   type TaskRequest,
   type TaskState,
@@ -123,6 +121,7 @@ export function sampleProjection(explore = false): PanelSnapshot {
       promptEnhancementEnabled: true,
       chatArchiveEnabled: true,
       gitHistoryEnabled: true,
+      taskProgressEnabled: false,
       quickPromptsEnabled: true,
       quickPromptClickMode: null,
       quickPromptLabelOnly: false,
@@ -180,33 +179,6 @@ function task(id: string, fields: Fields): Task {
     conflict: null,
   };
 }
-// Match the stored reminder notes produced by tasks/progress.rs when editing a copied plan.
-function previewProgressNotes(modules: ProgressModule[], edited: ProgressModule) {
-  const current =
-    modules.find((m) => m.status === 'blocked') ??
-    modules.find((m) => m.status === 'waiting') ??
-    (edited.status === 'running'
-      ? edited
-      : modules
-          .slice()
-          .reverse()
-          .find((m) => m.status === 'running')) ??
-    modules.find((m) => m.status === 'pending') ??
-    edited;
-  const labels = {
-    running: '进行中',
-    pending: '下一步',
-    blocked: '受阻',
-    waiting: '等待反馈',
-    done: '已交付',
-    deferred: '已暂缓',
-  };
-  const lines = [`${labels[current.status]} · ${current.title}`, current.step];
-  if (current.next)
-    lines.push(`${current.next.deferred ? '已暂缓' : '下一步'} · ${current.next.title}`);
-  return lines.join('\n');
-}
-
 export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode = 'merged') {
   let serial = 6;
   let colSerial = 1;
@@ -257,8 +229,6 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
       revision: number;
       id?: string;
       title?: string;
-      module?: string;
-      deferred?: boolean;
       target?: 'column' | 'task';
       collapsed?: boolean;
       fields?: Fields;
@@ -276,28 +246,6 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
         else nextFields.parentId = null;
       }
       state.store.tasks.push(task(`visitor-${serial++}`, nextFields));
-    } else if (data.op === 'progressGuidance') {
-      const task = state.store.tasks.find((task) => task.id === data.id);
-      if (!task) throw Error(tr('长任务已移除'));
-      if (
-        !state.store.boardEnabled ||
-        task.archived ||
-        task.fields.completed ||
-        task.remoteMissing ||
-        task.conflict ||
-        task.remote?.recurring
-      )
-        throw Error(tr('当前任务无法修改'));
-      const progress = rootProgress(task, state.store.progress);
-      if (!progress) throw Error(tr('长任务不存在'));
-      const module = progress.modules.find((module) => module.id === data.module);
-      if (!module) throw Error(tr('模块不存在'));
-      if (!module.next) throw Error(tr('该模块没有后续计划'));
-      const title = typeof data.title === 'string' ? data.title.trim() : '';
-      if (!title || [...title].length > 200) throw Error(tr('下一步应为 1–200 个字符'));
-      if (typeof data.deferred !== 'boolean') throw Error(tr('缺少计划状态'));
-      module.next = { title, deferred: data.deferred, edited: true };
-      task.fields.notes = previewProgressNotes(progress.modules, module);
     } else if (data.op === 'update' && data.fields) {
       const item = state.store.tasks.find((item) => item.id === data.id);
       if (!item) throw Error('Unknown demo task');
