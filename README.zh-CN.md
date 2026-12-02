@@ -168,6 +168,7 @@ Palboo 跟随 Codex 的外观。设置页使用「**跟随 ChatGPT**」同步界
 - 「**系统 → Codex 连接**」可以持续暂停或恢复集成，保留设置、任务和草稿。性能监测仅在「连接诊断」展开且可见时采样。
 - 聊天归档默认启用，可在「**功能 → 功能开关**」关闭。重新启用后，需重新预览并确认才能归档。打开「**功能 → 聊天归档**」会自动读取当前电脑的 Codex 未归档聊天数量并展开筛选。确认前可以查看每条命中会话的标题、聊天 ID、CLI、项目和日期，以及进行中与关联计划任务标记。在「**ChatGPT → 设置 → 已归档的聊天**」筛选「本地」可恢复聊天。命令行可用 `palboo config archive-local-chats --list` 查看 CLI 标识，用 `--cli codex` 预览本机 Codex 聊天，加 `--sessions` 查看明细，再用 `--confirm <预览标识>` 执行。
 - 在设置的归档范围内选择「Codex 云端聊天」，或在 CLI 查询和预览时加 `--cloud`。确认时沿用预览记录的来源。
+- 选择「所有范围」可同时预览本地 Codex、Codex 云端、普通 ChatGPT 和 ChatGPT Work。命令行用 `palboo config archive-local-chats --all --keep-pinned --sessions` 预览并保留置顶。把 `--keep-pinned` 换成 `--protect` 还会保留进行中或关联计划任务的 Codex 聊天。确认框按来源显示数量，一次确认归档整份清单。遇到失败时停止，剩余聊天保留原状。
 - 选择「普通 ChatGPT 对话」，或用 `palboo config archive-local-chats --chatgpt --list` 查看数量。可按项目和日期筛选、保留置顶及项目内最近的对话；用 `--chatgpt --keep-pinned --sessions` 预览。「ChatGPT Work 对话」单独列出，可用 `--chatgpt-work --list` 清点，或用 `--chatgpt-work --keep-pinned --sessions` 预览。两个范围都排除临时聊天。
 - 只归档项目外未置顶的聊天，用 `palboo config archive-local-chats --project projectless --keep-pinned` 预览。预览会列出确认后受影响的运行中聊天和关联计划任务数量。归属不明的聊天计入项目外。
 - 归档可组合 CLI、项目、未活动天数或日期区间，以及每项目保留最近数量。日期按连接电脑的本地日历，包含起止当天。定时清理可用 `palboo config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect` 预览，再确认该批次。保护模式保留置顶、运行中及关联计划任务的聊天。

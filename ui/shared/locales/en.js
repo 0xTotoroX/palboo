@@ -546,6 +546,23 @@ export default {
   桌面连接: 'Desktop connection',
   本地聊天: 'Local chats',
   归档范围: 'Archive scope',
+  '未能完整读取四个归档范围，请重新预览。':
+    'Could not read all four archive scopes. Preview again.',
+  '归档会话来源不明，请重新预览。': 'A chat has an unknown source. Preview again.',
+  '归档会话重复，请重新预览。': 'A chat appears twice in one source. Preview again.',
+  缺少有效的归档会话标识: 'A chat is missing its ID.',
+  '各来源的归档会话数量与预览不符，请重新预览。':
+    'The chat counts by source do not match the preview. Preview again.',
+  所有范围: 'All scopes',
+  '正在读取所有范围的聊天…': 'Loading chats from all scopes…',
+  '所有范围内都没有可归档的聊天。': 'There are no chats to archive in any scope.',
+  '所有范围内都没有符合条件的聊天。': 'No chats match the filters in any scope.',
+  '归档所有范围内的 {{count}} 个聊天？': 'Archive {{count}} chats across all scopes?',
+  '已归档 {{archived}} 个聊天。': 'Archived {{archived}} chats.',
+  '当前连接不支持所有范围归档。': 'This connection does not support archiving across all scopes.',
+  '所有范围不支持限定单个项目或 CLI。': 'Choose an individual scope to filter by project or CLI.',
+  '保留置顶聊天及进行中或关联计划任务的 Codex 聊天':
+    'Keep pinned chats and Codex chats that are running or have scheduled tasks',
   'ChatGPT Work 对话': 'ChatGPT Work chats',
   '正在读取 ChatGPT Work 对话…': 'Loading ChatGPT Work chats…',
   '没有可归档的 ChatGPT Work 对话。': 'There are no ChatGPT Work chats to archive.',

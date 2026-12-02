@@ -63,6 +63,9 @@ pub enum Command {
     ArchiveLocalChats {
         #[arg(long, conflicts_with_all = ["cli", "confirm"])]
         list: bool,
+        /// 合并四个来源，按来源分别清点后一次预览和确认
+        #[arg(long, conflicts_with_all = ["cloud", "chatgpt", "chatgpt_work", "cli", "project", "confirm"])]
+        all: bool,
         /// 选择 Codex 云端 Agent 会话
         #[arg(long, conflicts_with = "confirm")]
         cloud: bool,
@@ -635,6 +638,7 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                         .await?
                 }
                 Command::ArchiveLocalChats {
+                    all,
                     list,
                     cloud,
                     chatgpt,
@@ -651,7 +655,9 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                             json!({"op":"preview","cli":cli,"filters":filters,"includeSessions":sessions})
                         }
                     };
-                    let source = if chatgpt_work {
+                    let source = if all {
+                        Some("all")
+                    } else if chatgpt_work {
                         Some("chatgpt-work")
                     } else if chatgpt {
                         Some("chatgpt")
@@ -670,7 +676,9 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                             Some(crate::chat_archive::TIMEOUT + std::time::Duration::from_secs(5)),
                         )
                         .await?;
-                    crate::chat_archive::verify_source(source, &result)?;
+                    if confirm.is_none() {
+                        crate::chat_archive::verify_source(source, &result)?;
+                    }
                     if !list && confirm.is_none() {
                         filters.verify_preview(&result)?;
                         if sessions {

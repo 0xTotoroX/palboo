@@ -108,7 +108,7 @@ export const featurePages = [
   },
 ] as const;
 
-export function archiveExample(): (ArchiveSession & { source: string })[] {
+export function archiveExample(): ArchiveSession[] {
   const rows = [
     ['cloud', '整理移动端交互细节', 18],
     ['local', '核对作品集导航', 14],

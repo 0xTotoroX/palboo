@@ -110,7 +110,7 @@ test('native archive leaves legacy external chats out of previews and writes', a
   assert.deepEqual(archived, ['native']);
 });
 
-test('a disconnected host only archives its in-flight batch', async () => {
+test('a disconnection inside a batch stops further dispatch', async () => {
   let connected = true;
   const archived = [];
   const host = {
@@ -128,8 +128,8 @@ test('a disconnected host only archives its in-flight batch', async () => {
   };
   const run = createLocalChatArchive({ isCurrent: () => connected, resolve: async () => host });
   const plan = await run('preview');
-  assert.deepEqual(await run('apply', plan.id), { archived: 8, failed: 0, skipped: 1 });
-  assert.equal(archived.length, 8);
+  assert.deepEqual(await run('apply', plan.id), { archived: 1, failed: 0, skipped: 8 });
+  assert.equal(archived.length, 1);
 });
 
 test('inclusive local dates select the correct chats', () => {
@@ -342,6 +342,110 @@ test('a cloud preview binds confirmation to the cloud host and excludes other so
   assert.equal(result.source, 'cloud');
 });
 
+test('all scopes bind one preview to four inventories and stop on drift or partial failure', async () => {
+  const sources = ['local', 'cloud', 'chatgpt', 'chatgpt-work'];
+  const hosts = new Map();
+  const rows = new Map();
+  const writes = [];
+  let failing;
+  let unavailable;
+  for (const source of sources) {
+    const thread = {
+      id: 'same-id',
+      title: 'Same title',
+      updatedAt: 12345,
+      ...(source === 'cloud' && { source: { custom: 'codex-cloud-agent' } }),
+    };
+    const pinned = { ...thread, id: 'pinned', isPinned: true };
+    const data = [thread, pinned];
+    rows.set(source, data);
+    const saved = new Set();
+    hosts.set(source, {
+      identity: ['acct', 'user'],
+      sameAccount: () => true,
+      list: async (_, archived = false) => ({
+        data: data.filter((t) => saved.has(t.id) === archived),
+      }),
+      projectMetadata: async () => ({
+        projects: new Map(),
+        assignments: {},
+        aliases: new Map(),
+        projectless: new Set(),
+      }),
+      pinned: () => new Set(),
+      scheduled: () => (source.startsWith('chatgpt') ? null : new Set()),
+      idle: () => true,
+      active: () => (source.startsWith('chatgpt') ? null : source === 'local'),
+      read: async (id) => data.find((t) => t.id === id),
+      archive: async (id) => {
+        writes.push([source, id]);
+        if (source === failing) throw Error('write failed');
+        saved.add(id);
+      },
+    });
+  }
+  const run = createLocalChatArchive({
+    isCurrent: () => true,
+    resolve: async (source) => {
+      if (source === unavailable) throw Error('source unavailable');
+      return hosts.get(source);
+    },
+  });
+  const preview = () => run('preview', null, null, { keepPinned: true }, true, 'all');
+  const list = () => run('list', null, null, undefined, false, 'all');
+  const protectedPlan = await run('preview', null, null, { protect: true }, true, 'all');
+  assert.deepEqual(
+    protectedPlan.sessions.map((s) => s.source),
+    ['cloud', 'chatgpt', 'chatgpt-work'],
+  );
+  const plan = await preview();
+  assert.deepEqual(
+    plan.scopes.map((s) => [s.source, s.total, s.count]),
+    sources.map((s) => [s, 2, 1]),
+  );
+  assert.deepEqual(
+    plan.sessions.map((s) => [s.source, s.id]),
+    sources.map((s) => [s, 'same-id']),
+  );
+  assert.equal(plan.count, 4);
+  assert.equal((await list()).total, 8);
+  rows.get('chatgpt-work')[0].updatedAt++;
+  await assert.rejects(run('apply', plan.id), /已变化/);
+  assert.deepEqual(writes, []);
+  const changed = await preview();
+  hosts.get('chatgpt-work').identity = ['other', 'user'];
+  await assert.rejects(run('apply', changed.id), /已变化/);
+  hosts.get('chatgpt-work').identity = ['acct', 'user'];
+  unavailable = 'cloud';
+  await assert.rejects(preview(), /source unavailable/);
+  unavailable = undefined;
+  assert.deepEqual(writes, []);
+  const next = await preview();
+  await list();
+  failing = 'cloud';
+  const partial = await run('apply', next.id);
+  assert.deepEqual(writes, [
+    ['local', 'same-id'],
+    ['cloud', 'same-id'],
+  ]);
+  assert.deepEqual(
+    [partial.archived, partial.failed, partial.skipped, partial.verified],
+    [1, 1, 2, false],
+  );
+  await assert.rejects(run('apply', next.id), /已失效/);
+  failing = undefined;
+  const rest = await preview();
+  assert.equal(rest.scopes[0].count, 0);
+  const done = await run('apply', rest.id);
+  assert.deepEqual([done.archived, done.failed, done.skipped, done.verified], [3, 0, 0, true]);
+  assert.equal((await preview()).count, 0);
+  assert.equal((await list()).total, 4);
+  await assert.rejects(
+    run('preview', null, null, { project: 'projectless' }, false, 'all'),
+    /所有范围/,
+  );
+});
+
 test('settings requires confirmation and displays the real result', async (t) => {
   const {
     outputFiles: [script],
@@ -390,13 +494,22 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
           projects: [{ id: 'palboo', label: 'Palboo', count: 5 }],
         };
       }
+      const scopes = ['local', 'cloud', 'chatgpt', 'chatgpt-work'];
+      const data =
+        body.source === 'all'
+          ? {
+              total: 4,
+              groups: [],
+              scopes: scopes.map((source) => ({ source, total: 1, count: 1 })),
+            }
+          : inventory;
       return route.fulfill({
         json:
           body.op === 'list'
-            ? { ...inventory, ...(body.source && { source: body.source }) }
+            ? { ...data, ...(body.source && { source: body.source }) }
             : body.op === 'preview'
               ? {
-                  ...inventory,
+                  ...data,
                   ...(body.source && { source: body.source }),
                   id: 'fixture-plan',
                   cli: body.cli,
@@ -406,7 +519,8 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
                   scheduled: 2,
                   sessions: includeSessions
                     ? Array.from({ length: 4 }, (_, index) => ({
-                        id: `fixture-session-${index + 1}`,
+                        id: body.source === 'all' ? 'shared-id' : `fixture-session-${index + 1}`,
+                        ...(body.source === 'all' && { source: scopes[index] }),
                         cli: body.source === 'chatgpt-work' ? body.source : (body.cli ?? 'codex'),
                         title: `Example chat ${index + 1}`,
                         project: 'palboo',
@@ -539,6 +653,23 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   ]);
   await sessions.getByRole('listitem').first().getByRole('button').click();
   assert.match(await sessions.getByRole('listitem').first().innerText(), /ChatGPT Work/);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Archive scope' }).selectOption('all');
+  await page.getByRole('combobox', { name: 'Archive protection' }).selectOption('pinned');
+  await archive.click();
+  await dialog.getByRole('heading', { name: 'Archive 4 chats across all scopes?' }).waitFor();
+  assert.match(await dialog.innerText(), /Codex cloud chats \(1\)/);
+  const cloudRow = sessions.getByRole('listitem').nth(1);
+  await cloudRow.getByRole('button').click();
+  assert.match(await cloudRow.innerText(), /Codex cloud chats/);
+  assert.equal(await sessions.getByRole('button', { expanded: true }).count(), 1);
+  assert.deepEqual(requests.at(-1), {
+    op: 'preview',
+    source: 'all',
+    cli: null,
+    includeSessions: true,
+    filters: { keepPinned: true },
+  });
 });
 
 test('38-candidate archive dialog keeps first row unclipped, safe focus and keyboard details', async (t) => {

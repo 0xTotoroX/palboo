@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 本地及云端 Codex、普通 ChatGPT 及 Work 对话的分页和归档接口。
- * [OUTPUT]: 各 CLI 数量、短时归档预览、按需返回的会话资料及实际结果统计。
+ * [OUTPUT]: 单来源或四个来源的数量、短时归档预览、按需返回的会话资料及实际结果统计。
  * [POS]: 当前桌面连接内的批量归档，不读聊天正文或直接操作宿主存储。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -332,7 +332,7 @@ async function snapshot(host, current, chats, cli, filters, cloud) {
   return { threads, retained };
 }
 
-function previewSessions(threads, chats, metadata) {
+function previewSessions(threads, chats, metadata, source) {
   const byId = new Map(chats.map(({ thread }) => [thread.id, thread]));
   return threads
     .map(({ id, cli, project, updated, active, scheduled }) => {
@@ -343,6 +343,7 @@ function previewSessions(threads, chats, metadata) {
       return {
         id,
         cli,
+        source,
         title: title?.trim().slice(0, 500) ?? null,
         project: metadata ? archiveProjectGroup(project) : null,
         ...(metadata && project == null && { projectUnresolved: true }),
@@ -415,6 +416,145 @@ async function stillEligible(host, current, candidate, filters, source) {
   return selected.length === 1 && selected[0].updated === candidate.updated;
 }
 
+const archiveSources = ['local', 'cloud', 'chatgpt', 'chatgpt-work'];
+
+async function readScope(
+  resolve,
+  permitted,
+  operation,
+  source,
+  combined,
+  cli,
+  filters,
+  includeSessions,
+) {
+  if (combined && filters.protect && isChatGptArchiveSource(source))
+    filters = { ...filters, protect: false, keepPinned: true };
+  const host = await resolve(source);
+  const current = () => permitted() && host.sameAccount();
+  if (!current()) throw changed();
+  const guarded = combined || source !== 'local' || filters.protect || filters.keepPinned;
+  const [raw, metadata] = await Promise.all([
+    catalog(host, current, source),
+    host.projectMetadata?.().catch(() => null),
+  ]);
+  if (!current()) throw changed();
+  if (
+    (!metadata && (filters.project !== null || filters.keepRecent || guarded)) ||
+    (filters.project &&
+      filters.project !== NO_PROJECT &&
+      !metadata.projects.has(filters.project) &&
+      !(
+        isChatGptArchiveSource(source) &&
+        raw.some(({ thread }) => thread.projectId === filters.project)
+      ))
+  )
+    throw missingProjects();
+  const chats = raw.map((chat) => ({
+    ...chat,
+    project: metadata ? projectOf(chat.thread, metadata, source) : null,
+  }));
+  if (operation === 'list') return { source, host, current, inventory: inventory(chats, metadata) };
+  const { threads, retained } = await snapshot(
+    host,
+    current,
+    chats,
+    cli,
+    filters,
+    source === 'cloud' || combined,
+  );
+  if (!current()) throw changed();
+
+  return {
+    source,
+    host,
+    current,
+    guarded,
+    filters,
+    threads,
+    retained,
+    inventory: inventory(chats, metadata),
+    ...(includeSessions && { sessions: previewSessions(threads, chats, metadata, source) }),
+  };
+}
+
+async function writeScope(scope, cli, deadline) {
+  const { source, host, current, guarded, filters, threads, retained } = scope;
+  let archived = 0;
+  let failed = 0;
+  const successful = [];
+  const size = guarded ? 1 : batchSize;
+  const send = async (id) => host.archive(id);
+  for (let offset = 0; offset < threads.length; offset += size) {
+    if (!current() || Date.now() > deadline) break;
+    const batch = threads.slice(offset, offset + size);
+    if (
+      guarded &&
+      !(await stillEligible(host, current, batch[0], filters, source).catch(() => false))
+    )
+      break;
+    const sends = [];
+    for (const { id } of batch) {
+      if (!current() || Date.now() > deadline) break;
+      sends.push(send(id));
+    }
+    if (!sends.length) break;
+    const results = await Promise.allSettled(sends);
+    archived += results.filter(({ status }) => status === 'fulfilled').length;
+    failed += results.filter(({ status }) => status === 'rejected').length;
+    if (guarded) {
+      if (failed) break;
+      successful.push(batch[0]);
+    }
+  }
+  const result = {
+    ...(source !== 'local' && { source }),
+    archived,
+    failed,
+    skipped: threads.length - archived - failed,
+  };
+  if (!guarded) return result;
+  if (!current()) return { ...result, verified: false };
+  const verification = await verifyProtectedArchive(
+    host,
+    current,
+    successful,
+    retained,
+    cli,
+    source,
+  ).catch(() => ({ verified: false }));
+  return { ...result, ...verification };
+}
+
+function describeScopes(scopes, combined, preview, includeSessions) {
+  const describe = ({ source, inventory, threads }) => ({
+    source,
+    total: inventory.total,
+    ...(preview && {
+      count: threads.length,
+      running: isChatGptArchiveSource(source) ? null : threads.filter((t) => t.active).length,
+      scheduled: isChatGptArchiveSource(source) ? null : threads.filter((t) => t.scheduled).length,
+    }),
+  });
+  const counts = scopes.map(describe);
+  const first = scopes[0];
+  const single = { ...first.inventory, ...(first.source !== 'local' && { source: first.source }) };
+  const sum = (field) => counts.reduce((total, scope) => total + (scope[field] ?? 0), 0);
+  return {
+    ...(combined ? { source: 'all', total: sum('total'), scopes: counts, groups: [] } : single),
+    ...(preview && {
+      count: sum('count'),
+      running: combined ? sum('running') : counts[0].running,
+      scheduled: combined ? sum('scheduled') : counts[0].scheduled,
+      ...(includeSessions && {
+        sessions: scopes
+          .flatMap((scope) => scope.sessions)
+          .sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0)),
+      }),
+    }),
+  };
+}
+
 export function createLocalChatArchive({ isCurrent, resolve = connect, enabled = true }) {
   let pending = null;
   let busy = false;
@@ -423,142 +563,105 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
     if (!enabled) throw Error('批量归档已关闭。');
     if (
       !['list', 'preview', 'apply'].includes(operation) ||
-      (!['local', 'cloud'].includes(source) && !isChatGptArchiveSource(source))
+      (source !== 'all' && !archiveSources.includes(source))
     )
       throw unsupported();
     if (busy) throw Error('正在处理本地聊天归档，请稍候。');
     busy = true;
     const started = generation;
-    const permitted = () => started === generation;
+    const permitted = () => started === generation && isCurrent();
+    const deadline = Date.now() + 120_000;
     try {
-      if (!isCurrent()) throw changed();
+      if (!permitted()) throw changed();
       const previous = pending;
-      if (
-        operation === 'apply' &&
-        (!previous || previous.id !== id || Date.now() > previous.expires)
-      )
-        throw Error('归档预览已失效，请重新预览。');
-      if (operation !== 'list') pending = null;
-      if (operation === 'apply') source = previous.source;
-      const cloud = source === 'cloud';
-      const sourceField = source === 'local' ? {} : { source };
-      const host = await resolve(source);
-      const current = () => permitted() && isCurrent() && host.sameAccount();
-      if (!current()) throw changed();
       if (operation === 'apply') {
-        if (previous.identity.some((value, index) => value !== host.identity[index]))
-          throw changed();
+        if (!previous || previous.id !== id || Date.now() > previous.expires)
+          throw Error('归档预览已失效，请重新预览。');
+        source = previous.source;
         cli = previous.cli;
       }
+      if (operation !== 'list') pending = null;
+      const combined = source === 'all';
       const filters = operation === 'apply' ? previous.filters : normalizeArchiveFilters(input);
+      if (combined && (filters.project !== null || cli !== null))
+        throw Error('所有范围不支持限定单个项目或 CLI。');
       if (isChatGptArchiveSource(source) && (filters.protect || cli !== null))
         throw Error('ChatGPT 对话支持置顶保护，不支持 CLI 或 Codex 任务保护。');
-      const guarded = source !== 'local' || filters.protect || filters.keepPinned;
-      const [raw, metadata] = await Promise.all([
-        catalog(host, current, source),
-        host.projectMetadata?.().catch(() => null),
-      ]);
-      if (!current()) throw changed();
+      // Finish reading every source before publishing a plan or sending the first write.
+      const scopes = await Promise.all(
+        (combined ? archiveSources : [source]).map((scope) =>
+          readScope(resolve, permitted, operation, scope, combined, cli, filters, includeSessions),
+        ),
+      );
+      if (!permitted()) throw changed();
       if (
-        (!metadata && (filters.project !== null || filters.keepRecent || guarded)) ||
-        (filters.project &&
-          filters.project !== NO_PROJECT &&
-          !metadata.projects.has(filters.project) &&
-          !(
-            isChatGptArchiveSource(source) &&
-            raw.some(({ thread }) => thread.projectId === filters.project)
-          ))
+        scopes.some(
+          ({ host, current }) =>
+            !current() ||
+            (combined && JSON.stringify(host.identity) !== JSON.stringify(scopes[0].host.identity)),
+        )
       )
-        throw missingProjects();
-      const chats = raw.map((chat) => ({
-        ...chat,
-        project: metadata ? projectOf(chat.thread, metadata, source) : null,
+        throw changed();
+      if (operation === 'list') return describeScopes(scopes, combined, false, false);
+      const snapshots = scopes.map(({ host, threads, retained }) => ({
+        identity: host.identity,
+        threads,
+        retained,
       }));
-      if (operation === 'list') return { ...sourceField, ...inventory(chats, metadata) };
-      const { threads, retained } = await snapshot(host, current, chats, cli, filters, cloud);
-      if (!current()) throw changed();
       if (operation === 'preview') {
         const id = crypto.randomUUID();
-        const expires = Date.now() + planLifetime;
-        pending = { id, expires, threads, retained, cli, filters, source, identity: host.identity };
+        pending = { id, expires: Date.now() + planLifetime, snapshots, source, filters, cli };
+        const { project, dateField, from, through, inactiveDays, keepRecent, protect, keepPinned } =
+          filters;
         return {
           id,
           cli,
-          ...sourceField,
           ...(input && {
             filters: {
-              project: filters.project,
-              dateField: filters.dateField,
-              from: filters.from,
-              through: filters.through,
-              inactiveDays: filters.inactiveDays,
-              keepRecent: filters.keepRecent,
-              protect: filters.protect,
-              ...(filters.keepPinned && { keepPinned: true }),
+              project,
+              dateField,
+              from,
+              through,
+              inactiveDays,
+              keepRecent,
+              protect,
+              ...(keepPinned && { keepPinned }),
             },
           }),
-          ...inventory(chats, metadata),
-          count: threads.length,
-          running: isChatGptArchiveSource(source)
-            ? null
-            : threads.filter((thread) => thread.active).length,
-          scheduled: isChatGptArchiveSource(source)
-            ? null
-            : threads.filter((thread) => thread.scheduled).length,
-          ...(includeSessions && { sessions: previewSessions(threads, chats, metadata) }),
+          ...describeScopes(scopes, combined, true, includeSessions),
         };
       }
       if (
-        JSON.stringify(previous.threads) !== JSON.stringify(threads) ||
-        JSON.stringify(previous.retained) !== JSON.stringify(retained)
+        JSON.stringify(previous.snapshots) !== JSON.stringify(snapshots) ||
+        Date.now() > previous.expires
       )
         throw changed();
-
-      let archived = 0;
-      let failed = 0;
-      const successful = [];
-      const size = guarded ? 1 : batchSize;
-      const deadline = Date.now() + 120_000;
-      const send = async (id) => host.archive(id);
-      for (let offset = 0; offset < threads.length; offset += size) {
-        if (!current() || Date.now() > deadline) break;
-        const batch = threads.slice(offset, offset + size);
-        if (
-          guarded &&
-          !(await stillEligible(host, current, batch[0], filters, source).catch(() => false))
-        )
-          break;
-        const sends = [];
-        for (const { id } of batch) {
-          if (!permitted()) break;
-          sends.push(send(id));
+      if (!combined) return await writeScope(scopes[0], cli, deadline);
+      const results = [];
+      let stopped = false;
+      for (const scope of scopes) {
+        const empty = {
+          source: scope.source,
+          archived: 0,
+          failed: 0,
+          skipped: scope.threads.length,
+        };
+        if (stopped || !scope.threads.length) {
+          results.push(empty);
+          continue;
         }
-        if (!sends.length) break;
-        const results = await Promise.allSettled(sends);
-        archived += results.filter(({ status }) => status === 'fulfilled').length;
-        failed += results.filter(({ status }) => status === 'rejected').length;
-        if (guarded) {
-          if (failed) break;
-          successful.push(batch[0]);
-        }
+        const result = await writeScope(scope, cli, deadline);
+        results.push({ ...result, source: scope.source });
+        stopped = !!(result.failed || result.skipped || !result.verified);
       }
-      const result = {
-        ...sourceField,
-        archived,
-        failed,
-        skipped: threads.length - archived - failed,
-      };
-      if (!guarded) return result;
-      if (!current()) return { ...result, verified: false };
-      const verification = await verifyProtectedArchive(
-        host,
-        current,
-        successful,
-        retained,
-        cli,
+      return {
         source,
-      ).catch(() => ({ verified: false }));
-      return { ...result, ...verification };
+        scopes: results,
+        archived: results.reduce((sum, result) => sum + result.archived, 0),
+        failed: results.reduce((sum, result) => sum + result.failed, 0),
+        skipped: results.reduce((sum, result) => sum + result.skipped, 0),
+        verified: !stopped,
+      };
     } finally {
       busy = false;
     }

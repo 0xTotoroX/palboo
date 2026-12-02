@@ -11,6 +11,7 @@ import { SettingsCollapse } from './settings-collapse';
 export type ArchiveSession = {
   id: string;
   cli: string;
+  source?: Exclude<ArchiveSource, 'all'>;
   title: string | null;
   project: string | null;
   projectLabel: string | null;
@@ -21,6 +22,7 @@ export type ArchiveSession = {
 };
 
 const archiveSourceLabels = {
+  all: '所有范围',
   local: '本地聊天',
   cloud: 'Codex 云端聊天',
   chatgpt: '普通 ChatGPT 对话',
@@ -110,7 +112,8 @@ export function ArchiveSessions({
           const project =
             session.projectLabel ??
             tr(session.project === 'projectless' ? '项目外' : '项目归属不明');
-          const isOpen = expanded.has(session.id);
+          const key = JSON.stringify([session.source, session.id]);
+          const isOpen = expanded.has(key);
           const panelId = `${panelPrefix}-${index}`;
           const compactDate =
             timestamp === null
@@ -120,14 +123,14 @@ export function ArchiveSessions({
                   : otherYearDate
                 ).format(timestamp);
           return (
-            <li key={session.id} data-expanded={isOpen ? 'true' : undefined}>
+            <li key={key} data-expanded={isOpen ? 'true' : undefined}>
               <button
                 type="button"
                 className="archive-session-row"
                 aria-expanded={isOpen}
                 aria-controls={panelId}
                 tabIndex={index === currentActive ? 0 : -1}
-                onClick={() => toggle(session.id, index)}
+                onClick={() => toggle(key, index)}
                 onFocus={() => setActiveIndex(index)}
                 onKeyDown={(event) => handleKeyDown(event, index)}
               >
@@ -154,7 +157,11 @@ export function ArchiveSessions({
                 <dl id={panelId} className="archive-session-details">
                   <div>
                     <dt>{tr('来源')}</dt>
-                    <dd>{archiveCliLabel(session.cli)}</dd>
+                    <dd>
+                      {session.source && (session.source !== 'local' || session.cli === 'codex')
+                        ? archiveSourceLabel(session.source)
+                        : archiveCliLabel(session.cli)}
+                    </dd>
                   </div>
                   <div>
                     <dt>{tr('所属项目')}</dt>

@@ -190,14 +190,14 @@ try {
     schemaFor('performance').commands.includes('config archive-local-chats --cloud --list'),
   );
   await assert.rejects(() => cli('archive-local-chats', '--cloud', '--list'), /尚未连接 Codex/);
-  for (const sourceFlag of ['--chatgpt', '--chatgpt-work']) {
+  for (const sourceFlag of ['--chatgpt', '--chatgpt-work', '--all']) {
     assert.ok(
       schemaFor('performance').commands.includes(`config archive-local-chats ${sourceFlag} --list`),
     );
     await assert.rejects(() => cli('archive-local-chats', sourceFlag, '--list'), /尚未连接 Codex/);
     for (const flag of [
       '--cloud',
-      '--protect',
+      ...(sourceFlag === '--all' ? [] : ['--protect']),
       '--cli=codex',
       '--confirm=fedcba98-7654-4321-8123-0123456789ab',
     ]) {
@@ -206,6 +206,10 @@ try {
         /cannot be used with/,
       );
     }
+  }
+  await assert.rejects(() => cli('archive-local-chats', '--all', '--protect'), /尚未连接 Codex/);
+  for (const flag of ['--project=projectless', '--chatgpt', '--chatgpt-work']) {
+    await assert.rejects(() => cli('archive-local-chats', '--all', flag), /cannot be used with/);
   }
   await assert.rejects(
     () => cli('archive-local-chats', '--chatgpt', '--chatgpt-work'),
