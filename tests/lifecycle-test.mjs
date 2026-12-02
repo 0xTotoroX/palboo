@@ -1,13 +1,14 @@
 /*
  * [INPUT]: release 程序、安装器与独立临时数据目录。
- * [OUTPUT]: target/reports/lifecycle.json，记录启动器、安装、服务复用、升级及回滚验收结果。
+ * [OUTPUT]: target/reports/lifecycle.json，记录启动器、安装、服务复用、升级及回滚验收结果；中断时回收测试后台。
  * [POS]: 进程生命周期测试入口，不使用真实聊天数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 
 import assert from 'node:assert/strict';
 import { prepareTestBinary } from '../scripts/verify.mjs';
-import { spawnSync, execFile } from 'node:child_process';
+import { spawn, spawnSync, execFile } from 'node:child_process';
+import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
@@ -63,7 +64,38 @@ function run(program, args, expected = 0) {
 }
 const cli = (args, expected = 0) => run(binary, ['--data-dir', dataDir, ...args], expected);
 const runtime = () => JSON.parse(readFileSync(join(dataDir, 'runtime.json')));
+
+// A detached service survives cancellation of the verification process group. This
+// cleanup process also survives and notices cancellation when the owner pipe closes.
+const cleanup = spawn(
+  '/bin/sh',
+  [
+    '-c',
+    `if ! IFS= read -r finished && [ -f "$2/service.log" ]; then
+      # An interrupted start can still publish its runtime within the CLI startup budget.
+      pending=80
+      while [ ! -f "$2/runtime.json" ] && [ "$pending" -gt 0 ]; do
+        sleep 0.1
+        pending=$((pending - 1))
+      done
+    fi
+    attempts=3
+    while [ -f "$2/runtime.json" ] && [ "$attempts" -gt 0 ]; do
+      "$1" --data-dir "$2" stop || exit $?
+      attempts=$((attempts - 1))
+    done
+    [ ! -f "$2/runtime.json" ]`,
+    'lifecycle-cleanup',
+    source,
+    dataDir,
+  ],
+  { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: lifecycleEnv },
+);
+cleanup.stdin.on('error', () => {});
+await once(cleanup, 'spawn');
+const cleanupExit = once(cleanup, 'close');
 let blocker;
+let completed = false;
 try {
   run(process.execPath, [
     join(root, 'scripts/install.mjs'),
@@ -409,26 +441,30 @@ try {
   await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
   cli(['serve', '--port', String(blocker.address().port)], 1);
   record('停止后清理运行信息及端口冲突报错');
-  const output = join(root, 'target/reports/lifecycle.json');
-  mkdirSync(join(root, 'target/reports'), { recursive: true });
-  writeFileSync(
-    output,
-    JSON.stringify(
-      {
-        artifact,
-        passed: checks.length,
-        checks,
-        platform: process.platform,
-        arch: process.arch,
-        at: new Date().toISOString(),
-      },
-      null,
-      2,
-    ),
-  );
-  console.log(`\n${checks.length} lifecycle checks passed.`);
+  completed = true;
 } finally {
-  if (existsSync(binary)) spawnSync(binary, ['--data-dir', dataDir, 'stop'], { timeout: 10000 });
+  cleanup.stdin.end(completed ? 'done\n' : undefined);
   if (blocker) await new Promise((resolve) => blocker.close(resolve));
+  const [cleanupStatus] = await cleanupExit;
+  assert.equal(cleanupStatus, 0, `Cleanup failed for lifecycle fixture ${dataDir}`);
   rmSync(scratch, { recursive: true, force: true });
 }
+
+const output = join(root, 'target/reports/lifecycle.json');
+mkdirSync(join(root, 'target/reports'), { recursive: true });
+writeFileSync(
+  output,
+  JSON.stringify(
+    {
+      artifact,
+      passed: checks.length,
+      checks,
+      platform: process.platform,
+      arch: process.arch,
+      at: new Date().toISOString(),
+    },
+    null,
+    2,
+  ),
+);
+console.log(`\n${checks.length} lifecycle checks passed.`);
