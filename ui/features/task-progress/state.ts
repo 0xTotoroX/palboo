@@ -34,3 +34,8 @@ export type ModuleReading = {
   open: boolean;
   draft?: { original: NonNullable<ProgressModule['next']>; title: string } | null;
 };
+
+export type ProgressDisclosure = {
+  expandedRuns?: string[];
+  historyOpen?: boolean;
+};

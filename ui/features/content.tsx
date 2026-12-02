@@ -154,6 +154,7 @@ export function FeatureContent({
       <ProgressOutline
         state={value as ProgressState | null}
         reading={reading.progress ?? (reading.progress = [])}
+        disclosure={(reading.progressDisclosure ??= {})}
         locked={locked || !connected}
         guide={(data) =>
           operation(async () => {

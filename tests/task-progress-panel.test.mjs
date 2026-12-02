@@ -1,5 +1,5 @@
-/* [INPUT]: Shared workbench mount and isolated owner transport.
- * [OUTPUT]: Progress-only editing, stale drafts and read-only history on every placement. */
+/* [INPUT]: Shared workbench mount, synthetic runs and isolated owner transport.
+ * [OUTPUT]: Compact activity, history disclosure, draft handoff and guarded edits on every placement. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
@@ -12,7 +12,7 @@ test('progress panels edit the same run on each placement with the ordinary chec
     stdin: {
       resolveDir: process.cwd(),
       contents:
-        "import {mountFeature} from './ui/surfaces/workspace/mount';window.mountFeature=mountFeature;",
+        "import {mountFeature} from './ui/surfaces/workspace/mount';import {setLocale} from './ui/shared/i18n.js';Object.assign(window,{mountFeature,setLocale});",
     },
     bundle: true,
     write: false,
@@ -51,7 +51,7 @@ test('progress panels edit the same run on each placement with the ordinary chec
         id: 'check',
         title: '核对',
         status: 'running',
-        owner: '',
+        owner: '审阅员',
         step: '复核',
         changes: [
           { reason: '初次抽样', step: '抽查两份' },
@@ -66,14 +66,27 @@ test('progress panels edit the same run on each placement with the ordinary chec
         summary: '',
         completed: false,
         archived: false,
-        modules: [module],
+        modules: [
+          module,
+          { ...module, id: 'index', title: '索引', changes: [], next: null },
+          { ...module, id: 'sample', title: '抽样', changes: [], next: null },
+        ],
       };
       window.progress = {
         revision: 8,
-        runs: [run, { ...structuredClone(run), runId: 'r2', goal: '历史记录', archived: true }],
+        runs: [
+          run,
+          ...Array.from({ length: 8 }, (_, i) => ({
+            ...structuredClone(run),
+            runId: 'past-' + i,
+            goal: '旧任务 ' + i,
+            archived: i < 4,
+            completed: i >= 4,
+          })),
+        ],
       };
       window.calls = [];
-      window.start = (placement) => {
+      window.start = (placement, view = {}) => {
         window.surface?.dispose();
         const node = document.createElement('div');
         document.querySelector('main').replaceChildren(node);
@@ -83,7 +96,7 @@ test('progress panels edit the same run on each placement with the ordinary chec
           owner: placement,
           open: true,
           size: [320, 310],
-          view: {},
+          view,
           reveal: 1,
           pending: null,
         };
@@ -95,7 +108,10 @@ test('progress panels edit the same run on each placement with the ordinary chec
           async (input) => {
             if (input.id !== entry.id || input.owner !== entry.owner) throw Error('Wrong owner');
             if (input.op === 'read') return structuredClone(window.progress);
-            if (input.op === 'save') return {};
+            if (input.op === 'save') {
+              window.savedView = structuredClone(input.view);
+              return {};
+            }
             if (input.op !== 'action') throw Error('Unexpected operation');
             window.calls.push(input.data);
             const { revision, runId, moduleId, action, guidance, deferred } = input.data;
@@ -118,7 +134,23 @@ test('progress panels edit the same run on each placement with the ordinary chec
     for (const placement of ['sidebar', 'overlay', 'desktop', 'edge']) {
       await page.evaluate((p) => window.start(p), placement);
       const run = page.getByRole('region', { name: '发布验收' });
-      await run.getByRole('button', { name: /核对/ }).click();
+      const head = run.getByRole('button', { name: /发布验收/ });
+      await head.waitFor();
+      assert.match(await head.innerText(), /3 个模块进行中/);
+      assert.equal(await head.getAttribute('aria-expanded'), 'false');
+      assert.equal(await page.getByRole('region').count(), 1);
+      assert.equal(await page.getByRole('button').count(), 2);
+      const historyButton = page.getByRole('button', { name: '历史任务（8）' });
+      assert.equal(await historyButton.getAttribute('aria-expanded'), 'false');
+      const summaryBox = await head.boundingBox();
+      assert.ok(summaryBox.width <= 295 && summaryBox.height < 48);
+      await head.press('Enter');
+      assert.equal(await run.getByRole('listitem').count(), 3);
+      assert.equal(await run.getByText('审阅员').count(), 0);
+      assert.equal(await run.getByText('范围变化').count(), 0);
+      assert.equal(await run.getByText('下一步计划').count(), 0);
+      await run.getByRole('button', { name: /核对/ }).press('Space');
+      await run.getByText('审阅员').waitFor();
       await run.getByText('初次抽样').waitFor();
       await run.getByRole('button', { name: '暂缓计划' }).click();
       await run.getByRole('button', { name: '恢复计划' }).click();
@@ -126,7 +158,10 @@ test('progress panels edit the same run on each placement with the ordinary chec
       await run.getByRole('textbox').fill(placement);
       await run.getByRole('textbox').press('Enter');
       await run.getByRole('button', { name: '修改下一步' }).waitFor();
-      const history = page.getByRole('region', { name: '历史记录' });
+      await historyButton.click();
+      assert.equal(await page.getByRole('region').count(), 9);
+      const history = page.getByRole('region', { name: '旧任务 0' });
+      await history.getByRole('button', { name: /旧任务 0/ }).click();
       await history.getByRole('button', { name: /核对/ }).click();
       assert.equal(await history.getByRole('button', { name: '修改下一步' }).isDisabled(), true);
     }
@@ -147,6 +182,33 @@ test('progress panels edit the same run on each placement with the ordinary chec
     const run = page.getByRole('region', { name: '发布验收' });
     await run.getByRole('button', { name: '修改下一步' }).click();
     await run.getByRole('textbox').fill('保留草稿');
+    // Closing a run or module keeps its edit and focus intention.
+    await run.getByRole('button', { name: /核对/ }).click();
+    await run.getByRole('button', { name: /发布验收/ }).click();
+    await run.getByRole('button', { name: /发布验收/ }).click();
+    await run.getByRole('button', { name: /核对/ }).click();
+    assert.equal(await run.getByRole('textbox').inputValue(), '保留草稿');
+    assert.equal(
+      await run
+        .getByRole('button', { name: /核对/ })
+        .evaluate((el) => el.getRootNode().activeElement === el),
+      true,
+    );
+    const view = await page.evaluate(async () => {
+      await window.__buddyFeatureFlush();
+      return window.savedView;
+    });
+    assert.equal(view.progressDisclosure.historyOpen, true);
+    await page.evaluate((saved) => window.start('desktop', saved), view);
+    await run.getByRole('textbox').waitFor();
+    assert.equal(await run.getByRole('textbox').inputValue(), '保留草稿');
+    assert.equal(
+      await page
+        .getByRole('region', { name: '旧任务 0' })
+        .getByRole('button', { name: '修改下一步' })
+        .isDisabled(),
+      true,
+    );
     await page.evaluate(() => (window.fail = true));
     await run.getByRole('textbox').press('Enter');
     await page.getByRole('alert', { name: '' }).filter({ hasText: '保存失败' }).waitFor();
@@ -160,6 +222,53 @@ test('progress panels edit the same run on each placement with the ordinary chec
     assert.equal(await run.getByRole('button', { name: '保存', exact: true }).isDisabled(), true);
     await run.getByRole('textbox').press('Escape');
     await run.getByRole('button', { name: '修改下一步' }).waitFor();
+    // An old surface has module records but no run/history disclosure fields.
+    await page.evaluate((saved) => window.start('overlay', { progress: saved.progress }), view);
+    await run.getByRole('textbox').waitFor();
+    assert.equal(await run.getByRole('textbox').inputValue(), '保留草稿');
+    assert.equal(
+      await page.getByRole('button', { name: '历史任务（8）' }).getAttribute('aria-expanded'),
+      'false',
+    );
+    await page.evaluate(() => {
+      const first = window.progress.runs[0];
+      first.modules[1].status = 'blocked';
+      window.progress.runs.push({
+        ...structuredClone(first),
+        runId: 'r-other',
+        goal: '另一个活动目标',
+      });
+      window.start('sidebar');
+    });
+    const blocked = run.getByRole('button', { name: /发布验收/ });
+    await blocked.getByRole('img', { name: '受阻' }).waitFor();
+    assert.match(await blocked.innerText(), /索引/);
+    assert.equal(await page.getByRole('region').count(), 2);
+    await page.evaluate(() => {
+      window.progress.runs[0].modules[0].status = 'blocked';
+      window.dispatchEvent(new Event('focus'));
+      window.setLocale('en', 'en');
+    });
+    await run.getByText('2 modules blocked').waitFor();
+    await page.getByRole('button', { name: 'Task history (8)' }).waitFor();
+    await page.evaluate(() => {
+      window.progress.runs = window.progress.runs.filter((r) => r.archived || r.completed);
+      window.dispatchEvent(new Event('focus'));
+    });
+    await blocked.waitFor({ state: 'detached' });
+    assert.equal(await page.getByRole('button').count(), 1);
+    const allHistory = page.getByRole('button', { name: 'Task history (8)' });
+    await allHistory.press('Enter');
+    assert.equal(await page.getByRole('region').count(), 8);
+    await page
+      .getByRole('region', { name: '旧任务 0' })
+      .getByRole('img', { name: 'Archived' })
+      .waitFor();
+    await page
+      .getByRole('region', { name: '旧任务 4' })
+      .getByRole('img', { name: 'Completed' })
+      .waitFor();
+    await page.evaluate(() => window.setLocale('zh-CN', 'zh-CN'));
     await page.evaluate(() => {
       window.progress.runs = [];
       window.dispatchEvent(new Event('focus'));

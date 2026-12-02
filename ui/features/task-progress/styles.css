@@ -2,18 +2,9 @@
 .progress-outline {
   overflow-wrap: anywhere;
   color: var(--ink);
-  & > section + section {
-    margin-top: 1em;
-  }
   & h3 {
     font: inherit;
-    font-weight: 600;
-    margin: 0 0 0.35em;
-  }
-  & h3 small {
-    margin-inline-start: 0.5em;
-    font-weight: 400;
-    color: var(--muted);
+    margin: 0;
   }
   & button,
   & input {
@@ -42,15 +33,14 @@
     padding: 0;
   }
   .task-progress {
-    margin: 0;
+    margin: 0 0 6px;
+    padding-inline-start: 22px;
     overflow-wrap: anywhere;
   }
-  .task-progress-module + .task-progress-module {
-    margin-top: 8px;
-  }
+
   .task-progress-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 6px;
     width: 100%;
     min-height: 28px;
@@ -59,11 +49,34 @@
     justify-content: flex-start;
   }
   .task-progress-head strong {
-    flex: 1;
     min-width: 0;
     font-weight: 500;
   }
-  .task-progress-head > svg,
+  .progress-run-head[aria-expanded='false'] strong,
+  .progress-run-summary,
+  .task-progress-module .task-progress-head[aria-expanded='false'] strong {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .progress-run-summary {
+    flex: 0 1 auto;
+    max-width: 45%;
+    color: var(--muted);
+  }
+  .progress-run-head strong {
+    font-weight: 600;
+  }
+  .progress-history-head {
+    color: var(--muted);
+  }
+  section + .progress-history-head {
+    margin-top: 6px;
+  }
+  .task-progress-head > svg {
+    flex: none;
+    color: var(--muted);
+  }
   .task-progress-turn > svg {
     align-self: flex-start;
     margin-top: 0.23em;
@@ -76,10 +89,10 @@
   .task-progress-head > [data-progress-status='blocked'] {
     color: var(--danger);
   }
-  .task-progress-head > .buddy-icon {
+  .task-progress-head > .buddy-icon:last-child {
+    margin-inline-start: auto;
     --buddy-action-icon-size: 14px;
-    align-self: flex-start;
-    margin-top: 0.28em;
+
     color: var(--muted);
   }
   .task-progress-owner,
@@ -88,15 +101,10 @@
     font-size: max(14px, calc(var(--board-font-size, 15px) - 1px));
     color: var(--muted);
   }
-  .task-progress-owner {
-    max-width: 38%;
-    text-align: end;
+  .task-progress-details {
+    margin: 2px 0 8px 22px;
   }
-  .task-progress-change,
-  .task-progress-step,
-  .task-progress-history {
-    margin-inline-start: 22px;
-  }
+
   .task-progress-turn {
     display: flex;
     gap: 4px;
@@ -104,8 +112,6 @@
   }
   .task-progress-history {
     margin-top: 6px;
-    padding-inline-start: 10px;
-    border-inline-start: 1px solid var(--line);
   }
   .task-progress-history li + li {
     margin-top: 6px;
@@ -114,7 +120,7 @@
     margin-inline-start: 0;
   }
   .task-progress-plan {
-    margin: 6px 0 4px 22px;
+    margin: 6px 0 4px;
   }
   .task-progress-plan-label {
     color: var(--muted);

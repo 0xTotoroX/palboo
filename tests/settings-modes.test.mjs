@@ -488,20 +488,23 @@ test(
         '布局与位置',
         '外观与字体',
       ]);
-      assert.deepEqual(groups.find((group) => group.title === '功能').pages, [
-        '功能开关',
+      const featureNames = [
         '回答大纲',
         '下一步建议',
-        '常用提示词',
         '术语释义',
+        '常用提示词',
+        '提示词优化',
+        '模型切换',
         '任务清单',
         '长任务进度',
-        '模型切换',
-        'Grok Bot',
-        '阅读与网页',
-        '提示词优化',
-        '聊天归档',
         'Git',
+        '阅读与网页',
+        'Grok Bot',
+        '聊天归档',
+      ];
+      assert.deepEqual(groups.find((group) => group.title === '功能').pages, [
+        '功能开关',
+        ...featureNames,
       ]);
       assert.deepEqual(groups.find((group) => group.title === '系统').pages, [
         '通用',
@@ -807,20 +810,7 @@ test(
       const featureLinks = page.locator('.settings-feature-list .settings-feature-link');
       assert.deepEqual(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
-        [
-          '回答大纲',
-          '下一步建议',
-          '常用提示词',
-          '术语释义',
-          '任务清单',
-          '长任务进度',
-          '模型切换',
-          'Grok Bot',
-          '阅读与网页',
-          '提示词优化',
-          '聊天归档',
-          'Git',
-        ],
+        featureNames,
       );
       const featureMenu = page.locator('.settings-nav-group[aria-label="功能"] a');
       const destinations = (links) => links.evaluateAll((nodes) => nodes.map((node) => node.hash));
@@ -830,7 +820,10 @@ test(
       ]);
       await featureLinks.getByText('长任务进度', { exact: true }).click();
       const progress = page.locator('[data-settings-page="task-progress"]');
-      await progress.getByRole('heading', { name: '独立进度示例' }).waitFor();
+      const run = progress.getByRole('region', { name: '独立进度示例', exact: true });
+      const goal = run.getByRole('button', { name: /独立进度示例/ });
+      assert.equal(await goal.getAttribute('aria-expanded'), 'false');
+      await goal.click();
       await progress.getByRole('button', { name: /核对/ }).click();
       await progress.getByRole('button', { name: '暂缓计划' }).click();
       await progress.getByRole('button', { name: '恢复计划' }).waitFor();
@@ -2389,12 +2382,17 @@ test(
           await page.keyboard.press('Escape');
           const links = await page.locator('.settings-category-links a').evaluateAll((nodes) =>
             nodes.map((n) => ({
+              label: n.textContent.trim(),
               width: n.clientWidth,
               content: n.scrollWidth,
               visible: !!n.getBoundingClientRect().height,
             })),
           );
-          assert.equal(links.length, 19, 'sidebar keeps all feature and System destinations');
+          assert.deepEqual(
+            links.map((link) => link.label),
+            [...groups.flatMap((group) => group.pages), '开发来源'],
+            'the development sidebar keeps every destination at each width',
+          );
           assert.ok(links.filter((n) => n.visible).every((n) => n.width >= n.content));
           assert.equal(links.filter((n) => n.visible).length, width <= 640 ? 0 : links.length);
           assert.equal(await page.locator('.settings-nav summary').count(), 0);
