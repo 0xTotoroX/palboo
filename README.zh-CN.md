@@ -77,7 +77,7 @@ DMG 包含完整 App，日常使用无需终端指令、Node.js 或 Rust。可�
 
 ## Palboo Agents
 
-准备好 Python 3.9+，在本机登录你想使用的 Agent CLI。安装插件后，使用自带的 Antigravity 适配器时，可以在 Codex 聊天里说「让 Antigravity 审一下这个改动」，再说「让它解释第二条发现」，继续同一个 Agent 会话。
+准备好 Python 3.9+，在本机登录你想使用的 Agent CLI。插件已包含 `palboo` 技能。使用自带的 Antigravity 适配器时，可以在 Codex 聊天里说「让 Antigravity 审一下这个改动」，再说「让它解释第二条发现」，继续同一个 Agent 会话。
 
 ```sh
 codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
