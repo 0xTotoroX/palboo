@@ -661,3 +661,15 @@ h1 {
     transition: none;
   }
 }
+.apple-branch-content {
+  min-width: 0;
+}
+.apple-branch .apple-branch {
+  margin-inline-start: 8px;
+}
+.apple-branch[data-apple-level='group'] > .task-group-header .task-group-title {
+  color: var(--ink);
+}
+.apple-branch[data-apple-level='section'] > .task-group-header .task-group-title {
+  font-weight: 500;
+}

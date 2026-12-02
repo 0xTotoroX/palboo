@@ -2,7 +2,9 @@
 // [OUTPUT]: Independent board/sync lifecycle, 3-level outline validation/collapse, custom group removal, durable edits and conflict recovery.
 // [POS]: Local task service; no dependency on Codex sessions or model control.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
+mod apple_lists;
 mod bridge;
+mod hierarchy;
 pub mod model;
 pub mod native;
 pub mod progress;
@@ -11,6 +13,7 @@ mod tests;
 pub mod window;
 use crate::config::{Paths, write_private};
 use anyhow::{Context, Result, bail, ensure};
+pub use apple_lists::AppleList;
 use model::*;
 use serde_json::{Value, json};
 use std::{
@@ -423,16 +426,30 @@ impl Service {
                     list.retain(|item| item != id);
                 }
             }
+            "syncScope" => {
+                let all = command["allLists"].as_bool().context("缺少同步范围")?;
+                ensure!(next.inflight.is_none(), "请先核对此前未完成的同步操作");
+                ensure!(
+                    !next.bindings.calendar_id.is_empty(),
+                    "请先选择新建任务的默认列表"
+                );
+                next.bindings.all_lists = all;
+            }
             "modules" => {
                 if let Some(enabled) = command["boardEnabled"].as_bool() {
                     next.board_enabled = enabled;
                 }
                 if command["syncEnabled"] == true || command["progressSyncEnabled"] == true {
                     let result = bridge::request(&self.paths, json!({"op":"calendars"})).await?;
-                    next.bindings
-                        .validate(&serde_json::from_value::<Vec<Calendar>>(
-                            result["calendars"].clone(),
-                        )?)?;
+                    let calendars =
+                        serde_json::from_value::<Vec<Calendar>>(result["calendars"].clone())?;
+                    if command["syncEnabled"] == true
+                        || (next.sync_enabled && command["syncEnabled"] != false)
+                    {
+                        next.bindings.validate_scope(&calendars)?;
+                    } else {
+                        next.bindings.validate(&calendars)?;
+                    }
                 }
                 if let Some(enabled) = command["syncEnabled"].as_bool() {
                     next.sync_enabled = enabled;
@@ -502,6 +519,28 @@ impl Service {
                 let mut fields: Fields = serde_json::from_value(command["fields"].clone())?;
                 fields.validate()?;
                 validate_and_sync_parent(&next.tasks, None, &mut fields)?;
+                if let Some(parent) = fields
+                    .parent_id
+                    .as_deref()
+                    .and_then(|id| next.tasks.iter().find(|t| t.id == id))
+                {
+                    fields.calendar_id = parent
+                        .remote
+                        .as_ref()
+                        .and_then(|r| r.calendar_id.clone())
+                        .or_else(|| parent.fields.calendar_id.clone());
+                }
+                if let Some(list) = &fields.calendar_id {
+                    ensure!(
+                        list == &next.bindings.calendar_id
+                            || (next.bindings.all_lists
+                                && next
+                                    .apple_lists
+                                    .iter()
+                                    .any(|l| &l.calendar.id == list && l.calendar.writable)),
+                        "列表不可写或已移出同步范围"
+                    );
+                }
                 ensure!(
                     valid_column(&next.columns, &fields.column),
                     "看板分组不存在"
@@ -584,11 +623,19 @@ impl Service {
                             "看板分组不存在"
                         );
                         let task = &mut next.tasks[task_idx];
+                        // A normal edit must not move an item or reset a pending creation's destination.
+                        ensure!(
+                            fields.calendar_id.is_none()
+                                || fields.calendar_id == task.fields.calendar_id,
+                            "请在 Apple 提醒事项中移动列表"
+                        );
+                        fields.calendar_id.clone_from(&task.fields.calendar_id);
                         if !fields.synced_eq(&task.fields) {
                             ensure!(
-                                !task.remote.as_ref().is_some_and(|r| r.recurring),
-                                "重复提醒请在 Apple 提醒事项中编辑"
+                                task.remote.as_ref().is_none_or(|r| r.writable()),
+                                "此提醒为只读，请在 Apple 提醒事项中编辑"
                             );
+                            ensure!(task.in_scope(&next.bindings), "该提醒位于当前同步范围外");
                             ensure!(
                                 task.conflict.is_none() && !task.remote_missing,
                                 "请先处理任务冲突或恢复记录"
@@ -718,14 +765,32 @@ impl Service {
     pub fn start(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let service = self.clone();
         tokio::spawn(async move {
+            let mut checked_hierarchy: Option<std::time::Instant> = None;
+            let mut lookups = tokio::task::JoinSet::new();
+            let mut hierarchy = None;
             loop {
                 if service.desired.load(Ordering::SeqCst)
                     || service.progress_desired.load(Ordering::SeqCst)
                 {
+                    let read_hierarchy = {
+                        let inner = service.inner.lock().await;
+                        inner.store.sync_enabled && inner.store.bindings.all_lists
+                    };
+                    if !read_hierarchy {
+                        lookups.abort_all();
+                        hierarchy = None;
+                        checked_hierarchy = None;
+                    } else if lookups.is_empty()
+                        && checked_hierarchy.is_none_or(|at| at.elapsed().as_secs() >= 30)
+                    {
+                        checked_hierarchy = Some(std::time::Instant::now());
+                        // Slow connector reads must not delay EventKit sync or editing.
+                        lookups.spawn(hierarchy::fetch());
+                    }
                     let mut inner = service.inner.lock().await;
                     let result =
                         if inner.store.sync_enabled && service.desired.load(Ordering::SeqCst) {
-                            service.sync(&mut inner).await
+                            service.sync(&mut inner, hierarchy.take().as_ref()).await
                         } else if inner.store.progress_sync_enabled
                             && service.progress_desired.load(Ordering::SeqCst)
                         {
@@ -740,8 +805,19 @@ impl Service {
                 if service.desired.load(Ordering::SeqCst)
                     || service.progress_desired.load(Ordering::SeqCst)
                 {
-                    tokio::select! {_=service.wake.notified()=>{},_=tokio::time::sleep(std::time::Duration::from_secs(15))=>{}}
+                    tokio::select! {
+                        _ = service.wake.notified() => {},
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(15)) => {},
+                        Some(result) = lookups.join_next(), if !lookups.is_empty() => {
+                            hierarchy = result.ok();
+                            checked_hierarchy = Some(std::time::Instant::now());
+                        }
+                    }
                 } else {
+                    lookups.abort_all();
+                    while lookups.join_next().await.is_some() {}
+                    checked_hierarchy = None;
+                    hierarchy = None;
                     service.wake.notified().await;
                 }
             }
@@ -773,7 +849,11 @@ impl Service {
         Ok(())
     }
 
-    async fn sync(&self, inner: &mut Inner) -> Result<()> {
+    async fn sync(
+        &self,
+        inner: &mut Inner,
+        hierarchy: Option<&Result<hierarchy::Hierarchy>>,
+    ) -> Result<()> {
         inner.status = "正在核对提醒事项…".into();
         let snapshot: Snapshot = serde_json::from_value(
             bridge::request(
@@ -782,8 +862,11 @@ impl Service {
             )
             .await?,
         )?;
-        inner.store.bindings.validate(&snapshot.calendars)?;
+        inner.store.bindings.validate_scope(&snapshot.calendars)?;
         let mut next = inner.store.clone();
+        if next.bindings.all_lists {
+            apple_lists::project(&mut next, &snapshot, hierarchy);
+        }
         recover_inflight(&mut next, &snapshot);
         reconcile(&mut next, &snapshot);
         if serde_json::to_value(&next)? != serde_json::to_value(&inner.store)? {
@@ -793,6 +876,7 @@ impl Service {
             bail!("有创建结果尚未确认：请先核对 Apple 提醒事项，避免重复创建");
         }
         let ids: Vec<_> = inner.store.tasks.iter().map(|t| t.id.clone()).collect();
+        let mut unavailable_targets = 0;
         for id in ids {
             if !self.desired.load(Ordering::SeqCst) {
                 break;
@@ -800,9 +884,22 @@ impl Service {
             let Some(task) = inner.store.tasks.iter().find(|t| t.id == id).cloned() else {
                 continue;
             };
+            if !task.in_scope(&inner.store.bindings) {
+                continue;
+            }
             let Some(intent) = task.sync_intent() else {
                 continue;
             };
+            if intent.action == "create"
+                && inner
+                    .store
+                    .bindings
+                    .create_target(&intent.desired, &snapshot.calendars)
+                    .is_err()
+            {
+                unavailable_targets += 1;
+                continue;
+            }
             self.write_intent(inner, intent).await?;
         }
         let conflicts = inner
@@ -811,7 +908,11 @@ impl Service {
             .iter()
             .filter(|t| t.conflict.is_some() || t.remote_missing)
             .count();
-        inner.status = if conflicts > 0 {
+        inner.status = if unavailable_targets > 0 {
+            format!(
+                "已核对；{unavailable_targets} 项的新建目标列表不存在或不可写，{conflicts} 项需要处理同步冲突"
+            )
+        } else if conflicts > 0 {
             format!("已核对；{conflicts} 项需要处理")
         } else {
             "已与 Apple 提醒事项核对".into()
@@ -862,26 +963,28 @@ impl Service {
             .find(|t| t.id == id)
             .context("长任务已移除")?
             .clone();
+        let mut bindings = inner.store.bindings.clone();
+        bindings.all_lists = false;
+        if let Some(list) = task.remote.as_ref().and_then(|r| r.calendar_id.as_ref()) {
+            bindings.calendar_id.clone_from(list);
+        }
         let mut snapshot: Snapshot = serde_json::from_value(
-            bridge::request(
-                &self.paths,
-                json!({"op":"snapshot","bindings":inner.store.bindings}),
-            )
-            .await?,
+            bridge::request(&self.paths, json!({"op":"snapshot","bindings":bindings})).await?,
         )?;
-        inner.store.bindings.validate(&snapshot.calendars)?;
+        bindings.validate(&snapshot.calendars)?;
         snapshot.reminders.retain(|r| {
             task_marker_matches(r.marker.as_deref(), id)
-                || task.remote.as_ref().is_some_and(|old| {
-                    old.id == r.id
-                        || (old.external_id.is_some() && old.external_id == r.external_id)
-                })
+                || task
+                    .remote
+                    .as_ref()
+                    .is_some_and(|old| old.matches(r, &bindings))
         });
         ensure!(
             snapshot.reminders.len() <= 1,
             "发现多个匹配的提醒事项，需人工核对"
         );
         let mut scope = Store {
+            bindings,
             tasks: vec![task.clone()],
             inflight: inner.store.inflight.clone(),
             ..Store::default()

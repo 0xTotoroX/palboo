@@ -39,6 +39,7 @@ async function command(data){window.writes.push(structuredClone(data));if(window
    module.next={title:data.title,deferred:data.deferred,edited:true};
    root.fields.notes='摘要 · '+data.title;
  }
+ else if(data.op==='syncScope'){state.store.bindings.allLists=data.allLists;}
  else if(data.op==='modules'){
    for(const key of ['syncEnabled','progressSyncEnabled']){
      if(typeof data[key]==='boolean')state.store[key]=data[key];
@@ -1193,4 +1194,180 @@ test('summary-only Reminders sync works with no tasks and locks the same list as
   await page.getByRole('alert').filter({ hasText: '合成保存失败' }).waitFor();
   assert.equal(await summaries.getAttribute('aria-checked'), 'false');
   assert.equal(await all.getAttribute('aria-checked'), 'false');
+});
+
+async function appleFixture(t) {
+  const page = await fixture(t);
+  await loadProgress(page);
+  await page.evaluate(() => {
+    const store = state.store;
+    store.bindings = { calendarId: 'default', allLists: false };
+    const list = (id, title, group, writable = true, sections = []) => ({
+      id,
+      title,
+      group,
+      writable,
+      sourceTitle: 'iCloud',
+      sections,
+    });
+    store.appleLists = [
+      list('default', '任务收件箱', 'Project'),
+      list('errands', '待采购', '日常', true, [{ id: 'next', title: '本周' }]),
+      list('empty', '空列表', '日常', true, [{ id: 'next', title: '同名分区 ID' }]),
+      list('shared', '共享只读', null, false),
+      list('elsewhere', '其他列表', null),
+    ];
+    const attach = (task, calendarId, readOnly = false) => {
+      task.remote = {
+        id: 'remote-' + task.id,
+        calendarId,
+        readOnly,
+        fields: structuredClone(task.fields),
+        recurring: false,
+      };
+    };
+    // The root summary has no remote yet. Its destination is the bound list.
+    const [, b, c, d, e] = store.tasks;
+    c.fields.parentId = null;
+    delete store.progress.c;
+    attach(b, 'errands');
+    attach(c, 'shared');
+    attach(d, 'errands');
+    attach(e, 'default', true);
+    store.appleSections = { 'remote-b': 'next', 'remote-c': 'next', 'remote-d': 'next' };
+    store.appleSectionsFresh = true;
+    ++store.revision;
+    window.remount();
+    window.dispatchEvent(new Event('focus'));
+  });
+  const scope = page.getByRole('switch', { name: '全部提醒事项列表' });
+  await scope.click();
+  await page.getByRole('region', { name: 'Project', exact: true }).waitFor();
+  return { page, scope };
+}
+
+test('all Apple lists follow the stored scope, preserve real sections and keep creation list-scoped', async (t) => {
+  const { page, scope } = await appleFixture(t);
+  const region = (name) => page.getByRole('region', { name, exact: true });
+  const list = region('待采购');
+  const bucket = list.getByRole('region', { name: '本周' });
+  const root = region('Project')
+    .getByRole('region', { name: '任务收件箱' })
+    .locator('[data-list-task="a"]');
+  await root.getByRole('list', { name: '模块清单：整理本周笔记' }).waitFor();
+  assert.equal(await page.locator('#board-groups').isVisible(), false);
+  assert.equal(await page.getByRole('combobox', { name: '默认列表' }).inputValue(), 'default');
+  assert.equal(await region('日常').getByRole('region', { name: '空列表' }).isVisible(), true);
+  assert.equal(await region('其他列表').isVisible(), true);
+  assert.equal(await bucket.locator('[data-list-task="b"]').count(), 1);
+  assert.equal(await bucket.locator('.task-group-add').count(), 0);
+  assert.equal(
+    await region('共享只读').locator('[data-apple-level=section], .task-group-add').count(),
+    0,
+  );
+  await region('日常').getByRole('button', { name: '日常', exact: true }).click();
+  assert.equal(await list.isVisible(), false);
+  await region('日常').getByRole('button', { name: '日常', exact: true }).click();
+
+  const add = page.getByRole('textbox', { name: '添加待办', exact: true });
+  await list.getByRole('button', { name: '在待采购中添加待办' }).click();
+  await add.fill('给采购列表的待办');
+  await add.press('Enter');
+  await list.getByRole('button', { name: '任务详情：给采购列表的待办' }).waitFor();
+  assert.equal(await bucket.getByText('给采购列表的待办').count(), 0);
+  await page.getByRole('button', { name: '添加待办', exact: true }).click();
+  await add.fill('默认待办');
+  await add.press('Enter');
+  await region('任务收件箱').getByRole('button', { name: '任务详情：默认待办' }).waitFor();
+  assert.deepEqual(
+    await page.evaluate(() =>
+      writes.filter((w) => w.op === 'create').map((w) => w.fields.calendarId),
+    ),
+    ['errands', 'default'],
+  );
+  assert.deepEqual(await page.evaluate(() => writes.filter((w) => w.op === 'syncScope')), [
+    { revision: 3, op: 'syncScope', allLists: true },
+  ]);
+
+  await page.evaluate(() => window.remount({}));
+  await bucket.locator('[data-list-task="b"]').waitFor();
+  assert.equal(await scope.getAttribute('aria-checked'), 'true');
+  for (const width of [240, 320]) {
+    const pane = page.locator('main.csw-workbench-pane');
+    await pane.evaluate((n, width) => (n.style.width = width + 'px'), width);
+    assert.equal(await root.evaluate((n) => n.scrollWidth <= n.clientWidth), true);
+    assert.equal(
+      await page.locator('.task-list').evaluate((n) => n.scrollWidth <= n.clientWidth),
+      true,
+    );
+  }
+  await root.getByRole('checkbox').click();
+  await page.getByRole('button', { name: '查看已完成' }).click();
+  await root.getByRole('list', { name: '模块清单：整理本周笔记' }).waitFor();
+  assert.equal(await bucket.locator('[data-list-task="d"]').count(), 1);
+  assert.equal(
+    await region('任务收件箱').locator('[data-list-task="e"]').getByRole('checkbox').isDisabled(),
+    true,
+  );
+  await root.getByRole('checkbox', { name: '恢复任务：整理本周笔记' }).click();
+  await root.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page
+    .getByRole('region', { name: '长任务摘要' })
+    .getByRole('img', { name: '未完成' })
+    .waitFor({ state: 'attached' });
+  await scope.click();
+  await page.locator('[data-apple-level]').first().waitFor({ state: 'detached' });
+  assert.equal(await page.locator('[data-list-task="d"]').count(), 0);
+  await page.getByRole('button', { name: '返回待办' }).click();
+  await page.locator('[data-task-group=todo] [data-list-task=a]').waitFor();
+  assert.equal(await page.locator('[data-list-task=b],[data-list-task=c]').count(), 0);
+  assert.equal(await page.getByText('给采购列表的待办', { exact: true }).count(), 0);
+  assert.equal(await page.locator('#board-groups').isVisible(), true);
+  await scope.click();
+  await bucket.locator('[data-list-task="b"]').waitFor();
+  assert.equal(await region('共享只读').locator('[data-list-task=c]').count(), 1);
+});
+
+test('Apple list edits keep the native identity, respect read-only lists and retain matching cached sections', async (t) => {
+  const { page } = await appleFixture(t);
+  const row = (id) => page.locator('[data-list-task="' + id + '"]');
+  await row('b')
+    .getByRole('button', { name: /任务详情/ })
+    .click();
+  const dialog = page.getByRole('dialog');
+  assert.equal(await dialog.getByLabel('分组', { exact: true }).count(), 0);
+  await dialog.getByLabel('备注').fill('采购备注');
+  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => writes.at(-1).expectedTask.remote.calendarId), 'errands');
+  assert.equal(await page.evaluate(() => writes.at(-1).fields.notes), '采购备注');
+  assert.equal(await row('c').getByRole('checkbox').isDisabled(), true);
+  await row('c')
+    .getByRole('button', { name: /任务详情/ })
+    .click();
+  assert.equal(await dialog.getByLabel('标题').isDisabled(), true);
+  assert.equal(await dialog.getByRole('button', { name: '保存', exact: true }).isDisabled(), true);
+  await dialog.getByRole('button', { name: '返回' }).click();
+  await page.evaluate(() => {
+    state.store.appleSectionsFresh = false;
+    state.store.revision++;
+    window.remount({});
+  });
+  const list = page.getByRole('region', { name: '待采购', exact: true });
+  await list.locator('[data-list-task=b]').waitFor();
+  const cached = list.getByRole('region', { name: '本周' });
+  assert.equal(await cached.locator('[data-list-task=b]').count(), 1);
+  assert.equal(
+    await cached.getByRole('button', { name: '本周' }).getAttribute('title'),
+    '上次读取的分区归属',
+  );
+  assert.equal(await page.locator('[data-apple-level=list]').count(), 5);
+  await page.getByRole('button', { name: '搜索任务' }).click();
+  await page.locator('.board-search').fill('采购备注');
+  await row('a').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('[data-apple-level=list]').count(), 1);
+  await page.evaluate(() => window.language('en'));
+  await page.getByRole('switch', { name: 'All Reminders lists' }).waitFor();
+  assert.equal(await list.isVisible(), true);
 });

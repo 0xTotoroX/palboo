@@ -1285,6 +1285,15 @@ export default {
   '此前创建结果尚未确认，请先在看板中核对恢复记录。':
     'An earlier creation result is unconfirmed. Review recovery records on the board first.',
   同步列表: 'Sync list',
+  上次读取的分区归属: 'Last known section membership',
+  全部提醒事项列表: 'All Reminders lists',
+  默认列表: 'Default list',
+  提醒事项列表只读: 'This Reminders list is read-only',
+  列表信息暂缺: 'List details unavailable',
+  本地任务: 'Local tasks',
+  '同步时，新待办和长任务摘要默认写入已绑定列表。':
+    'New tasks and long task summaries sync to the bound list by default.',
+  '我确认使用这个 iCloud 列表作为默认列表。': 'Use this iCloud list as the default list.',
   选择提醒事项列表: 'Choose a Reminders list',
   '我确认这是要同步的 iCloud 列表；启用后会导入其中的任务，并同步本地未归档任务。':
     'I confirm this is the iCloud list to sync. Enabling imports its tasks and syncs my unarchived local tasks.',

@@ -92,6 +92,8 @@ codex plugin add agent-delegation@palboo-local
 
 源码开发可使用仓库根目录作为市场路径。插件由 Codex 按需加载。旧记录保存在原位置。按需读取旧记录时，也可按会话编号打开归档的 ZCode 数据库。[插件架构与适配器](plugins/agent-delegation/AGENTS.md) · [读取旧会话](plugins/agent-delegation/HISTORY.md)
 
+在任务清单的 Apple 提醒事项同步设置中选择全部列表后，Project、日常等群组下的实际列表都会显示。编辑事项写回所属列表，未指定位置的新任务与长任务摘要写入绑定的默认列表。当前 Palboo 数据环境中的 Codex 聊天共用此设置。本机提醒事项连接器可用时提供群组与分区。
+
 ## Codex 长任务进度
 
 希望离开一会儿后能看到长任务做到哪一步时，在 Palboo 中启用任务清单，再给日常使用的本机 Codex 安装进度插件。使用包含 `palboo tasks progress-status` 的 Palboo 版本。标准安装路径如下，源码开发可把市场路径换为仓库根目录。

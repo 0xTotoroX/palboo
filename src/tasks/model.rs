@@ -1,8 +1,9 @@
 // [INPUT]: JSON task fields and complete EventKit snapshots.
-// [OUTPUT]: Durable tasks, 3-level outline parentId/collapse state, removed reminder identities, local groups and three-way field merge.
+// [OUTPUT]: Durable tasks, list-scoped reminder identities, local outline and three-way field merge.
 // [POS]: Pure task domain; no native objects, host connection or model calls.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 pub fn task_marker_id(marker: &str) -> Option<&str> {
     marker
@@ -36,6 +37,9 @@ pub struct Fields {
     pub completed: bool,
     #[serde(default)]
     pub parent_id: Option<String>,
+    // Target for a new reminder. Existing reminders always retain their native list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar_id: Option<String>,
 }
 impl Default for Fields {
     fn default() -> Self {
@@ -47,6 +51,7 @@ impl Default for Fields {
             column: "todo".into(),
             completed: false,
             parent_id: None,
+            calendar_id: None,
         }
     }
 }
@@ -79,6 +84,9 @@ impl Fields {
         if let Some(parent_id) = &self.parent_id {
             anyhow::ensure!(!parent_id.trim().is_empty(), "父任务无效");
         }
+        if let Some(id) = &self.calendar_id {
+            anyhow::ensure!(!id.trim().is_empty(), "提醒事项列表标识为空");
+        }
         if let Some(due) = &self.due {
             let leap = due.year % 4 == 0 && (due.year % 100 != 0 || due.year % 400 == 0);
             let days = match due.month {
@@ -110,6 +118,10 @@ impl Fields {
 #[serde(rename_all = "camelCase")]
 pub struct Remote {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar_id: Option<String>,
+    #[serde(default)]
+    pub read_only: bool,
     pub external_id: Option<String>,
     pub marker: Option<String>,
     pub fields: Fields,
@@ -119,6 +131,8 @@ pub struct Remote {
 #[serde(rename_all = "camelCase")]
 pub struct ReminderIdentity {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar_id: Option<String>,
     pub external_id: Option<String>,
     pub marker: Option<String>,
 }
@@ -126,16 +140,77 @@ impl From<&Remote> for ReminderIdentity {
     fn from(remote: &Remote) -> Self {
         Self {
             id: remote.id.clone(),
+            calendar_id: remote.calendar_id.clone(),
             external_id: remote.external_id.clone(),
             marker: remote.marker.clone(),
         }
     }
 }
-impl ReminderIdentity {
-    fn matches(&self, remote: &Remote) -> bool {
-        self.id == remote.id
-            || (self.external_id.is_some() && self.external_id == remote.external_id)
-            || (self.marker.is_some() && self.marker == remote.marker)
+// EventKit item IDs and Palboo markers can survive a move. Server IDs can
+// legitimately be shared by copies in different calendars.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum IdentityKey<'a> {
+    Item(&'a str),
+    Marker(&'a str),
+    External(&'a str, &'a str),
+}
+fn identity_keys<'a>(
+    id: &'a str,
+    marker: Option<&'a str>,
+    external: Option<&'a str>,
+    calendar: Option<&'a str>,
+    bindings: &'a Bindings,
+) -> impl Iterator<Item = IdentityKey<'a>> {
+    [
+        (!id.is_empty()).then_some(IdentityKey::Item(id)),
+        marker.and_then(task_marker_id).map(IdentityKey::Marker),
+        external
+            .filter(|s| !s.is_empty())
+            .map(|s| IdentityKey::External(calendar.unwrap_or(&bindings.calendar_id), s)),
+    ]
+    .into_iter()
+    .flatten()
+}
+impl Remote {
+    fn keys<'a>(&'a self, bindings: &'a Bindings) -> impl Iterator<Item = IdentityKey<'a>> {
+        identity_keys(
+            &self.id,
+            self.marker.as_deref(),
+            self.external_id.as_deref(),
+            self.calendar_id.as_deref(),
+            bindings,
+        )
+    }
+    pub fn matches(&self, other: &Remote, bindings: &Bindings) -> bool {
+        self.keys(bindings)
+            .any(|key| other.keys(bindings).any(|k| k == key))
+    }
+    pub fn writable(&self) -> bool {
+        !self.recurring && !self.read_only
+    }
+    pub fn validate_update(&self, expected: &Remote, bindings: &Bindings) -> anyhow::Result<()> {
+        let calendar = self.calendar_id.as_deref().unwrap_or(&bindings.calendar_id);
+        anyhow::ensure!(
+            bindings.includes(calendar)
+                && expected
+                    .calendar_id
+                    .as_deref()
+                    .unwrap_or(&bindings.calendar_id)
+                    == calendar,
+            "提醒事项已移到其他列表，请重新同步"
+        );
+        anyhow::ensure!(
+            self.writable() && expected.writable(),
+            "只读列表或重复提醒无法写入"
+        );
+        anyhow::ensure!(
+            self.id == expected.id
+                && self.external_id == expected.external_id
+                && self.marker == expected.marker
+                && self.fields.synced_eq(&expected.fields),
+            "远端刚刚发生变化，请重新同步后处理冲突"
+        );
+        Ok(())
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -156,13 +231,20 @@ pub struct Task {
     pub conflict: Option<Conflict>,
 }
 impl Task {
+    pub fn in_scope(&self, bindings: &Bindings) -> bool {
+        let calendar = match &self.remote {
+            Some(remote) => remote.calendar_id.as_deref(),
+            None => self.fields.calendar_id.as_deref(),
+        };
+        calendar.is_none_or(|id| bindings.includes(id))
+    }
     pub fn sync_intent(&self) -> Option<Intent> {
         if self.remote_missing
             || self.conflict.is_some()
             || self
                 .remote
                 .as_ref()
-                .is_some_and(|r| r.recurring || r.fields.synced_eq(&self.fields))
+                .is_some_and(|r| !r.writable() || r.fields.synced_eq(&self.fields))
             || (self.remote.is_none() && self.archived)
         {
             return None;
@@ -200,6 +282,8 @@ pub struct Snapshot {
 pub struct Bindings {
     #[serde(default)]
     pub calendar_id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_lists: bool,
     // Legacy list IDs are retained for recovery, never used as active bindings.
     #[serde(default)]
     pub todo: String,
@@ -209,8 +293,32 @@ pub struct Bindings {
     pub waiting: String,
 }
 impl Bindings {
+    pub fn includes(&self, id: &str) -> bool {
+        self.all_lists || id == self.calendar_id
+    }
+    pub fn create_target<'a>(
+        &'a self,
+        fields: &'a Fields,
+        calendars: &[Calendar],
+    ) -> anyhow::Result<&'a str> {
+        let target = fields.calendar_id.as_deref().unwrap_or(&self.calendar_id);
+        anyhow::ensure!(self.includes(target), "新建目标不在同步范围内");
+        anyhow::ensure!(
+            calendars.iter().any(|c| c.id == target && c.writable),
+            "新建目标列表不存在或不可写"
+        );
+        Ok(target)
+    }
     pub fn ids(&self) -> [&str; 1] {
         [&self.calendar_id]
+    }
+    pub fn validate_scope(&self, calendars: &[Calendar]) -> anyhow::Result<()> {
+        if !self.all_lists {
+            return self.validate(calendars);
+        }
+        anyhow::ensure!(!self.calendar_id.is_empty(), "请先选择新建任务的默认列表");
+        anyhow::ensure!(!calendars.is_empty(), "没有可读取的提醒事项列表");
+        Ok(())
     }
     pub fn validate(&self, calendars: &[Calendar]) -> anyhow::Result<()> {
         anyhow::ensure!(!self.calendar_id.is_empty(), "请选择一个提醒事项列表");
@@ -228,6 +336,12 @@ impl Bindings {
         calendars: &[Calendar],
     ) -> anyhow::Result<()> {
         replacement.validate(calendars)?;
+        anyhow::ensure!(
+            calendars
+                .iter()
+                .any(|c| c.id == replacement.calendar_id && !c.source.is_empty()),
+            "无法确认替代列表所属账户"
+        );
         anyhow::ensure!(
             self.calendar_id != replacement.calendar_id,
             "请选择替代失效列表"
@@ -294,6 +408,12 @@ pub struct Store {
     #[serde(default)]
     pub progress_sync_enabled: bool,
     pub bindings: Bindings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apple_lists: Vec<super::AppleList>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub apple_sections: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub apple_sections_fresh: bool,
     #[serde(default)]
     pub binding_source: Option<String>,
     #[serde(default = "default_columns")]
@@ -323,6 +443,9 @@ impl Default for Store {
             sync_enabled: false,
             progress_sync_enabled: false,
             bindings: Bindings::default(),
+            apple_lists: Vec::new(),
+            apple_sections: Default::default(),
+            apple_sections_fresh: false,
             binding_source: None,
             columns: default_columns(),
             collapsed_columns: vec![],
@@ -355,66 +478,133 @@ pub fn merge(base: &Fields, local: &Fields, remote: &Fields) -> (Fields, Vec<Str
     (merged, conflicts)
 }
 
-pub fn reconcile(store: &mut Store, snapshot: &Snapshot) {
-    let mut used = std::collections::HashSet::new();
-    for task in &mut store.tasks {
-        let Some(base) = task.remote.clone() else {
-            continue;
-        };
-        let matches: Vec<_> = snapshot
-            .reminders
-            .iter()
-            .filter(|r| {
-                r.id == base.id
-                    || (base.external_id.is_some() && r.external_id == base.external_id)
-                    || (base.marker.is_some() && r.marker == base.marker)
-            })
-            .collect();
-        if matches.len() != 1 || !used.insert(matches[0].id.clone()) {
-            task.remote_missing = true;
-            continue;
-        }
-        let remote = matches[0];
-        task.remote_missing = false;
-        let (fields, mut conflicts) = merge(&base.fields, &task.fields, &remote.fields);
-        if task.delete_requested && !remote.fields.synced_eq(&base.fields) {
-            conflicts.push("delete".into());
-        }
-        task.fields = fields;
-        if conflicts.is_empty() {
-            task.conflict = None;
-            task.remote = Some(remote.clone());
+fn merge_remote(task: &mut Task, base: &Remote, remote: &Remote) {
+    let (fields, mut conflicts) = merge(&base.fields, &task.fields, &remote.fields);
+    if task.delete_requested && !remote.fields.synced_eq(&base.fields) {
+        conflicts.push("delete".into());
+    }
+    task.fields = fields;
+    if conflicts.is_empty() {
+        task.conflict = None;
+        task.remote = Some(remote.clone());
+    } else {
+        // Advance only uncontested fields; preserve the common ancestor for
+        // outstanding conflicts across repeated remote refreshes.
+        let mut baseline = remote.clone();
+        if conflicts.iter().any(|f| f == "delete") {
+            baseline.fields = base.fields.clone();
         } else {
-            // Advance only uncontested fields; preserve the common ancestor for
-            // outstanding conflicts across repeated remote refreshes.
-            let mut baseline = remote.clone();
-            if conflicts.iter().any(|f| f == "delete") {
-                baseline.fields = base.fields.clone();
-            } else {
-                let mut value = serde_json::to_value(&baseline.fields).expect("fields serialize");
-                let ancestor = serde_json::to_value(&base.fields).expect("fields serialize");
-                for field in &conflicts {
-                    value[field] = ancestor[field].clone();
-                }
-                baseline.fields = serde_json::from_value(value).expect("same field schema");
+            let mut value = serde_json::to_value(&baseline.fields).expect("fields serialize");
+            let ancestor = serde_json::to_value(&base.fields).expect("fields serialize");
+            for field in &conflicts {
+                value[field] = ancestor[field].clone();
             }
-            task.remote = Some(baseline);
-            task.conflict = Some(Conflict {
-                fields: conflicts,
-                remote: remote.clone(),
-            });
+            baseline.fields = serde_json::from_value(value).expect("same field schema");
+        }
+        task.remote = Some(baseline);
+        task.conflict = Some(Conflict {
+            fields: conflicts,
+            remote: remote.clone(),
+        });
+    }
+}
+
+pub fn reconcile(store: &mut Store, snapshot: &Snapshot) {
+    let bindings = &store.bindings;
+    let reminders = &snapshot.reminders;
+    let mut index = HashMap::<IdentityKey, Vec<usize>>::new();
+    for (i, reminder) in reminders.iter().enumerate() {
+        if reminder
+            .calendar_id
+            .as_deref()
+            .is_none_or(|id| bindings.includes(id))
+        {
+            for key in reminder.keys(bindings) {
+                index.entry(key).or_default().push(i);
+            }
         }
     }
-    for remote in &snapshot.reminders {
-        if used.contains(&remote.id)
-            || store.deleted_reminders.iter().any(|id| id.matches(remote))
-            || store.tasks.iter().any(|t| {
-                t.remote.as_ref().is_some_and(|r| {
-                    r.id == remote.id
-                        || (r.external_id.is_some() && r.external_id == remote.external_id)
-                        || (r.marker.is_some() && r.marker == remote.marker)
-                })
+    let candidates = |remote: &Remote| {
+        let mut hits: Vec<usize> = remote
+            .keys(bindings)
+            .filter_map(|key| index.get(&key))
+            .flatten()
+            .copied()
+            .collect();
+        hits.sort_unstable();
+        hits.dedup();
+        hits
+    };
+    let ambiguous = |remote: &Remote| {
+        remote
+            .keys(bindings)
+            .any(|key| index.get(&key).is_some_and(|hits| hits.len() > 1))
+    };
+    // Count every claim before modifying a baseline. Iteration order must
+    // never decide which local UUID gets to write a contested Apple item.
+    let mut claims = vec![0usize; reminders.len()];
+    let matches: Vec<_> = store
+        .tasks
+        .iter()
+        .map(|task| {
+            let hits = match &task.remote {
+                Some(remote) => candidates(remote),
+                // A creation marker may reappear after an interrupted operation.
+                // Reserve it for the original task; never import it under a new UUID.
+                None => index
+                    .get(&IdentityKey::Marker(&task.id))
+                    .cloned()
+                    .unwrap_or_default(),
+            };
+            for &i in &hits {
+                claims[i] += 1;
+            }
+            hits
+        })
+        .collect();
+    for (task, hits) in store.tasks.iter_mut().zip(matches) {
+        if hits.is_empty() {
+            if task.remote.is_some() && task.in_scope(bindings) {
+                task.remote_missing = true;
+            }
+            continue;
+        }
+        let first = hits[0];
+        let remote = &reminders[first];
+        task.remote_missing = hits.len() != 1 || claims[first] != 1 || ambiguous(remote);
+        if !task.remote_missing
+            && let Some(base) = task.remote.take()
+        {
+            merge_remote(task, &base, remote);
+        }
+    }
+    for deleted in &store.deleted_reminders {
+        for key in identity_keys(
+            &deleted.id,
+            deleted.marker.as_deref(),
+            deleted.external_id.as_deref(),
+            deleted.calendar_id.as_deref(),
+            bindings,
+        ) {
+            if let Some(hits) = index.get(&key) {
+                for &i in hits {
+                    claims[i] += 1;
+                }
+            }
+        }
+    }
+    let mut imported = std::collections::HashSet::new();
+    for (i, remote) in reminders.iter().enumerate() {
+        if claims[i] > 0
+            || remote
+                .calendar_id
+                .as_deref()
+                .is_some_and(|id| !bindings.includes(id))
+            || store.inflight.as_ref().is_some_and(|intent| {
+                intent.action == "create"
+                    && task_marker_matches(remote.marker.as_deref(), &intent.task_id)
             })
+            || !imported.insert(&remote.id)
         {
             continue;
         }
@@ -424,7 +614,7 @@ pub fn reconcile(store: &mut Store, snapshot: &Snapshot) {
             archived: false,
             delete_requested: false,
             remote: Some(remote.clone()),
-            remote_missing: false,
+            remote_missing: ambiguous(remote),
             conflict: None,
         });
     }
@@ -440,9 +630,10 @@ pub fn recover_inflight(next: &mut Store, snapshot: &Snapshot) {
                 if intent.action == "create" {
                     task_marker_matches(r.marker.as_deref(), &intent.task_id)
                 } else {
-                    intent.expected.as_ref().is_some_and(|e| {
-                        r.id == e.id || (e.external_id.is_some() && r.external_id == e.external_id)
-                    })
+                    intent
+                        .expected
+                        .as_ref()
+                        .is_some_and(|e| e.matches(r, &next.bindings))
                 }
             })
             .collect();
@@ -455,11 +646,18 @@ pub fn recover_inflight(next: &mut Store, snapshot: &Snapshot) {
             }
             next.inflight = None;
         } else if candidates.len() == 1
+            && !next.tasks.iter().any(|task| {
+                task.id != intent.task_id
+                    && task
+                        .remote
+                        .as_ref()
+                        .is_some_and(|r| r.matches(candidates[0], &next.bindings))
+            })
             && (intent.action == "create" || candidates[0].fields.synced_eq(&intent.desired))
         {
             if let Some(task) = next.tasks.iter_mut().find(|t| t.id == intent.task_id) {
                 let mut baseline = candidates[0].clone();
-                baseline.fields = intent.desired.clone();
+                baseline.fields.accept_synced(&intent.desired);
                 task.remote = Some(baseline);
             }
             next.inflight = None;

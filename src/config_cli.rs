@@ -333,7 +333,7 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
         Scope::Tasks => {
             guard(&mut patch, "revision", before["store"]["revision"].clone())?;
             if patch["op"] == "create" {
-                let mut fields = json!({"title":"", "notes":"", "due":null, "priority":0, "column":"todo", "completed":false, "parentId":null});
+                let mut fields = json!({"title":"", "notes":"", "due":null, "priority":0, "column":"todo", "completed":false, "parentId":null, "calendarId":null});
                 for (key, value) in patch["fields"].as_object().context("缺少任务 fields")? {
                     ensure!(fields.get(key).is_some(), "未知任务字段：{key}");
                     fields[key] = value.clone();
@@ -444,6 +444,7 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
         || (patch["jev"]["consent"] == true && before["jev"]["consent"] != true)
         || patch["syncEnabled"] == true
         || patch["progressSyncEnabled"] == true
+        || (op == "syncScope" && patch["allLists"] == true)
         || ["import", "reset-library", "remove-import"]
             .contains(&patch["action"].as_str().unwrap_or(""))
         || [

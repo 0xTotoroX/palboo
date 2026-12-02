@@ -11,13 +11,16 @@ import { createPortal } from 'react-dom';
 import {
   columns as defaults,
   columnTitle,
+  calendarWritable,
+  scopedTasks,
+  taskReadOnly,
   useTasks,
   type Task,
   type TaskRequest,
   type TaskState,
 } from './api';
 import { TaskDetails, type TaskDraft } from './details';
-import { Checklist } from './checklist';
+import { Checklist, type AddTarget } from './checklist';
 import { TaskSearch } from './search';
 
 import { useInputModality } from '../../shared/use-input-modality';
@@ -30,7 +33,7 @@ export type BoardView = {
   stage: string;
   tab: string;
   gridLeft?: number;
-  quickAdd?: { column: string; title: string; parentId?: string | null } | null;
+  quickAdd?: (AddTarget & { title: string }) | null;
   completed?: boolean;
 };
 export function Board({
@@ -161,7 +164,16 @@ export function Board({
     );
   if (!state.store.boardEnabled)
     return <div className="loading">{tr('任务清单已停用，请在设置页开启。')}</div>;
-  const tasks = state.store.tasks;
+  const { store } = state;
+  const apple = !!store.bindings.allLists;
+  const defaultList = store.bindings.calendarId;
+  const tasks = scopedTasks(store);
+  const editingTask = tasks.find((task) => task.id === draft?.task.id);
+  const draftInScope = apple
+    ? !!quickAdd?.calendarId && calendarWritable(store, quickAdd.calendarId)
+    : !quickAdd?.calendarId &&
+      (!quickAdd?.parentId || tasks.some((task) => task.id === quickAdd.parentId));
+  const adding = listAdding && draftInScope;
   const visible = tasks.filter(
     (t) =>
       !searchOpen ||
@@ -231,20 +243,27 @@ export function Board({
           type="button"
           aria-label={tr('添加待办')}
           title={tr('添加待办')}
-          aria-expanded={listAdding}
-          disabled={busy || settling}
+          aria-expanded={adding}
+          disabled={
+            busy ||
+            settling ||
+            (apple && !adding && !calendarWritable(store, defaultList) && !draftInScope)
+          }
           onMouseDown={(event) => {
             // Keep an empty input's blur dismissal from reopening it on this same click.
-            if (listAdding) event.preventDefault();
+            if (adding) event.preventDefault();
           }}
           onClick={() => {
             addOrigin.current = addButton.current;
-            setListAdding(!listAdding);
-            if (listAdding) addButton.current?.focus({ preventScroll: true });
-            else
-              setQuickAdd(
-                (current) => current ?? { column: defaultColumnId, title: '', parentId: null },
-              );
+            setListAdding(!adding);
+            if (adding) addButton.current?.focus({ preventScroll: true });
+            else if (!quickAdd || !draftInScope || (apple && !quickAdd.title))
+              setQuickAdd({
+                column: defaultColumnId,
+                title: quickAdd?.title ?? '',
+                parentId: null,
+                ...(apple ? { calendarId: defaultList } : {}),
+              });
           }}
         >
           <Icon name="plus" />
@@ -276,11 +295,12 @@ export function Board({
           <h1>{tr(history ? '已完成' : '待办事项')}</h1>
         </header>
       )}
-      {draft && (
+      {draft && (editingTask || !store.tasks.some((task) => task.id === draft.task.id)) && (
         <TaskDetails
           draft={draft}
-          current={state.store.tasks.find((t) => t.id === draft.task.id)}
-          columns={columns}
+          current={editingTask}
+          calendarReadOnly={!!editingTask && taskReadOnly(editingTask, store)}
+          columns={apple ? [] : columns}
           busy={busy || state.store.inflight?.taskId === draft.task.id}
           error={error}
           syncEnabled={state.store.syncEnabled}
@@ -337,8 +357,7 @@ export function Board({
         )}
         <Checklist
           tasks={visible}
-          allTasks={tasks}
-          progress={state.store.progress}
+          store={store}
           columns={columns}
           history={history}
           busy={busy}
@@ -346,16 +365,28 @@ export function Board({
           command={command}
           edit={editTask}
           title={quickAdd?.title ?? ''}
-          adding={listAdding}
+          adding={adding}
           addTarget={{
             column: quickAdd?.column || defaultColumnId,
             parentId: quickAdd?.parentId ?? null,
+            calendarId: quickAdd?.calendarId,
           }}
           searching={searchOpen && !!search.trim()}
           isColumnCollapsed={isColumnCollapsed}
           isTaskCollapsed={isTaskCollapsed}
           onToggleColumnCollapse={(id) => void setCollapsed('column', id, !isColumnCollapsed(id))}
           onToggleTaskCollapse={(id) => void setCollapsed('task', id, !isTaskCollapsed(id))}
+          onStartListAdd={(calendarId, origin) => {
+            addOrigin.current = origin;
+            setSearchOpen(false);
+            if (adding && quickAdd?.calendarId === calendarId) {
+              setListAdding(false);
+              origin.focus({ preventScroll: true });
+              return;
+            }
+            setQuickAdd({ column: defaultColumnId, title: quickAdd?.title ?? '', calendarId });
+            setListAdding(true);
+          }}
           onStartCategoryAdd={(columnId, origin) => {
             addOrigin.current = origin;
             setSearchOpen(false);
@@ -418,6 +449,7 @@ export function Board({
           }}
           setTitle={(title) =>
             setQuickAdd((current) => ({
+              ...current,
               column: current?.column || defaultColumnId,
               title,
               parentId: current?.parentId ?? null,
