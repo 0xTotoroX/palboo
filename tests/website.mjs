@@ -885,10 +885,11 @@ test('native forward/reverse scrolling switches one page while the rail and fram
       assert.ok(Math.abs(current.y - initial.y) < 2 && Math.abs(current.x - initial.x) < 2);
       assert.equal(await page.locator('.feature-panel:not([aria-hidden="true"])').count(), 1);
     }
+    const wheelStep = await page.locator('#features').evaluate((stage, count) => Math.round((stage.offsetHeight-innerHeight)/count), lastFeatureIndex);
     await page.mouse.move(120, 400);
-    await page.mouse.wheel(0, 300);
+    await page.mouse.wheel(0, wheelStep);
     await page.locator('#feature-tab-next[aria-selected=true]').waitFor();
-    await page.mouse.wheel(0, -300);
+    await page.mouse.wheel(0, -wheelStep);
     await page.locator('#feature-tab-outline[aria-selected=true]').waitFor();
     await scrollScene(page, '#features', 1);
     await page.mouse.wheel(0, 900);
