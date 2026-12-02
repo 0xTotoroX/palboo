@@ -149,19 +149,7 @@ test('embedded SVG geometry and poses match the approved original at each phase'
   }
 });
 
-const ids = [
-  'outline',
-  'next',
-  'prompts',
-  'terms',
-  'board',
-  'model',
-  'bots',
-  'sites',
-  'prompt',
-  'chat-archive',
-  'compatibility',
-];
+const ids = ['outline','next','terms','prompts','prompt','model','board','task-progress','git-history','sites','bots','chat-archive'];
 const lastFeatureIndex = ids.length - 1;
 
 test('the mascot leaves the screen, joins the backdrop, follows features and returns as OO', async () => {
@@ -361,7 +349,7 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
     for (const mode of ['footer', 'reverse']) {
       await scrollScene(page, '#features', mode === 'footer' ? 0 : 1);
       await page.clock.runFor(500);
-      const origin = mode === 'footer' ? 'feature-tab-outline' : 'feature-tab-compatibility';
+      const origin = mode === 'footer' ? 'feature-tab-outline' : 'feature-tab-chat-archive';
       await mascot.and(page.locator(`[data-target="${origin}"]`)).waitFor();
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5000);
       await page.evaluate((mode) => {
@@ -373,7 +361,7 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
           let firstFrame;
           let before;
           let crossedAt;
-          const target = mode === 'footer' ? 'feature-tab-compatibility' : 'feature-tab-outline';
+          const target = mode === 'footer' ? 'feature-tab-chat-archive' : 'feature-tab-outline';
           document.getElementById(target).click();
           function record(now) {
             firstFrame ??= now;
@@ -434,7 +422,7 @@ test('the mascot leaves the screen, joins the backdrop, follows features and ret
     );
     await scrollScene(page, '#features', 1);
     await page.clock.runFor(500);
-    await page.getByRole('tab', { name: '兼容集成', exact: true }).press('Home');
+    await page.getByRole('tab', { name: '聊天归档', exact: true }).press('Home');
     await page.clock.runFor(500);
     await mascot.and(page.locator('[data-target="feature-tab-outline"]')).waitFor();
     assert.equal(await mascot.getAttribute('data-target'), 'feature-tab-outline');
@@ -661,19 +649,7 @@ test('the monitor opening stays complete in a shorter desktop viewport and manua
     await page.close();
   }
 });
-const names = [
-  '大纲',
-  '下一步',
-  '常用语',
-  '术语释义',
-  '任务看板',
-  '模型切换',
-  'Grok Bot',
-  '阅读与网页',
-  '提示词优化',
-  '本地聊天归档',
-  '兼容集成',
-];
+const names = ['回答大纲', '下一步建议', '术语释义', '常用提示词', '提示词优化', '模型切换', '任务清单', '长任务进度', 'Git', '阅读与网页', 'Grok Bot', '聊天归档'];
 test('shared menu controls preserve the tour and the tablet clips the same live workspace', async () => {
   const page = await newPage({
     viewport: { width: 924, height: 1079 },
@@ -931,11 +907,11 @@ test('click and keyboard navigation share selection without exposing hidden cont
   try {
     await select(page, 'next');
     await page.keyboard.press('ArrowDown');
-    assert.equal(await page.locator('#feature-tab-prompts').getAttribute('aria-selected'), 'true');
-    assert.equal(await focused(page.locator('#feature-tab-prompts')), true);
+    assert.equal(await page.locator('#feature-tab-terms').getAttribute('aria-selected'), 'true');
+    assert.equal(await focused(page.locator('#feature-tab-terms')), true);
     await page.keyboard.press('End');
     assert.equal(
-      await page.locator('#feature-tab-compatibility').getAttribute('aria-selected'),
+      await page.locator('#feature-tab-chat-archive').getAttribute('aria-selected'),
       'true',
     );
     await page.keyboard.press('Home');
@@ -956,7 +932,7 @@ test('scrolling without wheel or keyboard input resumes after viewport resizing'
     await frames(page);
     assert.equal(await page.locator('#feature-tab-prompts').getAttribute('aria-selected'), 'true');
     // 原生滚动条只产生 scroll；不发送 wheel/touch/key 事件解除保护。
-    await scrollScene(page, '#features', 5 / lastFeatureIndex);
+    await scrollScene(page, '#features', ids.indexOf('model') / lastFeatureIndex);
     await page.locator('#feature-tab-model[aria-selected=true]').waitFor();
     await scrollScene(page, '#features', 1 / lastFeatureIndex);
     await page.locator('#feature-tab-next[aria-selected=true]').waitFor();
@@ -1158,27 +1134,10 @@ test('shared model choices, Bot messages and the isolated Agent menu remain inte
     await bots
       .getByText('三个项目各保留两张关键截图；记账应用还缺一段个人贡献说明。', { exact: true })
       .waitFor();
-    await select(page, 'compatibility');
-    const agent = panel(page, 'compatibility').getByRole('menuitemradio', {
-      name: 'Claude Code',
-      exact: true,
-    });
-    await agent.click();
-    assert.equal(await agent.getAttribute('aria-checked'), 'true');
-    const agents = panel(page, 'compatibility');
-    assert.equal(await agents.locator('.compatibility-agent-row').count(), 18);
-    assert.equal(await agents.locator('.compatibility-agent-add').count(), 14);
-    await agents.locator('.compatibility-agent-add').first().click();
-    assert.equal(await agents.locator('.compatibility-agent-add').count(), 13);
-    const promoted = agents.getByRole('menuitemradio', { name: 'Antigravity CLI', exact: true });
-    assert.equal(await promoted.getAttribute('aria-checked'), 'true');
-    assert.equal(
-      await promoted.evaluate((n) => !!n.closest('[role=group]')),
-      false,
-      'available Agent moves above More',
-    );
-    await agents.locator('[role=menuitemradio][aria-checked=true]:focus').waitFor();
-    assert.equal(await focused(promoted), true);
+    await select(page, 'task-progress');
+    await panel(page,'task-progress').getByText('检查移动端', { exact:true }).first().waitFor();
+    await select(page, 'git-history');
+    await panel(page,'git-history').locator('palboo-git-history').first().waitFor();
     await select(page, 'model');
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
   } finally {
@@ -1458,7 +1417,7 @@ test('term details close when scrolling to another feature and favorites survive
     const popup = page.locator('.term-popover[data-open=true]');
     await popup.waitFor();
     await popup.getByRole('button', { name: '收藏术语', exact: true }).click();
-    await scrollScene(page, '#features', 4 / lastFeatureIndex);
+    await scrollScene(page, '#features', ids.indexOf('board') / lastFeatureIndex);
     await page.locator('#feature-tab-board[aria-selected=true]').waitFor();
     await popup.waitFor({ state: 'hidden' });
     await select(page, 'terms');

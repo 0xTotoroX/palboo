@@ -12,7 +12,9 @@ import {
 } from 'react';
 import { ModelPreview } from '../settings/model-preview';
 import { PromptPreview } from '../settings/prompt-preview';
-import { CodexHostPreview } from '../settings/codex-host-preview';
+import { GitHistoryPreview } from '../settings/git-history-preview';
+import { ProgressPreview } from '../settings/progress-preview';
+import '../features/task-progress/styles.css';
 import { ArchiveSessions, archiveCliLabel } from '../settings/chat-archive-sessions';
 import { NativeSelect } from '../settings/components/ui/native-select';
 import { Icon } from '../shared/icons/react';
@@ -23,7 +25,6 @@ import { sampleProjection } from '../shared/demo-state';
 import {
   featurePages,
   modelExample,
-  agentExample,
   archiveExample,
   portfolioPhrases,
   portfolioPrompt,
@@ -100,7 +101,7 @@ function FeaturePage({
     const media = matchMedia('(prefers-reduced-motion: reduce)');
     const { id } = page;
     if (
-      id === 'chat-archive' ||
+      id === 'git-history' || id === 'task-progress' || id === 'chat-archive' ||
       !active ||
       !inView ||
       played.current ||
@@ -117,11 +118,6 @@ function FeaturePage({
         setModelSelection({ model: 'example-b', reasoning: 'high', speed: 'standard' });
       } else if (id === 'prompt') {
         setPromptStep(1);
-      } else if (id === 'compatibility') {
-        sampleButton(
-          root.current,
-          '.compatibility-agent-row:nth-child(2) .compatibility-agent-choice',
-        )?.click();
       } else {
         const selector = {
           outline: '.csw-outline-row[data-outline-id="1"]',
@@ -234,8 +230,19 @@ function FeaturePage({
               example={portfolioPrompt()}
             />
           </div>
-        ) : page.id === 'compatibility' ? (
-          <CodexHostPreview live={false} example={agentExample} />
+        ) : page.id === 'git-history' ? (
+          <GitHistoryPreview />
+        ) : page.id === 'task-progress' ? (
+          <ProgressPreview state={{
+          revision: 1, runs: [{
+            runId: 'portfolio', threadId: 'website-demo', goal: tr('作品集方案'), summary: '',
+            completed: false, archived: false, modules: [{
+              id: 'review', title: tr('检查移动端'), owner: '', status: 'running',
+              step: tr('核对作品集导航'), changes: [],
+              next: { title: tr('整理移动端交互细节'), deferred: false, edited: false },
+            }],
+          }],
+        }} />
         ) : page.id === 'chat-archive' ? (
           <ArchiveExample />
         ) : page.id === 'sites' ? (

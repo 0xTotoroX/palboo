@@ -1,3 +1,4 @@
+import { featurePageOrder } from '../shared/feature-order';
 /* [INPUT]: Shared feature contracts, memory-only task adapter, Agent registry and website language.
  * [OUTPUT]: Settings-ordered feature pages and bounded portfolio examples for the real preview components.
  * [POS]: Website-only examples; contains no host identity, provider promise or credential.
@@ -13,74 +14,83 @@ import type { BotState } from '../features/bots/view';
 import type { ReplyLoader } from '../features/bots/messages';
 import type { ArchiveSession } from '../settings/chat-archive-sessions';
 
-export const featurePages = [
-  {
+const pages = {
+  'outline': {
     id: 'outline',
-    title: '大纲',
+    title: '回答大纲',
     icon: 'feature-outline',
     description: '长回答里的重点，一眼找到。',
   },
-  {
+  'next': {
     id: 'next',
-    title: '下一步',
+    title: '下一步建议',
     icon: 'feature-next',
     description: '从当前对话出发，找到接下来可以做的事。',
   },
-  {
+  'prompts': {
     id: 'prompts',
-    title: '常用语',
+    title: '常用提示词',
     icon: 'feature-prompts',
     description: '常用的指令，点一下就能填入。',
   },
-  {
+  'terminology': {
     id: 'terms',
     title: '术语释义',
     icon: 'feature-terms',
     description: '遇到陌生的词，就地看懂。',
   },
-  {
+  'board': {
     id: 'board',
-    title: '任务看板',
+    title: '任务清单',
     icon: 'feature-board',
     description: '把聊到的事情，变成看得见的进展。',
   },
-  {
+  'model-control': {
     id: 'model',
     title: '模型切换',
     icon: 'feature-model',
     description: '模型、推理强度和常用预设，放在手边。',
   },
-  {
+  'bots': {
     id: 'bots',
     title: 'Grok Bot',
     icon: 'feature-bots',
     description: '查看 Bot 的完整回复，也可以从近期回复接着追问。',
   },
-  {
+  'sites': {
     id: 'sites',
     title: '阅读与网页',
     icon: 'feature-sites',
     description: '笔记、表格与常用网页，都在 ChatGPT 页签里。',
   },
-  {
+  'prompt-enhancement': {
     id: 'prompt',
     title: '提示词优化',
     icon: 'sparkles',
     description: '发送之前，把想法表达得更清楚。',
   },
-  {
+  'chat-archive': {
     id: 'chat-archive',
-    title: '本地聊天归档',
+    title: '聊天归档',
     icon: 'folder',
-    description: '按 CLI、项目和时间筛选本地聊天，确认前查看每条会话。',
+    description: '按来源、项目和时间筛选聊天，确认前查看每条会话。',
   },
-  {
-    id: 'compatibility',
-    title: '兼容集成',
-    icon: 'connection',
-    description: '在当前聊天里，选择你要协作的 Agent。',
+  'git-history': {
+    id: 'git-history',
+    title: 'Git',
+    icon: 'feature-git',
+    description: '从工作台菜单临时查看提交历史，或固定 Git 面板，加入标签、分栏和布局预设。',
   },
-] as const;
+  'task-progress': {
+    id: 'task-progress',
+    title: '长任务进度',
+    icon: 'feature-progress',
+    description: '跟进聊天中的长任务，查看当前进展和下一步。',
+  },
+} as const;
+export const featurePages = featurePageOrder.map(id => pages[id]);
+
+
 
 export function archiveExample(): ArchiveSession[] {
   const rows = [
