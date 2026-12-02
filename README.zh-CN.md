@@ -30,7 +30,7 @@
 | **提示词优化**        | 发送前改写草稿，也可以还原原文。                                               |
 | **Grok Bot**          | 查找已有 Bot，在当前聊天中发起咨询。                                           |
 | **阅读与网页**    | 在 ChatGPT 内阅读／编辑本地笔记、预览表格和文本文件，支持搜索、双链与图片，一键打开自定义网站。 |
-| **聊天归档** | 按 CLI、项目和时间筛选本地聊天，确认前逐条查看会话。 |
+| **聊天归档** | 按来源、项目和时间筛选 Codex 聊天或普通 ChatGPT 对话，确认前逐条查看。 |
 | **Git** | 查看当前本地聊天对应的提交历史、变更文件和工作树差异。 |
 | **Palboo Agents** | 在原 Codex 聊天里向本机 Agent 派活、取回结果并追问。插件自带 Antigravity 适配器。 |
 
@@ -168,6 +168,7 @@ Palboo 跟随 Codex 的外观。设置页使用「**跟随 ChatGPT**」同步界
 - 「**系统 → Codex 连接**」可以持续暂停或恢复集成，保留设置、任务和草稿。性能监测仅在「连接诊断」展开且可见时采样。
 - 聊天归档默认启用，可在「**功能 → 功能开关**」关闭。重新启用后，需重新预览并确认才能归档。打开「**功能 → 聊天归档**」会自动读取当前电脑的 Codex 未归档聊天数量并展开筛选。确认前可以查看每条命中会话的标题、聊天 ID、CLI、项目和日期，以及进行中与关联计划任务标记。在「**ChatGPT → 设置 → 已归档的聊天**」筛选「本地」可恢复聊天。命令行可用 `palboo config archive-local-chats --list` 查看 CLI 标识，用 `--cli codex` 预览本机 Codex 聊天，加 `--sessions` 查看明细，再用 `--confirm <预览标识>` 执行。
 - 在设置的归档范围内选择「Codex 云端聊天」，或在 CLI 查询和预览时加 `--cloud`。确认时沿用预览记录的来源。
+- 选择「普通 ChatGPT 对话」，或用 `palboo config archive-local-chats --chatgpt --list` 查看数量。可按项目和日期筛选、保留置顶及项目内最近的对话；用 `--chatgpt --keep-pinned --sessions` 预览。此范围排除 Work 对话和临时聊天。
 - 只归档项目外未置顶的聊天，用 `palboo config archive-local-chats --project projectless --keep-pinned` 预览。预览会列出确认后受影响的运行中聊天和关联计划任务数量。归属不明的聊天计入项目外。
 - 归档可组合 CLI、项目、未活动天数或日期区间，以及每项目保留最近数量。日期按连接电脑的本地日历，包含起止当天。定时清理可用 `palboo config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect` 预览，再确认该批次。保护模式保留置顶、运行中及关联计划任务的聊天。
 - 归档命令默认跟随 Palboo 已保存的运行模式，开发模式下跟随当前活动 worktree。需要指定某个运行中的实例时可加 `--data-dir`。命令运行环境须允许连接 Palboo 的本机后台。

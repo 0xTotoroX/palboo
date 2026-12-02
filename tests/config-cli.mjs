@@ -190,6 +190,21 @@ try {
     schemaFor('performance').commands.includes('config archive-local-chats --cloud --list'),
   );
   await assert.rejects(() => cli('archive-local-chats', '--cloud', '--list'), /尚未连接 Codex/);
+  assert.ok(
+    schemaFor('performance').commands.includes('config archive-local-chats --chatgpt --list'),
+  );
+  await assert.rejects(() => cli('archive-local-chats', '--chatgpt', '--list'), /尚未连接 Codex/);
+  for (const flag of [
+    '--cloud',
+    '--protect',
+    '--cli=codex',
+    '--confirm=fedcba98-7654-4321-8123-0123456789ab',
+  ]) {
+    await assert.rejects(
+      () => cli('archive-local-chats', '--chatgpt', flag),
+      /cannot be used with/,
+    );
+  }
   await assert.rejects(
     () =>
       cli('archive-local-chats', '--cloud', '--confirm', 'fedcba98-7654-4321-8123-0123456789ab'),

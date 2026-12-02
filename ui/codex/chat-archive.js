@@ -1,9 +1,10 @@
 /*
- * [INPUT]: 本机宿主的原生聊天分页、归档开关、运行状态与原生归档接口。
+ * [INPUT]: 本地及云端 Codex、普通 ChatGPT 对话的分页和归档接口。
  * [OUTPUT]: 各 CLI 数量、短时归档预览、按需返回的会话资料及实际结果统计。
  * [POS]: 当前桌面连接内的批量归档，不读聊天正文或直接操作宿主存储。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
+import { chatGptArchiveHost } from './chatgpt-archive.js';
 import { loadedRuntime, nativeScope } from './side-chat-native.js';
 import {
   archiveProjectGroup,
@@ -41,38 +42,33 @@ async function connect(source) {
     );
   const host = runtime.c.Dgwo?.exports;
   const accounts = runtime.c.SPnB?.exports;
-  const runtimeStatus = runtime.c.tl5a?.exports?.F9;
-  const automations = runtime.c.qKlE?.exports?.Pu;
-  const appServerPins = runtime.c.ay73?.exports?.XF;
-  const services = runtime.c.GaA7?.exports?.appServices;
-  const readState = runtime.c.Wbxh?.exports?.Ts;
-  if (
-    !scope ||
-    !host?.V ||
-    !accounts?.chatGptAuthenticatedAccountId$ ||
-    !accounts.chatGptAuthenticatedUserId$ ||
-    !runtimeStatus ||
-    !automations ||
-    !appServerPins
-  )
-    throw unsupported();
-  const manager = host.V(scope, cloud ? 'durable' : 'local');
-  if (
-    typeof manager?.sendRequest !== 'function' ||
-    typeof manager.archiveConversation !== 'function'
-  )
+  if (!scope || !accounts?.chatGptAuthenticatedAccountId$ || !accounts.chatGptAuthenticatedUserId$)
     throw unsupported();
   const readIdentity = () => [
     scope.get(accounts.chatGptAuthenticatedAccountId$),
     scope.get(accounts.chatGptAuthenticatedUserId$),
   ];
   const identity = readIdentity();
-  if (cloud && identity.some((value) => typeof value !== 'string' || !value)) throw unsupported();
-  const identityKey = (id) => (cloud ? id.replace(/^(?:durable:)?local:|^durable:/, '') : id);
+  if (source !== 'local' && identity.some((value) => typeof value !== 'string' || !value))
+    throw unsupported();
   const sameAccount = () => {
     const current = readIdentity();
     return identity.every((value, index) => value === current[index]);
   };
+  if (source === 'chatgpt') return chatGptArchiveHost(runtime, scope, { identity, sameAccount });
+  const runtimeStatus = runtime.c.tl5a?.exports?.F9;
+  const automations = runtime.c.qKlE?.exports?.Pu;
+  const appServerPins = runtime.c.ay73?.exports?.XF;
+  const services = runtime.c.GaA7?.exports?.appServices;
+  const readState = runtime.c.Wbxh?.exports?.Ts;
+  if (!host?.V || !runtimeStatus || !automations || !appServerPins) throw unsupported();
+  const manager = host.V(scope, cloud ? 'durable' : 'local');
+  if (
+    typeof manager?.sendRequest !== 'function' ||
+    typeof manager.archiveConversation !== 'function'
+  )
+    throw unsupported();
+  const identityKey = (id) => (cloud ? id.replace(/^(?:durable:)?local:|^durable:/, '') : id);
   return {
     identity,
     sameAccount,
@@ -233,14 +229,23 @@ const isMainChat = (thread) => thread.ephemeral !== true && thread.attachedToThr
 const isCloudChat = (thread) =>
   thread.source?.custom === 'codex-cloud-agent' && thread.parentThreadId == null;
 
-async function catalog(host, current, cloud) {
+function matchesSource(thread, source) {
+  if (source === 'chatgpt') return true; // 适配器在读取摘要时已核对来源。
+  return source === 'cloud' ? isCloudChat(thread) : isNativeThread(thread);
+}
+
+function projectOf(thread, metadata, source) {
+  return source === 'chatgpt'
+    ? (thread.projectId ?? NO_PROJECT)
+    : resolveArchiveProject(thread, metadata);
+}
+
+async function catalog(host, current, source) {
   const threads = await listThreads(host, current);
   if (!current()) throw changed();
   return Array.from(threads.values())
-    .filter(
-      (thread) => isMainChat(thread) && (cloud ? isCloudChat(thread) : isNativeThread(thread)),
-    )
-    .map((thread) => ({ cli: 'codex', thread }));
+    .filter((thread) => isMainChat(thread) && matchesSource(thread, source))
+    .map((thread) => ({ cli: source === 'chatgpt' ? 'chatgpt' : 'codex', thread }));
 }
 
 export async function archivedSidebarIds(source, isCurrent) {
@@ -280,7 +285,7 @@ function inventory(chats, metadata) {
           projects: Array.from(projects, ([id, count]) => ({
             id,
             count,
-            label: metadata.projects.get(id)?.label ?? null,
+            label: metadata.projects.get(id)?.label ?? (id === NO_PROJECT ? null : id),
           })),
         }
       : {}),
@@ -303,7 +308,7 @@ async function snapshot(host, current, chats, cli, filters, cloud) {
       project,
       updated: updated ?? null,
       active: host.active(thread),
-      scheduled: scheduled.has(thread.id),
+      scheduled: scheduled?.has(thread.id) ?? null,
       protected:
         ((filters.protect || filters.keepPinned) &&
           (pinned.has(thread.id) || thread.isPinned === true)) ||
@@ -340,7 +345,8 @@ function previewSessions(threads, chats, metadata) {
         title: title?.trim().slice(0, 500) ?? null,
         project: metadata ? archiveProjectGroup(project) : null,
         ...(metadata && project == null && { projectUnresolved: true }),
-        projectLabel: metadata?.projects.get(project)?.label ?? null,
+        projectLabel:
+          metadata?.projects.get(project)?.label ?? (project === NO_PROJECT ? null : project),
         created: archiveTimestamp(thread.createdAt),
         updated,
         active,
@@ -350,40 +356,36 @@ function previewSessions(threads, chats, metadata) {
     .sort((left, right) => (right.updated ?? 0) - (left.updated ?? 0));
 }
 
-async function verifyProtectedArchive(host, current, successful, retained, cli, cloud) {
+async function verifyProtectedArchive(host, current, successful, retained, cli, source) {
   const [active, archived, metadata] = await Promise.all([
-    catalog(host, current, cloud),
-    listThreads(host, current, true),
+    catalog(host, current, source),
+    host.archivedFor
+      ? host.archivedFor(successful.map(({ id }) => id))
+      : listThreads(host, current, true),
     host.projectMetadata(),
   ]);
   if (!metadata || !current()) throw changed();
   const remaining = new Map(
     active
       .filter((chat) => cli === null || cli === chat.cli)
-      .map(({ thread }) => [
-        thread.id,
-        archiveProjectGroup(resolveArchiveProject(thread, metadata)),
-      ]),
+      .map(({ thread }) => [thread.id, archiveProjectGroup(projectOf(thread, metadata, source))]),
   );
   const verified =
     successful.every(
-      ({ id }) =>
-        !remaining.has(id) &&
-        archived.has(id) &&
-        (cloud ? isCloudChat(archived.get(id)) : isNativeThread(archived.get(id))),
+      ({ id }) => !remaining.has(id) && archived.has(id) && matchesSource(archived.get(id), source),
     ) && retained.every(({ project, ids }) => ids.every((id) => remaining.get(id) === project));
   const affected = new Set(successful.map(({ project }) => archiveProjectGroup(project)));
   return {
     verified,
     projects: Array.from(affected, (id) => ({
       id,
-      label: metadata.projects.get(id)?.label ?? null,
+      label: metadata.projects.get(id)?.label ?? (id === NO_PROJECT ? null : id),
       remaining: Array.from(remaining.values()).filter((project) => project === id).length,
     })),
   };
 }
 
-async function stillEligible(host, current, candidate, filters, cloud) {
+async function stillEligible(host, current, candidate, filters, source) {
   const protectPins = filters.protect || filters.keepPinned;
   const [thread, pinned, scheduled, projects] = await Promise.all([
     host.read(candidate.id),
@@ -395,13 +397,13 @@ async function stillEligible(host, current, candidate, filters, cloud) {
     !current() ||
     thread?.id !== candidate.id ||
     !isMainChat(thread) ||
-    !(cloud ? isCloudChat(thread) : isNativeThread(thread)) ||
+    !matchesSource(thread, source) ||
     (protectPins && (pinned.has(candidate.id) || thread.isPinned === true)) ||
-    scheduled.has(candidate.id) !== candidate.scheduled ||
+    (scheduled?.has(candidate.id) ?? null) !== candidate.scheduled ||
     host.active(thread) !== candidate.active ||
     (filters.protect && !host.idle(thread)) ||
     !projects ||
-    resolveArchiveProject(thread, projects) !== candidate.project
+    projectOf(thread, projects, source) !== candidate.project
   )
     return false;
   const { selected } = selectArchiveChats(
@@ -418,7 +420,10 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
   let generation = 0;
   async function run(operation, id, cli = null, input, includeSessions = false, source = 'local') {
     if (!enabled) throw Error('批量归档已关闭。');
-    if (!['list', 'preview', 'apply'].includes(operation) || !['local', 'cloud'].includes(source))
+    if (
+      !['list', 'preview', 'apply'].includes(operation) ||
+      !['local', 'cloud', 'chatgpt'].includes(source)
+    )
       throw unsupported();
     if (busy) throw Error('正在处理本地聊天归档，请稍候。');
     busy = true;
@@ -435,7 +440,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
       if (operation !== 'list') pending = null;
       if (operation === 'apply') source = previous.source;
       const cloud = source === 'cloud';
-      const sourceField = cloud ? { source } : {};
+      const sourceField = source === 'local' ? {} : { source };
       const host = await resolve(source);
       const current = () => permitted() && isCurrent() && host.sameAccount();
       if (!current()) throw changed();
@@ -445,9 +450,11 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         cli = previous.cli;
       }
       const filters = operation === 'apply' ? previous.filters : normalizeArchiveFilters(input);
-      const guarded = cloud || filters.protect || filters.keepPinned;
+      if (source === 'chatgpt' && (filters.protect || cli !== null))
+        throw Error('普通 ChatGPT 对话支持置顶保护，不支持 CLI 或 Codex 任务保护。');
+      const guarded = source !== 'local' || filters.protect || filters.keepPinned;
       const [raw, metadata] = await Promise.all([
-        catalog(host, current, cloud),
+        catalog(host, current, source),
         host.projectMetadata?.().catch(() => null),
       ]);
       if (!current()) throw changed();
@@ -455,12 +462,13 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         (!metadata && (filters.project !== null || filters.keepRecent || guarded)) ||
         (filters.project &&
           filters.project !== NO_PROJECT &&
-          !metadata.projects.has(filters.project))
+          !metadata.projects.has(filters.project) &&
+          !(source === 'chatgpt' && raw.some(({ thread }) => thread.projectId === filters.project)))
       )
         throw missingProjects();
       const chats = raw.map((chat) => ({
         ...chat,
-        project: metadata ? resolveArchiveProject(chat.thread, metadata) : null,
+        project: metadata ? projectOf(chat.thread, metadata, source) : null,
       }));
       if (operation === 'list') return { ...sourceField, ...inventory(chats, metadata) };
       const { threads, retained } = await snapshot(host, current, chats, cli, filters, cloud);
@@ -487,8 +495,9 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
           }),
           ...inventory(chats, metadata),
           count: threads.length,
-          running: threads.filter((thread) => thread.active).length,
-          scheduled: threads.filter((thread) => thread.scheduled).length,
+          running: source === 'chatgpt' ? null : threads.filter((thread) => thread.active).length,
+          scheduled:
+            source === 'chatgpt' ? null : threads.filter((thread) => thread.scheduled).length,
           ...(includeSessions && { sessions: previewSessions(threads, chats, metadata) }),
         };
       }
@@ -509,7 +518,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         const batch = threads.slice(offset, offset + size);
         if (
           guarded &&
-          !(await stillEligible(host, current, batch[0], filters, cloud).catch(() => false))
+          !(await stillEligible(host, current, batch[0], filters, source).catch(() => false))
         )
           break;
         const sends = [];
@@ -540,7 +549,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         successful,
         retained,
         cli,
-        cloud,
+        source,
       ).catch(() => ({ verified: false }));
       return { ...result, ...verification };
     } finally {

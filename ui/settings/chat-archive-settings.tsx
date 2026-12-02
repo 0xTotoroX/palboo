@@ -26,9 +26,9 @@ import { ArchiveSessions, archiveCliLabel, type ArchiveSession } from './chat-ar
 import { FeatureDetailsContext, Field } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
 
-type ArchiveSource = 'local' | 'cloud';
+type ArchiveSource = 'local' | 'cloud' | 'chatgpt';
 type ArchiveInventory = {
-  source?: 'cloud';
+  source?: 'cloud' | 'chatgpt';
   total: number;
   groups: { cli: string; count: number }[];
   projects?: { id: string; label: string | null; count: number }[];
@@ -38,8 +38,8 @@ type ArchivePreview = ArchiveInventory & {
   cli: string | null;
   filters?: Record<string, unknown>;
   count: number;
-  running: number;
-  scheduled: number;
+  running: number | null;
+  scheduled: number | null;
   sessions?: ArchiveSession[];
 };
 type ArchiveResult = { archived: number; failed: number; skipped: number; verified?: boolean };
@@ -72,6 +72,7 @@ export function ChatArchiveSettings({
   const scope = useState<string>();
   const rules = useState(initialRule);
   const cloudRules = useState(initialRule);
+  const chatGptRules = useState(initialRule);
   if (!enabled) {
     return (
       <Card id="chat-archive">
@@ -100,7 +101,7 @@ export function ChatArchiveSettings({
       {...props}
       pendingRequest={pendingRequest}
       scope={scope}
-      rules={source === 'cloud' ? cloudRules : rules}
+      rules={{ local: rules, cloud: cloudRules, chatgpt: chatGptRules }[source]}
       source={source}
       setSource={setSource}
     />
@@ -124,7 +125,12 @@ function ArchiveSessionForm({
   rules: [RuleDraft, Dispatch<SetStateAction<RuleDraft>>];
 }) {
   const cloud = source === 'cloud';
-  const cli = cloud ? '' : localCli;
+  const local = source === 'local';
+  const cli = local ? localCli : '';
+  const sourceLabel = tr(local ? '本地聊天' : cloud ? 'Codex 云端聊天' : '普通 ChatGPT 对话');
+  const loadingLabel = tr(
+    local ? '正在读取本地聊天…' : cloud ? '正在读取 Codex 云端聊天…' : '正在读取普通 ChatGPT 对话…',
+  );
   const [listing, setListing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -157,10 +163,16 @@ function ArchiveSessionForm({
         try {
           const inventory = await request<ArchiveInventory>('chat-archive', {
             op: 'list',
-            ...(source === 'cloud' ? { source } : {}),
+            ...(source !== 'local' ? { source } : {}),
           });
-          if (source === 'cloud' && inventory.source !== source)
-            throw Error(tr('当前连接不支持 Codex 云端聊天归档。'));
+          if (source !== 'local' && inventory.source !== source)
+            throw Error(
+              tr(
+                source === 'cloud'
+                  ? '当前连接不支持 Codex 云端聊天归档。'
+                  : '当前连接不支持普通 ChatGPT 对话归档。',
+              ),
+            );
           if (!active || !mounted.current) return;
           setInventory(inventory);
           if (source === 'local')
@@ -217,13 +229,13 @@ function ArchiveSessionForm({
       const { sessions, ...plan } = await request<ArchivePreview>('chat-archive', {
         op: 'preview',
         cli: cli || null,
-        ...(cloud ? { source } : {}),
+        ...(!local ? { source } : {}),
         includeSessions: true,
         ...(appliedRules.length ? { filters } : {}),
       });
       if (!mounted.current) return;
       if (
-        (cloud && plan.source !== source) ||
+        (!local && plan.source !== source) ||
         plan.cli !== (cli || null) ||
         appliedRules.some(([key, value]) => plan.filters?.[key] !== value)
       ) {
@@ -234,7 +246,15 @@ function ArchiveSessionForm({
       }
       setInventory(plan);
       if (!plan.count) {
-        notify(tr(cloud ? '没有符合条件的 Codex 云端聊天。' : '没有符合条件的本地聊天。'));
+        notify(
+          tr(
+            local
+              ? '没有符合条件的本地聊天。'
+              : cloud
+                ? '没有符合条件的 Codex 云端聊天。'
+                : '没有符合条件的普通 ChatGPT 对话。',
+          ),
+        );
         return;
       }
       const cliCounts = new Map<string, number>();
@@ -291,14 +311,17 @@ function ArchiveSessionForm({
         .filter(Boolean)
         .join(' ');
       confirm({
-        title: cloud
-          ? tr('归档 {{count}} 个 Codex 云端聊天？', { count: plan.count })
-          : plan.cli
-            ? tr('归档 {{label}} 的 {{count}} 个本地聊天？', {
-                label: archiveCliLabel(plan.cli),
-                count: plan.count,
-              })
-            : tr('归档 {{count}} 个本地聊天？', plan),
+        title:
+          source === 'chatgpt'
+            ? tr('归档 {{count}} 个普通 ChatGPT 对话？', { count: plan.count })
+            : cloud
+              ? tr('归档 {{count}} 个 Codex 云端聊天？', { count: plan.count })
+              : plan.cli
+                ? tr('归档 {{label}} 的 {{count}} 个本地聊天？', {
+                    label: archiveCliLabel(plan.cli),
+                    count: plan.count,
+                  })
+                : tr('归档 {{count}} 个本地聊天？', plan),
         description: scopeSummary,
         notice: impact ? (
           <div className="archive-confirm-impact" role="note">
@@ -332,9 +355,11 @@ function ArchiveSessionForm({
             tr(
               incomplete
                 ? '已归档 {{archived}} 个聊天，失败 {{failed}} 个，未处理 {{skipped}} 个。'
-                : cloud
-                  ? '已归档 {{archived}} 个 Codex 云端聊天。'
-                  : '已归档 {{archived}} 个本地聊天。',
+                : source === 'chatgpt'
+                  ? '已归档 {{archived}} 个普通 ChatGPT 对话。'
+                  : cloud
+                    ? '已归档 {{archived}} 个 Codex 云端聊天。'
+                    : '已归档 {{archived}} 个本地聊天。',
               result,
             ) +
               (result.verified === false
@@ -349,16 +374,17 @@ function ArchiveSessionForm({
 
   return (
     <Card id="chat-archive">
-      <h2>{tr(cloud ? 'Codex 云端聊天' : '本地聊天')}</h2>
+      <h2>{sourceLabel}</h2>
       <Field id="chat-archive-host" label={tr('归档范围')}>
         <NativeSelect
           id="chat-archive-host"
           value={source}
           disabled={disabled || loading}
-          onChange={(event) => setSource(event.target.value === 'cloud' ? 'cloud' : 'local')}
+          onChange={(event) => setSource(event.target.value as ArchiveSource)}
         >
           <option value="local">{tr('本地聊天')}</option>
           <option value="cloud">{tr('Codex 云端聊天')}</option>
+          <option value="chatgpt">{tr('普通 ChatGPT 对话')}</option>
         </NativeSelect>
       </Field>
       {inventory && (
@@ -371,7 +397,7 @@ function ArchiveSessionForm({
               event.preventDefault();
           }}
         >
-          {!cloud && (
+          {local && (
             <Field id="chat-archive-scope" label={tr('聊天来源')}>
               <NativeSelect
                 id="chat-archive-scope"
@@ -498,7 +524,9 @@ function ArchiveSessionForm({
                 >
                   <option value="none">{tr('无')}</option>
                   <option value="pinned">{tr('保留置顶聊天')}</option>
-                  <option value="all">{tr('保留置顶、进行中和有计划任务的聊天')}</option>
+                  {source !== 'chatgpt' && (
+                    <option value="all">{tr('保留置顶、进行中和有计划任务的聊天')}</option>
+                  )}
                 </NativeSelect>
               </Field>
             </>
@@ -507,12 +535,18 @@ function ArchiveSessionForm({
       )}
       {!disabled && !inventory && listing && (
         <p className="settings-help" role="status">
-          {tr(cloud ? '正在读取 Codex 云端聊天…' : '正在读取本地聊天…')}
+          {loadingLabel}
         </p>
       )}
       {!disabled && inventory?.total === 0 && (
         <p className="settings-help" role="status">
-          {tr(cloud ? '没有可归档的 Codex 云端聊天。' : '没有可归档的本地聊天。')}
+          {tr(
+            local
+              ? '没有可归档的本地聊天。'
+              : cloud
+                ? '没有可归档的 Codex 云端聊天。'
+                : '没有可归档的普通 ChatGPT 对话。',
+          )}
         </p>
       )}
       <div className="settings-actions" data-settings-navigation>
@@ -540,9 +574,7 @@ function ArchiveSessionForm({
           aria-busy={previewing}
           onClick={() => void preview()}
         >
-          {previewing
-            ? tr(cloud ? '正在读取 Codex 云端聊天…' : '正在读取本地聊天…')
-            : tr('预览归档')}
+          {previewing ? loadingLabel : tr('预览归档')}
         </Button>
       </div>
       {confirmation}
