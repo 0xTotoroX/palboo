@@ -1,0 +1,137 @@
+/* [INPUT]: Shared feature surface tokens. [OUTPUT]: Compact run and module hierarchy. */
+.progress-outline {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  & > section + section {
+    margin-top: 1em;
+  }
+  & h3 {
+    font: inherit;
+    font-weight: 600;
+    margin: 0 0 0.35em;
+  }
+  & button,
+  & input {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  & button:hover:enabled {
+    background: var(--hover);
+  }
+  & button:focus-visible,
+  & input:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+  & .error {
+    color: var(--danger);
+  }
+  .task-progress,
+  .task-progress-history {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .task-progress {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .task-progress-module + .task-progress-module {
+    margin-top: 8px;
+  }
+  .task-progress-head {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    width: 100%;
+    min-height: 28px;
+    padding: 2px 0;
+    text-align: start;
+    justify-content: flex-start;
+  }
+  .task-progress-head strong {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+  }
+  .task-progress-head > svg,
+  .task-progress-turn > svg {
+    align-self: flex-start;
+    margin-top: 0.23em;
+    flex: none;
+    color: var(--muted);
+  }
+  .task-progress-head > [data-progress-status='running'] {
+    color: var(--accent);
+  }
+  .task-progress-head > [data-progress-status='blocked'] {
+    color: var(--danger);
+  }
+  .task-progress-head > .buddy-icon {
+    --buddy-action-icon-size: 14px;
+    align-self: flex-start;
+    margin-top: 0.28em;
+    color: var(--muted);
+  }
+  .task-progress-owner,
+  .task-progress-step,
+  .task-progress-change {
+    font-size: max(14px, calc(var(--board-font-size, 15px) - 1px));
+    color: var(--muted);
+  }
+  .task-progress-owner {
+    max-width: 38%;
+    text-align: end;
+  }
+  .task-progress-change,
+  .task-progress-step,
+  .task-progress-history {
+    margin-inline-start: 22px;
+  }
+  .task-progress-turn {
+    display: flex;
+    gap: 4px;
+    color: var(--ink);
+  }
+  .task-progress-history {
+    margin-top: 6px;
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid var(--line);
+  }
+  .task-progress-history li + li {
+    margin-top: 6px;
+  }
+  .task-progress-history .task-progress-change {
+    margin-inline-start: 0;
+  }
+  .task-progress-plan {
+    margin: 6px 0 4px 22px;
+  }
+  .task-progress-plan-label {
+    color: var(--muted);
+    margin-inline-end: 0.5em;
+  }
+  .task-progress-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .task-progress-actions button {
+    min-height: 28px;
+    padding: 2px 5px;
+    font-size: max(14px, calc(var(--board-font-size, 15px) - 1px));
+  }
+  .task-progress-editor input {
+    width: 100%;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .task-progress-editor {
+    margin: 6px 0 0;
+  }
+}

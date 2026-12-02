@@ -1,0 +1,36 @@
+/* [INPUT]: Local progress service projection. [OUTPUT]: Run, module and guarded plan edit DTOs.
+ * [POS]: Shared by the owner-bound panel and the settings preview. */
+export type ProgressModule = {
+  id: string;
+  title: string;
+  status: 'running' | 'pending' | 'blocked' | 'waiting' | 'done' | 'deferred';
+  owner: string;
+  step: string;
+  changes: { reason: string; step: string }[];
+  next?: { title: string; deferred: boolean; edited: boolean } | null;
+};
+export type ProgressRun = {
+  goal: string;
+  threadId: string;
+  runId: string;
+  summary: string;
+  completed: boolean;
+  archived: boolean;
+  modules: ProgressModule[];
+};
+export type ProgressState = { revision: number; runs: ProgressRun[] };
+export type GuidanceCommand = {
+  action: 'set-guidance';
+  revision: number;
+  runId: string;
+  moduleId: string;
+  guidance: string;
+  deferred: boolean;
+};
+
+export type ModuleReading = {
+  runId: string;
+  moduleId: string;
+  open: boolean;
+  draft?: { original: NonNullable<ProgressModule['next']>; title: string } | null;
+};
