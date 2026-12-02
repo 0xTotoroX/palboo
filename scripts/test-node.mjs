@@ -37,6 +37,7 @@ const cpuFiles = new Set(
     'release',
     'source-audit',
     'startup-progress',
+    'task-progress',
     'verify-build',
     'workbench-layout',
   ].map((name) => name + '.test.mjs'),

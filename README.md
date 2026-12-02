@@ -92,6 +92,20 @@ To use Grok, save the following configuration in `~/.config/palboo/agent-adapter
 
 For source builds, use the repository root as the marketplace path. Codex loads the plugin on demand. Existing histories stay in their original locations. The on-demand history reader also opens archived ZCode databases by session ID. [Plugin architecture](plugins/agent-delegation/AGENTS.md) · [Historical conversations](plugins/agent-delegation/HISTORY.md)
 
+## Codex long-task progress
+
+To follow a long task while you are away, enable Tasks in Palboo and install the progress plugin in your everyday local Codex. Use a Palboo build that provides `palboo tasks progress-status`. For a source installation, substitute the repository root for the marketplace path below.
+
+```sh
+codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
+codex plugin add task-progress@palboo-local
+codex plugin list --marketplace palboo-local --json
+```
+
+Check that `task-progress` is installed and enabled, then start a fresh Codex chat and give it your task. Codex can select the skill from its description. To also prompt the agent on native plan, goal or desktop work-summary updates, review the plugin’s hook under **Settings → Hooks** or run `/hooks` in the CLI. Short tasks need no report. For multi-stage work, the agent updates one summary at the start, at material changes of direction, when blocked or waiting, and at delivery. Reports contain brief facts in the agent’s own words.
+
+You can defer or edit a module’s next step in Palboo. The agent reads it back before acting. Work already in progress requires separate cancellation. Phone updates use your existing Apple Reminders list and sync settings. You can also ask to sync just this task. To remove the plugin, run `codex plugin remove task-progress@palboo-local`. [Trigger behavior and verification](plugins/task-progress/AGENTS.md)
+
 ## Get started
 
 1. **Open the workbench:** click the eyes in Codex's left rail. Right-click for settings. Opening settings again in the same chat reuses its tab. Opening settings from another chat closes the previous settings tab once the new one is ready and discards unsaved edits in the old tab.

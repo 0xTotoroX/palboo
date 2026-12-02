@@ -139,7 +139,7 @@ export async function uploadTerminology<T>(file: File): Promise<T> {
   return value as T;
 }
 
-export function useCompanion() {
+export function useCompanion(followSettingsUrl = true) {
   const [view, setView] = useState<View | null>(null);
   const [live, setLive] = useState(false);
   const [error, setError] = useState('');
@@ -224,7 +224,11 @@ export function useCompanion() {
                   .join('\n');
                 if (data) {
                   const next = JSON.parse(data) as View;
-                  if (next.settingsUrl && new URL(next.settingsUrl).origin !== location.origin) {
+                  if (
+                    followSettingsUrl &&
+                    next.settingsUrl &&
+                    new URL(next.settingsUrl).origin !== location.origin
+                  ) {
                     location.replace(next.settingsUrl);
                     return;
                   }
@@ -255,6 +259,6 @@ export function useCompanion() {
       window.removeEventListener('pageshow', restorePage);
       controller.abort();
     };
-  }, [credential]);
+  }, [credential, followSettingsUrl]);
   return { view, live, error };
 }

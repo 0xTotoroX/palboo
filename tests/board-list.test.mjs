@@ -1,5 +1,5 @@
 /* [INPUT]: Actual feature shell, Board/TaskSettings and an isolated revision-checked task service.
- * [OUTPUT]: List selection, data identity, save-confirmed completion motion, icon recovery and simple rendered layout.
+ * [OUTPUT]: Checklist behavior, long-task progress, guidance edits, Reminders summaries and rendered layout.
  * [POS]: Synthetic browser regression; never reads user tasks or uses EventKit.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -32,6 +32,19 @@ async function command(data){window.writes.push(structuredClone(data));if(window
  else if(data.op==='renameColumn'&&data.title?.trim()){const col=state.store.columns.find(c=>c.id===data.id);if(!col)throw Error('缺失分组');col.title=data.title.trim();}
  else if(data.op==='deleteColumn'){if(data.id==='todo'||data.id==='done')throw Error('不能删除内置分组');state.store.columns=state.store.columns.filter(c=>c.id!==data.id);state.store.tasks.forEach(t=>{if(t.fields.column===data.id)t.fields.column='todo';});state.store.collapsedColumns=state.store.collapsedColumns.filter(id=>id!==data.id);}
  else if(data.op==='update'){const t=state.store.tasks.find(t=>t.id===data.id);if(JSON.stringify(t)!==JSON.stringify(data.expectedTask))throw Error('合成任务已更新');const prevCol=t.fields.column;t.fields=structuredClone(data.fields);if(t.fields.column!==prevCol&&!t.fields.parentId){state.store.tasks.forEach(c=>{if(c.fields.parentId===t.id)c.fields.column=t.fields.column;});}if(typeof data.archived==='boolean'){t.archived=data.archived;if(data.archived)state.store.tasks.forEach(c=>{if(c.fields.parentId===t.id)c.fields.parentId=null;});}}
+ else if(data.op==='progressGuidance'){
+   const root=state.store.tasks.find(t=>t.id===data.id);
+   const module=state.store.progress[data.id]?.modules.find(m=>m.id===data.module);
+   if(!module?.next||!data.title.trim()||root.fields.completed)throw Error('无法修改计划');
+   module.next={title:data.title,deferred:data.deferred,edited:true};
+   root.fields.notes='摘要 · '+data.title;
+ }
+ else if(data.op==='modules'){
+   for(const key of ['syncEnabled','progressSyncEnabled']){
+     if(typeof data[key]==='boolean')state.store[key]=data[key];
+   }
+ }
+ else if(data.op==='calendars')return {calendars:[{id:'bound',title:'合成列表',sourceTitle:'iCloud',writable:true}]};
  else if(data.op==='create'){const nextFields=structuredClone(data.fields);state.store.tasks.push({...task('new-'+state.store.revision,'new'),fields:nextFields});}
  else if(data.op==='remove'){state.store.tasks=state.store.tasks.filter(t=>t.id!==data.id);state.store.tasks.forEach(c=>{if(c.fields.parentId===data.id)c.fields.parentId=null;});}
  else throw Error('Unexpected task command');state.store.revision++;return snapshot();}
@@ -949,4 +962,235 @@ test('three-level outline supports category/task collapse, subtask creation, Tab
   assert.equal(await page.locator('[data-list-task="a"] .task-list-subtasks').count(), 0);
   const ops = await page.evaluate(() => writes.map((w) => w.op));
   assert.ok(ops.includes('collapse'));
+});
+
+async function loadProgress(page) {
+  await page.evaluate(() => {
+    const [first, second, child] = state.store.tasks;
+    first.fields.notes = '正在抽查旧回答\n无需介入';
+    child.fields.parentId = second.id;
+    child.fields.column = second.fields.column;
+    const modules = ['running', 'pending', 'blocked', 'waiting', 'done', 'deferred'].map(
+      (status, i) => ({
+        id: 'm' + i,
+        title: ['核验正文', '对照编号', '取样', '回执', '整理记录', '全量核对'][i],
+        status,
+        owner: i === 0 ? 'Agent A' : '',
+        step: i === 0 ? '改查回执' : '动作 ' + i,
+        changes:
+          i === 0
+            ? [
+                { reason: '缺少编号', step: '查本地缓存' },
+                { reason: '缓存截断', step: '改查回执' },
+              ]
+            : [],
+      }),
+    );
+    modules[0].next = { title: '全量重扫', deferred: false, edited: false };
+    state.store.progress = {
+      a: { threadId: 'thread', runId: 'run', modules },
+      c: { threadId: 'thread', runId: 'child', modules },
+      missing: { threadId: 'thread', runId: 'missing', modules },
+    };
+    state.store.revision++;
+    window.remount();
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.getByRole('list', { name: '模块清单：整理本周笔记', exact: true }).waitFor();
+}
+
+test('progress belongs only to its root, with status glyphs, module-local turns and one Reminders summary', async (t) => {
+  const page = await fixture(t);
+  const settingsPage = readFileSync('target/web/index.html', 'utf8');
+  for (const [, href] of settingsPage.matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"/g)) {
+    await page.addStyleTag({ content: readFileSync(`target/web${href}`, 'utf8') });
+  }
+  assert.equal(await page.locator('.task-progress').count(), 0);
+  assert.equal(
+    await page.getByRole('region', { name: '长任务摘要' }).getByRole('listitem').count(),
+    0,
+  );
+  await loadProgress(page);
+  const root = page.locator('[data-list-task="a"]');
+  const modules = root.locator('.task-progress-module');
+  const module = modules.first();
+  const summary = page.getByRole('region', { name: '长任务摘要' });
+  await summary.getByRole('img', { name: '未完成' }).waitFor();
+  assert.equal(await summary.locator('[data-progress-status], [data-icon="check"]').count(), 0);
+  assert.equal(await summary.getByRole('listitem').count(), 1);
+  assert.equal(await summary.getByText('正在抽查旧回答\n无需介入').count(), 1);
+  assert.equal(await page.locator('.task-progress').count(), 1);
+  assert.equal(await modules.count(), 6);
+  assert.deepEqual(
+    await modules
+      .locator('.task-progress-head > svg')
+      .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label'))),
+    ['运行中', '待开始', '受阻', '等待中', '已完成', '已暂缓'],
+  );
+  assert.doesNotMatch(
+    await root.locator('.task-progress').innerText(),
+    /运行中|待开始|受阻|等待中|已完成|已暂缓/,
+  );
+  assert.equal(await module.getByText('改查回执', { exact: true }).count(), 1);
+  assert.ok(await module.getByText('缓存截断').isVisible());
+  assert.equal(await module.getByText('缺少编号').isVisible(), false);
+  const heading = module.getByRole('button', { name: /核验正文/ });
+  await heading.press('Enter');
+  assert.ok(await module.getByText('缺少编号').isVisible());
+  assert.ok(await module.getByRole('list', { name: '之前的转向：核验正文' }).isVisible());
+  assert.equal(await summary.getByText('缓存截断').count(), 0);
+  for (const width of [240, 320, 736]) {
+    await page
+      .locator('main.csw-workbench-pane')
+      .evaluate((n, width) => (n.style.width = width + 'px'), width);
+    const geometry = await module.evaluate((n) => {
+      const status = n.querySelector('.task-progress-head > svg').getBoundingClientRect();
+      const title = n.querySelector('strong').getBoundingClientRect();
+      const reason = n.querySelector('.task-progress-change').getBoundingClientRect();
+      const arrow = n.querySelector('.task-progress-turn svg').getBoundingClientRect();
+      return {
+        before: status.right <= title.left,
+        aligned: Math.abs(reason.left - title.left) < 1,
+        below: arrow.top > title.top,
+        fits: n.scrollWidth <= n.clientWidth,
+      };
+    });
+    assert.deepEqual(
+      geometry,
+      { before: true, aligned: true, below: true, fits: true },
+      String(width),
+    );
+  }
+  await page.evaluate(() => window.language('en'));
+  await module.getByRole('img', { name: 'Running' }).waitFor();
+  const englishSummary = page.getByRole('region', { name: 'Long task summaries' });
+  await englishSummary.getByRole('heading', { name: 'Long task summaries' }).waitFor();
+  assert.equal(await englishSummary.getByText('正在抽查旧回答\n无需介入').count(), 1);
+  assert.equal(await page.evaluate(() => writes.length), 0);
+  await page.getByRole('button', { name: 'Collapse task contents: 整理本周笔记' }).click();
+  await root.locator('.task-progress').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Expand task contents: 整理本周笔记' }).click();
+  await root.locator('.task-progress').waitFor();
+});
+
+test('module next step saves scoped guidance, preserves failed or stale drafts, and follows the root into history', async (t) => {
+  const page = await fixture(t);
+  await loadProgress(page);
+  const module = page.locator('[data-list-task="a"] .task-progress-module').first();
+  await module.getByRole('button', { name: /核验正文/ }).click();
+  const btn = (name) => module.getByRole('button', { name, exact: true });
+  await btn('暂缓计划').click();
+  await btn('恢复计划').waitFor();
+  assert.equal(
+    await module.locator('.task-progress-plan').getByRole('img', { name: '已暂缓' }).count(),
+    1,
+  );
+  await btn('恢复计划').click();
+  await btn('修改下一步').click();
+  const input = module.getByRole('textbox', { name: '下一步计划' });
+  await input.fill('   ');
+  assert.equal(await btn('保存').isDisabled(), true);
+  await input.fill('先核验五条');
+  await page.evaluate(() => (window.failSave = true));
+  await input.press('Enter');
+  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).first().waitFor();
+  assert.equal(await input.inputValue(), '先核验五条');
+  await page.evaluate(() => (window.failSave = false));
+  await btn('保存').click();
+  await input.waitFor({ state: 'detached' });
+  await page
+    .getByRole('region', { name: '长任务摘要' })
+    .getByText('摘要 · 先核验五条', { exact: true })
+    .waitFor();
+  assert.deepEqual(
+    await page.evaluate(() =>
+      writes.map(({ op, id, module, title, deferred, revision }) => [
+        op,
+        id,
+        module,
+        title,
+        deferred,
+        revision,
+      ]),
+    ),
+    [
+      ['progressGuidance', 'a', 'm0', '全量重扫', true, 2],
+      ['progressGuidance', 'a', 'm0', '全量重扫', false, 3],
+      ['progressGuidance', 'a', 'm0', '先核验五条', false, 4],
+      ['progressGuidance', 'a', 'm0', '先核验五条', false, 4],
+    ],
+  );
+  await btn('修改下一步').click();
+  await input.fill('尚未提交');
+  await page.evaluate(() => {
+    state.store.progress.a.modules[0].next.title = '其他窗口的计划';
+    state.store.revision++;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await module.getByRole('alert').filter({ hasText: '计划已更新' }).waitFor();
+  assert.equal(await btn('保存').isDisabled(), true);
+  assert.equal(await input.inputValue(), '尚未提交');
+  await input.press('Escape');
+  await module.getByText('其他窗口的计划', { exact: false }).first().waitFor();
+  await page.getByRole('checkbox', { name: '完成任务：整理本周笔记' }).click();
+  await page.getByRole('button', { name: '查看已完成' }).click();
+  await module.getByRole('button', { name: /核验正文/ }).click();
+  await page
+    .getByRole('region', { name: '长任务摘要' })
+    .getByRole('img', { name: '已完成' })
+    .waitFor();
+  const completedSummary = page.getByRole('region', { name: '长任务摘要' });
+  assert.equal(await completedSummary.locator('[data-progress-status]').count(), 0);
+  assert.equal(
+    await completedSummary.getByRole('img', { name: '已完成' }).locator('svg').count(),
+    1,
+  );
+  assert.ok(await btn('修改下一步').isDisabled());
+  assert.ok(await page.getByRole('checkbox', { name: '恢复任务：整理本周笔记' }).isVisible());
+});
+
+test('summary-only Reminders sync works with no tasks and locks the same list as full sync', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    state.store.tasks = [];
+    state.store.bindings.calendarId = 'bound';
+    window.dispatchEvent(new Event('focus'));
+  });
+  const settings = page.locator('#settings');
+  const summaries = settings.locator('#progress-sync-enabled');
+  const all = settings.locator('#reminders-enabled');
+  const list = settings.getByRole('combobox', { name: '同步列表' });
+  await settings.getByRole('button', { name: '刷新列表' }).click();
+  await list.waitFor();
+  assert.equal(await list.isEnabled(), true);
+  assert.equal(await summaries.getAttribute('aria-checked'), 'false');
+  await summaries.click();
+  await settings.getByText('仅同步长任务摘要，每个长任务对应一条提醒。').waitFor();
+  assert.equal(await all.getAttribute('aria-checked'), 'false');
+  assert.equal(await list.isDisabled(), true);
+  assert.deepEqual(await page.evaluate(() => writes.filter((w) => w.op === 'modules')), [
+    { op: 'modules', revision: 1, progressSyncEnabled: true },
+  ]);
+  await all.click();
+  await settings.getByText('长任务摘要随全部任务同步。').waitFor();
+  assert.equal(await summaries.isDisabled(), true);
+  assert.equal(await summaries.getAttribute('aria-checked'), 'true');
+  await all.click();
+  await settings.getByText('仅同步长任务摘要，每个长任务对应一条提醒。').waitFor();
+  assert.equal(await summaries.isEnabled(), true);
+  await summaries.click();
+  await settings.getByText('打开后只同步长任务摘要，普通待办保留在本地。').waitFor();
+  assert.equal(await list.isEnabled(), true);
+  await all.click();
+  await settings.getByText('长任务摘要随全部任务同步。').waitFor();
+  assert.equal(await summaries.getAttribute('aria-checked'), 'true');
+  assert.equal(await page.evaluate(() => state.store.progressSyncEnabled), false);
+  await all.click();
+  await settings.getByText('打开后只同步长任务摘要，普通待办保留在本地。').waitFor();
+  assert.equal(await summaries.getAttribute('aria-checked'), 'false');
+  await page.evaluate(() => (window.failSave = true));
+  await summaries.click();
+  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).waitFor();
+  assert.equal(await summaries.getAttribute('aria-checked'), 'false');
+  assert.equal(await all.getAttribute('aria-checked'), 'false');
 });

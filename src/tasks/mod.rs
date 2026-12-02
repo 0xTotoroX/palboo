@@ -5,6 +5,7 @@
 mod bridge;
 pub mod model;
 pub mod native;
+pub mod progress;
 #[cfg(test)]
 mod tests;
 pub mod window;
@@ -25,6 +26,7 @@ pub struct Service {
     pub inner: Mutex<Inner>,
     paths: Paths,
     desired: AtomicBool,
+    progress_desired: AtomicBool,
     wake: Notify,
 }
 pub struct Inner {
@@ -123,6 +125,7 @@ impl Service {
         };
         Arc::new(Self {
             desired: AtomicBool::new(store.sync_enabled),
+            progress_desired: AtomicBool::new(store.progress_sync_enabled),
             paths: paths.clone(),
             wake: Notify::new(),
             inner: Mutex::new(Inner {
@@ -167,6 +170,7 @@ impl Service {
                 "restore",
                 "keepLocal",
                 "reorder",
+                "progressGuidance",
                 "createColumn",
                 "renameColumn",
                 "deleteColumn",
@@ -184,6 +188,9 @@ impl Service {
         // Stop the next native write before waiting for an in-flight operation.
         if op == "modules" && command["syncEnabled"] == false {
             self.desired.store(false, Ordering::SeqCst);
+        }
+        if op == "modules" && command["progressSyncEnabled"] == false {
+            self.progress_desired.store(false, Ordering::SeqCst);
         }
         if op == "sync" {
             self.wake.notify_one();
@@ -203,7 +210,10 @@ impl Service {
                 command["iCloudConfirmed"] == true,
                 "请确认目标为 iCloud 账户"
             );
-            ensure!(!inner.store.sync_enabled, "请先暂停同步");
+            ensure!(
+                !inner.store.sync_enabled && !inner.store.progress_sync_enabled,
+                "请先暂停同步"
+            );
             return bridge::request(
                 &self.paths,
                 json!({"op":"createLists","source":command["source"]}),
@@ -256,14 +266,60 @@ impl Service {
                 json!({"enabled":inner.store.board_enabled,"reveal":inner.reveal,"size":inner.store.window_size}),
             );
         }
+        if op == "syncProgress" {
+            let id = command["id"].as_str().context("缺少长任务编号")?;
+            let progress = inner.store.progress.get(id).context("长任务不存在")?;
+            ensure!(
+                command["threadId"]
+                    .as_str()
+                    .is_some_and(|t| progress::belongs_to(&progress.thread_id, t)),
+                "该长任务属于其他聊天"
+            );
+            let outcome = self.sync_progress(&mut inner, id, true).await;
+            if !inner.store.sync_enabled && !inner.store.progress_sync_enabled {
+                bridge::stop(&self.paths);
+            }
+            return outcome;
+        }
         if command["revision"].as_u64() != Some(inner.store.revision) {
-            self.desired
-                .store(inner.store.sync_enabled, Ordering::SeqCst);
+            self.update_sync_flags(&inner.store);
             self.wake.notify_one();
             bail!("任务已在别处更新，请刷新后再试；当前编辑未丢弃");
         }
         let mut next = inner.store.clone();
         match op {
+            "progressGuidance" => {
+                ensure!(next.board_enabled, "任务清单已停用");
+                progress::guide(
+                    &mut next,
+                    command["id"].as_str().context("缺少任务")?,
+                    command["module"].as_str().context("缺少模块")?,
+                    command["title"].as_str().context("缺少下一步")?,
+                    command["deferred"].as_bool().context("缺少计划状态")?,
+                )?;
+            }
+            "progress" => {
+                ensure!(next.board_enabled, "请先在 Palboo 中开启任务清单");
+                let id = progress::apply(
+                    &mut next,
+                    serde_json::from_value(command["report"].clone())?,
+                )?;
+                if inner.store.progress.get(&id) != next.progress.get(&id)
+                    || inner
+                        .store
+                        .tasks
+                        .iter()
+                        .find(|t| t.id == id)
+                        .map(|t| &t.fields)
+                        != next.tasks.iter().find(|t| t.id == id).map(|t| &t.fields)
+                {
+                    self.save(&mut inner, next)?;
+                    self.wake.notify_one();
+                }
+                return Ok(
+                    json!({"id":id,"revision":inner.store.revision,"modules":inner.store.progress[&id].modules}),
+                );
+            }
             "view" => {
                 ensure!(
                     command.get("viewMode").is_some() || command.get("displayMode").is_some(),
@@ -371,20 +427,25 @@ impl Service {
                 if let Some(enabled) = command["boardEnabled"].as_bool() {
                     next.board_enabled = enabled;
                 }
+                if command["syncEnabled"] == true || command["progressSyncEnabled"] == true {
+                    let result = bridge::request(&self.paths, json!({"op":"calendars"})).await?;
+                    next.bindings
+                        .validate(&serde_json::from_value::<Vec<Calendar>>(
+                            result["calendars"].clone(),
+                        )?)?;
+                }
                 if let Some(enabled) = command["syncEnabled"].as_bool() {
-                    if enabled {
-                        let result =
-                            bridge::request(&self.paths, json!({"op":"calendars"})).await?;
-                        next.bindings
-                            .validate(&serde_json::from_value::<Vec<Calendar>>(
-                                result["calendars"].clone(),
-                            )?)?;
-                    }
                     next.sync_enabled = enabled;
+                }
+                if let Some(enabled) = command["progressSyncEnabled"].as_bool() {
+                    next.progress_sync_enabled = enabled;
                 }
             }
             "bindings" | "repairBindings" => {
-                ensure!(!next.sync_enabled, "请先暂停同步再设置列表");
+                ensure!(
+                    !next.sync_enabled && !next.progress_sync_enabled,
+                    "请先暂停同步再设置列表"
+                );
                 ensure!(
                     next.inflight
                         .as_ref()
@@ -508,6 +569,9 @@ impl Service {
                             }
                         }
                         next.tasks.remove(task_idx);
+                        if next.progress.remove(id).is_some() {
+                            next.removed_progress.push(id.to_owned());
+                        }
                         promote_children(&mut next.tasks, id);
                         next.collapsed_tasks.retain(|task_id| task_id != id);
                     }
@@ -626,13 +690,11 @@ impl Service {
             _ => bail!("未知任务操作"),
         }
         if let Err(error) = self.save(&mut inner, next) {
-            self.desired
-                .store(inner.store.sync_enabled, Ordering::SeqCst);
+            self.update_sync_flags(&inner.store);
             self.wake.notify_one();
             return Err(error);
         }
-        self.desired
-            .store(inner.store.sync_enabled, Ordering::SeqCst);
+        self.update_sync_flags(&inner.store);
         if !inner.store.board_enabled {
             inner.lease.clear();
             if let Some(mut child) = inner.window.take() {
@@ -640,26 +702,44 @@ impl Service {
                 let _ = child.wait();
             }
         }
-        if !inner.store.sync_enabled {
+        if !inner.store.sync_enabled && !inner.store.progress_sync_enabled {
             bridge::stop(&self.paths);
             inner.status = "同步已暂停；本地修改已保存".into();
         }
         self.wake.notify_one();
         Ok(json!({"store":inner.store,"status":inner.status}))
     }
+    fn update_sync_flags(&self, store: &Store) {
+        self.desired.store(store.sync_enabled, Ordering::SeqCst);
+        self.progress_desired
+            .store(store.progress_sync_enabled, Ordering::SeqCst);
+    }
+
     pub fn start(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let service = self.clone();
         tokio::spawn(async move {
             loop {
-                if service.desired.load(Ordering::SeqCst) {
+                if service.desired.load(Ordering::SeqCst)
+                    || service.progress_desired.load(Ordering::SeqCst)
+                {
                     let mut inner = service.inner.lock().await;
-                    if inner.store.sync_enabled
-                        && let Err(error) = service.sync(&mut inner).await
-                    {
+                    let result =
+                        if inner.store.sync_enabled && service.desired.load(Ordering::SeqCst) {
+                            service.sync(&mut inner).await
+                        } else if inner.store.progress_sync_enabled
+                            && service.progress_desired.load(Ordering::SeqCst)
+                        {
+                            service.sync_pending_progress(&mut inner).await
+                        } else {
+                            Ok(())
+                        };
+                    if let Err(error) = result {
                         inner.status = error.to_string();
                     }
                 }
-                if service.desired.load(Ordering::SeqCst) {
+                if service.desired.load(Ordering::SeqCst)
+                    || service.progress_desired.load(Ordering::SeqCst)
+                {
                     tokio::select! {_=service.wake.notified()=>{},_=tokio::time::sleep(std::time::Duration::from_secs(15))=>{}}
                 } else {
                     service.wake.notified().await;
@@ -667,6 +747,32 @@ impl Service {
             }
         })
     }
+    async fn sync_pending_progress(&self, inner: &mut Inner) -> Result<()> {
+        let mut ids: Vec<_> = inner
+            .store
+            .tasks
+            .iter()
+            .filter(|t| inner.store.progress.contains_key(&t.id) && t.sync_intent().is_some())
+            .map(|t| t.id.clone())
+            .collect();
+        if let Some(inflight) = &inner.store.inflight {
+            ensure!(
+                inner.store.progress.contains_key(&inflight.task_id),
+                "请先核对未完成的普通待办同步"
+            );
+            ids.retain(|id| id != &inflight.task_id);
+            ids.insert(0, inflight.task_id.clone());
+        }
+        for id in ids {
+            if !self.progress_desired.load(Ordering::SeqCst) {
+                break;
+            }
+            self.sync_progress(inner, &id, false).await?;
+            inner.status = "已与 Apple 提醒事项核对长任务摘要".into();
+        }
+        Ok(())
+    }
+
     async fn sync(&self, inner: &mut Inner) -> Result<()> {
         inner.status = "正在核对提醒事项…".into();
         let snapshot: Snapshot = serde_json::from_value(
@@ -697,21 +803,7 @@ impl Service {
             let Some(intent) = task.sync_intent() else {
                 continue;
             };
-            let mut next = inner.store.clone();
-            next.inflight = Some(intent.clone());
-            self.save(inner, next)?;
-            let response = bridge::request(
-                &self.paths,
-                json!({"op":"write","bindings":inner.store.bindings,"intent":intent}),
-            )
-            .await?;
-            let mut next = inner.store.clone();
-            next.inflight = None;
-            let remote: Remote = serde_json::from_value(response["remote"].clone())?;
-            let task = next.tasks.iter_mut().find(|t| t.id == id).unwrap();
-            task.fields.accept_synced(&remote.fields);
-            task.remote = Some(remote);
-            self.save(inner, next)?;
+            self.write_intent(inner, intent).await?;
         }
         let conflicts = inner
             .store
@@ -725,6 +817,112 @@ impl Service {
             "已与 Apple 提醒事项核对".into()
         };
         Ok(())
+    }
+    async fn write_intent(&self, inner: &mut Inner, intent: Intent) -> Result<()> {
+        let mut next = inner.store.clone();
+        next.inflight = Some(intent.clone());
+        self.save(inner, next)?;
+        let response = bridge::request(
+            &self.paths,
+            json!({"op":"write","bindings":inner.store.bindings,"intent":intent}),
+        )
+        .await?;
+        let mut next = inner.store.clone();
+        next.inflight = None;
+        let remote: Remote = serde_json::from_value(response["remote"].clone())?;
+        let task = next
+            .tasks
+            .iter_mut()
+            .find(|t| t.id == intent.task_id)
+            .context("任务已移除")?;
+        task.fields.accept_synced(&remote.fields);
+        task.remote = Some(remote);
+        self.save(inner, next)?;
+        Ok(())
+    }
+
+    // A user-requested one-off sync reconciles only this root and never imports the rest of the list.
+    async fn sync_progress(&self, inner: &mut Inner, id: &str, manual: bool) -> Result<Value> {
+        ensure!(
+            !inner.store.bindings.calendar_id.is_empty(),
+            "请先在任务设置绑定提醒事项列表"
+        );
+        ensure!(
+            inner
+                .store
+                .inflight
+                .as_ref()
+                .is_none_or(|i| i.task_id == id),
+            "请先核对此前的同步操作"
+        );
+        let task = inner
+            .store
+            .tasks
+            .iter()
+            .find(|t| t.id == id)
+            .context("长任务已移除")?
+            .clone();
+        let mut snapshot: Snapshot = serde_json::from_value(
+            bridge::request(
+                &self.paths,
+                json!({"op":"snapshot","bindings":inner.store.bindings}),
+            )
+            .await?,
+        )?;
+        inner.store.bindings.validate(&snapshot.calendars)?;
+        snapshot.reminders.retain(|r| {
+            task_marker_matches(r.marker.as_deref(), id)
+                || task.remote.as_ref().is_some_and(|old| {
+                    old.id == r.id
+                        || (old.external_id.is_some() && old.external_id == r.external_id)
+                })
+        });
+        ensure!(
+            snapshot.reminders.len() <= 1,
+            "发现多个匹配的提醒事项，需人工核对"
+        );
+        let mut scope = Store {
+            tasks: vec![task.clone()],
+            inflight: inner.store.inflight.clone(),
+            ..Store::default()
+        };
+        recover_inflight(&mut scope, &snapshot);
+        reconcile(&mut scope, &snapshot);
+        ensure!(
+            scope.tasks.len() == 1,
+            "已有相同来源但未关联的提醒事项，需先处理恢复记录"
+        );
+        let updated = scope.tasks.remove(0);
+        if serde_json::to_value(&task)? != serde_json::to_value(&updated)?
+            || serde_json::to_value(&scope.inflight)?
+                != serde_json::to_value(&inner.store.inflight)?
+        {
+            let mut next = inner.store.clone();
+            *next.tasks.iter_mut().find(|t| t.id == id).unwrap() = updated.clone();
+            next.inflight = scope.inflight;
+            self.save(inner, next)?;
+        }
+        ensure!(
+            inner.store.inflight.is_none() && !updated.remote_missing && updated.conflict.is_none(),
+            "同步需先核对冲突或未确认的写入"
+        );
+        ensure!(
+            manual || self.progress_desired.load(Ordering::SeqCst),
+            "摘要同步已暂停"
+        );
+        if let Some(intent) = updated.sync_intent() {
+            self.write_intent(inner, intent).await?;
+        }
+        let remote = inner
+            .store
+            .tasks
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.remote.as_ref())
+            .context("尚无远端关联")?;
+        Ok(
+            json!({"id":id, "reminderId":remote.id, "completed":remote.fields.completed, "summary":remote.fields.notes}),
+        )
     }
     pub(crate) fn board_for_restore(&self) -> Option<bool> {
         let mut inner = self.inner.try_lock().ok()?;
@@ -745,6 +943,7 @@ impl Service {
     }
 
     pub async fn stop(&self) {
+        self.progress_desired.store(false, Ordering::SeqCst);
         self.desired.store(false, Ordering::SeqCst);
         bridge::stop(&self.paths);
         let mut inner = self.inner.lock().await;

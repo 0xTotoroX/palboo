@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 当前 release CLI、Swift 启动器、版本、许可资源、本地委派插件与系统打包工具。
- * [OUTPUT]: buildApplication、packageDmg；按调用方显式身份签名完整 App（默认临时签名）与验证后的 DMG。
+ * [INPUT]: 当前 release CLI、Swift 启动器、版本、许可资源、两个本地 Codex 插件与系统打包工具。
+ * [OUTPUT]: copyAgentMarketplace、buildApplication、packageDmg；按调用方显式身份签名完整 App（默认临时签名）与验证后的 DMG。
  * [POS]: 纯本地分发构建，不安装、不启动宿主、不读用户配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -44,6 +44,34 @@ function verifyMetadata(app) {
   return { provenanceMarkers: lines.length };
 }
 
+// Include only reviewed resources. A source checkout may contain local agent data.
+export function copyAgentMarketplace(market) {
+  const paths = ['.agents/plugins/marketplace.json'];
+  const shared = ['.codex-plugin/plugin.json', 'LICENSE', 'AGENTS.md'];
+  const plugins = {
+    'agent-delegation': [
+      'plugin.json',
+      'skills/palboo/SKILL.md',
+      'adapters/antigravity.json',
+      'scripts/delegate.py',
+      'scripts/jobs.py',
+      'scripts/guard.py',
+      'scripts/acp.py',
+      'scripts/history.py',
+      'HISTORY.md',
+    ],
+    'task-progress': ['skills/task-progress/SKILL.md', 'hooks/hooks.json', 'scripts/task.sh'],
+  };
+  for (const [plugin, files] of Object.entries(plugins)) {
+    for (const file of [...shared, ...files]) paths.push(join('plugins', plugin, file));
+  }
+  for (const path of paths) {
+    const dest = join(market, path);
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(join(root, path), dest);
+  }
+}
+
 export function buildApplication({
   binary,
   version,
@@ -56,31 +84,7 @@ export function buildApplication({
   mkdirSync(join(contents, 'MacOS'), { recursive: true });
   mkdirSync(join(contents, 'Resources'), { recursive: true });
   cpSync(resources, join(contents, 'Resources'), { recursive: true });
-  // Source and installed Apps expose the same optional local marketplace.
-  const market = join(contents, 'Resources/agent-marketplace');
-  const plugin = 'plugins/agent-delegation';
-  const pluginFiles = [
-    'plugin.json',
-    '.codex-plugin/plugin.json',
-    'skills/palboo/SKILL.md',
-    'adapters/antigravity.json',
-    'scripts/delegate.py',
-    'scripts/jobs.py',
-    'scripts/guard.py',
-    'scripts/acp.py',
-    'scripts/history.py',
-    'HISTORY.md',
-    'LICENSE',
-    'AGENTS.md',
-  ];
-  for (const path of [
-    '.agents/plugins/marketplace.json',
-    ...pluginFiles.map((p) => join(plugin, p)),
-  ]) {
-    const dest = join(market, path);
-    mkdirSync(dirname(dest), { recursive: true });
-    copyFileSync(join(root, path), dest);
-  }
+  copyAgentMarketplace(join(contents, 'Resources/agent-marketplace'));
   const cli = join(contents, 'MacOS/palboo');
   copyFileSync(binary, cli);
   const launcher = join(contents, 'MacOS/PalbooLauncher');

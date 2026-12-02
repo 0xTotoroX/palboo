@@ -63,6 +63,39 @@ pub enum Command {
         #[arg(long, action = clap::ArgAction::Set)]
         collapsed: Option<bool>,
     },
+    /// 从当前 Codex 聊天报告一个长任务模块（同一 run-id 只对应一条提醒）
+    Progress {
+        #[arg(long)]
+        run_id: uuid::Uuid,
+        #[arg(long)]
+        module: String,
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        goal: String,
+        #[arg(long, value_enum)]
+        status: crate::tasks::progress::Status,
+        #[arg(long)]
+        step: String,
+        #[arg(long, default_value = "")]
+        reason: String,
+        #[arg(long, default_value = "")]
+        owner: String,
+        #[arg(long)]
+        next: Option<String>,
+        #[arg(long)]
+        finish: bool,
+    },
+    /// 回读本聊天一个长任务的计划与用户调整
+    ProgressStatus {
+        #[arg(long)]
+        run_id: uuid::Uuid,
+    },
+    /// 仅核对并同步当前聊天的一条长任务摘要，不启用全局同步
+    SyncProgress {
+        #[arg(long)]
+        run_id: uuid::Uuid,
+    },
     /// 若已启用同步且绑定列表，触发 Apple 提醒事项同步
     Sync,
 }
@@ -187,6 +220,13 @@ fn task_in_store<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
         .find(|task| task["id"].as_str() == Some(id))
 }
 
+fn current_thread() -> Result<String> {
+    Ok(uuid::Uuid::parse_str(
+        &std::env::var("CODEX_THREAD_ID").context("需要在来源 Codex 聊天中运行")?,
+    )?
+    .to_string())
+}
+
 async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<Value> {
     let (backend, initial_state) = Backend::connect(paths, require_live).await?;
     let state = match initial_state {
@@ -295,6 +335,45 @@ async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<
                 }))
                 .await?;
             backend.state().await
+        }
+        Command::Progress {
+            run_id,
+            module,
+            title,
+            goal,
+            status,
+            step,
+            reason,
+            owner,
+            next,
+            finish,
+        } => {
+            let thread = current_thread()?;
+            backend.command(json!({"op":"progress","revision":state["store"]["revision"],
+                "report":{"threadId":thread,"runId":run_id.to_string(),"module":module,
+                "title":title,"goal":goal,"status":status,"step":step,"reason":reason,"owner":owner,"next":next,"finish":finish}})).await
+        }
+        Command::ProgressStatus { run_id } => {
+            let thread = current_thread()?;
+            let id = run_id.to_string();
+            let task = task_in_store(&state, &id).context("长任务不存在")?;
+            let progress = &state["store"]["progress"][&id];
+            anyhow::ensure!(
+                progress["threadId"]
+                    .as_str()
+                    .is_some_and(|t| crate::tasks::progress::belongs_to(t, &thread)),
+                "该长任务属于其他聊天"
+            );
+            Ok(
+                json!({"id":id,"modules":progress["modules"],"completed":task["fields"]["completed"],"archived":task["archived"]}),
+            )
+        }
+        Command::SyncProgress { run_id } => {
+            let thread = current_thread()?;
+            anyhow::ensure!(matches!(backend, Backend::Live(_)), "请先启动 Palboo 后台");
+            backend
+                .command(json!({"op":"syncProgress","id":run_id.to_string(),"threadId":thread}))
+                .await
         }
         Command::Sync => {
             let sync_enabled = state["store"]["syncEnabled"] == true;
