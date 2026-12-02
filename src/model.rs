@@ -1,5 +1,5 @@
 // [INPUT]: 模型配置、受限 Codex CLI 或 HTTP 结构化接口。
-// [OUTPUT]: Model、ModelInfo、Suggestion；保留原 Codex 服务路由，识别登录模式不支持模型的错误，并隔离无关 Agent 配置。
+// [OUTPUT]: Model、ModelInfo、Suggestion；完整写入 Codex 请求时并发读取子进程输出，保留服务路由、结构化错误及隔离配置。
 // [POS]: 模型适配层，三种方向来源共用生成与总超时，常用语呈现偏好不使生成失效；智谱请求/最终回答适配，保留方向和数量校验。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -470,13 +470,13 @@ impl Model {
         } else {
             command.spawn().context("无法启动 Codex CLI")?
         };
-        child
-            .stdin
-            .take()
-            .context("无法写入模型请求")?
-            .write_all(input.as_bytes())
-            .await?;
-        let output = child.wait_with_output().await?;
+        let stdin = child.stdin.take().context("无法写入模型请求")?;
+        // Startup diagnostics can fill a pipe before Codex starts reading a long prompt.
+        let send = async move {
+            let mut stdin = stdin;
+            stdin.write_all(input.as_bytes()).await
+        };
+        let ((), output) = tokio::try_join!(send, child.wait_with_output())?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let reason = if codex_chatgpt_model_rejected(&output.stdout) {
@@ -901,6 +901,62 @@ mod tests {
                 .to_string()
                 .as_bytes()
         ));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn codex_completion_drains_diagnostics_while_writing_the_complete_input() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let input = "x".repeat(512 * 1024);
+        for stream in ["stdout", "stderr", "rejection"] {
+            let binary = dir.path().join(stream);
+            std::fs::write(
+                &binary,
+                r#"#!/bin/sh
+output=''
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = --output-last-message ]; then
+        shift
+        output="$1"
+    fi
+    shift
+done
+[ -n "$output" ] || exit 45
+stream=${0##*/}
+case "$stream" in
+    stderr) head -c 524288 /dev/zero >&2 ;;
+    *) head -c 524288 /dev/zero ;;
+esac
+[ "$(wc -c)" -eq 524288 ] || exit 46
+if [ "$stream" = rejection ]; then
+    printf '\n%s\n' '{"type":"error","message":"The model is not supported when using Codex with a ChatGPT account"}'
+    exit 47
+fi
+printf '%s' '{"ok":true}' > "$output"
+"#,
+            )
+            .unwrap();
+            std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let mut model = Model::synthetic("http://localhost/unused".into());
+            model.provider = "codex".into();
+            model.binary = Some(binary);
+            model.options.timeout_ms = 2000;
+            let result = model
+                .complete_json(&input, "return JSON", &json!({"type":"object"}))
+                .await;
+            if stream == "rejection" {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains("当前 ChatGPT 登录不支持此模型")
+                );
+            } else {
+                assert_eq!(result.unwrap(), r#"{"ok":true}"#, "{stream}");
+            }
+        }
     }
 
     #[cfg(unix)]
