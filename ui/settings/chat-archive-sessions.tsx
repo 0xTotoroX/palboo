@@ -20,8 +20,25 @@ export type ArchiveSession = {
   scheduled: boolean | null;
 };
 
-export const archiveCliLabel = (cli: string) =>
-  cli === 'codex' ? 'Codex' : cli === 'chatgpt' ? 'ChatGPT' : cli;
+const archiveSourceLabels = {
+  local: '本地聊天',
+  cloud: 'Codex 云端聊天',
+  chatgpt: '普通 ChatGPT 对话',
+  'chatgpt-work': 'ChatGPT Work 对话',
+} as const;
+export type ArchiveSource = keyof typeof archiveSourceLabels;
+export const archiveSourceLabel = (source: ArchiveSource) => tr(archiveSourceLabels[source]);
+export function ArchiveSourceOptions() {
+  return Object.entries(archiveSourceLabels).map(([value, label]) => (
+    <option key={value} value={value}>
+      {tr(label)}
+    </option>
+  ));
+}
+export function archiveCliLabel(cli: string) {
+  if (cli === 'chatgpt-work') return 'ChatGPT Work';
+  return cli === 'codex' ? 'Codex' : cli === 'chatgpt' ? 'ChatGPT' : cli;
+}
 
 export function ArchiveSessions({
   sessions,

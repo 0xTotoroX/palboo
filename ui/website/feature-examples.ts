@@ -114,10 +114,11 @@ export function archiveExample(): (ArchiveSession & { source: string })[] {
     ['local', '核对作品集导航', 14],
     ['cloud', '比较项目卡片的布局', 9],
     ['chatgpt', '作品集', 8],
+    ['chatgpt-work', '核对作品集导航', 7],
   ] as const;
   return rows.map(([source, title, day], index) => ({
     id: `example-session-${index + 1}`,
-    cli: source === 'chatgpt' ? 'chatgpt' : 'codex',
+    cli: source === 'local' || source === 'cloud' ? 'codex' : source,
     source,
     title: tr(title),
     project: 'portfolio',

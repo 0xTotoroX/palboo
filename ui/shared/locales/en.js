@@ -546,19 +546,24 @@ export default {
   桌面连接: 'Desktop connection',
   本地聊天: 'Local chats',
   归档范围: 'Archive scope',
+  'ChatGPT Work 对话': 'ChatGPT Work chats',
+  '正在读取 ChatGPT Work 对话…': 'Loading ChatGPT Work chats…',
+  '没有可归档的 ChatGPT Work 对话。': 'There are no ChatGPT Work chats to archive.',
+  '没有符合条件的 ChatGPT Work 对话。': 'No ChatGPT Work chats match the selected filters.',
+  '归档 {{count}} 个 ChatGPT Work 对话？': 'Archive {{count}} ChatGPT Work chats?',
+  '已归档 {{archived}} 个 ChatGPT Work 对话。': 'Archived {{archived}} ChatGPT Work chats.',
   '普通 ChatGPT 对话': 'Standard ChatGPT chats',
   '正在读取普通 ChatGPT 对话…': 'Loading standard ChatGPT chats…',
   '没有可归档的普通 ChatGPT 对话。': 'There are no standard ChatGPT chats to archive.',
   '没有符合条件的普通 ChatGPT 对话。': 'No standard ChatGPT chats match the selected filters.',
   '归档 {{count}} 个普通 ChatGPT 对话？': 'Archive {{count}} standard ChatGPT chats?',
   '已归档 {{archived}} 个普通 ChatGPT 对话。': 'Archived {{archived}} standard ChatGPT chats.',
-  '当前连接不支持普通 ChatGPT 对话归档。':
-    'This connection does not support archiving standard ChatGPT chats.',
-  '无法完整读取普通 ChatGPT 对话，请重试。':
-    'Could not read the full list of standard ChatGPT chats. Try again.',
-  '普通 ChatGPT 对话归档未完成。': 'The ChatGPT archive operation did not complete.',
-  '普通 ChatGPT 对话支持置顶保护，不支持 CLI 或 Codex 任务保护。':
-    'Standard ChatGPT chats support pin protection. CLI and Codex task filters are unavailable.',
+  '当前连接不支持 ChatGPT 对话归档。': 'This connection does not support archiving ChatGPT chats.',
+  '无法完整读取 ChatGPT 对话，请重试。':
+    'Could not read the full list of ChatGPT chats. Try again.',
+  'ChatGPT 对话归档未完成。': 'The ChatGPT archive operation did not complete.',
+  'ChatGPT 对话支持置顶保护，不支持 CLI 或 Codex 任务保护。':
+    'ChatGPT chats support pin protection. CLI and Codex task filters are unavailable.',
   '当前 Palboo 连接未确认所选聊天归档来源':
     'The current Palboo connection did not confirm the selected archive source.',
   'Codex 云端聊天': 'Codex cloud chats',

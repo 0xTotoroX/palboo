@@ -952,6 +952,10 @@ test('one settings-based preview and the settings-ordered tabs replace the combi
       await sessions.getByRole('listitem').first().innerText(),
       /整理移动端交互细节.*Codex.*作品集.*example-session-1/s,
     );
+    await archive.getByRole('combobox', { name: '聊天来源' }).selectOption('chatgpt-work');
+    assert.equal(await sessions.getByRole('listitem').count(), 1);
+    await sessions.getByRole('listitem').first().getByRole('button').click();
+    assert.match(await sessions.innerText(), /ChatGPT Work/);
     assert.ok(
       await page.evaluate(() => document.documentElement.scrollHeight < 6000),
       'compact page budget',

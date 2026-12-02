@@ -1,11 +1,17 @@
 // [INPUT]: 当前账号的 ChatGPT 会话摘要、项目目录和原生归档动作。
-// [OUTPUT]: 普通对话的分页、归属、置顶状态及逐条归档回执。
+// [OUTPUT]: 普通 ChatGPT 和 ChatGPT Work 各自的分页、归属、置顶状态及逐条归档回执。
 // [POS]: 聊天归档来源适配器，与 Codex 本地及云端 Agent 分开。
 // [PROTOCOL]: 变更时同步 ui/codex/AGENTS.md。
-const unavailable = () => Error('当前连接不支持普通 ChatGPT 对话归档。');
-const incomplete = () => Error('无法完整读取普通 ChatGPT 对话，请重试。');
+const unavailable = () => Error('当前连接不支持 ChatGPT 对话归档。');
+const incomplete = () => Error('无法完整读取 ChatGPT 对话，请重试。');
 
-export function chatGptArchiveHost(runtime, scope, account) {
+export const isChatGptArchiveSource = (source) => source === 'chatgpt' || source === 'chatgpt-work';
+
+export function chatGptArchiveHost(runtime, scope, account, source) {
+  if (!isChatGptArchiveSource(source)) throw unavailable();
+  const work = source === 'chatgpt-work';
+  const belongs = (row) => (row.conversation_origin === 'tpp') === work;
+
   const request = runtime.c.Kwur?.exports?.Request;
   const archive = runtime.c.QmkR?.exports?.tx;
   if (
@@ -27,7 +33,7 @@ export function chatGptArchiveHost(runtime, scope, account) {
           order: 'updated',
           is_archived: archived,
           hide_snorlax: false,
-          exclude_conversation_origin: 'tpp',
+          ...(work ? { conversation_origin: 'tpp' } : { exclude_conversation_origin: 'tpp' }),
           expand: false,
         },
       },
@@ -51,12 +57,7 @@ export function chatGptArchiveHost(runtime, scope, account) {
         typeof row.is_temporary_chat !== 'boolean'
       )
         throw incomplete();
-      if (
-        row.conversation_origin === 'tpp' ||
-        row.is_temporary_chat ||
-        row.is_archived !== archived
-      )
-        continue;
+      if (!belongs(row) || row.is_temporary_chat || row.is_archived !== archived) continue;
       data.push({
         id: row.id,
         title: row.title,
@@ -123,7 +124,7 @@ export function chatGptArchiveHost(runtime, scope, account) {
             batch.includes(row?.id) &&
             row.is_archived === true &&
             !row.is_temporary_chat &&
-            row.conversation_origin !== 'tpp'
+            belongs(row)
           )
             archived.set(row.id, row);
         }
@@ -137,7 +138,7 @@ export function chatGptArchiveHost(runtime, scope, account) {
     async archive(id) {
       if (!account.sameAccount()) throw unavailable();
       const action = archive({ scope, conversationId: id });
-      if ((await action?.promise) !== 'archived') throw Error('普通 ChatGPT 对话归档未完成。');
+      if ((await action?.promise) !== 'archived') throw Error('ChatGPT 对话归档未完成。');
     },
   };
 }

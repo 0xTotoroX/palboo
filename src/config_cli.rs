@@ -59,7 +59,7 @@ pub enum Command {
     Get { scope: Option<Scope> },
     /// 在 ChatGPT 内打开已保存的网站；obsidian 表示本地阅读器
     OpenWebsite { id: String },
-    /// 查询、预览或确认本地 Codex、云端 Codex 及普通 ChatGPT 对话归档（默认跟随 Palboo 运行模式）
+    /// 查询、预览或确认本地 Codex、云端 Codex、普通 ChatGPT 及 ChatGPT Work 对话归档（默认跟随 Palboo 运行模式）
     ArchiveLocalChats {
         #[arg(long, conflicts_with_all = ["cli", "confirm"])]
         list: bool,
@@ -69,6 +69,9 @@ pub enum Command {
         /// 选择普通 ChatGPT 对话
         #[arg(long, conflicts_with_all = ["cloud", "confirm", "cli", "protect"])]
         chatgpt: bool,
+        /// 选择 ChatGPT Work 对话
+        #[arg(long, conflicts_with_all = ["cloud", "chatgpt", "confirm", "cli", "protect"])]
+        chatgpt_work: bool,
         #[arg(long, value_name = "CLI_ID", conflicts_with = "confirm")]
         cli: Option<String>,
         #[arg(long, value_name = "PREVIEW_ID")]
@@ -635,6 +638,7 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                     list,
                     cloud,
                     chatgpt,
+                    chatgpt_work,
                     cli,
                     confirm,
                     sessions,
@@ -647,7 +651,9 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                             json!({"op":"preview","cli":cli,"filters":filters,"includeSessions":sessions})
                         }
                     };
-                    let source = if chatgpt {
+                    let source = if chatgpt_work {
+                        Some("chatgpt-work")
+                    } else if chatgpt {
                         Some("chatgpt")
                     } else if cloud {
                         Some("cloud")
