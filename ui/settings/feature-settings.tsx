@@ -264,7 +264,7 @@ export function FeatureSettings({
                       );
                     }}
                   >
-                    {id === 'git-history' && <option value="menu">{tr('仅在菜单中')}</option>}
+                    {id === 'git-history' && <option value="menu">{tr('未固定')}</option>}
                     <option value={primary}>{labels[primary]}</option>
                     <option value="edge" disabled={!desktopSupported}>
                       {tr('贴边 / 刘海')}

@@ -1,11 +1,12 @@
 /* [INPUT]: The isolated chat-git-route host, authenticated settings service and real commit IDs.
- * [OUTPUT]: Saved Git placement, first-pin failure diagnostics, owner-scoped reads, navigation, named splits and temporary access.
+ * [OUTPUT]: Saved Git placement, first-pin failure diagnostics, owner-scoped reads, navigation, named splits and explicit unpinning.
  * [POS]: Browser acceptance called by chat-git-route.mjs. See tests/AGENTS.md. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { expect } from 'playwright/test';
+import { checkMenuWithoutGit } from './workbench-git-history.mjs';
 
 export async function pinnedGitWorkbench({
   page,
@@ -76,8 +77,11 @@ export async function pinnedGitWorkbench({
   await navigate('surfaces');
   const placement = settings.locator('#feature-placements:visible #placement-git-history:enabled');
   await placement.waitFor();
-  assert.equal(await placement.inputValue(), 'menu');
+  assert.equal(await placement.locator('option:checked').innerText(), '未固定');
   assert.equal(await gitTab.count(), 0);
+  await page.bringToFront();
+  await checkMenuWithoutGit(workbench);
+  await settings.bringToFront();
   const firstPinStart = requests.length;
   const featureUrl = new URL('/api/features', settings.url()).href;
   let moveHttp = null,
@@ -232,7 +236,11 @@ export async function pinnedGitWorkbench({
   await choose('menuitemradio', '顶部标签');
   await prompts.click();
   assert.equal(await gitTab.getAttribute('aria-selected'), 'false');
-  await choose('menuitem', 'Git');
+  const beforeMenu = requests.length;
+  await checkMenuWithoutGit(workbench);
+  assert.equal(await gitTab.getAttribute('aria-selected'), 'false');
+  assert.ok(requests.slice(beforeMenu).every((call) => call.payload.op !== 'reveal'));
+  await gitTab.click();
   await row.waitFor();
   assert.equal(await gitTab.getAttribute('aria-selected'), 'true');
   assert.equal(await temporary.count(), 0);
@@ -243,10 +251,6 @@ export async function pinnedGitWorkbench({
     if (call.data) assert.ok(owners.has(call.owner), 'business reads follow the owner handshake');
   }
   assert.equal(owners.size, 3, 'pin and both moves acquired distinct owners');
-  assert.ok(
-    calls.some((call) => call.op === 'reveal'),
-    'menu revealed the existing pane',
-  );
   assert.ok(requests.every((call) => call.path === '/features' && call.payload.op !== 'action'));
   const reads = calls.filter((call) => call.op === 'read');
   assert.ok(reads.every((call) => owners.has(call.owner)));
@@ -263,7 +267,7 @@ export async function pinnedGitWorkbench({
     );
   }
   console.log(
-    'PASS fixed Git tab, owner-routed paging, real file and worktree details, back/Escape and menu reveal',
+    'PASS fixed Git tab, owner-routed paging, real file and worktree details, back/Escape and direct tab selection',
   );
 
   const preset = 'Git 与提示词';
@@ -358,7 +362,7 @@ export async function pinnedGitWorkbench({
     await Promise.all(pendingReads.map((route) => route.continue()));
     await settings.unroute('**/api/features', holdState);
   }
-  await placement.selectOption('menu');
+  await placement.selectOption({ label: '未固定' });
   await page.bringToFront();
   await tabNode.waitFor({ state: 'detached' });
   await choose('menuitemradio', '仅提示词');
@@ -368,26 +372,10 @@ export async function pinnedGitWorkbench({
   const unpinned = saved();
   assert.equal(unpinned.features[id], undefined);
   const before = requests.length;
-  await choose('menuitem', 'Git');
-  await temporary.locator(`[data-commit="${newHead}"]`).waitFor();
-  assert.ok(
-    requests
-      .slice(before)
-      .some(
-        (call) =>
-          call.path === '/git/history' &&
-          isDeepStrictEqual(call.payload, { hostId: 'local', threadId: 'beta', limit: 50 }),
-      ),
-  );
-  await temporary.getByRole('button', { name: '返回工作台' }).click();
-  await temporary.waitFor({ state: 'detached' });
+  await checkMenuWithoutGit(workbench);
+  assert.equal(await temporary.count(), 0);
   assert.equal(await gitTab.count(), 0);
-  assert.deepEqual(
-    saved(),
-    unpinned,
-    'temporary Git leaves feature placement and saved layouts intact',
-  );
-  console.log(
-    'PASS named split saved, reapplied and reloaded; toggles, old preset and temporary Git preserve the saved placement',
-  );
+  assert.ok(requests.slice(before).every((call) => call.path !== '/git/history'));
+  assert.deepEqual(saved(), unpinned, 'opening the menu preserves placement and named layouts');
+  console.log('PASS named split saved, reapplied and reloaded; unpinned Git stays out of the menu');
 }

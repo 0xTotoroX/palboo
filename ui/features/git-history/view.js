@@ -1,6 +1,6 @@
 /* [INPUT]: 承载元素或 ShadowRoot、当前 Git 快照、临时阅读位置、语言和可撤销的读取。
  * [OUTPUT]: mountGitHistory 实例，支持捕获内层阅读位置、刷新、逐级返回、更新与卸载。
- * [POS]: 工作台与菜单共用的纯 DOM 视图，管理 Git 内层滚动和键盘焦点。
+ * [POS]: Git 面板与设置、官网预览共用的纯 DOM 视图，管理 Git 内层滚动和键盘焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md */
 import { layoutGitHistory } from './graph.js';
 import { hashText } from '../../shared/text.js';

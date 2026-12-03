@@ -59,7 +59,7 @@ window.refresh=refresh;window.switchSurface=surface=>composition.update(items,su
   );
   await page.addScriptTag({ content: script });
   await page
-    .getByRole('button', { name: placement === 'desktop' ? '窗口操作' : '布局预设', exact: true })
+    .getByRole('button', { name: placement === 'desktop' ? '窗口操作' : '工作台菜单', exact: true })
     .waitFor();
 }
 
@@ -870,7 +870,7 @@ test('sidebar and floating menus filter saved presets while sharing the built-in
           state.layouts.overlay = { ...structuredClone(layout), axis: 'horizontal' };
         return refresh();
       });
-      const trigger = page.getByRole('button', { name: '布局预设', exact: true });
+      const trigger = page.getByRole('button', { name: '工作台菜单', exact: true });
       const anchor = page.locator('[data-menu-anchor]').locator('..');
       assert.equal(
         await anchor.getAttribute('data-pane'),

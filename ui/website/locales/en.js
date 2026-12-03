@@ -1,5 +1,7 @@
 // English interface copy. User-authored content is not translated.
 export default {
+  '在「布局与位置 → 各功能位置」固定 Git 面板，即可查看当前聊天对应仓库的提交历史、变更文件和工作树差异。':
+    'Pin the Git panel under Layout & position → Feature positions to browse commits, inspect changed files, and compare worktrees in the current chat’s repository.',
   '按来源、项目和时间筛选聊天，确认前查看每条会话。':
     'Filter chats by source, project, and date, then review every session before archiving.',
   整理移动端交互细节: 'Refine mobile interactions',

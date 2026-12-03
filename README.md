@@ -11,7 +11,7 @@
 
 ## Features
 
-**Git** is enabled by default under **Features → Feature switches**. Open it from the workbench menu for a quick look. To keep Git alongside other panels, pin it under **Settings → Layout & position → Feature positions**. You can then use it in tabs, splits, and layout presets. Existing layouts keep their selected panels. The legacy workbench also has a Git entry in its feature picker.
+**Git** is enabled by default and its panel starts **Unpinned**. Under **Settings → Layout & position → Feature positions**, select your main workspace or **Edge / notch** to pin Git there. Select **Unpinned** to remove the panel. Existing placement preferences and layout presets are preserved. To disable Git, turn it off under **Features → Feature switches**. The legacy workbench also has a Git entry in its feature picker.
 
 The list shows the current local chat’s repository, branch, and commit graph. Select a commit to see changed files and line counts on a separate detail page. If the repository has multiple worktrees, select the repository and branch label to see how far each is ahead or behind, then open a comparison to see the commits unique to each side. Going back restores your place in the list.
 
