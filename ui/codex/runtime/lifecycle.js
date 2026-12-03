@@ -998,6 +998,7 @@ function install() {
     onSignal('scan', (delay) => scheduleScan(delay)),
     onSignal('runtime', (enabled) => (enabled ? activateRuntime() : stopRuntime())),
     onSignal('bindingUnavailable', () => {
+      window.dispatchEvent(new Event('palboo-chat-context'));
       cancelStepwiseRequest();
       localWork.clear();
       stepwiseState.stepwiseEpoch += 1;
@@ -1010,6 +1011,7 @@ function install() {
         outlineState.outlineStatus = outlineState.outlineItems.length ? 'ready' : 'idle';
     }),
     onSignal('context', () => {
+      window.dispatchEvent(new Event('palboo-chat-context'));
       window.__palbooTypography?.invalidate();
       window.__palbooTerminology?.contextChanged();
       localWork.clear();

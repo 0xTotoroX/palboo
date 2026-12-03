@@ -106,7 +106,7 @@ codex plugin list --marketplace palboo-local --json
 
 核对 `task-progress` 已安装并启用，在新的 Codex 聊天中正常交办工作。Codex 可按任务描述自动选用技能。在桌面「设置 → Hooks」或 CLI 的 `/hooks` 中审阅该插件的钩子后，原生计划、目标或桌面工作摘要更新时，也会提示代理判断是否需要报告。普通短任务跳过。跨阶段任务在开始、关键转向、遇阻、等待反馈及交付时更新同一条摘要。报告只写简短事实。
 
-在 Palboo 暂缓或改写模块的下一步后，代理在执行该步前回读。已经启动的操作须单独停止。进度仅存于本机的独立面板。普通待办使用任务清单和 Apple 提醒事项同步。移除插件用 `codex plugin remove task-progress@palboo-local`。[触发机制与验收](plugins/task-progress/AGENTS.md)
+在 Palboo 暂缓或改写模块的下一步后，代理在执行该步前回读。已经启动的操作须单独停止。进度面板跟随当前 Codex 项目，汇总该项目各聊天正在执行的长任务，并显示完成步数。整项任务收尾后，Palboo 自动清除这次运行的本地进度。普通待办使用任务清单和 Apple 提醒事项同步。移除插件用 `codex plugin remove task-progress@palboo-local`。[触发机制与验收](plugins/task-progress/AGENTS.md)
 
 ## 开始使用
 

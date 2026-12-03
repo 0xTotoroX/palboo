@@ -78,7 +78,11 @@ async fn current_client(app: &App, expected: Option<&Arc<Client>>) -> Option<Arc
     })
 }
 
-async fn host_read(client: &Client, thread: Option<&str>, instance: Option<&str>) -> Value {
+pub(crate) async fn host_read(
+    client: &Client,
+    thread: Option<&str>,
+    instance: Option<&str>,
+) -> Value {
     let expression = format!(
         "({HOST_READ})({}, {}, {})",
         json!(thread),
@@ -111,7 +115,7 @@ pub(crate) async fn feature_read(
         return unavailable();
     }
     match result["status"].as_str() {
-        Some("ready") => result,
+        Some("ready") => json!({"status":"ready","chatIdentity":result["chatIdentity"]}),
         Some("noChat") => json!({"status":"noChat", "chatIdentity":null}),
         _ => unavailable(),
     }

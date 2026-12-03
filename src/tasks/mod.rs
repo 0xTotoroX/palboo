@@ -8,7 +8,7 @@ mod hierarchy;
 pub mod model;
 pub mod native;
 pub mod progress;
-mod progress_migration;
+pub(crate) mod progress_migration;
 pub(crate) mod progress_store;
 #[cfg(test)]
 mod tests;
@@ -96,7 +96,13 @@ impl Service {
                     if file.store.schema == 1 {
                         let backup = paths.root.join("tasks-v1.json");
                         if !backup.exists() {
-                            write_private(&backup, &bytes)?;
+                            let mut recovery: Value = serde_json::from_slice(&bytes)?;
+                            // Keep exact v1 bytes unless they include closed progress records.
+                            if progress_migration::strip_legacy_history(&mut recovery)? {
+                                write_private(&backup, &serde_json::to_vec_pretty(&recovery)?)?;
+                            } else {
+                                write_private(&backup, &bytes)?;
+                            }
                         }
                     }
                     let split = file.needs_migration();

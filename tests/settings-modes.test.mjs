@@ -31,6 +31,7 @@ test(
       folders: [],
       sites: [],
     };
+    let progressProject = 'project-a';
     const previewGeometry = [];
     let panelTheme = null;
     let connectionStatus = 'connected';
@@ -222,28 +223,31 @@ test(
         } else if (path === '/api/progress/state') {
           assert.equal(req.method, 'GET');
           value = {
+            scope: progressProject,
             revision: 3,
-            runs: [
-              {
-                runId: 'run',
-                threadId: 'thread',
-                goal: '独立进度示例',
-                summary: '',
-                completed: false,
-                archived: false,
-                modules: [
+            runs: progressProject
+              ? [
                   {
-                    id: 'checks',
-                    title: '核对',
-                    status: 'running',
-                    owner: '',
-                    step: '读取数据',
-                    changes: [],
-                    next: { title: '核对三项', deferred: false, edited: false },
+                    runId: 'run-' + progressProject,
+                    threadId: 'thread',
+                    goal: progressProject === 'project-a' ? '独立进度示例' : '另一项目的进度',
+                    summary: '',
+                    completed: false,
+                    archived: false,
+                    modules: [
+                      {
+                        id: 'checks',
+                        title: '核对',
+                        status: 'running',
+                        owner: '',
+                        step: '读取数据',
+                        changes: [],
+                        next: { title: '核对三项', deferred: false, edited: false },
+                      },
+                    ],
                   },
-                ],
-              },
-            ],
+                ]
+              : [],
           };
         } else if (path === '/api/features') {
           if (body?.op === 'move' && rejectFeature) {
@@ -821,12 +825,29 @@ test(
       await featureLinks.getByText('长任务进度', { exact: true }).click();
       const progress = page.locator('[data-settings-page="task-progress"]');
       const run = progress.getByRole('region', { name: '独立进度示例', exact: true });
-      const goal = run.getByRole('button', { name: /独立进度示例/ });
-      assert.equal(await goal.getAttribute('aria-expanded'), 'false');
-      await goal.click();
+      await run.getByRole('heading', { name: /独立进度示例/ }).waitFor();
+      await run.getByText('0/1', { exact: true }).waitFor();
       await progress.getByRole('button', { name: /核对/ }).click();
       await progress.getByRole('button', { name: '暂缓计划' }).click();
       await progress.getByRole('button', { name: '恢复计划' }).waitFor();
+      // Switching projects need not change the store revision. The edited preview must follow scope.
+      progressProject = 'project-b';
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const secondRun = progress.getByRole('region', { name: '另一项目的进度', exact: true });
+      await secondRun.waitFor();
+      assert.equal(await run.count(), 0);
+      await secondRun.getByRole('button', { name: /核对/ }).click();
+      await secondRun.getByRole('button', { name: '暂缓计划' }).waitFor();
+      progressProject = null;
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await progress.getByText('暂无进行中的长任务', { exact: true }).waitFor();
+      assert.equal(await secondRun.count(), 0);
+      assert.equal(await run.count(), 0);
+      progressProject = 'project-a';
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await run.waitFor();
+      await run.getByRole('button', { name: /核对/ }).click();
+      await run.getByRole('button', { name: '暂缓计划' }).waitFor();
       assert.equal(writes.length, 0, 'progress preview edits stay in memory');
       await category('features');
       await featureLinks.getByText('回答大纲', { exact: true }).click();

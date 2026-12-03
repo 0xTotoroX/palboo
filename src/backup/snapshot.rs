@@ -197,6 +197,7 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
         "tasks.json",
         serde_json::to_value(crate::tasks::model::Store::default())?,
     )?;
+    crate::tasks::progress_migration::strip_legacy_history(&mut tasks)?;
     section(
         &mut out,
         "tasks",
@@ -240,6 +241,8 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
         section(&mut out, "data", "tasks.json", tasks);
         if let Some(bytes) = read(root, crate::tasks::progress_store::FILE)? {
             let mut progress: crate::tasks::progress_store::Store = serde_json::from_slice(&bytes)?;
+            ensure!(progress.schema == 1, "长任务进度版本不受支持");
+            progress.discard_history();
             for run in &mut progress.runs {
                 run.progress.thread_id =
                     crate::tasks::progress::source_key(&run.progress.thread_id);
@@ -530,6 +533,19 @@ pub fn prepare_undo(paths: &Paths, files: &mut super::FileChanges) -> Result<()>
     for (name, bytes) in files {
         if !FILES.contains(&name.as_str()) {
             continue;
+        }
+        // An undo that formerly deleted the whole file must keep known closed identities.
+        if bytes.is_none()
+            && name == crate::tasks::progress_store::FILE
+            && let Some(prior) = read(&paths.root, name)?
+        {
+            let mut prior: crate::tasks::progress_store::Store = serde_json::from_slice(&prior)?;
+            ensure!(prior.schema == 1, "本机长任务进度版本不受支持");
+            prior.discard_history();
+            if !prior.finished_runs.is_empty() || !prior.removed_runs.is_empty() {
+                prior.runs.clear();
+                *bytes = Some(serde_json::to_vec(&prior)?);
+            }
         }
         if let Some(bytes) = bytes {
             let mut value = serde_json::from_slice(bytes)?;

@@ -114,7 +114,7 @@ const pages = {
       return titles['task-progress'];
     },
     icon: 'feature-progress',
-    description: '跟进聊天中的长任务，查看当前进展和下一步。',
+    description: '查看当前项目正在执行的任务清单和完成步数。',
   },
 } as const;
 export const featurePages = featurePageOrder.map((id) => pages[id]);

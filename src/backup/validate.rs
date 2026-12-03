@@ -188,6 +188,24 @@ pub fn prepare(
                 run.progress.thread_id =
                     crate::tasks::progress::source_key(&run.progress.thread_id);
             }
+            for (id, source) in &mut store.finished_runs {
+                ensure!(uuid::Uuid::parse_str(id).is_ok(), "长任务完成标识无效");
+                *source = crate::tasks::progress::source_key(source);
+            }
+            // Restoring an older active snapshot cannot resurrect a locally closed UUID.
+            if prior.get("schema").is_some() {
+                let mut previous: crate::tasks::progress_store::Store =
+                    serde_json::from_value(prior.clone())?;
+                ensure!(previous.schema == 1, "本机长任务进度版本不受支持");
+                previous.discard_history();
+                store.finished_runs.extend(previous.finished_runs);
+                for id in previous.removed_runs {
+                    if !store.removed_runs.contains(&id) {
+                        store.removed_runs.push(id);
+                    }
+                }
+            }
+            store.discard_history();
             *value = serde_json::to_value(store)?;
             revision(value, prior, "revision");
         }
@@ -200,6 +218,27 @@ pub fn prepare(
                 "任务数据版本不受支持"
             );
             revision(value, prior, "revision");
+            // Offline restore may run before the target ever migrated its embedded roots.
+            if selected.contains("data") {
+                let mut local = prior.clone();
+                crate::tasks::progress_migration::strip_legacy_history(&mut local)?;
+                for key in ["removedProgress", "isolatedReminders"] {
+                    if let Some(saved) = local[key].as_array().filter(|v| !v.is_empty()) {
+                        let mut merged: Vec<Value> = value
+                            .get(key)
+                            .map(|v| serde_json::from_value(v.clone()))
+                            .transpose()?
+                            .unwrap_or_default();
+                        for marker in saved {
+                            if !merged.contains(marker) {
+                                merged.push(marker.clone());
+                            }
+                        }
+                        value[key] = Value::Array(merged);
+                    }
+                }
+            }
+            crate::tasks::progress_migration::strip_legacy_history(value)?;
             value["inflight"] = Value::Null;
             if selected.contains("data") || selected.contains("machine") {
                 value["syncEnabled"] = false.into();

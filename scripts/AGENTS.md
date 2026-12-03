@@ -62,7 +62,7 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 
 胶囊 bundle 包含共用功能内容；build-panel 使用现有 React JSX 转换和隔离样式。dev-panel 将 ui/features 的内容 CSS 与 ui/surfaces/workspace 的隔离挂载计入逻辑指纹，dev 监听 ui/codex、ui/features、ui/surfaces、ui/shared；外壳 CSS 可原位更新。
 
-build/dev 追踪功能内容、容器和 Codex 适配的实际依赖；verify 纳入独立功能的真实 HTTP/CDP 验收，原生窗口另选 features-e2e --native。
+build/dev 追踪功能内容、容器和 Codex 适配的实际依赖；verify 纳入独立功能的真实 HTTP/CDP 验收，其中 project-progress 使用 debug 构建验证当前项目的执行清单，原生窗口另选 features-e2e --native。
 
 Dev 控制器使用所选源码的 dev-panel 构建器，监听看板和通用功能视图；不能以控制器自身较旧的资源指纹确认新分支。构建脚本自身更新后须正常重启 Dev 监督进程。
 

@@ -24,4 +24,4 @@ if [ ! -x "$cli" ]; then
   echo 'Palboo CLI unavailable. Set PALBOO_BIN to the installed executable.' >&2
   exit 1
 fi
-exec "$cli" tasks "$@" --local-only
+exec "$cli" tasks "$@" --local-only --active-only

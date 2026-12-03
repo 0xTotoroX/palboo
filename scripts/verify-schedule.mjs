@@ -88,6 +88,7 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
   node('e2e', 'e2e', ['release']);
   // Headless feature windows and the fixture clipboard stay inside this gate.
   node('features', 'features-e2e', ['debug']);
+  node('project-progress', 'progress-project-e2e', ['debug']);
   // Installs/signs temporary Apps, checks the launcher with --check, starts services with --no-open.
   node('lifecycle', 'lifecycle-test', ['release'], 'desktop', 0);
   add('format', 'npm', ['run', 'format:check']);

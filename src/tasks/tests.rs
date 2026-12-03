@@ -1387,16 +1387,12 @@ async fn legacy_progress_moves_once_and_late_apple_writes_never_enter_the_board(
         assert_eq!(board["revision"], old.revision + 1);
 
         let runs = service.progress.state().await.unwrap();
-        assert_eq!(
-            runs["runs"],
-            json!([{"runId":id,"threadId":progress::source_key(&thread),
-            "goal":"旧目标","summary":"原摘要","completed":true,"archived":true,"modules":modules}])
-        );
+        assert_eq!(runs["runs"], json!([]));
         let saved = std::fs::read(&progress_path).unwrap();
-        assert_eq!(
-            serde_json::from_slice::<Value>(&saved).unwrap()["removedRuns"],
-            json!([removed])
-        );
+        let disk: Value = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(disk["removedRuns"], json!([removed]));
+        assert_eq!(disk["finishedRuns"][&id], progress::source_key(&thread));
+        assert!(!String::from_utf8_lossy(&saved).contains("原摘要"));
         let clean = std::fs::read(&old_path).unwrap();
         // Simulate a crash after destination installation but before source cleanup.
         std::fs::write(&old_path, bytes).unwrap();

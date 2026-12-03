@@ -613,6 +613,7 @@ test('full CLI reports all independent results after failure and never reuses a 
     'workbench',
     'model-control-host',
     'features-e2e',
+    'progress-project-e2e',
     'feature-views',
     'e2e',
     'lifecycle-test',
@@ -684,7 +685,7 @@ test('full CLI reports all independent results after failure and never reuses a 
     ['format'],
   );
   assert.equal(first.native, 'full');
-  assert.equal(first.steps.length, 25);
+  assert.equal(first.steps.length, 26);
   assert.equal(
     first.steps.find((s) => s.id === 'workbench').browserSlots,
     first.budget.browserSlots === 4 ? 3 : first.budget.browserSlots,
@@ -762,7 +763,7 @@ test('full CLI reports all independent results after failure and never reuses a 
     partial.steps.filter((s) => s.status === 'failed').map((s) => s.id),
     ['web'],
   );
-  assert.equal(partial.steps.filter((s) => s.status === 'blocked').length, 17);
+  assert.equal(partial.steps.filter((s) => s.status === 'blocked').length, 18);
   assert.equal(partial.native, 'not-run');
 });
 

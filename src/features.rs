@@ -702,7 +702,7 @@ impl App {
                     self.model.read().await.options.task_progress_enabled,
                     "请先在设置页开启该功能"
                 );
-                self.tasks.progress.state().await?
+                crate::chat_project::progress(self, sender, None).await?
             } else {
                 crate::chat_git::feature_read(self, sender, data).await
             };
@@ -1009,7 +1009,7 @@ impl App {
                     "请先在设置页开启该功能"
                 );
                 ensure!(data["action"] == "set-guidance", "该操作不属于此功能");
-                self.tasks.progress.command(data).await
+                crate::chat_project::progress(self, sender, Some(data)).await
             }
             "board" => self.tasks.view_command(data).await,
             "bots" => self.bot_view(Some(data)).await,
@@ -1488,11 +1488,19 @@ mod tests {
             .await
             .unwrap();
         let read = json!({"op":"read","id":TASK_PROGRESS,"owner":owner});
+        let detached = app.feature_request(read.clone()).await.unwrap();
+        assert_eq!(detached["runs"], json!([]));
+        crate::chat_project::tests::attach(
+            &app,
+            _dir.path(),
+            report["report"]["threadId"].as_str().unwrap(),
+        )
+        .await;
         let projection = app.feature_request(read.clone()).await.unwrap();
         assert_eq!(projection["runs"][0]["runId"], run);
         assert!(projection.get("store").is_none());
         let action = |data: Value, owner: &Value| json!({"op":"action","id":TASK_PROGRESS,"owner":owner,"data":data});
-        let guide = json!({"action":"set-guidance","runId":run,"moduleId":"check","guidance":"Inspect one","deferred":true,"revision":projection["revision"]});
+        let guide = json!({"action":"set-guidance","scope":projection["scope"],"runId":run,"moduleId":"check","guidance":"Inspect one","deferred":true,"revision":projection["revision"]});
         assert!(app.feature_request(action(report, owner)).await.is_err());
         assert!(
             app.feature_request(action(guide.clone(), &json!("old")))

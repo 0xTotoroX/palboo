@@ -42,19 +42,23 @@ impl Legacy {
         if !ids.is_empty() {
             let path = root.join(progress_store::FILE);
             let mut runs = progress_store::Store::read(&path)?;
-            let mut changed = false;
+            let mut changed = runs.discard_history();
             for task in &tasks.tasks {
                 let Some(old) = self.progress.get(&task.id) else {
                     continue;
                 };
                 ensure!(old.run_id == task.id, "旧长任务的编号不一致，已保留原数据");
-                if let Some(existing) = runs.runs.iter().find(|r| r.progress.run_id == task.id) {
+                if let Some(existing) = runs.runs.iter_mut().find(|r| r.progress.run_id == task.id)
+                {
                     ensure!(
                         progress::source_key(&old.thread_id)
                             == progress::source_key(&existing.progress.thread_id),
                         "同一长任务编号的来源聊天不一致，已保留原数据"
                     );
-                } else if !runs.removed_runs.contains(&task.id)
+                    existing.completed |= task.fields.completed;
+                    existing.archived |= task.archived;
+                } else if !runs.finished_runs.contains_key(&task.id)
+                    && !runs.removed_runs.contains(&task.id)
                     && !self.removed_progress.contains(&task.id)
                 {
                     let mut progress = old.clone();
@@ -83,6 +87,7 @@ impl Legacy {
                 }
             }
             // Install the destination first. A retry keeps the already installed run and its revision.
+            changed |= runs.discard_history();
             if changed {
                 runs.save(&path)?;
             }
@@ -90,60 +95,102 @@ impl Legacy {
             std::fs::File::open(root)?.sync_all()?;
         }
 
-        let mut reserved: Vec<_> = ids
-            .iter()
-            .map(|id| ReminderIdentity {
-                id: String::new(),
-                calendar_id: None,
-                external_id: None,
-                marker: Some(format!("palboo://task/{id}")),
-            })
-            .collect();
-        for task in tasks.tasks.iter().filter(|t| ids.contains(&t.id)) {
-            reserved.extend(
-                task.remote
-                    .iter()
-                    .chain(task.conflict.iter().map(|c| &c.remote))
-                    .map(ReminderIdentity::from),
-            );
-        }
-        reserved.extend(
-            tasks
-                .deleted_reminders
-                .iter()
-                .filter(|r| {
-                    r.marker
-                        .as_deref()
-                        .and_then(task_marker_id)
-                        .is_some_and(|id| ids.contains(id))
-                })
-                .cloned(),
-        );
-        if tasks
-            .inflight
-            .as_ref()
-            .is_some_and(|i| ids.contains(&i.task_id))
-        {
-            // Reserve both a delayed create's marker and an update's baseline before retiring it.
-            let intent = tasks.inflight.take().unwrap();
-            reserved.extend(intent.expected.iter().map(ReminderIdentity::from));
-        }
-        for identity in reserved {
-            tasks.isolate(identity);
-        }
-        tasks.tasks.retain(|t| !ids.contains(&t.id));
-        tasks.collapsed_tasks.retain(|id| !ids.contains(id));
-        for task in &mut tasks.tasks {
-            if task
-                .fields
-                .parent_id
-                .as_ref()
-                .is_some_and(|id| ids.contains(id))
-            {
-                task.fields.parent_id = None;
-            }
-        }
+        detach(tasks, &ids);
         tasks.revision = tasks.revision.checked_add(1).context("任务修订号超限")?;
         Ok(())
+    }
+}
+
+// Backup projections and restore/undo previews operate on copies; never modify a source archive.
+pub(crate) fn strip_legacy_history(value: &mut serde_json::Value) -> Result<bool> {
+    let Some(progress) = value.get("progress").and_then(|v| v.as_object()) else {
+        return Ok(false);
+    };
+    if progress.is_empty() {
+        return Ok(false);
+    }
+    let mut legacy: Legacy = serde_json::from_value(value.clone())?;
+    let ids: BTreeSet<_> = legacy
+        .store
+        .tasks
+        .iter()
+        .filter(|t| {
+            legacy.progress.contains_key(&t.id)
+                && (t.archived || t.fields.completed || legacy.removed_progress.contains(&t.id))
+        })
+        .map(|t| t.id.clone())
+        .collect();
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    detach(&mut legacy.store, &ids);
+    for id in ids {
+        legacy.progress.remove(&id);
+        if !legacy.removed_progress.contains(&id) {
+            legacy.removed_progress.push(id);
+        }
+    }
+    value["tasks"] = serde_json::to_value(legacy.store.tasks)?;
+    value["collapsedTasks"] = serde_json::to_value(legacy.store.collapsed_tasks)?;
+    value["inflight"] = serde_json::to_value(legacy.store.inflight)?;
+    value["isolatedReminders"] = serde_json::to_value(legacy.store.isolated_reminders)?;
+    value["progress"] = serde_json::to_value(legacy.progress)?;
+    value["removedProgress"] = serde_json::to_value(legacy.removed_progress)?;
+    Ok(true)
+}
+
+fn detach(tasks: &mut Store, ids: &BTreeSet<String>) {
+    let mut reserved: Vec<_> = ids
+        .iter()
+        .map(|id| ReminderIdentity {
+            id: String::new(),
+            calendar_id: None,
+            external_id: None,
+            marker: Some(format!("palboo://task/{id}")),
+        })
+        .collect();
+    for task in tasks.tasks.iter().filter(|t| ids.contains(&t.id)) {
+        reserved.extend(
+            task.remote
+                .iter()
+                .chain(task.conflict.iter().map(|c| &c.remote))
+                .map(ReminderIdentity::from),
+        );
+    }
+    reserved.extend(
+        tasks
+            .deleted_reminders
+            .iter()
+            .filter(|r| {
+                r.marker
+                    .as_deref()
+                    .and_then(task_marker_id)
+                    .is_some_and(|id| ids.contains(id))
+            })
+            .cloned(),
+    );
+    if tasks
+        .inflight
+        .as_ref()
+        .is_some_and(|i| ids.contains(&i.task_id))
+    {
+        // Reserve both a delayed create's marker and an update's baseline before retiring it.
+        let intent = tasks.inflight.take().unwrap();
+        reserved.extend(intent.expected.iter().map(ReminderIdentity::from));
+    }
+    for identity in reserved {
+        tasks.isolate(identity);
+    }
+    tasks.tasks.retain(|t| !ids.contains(&t.id));
+    tasks.collapsed_tasks.retain(|id| !ids.contains(id));
+    for task in &mut tasks.tasks {
+        if task
+            .fields
+            .parent_id
+            .as_ref()
+            .is_some_and(|id| ids.contains(id))
+        {
+            task.fields.parent_id = None;
+        }
     }
 }

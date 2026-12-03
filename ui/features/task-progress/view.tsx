@@ -1,6 +1,7 @@
-/* [INPUT]: Independent progress projection, reading state and guarded plan writer.
- * [OUTPUT]: Active run summaries and a collapsed history, with module details on demand. */
+/* [INPUT]: Projected runs, saved reading state and the owner-guarded plan writer.
+ * [OUTPUT]: Active task checklists with progress counts and on-demand module details. */
 import { useId, useRef, useState } from 'react';
+import { activeProgressRun } from './state';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
 import { ProgressChecklist, ProgressStatus } from './modules';
@@ -8,29 +9,17 @@ import type {
   GuidanceCommand,
   ModuleReading,
   ProgressDisclosure,
+  ProgressModule,
   ProgressRun,
   ProgressState,
 } from './state';
 
-function runSummary(run: ProgressRun) {
-  if (run.archived || run.completed)
-    return { status: run.completed ? ('done' as const) : ('archived' as const), label: '' };
-  for (const status of ['blocked', 'running'] as const) {
-    const matches = run.modules.filter((module) => module.status === status);
-    if (matches.length === 1) return { status, label: matches[0].title };
-    if (matches.length > 1)
-      return {
-        status,
-        label: tr(status === 'blocked' ? '{{count}} 个模块受阻' : '{{count}} 个模块进行中', {
-          count: matches.length,
-        }),
-      };
+function currentModule(modules: ProgressModule[]) {
+  for (const status of ['blocked', 'running', 'waiting', 'pending'] as const) {
+    const index = modules.findIndex((module) => module.status === status);
+    if (index >= 0) return index;
   }
-  const current =
-    run.modules.find((module) => module.status === 'waiting') ??
-    run.modules.find((module) => module.status === 'pending') ??
-    run.modules.at(-1);
-  return { status: current?.status ?? 'pending', label: current?.title ?? '' };
+  return 0;
 }
 
 export function ProgressOutline({
@@ -47,102 +36,97 @@ export function ProgressOutline({
   guide: (command: GuidanceCommand) => Promise<unknown>;
 }) {
   const localReading = useRef<ModuleReading[]>([]);
+  const localDisclosure = useRef<ProgressDisclosure>({});
   const modules = reading ?? localReading.current;
-  const [expanded, setExpanded] = useState(
-    () =>
-      disclosure?.expandedRuns ?? [
-        ...new Set(modules.filter((item) => item.open).map((item) => item.runId)),
-      ],
-  );
-  const [historyOpen, setHistoryOpen] = useState(disclosure?.historyOpen ?? false);
+  const view = disclosure ?? localDisclosure.current;
+  const [expanded, setExpanded] = useState(view.expandedRuns);
   const prefix = useId();
-
-  if (!state?.runs.length)
+  // Older services can still return finished, archived or not-yet-closed all-done runs.
+  const active = state?.runs.filter(activeProgressRun);
+  if (!state || !active?.length)
     return (
       <p className="feature-placeholder" role="status">
-        {tr(state ? '暂无长任务进度' : '正在读取进度…')}
+        {tr(state ? '暂无进行中的长任务' : '正在读取进度…')}
       </p>
     );
 
-  const { revision } = state;
-  function runRow(run: ProgressRun) {
-    const open = expanded.includes(run.runId);
-    const summary = runSummary(run);
-    const detailsId = prefix + run.runId;
-    const label = !open && summary.label !== run.goal ? summary.label : '';
-    return (
-      <section key={run.runId} aria-label={run.goal}>
-        <h3>
-          <button
-            type="button"
-            className="task-progress-head progress-run-head"
-            aria-controls={detailsId}
-            aria-expanded={open}
-            title={label ? [run.goal, label].join(' · ') : run.goal}
-            onClick={() => {
-              const next = open
-                ? expanded.filter((id) => id !== run.runId)
-                : [...expanded, run.runId];
-              if (disclosure) disclosure.expandedRuns = next;
-              setExpanded(next);
-            }}
-          >
-            <ProgressStatus status={summary.status} />
-            <strong>{run.goal}</strong>
-            {label && <span className="progress-run-summary">{label}</span>}
-            <Icon name={open ? 'chevron-down' : 'chevron-right'} />
-          </button>
-        </h3>
-        <div id={detailsId} hidden={!open}>
-          {open && (
-            <ProgressChecklist
-              runId={run.runId}
-              reading={modules}
-              title={run.goal}
-              modules={run.modules}
-              locked={locked || run.completed || run.archived}
-              guide={(moduleId, guidance, deferred) =>
-                guide({
-                  action: 'set-guidance',
-                  revision,
-                  runId: run.runId,
-                  moduleId,
-                  guidance,
-                  deferred,
-                })
-              }
-            />
-          )}
-        </div>
-      </section>
-    );
+  const single = active.length === 1;
+  const openIds = expanded ?? modules.filter((item) => item.open).map((item) => item.runId);
+  function toggle(run: ProgressRun) {
+    const next = openIds.includes(run.runId)
+      ? openIds.filter((id) => id !== run.runId)
+      : [...openIds, run.runId];
+    view.expandedRuns = next;
+    setExpanded(next);
   }
-
-  const history = state.runs.filter((run) => run.completed || run.archived);
   return (
     <div className="progress-outline" data-intrinsic-width="content">
-      {state.runs.filter((run) => !run.completed && !run.archived).map(runRow)}
-      {history.length > 0 && (
-        <>
-          <button
-            type="button"
-            className="task-progress-head progress-history-head"
-            aria-expanded={historyOpen}
-            aria-controls={prefix + '-history'}
-            onClick={() => {
-              if (disclosure) disclosure.historyOpen = !historyOpen;
-              setHistoryOpen(!historyOpen);
-            }}
-          >
-            <Icon name="history" />
-            <span>{tr('历史任务（{{count}}）', { count: history.length })}</span>
-            <Icon name={historyOpen ? 'chevron-down' : 'chevron-right'} />
-          </button>
-          <div id={prefix + '-history'} hidden={!historyOpen}>
-            {historyOpen && history.map(runRow)}
-          </div>
-        </>
-      )}
+      {active.map((run) => {
+        const open = single || openIds.includes(run.runId);
+        const index = currentModule(run.modules);
+        const done = run.modules.filter((module) => module.status === 'done').length;
+        const total = run.modules.length;
+        const bodyId = prefix + run.runId;
+        const countLabel = tr('已完成 {{done}} / {{total}} 步', { done, total });
+        const heading = (
+          <>
+            <strong>{run.goal}</strong>
+            {total > 0 && (
+              <span className="progress-count" title={countLabel}>
+                <span aria-hidden="true">
+                  {done}/{total}
+                </span>
+                <span className="progress-sr-only">{countLabel}</span>
+              </span>
+            )}
+          </>
+        );
+        return (
+          <section key={run.runId} aria-label={run.goal}>
+            <h3>
+              {single ? (
+                <span className="task-progress-head progress-run-head">{heading}</span>
+              ) : (
+                <button
+                  type="button"
+                  className="task-progress-head progress-run-head"
+                  aria-controls={bodyId}
+                  aria-expanded={open}
+                  title={run.goal}
+                  onClick={() => toggle(run)}
+                >
+                  <ProgressStatus status={run.modules[index]?.status ?? 'pending'} />
+                  {heading}
+                  <Icon name={open ? 'chevron-down' : 'chevron-right'} />
+                </button>
+              )}
+            </h3>
+            <div id={bodyId} hidden={!open}>
+              {open && (
+                <ProgressChecklist
+                  runId={run.runId}
+                  reading={modules}
+                  disclosure={view}
+                  currentIndex={index}
+                  title={run.goal}
+                  modules={run.modules}
+                  locked={locked}
+                  guide={(moduleId, guidance, deferred) =>
+                    guide({
+                      action: 'set-guidance',
+                      revision: state.revision,
+                      runId: run.runId,
+                      moduleId,
+                      guidance,
+                      deferred,
+                    })
+                  }
+                />
+              )}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
