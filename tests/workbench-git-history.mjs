@@ -25,6 +25,19 @@ async function request(page, op, index) {
 const complete = (page, id, value) =>
   page.evaluate(([id, value]) => window.__companionDesktop.complete(id, value), [id, value]);
 
+export async function checkMenuWithoutGit(scope) {
+  const trigger = scope.getByRole('button', { name: '工作台菜单', exact: true });
+  await trigger.click();
+  const menu = scope.getByRole('menu', { name: '工作台菜单', exact: true });
+  const save = menu.getByRole('menuitem', { name: '保存布局…', exact: true });
+  await save.waitFor();
+  assert.equal(await menu.getByRole('menuitem', { name: /\bGit\b/i }).count(), 0);
+  assert.equal(await menu.locator('[data-menu-git], [data-git-menu-divider]').count(), 0);
+  await save.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  assert.ok(await trigger.evaluate((node) => node.getRootNode().activeElement === node));
+}
+
 export async function gitHistoryInWorkbench(page, mode) {
   await mode(page, true);
   await page.evaluate(
@@ -83,7 +96,9 @@ export async function gitHistoryInWorkbench(page, mode) {
     [head, other],
   );
 
-  const entry = page.getByRole('combobox', { name: '显示功能', exact: true });
+  // Exercise the original picker in the legacy fixture without adding a public entry.
+  const entry = page.locator('[data-palboo-dock] [data-feature-picker]');
+  const beforeOpen = await page.evaluate(() => window.workbenchFixture.requests.length);
   await entry.selectOption('git-history');
   const panel = page.locator('.csw-git-history-panel');
   const title = panel.locator('header h2');
@@ -247,6 +262,17 @@ export async function gitHistoryInWorkbench(page, mode) {
   await back.press('Escape');
   assert.equal(await page.locator('[data-git-history-open]').count(), 0);
   assert.ok(await entry.evaluate((n) => n === document.activeElement));
+  assert.deepEqual(
+    await page.evaluate(
+      (start) =>
+        window.workbenchFixture.requests
+          .slice(start)
+          .filter(({ path, payload }) => path === '/features' && payload.op !== 'state'),
+      beforeOpen,
+    ),
+    [],
+    'temporary Git navigation leaves feature placement and layouts untouched',
+  );
   await entry.selectOption('git-history');
   await panel.waitFor();
   await page.evaluate(() =>

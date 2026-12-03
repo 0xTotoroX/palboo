@@ -17,7 +17,7 @@ import { resolve } from 'node:path';
 import { availableParallelism } from 'node:os';
 import { chromium } from 'playwright';
 import { buildPanel } from '../scripts/build-panel.mjs';
-import { gitHistoryInWorkbench } from './workbench-git-history.mjs';
+import { checkMenuWithoutGit, gitHistoryInWorkbench } from './workbench-git-history.mjs';
 import { fixtureSettings } from './fixtures.mjs';
 
 const requestedWorkers = process.env.PALBOO_WORKBENCH_WORKERS;
@@ -780,18 +780,41 @@ const cases = [
       });
       await page.getByRole('button', { name: '添加快捷指令', exact: true }).waitFor();
       const trigger = page.getByRole('button', { name: '工作台菜单', exact: true });
-      const historyEntry = page.getByRole('menuitem', { name: 'Git', exact: true });
+      const gitTab = page.getByRole('tab', { name: 'Git', exact: true });
       await page.evaluate(() =>
         window.__companionFloatingPanel.syncSettings({ gitHistoryEnabled: false }),
       );
-      await trigger.click();
-      assert.equal(await historyEntry.count(), 0);
+      await checkMenuWithoutGit(page);
       await page.evaluate(() =>
         window.__companionFloatingPanel.syncSettings({ gitHistoryEnabled: true }),
       );
-      await historyEntry.click();
-      await page.getByRole('button', { name: '返回工作台' }).click();
-      assert.ok(await trigger.evaluate((node) => document.activeElement === node));
+      assert.equal(await gitTab.count(), 0);
+      await checkMenuWithoutGit(page);
+      await page.evaluate(() => {
+        const state = window.workbenchFixture.presets;
+        const git = 'git-history';
+        state.features.push({
+          id: git,
+          owner: 'pinned-git',
+          placement: 'sidebar',
+          open: true,
+          view: {},
+          reveal: 1,
+        });
+        state.layouts.sidebar = {
+          axis: 'vertical',
+          groups: [{ ids: ['prompts', git], active: 'prompts', weight: 1 }],
+          visible: ['prompts', git],
+        };
+      });
+      await gitTab.waitFor();
+      await checkMenuWithoutGit(page);
+      await page.evaluate(() => {
+        const state = window.workbenchFixture.presets;
+        state.features = state.features.filter((entry) => entry.id !== 'git-history');
+        state.layouts.sidebar = structuredClone(state.layoutPresets[0].layout);
+      });
+      await gitTab.waitFor({ state: 'detached' });
       for (const placement of ['sidebar', 'overlay']) {
         await page.evaluate((placement) => {
           const state = window.workbenchFixture.presets;

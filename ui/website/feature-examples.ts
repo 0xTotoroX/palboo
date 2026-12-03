@@ -105,7 +105,8 @@ const pages = {
       return titles['git-history'];
     },
     icon: 'feature-git',
-    description: '从工作台菜单临时查看提交历史，或固定 Git 面板，加入标签、分栏和布局预设。',
+    description:
+      '在「布局与位置 → 各功能位置」固定 Git 面板，即可查看当前聊天对应仓库的提交历史、变更文件和工作树差异。',
   },
   'task-progress': {
     id: 'task-progress',

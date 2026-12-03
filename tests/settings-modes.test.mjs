@@ -856,10 +856,13 @@ test(
       assert.equal(await page.getByRole('switch', { name: '启用Git' }).count(), 0);
       await page.getByRole('button', { name: '合并作品页', exact: true }).click();
       await page.getByRole('heading', { name: '合并作品页', exact: true }).waitFor();
-      await page.getByRole('link', { name: '设置 Git 的位置' }).click();
+      const gitSettings = page.locator('[data-settings-page="git-history"]');
+      assert.doesNotMatch(await gitSettings.innerText(), /工作台菜单/);
+      await gitSettings.getByRole('link', { name: '设置 Git 的位置', exact: true }).click();
       const gitPlacement = page.getByRole('combobox', { name: 'Git默认位置' });
       await gitPlacement.waitFor();
-      assert.equal(await gitPlacement.inputValue(), 'menu');
+      const selectedPlacement = gitPlacement.locator('option:checked');
+      assert.equal(await selectedPlacement.innerText(), '未固定');
       const selectGitPlacement = async (placement, op) => {
         const [response] = await Promise.all([
           page.waitForResponse((response) => {
@@ -902,14 +905,14 @@ test(
       try {
         // The selected tab remains mounted while the owner-checked write is pending.
         const unpinDeadline = performance.now() + 8000;
-        const unpin = await selectGitPlacement('menu', 'unpin');
+        const unpin = await selectGitPlacement({ label: '未固定' }, 'unpin');
         assert.equal(unpin.input.owner, pin.git.owner);
         assert.equal(unpin.git, undefined);
         await gitTab.waitFor({
           state: 'detached',
           timeout: Math.max(1, unpinDeadline - performance.now()),
         });
-        assert.equal(await gitPlacement.inputValue(), 'menu');
+        assert.equal(await selectedPlacement.innerText(), '未固定');
         assert.equal(await gitPlacement.isEnabled(), true);
       } catch (error) {
         const write = writes

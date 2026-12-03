@@ -34,6 +34,6 @@ LayoutPreset.scope 兼容旧 all/sidebar/overlay/desktop。新建按主界面位
 
 sites 是默认关闭的第八个固定功能，开关与目录/网站配置由 web_library 独立保存。读取仅投影网站名称/URL与是否配置库；动作沿 owner 校验交给宿主浏览器，不投影笔记正文。支持已有四种承载与启动/关闭状态恢复。
 
-`git-history` 默认只在菜单临时查看。显式 `move` 沿用工作台的归属交接，首次固定在目标 `ready` 后写入 features.json。已固定的 `reveal` 唤起原位置，`unpin` 校验当前 owner 后移除登记，保留各形式布局及命名预设。关停 `gitHistoryEnabled` 保留已有登记，启用时仅恢复已固定的 Git。旧预设缺少 visible 时从自己的分栏和标签取成员。
+`git-history` 默认未固定。显式 `move` 沿用工作台的归属交接，首次固定在目标 `ready` 后写入 features.json。已固定的 `reveal` 唤起原位置，`unpin` 校验当前 owner 后移除登记，保留各形式布局及命名预设。关停 `gitHistoryEnabled` 保留已有登记，启用时仅恢复已固定的 Git。旧预设缺少 visible 时从自己的分栏和标签取成员。
 
 [git_history_tests.rs](git_history_tests.rs) 覆盖旧预设、固定与取消、开关恢复、失败回滚及带 owner 的只读查询。

@@ -2,7 +2,7 @@
 
 > L2 | 父级：[AGENTS.md](../../AGENTS.md)
 
-- [git-history/AGENTS.md](git-history/AGENTS.md)：固定 Git 窗格通过带 owner 的只读接口跟随当前本机聊天。提交图、文件变更和工作树比较与菜单入口共用。同一聊天切换承载时，通过 Reading 交接 Git 内容区的阅读位置。
+- [git-history/AGENTS.md](git-history/AGENTS.md)：固定 Git 窗格通过带 owner 的只读接口跟随当前本机聊天。窗格显示提交图、文件变更和工作树比较。同一聊天切换承载时，通过 Reading 交接 Git 内容区的阅读位置。
 
 固定功能共用内容实现，只消费业务投影和受限操作。任务拖放、建议预览及模型选择属于功能；外层窗口、位置、分栏、主题与交接由 surfaces 管理。任务保存和提醒事项同步保留在 Rust，必须读取或操作 Codex DOM 的逻辑保留在 codex。
 
