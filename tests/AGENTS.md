@@ -11,6 +11,8 @@
 
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
+- [progress-project-e2e.mjs](progress-project-e2e.mjs) 通过隔离 Chromium、真实服务及 CLI 验收项目切换、同项目跨聊天、过期指引和完成清除。覆盖侧栏与设置预览接口，临时目录独立于日常数据。
+
 - [chat-git-route.mjs](chat-git-route.mjs) 在隔离 Chromium、临时 Git 仓库和真实后台上验证 HTTP/CDP、宿主与聊天身份、切换期间的迟到结果及分页上限。它调用 [pinned-git-workbench.mjs](pinned-git-workbench.mjs)，从设置固定 Git 后检查提交详情、跨承载及浮层重排后的实际滚动位置、命名分栏预设和取消固定。重新加载后推进浏览器时钟，真实后台回读并展示新提交。构建后运行 `node tests/chat-git-route.mjs`。
 
 - [workbench-git-history.mjs](workbench-git-history.mjs)：从聊天内工作台进入 Git 图、提交详情和工作树对比，验证共享标题栏、换聊、迟到回执及返回焦点。

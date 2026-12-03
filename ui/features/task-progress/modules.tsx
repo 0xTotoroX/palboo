@@ -5,7 +5,7 @@
 import { useId, useRef, useState } from 'react';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
-import type { ModuleReading, ProgressModule } from './state';
+import type { ModuleReading, ProgressDisclosure, ProgressModule } from './state';
 
 const labels = {
   running: '运行中',
@@ -14,7 +14,6 @@ const labels = {
   waiting: '等待中',
   done: '已完成',
   deferred: '已暂缓',
-  archived: '已归档',
 };
 
 export function ProgressStatus({ status }: { status: keyof typeof labels }) {
@@ -34,15 +33,22 @@ export function ProgressStatus({ status }: { status: keyof typeof labels }) {
       data-progress-status={status}
     >
       <title>{label}</title>
-      {status !== 'done' && status !== 'archived' && (
-        <circle cx="8" cy="8" r="6" strokeDasharray={status === 'waiting' ? '2.6 2' : undefined} />
+      <rect x="2" y="2" width="12" height="12" rx="3" />
+      {status === 'running' && (
+        <rect
+          x="5.25"
+          y="5.25"
+          width="5.5"
+          height="5.5"
+          rx="1.5"
+          fill="currentColor"
+          stroke="none"
+        />
       )}
-      {status === 'running' && <circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none" />}
       {status === 'waiting' && <path d="M8 4.7V8l2.1 1.5" />}
       {status === 'blocked' && <path d="m6 6 4 4m0-4-4 4" />}
       {status === 'deferred' && <path d="M6.5 5.6v4.8m3-4.8v4.8" />}
-      {status === 'archived' && <path d="M2 3h12v3H2zM3 6v7h10V6M6 8h4" />}
-      {status === 'done' && <path d="m2.7 8.2 3.5 3.4 7-7.3" />}
+      {status === 'done' && <path d="m4.7 8 2.2 2.4 4.4-4.7" />}
     </svg>
   );
 }
@@ -282,26 +288,80 @@ function ModuleRow({
   );
 }
 
+const visibleSteps = 7;
+
 export function ProgressChecklist({
   title,
   modules,
+  currentIndex,
   runId,
   reading,
+  disclosure,
   locked,
   guide,
-}: Guidance & { title: string; modules: ProgressModule[] }) {
+}: Guidance & {
+  title: string;
+  modules: ProgressModule[];
+  currentIndex: number;
+  disclosure: ProgressDisclosure;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [firstId, setFirstId] = useState(disclosure.firstModuleByRun?.[runId]);
+  const manualStart = modules.findIndex((module) => module.id === firstId);
+  // Keep a restored editor in view even when another module becomes the current step.
+  const draftIndex = modules.findIndex((module) =>
+    reading?.some(
+      (item) => item.runId === runId && item.moduleId === module.id && item.open && item.draft,
+    ),
+  );
+  const center = draftIndex >= 0 ? draftIndex : currentIndex;
+  const lastStart = Math.max(0, modules.length - visibleSteps);
+  const start = Math.min(
+    lastStart,
+    manualStart >= 0 ? manualStart : Math.max(0, center - Math.floor(visibleSteps / 2)),
+  );
+  const end = Math.min(modules.length, start + visibleSteps);
+  function move(offset: number) {
+    const first = modules[Math.max(0, Math.min(lastStart, start + offset))].id;
+    disclosure.firstModuleByRun = { ...disclosure.firstModuleByRun, [runId]: first };
+    setFirstId(first);
+    list.current?.focus({ preventScroll: true });
+  }
   return (
-    <ul className="task-progress" aria-label={tr('模块清单：{{value1}}', { value1: title })}>
-      {modules.map((module) => (
-        <ModuleRow
-          key={module.id}
-          runId={runId}
-          reading={reading}
-          module={module}
-          locked={locked}
-          guide={guide}
-        />
-      ))}
-    </ul>
+    <>
+      {start > 0 && (
+        <button
+          type="button"
+          className="progress-page progress-page-earlier"
+          onClick={() => move(-visibleSteps)}
+        >
+          <Icon name="chevron-down" />
+          {tr('之前的步骤（{{count}}）', { count: start })}
+        </button>
+      )}
+      <ul
+        ref={list}
+        tabIndex={-1}
+        className="task-progress"
+        aria-label={tr('模块清单：{{value1}}', { value1: title })}
+      >
+        {modules.slice(start, end).map((module) => (
+          <ModuleRow
+            key={module.id}
+            runId={runId}
+            reading={reading}
+            module={module}
+            locked={locked}
+            guide={guide}
+          />
+        ))}
+      </ul>
+      {end < modules.length && (
+        <button type="button" className="progress-page" onClick={() => move(visibleSteps)}>
+          <Icon name="chevron-down" />
+          {tr('后续步骤（{{count}}）', { count: modules.length - end })}
+        </button>
+      )}
+    </>
   );
 }

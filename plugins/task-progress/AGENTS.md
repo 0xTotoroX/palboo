@@ -5,7 +5,7 @@
 | 入口 | 职责 |
 | --- | --- |
 | `skills/task-progress/SKILL.md` | 当前 Codex 主聊天识别长任务、在关键节点提炼进度、按 run 与模块更新，执行已报告的下一步前回读用户选择 |
-| `scripts/task.sh` | 保留环境中的聊天身份与 CLI 参数，调用 Palboo 的 `tasks progress` 或 `tasks progress-status`，附加 `--local-only` 以拒绝旧版写入清单的 CLI。优先使用显式的 `PALBOO_BIN`，其次是标准位置的 App、PATH 和源码安装位置 |
+| `scripts/task.sh` | 保留环境中的聊天身份与 CLI 参数，调用 Palboo 的 `tasks progress` 或 `tasks progress-status`，附加 `--local-only --active-only` 核验本地独立存储与完成后清除正文两项能力。优先使用显式的 `PALBOO_BIN`，其次是标准位置的 App、PATH 和源码安装位置 |
 | `hooks/hooks.json` | 受信任后，在 `PostToolUse` 精确匹配更新计划、创建／更新目标、桌面更新工作摘要这四个工具名时返回固定的技能提示。忽略输入，不读取转录文件。普通终端命令、目标查询、结束一轮都不匹配 |
 | `.codex-plugin/plugin.json` | 指定技能目录、版本和钩子路径。桌面内置 Codex 0.171.0-alpha.13.2 与 CLI 0.172.0 的注册验收须同时核对技能和钩子 |
 

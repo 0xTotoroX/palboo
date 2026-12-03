@@ -49,6 +49,159 @@ fn progress_backup_preserves_runs_separately_and_redacts_the_source_chat() {
 }
 
 #[test]
+fn progress_history_is_removed_on_load_export_restore_and_undo() {
+    let (_source, source) = profile();
+    let (_target, target) = profile();
+    let file = crate::tasks::progress_store::FILE;
+    let thread = uuid::Uuid::new_v4().to_string();
+    let ids = (0..3)
+        .map(|_| uuid::Uuid::new_v4().to_string())
+        .collect::<Vec<_>>();
+    let runs = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            json!({"runId":id, "threadId":thread,
+        "goal":format!("goal-{i}"), "summary":format!("summary-{i}"), "modules":[],
+        "completed":i==1,"archived":i==2})
+        })
+        .collect::<Vec<_>>();
+    let old = json!({"schema":1,"revision":4,"runs":runs,"removedRuns":[]});
+    let origin = source.root.join(file);
+    std::fs::write(&origin, old.to_string()).unwrap();
+    let mut archive = snapshot::capture(&source, true, false).unwrap();
+    let active_only = &archive.sections["data"].files[file];
+    assert_eq!(active_only["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(active_only["finishedRuns"].as_object().unwrap().len(), 1);
+    assert_eq!(active_only["removedRuns"], json!([&ids[2]]));
+    assert_eq!(std::fs::read_to_string(&origin).unwrap(), old.to_string());
+    // Exercise restore of a previously exported file that still contains historical text.
+    archive
+        .sections
+        .get_mut("data")
+        .unwrap()
+        .files
+        .insert(file.into(), old.clone());
+    let restored = snapshot::build(&target, &archive, &["data".into()]).unwrap();
+    let restored: Value = serde_json::from_slice(&restored[file]).unwrap();
+    assert_eq!(restored["runs"], active_runs(&old, &thread));
+    assert_eq!(restored["finishedRuns"].as_object().unwrap().len(), 1);
+    assert_eq!(archive.sections["data"].files[file], old);
+
+    // A normal upgrade performs exactly one atomic rewrite; the task store is untouched.
+    let ordinary = serde_json::to_vec(&crate::tasks::model::Store::default()).unwrap();
+    std::fs::write(source.root.join("tasks.json"), &ordinary).unwrap();
+    let _loaded = crate::tasks::Service::load(&source);
+    let current = std::fs::read(&origin).unwrap();
+    assert!(!String::from_utf8_lossy(&current).contains("goal-1"));
+    assert!(!String::from_utf8_lossy(&current).contains("summary-2"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&current).unwrap()["revision"],
+        5
+    );
+    let _reloaded = crate::tasks::Service::load(&source);
+    assert_eq!(std::fs::read(&origin).unwrap(), current);
+    assert_eq!(
+        std::fs::read(source.root.join("tasks.json")).unwrap(),
+        ordinary
+    );
+    let mut stale = old;
+    for run in stale["runs"].as_array_mut().unwrap() {
+        run["completed"] = false.into();
+        run["archived"] = false.into();
+    }
+    archive
+        .sections
+        .get_mut("data")
+        .unwrap()
+        .files
+        .insert(file.into(), stale);
+    let outgoing = snapshot::build(&source, &archive, &["data".into()]).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&outgoing[file]).unwrap()["runs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let mut undo = BTreeMap::from([(file.into(), None)]);
+    snapshot::prepare_undo(&source, &mut undo).unwrap();
+    let undone: Value = serde_json::from_slice(undo[file].as_ref().unwrap()).unwrap();
+    assert_eq!(undone["finishedRuns"].as_object().unwrap().len(), 1);
+    assert_eq!(undone["runs"], json!([]));
+}
+
+fn active_runs(old: &Value, thread: &str) -> Value {
+    let mut active = old["runs"][0].clone();
+    active["threadId"] = crate::tasks::progress::source_key(thread).into();
+    json!([active])
+}
+
+#[test]
+fn legacy_progress_backup_preserves_ordinary_completed_tasks_and_isolates_retired_roots() {
+    let (_source, source) = profile();
+    let (_target, target) = profile();
+    let run = uuid::Uuid::new_v4().to_string();
+    let child = uuid::Uuid::new_v4().to_string();
+    let thread = uuid::Uuid::new_v4().to_string();
+    let mut store = serde_json::to_value(crate::tasks::model::Store::default()).unwrap();
+    let root = json!({"id":run,"fields":{"title":"closed-goal","notes":"private-notes","completed":false,
+        "priority":0,"column":"todo"},"archived":true,"deleteRequested":false,"remoteMissing":false});
+    let mut ordinary = root.clone();
+    ordinary["id"] = child.clone().into();
+    ordinary["fields"]["title"] = "ordinary".into();
+    ordinary["fields"]["notes"] = "".into();
+    ordinary["fields"]["completed"] = true.into();
+    ordinary["fields"]["parentId"] = run.clone().into();
+    store["tasks"] = json!([root, ordinary]);
+    store["progress"] = json!({&run:{"threadId":thread,"runId":run,"modules":[]}});
+    let file = "tasks.json";
+    std::fs::write(source.root.join(file), store.to_string()).unwrap();
+    let mut archive = snapshot::capture(&source, true, false).unwrap();
+    let exported = &archive.sections["data"].files[file];
+    assert!(!exported.to_string().contains("closed-goal"));
+    assert_eq!(exported["tasks"][0]["id"], child);
+    assert!(exported["tasks"][0]["fields"]["parentId"].is_null());
+    assert_eq!(exported["tasks"][0]["fields"]["completed"], true);
+    assert_eq!(
+        exported["isolatedReminders"][0]["marker"],
+        format!("palboo://task/{run}")
+    );
+    assert_eq!(exported["removedProgress"], json!([run]));
+    // An old archive may still embed the original root. Filter the reconstructed destination as well.
+    let incoming = archive
+        .sections
+        .get_mut("data")
+        .unwrap()
+        .files
+        .get_mut(file)
+        .unwrap();
+    incoming["tasks"] = store["tasks"].clone();
+    incoming["progress"] = store["progress"].clone();
+    incoming["removedProgress"] = json!([]);
+    let files = snapshot::build(&target, &archive, &["data".into()]).unwrap();
+    let restored: Value = serde_json::from_slice(&files[file]).unwrap();
+    assert!(!restored.to_string().contains("private-notes"));
+    assert_eq!(restored["tasks"][0]["id"], child);
+    assert_eq!(restored["removedProgress"], json!([run]));
+
+    std::fs::write(target.root.join(file), store.to_string()).unwrap();
+    let stale = archive
+        .sections
+        .get_mut("data")
+        .unwrap()
+        .files
+        .get_mut(file)
+        .unwrap();
+    stale["tasks"][0]["archived"] = false.into();
+    let files = snapshot::build(&target, &archive, &["data".into()]).unwrap();
+    let restored: Value = serde_json::from_slice(&files[file]).unwrap();
+    assert_eq!(restored["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(restored["tasks"][0]["id"], child);
+    assert_eq!(restored["removedProgress"], json!([run]));
+}
+
+#[test]
 fn git_history_backup_round_trips_layout_pin_switch_font_and_edge_tabs() {
     let (_source, source) = profile();
     let (_target, target) = profile();

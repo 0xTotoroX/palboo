@@ -5,8 +5,8 @@ export default {
   '按来源、项目和时间筛选聊天，确认前查看每条会话。':
     'Filter chats by source, project, and date, then review every session before archiving.',
   整理移动端交互细节: 'Refine mobile interactions',
-  '跟进聊天中的长任务，查看当前进展和下一步。':
-    'Follow long-running tasks and review their progress and next steps.',
+  '查看当前项目正在执行的任务清单和完成步数。':
+    'See active tasks in the current project and how many steps are complete.',
   核对作品集导航: 'Review portfolio navigation',
   比较项目卡片的布局: 'Compare project card layouts',
   '长回答里的重点，一眼找到。': 'Find your way through long answers.',
@@ -224,6 +224,10 @@ export default {
   '请把作品集第一版拆解成两天内可完成的具体步骤。':
     'Break the first portfolio version into concrete steps I can complete in two days.',
   检查移动端: 'Check mobile',
+  核对移动端卡片间距: 'Review card spacing on mobile',
+  等待窄屏截图: 'Waiting for a narrow-screen screenshot',
+  导航在窄屏换行: 'The navigation wraps on narrow screens',
+  先检查导航换行位置: 'Check where the navigation wraps first',
   '看看小屏阅读和图片加载还有哪些遗漏。':
     'Look for gaps in small-screen reading and image loading.',
   '帮我检查作品集在手机上阅读和加载图片时可能遗漏的问题。':

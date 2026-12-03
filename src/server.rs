@@ -1036,7 +1036,7 @@ mod tests {
         let board = app.tasks.inner.lock().await;
         assert_eq!(
             request(state_path, "fixture", None).await,
-            (StatusCode::OK, json!({"revision":1,"runs":[]}))
+            (StatusCode::OK, json!({"scope":null,"revision":0,"runs":[]}))
         );
         let run = uuid::Uuid::new_v4().to_string();
         let thread = uuid::Uuid::new_v4().to_string();
@@ -1049,7 +1049,14 @@ mod tests {
             request(cmd_path, "fixture", Some(report.clone())).await.1,
             receipt
         );
-        let guidance = json!({"action":"set-guidance","revision":receipt["revision"],"runId":run,
+        assert_eq!(
+            request(state_path, "fixture", None).await.1["runs"],
+            json!([])
+        );
+        crate::chat_project::tests::attach(&app, dir.path(), &thread).await;
+        let current = request(state_path, "fixture", None).await.1;
+        assert_eq!(current["runs"][0]["runId"], run);
+        let guidance = json!({"action":"set-guidance","scope":current["scope"],"revision":receipt["revision"],"runId":run,
             "moduleId":"review","guidance":"先检查一项","deferred":true});
         let (first, second) = tokio::join!(
             request(cmd_path, "fixture", Some(guidance.clone())),
@@ -1470,12 +1477,19 @@ async fn close_panel(State(service): State<Service>) -> Result<Json<Value>, ApiE
 }
 
 async fn progress_state(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
-    Ok(Json(service.app.tasks.progress.state().await?))
+    Ok(Json(
+        crate::chat_project::progress(&service.app, None, None).await?,
+    ))
 }
 async fn progress_command(
     State(service): State<Service>,
     Json(command): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
+    if command["action"] == "set-guidance" {
+        return Ok(Json(
+            crate::chat_project::progress(&service.app, None, Some(command)).await?,
+        ));
+    }
     Ok(Json(service.app.tasks.progress.command(command).await?))
 }
 

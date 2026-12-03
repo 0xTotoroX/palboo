@@ -158,9 +158,11 @@ export function FeatureContent({
         locked={locked || !connected}
         guide={(data) =>
           operation(async () => {
-            const next = await call<ProgressState>('action', { data });
-            update(next);
-            return next;
+            const scope = value?.scope;
+            if (!scope) return null;
+            await call<ProgressState>('action', { data: { ...data, scope } });
+            // Apply only a fresh host-validated read. An action can finish after switching chats.
+            return true;
           })
         }
       />

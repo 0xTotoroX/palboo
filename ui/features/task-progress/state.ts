@@ -18,6 +18,14 @@ export type ProgressRun = {
   archived: boolean;
   modules: ProgressModule[];
 };
+export function activeProgressRun(run: ProgressRun) {
+  return (
+    !run.completed &&
+    !run.archived &&
+    (!run.modules.length || run.modules.some((m) => m.status !== 'done'))
+  );
+}
+
 export type ProgressState = { revision: number; runs: ProgressRun[] };
 export type GuidanceCommand = {
   action: 'set-guidance';
@@ -37,5 +45,5 @@ export type ModuleReading = {
 
 export type ProgressDisclosure = {
   expandedRuns?: string[];
-  historyOpen?: boolean;
+  firstModuleByRun?: Record<string, string>;
 };

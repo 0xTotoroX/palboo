@@ -13,6 +13,7 @@ mod cdp;
 mod chat_archive;
 mod chat_git;
 mod chat_outline;
+mod chat_project;
 mod config;
 mod config_cli;
 mod directions;

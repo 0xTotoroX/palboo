@@ -8,12 +8,34 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+fn is_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 pub fn source_key(thread: &str) -> String {
-    if thread.starts_with("sha256:") {
+    if thread.strip_prefix("sha256:").is_some_and(is_digest) {
         thread.into()
     } else {
         format!("sha256:{:x}", Sha256::digest(thread.as_bytes()))
     }
+}
+
+pub fn thread_key(thread_id: &str) -> String {
+    let source = source_key(thread_id);
+    format!("thread:{}", source.trim_start_matches("sha256:"))
+}
+
+fn report_project(key: Option<String>, thread_id: &str) -> Result<String> {
+    let fallback = thread_key(thread_id);
+    let Some(key) = key else { return Ok(fallback) };
+    ensure!(
+        key == fallback || key.strip_prefix("project:").is_some_and(is_digest),
+        "项目标识无效"
+    );
+    Ok(key)
 }
 
 pub fn belongs_to(stored: &str, thread: &str) -> bool {
@@ -61,6 +83,8 @@ pub struct Module {
 pub struct Progress {
     pub thread_id: String,
     pub run_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_key: Option<String>,
     pub modules: Vec<Module>,
 }
 
@@ -69,6 +93,8 @@ pub struct Progress {
 pub struct Report {
     pub thread_id: String,
     pub run_id: String,
+    #[serde(default)]
+    pub project_key: Option<String>,
     pub module: String,
     pub goal: String,
     pub title: String,
@@ -137,6 +163,7 @@ pub(super) fn apply(store: &mut Store, report: Report) -> Result<String> {
     let thread = Uuid::parse_str(&report.thread_id)
         .context("缺少有效的 Codex 聊天身份")?
         .to_string();
+    let project_key = report_project(report.project_key, &thread)?;
     for (value, limit) in [
         (&report.goal, 200),
         (&report.module, 100),
@@ -159,6 +186,14 @@ pub(super) fn apply(store: &mut Store, report: Report) -> Result<String> {
                 belongs_to(&run.progress.thread_id, &thread),
                 "该长任务属于其他聊天"
             );
+            if run
+                .progress
+                .project_key
+                .as_deref()
+                .is_none_or(|key| key.starts_with("thread:"))
+            {
+                run.progress.project_key = Some(project_key);
+            }
             ensure!(!run.archived, "长任务已归档");
             ensure!(!run.completed || report.finish, "长任务已收尾");
             run
@@ -168,6 +203,7 @@ pub(super) fn apply(store: &mut Store, report: Report) -> Result<String> {
                 progress: Progress {
                     thread_id: source_key(&thread),
                     run_id: id.clone(),
+                    project_key: Some(project_key),
                     modules: vec![],
                 },
                 goal: report.goal.trim().into(),

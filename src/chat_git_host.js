@@ -23,7 +23,11 @@ async function readChatGitMetadata(threadId, owner, expectedInstance) {
   const selected = await currentThread();
   if (typeof selected !== 'string' || !selected.trim()) return noChat;
   if (threadId === null)
-    return { status: 'ready', chatIdentity: { hostId: 'local', threadId: selected } };
+    return {
+      status: 'ready',
+      instanceId: panel.instanceId,
+      chatIdentity: { hostId: 'local', threadId: selected },
+    };
   if (selected !== threadId) return noChat;
   if (expectedInstance !== null) return { status: 'bound' };
 
@@ -92,6 +96,7 @@ async function readChatGitMetadata(threadId, owner, expectedInstance) {
     threadId,
     hostId: 'local',
     cwd: thread.cwd,
+    projectId: thread.projectId ?? null,
     instanceId: panel.instanceId,
   };
 }

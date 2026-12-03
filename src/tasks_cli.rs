@@ -68,6 +68,9 @@ pub enum Command {
         /// 要求支持独立本地进度的 CLI
         #[arg(long)]
         local_only: bool,
+        /// 要求完成后清除进度正文的版本
+        #[arg(long)]
+        active_only: bool,
         #[arg(long)]
         run_id: uuid::Uuid,
         #[arg(long)]
@@ -94,6 +97,9 @@ pub enum Command {
         /// 要求支持独立本地进度的 CLI
         #[arg(long)]
         local_only: bool,
+        /// 要求完成后清除进度正文的版本
+        #[arg(long)]
+        active_only: bool,
         #[arg(long)]
         run_id: uuid::Uuid,
     },
@@ -155,19 +161,19 @@ pub fn resolve_paths(data_dir: Option<PathBuf>) -> Result<(Paths, bool)> {
 #[derive(Clone, Copy)]
 enum Domain {
     Tasks,
-    Progress,
+    Progress { active_only: bool },
 }
 impl Domain {
     fn state_path(self) -> &'static str {
         match self {
             Self::Tasks => "tasks/state",
-            Self::Progress => "progress/state",
+            Self::Progress { .. } => "progress/state",
         }
     }
     fn command_path(self) -> &'static str {
         match self {
             Self::Tasks => "tasks/command",
-            Self::Progress => "progress/command",
+            Self::Progress { .. } => "progress/command",
         }
     }
 }
@@ -201,7 +207,7 @@ impl Backend {
                             service: Service::load(paths),
                             _guard: guard,
                         },
-                        Domain::Progress => {
+                        Domain::Progress { .. } => {
                             let service = if paths.root.join(progress_store::FILE).try_exists()? {
                                 Arc::new(progress_store::Service::new(&paths.root, None))
                             } else {
@@ -220,14 +226,28 @@ impl Backend {
                 Err(error) => return Err(error).context("无法锁定任务数据目录"),
             }
             if let Ok(runtime) = Runtime::read(paths)
-                && let Ok(Ok(state)) =
-                    tokio::time::timeout_at(deadline, runtime.request(domain.state_path(), None))
-                        .await
+                && let Ok(Ok(state)) = tokio::time::timeout_at(deadline, async {
+                    match domain {
+                        Domain::Tasks => runtime.request(domain.state_path(), None).await,
+                        Domain::Progress { .. } => {
+                            runtime
+                                .request(domain.command_path(), Some(json!({"action":"probe"})))
+                                .await
+                        }
+                    }
+                })
+                .await
                 && match domain {
                     Domain::Tasks => state.get("store").is_some_and(Value::is_object),
-                    Domain::Progress => state.get("runs").is_some_and(Value::is_array),
+                    Domain::Progress { .. } => state["localProgress"] == true,
                 }
             {
+                if matches!(domain, Domain::Progress { active_only: true }) {
+                    anyhow::ensure!(
+                        state["activeOnly"] == true,
+                        "当前后台未确认完成后清除进度正文，请更新并重新打开 Palboo"
+                    );
+                }
                 return Ok((Self::Live(runtime, domain), Some(state)));
             }
             if tokio::time::Instant::now() >= deadline {
@@ -278,13 +298,15 @@ fn current_thread() -> Result<String> {
 
 async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<Value> {
     let domain = match command {
-        Command::Progress { .. } | Command::ProgressStatus { .. } => Domain::Progress,
+        Command::Progress { active_only, .. } | Command::ProgressStatus { active_only, .. } => {
+            Domain::Progress { active_only }
+        }
         Command::SyncProgress { .. } => bail!(progress_store::SYNC_REMOVED),
         _ => Domain::Tasks,
     };
     let (backend, initial_state) = Backend::connect(paths, require_live, domain).await?;
     let state = match (domain, initial_state) {
-        (Domain::Progress, _) => Value::Null,
+        (Domain::Progress { .. }, _) => Value::Null,
         (_, Some(state)) => state,
         (_, None) => backend.state().await?,
     };
@@ -404,19 +426,22 @@ async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<
             finish,
             ..
         } => {
+            let thread = current_thread()?;
+            let project_key = crate::chat_project::thread_project_key(&thread)
+                .unwrap_or_else(|| crate::tasks::progress::thread_key(&thread));
             backend
                 .command(
-                    json!({"action":"report","report":{"threadId":current_thread()?, "runId":run_id.to_string(),
+                    json!({"action":"report","report":{"threadId":thread,"projectKey":project_key, "runId":run_id.to_string(),
                 "module":module,"title":title,"goal":goal,"status":status,"step":step,
                 "reason":reason,"owner":owner,"next":next,"finish":finish}}),
                 )
                 .await
         }
-        Command::ProgressStatus { run_id, .. } => {
-            backend
-                .command(json!({"action":"status","runId":run_id.to_string(),"threadId":current_thread()?}))
-                .await
-        }
+        Command::ProgressStatus { run_id, .. } => backend
+            .command(
+                json!({"action":"status","runId":run_id.to_string(),"threadId":current_thread()?}),
+            )
+            .await,
         Command::SyncProgress { .. } => bail!(progress_store::SYNC_REMOVED),
         Command::Sync => {
             let sync_enabled = state["store"]["syncEnabled"] == true;
@@ -757,6 +782,78 @@ mod tests {
         assert_eq!(tasks.len(), 2);
         assert_eq!(tasks[0]["fields"]["title"], "First writer");
         assert_eq!(tasks[1]["fields"]["title"], "Second writer");
+    }
+
+    #[tokio::test]
+    async fn active_only_refuses_an_older_live_backend_before_disclosing_the_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(Some(dir.path().into())).unwrap();
+        let guard = open_service_lock(&paths).unwrap();
+        guard.try_lock_exclusive().unwrap();
+        let received = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let record = received.clone();
+        let app = Router::new().route(
+            "/api/progress/command",
+            post(move |Json(cmd): Json<Value>| {
+                let record = record.clone();
+                async move {
+                    record.lock().await.push(cmd);
+                    Json(json!({"localProgress":true}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        std::fs::write(
+            paths.runtime(),
+            json!({"pid":std::process::id(),"port":port,
+            "token":"fixture","version":"1.9.0","executable":"/tmp/palboo"})
+            .to_string(),
+        )
+        .unwrap();
+        let run = uuid::Uuid::new_v4();
+        for cmd in [
+            Command::Progress {
+                active_only: true,
+                local_only: true,
+                run_id: run,
+                module: "m".into(),
+                title: "title".into(),
+                goal: "goal".into(),
+                step: "step".into(),
+                status: crate::tasks::progress::Status::Done,
+                reason: String::new(),
+                owner: String::new(),
+                next: None,
+                finish: true,
+            },
+            Command::ProgressStatus {
+                active_only: true,
+                local_only: true,
+                run_id: run,
+            },
+        ] {
+            assert!(
+                execute(&paths, cmd)
+                    .await
+                    .unwrap_err()
+                    .to_string()
+                    .contains("当前后台未确认")
+            );
+        }
+        assert_eq!(*received.lock().await, vec![json!({"action":"probe"}); 2]);
+        // A caller without the flag only requires the independent local progress protocol.
+        let (compatible, _) =
+            Backend::connect(&paths, false, Domain::Progress { active_only: false })
+                .await
+                .unwrap();
+        compatible
+            .command(json!({"action":"status","runId":run.to_string()}))
+            .await
+            .unwrap();
+        assert_eq!(received.lock().await.last().unwrap()["action"], "status");
+        server.abort();
     }
 
     #[tokio::test]

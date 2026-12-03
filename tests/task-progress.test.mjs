@@ -66,7 +66,11 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
   for (const name of ['get_goal', 'Bash', 'PostToolUse', 'not_update_plan', 'update_goal_copy']) {
     assert.ok(!matches.test(name), name);
   }
-  const message = output(run('/bin/sh', ['-c', hint.command], { input: 'PRIVATE FIXTURE TEXT' }));
+  const hookInput = join(dir, 'hook-input.json');
+  writeFileSync(hookInput, JSON.stringify({ input: 'PRIVATE FIXTURE TEXT' }));
+  const message = output(
+    run('/bin/sh', ['-c', 'exec /bin/sh -c "$1" < "$2"', 'hook', hint.command, hookInput]),
+  );
   assert.match(JSON.parse(message).hookSpecificOutput.additionalContext, /short tasks/i);
   assert.ok(!message.includes('PRIVATE'));
   env.PALBOO_BIN = join(dir, 'synthetic cli');
@@ -85,7 +89,7 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
       output(invoke(...args))
         .trimEnd()
         .split('\n'),
-      [env.CODEX_THREAD_ID, 'tasks', ...args, '--local-only'],
+      [env.CODEX_THREAD_ID, 'tasks', ...args, '--local-only', '--active-only'],
     );
   }
   assert.notEqual(invoke('sync-progress').status, 0);
@@ -212,8 +216,14 @@ test(
       'progress does not support Apple Reminders sync',
     );
     assert.equal(readJson(storePath).syncEnabled, false);
-    output(report('--status', 'deferred', '--step', 'Closed with check deferred', '--finish'));
-    assert.equal(read().completed, true);
+    const finished = JSON.parse(
+      output(report('--status', 'deferred', '--step', 'Closed with check deferred', '--finish')),
+    );
+    assert.equal(finished.id, id);
+    assert.equal(finished.completed, true);
+    assert.deepEqual(read().modules, []);
+    assert.deepEqual(readJson(progressPath).runs, []);
+    assert.notEqual(report('--status', 'running', '--step', 'late').status, 0);
     assert.deepEqual(readJson(storePath), store);
   },
 );

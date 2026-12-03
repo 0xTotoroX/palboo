@@ -106,7 +106,7 @@ codex plugin list --marketplace palboo-local --json
 
 Check that `task-progress` is installed and enabled, then start a fresh Codex chat and give it your task. Codex can select the skill from its description. To also prompt the agent on native plan, goal or desktop work-summary updates, review the plugin’s hook under **Settings → Hooks** or run `/hooks` in the CLI. Short tasks need no report. For multi-stage work, the agent updates one summary at the start, at material changes of direction, when blocked or waiting, and at delivery. Reports contain brief facts in the agent’s own words.
 
-You can defer or edit a module’s next step in Palboo. The agent reads it back before acting. Work already in progress requires separate cancellation. Progress is stored locally in its own panel. The checklist and Apple Reminders sync handle ordinary tasks. To remove the plugin, run `codex plugin remove task-progress@palboo-local`. [Trigger behavior and verification](plugins/task-progress/AGENTS.md)
+You can defer or edit a module’s next step in Palboo. The agent reads it back before acting. Work already in progress requires separate cancellation. The panel follows the current Codex project and lists its active runs across chats. Each run shows the number of completed steps. Finishing a run removes its progress from local storage. The checklist and Apple Reminders sync handle ordinary tasks. To remove the plugin, run `codex plugin remove task-progress@palboo-local`. [Trigger behavior and verification](plugins/task-progress/AGENTS.md)
 
 ## Get started
 
