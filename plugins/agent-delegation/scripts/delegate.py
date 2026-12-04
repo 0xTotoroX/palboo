@@ -114,6 +114,11 @@ def worker_main(job, locks):
         record_terminal(job, record, status, error)
 
 
+def chat_can_review():
+    # Read the calling tool's profile each time. A detached worker's environment is stale.
+    return os.environ.get("CODEX_PERMISSION_PROFILE") == ":danger-full-access"
+
+
 def inspect(job, seconds):
     end = time.monotonic() + seconds
     with directory_events(job) if seconds else nullcontext(None) as events:
@@ -124,6 +129,8 @@ def inspect(job, seconds):
                 if decision.exists() or (job / "cancel").exists():
                     record.pop("permission")
                     record["status"] = "running"
+                else:
+                    record["permission"]["reviewBy"] = "origin-chat" if chat_can_review() else "user"
             pending_choice = record["status"] == "permission"
             if record["status"] in TERMINAL or pending_choice or time.monotonic() >= end:
                 if record["status"] in TERMINAL and (job / "answer.txt").exists():
@@ -160,6 +167,8 @@ def cli():
         if name == "decide":
             p.add_argument("token")
             p.add_argument("option")
+            p.add_argument("--from-chat", action="store_true",
+                           help="the full-access originating chat reviewed this in-scope action")
     cmds.add_parser("list")
     args = parser.parse_args()
     root = thread_root()
@@ -188,6 +197,8 @@ def cli():
             raise ValueError("Permission expired or task was cancelled.")
         if args.option not in [o["optionId"] for o in permission["options"]]:
             raise ValueError("Permission option is unavailable.")
+        if args.from_chat and not chat_can_review():
+            raise ValueError("The current Codex chat cannot approve this action on the user's behalf.")
         with tempfile.NamedTemporaryFile(dir=job, mode="w") as tmp:
             json.dump(args.option, tmp)
             tmp.flush()

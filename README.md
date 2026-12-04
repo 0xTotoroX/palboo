@@ -79,6 +79,8 @@ The published v1.2.0 and earlier do not contain this updater. Install the first 
 
 Install Python 3.9+ and sign in to the local agent CLI you want to use. The plugin includes the `palboo` skill. With the bundled Antigravity adapter, ask “Have Antigravity review this change” in a Codex chat. In the same chat, ask “Have it explain the second finding” to resume that agent session.
 
+In a full-access Codex chat, Codex reviews delegated tool requests and approves actions covered by your task. Other permission profiles keep the per-request prompt.
+
 ```sh
 codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
 codex plugin add agent-delegation@palboo-local
