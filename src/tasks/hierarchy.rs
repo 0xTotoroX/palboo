@@ -1,9 +1,10 @@
-// [INPUT]: Reminders Connector 的私有 discovery、公开健康状态和已认证的只读树。
-// [OUTPUT]: 用 EventKit 本机 ID 索引的群组、有序分区和分区归属。
-// [POS]: tasks 的可选显示数据。每次读取重新发现服务，失效返回错误，由调用方决定刷新周期。
+// [INPUT]: 共享提醒事项连接器的私有发现记录和本机读写 API。
+// [OUTPUT]: Apple 提醒事项同步请求，以及用 EventKit 本机 ID 索引的群组和分区。
+// [POS]: Palboo 与独立提醒事项连接器的传输边界。
 use anyhow::{Context, Result, anyhow, ensure};
 use reqwest::{Client, RequestBuilder, Url, redirect::Policy};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::ErrorKind,
@@ -87,8 +88,16 @@ impl Runtime {
 }
 
 async fn discover(home: &Path) -> Result<Runtime> {
-    let file = match File::open(home.join(SHARED)).await {
-        Err(e) if e.kind() == ErrorKind::NotFound => File::open(home.join(LEGACY)).await,
+    #[cfg(debug_assertions)]
+    let shared = std::env::var_os("PALBOO_REMINDERS_RUNTIME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(SHARED));
+    #[cfg(not(debug_assertions))]
+    let shared = home.join(SHARED);
+    let file = match File::open(&shared).await {
+        Err(e) if e.kind() == ErrorKind::NotFound && shared == home.join(SHARED) => {
+            File::open(home.join(LEGACY)).await
+        }
         other => other,
     }
     .context("找不到或无法读取提醒事项连接器发现文件")?;
@@ -158,17 +167,19 @@ struct Health {
     ok: bool,
     service: String,
     protocol_version: u32,
+    #[serde(default)]
+    connector_build: u32,
     reminders_authorized: bool,
 }
 
-async fn read_tree(home: &Path) -> Result<Tree> {
+async fn connect(home: &Path) -> Result<(Client, SocketAddr, Runtime, Health)> {
     let runtime = discover(home).await?;
     let address = runtime.address()?;
     let client = Client::builder()
         .no_proxy()
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(2))
-        .timeout(Duration::from_secs(45))
+        .timeout(Duration::from_secs(65))
         .build()?;
     let health: Health = read_json(
         client
@@ -180,12 +191,67 @@ async fn read_tree(home: &Path) -> Result<Tree> {
         health.ok && health.service == "reminders-connector" && health.protocol_version == 1,
         "本机端口不是受支持的提醒事项连接器"
     );
-    ensure!(health.reminders_authorized, "提醒事项连接器尚未获授权");
     verify_listener(runtime.pid, address).await?;
+    Ok((client, address, runtime, health))
+}
+
+async fn read_tree(home: &Path) -> Result<Tree> {
+    let (client, address, runtime, health) = connect(home).await?;
+    ensure!(health.reminders_authorized, "提醒事项连接器尚未获授权");
     read_json(
         client
             .get(format!("http://{address}{TREE}"))
             .bearer_auth(runtime.token),
+    )
+    .await
+}
+
+pub async fn request(payload: Value) -> Result<Value> {
+    let home = dirs::home_dir().context("无法定位当前用户目录")?;
+    let connection = connect(&home).await;
+    let operation = payload["op"].as_str();
+    if operation == Some("status") {
+        return Ok(
+            json!({"authorized":connection.as_ref().is_ok_and(|(_, _, _, health)|
+            health.connector_build >= 6 && health.reminders_authorized)}),
+        );
+    }
+    if operation == Some("authorize")
+        && !connection.as_ref().is_ok_and(|(_, _, _, health)| {
+            health.connector_build >= 6 && health.reminders_authorized
+        })
+    {
+        let installed = home
+            .join("Library/Application Support/RemindersConnector/service/Reminders Connector.app");
+        if installed.is_dir() {
+            let _ = Command::new("/usr/bin/open").arg(installed).status().await;
+        }
+        return Err(anyhow!(
+            "请打开 Volair 的提醒事项连接器，点击「连接」完成授权"
+        ));
+    }
+    let (client, address, runtime, health) = connection?;
+    ensure!(
+        health.connector_build >= 6,
+        "请升级到 Volair 的提醒事项连接器（build 6 或更高）"
+    );
+    ensure!(health.reminders_authorized, "提醒事项连接器尚未获授权");
+    if operation == Some("authorize") {
+        let mut result: Value = read_json(
+            client
+                .post(format!("http://{address}/api/reminders/sync"))
+                .bearer_auth(runtime.token)
+                .json(&json!({"op":"calendars"})),
+        )
+        .await?;
+        result["authorized"] = Value::Bool(true);
+        return Ok(result);
+    }
+    read_json(
+        client
+            .post(format!("http://{address}/api/reminders/sync"))
+            .bearer_auth(runtime.token)
+            .json(&payload),
     )
     .await
 }

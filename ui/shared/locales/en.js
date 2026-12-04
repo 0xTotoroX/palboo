@@ -2044,8 +2044,9 @@ export default {
     'The Reminders request timed out. Pending operations were kept.',
   提醒事项没有列表: 'No Reminders lists found.',
   提醒事项已移到同步范围外: 'The reminder moved outside the synchronized lists.',
-  '未获得提醒事项完整访问权限，请在系统设置中允许 Palboo Reminders':
-    'Allow full access for Palboo Reminders in System Settings.',
+  '请打开 Volair 的提醒事项连接器，点击「连接」完成授权':
+    'Open the Volair Reminders Connector and click Connect to grant access.',
+  '提醒事项连接器尚未获授权': 'The Reminders Connector needs access to Apple Reminders.',
   列表已不可用: 'The list is no longer available.',
   '读取提醒事项失败，未把失败解释为空列表': 'Could not read Reminders. Existing items were kept.',
   提醒事项权限已变化: 'Reminders permissions have changed.',
@@ -2068,12 +2069,6 @@ export default {
   '同名列表不唯一，请手动选择': 'Multiple lists have this name. Choose a list manually.',
   同名列表不可写: 'The list with this name is read-only.',
   不支持的提醒事项操作: 'Unsupported Reminders action.',
-  提醒事项辅助进程必须在主线程运行: 'The Reminders helper must run on the main thread.',
-  提醒事项辅助进程已在运行: 'The Reminders helper is already running.',
-  '此前提醒事项操作仍在结束，请稍后重试':
-    'The previous Reminders action is still finishing. Try again shortly.',
-  无法启动提醒事项辅助应用: 'Could not start the Reminders helper.',
-  提醒事项辅助应用未就绪: 'The Reminders helper is not ready.',
   提醒事项响应无效: 'Invalid Reminders response.',
   '提醒事项未在限时内回应；待确认操作已保留，不能盲目重试创建':
     'Reminders did not respond in time. Pending operations were kept; do not retry creation without checking their status.',
