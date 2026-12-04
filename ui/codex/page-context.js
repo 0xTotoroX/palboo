@@ -1,11 +1,11 @@
 /*
  * [INPUT]: 宿主可见对话框、聊天滚动区和输入框结构。
- * [OUTPUT]: 可按需复用候选节点并实时过滤归属和可见性，排除回答内的 Markdown 编辑器，只在当前消息区及承载内读取身份标记；最近操作的聊天记录、浏览器并排时的主聊天、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
+ * [OUTPUT]: 可按需复用候选节点并实时过滤归属和可见性，排除回答内的 Markdown 编辑器，只在当前消息区及承载内读取身份标记；最近操作的聊天记录、任意右侧标签并排时的主聊天、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
  * [POS]: 布局和聊天关联共用的只读宿主识别，不读取正文。
  * [PROTOCOL]: 变更时检查 codex/AGENTS.md。
  */
-export const TAB =
-  '[data-app-shell-tab-panel-controller],[role="tabpanel"][data-tab-id^="sidechat:"]';
+export const TAB = '[data-app-shell-tab-panel-controller],[role="tabpanel"][data-tab-id]';
+export const RIGHT_PANEL = '[data-app-shell-focus-area="right-panel"]';
 export const MAIN_CONTENT =
   '[data-app-shell-main-content-layout],main[data-app-shell-active-page="true"]';
 const MAIN = `.app-shell-main-content-frame,[class*="_MainContentFrame_"],${MAIN_CONTENT},${TAB}`;
@@ -80,36 +80,44 @@ export function visibleSurface(node) {
   return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility === 'visible';
 }
 
-// An embedded webpage belongs to the host browser. Only its native chrome
-// identifies it, including a new tab before its first navigation.
-export function isBrowserTab(tab) {
-  if (!tab.matches(TAB)) return false;
-  if (tab.matches('[data-tab-id="workspace-new-tab"],[data-tab-id^="workspace-new-tab:"]'))
-    return true;
-  const chrome = tab.querySelector(
-    '[data-browser-sidebar-toolbar],input[data-browser-sidebar-address-input]',
-  );
-  return !!chrome && chrome.closest(TAB) === tab && !chrome.closest('.thread-scroll-container');
-}
-
-export function splitMainChat(tab) {
+// The outer pane persists while the host replaces or temporarily clears its tab contents.
+export function splitMainChat(member = null) {
   for (const content of document.querySelectorAll(MAIN_CONTENT)) {
-    if (content.closest(TAB) || content.contains(tab) || !visibleSurface(content)) continue;
+    if (content.closest(CHAT_BOUNDARY) || !visibleSurface(content)) continue;
     const row = content.parentElement;
     const style = getComputedStyle(row);
-    if (style.display !== 'flex' || style.flexDirection !== 'row' || !row.contains(tab)) continue;
-    const peer = [...row.children].find((child) => child.contains(tab));
-    if (!peer || peer.getBoundingClientRect().left < content.getBoundingClientRect().right - 2)
-      continue;
+    if (style.display !== 'flex' || style.flexDirection !== 'row') continue;
+    const right = content.getBoundingClientRect().right;
+    const peers = [...row.children].filter(
+      (child) =>
+        child !== content &&
+        (!member || child.contains(member)) &&
+        !child.matches(PALBOO_SURFACES) &&
+        (child.matches(RIGHT_PANEL) ||
+          child.matches(`[data-app-shell-tabs],${TAB}`) ||
+          child.querySelector(`[data-app-shell-tabs],${TAB}`)) &&
+        visibleSurface(child) &&
+        child.getBoundingClientRect().left >= right - 2,
+    );
+    if (peers.length !== 1) continue;
     const kind = contentKind(content);
-    if (kind) return { row, content, peer, kind };
+    if (kind) return { row, content, peer: peers[0], kind };
   }
   return null;
 }
 
 export function recentChatSurface() {
   if (!selectedSurface?.isConnected || !visibleSurface(selectedSurface)) return null;
-  if (isBrowserTab(selectedSurface))
+  // Keep a partially rendered chat scoped to itself until its identity is verifiable.
+  if (
+    selectedSurface.matches(TAB) &&
+    !selectedSurface.matches('[data-tab-id^="sidechat:"]') &&
+    !scopedChatNodes(
+      selectedSurface,
+      '.thread-scroll-container,[data-codex-composer],[data-codex-composer-root]',
+      true,
+    ).length
+  )
     return splitMainChat(selectedSurface)?.content ?? selectedSurface;
   return selectedSurface;
 }

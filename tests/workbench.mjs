@@ -2309,7 +2309,7 @@ const cases = [
 
         const tabs = document.createElement('aside');
         tabs.id = 'fixture-chat-tabs';
-        tabs.dataset.appShellTabs = 'true';
+        tabs.dataset.appShellFocusArea = 'right-panel';
         tabs.style.cssText =
           'width:500px;flex:0 0 auto;display:flex;flex-direction:column;padding:0;border:0';
         const chrome = document.createElement('div');
@@ -2472,24 +2472,35 @@ const cases = [
       assert.equal(await slot.count(), 1);
       const lineBeforeSwitch = await reading();
       const dockNode = await slot.elementHandle();
-      for (const browserId of [
-        'workspace-new-tab:fixture',
-        'de6935f1-31eb-416b-9210-f1f467e99bf3',
+      const webContent =
+        '<input data-browser-sidebar-address-input><iframe title="webpage" srcdoc="<textarea>web draft</textarea>"></iframe>';
+      for (const [id, html] of [
+        ['workspace-new-tab:fixture', webContent],
+        ['de6935f1-31eb-416b-9210-f1f467e99bf3', webContent],
+        ['text-editor:fixture.json', '<textarea>file draft</textarea><aside><input></aside>'],
+        ['file:image', '<button>Image preview</button>'],
+        ['opaque-future-id', '<div role="tabpanel" data-tab-id="nested"><input></div>'],
       ]) {
-        // The host retains the right pane but replaces its active tab panel.
-        await nativeTab.evaluate((chat, id) => {
-          const browser = document.createElement('div');
-          browser.dataset.tabId = id;
-          browser.dataset.appShellTabPanelController = 'right';
-          browser.setAttribute('role', 'tabpanel');
-          browser.style.cssText = chat.style.cssText;
-          browser.innerHTML =
-            '<input data-browser-sidebar-address-input value="example.test"><iframe title="webpage" style="width:660px;max-width:100%" srcdoc="<textarea>web draft</textarea>"></iframe>';
+        // Expose an empty shell and overlapping panels across separate layout passes.
+        await nativeTab.evaluate((chat) => {
           chat.dataset.appShellActivePage = 'false';
           chat.style.display = 'none';
-          chat.after(browser);
-          browser.querySelector('input').focus();
-        }, browserId);
+        });
+        await settle(page);
+        assert.deepEqual(await reading(), lineBeforeSwitch, 'loading an empty right pane');
+        await assertOuterDock();
+        await nativeTab.evaluate(
+          (chat, [id, html]) => {
+            const panel = document.createElement('div');
+            panel.dataset.tabId = id;
+            panel.setAttribute('role', 'tabpanel');
+            panel.style.cssText = 'flex:1;min-width:0';
+            panel.innerHTML = html;
+            chat.after(panel);
+            panel.querySelector('input,button,textarea').focus();
+          },
+          [id, html],
+        );
         await page.waitForFunction(
           () =>
             window.__companionFloatingPanel.hostPageAllowed() &&
@@ -2500,7 +2511,7 @@ const cases = [
         assert.deepEqual(
           await reading(),
           lineBeforeSwitch,
-          'opening a webpage keeps the same line breaks and scroll offset',
+          id + ' keeps the same line breaks and scroll offset',
         );
         assert.ok(
           await dockNode.evaluate(
@@ -2508,19 +2519,29 @@ const cases = [
           ),
         );
         await assertOuterDock();
-        assert.equal(
-          await page
-            .frameLocator('[data-app-shell-tab-panel-controller] iframe')
-            .locator('textarea')
-            .inputValue(),
-          'web draft',
-        );
+        if (html === webContent)
+          assert.equal(
+            await page.frameLocator('[role="tabpanel"] iframe').locator('textarea').inputValue(),
+            'web draft',
+          );
+        if (id === 'text-editor:fixture.json')
+          assert.equal(
+            await page.locator('[data-tab-id="text-editor:fixture.json"] textarea').inputValue(),
+            'file draft',
+          );
         await nativeTab.evaluate((chat) => {
-          chat.nextElementSibling.remove();
           chat.style.display = 'flex';
           delete chat.dataset.appShellActivePage;
           chat.querySelector('.ProseMirror').focus();
         });
+        await settle(page);
+        assert.deepEqual(
+          await reading(),
+          lineBeforeSwitch,
+          'overlapping panels share the same dock',
+        );
+        await assertOuterDock();
+        await nativeTab.evaluate((chat) => chat.nextElementSibling.remove());
         await page.waitForFunction(
           () =>
             window.__companionFloatingPanel.exportPanelState().context.sessionId ===
@@ -2544,6 +2565,9 @@ const cases = [
       );
       assert.equal(await nativeTab.locator('.ProseMirror').innerText(), '合成草稿');
       assert.equal(await page.locator(slotSelector).count(), 1);
+      await assertOuterDock();
+      await tabs.evaluate((node) => node.remove());
+      await page.waitForSelector('[data-palboo-split-row]', { state: 'detached' });
       const hostClassRule = await page.locator('#fixture-host-content').evaluate((node) => {
         const rules = document.getElementById('companion-stepwise-panel-style').sheet.cssRules;
         const target = '.' + CSS.escape('@container/app-shell-main-content');

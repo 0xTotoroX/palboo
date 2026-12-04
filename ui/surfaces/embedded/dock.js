@@ -1,13 +1,14 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
- * [OUTPUT]: 并排聊天的共用右栏、临时抽屉、CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
+ * [OUTPUT]: 任意并排标签的共用右栏、临时抽屉、CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
  * [POS]: 宿主布局适配；不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import {
   foregroundSurface,
   MAIN_CONTENT,
+  RIGHT_PANEL,
   PALBOO_SURFACES,
   HOME_COMPOSER_ATTRIBUTES,
   TAB,
@@ -25,7 +26,7 @@ const OWN_UI = `[${SLOT}],[data-companion-stepwise-root],[data-palboo-features-r
 const FRAMES =
   '.app-shell-main-content-frame,[class*="_MainContentFrame_"],[data-app-shell-thread-edge-divider],[data-app-shell-tabs]';
 const CHAT_CONTENT = `${MAIN_CONTENT},${TAB}`;
-const SURFACE_CHANGES = `${FRAMES},${CHAT_CONTENT},[role="dialog"],dialog`;
+const SURFACE_CHANGES = `${RIGHT_PANEL},${FRAMES},${CHAT_CONTENT},[role="dialog"],dialog`;
 const HOST_CONTENT =
   '.thread-scroll-container,[data-codex-composer-root],[data-codex-composer],.ProseMirror,.messaging-root.messaging-embedded';
 const STRUCTURE = `${SURFACE_CHANGES},${HOST_CONTENT}`;
@@ -201,6 +202,8 @@ export function createDock(onChange, beforeMove = () => {}) {
             return (
               target.matches(STRUCTURE) ||
               record.attributeName === 'data-app-shell-active-page' ||
+              record.attributeName === 'data-app-shell-focus-area' ||
+              record.attributeName === 'data-app-shell-tabs' ||
               target === host?.content ||
               target === host?.peer ||
               target.contains(host?.row) ||
@@ -245,6 +248,8 @@ export function createDock(onChange, beforeMove = () => {}) {
       'data-state',
       'data-app-shell-active-page',
       'data-app-shell-main-content-layout',
+      'data-app-shell-focus-area',
+      'data-app-shell-tabs',
       'data-app-shell-tab-panel-controller',
       'data-tab-id',
       'data-codex-composer-root',
@@ -406,7 +411,7 @@ export function createDock(onChange, beforeMove = () => {}) {
     }
     const bounds = host.row.getBoundingClientRect();
     const scale = elementScale(host.row).x;
-    // 只计算聊天与自有占位可分配的宽度，不把文件/浏览器侧栏算进来。
+    // 共用侧栏按整条分栏量宽；单聊天按正文与自身占位量宽。
     const previousRect = slot.getBoundingClientRect();
     const availableWidth = host.peer
       ? host.row.clientWidth
