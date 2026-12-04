@@ -223,6 +223,28 @@ os.write(2, {reason[10:]!r})
         result = self.call("wait", follow["job"])
         self.assertEqual((result["answer"], result["session"]), ("new", "fixture-session"))
 
+    def test_chat_review_uses_current_origin_profile_and_one_pending_request(self):
+        job = self.start("permission")
+        full = {**self.env, "CODEX_PERMISSION_PROFILE": ":danger-full-access"}
+        request = self.call("wait", job, env=full)["permission"]
+        self.assertEqual(request["reviewBy"], "origin-chat")
+        decision = ("decide", job, request["token"], "allow_once", "--from-chat")
+        for profile in (None, ":workspace-write", ":read-only", "unknown"):
+            with self.subTest(profile=profile):
+                limited = full.copy()
+                if profile is None:
+                    limited.pop("CODEX_PERMISSION_PROFILE")
+                else:
+                    limited["CODEX_PERMISSION_PROFILE"] = profile
+                pending = self.call("status", job, env=limited)["permission"]
+                self.assertEqual((pending["reviewBy"], pending["token"]), ("user", request["token"]))
+                self.assertIn("cannot approve", self.call(*decision, env=limited, error=True))
+        self.call(*decision, env={**full, "CODEX_THREAD_ID": str(uuid.uuid4())}, error=True)
+        self.call("decide", job, request["token"], "allow_always", "--from-chat", env=full, error=True)
+        self.call(*decision, env=full)
+        self.assertEqual(self.call("wait", job)["answer"], "allow_once")
+        self.call(*decision, env=full, error=True)
+
     def test_slow_tool_survives_origin_waiter_exit_and_delivers_to_same_chat(self):
         job = self.start("slow tool", timeout=40)
         waiter = subprocess.Popen([sys.executable, "-B", str(CLI), "wait", job, "--seconds", "30"],
