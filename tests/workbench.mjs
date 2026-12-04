@@ -2470,6 +2470,71 @@ const cases = [
           'sidechat:fixture-side',
       );
       assert.equal(await slot.count(), 1);
+      const lineBeforeSwitch = await reading();
+      const dockNode = await slot.elementHandle();
+      for (const browserId of [
+        'workspace-new-tab:fixture',
+        'de6935f1-31eb-416b-9210-f1f467e99bf3',
+      ]) {
+        // The host retains the right pane but replaces its active tab panel.
+        await nativeTab.evaluate((chat, id) => {
+          const browser = document.createElement('div');
+          browser.dataset.tabId = id;
+          browser.dataset.appShellTabPanelController = 'right';
+          browser.setAttribute('role', 'tabpanel');
+          browser.style.cssText = chat.style.cssText;
+          browser.innerHTML =
+            '<input data-browser-sidebar-address-input value="example.test"><iframe title="webpage" style="width:660px;max-width:100%" srcdoc="<textarea>web draft</textarea>"></iframe>';
+          chat.dataset.appShellActivePage = 'false';
+          chat.style.display = 'none';
+          chat.after(browser);
+          browser.querySelector('input').focus();
+        }, browserId);
+        await page.waitForFunction(
+          () =>
+            window.__companionFloatingPanel.hostPageAllowed() &&
+            window.__companionFloatingPanel.exportPanelState().context.sessionId ===
+              'fixture-thread-a',
+        );
+        await settle(page);
+        assert.deepEqual(
+          await reading(),
+          lineBeforeSwitch,
+          'opening a webpage keeps the same line breaks and scroll offset',
+        );
+        assert.ok(
+          await dockNode.evaluate(
+            (n) => n.isConnected && n.previousElementSibling?.id === 'fixture-chat-tabs',
+          ),
+        );
+        await assertOuterDock();
+        assert.equal(
+          await page
+            .frameLocator('[data-app-shell-tab-panel-controller] iframe')
+            .locator('textarea')
+            .inputValue(),
+          'web draft',
+        );
+        await nativeTab.evaluate((chat) => {
+          chat.nextElementSibling.remove();
+          chat.style.display = 'flex';
+          delete chat.dataset.appShellActivePage;
+          chat.querySelector('.ProseMirror').focus();
+        });
+        await page.waitForFunction(
+          () =>
+            window.__companionFloatingPanel.exportPanelState().context.sessionId ===
+            'sidechat:fixture-side',
+        );
+        assert.deepEqual(
+          await reading(),
+          lineBeforeSwitch,
+          'returning to the side chat preserves the reading line',
+        );
+        assert.ok(await dockNode.evaluate((n) => n.isConnected));
+      }
+      assert.equal(await leftEditor.innerText(), '');
+      assert.equal(await page.evaluate(() => window.submitCount), 0);
       await nativeTab.evaluate((node) => (node.dataset.appShellActivePage = 'false'));
       await page.waitForSelector('#fixture-dock-row > [data-palboo-dock][data-expanded="true"]');
       await page.waitForFunction(
