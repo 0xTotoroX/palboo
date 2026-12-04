@@ -20,6 +20,24 @@ import {
 
 const mergeOverdrag = 48;
 
+// A single icon has no established reading direction.
+function groupedTabPosition(tabs) {
+  if (!tabs || tabs.childElementCount < 2) return undefined;
+  return tabs.getAttribute('aria-orientation') === 'vertical' ? 'left' : 'top';
+}
+
+function applyMergedTabPosition(layout, target, position) {
+  const groups = layoutGroups(layout);
+  const group = groups.find((group) => group.ids.includes(target));
+  // The old whole-layout position was dormant while the panes were split.
+  delete layout.tabPosition;
+  delete group.tabPosition;
+  if (position === 'left') {
+    const owner = groups.length === 1 ? layout : group;
+    owner.tabPosition = 'left';
+  }
+}
+
 // Settings and the workspace must interpret an old two-feature layout identically.
 /** @returns {import('../../shared/features').FeatureLayout} */
 export function resolveFeatureLayout(saved, legacy, ids) {
@@ -222,6 +240,10 @@ export function installFeatureLayout(root, { save, error, inlineMenu = false }) 
       const merged =
         ['merge', 'tab-before', 'tab-after'].includes(action) &&
         !layoutGroups(layout).some((group) => group.ids.includes(id) && group.ids.includes(target));
+      if (merged) {
+        const tabs = panes.querySelector(`[data-pane-tab="${target}"]`).closest('[role=tablist]');
+        applyMergedTabPosition(next, target, groupedTabPosition(tabs));
+      }
       rememberLayout(layout, next);
       layout = next;
       cache.set(placement, layout);
@@ -394,6 +416,10 @@ export function installFeatureLayout(root, { save, error, inlineMenu = false }) 
           first: container.children[(index - 1) * 2].getBoundingClientRect()[size] / scale,
           second: container.children[index * 2].getBoundingClientRect()[size] / scale,
           scale,
+          // Capture both tab strips before overdrag temporarily folds the donor.
+          tabPositions: [separator.previousElementSibling, separator.nextElementSibling].map(
+            (pane) => groupedTabPosition(pane.querySelector('[role=tablist]')),
+          ),
           previous: groups[index - 1].original,
           next: groups[index].original,
           minimumFirst: layoutMinimum(groups[index - 1])[size],
@@ -480,6 +506,12 @@ export function installFeatureLayout(root, { save, error, inlineMenu = false }) 
             for (const id of sourceIds)
               next = arrangeFeatureLayout(next, id, 'merge', 0, 0, targetId, visibleIds);
             layoutGroups(next).find((group) => group.ids.includes(targetId)).active = targetId;
+            const donor = start.merge < 0 ? 0 : 1;
+            applyMergedTabPosition(
+              next,
+              targetId,
+              start.tabPositions[1 - donor] ?? start.tabPositions[donor],
+            );
             layout = flattenVerticalLayout(next);
             cache.set(placement, layout);
             mergedIds = sourceIds;
@@ -520,10 +552,10 @@ export function installFeatureLayout(root, { save, error, inlineMenu = false }) 
     root.lang = getLocale();
     const tabs = section.querySelector('[role=tablist]');
     tabs.setAttribute('aria-label', tr('工作台面板'));
-    tabs.setAttribute(
-      'aria-orientation',
-      panes.dataset.tabPosition === 'left' ? 'vertical' : 'horizontal',
-    );
+    section.dataset.tabPosition =
+      group.ids.length === 1 && group.ids[0] === 'outline'
+        ? 'top'
+        : group.tabPosition || panes.dataset.tabPosition;
     const active = group.ids.includes(group.active) ? group.active : group.ids[0];
     section.dataset.pane = active;
     section.setAttribute('aria-label', title(active));
@@ -649,7 +681,7 @@ export function installFeatureLayout(root, { save, error, inlineMenu = false }) 
     const outlineOnly = merged && groups[0].ids.length === 1 && groups[0].ids[0] === 'outline';
     root.dataset.composition = focused ? 'focus' : merged ? 'tabs' : 'split';
     panes.dataset.tabPosition =
-      merged && !outlineOnly && layout.tabPosition === 'left' ? 'left' : 'top';
+      merged && !outlineOnly ? groups[0].tabPosition || layout.tabPosition || 'top' : 'top';
     updateGrid(tree, panes, focused);
     positionMenu();
     for (const item of items) {
