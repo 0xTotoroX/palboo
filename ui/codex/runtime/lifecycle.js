@@ -820,7 +820,7 @@ async function launcherAction(action, toggle = false) {
     if (result.error) throw Error(result.error);
   } else if (independentFeatures() && featurePlacement() === 'sidebar') {
     const reopened = await reopenMainFeatures();
-    toggleFeatureDock(reopened || (toggle ? !shellState.dockOpen : true));
+    toggleFeatureDock(reopened || !toggle ? true : undefined);
   } else {
     const reopened = independentFeatures() && (await reopenMainFeatures());
     setOpen(reopened || (toggle ? !shellState.open : true));

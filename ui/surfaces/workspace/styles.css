@@ -19,6 +19,33 @@
   > .\@container\/app-shell-main-content {
   max-width: 100%;
 }
+/* A split chat owns one dock at its outer edge. The host still owns its divider. */
+[data-palboo-split-row='static'] {
+  position: relative;
+}
+[data-palboo-split-row]:has(> [data-palboo-dock][data-expanded='true']:not([data-split-drawer])) {
+  > [data-palboo-split-main][style*='--palboo-peer-basis'] {
+    flex-basis: calc(100% - var(--palboo-peer-basis)) !important;
+  }
+  > [data-palboo-split-peer] {
+    flex-shrink: 1 !important;
+  }
+  > [data-palboo-split-peer] .absolute[style*='width']:has([data-app-shell-tabs]),
+  > [data-palboo-split-main] > .\@container\/app-shell-main-content {
+    max-width: 100%;
+  }
+}
+[data-palboo-dock][data-split-drawer] {
+  position: absolute !important;
+  inset: 0 0 0 auto;
+  z-index: 50;
+}
+[data-palboo-dock][data-split-drawer] > [data-dock-mounted] {
+  background: var(--csw-surface-opaque, Canvas);
+}
+[data-split-drawer] .csw-workbench-resize {
+  display: none;
+}
 [data-companion-stepwise-root][data-dock-mounted='true'] {
   position: absolute;
   z-index: 0;

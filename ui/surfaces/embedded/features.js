@@ -233,7 +233,12 @@ export async function popoutSelectedFeature() {
   emitSignal('render', undefined);
   return mainMove;
 }
-export function toggleFeatureDock(open) {
+export function toggleFeatureDock(open = undefined) {
+  if (dock?.setDrawerOpen(open)) {
+    if (shellState.dockStatus === 'open') wakeOwnership();
+    return;
+  }
+  open ??= !shellState.dockOpen;
   shellState.dockOpen = open;
   if (open) wakeOwnership();
   emitSignal('render', undefined);
@@ -371,6 +376,7 @@ export function syncFeatureDock() {
     dock.attachRoot(shellState.root);
     dock.update({
       width: shellState.dockWidth,
+      enabled: entries.length > 0,
       open: entries.length > 0 && shellState.dockOpen,
       detached: false,
       sidebarNewChat: shellState.sidebarNewChat,
