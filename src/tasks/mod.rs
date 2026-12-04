@@ -3,10 +3,8 @@
 // [POS]: Local task service; no dependency on Codex sessions or model control.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
 mod apple_lists;
-mod bridge;
 mod hierarchy;
 pub mod model;
-pub mod native;
 pub mod progress;
 pub(crate) mod progress_migration;
 pub(crate) mod progress_store;
@@ -218,7 +216,7 @@ impl Service {
         if matches!(op, "progress" | "progressGuidance") {
             bail!("长任务已独立，请使用新版进度接口");
         }
-        // Stop the next native write before waiting for an in-flight operation.
+        // Stop scheduling writes before waiting for any in-flight operation.
         if op == "modules" && command["syncEnabled"] == false {
             self.desired.store(false, Ordering::SeqCst);
         }
@@ -233,7 +231,7 @@ impl Service {
             inner.error.as_deref().unwrap_or("")
         );
         if op == "remindersStatus" {
-            return bridge::request(&self.paths, json!({"op":"status"})).await;
+            return hierarchy::request(json!({"op":"status"})).await;
         }
         if op == "createLists" {
             ensure!(
@@ -241,14 +239,11 @@ impl Service {
                 "请确认目标为 iCloud 账户"
             );
             ensure!(!inner.store.sync_enabled, "请先暂停同步");
-            return bridge::request(
-                &self.paths,
-                json!({"op":"createLists","source":command["source"]}),
-            )
-            .await;
+            return hierarchy::request(json!({"op":"createLists","source":command["source"]}))
+                .await;
         }
         if ["authorize", "calendars"].contains(&op) {
-            return bridge::request(&self.paths, json!({"op":op})).await;
+            return hierarchy::request(json!({"op":op})).await;
         }
         if op == "open" {
             ensure!(inner.store.board_enabled, "请先开启任务清单");
@@ -417,7 +412,7 @@ impl Service {
                     next.board_enabled = enabled;
                 }
                 if command["syncEnabled"] == true {
-                    let result = bridge::request(&self.paths, json!({"op":"calendars"})).await?;
+                    let result = hierarchy::request(json!({"op":"calendars"})).await?;
                     let calendars =
                         serde_json::from_value::<Vec<Calendar>>(result["calendars"].clone())?;
                     next.bindings.validate_scope(&calendars)?;
@@ -442,7 +437,7 @@ impl Service {
                     "已有同步关联时不能替换列表，以免重复导入或误移任务"
                 );
                 let bindings: Bindings = serde_json::from_value(command["bindings"].clone())?;
-                let calendars = bridge::request(&self.paths, json!({"op":"calendars"})).await?;
+                let calendars = hierarchy::request(json!({"op":"calendars"})).await?;
                 let calendars =
                     serde_json::from_value::<Vec<Calendar>>(calendars["calendars"].clone())?;
                 if op == "repairBindings" {
@@ -712,7 +707,6 @@ impl Service {
             }
         }
         if !inner.store.sync_enabled {
-            bridge::stop(&self.paths);
             inner.status = "同步已暂停；本地修改已保存".into();
         }
         self.wake.notify_one();
@@ -782,11 +776,7 @@ impl Service {
     ) -> Result<()> {
         inner.status = "正在核对提醒事项…".into();
         let mut snapshot: Snapshot = serde_json::from_value(
-            bridge::request(
-                &self.paths,
-                json!({"op":"snapshot","bindings":inner.store.bindings}),
-            )
-            .await?,
+            hierarchy::request(json!({"op":"snapshot","bindings":inner.store.bindings})).await?,
         )?;
         inner.store.bindings.validate_scope(&snapshot.calendars)?;
         let mut next = inner.store.clone();
@@ -827,6 +817,14 @@ impl Service {
                 unavailable_targets += 1;
                 continue;
             }
+            if let Some(expected) = &intent.expected {
+                let current = snapshot
+                    .reminders
+                    .iter()
+                    .find(|reminder| reminder.id == expected.id)
+                    .context("提醒事项已失效，请重新读取")?;
+                current.validate_update(expected, &inner.store.bindings)?;
+            }
             self.write_intent(inner, intent).await?;
         }
         let conflicts = inner
@@ -850,8 +848,7 @@ impl Service {
         let mut next = inner.store.clone();
         next.inflight = Some(intent.clone());
         self.save(inner, next)?;
-        let response = bridge::request(
-            &self.paths,
+        let response = hierarchy::request(
             json!({"op":"write","bindings":inner.store.bindings,"intent":intent}),
         )
         .await?;
@@ -889,7 +886,6 @@ impl Service {
 
     pub async fn stop(&self) {
         self.desired.store(false, Ordering::SeqCst);
-        bridge::stop(&self.paths);
         let mut inner = self.inner.lock().await;
         inner.lease.clear();
         if let Some(mut child) = inner.window.take() {

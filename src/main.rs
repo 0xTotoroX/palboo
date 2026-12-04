@@ -109,13 +109,6 @@ enum Commands {
         lease: String,
     },
     #[command(hide = true)]
-    RemindersWorker {
-        #[arg(long)]
-        lease: String,
-        #[arg(long)]
-        runtime_token: String,
-    },
-    #[command(hide = true)]
     BoardWindow {
         #[arg(long)]
         lease: String,
@@ -230,10 +223,6 @@ async fn main() -> Result<()> {
             tasks_cli::run(&paths, command, json, tasks_require_live).await
         }
         Commands::Backup { command } => backup::cli::run(&paths, command).await,
-        Commands::RemindersWorker {
-            lease,
-            runtime_token,
-        } => tasks::native::run(&paths, &lease, &runtime_token),
         Commands::FeatureWindow { feature, lease } => {
             if feature == "directory-picker" {
                 directory_picker::run(&paths, &lease)

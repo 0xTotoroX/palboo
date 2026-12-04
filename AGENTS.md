@@ -155,7 +155,7 @@ Rust + Tokio/Axum + Tao/Wry + JavaScript 共享胶囊 + React/TypeScript/Vite + 
 
 ## 任务看板与 Apple 提醒事项
 
-任务服务位于 src/tasks，独立 React 看板位于 ui/features/board，从设置页开启。看板、提醒事项同步与模型快切分别启停，不调用模型。只绑定一个可写 iCloud 列表，双向同步标题、备注与完成状态；待办/进行中和归档仅本地管理，归档不删除远端。旧 schema 升级自动暂停同步、保留原任务与身份，并保存 tasks-v1.json 恢复副本；用户在 Apple 合并列表后显式选择唯一列表接续。关闭看板窗口保留同步；停用保留数据。辅助 EventKit App 按需由当前二进制生成并本地签名，开发/正式身份隔离；原生输入或应用身份变化后重签名可能需要重新授权，UI 变化复用校验过的辅助程序，正式分发的权限连续性需单独验收。数据与恢复记录保存在私有 tasks.json。
+任务服务位于 src/tasks，独立 React 看板位于 ui/features/board，从设置页开启。看板、提醒事项同步与模型快切分别启停。Volair 维护的独立 Apple 提醒事项连接器负责权限、列表、层级和读写。Palboo 可使用指定列表或全部实际列表，双向同步标题、备注和完成状态。看板分组、排序、子任务、归档和删除属于本机；删除后保留远端身份，避免再次导入。旧 schema 升级优先保护任务与已有身份，保留 tasks-v1.json 恢复副本。关闭窗口仍继续同步；停用 Palboo 同步后连接器仍服务 Volair。任务与恢复记录保存在私有 tasks.json。
 
 - [src/tasks/AGENTS.md](src/tasks/AGENTS.md)：任务数据、冲突合并、原生授权、持久化待同步操作与独立窗口。
 - [ui/features/board/AGENTS.md](ui/features/board/AGENTS.md)：默认待办、进行中、完成，分组新增/改名在设置页；组内创建、标题卡片拖放，窄标签与宽多列；按需编辑及冲突恢复。
