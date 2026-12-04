@@ -28,6 +28,8 @@
     flex-basis: calc(100% - var(--palboo-peer-basis)) !important;
   }
   > [data-palboo-split-peer] {
+    /* The address bar and guest view must fit the host's split allocation. */
+    min-width: 0;
     flex-shrink: 1 !important;
   }
   > [data-palboo-split-peer] .absolute[style*='width']:has([data-app-shell-tabs]),

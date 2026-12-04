@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 宿主可见对话框、聊天滚动区和输入框结构。
- * [OUTPUT]: 可按需复用候选节点并实时过滤归属和可见性，排除回答内的 Markdown 编辑器，只在当前消息区及承载内读取身份标记；最近操作的聊天记录、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
+ * [OUTPUT]: 可按需复用候选节点并实时过滤归属和可见性，排除回答内的 Markdown 编辑器，只在当前消息区及承载内读取身份标记；最近操作的聊天记录、浏览器并排时的主聊天、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
  * [POS]: 布局和聊天关联共用的只读宿主识别，不读取正文。
  * [PROTOCOL]: 变更时检查 codex/AGENTS.md。
  */
@@ -80,8 +80,38 @@ export function visibleSurface(node) {
   return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility === 'visible';
 }
 
+// An embedded webpage belongs to the host browser. Only its native chrome
+// identifies it, including a new tab before its first navigation.
+export function isBrowserTab(tab) {
+  if (!tab.matches(TAB)) return false;
+  if (tab.matches('[data-tab-id="workspace-new-tab"],[data-tab-id^="workspace-new-tab:"]'))
+    return true;
+  const chrome = tab.querySelector(
+    '[data-browser-sidebar-toolbar],input[data-browser-sidebar-address-input]',
+  );
+  return !!chrome && chrome.closest(TAB) === tab && !chrome.closest('.thread-scroll-container');
+}
+
+export function splitMainChat(tab) {
+  for (const content of document.querySelectorAll(MAIN_CONTENT)) {
+    if (content.closest(TAB) || content.contains(tab) || !visibleSurface(content)) continue;
+    const row = content.parentElement;
+    const style = getComputedStyle(row);
+    if (style.display !== 'flex' || style.flexDirection !== 'row' || !row.contains(tab)) continue;
+    const peer = [...row.children].find((child) => child.contains(tab));
+    if (!peer || peer.getBoundingClientRect().left < content.getBoundingClientRect().right - 2)
+      continue;
+    const kind = contentKind(content);
+    if (kind) return { row, content, peer, kind };
+  }
+  return null;
+}
+
 export function recentChatSurface() {
-  return selectedSurface?.isConnected && visibleSurface(selectedSurface) ? selectedSurface : null;
+  if (!selectedSurface?.isConnected || !visibleSurface(selectedSurface)) return null;
+  if (isBrowserTab(selectedSurface))
+    return splitMainChat(selectedSurface)?.content ?? selectedSurface;
+  return selectedSurface;
 }
 
 export function queryChatNodes(scope, selector, first = false) {
