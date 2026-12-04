@@ -134,7 +134,13 @@ export type Entry = {
   view: Reading;
   pending: { placement: Placement; owner: string; ready: boolean } | null;
 };
-export type LayoutGroup = { ids: string[]; active: string; weight: number; collapsed?: boolean };
+export type LayoutGroup = {
+  ids: string[];
+  active: string;
+  weight: number;
+  collapsed?: boolean;
+  tabPosition?: 'left';
+};
 export type LayoutNode = LayoutGroup | (FeatureLayout & { weight: number });
 export type FeatureLayout = {
   axis: string;

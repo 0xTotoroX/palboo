@@ -77,7 +77,7 @@ export function matchingBuiltinLayout(layout, ids) {
     !ids.every((id) => group.ids.includes(id) && (!layout.visible || layout.visible.includes(id)))
   )
     return '';
-  return layout.tabPosition === 'left' ? 'tabs-left' : 'tabs-top';
+  return (group.tabPosition || layout.tabPosition) === 'left' ? 'tabs-left' : 'tabs-top';
 }
 
 export function presetGroup(placement) {
@@ -117,6 +117,7 @@ export function layoutSignature(layout) {
           ids: value.ids,
           weight: value.weight,
           collapsed: !!value.collapsed,
+          tabPosition: value.tabPosition,
         };
   return JSON.stringify({
     ...node(layout),

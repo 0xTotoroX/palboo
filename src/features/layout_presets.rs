@@ -438,13 +438,15 @@ mod tests {
         let top = layout(json!(["outline", "next"]));
         let parsed: FeatureLayout = serde_json::from_value(top.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), top);
-        let mut left = top;
-        left["tabPosition"] = json!("left");
-        let parsed: FeatureLayout = serde_json::from_value(left.clone()).unwrap();
-        assert!(parsed.valid());
-        assert_eq!(serde_json::to_value(parsed).unwrap(), left);
-        left["tabPosition"] = json!("right");
-        assert!(serde_json::from_value::<FeatureLayout>(left).is_err());
+        for owner in ["", "/groups/1"] {
+            let mut left = top.clone();
+            left.pointer_mut(owner).unwrap()["tabPosition"] = json!("left");
+            let parsed: FeatureLayout = serde_json::from_value(left.clone()).unwrap();
+            assert!(parsed.valid());
+            assert_eq!(serde_json::to_value(parsed).unwrap(), left);
+            left.pointer_mut(owner).unwrap()["tabPosition"] = json!("right");
+            assert!(serde_json::from_value::<FeatureLayout>(left).is_err());
+        }
     }
 
     #[test]

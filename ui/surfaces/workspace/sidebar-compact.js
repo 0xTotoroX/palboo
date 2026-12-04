@@ -49,8 +49,10 @@ export function installSidebarCompact(panes) {
     }
     section.dataset.compact = String(closed);
     const tabs = section.querySelector('[role="tablist"]');
-    if (closed && section.parentElement?.dataset.axis === 'horizontal')
-      tabs?.setAttribute('aria-orientation', 'vertical');
+    const verticalTabs = closed
+      ? section.parentElement?.dataset.axis === 'horizontal'
+      : section.dataset.tabPosition === 'left';
+    tabs?.setAttribute('aria-orientation', verticalTabs ? 'vertical' : 'horizontal');
     body.inert = closed;
     body.setAttribute('aria-hidden', String(closed));
     for (const tab of section.querySelectorAll('[data-pane-tab]'))

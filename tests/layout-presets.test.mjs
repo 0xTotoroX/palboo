@@ -356,6 +356,123 @@ test('side-by-side tab bars merge at the header and built-in presets position al
   }
 });
 
+test('manual merges keep the existing tab strip direction through save, reload and undo', async (t) => {
+  const browser = await getBrowser();
+  for (const [gesture, axis, verticalTabs, extraPane] of [
+    ['tab', 'vertical', false, false],
+    ['divider', 'vertical', false, false],
+    ['insert', 'horizontal', true, false],
+    ['tab', 'horizontal', true, false],
+    ['divider', 'horizontal', true, false],
+    ['divider', 'horizontal', true, true],
+    ['divider', 'horizontal', false, false],
+  ]) {
+    const direction = verticalTabs ? 'left tabs' : 'top tabs';
+    const name = `${gesture}, ${axis} split, ${direction}${extraPane ? ', other pane visible' : ''}`;
+    await t.test(name, async (t) => {
+      const page = await browser.newPage({
+        viewport: { width: 940, height: 650 },
+        reducedMotion: 'reduce',
+      });
+      t.after(() => page.context().close());
+      page.setDefaultTimeout(4000);
+      const members = verticalTabs
+        ? ['sites', 'git-history', 'outline']
+        : ['task-progress', 'sites', 'git-history', 'outline'];
+      const visible = [...members, 'board', ...(extraPane ? ['bots'] : [])];
+      const before = {
+        axis,
+        groups: [
+          {
+            ids: members,
+            active: 'outline',
+            weight: 1,
+            ...(verticalTabs ? { collapsed: true } : {}),
+          },
+          { ids: ['board'], active: 'board', weight: 1 },
+          ...(extraPane ? [{ ids: ['bots'], active: 'bots', weight: 1 }] : []),
+          // A closed feature keeps its saved group even with only one visible pane.
+          ...(!verticalTabs ? [{ ids: ['prompts'], active: 'prompts', weight: 1 }] : []),
+        ],
+        ...(!verticalTabs ? { tabPosition: 'left' } : {}),
+      };
+      const load = async (layout) => {
+        await fixture(page, 'sidebar', visible);
+        await page.evaluate((layout) => {
+          state.layouts.sidebar = layout;
+          return refresh();
+        }, layout);
+      };
+      const tab = (id) => page.locator(`[data-pane-tab="${id}"]`);
+      const strip = tab('outline').locator('..');
+      const assertStrip = async (count) => {
+        assert.equal(
+          await strip.getAttribute('aria-orientation'),
+          verticalTabs ? 'vertical' : 'horizontal',
+        );
+        const coords = await strip.getByRole('tab').evaluateAll((tabs) =>
+          tabs.map((tab) => {
+            const { x, y } = tab.getBoundingClientRect();
+            return { x, y };
+          }),
+        );
+        assert.equal(coords.length, count);
+        const along = verticalTabs ? 'y' : 'x';
+        const across = verticalTabs ? 'x' : 'y';
+        assert.equal(new Set(coords.map((point) => point[across])).size, 1);
+        assert.ok(coords.every((point, i) => i === 0 || point[along] > coords[i - 1][along]));
+      };
+      await load(before);
+      await assertStrip(members.length);
+      if (gesture === 'divider') {
+        const divider = page.getByRole('separator').first();
+        const box = await divider.boundingBox();
+        const pane = await page.locator('section[data-pane="outline"]').boundingBox();
+        const x = box.x + box.width / 2,
+          y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        const horizontal = axis === 'horizontal';
+        await page.mouse.move(
+          x - (horizontal ? pane.width + 16 : 0),
+          y - (horizontal ? 0 : pane.height + 16),
+          { steps: 8 },
+        );
+        assert.equal(await divider.getAttribute('data-merge-side'), 'previous');
+      } else {
+        const start = await tab('board').boundingBox(),
+          end = await tab('outline').boundingBox();
+        await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(
+          end.x + end.width / 2,
+          end.y + (gesture === 'insert' ? 2 : end.height / 2),
+          { steps: 8 },
+        );
+      }
+      await page.mouse.up();
+      await page.waitForFunction(() =>
+        state.layouts.sidebar.groups.some(
+          (g) => g.ids.includes('board') && g.ids.includes('outline'),
+        ),
+      );
+      await assertStrip(members.length + 1);
+      const saved = await page.evaluate(() => state.layouts.sidebar);
+      if (extraPane)
+        assert.equal(
+          await tab('bots').locator('..').getAttribute('aria-orientation'),
+          'horizontal',
+        );
+      await page.getByRole('button', { name: '工作台菜单', exact: true }).click();
+      await page.getByRole('menuitem', { name: '撤销布局', exact: true }).click();
+      assert.deepEqual(await page.evaluate(() => state.layouts.sidebar), before);
+      await page.reload();
+      await load(saved);
+      await assertStrip(members.length + 1);
+    });
+  }
+});
+
 test('overdragging the divider merges the narrower column only when released beyond the minimum', async () => {
   const browser = await getBrowser();
   const page = await browser.newPage({
