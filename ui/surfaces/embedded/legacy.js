@@ -39,12 +39,14 @@ export function setWorkbench(enabled, { expanded = false } = {}) {
   saveWorkbench();
 }
 export function openWorkbench() {
+  if (dock?.setDrawerOpen(true)) return;
   shellState.dockOpen = true;
   dock?.reopen();
   emitSignal('render', undefined);
   saveWorkbench();
 }
 export function closeWorkbench() {
+  if (dock?.setDrawerOpen(false)) return;
   shellState.dockOpen = false;
   emitSignal('render', undefined);
   saveWorkbench();

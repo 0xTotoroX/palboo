@@ -387,10 +387,52 @@ export function independentFeatureCases({ mode, syncSettings }) {
         assert.equal(await capsule.locator('.csw-status-stage').count(), 1);
         assert.equal(await page.locator('select[aria-label="打开功能"]').count(), 0);
         const board = page.locator('[data-feature="board"]');
+        await board.locator('[data-board-entry="todo"]').click();
         await board.getByText('保留原任务', { exact: true }).waitFor();
         assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
         await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
         await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('尚未保存的标题');
+        // Switching the inspected chat must leave the selected task list and its draft mounted.
+        const priorSize = page.viewportSize();
+        await page.setViewportSize({ width: 1950, height: priorSize.height });
+        const mainChat = page.locator('#fixture-host-content');
+        await mainChat.evaluate((main) => {
+          main.dataset.appShellMainContentLayout = 'thread-edge-scroll';
+          const side = document.createElement('section');
+          side.dataset.appShellTabPanelController = 'right';
+          side.dataset.tabId = 'sidechat:board-fixture';
+          side.style.cssText = 'width:580px;display:flex;flex-direction:column';
+          side.innerHTML =
+            '<div class="thread-scroll-container">合成侧聊</div><div data-codex-composer contenteditable="true"></div>';
+          main.after(side);
+        });
+        await page.waitForSelector(
+          '[data-palboo-split-row] > [data-palboo-dock][data-expanded="true"]',
+        );
+        const draftInput = await board.getByRole('textbox', { name: '添加待办' }).elementHandle();
+        const twoChats = [
+          [page.locator('[data-palboo-split-peer]'), 'sidechat:board-fixture'],
+          [mainChat, 'fixture-thread-a'],
+        ];
+        for (const [chat, expected] of twoChats) {
+          await chat.locator('.thread-scroll-container').dispatchEvent('pointerdown');
+          await page.waitForFunction(
+            (id) => window.__companionFloatingPanel.exportPanelState().context?.sessionId === id,
+            expected,
+          );
+          assert.ok(
+            await draftInput.evaluate(
+              (node) => node.isConnected && node.value === '尚未保存的标题',
+            ),
+          );
+          await board.getByText('保留原任务', { exact: true }).waitFor();
+        }
+        await page.locator('[data-palboo-split-peer]').evaluate((node) => node.remove());
+        await mainChat.evaluate((node) =>
+          node.removeAttribute('data-app-shell-main-content-layout'),
+        );
+        await page.setViewportSize(priorSize);
+        await page.waitForSelector('[data-palboo-split-row]', { state: 'detached' });
         const beforeCollapse = await dock.boundingBox();
         const resizeBox = await widthHandle.boundingBox();
         await page.mouse.move(

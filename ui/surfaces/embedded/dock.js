@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
- * [OUTPUT]: CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
+ * [OUTPUT]: 并排聊天的共用右栏、临时抽屉、CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
  * [POS]: 宿主布局适配；不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -17,6 +17,7 @@ import {
   recentChatSurface,
 } from '../../codex/page-context.js';
 import { DOCK_MIN_WIDTH, CHAT_PREFERRED_WIDTH } from './width.js';
+import { splitChatHost, sizeSplitChats, clearSplitChatHost } from './split-chat-dock.js';
 import { elementScale } from '../workspace/separator.js';
 import { measureWork } from '../../shared/performance.js';
 const SLOT = 'data-palboo-dock';
@@ -65,6 +66,8 @@ export function findDockHost() {
   const surface = foregroundSurface();
   if (surface) return surface.row ? surface : null;
   const recent = recentChatSurface();
+  const shared = splitChatHost(recent);
+  if (shared) return shared;
   // 先收集不同的宿主内容节点，再核验几何；嵌套标记只占一个侧栏位置。
   const contents = new Set(document.querySelectorAll(CHAT_CONTENT));
   for (const frame of document.querySelectorAll(FRAMES)) {
@@ -89,6 +92,7 @@ export function findDockHost() {
 export function dockWidthLimit() {
   const host = findDockHost();
   if (!host) return DOCK_MIN_WIDTH;
+  if (host.peer) return Math.max(DOCK_MIN_WIDTH, host.row.clientWidth - 2 * CHAT_PREFERRED_WIDTH);
   const slot = host.row.querySelector(`[${SLOT}]`);
   const available = Math.min(
     host.row.getBoundingClientRect().width,
@@ -139,6 +143,8 @@ export function createDock(onChange, beforeMove = () => {}) {
   let allocatedWidth = null;
   let preferredWidth = null;
   let chatReserve = CHAT_PREFERRED_WIDTH;
+  let drawer = false,
+    drawerOpen = false;
   let hostResize = null;
   let restoreHistory = null;
   let hoverHandoffFrame = 0;
@@ -196,6 +202,7 @@ export function createDock(onChange, beforeMove = () => {}) {
               target.matches(STRUCTURE) ||
               record.attributeName === 'data-app-shell-active-page' ||
               target === host?.content ||
+              target === host?.peer ||
               target.contains(host?.row) ||
               record.attributeName === 'role' ||
               record.attributeName === 'data-codex-composer-root' ||
@@ -258,7 +265,7 @@ export function createDock(onChange, beforeMove = () => {}) {
   window.addEventListener('pointercancel', endHostResize, true);
   window.addEventListener('lostpointercapture', endHostResize, true);
   function startHostResize(event) {
-    if (event.button !== 0 || !dockExpanded || !slot) return;
+    if (event.button !== 0 || !dockExpanded || !slot || host?.peer) return;
     const separator = event.target instanceof Element && event.target.closest('[role="separator"]');
     if (!separator || separator.closest(OWN_UI)) return;
     const bounds = separator.getBoundingClientRect();
@@ -298,6 +305,8 @@ export function createDock(onChange, beforeMove = () => {}) {
       if (attachedRoot.parentElement !== document.body) document.body.append(attachedRoot);
       delete attachedRoot.dataset.dockMounted;
     }
+    if (host?.peer) clearSplitChatHost(host);
+    drawer = drawerOpen = false;
     host?.row.removeAttribute('data-palboo-chat-row');
     host?.content.removeAttribute('data-palboo-chat-content');
     slot?.remove();
@@ -334,7 +343,12 @@ export function createDock(onChange, beforeMove = () => {}) {
       unavailable(false);
       return;
     }
-    if (host?.row !== found.row || host?.content !== found.content || !slot?.isConnected) {
+    if (
+      host?.row !== found.row ||
+      host?.content !== found.content ||
+      host?.peer !== found.peer ||
+      !slot?.isConnected
+    ) {
       removeSlot();
       host = found;
       if (host.dialog) {
@@ -346,7 +360,16 @@ export function createDock(onChange, beforeMove = () => {}) {
       slot.setAttribute('aria-label', tr('Palboo 工作台入口'));
       slot.style.cssText =
         'order:1;flex:0 0 auto;min-width:0;position:relative;align-self:stretch;overflow:visible;padding:0;border:0;margin:0;box-sizing:border-box;';
-      if (host.adjacent) {
+      if (host.peer) {
+        host.row.setAttribute(
+          'data-palboo-split-row',
+          getComputedStyle(host.row).position === 'static' ? 'static' : '',
+        );
+        host.content.setAttribute('data-palboo-split-main', '');
+        host.peer.setAttribute('data-palboo-split-peer', '');
+        slot.style.order = getComputedStyle(host.peer).order;
+        host.peer.after(slot);
+      } else if (host.adjacent) {
         slot.style.order = getComputedStyle(host.content).order;
         host.content.after(slot);
       } else host.row.append(slot);
@@ -378,15 +401,17 @@ export function createDock(onChange, beforeMove = () => {}) {
       observer.observe(host.row);
       observer.observe(chat);
       observer.observe(dockSlot);
+      if (host.peer) observer.observe(host.peer);
       if (host.dialog) observer.observe(host.dialog);
     }
     const bounds = host.row.getBoundingClientRect();
     const scale = elementScale(host.row).x;
     // 只计算聊天与自有占位可分配的宽度，不把文件/浏览器侧栏算进来。
     const previousRect = slot.getBoundingClientRect();
-    const availableWidth =
-      Math.min(bounds.width, host.content.getBoundingClientRect().width + previousRect.width) /
-      scale;
+    const availableWidth = host.peer
+      ? host.row.clientWidth
+      : Math.min(bounds.width, host.content.getBoundingClientRect().width + previousRect.width) /
+        scale;
     if (allocatedWidth === null || preferredWidth !== options.width) {
       allocatedWidth = options.width;
       preferredWidth = options.width;
@@ -394,14 +419,25 @@ export function createDock(onChange, beforeMove = () => {}) {
     }
     if (hostResize && options.open)
       allocatedWidth = Math.max(DOCK_MIN_WIDTH, (previousRect.right - hostResize.left) / scale);
-    const requestedWidth = Math.min(
-      allocatedWidth,
-      Math.max(DOCK_MIN_WIDTH, availableWidth - chatReserve),
-    );
+    const reserve = host.peer ? 2 * CHAT_PREFERRED_WIDTH : chatReserve;
+    // Leave a small margin when returning to docking near a window-size boundary.
+    const useDrawer = !!host.peer && availableWidth < reserve + DOCK_MIN_WIDTH + (drawer ? 16 : 0);
+    if (useDrawer !== drawer) {
+      stopMotion();
+      desiredOpen = null;
+      drawer = useDrawer;
+      drawerOpen = false;
+      slot.toggleAttribute('data-split-drawer', drawer);
+    }
+    if (host.peer) sizeSplitChats(host);
+    if (options.enabled === false) drawerOpen = false;
+    const requestedWidth = drawer
+      ? Math.min(allocatedWidth, availableWidth)
+      : Math.min(allocatedWidth, Math.max(DOCK_MIN_WIDTH, availableWidth - reserve));
     const enough =
       availableWidth >= requestedWidth && bounds.bottom - Math.max(bounds.top, 48) >= 426;
     // 空间变化只是暂时让位；聊天切换不能覆盖用户的开合意愿。
-    const returnExpanded = options.open && enough;
+    const returnExpanded = (drawer ? drawerOpen : options.open) && enough;
     const expanded = !options.detached && returnExpanded;
     const width = expanded ? requestedWidth : 0;
     const changed = desiredOpen !== null && desiredOpen !== expanded;
@@ -416,7 +452,7 @@ export function createDock(onChange, beforeMove = () => {}) {
       !instant &&
       attachedRoot &&
       Math.abs(from - width) > 1;
-    if (animate) restoreHistory = deferOffscreenHistory(host.content);
+    if (animate && !drawer) restoreHistory = deferOffscreenHistory(host.content);
     if (slot.style.width !== `${width}px`) slot.style.width = `${width}px`;
     if (animate) {
       motionWidth = requestedWidth;
@@ -470,7 +506,7 @@ export function createDock(onChange, beforeMove = () => {}) {
     slot.style.setProperty('--csw-dock-inset', `${Math.max(0, 48 - rect.top) / scaleY}px`);
     // 确认宿主真的让出了空间；失败时撤销，不用浮层冒充停靠。
     if (
-      host.content.getBoundingClientRect().right > rect.left + 1 ||
+      (!drawer && (host.peer || host.content).getBoundingClientRect().right > rect.left + 1) ||
       rect.right > bounds.right + 1
     ) {
       unavailable(!!host.dialog);
@@ -484,7 +520,10 @@ export function createDock(onChange, beforeMove = () => {}) {
         top: Math.max(rect.top, 48),
         width: motion ? requestedWidth * scale : rect.width,
         scale,
-        maxWidth: Math.max(DOCK_MIN_WIDTH, availableWidth - CHAT_PREFERRED_WIDTH),
+        maxWidth: Math.max(
+          DOCK_MIN_WIDTH,
+          availableWidth - (host.peer ? reserve : CHAT_PREFERRED_WIDTH),
+        ),
         height: rect.bottom - Math.max(rect.top, 48),
         right: rect.right,
         bottom: rect.bottom,
@@ -517,6 +556,12 @@ export function createDock(onChange, beforeMove = () => {}) {
   }
   return {
     update,
+    setDrawerOpen(open) {
+      if (!drawer) return false;
+      drawerOpen = open ?? !drawerOpen;
+      update();
+      return true;
+    },
     resize(width) {
       instant = true;
       allocatedWidth = width;
