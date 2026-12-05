@@ -174,6 +174,8 @@ export interface EditableSettings {
   timeoutMs: number;
 }
 export interface Settings extends EditableSettings {
+  /** Read-only host projection of the independent local delegation policy. */
+  agentDelegationEnabled?: boolean;
   builtInDirections: Direction[];
   directionLibraryLimit: number;
   terminologyEnabled?: boolean;
