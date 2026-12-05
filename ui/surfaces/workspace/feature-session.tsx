@@ -110,6 +110,26 @@ export function FeatureView({
   const viewActivation = useRef(0);
   const [readActivation, setReadActivation] = useState<number | null>(0);
   const [appearance, setAppearance] = useState<Appearance>({});
+  const [localZoom, setLocalZoom] = useState(1);
+  const hasTypography = !!appearance.typographyPreferences;
+  useLayoutEffect(() => {
+    const node = body.current;
+    if (!node || !hasTypography) return;
+    const measure = () => setLocalZoom(layoutZoom(node));
+    measure();
+    // A reused view can move into a zoomed host without a new appearance snapshot.
+    const observation = new ResizeObserver(measure);
+    const box =
+      'devicePixelContentBoxSize' in ResizeObserverEntry.prototype
+        ? 'device-pixel-content-box'
+        : 'border-box';
+    observation.observe(node, { box });
+    window.addEventListener('resize', measure);
+    return () => {
+      observation.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [hasTypography]);
   const active = entry.owner === owner && entry.open && !entry.pending;
   const locked = !active || !!entry.closing || busy;
   const progress = entry.id === 'task-progress';
@@ -586,13 +606,12 @@ export function FeatureView({
     ),
   });
   const preferences = appearance.typographyPreferences;
-  const zoom = preferences ? layoutZoom(body.current) : 1;
   const typeStyle: Partial<ReturnType<typeof typographyStyle>> = preferences
-    ? typographyStyle(appearance.typography, preferences, zoom)
+    ? typographyStyle(appearance.typography, preferences, localZoom)
     : {};
   const menuType =
     entry.id === 'model' && preferences
-      ? typographyStyle(appearance.typography, { ...preferences, source: 'session' }, zoom)
+      ? typographyStyle(appearance.typography, { ...preferences, source: 'session' }, localZoom)
       : undefined;
   return (
     <section
@@ -605,6 +624,7 @@ export function FeatureView({
           ...style,
           ...typeStyle,
           '--board-font-size': typeStyle.fontSize || style.fontSize,
+          '--csw-chrome-font': typeStyle.fontSize,
           '--csw-item-font': typeStyle.fontSize || style.fontSize,
           '--model-menu-family': menuType?.fontFamily,
           '--model-menu-size': menuType?.fontSize,
