@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { request } from './api';
 import { Button } from './components/ui/button';
-import { Feedback } from './settings-controls';
+import { Feedback, Toggle } from './settings-controls';
 import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
 
@@ -186,10 +186,12 @@ export function AgentSkillSettings({
       )}
       {active && live && plugin?.enabled && <ProgressHook plugin={plugin} />}
       {live && status?.installed && (
-        <div className="settings-row" role="status">
-          <span>{tr('委派状态')}</span>
-          <span>{tr(status.enabled ? '已启用' : '已停用')}</span>
-        </div>
+        <Toggle
+          label={tr('本机 Agent 委派')}
+          checked={status.enabled}
+          disabled={busy}
+          onChange={skill.change}
+        />
       )}
       {live && error && (
         <div className="settings-row">
@@ -199,7 +201,7 @@ export function AgentSkillSettings({
           </Button>
         </div>
       )}
-      <p>{tr('插件随 Palboo 更新。安装后在新聊天里委派 Agent、咨询 Grok Bot 或汇报长任务。')}</p>
+      <p>{tr('插件自带 palboo Skill，随 Palboo 更新。安装后可在新聊天中使用。')}</p>
       {live && status?.installed && (
         <p>{tr('在 Codex 聊天里说「让 Antigravity 检查这次改动」。')}</p>
       )}
