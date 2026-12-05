@@ -1326,7 +1326,9 @@ try {
   );
   await api('settings', { grokbotEnabled: false });
   await page.waitForFunction(() => !window.__palbooBots);
-  await assert.rejects(botRead());
+  const callsAfterDisable = botListCalls;
+  await assert.rejects(botRead(), /功能归属已变化|功能正在交接|功能已关闭/);
+  assert.equal(botListCalls, callsAfterDisable);
   await wait(async () => {
     const bot = await entry('bots');
     return !bot.open && !bot.closing && !bot.pending;

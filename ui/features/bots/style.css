@@ -10,6 +10,20 @@
 .feature-body > .palboo-bots {
   padding: 0;
 }
+.palboo-bot-setup {
+  justify-self: start;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.palboo-bot-setup:enabled:hover {
+  background: var(--hover);
+}
 .palboo-bot {
   position: relative;
   display: grid;
