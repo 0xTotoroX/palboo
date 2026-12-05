@@ -1317,25 +1317,21 @@ test('the real task board can edit and create tasks without leaving the shared f
       'todo',
       'doing',
     ]);
-    assert.equal(await board.locator('[data-list-task]').count(), 0);
+    assert.equal(await board.locator('[data-list-task]:visible').count(), 6);
     const [todo, doing] = await entries.evaluateAll((nodes) =>
       nodes.map((n) => n.getBoundingClientRect().toJSON()),
     );
-    assert.ok(doing.top >= todo.bottom, 'directory entries cannot overlap');
+    assert.ok(doing.top >= todo.bottom, 'group headings cannot overlap');
     for (const id of ['todo', 'doing']) {
-      await board.locator(`[data-board-entry="${id}"]`).click();
       const list = board.locator(`[data-board-list="${id}"]`);
       await list.waitFor();
       assert.equal(await list.locator('[data-list-task]').count(), 3);
       assert.equal(await list.locator('[data-level="3"]').count(), 1);
-      if (id === 'todo') await list.locator('[data-board-back]').click();
     }
     await board.getByRole('button', { name: '任务详情：整理三个代表作品', exact: true }).click();
     await board.getByRole('textbox', { name: '标题', exact: true }).fill('整理作品与截图');
     await board.getByRole('button', { name: '保存', exact: true }).click();
     await board.getByRole('button', { name: '任务详情：整理作品与截图', exact: true }).waitFor();
-    await board.locator('[data-board-back]').click();
-    await board.locator('[data-board-entry="todo"]').click();
     await board.getByRole('button', { name: '添加待办', exact: true }).click();
     await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('给作品配上介绍');
     await page.keyboard.press('Enter');

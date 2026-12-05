@@ -1,5 +1,5 @@
 /* [INPUT]: Actual feature shell, Board and an isolated revision-checked task service.
- * [OUTPUT]: Directory navigation, scoped task operations, accessibility and rendered layout.
+ * [OUTPUT]: Inline group disclosure, scoped task operations, accessibility and rendered layout.
  * [POS]: Synthetic browser regression; never reads user tasks or uses EventKit.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -54,11 +54,7 @@ window.language=language=>{state.appearance.language=language;setLocale(language
     ],
   })
 ).outputFiles[0].text;
-async function fixture(
-  t,
-  reducedMotion = 'reduce',
-  { controlledClock = false, directory = false, ...options } = {},
-) {
+async function fixture(t, reducedMotion = 'reduce', { controlledClock = false, ...options } = {}) {
   const browser = await getBrowser();
   const page = await browser.newPage({
     viewport: { width: 1100, height: 760 },
@@ -81,40 +77,35 @@ async function fixture(
   if (controlledClock) await page.clock.install();
   await page.addScriptTag({ content: bundle });
   await page.locator('[data-view-mode="list"]').waitFor();
-  if (!directory) await openList(page, 'todo');
   return page;
 }
-function openList(page, id) {
-  return page.locator(`button[data-board-entry="${id}"]`).click();
-}
-function back(page) {
-  return page.locator('button[data-board-back]').click();
-}
-test('local categories are directory entries, including empty and custom lists; handoff keeps the current list and draft', async (t) => {
-  const page = await fixture(t, 'reduce', { directory: true });
-  assert.deepEqual(
-    await page
-      .locator('[data-board-entry]')
-      .evaluateAll((nodes) => nodes.map((n) => n.dataset.boardEntry)),
-    ['todo', 'doing', 'custom'],
-  );
-  assert.equal(await page.locator('[data-list-task]').count(), 0);
-  await openList(page, 'custom');
-  await page.getByText('暂无待办', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '添加待办', exact: true }).click();
+test('local groups show tasks together and a group add keeps its target and draft across handoff', async (t) => {
+  const page = await fixture(t);
+  const headers = page.locator('[data-board-entry]');
+  assert.deepEqual(await headers.evaluateAll((nodes) => nodes.map((n) => n.dataset.boardEntry)), [
+    'todo',
+    'doing',
+    'custom',
+  ]);
+  assert.equal(await page.locator('[data-list-task]').count(), 3);
+  const todo = page.locator('[data-board-entry=todo]');
+  await todo.press('Enter');
+  assert.equal(await todo.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('[data-list-task=a]').isVisible(), false);
+  const add = page.getByRole('button', { name: '添加待办：自定义分组', exact: true });
+  await add.click();
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
   await input.fill('交接前未提交草稿');
   await page.evaluate(() => window.remount());
+  assert.equal(await todo.getAttribute('aria-expanded'), 'false');
   assert.equal(await input.inputValue(), '交接前未提交草稿');
   await input.press('Enter');
   await page.locator('[data-board-list="custom"] [data-list-task]').waitFor();
   assert.equal(await page.evaluate(() => writes.at(-1).fields.column), 'custom');
-  await back(page);
-  assert.ok(
-    await page
-      .locator('[data-board-entry=custom]')
-      .evaluate((n) => n === n.getRootNode().activeElement),
-  );
+  await todo.press('ArrowRight');
+  assert.equal(await todo.getAttribute('aria-expanded'), 'true');
+  assert.ok(await page.locator('[data-list-task=a]').isVisible());
+  assert.ok(await page.locator('[data-board-list="custom"] [data-list-task]').isVisible());
 });
 test('a hidden board pauses passive reads and picks up background changes when reopened', async (t) => {
   const page = await fixture(t, 'reduce', { controlledClock: true });
@@ -339,7 +330,6 @@ test('search and task entry open only after an explicit icon action and retain t
       },
     });
   });
-  await openList(page, 'todo');
   await page.locator('[data-list-task="a"]').waitFor();
   assert.equal(await page.locator('.board-search').count(), 0);
   assert.equal(
@@ -488,7 +478,6 @@ test('empty results are distinct and task creation has a reachable icon submit a
     state.store.tasks = [];
     window.remount({});
   });
-  await openList(page, 'todo');
   await page.getByRole('status').filter({ hasText: '暂无待办' }).waitFor();
   await page.getByRole('button', { name: '查看已完成', exact: true }).click();
   await page.getByRole('status').filter({ hasText: '暂无已完成任务' }).waitFor();
@@ -561,7 +550,6 @@ test('one checklist fills narrow and wide embedded, desktop and edge allocations
       window.placement = placement;
       window.remount();
     }, placement);
-    if (await page.locator('[data-board-page=directory]').count()) await openList(page, 'todo');
     await page.locator('[data-board-list=todo]').waitFor();
     for (const width of [240, 760]) {
       await page
@@ -809,7 +797,7 @@ test('subtask collapse waits for the saved state and survives failure and remoun
   await child.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => writes.length), 2);
 });
-test('list pages support subtask creation, Tab/Shift+Tab and moving a task between categories', async (t) => {
+test('inline lists support subtask creation, Tab/Shift+Tab and moving a task between categories', async (t) => {
   const page = await fixture(t);
   // The new root follows the previous root on Tab.
   await page.evaluate(() => {
@@ -892,15 +880,13 @@ test('list pages support subtask creation, Tab/Shift+Tab and moving a task betwe
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('[data-list-task="a"] .task-list-subtasks').count(), 0);
-  await back(page);
-  await openList(page, 'doing');
   await page.getByRole('button', { name: '任务详情：同组第二个根任务', exact: true }).waitFor();
   const ops = await page.evaluate(() => writes.map((w) => w.op));
   assert.ok(ops.includes('collapse'));
 });
 
 async function appleFixture(t) {
-  const page = await fixture(t, 'reduce', { directory: true });
+  const page = await fixture(t);
   await page.evaluate(() => {
     const store = state.store;
     store.bindings = { calendarId: 'default', allLists: true };
@@ -943,43 +929,43 @@ async function appleFixture(t) {
   return page;
 }
 
-test('Apple directory keeps peers aligned across groups and opens only the selected list', async (t) => {
+test('Apple groups keep peers aligned and show lists and sections in one scroll area', async (t) => {
   const page = await appleFixture(t);
   const group = (title) => page.getByRole('button', { name: title, exact: true });
-  const dir = page.locator('.board-directory');
+  const dir = page.locator('.task-list');
   assert.deepEqual(
     await dir
       .locator('[data-board-entry]')
       .evaluateAll((ns) => ns.map((n) => n.dataset.boardEntry)),
     ['default', 'errands', 'empty', 'shared', 'elsewhere'],
   );
-  assert.equal(await page.locator('[data-list-task]').count(), 0);
+  assert.equal(await page.locator('[data-list-task]:visible').count(), 3);
   mkdirSync('target/reports/board-list', { recursive: true });
-  await page
-    .locator('main.csw-workbench-pane')
-    .screenshot({ path: 'target/reports/board-list/directory.png' });
   await group('日常').press('ArrowLeft');
-  assert.equal(await dir.locator('[data-board-entry=errands]').count(), 0);
+  assert.equal(await dir.locator('[data-board-entry=errands]').isVisible(), false);
+  assert.equal(await dir.locator('[data-board-entry=default]').isVisible(), true);
   await group('日常').press('ArrowRight');
   for (const width of [240, 380]) {
     await page.locator('.csw-workbench-pane').evaluate((n, w) => (n.style.width = w + 'px'), width);
     const left = await dir
-      .locator('.board-directory-entry')
+      .locator('.board-list-toggle')
       .evaluateAll((nodes) => nodes.map((n) => n.children[1].getBoundingClientRect().left));
     assert.equal(new Set(left).size, 1);
     assert.ok(await dir.evaluate((n) => n.scrollWidth <= n.clientWidth));
+    await page.locator('main.csw-workbench-pane').screenshot({
+      path: `target/reports/board-list/inline-apple-${width}.png`,
+    });
   }
-  await openList(page, 'errands');
   const bucket = page.getByRole('region', { name: '本周', exact: true });
   await bucket.locator('[data-list-task=b]').waitFor();
-  assert.equal(await page.locator('[data-list-task]').count(), 1);
+  assert.equal(await page.locator('[data-board-list=errands] [data-list-task]').count(), 1);
   const x = async (locator) => (await locator.boundingBox()).x;
   const taskText = await x(bucket.locator('.task-list-title'));
   assert.equal(await x(bucket.locator('.task-group-title')), taskText);
-  assert.equal(await x(page.locator('.board-list-heading h2')), taskText);
+  assert.equal(await x(page.locator('[data-board-entry=errands] > span:last-child')), taskText);
   assert.ok(await page.locator('.task-list').evaluate((n) => n.scrollWidth <= n.clientWidth));
   const addButton = page.getByRole('button', { name: '添加待办', exact: true });
-  await addButton.click();
+  await page.getByRole('button', { name: '添加待办：待采购', exact: true }).click();
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
   assert.equal(await x(input), taskText);
   await input.fill('给采购列表的待办');
@@ -1000,10 +986,6 @@ test('Apple directory keeps peers aligned across groups and opens only the selec
       ['errands', 'b'],
     ],
   );
-  await page
-    .locator('main.csw-workbench-pane')
-    .screenshot({ path: 'target/reports/board-list/list-page.png' });
-  await back(page);
   await addButton.click();
   await input.fill('默认列表任务');
   await input.press('Enter');
@@ -1014,7 +996,7 @@ test('Apple directory keeps peers aligned across groups and opens only the selec
   assert.equal(await page.evaluate(() => writes.at(-1).fields.calendarId), 'default');
 });
 
-test('return restores directory focus, scroll, and group disclosure after opening with the keyboard', async (t) => {
+test('inline group keyboard disclosure and reading position survive handoff', async (t) => {
   const page = await appleFixture(t);
   await page.evaluate(() => {
     const list = state.store.appleLists[1];
@@ -1027,33 +1009,31 @@ test('return restores directory focus, scroll, and group disclosure after openin
     );
     window.remount({});
   });
-  const directory = page.locator('.board-directory');
-  const project = directory.getByRole('button', { name: 'Project', exact: true });
+  const list = page.locator('.task-list');
+  const project = list.getByRole('button', { name: 'Project', exact: true });
   await project.press('ArrowLeft');
   await project.press('End');
-  const entry = directory.locator('[data-board-entry="elsewhere"]');
+  const entry = list.locator('[data-board-entry="elsewhere"]');
   assert.ok(await entry.evaluate((n) => n === n.getRootNode().activeElement));
-  const scroll = await directory.evaluate((n) => n.scrollTop);
-  assert.ok(scroll > 0);
   await entry.press('Enter');
-  const backButton = page.locator('button[data-board-back]');
-  assert.ok(await backButton.evaluate((n) => n === n.getRootNode().activeElement));
+  assert.equal(await entry.getAttribute('aria-expanded'), 'false');
+  const scroll = await list.evaluate((n) => n.scrollTop);
+  assert.ok(scroll > 0);
   await page.evaluate(() => window.remount());
-  await backButton.press('Escape');
-  await directory.waitFor();
-  assert.equal(await directory.evaluate((n) => n.scrollTop), scroll);
-  assert.ok(await entry.evaluate((n) => n === n.getRootNode().activeElement));
+  assert.equal(await list.evaluate((n) => n.scrollTop), scroll);
   assert.equal(await project.getAttribute('aria-expanded'), 'false');
+  assert.equal(await entry.getAttribute('aria-expanded'), 'false');
   await entry.press('Home');
   assert.ok(await project.evaluate((n) => n === n.getRootNode().activeElement));
   assert.equal(await page.evaluate(() => writes.length), 0);
 });
 
-test('directory search and history lead to scoped results and restore the originating filter', async (t) => {
+test('search shows matching tasks across folded groups and completed history restores them inline', async (t) => {
   const page = await appleFixture(t);
   const searchButton = page.getByRole('button', { name: '搜索任务', exact: true });
   const search = page.getByRole('searchbox');
-  await page.getByRole('button', { name: '日常', exact: true }).click();
+  const daily = page.getByRole('button', { name: '日常', exact: true });
+  await daily.click();
   await searchButton.click();
   await search.fill('notes-b');
   assert.deepEqual(
@@ -1062,20 +1042,15 @@ test('directory search and history lead to scoped results and restore the origin
       .evaluateAll((ns) => ns.map((n) => n.dataset.boardEntry)),
     ['errands'],
   );
-  assert.equal(await page.locator('[data-list-task]').count(), 0);
-  await openList(page, 'errands');
-  assert.equal(await search.inputValue(), 'notes-b');
-  await page.locator('[data-list-task=b]').waitFor();
-  await search.press('Escape');
-  await back(page);
-  assert.equal(await search.inputValue(), 'notes-b');
+  assert.ok(await page.locator('[data-list-task=b]').isVisible());
+  await search.fill('Project');
+  assert.ok(await page.locator('[data-list-task=a]').isVisible());
   await search.fill('空列表');
-  await openList(page, 'empty');
-  assert.equal(await search.count(), 0);
-  await page.getByRole('status').getByText('暂无待办', { exact: true }).waitFor();
-  await back(page);
+  assert.equal(await search.inputValue(), '空列表');
+  assert.equal(await page.locator('[data-board-entry=empty]').count(), 1);
   await search.press('Escape');
-  await page.getByRole('button', { name: '日常', exact: true }).click();
+  assert.equal(await daily.getAttribute('aria-expanded'), 'false');
+  await daily.click();
   await page.getByRole('button', { name: '查看已完成', exact: true }).click();
   assert.deepEqual(
     await page
@@ -1083,27 +1058,23 @@ test('directory search and history lead to scoped results and restore the origin
       .evaluateAll((ns) => ns.map((n) => n.dataset.boardEntry)),
     ['default', 'errands'],
   );
-  await openList(page, 'errands');
   await page.getByRole('checkbox', { name: '恢复任务：合成完成记录' }).click();
-  await page.getByText('暂无已完成任务', { exact: true }).waitFor();
-  await back(page);
-  assert.equal(await page.locator('[data-board-entry=errands]').count(), 0);
-  await openList(page, 'default');
+  await page.locator('[data-board-entry=errands]').waitFor({ state: 'detached' });
   assert.ok(await page.getByRole('checkbox', { name: '恢复任务：历史归档记录' }).isDisabled());
+  await page.getByRole('button', { name: '返回待办', exact: true }).click();
+  assert.ok(await page.locator('[data-list-task=d]').isVisible());
 });
 
-test('Apple list details keep identity and read-only state; changes of sync scope invalidate the open page', async (t) => {
+test('Apple list details keep identity and read-only state; changes of sync scope remove out-of-scope groups', async (t) => {
   const page = await appleFixture(t);
-  await openList(page, 'shared');
-  assert.ok(await page.getByRole('checkbox').isDisabled());
-  assert.ok(await page.getByRole('button', { name: '添加待办', exact: true }).isDisabled());
+  const shared = page.locator('[data-board-list=shared]');
+  assert.ok(await shared.getByRole('checkbox').isDisabled());
+  assert.equal(await shared.getByRole('button', { name: '添加待办：共享只读' }).count(), 0);
   await page.locator('[data-list-task=c] .task-list-title').click();
   const dialog = page.getByRole('dialog');
   assert.ok(await dialog.getByLabel('标题', { exact: true }).isDisabled());
   assert.ok(await dialog.getByRole('button', { name: '保存', exact: true }).isDisabled());
   await dialog.getByRole('button', { name: '返回', exact: true }).click();
-  await back(page);
-  await openList(page, 'errands');
   await page.locator('[data-list-task=b] .task-list-title').click();
   assert.equal(await dialog.getByLabel('分组', { exact: true }).count(), 0);
   await dialog.getByLabel('备注', { exact: true }).fill('采购备注');
@@ -1125,7 +1096,7 @@ test('Apple list details keep identity and read-only state; changes of sync scop
     state.store.revision++;
     window.dispatchEvent(new Event('focus'));
   });
-  await openList(page, 'todo');
+  await page.locator('[data-board-list=shared]').waitFor({ state: 'detached' });
   assert.deepEqual(
     await page.locator('[data-list-task]').evaluateAll((ns) => ns.map((n) => n.dataset.listTask)),
     ['a'],

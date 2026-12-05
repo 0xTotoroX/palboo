@@ -387,7 +387,6 @@ export function independentFeatureCases({ mode, syncSettings }) {
         assert.equal(await capsule.locator('.csw-status-stage').count(), 1);
         assert.equal(await page.locator('select[aria-label="打开功能"]').count(), 0);
         const board = page.locator('[data-feature="board"]');
-        await board.locator('[data-board-entry="todo"]').click();
         await board.getByText('保留原任务', { exact: true }).waitFor();
         assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
         await page.getByRole('button', { name: '添加待办', exact: true }).first().click();

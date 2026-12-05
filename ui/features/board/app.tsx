@@ -2,7 +2,7 @@ import { titles } from '../../shared/features';
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Task API, optional surface-supplied state, header slot and polling policy.
- * [OUTPUT]: Ordinary task directory and scoped list pages, with retained navigation and drafts.
+ * [OUTPUT]: An inline grouped task list with retained disclosure and drafts.
  * [POS]: Task-only application entry; no Codex/model dependencies.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -14,6 +14,7 @@ import {
   calendarWritable,
   scopedTasks,
   taskReadOnly,
+  taskGroup,
   useTasks,
   type Task,
   type TaskRequest,
@@ -22,7 +23,15 @@ import {
 import { TaskDetails, type TaskDraft } from './details';
 import { Checklist, type AddTarget } from './checklist';
 import { TaskSearch } from './search';
-import { ListDirectory, boardLists, matchesList, matchesTask, type BoardList } from './apple-lists';
+import {
+  ListGroups,
+  boardLists,
+  groupKeys,
+  listGroup,
+  matchesList,
+  matchesTask,
+  type BoardList,
+} from './apple-lists';
 
 import { useInputModality } from '../../shared/use-input-modality';
 
@@ -36,15 +45,9 @@ export type BoardView = {
   gridLeft?: number;
   quickAdd?: (AddTarget & { title: string; scope?: string }) | null;
   completed?: boolean;
-  listPage?: { scope: string; id: string } | null;
-  directoryReturn?: {
-    entryId?: string;
-    top: number;
-    search: string;
-    searchOpen: boolean;
-    history: boolean;
-  };
   collapsedGroups?: string[];
+  collapsedLists?: string[];
+  listScrollTop?: number;
 };
 export function Board({
   request,
@@ -76,23 +79,28 @@ export function Board({
   const busy = taskBusy || locked;
   const element = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState(view?.completed ?? false);
-  const [settling, setSettling] = useState(false);
+  const [settlingList, setSettlingList] = useState<string | null>(null);
+  const settling = settlingList !== null;
   const historyButton = useRef<HTMLButtonElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const returnSearchFocus = useRef(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const addOrigin = useRef<HTMLButtonElement | null>(null);
-  const [page, setPage] = useState(view?.listPage ?? null);
   const [collapsedGroups, setCollapsedGroups] = useState(view?.collapsedGroups ?? []);
-  const directoryReturn = useRef(view?.directoryReturn);
-  const backButton = useRef<HTMLButtonElement>(null);
-  const navigationFocus = useRef<'back' | 'entry' | null>(null);
+  const [collapsedLists, setCollapsedLists] = useState(view?.collapsedLists ?? []);
+  const [searchFold, setSearchFold] = useState({
+    query: '',
+    groups: [] as string[],
+    lists: [] as string[],
+  });
+  const scroll = useRef<HTMLDivElement>(null);
+  const initialScrollTop = useRef(view?.listScrollTop ?? 0);
   const [localCollapsedTasks, setLocalCollapsedTasks] = useState<Record<string, boolean>>({});
   useInputModality();
-  const viewKey = JSON.stringify([page, history]);
+  const viewKey = history;
   const previousViewKey = useRef(viewKey);
   useLayoutEffect(() => {
-    const node = element.current?.querySelector<HTMLElement>('.board-main > .task-list');
+    const node = scroll.current;
     const before = previousViewKey.current;
     previousViewKey.current = viewKey;
     if (!node || before === viewKey) return;
@@ -152,7 +160,6 @@ export function Board({
   const scope = JSON.stringify([apple, apple ? '' : store?.bindings.calendarId]);
   const tasks = store ? scopedTasks(store) : [];
   const lists = store ? boardLists(store, columns, tasks) : new Map<string, BoardList>();
-  const list = page?.scope === scope ? lists.get(page.id) : undefined;
   const query = searchOpen ? search.trim().toLowerCase() : '';
   const targetList = apple ? quickAdd?.calendarId : quickAdd?.column;
   const candidate = targetList !== undefined ? lists.get(targetList) : undefined;
@@ -168,60 +175,57 @@ export function Board({
       ))
       ? candidate
       : undefined;
-  const adding = listAdding && !!list && list === draftList;
+  const adding = !history && listAdding && !!draftList && !searchOpen;
   const defaultListId = apple ? store?.bindings.calendarId : defaultColumnId;
-  const addList = list ?? ((quickAdd?.title && draftList) || lists.get(defaultListId ?? ''));
+  const addList = (quickAdd?.title && draftList) || lists.get(defaultListId ?? '');
+  const foldedGroups = query
+    ? searchFold.query === query
+      ? searchFold.groups
+      : []
+    : collapsedGroups;
+  const foldedLists = query ? (searchFold.query === query ? searchFold.lists : []) : collapsedLists;
 
-  function openList(next: BoardList, focusBack = true) {
-    directoryReturn.current = {
-      entryId: focusBack ? next.id : undefined,
-      top: element.current?.querySelector('.board-directory')?.scrollTop ?? 0,
-      search,
-      searchOpen,
-      history,
-    };
-    navigationFocus.current = focusBack ? 'back' : null;
-    setPage({ scope, id: next.id });
-    const filterTasks = !!query && !matchesList(next, query);
-    setSearch(filterTasks ? search : '');
-    setSearchOpen(filterTasks);
-    setListAdding(false);
+  function listKey(list: BoardList) {
+    return JSON.stringify([scope, list.id]);
   }
-  function backToDirectory() {
-    const source = directoryReturn.current;
-    navigationFocus.current = 'entry';
-    setPage(null);
-    setListAdding(false);
-    setSearch(source?.search ?? '');
-    setSearchOpen(source?.searchOpen ?? false);
-    setHistory(source?.history ?? false);
+  function toggleFold(type: 'groups' | 'lists', key: string) {
+    const toggle = (ids: string[]) =>
+      ids.includes(key) ? ids.filter((id) => id !== key) : [...ids, key];
+    if (query) {
+      setSearchFold((previous) => {
+        const current = previous.query === query ? previous : { query, groups: [], lists: [] };
+        return { ...current, [type]: toggle(current[type]) };
+      });
+    } else if (type === 'groups') setCollapsedGroups(toggle);
+    else setCollapsedLists(toggle);
   }
-  useLayoutEffect(() => {
-    if (!store) return;
-    if (page && !list) {
-      backToDirectory();
+  function toggleAdd(list: BoardList, origin: HTMLButtonElement, resumeSubtask = false) {
+    const resume = draftList === list && (resumeSubtask || !quickAdd?.parentId);
+    if (adding && resume) {
+      setListAdding(false);
+      origin.focus({ preventScroll: true });
       return;
     }
-    if (navigationFocus.current === 'back') backButton.current?.focus({ preventScroll: true });
-    if (navigationFocus.current === 'entry') {
-      const dir = element.current?.querySelector<HTMLElement>('.board-directory');
-      if (dir) {
-        dir.scrollTop = directoryReturn.current?.top ?? 0;
-        const entryId = directoryReturn.current?.entryId;
-        const entry =
-          entryId === undefined
-            ? addButton.current
-            : Array.from(dir.querySelectorAll('button')).find(
-                (button) => button.dataset.boardEntry === entryId,
-              );
-        const fallback =
-          (headerActions ?? element.current)?.querySelector<HTMLInputElement>('.board-search') ??
-          historyButton.current;
-        (entry ?? dir.querySelector('button') ?? fallback)?.focus({ preventScroll: true });
-      }
-    }
-    navigationFocus.current = null;
-  }, [page, list?.id, !!store]);
+    addOrigin.current = origin;
+    const key = listKey(list);
+    const group = listGroup(list).key;
+    setCollapsedGroups((ids) => ids.filter((id) => id !== group));
+    setCollapsedLists((ids) => ids.filter((id) => id !== key));
+    if (!resume)
+      setQuickAdd({
+        scope,
+        column: apple ? defaultColumnId : list.id,
+        title: '',
+        parentId: null,
+        ...(apple ? { calendarId: list.id } : {}),
+      });
+    setListAdding(true);
+  }
+
+  const loaded = !!store;
+  useLayoutEffect(() => {
+    if (loaded && scroll.current) scroll.current.scrollTop = initialScrollTop.current;
+  }, [loaded]);
 
   useEffect(() => {
     if (view)
@@ -234,9 +238,8 @@ export function Board({
         quickAdd,
         editor: draft,
         completed: history,
-        listPage: page,
-        directoryReturn: directoryReturn.current,
         collapsedGroups,
+        collapsedLists,
       });
   }, [
     view,
@@ -248,8 +251,8 @@ export function Board({
     quickAdd,
     draft,
     history,
-    page,
     collapsedGroups,
+    collapsedLists,
   ]);
   useEffect(() => {
     const resize = (e: Event) => {
@@ -269,6 +272,16 @@ export function Board({
     );
   if (!state.store.boardEnabled)
     return <div className="loading">{tr('任务清单已停用，请在设置页开启。')}</div>;
+  const entries = Array.from(lists.values()).flatMap((list) => {
+    const nameMatch = !!query && matchesList(list, query);
+    const matching =
+      query && !nameMatch ? list.tasks.filter((task) => matchesTask(task, query)) : list.tasks;
+    const hasRows = matching.some((task) => (taskGroup(task) === 'done') === history);
+    if ((history || query) && !hasRows && (history || !nameMatch) && settlingList !== listKey(list))
+      return [];
+    return [{ list, matching, hasRows }];
+  });
+  const hasRows = entries.some((entry) => entry.hasRows);
   const editingTask = tasks.find((task) => task.id === draft?.task.id);
   const isTaskCollapsed = (id: string) =>
     store.collapsedTasks?.includes(id) ?? !!localCollapsedTasks[id];
@@ -319,6 +332,7 @@ export function Board({
         returnSearchFocus.current = true;
         setSearch('');
         setSearchOpen(false);
+        setSearchFold({ query: '', groups: [], lists: [] });
       }}
     />
   ) : (
@@ -329,26 +343,14 @@ export function Board({
           type="button"
           aria-label={tr('添加待办')}
           title={tr('添加待办')}
-          aria-expanded={adding}
+          aria-expanded={adding && addList === draftList}
           disabled={busy || settling || !addList || (apple && !calendarWritable(store, addList.id))}
           onMouseDown={(event) => {
             // Keep an empty input's blur dismissal from reopening it on this same click.
-            if (adding) event.preventDefault();
+            if (adding && addList === draftList) event.preventDefault();
           }}
-          onClick={() => {
-            if (!addList) return;
-            if (!list) openList(addList, false);
-            addOrigin.current = addButton.current;
-            setListAdding(!adding);
-            if (adding) addButton.current?.focus({ preventScroll: true });
-            else if (addList !== draftList)
-              setQuickAdd({
-                scope,
-                column: apple ? defaultColumnId : addList.id,
-                title: '',
-                parentId: null,
-                ...(apple ? { calendarId: addList.id } : {}),
-              });
+          onClick={(event) => {
+            if (addList) toggleAdd(addList, event.currentTarget, true);
           }}
         >
           <Icon name="plus" />
@@ -372,23 +374,6 @@ export function Board({
       ref={element}
       className={`board-app ${embedded ? 'embedded' : ''}`}
       data-view-mode="list"
-      data-board-page={list ? 'list' : 'directory'}
-      data-board-list={list?.id}
-      onKeyDown={(event) => {
-        if (
-          list &&
-          !busy &&
-          !settling &&
-          event.key === 'Escape' &&
-          !event.defaultPrevented &&
-          !event.nativeEvent.isComposing &&
-          !draft?.open &&
-          !searchOpen
-        ) {
-          event.stopPropagation();
-          backToDirectory();
-        }
-      }}
       data-completed-view={history || undefined}
       data-intrinsic-width="content"
     >
@@ -457,134 +442,183 @@ export function Board({
             </button>
           </div>
         )}
-        {list ? (
-          <>
-            <div className="board-list-heading">
-              <button
-                type="button"
-                ref={backButton}
-                data-board-back
-                aria-label={tr('返回清单目录')}
-                title={tr('返回清单目录')}
-                disabled={busy || settling}
-                onClick={backToDirectory}
-              >
-                <Icon name="back" />
-              </button>
-              <h2 title={list.title}>{list.title}</h2>
-            </div>
-            <Checklist
-              key={JSON.stringify([scope, list.id])}
-              list={list}
-              tasks={query ? list.tasks.filter((task) => matchesTask(task, query)) : list.tasks}
-              store={store}
-              history={history}
-              busy={busy}
-              inflight={store.inflight?.taskId}
-              command={command}
-              edit={editTask}
-              title={quickAdd?.title ?? ''}
-              adding={adding}
-              addTarget={{
-                column: quickAdd?.column || defaultColumnId,
-                parentId: quickAdd?.parentId ?? null,
-                calendarId: quickAdd?.calendarId,
-              }}
-              searching={!!query}
-              isTaskCollapsed={isTaskCollapsed}
-              onToggleTaskCollapse={(id) => void setCollapsed(id, !isTaskCollapsed(id))}
-              onStartSubtaskAdd={(task, origin) => {
-                addOrigin.current = origin;
-                setSearchOpen(false);
-                if (listAdding && quickAdd?.parentId === task.id) {
-                  setListAdding(false);
-                  origin?.focus({ preventScroll: true });
-                  return;
-                }
-                const col = apple
-                  ? task.fields.column === 'waiting'
-                    ? 'todo'
-                    : task.fields.column
-                  : list.id;
-                if (isTaskCollapsed(task.id)) void setCollapsed(task.id, false);
-                setQuickAdd((cur) => ({
-                  scope,
-                  column: col,
-                  title: cur?.parentId === task.id ? cur.title : '',
-                  parentId: task.id,
-                  ...(apple ? { calendarId: list.id } : {}),
-                }));
-                setListAdding(true);
-              }}
-              onIndent={async (task, parent) => {
-                const wasCollapsed = isTaskCollapsed(parent.id);
-                const result = await command({
-                  op: 'update',
-                  id: task.id,
-                  expectedTask: task,
-                  fields: {
-                    ...task.fields,
-                    column: parent.fields.column,
-                    parentId: parent.id,
-                  },
-                });
-                if (result && wasCollapsed) await setCollapsed(parent.id, false);
-                return !!result;
-              }}
-              onOutdent={async (task) => {
-                const result = await command({
-                  op: 'update',
-                  id: task.id,
-                  expectedTask: task,
-                  fields: {
-                    ...task.fields,
-                    parentId: null,
-                  },
-                });
-                return !!result;
-              }}
-              setTitle={(title) =>
-                setQuickAdd((current) => ({
-                  ...current,
-                  column: current?.column || defaultColumnId,
-                  title,
-                  parentId: current?.parentId ?? null,
-                }))
-              }
-              dismissEmpty={() => setListAdding(false)}
-              finishAdding={() => {
-                setListAdding(false);
-                setQuickAdd(null);
-                (addOrigin.current?.isConnected ? addOrigin.current : addButton.current)?.focus({
-                  preventScroll: true,
-                });
-              }}
-              focusFallback={() => {
-                const searchInput = (
-                  headerActions ?? element.current
-                )?.querySelector<HTMLInputElement>('.board-search');
-                (searchInput ?? addButton.current ?? historyButton.current)?.focus({
-                  preventScroll: true,
-                });
-              }}
-              setSettling={setSettling}
-            />
-          </>
-        ) : (
-          <ListDirectory
-            key={query}
-            lists={lists.values()}
-            query={query}
-            history={history}
-            collapsed={collapsedGroups}
-            toggle={(key) =>
-              setCollapsedGroups((previous) =>
-                previous.includes(key) ? previous.filter((id) => id !== key) : [...previous, key],
-              )
-            }
-            open={openList}
+        <div
+          className="task-list"
+          ref={scroll}
+          onKeyDown={groupKeys}
+          onScroll={(event) => {
+            if (view) view.listScrollTop = event.currentTarget.scrollTop;
+          }}
+        >
+          <ListGroups
+            entries={entries}
+            collapsed={foldedGroups}
+            toggle={(key) => {
+              if (adding && draftList && listGroup(draftList).key === key) setListAdding(false);
+              toggleFold('groups', key);
+            }}
+            render={({ list, matching }) => {
+              const key = listKey(list);
+              const expanded = !foldedLists.includes(key);
+              const listAdd = adding && draftList === list;
+              const rootAdd = listAdd && !quickAdd?.parentId;
+              const addLabel = tr('添加待办：{{title}}', { title: list.title });
+              return (
+                <section
+                  className="board-list"
+                  key={key}
+                  data-board-list={list.id}
+                  aria-label={list.title}
+                >
+                  <div className="board-list-heading">
+                    <button
+                      type="button"
+                      className="board-list-toggle"
+                      data-board-fold
+                      data-board-entry={list.id}
+                      aria-expanded={expanded}
+                      onClick={() => {
+                        if (expanded && listAdd) setListAdding(false);
+                        toggleFold('lists', key);
+                      }}
+                    >
+                      <Icon
+                        name={expanded ? 'chevron-down' : 'chevron-right'}
+                        className="task-group-chevron"
+                      />
+                      <span>{list.title}</span>
+                    </button>
+                    {!history && !searchOpen && (!apple || calendarWritable(store, list.id)) && (
+                      <button
+                        type="button"
+                        className="task-list-action board-list-add"
+                        aria-label={addLabel}
+                        title={addLabel}
+                        aria-expanded={rootAdd}
+                        disabled={busy || settling}
+                        onMouseDown={(event) => {
+                          if (rootAdd) event.preventDefault();
+                        }}
+                        onClick={(event) => toggleAdd(list, event.currentTarget)}
+                      >
+                        <Icon name="plus" />
+                      </button>
+                    )}
+                  </div>
+                  <div hidden={!expanded}>
+                    <Checklist
+                      list={list}
+                      tasks={matching}
+                      store={store}
+                      history={history}
+                      busy={busy || (settling && settlingList !== key)}
+                      inflight={store.inflight?.taskId}
+                      command={command}
+                      edit={editTask}
+                      title={quickAdd?.title ?? ''}
+                      adding={listAdd}
+                      addTarget={{
+                        column: quickAdd?.column || defaultColumnId,
+                        parentId: quickAdd?.parentId ?? null,
+                        calendarId: quickAdd?.calendarId,
+                      }}
+                      searching={!!query}
+                      isTaskCollapsed={isTaskCollapsed}
+                      onToggleTaskCollapse={(id) => void setCollapsed(id, !isTaskCollapsed(id))}
+                      onStartSubtaskAdd={(task, origin) => {
+                        addOrigin.current = origin;
+                        setSearchOpen(false);
+                        if (listAdding && quickAdd?.parentId === task.id) {
+                          setListAdding(false);
+                          origin?.focus({ preventScroll: true });
+                          return;
+                        }
+                        const col = apple
+                          ? task.fields.column === 'waiting'
+                            ? 'todo'
+                            : task.fields.column
+                          : list.id;
+                        if (isTaskCollapsed(task.id)) void setCollapsed(task.id, false);
+                        setQuickAdd((cur) => ({
+                          scope,
+                          column: col,
+                          title: cur?.parentId === task.id ? cur.title : '',
+                          parentId: task.id,
+                          ...(apple ? { calendarId: list.id } : {}),
+                        }));
+                        setListAdding(true);
+                      }}
+                      onIndent={async (task, parent) => {
+                        const wasCollapsed = isTaskCollapsed(parent.id);
+                        const result = await command({
+                          op: 'update',
+                          id: task.id,
+                          expectedTask: task,
+                          fields: {
+                            ...task.fields,
+                            column: parent.fields.column,
+                            parentId: parent.id,
+                          },
+                        });
+                        if (result && wasCollapsed) await setCollapsed(parent.id, false);
+                        return !!result;
+                      }}
+                      onOutdent={async (task) => {
+                        const result = await command({
+                          op: 'update',
+                          id: task.id,
+                          expectedTask: task,
+                          fields: {
+                            ...task.fields,
+                            parentId: null,
+                          },
+                        });
+                        return !!result;
+                      }}
+                      setTitle={(title) =>
+                        setQuickAdd((current) => ({
+                          ...current,
+                          column: current?.column || defaultColumnId,
+                          title,
+                          parentId: current?.parentId ?? null,
+                        }))
+                      }
+                      dismissEmpty={() => setListAdding(false)}
+                      finishAdding={() => {
+                        setListAdding(false);
+                        setQuickAdd(null);
+                        (addOrigin.current?.isConnected
+                          ? addOrigin.current
+                          : addButton.current
+                        )?.focus({
+                          preventScroll: true,
+                        });
+                      }}
+                      focusFallback={() => {
+                        const searchInput = (
+                          headerActions ?? element.current
+                        )?.querySelector<HTMLInputElement>('.board-search');
+                        (searchInput ?? addButton.current ?? historyButton.current)?.focus({
+                          preventScroll: true,
+                        });
+                      }}
+                      setSettling={(active) =>
+                        setSettlingList((previous) =>
+                          active ? key : previous === key ? null : previous,
+                        )
+                      }
+                    />
+                  </div>
+                </section>
+              );
+            }}
           />
-        )}
+          {!hasRows && !adding && !settling && (
+            <div className="task-list-empty" role="status">
+              {tr(query ? '没有匹配的任务' : history ? '暂无已完成任务' : '暂无待办')}
+            </div>
+          )}
+        </div>
         {headerActions && createPortal(tools, headerActions)}
       </main>
     </div>

@@ -374,6 +374,7 @@ export default {
   清单: 'List',
   待办事项: 'Tasks',
   添加待办: 'Add a task',
+  '添加待办：{{title}}': 'Add a task to {{title}}',
   查看已完成: 'View completed tasks',
   返回待办: 'Back to tasks',
   恢复任务: 'Restore task',
@@ -2046,7 +2047,7 @@ export default {
   提醒事项已移到同步范围外: 'The reminder moved outside the synchronized lists.',
   '请打开 Volair 的提醒事项连接器，点击「连接」完成授权':
     'Open the Volair Reminders Connector and click Connect to grant access.',
-  '提醒事项连接器尚未获授权': 'The Reminders Connector needs access to Apple Reminders.',
+  提醒事项连接器尚未获授权: 'The Reminders Connector needs access to Apple Reminders.',
   列表已不可用: 'The list is no longer available.',
   '读取提醒事项失败，未把失败解释为空列表': 'Could not read Reminders. Existing items were kept.',
   提醒事项权限已变化: 'Reminders permissions have changed.',

@@ -1,18 +1,11 @@
 /* [INPUT]: Current task scope, calendars, categories and ordinary tasks.
- * [OUTPUT]: A group/list directory and section membership for a single open list.
- * [POS]: Read-only navigation; Checklist owns task rows and writes.
+ * [OUTPUT]: Apple group headers, list membership and section membership.
+ * [POS]: Read-only grouping; Checklist owns task rows and writes.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
-import { useState, type KeyboardEvent } from 'react';
+import { type KeyboardEvent, type ReactNode } from 'react';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
-import {
-  taskCalendarId,
-  taskGroup,
-  type BoardColumn,
-  type Calendar,
-  type Task,
-  type TaskState,
-} from './api';
+import { taskCalendarId, type BoardColumn, type Calendar, type Task, type TaskState } from './api';
 
 export type BoardList = {
   id: string;
@@ -72,11 +65,13 @@ export function listSections(list: BoardList, store: TaskState['store'], rows: T
   return { sections, unsectioned };
 }
 
-function directoryKeys(event: KeyboardEvent<HTMLElement>) {
+export function groupKeys(event: KeyboardEvent<HTMLElement>) {
   const button = event.target;
-  if (!(button instanceof HTMLButtonElement) || event.altKey || event.ctrlKey || event.metaKey)
-    return;
-  const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+  if (!(button instanceof HTMLButtonElement) || !button.hasAttribute('data-board-fold')) return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const buttons = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-board-fold]'),
+  ).filter((entry) => !entry.closest('[hidden]') && !entry.disabled);
   const index = buttons.indexOf(button);
   const last = buttons.length - 1;
   const expanded = button.getAttribute('aria-expanded');
@@ -94,12 +89,13 @@ function directoryKeys(event: KeyboardEvent<HTMLElement>) {
       buttons[last]?.focus();
       break;
     case 'ArrowRight':
-      if (expanded === 'true') buttons[index + 1]?.focus();
-      else button.click();
+      if (expanded === 'false') button.click();
+      else if (!button.hasAttribute('data-board-entry')) buttons[index + 1]?.focus();
       break;
     case 'ArrowLeft':
       if (expanded === 'true') button.click();
-      else button.closest('section')?.querySelector('button')?.focus();
+      else if (button.hasAttribute('data-board-entry'))
+        button.closest('[data-board-group]')?.querySelector('button')?.focus();
       break;
     default:
       return;
@@ -108,94 +104,48 @@ function directoryKeys(event: KeyboardEvent<HTMLElement>) {
   event.stopPropagation();
 }
 
-export function ListDirectory({
-  lists,
-  query,
-  history,
+export function listGroup(list: BoardList) {
+  const title = list.calendar?.group || undefined;
+  return {
+    title,
+    key: title ? JSON.stringify([list.calendar?.source || list.calendar?.sourceTitle, title]) : '',
+  };
+}
+
+export function ListGroups<T extends { list: BoardList }>({
+  entries,
   collapsed,
   toggle,
-  open,
+  render,
 }: {
-  lists: Iterable<BoardList>;
-  query: string;
-  history: boolean;
+  entries: T[];
   collapsed: string[];
   toggle: (key: string) => void;
-  open: (list: BoardList) => void;
+  render: (entry: T) => ReactNode;
 }) {
-  const [searchCollapsed, setSearchCollapsed] = useState<string[]>([]);
-  const folded = query ? searchCollapsed : collapsed;
-  function toggleGroup(key: string) {
-    if (query)
-      setSearchCollapsed((ids) =>
-        ids.includes(key) ? ids.filter((id) => id !== key) : [...ids, key],
-      );
-    else toggle(key);
+  const groups = new Map<string, { title?: string; entries: T[] }>();
+  for (const entry of entries) {
+    const { title, key } = listGroup(entry.list);
+    if (!groups.has(key)) groups.set(key, { title, entries: [] });
+    groups.get(key)!.entries.push(entry);
   }
-  const groups = new Map<string, { title?: string; lists: BoardList[] }>();
-  for (const list of lists) {
-    if (query || history) {
-      const nameMatch = matchesList(list, query);
-      const relevant = list.tasks.some(
-        (task) =>
-          (taskGroup(task) === 'done') === history && (nameMatch || matchesTask(task, query)),
-      );
-      if (!relevant && (history || !nameMatch)) continue;
-    }
-    const title = list.calendar?.group || undefined;
-    const key = title
-      ? JSON.stringify([list.calendar?.source || list.calendar?.sourceTitle, title])
-      : '';
-    if (!groups.has(key)) groups.set(key, { title, lists: [] });
-    groups.get(key)!.lists.push(list);
-  }
-  function entry(list: BoardList) {
+  return Array.from(groups, ([key, group]) => {
+    if (!group.title) return group.entries.map(render);
+    const expanded = !collapsed.includes(key);
     return (
-      <button
-        key={list.id}
-        type="button"
-        className="board-directory-entry"
-        data-board-entry={list.id}
-        onClick={() => open(list)}
-      >
-        <Icon name="feature-board" />
-        <span>{list.title}</span>
-        <Icon name="chevron-right" className="board-entry-chevron" />
-      </button>
+      <section key={key} aria-label={group.title} className="board-list-group" data-board-group>
+        <button
+          type="button"
+          className="task-group-toggle"
+          data-board-fold
+          aria-expanded={expanded}
+          onClick={() => toggle(key)}
+        >
+          <Icon name={expanded ? 'chevron-down' : 'chevron-right'} className="task-group-chevron" />
+          <span className="task-group-title">{group.title}</span>
+        </button>
+        <div hidden={!expanded}>{group.entries.map(render)}</div>
+      </section>
     );
-  }
-  return (
-    <nav
-      className="task-list board-directory"
-      aria-label={tr('清单目录')}
-      onKeyDown={directoryKeys}
-    >
-      {!groups.size && (
-        <div className="task-list-empty centered" role="status">
-          {tr(query ? '没有匹配的任务' : history ? '暂无已完成任务' : '暂无待办')}
-        </div>
-      )}
-      {Array.from(groups, ([key, group]) => {
-        if (!group.title) return group.lists.map(entry);
-        const expanded = !folded.includes(key);
-        return (
-          <section key={key} aria-label={group.title} className="task-group">
-            <button
-              type="button"
-              className="task-group-toggle"
-              aria-expanded={expanded}
-              onClick={() => toggleGroup(key)}
-            >
-              <Icon
-                name={expanded ? 'chevron-down' : 'chevron-right'}
-                className="task-group-chevron"
-              />
-              <span className="task-group-title">{group.title}</span>
-            </button>
-            {expanded && group.lists.map(entry)}
-          </section>
-        );
-      })}
-    </nav>
-  );
+  });
 }
