@@ -202,8 +202,19 @@ pub async fn catalog(force: bool, auto_sync: bool) -> Value {
         .map_or(0, |w| w.generation.load(Ordering::Relaxed));
     c.value = match fetch().await {
         Ok(value) => value,
-        Err(_) => {
-            json!({"version":1,"bots":[],"stale":true,"error":"Grok Bot 同步失败，请重试。"})
+        Err(error) => {
+            let transport = error.downcast_ref::<reqwest::Error>();
+            let disconnected = transport.is_some_and(|err| err.is_connect() && !err.is_timeout());
+            let message = if disconnected {
+                "Grok Bot 未连接。可在设置的「接入 Grok Bot」查看步骤。"
+            } else if transport.is_some_and(reqwest::Error::is_timeout) {
+                "读取 Grok Bot 资料超时，请重试。"
+            } else if transport.is_some() {
+                "本机 Grok Bot 服务未能返回资料，请检查接入后重试。"
+            } else {
+                "本机 Grok Bot 服务返回的资料不可用，请检查接入。"
+            };
+            json!({"version":1,"bots":[],"stale":true,"error":message,"disconnected":disconnected})
         }
     };
     c.at = Instant::now();
@@ -226,6 +237,7 @@ async fn fetch() -> anyhow::Result<Value> {
     let client = CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .timeout(Duration::from_secs(3))
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("local HTTP client")

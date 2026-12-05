@@ -1116,14 +1116,14 @@ try {
   assert.equal(cachedCatalog.bots.length, goodCatalog.bots.length);
   assert.equal(cachedCatalog.error, undefined);
   await settingsPage
-    .locator('#settings-feedback-center')
+    .locator('[data-settings-page="bots"]')
     .getByText('请打开 Grok Bot 更新资料。', { exact: true })
     .waitFor();
   botCatalog = { version: 1, bots: [{ name: '无身份 Bot', available: true }] };
   await api('features', { op: 'bots-catalog', refresh: true });
   await settingsPage
     .locator('#settings-feedback-center')
-    .getByText('Grok Bot 同步失败，请重试。', { exact: true })
+    .getByText('本机 Grok Bot 服务返回的资料不可用，请检查接入。', { exact: true })
     .waitFor();
   assert.equal((await botRead()).snapshot.catalog.stale, true);
   botCatalog = {

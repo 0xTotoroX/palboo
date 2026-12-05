@@ -304,8 +304,10 @@ function openSettings({ section, website } = {}) {
   const expectedSession = mainChatSessionId();
   const current = () => settingsOpening === operation && isCurrentRuntime(generation);
   settingsOpening = operation;
-  runtimeState.settingsOpening = true;
-  runtimeState.settingsOpenStatus = tr(website ? '正在打开网页…' : '正在打开设置…');
+  if (!website) {
+    runtimeState.settingsOpening = true;
+    runtimeState.settingsOpenStatus = tr('正在打开设置…');
+  }
   // 先发布共享 Promise，重入和连续点击都等待同一次操作。
   operation.promise = Promise.resolve().then(async () => {
     try {
@@ -342,7 +344,7 @@ function openSettings({ section, website } = {}) {
         if (settled?.status !== 'ok')
           throw Error(tr(settled?.error || '设置页交接未完成，请重试。'));
       }
-      runtimeState.settingsOpenStatus = '';
+      if (!website) runtimeState.settingsOpenStatus = '';
       return { ok: true, status: result.status };
     } catch (error) {
       if (!current() || operation.controller.signal.aborted) return { ok: false, cancelled: true };
@@ -350,18 +352,22 @@ function openSettings({ section, website } = {}) {
         /([#?&]token=)[^\s&#]+/gi,
         '$1[已隐藏]',
       );
-      runtimeState.settingsStatus = message;
-      runtimeState.settingsOpenStatus = message;
+      if (!website) {
+        runtimeState.settingsStatus = message;
+        runtimeState.settingsOpenStatus = message;
+      }
       return { ok: false, message };
     } finally {
       if (settingsOpening === operation) {
         settingsOpening = null;
-        runtimeState.settingsOpening = false;
-        if (isCurrentRuntime(generation)) emitSignal('render', undefined);
+        if (!website) {
+          runtimeState.settingsOpening = false;
+          if (isCurrentRuntime(generation)) emitSignal('render', undefined);
+        }
       }
     }
   });
-  emitSignal('render', undefined);
+  if (!website) emitSignal('render', undefined);
   return operation.promise;
 }
 

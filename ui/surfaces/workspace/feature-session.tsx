@@ -537,8 +537,8 @@ export function FeatureView({
       return await fn();
     } catch (e) {
       if (entry.id === 'model') modelErrorTarget.current = modelNoticeTarget(latestValue.current);
-      // Board handles propagated task errors next to its form; surface/handoff errors stay here.
-      if (entry.id !== 'board' || !propagate) setError(errorMessage(e));
+      // The task form and website list show their own propagated errors.
+      if (!propagate || (entry.id !== 'board' && entry.id !== 'sites')) setError(errorMessage(e));
       if (propagate) throw e;
       return null;
     } finally {
@@ -642,12 +642,9 @@ export function FeatureView({
       }
     >
       {error && <p role="alert">{error}</p>}
-      {!connected &&
-        value &&
-        !progress &&
-        !git &&
-        entry.id !== 'board' &&
-        (entry.id !== 'model' || !error) && <p role="status">{tr('连接已断开，保留上次内容。')}</p>}
+      {!connected && value && !progress && !git && entry.id !== 'board' && !error && (
+        <p role="status">{tr('连接已断开，保留上次内容。')}</p>
+      )}
       <div
         className="feature-body"
         data-reading-key={reading.current.token || entry.id}

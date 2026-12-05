@@ -117,6 +117,37 @@ test('custom sites use a new in-app tab, while settings remain loopback-only', a
     await assert.rejects(page.evaluate((url) => window.openWebsiteBrowser(url), url));
   await assert.rejects(page.evaluate(() => window.openSettingsBrowser('https://example.test/')));
 });
+
+test('a visible website is confirmed after blank-tab replacement and a host focus change', async (t) => {
+  const page = await syntheticBrowser(t, () => {
+    const split = document.createElement('button');
+    split.setAttribute('aria-label', '进入分屏视图');
+    split.setAttribute('aria-pressed', 'false');
+    split.textContent = 'Split';
+    document.body.append(split);
+    document.querySelector('#new').onclick = () => {
+      const input = window.createAddress();
+      input.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const url = input.value;
+        setTimeout(() => {
+          input.parentElement.remove();
+          document.querySelector('[data-conversation-id]').dataset.conversationId = 'fixture-B';
+          window.createAddress('committed-website').value = url;
+        }, 120);
+      };
+    };
+  });
+  assert.deepEqual(
+    await page.evaluate(() => window.openWebsiteBrowser('https://example.test/folder?q=1')),
+    { status: 'submitted' },
+  );
+  assert.equal(
+    await page.locator('[data-tab-id="committed-website"] input').inputValue(),
+    'https://example.test/folder?q=1',
+  );
+});
 for (const tagged of [false, true]) {
   const identity = tagged ? 'with a document key' : 'without a document key';
   test(`settings reuse a restored matching tab ${identity} and preserve its draft`, async (t) => {
@@ -369,7 +400,7 @@ test('ignored Enter does not report navigation success', async (t) => {
   });
   await assert.rejects(
     page.evaluate(() => window.openSettingsBrowser('http://127.0.0.1:12345/')),
-    /未确认设置地址提交/,
+    /未确认地址已提交/,
   );
   assert.equal(await page.evaluate(() => window.submits), 0);
 });

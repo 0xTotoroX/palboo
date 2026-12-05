@@ -12,8 +12,11 @@ const compiled = await build({
     resolveDir: process.cwd(),
     contents: `
 import {createRoot} from 'react-dom/client';import {SitesView} from './ui/features/sites/view';import {setLocale} from './ui/shared/i18n';setLocale('zh-CN');
+import {FeatureView} from './ui/surfaces/workspace/feature-session';
 window.opened=[];window.fail=false;window.state={enabled:true,configured:true,folders:[{id:'notes',name:'Notes'},{id:'projects',name:'Projects'}],sites:[{id:'example',name:'Example',url:'https://example.invalid'}]};
-const root=createRoot(document.querySelector('#root'));window.render=()=>root.render(<SitesView state={window.state} open={async id=>{if(window.fail)throw Error('Synthetic error');window.opened.push(id)}}/>);window.render();`,
+const root=createRoot(document.querySelector('#root'));window.render=()=>root.render(<SitesView state={window.state} open={async id=>{if(window.fail)throw Error('Synthetic error');window.opened.push(id)}}/>);
+window.renderWorkspace=()=>root.render(<FeatureView entry={{id:'sites',owner:'fixture',open:true,placement:'sidebar',view:{}}} owner="fixture" onState={()=>{}} request={async({op})=>{if(op==='action'&&window.fail)throw Error('Synthetic error');return window.state}}/>);
+window.render();`,
   },
   bundle: true,
   write: false,
@@ -49,6 +52,19 @@ test('existing website surface exposes each folder independently and retains sea
       'folder:projects',
       'folder:projects',
     ]);
+    await page.evaluate(() => {
+      window.fail = true;
+      window.renderWorkspace();
+    });
+    const notes = page.getByRole('button', { name: 'Notes', exact: true });
+    await notes.click();
+    const alert = page.getByRole('alert').filter({ hasText: 'Synthetic error' });
+    await alert.first().waitFor();
+    assert.equal(await alert.count(), 1, 'the workbench and list must not report the same error');
+    assert.equal(await page.locator('.sites-view').getByRole('alert').count(), 1);
+    await page.evaluate(() => (window.fail = false));
+    await notes.click();
+    await alert.waitFor({ state: 'detached' });
   } finally {
     await browser.close();
   }

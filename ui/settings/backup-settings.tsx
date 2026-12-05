@@ -306,8 +306,14 @@ export function BackupSettings({
   return (
     <section hidden={!active} data-settings-page="backup" className="settings-section">
       <Feedback text={error} failed />
-      <Feedback text={message} />
-      {dirty && <Feedback text={tr('请先保存或还原当前设置，再备份或恢复。')} failed />}
+      {!error &&
+        (dirty ? (
+          <p className="settings-description" role="status">
+            {tr('请先保存或还原当前设置，再备份或恢复。')}
+          </p>
+        ) : (
+          <Feedback text={message} />
+        ))}
       <Card id="backup-export" aria-labelledby="backup-export-title">
         <h2 id="backup-export-title">{tr('备份到文件')}</h2>
         <div className="settings-control-group">

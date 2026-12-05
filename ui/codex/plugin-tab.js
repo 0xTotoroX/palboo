@@ -290,7 +290,7 @@ async function openBrowser(
   try {
     target = new URL(url);
   } catch {
-    throw Error(tr('设置地址无效。'));
+    throw Error(tr(localOnly ? '设置地址无效。' : '网址无效，请在阅读与网页设置中修改。'));
   }
   if (
     (localOnly
@@ -316,7 +316,7 @@ async function openBrowser(
   const deadline = Date.now() + 10000;
   const check = () => {
     signal?.throwIfAborted();
-    if (!isCurrent()) throw Error(tr('设置打开已取消。'));
+    if (!isCurrent()) throw Error(tr(localOnly ? '设置打开已取消。' : '已取消打开网页。'));
     const current = sessionKey();
     if (key && current && current !== key) throw new SourceChanged();
     if (document.visibilityState !== 'visible') throw Error(tr('当前窗口不可见，请返回后重试。'));
@@ -359,7 +359,11 @@ async function openBrowser(
   };
   check();
   restoreSplit();
-  key = await wait(sessionKey, tr('请从可识别的当前聊天打开设置。'), false);
+  key = await wait(
+    sessionKey,
+    tr(localOnly ? '请从可识别的当前聊天打开设置。' : '请从当前聊天重新打开网页。'),
+    false,
+  );
   const showTabs = unique('button', ['显示标签页', 'Show tabs']);
   if (showTabs) activate(showTabs);
   const selector =
@@ -529,7 +533,7 @@ async function openBrowser(
   await pause();
   check();
   if (!sessionKey() || !input.isConnected || address() !== input || input.value !== url)
-    throw Error(tr('浏览器地址栏已变化，未提交设置地址，请重试。'));
+    throw Error(tr('浏览器地址栏已变化，请重试。'));
   const enter = new KeyboardEvent('keydown', {
     key: 'Enter',
     code: 'Enter',
@@ -538,29 +542,42 @@ async function openBrowser(
   });
   input.dispatchEvent(enter);
   input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));
-  if (!enter.defaultPrevented) throw Error(tr('宿主未确认设置地址提交，请在地址栏检查或重试。'));
+  const unconfirmed = tr('未确认地址已提交，请检查浏览器标签。');
+  if (!enter.defaultPrevented) throw Error(unconfirmed);
   const committedAddress = () => {
-    if (!localOnly || !tabKey) return address();
+    if (localOnly && !tabKey) {
+      const current = address();
+      return current && addressMatches(current) ? current : null;
+    }
     // The host can replace its blank tab and address node after accepting Enter.
-    // Only the address containing this particular opening can finish the handoff.
     const matches = [...document.querySelectorAll(selector)].filter((node) => {
       if (!(node instanceof HTMLInputElement) || !visible(node) || !addressMatches(node))
         return false;
+      if (!localOnly) {
+        const id = panelId(node);
+        // Accept the submitted control or a replacement tab, never an older tab for the same URL.
+        return node === input || (id && (id === owner || !oldPanels.has(id)));
+      }
       const value = new URL(node.value.includes('://') ? node.value : `http://${node.value}`);
       return value.searchParams.get('settings-tab') === tabKey;
     });
     return matches.length === 1 ? matches[0] : null;
   };
-  await wait(() => {
-    const committed = committedAddress();
-    // 失焦且宿主保留目标地址仅确认地址提交；不声称网页已加载。
-    return committed && addressMatches(committed);
-  }, tr('宿主未确认设置地址提交，请在浏览器地址栏检查或重试。'));
+  if (!localOnly) {
+    // Opening a website may change the focused pane and replace the main-chat marker.
+    // After Enter, check only the new visible address; do not click or write to another pane.
+    const confirmationDeadline = Math.min(deadline, Date.now() + 2500);
+    while (Date.now() < confirmationDeadline) {
+      signal?.throwIfAborted();
+      if (!isCurrent() || document.visibilityState !== 'visible') check();
+      if (committedAddress()) return { status: 'submitted' };
+      await pause();
+    }
+    throw Error(tr('未能确认网页已打开，请查看 ChatGPT 的浏览器标签。'));
+  }
+  await wait(committedAddress, unconfirmed);
   restoreSplit();
-  await wait(() => {
-    const split = unique('button', ['进入分屏视图', 'Enter split view']);
-    return committedAddress() && (!split || split.getAttribute('aria-pressed') === 'true');
-  }, tr('设置地址已提交，但未确认浏览器侧栏可见，请检查分屏。'));
+  await wait(committedAddress, tr('设置地址已提交，请在 ChatGPT 的浏览器标签中查看。'));
   check();
   return { status: 'submitted', ...(tabKey ? { tabKey } : {}) };
 }

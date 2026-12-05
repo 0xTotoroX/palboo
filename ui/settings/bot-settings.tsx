@@ -20,6 +20,7 @@ import { botGroups, type BotSidebar } from '../shared/bot-catalog';
 export type BotCatalog = {
   stale: boolean;
   error?: string;
+  disconnected?: boolean;
   sidebar?: BotSidebar;
   sidebarError?: string;
   bots: {
@@ -135,6 +136,21 @@ export function BotSettings({
       ),
     }))
     .filter((group) => group.bots.length);
+  const disconnected = !error && catalog?.disconnected === true;
+  const catalogError = error || catalog?.error || catalog?.sidebarError;
+  const status = disconnected
+    ? catalog?.error
+    : catalogError
+      ? ''
+      : catalog?.stale
+        ? '请打开 Grok Bot 更新资料。'
+        : !catalog && busy
+          ? '正在读取 Bot 资料…'
+          : catalog && !catalog.bots.length
+            ? '暂无 Bot'
+            : term && !groups.length
+              ? '没有匹配的 Bot'
+              : '';
 
   return (
     <section data-settings-page="bots" hidden={!active} className="settings-section bot-settings">
@@ -196,15 +212,11 @@ export function BotSettings({
             )}
           </div>
         </div>
-        <Feedback text={error || catalog?.error} failed />
-        <Feedback text={catalog?.sidebarError} failed />
-        {!catalog?.error && catalog?.stale && <Feedback text={tr('请打开 Grok Bot 更新资料。')} />}
-        {!catalog && busy && <Feedback text={tr('正在读取 Bot 资料…')} />}
-        {catalog && !catalog.stale && !catalog.error && catalog.bots.length === 0 && (
-          <Feedback text={tr('暂无 Bot')} />
-        )}
-        {!!catalog?.bots.length && term && !groups.length && (
-          <Feedback text={tr('没有匹配的 Bot')} />
+        {!disconnected && <Feedback text={catalogError} failed />}
+        {status && (
+          <p role="status" className="settings-description">
+            {tr(status)}
+          </p>
         )}
         <div className="bot-settings-profiles">
           {groups.map((group) => (
