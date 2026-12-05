@@ -200,11 +200,11 @@ async fn install(explicit: bool) -> Result<()> {
     }
     let market = marketplace()?;
     let available = bundled_version(&market)?;
-    if let Some(version) = &state.version {
-        if Version::parse(version)? > available {
-            ensure!(!explicit, "Codex 已安装更新版本的 Palboo 插件");
-            return Ok(());
-        }
+    if let Some(version) = &state.version
+        && Version::parse(version)? > available
+    {
+        ensure!(!explicit, "Codex 已安装更新版本的 Palboo 插件");
+        return Ok(());
     }
     let cfg = config(&codex)?;
     let old = cfg.get("marketplaces").and_then(|m| m.get("palboo-local"));

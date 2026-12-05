@@ -105,7 +105,7 @@ pub(super) async fn connect(home: &Path) -> Result<Rpc> {
     let binary = crate::config::find_codex().context("未找到本机 Codex")?;
     let mut child = Command::new(binary)
         .args(["app-server", "--listen", "stdio://"])
-        .current_dir(&home)
+        .current_dir(home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
