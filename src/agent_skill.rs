@@ -1,5 +1,5 @@
 // [INPUT]: Local Codex plugin registration, previous standalone skill preferences and delegation policy.
-// [OUTPUT]: Independent delegation switch shared by settings and start/follow.
+// [OUTPUT]: Independent delegation switch and optional native hook status for the settings detail.
 use crate::agent_plugin::{self, Installation};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,8 @@ pub(crate) struct Status {
     enabled: bool,
     revision: String,
     plugin: Installation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress_hook: Option<crate::agent_plugin_rpc::ProgressHook>,
 }
 
 #[derive(Deserialize)]
@@ -83,7 +85,7 @@ pub(crate) fn ensure_enabled() -> Result<()> {
     Ok(())
 }
 
-async fn read() -> Result<Status> {
+pub(crate) async fn read(inspect_hook: bool) -> Result<Status> {
     let (home, codex) = agent_plugin::homes()?;
     let plugin = agent_plugin::installation(&home, &codex).await?;
     let installed = if plugin.aggregate {
@@ -92,6 +94,11 @@ async fn read() -> Result<Status> {
         skill_paths(&home, &codex).iter().any(|p| p.is_file())
     };
     let enabled = installed && policy(&home, &codex)?;
+    let progress_hook = if inspect_hook && plugin.enabled {
+        Some(crate::agent_plugin_rpc::progress_hook(&home).await)
+    } else {
+        None
+    };
     let revision = format!(
         "{:x}",
         Sha256::digest(json!([installed, enabled, plugin.version, plugin.enabled]).to_string())
@@ -101,23 +108,21 @@ async fn read() -> Result<Status> {
         enabled,
         revision,
         plugin,
+        progress_hook,
     })
 }
 
-pub(crate) async fn settings(update: Option<Update>) -> Result<Status> {
-    let Some(update) = update else {
-        return read().await;
-    };
+pub(crate) async fn save(update: Update) -> Result<Status> {
     let (_, codex) = agent_plugin::homes()?;
     let _lock = agent_plugin::lock(&codex)?;
-    let status = read().await?;
+    let status = read(false).await?;
     ensure!(status.installed, "请先安装并启用 Palboo 插件");
     ensure!(
         status.revision == update.expected_revision,
         "委派状态已变化，请刷新后再试"
     );
     save_policy(&codex, update.enabled)?;
-    read().await
+    read(false).await
 }
 #[cfg(test)]
 mod tests {
