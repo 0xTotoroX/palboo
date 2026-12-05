@@ -113,7 +113,7 @@ impl Scope {
                 "id",
                 "names",
             ],
-            Self::AgentDelegation => &["expectedRevision", "enabled"],
+            Self::AgentDelegation | Self::IcloudBackup => &["expectedRevision", "enabled"],
             Self::WebLibrary => &[
                 "expectedRevision",
                 "enabled",
@@ -188,7 +188,9 @@ impl Scope {
             Self::Tasks => json!({"op":"createColumn","title":"待确认"}),
             Self::Terminology => json!({"jumpOnClick":false}),
             Self::Performance => json!({"monitoringEnabled":false}),
-            Self::WebLibrary | Self::AgentDelegation => json!({"enabled":true}),
+            Self::WebLibrary | Self::AgentDelegation | Self::IcloudBackup => {
+                json!({"enabled":true})
+            }
         }
     }
 }
@@ -261,7 +263,7 @@ fn keys(value: impl serde::Serialize) -> Vec<String> {
 pub(super) fn schema(scope: Scope) -> Value {
     let mut value = json!({
         "scope":scope.name(),
-        "optionalBackend":matches!(scope, Scope::Performance),
+        "optionalBackend":matches!(scope, Scope::Performance | Scope::IcloudBackup),
         "fields":scope.fields(),
         "operations":scope.operations(),
         "example":scope.example(),
@@ -369,6 +371,11 @@ pub(super) fn schema(scope: Scope) -> Value {
             },
             "commands":["config import terminology --file terms.pdf --dry-run","config import terminology --file terms.pdf","config export terminology --format markdown --output my-terms.md"],
             "examples":[{"action":"add-names","names":["Retrieval-augmented generation"]},{"action":"reset-library"},{"cardMaterial":"frosted","cardWidth":360}],
+        }),
+        Scope::IcloudBackup => json!({
+            "choices":{"enabled":[true,false]},
+            "notes":{"enabled":"当前环境开启时首次备份，随后最多每24小时导出变化的便携设置。个人内容、密钥和自由文本不会写入 iCloud。恢复须手动选择文件、预览并确认。"},
+            "readOnly":["folder","lastSuccess","lastFile","error"]
         }),
         Scope::AgentDelegation => json!({
             "notes":{"enabled":"控制 Palboo 新派活与续问，Grok Bot 和长任务进度有各自的入口","expectedRevision":"以最近的 config get agent-delegation 为准"},

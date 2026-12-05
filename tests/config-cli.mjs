@@ -58,7 +58,11 @@ async function stop() {
 }
 try {
   const schema = await cli('schema');
-  assert.equal(schema.length, 9);
+  assert.equal(schema.length, 11);
+  assert.deepEqual(schema.find((entry) => entry.scope === 'icloud-backup')?.fields, [
+    'expectedRevision',
+    'enabled',
+  ]);
   assert.ok(schema.every((entry) => entry.scope !== 'codex-host'));
   await assert.rejects(() => cli('schema', 'codex-host'), /invalid value/);
   await assert.rejects(() => set('codex-host', { op: 'start' }, '--confirm'), /invalid value/);

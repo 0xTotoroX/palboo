@@ -1,9 +1,12 @@
 // [INPUT]: Authenticated local requests, explicit archives/targets and service lifecycle.
-// [OUTPUT]: Export, guarded preview/apply, Release/Dev copy and local undo; no cloud traffic.
+// [OUTPUT]: Export, guarded preview/apply, Release/Dev copy and local undo and opt-in iCloud Drive settings export.
 // [POS]: One transfer coordinator shared by settings and CLI. Live restore reloads only Palboo.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 mod archive;
 pub mod cli;
+mod icloud;
+mod icloud_folder;
+mod portable;
 pub(crate) mod reader_preferences;
 mod snapshot;
 mod storage;
@@ -44,6 +47,8 @@ struct Inner {
 #[derive(Default)]
 pub struct Coordinator {
     inner: Mutex<Inner>,
+    icloud_changed: Notify,
+    icloud_checkpoint_error: AtomicBool,
     pub restart: Notify,
     pub pending: AtomicBool,
 }
@@ -127,6 +132,14 @@ impl Coordinator {
             "正在恢复配置，请等待本地服务重新就绪"
         );
         let op = input["op"].as_str().unwrap_or("status").to_owned();
+        if op == "icloudStatus" {
+            return self.icloud_status(&paths);
+        }
+        if op == "icloudConfigure" {
+            let status = icloud::configure(&paths, input)?;
+            self.icloud_changed.notify_one();
+            return Ok(status);
+        }
         if op == "status" {
             if let Some((runtime, remote_id, local_id)) = inner.remote_wait.clone()
                 && let Ok(state) = relay(&runtime, json!({"op":"status"})).await
@@ -138,7 +151,7 @@ impl Coordinator {
                 inner.remote_wait = None;
             }
             return Ok(
-                json!({"targets":targets::list(&paths)?,"sections":archive::SECTIONS.iter().map(|(id,label)| json!({"id":id,"label":label,"default":!["data","machine","secrets"].contains(id)})).collect::<Vec<_>>(),"canUndo":storage::latest(&paths)?.is_some(),"last":inner.last}),
+                json!({"icloud":self.icloud_status(&paths).unwrap_or_else(|_| json!({"error":"checkpointFailed"})), "targets":targets::list(&paths)?,"sections":archive::SECTIONS.iter().map(|(id,label)| json!({"id":id,"label":label,"default":archive::portable_section(id)})).collect::<Vec<_>>(),"canUndo":storage::latest(&paths)?.is_some(),"last":inner.last}),
             );
         }
         if op == "apply" {

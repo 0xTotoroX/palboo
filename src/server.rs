@@ -147,6 +147,7 @@ pub async fn serve(
         let notice_cache = (!allow_fixture).then(|| crate::notice_cache::watch(app.clone()));
         let host_watcher = (!allow_fixture).then(|| host_lifetime.watch(app.clone()));
         let chat_outline_watcher = tokio::spawn(crate::chat_outline::watch(app.clone()));
+        let icloud = backup.watch_icloud(paths.clone(), app.closing.subscribe());
         let task_watcher = app.tasks.start();
         let term_watcher = tokio::spawn(crate::terminology_import::watch(app.clone()));
         tracing::info!(port, "Palboo 本地服务启动");
@@ -177,6 +178,7 @@ pub async fn serve(
         });
         let result = tokio::try_join!(async { serve_web.await }, serve_config).map(|_| ());
         app.closing.send_replace(true);
+        let _ = icloud.await;
         watcher.abort();
         if let Some(watcher) = notice_cache {
             watcher.abort();
