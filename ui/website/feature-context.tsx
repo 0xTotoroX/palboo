@@ -23,10 +23,12 @@ export function FeatureContentExample({
   id,
   form,
   active,
+  delegation = false,
 }: {
   id: 'outline' | 'next' | 'prompts' | 'terms' | 'board' | 'bots' | 'task-progress';
   form: EditableSettings;
   active: boolean;
+  delegation?: boolean;
 }) {
   useLocale();
   const [taskRequest] = useState(() => (id === 'board' ? createPortfolioTasks() : undefined));
@@ -35,7 +37,11 @@ export function FeatureContentExample({
     taskRequest,
     ...(id === 'terms' ? { terms: portfolioTerms() } : {}),
     ...(id === 'bots'
-      ? { bots: portfolioBots(), readBotReply: readPortfolioReply, botAction: portfolioBotAction }
+      ? {
+          bots: portfolioBots(delegation),
+          readBotReply: readPortfolioReply,
+          botAction: portfolioBotAction,
+        }
       : {}),
   };
   return (

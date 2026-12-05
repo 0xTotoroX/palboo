@@ -268,7 +268,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
           1,
           'one shared header',
         );
-        await workspace.getByRole('tab', { name: 'Grok Bot', exact: true }).click();
+        await workspace.getByRole('tab', { name: 'Agent 委派', exact: true }).click();
         await workspace.getByRole('button', { name: '已同步助手', exact: true }).waitFor();
         assert.equal(
           await workspace.locator('[data-settings-feature=bots] .csw-feature-pane-head').count(),
@@ -286,7 +286,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       await page.getByRole('button', { name: '多分栏测试', exact: true }).click();
       const longBots = preview.locator('[data-settings-feature=bots]');
       const closedBotTab = preview.locator(
-        '[role=tab][aria-label="Grok Bot"][aria-expanded=false]',
+        '[role=tab][aria-label="Agent 委派"][aria-expanded=false]',
       );
       await closedBotTab.click();
       await longBots.getByRole('button', { name: '预览助手 11', exact: true }).waitFor();

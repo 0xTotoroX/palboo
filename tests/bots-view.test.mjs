@@ -291,6 +291,44 @@ test('Bot list keeps messages opt-in and animates only visible active avatars', 
     });
     await page.getByRole('status', { name: '暂无最近消息', exact: true }).waitFor();
     assert.equal(await page.locator('.palboo-bot-preview').count(), 0);
+    await page.evaluate(() => {
+      Object.assign(window.state.snapshot, {
+        localEnabled: true,
+        botEnabled: false,
+        localAgents: [
+          { id: 'agy', name: 'Antigravity', available: true },
+          { id: 'missing', name: 'Local test', available: false },
+        ],
+      });
+      window.render();
+    });
+    const local = page.getByRole('button', { name: 'Antigravity', exact: true });
+    await local.click();
+    assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), {
+      ...(await page.evaluate(() => window.state.snapshot.target)),
+      action: 'select-local',
+      agentId: 'agy',
+      agent: 'Antigravity',
+    });
+    assert.equal(await page.getByRole('button', { name: /Local test/ }).isDisabled(), true);
+    assert.equal(await opener.count(), 0);
+    assert.equal(await history.count(), 0);
+    await page.evaluate(() => {
+      window.state.snapshot.botEnabled = true;
+      window.state.snapshot.bots[0].hidden = false;
+      window.state.snapshot.catalog.stale = true;
+      window.render();
+    });
+    await opener.waitFor();
+    assert.equal(await local.isEnabled(), true, 'the local Agent is independent of Bot sync');
+    const localText = await local.locator('.palboo-bot-copy').boundingBox();
+    const botText = await rows.first().locator('.palboo-bot-copy').boundingBox();
+    assert.ok(Math.abs(localText.x - botText.x) <= 1, 'target names align in a narrow panel');
+    await page.evaluate(() => {
+      window.state.snapshot.target = null;
+      window.render();
+    });
+    await page.waitForFunction(() => document.querySelector('.palboo-local-agent')?.disabled);
   } finally {
     await browser.close();
   }

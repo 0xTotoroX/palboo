@@ -35,6 +35,16 @@
   color: var(--muted, inherit);
   overflow-wrap: anywhere;
 }
+.palboo-local-agent-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+}
+.palboo-local-agent-state {
+  margin-inline-start: auto;
+  color: var(--muted, inherit);
+  font-size: var(--feature-status-font, 0.875em);
+}
 .palboo-bot-row {
   display: flex;
   align-items: center;

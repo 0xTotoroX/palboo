@@ -51,6 +51,7 @@ const pageScene: Partial<Record<SettingsPage, Scene>> = {
   board: 'board',
   'model-control': 'model',
   bots: 'bots',
+  'agent-delegation': 'bots',
 };
 
 function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: PreviewProps) {
@@ -109,6 +110,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
                     view={view}
                     tasks={tasks}
                     bots={bots}
+                    delegation={page !== 'bots'}
                     mode="current"
                     active={activeScene === scene}
                   />

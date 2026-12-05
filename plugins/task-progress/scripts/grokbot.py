@@ -71,7 +71,7 @@ def reply(message):
         versions = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
         version = params.get("protocolVersion")
         result = {"protocolVersion": version if version in versions else versions[0],
-                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.0"},
+                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.1"},
                   "capabilities": {"tools": {}}}
     elif method == "tools/list":
         result = {"tools": [TOOL]}

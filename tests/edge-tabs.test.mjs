@@ -472,7 +472,7 @@ test('six icon tabs remain reachable beside model headings and catalog controls 
       })),
     );
   });
-  await nav.getByRole('button', { name: 'Grok Bot', exact: true }).waitFor();
+  await nav.getByRole('button', { name: 'Agent 委派', exact: true }).waitFor();
   await nav.getByRole('button', { name: '模型切换', exact: true }).click();
   await page.getByRole('button', { name: '所有模型', exact: true }).waitFor();
   const inspect = () =>
@@ -581,7 +581,14 @@ test('six icon tabs remain reachable beside model headings and catalog controls 
     (await inspect()).every((icon) => icon.reachable),
     'catalog retains every feature switch',
   );
-  for (const label of ['Grok Bot', '术语释义', '下一步建议', '回答大纲', '任务清单', '模型切换']) {
+  for (const label of [
+    'Agent 委派',
+    '术语释义',
+    '下一步建议',
+    '回答大纲',
+    '任务清单',
+    '模型切换',
+  ]) {
     await nav.getByRole('button', { name: label, exact: true }).click();
     assert.equal(
       await nav.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'),

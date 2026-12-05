@@ -50,7 +50,13 @@ export const features = [
     },
     icon: 'feature-terms',
   },
-  { id: 'bots', label: 'Grok Bot', icon: 'feature-bots' },
+  {
+    id: 'bots',
+    get label() {
+      return titles.bots;
+    },
+    icon: 'feature-bots',
+  },
 ] as const;
 export function ComposerDemo({
   draft,

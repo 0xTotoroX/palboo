@@ -25,7 +25,9 @@ export const titles = {
   get terms() {
     return tr('术语释义');
   },
-  bots: 'Grok Bot',
+  get bots() {
+    return tr('Agent 委派');
+  },
   get sites() {
     return tr('阅读与网页');
   },

@@ -15,6 +15,9 @@ export type BotState = {
   autoSync?: boolean;
   snapshot: {
     target: { threadId: string; token: string } | null;
+    localEnabled?: boolean;
+    localAgents?: { id: string; name: string; available: boolean }[];
+    botEnabled?: boolean;
     catalog?: {
       revision: string;
       stale: boolean;
@@ -109,18 +112,23 @@ export function BotsView({
   const previewId = useId();
   const snapshot = state.snapshot;
   useEffect(() => setSelected(null), [snapshot?.catalog?.revision]);
-  const opener = openApp ? (
-    <button
-      type="button"
-      className="palboo-bot-open"
-      aria-label={tr('打开 Grok Bot')}
-      title={tr('打开 Grok Bot')}
-      disabled={openDisabled}
-      onClick={openApp}
-    >
-      <Icon name="detach" />
-    </button>
-  ) : null;
+  const botEnabled = snapshot?.botEnabled !== false;
+  useEffect(() => {
+    if (!botEnabled) setExpanded(false);
+  }, [botEnabled]);
+  const opener =
+    openApp && botEnabled ? (
+      <button
+        type="button"
+        className="palboo-bot-open"
+        aria-label={tr('打开 Grok Bot')}
+        title={tr('打开 Grok Bot')}
+        disabled={openDisabled}
+        onClick={openApp}
+      >
+        <Icon name="detach" />
+      </button>
+    ) : null;
   if (!snapshot)
     return (
       <section className="palboo-bots">
@@ -132,7 +140,9 @@ export function BotsView({
     );
   const callUnavailable = snapshot.catalog?.callUnavailable;
   const blocked = disabled || !snapshot.target || snapshot.catalog?.stale || callUnavailable;
-  const groups = botGroups(snapshot.bots, snapshot.catalog?.sidebar);
+  const groups = botEnabled ? botGroups(snapshot.bots, snapshot.catalog?.sidebar) : [];
+  const showHistory = expanded && botEnabled;
+  const showLocal = snapshot.localEnabled === true && !showHistory;
   const hasBots = groups.some((group) => group.bots.length);
   const messages = groups.flatMap((group) => group.bots).filter((bot) => bot.preview);
   const notice =
@@ -155,7 +165,7 @@ export function BotsView({
         ? 'catalog'
         : 'connection';
   const refresh =
-    state.autoSync === false ? (
+    botEnabled && state.autoSync === false ? (
       <button
         type="button"
         data-refresh="bots"
@@ -191,11 +201,47 @@ export function BotsView({
     </>
   );
   return (
-    <section className="palboo-bots" aria-label="Grok Bot">
+    <section className="palboo-bots" aria-label={tr('Agent 委派')}>
       {headerActions
         ? createPortal(controls, headerActions)
         : (hasBots || opener || refresh) && <div className="palboo-bot-toolbar">{controls}</div>}
-      {notice && (
+      {!botEnabled && !showLocal && <BotStatus label={tr('已停用')} icon="connection" />}
+      {showLocal && (
+        <section className="palboo-bot-group" aria-label={tr('本机 Agent')}>
+          <h3 className="palboo-bot-group-title">{tr('本机 Agent')}</h3>
+          {snapshot.localAgents?.map((agent) => (
+            <button
+              type="button"
+              key={agent.id}
+              className="palboo-bot-select palboo-local-agent"
+              disabled={disabled || !snapshot.target || !agent.available}
+              title={!agent.available ? tr('未找到本机命令') : undefined}
+              onClick={() =>
+                action({
+                  ...snapshot.target,
+                  action: 'select-local',
+                  agentId: agent.id,
+                  agent: agent.name,
+                })
+              }
+            >
+              <span className="palboo-local-agent-icon">
+                <Icon name="connection" />
+              </span>
+              <span className="palboo-bot-copy">{agent.name}</span>
+              {!agent.available && <span className="palboo-local-agent-state">{tr('未安装')}</span>}
+            </button>
+          ))}
+          {!snapshot.localAgents?.length && (
+            <BotStatus label={tr('暂无可用的本机 Agent')} icon="connection" />
+          )}
+          {!botEnabled && !snapshot.target && (
+            <BotStatus label={tr('请先打开可输入的聊天')} icon="connection" />
+          )}
+        </section>
+      )}
+      {showLocal && botEnabled && <h3 className="palboo-bot-group-title">Grok Bot</h3>}
+      {botEnabled && notice && (
         <BotStatus
           label={tr(notice)}
           icon={noticeIcon}
@@ -205,7 +251,7 @@ export function BotsView({
           }
         />
       )}
-      {expanded && (
+      {showHistory && (
         <BotMessages
           key={snapshot.catalog?.revision || ''}
           bots={messages}
@@ -218,7 +264,7 @@ export function BotsView({
           id={previewId}
         />
       )}
-      {!expanded &&
+      {!showHistory &&
         groups.map((group) => (
           <section
             className="palboo-bot-group"
