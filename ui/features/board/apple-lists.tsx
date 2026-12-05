@@ -1,16 +1,24 @@
 /* [INPUT]: Current task scope, calendars, categories and ordinary tasks.
- * [OUTPUT]: Apple group headers, list membership and section membership.
+ * [OUTPUT]: Apple and unavailable-list headings, original list membership and section membership.
  * [POS]: Read-only grouping; Checklist owns task rows and writes.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { type KeyboardEvent, type ReactNode } from 'react';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
-import { taskCalendarId, type BoardColumn, type Calendar, type Task, type TaskState } from './api';
+import {
+  calendarWritable,
+  taskCalendarId,
+  type BoardColumn,
+  type Calendar,
+  type Task,
+  type TaskState,
+} from './api';
 
 export type BoardList = {
   id: string;
   title: string;
   calendar?: Calendar;
+  unavailable?: boolean;
   tasks: Task[];
 };
 
@@ -20,8 +28,11 @@ export function boardLists(store: TaskState['store'], columns: BoardColumn[], ta
     for (const calendar of store.appleLists ?? [])
       lists.set(calendar.id, { id: calendar.id, title: calendar.title, calendar, tasks: [] });
     function listFor(id: string) {
-      if (!lists.has(id))
-        lists.set(id, { id, title: tr(id ? '列表信息暂缺' : '本地任务'), tasks: [] });
+      if (!lists.has(id)) {
+        const unavailable = !!id && !calendarWritable(store, id);
+        const title = tr(unavailable ? '原列表暂缺的任务' : id ? '默认列表' : '本地任务');
+        lists.set(id, { id, title, unavailable, tasks: [] });
+      }
       return lists.get(id)!;
     }
     if (store.bindings.calendarId) listFor(store.bindings.calendarId);
@@ -90,7 +101,11 @@ export function groupKeys(event: KeyboardEvent<HTMLElement>) {
       break;
     case 'ArrowRight':
       if (expanded === 'false') button.click();
-      else if (!button.hasAttribute('data-board-entry')) buttons[index + 1]?.focus();
+      else if (!button.hasAttribute('data-board-entry'))
+        button
+          .closest('[data-board-group]')
+          ?.querySelector<HTMLButtonElement>('[data-board-entry]')
+          ?.focus();
       break;
     case 'ArrowLeft':
       if (expanded === 'true') button.click();
@@ -105,6 +120,8 @@ export function groupKeys(event: KeyboardEvent<HTMLElement>) {
 }
 
 export function listGroup(list: BoardList) {
+  // Only the heading is shared. Each checklist keeps its actual calendar and task snapshots.
+  if (list.unavailable) return { title: list.title, key: 'unavailable' };
   const title = list.calendar?.group || undefined;
   return {
     title,

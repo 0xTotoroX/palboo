@@ -1376,7 +1376,7 @@ export default {
   全部提醒事项列表: 'All Reminders lists',
   默认列表: 'Default list',
   提醒事项列表只读: 'This Reminders list is read-only',
-  列表信息暂缺: 'List details unavailable',
+  原列表暂缺的任务: 'Tasks from unavailable lists',
   本地任务: 'Local tasks',
   '新待办默认写入已绑定列表。': 'New tasks use the bound list by default.',
   '我确认使用这个 iCloud 列表作为默认列表。': 'Use this iCloud list as the default list.',

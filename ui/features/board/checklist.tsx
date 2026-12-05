@@ -198,7 +198,7 @@ export function Checklist({
     return !active || active === origin || active === document?.body || active === host;
   }
   function continueFocus(index: number, origin: Element | null) {
-    if ((searching || history) && rows.length === 1) {
+    if ((searching || history || list.unavailable) && rows.length === 1) {
       // The board removes this list when its last matching task leaves.
       if (mayRestoreFocus(origin)) focusFallback();
     } else focusNext.current = { index, origin };

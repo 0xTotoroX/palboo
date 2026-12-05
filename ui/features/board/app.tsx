@@ -2,7 +2,7 @@ import { titles } from '../../shared/features';
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Task API, optional surface-supplied state, header slot and polling policy.
- * [OUTPUT]: An inline grouped task list with retained disclosure and drafts.
+ * [OUTPUT]: An inline grouped task list with original write targets, retained disclosure and drafts.
  * [POS]: Task-only application entry; no Codex/model dependencies.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -171,7 +171,10 @@ export function Board({
         row && (row.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
     );
     const target =
-      next ?? toggles.at(-1) ?? group?.querySelector<HTMLButtonElement>('.board-list-toggle');
+      next ??
+      toggles.at(-1) ??
+      group?.querySelector<HTMLButtonElement>('.board-list-toggle') ??
+      group?.closest('[data-board-group]')?.querySelector<HTMLButtonElement>('[data-board-fold]');
     const result = await command({ op: 'remove', id: task.id, expectedTask: task });
     if (result) {
       removalFocus.current = target ?? addButton.current ?? historyButton.current;
@@ -315,7 +318,11 @@ export function Board({
     const matching =
       query && !nameMatch ? list.tasks.filter((task) => matchesTask(task, query)) : list.tasks;
     const hasRows = matching.some((task) => (taskGroup(task) === 'done') === history);
-    if ((history || query) && !hasRows && (history || !nameMatch) && settlingList !== listKey(list))
+    if (
+      !hasRows &&
+      (list.unavailable || history || (query && !nameMatch)) &&
+      settlingList !== listKey(list)
+    )
       return [];
     return [{ list, matching, hasRows }];
   });
@@ -498,53 +505,58 @@ export function Board({
             }}
             render={({ list, matching }) => {
               const key = listKey(list);
-              const expanded = !foldedLists.includes(key);
+              const expanded = list.unavailable || !foldedLists.includes(key);
               const listAdd = adding && draftList === list;
               const rootAdd = listAdd && !quickAdd?.parentId;
               const addLabel = tr('添加待办：{{title}}', { title: list.title });
               return (
                 <section
-                  className="board-list"
+                  className={list.unavailable ? undefined : 'board-list'}
                   key={key}
                   data-board-list={list.id}
-                  aria-label={list.title}
+                  aria-label={list.unavailable ? undefined : list.title}
                 >
-                  <div className="board-list-heading">
-                    <button
-                      type="button"
-                      className="board-list-toggle"
-                      data-board-fold
-                      data-board-entry={list.id}
-                      aria-expanded={expanded}
-                      onClick={() => {
-                        if (expanded && listAdd) setListAdding(false);
-                        toggleFold('lists', key);
-                      }}
-                    >
-                      <Icon
-                        name={expanded ? 'chevron-down' : 'chevron-right'}
-                        className="task-group-chevron"
-                      />
-                      <span>{list.title}</span>
-                    </button>
-                    {!history && !searchOpen && (!apple || calendarWritable(store, list.id)) && (
+                  {!list.unavailable && (
+                    <div className="board-list-heading">
                       <button
                         type="button"
-                        className="task-list-action board-list-add"
-                        aria-label={addLabel}
-                        title={addLabel}
-                        aria-expanded={rootAdd}
-                        disabled={busy || settling}
-                        onMouseDown={(event) => {
-                          if (rootAdd) event.preventDefault();
+                        className="board-list-toggle"
+                        data-board-fold
+                        data-board-entry={list.id}
+                        aria-expanded={expanded}
+                        onClick={() => {
+                          if (expanded && listAdd) setListAdding(false);
+                          toggleFold('lists', key);
                         }}
-                        onClick={(event) => toggleAdd(list, event.currentTarget)}
                       >
-                        <Icon name="plus" />
+                        <Icon
+                          name={expanded ? 'chevron-down' : 'chevron-right'}
+                          className="task-group-chevron"
+                        />
+                        <span>{list.title}</span>
                       </button>
-                    )}
-                  </div>
-                  <div className="board-list-content" hidden={!expanded}>
+                      {!history && !searchOpen && (!apple || calendarWritable(store, list.id)) && (
+                        <button
+                          type="button"
+                          className="task-list-action board-list-add"
+                          aria-label={addLabel}
+                          title={addLabel}
+                          aria-expanded={rootAdd}
+                          disabled={busy || settling}
+                          onMouseDown={(event) => {
+                            if (rootAdd) event.preventDefault();
+                          }}
+                          onClick={(event) => toggleAdd(list, event.currentTarget)}
+                        >
+                          <Icon name="plus" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div
+                    className={list.unavailable ? undefined : 'board-list-content'}
+                    hidden={!expanded}
+                  >
                     <Checklist
                       list={list}
                       tasks={matching}
