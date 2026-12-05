@@ -538,7 +538,7 @@ export function Board({
                       </button>
                     )}
                   </div>
-                  <div hidden={!expanded}>
+                  <div className="board-list-content" hidden={!expanded}>
                     <Checklist
                       list={list}
                       tasks={matching}

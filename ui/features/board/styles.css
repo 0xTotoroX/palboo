@@ -87,6 +87,7 @@ button:focus-visible {
 .board-app {
   --board-leading-column: 28px;
   --board-row-gap: 8px;
+  --board-level-indent: clamp(10px, 4cqi, 16px);
   min-width: 0;
   height: 100dvh;
   display: flex;
@@ -161,9 +162,18 @@ h1 {
   color: var(--muted);
   text-align: center;
 }
-.task-group + .task-group,
-.board-list + .board-list {
+.task-group + .task-group {
   margin-top: 8px;
+}
+.board-list + .board-list {
+  margin-top: 3px;
+}
+.board-list:has(> .board-list-content:not([hidden]) [data-list-task]) + .board-list {
+  margin-top: 10px;
+}
+.board-list-group-content,
+.board-list-content {
+  padding-inline-start: var(--board-level-indent);
 }
 .board-list-group + :is(.board-list-group, .board-list),
 .board-list + .board-list-group {
@@ -188,6 +198,9 @@ h1 {
   padding: 0;
   margin: 0;
   list-style: none;
+}
+.board-list .task-group > .task-list-rows {
+  padding-inline-start: var(--board-level-indent);
 }
 .task-list-subtasks {
   list-style: none;
