@@ -5,6 +5,7 @@
 
 pub const COMPACT_DEPTH: f64 = 10.;
 pub const COMPACT_LENGTH: f64 = 80.;
+const RIGHT_WAKE_HEIGHT: f64 = 220.;
 pub const NOTCH_FLANK: f64 = 10.;
 
 // Critically damped 0.42s response, inspired by Codenotch's unfold timing.
@@ -197,7 +198,15 @@ pub fn hover_area(
     width: f64,
     height: f64,
 ) -> HoverArea {
-    let wake = layout(screen, edge, position, false);
+    let mut wake = layout(screen, edge, position, false);
+    if edge == Edge::Right {
+        let area = screen.usable;
+        let height = RIGHT_WAKE_HEIGHT.min(area.height);
+        // Center on the visible handle; slide the wake strip inward at either end.
+        wake.y =
+            (wake.y - (height - wake.height) / 2.).clamp(area.y, area.y + (area.height - height));
+        wake.height = height;
+    }
     HoverArea {
         wake,
         hold: if expanded {
@@ -504,13 +513,76 @@ mod tests {
     }
 
     #[test]
+    fn right_wake_extends_above_and_below_the_original_click_contour() {
+        let s = screen("main", 0., 0., 1440., 900.);
+        let closed = hover_area(&s, Edge::Right, 0.5, false, 480., 144.);
+        let compact = layout(&s, Edge::Right, 0.5, false);
+        assert_eq!(
+            compact,
+            Rect {
+                x: 1430.,
+                y: 410.,
+                width: 10.,
+                height: 80.
+            }
+        );
+        let clicks = SurfaceRegion {
+            rect: compact,
+            edge: Edge::Right,
+        };
+        for (x, y, wakes, clickable) in [
+            (1435., 450., true, true),    // Original handle.
+            (1435., 412., true, false),   // Transparent wing inside the original wake area.
+            (1430., 340., true, false),   // Lower and inboard boundaries are inclusive.
+            (1439.5, 559.5, true, false), // New upper band.
+            (1435., 339.5, false, false),
+            (1435., 560., false, false),
+            (1429.5, 450., false, false),
+            (1440., 450., false, false),
+        ] {
+            assert_eq!(closed.contains(x, y), wakes, "wake at ({x}, {y})");
+            assert_eq!(clicks.contains(x, y), clickable, "click at ({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn right_wake_tracks_the_saved_handle_within_the_selected_usable_frame() {
+        let mut s = screen("lower left", -1440., -900., 1440., 900.);
+        s.usable.y = -876.;
+        s.usable.height = 840.;
+        for (position, bottom, top) in [(0., -256., -36.), (0.25, -376., -156.), (1., -876., -656.)]
+        {
+            let closed = hover_area(&s, Edge::Right, position, false, 480., 144.);
+            // Collapse freezes the expanded region, including its existing 8pt exit tolerance.
+            let frozen = hover_area(&s, Edge::Right, position, true, 480., 144.);
+            for y in [bottom, top - 0.5] {
+                assert!(closed.contains(-5., y));
+                assert!(frozen.contains(-5., y));
+            }
+            for y in [bottom - 0.5, top] {
+                assert!(!closed.contains(-5., y));
+                assert!(frozen.contains(-5., y));
+            }
+            assert!(!frozen.contains(-5., top + 8.));
+            assert!(!closed.contains(0., bottom));
+            assert!(!frozen.contains(1435., 450.));
+        }
+        s.usable.height = 100.;
+        let closed = hover_area(&s, Edge::Right, 0.25, false, 480., 144.);
+        assert_eq!((closed.wake.y, closed.wake.height), (-876., 100.));
+    }
+
+    #[test]
     fn opening_retains_every_wake_point_including_screen_end_caps() {
         let s = screen("main", 0., 0., 1440., 900.);
         for edge in [Edge::Left, Edge::Right, Edge::Top] {
             for position in [0., 0.1, 0.5, 0.9, 1.] {
                 let closed = hover_area(&s, edge, position, false, 480., 274.);
-                let open = hover_area(&s, edge, position, true, 480., 274.);
-                let wake = layout(&s, edge, position, false);
+                let open = hover_area(&s, edge, position, true, 480., 144.);
+                let wake = closed.wake;
+                if edge != Edge::Right {
+                    assert_eq!(wake, layout(&s, edge, position, false));
+                }
                 for xi in 0..wake.width as usize {
                     for yi in 0..wake.height as usize {
                         let (x, y) = (wake.x + xi as f64 + 0.25, wake.y + yi as f64 + 0.25);
