@@ -1,5 +1,5 @@
 import type { FeaturePage } from '../shared/feature-order';
-import { settingsFeatureGroups } from './feature-groups';
+import { featureCount, overviewIcons, settingsFeatureGroups } from './feature-groups';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有设置表单、认证 API、共用设置控件及 PALBOO 矢量字标。
@@ -9,7 +9,7 @@ import { tr } from '../shared/i18n.js';
 import { BackupSettings } from './backup-settings';
 import { setLocale, getLocale } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
-import { Fragment, StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BotSettings, BotSetupSettings, type BotCatalog } from './bot-settings';
 import { WebLibrarySettings } from './web-library-settings';
 import { TerminologySettings } from './terminology-settings';
@@ -169,6 +169,16 @@ function App() {
   const contentRef = useSettingsMotion(page);
   const { brandRef, blink: blinkBrandEyes } = useBrandEyeBlink();
   const common = page === 'features';
+  const [featureQuery, setFeatureQuery] = useState('');
+  const query = featureQuery.trim().toLocaleLowerCase();
+  const groups = settingsFeatureGroups.map((group) => ({
+    ...group,
+    matches: group.pages.filter((id) =>
+      [pageTitles[id], group.title, id === 'agent-delegation' ? 'Grok Bot' : ''].some((label) =>
+        label.toLocaleLowerCase().includes(query),
+      ),
+    ),
+  }));
   const agentSkill = useAgentSkill(live && page === 'agent-delegation');
   const surfacesVisible = page === 'surfaces' || page === 'appearance';
   const progress = useProgressPreview(
@@ -270,7 +280,8 @@ function App() {
           data-settings-navigation
           href="#settings-agent-delegation"
         >
-          {pageTitles['agent-delegation']}
+          <Icon name={overviewIcons['agent-delegation']} className="feature-glyph" />
+          <span>{pageTitles['agent-delegation']}</span>
           <Icon name="chevron-right" />
         </a>
       </div>
@@ -375,6 +386,24 @@ function App() {
           <h1 className="settings-page-title" ref={pageHeading} tabIndex={-1}>
             {pageTitles[page]}
           </h1>
+          {common && (
+            <label className="feature-filter">
+              <Icon name="search" />
+              <input
+                type="search"
+                aria-label={tr('查找功能')}
+                value={featureQuery}
+                placeholder={tr('查找 {{count}} 项功能', { count: featureCount })}
+                onChange={(event) => setFeatureQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && featureQuery) {
+                    event.preventDefault();
+                    setFeatureQuery('');
+                  }
+                }}
+              />
+            </label>
+          )}
           <Feedback text={error} failed />
           {!editor.form && !error && <p role="status">{tr('正在读取设置…')}</p>}
           <Feedback
@@ -431,20 +460,31 @@ function App() {
                 className="settings-section settings-feature-overview"
                 aria-label={tr('功能开关')}
               >
-                {settingsFeatureGroups.map((group) => (
+                {groups.map((group) => (
                   <section
                     key={group.pages[0]}
                     aria-label={group.title}
                     className="settings-feature-group"
+                    hidden={!group.matches.length}
                   >
-                    <h2>{group.title}</h2>
+                    <h2>
+                      {group.title}
+                      <span className="feature-group-count">{group.matches.length}</span>
+                    </h2>
                     <div className="settings-feature-list">
                       {group.pages.map((id) => (
-                        <Fragment key={id}>{featureSwitches[id]}</Fragment>
+                        <div key={id} hidden={!group.matches.includes(id)}>
+                          {featureSwitches[id]}
+                        </div>
                       ))}
                     </div>
                   </section>
                 ))}
+                {groups.every((group) => !group.matches.length) && (
+                  <p className="feature-no-results" role="status">
+                    {tr('没有匹配的功能')}
+                  </p>
+                )}
               </section>
               <div hidden={page !== 'agent-delegation'}>
                 <AgentSkillSettings
