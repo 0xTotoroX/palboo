@@ -25,6 +25,9 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("machine", "本机目录与设备设置"),
     ("secrets", "API 密钥"),
 ];
+pub fn portable_section(id: &str) -> bool {
+    SECTIONS.iter().any(|(known, _)| *known == id) && !["data", "secrets", "machine"].contains(&id)
+}
 pub type Files = BTreeMap<String, Value>;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -45,7 +48,7 @@ pub struct Archive {
 impl Archive {
     pub fn check(&self) -> Result<()> {
         ensure!(
-            self.format == "palboo-backup" && self.version == 1,
+            self.format == "palboo-backup" && matches!(self.version, 1 | 2),
             "备份格式或版本不受支持"
         );
         ensure!(
@@ -59,7 +62,19 @@ impl Archive {
                 SECTIONS.iter().any(|(known, _)| known == id) && section.version == 1,
                 "备份模块版本不受支持"
             );
+            ensure!(
+                self.version == 1 || portable_section(id),
+                "自动备份含有非便携模块"
+            );
             super::snapshot::check_section(id, &section.files)?;
+            if self.version == 2 {
+                for (file, value) in &section.files {
+                    ensure!(
+                        super::portable::project(file, value)? == *value,
+                        "自动备份包含不支持的字段"
+                    );
+                }
+            }
         }
         ensure!(
             self.attachments.len() <= 100

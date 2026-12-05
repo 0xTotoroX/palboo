@@ -1,6 +1,6 @@
 /* [INPUT]: Authenticated local backup API, current settings draft state and native file input.
  * [OUTPUT]: 页内备份与恢复表单、按环境显示的复制表单；各自保留范围和目标，单独确认差异。
- * [POS]: Settings-only transfer controls; no cloud transport or automatic synchronization.
+ * [POS]: Settings-only transfer controls; manual restore and optional daily iCloud Drive exports.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState } from 'react';
 import { tr } from '../shared/i18n.js';
@@ -15,7 +15,16 @@ import { SettingsCollapse } from './settings-collapse';
 import { SettingsDetail, showSettingsDetail, closeSettingsDetails } from './settings-detail';
 
 type Target = { id: string; label: string; path: string; version: string | null; current: boolean };
+type CloudStatus = {
+  enabled?: boolean;
+  revision?: number;
+  folder?: string;
+  lastSuccess?: number | null;
+  lastFile?: string | null;
+  error?: string | null;
+};
 type Status = {
+  icloud?: CloudStatus;
   targets: Target[];
   sections: { id: string; label: string; default: boolean }[];
   canUndo: boolean;
@@ -64,7 +73,8 @@ export function BackupSettings({
   live: boolean;
   dirty: boolean;
 }) {
-  useLocale();
+  const locale = useLocale();
+  const local = (zh: string, en: string) => (locale === 'en' ? en : zh);
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
@@ -145,6 +155,64 @@ export function BackupSettings({
       canceled = true;
     };
   }, [active, live]);
+  const cloud = status?.icloud;
+  const pendingCloud = cloud?.enabled && !cloud.lastSuccess && !cloud.error;
+  useEffect(() => {
+    if (!active || !live || !cloud?.enabled) return;
+    let canceled = false;
+    let timer: number;
+    async function refresh() {
+      if (!document.hidden) {
+        try {
+          const next = await request<CloudStatus>('backup', { op: 'icloudStatus' });
+          if (!canceled)
+            setStatus((s) =>
+              s && (next.revision ?? 0) >= (s.icloud?.revision ?? 0) ? { ...s, icloud: next } : s,
+            );
+        } catch {
+          // The service can be briefly unavailable during an explicitly confirmed restore.
+        }
+      }
+      if (!canceled) timer = window.setTimeout(refresh, pendingCloud ? 1500 : 30000);
+    }
+    timer = window.setTimeout(refresh, pendingCloud ? 500 : 30000);
+    return () => {
+      canceled = true;
+      window.clearTimeout(timer);
+    };
+  }, [active, live, cloud?.enabled, pendingCloud]);
+  async function configureCloud(enabled: boolean) {
+    try {
+      const next = await request<CloudStatus>('backup', {
+        op: 'icloudConfigure',
+        enabled,
+        expectedRevision: cloud?.revision,
+      });
+      setStatus((s) => s && { ...s, icloud: next });
+    } catch (e) {
+      const next = await request<CloudStatus>('backup', { op: 'icloudStatus' }).catch(() => null);
+      if (next) setStatus((s) => s && { ...s, icloud: next });
+      throw e;
+    }
+  }
+  const cloudErrors: Record<string, string> = {
+    folderUnavailable: local(
+      'iCloud 云盘目录不可用。请在访达中检查 iCloud 云盘，Palboo 会自动重试。',
+      'iCloud Drive is unavailable. Check iCloud Drive in Finder. Palboo will retry.',
+    ),
+    snapshotFailed: local(
+      '暂时无法读取设置，稍后会自动重试。',
+      'Settings could not be read. Palboo will retry.',
+    ),
+    checkpointFailed: local(
+      '无法读取或保存本机备份记录。',
+      'The local backup record could not be read or saved.',
+    ),
+    writeFailed: local(
+      '文件未能保存到 iCloud 云盘，请检查空间和写入权限。',
+      'Could not save the file to iCloud Drive. Check storage and write access.',
+    ),
+  };
   const blocked = !live || !!busy || dirty;
   function invalidate() {
     setPreview(null);
@@ -359,6 +427,41 @@ export function BackupSettings({
               {tr(busy === 'export' ? '正在导出…' : '导出备份')}
             </Button>
           </div>
+        </div>
+      </Card>
+      <Card id="backup-icloud" aria-labelledby="backup-icloud-title">
+        <h2 id="backup-icloud-title">{local('iCloud 云盘', 'iCloud Drive')}</h2>
+        <div className="settings-control-group">
+          <Toggle
+            label={local('自动备份设置', 'Back up settings automatically')}
+            checked={cloud?.enabled === true}
+            disabled={blocked || cloud?.revision === undefined}
+            onChange={(value) => void run('icloud', () => configureCloud(value))}
+          />
+          <p className="settings-description">
+            {local(
+              '开启时首次备份，以后每天最多保存一次有变化的设置。仅包含开关、布局等偏好，排除个人内容、网址和密钥。',
+              'Saves preferences such as switches and layouts on first use, then at most once a day when they change. Personal content, URLs and keys are excluded.',
+            )}
+          </p>
+          {(cloud?.enabled || cloud?.lastSuccess) && (
+            <dl>
+              <dt>{local('上次成功备份', 'Last successful backup')}</dt>
+              <dd>
+                {cloud.lastSuccess
+                  ? new Date(cloud.lastSuccess * 1000).toLocaleString(locale)
+                  : local('尚无成功备份', 'No successful backup yet')}
+              </dd>
+              <dt>{local('保存位置', 'Location')}</dt>
+              <dd className="break-all select-text">{cloud.lastFile || cloud.folder}</dd>
+            </dl>
+          )}
+          {cloud?.error && (
+            <p role="alert">
+              {cloudErrors[cloud.error] ||
+                local('无法完成自动备份。', 'Automatic backup could not finish.')}
+            </p>
+          )}
         </div>
       </Card>
       <Card id="backup-restore" aria-labelledby="backup-restore-title" tabIndex={-1}>
