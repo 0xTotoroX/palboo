@@ -113,6 +113,7 @@ impl Scope {
                 "id",
                 "names",
             ],
+            Self::AgentDelegation => &["expectedRevision", "enabled"],
             Self::WebLibrary => &[
                 "expectedRevision",
                 "enabled",
@@ -187,7 +188,7 @@ impl Scope {
             Self::Tasks => json!({"op":"createColumn","title":"待确认"}),
             Self::Terminology => json!({"jumpOnClick":false}),
             Self::Performance => json!({"monitoringEnabled":false}),
-            Self::WebLibrary => json!({"enabled":true}),
+            Self::WebLibrary | Self::AgentDelegation => json!({"enabled":true}),
         }
     }
 }
@@ -368,6 +369,9 @@ pub(super) fn schema(scope: Scope) -> Value {
             },
             "commands":["config import terminology --file terms.pdf --dry-run","config import terminology --file terms.pdf","config export terminology --format markdown --output my-terms.md"],
             "examples":[{"action":"add-names","names":["Retrieval-augmented generation"]},{"action":"reset-library"},{"cardMaterial":"frosted","cardWidth":360}],
+        }),
+        Scope::AgentDelegation => json!({
+            "notes":{"enabled":"启停本机 Codex 的 palboo Skill；只影响新派活与续问","expectedRevision":"以最近的 config get agent-delegation 为准"},
         }),
         Scope::WebLibrary => json!({
             "nestedFields":{"sites":["id","name","url"],"folders[]":["id","name","path","attachments"]},

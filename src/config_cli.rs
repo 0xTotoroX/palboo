@@ -27,8 +27,9 @@ pub enum Scope {
     Terminology,
     Performance,
     WebLibrary,
+    AgentDelegation,
 }
-const SCOPES: [Scope; 9] = [
+const SCOPES: [Scope; 10] = [
     Scope::Settings,
     Scope::Appearance,
     Scope::Surfaces,
@@ -38,6 +39,7 @@ const SCOPES: [Scope; 9] = [
     Scope::Terminology,
     Scope::Performance,
     Scope::WebLibrary,
+    Scope::AgentDelegation,
 ];
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum RemindersAction {
@@ -143,6 +145,7 @@ impl Scope {
             Self::Terminology => "terminology",
             Self::Performance => "performance",
             Self::WebLibrary => "web-library",
+            Self::AgentDelegation => "agent-delegation",
         }
     }
     fn read(self) -> (&'static str, Option<Value>) {
@@ -156,6 +159,7 @@ impl Scope {
             Self::Terminology => ("terminology", None),
             Self::Performance => ("performance", None),
             Self::WebLibrary => ("web-library", None),
+            Self::AgentDelegation => ("agent-delegation", None),
         }
     }
     fn write(self) -> &'static str {
@@ -299,6 +303,10 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
             merge_object(&mut patch, "settingsAccent", &before["settingsAccent"])?;
             merge_object(&mut patch, "startup", &before["startup"])?;
             merge_object(&mut patch, "lifecyclePreview", &before["lifecyclePreview"])?;
+        }
+        Scope::AgentDelegation => {
+            ensure!(patch["enabled"].is_boolean(), "enabled 应为布尔值");
+            guard(&mut patch, "expectedRevision", before["revision"].clone())?;
         }
         Scope::WebLibrary => guard(&mut patch, "expectedRevision", before["revision"].clone())?,
         Scope::Surfaces => {

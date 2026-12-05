@@ -108,6 +108,14 @@ const pages = {
     description:
       '在「布局与位置 → 各功能位置」固定 Git 面板，即可查看当前聊天对应仓库的提交历史、变更文件和工作树差异。',
   },
+  'agent-delegation': {
+    id: 'agent-delegation',
+    get title() {
+      return toolTitles.agentDelegation;
+    },
+    icon: 'side-chat-independent',
+    description: '在原 Codex 聊天里派活给本机 Agent，取回结果并追问。',
+  },
   'task-progress': {
     id: 'task-progress',
     get title() {

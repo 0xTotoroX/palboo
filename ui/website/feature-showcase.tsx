@@ -99,6 +99,7 @@ function FeaturePage({
     const { id } = page;
     if (
       id === 'task-progress' ||
+      id === 'agent-delegation' ||
       id === 'chat-archive' ||
       id === 'git-history' ||
       !active ||
@@ -219,6 +220,10 @@ function FeaturePage({
               example={portfolioPrompt()}
             />
           </div>
+        ) : page.id === 'agent-delegation' ? (
+          <section className="feature-context" aria-label={page.title}>
+            <p>{tr('在 Codex 聊天里说「让 Antigravity 检查这次改动」。')}</p>
+          </section>
         ) : page.id === 'chat-archive' ? (
           <ArchiveExample />
         ) : page.id === 'git-history' ? (

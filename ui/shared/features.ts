@@ -32,6 +32,9 @@ export const titles = {
   'git-history': 'Git',
 };
 export const toolTitles = {
+  get agentDelegation() {
+    return tr('Agent 委派');
+  },
   get promptEnhancement() {
     return tr('提示词优化');
   },

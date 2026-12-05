@@ -84,6 +84,8 @@ mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills/palboo"
 install -m 644 /Applications/Palboo.app/Contents/Resources/skills/palboo/SKILL.md "${CODEX_HOME:-$HOME/.codex}/skills/palboo/SKILL.md"
 ```
 
+In Palboo, open **Features → Agent delegation** to check whether the Skill is installed. Use **Feature switches** to enable or disable new dispatches and follow-ups.
+
 In Codex, ask “Have Antigravity review this change,” then follow up in the same chat. The skill calls `palboo agent` from your project. In a full-access chat, Codex can approve delegated tool requests covered by your task. Other permission profiles keep per-request review.
 
 For Grok, register `~/.config/palboo/agent-adapters/grok.json` with `{"command":["grok","agent","--no-leader","stdio"]}`. Existing requests and responses remain available. If upgrading from Palboo Agents, remove `agent-delegation@palboo-local` after installing the Skill. [Architecture and adapters](src/agent_runtime/AGENTS.md) · [Read historical conversations](src/agent_runtime/HISTORY.md)

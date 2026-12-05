@@ -84,6 +84,8 @@ mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills/palboo"
 install -m 644 /Applications/Palboo.app/Contents/Resources/skills/palboo/SKILL.md "${CODEX_HOME:-$HOME/.codex}/skills/palboo/SKILL.md"
 ```
 
+在 Palboo 的 **功能 → Agent 委派** 查看 Skill 安装和启用状态，在 **功能开关** 启停新派活和续问。
+
 直接在 Codex 聊天说「让 Antigravity 审一下这次改动」，之后可以在原聊天追问。Skill 在项目目录调用 `palboo agent`。完全访问的聊天中，Codex 可以批准任务范围内已获授权的操作。其他权限档位仍逐次确认。
 
 接入 Grok 时，在 `~/.config/palboo/agent-adapters/grok.json` 登记 `{"command":["grok","agent","--no-leader","stdio"]}`。已有的任务和结果可继续回读。从 Palboo Agents 升级时，装好 Skill 后移除 `agent-delegation@palboo-local`。[架构与适配器](src/agent_runtime/AGENTS.md) · [读取旧会话](src/agent_runtime/HISTORY.md)

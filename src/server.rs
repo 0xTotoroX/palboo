@@ -254,6 +254,7 @@ fn router(service: Service) -> Router {
                 .layer(DefaultBodyLimit::max(crate::terminology_import::MAX_FILE)),
         )
         .route("/chat-archive", post(chat_archive))
+        .route("/agent-delegation", get(agent_skill).post(save_agent_skill))
         .route("/git/history", post(chat_git_history))
         .route("/surfaces", post(surfaces))
         .route("/progress/state", get(progress_state))
@@ -1533,6 +1534,16 @@ async fn chat_git_history(
         _ => StatusCode::OK,
     };
     (status, Json(value))
+}
+
+async fn agent_skill() -> Result<Json<crate::agent_skill::Status>, ApiError> {
+    Ok(Json(crate::agent_skill::settings(None).await?))
+}
+
+async fn save_agent_skill(
+    Json(update): Json<crate::agent_skill::Update>,
+) -> Result<Json<crate::agent_skill::Status>, ApiError> {
+    Ok(Json(crate::agent_skill::settings(Some(update)).await?))
 }
 
 async fn chat_archive(

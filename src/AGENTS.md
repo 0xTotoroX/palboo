@@ -3,6 +3,7 @@
 - `panel::LifecyclePreviewPreferences`：设置预览和原生启停提示共用的 display/material/progress；旧位置输入丢弃，兼容字段返回固定中心；appearance 修订保护、文件往返和备份验证，启动器通过 notice_cache 读取。
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
+- [agent_skill.rs](agent_skill.rs) 核对独立 `palboo` Skill 的本机安装及实际状态，使用 Codex 原生接口保存启停。CLI 每次开始和续问前读取同一配置。
 - [agent_cli.rs](agent_cli.rs) 内嵌并运行 [Agent 委派脚本](agent_runtime/AGENTS.md)，`palboo agent` 沿用聊天身份与原任务数据目录，并提供按需只读历史。
 - [backup/AGENTS.md](backup/AGENTS.md)：本地配置归档、选择性恢复、本机来源复制与撤销；认证 `/api/backup` 和 `backup` CLI 共享预览/提交边界。server 保留监听地址与凭据，停止旧活动后执行恢复并重建 App；不重启宿主。
 - [chat_archive_tests.rs](chat_archive_tests.rs)：合成桌面忽略开关同步，验证归档事务、快速关开后的旧确认、查询不替换预览及显式单次执行。

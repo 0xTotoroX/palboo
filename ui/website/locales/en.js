@@ -1,5 +1,7 @@
 // English interface copy. User-authored content is not translated.
 export default {
+  '在原 Codex 聊天里派活给本机 Agent，取回结果并追问。':
+    'Delegate to a local agent, retrieve the result, and follow up in the same Codex chat.',
   '在「布局与位置 → 各功能位置」固定 Git 面板，即可查看当前聊天对应仓库的提交历史、变更文件和工作树差异。':
     'Pin the Git panel under Layout & position → Feature positions to browse commits, inspect changed files, and compare worktrees in the current chat’s repository.',
   '按来源、项目和时间筛选聊天，确认前查看每条会话。':
