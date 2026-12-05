@@ -14,7 +14,9 @@ features.rs 在监督时按旧面板的侧栏／浮层位置与开合接续尚�
 
 terms 使用同一主窗口与功能owner，业务读取/操作转 terminology，locate 与显式 analyze 沿用 owner 与交接互斥校验。analyze 将点击时的聊天身份交给宿主 startAnalysis，立即返回受理状态，原语义请求通道处理进度与结果；监督循环仅在缺少 terms 登记时读取私有词库，已有登记保留其开合状态。
 
-bots 使用现有主界面与 owner，独立 grokbotEnabled 开关控制；已有设置可恢复缺失成员但不重开已关闭条目。元数据读取和填入由 features.rs::bot_view 委托当前 CDP 的 __palbooBots，连接变化拒绝投影；咨询动作保持主聊天输入，latest-reply 为独立只读动作，不要求 composer。
+bots 使用现有主界面与 owner，Agent 委派与 grokbotEnabled 共用 bots 身份，任一开启即可使用；已有设置可恢复缺失成员但不重开已关闭条目。元数据读取和填入由 local_agents.rs::bot_view 委托当前 CDP 的 __palbooBots，连接变化拒绝投影；咨询动作保持主聊天输入，latest-reply 为独立只读动作，不要求 composer。
+
+- `local_agents.rs` 核对本机委派策略与已安装接入，缓存可见名单。工作台 snapshot 与设置的 bots-catalog 均提供 localEnabled、botEnabled 和 localAgents（id、name、available）。select-local 带 agentId、可选 agent 名称及原输入目标，操作时重新枚举；仅开启委派时跳过 BDK 名单、同步和全部 Bot 专属操作。
 
 - `bots.rs`：本机 BDK 名单传输与 OS 文件监听；过滤账号槽/roster/侧栏分组/ui-agent-refs 事件，以原有可见读取节奏消费变化，60秒健康兜底；手动模式回收 watcher，首次/显式刷新/动作时读取；停止时回收缓存；校验账号、修订、stale布尔值及 Bot 身份字段，保留有效的过期目录供展示，过期资料仍禁止填入操作，异常目录显示同步失败；可选 sidebar 校验版本、组 ID、置顶位置与可见身份的唯一完整覆盖，兼容旧目录；不消费回复游标。
 

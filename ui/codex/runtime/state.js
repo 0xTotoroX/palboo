@@ -358,6 +358,7 @@ function runtimeEnabled(settings = runtimeState.settings) {
   return (
     IS_POPOUT ||
     settings?.grokbotEnabled === true ||
+    settings?.agentDelegationEnabled === true ||
     settings?.terminologyEnabled === true ||
     settings?.modelControlEnabled === true ||
     settings?.webLibraryEnabled === true ||

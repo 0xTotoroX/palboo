@@ -1,8 +1,9 @@
 // [INPUT]: Agent CLI arguments, the caller's chat environment and embedded runtime files.
-// [OUTPUT]: The delegation or read-only history command with inherited standard streams.
+// [OUTPUT]: CLI delegation, history, and the shared read-only target discovery for the bots panel.
 // [POS]: Independent of the desktop service. See agent_runtime/AGENTS.md.
 
 use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
@@ -37,6 +38,10 @@ const FILES: &[(&str, &[u8])] = &[
         "adapters/antigravity.json",
         include_bytes!("agent_runtime/adapters/antigravity.json"),
     ),
+    (
+        "adapters/grok.json",
+        include_bytes!("agent_runtime/adapters/grok.json"),
+    ),
 ];
 
 fn runtime(root: &Path) -> Result<PathBuf> {
@@ -67,6 +72,32 @@ fn runtime(root: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
+fn runtime_dir() -> Result<PathBuf> {
+    let cache = dirs::cache_dir().context("无法定位 Palboo 缓存目录")?;
+    runtime(&cache.join("palboo/agent-runtime"))
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct AgentTarget {
+    pub id: String,
+    pub name: String,
+    pub available: bool,
+}
+
+/// Share the CLI resolver. Only our isolated Python reader runs, never the programs it lists.
+pub(crate) async fn discover_targets() -> Result<Vec<AgentTarget>> {
+    let root = tokio::task::spawn_blocking(runtime_dir).await??;
+    let mut cmd = tokio::process::Command::new("python3");
+    cmd.args(["-I", "-B"])
+        .arg(root.join("scripts/jobs.py"))
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(std::time::Duration::from_secs(5), cmd.output())
+        .await
+        .context("本机 Agent 目录读取超时")??;
+    anyhow::ensure!(output.status.success(), "无法读取本机 Agent 目录");
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
 pub(crate) fn run(args: Vec<OsString>) -> Result<()> {
     if args
         .first()
@@ -75,8 +106,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<()> {
     {
         crate::agent_skill::ensure_enabled()?;
     }
-    let cache = dirs::cache_dir().context("无法定位 Palboo 缓存目录")?;
-    let root = runtime(&cache.join("palboo/agent-runtime"))?;
+    let root = runtime_dir()?;
     let (script, args) = match args.split_first() {
         Some((command, rest)) if command == "history" => ("history.py", rest),
         _ => ("delegate.py", args.as_slice()),

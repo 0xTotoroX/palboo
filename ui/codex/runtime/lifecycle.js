@@ -840,11 +840,17 @@ function syncTools() {
     stopNextDrop?.();
     stopNextDrop = null;
   }
-  if (runtimeState.settings?.grokbotEnabled === true) {
+  if (
+    runtimeState.settings?.grokbotEnabled === true ||
+    runtimeState.settings?.agentDelegationEnabled === true
+  ) {
     if (!window.__palbooBots)
       installBots({
-        isEnabled: () => isCurrentInstance() && runtimeState.settings?.grokbotEnabled === true,
+        isEnabled: isCurrentInstance,
+        botEnabled: () => runtimeState.settings?.grokbotEnabled === true,
+        localEnabled: () => runtimeState.settings?.agentDelegationEnabled === true,
       });
+    else window.__palbooBots.syncAccess();
   } else window.__palbooBots?.destroy();
   if (runtimeState.settings?.promptEnhancementEnabled !== false) {
     if (!window.__palbooPromptEnhancer)
