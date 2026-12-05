@@ -77,6 +77,7 @@ async function syncSettings(patch = {}) {
     typeof normalizedPatch.answerOutlineEnabled === 'boolean' ||
     typeof normalizedPatch.promptEnhancementEnabled === 'boolean' ||
     typeof normalizedPatch.grokbotEnabled === 'boolean' ||
+    typeof normalizedPatch.agentDelegationEnabled === 'boolean' ||
     typeof normalizedPatch.terminologyEnabled === 'boolean' ||
     typeof normalizedPatch.terminologyImportsPending === 'boolean' ||
     Object.prototype.hasOwnProperty.call(normalizedPatch, 'generationMode');
@@ -196,7 +197,10 @@ async function setGenerationMode(value) {
 async function loadSettings() {
   const requestId = ++runtimeState.settingsRequestId;
   const requestEpoch = runtimeState.settingsSyncEpoch;
-  const payload = await bridgeCall('/stepwise/settings', {});
+  const [payload, access] = await Promise.all([
+    bridgeCall('/stepwise/settings', {}),
+    bridgeCall('/features', { op: 'bots-access' }),
+  ]);
   if (
     !isCurrentInstance() ||
     requestId !== runtimeState.settingsRequestId ||
@@ -205,7 +209,11 @@ async function loadSettings() {
     return null;
   let shouldRender = false;
   if (payload?.settings) {
-    const nextSettings = { ...payload.settings, ...runtimeState.pendingSettingsPatch };
+    const nextSettings = {
+      ...payload.settings,
+      agentDelegationEnabled: access?.localEnabled === true,
+      ...runtimeState.pendingSettingsPatch,
+    };
     if (!Object.prototype.hasOwnProperty.call(nextSettings, 'generationMode')) {
       nextSettings.generationMode = stepwiseGenerationMode();
     }
