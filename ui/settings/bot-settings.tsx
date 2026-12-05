@@ -1,8 +1,8 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Saved sync preference, shared settings queue and read-only local Bot catalog.
- * [OUTPUT]: Grouped sync controls, an on-demand local search and profile entries, and Agent setup instructions.
- * [POS]: Settings only; no Bot conversations or dependency installation.
+ * [OUTPUT]: Grouped sync controls, an on-demand local search and profile entries, and local BDK setup.
+ * [POS]: Settings UI for the authenticated setup endpoint and read-only catalog.
  * [PROTOCOL]: Keep ui/settings/AGENTS.md in sync. */
 import { useEffect, useId, useRef, useState } from 'react';
 import { request } from './api';
@@ -10,9 +10,9 @@ import { Toggle, Feedback } from './settings-controls';
 import { useRevealTransition } from './settings-collapse';
 import { Input } from './components/ui/input';
 import { SettingsDetail } from './settings-detail';
-import { Button, IconButton } from './components/ui/button';
+import { IconButton } from './components/ui/button';
 import type { SettingsEditor } from './use-settings-form';
-import { localizedBotSetupPrompt } from './bot-setup-prompt';
+export { BotSetupSettings } from './bot-settings-setup';
 import { ActionIcon } from './components/ui/action-feedback';
 import { Icon } from '../shared/icons/react';
 import { botGroups, type BotSidebar } from '../shared/bot-catalog';
@@ -245,37 +245,5 @@ export function BotSettings({
         </div>
       </div>
     </section>
-  );
-}
-
-export function BotSetupInstructions({ hidden }: { hidden: boolean }) {
-  useLocale();
-  const [copied, setCopied] = useState('');
-  return (
-    <div className="bot-settings-setup" hidden={hidden}>
-      <SettingsDetail id="settings-bot-setup" title={tr('接入 Grok Bot')} hidden={hidden}>
-        <p>{tr('在「Agent 委派」安装 Palboo 插件后，用这段提示连接本机 BDK 和 Grok Bot 账号。')}</p>
-        <textarea
-          aria-label={tr('Grok Bot 接入 Prompt')}
-          className="mt-4 min-h-80 w-full resize-y rounded border bg-transparent p-3 text-sm"
-          readOnly
-          value={localizedBotSetupPrompt()}
-        />
-        <div className="settings-actions">
-          <Button
-            type="button"
-            onClick={() =>
-              void navigator.clipboard.writeText(localizedBotSetupPrompt()).then(
-                () => setCopied(tr('已复制')),
-                () => setCopied(tr('无法自动复制，请选中上方文本复制。')),
-              )
-            }
-          >
-            {tr('复制接入 Prompt')}
-          </Button>
-        </div>
-        <Feedback text={copied} />
-      </SettingsDetail>
-    </div>
   );
 }

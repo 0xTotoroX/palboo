@@ -339,7 +339,7 @@ pub(crate) fn release_paths(prefs: &Preferences) -> Result<Paths> {
         None => Paths::new(None),
     }
 }
-fn find_node() -> Option<PathBuf> {
+pub(crate) fn find_node() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> =
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
             .map(|p| p.join("node"))
