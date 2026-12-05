@@ -1,6 +1,6 @@
 /* [INPUT]: 当前列表的有序任务、Apple 分区、子任务折叠状态、保存命令、详情入口、新建草稿及空输入失焦回调。
  * [OUTPUT]: 列表内的分区与待办、Tab/Shift+Tab 缩进、完成划线/收走、图标恢复及无底板内联添加行；失败保留原任务。
- * [POS]: 普通待办二级页的任务操作与键盘交互。
+ * [POS]: 同页清单的任务操作与键盘交互。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tr } from '../../shared/i18n.js';
@@ -180,12 +180,7 @@ export function Checklist({
     if (focusNext.current !== null) {
       const { index, origin } = focusNext.current;
       focusNext.current = null;
-      const document = root.current?.ownerDocument;
-      let active = document?.activeElement;
-      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-      const host = (root.current?.getRootNode() as ShadowRoot)?.host;
-      // A delayed save must not pull focus back after the user starts another action.
-      if (active && active !== origin && active !== document?.body && active !== host) return;
+      if (!mayRestoreFocus(origin)) return;
       const buttons = root.current?.querySelectorAll<HTMLButtonElement>('.task-list-toggle');
       const target =
         buttons?.[Math.min(index, buttons.length - 1)] ||
@@ -194,6 +189,20 @@ export function Checklist({
       else focusFallback();
     }
   });
+  function mayRestoreFocus(origin: Element | null) {
+    const document = root.current?.ownerDocument;
+    let active = document?.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    const host = (root.current?.getRootNode() as ShadowRoot)?.host;
+    // A delayed save must not pull focus back after the user starts another action.
+    return !active || active === origin || active === document?.body || active === host;
+  }
+  function continueFocus(index: number, origin: Element | null) {
+    if ((searching || history) && rows.length === 1) {
+      // The board removes this list when its last matching task leaves.
+      if (mayRestoreFocus(origin)) focusFallback();
+    } else focusNext.current = { index, origin };
+  }
   async function toggle(task: Task, node: HTMLElement) {
     if (busy || locked.current) return;
     locked.current = true;
@@ -232,7 +241,7 @@ export function Checklist({
     if (!alive.current) return;
     if (result) {
       capture();
-      if (moveFocus) focusNext.current = { index, origin: active };
+      if (moveFocus) continueFocus(index, active);
     }
     locked.current = false;
     setFinishing(null);
@@ -251,7 +260,7 @@ export function Checklist({
     const result = await command({ op: 'remove', id: task.id, expectedTask: task });
     if (!alive.current) return;
     locked.current = false;
-    if (result && moveFocus) focusNext.current = { index, origin: active };
+    if (result && moveFocus) continueFocus(index, active);
     setSettling(false);
   }
   async function handleIndent(task: Task, parent: Task) {
@@ -539,13 +548,7 @@ export function Checklist({
 
   const { sections, unsectioned } = listSections(list, store, rows);
   return (
-    <div
-      className="task-list"
-      ref={root}
-      data-busy={busy || !!finishing || undefined}
-      role="region"
-      aria-label={list.title}
-    >
+    <div ref={root} data-busy={busy || !!finishing || undefined}>
       {renderRows(unsectioned, list.title)}
       {!history && adding && !addTarget.parentId && renderAddForm(addTarget)}
       {sections.map((section) => {
@@ -574,16 +577,6 @@ export function Checklist({
           </section>
         );
       })}
-      {!rows.length && (history || !adding) && (
-        <div
-          className={
-            'task-list-empty' + (!sections.length || searching || history ? ' centered' : '')
-          }
-          role="status"
-        >
-          {tr(searching ? '没有匹配的任务' : history ? '暂无已完成任务' : '暂无待办')}
-        </div>
-      )}
     </div>
   );
 }

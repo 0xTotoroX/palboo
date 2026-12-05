@@ -302,7 +302,7 @@ function probePage() {
                 opacity: getComputedStyle(n).opacity,
               })),
               todoEntry: !!host?.shadowRoot.querySelector('[data-board-entry="todo"]'),
-              list: host?.shadowRoot.querySelector('.board-app')?.dataset.boardList,
+
               rows: host?.shadowRoot.querySelectorAll('[data-list-task]').length || 0,
               headerSearch: !!input,
               searchValue: input?.value ?? null,
@@ -690,7 +690,7 @@ try {
     await command("document.querySelector('[data-edge-tab=board]').click()");
     await until(
       () => telemetry.selectedFeature === 'board' && telemetry.taskView.todoEntry,
-      'native checklist directory is ready',
+      'the native inline checklist is ready',
     );
     await leaveEdge();
     enterEdge();
@@ -711,17 +711,7 @@ try {
     );
     check('real unfocused hover reveals task controls before any button click', telemetry.taskView);
     await capture('task-hover');
-    assert.equal(telemetry.taskView.rows, 0);
-    await clickNativeElement(
-      "document.querySelector('.edge-view:not([hidden])').shadowRoot.querySelector('[data-board-entry=todo]')",
-    );
-    await until(
-      () =>
-        telemetry.taskView.list === 'todo' &&
-        telemetry.taskView.rows === 3 &&
-        !telemetry.native.animating,
-      'the native directory opens all three to-do rows',
-    );
+    assert.equal(telemetry.taskView.rows, 3);
     const beforeSearch = {
       width: telemetry.native.layoutWidth,
       height: telemetry.native.layoutHeight,
@@ -742,10 +732,7 @@ try {
     assert.equal(telemetry.native.layoutHeight, beforeSearch.height);
     await capture('task-search');
     await setTaskInput('.board-search', '核对');
-    await until(
-      () => telemetry.taskView.list === 'todo' && telemetry.taskView.rows === 1,
-      'nonempty query filters the open to-do list',
-    );
+    await until(() => telemetry.taskView.rows === 1, 'nonempty query filters the open to-do list');
     await leaveEdge();
     await delay(800);
     assert.equal(

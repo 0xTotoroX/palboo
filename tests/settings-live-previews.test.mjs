@@ -130,7 +130,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
         'a dedicated page mounts only its first visible preview',
       );
       assert.equal(await board.locator('[data-board-entry]').count(), 2);
-      assert.equal(await board.locator('[data-list-task]').count(), 0);
+      assert.equal(await board.locator('[data-list-task]:visible').count(), 4);
       assert.equal(await page.locator('#task-display-mode,#board-view-mode').count(), 0);
       assert.equal(await page.locator('#board-groups').isVisible(), true);
       assert.equal(await page.locator('#reminders-enabled').isVisible(), true);
@@ -141,7 +141,6 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       await board.getByText('任务清单已停用，请在设置页开启。', { exact: true }).waitFor();
       await page.getByRole('button', { name: '启停测试', exact: true }).click();
       await board.locator('[data-view-mode=list]').waitFor();
-      await board.locator('[data-board-entry=todo]').click();
       await board.getByRole('button', { name: '添加待办', exact: true }).click();
       await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('仅预览任务');
       await board.getByRole('textbox', { name: '添加待办', exact: true }).press('Enter');
@@ -261,7 +260,6 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
         await page.getByRole('button', { name: section, exact: true }).click();
         const workspace = preview.locator('[data-preview-workspace]');
         await workspace.getByRole('tab', { name: '任务清单', exact: true }).click();
-        await workspace.locator('[data-board-entry=todo]').click();
         await workspace.getByText('已同步任务', { exact: true }).waitFor();
         await workspace.getByRole('tab', { name: '模型切换', exact: true }).click();
         await workspace.locator('.model-row:visible').waitFor();

@@ -1,4 +1,4 @@
-/* [INPUT]: Shared semantic tokens. [OUTPUT]: Two-level list navigation, scoped task rows, completion motion, hover actions, details drawer and inline recovery.
+/* [INPUT]: Shared semantic tokens. [OUTPUT]: Inline list groups, scoped task rows, completion motion, hover actions, details drawer and inline recovery.
  * [POS]: Standalone scoped page styling. [PROTOCOL]: Keep board/AGENTS.md in sync. */
 :root {
   font:
@@ -156,20 +156,18 @@ h1 {
 .task-list-empty {
   display: grid;
   place-items: center;
-  min-height: 64px;
-  padding: 16px 12px;
+  min-height: 96px;
+  padding: 12px;
   color: var(--muted);
   text-align: center;
 }
-.task-list-empty.centered {
-  min-height: 96px;
-  height: 100%;
-  padding: 12px;
-}
 .task-group + .task-group,
-.board-directory > .task-group + .board-directory-entry,
-.board-directory > .board-directory-entry + .task-group {
-  margin-top: 10px;
+.board-list + .board-list {
+  margin-top: 8px;
+}
+.board-list-group + :is(.board-list-group, .board-list),
+.board-list + .board-list-group {
+  margin-top: 16px;
 }
 .board-app .task-list .task-group-toggle {
   font-weight: 600;
@@ -295,13 +293,17 @@ h1 {
   opacity: 1;
 }
 .board-app .task-list-subtask-add,
-.board-app .task-list-delete {
+.board-app .task-list-delete,
+.board-app .board-list-add {
   opacity: 0;
 }
 .task-list-row:hover .task-list-subtask-add,
 .task-list-row:focus-within .task-list-subtask-add,
 .task-list-row:hover .task-list-delete,
-.task-list-row:focus-within .task-list-delete {
+.task-list-row:focus-within .task-list-delete,
+.board-list-heading:hover .board-list-add,
+.board-list-heading:focus-within .board-list-add,
+.board-list-heading .board-list-add[aria-expanded='true'] {
   opacity: 1;
 }
 .task-list-action:hover,
@@ -361,7 +363,8 @@ h1 {
 }
 @media (pointer: coarse) {
   .board-app .task-list-subtask-add,
-  .board-app .task-list-delete {
+  .board-app .task-list-delete,
+  .board-app .board-list-add {
     opacity: 1;
   }
 }
@@ -538,57 +541,34 @@ h1 {
     transition: none;
   }
 }
-.board-directory,
-.board-list-heading,
-.board-directory-entry {
+.board-list-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--board-row-gap);
   min-width: 0;
 }
-.board-app .board-directory .board-directory-entry,
-.board-app .task-list .task-group-toggle,
-.board-list-heading {
+.board-app .task-list :is(.board-list-toggle, .task-group-toggle) {
   display: grid;
   grid-template-columns: var(--board-leading-column) minmax(0, 1fr);
   align-items: center;
   gap: var(--board-row-gap);
-  width: 100%;
-  padding: 3px 0;
+  min-width: 0;
   min-height: 32px;
+  padding: 3px 0;
   text-align: start;
 }
-.board-app .board-directory .board-directory-entry {
-  grid-template-columns: var(--board-leading-column) minmax(0, 1fr) 28px;
+.board-app .task-list .board-list-toggle {
+  font-weight: 600;
   overflow-wrap: anywhere;
-  line-height: 1.5;
 }
-.board-app .board-directory .board-directory-entry:hover,
-.board-app .board-directory .board-directory-entry:focus-visible {
-  color: var(--ink);
-  background: var(--hover, color-mix(in srgb, currentColor 5%, transparent));
+.board-app .task-list .task-group-toggle {
+  width: 100%;
 }
-.board-directory-entry > .buddy-icon,
+.board-list-toggle > .buddy-icon,
 .task-group-toggle > .buddy-icon {
   justify-self: center;
   color: var(--muted);
 }
-.board-entry-chevron {
-  --buddy-action-icon-size: 14px;
-}
-.board-list-heading {
-  flex: none;
-}
-.board-list-heading h2 {
-  margin: 0;
-  font-size: inherit;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.board-app .board-list-heading button {
-  width: var(--board-leading-column);
-  height: 28px;
-  padding: 4px;
-  border: 0;
-  color: var(--muted);
-  background: transparent;
+.board-list-group > .task-group-toggle {
+  margin-bottom: 4px;
 }

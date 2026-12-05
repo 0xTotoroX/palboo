@@ -94,7 +94,7 @@ To use Grok, save the following configuration in `~/.config/palboo/agent-adapter
 
 For source builds, use the repository root as the marketplace path. Codex loads the plugin on demand. Existing histories stay in their original locations. The on-demand history reader also opens archived ZCode databases by session ID. [Plugin architecture](plugins/agent-delegation/AGENTS.md) · [Historical conversations](plugins/agent-delegation/HISTORY.md)
 
-When **All lists** is selected in Apple Reminders sync settings, the checklist includes real lists across groups, including Project and daily reminders. Items keep their Apple list when edited. The bound default list receives new tasks without an explicit destination. Codex chats share this setting within the current Palboo data environment. The local Reminders Connector supplies group and section metadata when available.
+When **All lists** is selected in Apple Reminders sync settings, the checklist shows groups such as Project and daily reminders, with their lists and tasks together. Click a list heading to expand or collapse it in place. Items keep their Apple list when edited. The bound default list receives new tasks without an explicit destination. Codex chats share this setting within the current Palboo data environment. The local Reminders Connector supplies group and section metadata when available.
 
 ## Codex long-task progress
 
