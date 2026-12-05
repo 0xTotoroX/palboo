@@ -6,6 +6,7 @@ import { tr } from '../shared/i18n.js';
  * [POS]: Presentation state only; never changes backend configuration or remounts forms.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Icon } from '../shared/icons/react';
 import { titles, toolTitles } from '../shared/features';
 import { useSettingsNavFolder } from './settings-nav-folder';
 import {
@@ -431,6 +432,12 @@ export function SettingsOutline({
 }) {
   useLocale();
   const group = pageGroup(page);
+  const activePage = page === 'bots' ? 'agent-delegation' : page;
+  const currentGroup = settingsFeatureGroups.find((group) =>
+    group.pages.some((id) => id === activePage),
+  )?.pages[0];
+  const [directory, setDirectory] = useState({ page, expanded: currentGroup });
+  if (directory.page !== page) setDirectory({ page, expanded: currentGroup });
   const [open, setOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const menuId = useId();
@@ -501,7 +508,9 @@ export function SettingsOutline({
     };
 
     const narrow = matchMedia('(max-width: 640px)');
-    const current = container.querySelector<HTMLElement>('[aria-current="page"]');
+    const current = container.querySelector<HTMLElement>(
+      '[data-current-branch], [aria-current="page"]',
+    );
     if (!current || narrow.matches || !container.getClientRects().length) {
       finishGlide();
       indicatorBox.current = null;
@@ -564,13 +573,14 @@ export function SettingsOutline({
       },
     });
     indicatorActive.current = { cancel, animation };
-  }, [page]);
+  }, [page, directory.expanded]);
   useLayoutEffect(() => {
     // The closing folder finishes drawing after its links stop accepting input.
     const menu = links.current;
     if (menu) {
       menu.inert = !open && matchMedia('(max-width: 640px)').matches;
-      const current = open && menu.querySelector<HTMLElement>('[aria-current="page"]');
+      const current =
+        open && menu.querySelector<HTMLElement>('[data-current-branch], [aria-current="page"]');
       if (current) focusDirectoryLink(menu, current);
     }
   }, [open]);
@@ -588,7 +598,9 @@ export function SettingsOutline({
       if (root.current?.contains(document.activeElement) || hiddenFocus) {
         const target = narrow.matches
           ? trigger.current
-          : links.current?.querySelector<HTMLElement>('[aria-current="page"]');
+          : links.current?.querySelector<HTMLElement>(
+              '[data-current-branch], [aria-current="page"]',
+            );
         target?.focus({ preventScroll: true });
       }
       setOpen(false);
@@ -625,7 +637,7 @@ export function SettingsOutline({
     <a
       key={id}
       href={`#settings-${id}`}
-      aria-current={(page === 'bots' ? 'agent-delegation' : page) === id ? 'page' : undefined}
+      aria-current={activePage === id ? 'page' : undefined}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
@@ -677,7 +689,9 @@ export function SettingsOutline({
         onKeyDown={(event) => {
           if (!open || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault();
-          const items = Array.from(event.currentTarget.querySelectorAll('a'));
+          const items = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>('a, button'),
+          ).filter((item) => item.getClientRects().length);
           const index = items.indexOf(document.activeElement as HTMLAnchorElement);
           const next =
             event.key === 'Home'
@@ -701,12 +715,31 @@ export function SettingsOutline({
               {item.pages[0] === 'features' ? (
                 <>
                   {renderLink('features')}
-                  {settingsFeatureGroups.map((group) => (
-                    <div className="settings-nav-feature-group" key={group.pages[0]}>
-                      <h3>{group.title}</h3>
-                      {group.pages.map(renderLink)}
-                    </div>
-                  ))}
+                  {settingsFeatureGroups.map((group) => {
+                    const key = group.pages[0];
+                    const expanded = directory.expanded === key;
+                    const listId = `${menuId}-${key}`;
+                    return (
+                      <div className="settings-nav-feature-group" key={key}>
+                        <button
+                          type="button"
+                          className="settings-nav-disclosure"
+                          aria-expanded={expanded}
+                          aria-controls={listId}
+                          data-current-branch={currentGroup === key && !expanded ? '' : undefined}
+                          onClick={() =>
+                            setDirectory({ page, expanded: expanded ? undefined : key })
+                          }
+                        >
+                          {group.title}
+                          <Icon name={expanded ? 'chevron-down' : 'chevron-right'} />
+                        </button>
+                        <div id={listId} className="settings-nav-subpages" hidden={!expanded}>
+                          {group.pages.map(renderLink)}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </>
               ) : (
                 item.pages.filter((id) => id !== 'dev' || dev || page === 'dev').map(renderLink)

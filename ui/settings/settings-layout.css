@@ -445,7 +445,7 @@ html:root .settings-nav {
 .settings-help {
   margin: 8px 0 0;
 }
-/* Shared feature groups are headings in both the directory and the overview. */
+/* The overview exposes every switch. The directory discloses one group at a time. */
 .settings-feature-group + .settings-feature-group {
   margin-top: 24px;
 }
@@ -476,18 +476,47 @@ html:root .settings-nav {
   display: none;
 }
 .settings-nav-feature-group {
+  grid-column: 1 / -1;
+}
+.settings-nav .settings-nav-disclosure {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px 6px 12px;
+  border: 0;
+  border-radius: var(--settings-nav-radius, 6px);
+  background: transparent;
+  color: var(--buddy-text);
+  font: inherit;
+  font-family: var(--settings-nav-family, inherit);
+  font-size: var(--settings-nav-size, 0.875rem);
+  font-weight: var(--settings-nav-weight, 400);
+  text-align: start;
+}
+.settings-nav-disclosure .buddy-icon {
+  --buddy-action-icon-size: 14px;
+  color: var(--buddy-muted);
+}
+.settings-nav .settings-nav-disclosure:hover {
+  background: var(--settings-ghost-hover, var(--buddy-subtle));
+}
+.settings-nav-subpages:not([hidden]) {
   display: grid;
   gap: 2px;
-  grid-column: 1 / -1;
-  grid-template-columns: inherit;
-}
-.settings-nav-feature-group > h3 {
-  grid-column: 1 / -1;
-  margin: 8px 0 2px;
+  margin: 2px 0 6px;
   padding-inline-start: 12px;
-  font-size: 0.75em;
-  font-weight: 500;
-  color: var(--buddy-muted);
+}
+@media (max-width: 640px) {
+  .settings-nav .settings-nav-disclosure {
+    min-height: 40px;
+    padding-inline: 10px;
+  }
+  .settings-nav-subpages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .settings-feature-list .settings-section {
   margin: 0;
