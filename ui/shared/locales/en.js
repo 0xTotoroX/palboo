@@ -514,6 +514,10 @@ export default {
   '请打开 Grok Bot 更新资料。': 'Open Grok Bot to update the profiles.',
   'Grok Bot 未连接。可在设置的「接入 Grok Bot」查看步骤。':
     'Grok Bot is disconnected. See Connect Grok Bot in Settings.',
+  'Bot 名单已同步。要从 Codex 调用，请接入当前账号。':
+    'Bot profiles synced. Connect the current account to call Bots from Codex.',
+  '请先接入当前账号，再在 Codex 中调用 Grok Bot。':
+    'Connect the current account to call Grok Bot from Codex.',
   '读取 Grok Bot 资料超时，请重试。': 'Loading Grok Bot profiles timed out. Please retry.',
   '本机 Grok Bot 服务未能返回资料，请检查接入后重试。':
     'The local Grok Bot service did not return profiles. Check the setup and retry.',

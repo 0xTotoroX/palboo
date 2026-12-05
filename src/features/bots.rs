@@ -270,6 +270,9 @@ fn valid_catalog(catalog: &Value) -> bool {
         || !nonempty(&catalog["account"])
         || !nonempty(&catalog["revision"])
         || !catalog["stale"].is_boolean()
+        || catalog
+            .get("callUnavailable")
+            .is_some_and(|flag| !flag.is_boolean())
     {
         return false;
     }

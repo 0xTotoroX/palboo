@@ -48,6 +48,7 @@ export function installBots({
         sidebar: catalog.sidebar,
         sidebarError: catalog.sidebarError,
         disconnected: catalog.disconnected === true,
+        callUnavailable: catalog.callUnavailable === true,
       },
     };
   }
@@ -55,6 +56,8 @@ export function installBots({
     const next = current();
     if (!next || input.token !== token || input.threadId !== next.id)
       return { ok: false, message: tr('聊天或输入框已变化，请重新选择 Bot。') };
+    if (catalog.callUnavailable === true)
+      return { ok: false, message: tr('请先接入当前账号，再在 Codex 中调用 Grok Bot。') };
     if (
       !nonempty(catalog.account) ||
       !nonempty(catalog.revision) ||
