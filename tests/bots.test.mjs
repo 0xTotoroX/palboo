@@ -430,7 +430,7 @@ test('saved sidebar groups reorder without losing calls, hide stale actions and 
     assert.equal(await page.locator('textarea').inputValue(), '保留草稿');
     const staleCatalog = { ...reordered, stale: true };
     await page.evaluate((v) => window.render(v), staleCatalog);
-    await page.getByRole('status', { name: '请打开 Grok Bot 更新资料。', exact: true }).waitFor();
+    await page.getByRole('status').filter({ hasText: '请打开 Grok Bot 更新资料。' }).waitFor();
     assert.equal(await page.locator('.palboo-bot-select').count(), 3);
     assert.equal(await page.locator('.palboo-bot-select:disabled').count(), 3);
     const staleDraft = await page.locator('textarea').inputValue();
@@ -444,6 +444,25 @@ test('saved sidebar groups reorder without losing calls, hide stale actions and 
       }),
     );
     assert.equal(staleResult.ok, false);
+    assert.equal(await page.locator('textarea').inputValue(), staleDraft);
+    await page.evaluate((v) => window.render(v), { ...reordered, callUnavailable: true });
+    await page
+      .getByRole('status')
+      .filter({ hasText: '请先接入当前账号，再在 Codex 中调用 Grok Bot。' })
+      .waitFor();
+    assert.equal(await page.locator('.palboo-bot-select:disabled').count(), 3);
+    const unbound = await page.evaluate(() => ({
+      stale: window.api.read().catalog.stale,
+      result: window.api.fill({
+        ...window.api.read().target,
+        agent: '通用',
+        botId: 'bot-2',
+        revision: 'r1',
+        action: 'ask',
+      }),
+    }));
+    assert.equal(unbound.stale, false);
+    assert.equal(unbound.result.ok, false);
     assert.equal(await page.locator('textarea').inputValue(), staleDraft);
     await page.evaluate((v) => window.render(v), reordered);
     await page.waitForFunction(() => !document.querySelector('.palboo-bot-select').disabled);

@@ -21,6 +21,7 @@ export type BotCatalog = {
   stale: boolean;
   error?: string;
   disconnected?: boolean;
+  callUnavailable?: boolean;
   sidebar?: BotSidebar;
   sidebarError?: string;
   bots: {
@@ -150,7 +151,9 @@ export function BotSettings({
             ? '暂无 Bot'
             : term && !groups.length
               ? '没有匹配的 Bot'
-              : '';
+              : catalog?.callUnavailable
+                ? 'Bot 名单已同步。要从 Codex 调用，请接入当前账号。'
+                : '';
 
   return (
     <section data-settings-page="bots" hidden={!active} className="settings-section bot-settings">

@@ -19,6 +19,7 @@ export type BotState = {
       revision: string;
       stale: boolean;
       disconnected?: boolean;
+      callUnavailable?: boolean;
       error?: string;
       updatedAt?: number;
       sidebar?: BotSidebar;
@@ -129,7 +130,8 @@ export function BotsView({
         <BotStatus label={tr('等待 Codex 连接…')} icon="connection" />
       </section>
     );
-  const blocked = disabled || !snapshot.target || snapshot.catalog?.stale;
+  const callUnavailable = snapshot.catalog?.callUnavailable;
+  const blocked = disabled || !snapshot.target || snapshot.catalog?.stale || callUnavailable;
   const groups = botGroups(snapshot.bots, snapshot.catalog?.sidebar);
   const hasBots = groups.some((group) => group.bots.length);
   const messages = groups.flatMap((group) => group.bots).filter((bot) => bot.preview);
@@ -140,9 +142,11 @@ export function BotsView({
       ? tr('请打开 Grok Bot 更新资料。')
       : !hasBots
         ? tr('暂无 Bot')
-        : !snapshot.target
-          ? tr('请先打开可输入的聊天')
-          : '');
+        : callUnavailable
+          ? tr('请先接入当前账号，再在 Codex 中调用 Grok Bot。')
+          : !snapshot.target
+            ? tr('请先打开可输入的聊天')
+            : '');
   const noticeIcon = snapshot.catalog?.disconnected
     ? 'connection'
     : snapshot.catalog?.error || snapshot.catalog?.sidebarError || snapshot.catalog?.stale
