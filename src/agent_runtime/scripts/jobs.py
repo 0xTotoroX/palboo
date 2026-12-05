@@ -107,16 +107,43 @@ def state(job, *, control_held=False):
 def adapter(agent):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", agent):
         raise ValueError("Invalid adapter name.")
-    path = RUNTIME / "adapters" / (agent + ".json")
-    if not path.exists():
-        path = Path.home() / ".config/palboo/agent-adapters" / (agent + ".json")
-    argv = load(path)["command"]
-    if not isinstance(argv, list) or not argv or not all(isinstance(v, str) and v for v in argv):
+    path = Path.home() / ".config/palboo/agent-adapters" / (agent + ".json")
+    if not os.path.lexists(path):
+        path = RUNTIME / "adapters" / (agent + ".json")
+    if not path.is_file():
+        raise ValueError("Adapter file is unavailable.")
+    spec = load(path)
+    argv = spec.get("command") if isinstance(spec, dict) else None
+    if not isinstance(argv, list) or not argv or not all(isinstance(v, str) and v and "\0" not in v for v in argv):
         raise ValueError("Adapter command must be a nonempty argument list.")
-    search = os.pathsep.join(p for p in os.get_exec_path() if os.path.isabs(p))
+    # Finder may start Palboo with only the system PATH.
+    paths = [*os.get_exec_path(), str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+    search = os.pathsep.join(p for p in paths if os.path.isabs(p))
     if "/" in argv[0] and not os.path.isabs(argv[0]):
         raise ValueError("Adapter executable must be an installed command or absolute path.")
     program = shutil.which(argv[0], path=search)
-    if not program:
-        raise ValueError(f"{agent}: executable not found ({argv[0]}).")
+    if not program or not Path(program).is_file():
+        raise FileNotFoundError(f"{agent}: executable not found ({argv[0]}).")
     return [program, *argv[1:]]
+
+
+def targets():
+    """List routing identities without loading vendor code or creating a job."""
+    custom = Path.home() / ".config/palboo/agent-adapters"
+    names = {p.stem for folder in (RUNTIME / "adapters", custom) for p in folder.glob("*.json")}
+    rows = []
+    for name in sorted(names):
+        try:
+            adapter(name)
+            available = True
+        except FileNotFoundError:
+            available = False
+        except (ValueError, OSError):
+            continue
+        label = {"antigravity": "Antigravity", "grok": "Grok"}.get(name, name)
+        rows.append(dict(id=name, name=label, available=available))
+    return rows
+
+
+if __name__ == "__main__":
+    print(json.dumps(targets()))

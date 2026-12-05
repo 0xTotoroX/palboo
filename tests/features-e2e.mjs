@@ -141,6 +141,16 @@ try {
   );
   for (const key of Object.keys(env))
     if (/^(PALBOO_|CODEX_BUDDY_|COMPANION_)/.test(key)) delete env[key];
+  env.HOME = join(directory, 'agent-home');
+  env.CODEX_HOME = join(env.HOME, '.codex');
+  const policyDir = join(env.CODEX_HOME, 'palboo');
+  const legacySkill = join(env.CODEX_HOME, 'skills/palboo');
+  const adapters = join(env.HOME, '.config/palboo/agent-adapters');
+  for (const path of [policyDir, legacySkill, adapters]) mkdirSync(path, { recursive: true });
+  writeFileSync(join(policyDir, 'delegation.json'), 'false');
+  writeFileSync(join(legacySkill, 'SKILL.md'), 'synthetic fixture');
+  const localAdapter = join(adapters, 'fixture.json');
+  writeFileSync(localAdapter, JSON.stringify({ command: ['/usr/bin/false'] }));
   env.PALBOO_LAUNCHER_HOME = join(directory, 'launcher');
   env.PALBOO_PANEL_TEST = native ? '1' : 'headless';
   env.PALBOO_TEST_GROKBOT_CACHE = directory;
@@ -639,6 +649,73 @@ try {
     'standalone quick phrases fill with Stepwise and outline disabled and preserve existing drafts',
   );
   await api('settings', { enabled: true });
+  const callsBeforeLocal = botListCalls;
+  const setDelegation = async (enabled) => {
+    const status = await api('agent-delegation');
+    await api('agent-delegation', { enabled, expectedRevision: status.revision });
+  };
+  await setDelegation(true);
+  const localCatalog = await api('features', { op: 'bots-catalog' });
+  const expected = { id: 'fixture', name: 'fixture', available: true };
+  assert.deepEqual(
+    localCatalog.localAgents.find((r) => r.id === expected.id),
+    expected,
+  );
+  assert.equal(localCatalog.localEnabled, true);
+  assert.equal(localCatalog.botEnabled, false);
+  assert.deepEqual(localCatalog.bots, []);
+  await wait(async () => {
+    const e = await entry('bots');
+    return e?.open && !e.pending && (await page.evaluate(() => !!window.__palbooBots));
+  }, 'local-only panel and host bridge');
+  const localOwner = (await entry('bots')).owner;
+  const localView = await api('features', { op: 'read', id: 'bots', owner: localOwner });
+  assert.deepEqual(localView.snapshot.localAgents, localCatalog.localAgents);
+  const localEditor = page.getByRole('textbox', { name: '测试草稿' });
+  await localEditor.fill('原草稿');
+  const localSends = await page.evaluate(() => window.submitCount);
+  const select = {
+    ...localView.snapshot.target,
+    action: 'select-local',
+    agentId: 'fixture',
+    agent: 'fixture',
+  };
+  const selectRequest = (data, owner = localOwner) =>
+    api('features', { op: 'action', id: 'bots', owner, data });
+  await assert.rejects(selectRequest(select, 'previous-owner'));
+  await assert.rejects(selectRequest({ ...select, threadId: 'previous-chat' }));
+  await assert.rejects(selectRequest({ ...select, token: 'previous-composer' }));
+  await assert.rejects(selectRequest({ ...select, agent: 'renamed' }));
+  for (const action of ['ask', 'followup', 'check', 'stop', 'refresh', 'latest-reply', 'open-app'])
+    await assert.rejects(selectRequest({ ...select, action }));
+  assert.equal(await localEditor.innerText(), '原草稿');
+  await selectRequest(select);
+  await selectRequest(select);
+  assert.equal(await localEditor.innerText(), '原草稿\n让本机 Agent「fixture」：');
+  writeFileSync(localAdapter, JSON.stringify({ command: ['/missing/fixture-agent'] }));
+  await assert.rejects(selectRequest(select));
+  rmSync(localAdapter);
+  await assert.rejects(selectRequest(select));
+  assert.equal(await page.evaluate(() => window.submitCount), localSends);
+  assert.equal(botListCalls, callsBeforeLocal);
+  await api('settings', { grokbotEnabled: true });
+  assert.equal((await entry('bots')).owner, localOwner);
+  await api('settings', { grokbotEnabled: false });
+  const stillLocal = await entry('bots');
+  assert.equal(stillLocal.owner, localOwner);
+  assert.ok(stillLocal.open && !stillLocal.closing && !stillLocal.pending);
+  await setDelegation(false);
+  await assert.rejects(selectRequest(select));
+  await wait(async () => {
+    const e = await entry('bots');
+    return (
+      !e.open && !e.closing && !e.pending && !(await page.evaluate(() => !!window.__palbooBots))
+    );
+  }, 'both disabled, panel closed and bridge removed');
+  await localEditor.fill('');
+  record(
+    'local-only real owner/HTTP/CDP fill, stale adapter and disabled Bot operations, zero sends and zero BDK calls',
+  );
   const botSettings = await api('settings');
   assert.equal(botSettings.grokbotEnabled, false);
   const botEnabled = await api('settings', {
@@ -1283,16 +1360,26 @@ try {
   const recoveryTasks = (await api('tasks/state')).store;
   const recoveryFeatures = (await state()).features;
   const edgeBeforeReopen = recoveryFeatures.filter((e) => e.placement === 'edge');
-  const expectedReopened = recoveryFeatures
+  const commonReopened = recoveryFeatures
     .filter((e) => e.placement !== 'edge' && enabledViews[e.id])
     .map((e) => e.id)
     .sort();
-  assert.ok(expectedReopened.length > 1);
+  assert.ok(commonReopened.length > 1);
   // Closed desktop views retain their placement after a window exits. Exercise
   // that saved state only where desktop is supported, without opening a window.
   const recoveryPlacements = ['overlay', 'sidebar'];
   if (recoverySettings.popoutSupported) recoveryPlacements.push('desktop');
   for (const placement of recoveryPlacements) {
+    const localOnly = placement === 'sidebar';
+    if (localOnly) {
+      await setDelegation(true);
+      await wait(
+        async () =>
+          (await entry('bots')).open && (await page.evaluate(() => !!window.__palbooBots)),
+        'enable local-only for reopen',
+      );
+    }
+    const expectedReopened = localOnly ? [...commonReopened, 'bots'].sort() : commonReopened;
     for (const e of (await state()).features.filter((e) => e.open && e.placement !== 'edge'))
       await api('features', { op: 'close', id: e.id, owner: e.owner, view: e.view });
     await page.waitForFunction(
@@ -1331,7 +1418,11 @@ try {
       recovered.features.filter((e) => e.placement === 'edge'),
       edgeBeforeReopen,
     );
-    assert.equal(recovered.features.find((e) => e.id === 'bots').open, false);
+    assert.equal(recovered.features.find((e) => e.id === 'bots').open, localOnly);
+    if (localOnly) {
+      await setDelegation(false);
+      await wait(async () => !(await entry('bots')).open, 'disable local-only after reopen');
+    }
   }
   assert.deepEqual((await api('tasks/state')).store, recoveryTasks);
   record(

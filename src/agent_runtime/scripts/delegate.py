@@ -12,7 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from jobs import ACTIVE, TERMINAL, adapter, control, directory_events, identifier, lease, load, record_terminal, save, state, thread_root
+from jobs import ACTIVE, TERMINAL, adapter, control, directory_events, identifier, lease, load, record_terminal, save, state, targets, thread_root
 
 
 def submit(root, args, *, model=None, effort=None):
@@ -170,7 +170,10 @@ def cli():
             p.add_argument("--from-chat", action="store_true",
                            help="the full-access originating chat reviewed this in-scope action")
     cmds.add_parser("list")
+    cmds.add_parser("targets", help="list local ACP adapters without starting an agent")
     args = parser.parse_args()
+    if args.action == "targets":
+        return targets()
     root = thread_root()
     if args.action in ("start", "follow"):
         if not 1 <= args.timeout <= 86400:
