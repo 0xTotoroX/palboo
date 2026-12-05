@@ -135,6 +135,42 @@ const codex = process.env.PALBOO_TEST_CODEX;
 const palboo = installedApp
   ? join(installedApp, 'Contents/MacOS/palboo')
   : process.env.PALBOO_TEST_PROGRESS_BIN;
+
+async function withCodexServer(binary, cwd, env, inspect) {
+  const server = spawn(binary, ['app-server', '--listen', 'stdio://'], {
+    cwd,
+    env,
+    stdio: ['pipe', 'pipe', 'ignore'],
+    timeout: 20000,
+  });
+  const lines = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
+  let sequence = 0;
+  async function request(method, params) {
+    const id = ++sequence;
+    server.stdin.write(JSON.stringify({ method, id, params }) + '\n');
+    for (;;) {
+      const { value, done } = await lines.next();
+      assert.ok(!done, 'Codex app-server closed before responding');
+      const reply = JSON.parse(value);
+      if (reply.id === id) {
+        assert.ok(!reply.error, JSON.stringify(reply.error));
+        return reply.result;
+      }
+    }
+  }
+  try {
+    await request('initialize', {
+      clientInfo: { name: 'palboo-acceptance', version: '1' },
+      capabilities: { experimentalApi: true },
+    });
+    server.stdin.write('{"method":"initialized"}\n');
+    return await inspect(request);
+  } finally {
+    server.stdin.end();
+    server.kill();
+  }
+}
+
 test(
   'installed Codex discovers the packaged skill and hook and its entry updates an isolated run',
   {
@@ -147,34 +183,7 @@ test(
     env.PALBOO_BIN = resolve(palboo);
     output(run(codexBin, ['plugin', 'marketplace', 'add', market]));
     const receipt = JSON.parse(output(run(codexBin, ['plugin', 'add', pluginId, '--json'])));
-    const server = spawn(codexBin, ['app-server', '--listen', 'stdio://'], {
-      cwd,
-      env,
-      stdio: ['pipe', 'pipe', 'ignore'],
-      timeout: 20000,
-    });
-    const lines = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
-    let sequence = 0;
-    async function request(method, params) {
-      const id = ++sequence;
-      server.stdin.write(JSON.stringify({ method, id, params }) + '\n');
-      for (;;) {
-        const { value, done } = await lines.next();
-        assert.ok(!done, 'Codex app-server closed before responding');
-        const reply = JSON.parse(value);
-        if (reply.id === id) {
-          assert.ok(!reply.error, JSON.stringify(reply.error));
-          return reply.result;
-        }
-      }
-    }
-    let script;
-    try {
-      await request('initialize', {
-        clientInfo: { name: 'palboo-acceptance', version: '1' },
-        capabilities: { experimentalApi: true },
-      });
-      server.stdin.write('{"method":"initialized"}\n');
+    const script = await withCodexServer(codexBin, cwd, env, async (request) => {
       const [entry] = (await request('skills/list', { cwds: [cwd], forceReload: true })).data;
       const skills = entry.skills.filter((s) => s.pluginId === pluginId);
       assert.equal(skills.length, 1);
@@ -193,7 +202,6 @@ test(
       assert.equal(mcp?.runtimeStatus, 'connected', mcp?.toolsError);
       assert.deepEqual(Object.keys(mcp.tools), ['call_tool']);
       assert.equal(skill.path, join(receipt.installedPath, 'skills/palboo/SKILL.md'));
-      script = resolve(dirname(skill.path), '../../scripts/task.sh');
       const [registered] = (await request('hooks/list', { cwds: [cwd] })).data;
       const hooks = registered.hooks.filter((h) => h.pluginId === pluginId);
       const packaged = readJson(join(receipt.installedPath, 'hooks/hooks.json'));
@@ -201,10 +209,8 @@ test(
         hooks.map((h) => [h.eventName, h.matcher, h.trustStatus]),
         [['postToolUse', packaged.hooks.PostToolUse[0].matcher, 'untrusted']],
       );
-    } finally {
-      server.stdin.end();
-      server.kill();
-    }
+      return resolve(dirname(skill.path), '../../scripts/task.sh');
+    });
 
     env.CODEX_THREAD_ID = randomUUID();
     const id = randomUUID();
@@ -330,12 +336,17 @@ test(
     const fresh = await api('agent-delegation/plugin', {});
     assert.equal(fresh.plugin.version, fresh.plugin.availableVersion);
     assert.equal(fresh.enabled, true);
+    const untrusted = { state: 'registered', trustStatus: 'untrusted', enabled: true };
+    assert.deepEqual(await api('agent-delegation/hook'), untrusted);
+    assert.deepEqual(manage('status').progressHook, untrusted);
+    assert.ok(!('progressHook' in (await api('agent-delegation'))));
     const disabled = await api('agent-delegation', {
       enabled: false,
       expectedRevision: fresh.revision,
     });
     assert.equal(disabled.enabled, false);
     assert.equal(disabled.plugin.enabled, true);
+    assert.deepEqual(await api('agent-delegation/hook'), untrusted);
     env.CODEX_THREAD_ID = randomUUID();
     const rejected = run(
       binary,
@@ -348,53 +359,82 @@ test(
     assert.match(rejected.stderr, /委派已停用/);
 
     // The old progress-only marketplace may have been registered from another folder.
-    const oldHome = join(dir, 'older codex');
-    mkdirSync(oldHome);
-    env.CODEX_HOME = oldHome;
-    const oldMarket = join(dir, 'old market');
-    cpSync(market, oldMarket, { recursive: true });
-    const manifestPath = join(oldMarket, 'plugins/task-progress/.codex-plugin/plugin.json');
-    const manifest = readJson(manifestPath);
-    manifest.version = '0.3.0';
-    writeFileSync(manifestPath, JSON.stringify(manifest));
-    output(run(env.PALBOO_CODEX_BIN, ['plugin', 'marketplace', 'add', oldMarket]));
-    output(run(env.PALBOO_CODEX_BIN, ['plugin', 'add', pluginId]));
-    const configPath = join(oldHome, 'config.toml');
-    const legacy = join(oldHome, 'skills/palboo/SKILL.md');
-    mkdirSync(dirname(legacy), { recursive: true });
-    const instructions = readFileSync(
-      join(market, 'plugins/task-progress/skills/palboo/references/cli.md'),
-      'utf8',
-    );
-    writeFileSync(
-      legacy,
-      '---\nname: palboo\ndescription: 用 Palboo CLI 管理 Palboo 设置页对应的配置、待办与 Apple 提醒事项同步，或从当前 Codex 聊天委派 Antigravity 等本机 Agent。\n---\n\n' +
-        instructions,
-    );
-    const config = readFileSync(configPath, 'utf8');
-    writeFileSync(configPath, config.replace('enabled = true', 'enabled = false'));
-    assert.equal(manage('update').plugin.enabled, false);
-    assert.equal(
-      readFileSync(configPath, 'utf8'),
-      config.replace('enabled = true', 'enabled = false'),
-    );
-    writeFileSync(configPath, config + '\n[features]\n');
-    const upgraded = manage('update');
-    assert.equal(upgraded.plugin.version, fresh.plugin.version);
-    assert.equal(upgraded.enabled, true);
-    const saved = readFileSync(configPath, 'utf8');
-    assert.ok(saved.includes('Managed Palboo.app'));
-    assert.ok(saved.includes(legacy));
-    assert.ok(saved.includes('[features]'));
-    assert.equal(manage('update').plugin.version, upgraded.plugin.version);
-    assert.equal(readFileSync(configPath, 'utf8'), saved);
-    writeFileSync(
-      configPath,
-      saved.replace(
-        '[plugins."task-progress@palboo-local"]\nenabled = true',
-        '[plugins."task-progress@palboo-local"]\nenabled = false',
-      ),
-    );
-    assert.equal(manage('install').plugin.enabled, true);
+    for (const legacyEnabled of [true, false]) {
+      const oldHome = join(dir, `older codex ${legacyEnabled}`);
+      mkdirSync(oldHome);
+      env.CODEX_HOME = oldHome;
+      const oldMarket = join(dir, `old market ${legacyEnabled}`);
+      cpSync(market, oldMarket, { recursive: true });
+      const oldPlugin = join(oldMarket, 'plugins/task-progress');
+      rmSync(join(oldPlugin, 'skills/palboo'), { recursive: true });
+      mkdirSync(join(oldPlugin, 'skills/task-progress'));
+      writeFileSync(
+        join(oldPlugin, 'skills/task-progress/SKILL.md'),
+        '---\nname: task-progress\ndescription: Report task progress.\n---\nReport progress.\n',
+      );
+      rmSync(join(oldPlugin, '.mcp.json'));
+      const manifestPath = join(oldPlugin, '.codex-plugin/plugin.json');
+      const manifest = readJson(manifestPath);
+      manifest.version = '0.3.0';
+      delete manifest.mcpServers;
+      writeFileSync(manifestPath, JSON.stringify(manifest));
+      output(run(env.PALBOO_CODEX_BIN, ['plugin', 'marketplace', 'add', oldMarket]));
+      output(run(env.PALBOO_CODEX_BIN, ['plugin', 'add', pluginId]));
+      const configPath = join(oldHome, 'config.toml');
+      const legacy = join(oldHome, 'skills/palboo/SKILL.md');
+      mkdirSync(dirname(legacy), { recursive: true });
+      const instructions = readFileSync(
+        join(market, 'plugins/task-progress/skills/palboo/references/cli.md'),
+        'utf8',
+      );
+      writeFileSync(
+        legacy,
+        '---\nname: palboo\ndescription: 用 Palboo CLI 管理 Palboo 设置页对应的配置、待办与 Apple 提醒事项同步，或从当前 Codex 聊天委派 Antigravity 等本机 Agent。\n---\n\n' +
+          instructions,
+      );
+      const config = readFileSync(configPath, 'utf8');
+      writeFileSync(configPath, config.replace('enabled = true', 'enabled = false'));
+      assert.equal(manage('update').plugin.enabled, false);
+      assert.equal(
+        readFileSync(configPath, 'utf8'),
+        config.replace('enabled = true', 'enabled = false'),
+      );
+      const rule = legacyEnabled
+        ? ''
+        : `\n[[skills.config]]\npath = ${JSON.stringify(legacy)}\nenabled = false\n`;
+      writeFileSync(configPath, config + rule + '\n[features]\n');
+      const upgraded = manage('update');
+      assert.equal(upgraded.plugin.version, fresh.plugin.version);
+      assert.equal(
+        upgraded.enabled,
+        legacyEnabled,
+        'keep the previous standalone delegation choice',
+      );
+      assert.deepEqual(upgraded.progressHook, untrusted);
+      await withCodexServer(env.PALBOO_CODEX_BIN, cwd, env, async (request) => {
+        const [entry] = (await request('skills/list', { cwds: [cwd], forceReload: true })).data;
+        const owned = entry.skills.filter((s) => s.pluginId === pluginId);
+        assert.equal(owned.length, 1);
+        assert.ok(owned[0].enabled && owned[0].path.endsWith('/skills/palboo/SKILL.md'));
+        assert.ok(!entry.skills.some((s) => !s.pluginId && s.name === 'palboo' && s.enabled));
+      });
+      const saved = readFileSync(configPath, 'utf8');
+      assert.ok(saved.includes('Managed Palboo.app'));
+      assert.ok(saved.includes(legacy));
+      assert.ok(saved.includes('[features]'));
+      assert.equal(manage('update').plugin.version, upgraded.plugin.version);
+      assert.equal(readFileSync(configPath, 'utf8'), saved);
+      writeFileSync(
+        configPath,
+        saved.replace(
+          '[plugins."task-progress@palboo-local"]\nenabled = true',
+          '[plugins."task-progress@palboo-local"]\nenabled = false',
+        ),
+      );
+      const reenabled = manage('install');
+      assert.equal(reenabled.plugin.enabled, true);
+      assert.equal(reenabled.enabled, legacyEnabled);
+      assert.deepEqual(reenabled.progressHook, untrusted);
+    }
   },
 );

@@ -436,7 +436,11 @@ function App() {
                 ))}
               </section>
               <div hidden={page !== 'agent-delegation'}>
-                <AgentSkillSettings skill={agentSkill} live={live} />
+                <AgentSkillSettings
+                  skill={agentSkill}
+                  live={live}
+                  active={page === 'agent-delegation'}
+                />
               </div>
               <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
                 <ChatArchiveSettings
