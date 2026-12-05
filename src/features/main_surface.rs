@@ -522,14 +522,16 @@ mod startup_tests {
             &serde_json::to_vec(&saved).unwrap(),
         )
         .unwrap();
-        for (mode, location, supported) in [
-            ("restore", "inside", true),
-            ("closed", "outside", true),
-            ("open", "inside", true),
-            ("open", "outside", true),
-            ("open", "outside", false),
+        for (mode, location, supported, local_agents, grok_bots) in [
+            ("restore", "inside", true, false, false),
+            ("closed", "outside", true, true, true),
+            ("open", "inside", true, false, false),
+            ("open", "inside", true, true, false),
+            ("open", "outside", true, false, true),
+            ("open", "outside", false, true, true),
         ] {
             let mut features = Features::load(&paths);
+            features.local_enabled = local_agents;
             let mut panel = crate::panel::Panel::load(&paths, false);
             panel.popout_supported = supported;
             panel.prefs.startup = crate::panel::StartupPreferences {
@@ -545,7 +547,7 @@ mod startup_tests {
                     ("next", true),
                     ("prompts", true),
                     ("board", false),
-                    ("bots", false),
+                    ("bots", grok_bots),
                 ],
             );
             assert!(features.entries["model"].pref.open);
@@ -565,7 +567,11 @@ mod startup_tests {
             assert_eq!(panel.prefs.ui.dock_open, open);
             assert_eq!(features.entries["next"].pref.open, open);
             assert_eq!(features.entries["prompts"].pref.open, open);
-            assert!(!features.entries["board"].pref.open && !features.entries["bots"].pref.open);
+            assert!(!features.entries["board"].pref.open);
+            assert_eq!(
+                features.entries["bots"].pref.open,
+                open && (local_agents || grok_bots)
+            );
             if open {
                 let target = if location == "outside" && supported {
                     "desktop"
