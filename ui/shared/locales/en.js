@@ -553,8 +553,19 @@ export default {
   安装插件: 'Install plugin',
   启用插件: 'Enable plugin',
   更新插件: 'Update plugin',
-  '插件随 Palboo 更新。安装后在新聊天里委派 Agent、咨询 Grok Bot 或汇报长任务。在 Codex 设置的 Hooks 中审阅进度钩子。':
-    'Palboo keeps the plugin up to date. Start a new chat to delegate, ask a Grok Bot or report progress. Review the progress hook in Codex Settings → Hooks.',
+  '插件自带 palboo Skill，随 Palboo 更新。安装后可在新聊天中使用。':
+    'The bundled palboo skill updates with Palboo. Start a new chat to use it after installation.',
+  '本机 Agent 委派': 'Local agent delegation',
+  长任务进度钩子: 'Task progress hook',
+  待审阅: 'Needs review',
+  '已更改，需重新审阅': 'Changed, review required',
+  已信任: 'Trusted',
+  由策略信任: 'Trusted by policy',
+  未发现进度钩子: 'Progress hook not registered',
+  无法读取钩子状态: 'Hook status unavailable',
+  '打开 Codex 设置': 'Open Codex settings',
+  '在 Hooks 的插件列表展开 Palboo，核对 PostToolUse 后选择「信任」。终端版在 /hooks 进入 PostToolUse，选中 Palboo 的 /bin/echo 后按 t。':
+    'In Hooks, expand Palboo, review PostToolUse and choose Trust. In the CLI, open /hooks, enter PostToolUse, select Palboo’s /bin/echo and press t.',
   '在 Codex 聊天里说「让 Antigravity 检查这次改动」。':
     'In a Codex chat, ask “Have Antigravity review this change.”',
   '本机 Codex Skill 设置响应超时': 'The local Codex skill settings timed out.',

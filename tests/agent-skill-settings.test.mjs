@@ -50,7 +50,7 @@ test('progress hook review follows native status only on the active detail page'
   });
   await page.goto('https://settings.test/');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  await page.getByText('委派状态').waitFor();
+  await page.getByRole('switch', { name: '本机 Agent 委派' }).waitFor();
   assert.equal(reads, 0);
   await page.getByText('Details').click();
   const link = page.getByRole('link', { name: '打开 Codex 设置' });
