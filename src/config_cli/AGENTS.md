@@ -1,6 +1,6 @@
 # config_cli/ — Agent 配置命令
 
-`agent-delegation` 读取本机 Skill 的安装和启用状态，通过后台和 Codex 原生命令按修订保存启停。
+`plugin` 命令与 `config` 同样跟随活动开发实例。`agent-delegation` 读取本机插件版本、启用与委派状态，通过后台按修订保存独立委派开关。
 
 appearance.lifecyclePreview 支持提示偏好局部补丁，沿用 appearance 修订，供原生启停和设置演示共用；保存本身不执行应用启停。
 > L2 | 父级：[src/AGENTS.md](../AGENTS.md)

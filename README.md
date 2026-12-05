@@ -77,14 +77,9 @@ The published v1.2.0 and earlier do not contain this updater. Install the first 
 
 ## Agent delegation
 
-Install Python 3.9+ and sign in to Antigravity or another local ACP agent. Copy the standalone `palboo` Skill from the app or from this repository’s `skills/palboo` directory into the skills directory of the Codex installation you use.
+In Palboo, open **Features → Agent delegation → Install plugin**. Palboo installs one Codex plugin with the `palboo` skill, the Grok Bot MCP server and the long-task progress hook. Palboo checks enabled installations at startup and installs newer bundled versions. Start a new Codex chat after installation. Use **Feature switches** to control new delegations and follow-ups. The same manager is available via `palboo plugin install`, `palboo plugin update` and `palboo plugin status`.
 
-```sh
-mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills/palboo"
-install -m 644 /Applications/Palboo.app/Contents/Resources/skills/palboo/SKILL.md "${CODEX_HOME:-$HOME/.codex}/skills/palboo/SKILL.md"
-```
-
-In Palboo, open **Features → Agent delegation** to check whether the Skill is installed. Use **Feature switches** to enable or disable new dispatches and follow-ups.
+Local delegation requires Python 3.9+ and a signed-in ACP agent. The Grok Bot MCP uses Python 3 and connects to the local BDK provider for your Grok Bot account. If the provider is missing, **Features → Grok Bot → Connect Grok Bot** has the setup instructions.
 
 In Codex, ask “Have Antigravity review this change,” then follow up in the same chat. The skill calls `palboo agent` from your project. In a full-access chat, Codex can approve delegated tool requests covered by your task. Other permission profiles keep per-request review.
 
@@ -94,15 +89,7 @@ When **All lists** is selected in Apple Reminders sync settings, the checklist s
 
 ## Codex long-task progress
 
-To follow a long task while you are away, open Long Task Progress in Palboo and install the progress plugin in your everyday local Codex. Use a Palboo build that provides `palboo tasks progress-status`. For a source installation, substitute the repository root for the marketplace path below.
-
-```sh
-codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
-codex plugin add task-progress@palboo-local
-codex plugin list --marketplace palboo-local --json
-```
-
-Check that `task-progress` is installed and enabled, then start a fresh Codex chat and give it your task. Codex can select the skill from its description. To also prompt the agent on native plan, goal or desktop work-summary updates, review the plugin’s hook under **Settings → Hooks** or run `/hooks` in the CLI. Short tasks need no report. For multi-stage work, the agent updates one summary at the start, at material changes of direction, when blocked or waiting, and at delivery. Reports contain brief facts in the agent’s own words.
+Open Long Task Progress in Palboo. The Palboo plugin above supplies the skill and hook. Codex can select the skill from its description. To also prompt the agent on native plan, goal or desktop work-summary updates, review the plugin’s hook under **Settings → Hooks** or run `/hooks` in the CLI. Short tasks need no report. For multi-stage work, the agent updates one summary at the start, at material changes of direction, when blocked or waiting, and at delivery. Reports contain brief facts in the agent’s own words.
 
 You can defer or edit a module’s next step in Palboo. The agent reads it back before acting. Work already in progress requires separate cancellation. The panel follows the current Codex project and lists its active runs across chats. Each run shows the number of completed steps. Finishing a run removes its progress from local storage. The checklist and Apple Reminders sync handle ordinary tasks. To remove the plugin, run `codex plugin remove task-progress@palboo-local`. [Trigger behavior and verification](plugins/task-progress/AGENTS.md)
 
@@ -179,7 +166,7 @@ Export includes personal additions, favorites, and mastered terms. Reset deletes
 - **Model switching** controls the current Codex input target, independently of Stepwise's model. Models, reasoning levels, and speed options come from Codex; only available capabilities are shown.
 - Click the lightning bolt to toggle Standard and Fast. On models that support Ultra Fast, double-click to enter it and click once to return to Standard. Right-click or press Down on the button to choose a speed.
 - With the existing Codex login selected, **System → Model service** uses the same available model catalog as quick switching. Reading the catalog leaves the chat’s model unchanged and works with quick switching disabled. Connection or catalog failures are shown and can be retried.
-- **Grok Bot** is optional and off by default. Copy the setup prompt from **Features → Grok Bot → Connect Grok Bot** to your Agent. BDK, MCP, and the Skill remain separately installed. The panel shortcut opens the Grok Bot app, including when profiles are stale. Consultations append to the composer without sending; closing the panel does not stop remote Bot work.
+- **Grok Bot** is optional and off by default. Copy the setup prompt from **Features → Grok Bot → Connect Grok Bot** to your Agent. Palboo manages the MCP server and skill. The setup prompt connects your existing account and local BDK provider. The panel shortcut opens the Grok Bot app, including when profiles are stale. Consultations append to the composer without sending; closing the panel does not stop remote Bot work.
 - When the connected ChatGPT app quits, the Palboo backend and windows close.
 - **System → Codex connection** can pause integration while retaining settings, tasks, and drafts. Optional monitoring runs only while **Connection diagnostics** is open and visible.
 - Local chat archiving is enabled by default. Turn it off in **Features → Feature switches**. After turning it back on, create and confirm a fresh preview to archive chats. Open **Features → Chat archive** to load the local Codex chat count and select filters. The preview lists every matching session with its title, chat ID, CLI, project, and date. It also identifies running sessions and linked scheduled tasks. Restore chats in **ChatGPT → Settings → Archived chats**, filtered to **Local**. Run `palboo config archive-local-chats --list` to see CLI IDs, `palboo config archive-local-chats --cli codex` to preview local Codex chats, add `--sessions` to include the session list, and `palboo config archive-local-chats --confirm <preview-id>` to apply that preview.

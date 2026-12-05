@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 当前 release CLI、Swift 启动器、版本、许可资源、长任务进度插件与独立派活 Skill与系统打包工具。
+ * [INPUT]: 当前 release CLI、Swift 启动器、版本、许可资源、聚合插件与系统打包工具。
  * [OUTPUT]: copyAgentMarketplace、buildApplication、packageDmg；按调用方显式身份签名完整 App（默认临时签名）与验证后的 DMG。
  * [POS]: 纯本地分发构建，不安装、不启动宿主、不读用户配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -52,7 +52,12 @@ export function copyAgentMarketplace(market) {
       '.codex-plugin/plugin.json',
       'LICENSE',
       'AGENTS.md',
-      'skills/task-progress/SKILL.md',
+      '.mcp.json',
+      'skills/palboo/SKILL.md',
+      'skills/palboo/references/cli.md',
+      'skills/palboo/references/grok-bot.md',
+      'skills/palboo/references/progress.md',
+      'scripts/grokbot.py',
       'hooks/hooks.json',
       'scripts/task.sh',
     ].map((file) => join('plugins/task-progress', file)),
@@ -77,10 +82,6 @@ export function buildApplication({
   mkdirSync(join(contents, 'Resources'), { recursive: true });
   cpSync(resources, join(contents, 'Resources'), { recursive: true });
   copyAgentMarketplace(join(contents, 'Resources/agent-marketplace'));
-  const skill = join('skills', 'palboo', 'SKILL.md');
-  const installedSkill = join(contents, 'Resources', skill);
-  mkdirSync(dirname(installedSkill), { recursive: true });
-  copyFileSync(join(root, skill), installedSkill);
   const cli = join(contents, 'MacOS/palboo');
   copyFileSync(binary, cli);
   const launcher = join(contents, 'MacOS/PalbooLauncher');

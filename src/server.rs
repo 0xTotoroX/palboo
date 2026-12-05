@@ -100,6 +100,13 @@ pub async fn serve(
         &serde_json::to_vec_pretty(&endpoint_record)?,
     )?;
     crate::startup::phase("backend");
+    if !allow_fixture {
+        tokio::spawn(async {
+            if let Err(error) = crate::agent_plugin::manage(false).await {
+                tracing::warn!(%error, "Palboo 插件更新未完成");
+            }
+        });
+    }
     let listener = listener.into_std()?;
     let backup = Arc::new(crate::backup::Coordinator::default());
     let mut disconnected = std::env::var_os("PALBOO_START_DISCONNECTED").is_some();
@@ -255,6 +262,7 @@ fn router(service: Service) -> Router {
         )
         .route("/chat-archive", post(chat_archive))
         .route("/agent-delegation", get(agent_skill).post(save_agent_skill))
+        .route("/agent-delegation/plugin", post(install_agent_plugin))
         .route("/git/history", post(chat_git_history))
         .route("/surfaces", post(surfaces))
         .route("/progress/state", get(progress_state))
@@ -1534,6 +1542,11 @@ async fn chat_git_history(
         _ => StatusCode::OK,
     };
     (status, Json(value))
+}
+
+async fn install_agent_plugin() -> Result<Json<crate::agent_skill::Status>, ApiError> {
+    crate::agent_plugin::manage(true).await?;
+    agent_skill().await
 }
 
 async fn agent_skill() -> Result<Json<crate::agent_skill::Status>, ApiError> {

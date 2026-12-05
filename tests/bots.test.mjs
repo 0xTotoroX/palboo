@@ -53,6 +53,19 @@ function event(threadId = 'a', itemId = 'call-a', status) {
     },
   };
 }
+test('bundled and legacy Grok Bot tools share tracking while unrelated servers are ignored', () => {
+  for (const server of ['palboo_grokbot', 'grokbot', 'another-server']) {
+    const t = tracker();
+    const call = event();
+    call.item.server = server;
+    t.receive('local', 'item/started', call);
+    assert.equal(
+      t.snapshot('a')[2].current?.status,
+      server === 'another-server' ? undefined : 'calling',
+    );
+  }
+});
+
 test('Bot status is isolated by host/thread/turn/item and never stores message bodies', () => {
   const t = tracker();
   t.receive('remote', 'item/started', event());

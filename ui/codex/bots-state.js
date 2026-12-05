@@ -32,7 +32,7 @@ export function createBotTracker() {
     if (
       !['item/started', 'item/completed'].includes(method) ||
       item?.type !== 'mcpToolCall' ||
-      item.server !== 'grokbot' ||
+      !['palboo_grokbot', 'grokbot'].includes(item.server) ||
       item.tool !== 'call_tool' ||
       !item.id
     )

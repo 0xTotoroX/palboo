@@ -1,6 +1,6 @@
 # Palboo 本地 Agent 委派
 
-安装独立的 [palboo Skill](../../skills/palboo/SKILL.md) 后，用户可以在原聊天里说「让 Antigravity 审一下这份改动」和「让它接着查第二点」。移除 Skill 后，原聊天和派活记录仍可保留。普通聊天使用 Codex 自己的工具。CLI 按需运行，空闲时没有监听端口、后台服务或定时扫描。
+从 Palboo 设置安装包含 [palboo Skill](../../plugins/task-progress/skills/palboo/SKILL.md) 的插件后，用户可以在原聊天里说「让 Antigravity 审一下这份改动」和「让它接着查第二点」。移除 Skill 后，原聊天和派活记录仍可保留。普通聊天使用 Codex 自己的工具。CLI 按需运行，空闲时没有监听端口、后台服务或定时扫描。
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,7 @@ flowchart LR
 
 | 部件 | 职责 |
 | --- | --- |
-| `../../skills/palboo/SKILL.md` | 点名派活、选择此前的子会话、等待、向用户展示授权请求和结果 |
+| `../../plugins/task-progress/skills/palboo/references/cli.md` | 点名派活、选择此前的子会话、等待、向用户展示授权请求和结果 |
 | `scripts/delegate.py` | 校验来源聊天，同一请求编号在登记期间并发重试也只派出一次。同一子会话串行处理，每轮启动有时限的工作进程 |
 | `scripts/acp.py` | 协商 ACP v1，创建或恢复原生会话，在发题前选择并回读请求指定的模型和档位，保留供应商输出与失败状态，转发一次性权限，回收本轮进程组 |
 | `scripts/guard.py` | 持有本轮进程组，观察供应商退出与工作进程的生命期管道，回收 Agent 与同组工具 |

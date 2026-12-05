@@ -31,7 +31,7 @@
 - `general-settings.tsx`：语言与启动、运行模式、应用更新共用平铺设置行。开发模式的源码和 Node 字段条件显示；保持原保存与更新接口。
 - [connection-settings.tsx](connection-settings.tsx)：统一 Codex 连接状态、临时断开和跨重启暂停；手动端口、窗口、宿主重开与性能监测直接显示，保留确认和 Dev 锁定边界。
 - [git-history-preview.tsx](git-history-preview.tsx)：Git 功能页和布局预览用真实列表与详情组件展示内存样例。总开关负责启停。「各功能位置」可将 Git 固定到当前主界面或贴边／刘海，选择「未固定」可取消固定。该选项沿用原值 `menu` 和原有 `unpin` 操作。已固定窗格随预设保存。
-- [agent-skill-settings.tsx](agent-skill-settings.tsx) 在总开关和 Agent 委派详情按进入、聚焦或重试读取本机 Codex 独立 Skill 状态。开关使用原状态修订保存。
+- [agent-skill-settings.tsx](agent-skill-settings.tsx) 在总开关和 Agent 委派详情按进入、聚焦或重试读取本机 Codex 插件状态。详情页安装、启用、升级插件，委派开关独立按修订保存。
 - [chat-archive-settings.tsx](chat-archive-settings.tsx)：功能开关默认启用。停用时详情页只提供返回开关的入口，关闭已有确认框并忽略晚到的预览。启用且连接后进入归档页时自动读取 CLI 与项目分组并展开筛选，可切到 Codex 云端聊天、普通 ChatGPT 或 ChatGPT Work 对话，也可选「所有范围」同时预览四组并一次确认，各范围分别保留筛选草稿；两个 ChatGPT 来源均提供置顶保护。置顶保护和完整保护在同一选择框设置。刷新和预览串行，离页或切换连接后忽略晚到的列表，确认绑定所选范围；固定反馈区显示部分失败和复核状态。
 - `chat-archive-sessions.tsx/css`：设置及宣传页共用的只读会话列表，默认单行展示标题、风险标记和紧凑日期，按需展开单条的完整标题、来源、项目、日期和聊天 ID；长列表限高并支持键盘漫游与滚动，宣传页仅传入合成样本。
 - [use-settings-form.ts](use-settings-form.ts)：模型及两套独立密钥的草稿、修订校验、保存队列及在途编辑合并；记录编辑来源并在请求期间固定反馈位置；大纲、下一步与常用提示词开关单独提交，不携带其他字段或密钥草稿；删除 API 密钥复用串行队列，仅发送 clearApiKey 与修订号，不携带其他草稿或将删除意图留在自动保存中；导出 SettingsEditor 供展示模块组合。

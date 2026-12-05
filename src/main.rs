@@ -4,6 +4,8 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 mod agent_cli;
+mod agent_plugin;
+mod agent_plugin_rpc;
 mod agent_skill;
 mod app_mode;
 mod app_transition;
@@ -76,6 +78,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    #[command(about = "安装、更新或查看当前 Codex 的 Palboo 插件")]
+    Plugin {
+        #[command(subcommand)]
+        command: agent_plugin::Action,
+    },
     #[command(about = "派活给本机 Agent 或按需读取旧会话", disable_help_flag = true)]
     Agent {
         #[arg(allow_hyphen_values = true, trailing_var_arg = true)]
@@ -201,6 +208,18 @@ enum Commands {
 async fn main() -> Result<()> {
     config_cli::dispatch_development()?;
     let cli = Cli::parse();
+    if let Some(Commands::Plugin { command }) = cli.command {
+        match command {
+            agent_plugin::Action::Install => agent_plugin::manage(true).await?,
+            agent_plugin::Action::Update => agent_plugin::manage(false).await?,
+            agent_plugin::Action::Status => {}
+        }
+        println!(
+            "{}",
+            serde_json::to_string(&agent_skill::settings(None).await?)?
+        );
+        return Ok(());
+    }
     if let Some(Commands::Agent { args }) = cli.command {
         return agent_cli::run(args);
     }
@@ -228,7 +247,9 @@ async fn main() -> Result<()> {
     }) {
         Commands::AppMode { command } => app_mode::run(&paths, command).await,
         Commands::AppUpdateWorker { request } => app_update::worker(&request).await,
-        Commands::Agent { .. } | Commands::Config { .. } => unreachable!(),
+        Commands::Plugin { .. } | Commands::Agent { .. } | Commands::Config { .. } => {
+            unreachable!()
+        }
         Commands::Tasks { json, command } => {
             tasks_cli::run(&paths, command, json, tasks_require_live).await
         }

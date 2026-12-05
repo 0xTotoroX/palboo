@@ -254,7 +254,7 @@ export function BotSetupInstructions({ hidden }: { hidden: boolean }) {
   return (
     <div className="bot-settings-setup" hidden={hidden}>
       <SettingsDetail id="settings-bot-setup" title={tr('接入 Grok Bot')} hidden={hidden}>
-        <p>{tr('把这段 Prompt 交给你的 Agent 或 Codex，按当前官方文档完成接入和后续更新。')}</p>
+        <p>{tr('在「Agent 委派」安装 Palboo 插件后，用这段提示连接本机 BDK 和 Grok Bot 账号。')}</p>
         <textarea
           aria-label={tr('Grok Bot 接入 Prompt')}
           className="mt-4 min-h-80 w-full resize-y rounded border bg-transparent p-3 text-sm"
