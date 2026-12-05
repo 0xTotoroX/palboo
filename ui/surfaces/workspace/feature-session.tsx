@@ -654,6 +654,7 @@ export function FeatureView({
         <FeatureContent
           key={progress ? String(value?.scope ?? '') : entry.id}
           headerActions={headerActions}
+          inlinePluginSetup={entry.placement === 'desktop' || entry.placement === 'edge'}
           refreshIdentity={refreshIdentity}
           gitSession={gitSession}
           hasNotice={!!error || !connected}

@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Feature identity, business envelope, guarded transport, reading state and optional header slot.
- * [OUTPUT]: Shared feature views and owner-guarded business adapters, including chat-bound, cancellable Git reads.
+ * [OUTPUT]: Shared feature views, delegation setup and owner-guarded business adapters, including chat-bound, cancellable Git reads.
  * [POS]: Fixed feature composition; persistence and validation remain in existing services.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useCallback, useRef } from 'react';
@@ -45,9 +45,11 @@ export function FeatureContent({
   headerActions,
   refreshIdentity,
   gitSession,
+  inlinePluginSetup,
   hasNotice = false,
 }: {
   hasNotice?: boolean;
+  inlinePluginSetup?: boolean;
   headerActions?: HTMLElement;
   refreshIdentity?: () => Promise<void>;
   gitSession?: GitSession;
@@ -94,6 +96,8 @@ export function FeatureContent({
   if (id === 'bots')
     return (
       <BotsView
+        inlineSetup={inlinePluginSetup}
+        setupPlugin={(setup) => operation(() => call('setup-plugin', { setup }))}
         reading={reading}
         readReply={async (identity) => {
           const result = await call<{ reply: BotReply }>('action', {

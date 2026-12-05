@@ -132,7 +132,7 @@ pub struct Features {
     entries: BTreeMap<String, Entry>,
     main: MainSurface,
     can_restore_missing: bool,
-    local_enabled: bool,
+    local_access: local_agents::Access,
     local_checked: Instant,
     local_revision: local_agents::AccessRevision,
     local_catalog: std::sync::Arc<local_agents::Catalog>,
@@ -181,7 +181,7 @@ impl Features {
             main: MainSurface::new(main),
             can_restore_missing,
             local_revision: local_agents::AccessRevision::read(),
-            local_enabled: local_agents::enabled(),
+            local_access: local_agents::Access::read(),
             local_checked: Instant::now(),
             local_catalog: Default::default(),
             entries: IDS
@@ -210,7 +210,7 @@ impl Features {
             self.entries.insert("prompts".into(), Entry::restored(pref));
         }
         if !options.grokbot_enabled
-            && !self.local_enabled
+            && !self.local_access.local()
             && let Some(bots) = self.entries.get_mut("bots")
         {
             bots.pref.open = false;
@@ -307,7 +307,7 @@ impl Features {
         })
     }
     fn snapshot(&self) -> Value {
-        json!({"mainManaged":self.main_managed(),"layouts":self.main.pref.layouts,"layoutPresets":self.main.pref.layout_presets,"layoutPresetsRevision":self.main.pref.layout_presets_revision,"activeFeature":self.main.active,"mainPlacement":self.main.pref.placement,"returnPlacement":self.main.pref.return_placement,"pendingPlacement":self.main.target,"mainWindow":{"lease":self.main.lease,"pid":self.main.child.as_ref().map(|c|c.id()),"size":self.main.pref.size},"features":self.entries.iter().map(|(id,e)|json!({"id":id,"desktopSupported":crate::panel::popout_supported(),"placement":e.pref.placement,"returnPlacement":e.pref.return_placement,"open":e.pref.open,"closing":e.closing.is_some(),"size":e.pref.size,"owner":e.owner,"view":e.view,"reveal":e.reveal,"pending":e.pending.as_ref().map(|p|json!({"placement":p.placement,"owner":p.owner,"ready":p.source_ready}))})).collect::<Vec<_>>()})
+        json!({"delegationSetupAvailable":self.local_access.setup().is_some(),"mainManaged":self.main_managed(),"layouts":self.main.pref.layouts,"layoutPresets":self.main.pref.layout_presets,"layoutPresetsRevision":self.main.pref.layout_presets_revision,"activeFeature":self.main.active,"mainPlacement":self.main.pref.placement,"returnPlacement":self.main.pref.return_placement,"pendingPlacement":self.main.target,"mainWindow":{"lease":self.main.lease,"pid":self.main.child.as_ref().map(|c|c.id()),"size":self.main.pref.size},"features":self.entries.iter().map(|(id,e)|json!({"id":id,"desktopSupported":crate::panel::popout_supported(),"placement":e.pref.placement,"returnPlacement":e.pref.return_placement,"open":e.pref.open,"closing":e.closing.is_some(),"size":e.pref.size,"owner":e.owner,"view":e.view,"reveal":e.reveal,"pending":e.pending.as_ref().map(|p|json!({"placement":p.placement,"owner":p.owner,"ready":p.source_ready}))})).collect::<Vec<_>>()})
     }
     fn validate(&self, id: &str, owner: &str) -> Result<()> {
         let e = self.entries.get(id).context("功能尚未打开")?;
@@ -507,7 +507,7 @@ impl App {
         })
     }
     pub async fn set_feature_enabled(&self, id: &str, enabled: bool) -> Result<()> {
-        if id == "bots" && local_agents::enabled() {
+        if id == "bots" && local_agents::Access::read().local() {
             // A catalog toggle alone does not change the shared panel's availability.
             return Ok(());
         }
@@ -548,7 +548,7 @@ impl App {
         self.features.lock().await.main_managed()
     }
     pub(crate) async fn local_delegation_enabled(&self) -> bool {
-        self.features.lock().await.local_enabled
+        self.features.lock().await.local_access.local()
     }
     pub async fn feature_managed(&self, id: &str) -> bool {
         self.features.lock().await.entries.contains_key(id)
@@ -576,7 +576,7 @@ impl App {
             } else {
                 json!({"version":1,"bots":[],"stale":false})
             };
-            let local_enabled = local_agents::enabled();
+            let local_enabled = local_agents::Access::read().local();
             let targets = self
                 .local_targets(local_enabled, input["refresh"] == true)
                 .await?;
@@ -719,7 +719,7 @@ impl App {
             result["appearance"] = self.surface_appearance("desktop").await;
             return Ok(result);
         }
-        if matches!(id, GIT_HISTORY | TASK_PROGRESS) && op == "read" {
+        if matches!(id, GIT_HISTORY | TASK_PROGRESS | "bots") && op == "read" {
             let data = input.get("data");
             let placement = self
                 .features
@@ -727,7 +727,10 @@ impl App {
                 .await
                 .read_placement(id, owner, data.is_some())?
                 .to_owned();
-            let mut result = if id == TASK_PROGRESS {
+            let mut result = if id == "bots" {
+                ensure!(data.is_none(), "该操作不属于此功能");
+                self.bot_view(None).await?
+            } else if id == TASK_PROGRESS {
                 ensure!(data.is_none(), "该操作不属于此功能");
                 ensure!(
                     self.model.read().await.options.task_progress_enabled,
@@ -763,7 +766,6 @@ impl App {
             let mut result = match id {
                 "terms" => crate::terminology::command(self, json!({"action":"view"})).await,
                 "board" => Ok(self.tasks.state().await),
-                "bots" => self.bot_view(None).await,
                 "sites" => Ok(self.web_library.view()),
                 "model" => self.model_control_state(false).await,
                 _ => Ok(json!({"snapshot":self.projected_panel_snapshot().await})),
@@ -814,7 +816,10 @@ impl App {
             }
             if id == "bots" {
                 ensure!(
-                    self.model.read().await.options.grokbot_enabled || local_agents::enabled(),
+                    self.model.read().await.options.grokbot_enabled || {
+                        let access = local_agents::Access::read();
+                        access.local() || access.setup().is_some()
+                    },
                     "请先开启 Agent 委派或 Grok Bot"
                 );
             }
@@ -977,7 +982,7 @@ impl App {
                 f.validate(id, owner)?;
             }
             let e = f.entries.get_mut(id).unwrap();
-            if id == TASK_PROGRESS && op == "action" {
+            if matches!(id, TASK_PROGRESS | "bots") && op == "action" {
                 ensure!(e.closing.is_none(), "功能正在交接");
             }
             if let Some(view) = input.get("view") {
@@ -1215,7 +1220,7 @@ impl App {
             ("board", board),
             (TASK_PROGRESS, progress),
             ("terms", terminology),
-            ("bots", bots || f.local_enabled),
+            ("bots", bots || f.local_access.local()),
             ("sites", self.web_library.enabled()),
         ]
         .into_iter()
@@ -1266,13 +1271,25 @@ impl App {
             return;
         }
         f.local_revision = revision;
-        let enabled = local_agents::enabled();
-        if enabled == f.local_enabled {
+        let previous = f.local_access;
+        f.local_access = local_agents::Access::read();
+        let enabled = f.local_access.local();
+        if enabled == previous.local() {
             return;
         }
-        f.local_enabled = enabled;
+        let plugin_unavailable = matches!(
+            f.local_access,
+            local_agents::Access::Missing | local_agents::Access::Disabled
+        );
+        let already_open = f
+            .entries
+            .get("bots")
+            .is_some_and(|e| e.pref.open || e.pending.is_some());
         drop(f);
-        if !self.model.read().await.options.grokbot_enabled {
+        if !self.model.read().await.options.grokbot_enabled
+            && !plugin_unavailable
+            && !(enabled && already_open)
+        {
             let result = if enabled {
                 self.feature_request(json!({"op":"reveal","id":"bots"}))
                     .await

@@ -1,6 +1,6 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
-/* [INPUT]: Host metadata, guarded composer actions and an explicit read-only reply loader.
+/* [INPUT]: First-use plugin state, host metadata, guarded composer actions and an explicit read-only reply loader.
  * [OUTPUT]: Current-call or recent-reply follow-up actions, message navigation and icon-only header controls.
  * [POS]: Palboo feature content, shared by existing surfaces; no second chat input.
  * [PROTOCOL]: Keep ui/features/AGENTS.md in sync. */
@@ -12,6 +12,7 @@ import { Icon } from '../../shared/icons/react';
 import { BotAvatar, type BotBadge } from './avatar';
 import { botGroups, type BotSidebar } from '../../shared/bot-catalog';
 export type BotState = {
+  pluginSetup?: 'install' | 'enable' | null;
   autoSync?: boolean;
   snapshot: {
     target: { threadId: string; token: string } | null;
@@ -95,8 +96,12 @@ export function BotsView({
   openApp,
   openDisabled = false,
   readReply,
+  setupPlugin,
+  inlineSetup,
   reading,
 }: {
+  setupPlugin?: (setup: 'install' | 'enable') => Promise<unknown>;
+  inlineSetup?: boolean;
   readReply?: ReplyLoader;
   reading?: Reading;
   headerActions?: HTMLElement;
@@ -107,6 +112,7 @@ export function BotsView({
   openDisabled?: boolean;
 }) {
   useLocale();
+  const [settingUp, setSettingUp] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const previewId = useId();
@@ -129,6 +135,42 @@ export function BotsView({
         <Icon name="detach" />
       </button>
     ) : null;
+  const setup = state.pluginSetup;
+  const setupLabel = inlineSetup
+    ? setup === 'enable'
+      ? '启用插件'
+      : '安装插件'
+    : setup === 'enable'
+      ? '在设置中启用插件'
+      : '在设置中安装插件';
+  const setupButton = setup && setupPlugin && (
+    <button
+      type="button"
+      className="palboo-bot-setup"
+      disabled={disabled || settingUp}
+      aria-busy={settingUp}
+      onClick={async () => {
+        setSettingUp(true);
+        try {
+          await setupPlugin(setup);
+        } finally {
+          setSettingUp(false);
+        }
+      }}
+    >
+      {tr(settingUp ? (inlineSetup ? '正在配置插件…' : '正在打开设置…') : setupLabel)}
+    </button>
+  );
+  if (!snapshot && setupButton)
+    return (
+      <section className="palboo-bots" aria-label={tr('Agent 委派')}>
+        <BotStatus
+          label={tr(setup === 'install' ? '委派需要安装 Palboo 插件。' : 'Palboo 插件已停用。')}
+          icon="connection"
+        />
+        {setupButton}
+      </section>
+    );
   if (!snapshot)
     return (
       <section className="palboo-bots">
@@ -408,6 +450,7 @@ export function BotsView({
             })}
           </section>
         ))}
+      {!showHistory && setupButton}
     </section>
   );
 }

@@ -4,7 +4,7 @@
 
 侧栏、页面浮层、桌面窗口共用唯一主界面；贴边窗口可独立共存。功能内容由 ui/features 提供，容器只管理挂载、布局、主题、窗口交接与动作反馈，不直接修改任务或模型业务数据。
 
-- `main.ts`：带认证的通用窗口入口，根据 surface 路由桌面或贴边。
+- `main.ts`：带认证的通用窗口入口，根据 surface 路由桌面或贴边；仅本机页面将委派面板的 setup-plugin 转给现有认证安装接口。
 - [workspace/AGENTS.md](workspace/AGENTS.md)：公共头部、标签、分栏、比例、临时放大、阅读与草稿交接。
 - [embedded/AGENTS.md](embedded/AGENTS.md)：Codex 内侧栏占位、页面浮层曲面收放和调宽，保留原胶囊兼容实现。
 - [desktop/AGENTS.md](desktop/AGENTS.md)：独立桌面窗口与原生尺寸、置顶、往返适配。

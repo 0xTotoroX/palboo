@@ -1,5 +1,5 @@
 // [INPUT]: The Codex plugin registration, delegation policy and the CLI adapter resolver.
-// [OUTPUT]: Effective local delegation availability and metadata-only target lists.
+// [OUTPUT]: Plugin first-use state, independent local delegation availability and metadata-only target lists.
 // [POS]: Shared by the bots feature and the settings catalog. No vendor process or chat data.
 use super::bots;
 use crate::{
@@ -49,15 +49,39 @@ impl AccessRevision {
     }
 }
 
-pub(super) fn enabled() -> bool {
-    agent_plugin::homes()
-        .is_ok_and(|(home, codex)| installed_and_enabled(&home, &codex).unwrap_or(false))
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Access {
+    Missing,
+    Disabled,
+    Legacy { local: bool },
+    Ready { local: bool },
+    Unreadable,
 }
 
-fn installed_and_enabled(home: &Path, codex: &Path) -> Result<bool> {
-    if !agent_skill::policy(home, codex)? {
-        return Ok(false);
+impl Access {
+    pub(super) fn read() -> Self {
+        agent_plugin::homes()
+            .and_then(|(home, codex)| access(&home, &codex))
+            .unwrap_or(Self::Unreadable)
     }
+
+    pub(super) fn local(self) -> bool {
+        matches!(
+            self,
+            Self::Ready { local: true } | Self::Legacy { local: true }
+        )
+    }
+
+    pub(super) fn setup(self) -> Option<&'static str> {
+        match self {
+            Self::Missing | Self::Legacy { .. } => Some("install"),
+            Self::Disabled => Some("enable"),
+            _ => None,
+        }
+    }
+}
+
+fn access(home: &Path, codex: &Path) -> Result<Access> {
     let skill = Path::new(SKILL);
     let cfg = agent_plugin::config(codex)?;
     let registered = cfg
@@ -71,12 +95,23 @@ fn installed_and_enabled(home: &Path, codex: &Path) -> Result<bool> {
                 .any(|entry| entry.path().join(skill).is_file())
         });
     if aggregate {
-        return Ok(registered
+        if registered
             .and_then(|p| p.get("enabled"))
             .and_then(toml::Value::as_bool)
-            == Some(true));
+            != Some(true)
+        {
+            return Ok(Access::Disabled);
+        }
+        return Ok(Access::Ready {
+            local: agent_skill::policy(home, codex).unwrap_or(false),
+        });
     }
-    Ok(codex.join(skill).is_file() || home.join(".agents").join(skill).is_file())
+    if codex.join(skill).is_file() || home.join(".agents").join(skill).is_file() {
+        return Ok(Access::Legacy {
+            local: agent_skill::policy(home, codex).unwrap_or(false),
+        });
+    }
+    Ok(Access::Missing)
 }
 
 #[derive(Default)]
@@ -113,6 +148,22 @@ pub(super) fn selection(input: &Value, targets: &[AgentTarget]) -> Result<Value>
 }
 
 impl App {
+    // Called only by the authenticated installer, never by the host feature bridge.
+    pub(crate) async fn validate_plugin_setup(&self, owner: &str, setup: &str) -> Result<()> {
+        let features = self.features.lock().await;
+        features.validate("bots", owner)?;
+        let entry = &features.entries["bots"];
+        ensure!(
+            entry.closing.is_none() && matches!(entry.pref.placement.as_str(), "desktop" | "edge"),
+            "功能正在交接"
+        );
+        ensure!(
+            Access::read().setup() == Some(setup),
+            "委派状态已变化，请刷新后再试"
+        );
+        Ok(())
+    }
+
     pub(super) async fn local_targets(
         &self,
         enabled: bool,
@@ -134,15 +185,18 @@ impl App {
                 model.options.grokbot_auto_sync,
             )
         };
-        let local_enabled = if action.is_some() {
-            enabled()
+        let access = if action.is_some() {
+            Access::read()
         } else {
-            self.features.lock().await.local_enabled
+            self.features.lock().await.local_access
         };
-        ensure!(
-            local_enabled || bot_enabled,
-            "Agent 委派与 Grok Bot 均已关闭"
-        );
+        ensure!(access != Access::Unreadable, "无法读取 Codex 配置");
+        let local_enabled = access.local();
+        if matches!(access, Access::Missing | Access::Disabled) || !(local_enabled || bot_enabled) {
+            let setup = access.setup().context("Agent 委派与 Grok Bot 均已关闭")?;
+            ensure!(action.is_none(), "请先安装并启用 Palboo 插件");
+            return Ok(json!({"pluginSetup":setup,"snapshot":null}));
+        }
         if action.is_some() {
             ensure!(
                 matches!(
@@ -190,9 +244,13 @@ impl App {
             if input.is_some() {
                 ensure!(
                     if local {
-                        enabled()
+                        Access::read().local()
                     } else {
                         self.model.read().await.options.grokbot_enabled
+                            && matches!(
+                                Access::read(),
+                                Access::Ready { .. } | Access::Legacy { .. }
+                            )
                     },
                     "该功能已停用"
                 );
@@ -247,7 +305,7 @@ impl App {
         snapshot["localAgents"] = json!(targets);
         snapshot["localEnabled"] = json!(local_enabled);
         snapshot["botEnabled"] = json!(bot_enabled);
-        Ok(json!({"snapshot":snapshot,"autoSync":auto_sync}))
+        Ok(json!({"snapshot":snapshot,"autoSync":auto_sync,"pluginSetup":access.setup()}))
     }
 }
 
@@ -261,12 +319,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path();
         let codex = home.join(".codex");
-        let check = || installed_and_enabled(home, &codex).unwrap();
-        assert!(!check());
+        let check = || access(home, &codex).unwrap();
+        assert_eq!(check(), Access::Missing);
         let legacy = codex.join("skills/palboo");
         fs::create_dir_all(&legacy).unwrap();
         fs::write(legacy.join("SKILL.md"), "fixture").unwrap();
-        assert!(check());
+        assert_eq!(check(), Access::Legacy { local: true });
         let plugin = codex.join("plugins/cache/palboo-local/task-progress/0.4.0/skills/palboo");
         fs::create_dir_all(&plugin).unwrap();
         fs::write(plugin.join("SKILL.md"), "fixture").unwrap();
@@ -281,7 +339,8 @@ mod tests {
             )
             .unwrap();
             agent_skill::save_policy(&codex, policy).unwrap();
-            assert_eq!(check(), expected);
+            assert_eq!(check().local(), expected);
+            assert_eq!(check().setup(), (!active).then_some("enable"));
         }
     }
 }

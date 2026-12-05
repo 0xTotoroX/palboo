@@ -16,7 +16,7 @@ terms 使用同一主窗口与功能owner，业务读取/操作转 terminology�
 
 bots 使用现有主界面与 owner，Agent 委派与 grokbotEnabled 共用 bots 身份，任一开启即可使用；已有设置可恢复缺失成员但不重开已关闭条目。元数据读取和填入由 local_agents.rs::bot_view 委托当前 CDP 的 __palbooBots，连接变化拒绝投影；咨询动作保持主聊天输入，latest-reply 为独立只读动作，不要求 composer。
 
-- `local_agents.rs` 核对本机委派策略与已安装接入，缓存可见名单。工作台 snapshot 与设置的 bots-catalog 均提供 localEnabled、botEnabled 和 localAgents（id、name、available）。select-local 带 agentId、可选 agent 名称及原输入目标，操作时重新枚举；仅开启委派时跳过 BDK 名单、同步和全部 Bot 专属操作。
+- `local_agents.rs` 区分缺插件、插件停用和已就绪的委派策略，旧独立 Skill 继续返回可用本机目标，同时标记可安装完整插件；缓存可见名单。仅在已打开或接手中的面板读取委派状态，关闭后拒绝旧 owner；显式打开未接入的面板只返回 pluginSetup，不读取目标或调用宿主；原生安装前核对当前 owner、承载和安装状态。工作台 snapshot 与设置的 bots-catalog 均提供 localEnabled、botEnabled 和 localAgents（id、name、available）。select-local 带 agentId、可选 agent 名称及原输入目标，操作时重新枚举；仅开启委派时跳过 BDK 名单、同步和全部 Bot 专属操作。
 
 - `bot_setup.rs` 与 `grokbot-provider/`：设置专用 `POST /api/grokbot/setup` 接受 `status/install/login/connect`。先核验已有回环服务，再按需暂存安装锁定官方 npm 依赖，官方登录使用独立目录。身份、名单和启动回读通过后，保存本地启用记录；自管进程随 Palboo 退出，下次启动按原绑定恢复。内嵌文件逐项许可，不含 SDK、账号或消息。
 - `bots.rs`：本机 BDK 名单传输与 OS 文件监听；过滤账号槽/roster/侧栏分组/ui-agent-refs 事件，以原有可见读取节奏消费变化，60秒健康兜底；手动模式回收 watcher，首次/显式刷新/动作时读取；停止时回收缓存；校验账号、修订、stale布尔值及 Bot 身份字段，保留有效的过期目录供展示，过期资料仍禁止填入操作，异常目录显示同步失败；可选 sidebar 校验版本、组 ID、置顶位置与可见身份的唯一完整覆盖，兼容旧目录；不消费回复游标。

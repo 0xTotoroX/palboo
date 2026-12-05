@@ -203,7 +203,7 @@ impl Features {
         if !managed {
             return;
         }
-        let local = self.local_enabled;
+        let local = self.local_access.local();
         let enabled = || {
             enabled
                 .iter()
@@ -531,7 +531,9 @@ mod startup_tests {
             ("open", "outside", false, true, true),
         ] {
             let mut features = Features::load(&paths);
-            features.local_enabled = local_agents;
+            features.local_access = super::local_agents::Access::Ready {
+                local: local_agents,
+            };
             let mut panel = crate::panel::Panel::load(&paths, false);
             panel.popout_supported = supported;
             panel.prefs.startup = crate::panel::StartupPreferences {
