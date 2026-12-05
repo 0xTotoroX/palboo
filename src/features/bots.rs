@@ -15,6 +15,26 @@ use tokio::sync::Mutex;
 #[path = "bot_reply.rs"]
 mod reply;
 
+pub(super) fn active_account(root: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let file = std::fs::File::open(reply::cache_file(
+        root,
+        "sand.client.slice.client-meta.account-slot",
+    ))
+    .ok()?;
+    let mut bytes = Vec::new();
+    file.take(4097).read_to_end(&mut bytes).ok()?;
+    let slot: Value = serde_json::from_slice(&bytes).ok()?;
+    if bytes.len() > 4096 || slot["schemaVersion"] != 1 {
+        return None;
+    }
+    Some(format!(
+        "{:x}",
+        Sha256::digest(slot["value"].as_str().filter(|v| !v.is_empty())?.as_bytes())
+    ))
+}
+
 pub async fn latest_reply(input: Value, auto_sync: bool) -> anyhow::Result<Value> {
     let before = catalog(true, auto_sync).await;
     let expected = before.clone();
@@ -132,7 +152,7 @@ struct Cache {
     auto_sync: bool,
 }
 static CACHE: OnceLock<Mutex<Option<Cache>>> = OnceLock::new();
-fn cache_root() -> PathBuf {
+pub(super) fn cache_root() -> PathBuf {
     if cfg!(debug_assertions)
         && let Some(root) = crate::brand::env_os("PALBOO_TEST_GROKBOT_CACHE")
     {
@@ -220,15 +240,20 @@ pub async fn catalog(force: bool, auto_sync: bool) -> Value {
     c.at = Instant::now();
     c.value.clone()
 }
-async fn fetch() -> anyhow::Result<Value> {
+pub(super) fn provider_url() -> String {
     // Fixture override exists only in debug builds and must remain loopback.
-    let base = if cfg!(debug_assertions) {
+    if cfg!(debug_assertions) {
         crate::brand::env("PALBOO_TEST_GROKBOT_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:3417".into())
     } else {
         "http://127.0.0.1:3417".into()
-    };
-    let url = reqwest::Url::parse(&base)?;
+    }
+}
+async fn fetch() -> anyhow::Result<Value> {
+    fetch_from(&provider_url(), false).await
+}
+pub(super) async fn fetch_from(base: &str, strict: bool) -> anyhow::Result<Value> {
+    let url = reqwest::Url::parse(base)?;
     anyhow::ensure!(
         url.scheme() == "http" && url.host_str() == Some("127.0.0.1"),
         "not loopback"
@@ -258,7 +283,12 @@ async fn fetch() -> anyhow::Result<Value> {
         bytes.extend_from_slice(&chunk);
     }
     let body: Value = serde_json::from_slice(&bytes)?;
-    anyhow::ensure!(body["isError"] != true, "BDK catalog failed");
+    anyhow::ensure!(
+        body["isError"] != true
+            && body["ok"] != false
+            && (!strict || body["toolName"] == "grokbot__list"),
+        "BDK catalog failed"
+    );
     let catalog = &body["result"]["catalog"];
     anyhow::ensure!(valid_catalog(catalog), "catalog overlay required");
     Ok(catalog.clone())

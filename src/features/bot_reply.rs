@@ -15,7 +15,7 @@ const SYNC: &str = "请先在 Grok Bot 中打开此 Bot，同步完整回答后�
 const CHANGED: &str = "Bot 资料已变化，请返回最近消息后重试。";
 const FORMAT: &str = "Grok Bot 回答格式已变化，请更新接入。";
 
-fn cache_file(root: &Path, key: &str) -> PathBuf {
+pub(super) fn cache_file(root: &Path, key: &str) -> PathBuf {
     let alphabet = b"abcdefghijklmnopqrstuvwxyz234567";
     let (mut bits, mut value) = (0, 0u32);
     let mut out = String::new();
