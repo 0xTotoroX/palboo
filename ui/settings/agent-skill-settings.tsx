@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 /* [INPUT]: Authenticated local Codex plugin, delegation policy and native hook discovery.
  * [OUTPUT]: Installation, an independent delegation switch and user-controlled hook review.
  * [POS]: Read on entry/focus and explicit retry. No polling or layout registration. */
@@ -155,10 +156,12 @@ export function useAgentSkill(active: boolean) {
 }
 
 export function AgentSkillSettings({
+  children,
   skill,
   live,
   active,
 }: {
+  children?: ReactNode;
   skill: ReturnType<typeof useAgentSkill>;
   live: boolean;
   active: boolean;
@@ -193,6 +196,7 @@ export function AgentSkillSettings({
           onChange={skill.change}
         />
       )}
+      {children}
       {live && error && (
         <div className="settings-row">
           <Feedback text={error} failed />

@@ -1,4 +1,4 @@
-/* Display order for settings navigation, switches and the public feature tour. */
+/* Shared feature page keys and display order for the public feature tour. */
 export const featurePageOrder = [
   'outline',
   'next',

@@ -1,4 +1,4 @@
-import { featurePageOrder } from '../shared/feature-order';
+import { settingsFeatureGroups } from './feature-groups';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: URL anchors/authenticated entry queries, saved page preference (legacy mode ignored), shared icons and the Dev source widget.
@@ -96,7 +96,7 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
     get title() {
       return tr('功能');
     },
-    pages: ['features', ...featurePageOrder],
+    pages: ['features', ...settingsFeatureGroups.flatMap((group) => group.pages)],
   },
   {
     get title() {
@@ -106,7 +106,7 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
   },
 ];
 export const pageGroup = (page: SettingsPage) =>
-  pageGroups.find((group) => group.pages.includes(page))!;
+  pageGroups.find((group) => group.pages.includes(page === 'bots' ? 'agent-delegation' : page))!;
 const aliases: Record<string, SettingsPage> = {
   'settings-backup': 'backup',
   'settings-simple': 'features',
@@ -613,6 +613,22 @@ export function SettingsOutline({
       document.removeEventListener('keydown', escape);
     };
   }, [open]);
+  const renderLink = (id: SettingsPage) => (
+    <a
+      key={id}
+      href={`#settings-${id}`}
+      aria-current={(page === 'bots' ? 'agent-delegation' : page) === id ? 'page' : undefined}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (open) close();
+        onMenuSelect?.();
+        navigate(id, event.currentTarget.hash);
+      }}
+    >
+      <span>{pageTitles[id]}</span>
+    </a>
+  );
   return (
     <nav
       ref={root}
@@ -674,24 +690,19 @@ export function SettingsOutline({
           >
             <h2>{item.title}</h2>
             <div className="settings-nav-children">
-              {item.pages
-                .filter((id) => id !== 'dev' || dev || page === 'dev')
-                .map((id) => (
-                  <a
-                    key={id}
-                    href={`#settings-${id}`}
-                    aria-current={page === id ? 'page' : undefined}
-                    onClick={(event) => {
-                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                      event.preventDefault();
-                      if (open) close();
-                      onMenuSelect?.();
-                      navigate(id, event.currentTarget.hash);
-                    }}
-                  >
-                    <span>{pageTitles[id]}</span>
-                  </a>
-                ))}
+              {item.pages[0] === 'features' ? (
+                <>
+                  {renderLink('features')}
+                  {settingsFeatureGroups.map((group) => (
+                    <div className="settings-nav-feature-group" key={group.pages[0]}>
+                      <h3>{group.title}</h3>
+                      {group.pages.map(renderLink)}
+                    </div>
+                  ))}
+                </>
+              ) : (
+                item.pages.filter((id) => id !== 'dev' || dev || page === 'dev').map(renderLink)
+              )}
             </div>
           </section>
         ))}
