@@ -939,7 +939,11 @@ test('one settings-based preview and the settings-ordered tabs replace the combi
       0,
     );
     assert.equal(await page.locator('.feature-panel:not([aria-hidden="true"])').count(), 1);
-    assert.equal(await page.locator('[data-settings-feature]').count(), 7);
+    assert.equal(await page.locator('[data-settings-feature]').count(), 8);
+    await select(page, 'agent-delegation');
+    const delegation = panel(page, 'agent-delegation');
+    await delegation.getByRole('button', { name: 'Antigravity', exact: true }).click();
+    assert.match(await delegation.locator('textarea').inputValue(), /Antigravity/);
     assert.equal(await page.locator('.brand-opening').count(), 1);
     const bounds = await page.locator('.feature-pin').boundingBox();
     assert.ok(Math.abs(bounds.y) < 2, 'direct features link lands at the stage');
