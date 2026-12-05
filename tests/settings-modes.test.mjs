@@ -811,7 +811,7 @@ test(
       await category('features');
       assert.equal(await page.locator('.settings-mode').count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
-      assert.equal(await page.getByRole('switch').count(), 12);
+      assert.equal(await page.getByRole('switch').count(), featureNames.length);
       const featureLinks = page.locator('.settings-feature-list .settings-feature-link');
       assert.deepEqual(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
@@ -1177,7 +1177,7 @@ test(
           assert.equal(await page.locator('.preview-scene[data-active="true"]').count(), 1);
         if (id === 'features') {
           assert.equal(await page.locator('.settings-preview').count(), 0);
-          assert.equal(await page.getByRole('switch').count(), 12);
+          assert.equal(await page.getByRole('switch').count(), featureNames.length);
           assert.equal(
             await page.getByRole('button', { name: '模型分组', exact: true }).isVisible(),
             false,
@@ -1878,7 +1878,7 @@ test(
                 0,
                 'common switches have no preview',
               );
-              assert.equal(await page.getByRole('switch').count(), 12);
+              assert.equal(await page.getByRole('switch').count(), featureNames.length);
               const top = await page.locator('.settings-body').evaluate((node) => ({
                 body: node.getBoundingClientRect().top,
                 controls: node.querySelector('.settings-form-column').getBoundingClientRect().top,
@@ -2685,6 +2685,7 @@ test(
           .every(
             (write) =>
               write.path === '/api/appearance' ||
+              (write.path === '/api/grokbot/setup' && write.body.action === 'status') ||
               (write.path === '/api/features' &&
                 write.body.op === 'bots-catalog' &&
                 !write.body.refresh),

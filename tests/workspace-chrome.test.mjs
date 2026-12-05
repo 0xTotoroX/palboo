@@ -228,7 +228,7 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
           'Task list',
           'Model switching',
           'Terminology',
-          'Agent 委派',
+          'Agent delegation',
         ].sort(),
       );
       await tab('Follow-up suggestions').click();
