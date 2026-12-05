@@ -169,6 +169,7 @@ export type FeatureState = {
       Record<'sidebar' | 'overlay', import('../surfaces/theme/appearance').Appearance>
     >;
   };
+  delegationSetupAvailable?: boolean;
   scopeAllowed?: boolean;
   edgeTabs?: EdgeTabs;
   edgeTabsRevision?: number;

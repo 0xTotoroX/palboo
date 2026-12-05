@@ -192,15 +192,17 @@ function savedPage(): SettingsPage {
   return value in pageTitles ? (value as SettingsPage) : aliases['settings-' + value] || 'features';
 }
 function settingsHash() {
-  if (
-    !location.hash.startsWith('#settings-') &&
-    new URLSearchParams(location.search).get('open') === 'sites'
-  )
-    return '#settings-sites';
-  return !location.hash.startsWith('#settings-') &&
-    new URLSearchParams(location.search).get('open') === 'layout-presets'
-    ? '#settings-surfaces/layout-presets'
-    : location.hash;
+  if (location.hash.startsWith('#settings-')) return location.hash;
+  switch (new URLSearchParams(location.search).get('open')) {
+    case 'sites':
+      return '#settings-sites';
+    case 'agent-delegation':
+      return '#settings-agent-delegation';
+    case 'layout-presets':
+      return '#settings-surfaces/layout-presets';
+    default:
+      return location.hash;
+  }
 }
 function fromHash() {
   const [section, field = ''] = settingsHash().slice(1).split('/');
@@ -312,6 +314,12 @@ export function useSettingsPage(ready: boolean) {
   }, []);
   useLayoutEffect(() => {
     current.current = selection;
+    // An existing tab is reusable for this deep link only while it still shows delegation.
+    const url = new URL(location.href);
+    if (page !== 'agent-delegation' && url.searchParams.get('open') === 'agent-delegation') {
+      url.searchParams.delete('open');
+      history.replaceState(history.state, '', url);
+    }
     if (history.state?.buddySettings?.page !== page)
       history.replaceState({ ...history.state, buddySettings: { page } }, '', location.href);
     remember('sessionStorage', 'buddy-settings-page', page);

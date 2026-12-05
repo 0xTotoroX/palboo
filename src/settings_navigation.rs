@@ -1,5 +1,5 @@
 // [INPUT]: Authenticated local settings service, optional settings destination and connected host.
-// [OUTPUT]: One settings entry inside the host browser, including preset deep links; no external fallback.
+// [OUTPUT]: One settings entry inside the host browser, including delegation and preset deep links; no external fallback.
 // [POS]: Host navigation and explicit transfer of the single settings tab between chats.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 mod tabs;
@@ -13,7 +13,7 @@ fn destination(base: &str, section: Option<&str>) -> Result<String> {
     ensure!(
         matches!(
             section,
-            None | Some("") | Some("layout-presets") | Some("sites")
+            None | Some("") | Some("layout-presets") | Some("sites") | Some("agent-delegation")
         ),
         "未知设置页面"
     );

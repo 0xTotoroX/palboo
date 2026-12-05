@@ -1,5 +1,5 @@
 /* [INPUT]: Current main window, checked layout snapshots and existing pin/settings callbacks.
- * [OUTPUT]: Accessible window menu with pin, named layouts and draft-preserving save.
+ * [OUTPUT]: Accessible window menu with first-use delegation, pin, named layouts and draft-preserving save.
  * [POS]: Shared sidebar/overlay/desktop chrome; only desktop receives pin/lease capabilities.
  * [PROTOCOL]: Keep workspace/AGENTS.md in sync. */
 import { tr } from '../../shared/i18n.js';
@@ -31,7 +31,7 @@ export function installWindowMenu(
     undo,
   },
 ) {
-  container.innerHTML = `<div class="csw-window-menu"><button type="button" class="csw-icon" data-window-menu aria-haspopup="menu" aria-expanded="false">${iconSvg('more')}</button><div class="csw-window-menu-panel" role="menu" hidden><button type="button" role="menuitemcheckbox" data-menu-pin aria-checked="true">${iconSvg('pin')}<span data-copy="窗口置顶"></span><span class="csw-menu-check">${iconSvg('check')}</span></button><div class="csw-menu-divider"></div><div data-presets></div><div class="csw-menu-divider" role="separator"></div><button type="button" role="menuitem" data-undo-layout>${iconSvg('return')}<span data-copy="撤销布局"></span></button><button type="button" role="menuitem" data-save-preset>${iconSvg('plus')}<span data-copy="保存布局…"></span></button><button type="button" role="menuitem" data-manage-presets>${iconSvg('settings')}<span data-copy="管理预设…"></span></button></div><form class="csw-window-menu-panel csw-preset-save" hidden><label><span data-copy="预设名称"></span><input name="name" maxlength="40" autocomplete="off" required></label><div class="csw-preset-save-actions"><button type="button" data-cancel-save data-copy="取消"></button><button type="submit" data-copy="保存"></button></div></form><p class="csw-window-menu-error" role="alert" hidden></p></div>`;
+  container.innerHTML = `<div class="csw-window-menu"><button type="button" class="csw-icon" data-window-menu aria-haspopup="menu" aria-expanded="false">${iconSvg('more')}</button><div class="csw-window-menu-panel" role="menu" hidden><button type="button" role="menuitemcheckbox" data-menu-pin aria-checked="true">${iconSvg('pin')}<span data-copy="窗口置顶"></span><span class="csw-menu-check">${iconSvg('check')}</span></button><div class="csw-menu-divider"></div><div data-presets></div><div class="csw-menu-divider" role="separator"></div><button type="button" role="menuitem" data-open-delegation hidden>${iconSvg('feature-bots')}<span data-copy="Agent 委派"></span></button><button type="button" role="menuitem" data-undo-layout>${iconSvg('return')}<span data-copy="撤销布局"></span></button><button type="button" role="menuitem" data-save-preset>${iconSvg('plus')}<span data-copy="保存布局…"></span></button><button type="button" role="menuitem" data-manage-presets>${iconSvg('settings')}<span data-copy="管理预设…"></span></button></div><form class="csw-window-menu-panel csw-preset-save" hidden><label><span data-copy="预设名称"></span><input name="name" maxlength="40" autocomplete="off" required></label><div class="csw-preset-save-actions"><button type="button" data-cancel-save data-copy="取消"></button><button type="submit" data-copy="保存"></button></div></form><p class="csw-window-menu-error" role="alert" hidden></p></div>`;
   const root = container.firstElementChild;
   const trigger = root.querySelector('[data-window-menu]');
   const menu = root.querySelector('[role=menu]');
@@ -176,6 +176,9 @@ export function installWindowMenu(
     root.querySelectorAll('button,input').forEach((node) => {
       node.disabled = busy() || !state;
     });
+    root.querySelector('[data-open-delegation]').hidden =
+      !state?.delegationSetupAvailable ||
+      state.features.some((entry) => entry.id === 'bots' && (entry.open || entry.pending));
     undoButton.hidden = !canUndo();
     for (const button of presets.querySelectorAll('button')) {
       button.setAttribute('aria-checked', String(button.dataset.preset === selected));
@@ -203,7 +206,9 @@ export function installWindowMenu(
     (event) => {
       const button = event.target.closest('button');
       if (!button || button.disabled || busy()) return;
-      if (button === undoButton && canUndo()) void run(undo);
+      if (button.hasAttribute('data-open-delegation'))
+        void run(() => request({ op: 'reveal', id: 'bots' }));
+      else if (button === undoButton && canUndo()) void run(undo);
       else if (button.hasAttribute('data-menu-pin')) void run(() => pin(!pinned));
       else if (builtinLayoutPresets().some(({ id }) => id === button.dataset.preset)) {
         const ids = mainFeatureIds(state);

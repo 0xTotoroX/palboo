@@ -96,6 +96,11 @@ function singleProjection(input, revision) {
   });
 }
 const featureRequest = (input, signal) => {
+  if (input.id === 'bots' && input.op === 'setup-plugin')
+    return openSettings({ section: 'agent-delegation' }).then((result) => {
+      if (!result.ok && !result.cancelled) throw Error(result.message);
+      return result;
+    });
   if (input.op !== 'read' || !isHostProjection(input.id)) return request(input, signal);
   // Host projections share a batch. An individual panel discards its own cancelled result.
   if (collecting)
