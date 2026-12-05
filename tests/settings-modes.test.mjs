@@ -492,21 +492,13 @@ test(
         '布局与位置',
         '外观与字体',
       ]);
-      const featureNames = [
-        '回答大纲',
-        '下一步建议',
-        '术语释义',
-        '常用提示词',
-        '提示词优化',
-        '模型切换',
-        '任务清单',
-        '长任务进度',
-        'Agent 委派',
-        'Git',
-        '阅读与网页',
-        'Grok Bot',
-        '聊天归档',
-      ];
+      const featureGroups = {
+        对话与模型: ['常用提示词', '提示词优化', '下一步建议', '模型切换'],
+        阅读与理解: ['回答大纲', '术语释义', '阅读与网页'],
+        任务与协作: ['任务清单', '长任务进度', 'Agent 委派'],
+        历史记录: ['聊天归档', 'Git'],
+      };
+      const featureNames = Object.values(featureGroups).flat();
       assert.deepEqual(groups.find((group) => group.title === '功能').pages, [
         '功能开关',
         ...featureNames,
@@ -811,7 +803,16 @@ test(
       await category('features');
       assert.equal(await page.locator('.settings-mode').count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
-      assert.equal(await page.getByRole('switch').count(), featureNames.length);
+      assert.equal(await page.getByRole('switch').count(), featureNames.length - 1);
+      for (const [name, members] of Object.entries(featureGroups)) {
+        const rows = page
+          .locator('.settings-feature-overview')
+          .getByRole('region', { name, exact: true });
+        assert.deepEqual(
+          (await rows.getByRole('link').allTextContents()).map((name) => name.trim()),
+          members,
+        );
+      }
       const featureLinks = page.locator('.settings-feature-list .settings-feature-link');
       assert.deepEqual(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
@@ -1177,7 +1178,7 @@ test(
           assert.equal(await page.locator('.preview-scene[data-active="true"]').count(), 1);
         if (id === 'features') {
           assert.equal(await page.locator('.settings-preview').count(), 0);
-          assert.equal(await page.getByRole('switch').count(), featureNames.length);
+          assert.equal(await page.getByRole('switch').count(), featureNames.length - 1);
           assert.equal(
             await page.getByRole('button', { name: '模型分组', exact: true }).isVisible(),
             false,
@@ -1878,7 +1879,7 @@ test(
                 0,
                 'common switches have no preview',
               );
-              assert.equal(await page.getByRole('switch').count(), featureNames.length);
+              assert.equal(await page.getByRole('switch').count(), featureNames.length - 1);
               const top = await page.locator('.settings-body').evaluate((node) => ({
                 body: node.getBoundingClientRect().top,
                 controls: node.querySelector('.settings-form-column').getBoundingClientRect().top,

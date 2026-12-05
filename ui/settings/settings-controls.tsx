@@ -18,6 +18,7 @@ import { revealSettingsField, type SettingsPage } from './settings-outline';
 import { ConfirmationButton } from './settings-confirmation';
 import { Button } from './components/ui/button';
 import { ActionIcon, type ActionState } from './components/ui/action-feedback';
+import { Icon } from '../shared/icons/react';
 import { Switch } from './components/ui/switch';
 import { request, type Settings } from './api';
 import type { SettingsEditor } from './use-settings-form';
@@ -76,6 +77,7 @@ export const FeatureDetailsContext = createContext<((page: SettingsPage) => void
 export function FeatureSwitch({
   name,
   featurePage,
+  showDetailIcon,
   checked,
   disabled,
   onChange,
@@ -84,6 +86,7 @@ export function FeatureSwitch({
 }: {
   name: string;
   featurePage?: SettingsPage;
+  showDetailIcon?: boolean;
   actions?: ReactNode;
   portalTarget?: HTMLElement | null;
   checked: boolean;
@@ -107,6 +110,7 @@ export function FeatureSwitch({
           }}
         >
           {name}
+          {showDetailIcon && <Icon name="chevron-right" />}
         </a>
       ) : (
         <label htmlFor={id}>{name}</label>

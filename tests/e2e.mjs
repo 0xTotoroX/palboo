@@ -365,10 +365,9 @@ async function checkSettingsNavigation(page, context, base, runtime) {
           featurePages,
           'every feature in the settings directory has a switch and a detail page',
         );
-        // Composer, delegation and archive actions have no workbench placement.
+        // Composer and archive actions have no workbench placement.
         const toolPages = new Set([
           '#settings-prompt-enhancement',
-          '#settings-agent-delegation',
           '#settings-chat-archive',
         ]);
         assert.deepEqual(
@@ -382,7 +381,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
             .filter((item) => !toolPages.has(item.page))
             .map((item) => item.title)
             .sort(),
-          'every feature outside the three contextual tools must appear in workbench placement settings',
+          'every feature outside the two contextual tools must appear in workbench placement settings',
         );
       }
       assert.equal(

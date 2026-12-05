@@ -123,6 +123,15 @@ function indexSettings(): Entry[] {
   });
   const details: Entry[] = [
     {
+      id: '',
+      label: pageTitles.bots,
+      category: 'bots',
+      context: pageTitles['agent-delegation'],
+      keywords: normalize(
+        `Grok Bot BDK ${pageTitles['agent-delegation']} ${aliases['settings-grokbot']}`,
+      ),
+    },
+    {
       id: 'settings-library',
       label: tr('词库管理'),
       category: 'terminology',

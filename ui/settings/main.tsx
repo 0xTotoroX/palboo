@@ -1,4 +1,5 @@
-import { featurePageOrder, type FeaturePage } from '../shared/feature-order';
+import type { FeaturePage } from '../shared/feature-order';
+import { settingsFeatureGroups } from './feature-groups';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有设置表单、认证 API、共用设置控件及 PALBOO 矢量字标。
@@ -168,7 +169,7 @@ function App() {
   const contentRef = useSettingsMotion(page);
   const { brandRef, blink: blinkBrandEyes } = useBrandEyeBlink();
   const common = page === 'features';
-  const agentSkill = useAgentSkill(live && (common || page === 'agent-delegation'));
+  const agentSkill = useAgentSkill(live && page === 'agent-delegation');
   const surfacesVisible = page === 'surfaces' || page === 'appearance';
   const progress = useProgressPreview(
     live &&
@@ -262,27 +263,16 @@ function App() {
       </div>
     ),
     sites: <div ref={setSiteEnablement} />,
-    bots: (
-      <div id="settings-grokbot">
-        <FeatureSwitch
-          name={pageTitles.bots}
-          featurePage="bots"
-          checked={editor.form?.grokbotEnabled ?? false}
-          disabled={!live || !editor.form}
-          onChange={(value) => editor.change('grokbotEnabled', value)}
-        />
-      </div>
-    ),
     'agent-delegation': (
-      <div>
-        <FeatureSwitch
-          name={pageTitles['agent-delegation']}
-          featurePage="agent-delegation"
-          checked={agentSkill.status?.enabled ?? false}
-          disabled={!live || agentSkill.busy || !agentSkill.status?.installed}
-          onChange={agentSkill.change}
-        />
-        <Feedback text={agentSkill.error} failed />
+      <div className="settings-row">
+        <a
+          className="settings-feature-link settings-directory-link"
+          data-settings-navigation
+          href="#settings-agent-delegation"
+        >
+          {pageTitles['agent-delegation']}
+          <Icon name="chevron-right" />
+        </a>
       </div>
     ),
     'chat-archive': (
@@ -296,7 +286,7 @@ function App() {
         />
       </div>
     ),
-  } satisfies Record<FeaturePage, React.ReactNode>;
+  } satisfies Record<Exclude<FeaturePage, 'bots'>, React.ReactNode>;
   const content = (
     <div className="settings-app" data-settings-category={page}>
       <header className="settings-header">
@@ -372,6 +362,16 @@ function App() {
           aria-label={pageTitles[page]}
           ref={contentRef}
         >
+          {page === 'bots' && (
+            <a
+              className="settings-parent-link"
+              data-settings-navigation
+              href="#settings-agent-delegation"
+            >
+              <Icon name="chevron-right" />
+              {pageTitles['agent-delegation']}
+            </a>
+          )}
           <h1 className="settings-page-title" ref={pageHeading} tabIndex={-1}>
             {pageTitles[page]}
           </h1>
@@ -428,11 +428,22 @@ function App() {
               <section
                 hidden={!common}
                 data-settings-page="features"
-                className="settings-section settings-feature-list"
+                className="settings-section settings-feature-overview"
                 aria-label={tr('功能开关')}
               >
-                {featurePageOrder.map((id) => (
-                  <Fragment key={id}>{featureSwitches[id]}</Fragment>
+                {settingsFeatureGroups.map((group) => (
+                  <section
+                    key={group.pages[0]}
+                    aria-label={group.title}
+                    className="settings-feature-group"
+                  >
+                    <h2>{group.title}</h2>
+                    <div className="settings-feature-list">
+                      {group.pages.map((id) => (
+                        <Fragment key={id}>{featureSwitches[id]}</Fragment>
+                      ))}
+                    </div>
+                  </section>
                 ))}
               </section>
               <div hidden={page !== 'agent-delegation'}>
@@ -440,15 +451,16 @@ function App() {
                   skill={agentSkill}
                   live={live}
                   active={page === 'agent-delegation'}
-                />
-                <button
-                  type="button"
-                  className="settings-detail-trigger"
-                  onClick={() => openFeature('bots')}
                 >
-                  <span>Grok Bot</span>
-                  <Icon name="chevron-right" />
-                </button>
+                  <FeatureSwitch
+                    name="Grok Bot"
+                    featurePage="bots"
+                    checked={editor.form?.grokbotEnabled ?? false}
+                    disabled={!live || !editor.form}
+                    onChange={(value) => editor.change('grokbotEnabled', value)}
+                    showDetailIcon
+                  />
+                </AgentSkillSettings>
               </div>
               <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
                 <ChatArchiveSettings
@@ -471,7 +483,12 @@ function App() {
                   onSnapshot={setModel}
                 />
               </div>
-              <div hidden={page !== 'bots'} className="settings-actions">
+              <div
+                id="settings-grokbot"
+                data-settings-page="bots"
+                hidden={page !== 'bots'}
+                className="settings-actions"
+              >
                 <BotSetupSettings hidden={page !== 'bots'} live={live} />
               </div>
               <BotSettings

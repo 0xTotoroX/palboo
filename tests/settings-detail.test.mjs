@@ -183,19 +183,18 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
   t.after(() => browser.close());
   const expectedPages = [
     'features',
-    'outline',
-    'next',
-    'terminology',
     'prompts',
     'prompt-enhancement',
+    'next',
     'model-control',
+    'outline',
+    'terminology',
+    'sites',
     'board',
     'task-progress',
     'agent-delegation',
-    'git-history',
-    'sites',
-    'bots',
     'chat-archive',
+    'git-history',
   ];
   const cases = [
     ['#settings-model/timeout', 'model'],
@@ -207,6 +206,8 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
     ['#settings-app-development', 'general'],
     ['#settings-features/app-mode-release', 'general'],
     ['#settings-performance', 'connection'],
+    ['#settings-grokbot', 'bots'],
+    ['#settings-bots', 'bots'],
     ['#settings-simple', 'features'],
     ['#settings-overview', 'features'],
     ['?open=sites', 'sites'],

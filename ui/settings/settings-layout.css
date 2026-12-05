@@ -445,6 +445,50 @@ html:root .settings-nav {
 .settings-help {
   margin: 8px 0 0;
 }
+/* Shared feature groups are headings in both the directory and the overview. */
+.settings-feature-group + .settings-feature-group {
+  margin-top: 24px;
+}
+.settings-feature-group > h2 {
+  margin: 0 0 6px;
+}
+.settings-app .settings-feature-overview .settings-feature-list,
+.settings-app .settings-feature-overview .settings-feature-list .settings-row {
+  padding-inline: 0;
+  border: 0;
+}
+.settings-directory-link {
+  width: 100%;
+  justify-content: space-between;
+}
+.settings-parent-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  color: var(--buddy-muted);
+  text-decoration: none;
+}
+.settings-parent-link > .buddy-icon {
+  transform: rotate(180deg);
+}
+.settings-content:has([data-settings-detail-open]) .settings-parent-link {
+  display: none;
+}
+.settings-nav-feature-group {
+  display: grid;
+  gap: 2px;
+  grid-column: 1 / -1;
+  grid-template-columns: inherit;
+}
+.settings-nav-feature-group > h3 {
+  grid-column: 1 / -1;
+  margin: 8px 0 2px;
+  padding-inline-start: 12px;
+  font-size: 0.75em;
+  font-weight: 500;
+  color: var(--buddy-muted);
+}
 .settings-feature-list .settings-section {
   margin: 0;
 }
