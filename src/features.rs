@@ -21,6 +21,7 @@ use crate::window_process::WindowProcess;
 #[cfg(test)]
 use std::process::Command;
 
+pub(crate) mod bot_setup;
 mod bots;
 mod local_agents;
 pub async fn pause_bot_sync() {

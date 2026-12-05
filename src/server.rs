@@ -101,6 +101,10 @@ pub async fn serve(
     )?;
     crate::startup::phase("backend");
     if !allow_fixture {
+        let provider_paths = paths.clone();
+        tokio::spawn(async move {
+            crate::features::bot_setup::restore(&provider_paths).await;
+        });
         tokio::spawn(async {
             if let Err(error) = crate::agent_plugin::manage(false).await {
                 tracing::warn!(%error, "Palboo 插件更新未完成");
@@ -254,6 +258,7 @@ fn router(service: Service) -> Router {
             post(choose_reader_directory),
         )
         .route("/features", post(features))
+        .route("/grokbot/setup", post(grokbot_setup))
         .route("/terminology", get(terminology_state).post(terminology))
         .route(
             "/terminology/file",
@@ -1519,6 +1524,15 @@ async fn surfaces(
 ) -> Result<Json<Value>, ApiError> {
     Ok(Json(service.app.surface_request(input).await?))
 }
+async fn grokbot_setup(
+    State(service): State<Service>,
+    Json(input): Json<crate::features::bot_setup::Request>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(
+        crate::features::bot_setup::request(&service.app.paths, input).await?,
+    ))
+}
+
 async fn features(
     State(service): State<Service>,
     Json(input): Json<Value>,
