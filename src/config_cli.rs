@@ -520,7 +520,9 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
 pub(crate) fn dispatch_development() -> Result<()> {
     use std::os::unix::process::CommandExt;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args.first().is_none_or(|arg| arg != "config")
+    if args
+        .first()
+        .is_none_or(|arg| arg != "config" && arg != "plugin")
         || crate::brand::env_os("PALBOO_HOME").is_some()
         || args
             .iter()

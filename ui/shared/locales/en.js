@@ -529,8 +529,8 @@ export default {
   'Bot 列表': 'Bot list',
   暂无简介: 'No description',
   '接入 Grok Bot': 'Connect Grok Bot',
-  '把这段 Prompt 交给你的 Agent 或 Codex，按当前官方文档完成接入和后续更新。':
-    'Give this prompt to your Agent or Codex to set up and update the integration using the current official documentation.',
+  '在「Agent 委派」安装 Palboo 插件后，用这段提示连接本机 BDK 和 Grok Bot 账号。':
+    'Install the Palboo plugin under Agent delegation, then use this prompt to connect your local BDK provider and Grok Bot account.',
   'Grok Bot 接入 Prompt': 'Grok Bot setup prompt',
   已复制: 'Copied',
   '无法自动复制，请选中上方文本复制。':
@@ -545,7 +545,12 @@ export default {
   委派状态: 'Delegation status',
   派活: 'delegate task',
   '正在读取…': 'Loading…',
-  '请先在 Codex 中安装 palboo Skill。': 'Install the palboo skill in Codex first.',
+  'Palboo 插件': 'Palboo plugin',
+  安装插件: 'Install plugin',
+  启用插件: 'Enable plugin',
+  更新插件: 'Update plugin',
+  '插件随 Palboo 更新。安装后在新聊天里委派 Agent、咨询 Grok Bot 或汇报长任务。在 Codex 设置的 Hooks 中审阅进度钩子。':
+    'Palboo keeps the plugin up to date. Start a new chat to delegate, ask a Grok Bot or report progress. Review the progress hook in Codex Settings → Hooks.',
   '在 Codex 聊天里说「让 Antigravity 检查这次改动」。':
     'In a Codex chat, ask “Have Antigravity review this change.”',
   '本机 Codex Skill 设置响应超时': 'The local Codex skill settings timed out.',
@@ -558,6 +563,14 @@ export default {
   'Skill 状态已变化，请刷新后再试': 'The skill setting changed. Refresh and try again.',
   'Codex 未能应用此 Skill 设置': 'Codex could not apply the skill setting.',
   '无法确认 Codex Skill 设置已生效': 'Could not confirm the skill setting.',
+  '请先安装并启用 Palboo 插件': 'Install and enable the Palboo plugin first.',
+  '委派状态已变化，请刷新后再试': 'Delegation settings changed. Refresh and try again.',
+  '未找到 Palboo 插件资源': 'The bundled Palboo plugin could not be found.',
+  'Palboo 安装包缺少插件市场': 'The Palboo app is missing its plugin marketplace.',
+  'Palboo 正在更新 Codex 接入，请稍后重试':
+    'Palboo is updating the Codex integration. Try again shortly.',
+  'Codex 插件管理响应超时': 'Codex plugin management timed out.',
+  'Palboo 插件安装超时': 'Palboo plugin installation timed out.',
   未安装: 'Not installed',
   程序路径: 'Program path',
   检查更新: 'Check for updates',

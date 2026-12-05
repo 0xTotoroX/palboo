@@ -6,7 +6,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -46,6 +55,31 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
   const listing = readJson(join(market, '.agents/plugins/marketplace.json'));
   assert.ok(listing.plugins.some((p) => p.source.path === './plugins/task-progress'));
   const manifest = readJson(join(plugin, '.codex-plugin/plugin.json'));
+  assert.deepEqual(readdirSync(join(plugin, 'skills')), ['palboo']);
+  const { mcpServers } = readJson(join(plugin, manifest.mcpServers));
+  assert.deepEqual(Object.keys(mcpServers), ['palboo_grokbot']);
+  const mcp = mcpServers.palboo_grokbot;
+  const rpc = (method, params) => JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
+  assert.equal(mcp.args.at(-1), manifest.version);
+  const replies = output(
+    run('/usr/bin/python3', ['-I', join(plugin, 'scripts/grokbot.py')], {
+      input:
+        [
+          rpc('initialize', { protocolVersion: '2025-06-18' }),
+          rpc('tools/list', {}),
+          rpc('tools/call', { name: 'call_tool', arguments: { toolName: 'invalid', input: {} } }),
+        ].join('\n') + '\n',
+    }),
+  )
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line).result);
+  assert.equal(replies[0].protocolVersion, '2025-06-18');
+  assert.deepEqual(
+    replies[1].tools.map((tool) => tool.name),
+    ['call_tool'],
+  );
+  assert.equal(replies[2].isError, true);
   const { hooks } = readJson(join(plugin, manifest.hooks));
   assert.deepEqual(Object.keys(hooks), ['PostToolUse']);
   const [
@@ -142,9 +176,23 @@ test(
       });
       server.stdin.write('{"method":"initialized"}\n');
       const [entry] = (await request('skills/list', { cwds: [cwd], forceReload: true })).data;
-      const skill = entry.skills.find((s) => s.pluginId === pluginId && s.enabled);
-      assert.ok(skill, 'installed progress skill missing');
-      assert.equal(skill.path, join(receipt.installedPath, 'skills/task-progress/SKILL.md'));
+      const skills = entry.skills.filter((s) => s.pluginId === pluginId);
+      assert.equal(skills.length, 1);
+      const skill = skills[0];
+      assert.ok(skill.enabled);
+      const { thread } = await request('thread/start', {
+        cwd,
+        ephemeral: true,
+        approvalPolicy: 'never',
+        sandbox: 'read-only',
+      });
+      const { data } = await request('mcpServerStatus/list', { threadId: thread.id });
+      const mcp = data.find(
+        (server) => server.pluginId === pluginId && server.name === 'palboo_grokbot',
+      );
+      assert.equal(mcp?.runtimeStatus, 'connected', mcp?.toolsError);
+      assert.deepEqual(Object.keys(mcp.tools), ['call_tool']);
+      assert.equal(skill.path, join(receipt.installedPath, 'skills/palboo/SKILL.md'));
       script = resolve(dirname(skill.path), '../../scripts/task.sh');
       const [registered] = (await request('hooks/list', { cwds: [cwd] })).data;
       const hooks = registered.hooks.filter((h) => h.pluginId === pluginId);
@@ -225,5 +273,128 @@ test(
     assert.deepEqual(readJson(progressPath).runs, []);
     assert.notEqual(report('--status', 'running', '--step', 'late').status, 0);
     assert.deepEqual(readJson(storePath), store);
+  },
+);
+
+test(
+  'Palboo manages installation, upgrades the old market and preserves feature choices',
+  {
+    skip: !codex || !palboo,
+    timeout: 60000,
+  },
+  async (t) => {
+    const { dir, cwd, env, market, run } = fixture(t);
+    env.PALBOO_CODEX_BIN = resolve(codex);
+    // The executable resolves the marketplace from its own bundle, including paths with spaces.
+    const bundle = join(dir, 'Managed Palboo.app/Contents');
+    mkdirSync(join(bundle, 'MacOS'), { recursive: true });
+    const binary = join(bundle, 'MacOS/palboo');
+    copyFileSync(resolve(palboo), binary);
+    cpSync(market, join(bundle, 'Resources/agent-marketplace'), { recursive: true });
+    const manage = (action) => JSON.parse(output(run(binary, ['plugin', action])));
+    assert.equal(manage('update').plugin.version, null);
+    const service = spawn(
+      binary,
+      [
+        '--data-dir',
+        env.PALBOO_HOME,
+        'serve',
+        '--port',
+        '0',
+        '--cdp',
+        'http://127.0.0.1:9',
+        '--allow-fixture',
+      ],
+      { cwd, env, stdio: 'ignore' },
+    );
+    t.after(() => service.kill());
+    let runtime;
+    for (let i = 0; i < 100 && !runtime; i++) {
+      try {
+        runtime = readJson(join(env.PALBOO_HOME, 'runtime.json'));
+      } catch {
+        await new Promise((done) => setTimeout(done, 50));
+      }
+    }
+    assert.ok(runtime, 'isolated Palboo failed to start');
+    const api = async (route, data) => {
+      const response = await fetch(`http://127.0.0.1:${runtime.port}/api/${route}`, {
+        method: data === undefined ? 'GET' : 'POST',
+        headers: { Authorization: `Bearer ${runtime.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      const result = await response.json();
+      assert.ok(response.ok, JSON.stringify(result));
+      return result;
+    };
+    const fresh = await api('agent-delegation/plugin', {});
+    assert.equal(fresh.plugin.version, fresh.plugin.availableVersion);
+    assert.equal(fresh.enabled, true);
+    const disabled = await api('agent-delegation', {
+      enabled: false,
+      expectedRevision: fresh.revision,
+    });
+    assert.equal(disabled.enabled, false);
+    assert.equal(disabled.plugin.enabled, true);
+    env.CODEX_THREAD_ID = randomUUID();
+    const rejected = run(
+      binary,
+      ['agent', 'start', 'palboo-test-unavailable', '--request-id', randomUUID()],
+      {
+        input: 'isolated guard check',
+      },
+    );
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /委派已停用/);
+
+    // The old progress-only marketplace may have been registered from another folder.
+    const oldHome = join(dir, 'older codex');
+    mkdirSync(oldHome);
+    env.CODEX_HOME = oldHome;
+    const oldMarket = join(dir, 'old market');
+    cpSync(market, oldMarket, { recursive: true });
+    const manifestPath = join(oldMarket, 'plugins/task-progress/.codex-plugin/plugin.json');
+    const manifest = readJson(manifestPath);
+    manifest.version = '0.3.0';
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    output(run(env.PALBOO_CODEX_BIN, ['plugin', 'marketplace', 'add', oldMarket]));
+    output(run(env.PALBOO_CODEX_BIN, ['plugin', 'add', pluginId]));
+    const configPath = join(oldHome, 'config.toml');
+    const legacy = join(oldHome, 'skills/palboo/SKILL.md');
+    mkdirSync(dirname(legacy), { recursive: true });
+    const instructions = readFileSync(
+      join(market, 'plugins/task-progress/skills/palboo/references/cli.md'),
+      'utf8',
+    );
+    writeFileSync(
+      legacy,
+      '---\nname: palboo\ndescription: 用 Palboo CLI 管理 Palboo 设置页对应的配置、待办与 Apple 提醒事项同步，或从当前 Codex 聊天委派 Antigravity 等本机 Agent。\n---\n\n' +
+        instructions,
+    );
+    const config = readFileSync(configPath, 'utf8');
+    writeFileSync(configPath, config.replace('enabled = true', 'enabled = false'));
+    assert.equal(manage('update').plugin.enabled, false);
+    assert.equal(
+      readFileSync(configPath, 'utf8'),
+      config.replace('enabled = true', 'enabled = false'),
+    );
+    writeFileSync(configPath, config + '\n[features]\n');
+    const upgraded = manage('update');
+    assert.equal(upgraded.plugin.version, fresh.plugin.version);
+    assert.equal(upgraded.enabled, true);
+    const saved = readFileSync(configPath, 'utf8');
+    assert.ok(saved.includes('Managed Palboo.app'));
+    assert.ok(saved.includes(legacy));
+    assert.ok(saved.includes('[features]'));
+    assert.equal(manage('update').plugin.version, upgraded.plugin.version);
+    assert.equal(readFileSync(configPath, 'utf8'), saved);
+    writeFileSync(
+      configPath,
+      saved.replace(
+        '[plugins."task-progress@palboo-local"]\nenabled = true',
+        '[plugins."task-progress@palboo-local"]\nenabled = false',
+      ),
+    );
+    assert.equal(manage('install').plugin.enabled, true);
   },
 );

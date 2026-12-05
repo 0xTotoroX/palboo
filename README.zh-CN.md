@@ -77,14 +77,9 @@ DMG 包含完整 App，日常使用无需终端指令、Node.js 或 Rust。可�
 
 ## Agent 委派
 
-确认本机有 Python 3.9+，并已登录 Antigravity 或其他支持 ACP 的本机 Agent。在日常使用的 Codex 中安装独立 `palboo` Skill。来源可以用 App 随附的文件，也可以用本仓库的 `skills/palboo`。
+打开 Palboo 的 **功能 → Agent 委派 → 安装插件**。插件内只有一份 `palboo` Skill，同时包含 Grok Bot MCP 和长任务进度 Hook。Palboo 启动时检查已启用的插件，有新版就更新。安装后新开一个 Codex 聊天即可使用。在 **功能开关** 中可以单独启停新派活和续问。命令行入口为 `palboo plugin install`、`palboo plugin update` 和 `palboo plugin status`。
 
-```sh
-mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills/palboo"
-install -m 644 /Applications/Palboo.app/Contents/Resources/skills/palboo/SKILL.md "${CODEX_HOME:-$HOME/.codex}/skills/palboo/SKILL.md"
-```
-
-在 Palboo 的 **功能 → Agent 委派** 查看 Skill 安装和启用状态，在 **功能开关** 启停新派活和续问。
+本机委派需要 Python 3.9+ 和已登录的 ACP Agent。Grok Bot MCP 使用 Python 3，通过本机 BDK 服务连接自己的 Grok Bot 账号。首次连接账号可在 **功能 → Grok Bot → 接入 Grok Bot** 查看操作说明。
 
 直接在 Codex 聊天说「让 Antigravity 审一下这次改动」，之后可以在原聊天追问。Skill 在项目目录调用 `palboo agent`。完全访问的聊天中，Codex 可以批准任务范围内已获授权的操作。其他权限档位仍逐次确认。
 
@@ -94,15 +89,7 @@ install -m 644 /Applications/Palboo.app/Contents/Resources/skills/palboo/SKILL.m
 
 ## Codex 长任务进度
 
-希望离开一会儿后能看到长任务做到哪一步时，在 Palboo 中打开「长任务进度」，并给日常使用的本机 Codex 安装进度插件。使用包含 `palboo tasks progress-status` 的 Palboo 版本。标准安装路径如下，源码开发可把市场路径换为仓库根目录。
-
-```sh
-codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
-codex plugin add task-progress@palboo-local
-codex plugin list --marketplace palboo-local --json
-```
-
-核对 `task-progress` 已安装并启用，在新的 Codex 聊天中正常交办工作。Codex 可按任务描述自动选用技能。在桌面「设置 → Hooks」或 CLI 的 `/hooks` 中审阅该插件的钩子后，原生计划、目标或桌面工作摘要更新时，也会提示代理判断是否需要报告。普通短任务跳过。跨阶段任务在开始、关键转向、遇阻、等待反馈及交付时更新同一条摘要。报告只写简短事实。
+打开 Palboo 的长任务进度面板，再在新聊天中正常交办工作。上面的 Palboo 插件已经提供进度汇报。Codex 可按任务描述自动选用技能。在桌面「设置 → Hooks」或 CLI 的 `/hooks` 中审阅该插件的钩子后，原生计划、目标或桌面工作摘要更新时，也会提示代理判断是否需要报告。普通短任务跳过。跨阶段任务在开始、关键转向、遇阻、等待反馈及交付时更新同一条摘要。报告只写简短事实。
 
 在 Palboo 暂缓或改写模块的下一步后，代理在执行该步前回读。已经启动的操作须单独停止。进度面板跟随当前 Codex 项目，汇总该项目各聊天正在执行的长任务，并显示完成步数。整项任务收尾后，Palboo 自动清除这次运行的本地进度。普通待办使用任务清单和 Apple 提醒事项同步。移除插件用 `codex plugin remove task-progress@palboo-local`。[触发机制与验收](plugins/task-progress/AGENTS.md)
 
@@ -179,7 +166,7 @@ Palboo 跟随 Codex 的外观。设置页使用「**跟随 ChatGPT**」同步界
 - **模型切换**控制 Codex 当前输入目标，与 Stepwise 使用的模型独立。模型、推理和速度档位来自 Codex，只显示可用能力。
 - 单击闪电切换标准与快速。当前模型支持超快时，双击直达超快，单击回到标准。右键或按向下键可直接选档。
 - 「**系统 → 模型服务**」选择现有 Codex 登录时，模型列表与快切共用宿主提供的可选目录。读取列表不切换当前聊天模型；快切关闭后仍可读取。未连接或目录暂不可用时显示原因，可重新读取。
-- **Grok Bot** 默认关闭。在「**功能 → Grok Bot → 接入 Grok Bot**」复制接入提示词给 Agent，BDK、MCP 和 Skill 仍独立安装。面板顶部可快捷打开 Grok Bot 应用，资料过期时仍可使用。咨询追加到输入框，不自动发送；关闭面板不会停止远端 Bot 任务。
+- **Grok Bot** 默认关闭。在「**功能 → Grok Bot → 接入 Grok Bot**」复制接入提示词给 Agent，此提示用于连接本机 BDK 与账号，MCP 和 Skill 随 Palboo 插件安装更新。面板顶部可快捷打开 Grok Bot 应用，资料过期时仍可使用。咨询追加到输入框，不自动发送；关闭面板不会停止远端 Bot 任务。
 - 已关联的 ChatGPT 退出后，Palboo 后台和窗口一起退出。
 - 「**系统 → Codex 连接**」可以持续暂停或恢复集成，保留设置、任务和草稿。性能监测仅在「连接诊断」展开且可见时采样。
 - 聊天归档默认启用，可在「**功能 → 功能开关**」关闭。重新启用后，需重新预览并确认才能归档。打开「**功能 → 聊天归档**」会自动读取当前电脑的 Codex 未归档聊天数量并展开筛选。确认前可以查看每条命中会话的标题、聊天 ID、CLI、项目和日期，以及进行中与关联计划任务标记。在「**ChatGPT → 设置 → 已归档的聊天**」筛选「本地」可恢复聊天。命令行可用 `palboo config archive-local-chats --list` 查看 CLI 标识，用 `--cli codex` 预览本机 Codex 聊天，加 `--sessions` 查看明细，再用 `--confirm <预览标识>` 执行。

@@ -44,10 +44,8 @@ try {
 English
 
 Drag Palboo.app to Applications, then double-click it. Release mode does not require Node.js or Rust.
-For optional long-task progress in local Codex, enable Tasks in Palboo, then run:
-  codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
-  codex plugin add task-progress@palboo-local
-Start a fresh chat. For the extra native plan reminder, review the plugin in Codex Settings → Hooks.
+In Palboo, open Features → Agent delegation → Install plugin. Palboo updates the plugin at startup.
+Start a fresh Codex chat. For plan reminders, review the progress hook in Codex Settings → Hooks.
 Switch modes in Settings → System → General → Run mode. Development mode requires a local Palboo source checkout and its Node.js/Rust toolchain; register it with npm run install:dev. Existing settings and data stay in their original locations.
 Requires macOS 14 or later on Apple Silicon. Desktop windows require macOS 15 or later.
 If macOS blocks the first launch, verify the download source, then open System Settings → Privacy & Security → Open Anyway. The App is locally signed and is not notarized by Apple.
@@ -63,7 +61,7 @@ Licensed under GPL-3.0-only. Full licenses and third-party notices are in this R
 简体中文
 
 将 Palboo.app 拖入“应用程序”，再双击打开。正式模式无需 Node.js 或 Rust。
-如需本机 Codex 长任务进度，在 Palboo 启用任务清单，再执行上方两条 codex plugin 命令并开始新聊天。需要原生计划更新提示时，在 Codex「设置 → Hooks」审阅进度插件。
+在 Palboo「功能 → Agent 委派」安装插件，Palboo 启动时更新已启用的插件。新开 Codex 聊天即可使用。需要计划更新提示时，在 Codex「设置 → Hooks」审阅进度钩子。
 在“设置 → 系统 → 通用 → 运行模式”中切换模式。开发模式需要本地 Palboo 源码及其 Node.js/Rust 工具链，通过 npm run install:dev 登记；原有配置和数据保留原位。
 支持 macOS 14+ Apple Silicon；桌面浮窗需要 macOS 15+。
 本 App 使用本地签名，未经过 Apple 公证。首次打开被系统拦截时，在确认下载来源后进入“系统设置 → 隐私与安全性 → 仍要打开”。

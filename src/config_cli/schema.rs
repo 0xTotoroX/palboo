@@ -371,7 +371,7 @@ pub(super) fn schema(scope: Scope) -> Value {
             "examples":[{"action":"add-names","names":["Retrieval-augmented generation"]},{"action":"reset-library"},{"cardMaterial":"frosted","cardWidth":360}],
         }),
         Scope::AgentDelegation => json!({
-            "notes":{"enabled":"启停本机 Codex 的 palboo Skill；只影响新派活与续问","expectedRevision":"以最近的 config get agent-delegation 为准"},
+            "notes":{"enabled":"控制 Palboo 新派活与续问，Grok Bot 和长任务进度有各自的入口","expectedRevision":"以最近的 config get agent-delegation 为准"},
         }),
         Scope::WebLibrary => json!({
             "nestedFields":{"sites":["id","name","url"],"folders[]":["id","name","path","attachments"]},
