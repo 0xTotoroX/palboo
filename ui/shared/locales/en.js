@@ -512,6 +512,13 @@ export default {
   '关闭 Bot 搜索': 'Close Bot search',
   '刷新 Bot 资料': 'Refresh Bot profiles',
   '请打开 Grok Bot 更新资料。': 'Open Grok Bot to update the profiles.',
+  'Grok Bot 未连接。可在设置的「接入 Grok Bot」查看步骤。':
+    'Grok Bot is disconnected. See Connect Grok Bot in Settings.',
+  '读取 Grok Bot 资料超时，请重试。': 'Loading Grok Bot profiles timed out. Please retry.',
+  '本机 Grok Bot 服务未能返回资料，请检查接入后重试。':
+    'The local Grok Bot service did not return profiles. Check the setup and retry.',
+  '本机 Grok Bot 服务返回的资料不可用，请检查接入。':
+    'The local Grok Bot service returned unusable profiles. Check the setup.',
   '正在读取 Bot 资料…': 'Loading Bot profiles…',
   '暂无 Bot': 'No Bots yet',
   '没有匹配的 Bot': 'No matching Bots',
@@ -1084,7 +1091,6 @@ export default {
     'This backend does not provide performance settings yet. Reopen Palboo and try again.',
   性能与开关: 'Performance & switches',
   '连接到 Codex': 'Connect to Codex',
-  '正在读取…': 'Loading…',
   'Codex 集成已暂停': 'Codex integration paused',
   '等待连接 Codex': 'Waiting for Codex',
   性能监测: 'Performance monitoring',
@@ -1887,12 +1893,15 @@ export default {
   '设置已在官方侧边页签打开。': 'Settings are open in the host sidebar tab.',
   '正在打开官方 Palboo 插件页签…': 'Opening the Palboo plugin tab…',
   '设置地址无效。': 'Invalid settings address.',
+  '网址无效，请在阅读与网页设置中修改。': 'Invalid URL. Edit it in Notes & Web settings.',
   '设置地址必须是本机服务。': 'The settings address must be a local service.',
   '设置打开已取消。': 'Opening Settings was canceled.',
+  '已取消打开网页。': 'Opening the website was canceled.',
   '当前窗口不可见，请返回后重试。': 'The current window is not visible. Return to it and retry.',
   '聊天正在切换，请稍后重试。': 'The chat is changing. Try again shortly.',
   '宿主浏览器入口不可用。': 'The host browser entry point is unavailable.',
   '请从可识别的当前聊天打开设置。': 'Open Settings from an identifiable active chat.',
+  '请从当前聊天重新打开网页。': 'Open the website again from the current chat.',
   '未找到宿主的新标签页入口，请展开标签栏后重试。':
     'The host new-tab control was not found. Expand the tab bar and retry.',
   '无法唯一识别新标签页的地址栏。': 'The new tab’s address bar could not be uniquely identified.',
@@ -1900,14 +1909,12 @@ export default {
     'The new browser tab’s address bar could not be confirmed. Please retry.',
   '无法唯一识别浏览器地址栏。': 'The browser address bar could not be uniquely identified.',
   '浏览器地址栏已变化，请重试。': 'The browser address bar changed. Please retry.',
-  '浏览器地址栏已变化，未提交设置地址，请重试。':
-    'The address bar changed. The settings address was not submitted; please retry.',
-  '宿主未确认设置地址提交，请在地址栏检查或重试。':
-    'The host did not confirm the settings address. Check the address bar or retry.',
-  '宿主未确认设置地址提交，请在浏览器地址栏检查或重试。':
-    'The host did not confirm the settings address. Check the browser address bar or retry.',
-  '设置地址已提交，但未确认浏览器侧栏可见，请检查分屏。':
-    'The settings address was submitted, but the browser sidebar was not confirmed visible. Check split view.',
+  '未确认地址已提交，请检查浏览器标签。':
+    'The address submission could not be confirmed. Check the browser tab.',
+  '未能确认网页已打开，请查看 ChatGPT 的浏览器标签。':
+    'Opening the page could not be confirmed. Check the browser tab in ChatGPT.',
+  '设置地址已提交，请在 ChatGPT 的浏览器标签中查看。':
+    'The Settings address was submitted. Check the browser tab in ChatGPT.',
   取消优化: 'Cancel refinement',
   恢复原提示词: 'Restore original prompt',
   '草稿或聊天已变化，未覆盖你的输入。':

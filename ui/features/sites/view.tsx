@@ -64,7 +64,7 @@ export function SitesView({
         />
       )}
       {!state && <p role="status">{tr('正在读取笔记与网页…')}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{tr(error)}</p>}
       <ul>
         {entries
           .filter((site) =>
@@ -84,7 +84,7 @@ export function SitesView({
             </li>
           ))}
       </ul>
-      {state && !state.configured && showFolderHint && (
+      {state && !entries.length && showFolderHint && !error && (
         <p role="status">{tr('在阅读与网页设置中添加笔记文件夹')}</p>
       )}
     </div>

@@ -178,6 +178,7 @@ function BotPreview({
                 error: catalog.error,
                 sidebar: catalog.sidebar,
                 sidebarError: catalog.sidebarError,
+                disconnected: catalog.disconnected,
               },
               bots: catalog.bots.map(
                 ({ id, name, description, hidden, available, avatar, preview }) => ({

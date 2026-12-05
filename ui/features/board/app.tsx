@@ -299,7 +299,13 @@ export function Board({
     return (
       <main className="loading">
         <h1>{titles.board}</h1>
-        <p role="status">{error || tr('正在读取本地任务…')}</p>
+        {error ? (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        ) : (
+          <p role="status">{tr('正在读取本地任务…')}</p>
+        )}
       </main>
     );
   if (!state.store.boardEnabled)
@@ -646,7 +652,7 @@ export function Board({
               );
             }}
           />
-          {!hasRows && !adding && !settling && (
+          {!hasRows && !adding && !settling && !error && (
             <div className="task-list-empty" role="status">
               {tr(query ? '没有匹配的任务' : history ? '暂无已完成任务' : '暂无待办')}
             </div>

@@ -47,6 +47,7 @@ export function installBots({
         updatedAt: catalog.updatedAt,
         sidebar: catalog.sidebar,
         sidebarError: catalog.sidebarError,
+        disconnected: catalog.disconnected === true,
       },
     };
   }

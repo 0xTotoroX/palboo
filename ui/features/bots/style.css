@@ -106,7 +106,6 @@
   background: var(--paper, Canvas);
   color: var(--error, #c33);
 }
-.palboo-bot-status,
 .palboo-bot-actions button {
   display: inline-grid;
   place-items: center;
@@ -119,9 +118,6 @@
   border: 0;
   border-radius: 4px;
   background: none;
-}
-.palboo-bot-status {
-  cursor: help;
 }
 .palboo-bot-actions {
   position: absolute;
@@ -190,18 +186,20 @@
   max-width: min(11em, calc(100vw - 48px));
 }
 .palboo-bot-notice {
-  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
 }
-.palboo-bot-notice > .palboo-bot-hint-text {
-  width: 14em;
-  max-width: min(14em, calc(100vw - 48px));
+.palboo-bot-notice[role='alert'] {
+  color: var(--error, #c33);
 }
 .palboo-bots button:disabled {
   opacity: 0.4;
   cursor: default;
 }
 .palboo-bots button:focus-visible,
-.palboo-bot-status:focus-visible,
 .palboo-bot:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 3px;

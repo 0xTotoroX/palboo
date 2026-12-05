@@ -18,6 +18,7 @@ export type BotState = {
     catalog?: {
       revision: string;
       stale: boolean;
+      disconnected?: boolean;
       error?: string;
       updatedAt?: number;
       sidebar?: BotSidebar;
@@ -69,24 +70,17 @@ const status: Record<string, string> = {
 function BotStatus({
   label,
   icon,
-  className = '',
+  failed = false,
 }: {
   label: string;
   icon: string;
-  className?: string;
+  failed?: boolean;
 }) {
   return (
-    <span
-      className={`palboo-bot-status palboo-bot-hint ${className}`}
-      role="status"
-      tabIndex={0}
-      aria-label={label}
-    >
+    <p className="palboo-bot-notice" role={failed ? 'alert' : 'status'}>
       <Icon name={icon} />
-      <span className="palboo-bot-hint-text" aria-hidden="true">
-        {label}
-      </span>
-    </span>
+      <span>{label}</span>
+    </p>
   );
 }
 export function BotsView({
@@ -132,7 +126,7 @@ export function BotsView({
         {headerActions
           ? createPortal(opener, headerActions)
           : opener && <div className="palboo-bot-toolbar">{opener}</div>}
-        <BotStatus className="palboo-bot-notice" label={tr('等待 Codex 连接…')} icon="connection" />
+        <BotStatus label={tr('等待 Codex 连接…')} icon="connection" />
       </section>
     );
   const blocked = disabled || !snapshot.target || snapshot.catalog?.stale;
@@ -149,6 +143,13 @@ export function BotsView({
         : !snapshot.target
           ? tr('请先打开可输入的聊天')
           : '');
+  const noticeIcon = snapshot.catalog?.disconnected
+    ? 'connection'
+    : snapshot.catalog?.error || snapshot.catalog?.sidebarError || snapshot.catalog?.stale
+      ? 'warning'
+      : !hasBots
+        ? 'catalog'
+        : 'connection';
   const refresh =
     state.autoSync === false ? (
       <button
@@ -190,7 +191,16 @@ export function BotsView({
       {headerActions
         ? createPortal(controls, headerActions)
         : (hasBots || opener || refresh) && <div className="palboo-bot-toolbar">{controls}</div>}
-      {notice && <BotStatus className="palboo-bot-notice" label={tr(notice)} icon="warning" />}
+      {notice && (
+        <BotStatus
+          label={tr(notice)}
+          icon={noticeIcon}
+          failed={
+            !!(snapshot.catalog?.error || snapshot.catalog?.sidebarError) &&
+            !snapshot.catalog?.disconnected
+          }
+        />
+      )}
       {expanded && (
         <BotMessages
           key={snapshot.catalog?.revision || ''}
