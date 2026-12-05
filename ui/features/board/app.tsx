@@ -146,6 +146,38 @@ export function Board({
   const [draft, setDraft] = useState<TaskDraft | null>(
     view?.editor?.task?.id && view.editor.fields ? view.editor : null,
   );
+  const removalFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (draft || !removalFocus.current) return;
+    const target = removalFocus.current;
+    removalFocus.current = null;
+    const searchInput = (headerActions ?? element.current)?.querySelector<HTMLInputElement>(
+      '.board-search',
+    );
+    const fallback = searchInput ?? addButton.current ?? historyButton.current;
+    (target.isConnected ? target : fallback)?.focus({ preventScroll: true });
+  }, [draft, headerActions]);
+
+  async function removeTask(task: Task) {
+    const row = scroll.current?.querySelector<HTMLElement>(
+      `[data-list-task="${CSS.escape(task.id)}"]`,
+    );
+    const group = row?.closest('[data-board-list]');
+    const toggles = Array.from(
+      group?.querySelectorAll<HTMLButtonElement>('.task-list-row > .task-list-toggle') ?? [],
+    ).filter((button) => !row?.contains(button) && !button.disabled && !button.closest('[hidden]'));
+    const next = toggles.find(
+      (button) =>
+        row && (row.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    );
+    const target =
+      next ?? toggles.at(-1) ?? group?.querySelector<HTMLButtonElement>('.board-list-toggle');
+    const result = await command({ op: 'remove', id: task.id, expectedTask: task });
+    if (result) {
+      removalFocus.current = target ?? addButton.current ?? historyButton.current;
+      updateDraft(null);
+    }
+  }
   function updateDraft(next: TaskDraft | null) {
     if (view) view.editor = next;
     setDraft(next);
@@ -392,6 +424,7 @@ export function Board({
           error={error}
           syncEnabled={state.store.syncEnabled}
           change={(fields) => updateDraft({ ...draft, fields })}
+          remove={history ? undefined : () => void removeTask(draft.task)}
           close={() => updateDraft({ ...draft, open: false })}
           reload={() => {
             const task = state.store.tasks.find((t) => t.id === draft.task.id);

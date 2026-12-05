@@ -1451,7 +1451,7 @@ export default {
   '优先级：{{value1}}': 'Priority: {{value1}}',
   优先级: 'Priority',
   '{{level}}优先级': '{{level}} priority',
-  '删除任务：{{value1}}': 'Delete task: {{value1}}',
+  '从 Palboo 移除': 'Remove from Palboo',
   '重复 · 只读': 'Recurring · Read only',
   任务详情: 'Task details',
   关闭任务详情: 'Close task details',

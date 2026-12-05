@@ -177,27 +177,28 @@ test('completion waits for saving, hides with motion, and icon recovery preserve
   await page.evaluate(() => (window.waitSave = true));
   await page.getByRole('checkbox', { name: '完成任务：确认 Palboo 更新', exact: true }).click();
   await page.waitForFunction(() => typeof window.releaseSave === 'function');
-  await page.waitForTimeout(300);
-  const steadyRows = await page.locator('.task-list-row').evaluateAll((rows) =>
-    rows.map((row) => ({
-      id: row.closest('[data-list-task]').dataset.listTask,
-      titleOpacity: getComputedStyle(row.querySelector('.task-list-title')).opacity,
-      deleteOpacity: getComputedStyle(row.querySelector('.task-list-delete')).opacity,
-    })),
+  const checkedRow = page.locator('[data-list-task="b"][data-completing]');
+  await checkedRow.waitFor();
+  assert.equal(await checkedRow.getByRole('checkbox').getAttribute('aria-checked'), 'true');
+  const strike = checkedRow.locator('.task-list-title span');
+  assert.equal(
+    await strike.evaluate((span) => getComputedStyle(span).animationName),
+    'task-strike',
   );
-  assert.ok(steadyRows.every((row) => row.titleOpacity === '1'));
-  assert.ok(
-    steadyRows.filter((row) => row.id !== 'b').every((row) => row.deleteOpacity === '0'),
-    JSON.stringify(steadyRows),
-  );
-  await page.mouse.move(600, 300);
   await page.waitForFunction(() => {
     const root = document.querySelector('.csw-feature-content > div').shadowRoot;
-    return [...root.querySelectorAll('.task-list-delete')].every(
-      (button) => getComputedStyle(button).opacity === '0',
-    );
+    const span = root.querySelector('[data-completing] > .task-list-row .task-list-title span');
+    return span && getComputedStyle(span).backgroundSize === '100% 1.5px';
   });
-  assert.equal(await page.locator('[data-list-task="b"][data-completing]').isVisible(), true);
+  assert.equal(await page.locator('.task-list-delete').count(), 0);
+  assert.ok(
+    (
+      await page
+        .locator('.task-list-title')
+        .evaluateAll((titles) => titles.map((title) => getComputedStyle(title).opacity))
+    ).every((opacity) => opacity === '1'),
+  );
+  assert.equal(await page.evaluate(() => writes[0].op), 'update');
   assert.equal(
     await page.getByRole('button', { name: '查看已完成', exact: true }).isDisabled(),
     true,
@@ -485,37 +486,41 @@ test('empty results are distinct and task creation has a reachable icon submit a
   await page.getByRole('status').filter({ hasText: 'No completed tasks' }).waitFor();
 });
 
-test('keyboard deletion continues at the next task or toolbar and failures retain focus', async (t) => {
+test('Palboo-only removal lives in details and restores focus after a successful save', async (t) => {
   const page = await fixture(t);
-  const deletion = page.getByRole('button', { name: '删除任务：整理本周笔记', exact: true });
-  await deletion.focus();
-  await deletion.press('Enter');
+  const dialog = page.getByRole('dialog');
+  const removal = dialog.getByRole('button', { name: '从 Palboo 移除', exact: true });
+  const open = (title) =>
+    page.getByRole('button', { name: `任务详情：${title}`, exact: true }).click();
+  await page.locator('[data-list-task=a]').hover();
+  assert.equal(await page.locator('.task-list-delete').count(), 0);
+  await open('整理本周笔记');
+  await removal.press('Enter');
   await page.locator('[data-list-task="a"]').waitFor({ state: 'detached' });
   assert.equal(
     await page
-      .getByRole('checkbox')
-      .first()
+      .getByRole('checkbox', { name: '完成任务：确认 Palboo 更新' })
       .evaluate((n) => n.getRootNode().activeElement === n),
     true,
   );
+  await open('确认 Palboo 更新');
   await page.evaluate(() => (window.failSave = true));
-  const fail = page.getByRole('button', { name: '删除任务：确认 Palboo 更新', exact: true });
-  await fail.focus();
-  await fail.press('Enter');
-  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).first().waitFor();
-  assert.equal(await fail.evaluate((n) => n.getRootNode().activeElement === n), true);
-  await page.evaluate(() => (window.failSave = false));
-  await fail.press('Enter');
-  await page.locator('[data-list-task="b"]').waitFor({ state: 'detached' });
-  const last = page.getByRole('button', { name: '删除任务：回复设计反馈', exact: true });
-  await last.focus();
-  await last.press('Enter');
-  await page.getByRole('status').filter({ hasText: '暂无待办' }).waitFor();
+  await removal.press('Enter');
+  await dialog.getByRole('alert').filter({ hasText: '合成保存失败' }).waitFor();
   assert.equal(
+    await dialog.getByRole('textbox', { name: '标题', exact: true }).inputValue(),
+    '确认 Palboo 更新',
+  );
+  await page.evaluate(() => (window.failSave = false));
+  await removal.press('Enter');
+  await page.locator('[data-list-task="b"]').waitFor({ state: 'detached' });
+  await open('回复设计反馈');
+  await removal.press('Enter');
+  await page.getByRole('status').filter({ hasText: '暂无待办' }).waitFor();
+  assert.ok(
     await page
-      .getByRole('button', { name: '添加待办', exact: true })
-      .evaluate((n) => document.activeElement === n),
-    true,
+      .locator('[data-board-entry=todo]')
+      .evaluate((n) => n.getRootNode().activeElement === n),
   );
 });
 
@@ -525,7 +530,7 @@ test('touch keeps the icon entry reachable without exposing an idle task input',
   assert.equal(await add.evaluate((n) => getComputedStyle(n).opacity), '1');
   assert.equal(
     await page
-      .locator('.task-list-delete')
+      .locator('.task-list-subtask-add')
       .first()
       .evaluate((n) => getComputedStyle(n).opacity),
     '1',
