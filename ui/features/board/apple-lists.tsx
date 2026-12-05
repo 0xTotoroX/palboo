@@ -144,7 +144,9 @@ export function ListGroups<T extends { list: BoardList }>({
           <Icon name={expanded ? 'chevron-down' : 'chevron-right'} className="task-group-chevron" />
           <span className="task-group-title">{group.title}</span>
         </button>
-        <div hidden={!expanded}>{group.entries.map(render)}</div>
+        <div className="board-list-group-content" hidden={!expanded}>
+          {group.entries.map(render)}
+        </div>
       </section>
     );
   });

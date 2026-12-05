@@ -934,7 +934,7 @@ async function appleFixture(t) {
   return page;
 }
 
-test('Apple groups keep peers aligned and show lists and sections in one scroll area', async (t) => {
+test('Apple lists indent each level and keep peers aligned in one scroll area', async (t) => {
   const page = await appleFixture(t);
   const group = (title) => page.getByRole('button', { name: title, exact: true });
   const dir = page.locator('.task-list');
@@ -950,29 +950,40 @@ test('Apple groups keep peers aligned and show lists and sections in one scroll 
   assert.equal(await dir.locator('[data-board-entry=errands]').isVisible(), false);
   assert.equal(await dir.locator('[data-board-entry=default]').isVisible(), true);
   await group('日常').press('ArrowRight');
+  const bucket = page.getByRole('region', { name: '本周', exact: true });
+  const x = async (locator) => (await locator.boundingBox()).x;
+  const heading = (id) => page.locator(`[data-board-entry=${id}] > span:last-child`);
   for (const width of [240, 380]) {
     await page.locator('.csw-workbench-pane').evaluate((n, w) => (n.style.width = w + 'px'), width);
-    const left = await dir
-      .locator('.board-list-toggle')
-      .evaluateAll((nodes) => nodes.map((n) => n.children[1].getBoundingClientRect().left));
-    assert.equal(new Set(left).size, 1);
+    const groupText = await x(group('日常').locator('.task-group-title'));
+    const listText = await x(heading('errands'));
+    const sectionText = await x(bucket.locator('.task-group-title'));
+    const taskText = await x(bucket.locator('.task-list-title'));
+    assert.equal(await x(heading('shared')), groupText);
+    assert.equal(await x(heading('default')), listText);
+    assert.equal(await x(heading('empty')), listText);
+    for (const indent of [listText - groupText, sectionText - listText, taskText - sectionText])
+      assert.ok(indent >= 10 && indent <= 16, JSON.stringify({ width, indent }));
     assert.ok(await dir.evaluate((n) => n.scrollWidth <= n.clientWidth));
     await page.locator('main.csw-workbench-pane').screenshot({
       path: `target/reports/board-list/inline-apple-${width}.png`,
     });
   }
-  const bucket = page.getByRole('region', { name: '本周', exact: true });
+  const errands = page.locator('[data-board-entry=errands]');
+  await errands.click();
+  const folded = await errands.boundingBox();
+  const sibling = await page.locator('[data-board-entry=empty]').boundingBox();
+  assert.ok(sibling.y - folded.y - folded.height <= 4);
+  await page.locator('main.csw-workbench-pane').screenshot({
+    path: 'target/reports/board-list/inline-apple-folded.png',
+  });
+  await errands.click();
   await bucket.locator('[data-list-task=b]').waitFor();
   assert.equal(await page.locator('[data-board-list=errands] [data-list-task]').count(), 1);
-  const x = async (locator) => (await locator.boundingBox()).x;
-  const taskText = await x(bucket.locator('.task-list-title'));
-  assert.equal(await x(bucket.locator('.task-group-title')), taskText);
-  assert.equal(await x(page.locator('[data-board-entry=errands] > span:last-child')), taskText);
-  assert.ok(await page.locator('.task-list').evaluate((n) => n.scrollWidth <= n.clientWidth));
   const addButton = page.getByRole('button', { name: '添加待办', exact: true });
   await page.getByRole('button', { name: '添加待办：待采购', exact: true }).click();
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
-  assert.equal(await x(input), taskText);
+  assert.equal(await x(input), await x(bucket.locator('.task-group-title')));
   await input.fill('给采购列表的待办');
   await input.press('Enter');
   await page.getByRole('button', { name: '任务详情：给采购列表的待办' }).waitFor();
