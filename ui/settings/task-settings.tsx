@@ -186,6 +186,22 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               }}
             />
           </div>
+          {state?.store.syncEnabled && (
+            <div className="flex items-center justify-between gap-4" data-settings-feedback-anchor>
+              <label className="settings-row-label" htmlFor="prune-empty-sections">
+                {tr('自动删除 Apple 的空分区')}
+              </label>
+              <Switch
+                id="prune-empty-sections"
+                checked={state.store.pruneEmptySections ?? false}
+                disabled={busy}
+                onCheckedChange={(pruneEmptySections) => {
+                  feedback.capture();
+                  void command({ op: 'modules', pruneEmptySections });
+                }}
+              />
+            </div>
+          )}
           {(!state || syncStatus) && (
             <p role="status" className="settings-description text-muted-foreground">
               {syncStatus ? tr(syncStatus) : tr('正在读取任务设置…')}

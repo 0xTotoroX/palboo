@@ -1493,3 +1493,43 @@ async fn progress_migration_preserves_an_ordinary_inflight_and_never_truncates_c
             .contains("已由用户移除")
     );
 }
+
+#[test]
+fn restoring_missing_reminder_checks_current_identity_and_falls_back_to_writable_default() {
+    let bindings = all_lists();
+    let mut store = Store {
+        bindings: bindings.clone(),
+        ..Default::default()
+    };
+    let original = in_list("old", "gone");
+    reconcile(&mut store, &reminders(std::slice::from_ref(&original)));
+    reconcile(&mut store, &Snapshot::default());
+    let task = &store.tasks[0];
+    assert!(task.remote_missing);
+    assert!(task.sync_intent().is_none());
+    let calendar = |id: &str, writable| Calendar {
+        id: id.into(),
+        title: id.into(),
+        source: "iCloud".into(),
+        source_title: "iCloud".into(),
+        writable,
+    };
+    let mut snapshot = Snapshot {
+        calendars: vec![calendar("inbox", true)],
+        reminders: vec![],
+    };
+    assert_eq!(
+        task.restore_calendar(&bindings, &snapshot).unwrap(),
+        "inbox"
+    );
+    snapshot.calendars.push(calendar("gone", true));
+    assert_eq!(task.restore_calendar(&bindings, &snapshot).unwrap(), "gone");
+    snapshot.reminders.push(in_list("old", "inbox"));
+    assert!(task.restore_calendar(&bindings, &snapshot).is_err());
+    snapshot.reminders.clear();
+    snapshot
+        .calendars
+        .iter_mut()
+        .for_each(|list| list.writable = false);
+    assert!(task.restore_calendar(&bindings, &snapshot).is_err());
+}

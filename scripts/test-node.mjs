@@ -47,12 +47,11 @@ const group = groups.includes(args[0]) ? args.shift() : null;
 const files = readdirSync(join(root, 'tests'))
   .filter((name) => {
     if (!name.endsWith('.test.mjs')) return false;
-    const owner =
-      name === 'app-mode.test.mjs'
-        ? '--debug-tests'
-        : cpuFiles.has(name)
-          ? '--cpu-tests'
-          : '--browser-tests';
+    const owner = ['app-mode.test.mjs', 'reminders-sync.test.mjs'].includes(name)
+      ? '--debug-tests'
+      : cpuFiles.has(name)
+        ? '--cpu-tests'
+        : '--browser-tests';
     return !group || owner === group || (group === '--web-tests' && owner !== '--debug-tests');
   })
   .sort();

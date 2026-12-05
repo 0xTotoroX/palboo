@@ -198,7 +198,7 @@ export function Checklist({
     return !active || active === origin || active === document?.body || active === host;
   }
   function continueFocus(index: number, origin: Element | null) {
-    if ((searching || history || list.unavailable) && rows.length === 1) {
+    if ((searching || history || (store.bindings.allLists && !adding)) && rows.length === 1) {
       // The board removes this list when its last matching task leaves.
       if (mayRestoreFocus(origin)) focusFallback();
     } else focusNext.current = { index, origin };
@@ -459,7 +459,12 @@ export function Checklist({
           )}
         </div>
         {(task.conflict || task.remoteMissing) && (
-          <Recovery task={task} busy={busy || calendarReadOnly} command={command} />
+          <Recovery
+            task={task}
+            busy={busy || inflight === task.id}
+            calendarReadOnly={calendarReadOnly}
+            command={command}
+          />
         )}
         {!history && ((hasSubtasks && !taskCollapsed) || addingChildHere) && (
           <ul
@@ -524,7 +529,7 @@ export function Checklist({
       {renderRows(unsectioned, list.title)}
       {!history && adding && !addTarget.parentId && renderAddForm(addTarget)}
       {sections.map((section) => {
-        if ((history || searching) && !section.tasks.length) return null;
+        if (!section.tasks.length) return null;
         const expanded = !(searching ? collapsedResults : collapsedSections).includes(section.id);
         return (
           <section className="task-group" key={section.id} aria-label={section.title}>

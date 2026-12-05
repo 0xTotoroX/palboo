@@ -954,7 +954,10 @@ async function appleFixture(t) {
     });
     store.appleLists = [
       list('default', '任务收件箱', 'Project'),
-      list('errands', '待采购', '日常', true, [{ id: 'next', title: '本周' }]),
+      list('errands', '待采购', '日常', true, [
+        { id: 'next', title: '本周' },
+        { id: 'empty-section', title: '空分区' },
+      ]),
       list('empty', '空列表', '日常', true, [{ id: 'next', title: '同名分区 ID' }]),
       list('shared', '共享只读', null, false),
       list('elsewhere', '其他列表', null),
@@ -1093,7 +1096,7 @@ test('Apple lists indent each level and keep peers aligned in one scroll area', 
     await dir
       .locator('[data-board-entry]')
       .evaluateAll((ns) => ns.map((n) => n.dataset.boardEntry)),
-    ['default', 'errands', 'empty', 'shared', 'elsewhere'],
+    ['default', 'errands', 'shared'],
   );
   assert.equal(await page.locator('[data-list-task]:visible').count(), 3);
   mkdirSync('target/reports/board-list', { recursive: true });
@@ -1112,7 +1115,6 @@ test('Apple lists indent each level and keep peers aligned in one scroll area', 
     const taskText = await x(bucket.locator('.task-list-title'));
     assert.equal(await x(heading('shared')), groupText);
     assert.equal(await x(heading('default')), listText);
-    assert.equal(await x(heading('empty')), listText);
     for (const indent of [listText - groupText, sectionText - listText, taskText - sectionText])
       assert.ok(indent >= 10 && indent <= 16, JSON.stringify({ width, indent }));
     assert.ok(await dir.evaluate((n) => n.scrollWidth <= n.clientWidth));
@@ -1122,9 +1124,7 @@ test('Apple lists indent each level and keep peers aligned in one scroll area', 
   }
   const errands = page.locator('[data-board-entry=errands]');
   await errands.click();
-  const folded = await errands.boundingBox();
-  const sibling = await page.locator('[data-board-entry=empty]').boundingBox();
-  assert.ok(sibling.y - folded.y - folded.height <= 4);
+  assert.equal(await dir.locator('[data-board-entry=empty]').count(), 0);
   await page.locator('main.csw-workbench-pane').screenshot({
     path: 'target/reports/board-list/inline-apple-folded.png',
   });
@@ -1167,13 +1167,19 @@ test('inline group keyboard disclosure and reading position survive handoff', as
   const page = await appleFixture(t);
   await page.evaluate(() => {
     const list = state.store.appleLists[1];
-    state.store.appleLists.push(
-      ...Array.from({ length: 36 }, (_, i) => ({
-        ...list,
-        id: 'more-' + i,
-        title: '测试项目 ' + i,
-      })),
-    );
+    const extra = Array.from({ length: 36 }, (_, i) => ({
+      ...list,
+      id: 'more-' + i,
+      title: '测试项目 ' + i,
+    }));
+    state.store.appleLists.push(...extra);
+    for (const calendar of [...extra, { id: 'elsewhere', title: '其他列表' }]) {
+      const item = structuredClone(state.store.tasks[0]);
+      item.id = 'item-' + calendar.id;
+      item.fields.title = calendar.title;
+      item.fields.calendarId = calendar.id;
+      state.store.tasks.push(item);
+    }
     window.remount({});
   });
   const list = page.locator('.task-list');
@@ -1273,4 +1279,77 @@ test('Apple list details keep identity and read-only state; changes of sync scop
     await page.locator('[data-list-task]').evaluateAll((ns) => ns.map((n) => n.dataset.listTask)),
     ['e'],
   );
+});
+
+test('empty Apple lists and sections leave the active view without modifying Apple', async (t) => {
+  const page = await appleFixture(t);
+  assert.equal(await page.getByRole('button', { name: '空分区', exact: true }).count(), 0);
+  const last = page.getByRole('checkbox', { name: '完成任务：确认 Palboo 更新' });
+  await last.focus();
+  await last.press('Space');
+  await page.locator('[data-board-entry=errands]').waitFor({ state: 'detached' });
+  assert.ok(await page.evaluate(() => document.activeElement !== document.body));
+  assert.equal(await page.getByRole('button', { name: '日常', exact: true }).count(), 0);
+  await page.getByRole('button', { name: '查看已完成' }).click();
+  await page
+    .getByRole('region', { name: '本周', exact: true })
+    .getByText('确认 Palboo 更新')
+    .waitFor();
+  await page.getByRole('button', { name: '返回待办' }).click();
+  await page.getByRole('button', { name: '搜索任务', exact: true }).click();
+  await page.getByRole('searchbox').fill('空列表');
+  await page.getByRole('button', { name: '添加待办：空列表', exact: true }).click();
+  const input = page.getByRole('textbox', { name: '添加待办', exact: true });
+  await input.fill('空列表的第一项');
+  await input.press('Enter');
+  await page.locator('[data-board-list=empty]').getByText('空列表的第一项').waitFor();
+  assert.deepEqual(await page.evaluate(() => writes.map((w) => [w.op, w.fields.calendarId])), [
+    ['update', undefined],
+    ['create', 'empty'],
+  ]);
+});
+
+test('the Apple default can receive a new task before the first list sync', async (t) => {
+  const page = await appleFixture(t);
+  await page.evaluate(() => {
+    state.store.appleLists = [];
+    state.store.revision++;
+    window.dispatchEvent(new Event('focus'));
+  });
+  const fallback = page.getByRole('region', { name: '默认列表', exact: true });
+  await fallback.getByText('整理本周笔记').waitFor();
+  await page.getByRole('button', { name: '添加待办', exact: true }).click();
+  const input = page.getByRole('textbox', { name: '添加待办', exact: true });
+  await input.fill('同步目录载入前新增');
+  await input.press('Enter');
+  await fallback.getByText('同步目录载入前新增').waitFor();
+  assert.equal(await page.evaluate(() => writes.at(-1).fields.calendarId), 'default');
+});
+
+test('unavailable Apple lists share one recovery heading and completed records stay in history', async (t) => {
+  const page = await appleFixture(t);
+  await page.evaluate(() => {
+    const setMissing = (item, id) => {
+      item.remote = {
+        id: 'remote-' + item.id,
+        calendarId: id,
+        fields: structuredClone(item.fields),
+      };
+      item.remoteMissing = true;
+    };
+    const [a, b, , d] = state.store.tasks;
+    setMissing(a, 'missing-a');
+    setMissing(b, 'missing-b');
+    setMissing(d, 'missing-c');
+    state.store.revision++;
+    window.dispatchEvent(new Event('focus'));
+  });
+  const recovery = page.getByRole('region', { name: '原列表暂缺的任务', exact: true });
+  await recovery.getByText('整理本周笔记').waitFor();
+  assert.equal(await recovery.locator('[data-list-task]').count(), 2);
+  assert.equal(await recovery.getByRole('button', { name: /添加待办/ }).count(), 0);
+  await page.getByRole('button', { name: '查看已完成' }).click();
+  await recovery.getByText('合成完成记录').waitFor();
+  assert.equal(await recovery.locator('[data-list-task]').count(), 1);
+  assert.equal(await page.evaluate(() => writes.length), 0);
 });

@@ -3,6 +3,7 @@
 // [POS]: Local task service; no dependency on Codex sessions or model control.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
 mod apple_lists;
+mod cleanup;
 mod hierarchy;
 pub mod model;
 pub mod progress;
@@ -25,6 +26,9 @@ use std::{
 };
 use tokio::sync::{Mutex, Notify};
 
+// A command can wait for synchronization and then make its own EventKit request.
+pub(crate) const CLI_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+
 pub struct Service {
     pub inner: Mutex<Inner>,
     paths: Paths,
@@ -36,6 +40,8 @@ pub struct Inner {
     pub store: Store,
     error: Option<String>,
     pub status: String,
+    checked_delete: bool,
+    empty_sections: cleanup::Sections,
     pub window: Option<Child>,
     pub lease: String,
     pub reveal: u64,
@@ -43,6 +49,22 @@ pub struct Inner {
 fn valid_column(columns: &[BoardColumn], column: &str) -> bool {
     column == "waiting" || columns.iter().any(|c| c.id == column && c.id != "done")
 }
+fn remove_local_task(store: &mut Store, index: usize) {
+    let task = store.tasks.remove(index);
+    for remote in task
+        .remote
+        .iter()
+        .chain(task.conflict.iter().map(|c| &c.remote))
+    {
+        let identity = ReminderIdentity::from(remote);
+        if !store.deleted_reminders.contains(&identity) {
+            store.deleted_reminders.push(identity);
+        }
+    }
+    promote_children(&mut store.tasks, &task.id);
+    store.collapsed_tasks.retain(|id| id != &task.id);
+}
+
 fn promote_children(tasks: &mut [Task], parent_id: &str) {
     for child in tasks {
         if child.fields.parent_id.as_deref() == Some(parent_id) {
@@ -77,6 +99,11 @@ fn validate_and_sync_parent(
     Ok(())
 }
 impl Inner {
+    fn state(&self) -> Value {
+        json!({"store":self.store,"status":self.status,"error":self.error,
+            "checkedDelete":self.store.sync_enabled && self.checked_delete})
+    }
+
     fn window_open(&mut self) -> bool {
         self.window
             .as_mut()
@@ -156,6 +183,8 @@ impl Service {
                 store,
                 error,
                 status: "尚未同步".into(),
+                checked_delete: false,
+                empty_sections: Default::default(),
                 window: None,
                 lease: String::new(),
                 reveal: 0,
@@ -180,8 +209,7 @@ impl Service {
         self.inner.lock().await.store.board_enabled
     }
     pub async fn state(&self) -> Value {
-        let inner = self.inner.lock().await;
-        json!({"store":inner.store,"status":inner.status,"error":inner.error})
+        self.inner.lock().await.state()
     }
     pub async fn view_command(&self, command: Value) -> Result<Value> {
         ensure!(
@@ -190,6 +218,7 @@ impl Service {
                 "update",
                 "archive",
                 "remove",
+                "deleteBoth",
                 "resolve",
                 "restore",
                 "keepLocal",
@@ -292,6 +321,9 @@ impl Service {
             self.update_sync_flags(&inner.store);
             self.wake.notify_one();
             bail!("任务已在别处更新，请刷新后再试；当前编辑未丢弃");
+        }
+        if op == "deleteBoth" {
+            return self.delete_both(&mut inner, &command).await;
         }
         let mut next = inner.store.clone();
         match op {
@@ -408,6 +440,13 @@ impl Service {
                 next.bindings.all_lists = all;
             }
             "modules" => {
+                if let Some(enabled) = command["pruneEmptySections"].as_bool() {
+                    next.prune_empty_sections = enabled;
+                    inner.empty_sections.clear();
+                }
+                if command["syncEnabled"] == false {
+                    inner.empty_sections.clear();
+                }
                 if let Some(enabled) = command["boardEnabled"].as_bool() {
                     next.board_enabled = enabled;
                 }
@@ -554,23 +593,7 @@ impl Service {
                     );
                 }
                 match op {
-                    "remove" => {
-                        // Keep identities only: never delete in EventKit or re-import this reminder.
-                        let task = &next.tasks[task_idx];
-                        for remote in task
-                            .remote
-                            .iter()
-                            .chain(task.conflict.iter().map(|c| &c.remote))
-                        {
-                            let identity = ReminderIdentity::from(remote);
-                            if !next.deleted_reminders.contains(&identity) {
-                                next.deleted_reminders.push(identity);
-                            }
-                        }
-                        next.tasks.remove(task_idx);
-                        promote_children(&mut next.tasks, id);
-                        next.collapsed_tasks.retain(|task_id| task_id != id);
-                    }
+                    "remove" => remove_local_task(&mut next, task_idx),
                     "update" => {
                         let mut fields: Fields = serde_json::from_value(command["fields"].clone())?;
                         fields.validate()?;
@@ -655,7 +678,29 @@ impl Service {
                             command["confirmNew"] == true,
                             "请确认原任务可能已移动，重新同步会创建一条新提醒"
                         );
-                        task.remote = None;
+                        let calendar = if op == "restore" {
+                            ensure!(next.inflight.is_none(), "请先核对此前未确认的创建操作");
+                            let mut lookup = next.bindings.clone();
+                            lookup.all_lists = true;
+                            let snapshot: Snapshot = serde_json::from_value(
+                                hierarchy::request(json!({"op":"snapshot","bindings":lookup}))
+                                    .await?,
+                            )?;
+                            Some(task.restore_calendar(&next.bindings, &snapshot)?)
+                        } else {
+                            None
+                        };
+                        if let Some(previous) = task.remote.take() {
+                            let mut identity = ReminderIdentity::from(&previous);
+                            if op == "restore" {
+                                // The replacement reuses the Palboo task marker.
+                                identity.marker = None;
+                            }
+                            if !next.deleted_reminders.contains(&identity) {
+                                next.deleted_reminders.push(identity);
+                            }
+                        }
+                        task.fields.calendar_id = calendar;
                         task.remote_missing = false;
                         task.delete_requested = false;
                         task.conflict = None;
@@ -708,10 +753,77 @@ impl Service {
         }
         if !inner.store.sync_enabled {
             inner.status = "同步已暂停；本地修改已保存".into();
+            inner.checked_delete = false;
         }
         self.wake.notify_one();
-        Ok(json!({"store":inner.store,"status":inner.status}))
+        Ok(inner.state())
     }
+    async fn delete_both(&self, inner: &mut Inner, command: &Value) -> Result<Value> {
+        ensure!(
+            command["confirmBoth"] == true,
+            "请确认同时删除 Palboo 和 Apple 的提醒"
+        );
+        ensure!(
+            inner.store.sync_enabled && self.desired.load(Ordering::SeqCst),
+            "请先启用同步"
+        );
+        ensure!(
+            inner.store.inflight.is_none(),
+            "请先核对此前未确认的同步操作"
+        );
+        let id = command["id"].as_str().context("缺少任务 ID")?;
+        let index = inner
+            .store
+            .tasks
+            .iter()
+            .position(|task| task.id == id)
+            .context("任务不存在")?;
+        let task = &inner.store.tasks[index];
+        ensure!(
+            command["expectedTask"] == serde_json::to_value(task)?,
+            "此任务已更新，请核对最新内容后重试"
+        );
+        ensure!(
+            task.in_scope(&inner.store.bindings) && !task.remote_missing && task.conflict.is_none(),
+            "请先核对 Apple 原提醒"
+        );
+        let remote = task
+            .remote
+            .as_ref()
+            .filter(|remote| remote.writable())
+            .context("没有可删除的 Apple 提醒")?;
+        let intent = Intent {
+            task_id: id.to_owned(),
+            action: "deleteBoth".into(),
+            expected: Some(remote.clone()),
+            desired: task.fields.clone(),
+        };
+        let expected_id = remote.id.clone();
+        let status = hierarchy::request(json!({"op":"status"})).await?;
+        ensure!(
+            status["checkedDelete"] == true,
+            "两端删除需要 Volair 提醒事项连接器 build 9 或更高"
+        );
+        ensure!(self.desired.load(Ordering::SeqCst), "同步已暂停");
+        let mut next = inner.store.clone();
+        next.inflight = Some(intent.clone());
+        self.save(inner, next)?;
+        self.wake.notify_one();
+        let response = hierarchy::request(
+            json!({"op":"write","bindings":inner.store.bindings,"intent":intent}),
+        )
+        .await?;
+        ensure!(
+            response["deleted"] == true && response["id"] == expected_id,
+            "Apple 删除未确认，本地任务已保留"
+        );
+        let mut next = inner.store.clone();
+        next.inflight = None;
+        remove_local_task(&mut next, index);
+        self.save(inner, next)?;
+        Ok(inner.state())
+    }
+
     fn update_sync_flags(&self, store: &Store) {
         self.desired.store(store.sync_enabled, Ordering::SeqCst);
     }
@@ -726,7 +838,8 @@ impl Service {
                 if service.desired.load(Ordering::SeqCst) {
                     let read_hierarchy = {
                         let inner = service.inner.lock().await;
-                        inner.store.sync_enabled && inner.store.bindings.all_lists
+                        inner.store.sync_enabled
+                            && (inner.store.bindings.all_lists || inner.store.prune_empty_sections)
                     };
                     if !read_hierarchy {
                         lookups.abort_all();
@@ -748,6 +861,7 @@ impl Service {
                         };
                     if let Err(error) = result {
                         inner.status = error.to_string();
+                        inner.checked_delete = false;
                     }
                 }
                 if service.desired.load(Ordering::SeqCst) {
@@ -775,9 +889,11 @@ impl Service {
         hierarchy: Option<&Result<hierarchy::Hierarchy>>,
     ) -> Result<()> {
         inner.status = "正在核对提醒事项…".into();
-        let mut snapshot: Snapshot = serde_json::from_value(
-            hierarchy::request(json!({"op":"snapshot","bindings":inner.store.bindings})).await?,
-        )?;
+        let data =
+            hierarchy::request(json!({"op":"snapshot","bindings":inner.store.bindings})).await?;
+        let maintenance = data["verifiedMaintenance"] == true;
+        inner.checked_delete = data["checkedDelete"] == true;
+        let mut snapshot: Snapshot = serde_json::from_value(data)?;
         inner.store.bindings.validate_scope(&snapshot.calendars)?;
         let mut next = inner.store.clone();
         next.exclude_isolated(&mut snapshot);
@@ -786,6 +902,28 @@ impl Service {
         }
         recover_inflight(&mut next, &snapshot);
         reconcile(&mut next, &snapshot);
+        let mut maintenance_error = None;
+        if maintenance {
+            maintenance_error = cleanup::mirror_deletions(&mut next, &snapshot).await.err();
+            if next.prune_empty_sections && self.desired.load(Ordering::SeqCst) {
+                match hierarchy {
+                    Some(Ok(tree)) => {
+                        if let Err(error) = cleanup::prune_sections(
+                            &next,
+                            &snapshot,
+                            tree,
+                            &mut inner.empty_sections,
+                        )
+                        .await
+                        {
+                            maintenance_error = Some(error);
+                        }
+                    }
+                    Some(Err(_)) => inner.empty_sections.clear(),
+                    None => {}
+                }
+            }
+        }
         if serde_json::to_value(&next)? != serde_json::to_value(&inner.store)? {
             self.save(inner, next)?;
         }
@@ -833,7 +971,11 @@ impl Service {
             .iter()
             .filter(|t| t.conflict.is_some() || t.remote_missing)
             .count();
-        inner.status = if unavailable_targets > 0 {
+        inner.status = if let Some(error) = maintenance_error {
+            format!("已核对待办；清理暂未完成：{error}")
+        } else if inner.store.prune_empty_sections && !maintenance {
+            "已核对待办；自动清理分区需要提醒事项连接器 build 10".into()
+        } else if unavailable_targets > 0 {
             format!(
                 "已核对；{unavailable_targets} 项的新建目标列表不存在或不可写，{conflicts} 项需要处理同步冲突"
             )
