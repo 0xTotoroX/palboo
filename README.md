@@ -32,7 +32,7 @@ Desktop windows use native macOS traffic-light controls and reuse the existing P
 | **Notes & Web** | Read and edit local Markdown, preview spreadsheets and plain text files, and open saved web pages inside ChatGPT. |
 | **Chat archive** | Filter Codex chats, standard ChatGPT chats, or ChatGPT Work chats by source, project, and date. Review the matches before archiving. |
 | **Git** | Browse commits, inspect changed files, and compare worktrees for the current local chat. |
-| **Agent delegation** | Send tasks to a local agent and follow up in the same Codex chat. Antigravity has a bundled adapter. |
+| **Agent delegation** | Send tasks to a local agent and follow up in the same Codex chat. Choose a local agent or Grok Bot in the Agent delegation panel. |
 
 In ordinary Chat mode, use the outline icon beside **Copy / Read aloud** under a completed reply. It opens a local outline for that reply; older replies remain selectable and scrolling keeps the cached outline visible. It leaves the draft unchanged and never sends a message. With model switching enabled, choose a ChatGPT model directly in the Palboo panel in the desktop app’s ordinary Chat or in the official Chat webview. Palboo confirms the selection against the active chat’s own model menu. Work and local Codex use their own model lists. The new-chat scope setting also applies to empty chats.
 

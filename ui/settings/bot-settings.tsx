@@ -18,6 +18,9 @@ import { Icon } from '../shared/icons/react';
 import { botGroups, type BotSidebar } from '../shared/bot-catalog';
 
 export type BotCatalog = {
+  localEnabled?: boolean;
+  botEnabled?: boolean;
+  localAgents?: { id: string; name: string; available: boolean }[];
   stale: boolean;
   error?: string;
   disconnected?: boolean;

@@ -221,9 +221,7 @@ function FeaturePage({
             />
           </div>
         ) : page.id === 'agent-delegation' ? (
-          <section className="feature-context" aria-label={page.title}>
-            <p>{tr('在 Codex 聊天里说「让 Antigravity 检查这次改动」。')}</p>
-          </section>
+          <FeatureContentExample id="bots" delegation form={form} active={active && inView} />
         ) : page.id === 'chat-archive' ? (
           <ArchiveExample />
         ) : page.id === 'git-history' ? (

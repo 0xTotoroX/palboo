@@ -69,9 +69,7 @@ const pages = {
   },
   bots: {
     id: 'bots',
-    get title() {
-      return titles.bots;
-    },
+    title: 'Grok Bot',
     icon: 'feature-bots',
     description: '查看 Bot 的完整回复，也可以从近期回复接着追问。',
   },
@@ -567,9 +565,16 @@ const botExamples = () => [
   },
 ];
 
-export function portfolioBots(): NonNullable<BotState['snapshot']> {
+export function portfolioBots(delegation = false): NonNullable<BotState['snapshot']> {
   return {
     target: { threadId: 'portfolio-example', token: 'example' },
+    localEnabled: delegation,
+    localAgents: delegation
+      ? [
+          { id: 'antigravity', name: 'Antigravity', available: true },
+          { id: 'grok', name: 'Grok', available: true },
+        ]
+      : [],
     catalog: {
       revision: 'portfolio-example',
       stale: false,

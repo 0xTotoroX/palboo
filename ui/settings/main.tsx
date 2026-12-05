@@ -437,6 +437,14 @@ function App() {
               </section>
               <div hidden={page !== 'agent-delegation'}>
                 <AgentSkillSettings skill={agentSkill} live={live} />
+                <button
+                  type="button"
+                  className="settings-detail-trigger"
+                  onClick={() => openFeature('bots')}
+                >
+                  <span>Grok Bot</span>
+                  <Icon name="chevron-right" />
+                </button>
               </div>
               <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
                 <ChatArchiveSettings
@@ -464,7 +472,7 @@ function App() {
               </div>
               <BotSettings
                 active={page === 'bots'}
-                previewActive={surfacesVisible}
+                previewActive={surfacesVisible || page === 'agent-delegation'}
                 onSnapshot={setBots}
                 live={live}
                 editor={editor}

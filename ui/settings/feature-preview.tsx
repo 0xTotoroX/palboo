@@ -152,6 +152,7 @@ function BotPreview({
   header,
   onInsert,
   catalog,
+  delegation,
   autoSync,
   mode,
   example,
@@ -159,6 +160,7 @@ function BotPreview({
   header: HTMLElement;
   onInsert: (text: string) => void;
   catalog: BotCatalog | null;
+  delegation: boolean;
   autoSync: boolean;
   mode: 'current' | 'example';
   example?: FeaturePreviewExample;
@@ -172,6 +174,9 @@ function BotPreview({
         ? catalog
           ? {
               target: { threadId: 'settings-preview', token: 'example' },
+              localEnabled: delegation && catalog.localEnabled,
+              localAgents: catalog.localAgents,
+              botEnabled: !delegation || catalog.botEnabled,
               catalog: {
                 revision: 'preview',
                 stale: catalog.stale,
@@ -234,6 +239,11 @@ function BotPreview({
       disabled={false}
       readReply={example?.readBotReply}
       action={(data) => {
+        if (data.action === 'select-local') {
+          const agent = state.snapshot?.localAgents?.find((entry) => entry.id === data.agentId);
+          if (agent) onInsert(tr('让 {{agent}} 帮我处理：', { agent: agent.name }));
+          return;
+        }
         if (example?.botAction) {
           onInsert(example.botAction(data));
           return;
@@ -361,6 +371,7 @@ export function FeaturePreviewContent({
   tasks,
   progress = null,
   bots = null,
+  delegation = true,
   sites = null,
   mode = 'example',
   headerActions,
@@ -380,6 +391,7 @@ export function FeaturePreviewContent({
   tasks: TaskState | null;
   progress?: ProgressState | null;
   bots?: BotCatalog | null;
+  delegation?: boolean;
   sites?: WebLibrary | null;
   mode?: 'current' | 'example';
   headerActions?: HTMLElement;
@@ -472,6 +484,7 @@ export function FeaturePreviewContent({
                   );
               }}
               catalog={bots}
+              delegation={delegation}
               mode={mode}
               autoSync={form?.grokbotAutoSync ?? true}
               example={sample}

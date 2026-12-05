@@ -93,9 +93,9 @@ test('Git and Notes & Web retain their IDs and public names across locale change
   const features = [
     { id: 'git-history', zh: 'Git', en: 'Git' },
     { id: 'sites', zh: '阅读与网页', en: 'Notes & Web' },
-    // The model service has its own settings page. Grok Bot keeps its brand in both languages.
+    // The saved panel IDs also have separate provider settings.
     { id: 'model', settingsId: 'model-control', zh: '模型切换', en: 'Model switching' },
-    { id: 'bots', zh: 'Grok Bot', en: 'Grok Bot' },
+    { id: 'bots', settingsId: 'agent-delegation', zh: 'Agent 委派', en: 'Agent delegation' },
   ];
   for (const [preference, system, english] of [
     ['en', 'zh-CN', true],
@@ -104,13 +104,16 @@ test('Git and Notes & Web retain their IDs and public names across locale change
     ['zh-CN', 'en', false],
   ]) {
     setLocale(preference, system);
+    assert.equal(pageTitles.bots, 'Grok Bot');
     assert.equal(pageTitles.model, english ? 'Model service' : '模型服务');
     for (const { id, settingsId = id, zh, en } of features) {
       const expected = english ? en : zh;
       assert.equal(titles[id], expected, id);
       assert.equal(pageTitles[settingsId], expected, settingsId);
       assert.deepEqual(
-        featurePages.filter((page) => page.id === id).map((page) => page.title),
+        featurePages
+          .filter((page) => page.id === (id === 'bots' ? settingsId : id))
+          .map((page) => page.title),
         [expected],
         id,
       );
