@@ -484,7 +484,14 @@ pub fn build(
     for id in &selected {
         ensure!(SECTIONS.iter().any(|(key, _)| key == id), "未知备份模块");
         let section = source.sections.get(*id).context("备份不包含所选模块")?;
-        merged.sections.insert((*id).into(), section.clone());
+        if source.version == 2 {
+            let target = merged.sections.get_mut(*id).context("目标缺少备份模块")?;
+            for (file, patch) in &section.files {
+                super::portable::apply(file, target.files.entry(file.clone()).or_default(), patch);
+            }
+        } else {
+            merged.sections.insert((*id).into(), section.clone());
+        }
     }
     // Reconstruct split files in a fixed order, preserving local grants unless selected.
     let mut files = Files::new();

@@ -62,6 +62,12 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   const writes = [],
     errors = [];
   let visibleTargets = targets.slice(0, 1);
+  let icloud = {
+    enabled: false,
+    revision: 0,
+    folder: '/fixture/iCloud Drive/Palboo Backups',
+    error: null,
+  };
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
@@ -74,8 +80,19 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
     const body = route.request().postDataJSON();
     writes.push(body);
     let result;
-    if (body.op === 'status') result = { targets: visibleTargets, sections, canUndo: false };
-    else if (body.op === 'export')
+    if (body.op === 'status')
+      result = { targets: visibleTargets, sections, canUndo: false, icloud };
+    else if (body.op === 'icloudStatus') result = icloud;
+    else if (body.op === 'icloudConfigure') {
+      assert.equal(body.expectedRevision, icloud.revision);
+      icloud = {
+        ...icloud,
+        revision: icloud.revision + 1,
+        enabled: body.enabled,
+        error: body.enabled ? 'folderUnavailable' : null,
+      };
+      result = icloud;
+    } else if (body.op === 'export')
       result = {
         data: Buffer.from('synthetic-encrypted-archive').toString('base64'),
         filename: 'synthetic.palboo.age',
@@ -109,6 +126,17 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   assert.equal(await page.getByLabel('备份文件').isVisible(), true);
   assert.equal(await page.getByRole('dialog').count(), 0, 'ordinary actions are inline');
   assert.equal(await page.locator('#settings-feedback-center').count(), 0);
+  const cloudSwitch = page.locator('#backup-icloud [role=switch]');
+  await cloudSwitch.click();
+  const cloudAlert = page.locator('#backup-icloud [role=alert]');
+  await cloudAlert.waitFor();
+  assert.match(await cloudAlert.innerText(), /目录不可用/);
+  await page.evaluate(() => window.locale('en'));
+  assert.match(await cloudAlert.innerText(), /iCloud Drive is unavailable/);
+  assert.equal(await cloudSwitch.getAttribute('aria-label'), 'Back up settings automatically');
+  await cloudSwitch.click();
+  await cloudAlert.waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.locale('zh-CN'));
   const exportForm = page.getByRole('region', { name: '备份到文件', exact: true });
   assert.equal(await exportForm.getByLabel('备份密码').isVisible(), false);
   await exportForm.getByRole('switch', { name: '包含 API 密钥', exact: true }).click();
@@ -214,7 +242,8 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   assert.equal(writes.filter((w) => w.op === 'apply').length, 1);
   assert.equal(writes.find((w) => w.op === 'apply').confirm, true);
   await page.evaluate(() => window.dirty(true));
-  await page.getByRole('alert').waitFor();
+  await page.getByRole('status').filter({ hasText: '请先保存或还原当前设置' }).waitFor();
+  assert.equal(await cloudSwitch.isDisabled(), true);
   assert.equal(await restoreForm.getByLabel('备份文件').isDisabled(), true);
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.dirty(false));

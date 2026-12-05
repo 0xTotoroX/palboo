@@ -3,13 +3,17 @@
  * [POS]: No host application, real config, cloud, credentials or chat content is accessed.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { chromium } from 'playwright';
+import { mkdtemp, mkdir, writeFile, readFile, realpath, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareTestBinary } from '../scripts/verify.mjs';
 const binary = prepareTestBinary().binary;
 const scratch = await realpath(await mkdtemp(join(tmpdir(), 'palboo-backup-')));
+const home = join(scratch, 'home');
+const drive = join(home, 'Library/Mobile Documents/com~apple~CloudDocs');
 const launcher = join(scratch, 'launcher');
 const source = join(scratch, 'source');
 const dev = join(source, 'target/dev/real');
@@ -34,7 +38,12 @@ async function until(check, timeout = 15000) {
 }
 async function start(path) {
   const child = spawn(binary, ['--data-dir', path, 'serve', '--port', '0', '--allow-fixture'], {
-    env: { ...process.env, PALBOO_LAUNCHER_HOME: launcher, PALBOO_START_DISCONNECTED: '1' },
+    env: {
+      ...process.env,
+      HOME: home,
+      PALBOO_LAUNCHER_HOME: launcher,
+      PALBOO_START_DISCONNECTED: '1',
+    },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   children.push(child);
@@ -57,7 +66,7 @@ async function start(path) {
     return result;
   };
   await until(() => api({ op: 'status' }));
-  return { runtime, api, path };
+  return { runtime, api, path, child };
 }
 async function applied(service, preview) {
   await service.api({ op: 'apply', previewId: preview.previewId, confirm: true });
@@ -77,8 +86,93 @@ async function applied(service, preview) {
     'reload keeps process, port and token',
   );
 }
+async function verifyDailyBackup(service) {
+  const cli = async (...args) =>
+    JSON.parse(
+      (
+        await promisify(execFile)(binary, ['--data-dir', service.path, 'config', ...args], {
+          env: { ...process.env, HOME: home, PALBOO_LAUNCHER_HOME: launcher },
+        })
+      ).stdout,
+    );
+  const initial = await cli('get', 'icloud-backup');
+  assert.equal(initial.enabled, false);
+  assert.deepEqual(await readdir(drive), []);
+  const browser = await chromium.launch({
+    executablePath: process.env.PALBOO_CHROME_BIN || undefined,
+  });
+  try {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1200, height: 900 } });
+    const origin = `http://127.0.0.1:${service.runtime.port}`;
+    await page.route('**/*', (route) =>
+      new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+    );
+    await page.goto(`${origin}/#token=${service.runtime.token}`);
+    await page.waitForFunction(() => !location.hash.includes('token='));
+    await page.evaluate(() => {
+      location.hash = 'settings-backup';
+    });
+    const toggle = page.locator('#backup-icloud [role=switch]');
+    await toggle.click({ timeout: 10000 });
+    const saved = await until(async () => {
+      const status = await service.api({ op: 'icloudStatus' });
+      if (status.error) throw Error(status.error);
+      return status.lastFile && status;
+    });
+    assert.equal(await toggle.isChecked(), true);
+    assert.equal(saved.folder, join(drive, 'Palboo Backups'));
+    assert.equal((await cli('get', 'icloud-backup')).lastFile, saved.lastFile);
+    await page.getByText(saved.lastFile, { exact: true }).waitFor();
+    const bytes = await readFile(saved.lastFile);
+    const archive = JSON.parse(bytes);
+    assert.equal(archive.version, 2);
+    for (const section of ['data', 'machine', 'secrets']) assert.ok(!archive.sections[section]);
+    const before = await readFile(join(service.path, 'config.json'));
+    await page.locator('#backup-file').setInputFiles(saved.lastFile);
+    await page.locator('#backup-preview-restore').click();
+    await page.locator('#backup-review').waitFor({ state: 'visible' });
+    assert.deepEqual(await readFile(join(service.path, 'config.json')), before);
+    await service.api(
+      { op: 'icloudConfigure', enabled: false, expectedRevision: initial.revision },
+      400,
+    );
+    assert.equal((await cli('get', 'icloud-backup')).enabled, true);
+    record(
+      'settings switch produces a real archive in synthetic iCloud Drive; CLI agrees and manual file preview preserves config',
+    );
+  } finally {
+    await browser.close();
+  }
+  const exit = new Promise((resolve) => service.child.once('exit', resolve));
+  service.child.kill('SIGTERM');
+  await exit;
+  // Make the persisted snapshot due between two actual background processes.
+  const stateFile = join(service.path, 'icloud-backup.json');
+  const state = await json(stateFile);
+  state.lastSuccess = 1;
+  await writeFile(stateFile, JSON.stringify(state));
+  const configFile = join(service.path, 'config.json');
+  const config = await json(configFile);
+  config.stepwise.maxItems = 2;
+  await writeFile(configFile, JSON.stringify(config));
+  const restarted = await start(service.path);
+  await until(
+    async () =>
+      (await readdir(join(drive, 'Palboo Backups'))).filter((n) => n.endsWith('.palboo')).length ===
+      2,
+  );
+  assert.equal(
+    (await cli('set', 'icloud-backup', '--json', '{"enabled":false}')).current.enabled,
+    false,
+  );
+  assert.equal((await restarted.api({ op: 'status' })).icloud.enabled, false);
+  record(
+    'background restart catches up once and keeps the previous file; CLI disable is reflected by the API',
+  );
+  return restarted;
+}
 try {
-  for (const path of [launcher, dev, release]) await mkdir(path, { recursive: true });
+  for (const path of [launcher, dev, release, drive]) await mkdir(path, { recursive: true });
   await writeFile(join(source, 'package.json'), JSON.stringify({ version: '1.6.0' }));
   await writeFile(
     join(launcher, 'app-mode.json'),
@@ -105,7 +199,7 @@ try {
         performance: { integrationEnabled: false },
       }),
     );
-  const a = await start(dev),
+  const a = await verifyDailyBackup(await start(dev)),
     b = await start(release);
   const status = await a.api({ op: 'status' });
   const target = status.targets.find((t) => t.path === release);

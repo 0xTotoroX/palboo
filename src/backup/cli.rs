@@ -76,7 +76,7 @@ fn sections(values: Vec<String>) -> Vec<String> {
     if values.is_empty() {
         super::archive::SECTIONS
             .iter()
-            .filter(|(id, _)| !["data", "machine", "secrets"].contains(id))
+            .filter(|(id, _)| super::archive::portable_section(id))
             .map(|(id, _)| (*id).into())
             .collect()
     } else {
