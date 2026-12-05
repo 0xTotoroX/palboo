@@ -983,6 +983,108 @@ async function appleFixture(t) {
   return page;
 }
 
+test('unavailable Apple lists share one visible heading and retain each task’s recovery identity', async (t) => {
+  const page = await appleFixture(t);
+  await page.evaluate(() => {
+    const store = state.store;
+    const template = store.tasks.find((task) => task.id === 'b');
+    store.tasks = ['x', 'x', 'y', 'y', 'z'].map((list, index) => {
+      const task = structuredClone(template);
+      task.id = 'retained-' + index;
+      task.fields.title = '合成记录 ' + index;
+      task.fields.completed = index > 0;
+      task.remoteMissing = true;
+      task.remote.id = 'remote-' + task.id;
+      task.remote.calendarId = list;
+      return task;
+    });
+    ++store.revision;
+    window.remount();
+  });
+  const heading = page.getByRole('button', { name: '原列表暂缺的任务', exact: true });
+  const group = page.getByRole('region', { name: '原列表暂缺的任务', exact: true });
+  const members = () =>
+    group
+      .locator('[data-list-task]')
+      .evaluateAll((nodes) =>
+        nodes.map((node) => [
+          node.dataset.listTask,
+          node.closest('[data-board-list]').dataset.boardList,
+        ]),
+      );
+  await heading.waitFor();
+  assert.equal(await heading.count(), 1);
+  assert.deepEqual(await members(), [['retained-0', 'x']]);
+  assert.equal(await group.locator('[data-board-list]').count(), 1);
+  assert.equal(await group.locator('.board-list-add').count(), 0);
+  await group.locator('summary').click();
+  const restore = group.getByRole('button', { name: '创建新提醒并恢复同步' });
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await restore.click();
+  assert.deepEqual(await page.evaluate(() => writes), []);
+  // Capture the real recovery command on the isolated failing transport, preserving all five rows.
+  await page.evaluate(() => (window.failSave = true));
+  page.once('dialog', (dialog) => dialog.accept());
+  await restore.click();
+  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).waitFor();
+  const { sent, original } = await page.evaluate(() => ({
+    sent: writes.at(-1),
+    original: state.store.tasks[0],
+  }));
+  assert.equal(sent.op, 'restore');
+  assert.equal(sent.confirmNew, true);
+  assert.equal(sent.id, original.id);
+  assert.deepEqual(sent.expectedTask, original);
+
+  await page.getByRole('button', { name: '查看已完成' }).click();
+  assert.equal(await heading.count(), 1);
+  assert.deepEqual(await members(), [
+    ['retained-1', 'x'],
+    ['retained-2', 'y'],
+    ['retained-3', 'y'],
+    ['retained-4', 'z'],
+  ]);
+  await heading.click();
+  assert.ok(!(await group.locator('[data-list-task]').first().isVisible()));
+  await heading.press('ArrowRight');
+  assert.ok(await group.locator('[data-list-task]').first().isVisible());
+  await page.getByRole('button', { name: '返回待办' }).click();
+  await page.evaluate(() => {
+    state.store.appleLists.push({ id: 'x', title: '找回的列表', writable: true });
+    ++state.store.revision;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.getByRole('button', { name: '找回的列表', exact: true }).waitFor();
+  assert.equal(await heading.count(), 0);
+  assert.ok(await page.locator('[data-board-list=x] [data-list-task=retained-0]').isVisible());
+});
+
+test('an empty Apple catalog keeps the writable default separate from unavailable calendars', async (t) => {
+  const page = await appleFixture(t);
+  await page.evaluate(() => {
+    state.store.appleLists = [];
+    state.store.tasks.find((task) => task.id === 'c').remote.readOnly = false;
+    ++state.store.revision;
+    window.remount();
+  });
+  await page.getByRole('button', { name: '默认列表', exact: true }).waitFor();
+  const group = page.getByRole('region', { name: '原列表暂缺的任务', exact: true });
+  assert.ok(await group.locator('[data-board-list=errands] [data-list-task=b]').isVisible());
+  assert.equal(await group.locator('.board-list-add').count(), 0);
+  // Tab on the next calendar's first task must not indent it under a different calendar.
+  await group.locator('[data-list-task=c] .task-list-title').press('Tab');
+  assert.deepEqual(await page.evaluate(() => writes), []);
+  await page.getByRole('button', { name: '添加待办：默认列表' }).click();
+  const input = page.getByRole('textbox', { name: '添加待办', exact: true });
+  await input.fill('合成默认任务');
+  await input.press('Enter');
+  await page
+    .locator('[data-board-list=default]')
+    .getByText('合成默认任务', { exact: true })
+    .waitFor();
+  assert.equal(await page.evaluate(() => writes.at(-1).fields.calendarId), 'default');
+});
+
 test('Apple lists indent each level and keep peers aligned in one scroll area', async (t) => {
   const page = await appleFixture(t);
   const group = (title) => page.getByRole('button', { name: title, exact: true });
