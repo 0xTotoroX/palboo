@@ -541,7 +541,7 @@ export default {
   '处理中…': 'Working…',
   状态: 'Status',
   'Agent 委派': 'Agent delegation',
-  '让 {{agent}} 帮我处理：': 'Ask {{agent}} to help with: ',
+  '让本机 Agent「{{agent}}」：': 'Delegate to local agent {{agent}}: ',
   '本机 Agent': 'Local agents',
   未找到本机命令: 'Local command not found',
   '暂无可用的本机 Agent': 'No local agents available',

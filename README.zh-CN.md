@@ -79,7 +79,7 @@ DMG 包含完整 App，日常使用无需终端指令、Node.js 或 Rust。可�
 
 打开 Palboo 的 **功能 → Agent 委派 → 安装插件**。插件内只有一份 `palboo` Skill，同时包含 Grok Bot MCP 和长任务进度 Hook。Palboo 启动时检查已启用的插件，有新版就更新。安装后新开一个 Codex 聊天即可使用。在 **功能开关** 中可以单独启停新派活和续问。命令行入口为 `palboo plugin install`、`palboo plugin update` 和 `palboo plugin status`。
 
-本机委派需要 Python 3.9+ 和已登录的 ACP Agent。Grok Bot MCP 使用 Python 3，通过本机 BDK 服务连接自己的 Grok Bot 账号。首次连接账号可在 **功能 → Grok Bot → 接入 Grok Bot** 查看操作说明。
+本机委派需要 Python 3.9+ 和已登录的 ACP Agent。Grok Bot MCP 使用 Python 3，通过本机 BDK 服务连接自己的 Grok Bot 账号。打开 **功能 → Agent 委派 → Grok Bot → 接入 Grok Bot** 查看连接状态。已有服务可直接复用；首次接入需要 Node.js 22.16+ 与 npm，由 Palboo 安装兼容的官方 BDK，再按提示登录并核对账号。
 
 直接在 Codex 聊天说「让 Antigravity 审一下这次改动」，之后可以在原聊天追问。Skill 在项目目录调用 `palboo agent`。完全访问的聊天中，Codex 可以批准任务范围内已获授权的操作。其他权限档位仍逐次确认。
 
@@ -166,7 +166,7 @@ Palboo 跟随 Codex 的外观。设置页使用「**跟随 ChatGPT**」同步界
 - **模型切换**控制 Codex 当前输入目标，与 Stepwise 使用的模型独立。模型、推理和速度档位来自 Codex，只显示可用能力。
 - 单击闪电切换标准与快速。当前模型支持超快时，双击直达超快，单击回到标准。右键或按向下键可直接选档。
 - 「**系统 → 模型服务**」选择现有 Codex 登录时，模型列表与快切共用宿主提供的可选目录。读取列表不切换当前聊天模型；快切关闭后仍可读取。未连接或目录暂不可用时显示原因，可重新读取。
-- **Grok Bot** 默认关闭。在「**功能 → Grok Bot → 接入 Grok Bot**」复制接入提示词给 Agent，此提示用于连接本机 BDK 与账号，MCP 和 Skill 随 Palboo 插件安装更新。面板顶部可快捷打开 Grok Bot 应用，资料过期时仍可使用。咨询追加到输入框，不自动发送；关闭面板不会停止远端 Bot 任务。
+- **Grok Bot** 默认关闭。在「**功能 → Grok Bot → 接入 Grok Bot**」完成连接，MCP 和 Skill 随 Palboo 插件安装更新。面板顶部可快捷打开 Grok Bot 应用，资料过期时仍可使用。咨询追加到输入框，不自动发送；关闭面板不会停止远端 Bot 任务。
 - 已关联的 ChatGPT 退出后，Palboo 后台和窗口一起退出。
 - 「**系统 → Codex 连接**」可以持续暂停或恢复集成，保留设置、任务和草稿。性能监测仅在「连接诊断」展开且可见时采样。
 - 聊天归档默认启用，可在「**功能 → 功能开关**」关闭。重新启用后，需重新预览并确认才能归档。打开「**功能 → 聊天归档**」会自动读取当前电脑的 Codex 未归档聊天数量并展开筛选。确认前可以查看每条命中会话的标题、聊天 ID、CLI、项目和日期，以及进行中与关联计划任务标记。在「**ChatGPT → 设置 → 已归档的聊天**」筛选「本地」可恢复聊天。命令行可用 `palboo config archive-local-chats --list` 查看 CLI 标识，用 `--cli codex` 预览本机 Codex 聊天，加 `--sessions` 查看明细，再用 `--confirm <预览标识>` 执行。

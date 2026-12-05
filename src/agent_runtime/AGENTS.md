@@ -34,4 +34,4 @@ flowchart LR
 
 Antigravity 未配置代理环境变量时，工作进程把 macOS 已启用的 HTTP/HTTPS 系统代理及绕过地址传给 agy，保留本机环回直连。来自启动环境的代理优先。每次派活读取当时的系统偏好。路由和节点仍由用户现有的代理规则决定。
 
-**分发与兼容。** Rust 的 [agent_cli.rs](../agent_cli.rs) 内嵌脚本及适配器，在本机缓存按内容版本原子展开，已在执行的轮次继续使用原脚本。后台与桌面界面由各自入口管理。独立 Skill 随完整 App 分发，也可以从源码安装。Python 3.9+ 与已登录的供应商 CLI 沿用本机安装。派活和旧历史命令分别为 `palboo agent` 与 `palboo agent history`。早期插件的请求、任务编号和会话关系继续可读。
+**分发与兼容。** Rust 的 [agent_cli.rs](../agent_cli.rs) 内嵌脚本及适配器，在本机缓存按内容版本原子展开，已在执行的轮次继续使用原脚本。后台与桌面界面由各自入口管理。聚合的 palboo Skill 随 App 内置的 Codex 插件分发，由 Palboo 设置安装或更新。Python 3.9+ 与已登录的供应商 CLI 沿用本机安装。派活和旧历史命令分别为 `palboo agent` 与 `palboo agent history`。早期插件的请求、任务编号和会话关系继续可读。
