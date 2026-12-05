@@ -28,8 +28,9 @@ pub enum Scope {
     Performance,
     WebLibrary,
     AgentDelegation,
+    IcloudBackup,
 }
-const SCOPES: [Scope; 10] = [
+const SCOPES: [Scope; 11] = [
     Scope::Settings,
     Scope::Appearance,
     Scope::Surfaces,
@@ -40,6 +41,7 @@ const SCOPES: [Scope; 10] = [
     Scope::Performance,
     Scope::WebLibrary,
     Scope::AgentDelegation,
+    Scope::IcloudBackup,
 ];
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum RemindersAction {
@@ -146,6 +148,7 @@ impl Scope {
             Self::Performance => "performance",
             Self::WebLibrary => "web-library",
             Self::AgentDelegation => "agent-delegation",
+            Self::IcloudBackup => "icloud-backup",
         }
     }
     fn read(self) -> (&'static str, Option<Value>) {
@@ -160,10 +163,12 @@ impl Scope {
             Self::Performance => ("performance", None),
             Self::WebLibrary => ("web-library", None),
             Self::AgentDelegation => ("agent-delegation", None),
+            Self::IcloudBackup => ("backup", Some(json!({"op":"icloudStatus"}))),
         }
     }
     fn write(self) -> &'static str {
         match self {
+            Self::IcloudBackup => "backup",
             Self::Layout => "features",
             Self::ModelControl => "model-control/preferences",
             Self::Tasks => "tasks/command",
@@ -304,7 +309,10 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
             merge_object(&mut patch, "startup", &before["startup"])?;
             merge_object(&mut patch, "lifecyclePreview", &before["lifecyclePreview"])?;
         }
-        Scope::AgentDelegation => {
+        Scope::AgentDelegation | Scope::IcloudBackup => {
+            if matches!(scope, Scope::IcloudBackup) {
+                patch["op"] = "icloudConfigure".into();
+            }
             ensure!(patch["enabled"].is_boolean(), "enabled 应为布尔值");
             guard(&mut patch, "expectedRevision", before["revision"].clone())?;
         }
@@ -632,13 +640,14 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                         for scope in SCOPES {
                             let (path, body) = scope.read();
                             let result = runtime.request(path, body).await;
-                            all[scope.name()] = if matches!(scope, Scope::Performance) {
-                                result.unwrap_or_else(
+                            all[scope.name()] =
+                                if matches!(scope, Scope::Performance | Scope::IcloudBackup) {
+                                    result.unwrap_or_else(
                                     |error| json!({"available":false,"message":error.to_string()}),
                                 )
-                            } else {
-                                result?
-                            };
+                                } else {
+                                    result?
+                                };
                         }
                         all
                     }
