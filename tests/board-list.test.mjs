@@ -107,6 +107,55 @@ test('local groups show tasks together and a group add keeps its target and draf
   assert.ok(await page.locator('[data-list-task=a]').isVisible());
   assert.ok(await page.locator('[data-board-list="custom"] [data-list-task]').isVisible());
 });
+test('a mounted checklist applies the host zoom once after moving into a zoomed sidebar', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    state.appearance.typography = {
+      fontFamily: 'system-ui',
+      fontSize: 16,
+      fontWeight: '400',
+      lineHeight: 24,
+      letterSpacing: 'normal',
+      titleFamily: 'system-ui',
+      titleSize: 16,
+      titleWeight: '600',
+      zoom: 1.3,
+    };
+    state.appearance.typographyPreferences = { mode: 'follow', source: 'body', scale: 100 };
+    window.remount();
+  });
+  const waitForFont = (size) =>
+    page.waitForFunction(
+      (expected) => {
+        const feature = document
+          .querySelector('#mount')
+          ?.shadowRoot?.querySelector('.feature-view');
+        if (!feature) return false;
+        const style = getComputedStyle(feature.querySelector('.task-list-title') || feature);
+        return (
+          style.fontSize === expected &&
+          style.getPropertyValue('--csw-chrome-font').trim() === expected
+        );
+      },
+      size,
+      { timeout: 2000 },
+    );
+  await waitForFont('20.8px');
+  await page.evaluate(() => {
+    const pane = document.querySelector('main.csw-workbench-pane');
+    const parent = document.createElement('div');
+    parent.style.zoom = '1.3';
+    pane.before(parent);
+    parent.append(pane);
+  });
+  await waitForFont('16px');
+  await page.evaluate(() => {
+    const pane = document.querySelector('main.csw-workbench-pane');
+    pane.parentElement.style.zoom = '1';
+  });
+  await waitForFont('20.8px');
+});
+
 test('a hidden board pauses passive reads and picks up background changes when reopened', async (t) => {
   const page = await fixture(t, 'reduce', { controlledClock: true });
   const main = page.locator('main.csw-workbench');
