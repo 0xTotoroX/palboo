@@ -482,6 +482,20 @@ test(
       });
       await page.goto(origin + '/#token=fixture');
       await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
+      {
+        await page.locator('.settings-nav-trigger').click();
+        const directory = page.locator('.settings-nav');
+        const reading = directory.getByRole('button', { name: '阅读与理解', exact: true });
+        const work = directory.getByRole('button', { name: '任务与协作', exact: true });
+        assert.equal(await directory.locator('.settings-nav-subpages a:visible').count(), 0);
+        await reading.click();
+        await directory.getByRole('link', { name: '回答大纲', exact: true }).waitFor();
+        await work.click();
+        assert.equal(await reading.getAttribute('aria-expanded'), 'false');
+        await directory.getByRole('link', { name: '长任务进度', exact: true }).waitFor();
+        await work.click();
+        await page.keyboard.press('Escape');
+      }
       const groups = await page.locator('.settings-nav-group').evaluateAll((nodes) =>
         nodes.map((node) => ({
           title: node.querySelector('h2').textContent,
@@ -2412,6 +2426,7 @@ test(
               width: n.clientWidth,
               content: n.scrollWidth,
               visible: !!n.getBoundingClientRect().height,
+              subpage: !!n.closest('.settings-nav-subpages'),
             })),
           );
           assert.deepEqual(
@@ -2420,7 +2435,10 @@ test(
             'the development sidebar keeps every destination at each width',
           );
           assert.ok(links.filter((n) => n.visible).every((n) => n.width >= n.content));
-          assert.equal(links.filter((n) => n.visible).length, width <= 640 ? 0 : links.length);
+          assert.equal(
+            links.filter((n) => n.visible).length,
+            width <= 640 ? 0 : links.filter((n) => !n.subpage).length,
+          );
           assert.equal(await page.locator('.settings-nav summary').count(), 0);
           const layout = await page.evaluate(() => {
             const nav = document.querySelector('.settings-nav').getBoundingClientRect();
@@ -2456,7 +2474,7 @@ test(
             assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
             assert.equal(
               await page.locator('.settings-category-links a:visible').count(),
-              links.length,
+              links.filter((link) => !link.subpage).length,
             );
             assert.equal(await page.locator('.settings-nav-group h2:visible').count(), 3);
             const popup = await page.locator('.settings-category-links').boundingBox();
@@ -2796,7 +2814,7 @@ async function verifyMenuEyeBlink(browser, origin) {
     // Rapid consecutive clicks never queue multiple animations on the eyes.
     await page.locator('.settings-nav a[href="#settings-surfaces"]').click();
     await page.locator('.settings-nav a[href="#settings-features"]').click();
-    await page.locator('.settings-nav a[href="#settings-board"]').click();
+    await openSettingsPage(page, 'board');
     const activeEyeAnims = await page
       .locator('.settings-wordmark [data-brand-eyes]')
       .evaluate((el) => el.getAnimations().length);
@@ -2835,7 +2853,7 @@ async function verifyMenuEyeBlink(browser, origin) {
       0,
       'nav trigger does not blink',
     );
-    await page.locator('.settings-nav a[href="#settings-board"]').click();
+    await openSettingsPage(page, 'board');
     assert.equal(
       await page.evaluate(() => window.brandBlinks.length),
       1,

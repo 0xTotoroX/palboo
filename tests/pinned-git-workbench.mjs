@@ -1,6 +1,7 @@
 /* [INPUT]: The isolated chat-git-route host, authenticated settings service and real commit IDs.
  * [OUTPUT]: Saved Git placement, first-pin failure diagnostics, owner-scoped reads, navigation, named splits and explicit unpinning.
  * [POS]: Browser acceptance called by chat-git-route.mjs. See tests/AGENTS.md. */
+import { openSettingsPage } from './settings-navigation.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -58,7 +59,7 @@ export async function pinnedGitWorkbench({
   await settings.goto(`http://127.0.0.1:${runtime.port}/#token=${runtime.token}`);
   const navigate = async (section) => {
     await settings.bringToFront();
-    await settings.locator(`.settings-nav a[href="#settings-${section}"]`).click();
+    await openSettingsPage(settings, section);
   };
   async function toggle(enabled) {
     await settings.bringToFront();

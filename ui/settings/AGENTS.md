@@ -94,7 +94,7 @@
 
 所有动作图标通过shared/icons/react读取同一公开SVG目录及18px共享变量。普通图标按钮复用components/ui/button的IconButton，确认操作继续由ConfirmationButton处理；原提交类型、焦点和保存通道不变。设置页内控件高度、圆角及开关几何统一由settings-controls.css管理，基础组件保留独立挂载所需的默认样式。页面保留桌面16px、窄屏12px额外顶部留白及底部边距。
 
-大纲、下一步、常用提示词、术语释义、任务看板、模型切换、Grok Bot、阅读与网页、提示词优化各有独立预览子页，导航和功能总览复用 feature-groups.ts 的四组目录；Grok Bot 通过委派详情、搜索或原深链接进入；旧 settings-prompts 与 settings-quick-prompts 均定位到常用提示词页。旧锚点可进入对应详细分类并展开目标，任务清单页按同步范围展示相应设置。原 settings-overview 组件和专属样式随组件一起保留，常规设置页不加载。
+大纲、下一步、常用提示词、术语释义、任务看板、模型切换、Grok Bot、阅读与网页、提示词优化各有独立预览子页，导航和功能总览复用 feature-groups.ts 的四组目录；侧栏和窄屏菜单按需展开一组，深链接跟随当前子页；Grok Bot 通过委派详情、搜索或原深链接进入；旧 settings-prompts 与 settings-quick-prompts 均定位到常用提示词页。旧锚点可进入对应详细分类并展开目标，任务清单页按同步范围展示相应设置。原 settings-overview 组件和专属样式随组件一起保留，常规设置页不加载。
 
 设置凭据以同源localStorage共享并兼容迁移旧sessionStorage；入口hash令牌优先，读取后移出URL。storage/hashchange/focus触发SSE重连，不卸载表单或重放写入；新地址首次仍须通过眼睛菜单授权入口进入。开发来源请求实时读取共享凭据，不再固定旧令牌。
 
