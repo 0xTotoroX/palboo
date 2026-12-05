@@ -19,7 +19,6 @@ html[data-settings-style='chatgpt'] {
     min-height: calc(var(--settings-space) * 9);
     padding: calc(var(--settings-space) * 1.5) calc(var(--settings-space) * 3);
   }
-  .settings-feature-list,
   .settings-surface-rows,
   .settings-control-group {
     padding: calc(var(--settings-space) * 1) calc(var(--settings-space) * 4);
@@ -30,13 +29,6 @@ html[data-settings-style='chatgpt'] {
   .settings-control-group .settings-field {
     margin-bottom: 0;
     padding-block: calc(var(--settings-space) * 3);
-  }
-  .settings-app .settings-feature-list .settings-row {
-    border-bottom: 1px solid var(--settings-group-border);
-  }
-  .settings-app .settings-feature-list > :last-child .settings-row:last-child,
-  .settings-app .settings-feature-list > .settings-row:last-child {
-    border-bottom: 0;
   }
   .settings-app[data-settings-category='appearance']
     .settings-field:not(.settings-control-group .settings-field) {

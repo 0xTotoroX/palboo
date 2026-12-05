@@ -18,6 +18,8 @@ import { revealSettingsField, type SettingsPage } from './settings-outline';
 import { ConfirmationButton } from './settings-confirmation';
 import { Button } from './components/ui/button';
 import { ActionIcon, type ActionState } from './components/ui/action-feedback';
+import type { FeaturePage } from '../shared/feature-order';
+import { overviewIcons } from './feature-groups';
 import { Icon } from '../shared/icons/react';
 import { Switch } from './components/ui/switch';
 import { request, type Settings } from './api';
@@ -85,7 +87,7 @@ export function FeatureSwitch({
   portalTarget,
 }: {
   name: string;
-  featurePage?: SettingsPage;
+  featurePage?: FeaturePage;
   showDetailIcon?: boolean;
   actions?: ReactNode;
   portalTarget?: HTMLElement | null;
@@ -109,7 +111,10 @@ export function FeatureSwitch({
             openFeature(featurePage);
           }}
         >
-          {name}
+          {featurePage !== 'bots' && (
+            <Icon name={overviewIcons[featurePage]} className="feature-glyph" />
+          )}
+          <span>{name}</span>
           {showDetailIcon && <Icon name="chevron-right" />}
         </a>
       ) : (

@@ -669,7 +669,8 @@ test(
           .locator('.settings-feature-list .settings-row')
           .first()
           .evaluate((n) => getComputedStyle(n).borderBottomWidth),
-        '1px',
+        '0px',
+        'the directory uses whitespace between features',
       );
       assert.equal(
         writes.length,
@@ -827,6 +828,20 @@ test(
           members,
         );
       }
+      const directory = page.locator('.settings-feature-overview');
+      const filter = page.getByRole('searchbox', { name: '查找功能', exact: true });
+      assert.equal(await filter.getAttribute('placeholder'), `查找 ${featureNames.length} 项功能`);
+      await filter.fill('gIT');
+      assert.deepEqual(await directory.getByRole('link').allInnerTexts(), ['Git']);
+      assert.equal(await directory.getByRole('switch').count(), 1);
+      await filter.fill('Grok Bot');
+      assert.deepEqual(await directory.getByRole('link').allInnerTexts(), ['Agent 委派']);
+      assert.equal(await directory.getByRole('switch').count(), 0);
+      await filter.fill('不存在的功能');
+      await directory.getByText('没有匹配的功能', { exact: true }).waitFor();
+      await filter.press('Escape');
+      assert.equal(await directory.getByRole('link').count(), featureNames.length);
+      assert.equal(writes.length, 0, 'filtering never saves settings');
       const featureLinks = page.locator('.settings-feature-list .settings-feature-link');
       assert.deepEqual(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
@@ -981,7 +996,7 @@ test(
       assert.ok(
         Math.abs(
           (await switchRight(archiveSwitch)) -
-            (await switchRight(page.getByRole('switch', { name: '启用提示词优化', exact: true }))),
+            (await switchRight(page.getByRole('switch', { name: '启用Git', exact: true }))),
         ) <= 1,
       );
       const toggleArchive = async (enabled) => {
