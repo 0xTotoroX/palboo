@@ -118,7 +118,10 @@ pub(crate) async fn dispatch(
             }
             app.tasks.view_command(request.payload.clone()).await
         }
-        "/stepwise/settings" => Ok(json!({"settings":app.settings().await})),
+        "/stepwise/settings" => Ok(json!({
+            "settings": app.settings().await,
+            "agentDelegationEnabled": app.local_delegation_enabled().await,
+        })),
         "/settings/set" => {
             if request.payload.get("quickPrompts").is_some() {
                 return Ok(

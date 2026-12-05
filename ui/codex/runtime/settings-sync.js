@@ -197,10 +197,7 @@ async function setGenerationMode(value) {
 async function loadSettings() {
   const requestId = ++runtimeState.settingsRequestId;
   const requestEpoch = runtimeState.settingsSyncEpoch;
-  const [payload, access] = await Promise.all([
-    bridgeCall('/stepwise/settings', {}),
-    bridgeCall('/features', { op: 'bots-access' }).catch(() => null),
-  ]);
+  const payload = await bridgeCall('/stepwise/settings', {});
   if (
     !isCurrentInstance() ||
     requestId !== runtimeState.settingsRequestId ||
@@ -211,7 +208,7 @@ async function loadSettings() {
   if (payload?.settings) {
     const nextSettings = {
       ...payload.settings,
-      agentDelegationEnabled: access?.localEnabled === true,
+      agentDelegationEnabled: payload.agentDelegationEnabled === true,
       ...runtimeState.pendingSettingsPatch,
     };
     if (!Object.prototype.hasOwnProperty.call(nextSettings, 'generationMode')) {

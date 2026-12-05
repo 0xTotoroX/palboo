@@ -547,6 +547,9 @@ impl App {
     pub async fn main_features_managed(&self) -> bool {
         self.features.lock().await.main_managed()
     }
+    pub(crate) async fn local_delegation_enabled(&self) -> bool {
+        self.features.lock().await.local_enabled
+    }
     pub async fn feature_managed(&self, id: &str) -> bool {
         self.features.lock().await.entries.contains_key(id)
     }
@@ -565,9 +568,6 @@ impl App {
                 state["projection"] = self.embedded_projection(&state["features"], reads).await?;
             }
             return Ok(state);
-        }
-        if op == "bots-access" {
-            return Ok(json!({"localEnabled": self.features.lock().await.local_enabled}));
         }
         if op == "bots-catalog" {
             let options = self.model.read().await.options.clone();
