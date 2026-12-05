@@ -1,6 +1,6 @@
 // [INPUT]: Authenticated progress commands and the private progress.json.
 // [OUTPUT]: Versioned run state and source-checked CLI receipts.
-// [POS]: Local storage independent of the task mutex and EventKit worker.
+// [POS]: Local storage independent of the task mutex and shared Reminders connector.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
 use super::progress::{self, Progress, Report};
 use crate::config::write_private;
