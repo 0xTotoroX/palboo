@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "plugins/agent-delegation/scripts/history.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "src/agent_runtime/scripts/history.py"
 
 
 class HistoryTest(unittest.TestCase):

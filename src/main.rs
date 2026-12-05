@@ -3,6 +3,7 @@
 // [POS]: 独立可执行文件入口，区分后台和窗口子进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
+mod agent_cli;
 mod app_mode;
 mod app_transition;
 mod app_update;
@@ -74,6 +75,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    #[command(about = "派活给本机 Agent 或按需读取旧会话", disable_help_flag = true)]
+    Agent {
+        #[arg(allow_hyphen_values = true, trailing_var_arg = true)]
+        args: Vec<std::ffi::OsString>,
+    },
     #[command(about = "本地配置备份、恢复及开发／正式环境复制")]
     Backup {
         #[command(subcommand)]
@@ -194,6 +200,9 @@ enum Commands {
 async fn main() -> Result<()> {
     config_cli::dispatch_development()?;
     let cli = Cli::parse();
+    if let Some(Commands::Agent { args }) = cli.command {
+        return agent_cli::run(args);
+    }
     if let Some(Commands::Config { command }) = cli.command {
         return config_cli::run(cli.data_dir, command)
             .await
@@ -218,7 +227,7 @@ async fn main() -> Result<()> {
     }) {
         Commands::AppMode { command } => app_mode::run(&paths, command).await,
         Commands::AppUpdateWorker { request } => app_update::worker(&request).await,
-        Commands::Config { .. } => unreachable!(),
+        Commands::Agent { .. } | Commands::Config { .. } => unreachable!(),
         Commands::Tasks { json, command } => {
             tasks_cli::run(&paths, command, json, tasks_require_live).await
         }

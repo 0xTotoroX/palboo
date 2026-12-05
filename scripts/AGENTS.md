@@ -15,7 +15,7 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 成员清单：
 
 - `dev-native-mode.mjs` 接收统一 App 的开发模式交接请求，复用原生桌面连接。
-- `package-app.mjs` 用 `copyAgentMarketplace` 按文件清单打包本地委派、长任务进度两个独立可选插件，市场随 App 签名分发。
+- `package-app.mjs` 用 `copyAgentMarketplace` 按文件清单打包长任务进度插件，市场与独立的 `palboo` Skill 随 App 签名分发。
 
 - [dev-dock.mjs](dev-dock.mjs)：可选统一目标，将已固定的旧 Dev/Palboo 图标原位指向 Palboo.app，丢弃书签并去重；未固定不新增，其余项目不变。migrateDockItems 在 Foundation 数组上计算替换结果，写入端负责私有备份、并发回读及刷新。
 

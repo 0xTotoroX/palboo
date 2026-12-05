@@ -11,7 +11,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-PLUGIN = Path(__file__).resolve().parent.parent
+RUNTIME = Path(__file__).resolve().parent.parent
 ACTIVE = {"starting", "running", "permission"}
 TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
 
@@ -107,7 +107,7 @@ def state(job, *, control_held=False):
 def adapter(agent):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", agent):
         raise ValueError("Invalid adapter name.")
-    path = PLUGIN / "adapters" / (agent + ".json")
+    path = RUNTIME / "adapters" / (agent + ".json")
     if not path.exists():
         path = Path.home() / ".config/palboo/agent-adapters" / (agent + ".json")
     argv = load(path)["command"]

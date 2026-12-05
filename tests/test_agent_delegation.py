@@ -14,7 +14,9 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 
-CLI = Path(__file__).resolve().parents[1] / "plugins/agent-delegation/scripts/delegate.py"
+CLI = Path(__file__).resolve().parents[1] / "src/agent_runtime/scripts/delegate.py"
+PACKAGED_CLI = os.environ.get("PALBOO_AGENT_TEST_CLI")
+COMMAND = [PACKAGED_CLI, "agent"] if PACKAGED_CLI else [sys.executable, "-B", str(CLI)]
 FAKE = r'''
 import json, os, subprocess, sys, time
 from pathlib import Path
@@ -35,7 +37,7 @@ for line in sys.stdin:
     method, params = msg.get("method"), msg.get("params", {})
     if method == "initialize":
         assert params["clientCapabilities"] == {} and "CODEXHOST_RUNTIME_TOKEN" not in os.environ
-        assert params["clientInfo"] == {"name":"palboo", "version":Path("plugin-version").read_text()}
+        assert params["clientInfo"] == {"name":"palboo", "version":Path("client-version").read_text()}
         send(id=msg["id"], result={"protocolVersion":1, "agentCapabilities":{"loadSession":True}})
     elif method == "session/new":
         send(id=msg["id"], result={"sessionId":session,"configOptions":choices()})
@@ -105,16 +107,16 @@ class DelegationTest(unittest.TestCase):
         adapter.parent.mkdir(parents=True)
         fake = self.dir / "fake.py"
         fake.write_text(FAKE)
-        plugin = CLI.parent.parent
-        version = json.loads((plugin / "plugin.json").read_text())["version"]
-        self.assertEqual(version, json.loads((plugin / ".codex-plugin/plugin.json").read_text())["version"])
-        (self.dir / "plugin-version").write_text(version)
         adapter.write_text(json.dumps({"command": [sys.executable, str(fake)]}))
         self.env = {**os.environ, "HOME": str(self.dir), "CODEX_THREAD_ID": str(uuid.uuid4()),
-                    "PALBOO_AGENT_DATA": str(self.dir / "state"), "CODEXHOST_RUNTIME_TOKEN": "fixture"}
+                    "PALBOO_AGENT_DATA": str(self.dir / "state"), "CODEXHOST_RUNTIME_TOKEN": "fixture",
+                    "PALBOO_AGENT_CLIENT_VERSION": "1.2.3"}
+        version = (subprocess.check_output([PACKAGED_CLI, "--version"], text=True).strip().split()[-1]
+                   if PACKAGED_CLI else self.env["PALBOO_AGENT_CLIENT_VERSION"])
+        (self.dir / "client-version").write_text(version)
 
     def call(self, *args, prompt="", error=False, env=None):
-        p = subprocess.run([sys.executable, "-B", str(CLI), *args], input=prompt, text=True,
+        p = subprocess.run([*COMMAND, *args], input=prompt, text=True,
                            capture_output=True, env=env or self.env, cwd=self.dir, timeout=15)
         if error:
             self.assertNotEqual(p.returncode, 0)
@@ -247,7 +249,7 @@ os.write(2, {reason[10:]!r})
 
     def test_slow_tool_survives_origin_waiter_exit_and_delivers_to_same_chat(self):
         job = self.start("slow tool", timeout=40)
-        waiter = subprocess.Popen([sys.executable, "-B", str(CLI), "wait", job, "--seconds", "30"],
+        waiter = subprocess.Popen([*COMMAND, "wait", job, "--seconds", "30"],
                                   cwd=self.dir, env=self.env, stdout=subprocess.PIPE)
         try:
             deadline = time.monotonic() + 8

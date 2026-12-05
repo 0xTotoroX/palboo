@@ -3,6 +3,7 @@
 - `panel::LifecyclePreviewPreferences`：设置预览和原生启停提示共用的 display/material/progress；旧位置输入丢弃，兼容字段返回固定中心；appearance 修订保护、文件往返和备份验证，启动器通过 notice_cache 读取。
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
+- [agent_cli.rs](agent_cli.rs) 内嵌并运行 [Agent 委派脚本](agent_runtime/AGENTS.md)，`palboo agent` 沿用聊天身份与原任务数据目录，并提供按需只读历史。
 - [backup/AGENTS.md](backup/AGENTS.md)：本地配置归档、选择性恢复、本机来源复制与撤销；认证 `/api/backup` 和 `backup` CLI 共享预览/提交边界。server 保留监听地址与凭据，停止旧活动后执行恢复并重建 App；不重启宿主。
 - [chat_archive_tests.rs](chat_archive_tests.rs)：合成桌面忽略开关同步，验证归档事务、快速关开后的旧确认、查询不替换预览及显式单次执行。
 - [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。`chatArchiveEnabled` 默认开启，关闭时立即递增归档代数并撤销后台签收的单次预览 ID。旧代数的查询和预览回执丢弃，已投递的确认保留宿主实际结果。再次开启须重新预览。支持单独保留置顶或沿用组合保护。可合并四个来源或按本地 Codex、云端 Codex、普通 ChatGPT 或 ChatGPT Work 范围只对当前桌面投递数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。

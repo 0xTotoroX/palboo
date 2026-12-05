@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 import uuid
 
-from jobs import PLUGIN, control, directory_events, load, save
+from jobs import control, directory_events, load, save
 
 
 def use_system_proxy(env):
@@ -296,7 +296,7 @@ class Turn:
         self.update("running")
         try:
             init = await self.request_rpc("initialize", protocolVersion=1, clientCapabilities={},
-                                          clientInfo={"name": "palboo", "version": load(PLUGIN / "plugin.json")["version"]})
+                                          clientInfo={"name": "palboo", "version": os.environ.get("PALBOO_AGENT_CLIENT_VERSION", "0.0.0")})
         except ConnectionError:
             # stdout may close before the final diagnostic is delivered on stderr.
             await asyncio.wait({self.stderr_reader}, timeout=0.1)
