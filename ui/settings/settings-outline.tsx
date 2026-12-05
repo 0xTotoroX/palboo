@@ -37,6 +37,9 @@ export const pageTitles = {
   get 'prompt-enhancement'() {
     return toolTitles.promptEnhancement;
   },
+  get 'agent-delegation'() {
+    return toolTitles.agentDelegation;
+  },
   get 'chat-archive'() {
     return toolTitles.chatArchive;
   },

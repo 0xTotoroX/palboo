@@ -38,6 +38,7 @@ import { QuickPromptSettings } from './quick-prompt-settings';
 import { ModelSettings } from './model-settings';
 import { useTasks } from '../features/board/api';
 import { ConnectionSettings } from './connection-settings';
+import { AgentSkillSettings, useAgentSkill } from './agent-skill-settings';
 import { ChatArchiveSettings } from './chat-archive-settings';
 import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
@@ -167,6 +168,7 @@ function App() {
   const contentRef = useSettingsMotion(page);
   const { brandRef, blink: blinkBrandEyes } = useBrandEyeBlink();
   const common = page === 'features';
+  const agentSkill = useAgentSkill(live && (common || page === 'agent-delegation'));
   const surfacesVisible = page === 'surfaces' || page === 'appearance';
   const progress = useProgressPreview(
     live &&
@@ -269,6 +271,18 @@ function App() {
           disabled={!live || !editor.form}
           onChange={(value) => editor.change('grokbotEnabled', value)}
         />
+      </div>
+    ),
+    'agent-delegation': (
+      <div>
+        <FeatureSwitch
+          name={pageTitles['agent-delegation']}
+          featurePage="agent-delegation"
+          checked={agentSkill.status?.enabled ?? false}
+          disabled={!live || agentSkill.busy || !agentSkill.status?.installed}
+          onChange={agentSkill.change}
+        />
+        <Feedback text={agentSkill.error} failed />
       </div>
     ),
     'chat-archive': (
@@ -421,6 +435,9 @@ function App() {
                   <Fragment key={id}>{featureSwitches[id]}</Fragment>
                 ))}
               </section>
+              <div hidden={page !== 'agent-delegation'}>
+                <AgentSkillSettings skill={agentSkill} live={live} />
+              </div>
               <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
                 <ChatArchiveSettings
                   enabled={

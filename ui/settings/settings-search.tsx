@@ -54,7 +54,11 @@ function pageEntries(): Entry[] {
       label: pageTitles[category],
       category,
       context: '',
-      keywords: normalize(pageTitles[category]),
+      keywords: normalize(
+        category === 'agent-delegation'
+          ? `${pageTitles[category]} Antigravity palboo Skill ${tr('派活')}`
+          : pageTitles[category],
+      ),
     }));
 }
 function indexSettings(): Entry[] {

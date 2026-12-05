@@ -68,6 +68,13 @@ fn runtime(root: &Path) -> Result<PathBuf> {
 }
 
 pub(crate) fn run(args: Vec<OsString>) -> Result<()> {
+    if args
+        .first()
+        .is_some_and(|arg| arg == "start" || arg == "follow")
+        && !args.iter().any(|arg| arg == "--help" || arg == "-h")
+    {
+        crate::agent_skill::ensure_enabled()?;
+    }
     let cache = dirs::cache_dir().context("无法定位 Palboo 缓存目录")?;
     let root = runtime(&cache.join("palboo/agent-runtime"))?;
     let (script, args) = match args.split_first() {

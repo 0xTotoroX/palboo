@@ -4,6 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 mod agent_cli;
+mod agent_skill;
 mod app_mode;
 mod app_transition;
 mod app_update;

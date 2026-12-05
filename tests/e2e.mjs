@@ -321,7 +321,14 @@ async function checkSettingsNavigation(page, context, base, runtime) {
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
     );
-    for (const id of ['features', 'model', 'surfaces', 'connection', 'general']) {
+    for (const id of [
+      'features',
+      'model',
+      'surfaces',
+      'connection',
+      'general',
+      'agent-delegation',
+    ]) {
       await selectSettingsCategory(page, id);
       await page
         .getByRole('main', {
@@ -331,6 +338,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
             surfaces: '布局与位置',
             connection: 'Codex 连接',
             general: '通用',
+            'agent-delegation': 'Agent 委派',
           }[id],
           exact: true,
         })
@@ -357,8 +365,12 @@ async function checkSettingsNavigation(page, context, base, runtime) {
           featurePages,
           'every feature in the settings directory has a switch and a detail page',
         );
-        // Composer and archive actions have no workbench placement.
-        const toolPages = new Set(['#settings-prompt-enhancement', '#settings-chat-archive']);
+        // Composer, delegation and archive actions have no workbench placement.
+        const toolPages = new Set([
+          '#settings-prompt-enhancement',
+          '#settings-agent-delegation',
+          '#settings-chat-archive',
+        ]);
         assert.deepEqual(
           rows.map((row) => row.id).sort(),
           layoutIds,

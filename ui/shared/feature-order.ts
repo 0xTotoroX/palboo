@@ -8,6 +8,7 @@ export const featurePageOrder = [
   'model-control',
   'board',
   'task-progress',
+  'agent-delegation',
   'git-history',
   'sites',
   'bots',
