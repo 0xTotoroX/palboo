@@ -132,7 +132,7 @@ return <div className="settings-app" ref={ref}><div style={{width:430}}><Setting
           return animation;
         };
       });
-      for (const name of ['回答大纲', '任务清单', '模型切换', 'Grok Bot', '下一步建议']) {
+      for (const name of ['回答大纲', '任务清单', '模型切换', 'Agent 委派', '下一步建议']) {
         await page.evaluate(() => (window.previewTransitions = []));
         await tabs.getByRole('button', { name, exact: true }).click();
         const frames = await page.locator('.preview-scenes').evaluate(async (el) => {

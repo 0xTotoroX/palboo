@@ -131,7 +131,7 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
       );
       assert.deepEqual(
         icons.map((i) => i.name),
-        ['回答大纲', '下一步建议', '任务清单', '模型切换', '术语释义', 'Grok Bot'],
+        ['回答大纲', '下一步建议', '任务清单', '模型切换', '术语释义', 'Agent 委派'],
       );
       for (const i of icons) {
         assert.equal(i.name, i.title);
@@ -187,8 +187,8 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
       );
     }
     await tab('下一步建议').press('End');
-    await tab('Grok Bot').press('Enter');
-    assert.equal(await tab('Grok Bot').getAttribute('aria-selected'), 'true');
+    await tab('Agent 委派').press('Enter');
+    assert.equal(await tab('Agent 委派').getAttribute('aria-selected'), 'true');
     await tab('任务清单').dblclick();
     assert.equal(await page.locator('#workbench').getAttribute('data-composition'), 'focus');
     await page.keyboard.press('Escape');
@@ -228,7 +228,7 @@ test('workspace icons share names and hit areas across surfaces, model catalog a
           'Task list',
           'Model switching',
           'Terminology',
-          'Grok Bot',
+          'Agent 委派',
         ].sort(),
       );
       await tab('Follow-up suggestions').click();
