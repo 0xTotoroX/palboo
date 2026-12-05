@@ -1561,7 +1561,29 @@ async fn chat_git_history(
     (status, Json(value))
 }
 
-async fn install_agent_plugin() -> Result<Json<crate::agent_skill::Status>, ApiError> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PanelPluginSetup {
+    owner: String,
+    setup: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PluginInstallRequest {
+    panel: Option<PanelPluginSetup>,
+}
+
+async fn install_agent_plugin(
+    State(service): State<Service>,
+    input: Option<Json<PluginInstallRequest>>,
+) -> Result<Json<crate::agent_skill::Status>, ApiError> {
+    if let Some(panel) = input.and_then(|Json(request)| request.panel) {
+        service
+            .app
+            .validate_plugin_setup(&panel.owner, &panel.setup)
+            .await?;
+    }
     crate::agent_plugin::manage(true).await?;
     agent_skill().await
 }
