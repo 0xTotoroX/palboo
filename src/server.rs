@@ -262,6 +262,7 @@ fn router(service: Service) -> Router {
         )
         .route("/chat-archive", post(chat_archive))
         .route("/agent-delegation", get(agent_skill).post(save_agent_skill))
+        .route("/agent-delegation/hook", get(agent_progress_hook))
         .route("/agent-delegation/plugin", post(install_agent_plugin))
         .route("/git/history", post(chat_git_history))
         .route("/surfaces", post(surfaces))
@@ -1549,14 +1550,19 @@ async fn install_agent_plugin() -> Result<Json<crate::agent_skill::Status>, ApiE
     agent_skill().await
 }
 
+async fn agent_progress_hook() -> Result<Json<crate::agent_plugin_rpc::ProgressHook>, ApiError> {
+    let (home, _) = crate::agent_plugin::homes()?;
+    Ok(Json(crate::agent_plugin_rpc::progress_hook(&home).await))
+}
+
 async fn agent_skill() -> Result<Json<crate::agent_skill::Status>, ApiError> {
-    Ok(Json(crate::agent_skill::settings(None).await?))
+    Ok(Json(crate::agent_skill::read(false).await?))
 }
 
 async fn save_agent_skill(
     Json(update): Json<crate::agent_skill::Update>,
 ) -> Result<Json<crate::agent_skill::Status>, ApiError> {
-    Ok(Json(crate::agent_skill::settings(Some(update)).await?))
+    Ok(Json(crate::agent_skill::save(update).await?))
 }
 
 async fn chat_archive(

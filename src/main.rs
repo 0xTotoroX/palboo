@@ -216,7 +216,7 @@ async fn main() -> Result<()> {
         }
         println!(
             "{}",
-            serde_json::to_string(&agent_skill::settings(None).await?)?
+            serde_json::to_string(&agent_skill::read(true).await?)?
         );
         return Ok(());
     }

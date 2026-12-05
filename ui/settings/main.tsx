@@ -436,7 +436,11 @@ function App() {
                 ))}
               </section>
               <div hidden={page !== 'agent-delegation'}>
-                <AgentSkillSettings skill={agentSkill} live={live} />
+                <AgentSkillSettings
+                  skill={agentSkill}
+                  live={live}
+                  active={page === 'agent-delegation'}
+                />
                 <button
                   type="button"
                   className="settings-detail-trigger"

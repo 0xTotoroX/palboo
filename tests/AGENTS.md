@@ -1,6 +1,7 @@
 # tests/ — 自动测试与验收
 
 - `task-progress.test.mjs` 核验随包市场、唯一聚合 Skill、Grok Bot MCP 握手和工具、钩子输出及 CLI 入参；指定本机 Codex 和 Palboo 程序时，在独立目录安装、查询技能与钩子，验证同一任务跨命令更新、回读用户暂缓与编辑、拒绝其他聊天读取及单任务同步的离线边界。
+- `agent-skill-settings.test.mjs` 在隔离浏览器检查进度钩子的按需读取、原生审阅指引及刷新；上面的插件升级用例通过实际 Codex 核对唯一聚合技能、旧委派偏好和未审阅状态。
 
 - `settings-disclosure-motion.test.mjs`：隔离验证 `SettingsCollapse` 展开/收起、快速反向接续、`keepMounted` 收起期间持续接收新数据与草稿保留、`unmountOnExit` 卸载清理、`ready` 异步初载零动效、`useHeightTransition` 同模式撑高（80→160→60）无回跳、看板/清单与顶部预览同步高度、归档详情鼠标/Enter 分流。`settings-modes.test.mjs` 用真实设置壳层验证点击左侧菜单（含重复点击与窄屏目录）单次轻眨 PALBOO 字标双眼（不排队、不闪字母、Enter/减少动效/初载/历史/分类标题零触发）。官网专项位于 `website.mjs`，覆盖窄屏键盘收起和桌面归档展开后的滚动导航。
 - `model-speed-menu.test.mjs`：共享模型速度菜单在 Light DOM / Shadow DOM 与浅深主题下的禁用态外观与光标、键盘导航与焦点恢复、页面/祖先滚动自动收起且菜单内滚动与无关容器滚动不误关，以及 inert/hidden/失活/目录切换/卸载后的顶层清理与 Escape 放行回归。

@@ -1,5 +1,5 @@
-/* [INPUT]: Authenticated local Codex Skill status and revisions.
- * [OUTPUT]: Skill installation and enablement, with one shared save path for the feature switch.
+/* [INPUT]: Authenticated local Codex plugin, delegation policy and native hook discovery.
+ * [OUTPUT]: Installation, an independent delegation switch and user-controlled hook review.
  * [POS]: Read on entry/focus and explicit retry. No polling or layout registration. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { request } from './api';
@@ -19,6 +19,83 @@ type Status = {
     updateAvailable: boolean;
   };
 };
+
+type Hook =
+  | { state: 'notRegistered' | 'unavailable' }
+  | {
+      state: 'registered';
+      trustStatus: 'untrusted' | 'modified' | 'trusted' | 'managed';
+      enabled: boolean;
+    };
+
+const trustLabels = {
+  untrusted: '待审阅',
+  modified: '已更改，需重新审阅',
+  trusted: '已信任',
+  managed: '由策略信任',
+};
+
+function ProgressHook({ plugin }: { plugin: Status['plugin'] }) {
+  const [hook, setHook] = useState<Hook | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setHook(null);
+    request<Hook>('agent-delegation/hook', undefined, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setHook(result);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setHook({ state: 'unavailable' });
+      });
+    return () => controller.abort();
+  }, [plugin, attempt]);
+
+  const registered = hook?.state === 'registered' ? hook : null;
+  const review = registered?.trustStatus === 'untrusted' || registered?.trustStatus === 'modified';
+  const label = registered
+    ? tr(trustLabels[registered.trustStatus])
+    : tr(
+        !hook
+          ? '正在读取…'
+          : hook.state === 'notRegistered'
+            ? '未发现进度钩子'
+            : '无法读取钩子状态',
+      );
+  return (
+    <>
+      <div className="settings-row" role="status">
+        <span>{tr('长任务进度钩子')}</span>
+        <span>
+          {label}
+          {registered?.enabled === false && ` · ${tr('已停用')}`}
+        </span>
+      </div>
+      {review && (
+        <p>
+          {tr(
+            '在 Hooks 的插件列表展开 Palboo，核对 PostToolUse 后选择「信任」。终端版在 /hooks 进入 PostToolUse，选中 Palboo 的 /bin/echo 后按 t。',
+          )}
+        </p>
+      )}
+      <div className="settings-actions">
+        {review && (
+          <Button asChild variant="outline" size="sm">
+            <a href="codex://settings">{tr('打开 Codex 设置')}</a>
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!hook}
+          onClick={() => setAttempt((value) => value + 1)}
+        >
+          {tr('重新读取')}
+        </Button>
+      </div>
+    </>
+  );
+}
 
 export function useAgentSkill(active: boolean) {
   const [status, setStatus] = useState<Status | null>(null);
@@ -80,9 +157,11 @@ export function useAgentSkill(active: boolean) {
 export function AgentSkillSettings({
   skill,
   live,
+  active,
 }: {
   skill: ReturnType<typeof useAgentSkill>;
   live: boolean;
+  active: boolean;
 }) {
   useLocale();
   const { status, busy, error, refresh } = skill;
@@ -105,6 +184,7 @@ export function AgentSkillSettings({
           </Button>
         </div>
       )}
+      {active && live && plugin?.enabled && <ProgressHook plugin={plugin} />}
       {live && status?.installed && (
         <div className="settings-row" role="status">
           <span>{tr('委派状态')}</span>
@@ -119,11 +199,7 @@ export function AgentSkillSettings({
           </Button>
         </div>
       )}
-      <p>
-        {tr(
-          '插件随 Palboo 更新。安装后在新聊天里委派 Agent、咨询 Grok Bot 或汇报长任务。在 Codex 设置的 Hooks 中审阅进度钩子。',
-        )}
-      </p>
+      <p>{tr('插件随 Palboo 更新。安装后在新聊天里委派 Agent、咨询 Grok Bot 或汇报长任务。')}</p>
       {live && status?.installed && (
         <p>{tr('在 Codex 聊天里说「让 Antigravity 检查这次改动」。')}</p>
       )}
