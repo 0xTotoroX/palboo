@@ -54,6 +54,21 @@ pub enum Command {
         #[arg(long, action = clap::ArgAction::Set)]
         completed: Option<bool>,
     },
+    /// 仅从 Palboo 移除，保留 Apple 提醒
+    Remove {
+        id: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// 用当前同步快照删除 Apple 提醒，并在收到回执后移除本地任务
+    Delete {
+        id: String,
+        /// 来自已核对的任务清单修订号
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        confirm: bool,
+    },
     /// 折叠或展开分组／父任务
     Collapse {
         #[arg(long, value_enum)]
@@ -190,11 +205,7 @@ enum Backend {
 }
 
 impl Backend {
-    async fn connect(
-        paths: &Paths,
-        require_live: bool,
-        domain: Domain,
-    ) -> Result<(Self, Option<Value>)> {
+    async fn connect(paths: &Paths, require_live: bool, domain: Domain) -> Result<Self> {
         // Share the server's lifetime lock with every offline writer.
         let guard = open_service_lock(paths)?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
@@ -220,7 +231,7 @@ impl Backend {
                             }
                         }
                     };
-                    return Ok((offline, None));
+                    return Ok(offline);
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {}
                 Err(error) => return Err(error).context("无法锁定任务数据目录"),
@@ -228,7 +239,7 @@ impl Backend {
             if let Ok(runtime) = Runtime::read(paths)
                 && let Ok(Ok(state)) = tokio::time::timeout_at(deadline, async {
                     match domain {
-                        Domain::Tasks => runtime.request(domain.state_path(), None).await,
+                        Domain::Tasks => runtime.request("state", None).await,
                         Domain::Progress { .. } => {
                             runtime
                                 .request(domain.command_path(), Some(json!({"action":"probe"})))
@@ -238,7 +249,7 @@ impl Backend {
                 })
                 .await
                 && match domain {
-                    Domain::Tasks => state.get("store").is_some_and(Value::is_object),
+                    Domain::Tasks => state.get("connection").is_some_and(Value::is_object),
                     Domain::Progress { .. } => state["localProgress"] == true,
                 }
             {
@@ -248,7 +259,7 @@ impl Backend {
                         "当前后台未确认完成后清除进度正文，请更新并重新打开 Palboo"
                     );
                 }
-                return Ok((Self::Live(runtime, domain), Some(state)));
+                return Ok(Self::Live(runtime, domain));
             }
             if tokio::time::Instant::now() >= deadline {
                 bail!("Palboo 后台未响应所需接口或其他命令正在占用数据目录，请确认版本后重试");
@@ -258,6 +269,12 @@ impl Backend {
     }
     async fn state(&self) -> Result<Value> {
         match self {
+            Self::Live(runtime, Domain::Tasks) => {
+                runtime
+                    .api(crate::config::local_client())
+                    .request_with_timeout("tasks/state", None, Some(crate::tasks::CLI_TIMEOUT))
+                    .await
+            }
             Self::Live(runtime, domain) => runtime.request(domain.state_path(), None).await,
             Self::Offline { service, .. } => Ok(service.state().await),
             Self::OfflineProgress { service, .. } => service.state().await,
@@ -265,6 +282,16 @@ impl Backend {
     }
     async fn command(&self, cmd: Value) -> Result<Value> {
         match self {
+            Self::Live(runtime, Domain::Tasks) => {
+                runtime
+                    .api(crate::config::local_client())
+                    .request_with_timeout(
+                        "tasks/command",
+                        Some(cmd),
+                        Some(crate::tasks::CLI_TIMEOUT),
+                    )
+                    .await
+            }
             Self::Live(runtime, domain) => runtime.request(domain.command_path(), Some(cmd)).await,
             Self::Offline { service, .. } => service.command(cmd).await,
             Self::OfflineProgress { service, .. } => service.command(cmd).await,
@@ -304,11 +331,10 @@ async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<
         Command::SyncProgress { .. } => bail!(progress_store::SYNC_REMOVED),
         _ => Domain::Tasks,
     };
-    let (backend, initial_state) = Backend::connect(paths, require_live, domain).await?;
-    let state = match (domain, initial_state) {
-        (Domain::Progress { .. }, _) => Value::Null,
-        (_, Some(state)) => state,
-        (_, None) => backend.state().await?,
+    let backend = Backend::connect(paths, require_live, domain).await?;
+    let state = match domain {
+        Domain::Progress { .. } => Value::Null,
+        Domain::Tasks => backend.state().await?,
     };
     match command {
         Command::List => Ok(state),
@@ -382,6 +408,32 @@ async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<
                 }
                 return Err(error);
             }
+            backend.state().await
+        }
+        Command::Remove { ref id, confirm }
+        | Command::Delete {
+            ref id, confirm, ..
+        } => {
+            anyhow::ensure!(confirm, "请先核对任务 ID 并添加 --confirm");
+            let task = task_in_store(&state, &id).context("任务不存在")?;
+            let both = matches!(command, Command::Delete { .. });
+            anyhow::ensure!(
+                !both || matches!(backend, Backend::Live(..)),
+                "两端删除需要正在运行的 Palboo"
+            );
+            if let Command::Delete { revision, .. } = command {
+                anyhow::ensure!(
+                    state["store"]["revision"] == revision,
+                    "任务清单已更新，请核对最新任务和修订号后重试"
+                );
+            }
+            backend
+                .command(json!({
+                    "op": if both { "deleteBoth" } else { "remove" },
+                    "revision": state["store"]["revision"], "id": id,
+                    "expectedTask": task, "confirmBoth": both,
+                }))
+                .await?;
             backend.state().await
         }
         Command::Collapse {
@@ -483,7 +535,7 @@ mod tests {
     use axum::{
         Json, Router,
         extract::State,
-        http::{HeaderMap, StatusCode},
+        http::{HeaderMap, StatusCode, Uri},
         routing::{get, post},
     };
     use std::sync::Arc;
@@ -844,10 +896,9 @@ mod tests {
         }
         assert_eq!(*received.lock().await, vec![json!({"action":"probe"}); 2]);
         // A caller without the flag only requires the independent local progress protocol.
-        let (compatible, _) =
-            Backend::connect(&paths, false, Domain::Progress { active_only: false })
-                .await
-                .unwrap();
+        let compatible = Backend::connect(&paths, false, Domain::Progress { active_only: false })
+            .await
+            .unwrap();
         compatible
             .command(json!({"action":"status","runId":run.to_string()}))
             .await
@@ -876,6 +927,7 @@ mod tests {
 
         async fn handle_state(
             State(st): State<TestState>,
+            uri: Uri,
             headers: HeaderMap,
         ) -> std::result::Result<Json<Value>, StatusCode> {
             let auth = headers
@@ -884,8 +936,12 @@ mod tests {
             if auth != Some(format!("Bearer {}", st.token).as_str()) {
                 return Err(StatusCode::UNAUTHORIZED);
             }
-            st.calls.lock().await.push("GET /api/tasks/state".into());
-            Ok(Json(st.service.state().await))
+            st.calls.lock().await.push(format!("GET {}", uri.path()));
+            if uri.path() == "/api/state" {
+                Ok(Json(json!({"connection":{"status":"disconnected"}})))
+            } else {
+                Ok(Json(st.service.state().await))
+            }
         }
 
         async fn handle_command(
@@ -916,6 +972,7 @@ mod tests {
         }
 
         let app = Router::new()
+            .route("/api/state", get(handle_state))
             .route("/api/tasks/state", get(handle_state))
             .route("/api/tasks/command", post(handle_command))
             .with_state(TestState {

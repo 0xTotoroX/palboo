@@ -85,7 +85,7 @@ In Codex, ask “Have Antigravity review this change,” then follow up in the s
 
 For Grok, register `~/.config/palboo/agent-adapters/grok.json` with `{"command":["grok","agent","--no-leader","stdio"]}`. Existing requests and responses remain available. If upgrading from Palboo Agents, remove `agent-delegation@palboo-local` after installing the Skill. [Architecture and adapters](src/agent_runtime/AGENTS.md) · [Read historical conversations](src/agent_runtime/HISTORY.md)
 
-When **All lists** is selected in Apple Reminders sync settings, the checklist shows groups such as Project and daily reminders, with their lists and tasks together. Click a list heading to expand or collapse it in place. Items keep their Apple list when edited. The bound default list receives new tasks without an explicit destination. Codex chats share this setting within the current Palboo data environment. The local Reminders Connector supplies group and section metadata when available.
+When **All lists** is selected in Apple Reminders sync settings, the checklist shows groups such as Project and daily reminders, with their lists and tasks together. Click a list heading to expand or collapse it in place. Items keep their Apple list when edited. The bound default list receives new tasks without an explicit destination. Codex chats share this setting within the current Palboo data environment. The local Reminders Connector supplies groups and sections. With connector build 10, confirmed Apple deletions propagate to Palboo. Items with pending local edits remain available for review. Enable automatic deletion of empty Apple sections in task list settings to remove sections after confirming they contain no reminders, including completed ones.
 
 ## Codex long-task progress
 

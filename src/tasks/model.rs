@@ -285,6 +285,61 @@ impl Task {
         };
         calendar.is_none_or(|id| bindings.includes(id))
     }
+    pub(super) fn restore_calendar(
+        &self,
+        bindings: &Bindings,
+        snapshot: &Snapshot,
+    ) -> anyhow::Result<String> {
+        bindings.validate_scope(&snapshot.calendars)?;
+        let source = |calendar_id: &str| {
+            snapshot
+                .calendars
+                .iter()
+                .find(|calendar| calendar.id == calendar_id)
+                .map(|calendar| calendar.source.as_str())
+        };
+        anyhow::ensure!(
+            !snapshot.reminders.iter().any(|current| {
+                task_marker_matches(current.marker.as_deref(), &self.id)
+                    || self.remote.as_ref().is_some_and(|prior| {
+                        if prior.matches(current, bindings) {
+                            return true;
+                        }
+                        let prior_source = source(
+                            prior
+                                .calendar_id
+                                .as_deref()
+                                .unwrap_or(&bindings.calendar_id),
+                        );
+                        let current_source = current.calendar_id.as_deref().and_then(source);
+                        prior.external_id.as_ref().is_some_and(|id| !id.is_empty())
+                            && prior.external_id == current.external_id
+                            && (prior_source.is_none()
+                                || current_source.is_none()
+                                || prior_source == current_source)
+                    })
+            }),
+            "Apple 已找到原提醒，请先重新同步"
+        );
+        let mut desired = self.fields.clone();
+        if let Some(id) = self
+            .remote
+            .as_ref()
+            .and_then(|remote| remote.calendar_id.as_ref())
+        {
+            desired.calendar_id = Some(id.clone());
+        }
+        if bindings
+            .create_target(&desired, &snapshot.calendars)
+            .is_err()
+        {
+            desired.calendar_id = None;
+        }
+        Ok(bindings
+            .create_target(&desired, &snapshot.calendars)?
+            .to_owned())
+    }
+
     pub fn sync_intent(&self) -> Option<Intent> {
         if self.remote_missing
             || self.conflict.is_some()
@@ -452,6 +507,8 @@ pub struct Store {
     #[serde(default)]
     pub display_mode: TaskDisplayMode,
     pub sync_enabled: bool,
+    #[serde(default)]
+    pub prune_empty_sections: bool,
     pub bindings: Bindings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apple_lists: Vec<super::AppleList>,
@@ -485,6 +542,7 @@ impl Default for Store {
             view_mode: BoardViewMode::default(),
             display_mode: TaskDisplayMode::default(),
             sync_enabled: false,
+            prune_empty_sections: false,
             bindings: Bindings::default(),
             apple_lists: Vec::new(),
             apple_sections: Default::default(),
@@ -665,6 +723,11 @@ pub fn reconcile(store: &mut Store, snapshot: &Snapshot) {
 /// Reconcile an operation persisted before dispatch without replaying an unknown create.
 pub fn recover_inflight(next: &mut Store, snapshot: &Snapshot) {
     if let Some(intent) = next.inflight.clone() {
+        if intent.action == "deleteBoth" {
+            // The delete receipt was lost. Reconcile from the current snapshot without replaying it.
+            next.inflight = None;
+            return;
+        }
         let candidates: Vec<_> = snapshot
             .reminders
             .iter()

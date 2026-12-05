@@ -68,6 +68,7 @@ export type TaskState = {
     viewMode?: BoardViewMode;
     displayMode?: TaskDisplayMode;
     syncEnabled: boolean;
+    pruneEmptySections?: boolean;
     bindings: Bindings;
     appleLists?: Calendar[];
     appleSections?: Record<string, string>;
@@ -79,6 +80,7 @@ export type TaskState = {
     inflight: { taskId: string; action: string } | null;
   };
   status: string;
+  checkedDelete?: boolean;
   error?: string | null;
 };
 export function taskCalendarId(task: Task) {

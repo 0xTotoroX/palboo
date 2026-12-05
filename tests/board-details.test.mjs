@@ -16,7 +16,23 @@ const script = (
 import React from 'react';import{createRoot}from'react-dom/client';import{Board}from'./ui/features/board/app';
 const task={id:'a',fields:{title:'合成任务',notes:'原备注',priority:3,due:{year:2026,month:10,day:20,hour:9,minute:30,timeZone:'Asia/Shanghai'},column:'todo',completed:false},archived:false,deleteRequested:false,remote:null,remoteMissing:false,conflict:null};
 window.fixture={state:{store:{revision:1,boardEnabled:true,syncEnabled:false,bindings:{calendarId:''},tasks:[task],inflight:null},status:'fixture'},writes:[],fail:false,view:{search:'',stage:'todo',tab:'board'}};
-const request=async(path,body)=>{const f=window.fixture;if(body){f.writes.push(structuredClone(body));if(f.fail)throw Error('合成保存失败');if(body.expectedTask&&JSON.stringify(body.expectedTask)!==JSON.stringify(f.state.store.tasks[0]))throw Error('任务冲突');f.state.store.tasks[0]={...f.state.store.tasks[0],fields:body.fields};f.state.store.revision++;}return structuredClone(f.state)};
+const request = async (path, body) => {
+  const { state, writes, fail } = window.fixture;
+  if (!body) return structuredClone(state);
+  writes.push(structuredClone(body));
+  if (fail) throw Error('合成保存失败');
+  const task = state.store.tasks[0];
+  if (body.expectedTask && JSON.stringify(body.expectedTask) !== JSON.stringify(task)) {
+    throw Error('任务冲突');
+  }
+  if (body.op === 'deleteBoth') {
+    state.store.tasks = [];
+  } else {
+    state.store.tasks[0] = { ...task, fields: body.fields };
+  }
+  state.store.revision++;
+  return structuredClone(state);
+};
 let root;window.mount=()=>{root=createRoot(document.getElementById('root'));root.render(<Board request={request} view={window.fixture.view}/>)};window.unmount=()=>root.unmount();window.mount();
 `,
     },
@@ -113,6 +129,48 @@ test('board details preserve fields, drafts and priority through failure, extern
         .evaluate((n) => document.activeElement === n),
       true,
     );
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a linked task offers two-sided deletion only with connector support and confirmation', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(6000);
+    await page.setContent('<div id="root"></div>');
+    await page.addStyleTag({ content: readFileSync('ui/features/board/styles.css', 'utf8') });
+    await page.addScriptTag({ content: script });
+    await page.evaluate(() => {
+      const { store } = window.fixture.state;
+      store.syncEnabled = true;
+      store.bindings.calendarId = 'apple';
+      store.tasks[0].remote = { id: 'remote', calendarId: 'apple', fields: store.tasks[0].fields };
+      window.unmount();
+      window.mount();
+    });
+    await page.getByRole('button', { name: '任务详情：合成任务', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '任务详情' });
+    const remove = dialog.getByRole('button', { name: '删除两端' });
+    await dialog.getByRole('button', { name: '从 Palboo 移除' }).waitFor();
+    assert.equal(await remove.count(), 0);
+    await page.evaluate(() => {
+      window.fixture.state.checkedDelete = true;
+      window.dispatchEvent(new Event('focus'));
+    });
+    await remove.waitFor();
+    page.once('dialog', (d) => d.dismiss());
+    await remove.click();
+    assert.equal(await page.evaluate(() => window.fixture.writes.length), 0);
+    page.once('dialog', (d) => d.accept());
+    await remove.click();
+    await dialog.waitFor({ state: 'hidden' });
+    const writes = await page.evaluate(() => window.fixture.writes);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].op, 'deleteBoth');
+    assert.equal(writes[0].confirmBoth, true);
+    assert.equal(writes[0].expectedTask.remote.id, 'remote');
   } finally {
     await browser.close();
   }

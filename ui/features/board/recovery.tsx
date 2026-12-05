@@ -8,10 +8,12 @@ import type { Fields, Task } from './api';
 export function Recovery({
   task,
   busy,
+  calendarReadOnly,
   command,
 }: {
   task: Task;
   busy: boolean;
+  calendarReadOnly: boolean;
   command: (data: Record<string, unknown>) => Promise<unknown>;
 }) {
   useLocale();
@@ -59,7 +61,7 @@ export function Recovery({
           <div className="actions">
             <button
               type="button"
-              disabled={busy || task.deleteRequested}
+              disabled={busy || calendarReadOnly || task.deleteRequested}
               onClick={() => void action({ op: 'resolve', choice: 'local' })}
             >
               {tr('保留本地修改')}
@@ -77,7 +79,7 @@ export function Recovery({
       {task.remoteMissing && (
         <section className="recovery">
           <h3>{tr('Apple 任务已删除、移动或身份待核对')}</h3>
-          <p>{tr('内容已保留。请先在提醒事项中检查原任务，恢复同步会创建一条新提醒。')}</p>
+          <p>{tr('请先检查 Apple 原提醒。恢复会新建提醒；原列表不可写时使用默认列表。')}</p>
           <button
             type="button"
             disabled={busy}

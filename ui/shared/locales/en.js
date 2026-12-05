@@ -1379,7 +1379,11 @@ export default {
   全部提醒事项列表: 'All Reminders lists',
   默认列表: 'Default list',
   提醒事项列表只读: 'This Reminders list is read-only',
+  '自动删除 Apple 的空分区': 'Automatically delete empty Apple sections',
   原列表暂缺的任务: 'Tasks from unavailable lists',
+  删除两端: 'Delete from both',
+  '同时删除 Palboo 和 Apple 提醒事项中的这条任务？':
+    'Delete this task from both Palboo and Apple Reminders?',
   本地任务: 'Local tasks',
   '新待办默认写入已绑定列表。': 'New tasks use the bound list by default.',
   '我确认使用这个 iCloud 列表作为默认列表。': 'Use this iCloud list as the default list.',
@@ -1509,6 +1513,8 @@ export default {
   '丢弃未保存修改并载入最新任务？': 'Discard unsaved changes and load the latest tasks?',
   任务阶段: 'Task stage',
   创建结果待确认: 'Creation pending confirmation',
+  '删除结果待确认。开启提醒事项同步后会自动核对。':
+    'Deletion is pending confirmation. Turn on Reminders sync to check the result.',
   '请先在 Apple 提醒事项中检查。同步会尝试找到此前创建的任务，不会盲目重建。':
     'Check Apple Reminders first. Sync will look for the task previously created before attempting another creation.',
   '确认已核对 Apple 提醒事项？此次操作将保留并归档本地记录，停止重试。':
@@ -1548,8 +1554,8 @@ export default {
   保留本地修改: 'Keep local changes',
   '使用 Apple 版本': 'Use Apple version',
   'Apple 任务已删除、移动或身份待核对': 'Apple task deleted, moved, or awaiting verification',
-  '内容已保留。请先在提醒事项中检查原任务，恢复同步会创建一条新提醒。':
-    'Your content is preserved. Check the original task in Reminders first. Restoring sync creates a new reminder.',
+  '请先检查 Apple 原提醒。恢复会新建提醒；原列表不可写时使用默认列表。':
+    'Check the original in Apple Reminders first. Restoring creates a reminder in the default list if the original list is unavailable.',
   '已检查 Apple 提醒事项，确认要创建一条新的提醒？':
     'Have you checked Apple Reminders and confirmed that a new reminder should be created?',
   创建新提醒并恢复同步: 'Create reminder and restore sync',

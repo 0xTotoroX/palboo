@@ -356,7 +356,17 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
                 }
                 patch["fields"] = fields;
             }
-            if ["update", "remove", "archive"].contains(&patch["op"].as_str().unwrap_or("")) {
+            if [
+                "update",
+                "remove",
+                "deleteBoth",
+                "resolve",
+                "restore",
+                "keepLocal",
+                "archive",
+            ]
+            .contains(&patch["op"].as_str().unwrap_or(""))
+            {
                 let task = before["store"]["tasks"]
                     .as_array()
                     .and_then(|a| a.iter().find(|t| t["id"] == patch["id"]))
@@ -459,12 +469,16 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
         || patch["jevConsent"] == true
         || (patch["jev"]["consent"] == true && before["jev"]["consent"] != true)
         || patch["syncEnabled"] == true
+        || patch["pruneEmptySections"] == true
         || (op == "syncScope" && patch["allLists"] == true)
         || ["import", "reset-library", "remove-import"]
             .contains(&patch["action"].as_str().unwrap_or(""))
         || [
             "remove",
             "deleteColumn",
+            "deleteBoth",
+            "keepLocal",
+            "uncertain",
             "restore",
             "bindings",
             "repairBindings",
@@ -732,6 +746,13 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                     confirm,
                 } => {
                     let patch = read_patch(text, file)?;
+                    ensure!(
+                        dry_run
+                            || !matches!(scope, Scope::Tasks)
+                            || patch["op"] != "deleteBoth"
+                            || patch["revision"].is_u64(),
+                        "请用 --dry-run 核对任务内容，并提交预览的 revision"
+                    );
                     let (path, body) = scope.read();
                     let before = runtime.request(path, body).await?;
                     let patch = prepare(scope, patch, &before)?;
@@ -743,6 +764,15 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                             !confirmation || confirm,
                             "此操作需要明确确认；先用 --dry-run 核对，再添加 --confirm"
                         );
+                        let mut patch = patch;
+                        if matches!(scope, Scope::Tasks) && confirm {
+                            match patch["op"].as_str() {
+                                Some("deleteBoth") => patch["confirmBoth"] = json!(true),
+                                Some("restore" | "keepLocal") => patch["confirmNew"] = json!(true),
+                                Some("uncertain") => patch["confirmChecked"] = json!(true),
+                                _ => {}
+                            }
+                        }
                         let result = runtime.request(scope.write(), Some(patch)).await?;
                         let (path, body) = scope.read();
                         json!({"saved":true,"scope":scope.name(),"result":result,"current":runtime.request(path,body).await?})

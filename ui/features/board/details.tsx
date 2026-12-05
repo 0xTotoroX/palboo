@@ -28,6 +28,7 @@ export function TaskDetails({
   save,
   reload,
   remove,
+  removeBoth,
 }: {
   draft: TaskDraft;
   current?: Task;
@@ -41,6 +42,7 @@ export function TaskDetails({
   save: () => void;
   reload: () => void;
   remove?: () => void;
+  removeBoth?: () => void;
 }) {
   useLocale();
   const fieldId = useId();
@@ -218,7 +220,7 @@ export function TaskDetails({
           )}
         </div>
         <footer>
-          {remove && current && !calendarReadOnly && (
+          {remove && current && (!calendarReadOnly || current.remoteMissing) && (
             <button
               className="task-details-remove"
               type="button"
@@ -226,6 +228,11 @@ export function TaskDetails({
               onClick={remove}
             >
               {tr('从 Palboo 移除')}
+            </button>
+          )}
+          {removeBoth && !readonly && (
+            <button type="button" disabled={busy || changed} onClick={removeBoth}>
+              {tr('删除两端')}
             </button>
           )}
           <button type="button" disabled={busy} onClick={close}>

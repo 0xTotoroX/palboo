@@ -158,7 +158,8 @@ export function Board({
     (target.isConnected ? target : fallback)?.focus({ preventScroll: true });
   }, [draft, headerActions]);
 
-  async function removeTask(task: Task) {
+  async function removeTask(task: Task, both = false) {
+    if (both && !confirm(tr('同时删除 Palboo 和 Apple 提醒事项中的这条任务？'))) return;
     const row = scroll.current?.querySelector<HTMLElement>(
       `[data-list-task="${CSS.escape(task.id)}"]`,
     );
@@ -175,7 +176,12 @@ export function Board({
       toggles.at(-1) ??
       group?.querySelector<HTMLButtonElement>('.board-list-toggle') ??
       group?.closest('[data-board-group]')?.querySelector<HTMLButtonElement>('[data-board-fold]');
-    const result = await command({ op: 'remove', id: task.id, expectedTask: task });
+    const result = await command({
+      op: both ? 'deleteBoth' : 'remove',
+      id: task.id,
+      expectedTask: task,
+      ...(both ? { confirmBoth: true } : {}),
+    });
     if (result) {
       removalFocus.current = target ?? addButton.current ?? historyButton.current;
       updateDraft(null);
@@ -318,10 +324,13 @@ export function Board({
     const matching =
       query && !nameMatch ? list.tasks.filter((task) => matchesTask(task, query)) : list.tasks;
     const hasRows = matching.some((task) => (taskGroup(task) === 'done') === history);
+    const addingHere = adding && draftList === list;
+    const keepEmpty = settlingList === listKey(list) || addingHere;
     if (
       !hasRows &&
-      (list.unavailable || history || (query && !nameMatch)) &&
-      settlingList !== listKey(list)
+      !keepEmpty &&
+      (history || query || apple) &&
+      (list.unavailable || history || !nameMatch)
     )
       return [];
     return [{ list, matching, hasRows }];
@@ -438,6 +447,11 @@ export function Board({
           syncEnabled={state.store.syncEnabled}
           change={(fields) => updateDraft({ ...draft, fields })}
           remove={history ? undefined : () => void removeTask(draft.task)}
+          removeBoth={
+            !history && state.checkedDelete && editingTask?.remote
+              ? () => void removeTask(draft.task, true)
+              : undefined
+          }
           close={() => updateDraft({ ...draft, open: false })}
           reload={() => {
             const task = state.store.tasks.find((t) => t.id === draft.task.id);
@@ -469,6 +483,11 @@ export function Board({
         {error && (
           <p role="alert" className="error">
             {error}
+          </p>
+        )}
+        {state.store.inflight?.action === 'deleteBoth' && !error && (
+          <p role="status" className="recovery">
+            {tr('删除结果待确认。开启提醒事项同步后会自动核对。')}
           </p>
         )}
         {state.store.inflight?.action === 'create' && (
@@ -535,22 +554,31 @@ export function Board({
                         />
                         <span>{list.title}</span>
                       </button>
-                      {!history && !searchOpen && (!apple || calendarWritable(store, list.id)) && (
-                        <button
-                          type="button"
-                          className="task-list-action board-list-add"
-                          aria-label={addLabel}
-                          title={addLabel}
-                          aria-expanded={rootAdd}
-                          disabled={busy || settling}
-                          onMouseDown={(event) => {
-                            if (rootAdd) event.preventDefault();
-                          }}
-                          onClick={(event) => toggleAdd(list, event.currentTarget)}
-                        >
-                          <Icon name="plus" />
-                        </button>
-                      )}
+                      {!history &&
+                        (!searchOpen || (apple && !!query && matchesList(list, query))) &&
+                        (!apple || calendarWritable(store, list.id)) && (
+                          <button
+                            type="button"
+                            className="task-list-action board-list-add"
+                            aria-label={addLabel}
+                            title={addLabel}
+                            aria-expanded={rootAdd}
+                            disabled={busy || settling}
+                            onMouseDown={(event) => {
+                              if (rootAdd) event.preventDefault();
+                            }}
+                            onClick={(event) => {
+                              if (searchOpen) {
+                                setSearchOpen(false);
+                                setSearch('');
+                                setSearchFold({ query: '', groups: [], lists: [] });
+                              }
+                              toggleAdd(list, event.currentTarget);
+                            }}
+                          >
+                            <Icon name="plus" />
+                          </button>
+                        )}
                     </div>
                   )}
                   <div
@@ -649,7 +677,12 @@ export function Board({
                         const searchInput = (
                           headerActions ?? element.current
                         )?.querySelector<HTMLInputElement>('.board-search');
-                        (searchInput ?? addButton.current ?? historyButton.current)?.focus({
+                        const add = addButton.current;
+                        (
+                          searchInput ??
+                          (add?.disabled ? null : add) ??
+                          searchButtonRef.current
+                        )?.focus({
                           preventScroll: true,
                         });
                       }}

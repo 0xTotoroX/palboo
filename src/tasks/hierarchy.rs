@@ -213,7 +213,9 @@ pub async fn request(payload: Value) -> Result<Value> {
     if operation == Some("status") {
         return Ok(
             json!({"authorized":connection.as_ref().is_ok_and(|(_, _, _, health)|
-            health.connector_build >= 6 && health.reminders_authorized)}),
+            health.connector_build >= 6 && health.reminders_authorized),
+            "checkedDelete":connection.as_ref().is_ok_and(|(_, _, _, health)|
+            health.connector_build >= 9 && health.reminders_authorized)}),
         );
     }
     if operation == Some("authorize")
@@ -236,6 +238,12 @@ pub async fn request(payload: Value) -> Result<Value> {
         "请升级到 Volair 的提醒事项连接器（build 6 或更高）"
     );
     ensure!(health.reminders_authorized, "提醒事项连接器尚未获授权");
+    if operation == Some("write") && payload["intent"]["action"] == "deleteBoth" {
+        ensure!(
+            health.connector_build >= 9,
+            "两端删除需要 Volair 提醒事项连接器 build 9 或更高"
+        );
+    }
     if operation == Some("authorize") {
         let mut result: Value = read_json(
             client
@@ -247,13 +255,21 @@ pub async fn request(payload: Value) -> Result<Value> {
         result["authorized"] = Value::Bool(true);
         return Ok(result);
     }
-    read_json(
+    let mut result: Value = read_json(
         client
             .post(format!("http://{address}/api/reminders/sync"))
             .bearer_auth(runtime.token)
             .json(&payload),
     )
-    .await
+    .await?;
+    if operation == Some("snapshot") {
+        result["verifiedMaintenance"] = json!(health.connector_build >= 10);
+        result
+            .as_object_mut()
+            .context("提醒事项快照格式无效")?
+            .insert("checkedDelete".into(), json!(health.connector_build >= 9));
+    }
+    Ok(result)
 }
 
 /// 总是读同一发现记录中的端口和凭证。离线、换进程、撤权或树无效均不会重放上次结果。
