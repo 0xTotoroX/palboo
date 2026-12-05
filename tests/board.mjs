@@ -126,21 +126,11 @@ try {
   assert.equal(state.store.tasks[0].fields.column, 'doing');
   assert.equal(state.store.tasks[0].fields.due.day, 20);
 
-  const remove = page.getByRole('button', { name: '删除任务：整理下一次发布', exact: true });
-  await page.mouse.move(0, 0);
-  await remove.evaluate(async (node) => {
-    while (getComputedStyle(node).opacity !== '0') await new Promise((r) => setTimeout(r, 20));
-  });
   await page.getByText('整理下一次发布', { exact: true }).hover();
-  await remove.evaluate(async (node) => {
-    while (getComputedStyle(node).opacity !== '1') await new Promise((r) => setTimeout(r, 20));
-  });
-  assert.equal(await remove.evaluate((node) => getComputedStyle(node).pointerEvents), 'auto');
-  await page.mouse.move(0, 0);
-  await remove.focus();
-  await remove.evaluate(async (node) => {
-    while (getComputedStyle(node).opacity !== '1') await new Promise((r) => setTimeout(r, 20));
-  });
+  assert.equal(await page.locator('.task-list-delete').count(), 0);
+  await page.getByRole('button', { name: '任务详情：整理下一次发布', exact: true }).click();
+  await details.getByRole('button', { name: '从 Palboo 移除', exact: true }).waitFor();
+  await details.getByRole('button', { name: '返回', exact: true }).click();
 
   await command({
     op: 'create',
@@ -189,6 +179,7 @@ try {
   assert.equal(await list('todo').locator('[data-list-task]:visible').count(), 0);
   assert.ok(await entry('doing').isVisible());
   await page.reload();
+  await list('todo').getByText('完善大纲交互', { exact: true }).waitFor();
   assert.equal(await list('todo').locator('[data-list-task]').count(), 2);
   assert.equal(await list('todo').locator('[data-level="3"]').count(), 0);
   state = await api('tasks/state');
@@ -292,8 +283,8 @@ try {
   await page.getByRole('checkbox', { name: '恢复任务：等待设计反馈', exact: true }).click();
   await page.getByRole('button', { name: '返回待办', exact: true }).click();
   const removedId = legacy.id;
-  await page.getByText('等待设计反馈', { exact: true }).hover();
-  await page.getByRole('button', { name: '删除任务：等待设计反馈', exact: true }).click();
+  await page.getByRole('button', { name: '任务详情：等待设计反馈', exact: true }).click();
+  await details.getByRole('button', { name: '从 Palboo 移除', exact: true }).click();
   await page.getByText('等待设计反馈', { exact: true }).waitFor({ state: 'detached' });
   assert.equal(
     (await api('tasks/state')).store.tasks.some((task) => task.id === removedId),
@@ -325,7 +316,7 @@ try {
           'restart persistence',
           'stale revision',
           'module independence',
-          'hover/focus removal and dual deletion rejected',
+          'details-only local removal and dual deletion rejected',
           'legacy waiting and metadata preservation',
           'light/dark',
           'narrow viewport',

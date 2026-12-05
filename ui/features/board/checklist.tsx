@@ -247,22 +247,6 @@ export function Checklist({
     setFinishing(null);
     setSettling(false);
   }
-  async function remove(task: Task, node: HTMLElement) {
-    if (busy || locked.current) return;
-    locked.current = true;
-    setSettling(true);
-    const active = (node.getRootNode() as Document | ShadowRoot).activeElement;
-    const moveFocus = !!active && node.contains(active);
-    const renderedIds = [
-      ...(root.current?.querySelectorAll<HTMLElement>('[data-list-task]') || []),
-    ].map((item) => item.dataset.listTask);
-    const index = Math.max(0, renderedIds.indexOf(task.id));
-    const result = await command({ op: 'remove', id: task.id, expectedTask: task });
-    if (!alive.current) return;
-    locked.current = false;
-    if (result && moveFocus) continueFocus(index, active);
-    setSettling(false);
-  }
   async function handleIndent(task: Task, parent: Task) {
     if (busy || locked.current) return;
     locked.current = true;
@@ -471,18 +455,6 @@ export function Checklist({
               onClick={(event) => onStartSubtaskAdd(task, event.currentTarget)}
             >
               <Icon name="plus" />
-            </button>
-          )}
-          {!history && (
-            <button
-              type="button"
-              className="task-list-action task-list-delete"
-              aria-label={tr('删除任务：{{value1}}', { value1: task.fields.title })}
-              title={tr('删除任务')}
-              disabled={calendarReadOnly || busy || !!finishing || inflight === task.id}
-              onClick={(event) => void remove(task, event.currentTarget.closest('li')!)}
-            >
-              <Icon name="trash" />
             </button>
           )}
         </div>

@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Task snapshot, retained draft, active category columns, and the existing revision-checked task command.
- * [OUTPUT]: Task details with category selection, explicit save, preserved failures, and conflict-safe editing.
+ * [OUTPUT]: Task details with category selection, Palboo-only removal and conflict-safe editing.
  * [POS]: Board-only presentation; never migrates tasks or writes reminder metadata.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useEffect, useRef, useId } from 'react';
@@ -27,6 +27,7 @@ export function TaskDetails({
   close,
   save,
   reload,
+  remove,
 }: {
   draft: TaskDraft;
   current?: Task;
@@ -39,6 +40,7 @@ export function TaskDetails({
   close: () => void;
   save: () => void;
   reload: () => void;
+  remove?: () => void;
 }) {
   useLocale();
   const fieldId = useId();
@@ -216,6 +218,16 @@ export function TaskDetails({
           )}
         </div>
         <footer>
+          {remove && current && !calendarReadOnly && (
+            <button
+              className="task-details-remove"
+              type="button"
+              disabled={busy || changed}
+              onClick={remove}
+            >
+              {tr('从 Palboo 移除')}
+            </button>
+          )}
           <button type="button" disabled={busy} onClick={close}>
             {tr('返回')}
           </button>

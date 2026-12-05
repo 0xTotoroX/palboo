@@ -293,14 +293,11 @@ h1 {
   opacity: 1;
 }
 .board-app .task-list-subtask-add,
-.board-app .task-list-delete,
 .board-app .board-list-add {
   opacity: 0;
 }
 .task-list-row:hover .task-list-subtask-add,
 .task-list-row:focus-within .task-list-subtask-add,
-.task-list-row:hover .task-list-delete,
-.task-list-row:focus-within .task-list-delete,
 .board-list-heading:hover .board-list-add,
 .board-list-heading:focus-within .board-list-add,
 .board-list-heading .board-list-add[aria-expanded='true'] {
@@ -363,7 +360,6 @@ h1 {
 }
 @media (pointer: coarse) {
   .board-app .task-list-subtask-add,
-  .board-app .task-list-delete,
   .board-app .board-list-add {
     opacity: 1;
   }
@@ -511,6 +507,13 @@ h1 {
 }
 .task-details footer {
   justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.task-details .task-details-remove {
+  margin-inline-end: auto;
+  color: var(--danger);
+  background: transparent;
+  border-color: transparent;
 }
 .task-details-hint {
   color: var(--muted);
