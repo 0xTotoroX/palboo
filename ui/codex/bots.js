@@ -1,4 +1,4 @@
-import { getLocale, tr } from '../shared/i18n.js';
+import { tr } from '../shared/i18n.js';
 /* [INPUT]: Local MCP notifications and the unique current Codex composer.
  * [OUTPUT]: Identity-checked local delegation drafts and Grok follow-up drafts from current calls or a fresh catalog reply, with composer focus.
  * [POS]: Host adapter; no remote requests, reply consumption, submission or timers.
@@ -67,10 +67,7 @@ export function installBots({
       const agent = agents.find((row) => row.id === input.agentId && row.available);
       if (!localEnabled() || !agent || (input.agent !== undefined && input.agent !== agent.name))
         return { ok: false, message: tr('Bot 操作无效。') };
-      const prompt =
-        getLocale() === 'en'
-          ? `Delegate to local agent ${agent.name}: `
-          : `让本机 Agent「${agent.name}」：`;
+      const prompt = tr('让本机 Agent「{{agent}}」：', { agent: agent.name });
       return append(next.composer, input, prompt);
     }
     if (!botEnabled()) return { ok: false, message: tr('Bot 操作无效。') };

@@ -199,7 +199,7 @@ async function loadSettings() {
   const requestEpoch = runtimeState.settingsSyncEpoch;
   const [payload, access] = await Promise.all([
     bridgeCall('/stepwise/settings', {}),
-    bridgeCall('/features', { op: 'bots-access' }),
+    bridgeCall('/features', { op: 'bots-access' }).catch(() => null),
   ]);
   if (
     !isCurrentInstance() ||
