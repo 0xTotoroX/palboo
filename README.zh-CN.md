@@ -32,7 +32,7 @@
 | **阅读与网页**    | 在 ChatGPT 内阅读／编辑本地笔记、预览表格和文本文件，支持搜索、双链与图片，一键打开自定义网站。 |
 | **聊天归档** | 按来源、项目和时间筛选 Codex 聊天、普通 ChatGPT 对话或 ChatGPT Work 对话，确认前逐条查看。 |
 | **Git** | 查看当前本地聊天对应的提交历史、变更文件和工作树差异。 |
-| **Palboo Agents** | 在原 Codex 聊天里向本机 Agent 派活、取回结果并追问。插件自带 Antigravity 适配器。 |
+| **Agent 委派** | 在原 Codex 聊天里向本机 Agent 派活、取回结果并追问。Palboo 自带 Antigravity 适配器。 |
 
 普通 Chat 模式下，点击已完成回答下方与**复制、朗读**同排的大纲图标，查看该回答的本地目录。支持选择历史回答，滚动时保留已识别目录，不改草稿、不发送消息。启用模型快切后，在桌面 App 的普通 Chat 和独立的官方 Chat 网页都可以直接在 Palboo 面板点选 ChatGPT 模型。Palboo 会从当前聊天的官方菜单确认选中结果。Work 和本地 Codex 分别使用各自的模型列表。空白聊天沿用「在新聊天中启用 Palboo」的设置。
 
@@ -75,24 +75,18 @@ DMG 包含完整 App，日常使用无需终端指令、Node.js 或 Rust。可�
 
 </details>
 
-## Palboo Agents
+## Agent 委派
 
-准备好 Python 3.9+，在本机登录你想使用的 Agent CLI。插件已包含 `palboo` 技能。使用自带的 Antigravity 适配器时，可以在 Codex 聊天里说「让 Antigravity 审一下这个改动」，再说「让它解释第二条发现」，继续同一个 Agent 会话。
-
-在完全访问的 Codex 聊天里，Codex 核对外部 Agent 请求的具体操作，任务范围内已获授权的步骤直接继续。其他权限档位仍逐次询问。
+确认本机有 Python 3.9+，并已登录 Antigravity 或其他支持 ACP 的本机 Agent。在日常使用的 Codex 中安装独立 `palboo` Skill。来源可以用 App 随附的文件，也可以用本仓库的 `skills/palboo`。
 
 ```sh
-codex plugin marketplace add "/Applications/Palboo.app/Contents/Resources/agent-marketplace"
-codex plugin add agent-delegation@palboo-local
+mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills/palboo"
+install -m 644 /Applications/Palboo.app/Contents/Resources/skills/palboo/SKILL.md "${CODEX_HOME:-$HOME/.codex}/skills/palboo/SKILL.md"
 ```
 
-要使用 Grok，将下面的配置保存为 `~/.config/palboo/agent-adapters/grok.json`，就可以在原聊天里说「让 Grok 审一下这个改动」。每份适配配置指定一条启动命令，插件通过标准输入和输出与支持 Agent Client Protocol（ACP）的程序通信。
+直接在 Codex 聊天说「让 Antigravity 审一下这次改动」，之后可以在原聊天追问。Skill 在项目目录调用 `palboo agent`。完全访问的聊天中，Codex 可以批准任务范围内已获授权的操作。其他权限档位仍逐次确认。
 
-```json
-{ "command": ["grok", "agent", "--no-leader", "stdio"] }
-```
-
-源码开发可使用仓库根目录作为市场路径。插件由 Codex 按需加载。旧记录保存在原位置。按需读取旧记录时，也可按会话编号打开归档的 ZCode 数据库。[插件架构与适配器](plugins/agent-delegation/AGENTS.md) · [读取旧会话](plugins/agent-delegation/HISTORY.md)
+接入 Grok 时，在 `~/.config/palboo/agent-adapters/grok.json` 登记 `{"command":["grok","agent","--no-leader","stdio"]}`。已有的任务和结果可继续回读。从 Palboo Agents 升级时，装好 Skill 后移除 `agent-delegation@palboo-local`。[架构与适配器](src/agent_runtime/AGENTS.md) · [读取旧会话](src/agent_runtime/HISTORY.md)
 
 在任务清单的 Apple 提醒事项同步设置中选择全部列表后，Project、日常等群组下的实际列表和待办会在同一页显示，点击列表标题原地收放。编辑事项写回所属列表，未指定列表的新待办写入绑定的默认列表。当前 Palboo 数据环境中的 Codex 聊天共用此设置。本机提醒事项连接器可用时提供群组与分区。
 
@@ -323,6 +317,6 @@ PALBOO_BIN="/Applications/Palboo.app/Contents/MacOS/palboo"
 
 ## 隐私
 
-配置保存在本机。下一步建议与可选的术语语义识别会将相关上下文发送到你选择的模型服务。Jev 仅在同意后接收最近问答，词库任务在下一次主动发送时交给当前聊天的 Agent。启用 Palboo Agents 后，每次派出的任务与必要背景会交给所选 Agent，使用它自己的账户和工具。插件在本机保存派出的原文、子会话编号和返回的文字，方便重开后追问或取回结果。宿主更新可能影响 Palboo 与官方 App 的兼容性。
+配置保存在本机。下一步建议与可选的术语语义识别会将相关上下文发送到你选择的模型服务。Jev 仅在同意后接收最近问答，词库任务在下一次主动发送时交给当前聊天的 Agent。派活时，任务与必要背景会交给所选 Agent，使用它自己的账户和工具。Palboo 在本机保存派出的原文、子会话编号和返回的文字，方便重开后追问或取回结果。宿主更新可能影响 Palboo 与官方 App 的兼容性。
 
 [GPL-3.0-only](LICENSE) · [许可与第三方署名](LICENSING.md)

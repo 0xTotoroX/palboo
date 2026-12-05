@@ -1,16 +1,16 @@
 # 读取旧委派历史
 
-在插件目录内运行以下命令。需要 Python 3.9 或更新版本，只使用标准库。默认命令只输出计数。枚举和读取均由调用者主动触发，进程输出 JSON 后退出。读取期间无需运行 CodexHost、Codex 或供应商 CLI。
+用 Palboo CLI 读取旧会话。需要 Python 3.9 或更新版本。默认命令只输出计数。枚举和读取均由调用者主动触发，进程输出 JSON 后退出。读取期间无需运行 CodexHost、Codex 或供应商 CLI。
 
 ```sh
-python3 scripts/history.py summary
-python3 scripts/history.py list
-python3 scripts/history.py relations
-python3 scripts/history.py relations PARENT_OR_CHILD_ID
-python3 scripts/history.py read HOST_THREAD_ID
-python3 scripts/history.py read NATIVE_SESSION_ID
-python3 scripts/history.py read NATIVE_SESSION_ID --source antigravity
-python3 scripts/history.py --zcode-home /path/to/archived/.zcode read NATIVE_SESSION_ID --source zcode
+palboo agent history summary
+palboo agent history list
+palboo agent history relations
+palboo agent history relations PARENT_OR_CHILD_ID
+palboo agent history read HOST_THREAD_ID
+palboo agent history read NATIVE_SESSION_ID
+palboo agent history read NATIVE_SESSION_ID --source antigravity
+palboo agent history --zcode-home /path/to/archived/.zcode read NATIVE_SESSION_ID --source zcode
 ```
 
 - `summary` 报告索引目录是否存在、各入口的会话数、委派边数及索引异常计数。它和 `list` 都只读映射文件及缓存文件名。正文可用性在 `read` 时核实。

@@ -147,7 +147,7 @@ def inspect(job, seconds):
 
 def cli():
     os.umask(0o077)
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="palboo agent", description=__doc__)
     cmds = parser.add_subparsers(dest="action", required=True)
     for name in ("start", "follow"):
         p = cmds.add_parser(name)
