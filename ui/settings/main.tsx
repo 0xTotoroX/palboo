@@ -9,7 +9,7 @@ import { BackupSettings } from './backup-settings';
 import { setLocale, getLocale } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
 import { Fragment, StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BotSettings, BotSetupInstructions, type BotCatalog } from './bot-settings';
+import { BotSettings, BotSetupSettings, type BotCatalog } from './bot-settings';
 import { WebLibrarySettings } from './web-library-settings';
 import { TerminologySettings } from './terminology-settings';
 import { createRoot } from 'react-dom/client';
@@ -460,7 +460,7 @@ function App() {
                 />
               </div>
               <div hidden={page !== 'bots'} className="settings-actions">
-                <BotSetupInstructions hidden={page !== 'bots'} />
+                <BotSetupSettings hidden={page !== 'bots'} live={live} />
               </div>
               <BotSettings
                 active={page === 'bots'}

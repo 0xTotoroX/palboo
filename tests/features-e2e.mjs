@@ -2,11 +2,10 @@
  * [OUTPUT]: Real HTTP/CDP ownership, capability-gated recovery, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
-import { prepareFixtureClipboard } from './fixture-clipboard.mjs';
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { nativeGeometryProbe } from './native-app.mjs';
 import assert from 'node:assert/strict';
-// Synthetic roster filename encoding; no product adapter is bundled.
+// Independent fixture encoding checks the installed adapter contract.
 function cacheFile(key) {
   let bits = '';
   for (const byte of Buffer.from(key)) bits += byte.toString(2).padStart(8, '0');
@@ -67,7 +66,13 @@ const fixture = createServer((req, res) => {
   if (req.url === '/v1/tools/grokbot__list') {
     botListCalls++;
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ isError: false, result: { catalog: botCatalog } }));
+    res.end(
+      JSON.stringify({
+        toolName: 'grokbot__list',
+        isError: false,
+        result: { catalog: botCatalog },
+      }),
+    );
     return;
   }
   res.setHeader('Content-Type', 'text/html');
@@ -1002,10 +1007,6 @@ try {
   await page.getByRole('button', { name: '手动新增 Bot', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.submitCount), sends);
   const settingsPage = await context.newPage();
-  report.clipboard = await prepareFixtureClipboard(settingsPage, base, {
-    executablePath,
-    browserClipboard: process.argv.includes('--browser-clipboard'),
-  });
   await settingsPage.goto(`${base}/#token=${runtime.token}`);
   await settingsPage.evaluate(() => {
     location.hash = 'settings-bots';
@@ -1081,23 +1082,9 @@ try {
   await settingsPage.setViewportSize({ width: 1440, height: 960 });
   await settingsPage.getByRole('button', { name: '接入 Grok Bot', exact: true }).click();
   const setupDetail = settingsPage.getByRole('region', { name: '接入 Grok Bot', exact: true });
-  const prompt = await setupDetail
-    .getByRole('textbox', { name: 'Grok Bot 接入 Prompt' })
-    .inputValue();
-  assert.match(prompt, /当前官方文档|当前官方/);
-  assert.match(prompt, /不新建 Bot/);
-  assert.doesNotMatch(prompt, /Users\/Totoro|grokbot setup|0\.2\.27/);
-  if (report.clipboard === 'fixture-memory')
-    assert.ok(
-      await settingsPage.evaluate(() => Object.hasOwn(navigator, 'clipboard')),
-      'custom browser clipboard fixture did not install',
-    );
-  await setupDetail.getByRole('button', { name: '复制接入 Prompt', exact: true }).click();
-  await settingsPage
-    .locator('#settings-feedback-center')
-    .getByText('已复制', { exact: true })
-    .waitFor();
-  assert.equal(await settingsPage.evaluate(() => navigator.clipboard.readText()), prompt);
+  await setupDetail.getByRole('button', { name: '重新检查' }).click();
+  await setupDetail.getByRole('status').filter({ hasText: '已复用本机 BDK' }).waitFor();
+  assert.equal(await setupDetail.getByRole('button', { name: '安装官方 BDK' }).count(), 0);
   await returnFromDetail(setupDetail);
   await settingsPage.getByRole('switch', { name: '自动同步 Bot 资料', exact: true }).click();
   await wait(
@@ -1258,7 +1245,7 @@ try {
   );
   await settingsPage.close();
   record(
-    'manual sync ignores file events until refresh; descriptions and Agent setup prompt live in settings; automatic sync can resume',
+    'manual sync ignores file events until refresh; settings verify and reuse the existing BDK; automatic sync can resume',
   );
   await api('settings', { grokbotEnabled: false });
   await page.waitForFunction(() => !window.__palbooBots);

@@ -150,7 +150,7 @@ settings-search.tsx在页头提供本地设置搜索：打开时从唯一挂载�
 常用功能新增默认关闭的 Grok Bot，grokbotEnabled 复用独立控制补丁与 configurationRevision 串行保存。功能位置与字号沿现有通用容器设置；设置预览仅示意主聊天交互，不调用 Bot。
 
 - `bot-settings.tsx`：Grok Bot资料、搜索、分组和接入说明；current目录通过onSnapshot供功能/布局/外观页共用。只在资料或相关预览活动时读取缓存；首读不受后台标签限制，自动模式仅页面可见时每2秒串行读，离页/隐藏/手动模式停止周期，手动刷新保留。资料同步不调用Bot、不安装依赖。
-- `bot-setup-prompt.ts`：给用户 Agent 的接入 Prompt，包含官方文档、动态名单/账号校验和当前本机接口契约；外部依赖与 Skill 独立更新，不固定 BDK 版本或维护者路径。
+- `bot-settings-setup.tsx`：通过已认证的 `grokbot/setup` 检查、安装、登录与连接本机 BDK，账号和名单核对成功后才显示已连接。
 
 设置主题通过 shared/brand-storage 接续旧品牌存储，不覆盖已经保存的 Palboo 选择；后台保存队列和设置凭据协议不变。
 
@@ -168,7 +168,7 @@ Bot 资料的置顶组仅在与后续分组之间显示一条分隔线，不显�
 
 性能开关、模型分组复用 settings-feedback 固定反馈区，不改变修订校验或外部环境。
 
-语言位于“通用”的语言与启动分组。`language-settings.tsx` 仅按 appearance 修订保存 language，失败保留原选择；main 接收后台快照后同步语言和文档 lang/title。`direction-copy.ts` 只翻译与内置原文完全一致的字段，用户修改保留原文。所有页面共享语言订阅，导航、二级页和表单不因语言切换重挂载；预览使用稳定ID，示例标题跟随语言但编辑内容和选择保留。`bot-setup-prompt.ts` 提供语义相同的中英文接入说明。Dev 来源脚本使用自身打包后的同一文案目录，并读取设置页语言。
+语言位于“通用”的语言与启动分组。`language-settings.tsx` 仅按 appearance 修订保存 language，失败保留原选择；main 接收后台快照后同步语言和文档 lang/title。`direction-copy.ts` 只翻译与内置原文完全一致的字段，用户修改保留原文。所有页面共享语言订阅，导航、二级页和表单不因语言切换重挂载；预览使用稳定ID，示例标题跟随语言但编辑内容和选择保留。Grok Bot 接入状态和操作跟随设置语言。Dev 来源脚本使用自身打包后的同一文案目录，并读取设置页语言。
 
 launcher-settings 将单击、双击、右键并列为同宽设置行，各次仅保存一个字段和 expectedRevision；旧偏好缺省不变，失败回读与提示沿用。
 
