@@ -139,7 +139,11 @@ export async function reopenMainFeatures() {
     sites: 'webLibraryEnabled',
     'git-history': 'gitHistoryEnabled',
   };
-  const closed = entries.filter((entry) => runtimeState.settings?.[switches[entry.id]] === true);
+  const closed = entries.filter(
+    (entry) =>
+      runtimeState.settings?.[switches[entry.id]] === true ||
+      (entry.id === 'bots' && runtimeState.settings?.agentDelegationEnabled === true),
+  );
   if (!closed.length) return false;
   const generation = epoch;
   mainReopen = (async () => {

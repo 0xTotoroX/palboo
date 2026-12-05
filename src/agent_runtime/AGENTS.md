@@ -22,6 +22,7 @@ flowchart LR
 | `scripts/acp.py` | 协商 ACP v1，创建或恢复原生会话，在发题前选择并回读请求指定的模型和档位，保留供应商输出与失败状态，转发一次性权限，回收本轮进程组 |
 | `scripts/guard.py` | 持有本轮进程组，观察供应商退出与工作进程的生命期管道，回收 Agent 与同组工具 |
 | `scripts/jobs.py` | 原子更新私有记录、工作进程锁、任务目录变更通知与适配器解析 |
+| `adapters/grok.json` | 选择本机的 `grok agent --no-leader stdio` |
 | `adapters/antigravity.json` | 启动本机已登录的 `agy acp` |
 | `scripts/history.py` | 按需读取旧会话，包括从归档的 ZCode 数据库核对可见文字。格式、覆盖范围见 [HISTORY.md](HISTORY.md) |
 
@@ -29,7 +30,7 @@ flowchart LR
 
 **生命周期。** 供应商完成本轮后工作进程收尾；取消、超时以及协议失败都进入回收路径。供应商建立 ACP 连接前退出，且标准错误中出现明确认证提示时，原聊天会提示检查该 Agent 的登录状态。CLI 只记录错误类别。用户审批和执行均计入本轮时限，默认 30 分钟。外部 Agent 依照其本机权限设置执行。收到 ACP 请求时，`wait/status` 按来源聊天此刻的权限返回 `permission.reviewBy`。在完全访问的聊天，由主 Agent 审查具体动作，已获授权的操作经 `decide --from-chat` 单次放行，提交时再次核对当前权限。受限或无法识别的环境逐次询问；各聊天和各请求的选择独立。宿主浏览器、Computer Use、MCP 与 Palboo 窗口均沿用自己的生命周期。
 
-**接入下一个 Agent。** 在随 CLI 内置的 `adapters/<名称>.json` 或用户的 `~/.config/palboo/agent-adapters/<名称>.json` 登记 `{"command":["已安装的程序","ACP子命令"]}`。命令以独立参数启动。新 Agent 需能创建 ACP v1 会话；跨进程追问需支持 resume 或 load。用该 Agent 实测创建、跨进程续问、权限、取消和退出后再声明支持。首个随包适配器为 Antigravity。
+**接入下一个 Agent。** 在随 CLI 内置的 `adapters/<名称>.json` 或用户的 `~/.config/palboo/agent-adapters/<名称>.json` 登记 `{"command":["已安装的程序","ACP子命令"]}`。命令以独立参数启动。新 Agent 需能创建 ACP v1 会话；跨进程追问需支持 resume 或 load。用该 Agent 实测创建、跨进程续问、权限、取消和退出后再声明支持。随包提供 Antigravity 和 Grok。用户目录中的同名配置优先，失效的替换配置也会拦截该目标。`palboo agent targets` 与工作台共用适配器解析，按 ID 返回显示名与可执行文件是否存在且可运行。读取名单无需聊天身份，仅检查配置和文件，不启动供应商或查询登录。
 
 Antigravity 未配置代理环境变量时，工作进程把 macOS 已启用的 HTTP/HTTPS 系统代理及绕过地址传给 agy，保留本机环回直连。来自启动环境的代理优先。每次派活读取当时的系统偏好。路由和节点仍由用户现有的代理规则决定。
 

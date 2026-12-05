@@ -145,7 +145,7 @@ surfaces.rs 的 Preferences.edgeTabs 保存贴边标签 order/selected，旧文�
 settings.Options/Update 保留旧 tokenMeterEnabled 字段以兼容已存配置与 CLI；前端不采集测速，该字段不参与生成修订。
 
 
-settings 的 grokbotEnabled 默认关闭，不影响 generationRevision。features 增加 bots，开启时登记现有主界面；bot_view 在当前 CDP 客户端读取元数据投影，动作经过 feature owner 与宿主 composer token 双重校验；后台只读 BDK 名单；显式 latest-reply 动作经 owner 校验读取对应 Bot 的本机完整回答，不消费回复游标或持久化聊天内容。
+settings 的 grokbotEnabled 默认关闭，不影响 generationRevision。features 在 Grok Bot 或本机委派任一启用时登记共享的 bots，后端按各自开关校验操作；bot_view 在当前 CDP 客户端读取元数据投影，动作经过 feature owner 与宿主 composer token 双重校验；后台只读 BDK 名单；显式 latest-reply 动作经 owner 校验读取对应 Bot 的本机完整回答，不消费回复游标或持久化聊天内容。
 
 - `features/bots.rs`：本机 BDK 名单缓存、自动文件监听与手动刷新；手动模式释放 watcher 并停止健康请求，首次读取/显式刷新/操作前校验保留。关闭/断连释放缓存；错误清空名单并提示接入 Prompt。`settings.grokbotAutoSync` 独立保存，不改变生成版本。features 的 bots-catalog 提供设置只读资料，refresh 动作复用功能 owner 校验，不填入输入框。
 

@@ -22,6 +22,7 @@ use crate::window_process::WindowProcess;
 use std::process::Command;
 
 mod bots;
+mod local_agents;
 pub async fn pause_bot_sync() {
     bots::pause_sync().await;
 }
@@ -130,6 +131,10 @@ pub struct Features {
     entries: BTreeMap<String, Entry>,
     main: MainSurface,
     can_restore_missing: bool,
+    local_enabled: bool,
+    local_checked: Instant,
+    local_revision: local_agents::AccessRevision,
+    local_catalog: std::sync::Arc<local_agents::Catalog>,
 }
 impl Features {
     pub fn load(paths: &Paths) -> Self {
@@ -174,6 +179,10 @@ impl Features {
             saved_revision: 0,
             main: MainSurface::new(main),
             can_restore_missing,
+            local_revision: local_agents::AccessRevision::read(),
+            local_enabled: local_agents::enabled(),
+            local_checked: Instant::now(),
+            local_catalog: Default::default(),
             entries: IDS
                 .into_iter()
                 .filter_map(|id| {
@@ -198,6 +207,12 @@ impl Features {
             && let Some(pref) = self.entries.get("next").map(|next| next.pref.clone())
         {
             self.entries.insert("prompts".into(), Entry::restored(pref));
+        }
+        if !options.grokbot_enabled
+            && !self.local_enabled
+            && let Some(bots) = self.entries.get_mut("bots")
+        {
+            bots.pref.open = false;
         }
         if !options.task_progress_enabled
             && let Some(progress) = self.entries.get_mut(TASK_PROGRESS)
@@ -491,6 +506,10 @@ impl App {
         })
     }
     pub async fn set_feature_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        if id == "bots" && local_agents::enabled() {
+            // A catalog toggle alone does not change the shared panel's availability.
+            return Ok(());
+        }
         if id == GIT_HISTORY && !self.feature_managed(id).await {
             return Ok(());
         }
@@ -546,13 +565,24 @@ impl App {
             }
             return Ok(state);
         }
+        if op == "bots-access" {
+            return Ok(json!({"localEnabled": self.features.lock().await.local_enabled}));
+        }
         if op == "bots-catalog" {
             let options = self.model.read().await.options.clone();
-            return Ok(bots::catalog(
-                input["refresh"] == true,
-                options.grokbot_enabled && options.grokbot_auto_sync,
-            )
-            .await);
+            let mut catalog = if options.grokbot_enabled {
+                bots::catalog(input["refresh"] == true, options.grokbot_auto_sync).await
+            } else {
+                json!({"version":1,"bots":[],"stale":false})
+            };
+            let local_enabled = local_agents::enabled();
+            let targets = self
+                .local_targets(local_enabled, input["refresh"] == true)
+                .await?;
+            catalog["localAgents"] = json!(targets);
+            catalog["localEnabled"] = json!(local_enabled);
+            catalog["botEnabled"] = json!(options.grokbot_enabled);
+            return Ok(catalog);
         }
         if op == "edge-tabs" {
             return self.save_edge_tabs(input).await;
@@ -783,8 +813,8 @@ impl App {
             }
             if id == "bots" {
                 ensure!(
-                    self.model.read().await.options.grokbot_enabled,
-                    "请先在设置中开启 Grok Bot"
+                    self.model.read().await.options.grokbot_enabled || local_agents::enabled(),
+                    "请先开启 Agent 委派或 Grok Bot"
                 );
             }
             if id == "sites" {
@@ -1095,61 +1125,6 @@ impl App {
             _ => bail!("该操作不属于此功能"),
         }
     }
-    async fn bot_view(&self, action: Option<Value>) -> Result<Value> {
-        ensure!(
-            self.model.read().await.options.grokbot_enabled,
-            "Grok Bot 已关闭"
-        );
-        if action
-            .as_ref()
-            .is_some_and(|value| value["action"] == "open-app")
-        {
-            bots::open_app().await?;
-            return Ok(json!({"opened":true}));
-        }
-        if let Some(input) = action
-            .as_ref()
-            .filter(|value| value["action"] == "latest-reply")
-        {
-            let auto_sync = self.model.read().await.options.grokbot_auto_sync;
-            return bots::latest_reply(input.clone(), auto_sync).await;
-        }
-        let Some(client) = self.desktop_client().await else {
-            ensure!(action.is_none(), "Codex 已断开");
-            return Ok(json!({"snapshot":null}));
-        };
-        let auto_sync = self.model.read().await.options.grokbot_auto_sync;
-        let catalog = bots::catalog(action.is_some(), auto_sync).await;
-        client
-            .evaluate(format!(
-                "window.__palbooBots?.setCatalog({})",
-                serde_json::to_string(&catalog)?
-            ))
-            .await?;
-        if let Some(action) = action.filter(|a| a["action"] != "refresh") {
-            let result = client
-                .evaluate(format!(
-                    "window.__palbooBots?.fill({}) ?? {{ok:false,message:'Grok Bot 尚未就绪'}}",
-                    serde_json::to_string(&action)?
-                ))
-                .await?;
-            ensure!(
-                result["ok"] == true,
-                "{}",
-                result["message"].as_str().unwrap_or("无法填入 Codex")
-            );
-        }
-        let snapshot = client
-            .evaluate("window.__palbooBots?.read() ?? null".into())
-            .await?;
-        ensure!(
-            self.desktop_client()
-                .await
-                .is_some_and(|now| std::sync::Arc::ptr_eq(&now, &client)),
-            "Codex 连接已变化"
-        );
-        Ok(json!({"snapshot":snapshot,"autoSync":auto_sync}))
-    }
     async fn finish_feature(&self, id: &str, owner: &str) -> Result<Value> {
         let mut f = self.features.lock().await;
         let e = f.entries.get_mut(id).context("功能已关闭")?;
@@ -1239,7 +1214,7 @@ impl App {
             ("board", board),
             (TASK_PROGRESS, progress),
             ("terms", terminology),
-            ("bots", bots),
+            ("bots", bots || f.local_enabled),
             ("sites", self.web_library.enabled()),
         ]
         .into_iter()
@@ -1279,7 +1254,40 @@ impl App {
         }
         Ok(())
     }
+    async fn refresh_local_availability(&self) {
+        let mut f = self.features.lock().await;
+        if f.local_checked.elapsed() < Duration::from_secs(3) {
+            return;
+        }
+        f.local_checked = Instant::now();
+        let revision = local_agents::AccessRevision::read();
+        if f.local_revision == revision {
+            return;
+        }
+        f.local_revision = revision;
+        let enabled = local_agents::enabled();
+        if enabled == f.local_enabled {
+            return;
+        }
+        f.local_enabled = enabled;
+        drop(f);
+        if !self.model.read().await.options.grokbot_enabled {
+            let result = if enabled {
+                self.feature_request(json!({"op":"reveal","id":"bots"}))
+                    .await
+                    .map(|_| ())
+            } else {
+                self.close_feature("bots").await
+            };
+            if let Err(error) = result {
+                tracing::warn!(%error, "无法更新 Agent 委派面板");
+            }
+        }
+        self.sync_desktop_settings(&json!({"agentDelegationEnabled":enabled}))
+            .await;
+    }
     pub async fn supervise_features(&self) {
+        self.refresh_local_availability().await;
         let Some(_operation) = self.feature_operation.try_supervise() else {
             return;
         };

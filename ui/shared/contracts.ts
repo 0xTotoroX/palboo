@@ -407,6 +407,8 @@ declare global {
     __palbooBots?: {
       read(): import('../features/bots/view').BotState['snapshot'];
       fill(input: any): { ok: boolean; message?: string };
+      syncAccess(): void;
+      setLocalAgents(rows: Array<{ id: string; name: string; available: boolean }>): void;
       destroy(): void;
     };
     __buddyNativeChrome?: boolean;

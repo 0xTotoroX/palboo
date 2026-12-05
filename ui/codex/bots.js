@@ -1,19 +1,23 @@
-import { tr } from '../shared/i18n.js';
+import { getLocale, tr } from '../shared/i18n.js';
 /* [INPUT]: Local MCP notifications and the unique current Codex composer.
- * [OUTPUT]: Identity-checked follow-up drafts from current calls or a fresh catalog reply, with composer focus.
+ * [OUTPUT]: Identity-checked local delegation drafts and Grok follow-up drafts from current calls or a fresh catalog reply, with composer focus.
  * [POS]: Host adapter; no remote requests, reply consumption, submission or timers.
  * [PROTOCOL]: Keep ui/codex/AGENTS.md and runtime/AGENTS.md in sync. */
 import { createBotTracker } from './bots-state.js';
 import { rawComposerText, setEditableText, setNativeValue } from './composer.js';
 
-/** @param {{getTarget?:()=>any, isEnabled?:()=>boolean}} options */
+/** @param {{getTarget?:()=>any, isEnabled?:()=>boolean, botEnabled?:()=>boolean, localEnabled?:()=>boolean}} options */
 export function installBots({
   getTarget = () => window.__palbooModelControl?.inputTarget({ includeTrigger: false }),
   isEnabled = () => true,
+  botEnabled = () => true,
+  localEnabled = () => false,
 } = {}) {
   window.__palbooBots?.destroy();
   const tracker = createBotTracker();
-  const life = new AbortController();
+  let listener = null;
+  let agents = [];
+  let lastLocal = localEnabled();
   let catalog = { bots: [], revision: '', stale: true, error: tr('正在同步 Grok Bot…') };
   const nonempty = (value) => typeof value === 'string' && value.trim().length > 0;
   let target = null,
@@ -39,7 +43,10 @@ export function installBots({
     const next = current();
     return {
       target: next ? { threadId: next.id, token } : null,
-      bots: tracker.snapshot(next?.id),
+      localEnabled: localEnabled(),
+      botEnabled: botEnabled(),
+      localAgents: localEnabled() ? agents : [],
+      bots: botEnabled() ? tracker.snapshot(next?.id) : [],
       catalog: {
         revision: catalog.revision,
         stale: catalog.stale,
@@ -56,6 +63,17 @@ export function installBots({
     const next = current();
     if (!next || input.token !== token || input.threadId !== next.id)
       return { ok: false, message: tr('聊天或输入框已变化，请重新选择 Bot。') };
+    if (input.action === 'select-local') {
+      const agent = agents.find((row) => row.id === input.agentId && row.available);
+      if (!localEnabled() || !agent || (input.agent !== undefined && input.agent !== agent.name))
+        return { ok: false, message: tr('Bot 操作无效。') };
+      const prompt =
+        getLocale() === 'en'
+          ? `Delegate to local agent ${agent.name}: `
+          : `让本机 Agent「${agent.name}」：`;
+      return append(next.composer, input, prompt);
+    }
+    if (!botEnabled()) return { ok: false, message: tr('Bot 操作无效。') };
     if (catalog.callUnavailable === true)
       return { ok: false, message: tr('请先接入当前账号，再在 Codex 中调用 Grok Bot。') };
     if (
@@ -110,7 +128,9 @@ export function installBots({
                   agent: input.agent,
                 })
             : tr('请问「{{agent}}」：', { agent: input.agent });
-    const editor = next.composer;
+    return append(next.composer, input, prompt);
+  }
+  function append(editor, input, prompt) {
     if (editor.matches(':disabled,[readonly],[aria-disabled="true"]'))
       return { ok: false, message: tr('Codex 输入框暂时不可编辑。') };
     const textInput = editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement;
@@ -120,6 +140,8 @@ export function installBots({
     // Focusing the host can change its active chat or replace the editor.
     if (current()?.composer !== editor || input.token !== token || input.threadId !== target?.id)
       return { ok: false, message: tr('聊天或输入框已变化，请重新选择 Bot。') };
+    if (input.action === 'select-local' ? !localEnabled() : !botEnabled())
+      return { ok: false, message: tr('Bot 操作无效。') };
     const existing = rawComposerText(editor);
     // Repeated clicks do not duplicate the routing sentence or change a draft.
     if (!existing.includes(prompt)) {
@@ -131,7 +153,10 @@ export function installBots({
         );
         editor.dispatchEvent(new Event('change', { bubbles: true }));
       } else {
-        setEditableText(editor, addition, !!existing);
+        const hasAttachment = editor.querySelector(
+          '[contenteditable="false"],[data-attachment],img',
+        );
+        setEditableText(editor, addition, !!existing || !!hasAttachment);
         editor.dispatchEvent(
           new InputEvent('input', { bubbles: true, inputType: 'insertText', data: addition }),
         );
@@ -152,8 +177,21 @@ export function installBots({
   const api = {
     read,
     fill,
+    syncAccess,
+    setLocalAgents(rows) {
+      agents =
+        !disposed && isEnabled() && localEnabled() && Array.isArray(rows)
+          ? rows.filter(
+              (row) =>
+                row &&
+                /^[a-z][a-z0-9-]{0,62}$/.test(row.id) &&
+                nonempty(row.name) &&
+                typeof row.available === 'boolean',
+            )
+          : [];
+    },
     setCatalog(next) {
-      if (disposed || !isEnabled()) return;
+      if (disposed || !isEnabled() || !botEnabled()) return;
       if (!next || next.version !== 1 || !Array.isArray(next.bots)) return;
       if (
         next.bots.some(
@@ -172,26 +210,44 @@ export function installBots({
     },
     destroy() {
       disposed = true;
-      life.abort();
+      listener?.abort();
+      agents = [];
       tracker.clear();
       target = null;
       token = '';
       if (window.__palbooBots === api) delete window.__palbooBots;
     },
   };
-  window.addEventListener(
-    'message',
-    (event) => {
-      if (disposed || !isEnabled() || (event.source && event.source !== window)) return;
-      const d = event.data;
-      if (d?.type === 'codex-app-server-connection-changed' && d.hostId === 'local')
-        tracker.disconnect();
-      if (d?.type !== 'mcp-notification') return;
-      const notification = d.method ? d : d.notification;
-      tracker.receive(d.hostId, notification?.method, notification?.params);
-    },
-    { signal: life.signal },
-  );
+  function receive(event) {
+    if (disposed || !isEnabled() || !botEnabled() || (event.source && event.source !== window))
+      return;
+    const d = event.data;
+    if (d?.type === 'codex-app-server-connection-changed' && d.hostId === 'local')
+      tracker.disconnect();
+    if (d?.type !== 'mcp-notification') return;
+    const notification = d.method ? d : d.notification;
+    tracker.receive(d.hostId, notification?.method, notification?.params);
+  }
+  function syncAccess() {
+    if (disposed) return;
+    if (lastLocal !== localEnabled()) {
+      lastLocal = localEnabled();
+      agents = [];
+      target = null;
+    }
+    if (botEnabled() && !listener) {
+      listener = new AbortController();
+      window.addEventListener('message', receive, { signal: listener.signal });
+    } else if (!botEnabled() && listener) {
+      listener.abort();
+      listener = null;
+      tracker.clear();
+      tracker.setCatalog([]);
+      catalog = { bots: [], stale: true, revision: '', error: '' };
+      target = null;
+    }
+  }
+  syncAccess();
   window.__palbooBots = api;
   return api;
 }

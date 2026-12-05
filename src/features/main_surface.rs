@@ -203,7 +203,13 @@ impl Features {
         if !managed {
             return;
         }
-        for &(id, on) in enabled {
+        let local = self.local_enabled;
+        let enabled = || {
+            enabled
+                .iter()
+                .map(|&(id, on)| (id, on || (id == "bots" && local)))
+        };
+        for (id, on) in enabled() {
             if on && !matches!(id, "model" | GIT_HISTORY) {
                 self.entries.entry(id.into()).or_insert_with(|| Entry {
                     pref: Preference {
@@ -242,7 +248,7 @@ impl Features {
             if entry.pref.placement == "edge" {
                 continue;
             }
-            entry.pref.open = open && enabled.iter().any(|(key, on)| *key == id && *on);
+            entry.pref.open = open && enabled().any(|(key, on)| key == id && on);
             entry.pref.placement = self.main.pref.placement.clone();
             entry.pref.return_placement = self.main.pref.return_placement.clone();
         }

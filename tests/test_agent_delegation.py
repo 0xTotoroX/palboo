@@ -146,6 +146,51 @@ class DelegationTest(unittest.TestCase):
         self.assertIn("Available: native, neon", result["error"])
         self.assertNotIn("answer", result)
 
+    def test_targets_use_same_adapter_resolution_without_starting_jobs_or_vendors(self):
+        bin_dir = self.dir / ".local/bin"
+        bin_dir.mkdir(parents=True)
+        marker = self.dir / "vendor-started"
+        for tool in ("grok", "agy", "custom"):
+            binary = bin_dir / tool
+            binary.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+            binary.chmod(0o700)
+        custom = self.dir / ".config/palboo/agent-adapters"
+        (custom / "mine.json").write_text('{"command":["custom","stdio"]}')
+        (custom / "bad.json").write_text('{"command":["./relative"]}')
+        (custom / "bad-name!.json").write_text('{"command":["custom"]}')
+        (custom / "invalid.json").write_text('{')
+        (custom / "wrong.json").write_text('[]')
+        env = {**self.env, "PATH": "/usr/bin:/bin"}
+        env.pop("CODEX_THREAD_ID", None)
+        def rows():
+            return {r["id"]: r for r in self.call("targets", env=env)}
+        self.assertEqual(rows(), {key: {"id": key, "name": name, "available": True}
+                                  for key, name in (("antigravity", "Antigravity"), ("grok", "Grok"),
+                                                    ("mine", "mine"), ("test", "test"))})
+        (custom / "grok.json").write_text('{"command":["/missing/override"]}')
+        self.assertFalse(rows()["grok"]["available"])
+        (custom / "grok.json").write_text('{"command":[]}')
+        self.assertNotIn("grok", rows())
+        (custom / "grok.json").unlink()
+        self.assertTrue(rows()["grok"]["available"])
+        (bin_dir / "custom").chmod(0o600)
+        self.assertFalse(rows()["mine"]["available"])
+        self.assertFalse(marker.exists())
+        self.assertFalse(Path(env["PALBOO_AGENT_DATA"]).exists())
+
+    def test_bundled_grok_and_custom_replacement_launch_the_registered_argv(self):
+        for program, arguments in (("grok", ["agent", "--no-leader", "stdio"]), ("my-grok", ["custom"])):
+            binary = self.dir / program
+            binary.write_text(f"#!{sys.executable}\nimport sys\nassert sys.argv[1:] == {arguments!r}\n" + FAKE)
+            binary.chmod(0o700)
+            if program != "grok":
+                (self.dir / ".config/palboo/agent-adapters/grok.json").write_text(
+                    json.dumps({"command": [str(binary), *arguments]}))
+            env = {**self.env, "PATH": str(self.dir) + os.pathsep + os.environ["PATH"]}
+            job = self.call("start", "grok", "--request-id", str(uuid.uuid4()), prompt="selected", env=env)
+            result = self.call("wait", job["job"])
+            self.assertEqual((result["status"], result["answer"]), ("completed", "native/high"))
+
     def test_antigravity_provider_error_is_failed_with_original_output(self):
         agy = self.dir / "agy"
         agy.write_text(f"#!{sys.executable}\n" + FAKE)
