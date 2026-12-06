@@ -684,7 +684,7 @@
   function checkLive() {
     if (!operation || operation.aborted) return;
     if (disposed) operation.aborted = tr('适配器已销毁');
-    else if (window.__codexPlusQuickModelPresets) operation.aborted = tr('Model Deck 正在运行');
+    else if (window.__codexPlusQuickModelPresets) operation.aborted = tr('独立的模型切换工具正在运行');
     else if (!sameTarget(operation.target, resolveTarget()))
       operation.aborted = tr('目标聊天或 DOM 已变化');
     else if (
@@ -762,7 +762,7 @@
       message = tr('适配器已销毁');
     } else if (window.__codexPlusQuickModelPresets) {
       status = 'conflict';
-      message = tr('Model Deck 正在运行，请显式关闭后重试');
+      message = tr('独立的模型切换工具正在运行，请关闭后重试');
     } else if (!target) {
       status = 'unavailable';
       message = tr('无法唯一确认聊天身份与输入框，请选择目标聊天');

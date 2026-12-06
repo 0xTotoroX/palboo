@@ -1950,21 +1950,20 @@ test(
 
       await page.bringToFront();
       const pollPreview = async (change) => {
-        await pausePageClock(page);
-        try {
-          change();
-          await Promise.all([
-            page.waitForResponse(
-              (response) =>
-                response.url() === origin + '/api/features' &&
-                response.request().postDataJSON()?.op === 'state' &&
-                response.ok(),
-            ),
-            page.clock.runFor(2000),
-          ]);
-        } finally {
-          await page.clock.resume();
-        }
+        change();
+        // FeatureSettings refreshes on focus/visibility (no idle 2s timer).
+        await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.url() === origin + '/api/features' &&
+              response.request().postDataJSON()?.op === 'state' &&
+              response.ok(),
+          ),
+          page.evaluate(() => {
+            window.dispatchEvent(new Event('focus'));
+            document.dispatchEvent(new Event('visibilitychange'));
+          }),
+        ]);
       };
       await pollPreview(() => {
         features.layouts.overlay = {
@@ -2192,10 +2191,17 @@ test(
                 'matte term card follows the active theme',
               );
             }
-            if (id === 'surfaces' || id === 'appearance') {
-              const showPreview = page.getByRole('button', { name: '显示工作台预览', exact: true });
-              if (await showPreview.count()) await showPreview.click();
-              await page.locator('.settings-preview:visible').waitFor();
+            // Short/narrow viewports collapse linked previews; reveal before measuring chrome.
+            const showPreview = page.getByRole('button', {
+              name: /显示(工作台|联动)预览/,
+              exact: true,
+            });
+            if (await showPreview.count()) {
+              await showPreview.click();
+              await page
+                .locator('.settings-preview:visible, .settings-local-preview:visible')
+                .first()
+                .waitFor();
             }
             const prompt = id === 'prompt-enhancement';
             if (prompt) assert.equal(await page.locator('.preview-frame:visible').count(), 0);
@@ -2601,6 +2607,8 @@ test(
         write: false,
       });
       await page.addScriptTag({ content: sourceBundle.outputFiles[0].text });
+      // Injected widget enables the Dev nav entry after the keep-alive slot attaches it.
+      await page.locator('.settings-nav a[href="#settings-dev"]').waitFor();
       await category('dev');
       const sourceWidget = page.locator('#buddy-dev-sources');
       await sourceWidget.getByText('main', { exact: true }).waitFor();

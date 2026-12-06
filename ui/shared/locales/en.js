@@ -1538,6 +1538,7 @@ export default {
   '请刷新列表后重新选择。': 'Refresh the list, then choose again.',
   '模型设置可能未完全生效。': 'Some model settings may not have taken effect.',
   '关闭 Codex 中打开的菜单，再选模型。': 'Close the open menu in Codex, then choose a model.',
+  '请先关闭其他独立的模型切换工具。': 'Turn off the other standalone model switcher first.',
   '请先关闭独立的 Model Deck。': 'Turn off the standalone Model Deck first.',
   '该选项不可用，请换一个。': 'This option is unavailable. Choose another.',
   '请在 Codex 的模型菜单里选择这个思考档位。':
@@ -2285,10 +2286,12 @@ export default {
     'The source chat changed or could not be verified. Select it again.',
   用户接管官方菜单: 'You took control of the host menu',
   适配器已销毁: 'The adapter has stopped',
+  '独立的模型切换工具正在运行': 'A standalone model switcher is running',
   'Model Deck 正在运行': 'Model Deck is running',
   '目标聊天或 DOM 已变化': 'The target chat or interface changed',
   官方模型能力已变化: 'Available model capabilities changed',
   '目标身份或 DOM 已替换': 'The target identity or interface was replaced',
+  '独立的模型切换工具正在运行，请关闭后重试': 'A standalone model switcher is running. Close it and retry.',
   'Model Deck 正在运行，请显式关闭后重试': 'Model Deck is running. Close it and retry.',
   '无法唯一确认聊天身份与输入框，请选择目标聊天':
     'The chat and input could not be uniquely identified. Select the target chat.',
@@ -3075,8 +3078,10 @@ export default {
   准备启动命令: 'Prepare launch command',
   '首次接入：请先完整退出 ChatGPT，再按下方按钮准备连接。': 'First setup: fully quit ChatGPT, then use the button below to prepare the connection.',
   '确认 ChatGPT 已打开。仍无法连接时，可在「高级连接选项」中排查。': 'Make sure ChatGPT is open. If it still will not connect, check Advanced connection options.',
+  '入口在贴边／刘海。左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。':
+    'The entry is on the edge / notch panel. The left preview can try models and reasoning levels; changes stay in the preview and do not affect real chats.',
   '左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。': 'Try models and reasoning levels in the preview on the left. Changes stay in the preview and do not affect real chats.',
-  '开启后，可在聊天里快速切换模型和思考档。': 'When enabled, you can quickly switch models and reasoning levels in chat.',
+  '开启后，可在贴边／刘海快速切换模型和思考档。': 'When enabled, you can quickly switch models and reasoning levels from the edge / notch panel.',
   '尚未读到可用模型。确认 ChatGPT 已连接后，打开「整理模型列表」再刷新。': 'No models yet. After ChatGPT is connected, open Organize model list and refresh.',
   快切里显示的思考档: 'Reasoning levels in quick switch',
   '已显示 {{count}} / {{total}}': 'Showing {{count}} / {{total}}',
