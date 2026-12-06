@@ -1227,6 +1227,8 @@ export default {
     'Double-click for Ultra Fast. Right-click or press Down to choose a speed.',
   右键或向下键选择速度: 'Right-click or press Down to choose a speed.',
   切换后使用标准速度: 'This choice will switch to Standard speed.',
+  '在支持的聊天中，Codex 可按需将部分任务交给子 Agent。实际思考深度由模型配置决定。':
+    'In supported chats, Codex can delegate parts of a task to subagents as needed. The model configuration determines the actual reasoning effort.',
   官方超快选项不可用: 'The Codex Ultra Fast option is unavailable.',
   常用模型: 'Favorite models',
   未设置: 'Not set',
