@@ -285,8 +285,7 @@ export default {
   工作台菜单: 'Workbench menu',
   返回工作台: 'Back to workbench',
   启停反馈: 'Startup and exit feedback',
-  '下方为演示预览；保存的选择会用于实际启动和退出。':
-    'The preview below uses sample steps. Saved choices apply to actual startup and exit.',
+  '下方为演示预览，不会执行真实启停；保存的选择会用于实际启动和退出。': 'Demo preview only — it does not start or quit the app. Saved choices apply to real launch and exit.',
   '当前后台尚未支持启停预览，请等待开发更新完成。':
     'This backend does not support the preview yet. Wait for the development update to finish.',
   启停反馈预览: 'Startup and exit preview',
@@ -3088,6 +3087,8 @@ export default {
   '至少保留一档。隐藏的档位不会出现在快速切换矩阵里。': 'Keep at least one level. Hidden levels do not appear in the quick-switch matrix.',
   整理模型列表: 'Organize model list',
   '还没有可用模型。确认已连接 ChatGPT，再点右上角刷新。': 'No models available. Confirm ChatGPT is connected, then refresh from the top right.',
+  仅配置: 'Configure only',
+  '仅配置，无总开关': 'Configuration only — no master switch',
   菜单栏眼睛: 'Menu bar eyes',
   '控制菜单栏那双眼睛的单击、双击和右键会打开哪里。': 'Choose what the menu-bar eyes open on click, double-click, and right-click.',
   单击: 'Click',

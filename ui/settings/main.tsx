@@ -337,11 +337,13 @@ function App() {
     ),
     sites: <div ref={setSiteEnablement} />,
     'agent-delegation': (
-      <div className="settings-row">
+      <div className="settings-row settings-feature-config-only">
         <a
           className="settings-feature-link settings-directory-link"
           data-settings-navigation
           href="#settings-agent-delegation"
+          data-config-hint={tr('仅配置')}
+          aria-description={tr('仅配置，无总开关')}
         >
           <Icon name={overviewIcons['agent-delegation']} className="feature-glyph" />
           <span>{pageTitles['agent-delegation']}</span>
@@ -492,7 +494,8 @@ function App() {
             {page !== 'features' && page !== 'backup' && (
               <div
                 className="settings-preview-shell"
-                hidden={previewable && previewCollapsed}
+                aria-hidden={previewable && previewCollapsed ? true : undefined}
+                inert={previewable && previewCollapsed ? true : undefined}
                 data-workspace-preview={workspacePreview ? '' : undefined}
               >
                 <SettingsPreview
@@ -519,7 +522,10 @@ function App() {
                   type="button"
                   className="settings-preview-toggle"
                   aria-expanded={!previewCollapsed}
-                  onClick={() => setPreviewCollapsed((value) => !value)}
+                  onClick={() => {
+                    blinkBrandEyes();
+                    setPreviewCollapsed((value) => !value);
+                  }}
                 >
                   <Icon name={previewCollapsed ? 'chevron-right' : 'chevron-down'} />
                   {previewCollapsed
@@ -535,15 +541,24 @@ function App() {
             {kept('prompt-enhancement') && (
               <section
                 data-settings-page="prompt-enhancement"
-                hidden={page !== 'prompt-enhancement' || (previewable && previewCollapsed)}
+                hidden={page !== 'prompt-enhancement'}
+                inert={previewable && previewCollapsed ? true : undefined}
+                aria-hidden={previewable && previewCollapsed ? true : undefined}
+                data-preview-collapsed={previewable && previewCollapsed ? 'true' : undefined}
                 className="settings-local-preview preview-prompt"
                 aria-label={pageTitles['prompt-enhancement']}
               >
                 <PromptPreview active={page === 'prompt-enhancement'} />
               </section>
             )}
-            {kept('git-history') && page === 'git-history' && !(previewable && previewCollapsed) && (
-              <section className="settings-local-preview" data-settings-page="git-history">
+            {kept('git-history') && page === 'git-history' && (
+              <section
+                className="settings-local-preview"
+                data-settings-page="git-history"
+                inert={previewable && previewCollapsed ? true : undefined}
+                aria-hidden={previewable && previewCollapsed ? true : undefined}
+                data-preview-collapsed={previewable && previewCollapsed ? 'true' : undefined}
+              >
                 <PreviewFrame title={pageTitles['git-history']}>
                   <GitHistoryPreview />
                 </PreviewFrame>

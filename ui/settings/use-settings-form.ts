@@ -8,6 +8,7 @@ import { tr } from '../shared/i18n.js';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, request, type EditableSettings, type Settings } from './api';
 import { feedbackTarget } from './settings-feedback';
+import { pulseSaveSuccess } from './settings-motion';
 
 type ControlPatch = {
   directionSource?: EditableSettings['directionSource'];
@@ -187,6 +188,7 @@ export function useSettingsForm(
           });
           baseline.current = value;
           setSaved(value);
+          pulseSaveSuccess(editedAt.current);
           // Normalize only fields that were not edited while this save was in flight.
           const latest = current.current;
           const form = { ...latest.form! };

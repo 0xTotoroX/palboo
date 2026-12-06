@@ -264,9 +264,9 @@ return <div className="settings-app" ref={ref}>
     );
     assert.ok(
       transitions.some(
-        (t) => t.className.includes('settings-suggestion-list') && t.duration === 300,
+        (t) => t.className.includes('settings-suggestion-list') && t.duration === 220,
       ),
-      'model menu alone uses the confirmed entry spring',
+      'model menu alone uses the light opacity/scale enter',
     );
     assert.equal(
       transitions.some((t) => /settings-(key|search)-dialog/.test(t.className)),

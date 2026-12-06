@@ -93,6 +93,34 @@ export function bindMotionInterrupt({
   return cancel;
 }
 
+
+/** Soft field-anchored success: inline check + gentle ring; feedback chip stays separate. */
+export function pulseSaveSuccess(node: Element | null | undefined) {
+  if (!(node instanceof HTMLElement) || prefersInstantMotion()) return;
+  const host =
+    node.closest<HTMLElement>(
+      '.settings-field, .settings-row, .settings-entry, [data-settings-feedback-anchor]',
+    ) || node;
+  host.classList.remove('settings-save-pulse');
+  void host.offsetWidth;
+  host.classList.add('settings-save-pulse');
+  let check = host.querySelector<HTMLElement>(':scope > .settings-save-check');
+  if (!check) {
+    check = document.createElement('span');
+    check.className = 'settings-save-check';
+    check.setAttribute('aria-hidden', 'true');
+    check.textContent = '✓';
+    const row = host.querySelector('.settings-row-label, label');
+    if (row?.parentElement === host) host.insertBefore(check, row.nextSibling);
+    else host.prepend(check);
+  }
+  check.dataset.show = 'true';
+  window.setTimeout(() => {
+    check.dataset.show = 'false';
+    host.classList.remove('settings-save-pulse');
+  }, 900);
+}
+
 export function useSettingsMotion(identity: string) {
   const ref = useRef<HTMLDivElement>(null);
   const previous = useRef(identity);
@@ -130,14 +158,34 @@ export function useSettingsMotion(identity: string) {
     if (prefersInstantMotion(reduce)) return;
     element.getAnimations().forEach((active) => active.cancel());
     const timing = motionTiming(element, CONTENT_SWITCH_MS);
-    const animation = element.animate(
-      [
-        { opacity: 0.6, transform: 'translateY(6px) scale(0.992)' },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: Math.min(timing.duration + 40, 280), easing: disclosureEasing(element) },
-    );
-    return bindMotionInterrupt({ animations: [animation], media: reduce, keyboard: false });
+    const duration = Math.min(timing.duration + 40, 280);
+    const easing = disclosureEasing(element);
+    const frames: Keyframe[] = [
+      { opacity: 0.55, transform: 'translateY(6px)' },
+      { opacity: 1, transform: 'none' },
+    ];
+    const animations: Animation[] = [];
+    const title = element.querySelector<HTMLElement>('.settings-page-title');
+    if (title) animations.push(title.animate(frames, { duration: Math.min(duration, 260), easing }));
+    const groups = [
+      ...element.querySelectorAll<HTMLElement>(
+        '.settings-body > .settings-form-column > :not([hidden]), .settings-body > .settings-section:not([hidden]), .settings-feature-overview .settings-feature-group',
+      ),
+    ].slice(0, 2);
+    groups.forEach((node, index) => {
+      animations.push(
+        node.animate(frames, {
+          duration: Math.min(duration, 280),
+          delay: 30 + index * 30,
+          easing,
+          fill: 'both',
+        }),
+      );
+    });
+    // Fallback when a page has no title/groups yet (empty keep-alive shell).
+    if (!animations.length)
+      animations.push(element.animate(frames, { duration, easing }));
+    return bindMotionInterrupt({ animations, media: reduce, keyboard: false });
   }, [identity]);
   return ref;
 }

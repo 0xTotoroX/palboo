@@ -1,6 +1,6 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
-/* [INPUT]: Independent surface preferences and display inventory. [OUTPUT]: 布局、眼睛按钮与宿主样式的外观分组，保留单份控件、草稿和共用预览快照。
+/* [INPUT]: Independent surface preferences and display inventory. [OUTPUT]: 布局、菜单栏眼睛与宿主样式的外观分组，保留单份控件、草稿和共用预览快照。
  * [POS]: Presentation settings, no feature enable/disable or business state.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useEffect, useRef, useState } from 'react';
