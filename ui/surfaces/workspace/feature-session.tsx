@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { setLocale, tr } from '../../shared/i18n.js';
 /* [INPUT]: Owner lease, business projection, cancellable request function, optional surface refresh clock and header slot.
- * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, in-place feedback and draft/reading handoff.
+ * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, context-scoped feedback and draft/reading handoff.
  * [POS]: Shared by native windows and host Shadow DOM surfaces; no host parsing.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import {
@@ -44,9 +44,17 @@ function hasVisibleBox(node: Element | null, header = false) {
   return header ? visibility === 'visible' : visibility !== 'hidden';
 }
 
-function modelNoticeTarget(value: FeatureData | null) {
-  const snapshot = value?.snapshot as { target?: { id?: string } } | undefined;
-  return snapshot?.target?.id || '';
+function noticeTarget(id: Entry['id'], value: FeatureData | null) {
+  if (id === 'terms') return String(value?.context ?? '');
+  if (id === 'model' || id === 'bots') {
+    const snapshot = value?.snapshot as { target?: { id?: string; threadId?: string } } | undefined;
+    return (id === 'model' ? snapshot?.target?.id : snapshot?.target?.threadId) || '';
+  }
+  if (id === 'outline' || id === 'next' || id === 'prompts') {
+    const snapshot = value?.snapshot as PanelSnapshot | undefined;
+    return snapshot?.context?.sessionId || snapshot?.viewToken || '';
+  }
+  return null;
 }
 export function FeatureView({
   gitSession: initialGitSession,
@@ -85,7 +93,7 @@ export function FeatureView({
   const [value, setValue] = useState<FeatureData | null>(null);
   const latestValue = useRef<FeatureData | null>(null);
   const operationVersion = useRef(0);
-  const modelErrorTarget = useRef<string | null>(null);
+  const errorTarget = useRef<string | null>(null);
   const update = useCallback(
     (next: FeatureData) => {
       if (entry.id === 'task-progress') {
@@ -118,21 +126,21 @@ export function FeatureView({
     },
     [entry.id],
   );
-  const [connected, setConnected] = useState(true);
+  const viewActivation = useRef(0);
+  const [readActivation, setReadActivation] = useState<number | null>(0);
+  const [connection, setConnection] = useState<'connected' | 'failed' | 'retrying'>('connected');
+  const connected = connection === 'connected';
+  const awaitingRead = readActivation !== viewActivation.current;
   const [showConnectionHelp, setShowConnectionHelp] = useState(false);
   useEffect(() => {
-    if (connected) {
+    if (connection !== 'failed') {
       setShowConnectionHelp(false);
       return;
     }
     // 给后台轮询留出恢复时间，单次读取失败不打断用户。
     const timer = setTimeout(() => setShowConnectionHelp(true), 2500);
     return () => clearTimeout(timer);
-  }, [connected]);
-  const viewActivation = useRef(0);
-  const [readActivation, setReadActivation] = useState<number | null>(0);
-  const awaitingModelRead = entry.id === 'model' && readActivation !== viewActivation.current;
-  const hasVisibleError = typeof error === 'string' ? !!error : !awaitingModelRead;
+  }, [connection]);
   const [appearance, setAppearance] = useState<Appearance>({});
   const [localZoom, setLocalZoom] = useState(1);
   const hasTypography = !!appearance.typographyPreferences;
@@ -158,6 +166,8 @@ export function FeatureView({
   const locked = !active || !!entry.closing || busy;
   const progress = entry.id === 'task-progress';
   const git = entry.id === 'git-history';
+  const handlesDisconnect = git || entry.id === 'board';
+  const pendingFeedback = awaitingRead && !(handlesDisconnect && connection === 'failed');
   const gitHandoff = git && entry.pending?.owner === owner;
   const pauseGit = git && (!!entry.closing || (!active && !gitHandoff));
   const gitSession = useRef<GitSession>(initialGitSession ?? {}).current;
@@ -275,21 +285,20 @@ export function FeatureView({
   useEffect(() => {
     if (pauseGit) return;
     const host = (body.current?.getRootNode() as ShadowRoot | undefined)?.host;
-    const edgeModel = entry.id === 'model' && host?.getAttribute('data-placement') === 'edge';
+    const placement = host?.getAttribute('data-placement');
+    const edgeModel = entry.id === 'model' && placement === 'edge';
     let pendingRead: AbortController | null = null;
     let intersects = !git;
     let stopped = false,
       ready = false,
       fingerprint = '';
     const projectedHeader =
-      host?.getAttribute('data-placement') === 'sidebar' &&
-      (entry.id === 'outline' || entry.id === 'next')
+      placement === 'sidebar' && (entry.id === 'outline' || entry.id === 'next')
         ? headerActions
         : undefined;
-    const dockRoot = projectedHeader
-      ? host?.closest<HTMLElement>('[data-companion-stepwise-root]')
-      : null;
-    const requireVisibleRead = edgeModel || !!dockRoot || progress;
+    const dockRoot =
+      placement === 'sidebar' ? host?.closest<HTMLElement>('[data-companion-stepwise-root]') : null;
+    const requireVisibleRead = !!host || progress;
     const visibilityTarget = () => {
       if (document.hidden) return null;
       const slot = dockRoot?.parentElement;
@@ -310,8 +319,7 @@ export function FeatureView({
         const lock = refresh.closest('[inert]');
         return !lock || (revealing && lock === dockRoot) ? refresh : null;
       }
-      if ((git && !intersects) || ((git || edgeModel) && host?.closest('[inert],[hidden]')))
-        return null;
+      if ((git && !intersects) || (!dockRoot && host?.closest('[inert],[hidden]'))) return null;
       return body.current;
     };
     const viewVisible = () => {
@@ -330,11 +338,12 @@ export function FeatureView({
           setValue(null);
           fingerprint = '';
         }
-        // 收回时保留节点和快照；重新显示必须等本次回读，旧轮询不能解锁按钮。
+        // 收回时保留节点和草稿，旧轮询不能恢复提示或解锁快切。
         pendingRead?.abort();
         pendingRead = null;
         viewActivation.current++;
         setReadActivation(null);
+        setConnection((previous) => (previous === 'failed' ? 'retrying' : previous));
       }
       wasVisible = nowVisible;
       if (!wasVisible) {
@@ -365,15 +374,12 @@ export function FeatureView({
           }
           gitSession.observe?.(value as GitProjection);
         }
-        if (
-          modelErrorTarget.current !== null &&
-          modelErrorTarget.current !== modelNoticeTarget(value)
-        ) {
-          modelErrorTarget.current = null;
+        if (errorTarget.current !== null && errorTarget.current !== noticeTarget(entry.id, value)) {
+          errorTarget.current = null;
           setError('');
         }
         const connected = !['outline', 'next', 'prompts'].includes(entry.id) || !!value.snapshot;
-        setConnected(connected);
+        setConnection(connected ? 'connected' : 'failed');
         if (requireVisibleRead && nowVisible && connected)
           setReadActivation(viewActivation.current);
         // 写入后的首次回读即使与上次轮询相同，也要接续命令结果或清除读取错误。
@@ -405,7 +411,7 @@ export function FeatureView({
         ready = true;
       } catch {
         if (!controller.signal.aborted && !gate.current && version === operationVersion.current) {
-          setConnected(false);
+          setConnection('failed');
           if (progress) {
             latestValue.current = null;
             setValue(null);
@@ -439,30 +445,34 @@ export function FeatureView({
         })
       : null;
     // A collapsed workbench or edge window can keep its viewport and mark an ancestor inert.
-    const visibilityChanges =
-      (git && host) || dockRoot
-        ? new MutationObserver((records) => {
-            if (
-              !records.some(
-                ({ target, attributeName, oldValue }) =>
-                  (target as Element).getAttribute(attributeName!) !== oldValue,
-              )
+    const visibilityChanges = host
+      ? new MutationObserver((records) => {
+          if (
+            !records.some(
+              ({ target, attributeName, oldValue }) =>
+                (target as Element).getAttribute(attributeName!) !== oldValue,
             )
-              return;
-            if (!afterDockLayout) visibilityChanged();
-            else if (visibilityTarget()) afterDockLayout.observe(document.documentElement);
-            else {
-              afterDockLayout.disconnect();
-              visibilityChanged(false);
-            }
-          })
-        : null;
-    if (visibilityChanges && dockRoot && host) {
-      visibilityChanges.observe(dockRoot, {
-        attributes: true,
-        attributeOldValue: true,
-        attributeFilter: ['data-dock-mounted', 'inert'],
-      });
+          )
+            return;
+          if (!afterDockLayout) visibilityChanged();
+          else if (visibilityTarget()) afterDockLayout.observe(document.documentElement);
+          else {
+            afterDockLayout.disconnect();
+            visibilityChanged(false);
+          }
+        })
+      : null;
+    if (
+      visibilityChanges &&
+      host &&
+      (dockRoot || placement === 'edge' || placement === 'desktop')
+    ) {
+      if (dockRoot)
+        visibilityChanges.observe(dockRoot, {
+          attributes: true,
+          attributeOldValue: true,
+          attributeFilter: ['data-dock-mounted', 'inert'],
+        });
       visibilityChanges.observe(host, {
         attributes: true,
         attributeOldValue: true,
@@ -563,15 +573,15 @@ export function FeatureView({
     }
     gate.current = true;
     operationVersion.current++;
-    // A failed switch may return a snapshot without a target. Keep the initiating chat.
-    const target = entry.id === 'model' ? modelNoticeTarget(latestValue.current) : null;
-    modelErrorTarget.current = null;
+    // A failed action may replace the snapshot. Keep the initiating chat.
+    const target = noticeTarget(entry.id, latestValue.current);
+    errorTarget.current = null;
     setBusy(true);
     setError('');
     try {
       return await fn();
     } catch (e) {
-      modelErrorTarget.current = target;
+      errorTarget.current = target;
       // Propagated errors are shown by the editor or action that received them.
       if (e instanceof ModelActionError) setError(e.notice ?? '');
       else if (!propagate) setError(errorMessage(e));
@@ -653,7 +663,7 @@ export function FeatureView({
     <section
       className="feature-view"
       data-feature={entry.id}
-      data-model-reading={awaitingModelRead ? '' : undefined}
+      data-feedback-pending={pendingFeedback ? '' : undefined}
       data-busy={busy}
       aria-busy={!!entry.pending}
       style={
@@ -703,11 +713,16 @@ export function FeatureView({
             }
           />
         ))}
-      {!connected && showConnectionHelp && !git && entry.id !== 'board' && !hasVisibleError && (
-        <FloatingFeedback noticeKey="disconnected">
-          <p role="status">{tr('服务暂时没有响应，请检查 Palboo 是否正在运行。')}</p>
-        </FloatingFeedback>
-      )}
+      {connection === 'failed' &&
+        showConnectionHelp &&
+        !handlesDisconnect &&
+        (!error || awaitingRead) && (
+          <FloatingFeedback noticeKey="disconnected">
+            <p role="status" data-connection-help>
+              {tr('服务暂时没有响应，请检查 Palboo 是否正在运行。')}
+            </p>
+          </FloatingFeedback>
+        )}
       <div
         className="feature-body"
         aria-busy={!connected}
@@ -726,9 +741,7 @@ export function FeatureView({
           reading={reading.current}
           value={value}
           locked={
-            locked ||
-            ((progress || entry.id === 'outline' || entry.id === 'next') &&
-              readActivation !== viewActivation.current)
+            locked || ((progress || entry.id === 'outline' || entry.id === 'next') && awaitingRead)
           }
           connected={connected}
           call={call}

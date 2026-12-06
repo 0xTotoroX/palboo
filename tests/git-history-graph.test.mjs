@@ -375,6 +375,32 @@ test('narrow log keeps the chat pinned, retains its reading anchor and ends pagi
   assert.equal((await current.boundingBox()).y, headerY);
 });
 
+test('Git waits for the resumed list read before showing its previous load failure', async (t) => {
+  const { page, frame } = await mount(t);
+  const alert = frame.getByRole('alert');
+  await page.evaluate(() => {
+    view.update(
+      { status: 'unavailable' },
+      {
+        onRefresh: () => new Promise((resolve) => (window.releaseList = resolve)),
+      },
+    );
+  });
+  await alert.waitFor();
+  for (const result of [{ status: 'unavailable' }, sample]) {
+    await page.evaluate(() => {
+      view.cancelReads();
+      window.pendingList = view.refresh(false);
+    });
+    assert.equal(await alert.isVisible(), false);
+    await page.evaluate(async (value) => {
+      window.releaseList(value);
+      await window.pendingList;
+    }, result);
+    assert.equal(await alert.isVisible(), result.status === 'unavailable');
+  }
+});
+
 test('pagination and comparison errors share one floating slot and clear on navigation', async (t) => {
   const { page, frame } = await mount(t);
   await page.evaluate((snapshot) => {

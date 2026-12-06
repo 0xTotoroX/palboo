@@ -1,5 +1,5 @@
 /* [INPUT]: 承载元素或 ShadowRoot、当前 Git 快照、临时阅读位置、语言和可撤销的读取。
- * [OUTPUT]: mountGitHistory 实例，支持捕获内层阅读位置、刷新、逐级返回、更新与卸载。
+ * [OUTPUT]: mountGitHistory 实例，支持捕获内层阅读位置、恢复时核对列表提示、刷新、逐级返回、更新与卸载。
  * [POS]: Git 面板与设置、官网预览共用的纯 DOM 视图，管理 Git 内层滚动和键盘焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md */
 import { layoutGitHistory } from './graph.js';
@@ -89,6 +89,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   let locale, t, info, refs, selected, savedAnchor, moreButton, refreshButton, request;
   let compared, pageRead, pageData, pageName, savedDirectoryTop;
   let listFailure;
+  let resuming = false;
   let pendingReading = options.reading;
   let listLeft = 0;
   let commits = new Map();
@@ -411,10 +412,15 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     const ticket = new AbortController();
     request = ticket;
     listFailure = undefined;
-    if (refreshDetails && snapshot?.status === 'unavailable') {
+    // Only retract a visible warning on resume. Keep dismissed and periodic feedback stable.
+    if (
+      snapshot?.status === 'unavailable' &&
+      (refreshDetails || (resuming && notice.isConnected))
+    ) {
       feedback.hide();
       noticeKey = '';
     } else renderNotice();
+    resuming = false;
     syncActions();
     const showFailure = () => {
       // 后台轮询失败且仍有可读历史时，不打断阅读。
@@ -462,6 +468,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   }
 
   function cancelReads() {
+    resuming = true;
     request?.abort();
     request = null;
     if (pageRead?.pending) {
