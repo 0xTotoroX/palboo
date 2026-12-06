@@ -11,8 +11,7 @@ export const featurePageOrder = [
   'agent-delegation',
   'git-history',
   'sites',
-  'bots',
   'chat-archive',
 ] as const;
 
-export type FeaturePage = (typeof featurePageOrder)[number];
+export type FeaturePage = (typeof featurePageOrder)[number] | 'bots';
