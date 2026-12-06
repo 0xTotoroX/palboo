@@ -58,6 +58,10 @@ input:focus-visible {
   overflow: hidden;
   border-radius: 8px;
 }
+/* Keep cards mounted so a dismissed notice stays dismissed across a visibility change. */
+.feature-view[data-feedback-pending] .palboo-feedback:not(:has([data-connection-help])) {
+  display: none;
+}
 .feature-head {
   display: flex;
   gap: 8px;

@@ -309,6 +309,98 @@ test('edge model verifies the chat before showing a retained switch warning on r
   assert.deepEqual(await page.evaluate(() => actions), ['apply']);
 });
 
+test('edge hides stale Bot status and scopes failed terminology actions to their chat', async (t) => {
+  const page = await fixture(t, undefined, async (page) => {
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(60_000);
+  });
+  await page.evaluate(() => {
+    const transport = window.request;
+    window.projections = {
+      bots: {
+        snapshot: {
+          target: { threadId: 'first', token: 'one' },
+          bots: [],
+          catalog: { revision: '1', stale: true },
+        },
+      },
+      terms: { context: 'first', entries: [], preferences: { enabled: true, semantic: true } },
+    };
+    window.request = async (input, signal) => {
+      if (input.id === 'terms' && input.op === 'action') throw Error('分析失败');
+      if (input.op !== 'read' || !projections[input.id]) return transport(input, signal);
+      if (window.offline === input.id) throw Error('offline');
+      if (window.hold === input.id) await new Promise((resolve) => (window.release = resolve));
+      return structuredClone(projections[input.id]);
+    };
+    for (const id of Object.keys(projections)) features.push({ ...features[0], id, owner: id });
+  });
+  await page.clock.runFor(650);
+  const select = async (id) => {
+    await page.locator(`[data-edge-tab="${id}"]`).evaluate((button) => button.click());
+    await page.clock.runFor(64);
+  };
+  const release = async () => {
+    await page.evaluate(() => {
+      window.hold = '';
+      window.release();
+      delete window.release;
+    });
+    await page.clock.runFor(64);
+  };
+  await select('bots');
+  const stale = page.getByText('请打开 Grok Bot 更新资料。');
+  await stale.waitFor();
+  await page.evaluate(() => {
+    window.expanded = false;
+    geometry();
+  });
+  await page.clock.runFor(64);
+  await page.evaluate(() => {
+    window.hold = 'bots';
+    projections.bots.snapshot.catalog.stale = false;
+    window.expanded = true;
+    geometry();
+  });
+  await page.clock.runFor(64);
+  assert.equal(await stale.isVisible(), false, 'old catalog warning during reopen');
+  await release();
+  await stale.waitFor({ state: 'detached' });
+
+  await select('board');
+  await page.evaluate(() => (window.offline = 'bots'));
+  await select('bots');
+  const disconnected = page.getByText(/服务暂时没有响应/);
+  assert.equal(await disconnected.isVisible(), false);
+  await page.clock.runFor(2700);
+  await disconnected.waitFor();
+  await select('board');
+  await page.evaluate(() => {
+    window.offline = '';
+    window.hold = 'bots';
+  });
+  await select('bots');
+  assert.equal(await disconnected.isVisible(), false, 'previous disconnect during reconnect');
+  await release();
+  await disconnected.waitFor({ state: 'detached' });
+
+  await select('terms');
+  await page.locator('[data-refresh="terms"]').evaluate((button) => button.click());
+  const failure = page.getByText('分析失败', { exact: true });
+  await failure.waitFor();
+  for (const context of ['first', 'second']) {
+    await select('board');
+    await page.evaluate((context) => {
+      window.hold = 'terms';
+      projections.terms.context = context;
+    }, context);
+    await select('terms');
+    assert.equal(await failure.isVisible(), false, 'old action error during tab switch');
+    await release();
+    assert.equal(await failure.isVisible(), context === 'first');
+  }
+});
+
 test('edge model closes with its reading state while its first snapshot is pending or failed', async (t) => {
   const page = await fixture(t, undefined, async (page) => {
     await page.clock.install({ time: 0 });

@@ -557,10 +557,6 @@
 .feature-model .model-tile[aria-pressed='true']:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ink) 88%, var(--paper));
 }
-/* Retain dismissal state while the reopened panel checks which chat owns the notice. */
-.feature-view[data-model-reading] .palboo-feedback:has(.model-feedback) {
-  display: none;
-}
 .model-feedback {
   display: flex;
   flex: none;
