@@ -131,6 +131,8 @@ export function FeatureView({
   }, [connected]);
   const viewActivation = useRef(0);
   const [readActivation, setReadActivation] = useState<number | null>(0);
+  const awaitingModelRead = entry.id === 'model' && readActivation !== viewActivation.current;
+  const hasVisibleError = typeof error === 'string' ? !!error : !awaitingModelRead;
   const [appearance, setAppearance] = useState<Appearance>({});
   const [localZoom, setLocalZoom] = useState(1);
   const hasTypography = !!appearance.typographyPreferences;
@@ -363,7 +365,10 @@ export function FeatureView({
           }
           gitSession.observe?.(value as GitProjection);
         }
-        if (modelErrorTarget.current && modelErrorTarget.current !== modelNoticeTarget(value)) {
+        if (
+          modelErrorTarget.current !== null &&
+          modelErrorTarget.current !== modelNoticeTarget(value)
+        ) {
           modelErrorTarget.current = null;
           setError('');
         }
@@ -558,13 +563,15 @@ export function FeatureView({
     }
     gate.current = true;
     operationVersion.current++;
+    // A failed switch may return a snapshot without a target. Keep the initiating chat.
+    const target = entry.id === 'model' ? modelNoticeTarget(latestValue.current) : null;
     modelErrorTarget.current = null;
     setBusy(true);
     setError('');
     try {
       return await fn();
     } catch (e) {
-      if (entry.id === 'model') modelErrorTarget.current = modelNoticeTarget(latestValue.current);
+      modelErrorTarget.current = target;
       // Propagated errors are shown by the editor or action that received them.
       if (e instanceof ModelActionError) setError(e.notice ?? '');
       else if (!propagate) setError(errorMessage(e));
@@ -646,6 +653,7 @@ export function FeatureView({
     <section
       className="feature-view"
       data-feature={entry.id}
+      data-model-reading={awaitingModelRead ? '' : undefined}
       data-busy={busy}
       aria-busy={!!entry.pending}
       style={
@@ -695,7 +703,7 @@ export function FeatureView({
             }
           />
         ))}
-      {!connected && showConnectionHelp && !git && entry.id !== 'board' && !error && (
+      {!connected && showConnectionHelp && !git && entry.id !== 'board' && !hasVisibleError && (
         <FloatingFeedback noticeKey="disconnected">
           <p role="status">{tr('服务暂时没有响应，请检查 Palboo 是否正在运行。')}</p>
         </FloatingFeedback>

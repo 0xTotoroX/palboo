@@ -304,6 +304,9 @@ test('model feedback groups equivalent actions and stays quiet on busy or cancel
         '已有功能操作正在进行',
         'Another model operation is in progress. Try again shortly.',
       ].map((reason) => window.modelNotice(reason, 'apply')),
+      cached: ['实际配置尚未确认', '切换未完成，请核对当前模型：官方 speed 切换未生效'].map(
+        (reason) => window.modelNotice(reason),
+      ),
       partial: window.modelNotice('操作已取消', 'apply', 'partial'),
       chat: window.modelNotice('官方控件已失效', 'apply', 'failed', 'chatgpt'),
     };
@@ -313,6 +316,7 @@ test('model feedback groups equivalent actions and stays quiet on busy or cancel
     Array(5).fill({ message: '请刷新列表后重新选择。', recovery: 'refresh' }),
   );
   assert.deepEqual(feedback.quiet, Array(4).fill(null));
+  assert.deepEqual(feedback.cached, [null, null]);
   assert.equal(feedback.partial.recovery, 'verify');
   assert.deepEqual(feedback.chat, { message: '请在 ChatGPT 的模型菜单中重新选择。' });
 });

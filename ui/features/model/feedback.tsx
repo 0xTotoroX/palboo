@@ -132,14 +132,18 @@ export function modelNotice(
 ): ModelNotice | null {
   const reason = input?.trim().replace(/^Error:\s*/, '') ?? '';
   const chat = source === 'chatgpt';
-  if (status === 'partial' || partialPrefixes.some((prefix) => reason.startsWith(prefix)))
-    return chat ? checkChat : verify;
+  const partial =
+    status === 'partial' || partialPrefixes.some((prefix) => reason.startsWith(prefix));
+  const known = byReason.get(reason);
+  // A cached read can repeat an earlier switch result. Only the action owns its warning.
+  if (!action && (partial || known === verify || known === checkChat)) return null;
+  if (partial) return chat ? checkChat : verify;
   if (silent.has(reason)) return null;
   if (action === 'preferences') return { message: '未能确认模型设置已保存。', recovery: 'reload' };
   if (empty.includes(reason)) return { message: '暂无可用模型' };
   if (!action && missingPicker.includes(reason)) return openChat;
   if (!reason && action !== 'apply') return null;
-  const notice = byReason.get(reason) ?? (action === 'apply' ? verify : refresh);
+  const notice = known ?? (action === 'apply' ? verify : refresh);
   if (chat && notice.recovery === 'verify') return checkChat;
   if (chat && notice.recovery === 'refresh')
     return { message: '请在 ChatGPT 的模型菜单中重新选择。' };
