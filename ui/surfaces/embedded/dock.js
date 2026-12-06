@@ -2,7 +2,7 @@ import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
  * [OUTPUT]: 任意并排标签的共用右栏、临时抽屉、CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
- * [POS]: 宿主布局适配；不移动聊天节点，不读取正文，不包含功能视图。
+ * [POS]: 宿主布局适配；共用占位直属分栏行，独立于标签页的挂载周期。不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import {
@@ -373,7 +373,7 @@ export function createDock(onChange, beforeMove = () => {}) {
         host.content.setAttribute('data-palboo-split-main', '');
         host.peer.setAttribute('data-palboo-split-peer', '');
         slot.style.order = getComputedStyle(host.peer).order;
-        host.peer.after(slot);
+        host.row.append(slot);
       } else if (host.adjacent) {
         slot.style.order = getComputedStyle(host.content).order;
         host.content.after(slot);

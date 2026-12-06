@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 宿主可见对话框、聊天滚动区和输入框结构。
+ * [INPUT]: 宿主可见对话框、聊天滚动区、输入框及直接或经 display:contents 参与分栏的标签区。
  * [OUTPUT]: 可按需复用候选节点并实时过滤归属和可见性，排除回答内的 Markdown 编辑器，只在当前消息区及承载内读取身份标记；最近操作的聊天记录、任意右侧标签并排时的主聊天、模态窗口、独立聊天容器与全功能页面范围识别；普通注释/编辑浮层不改变停靠目标。
  * [POS]: 布局和聊天关联共用的只读宿主识别，不读取正文。
  * [PROTOCOL]: 变更时检查 codex/AGENTS.md。
@@ -88,7 +88,14 @@ export function splitMainChat(member = null) {
     const style = getComputedStyle(row);
     if (style.display !== 'flex' || style.flexDirection !== 'row') continue;
     const right = content.getBoundingClientRect().right;
-    const peers = [...row.children].filter(
+    // 活动页可能只有 display:contents，真正参与横排分配的是里面的标签栏。
+    const panes = [...row.children].flatMap((child) =>
+      child.matches('[data-app-shell-active-page="true"]') &&
+      getComputedStyle(child).display === 'contents'
+        ? [...child.children]
+        : [child],
+    );
+    const peers = panes.filter(
       (child) =>
         child !== content &&
         (!member || child.contains(member)) &&

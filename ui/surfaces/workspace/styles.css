@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 工作台状态与共享材质/控件变量。
  * [OUTPUT]: 顶部留白、右侧统一窗口操作、透明工具按钮、图标明暗的标签选中反馈、分隔线和各级菜单样式。
- * [POS]: 工作台布局覆盖，包含停靠时宿主聊天的宽度约束；主题配方由 theme 提供。
+ * [POS]: 工作台布局覆盖，包含停靠时宿主聊天和右侧标签区的宽度约束；主题配方由 theme 提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 [data-palboo-chat-row='true'] {
@@ -27,12 +27,12 @@
   > [data-palboo-split-main][style*='--palboo-peer-basis'] {
     flex-basis: calc(100% - var(--palboo-peer-basis)) !important;
   }
-  > [data-palboo-split-peer] {
+  [data-palboo-split-peer] {
     /* The address bar and guest view must fit the host's split allocation. */
     min-width: 0;
     flex-shrink: 1 !important;
   }
-  > [data-palboo-split-peer] .absolute[style*='width']:has([data-app-shell-tabs]),
+  [data-palboo-split-peer] .absolute[style*='width']:has([data-app-shell-tabs]),
   > [data-palboo-split-main] > .\@container\/app-shell-main-content {
     max-width: 100%;
   }

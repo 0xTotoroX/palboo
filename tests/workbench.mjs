@@ -2579,6 +2579,48 @@ const cases = [
         );
       });
       assert.ok(hostClassRule, 'the active host width rule targets the specific container class');
+
+      // ChatGPT can keep browser panes in per-page wrappers without a layout box.
+      await page.evaluate((html) => {
+        const row = document.querySelector('#fixture-dock-row');
+        const active = document.createElement('div');
+        active.dataset.appShellActivePage = 'true';
+        active.style.display = 'contents';
+        const pane = document.createElement('aside');
+        pane.id = 'fixture-chat-tabs';
+        pane.dataset.appShellFocusArea = 'right-panel';
+        pane.style.cssText = 'position:relative;width:590px;flex:0 0 auto;padding:0;border:0';
+        pane.innerHTML =
+          '<div class="absolute" style="position:absolute;inset:0;width:590px">' +
+          '<div data-app-shell-tabs><div role="tabpanel" data-tab-id="browser">' +
+          html +
+          '</div></div></div>';
+        active.append(pane);
+        const inactive = active.cloneNode(true);
+        inactive.dataset.appShellActivePage = 'false';
+        inactive.hidden = true;
+        inactive.style.display = 'none';
+        inactive.firstElementChild.removeAttribute('id');
+        row.append(active, inactive);
+      }, webContent);
+      await settle(page);
+      await assertOuterDock();
+      const browser = tabs.locator('.absolute');
+      near(
+        (await browser.boundingBox()).width,
+        (await tabs.boundingBox()).width,
+        'browser fits pane',
+      );
+      await browser.locator('input').focus();
+      await settle(page);
+      await assertOuterDock();
+      assert.equal(await page.locator(slotSelector).count(), 1);
+      assert.equal(
+        await page.evaluate(
+          () => window.__companionFloatingPanel.exportPanelState().context.sessionId,
+        ),
+        'fixture-thread-a',
+      );
     },
     { advanceInitialOutline: true },
   ],
