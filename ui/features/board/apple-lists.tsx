@@ -1,5 +1,5 @@
 /* [INPUT]: Current task scope, calendars, categories and ordinary tasks.
- * [OUTPUT]: Apple and unavailable-list headings, original list membership and section membership.
+ * [OUTPUT]: Account-aware group choices, Apple and unavailable-list headings, original list membership and section membership.
  * [POS]: Read-only grouping; Checklist owns task rows and writes.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { type KeyboardEvent, type ReactNode } from 'react';
@@ -25,8 +25,9 @@ export type BoardList = {
 export function boardLists(store: TaskState['store'], columns: BoardColumn[], tasks: Task[]) {
   const lists = new Map<string, BoardList>();
   if (store.bindings.allLists) {
-    for (const calendar of store.appleLists ?? [])
+    for (const calendar of store.appleLists ?? []) {
       lists.set(calendar.id, { id: calendar.id, title: calendar.title, calendar, tasks: [] });
+    }
     function listFor(id: string) {
       if (!lists.has(id)) {
         const unavailable = !!id && !calendarWritable(store, id);
@@ -119,23 +120,94 @@ export function groupKeys(event: KeyboardEvent<HTMLElement>) {
   event.stopPropagation();
 }
 
+function groupKey(source: string | undefined, title: string, id?: string | null) {
+  return JSON.stringify(id ? [source, 'id', id] : [source, title]);
+}
+
 export function listGroup(list: BoardList) {
   // Only the heading is shared. Each checklist keeps its actual calendar and task snapshots.
   if (list.unavailable) return { title: list.title, key: 'unavailable' };
-  const title = list.calendar?.group || undefined;
-  return {
-    title,
-    key: title ? JSON.stringify([list.calendar?.source || list.calendar?.sourceTitle, title]) : '',
-  };
+  const calendar = list.calendar;
+  const title = calendar?.group || undefined;
+  const source = calendar?.source || calendar?.sourceTitle;
+  return { title, key: title ? groupKey(source, title, calendar?.groupId) : '' };
+}
+
+export const allGroups = 'all';
+const ungrouped = 'ungrouped';
+
+export function inGroup(list: BoardList, selection: string) {
+  if (selection === allGroups) return true;
+  if (selection === ungrouped) return !list.calendar?.group;
+  return listGroup(list).key === selection;
+}
+
+type GroupChoice = { key: string; title: string; label: string; legacyKey?: string };
+
+export function appleGroups(
+  lists: Map<string, BoardList>,
+  accounts: TaskState['store']['appleCatalogAccounts'],
+): GroupChoice[] {
+  type Group = { key: string; title: string; account: string; source: string; id?: string | null };
+  const groups = new Map<string, Group>();
+  function add(title: string, id: string | null | undefined, source: string, account: string) {
+    const key = groupKey(source, title, id);
+    groups.set(key, { key, title, account, source, id });
+  }
+  for (const account of accounts ?? []) {
+    const anchor = account.listIds.map((id) => lists.get(id)?.calendar).find(Boolean);
+    if (!anchor && account.listIds.length) continue;
+    const label = anchor?.sourceTitle || account.name || '';
+    for (const group of account.groups) add(group.name, group.id, anchor?.source || label, label);
+  }
+  for (const { calendar } of lists.values())
+    if (calendar?.group)
+      add(
+        calendar.group,
+        calendar.groupId,
+        calendar.source || calendar.sourceTitle,
+        calendar.sourceTitle,
+      );
+
+  const options = [
+    { key: allGroups, title: tr('全部'), label: tr('全部') },
+    { key: ungrouped, title: tr('未分组'), label: tr('未分组') },
+  ];
+  const byTitle = new Map<string, Group[]>();
+  for (const group of groups.values()) {
+    const bucket = byTitle.get(group.title);
+    if (bucket) bucket.push(group);
+    else byTitle.set(group.title, [group]);
+  }
+  const named = Array.from(groups.values(), (group) => {
+    const peers = byTitle.get(group.title)!.filter((other) => other !== group);
+    const collides = peers.length > 0 || options.some((o) => o.title === group.title);
+    const suffix = [group.account];
+    if (peers.some((p) => p.account === group.account) && group.source !== group.account)
+      suffix.push(group.source);
+    if (peers.some((p) => p.source === group.source) || !suffix.some(Boolean))
+      suffix.push(group.id || group.source);
+    return {
+      key: group.key,
+      title: group.title,
+      legacyKey: groupKey(group.source, group.title),
+      label: collides ? [group.title, ...suffix.filter(Boolean)].join(' · ') : group.title,
+    };
+  });
+  return [options[0], ...named, options[1]];
 }
 
 export function ListGroups<T extends { list: BoardList }>({
   entries,
+  selection,
+  choices,
   collapsed,
   toggle,
   render,
 }: {
   entries: T[];
+  selection: string;
+  choices: GroupChoice[];
   collapsed: string[];
   toggle: (key: string) => void;
   render: (entry: T) => ReactNode;
@@ -147,10 +219,11 @@ export function ListGroups<T extends { list: BoardList }>({
     groups.get(key)!.entries.push(entry);
   }
   return Array.from(groups, ([key, group]) => {
-    if (!group.title) return group.entries.map(render);
+    if (!group.title || selection === key) return group.entries.map(render);
+    const heading = choices.find((choice) => choice.key === key)?.label ?? group.title;
     const expanded = !collapsed.includes(key);
     return (
-      <section key={key} aria-label={group.title} className="board-list-group" data-board-group>
+      <section key={key} aria-label={heading} className="board-list-group" data-board-group>
         <button
           type="button"
           className="task-group-toggle"
@@ -159,7 +232,7 @@ export function ListGroups<T extends { list: BoardList }>({
           onClick={() => toggle(key)}
         >
           <Icon name={expanded ? 'chevron-down' : 'chevron-right'} className="task-group-chevron" />
-          <span className="task-group-title">{group.title}</span>
+          <span className="task-group-title">{heading}</span>
         </button>
         <div className="board-list-group-content" hidden={!expanded}>
           {group.entries.map(render)}

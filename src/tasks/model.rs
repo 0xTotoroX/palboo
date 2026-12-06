@@ -1,5 +1,5 @@
 // [INPUT]: JSON task fields and complete EventKit snapshots.
-// [OUTPUT]: Durable tasks, list-scoped reminder identities, local outline and three-way field merge.
+// [OUTPUT]: Durable tasks, cached account/group directory, list-scoped reminder identities, local outline and three-way field merge.
 // [POS]: Pure task domain; no native objects, host connection or model calls.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
 use serde::{Deserialize, Serialize};
@@ -514,6 +514,8 @@ pub struct Store {
     pub bindings: Bindings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apple_lists: Vec<super::AppleList>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apple_catalog_accounts: Vec<super::hierarchy::CatalogAccount>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub apple_sections: std::collections::BTreeMap<String, String>,
     #[serde(default)]
@@ -548,6 +550,7 @@ impl Default for Store {
             prune_empty_lists: false,
             bindings: Bindings::default(),
             apple_lists: Vec::new(),
+            apple_catalog_accounts: Vec::new(),
             apple_sections: Default::default(),
             apple_sections_fresh: false,
             binding_source: None,

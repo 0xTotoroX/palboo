@@ -1,5 +1,5 @@
 // [INPUT]: EventKit calendar identities and optional local Reminders Connector hierarchy.
-// [OUTPUT]: Ordered lists and section membership for the same reminders that Palboo syncs.
+// [OUTPUT]: Account group directory, ordered lists and section membership for the same reminders that Palboo syncs.
 // [POS]: Display metadata. EventKit remains authoritative for item identity and writes.
 use super::{hierarchy, model::*};
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,8 @@ pub struct AppleList {
     pub calendar: Calendar,
     #[serde(default)]
     pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
     #[serde(default)]
     pub sections: Vec<hierarchy::Section>,
 }
@@ -39,8 +41,12 @@ pub(super) fn project(
             AppleList {
                 calendar: calendar.clone(),
                 group: match observed {
-                    Some(tree) => tree.groups.get(id).cloned(),
+                    Some(tree) => tree.groups.get(id).map(|group| group.name.clone()),
                     None => prior.and_then(|list| list.group.clone()),
+                },
+                group_id: match observed {
+                    Some(tree) => tree.groups.get(id).map(|group| group.id.clone()),
+                    None => prior.and_then(|list| list.group_id.clone()),
                 },
                 sections: match observed {
                     Some(tree) => tree.sections.get(id).cloned().unwrap_or_default(),
@@ -62,6 +68,11 @@ pub(super) fn project(
             list.calendar.id.clone(),
         )
     });
+    if !store.bindings.all_lists {
+        store.apple_catalog_accounts.clear();
+    } else if let Some(tree) = hierarchy {
+        store.apple_catalog_accounts.clone_from(&tree.accounts);
+    }
     if let Some(result) = lookup {
         store.apple_sections_fresh = result.as_ref().is_ok_and(|tree| tree.fresh);
     }

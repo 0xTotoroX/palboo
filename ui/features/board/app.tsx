@@ -2,7 +2,7 @@ import { titles } from '../../shared/features';
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Task API, optional surface-supplied state, header slot and polling policy.
- * [OUTPUT]: An inline grouped task list with original write targets, retained disclosure and drafts.
+ * [OUTPUT]: A group-selectable task list with original write targets, retained disclosure and drafts.
  * [POS]: Task-only application entry; no Codex/model dependencies.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -15,6 +15,7 @@ import {
   scopedTasks,
   taskReadOnly,
   taskGroup,
+  taskCalendarId,
   useTasks,
   type Task,
   type TaskRequest,
@@ -25,6 +26,9 @@ import { Checklist, type AddTarget } from './checklist';
 import { TaskSearch } from './search';
 import {
   ListGroups,
+  allGroups,
+  appleGroups,
+  inGroup,
   boardLists,
   groupKeys,
   listGroup,
@@ -35,6 +39,17 @@ import {
 
 import { useInputModality } from '../../shared/use-input-modality';
 
+type AddDraft = AddTarget & { title: string; scope?: string };
+
+function sameTarget(a: AddDraft, b: AddDraft) {
+  return (
+    a.scope === b.scope &&
+    a.column === b.column &&
+    a.calendarId === b.calendarId &&
+    (a.parentId ?? null) === (b.parentId ?? null)
+  );
+}
+
 export type BoardView = {
   editor?: TaskDraft | null;
   search: string;
@@ -43,7 +58,9 @@ export type BoardView = {
   stage: string;
   tab: string;
   gridLeft?: number;
-  quickAdd?: (AddTarget & { title: string; scope?: string }) | null;
+  quickAdd?: AddDraft | null;
+  savedAdds?: AddDraft[];
+  appleGroup?: string;
   completed?: boolean;
   collapsedGroups?: string[];
   collapsedLists?: string[];
@@ -139,7 +156,11 @@ export function Board({
       returnSearchFocus.current = false;
     }
   }, [searchOpen]);
-  const [quickAdd, setQuickAdd] = useState(view?.quickAdd ?? null);
+  const [requestedGroup, setRequestedGroup] = useState(view?.appleGroup);
+  const [addDrafts, setAddDrafts] = useState<AddDraft[]>(() => [
+    ...(view?.quickAdd ? [view.quickAdd] : []),
+    ...(view?.savedAdds ?? []),
+  ]);
   const [listAdding, setListAdding] = useState(
     !view?.searchOpen && (view?.listAdding ?? !!view?.quickAdd?.title),
   );
@@ -202,23 +223,65 @@ export function Board({
   const tasks = store ? scopedTasks(store) : [];
   const lists = store ? boardLists(store, columns, tasks) : new Map<string, BoardList>();
   const query = searchOpen ? search.trim().toLowerCase() : '';
-  const targetList = apple ? quickAdd?.calendarId : quickAdd?.column;
-  const candidate = targetList !== undefined ? lists.get(targetList) : undefined;
-  const draftList =
-    store &&
-    candidate &&
-    quickAdd &&
-    (!quickAdd.scope || quickAdd.scope === scope) &&
-    (apple ? calendarWritable(store, candidate.id) : !quickAdd.calendarId) &&
-    (!quickAdd.parentId ||
-      candidate.tasks.some(
-        (task) => task.id === quickAdd.parentId && !task.archived && !task.fields.completed,
-      ))
-      ? candidate
-      : undefined;
+  const groups = apple ? appleGroups(lists, store?.appleCatalogAccounts) : [];
+  const defaultList = lists.get(apple ? (store?.bindings.calendarId ?? '') : defaultColumnId);
+  const project = groups.filter((group) => group.title === 'Project');
+  const current = groups.find((group) => group.key === requestedGroup);
+  const prior =
+    requestedGroup && !current ? groups.filter((group) => group.legacyKey === requestedGroup) : [];
+  const migrated = prior.length === 1 ? prior[0].key : undefined;
+  // An older cached list only had a group name. Adopt its native ID when the directory arrives.
+  useEffect(() => {
+    if (migrated) setRequestedGroup(migrated);
+  }, [migrated]);
+  const selection =
+    current?.key ??
+    migrated ??
+    project.find((group) => defaultList && inGroup(defaultList, group.key))?.key ??
+    project[0]?.key ??
+    allGroups;
+  const visibleLists = Array.from(lists.values()).filter((list) => inGroup(list, selection));
+
+  function draftTarget(d: AddDraft) {
+    if (!store || (d.scope && d.scope !== scope)) return;
+    const id = apple ? d.calendarId : d.column;
+    const list = id !== undefined && lists.get(id);
+    if (!list || !inGroup(list, selection)) return;
+    if (apple ? !calendarWritable(store, list.id) : !!d.calendarId) return;
+    if (d.parentId) {
+      const parent = list.tasks.find((t) => t.id === d.parentId);
+      if (
+        !parent ||
+        parent.fields.parentId ||
+        parent.archived ||
+        parent.fields.completed ||
+        taskReadOnly(parent, store) ||
+        parent.remoteMissing ||
+        parent.conflict ||
+        parent.remote?.recurring
+      )
+        return;
+    }
+    return list;
+  }
+  const quickAdd = addDrafts.find(draftTarget);
+  const draftList = quickAdd && draftTarget(quickAdd);
   const adding = !history && listAdding && !!draftList && !searchOpen;
-  const defaultListId = apple ? store?.bindings.calendarId : defaultColumnId;
-  const addList = (quickAdd?.title && draftList) || lists.get(defaultListId ?? '');
+  function groupAddList() {
+    if (!store || selection === allGroups) return defaultList;
+    if (defaultList && inGroup(defaultList, selection) && calendarWritable(store, defaultList.id))
+      return defaultList;
+    return visibleLists.find((list) => calendarWritable(store, list.id));
+  }
+  const addList = ((adding || quickAdd?.title) && draftList) || groupAddList();
+  function openAdd(target: AddDraft) {
+    setAddDrafts((previous) => {
+      const saved = previous.find((d) => sameTarget(d, target));
+      const others = previous.filter((d) => d !== saved && d.title && (apple || d.calendarId));
+      return [saved ?? target, ...others];
+    });
+    setListAdding(true);
+  }
   const foldedGroups = query
     ? searchFold.query === query
       ? searchFold.groups
@@ -252,15 +315,15 @@ export function Board({
     const group = listGroup(list).key;
     setCollapsedGroups((ids) => ids.filter((id) => id !== group));
     setCollapsedLists((ids) => ids.filter((id) => id !== key));
-    if (!resume)
-      setQuickAdd({
+    if (resume) setListAdding(true);
+    else
+      openAdd({
         scope,
         column: apple ? defaultColumnId : list.id,
         title: '',
         parentId: null,
         ...(apple ? { calendarId: list.id } : {}),
       });
-    setListAdding(true);
   }
 
   const loaded = !!store;
@@ -276,7 +339,9 @@ export function Board({
         listAdding,
         stage: view.stage || defaultColumnId,
         tab,
-        quickAdd,
+        quickAdd: addDrafts[0] ?? null,
+        savedAdds: addDrafts.slice(1),
+        appleGroup: requestedGroup,
         editor: draft,
         completed: history,
         collapsedGroups,
@@ -289,7 +354,8 @@ export function Board({
     listAdding,
     defaultColumnId,
     tab,
-    quickAdd,
+    addDrafts,
+    requestedGroup,
     draft,
     history,
     collapsedGroups,
@@ -319,7 +385,7 @@ export function Board({
     );
   if (!state.store.boardEnabled)
     return <div className="loading">{tr('任务清单已停用，请在设置页开启。')}</div>;
-  const entries = Array.from(lists.values()).flatMap((list) => {
+  const entries = visibleLists.flatMap((list) => {
     const nameMatch = !!query && matchesList(list, query);
     const matching =
       query && !nameMatch ? list.tasks.filter((task) => matchesTask(task, query)) : list.tasks;
@@ -337,6 +403,9 @@ export function Board({
   });
   const hasRows = entries.some((entry) => entry.hasRows);
   const editingTask = tasks.find((task) => task.id === draft?.task.id);
+  const editingList =
+    editingTask && lists.get(taskCalendarId(editingTask) || store.bindings.calendarId);
+  const editorInGroup = !apple || !editingList || inGroup(editingList, selection);
   const isTaskCollapsed = (id: string) =>
     store.collapsedTasks?.includes(id) ?? !!localCollapsedTasks[id];
   async function setCollapsed(id: string, collapsed: boolean) {
@@ -436,49 +505,69 @@ export function Board({
           <h1>{tr(history ? '已完成' : '待办事项')}</h1>
         </header>
       )}
-      {draft && (editingTask || !store.tasks.some((task) => task.id === draft.task.id)) && (
-        <TaskDetails
-          draft={draft}
-          current={editingTask}
-          calendarReadOnly={!!editingTask && taskReadOnly(editingTask, store)}
-          columns={apple ? [] : columns}
-          busy={busy || state.store.inflight?.taskId === draft.task.id}
-          error={error}
-          syncEnabled={state.store.syncEnabled}
-          change={(fields) => updateDraft({ ...draft, fields })}
-          remove={history ? undefined : () => void removeTask(draft.task)}
-          removeBoth={
-            !history && state.checkedDelete && editingTask?.remote
-              ? () => void removeTask(draft.task, true)
-              : undefined
-          }
-          close={() => updateDraft({ ...draft, open: false })}
-          reload={() => {
-            const task = state.store.tasks.find((t) => t.id === draft.task.id);
-            if (task && confirm(tr('丢弃未保存修改并载入最新任务？')))
-              updateDraft({
-                task: structuredClone(task),
-                fields: structuredClone(task.fields),
-                open: true,
+      {draft &&
+        editorInGroup &&
+        (editingTask || !store.tasks.some((task) => task.id === draft.task.id)) && (
+          <TaskDetails
+            draft={draft}
+            current={editingTask}
+            calendarReadOnly={!!editingTask && taskReadOnly(editingTask, store)}
+            columns={apple ? [] : columns}
+            busy={busy || state.store.inflight?.taskId === draft.task.id}
+            error={error}
+            syncEnabled={state.store.syncEnabled}
+            change={(fields) => updateDraft({ ...draft, fields })}
+            remove={history ? undefined : () => void removeTask(draft.task)}
+            removeBoth={
+              !history && state.checkedDelete && editingTask?.remote
+                ? () => void removeTask(draft.task, true)
+                : undefined
+            }
+            close={() => updateDraft({ ...draft, open: false })}
+            reload={() => {
+              const task = state.store.tasks.find((t) => t.id === draft.task.id);
+              if (task && confirm(tr('丢弃未保存修改并载入最新任务？')))
+                updateDraft({
+                  task: structuredClone(task),
+                  fields: structuredClone(task.fields),
+                  open: true,
+                });
+            }}
+            save={() => {
+              void command({
+                op: 'update',
+                id: draft.task.id,
+                expectedTask: draft.task,
+                fields: { ...draft.fields, title: draft.fields.title.trim() },
+              }).then((result) => {
+                if (result) updateDraft(null);
               });
-          }}
-          save={() => {
-            void command({
-              op: 'update',
-              id: draft.task.id,
-              expectedTask: draft.task,
-              fields: { ...draft.fields, title: draft.fields.title.trim() },
-            }).then((result) => {
-              if (result) updateDraft(null);
-            });
-          }}
-        />
-      )}
+            }}
+          />
+        )}
       <main className="board-main">
         {!headerActions && (
           <div className="task-list-toolbar">
             <div className="board-tools">{tools}</div>
           </div>
+        )}
+        {apple && (
+          <select
+            className="board-group-select"
+            aria-label={tr('切换群组')}
+            value={selection}
+            disabled={busy || settling}
+            onChange={(event) => {
+              setRequestedGroup(event.target.value);
+              if (scroll.current) scroll.current.scrollTop = 0;
+            }}
+          >
+            {groups.map(({ key, label }) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
         )}
         {error && (
           <p role="alert" className="error">
@@ -517,6 +606,8 @@ export function Board({
         >
           <ListGroups
             entries={entries}
+            selection={selection}
+            choices={groups}
             collapsed={foldedGroups}
             toggle={(key) => {
               if (adding && draftList && listGroup(draftList).key === key) setListAdding(false);
@@ -618,14 +709,13 @@ export function Board({
                             : task.fields.column
                           : list.id;
                         if (isTaskCollapsed(task.id)) void setCollapsed(task.id, false);
-                        setQuickAdd((cur) => ({
+                        openAdd({
                           scope,
                           column: col,
-                          title: cur?.parentId === task.id ? cur.title : '',
+                          title: '',
                           parentId: task.id,
                           ...(apple ? { calendarId: list.id } : {}),
-                        }));
-                        setListAdding(true);
+                        });
                       }}
                       onIndent={async (task, parent) => {
                         const wasCollapsed = isTaskCollapsed(parent.id);
@@ -655,17 +745,14 @@ export function Board({
                         return !!result;
                       }}
                       setTitle={(title) =>
-                        setQuickAdd((current) => ({
-                          ...current,
-                          column: current?.column || defaultColumnId,
-                          title,
-                          parentId: current?.parentId ?? null,
-                        }))
+                        setAddDrafts((current) =>
+                          current.map((d) => (d === quickAdd ? { ...d, title } : d)),
+                        )
                       }
                       dismissEmpty={() => setListAdding(false)}
                       finishAdding={() => {
                         setListAdding(false);
-                        setQuickAdd(null);
+                        setAddDrafts((current) => current.filter((d) => d !== quickAdd));
                         (addOrigin.current?.isConnected
                           ? addOrigin.current
                           : addButton.current

@@ -25,7 +25,7 @@ pub struct Section {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hierarchy {
     /// 只收录有直接父群组的列表。键与 EKCalendar.calendarIdentifier 相同。
-    pub groups: BTreeMap<String, String>,
+    pub groups: BTreeMap<String, Group>,
     /// All groups of each account, including those without a list to use as an anchor.
     pub accounts: Vec<CatalogAccount>,
     /// 包含每个可见列表，即使列表或分区没有事项。分区沿用连接器顺序。
@@ -38,9 +38,11 @@ pub struct Hierarchy {
     pub order: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogAccount {
+    #[serde(default)]
+    name: String,
     list_ids: Vec<String>,
     groups: Vec<Group>,
 }
@@ -330,14 +332,16 @@ struct Tree {
 
 #[derive(Deserialize)]
 struct Account {
+    #[serde(default)]
+    name: String,
     groups: Vec<Group>,
     lists: Vec<List>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Group {
-    id: String,
-    name: String,
+pub struct Group {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Deserialize)]
@@ -379,6 +383,7 @@ impl Tree {
         let mut seen_items = BTreeSet::new();
         for account in self.accounts {
             result.accounts.push(CatalogAccount {
+                name: account.name,
                 list_ids: account
                     .lists
                     .iter()
@@ -389,15 +394,15 @@ impl Tree {
             let mut groups = BTreeMap::new();
             for group in account.groups {
                 ensure!(
-                    groups.insert(group.id, group.name).is_none(),
+                    groups.insert(group.id.clone(), group).is_none(),
                     "连接器返回了重复群组"
                 );
             }
             for list in account.lists {
                 let calendar = eventkit_id(&list.id)?;
                 if let Some(parent) = list.parent_group_id {
-                    let name = groups.get(&parent).context("连接器未返回列表的父群组")?;
-                    result.groups.insert(calendar.clone(), name.clone());
+                    let group = groups.get(&parent).context("连接器未返回列表的父群组")?;
+                    result.groups.insert(calendar.clone(), group.clone());
                 }
                 let sections: BTreeSet<_> = list.sections.iter().map(|s| s.id.as_str()).collect();
                 ensure!(
@@ -457,7 +462,8 @@ mod tests {
         let list = LIST.to_ascii_uppercase();
         let empty = EMPTY.to_ascii_uppercase();
         assert_eq!(h.order, [list.clone(), empty.clone()]);
-        assert_eq!(h.groups, BTreeMap::from([(list.clone(), "日常".into())]));
+        assert_eq!(h.groups[&list].id, "g");
+        assert_eq!(h.groups[&list].name, "日常");
         assert!(h.sections[&empty].is_empty());
         assert_eq!(
             h.sections[&list]
@@ -492,6 +498,52 @@ mod tests {
                 .list_ids
                 .iter()
                 .all(|id| catalog.order.contains(id))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn projects_the_account_directory_with_lists_and_keeps_it_across_offline_reads() -> Result<()> {
+        use crate::tasks::{
+            apple_lists,
+            model::{Snapshot, Store},
+        };
+
+        let mut tree = fixture();
+        tree["accounts"][0]["groups"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": "empty", "name": "Daily"}));
+        tree["accounts"][1]["groups"] = json!([{"id":"also-empty","name":"Daily"}]);
+        let ids = [LIST.to_ascii_uppercase(), EMPTY.to_ascii_uppercase()];
+        let snapshot: Snapshot = serde_json::from_value(json!({
+            "calendars": ids.iter().map(|id| json!({"id":id,"title":"List","source":id,
+                "sourceTitle":"iCloud","writable":true})).collect::<Vec<_>>(), "reminders":[]
+        }))?;
+        let mut store = Store::default();
+        store.bindings.all_lists = true;
+        apple_lists::project(&mut store, &snapshot, Some(&project(tree.clone())));
+        let saved = serde_json::to_value(&store)?;
+        assert_eq!(saved["appleCatalogAccounts"][0]["groups"][1]["id"], "empty");
+        assert_eq!(
+            saved["appleCatalogAccounts"][1]["groups"][0]["id"],
+            "also-empty"
+        );
+        assert_eq!(saved["appleCatalogAccounts"][1]["listIds"][0], ids[1]);
+        assert_eq!(saved["appleLists"][0]["groupId"], "g");
+        let mut cached: Store = serde_json::from_value(saved)?;
+        apple_lists::project(&mut cached, &snapshot, Some(&Err(anyhow!("offline"))));
+        assert_eq!(cached.apple_catalog_accounts, store.apple_catalog_accounts);
+        assert_eq!(cached.apple_lists[0].group_id.as_deref(), Some("g"));
+        tree["accounts"][0]["groups"].as_array_mut().unwrap().pop();
+        apple_lists::project(&mut cached, &snapshot, Some(&project(tree)));
+        assert_eq!(cached.apple_catalog_accounts[0].groups.len(), 1);
+        cached.bindings.all_lists = false;
+        apple_lists::project(&mut cached, &snapshot, None);
+        assert!(
+            serde_json::to_value(&cached)?
+                .get("appleCatalogAccounts")
+                .is_none()
         );
         Ok(())
     }
@@ -691,12 +743,20 @@ mod tests {
             .filter(|(id, pair)| native_items.get(*id) == Some(*pair))
             .count();
         let completed = expected.values().filter(|(_, done)| *done).count();
-        let project_lists = h.groups.values().filter(|name| *name == "Project").count();
-        let daily_lists = h.groups.values().filter(|name| *name == "日常").count();
+        let project_lists = h
+            .groups
+            .values()
+            .filter(|group| group.name == "Project")
+            .count();
+        let daily_lists = h
+            .groups
+            .values()
+            .filter(|group| group.name == "日常")
+            .count();
         let daily_sections: usize = h
             .groups
             .iter()
-            .filter(|(_, name)| *name == "日常")
+            .filter(|(_, group)| group.name == "日常")
             .map(|(id, _)| h.sections[id].len())
             .sum();
         let members = h

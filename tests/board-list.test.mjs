@@ -963,7 +963,7 @@ test('inline lists support subtask creation, Tab/Shift+Tab and moving a task bet
   assert.ok(ops.includes('collapse'));
 });
 
-async function appleFixture(t) {
+async function appleFixture(t, { all = true } = {}) {
   const page = await fixture(t);
   await page.evaluate(() => {
     const store = state.store;
@@ -973,7 +973,9 @@ async function appleFixture(t) {
       title,
       group,
       writable,
+      source: 'account-a',
       sourceTitle: 'iCloud',
+      groupId: group && 'group-' + group,
       sections,
     });
     store.appleLists = [
@@ -985,6 +987,16 @@ async function appleFixture(t) {
       list('empty', '空列表', '日常', true, [{ id: 'next', title: '同名分区 ID' }]),
       list('shared', '共享只读', null, false),
       list('elsewhere', '其他列表', null),
+    ];
+    store.appleCatalogAccounts = [
+      {
+        name: 'iCloud',
+        listIds: store.appleLists.map((calendar) => calendar.id),
+        groups: [
+          { id: 'group-Project', name: 'Project' },
+          { id: 'group-日常', name: '日常' },
+        ],
+      },
     ];
     const attach = (task, calendarId, readOnly = false) => {
       task.remote = {
@@ -1006,7 +1018,10 @@ async function appleFixture(t) {
     window.remount();
     window.dispatchEvent(new Event('focus'));
   });
-  await page.getByRole('region', { name: 'Project', exact: true }).waitFor();
+  const selector = page.getByRole('combobox', { name: '切换群组' });
+  await selector.waitFor();
+  assert.equal(await selector.locator(':checked').textContent(), 'Project');
+  if (all) await selector.selectOption({ label: '全部' });
   return page;
 }
 
@@ -1206,6 +1221,7 @@ test('inline group keyboard disclosure and reading position survive handoff', as
     }
     window.remount({});
   });
+  await page.getByRole('combobox', { name: '切换群组' }).selectOption({ label: '全部' });
   const list = page.locator('.task-list');
   const project = list.getByRole('button', { name: 'Project', exact: true });
   await project.press('ArrowLeft');
@@ -1376,4 +1392,220 @@ test('unavailable Apple lists share one recovery heading and completed records s
   await recovery.getByText('合成完成记录').waitFor();
   assert.equal(await recovery.locator('[data-list-task]').count(), 1);
   assert.equal(await page.evaluate(() => writes.length), 0);
+});
+
+test('group menu starts on Project and keeps search, history and both add drafts scoped across handoff', async (t) => {
+  const page = await appleFixture(t, { all: false });
+  const menu = page.getByRole('combobox', { name: '切换群组' });
+  const choose = (label) => menu.selectOption({ label });
+  const add = page.getByRole('button', { name: '添加待办', exact: true });
+  const input = page.getByRole('textbox', { name: '添加待办', exact: true });
+  const child = page.getByRole('textbox', { name: '添加子任务', exact: true });
+  const bindings = await page.evaluate(() => structuredClone(state.store.bindings));
+  const rows = () =>
+    page.locator('[data-list-task]').evaluateAll((nodes) => nodes.map((n) => n.dataset.listTask));
+  assert.deepEqual(await rows(), ['a']);
+  await page.getByRole('button', { name: '添加子任务：整理本周笔记' }).click();
+  await child.fill('Project 子任务草稿');
+  await choose('日常');
+  assert.deepEqual(await rows(), ['b']);
+  assert.equal(await child.count(), 0);
+  await add.click();
+  await input.fill('日常待办草稿');
+  assert.equal(
+    await input.evaluate((n) => n.closest('[data-board-list]').dataset.boardList),
+    'errands',
+  );
+  await page.getByRole('button', { name: '搜索任务' }).click();
+  const search = page.getByRole('searchbox');
+  await search.fill('notes-a');
+  await page.getByText('没有匹配的任务', { exact: true }).waitFor();
+  await page.evaluate(() => window.remount());
+  await menu.waitFor();
+  assert.equal(await menu.locator(':checked').textContent(), '日常');
+  assert.equal(await search.inputValue(), 'notes-a');
+  await choose('全部');
+  assert.deepEqual(await rows(), ['a']);
+  await choose('日常');
+  await search.fill('空列表');
+  await page.getByRole('button', { name: '添加待办：空列表' }).click();
+  await input.fill('添加到空列表');
+  await input.press('Enter');
+  await page.locator('[data-board-list=empty]').getByText('添加到空列表').waitFor();
+  await page.getByRole('button', { name: '查看已完成' }).click();
+  assert.deepEqual(await rows(), ['d']);
+  await choose('Project');
+  assert.deepEqual(await rows(), ['e']);
+  await page.evaluate(() => window.remount());
+  await page.getByRole('button', { name: '返回待办' }).click();
+  await add.click();
+  assert.equal(await child.inputValue(), 'Project 子任务草稿');
+  await child.press('Enter');
+  await page.locator('[data-board-list=default]').getByText('Project 子任务草稿').waitFor();
+  await choose('日常');
+  await add.click();
+  assert.equal(await input.inputValue(), '日常待办草稿');
+  await input.press('Enter');
+  await page.locator('[data-board-list=errands]').getByText('日常待办草稿').waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => writes.map((w) => [w.op, w.fields.calendarId, w.fields.parentId])),
+    [
+      ['create', 'empty', null],
+      ['create', 'default', 'a'],
+      ['create', 'errands', null],
+    ],
+  );
+  assert.deepEqual(await page.evaluate(() => state.store.bindings), bindings);
+});
+
+test('native directory includes genuinely empty groups, distinguishes same-name accounts and follows group IDs on rename', async (t) => {
+  const page = await appleFixture(t, { all: false });
+  await page.evaluate(() => {
+    const store = state.store;
+    const [first] = store.appleCatalogAccounts;
+    first.groups[1].name = '采购';
+    for (const list of store.appleLists.filter((list) => list.group === '日常'))
+      list.group = '采购';
+    first.groups.push({ id: 'empty-a', name: '日常' }, { id: 'named-all', name: '全部' });
+    const other = store.appleLists.find((list) => list.id === 'elsewhere');
+    Object.assign(other, { source: 'account-b', group: 'Project', groupId: 'group-Project' });
+    first.listIds = first.listIds.filter((id) => id !== other.id);
+    store.appleCatalogAccounts.push(
+      {
+        name: 'iCloud',
+        listIds: [other.id],
+        groups: [
+          { id: 'group-Project', name: 'Project' },
+          { id: 'empty-b', name: '日常' },
+        ],
+      },
+      { name: 'Work', listIds: [], groups: [{ id: 'no-calendar', name: '无列表账户' }] },
+    );
+    ++store.revision;
+    window.remount({});
+  });
+  const menu = page.getByRole('combobox', { name: '切换群组' });
+  const choose = (label) => menu.selectOption({ label });
+  const add = page.getByRole('button', { name: '添加待办', exact: true });
+  await menu.waitFor();
+  const labels = await menu.locator('option').allTextContents();
+  assert.equal(labels.length, new Set(labels).size);
+  assert.equal(await menu.locator(':checked').textContent(), 'Project · iCloud · account-a');
+  for (const label of [
+    '日常 · iCloud · account-a',
+    '日常 · iCloud · account-b',
+    '无列表账户',
+    '全部 · iCloud',
+  ]) {
+    await choose(label);
+    await page.getByText('暂无待办', { exact: true }).waitFor();
+    assert.ok(await add.isDisabled());
+    assert.equal(await page.locator('[data-board-list]').count(), 0);
+  }
+  await choose('未分组');
+  assert.deepEqual(
+    await page
+      .locator('[data-list-task]')
+      .evaluateAll((nodes) => nodes.map((n) => n.dataset.listTask)),
+    ['c'],
+  );
+  assert.ok(await add.isDisabled());
+  await choose('Project · iCloud · account-b');
+  await page.locator('.csw-workbench-pane').evaluate((node) => {
+    node.style.width = '240px';
+  });
+  await page.evaluate(() => window.language('en'));
+  const english = page.getByRole('combobox', { name: 'Switch group' });
+  await english.waitFor();
+  assert.equal(await english.locator(':checked').textContent(), 'Project · iCloud · account-b');
+  assert.ok((await english.locator('option').allTextContents()).includes('Ungrouped'));
+  assert.ok(
+    await english.evaluate(
+      (node) =>
+        node.getBoundingClientRect().right <=
+        node.closest('.board-main').getBoundingClientRect().right,
+    ),
+  );
+  await page.evaluate(() => window.language('zh-CN'));
+  assert.ok(await add.isEnabled());
+  await add.click();
+  const input = page.getByRole('textbox', { name: '添加待办', exact: true });
+  assert.equal(
+    await input.evaluate((n) => n.closest('[data-board-list]').dataset.boardList),
+    'elsewhere',
+  );
+  await input.fill('只属于另一个账号');
+  await page.evaluate(() => {
+    state.store.appleCatalogAccounts[1].groups[0].name = '改名后';
+    state.store.appleLists.find((list) => list.id === 'elsewhere').group = '改名后';
+    ++state.store.revision;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#mount').shadowRoot.querySelector('.board-group-select')
+        ?.selectedOptions[0].textContent === '改名后',
+  );
+  assert.equal(await input.inputValue(), '只属于另一个账号');
+  await page.evaluate(() => {
+    state.store.appleCatalogAccounts.splice(1, 1);
+    state.store.appleLists = state.store.appleLists.filter((l) => l.id !== 'elsewhere');
+    ++state.store.revision;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.getByText('整理本周笔记', { exact: true }).waitFor();
+  assert.equal(await menu.locator(':checked').textContent(), 'Project');
+  assert.equal(await input.count(), 0);
+  assert.deepEqual(await page.evaluate(() => writes), []);
+});
+
+test('without Project the menu falls back to All, honors explicit All, and disappears in a single list', async (t) => {
+  const page = await appleFixture(t, { all: false });
+  await page.evaluate(() => {
+    // Older persisted state has only calendar source and group names.
+    delete state.store.appleCatalogAccounts;
+    for (const calendar of state.store.appleLists) {
+      delete calendar.groupId;
+      if (calendar.group === 'Project') calendar.group = '工作';
+    }
+    ++state.store.revision;
+    window.remount({});
+  });
+  const menu = page.getByRole('combobox', { name: '切换群组' });
+  await menu.waitFor();
+  assert.equal(await menu.locator(':checked').textContent(), '全部');
+  await menu.selectOption({ label: '工作' });
+  const legacyKey = await menu.inputValue();
+  await page.evaluate(() => {
+    state.store.appleLists[0].groupId = 'stable-group';
+    ++state.store.revision;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.waitForFunction(
+    (old) =>
+      document.querySelector('#mount').shadowRoot.querySelector('select.board-group-select')
+        .value !== old,
+    legacyKey,
+  );
+  assert.equal(await menu.locator(':checked').textContent(), '工作');
+  await menu.selectOption({ label: '全部' });
+  await page.evaluate(() => {
+    state.store.appleLists[0].group = 'Project';
+    ++state.store.revision;
+    window.remount();
+  });
+  assert.equal(await menu.locator(':checked').textContent(), '全部');
+  await page.evaluate(() => {
+    state.store.bindings.allLists = false;
+    ++state.store.revision;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await menu.waitFor({ state: 'detached' });
+  assert.deepEqual(
+    await page
+      .locator('[data-list-task]')
+      .evaluateAll((nodes) => nodes.map((n) => n.dataset.listTask)),
+    ['a'],
+  );
+  assert.deepEqual(await page.evaluate(() => writes), []);
 });

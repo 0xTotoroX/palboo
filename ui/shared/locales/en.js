@@ -1376,6 +1376,9 @@ export default {
     'A legacy run is missing its goal. The original data has been preserved.',
   '长任务进度仅保存在本机，已停用提醒事项摘要同步':
     'Long-task progress is stored locally. Reminder summary sync has been retired.',
+  全部: 'All',
+  未分组: 'Ungrouped',
+  切换群组: 'Switch group',
   全部提醒事项列表: 'All Reminders lists',
   默认列表: 'Default list',
   提醒事项列表只读: 'This Reminders list is read-only',
