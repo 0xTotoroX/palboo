@@ -1,9 +1,112 @@
 // [INPUT]: Scoped snapshots, confirmed Apple tombstones and fresh list hierarchy.
-// [OUTPUT]: Mirror confirmed deletions and retire consistently empty Apple sections.
+// [OUTPUT]: Mirror confirmed deletions and retire consistently empty Apple lists and sections.
 use super::{hierarchy, model::*, promote_children};
 use anyhow::{Context, Result};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::time::{Duration, Instant};
+
+const EMPTY_GRACE: Duration = Duration::from_secs(300);
+
+#[derive(Default)]
+pub(super) struct EmptyLists {
+    since: BTreeMap<String, Instant>,
+    last_read: Option<Instant>,
+}
+
+impl EmptyLists {
+    pub(super) async fn prune(
+        &mut self,
+        store: &Store,
+        snapshot: &mut Snapshot,
+        enabled: &std::sync::atomic::AtomicBool,
+    ) -> Option<anyhow::Error> {
+        let mut error_out = None;
+        let mut removed = HashSet::new();
+        for list in self.observe(store, snapshot, Instant::now()) {
+            if !enabled.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+            let result = hierarchy::request(json!({
+                "op": "editHierarchy", "action": "deleteList",
+                "listId": list.id, "expectedTitle": list.title
+            }))
+            .await;
+            match result {
+                Ok(receipt)
+                    if receipt["id"]
+                        .as_str()
+                        .is_some_and(|id| id.eq_ignore_ascii_case(&list.id)) =>
+                {
+                    removed.insert(list.id.clone());
+                }
+                Ok(_) => error_out = Some(anyhow::anyhow!("删除空列表的回执与原列表不符")),
+                Err(error) => error_out = Some(error),
+            }
+        }
+        snapshot
+            .calendars
+            .retain(|list| !removed.contains(&list.id));
+        error_out
+    }
+
+    pub(super) fn observe<'a>(
+        &mut self,
+        store: &Store,
+        snapshot: &'a Snapshot,
+        now: Instant,
+    ) -> Vec<&'a Calendar> {
+        // Long gaps (sleep, disconnected connector) cannot establish continuous emptiness.
+        if self
+            .last_read
+            .replace(now)
+            .is_some_and(|last| now - last > Duration::from_secs(60))
+        {
+            self.since.clear();
+        }
+        if store.inflight.is_some() || !store.bindings.all_lists {
+            self.since.clear();
+            return Vec::new();
+        }
+        // Use the full Apple snapshot, including completed and isolated reminders.
+        let mut occupied = HashSet::new();
+        for reminder in &snapshot.reminders {
+            let Some(id) = reminder.calendar_id.as_deref() else {
+                self.since.clear();
+                return Vec::new();
+            };
+            occupied.insert(id);
+        }
+        for task in store.tasks.iter().filter(|t| !t.archived) {
+            occupied.extend(task.fields.calendar_id.as_deref());
+            occupied.extend(task.remote.as_ref().and_then(|r| r.calendar_id.as_deref()));
+            occupied.extend(
+                task.conflict
+                    .as_ref()
+                    .and_then(|c| c.remote.calendar_id.as_deref()),
+            );
+        }
+        let mut observed = BTreeMap::new();
+        let mut ready = Vec::new();
+        for list in &snapshot.calendars {
+            if !list.writable
+                || list.id == store.bindings.calendar_id
+                || occupied.contains(list.id.as_str())
+            {
+                continue;
+            }
+            let since = self.since.get(&list.id).copied().unwrap_or(now);
+            if now - since >= EMPTY_GRACE {
+                // A failed final check (including a concurrently added item) starts a new grace period.
+                ready.push(list);
+            } else {
+                observed.insert(list.id.clone(), since);
+            }
+        }
+        self.since = observed;
+        ready
+    }
+}
 
 pub(super) async fn mirror_deletions(store: &mut Store, snapshot: &Snapshot) -> Result<()> {
     if store.inflight.is_some() {
@@ -77,7 +180,7 @@ impl Sections {
             let at = if self.occupied.contains(&key) {
                 now
             } else {
-                now + std::time::Duration::from_secs(300)
+                now + EMPTY_GRACE
             };
             self.eligible_at.entry(key).or_insert(at);
         }

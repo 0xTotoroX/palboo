@@ -91,6 +91,7 @@ impl Scope {
                 "displayMode",
                 "syncEnabled",
                 "pruneEmptySections",
+                "pruneEmptyLists",
                 "listId",
                 "sectionId",
                 "targetGroupId",

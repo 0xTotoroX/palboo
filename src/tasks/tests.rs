@@ -29,6 +29,67 @@ fn all_lists() -> Bindings {
     }
 }
 
+#[test]
+fn list_cleanup_waits_five_continuous_minutes_and_counts_all_reminders() {
+    use std::time::{Duration, Instant};
+    let mut store = Store {
+        bindings: all_lists(),
+        ..Default::default()
+    };
+    let calendar = |id: &str| Calendar {
+        id: id.into(),
+        title: id.into(),
+        source: "account".into(),
+        source_title: "iCloud".into(),
+        writable: id != "read-only",
+    };
+    let mut snapshot = Snapshot {
+        calendars: ["list", "inbox", "pending", "read-only"]
+            .map(calendar)
+            .into(),
+        reminders: Vec::new(),
+    };
+    store.tasks.push(Task {
+        id: "new".into(),
+        fields: Fields {
+            calendar_id: Some("pending".into()),
+            ..fields("Not yet uploaded")
+        },
+        archived: false,
+        delete_requested: false,
+        remote_missing: false,
+        remote: None,
+        conflict: None,
+    });
+    let now = Instant::now();
+    let mut clock = cleanup::EmptyLists::default();
+    let mut tick = |snapshot: &Snapshot, t| {
+        clock
+            .observe(&store, snapshot, now + Duration::from_secs(t))
+            .iter()
+            .map(|list| list.id.clone())
+            .collect::<Vec<_>>()
+    };
+    for t in (0..300).step_by(30) {
+        assert!(tick(&snapshot, t).is_empty());
+    }
+    snapshot.reminders.push(in_list("only-item", "list"));
+    assert!(tick(&snapshot, 299).is_empty());
+    snapshot.reminders[0].fields.completed = true;
+    for t in (300..=600).step_by(30) {
+        assert!(tick(&snapshot, t).is_empty());
+    }
+    snapshot.reminders.clear();
+    for t in (610..910).step_by(30) {
+        assert!(tick(&snapshot, t).is_empty());
+    }
+    assert!(tick(&snapshot, 909).is_empty());
+    assert_eq!(tick(&snapshot, 910), ["list"]);
+    assert!(tick(&snapshot, 920).is_empty());
+    // A suspended or disconnected process cannot count time it did not observe.
+    assert!(tick(&snapshot, 1500).is_empty());
+}
+
 fn in_list(id: &str, list: &str) -> Remote {
     Remote {
         calendar_id: Some(list.into()),

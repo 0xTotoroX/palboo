@@ -475,6 +475,7 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
                 Some("deleteList" | "deleteSection")
             ))
         || patch["pruneEmptySections"] == true
+        || patch["pruneEmptyLists"] == true
         || (op == "syncScope" && patch["allLists"] == true)
         || ["import", "reset-library", "remove-import"]
             .contains(&patch["action"].as_str().unwrap_or(""))

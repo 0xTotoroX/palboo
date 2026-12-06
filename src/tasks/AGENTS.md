@@ -5,7 +5,7 @@
 看板和同步分别启停，与模型快切、Codex 会话和模型请求无业务依赖。支持默认列表或全部实际列表，同步 title/notes/completed；保留远端列表身份并尊重只读属性。默认列表承接未指定列表的新建事项；column 和 archived 属于本地，旧 due/priority 保留但不再同步。tasks.json 原子保存本地 UUID、字段、上次同步快照、冲突和在途意图。归档和 remove 仅影响本地。remove 保存远端身份以防再导入；deleteBoth 要求当前修订、原条目快照和 Apple 删除回执。远端消失时核对 Apple 的删除标记，有未同步的修改、冲突或身份不明时保留恢复记录。重复任务保留规则，共享字段只读，可本地归档。
 
 - [apple_lists.rs](apple_lists.rs)、[hierarchy.rs](hierarchy.rs)：通过 Volair 维护的独立提醒事项连接器（build 6 或以上）验证权限、读写、回读以及获取群组、分区和顺序。连接失效时保留上次的归属；缓存不参与备份。停止 Palboo 或停用同步只影响 Palboo 的请求。
-- [cleanup.rs](cleanup.rs) 通过连接器 build 10 核实 Apple 删除标记。启用真实空分区清理后，两次新鲜层级均为空才请求删除；连接器再次检查成员（含已完成及子事项）和原列表。
+- [cleanup.rs](cleanup.rs) 通过连接器 build 10 核实 Apple 删除标记。启用真实空分区清理后，两次新鲜层级均为空才请求删除；连接器再次检查成员（含已完成及子事项）和原列表。空列表清理单独启停，使用 build 11 的目录删除回执。按完整快照观察同一非默认可写列表连续五分钟为空，保护待写任务，连接中断重新计时。
 - [catalog.rs](catalog.rs) 按同步范围与原名称校验设置页目录编辑，创建使用稳定请求编号。写入后回读 Apple 目录，忽略编辑前发出的迟到层级结果。
 - [progress.rs](progress.rs) 按 run UUID 和来源聊天维护活动目标、模块、转向和下一步指引。CLI 与项目面板复用同一本机线程归属解析，优先显式项目 ID，其次是线程元数据的规范目录，支持非 Git 目录。磁盘只保存不透明 `projectKey`，查不到项目时暂存来源线程哈希；后续同一聊天确定项目可补齐，已知项目在该 run 内固定。
 - [progress_store.rs](progress_store.rs) 独立锁和原子写入保护 `progress.json`。文件沿用 schema 1，`runs` 保存活动内容，`removedRuns` 保存以往已移除的 UUID；`finishedRuns` 只保存结束 UUID 对应的来源哈希，收尾、冷启动兼容升级和备份恢复均清除已完成／归档正文。成功的 `finish` 和同来源重试返回 `{id,revision,completed:true,modules:[]}`，迟到普通上报被拒绝。结束后的 `status` 只有编号、完成标记和空模块。

@@ -244,6 +244,7 @@ pub fn prepare(
                 value["syncEnabled"] = false.into();
                 for key in [
                     "appleLists",
+                    "appleCatalogAccounts",
                     "appleSections",
                     "appleSectionsFresh",
                     "progressSyncEnabled",

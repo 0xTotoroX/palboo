@@ -509,6 +509,8 @@ pub struct Store {
     pub sync_enabled: bool,
     #[serde(default)]
     pub prune_empty_sections: bool,
+    #[serde(default)]
+    pub prune_empty_lists: bool,
     pub bindings: Bindings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apple_lists: Vec<super::AppleList>,
@@ -543,6 +545,7 @@ impl Default for Store {
             display_mode: TaskDisplayMode::default(),
             sync_enabled: false,
             prune_empty_sections: false,
+            prune_empty_lists: false,
             bindings: Bindings::default(),
             apple_lists: Vec::new(),
             apple_sections: Default::default(),
