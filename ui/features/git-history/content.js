@@ -216,6 +216,24 @@ function refTag(doc, { kind, value }, t) {
 const laneX = (lane) => 10 + lane * 12;
 export const gutter = (width) => laneX(width - 1) + 12;
 const svgNS = 'http://www.w3.org/2000/svg';
+let nextCrossingMask = 0;
+
+function crossingMask(doc, width) {
+  const mask = doc.createElementNS(svgNS, 'mask');
+  mask.id = 'git-crossing-' + ++nextCrossingMask;
+  mask.setAttribute('maskUnits', 'userSpaceOnUse');
+  const field = doc.createElementNS(svgNS, 'rect');
+  for (const node of [mask, field]) {
+    node.setAttribute('x', '0');
+    node.setAttribute('y', '0');
+    node.setAttribute('width', String(width));
+    node.setAttribute('height', '40');
+  }
+  field.setAttribute('fill', 'white');
+  field.setAttribute('stroke', 'none');
+  mask.append(field);
+  return mask;
+}
 
 function drawing(doc, row, head) {
   const box = element(doc, 'span', 'drawing');
@@ -229,6 +247,9 @@ function drawing(doc, row, head) {
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('stroke-width', '1.3');
+  const through = doc.createElementNS(svgNS, 'g');
+  if (row.passing.length) svg.append(through);
+  let mask;
   function edge(from, to, y1, y2, dotted) {
     const path = doc.createElementNS(svgNS, 'path');
     const x1 = laneX(from),
@@ -237,13 +258,28 @@ function drawing(doc, row, head) {
     const segment = from === to ? 'V' + y2 : `C${x1} ${middle} ${x2} ${middle} ${x2} ${y2}`;
     path.setAttribute('d', `M${x1} ${y1}${segment}`);
     path.setAttribute('vector-effect', 'non-scaling-stroke');
+    if (
+      from !== to &&
+      row.passing.some(({ lane }) => lane > Math.min(from, to) && lane < Math.max(from, to))
+    ) {
+      // 仅擦除经过本行的直轨。透明材质与悬停底色会自然透出，共同端点也不会断开。
+      if (!mask) {
+        mask = crossingMask(doc, width);
+        svg.prepend(mask);
+        through.setAttribute('mask', `url(#${mask.id})`);
+      }
+      const gap = path.cloneNode(false);
+      gap.setAttribute('stroke', 'black');
+      gap.setAttribute('stroke-width', '4.5');
+      mask.append(gap);
+    }
     if (dotted) path.setAttribute('stroke-dasharray', '2.5 3');
-    svg.append(path);
+    return path;
   }
-  for (const { lane, anchor } of row.passing) edge(lane, lane, 0, 40, anchor);
-  for (const { lane, anchor } of row.incoming) edge(lane, row.lane, 0, 20, anchor);
+  for (const { lane, anchor } of row.passing) through.append(edge(lane, lane, 0, 40, anchor));
+  for (const { lane, anchor } of row.incoming) svg.append(edge(lane, row.lane, 0, 20, anchor));
   for (const { lane, boundary } of row.outgoing) {
-    edge(row.lane, lane, 20, boundary ? 36 : 40, boundary);
+    svg.append(edge(row.lane, lane, 20, boundary ? 36 : 40, boundary));
   }
   const point = element(doc, 'span', 'point');
   if (row.commit.id === head) point.classList.add('is-head');
