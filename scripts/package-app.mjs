@@ -128,12 +128,11 @@ function copyRemindersConnector(contents, required) {
     throw Error('提醒事项连接器的身份或构建号与发布锁不匹配');
   }
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
-  run('/usr/bin/lipo', [
-    '-verify_arch',
-    'arm64',
-    'x86_64',
-    join(app, 'Contents/MacOS/RemindersConnector'),
-  ]);
+  const executable = join(app, 'Contents/MacOS/RemindersConnector');
+  const architectures = run('/usr/bin/lipo', ['-archs', executable]).trim().split(/\s+/);
+  if (!['arm64', 'x86_64'].every((arch) => architectures.includes(arch))) {
+    throw Error('提醒事项连接器主程序须包含 arm64 和 x86_64');
+  }
 }
 
 export function buildApplication({
