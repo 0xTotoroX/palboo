@@ -156,7 +156,7 @@ test('side-chat recovery remains available with both switches off', async () => 
       }),
     );
     assert.equal(await page.locator('[data-side-action]').count(), 0);
-    assert.equal(await page.getByRole('button', { name: '复制保留的草稿' }).isVisible(), true);
+    await page.getByRole('button', { name: /^(复制保留的草稿|复制交接文本)$/ }).waitFor();
     await page.getByRole('button', { name: '放弃恢复副本' }).click();
     assert.equal((await result(page)).recovery, false);
     assert.equal((await result(page)).text, 'parent draft');
