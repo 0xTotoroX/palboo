@@ -183,6 +183,8 @@ with sqlite3.connect(sys.argv[1]) as db:
       menu.append(button);
     }
     select(chats[0]);
+    window.progressContextChanges = 0;
+    window.addEventListener('palboo-chat-context', () => window.progressContextChanges++);
     window.electronBridge = {
       async sendMessageFromView(message) {
         if (message.type !== 'mcp-request' || message.request.method !== 'thread/read') return;
@@ -257,7 +259,14 @@ with sqlite3.connect(sys.argv[1]) as db:
   await tab.click();
   const owner = (await read('features', { op: 'state' })).features.find((f) => f.id === id).owner;
   async function select(chat, expectedGoal, expectedRuns) {
+    const previous = await page.evaluate(
+      (next) =>
+        document.body.dataset.companionThreadId === next ? null : window.progressContextChanges,
+      chat.id,
+    );
     await page.getByRole('button', { name: chat.label, exact: true }).click();
+    if (previous !== null)
+      await page.waitForFunction((count) => window.progressContextChanges > count, previous);
     const expected = expectedGoal
       ? panel.getByRole('region', { name: expectedGoal, exact: true })
       : panel.getByText('暂无进行中的长任务', { exact: true });
