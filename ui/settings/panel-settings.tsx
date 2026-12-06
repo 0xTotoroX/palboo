@@ -206,7 +206,7 @@ export function PanelSettings({
             <summary>
               <span>
                 <span className="settings-disclosure-title">{tr('更多窗口选项')}</span>
-                <span className="settings-disclosure-summary">{tr('启用范围、尺寸、置顶与菜单栏眼睛')}</span>
+                <span className="settings-disclosure-summary">{tr('启用位置、窗口大小、置顶与菜单栏眼睛')}</span>
               </span>
               <Icon name="chevron-right" />
             </summary>
@@ -216,7 +216,7 @@ export function PanelSettings({
                 id="settings-sidebar-pages"
                 data-settings-page="surfaces"
               >
-                <h2>{tr('启用范围')}</h2>
+                <h2>{tr('在哪里启用')}</h2>
                 <div className="settings-surface-rows">
                   <div id="sidebar-new-chat" className="settings-surface-item">
                     <Toggle
@@ -244,7 +244,7 @@ export function PanelSettings({
                   <div className="settings-surface-item">
                     {number(
                       'dock-width',
-                      tr('侧栏宽度（px）'),
+                      tr('侧栏宽度'),
                       Math.round(ui.dockWidth),
                       DOCK_MIN_WIDTH,
                       Infinity,
