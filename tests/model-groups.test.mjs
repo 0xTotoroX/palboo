@@ -1,5 +1,5 @@
 /* [INPUT]: Real model classification/settings/view components and isolated synthetic model API.
- * [OUTPUT]: Conservative classification, manual precedence, persisted groups, failure/conflict retention and matrix compatibility.
+ * [OUTPUT]: Conservative classification, persisted groups and level visibility, failure/conflict retention and matrix compatibility.
  * [POS]: No real model switches, chats or preferences. [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -200,6 +200,39 @@ test(
       assert.equal(iconBox.height, 18);
       assert.equal(await view.locator('.model-row:visible').count(), 1);
       assert.equal(await view.locator('[data-model-group]').count(), 0);
+      const levels = settings.getByRole('region', { name: '显示的思考等级' });
+      const high = levels.getByLabel('High', { exact: true });
+      const restore = levels.getByRole('button', { name: '恢复全部' });
+      const columnsWidth = () =>
+        view
+          .locator('.feature-model')
+          .evaluate((node) =>
+            parseFloat(getComputedStyle(node).getPropertyValue('--reasoning-min-width')),
+          );
+      const originalWidth = await columnsWidth();
+      assert.equal(await high.isChecked(), true);
+      await high.click();
+      await levels.getByRole('checkbox', { name: 'High', checked: false }).waitFor();
+      await page.evaluate((data) => window.render(data), state);
+      await view.locator('.model-current-level').waitFor();
+      assert.deepEqual(state.preferences.hiddenReasoningLevels, ['high']);
+      assert.equal(await levels.getByLabel('Low', { exact: true }).isDisabled(), true);
+      assert.equal(await view.locator('[data-reasoning="high"]').count(), 0);
+      assert.match(await view.locator('.model-current-level').textContent(), /High/);
+      assert.ok((await columnsWidth()) < originalWidth);
+      assert.deepEqual(state.preferences.presets, originalPresets);
+      assert.equal(await page.evaluate(() => window.applied), undefined);
+      await view.locator('.model-preset-choice').click();
+      assert.deepEqual(
+        (await page.evaluate(() => window.applied)).selection,
+        originalPresets[0].selection,
+      );
+      await restore.click();
+      await levels.getByRole('checkbox', { name: 'High', checked: true }).waitFor();
+      assert.deepEqual(state.preferences.hiddenReasoningLevels, []);
+      await page.evaluate((data) => window.render(data), state);
+      await view.locator('[data-reasoning="high"][aria-pressed="true"]').waitFor();
+      assert.equal(await view.locator('.model-current-level').count(), 0);
       await view.getByRole('button', { name: '所有模型', exact: true }).click();
       assert.equal(await view.locator('.model-tile').count(), 4);
       assert.equal(

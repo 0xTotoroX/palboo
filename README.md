@@ -171,7 +171,7 @@ Export includes personal additions, favorites, and mastered terms. Reset deletes
 <details>
 <summary>Models, Bots, and connections</summary>
 
-- **Model switching** controls the current Codex input target, independently of Stepwise's model. Models, reasoning levels, and speed options come from Codex; only available capabilities are shown.
+- **Model switching** controls the current Codex input target, independently of Stepwise's model. Codex supplies the models, reasoning levels, and speed options. Choose columns under **Settings → Model switching → Visible reasoning levels** or select **Show all**. A hidden active level appears beside the model name. Presets still apply their saved levels.
 - Click the lightning bolt to toggle Standard and Fast. On models that support Ultra Fast, double-click to enter it and click once to return to Standard. Right-click or press Down on the button to choose a speed.
 - With the existing Codex login selected, **System → Model service** uses the same available model catalog as quick switching. Reading the catalog leaves the chat’s model unchanged and works with quick switching disabled. Connection or catalog failures are shown and can be retried.
 - **Grok Bot** is optional and off by default. Connect the provider in **Features → Agent delegation → Grok Bot → Connect Grok Bot**. Palboo manages the MCP server and skill. The panel shortcut opens the Grok Bot app, including when profiles are stale. Consultations append to the composer without sending; closing the panel does not stop remote Bot work.

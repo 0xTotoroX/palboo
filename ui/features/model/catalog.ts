@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: 原生模型目录和偏好。
- * [OUTPUT]: 模型能力、预设、顺序与厂家分组。
+ * [OUTPUT]: 模型能力、思考等级顺序与显示偏好、预设、顺序与厂家分组。
  * [POS]: 快切与设置共用的纯分类逻辑，不执行切换或保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 export type Selection = { model: string; reasoning: string; speed: string };
@@ -11,6 +11,12 @@ export type Model = {
   fast: boolean;
   ultrafast?: boolean;
 };
+const reasoningOrder = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+export function reasoningLevels(models: Model[]) {
+  const levels = models.flatMap((model) => (model.reasoning.length ? model.reasoning : ['']));
+  return [...new Set(levels)].sort((a, b) => reasoningOrder.indexOf(a) - reasoningOrder.indexOf(b));
+}
+export const modelLabel = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 export const modelSpeeds = ['standard', 'fast', 'ultrafast'] as const;
 export type ModelSpeed = (typeof modelSpeeds)[number];
 export function modelSpeedLabel(speed: ModelSpeed) {
@@ -36,6 +42,7 @@ export type AgentOrganization = {
 };
 export type ModelPreferences = AgentOrganization & {
   enabled: boolean;
+  hiddenReasoningLevels?: string[];
   pinnedAgents?: string[];
   agentOrganizations?: Record<string, AgentOrganization>;
   presets: {

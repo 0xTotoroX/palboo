@@ -1,5 +1,5 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
-// [OUTPUT]: Lightweight ownership change tokens, owner-checked batched embedded projections, persisted layout and navigation, checked window handoff, settings edits and manual term analysis.
+// [OUTPUT]: Lightweight ownership change tokens, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, checked window handoff, settings edits and manual term analysis.
 // [POS]: Presentation lifecycle and optional Git pin; Git data stays bound to the host chat in chat_git.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -564,6 +564,18 @@ impl App {
         let op = input["op"].as_str().unwrap_or("state");
         if op == "state" {
             let mut state = self.feature_state().await;
+            // The collapsed edge panel measures its next width without fetching a chat snapshot.
+            if let Some(entry) = state["features"].as_array_mut().and_then(|entries| {
+                entries
+                    .iter_mut()
+                    .find(|e| e["id"] == "model" && e["placement"] == "edge" && e["open"] == true)
+            }) {
+                let model = self.model_control.lock().await;
+                entry["modelColumns"] = json!({
+                    "revision": model.revision,
+                    "hiddenReasoningLevels": model.preferences.hidden_reasoning_levels,
+                });
+            }
             if let Some(reads) = input["projections"].as_array() {
                 state["projection"] = self.embedded_projection(&state["features"], reads).await?;
             }
@@ -2189,6 +2201,34 @@ mod tests {
         assert_eq!(persisted, before);
     }
 
+    #[tokio::test]
+    async fn edge_model_columns_follow_the_saved_preference_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(Some(dir.path().into())).unwrap();
+        std::fs::write(
+            paths.root.join("model-control.json"),
+            br#"{"enabled":true}"#,
+        )
+        .unwrap();
+        let app = App::new(paths, Default::default(), None, false);
+        let saved = app
+            .model_control_preferences(
+                json!({"revision":1,"patch":{"hiddenReasoningLevels":["low"]}}),
+            )
+            .await
+            .unwrap();
+        let state = app.feature_request(json!({"op":"state"})).await.unwrap();
+        let entry = state["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == "model")
+            .unwrap();
+        assert_eq!(
+            entry["modelColumns"],
+            json!({"revision":saved["revision"],"hiddenReasoningLevels":["low"]})
+        );
+    }
     #[tokio::test]
     async fn model_view_order_saves_through_owner_guard_and_rejects_invalid_updates() {
         let (_dir, app) = app().await;

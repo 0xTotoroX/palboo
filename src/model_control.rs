@@ -1,5 +1,5 @@
 // [INPUT]: 已连接的 CDP Client、原生宿主模型适配器及独立业务偏好。
-// [OUTPUT]: 设置页共用的宿主可选模型目录、模型状态、可关闭的账号额度投影、当前聊天的串行模型切换、常用、顺序、分类与预设保存与私有末次操作诊断；关闭功能回收目录/额度读取，呈现交给 features。
+// [OUTPUT]: 设置页共用的宿主可选模型目录、模型状态、可关闭的账号额度投影、当前聊天的串行模型切换、常用、隐藏档位、顺序、分类与预设保存与私有末次操作诊断；关闭功能回收目录/额度读取，呈现交给 features。
 // [POS]: 宿主模型控制服务；不读写建议生成配置或工作台的来源/布局。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -82,6 +82,7 @@ pub struct Preferences {
     // Legacy preference retained for stored profiles and config clients.
     pub show_usage: bool,
     pub model_column_width: f64,
+    pub hidden_reasoning_levels: Vec<String>,
     pub pinned: Vec<String>,
     pub pinned_agents: Vec<String>,
     pub agent_organizations: BTreeMap<String, AgentOrganization>,
@@ -99,6 +100,7 @@ impl Default for Preferences {
             enabled: false,
             show_usage: true,
             model_column_width: 140.,
+            hidden_reasoning_levels: vec![],
             pinned: vec![],
             pinned_agents: vec![],
             agent_organizations: BTreeMap::new(),
@@ -131,6 +133,13 @@ impl Preferences {
     fn validate(&self) -> Result<()> {
         if !(100. ..=560.).contains(&self.model_column_width) {
             bail!("模型列宽无效");
+        }
+        if self.hidden_reasoning_levels.len() > 64
+            || self.hidden_reasoning_levels.iter().any(|level| {
+                level.len() > 64 || level.trim() != level || level.contains(char::is_control)
+            })
+        {
+            bail!("隐藏的思考等级无效");
         }
         let mut group_ids = std::collections::HashSet::new();
         let mut group_names = std::collections::HashSet::new();
@@ -177,6 +186,10 @@ impl Preferences {
             preset.selection.validate()?;
         }
         for (models, message) in [
+            (
+                self.hidden_reasoning_levels.as_slice(),
+                "隐藏的思考等级无效",
+            ),
             (self.pinned.as_slice(), "常用模型无效"),
             (self.pinned_agents.as_slice(), "常用 CLI 无效"),
             (self.group_order.as_slice(), "分组顺序无效"),
@@ -627,6 +640,9 @@ mod tests {
             json!({"position":1.5}),
             json!({"body":"chat"}),
             json!({"pinned":["a","a"]}),
+            json!({"hiddenReasoningLevels":["low","low"]}),
+            json!({"hiddenReasoningLevels":[""]}),
+            json!({"hiddenReasoningLevels":[" high"]}),
             json!({"modelOrder":["a","a"]}),
             json!({"modelColumnWidth":0}),
         ] {
@@ -714,7 +730,15 @@ mod tests {
                 .as_bool()
                 .unwrap()
         );
-        let result = app.model_control_preferences(json!({"revision":1,"patch":{"modelOrder":["b","a"],"presets":[{"id":"p","name":"日常","selection":{"model":"a","reasoning":"high","speed":"standard"}}]}})).await.unwrap();
+        assert_eq!(initial["preferences"]["hiddenReasoningLevels"], json!([]));
+        let result = app
+            .model_control_preferences(json!({"revision":1,"patch":{
+                "modelOrder":["b","a"],
+                "hiddenReasoningLevels":["low","high"],
+                "presets":[{"id":"p","name":"日常","selection":{"model":"a","reasoning":"high","speed":"standard"}}]
+            }}))
+            .await
+            .unwrap();
         assert_eq!(result["revision"], 2);
         assert!(
             app.model_control_preferences(json!({"revision":1,"patch":{"presets":[]}}))
@@ -723,6 +747,8 @@ mod tests {
         );
         let loaded = Control::load(&paths);
         assert_eq!(loaded.preferences.presets.len(), 1);
+        assert_eq!(loaded.preferences.hidden_reasoning_levels, ["low", "high"]);
+        assert_eq!(loaded.preferences.presets[0].selection.reasoning, "high");
         assert_eq!(
             loaded.preferences.model_order,
             Some(vec!["b".into(), "a".into()])
