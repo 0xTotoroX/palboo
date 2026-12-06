@@ -79,6 +79,30 @@ async function fixture(t, reducedMotion = 'reduce', { controlledClock = false, .
   await page.locator('[data-view-mode="list"]').waitFor();
   return page;
 }
+test('task details use opaque host colors over the translucent sidebar', async (t) => {
+  const page = await fixture(t);
+  for (const [theme, material, paper] of [
+    ['light', 'native-glass', 'rgb(255, 255, 255)'],
+    ['dark', 'frosted', 'rgb(36, 36, 36)'],
+  ]) {
+    await page.evaluate(
+      ({ theme, material, paper }) => {
+        const appearance = window.state.appearance;
+        appearance.theme = theme;
+        appearance.surface = { theme: material, liquidVariant: 'clear' };
+        appearance.colors['surface-opaque'] = paper;
+        window.remount();
+      },
+      { theme, material, paper },
+    );
+    await page.getByRole('button', { name: '任务详情：整理本周笔记', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '任务详情' });
+    for (const element of [dialog, dialog.getByLabel('备注', { exact: true })]) {
+      assert.equal(await element.evaluate((node) => getComputedStyle(node).backgroundColor), paper);
+    }
+    await dialog.getByRole('button', { name: '关闭任务详情' }).click();
+  }
+});
 test('local groups show tasks together and a group add keeps its target and draft across handoff', async (t) => {
   const page = await fixture(t);
   const headers = page.locator('[data-board-entry]');
