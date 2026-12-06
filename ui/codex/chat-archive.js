@@ -603,7 +603,11 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
       )
         throw changed();
       if (operation === 'list') return describeScopes(scopes, combined, false, false);
-      const snapshots = scopes.map(({ host, threads, retained }) => ({
+      const candidates = scopes.map((scope) => {
+        if (!('threads' in scope)) throw incomplete();
+        return scope;
+      });
+      const snapshots = candidates.map(({ host, threads, retained }) => ({
         identity: host.identity,
         threads,
         retained,
@@ -628,7 +632,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
               ...(keepPinned && { keepPinned }),
             },
           }),
-          ...describeScopes(scopes, combined, true, includeSessions),
+          ...describeScopes(candidates, combined, true, includeSessions),
         };
       }
       if (
@@ -636,10 +640,10 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         Date.now() > previous.expires
       )
         throw changed();
-      if (!combined) return await writeScope(scopes[0], cli, deadline);
+      if (!combined) return await writeScope(candidates[0], cli, deadline);
       const results = [];
       let stopped = false;
-      for (const scope of scopes) {
+      for (const scope of candidates) {
         const empty = {
           source: scope.source,
           archived: 0,
@@ -652,7 +656,7 @@ export function createLocalChatArchive({ isCurrent, resolve = connect, enabled =
         }
         const result = await writeScope(scope, cli, deadline);
         results.push({ ...result, source: scope.source });
-        stopped = !!(result.failed || result.skipped || !result.verified);
+        stopped = !!(result.failed || result.skipped || !('verified' in result && result.verified));
       }
       return {
         source,

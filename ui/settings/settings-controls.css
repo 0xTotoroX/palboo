@@ -24,6 +24,11 @@
   font-size: var(--settings-text-size);
   line-height: var(--settings-body-line-height, 1.5);
 }
+@supports (appearance: base-select) {
+  .settings-app select[data-slot='native-select'] {
+    height: auto;
+  }
+}
 .settings-app :is([data-slot='button'], input, textarea:not(:where(.preview-composer textarea))) {
   font-size: var(--settings-text-size);
   line-height: var(--settings-body-line-height, 1.5);

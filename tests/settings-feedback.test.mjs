@@ -437,9 +437,10 @@ test('a feature name navigates independently of its switch as the row moves betw
               name,
               count: switches.length,
               location: toggle?.parentElement.closest('[id]')?.id,
-              title: link?.textContent,
+              title: link?.querySelector(':scope > span:not([aria-hidden])')?.textContent,
               href: link?.getAttribute('href'),
-              icon: !!link?.querySelector('svg'),
+              featureIcon: !!link?.querySelector('.feature-glyph svg'),
+              detailIcon: !!link?.querySelector('[data-icon="chevron-right"]'),
               value: toggle?.getAttribute('aria-checked'),
               locked: toggle?.disabled,
               calls,
@@ -466,7 +467,8 @@ test('a feature name navigates independently of its switch as the row moves betw
     assert.equal(row.location, row.host, label);
     assert.equal(row.title, row.name, label);
     assert.equal(row.href, '#settings-' + row.page, label);
-    assert.equal(row.icon, false, label);
+    assert.equal(row.featureIcon, row.page !== 'bots', label);
+    assert.equal(row.detailIcon, false, label);
     assert.equal(row.value, String(row.checked), label);
     assert.equal(row.locked, row.disabled, label);
     const expected = [['open', row.page]];

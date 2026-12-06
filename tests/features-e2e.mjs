@@ -883,9 +883,9 @@ try {
       };
     }),
   );
-  assert.ok(botGeometry.every((row) => Math.abs(row.inset - 42) < 1));
+  assert.ok(botGeometry.every((row) => Math.abs(row.inset - 36) < 1));
   assert.equal(botGeometry.filter((row) => row.status !== null).length, 1);
-  assert.ok(Math.abs(botGeometry[2].label - botGeometry[2].status - 42) < 1);
+  assert.ok(Math.abs(botGeometry[2].label - botGeometry[2].status - 36) < 1);
   assert.ok(botGeometry.every((row) => row.hidden));
   assert.equal(await page.locator('.palboo-bot-tools').count(), 0);
   await page.getByRole('button', { name: '通用', exact: true }).hover();

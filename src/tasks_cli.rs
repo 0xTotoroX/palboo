@@ -415,7 +415,7 @@ async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<
             ref id, confirm, ..
         } => {
             anyhow::ensure!(confirm, "请先核对任务 ID 并添加 --confirm");
-            let task = task_in_store(&state, &id).context("任务不存在")?;
+            let task = task_in_store(&state, id).context("任务不存在")?;
             let both = matches!(command, Command::Delete { .. });
             anyhow::ensure!(
                 !both || matches!(backend, Backend::Live(..)),

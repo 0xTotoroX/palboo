@@ -16,8 +16,13 @@ const fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'buddy-config-cl
 const dev = join(fixtureRoot, 'target/dev');
 const data = join(dev, 'real');
 const devBinary = join(dev, 'bin/palboo');
+const manifest = 'plugins/task-progress/.codex-plugin/plugin.json';
+const codexHome = join(fixtureRoot, 'codex-home');
 await mkdir(data, { recursive: true });
 await mkdir(join(dev, 'bin'));
+await mkdir(join(fixtureRoot, 'plugins/task-progress/.codex-plugin'), { recursive: true });
+await copyFile(new URL('../Cargo.toml', import.meta.url), join(fixtureRoot, 'Cargo.toml'));
+await copyFile(new URL('../' + manifest, import.meta.url), join(fixtureRoot, manifest));
 await copyFile(binary, devBinary);
 let child;
 const cli = async (...args) =>
@@ -38,7 +43,7 @@ async function start() {
   child = spawn(
     devBinary,
     ['--data-dir', data, 'serve', '--port', '0', '--cdp', 'http://127.0.0.1:9', '--allow-fixture'],
-    { stdio: 'ignore' },
+    { env: { ...process.env, CODEX_HOME: codexHome }, stdio: 'ignore' },
   );
   for (let n = 0; n < 100; n++) {
     try {
