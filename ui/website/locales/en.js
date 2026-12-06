@@ -1,7 +1,7 @@
 // English interface copy. User-authored content is not translated.
 export default {
-  '在原 Codex 聊天里派活给本机 Agent，取回结果并追问。':
-    'Delegate to a local agent, retrieve the result, and follow up in the same Codex chat.',
+  '在原 Codex 聊天里委派本机 Agent 或咨询 Grok Bot，查看回复并继续追问。':
+    'Delegate to local agents or ask Grok Bots, then read replies and follow up in the same Codex chat.',
   '在「布局与位置 → 各功能位置」固定 Git 面板，即可查看当前聊天对应仓库的提交历史、变更文件和工作树差异。':
     'Pin the Git panel under Layout & position → Feature positions to browse commits, inspect changed files, and compare worktrees in the current chat’s repository.',
   '按来源、项目和时间筛选聊天，确认前查看每条会话。':
@@ -17,8 +17,6 @@ export default {
   '遇到陌生的词，就地看懂。': 'Understand unfamiliar terms as you read.',
   '把聊到的事情，变成看得见的进展。': 'Turn the things you discuss into visible progress.',
   '模型、推理强度和常用预设，放在手边。': 'Models, reasoning levels and presets, close at hand.',
-  '查看 Bot 的完整回复，也可以从近期回复接着追问。':
-    'Read complete Bot replies and follow up on recent responses.',
   '笔记、表格与常用网页，都在 ChatGPT 页签里。':
     'Your notes, spreadsheets, and favorite pages, in ChatGPT tabs.',
   作品集笔记: 'Portfolio notes',

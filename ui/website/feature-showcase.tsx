@@ -125,7 +125,6 @@ function FeaturePage({
           prompts: '[data-quick-expand="2"]:not([hidden])',
           terms: '.term-brick',
           board: '',
-          bots: '.palboo-bot-history',
           sites: '.reader-sidebar button[data-note-id="reading-tool.md"]',
         }[id];
         if (selector) sampleButton(root.current, selector)?.click();
@@ -221,7 +220,7 @@ function FeaturePage({
             />
           </div>
         ) : page.id === 'agent-delegation' ? (
-          <FeatureContentExample id="bots" delegation form={form} active={active && inView} />
+          <FeatureContentExample id="bots" form={form} active={active && inView} />
         ) : page.id === 'chat-archive' ? (
           <ArchiveExample />
         ) : page.id === 'git-history' ? (

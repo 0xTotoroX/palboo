@@ -67,12 +67,6 @@ const pages = {
     icon: 'feature-model',
     description: '模型、推理强度和常用预设，放在手边。',
   },
-  bots: {
-    id: 'bots',
-    title: 'Grok Bot',
-    icon: 'feature-bots',
-    description: '查看 Bot 的完整回复，也可以从近期回复接着追问。',
-  },
   sites: {
     id: 'sites',
     get title() {
@@ -111,8 +105,8 @@ const pages = {
     get title() {
       return toolTitles.agentDelegation;
     },
-    icon: 'side-chat-independent',
-    description: '在原 Codex 聊天里派活给本机 Agent，取回结果并追问。',
+    icon: 'feature-bots',
+    description: '在原 Codex 聊天里委派本机 Agent 或咨询 Grok Bot，查看回复并继续追问。',
   },
   'task-progress': {
     id: 'task-progress',
@@ -565,16 +559,14 @@ const botExamples = () => [
   },
 ];
 
-export function portfolioBots(delegation = false): NonNullable<BotState['snapshot']> {
+export function portfolioBots(): NonNullable<BotState['snapshot']> {
   return {
     target: { threadId: 'portfolio-example', token: 'example' },
-    localEnabled: delegation,
-    localAgents: delegation
-      ? [
-          { id: 'antigravity', name: 'Antigravity', available: true },
-          { id: 'grok', name: 'Grok', available: true },
-        ]
-      : [],
+    localEnabled: true,
+    localAgents: [
+      { id: 'antigravity', name: 'Antigravity', available: true },
+      { id: 'grok', name: 'Grok', available: true },
+    ],
     catalog: {
       revision: 'portfolio-example',
       stale: false,

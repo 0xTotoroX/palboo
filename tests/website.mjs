@@ -161,7 +161,6 @@ const ids = [
   'agent-delegation',
   'git-history',
   'sites',
-  'bots',
   'chat-archive',
 ];
 const lastFeatureIndex = ids.length - 1;
@@ -751,7 +750,6 @@ const names = [
   'Agent 委派',
   'Git',
   '阅读与网页',
-  'Grok Bot',
   '聊天归档',
 ];
 test('shared menu controls preserve the tour and the tablet clips the same live workspace', async () => {
@@ -939,9 +937,11 @@ test('one settings-based preview and the settings-ordered tabs replace the combi
       0,
     );
     assert.equal(await page.locator('.feature-panel:not([aria-hidden="true"])').count(), 1);
-    assert.equal(await page.locator('[data-settings-feature]').count(), 8);
+    assert.equal(await page.locator('[data-settings-feature]').count(), 7);
     await select(page, 'agent-delegation');
     const delegation = panel(page, 'agent-delegation');
+    await delegation.getByRole('heading', { name: '本机 Agent' }).waitFor();
+    await delegation.getByRole('heading', { name: 'Grok Bot' }).waitFor();
     await delegation.getByRole('button', { name: 'Antigravity', exact: true }).click();
     assert.match(await delegation.locator('textarea').inputValue(), /Antigravity/);
     assert.equal(await page.locator('.brand-opening').count(), 1);
@@ -1416,7 +1416,7 @@ test('shared model choices and Bot messages remain interactive', async () => {
     assert.equal(disabledUltra.disabled, true);
     assert.ok(disabledUltra.opacity < 0.6);
     assert.equal(disabledUltra.cursor, 'not-allowed');
-    await select(page, 'bots');
+    await select(page, 'agent-delegation');
     assert.equal(
       await speedMenu.evaluate((el) => el.matches(':popover-open')),
       false,
@@ -1429,10 +1429,10 @@ test('shared model choices and Bot messages remain interactive', async () => {
       'true',
     );
     await page.screenshot({ path: resolve(reports, 'desktop-model.png') });
-    await select(page, 'bots');
-    const bots = panel(page, 'bots');
-    await bots.getByRole('button', { name: '最近消息', exact: true }).click();
-    await bots
+    await select(page, 'agent-delegation');
+    const delegation = panel(page, 'agent-delegation');
+    await delegation.getByRole('button', { name: '最近消息', exact: true }).click();
+    await delegation
       .getByText('三个项目各保留两张关键截图；记账应用还缺一段个人贡献说明。', { exact: true })
       .waitFor();
     await select(page, 'model');
@@ -1630,7 +1630,7 @@ test('language changes translate sample labels while preserving model selection,
 test('chat previews keep Palboo on the right and expose editable input with local sending', async () => {
   const page = await site();
   try {
-    for (const id of ['outline', 'next', 'prompts', 'terms', 'board', 'bots']) {
+    for (const id of ['outline', 'next', 'prompts', 'terms', 'board', 'agent-delegation']) {
       await select(page, id);
       const scene = panel(page, id);
       const chat = await scene.locator('.preview-chat').boundingBox();
