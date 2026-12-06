@@ -17,8 +17,8 @@ import {
 } from './context.js';
 import { composerActionBusy } from './composer-actions.js';
 import {
+  composerDraftText,
   composerRootForContext,
-  rawComposerText,
   setEditableText,
   setNativeValue,
 } from './composer.js';
@@ -129,9 +129,8 @@ export function installNextDrop({
     if (!textInput && !composer.isContentEditable) return false;
     composer.focus();
     if (!isCurrent()) return false;
-    const current = rawComposerText(composer);
-    if (current === task) return true;
-    const draft = /[^\s\u200b]/.test(current) ? current : '';
+    const draft = composerDraftText(composer);
+    if (draft === task) return true;
     const attachment =
       '[contenteditable="false"],[data-attachment],[data-testid*="attachment" i],[data-file-id],img';
     const addition = (draft && !draft.endsWith('\n') ? '\n\n' : '') + task;

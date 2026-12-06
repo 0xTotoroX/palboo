@@ -4,7 +4,7 @@ import { tr } from '../shared/i18n.js';
  * [POS]: Host adapter; no remote requests, reply consumption, submission or timers.
  * [PROTOCOL]: Keep ui/codex/AGENTS.md and runtime/AGENTS.md in sync. */
 import { createBotTracker } from './bots-state.js';
-import { rawComposerText, setEditableText, setNativeValue } from './composer.js';
+import { composerDraftText, setEditableText, setNativeValue } from './composer.js';
 
 /** @param {{getTarget?:()=>any, isEnabled?:()=>boolean, botEnabled?:()=>boolean, localEnabled?:()=>boolean}} options */
 export function installBots({
@@ -138,7 +138,7 @@ export function installBots({
       return { ok: false, message: tr('聊天或输入框已变化，请重新选择 Bot。') };
     if (input.action === 'select-local' ? !localEnabled() : !botEnabled())
       return { ok: false, message: tr('Bot 操作无效。') };
-    const existing = rawComposerText(editor);
+    const existing = composerDraftText(editor);
     // A name mentioned inside existing prose is not a previously selected target.
     const targetOnly = input.action === 'select-local' || input.action === 'ask';
     const alreadyInserted = targetOnly
