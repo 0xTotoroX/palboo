@@ -158,7 +158,8 @@ window.show=(width,height,language,font,theme,stale=false)=>{
  const pane=document.querySelector('main');
  pane.style.cssText='display:flex;flex-direction:column;width:'+width+'px;height:'+height+'px;--csw-chrome-font:'+font+'px;--feature-refresh-opacity:1';
  pane.innerHTML='<header class="csw-workbench-pane-header"><span class="csw-feature-tabs">'+iconSvg('feature-bots')+'</span><span class="csw-feature-header-actions"></span></header><div class="feature-mount" style="flex:1;min-height:0"></div>';
- const state={appearance:{theme,language,fontSizes:{bots:font}},snapshot:{target:{threadId:'fixture',token:'safe'},catalog:{revision:'r1',stale},bots:[
+ const state={appearance:{theme,language,fontSizes:{bots:font}},snapshot:{target:{threadId:'fixture',token:'safe'},catalog:{revision:'r1',stale},
+  localEnabled:stale && width>240,localAgents:[{id:'antigravity',name:'Antigravity',available:true}],bots:[
   {id:'short',name:'短回答',available:true,occupied:false,current:null,preview:'完成。'},
   {id:'long',name:'长回答',available:true,occupied:false,current:null,preview:'这是一段较长的合成消息。'.repeat(30)}
  ]}};
@@ -293,6 +294,22 @@ window.show=(width,height,language,font,theme,stale=false)=>{
       });
       await staleOpener.waitFor();
       assert.equal(await opener.count(), 0);
+      assert.equal(await page.getByRole('heading', { name: 'Grok Bot', exact: true }).count(), 0);
+      assert.ok(
+        await staleOpener.evaluate((button) => {
+          const title = button.closest('.palboo-bot-group-title');
+          const avatar = button.closest('.palboo-bots').querySelector('.palboo-bot-avatar');
+          const bounds = button.getBoundingClientRect();
+          return (
+            title &&
+            bounds.height >= 28 &&
+            Math.abs(bounds.left - avatar.getBoundingClientRect().left) < 1 &&
+            button.querySelector('[data-icon="detach"]') &&
+            getComputedStyle(button).borderTopWidth === '0px'
+          );
+        }),
+        'one borderless action in the group heading shares the roster left edge',
+      );
       assert.equal(await page.locator('.palboo-bot-notice').count(), 0);
       assert.equal(
         await page.getByRole('button', { name: '短回答', exact: true }).isDisabled(),
