@@ -165,7 +165,11 @@ export function ModelFeedback({
     <div className="model-feedback">
       <span role={alert ? 'alert' : 'status'}>{tr(notice.message)}</span>
       {notice.recovery && onRefresh && (
-        <button type="button" onClick={() => onRefresh(notice.recovery!)}>
+        <button
+          type="button"
+          data-model-recovery={notice.recovery}
+          onClick={() => onRefresh(notice.recovery!)}
+        >
           {tr(
             { verify: '核对当前设置', refresh: '刷新模型列表', reload: '读取已保存设置' }[
               notice.recovery

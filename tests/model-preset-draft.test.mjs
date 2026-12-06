@@ -355,6 +355,8 @@ test('floating feedback stays inside the panel without moving the matrix and reo
   await page.evaluate(() => {
     window.keepList = true;
     window.failApply = '模型配置未能确认，请刷新后重试';
+    window.model.snapshot.theme = 'dark';
+    window.model.snapshot.colors = { text: '#eeeeee', accent: '#3a83f7' };
     document.getElementById('root').style.cssText = 'width:260px;height:230px';
   });
   const panel = page.locator('.feature-view');
@@ -364,6 +366,15 @@ test('floating feedback stays inside the panel without moving the matrix and reo
   await preset.click();
   const card = panel.locator('.palboo-feedback');
   await card.waitFor();
+  const review = card.getByRole('button', { name: '核对当前设置' });
+  assert.equal(
+    await review.evaluate((button) => getComputedStyle(button).color),
+    'rgb(58, 131, 247)',
+  );
+  assert.equal(
+    await card.getByRole('alert').evaluate((alert) => getComputedStyle(alert).color),
+    'rgb(238, 238, 238)',
+  );
   assert.deepEqual(await heading.boundingBox(), original);
   const bounds = await panel.boundingBox();
   const box = await card.boundingBox();
@@ -374,7 +385,7 @@ test('floating feedback stays inside the panel without moving the matrix and reo
   assert.deepEqual(await heading.boundingBox(), original);
   assert.equal(await page.evaluate(() => window.calls.filter((c) => c.op === 'action').length), 1);
   await preset.click();
-  await card.getByRole('button', { name: '核对当前设置' }).waitFor();
+  await review.waitFor();
   assert.equal(await panel.locator('.palboo-feedback-center').count(), 1);
 });
 

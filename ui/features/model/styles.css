@@ -582,6 +582,10 @@
   color: var(--ink);
   cursor: pointer;
 }
+.model-feedback > [data-model-recovery='verify'] {
+  --review-accent: var(--host-accent, var(--accent, var(--ink)));
+  color: light-dark(color-mix(in srgb, var(--review-accent) 72%, var(--ink)), var(--review-accent));
+}
 .model-feedback > button:focus-visible {
   outline: 1px solid currentColor;
   border-radius: 4px;
