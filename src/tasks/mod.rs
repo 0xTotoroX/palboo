@@ -833,7 +833,7 @@ impl Service {
         let status = hierarchy::request(json!({"op":"status"})).await?;
         ensure!(
             status["checkedDelete"] == true,
-            "两端删除需要 Volair 提醒事项连接器 build 9 或更高"
+            "两端删除需要提醒事项连接器构建号 9 或更高"
         );
         ensure!(self.desired.load(Ordering::SeqCst), "同步已暂停");
         let mut next = inner.store.clone();

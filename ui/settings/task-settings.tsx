@@ -29,11 +29,13 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
   const [groupNames, setGroupNames] = useState<Record<string, string>>({});
   const [newGroup, setNewGroup] = useState('');
   const [loadedCalendars, setCalendars] = useState<Calendar[] | null>(null);
+  const [connectorSetupOpened, setConnectorSetupOpened] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  async function load(op: string) {
+  async function load(op: 'authorize' | 'calendars') {
     feedback.capture();
-    const result = await command<{ calendars: Calendar[] }>({ op });
+    const result = await command<{ calendars?: Calendar[]; setupOpened?: boolean }>({ op });
+    if (result) setConnectorSetupOpened(result.setupOpened === true);
     if (result?.calendars) {
       setCalendars(result.calendars);
       setSelectedId(null);
@@ -170,6 +172,10 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               checked={state?.store.syncEnabled ?? false}
               disabled={busy || !state || !!state.error}
               onCheckedChange={(syncEnabled) => {
+                if (syncEnabled && !currentId) {
+                  void load('authorize');
+                  return;
+                }
                 feedback.capture();
                 void command({ op: 'modules', syncEnabled });
               }}
@@ -245,7 +251,20 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
             >
               {tr('刷新列表')}
             </Button>
+            <a
+              href="https://github.com/0xTotoroX/reminders-connector/releases"
+              target="_blank"
+              rel="noreferrer"
+              className="settings-description self-center underline"
+            >
+              {tr('连接器下载与更新')}
+            </a>
           </div>
+          {connectorSetupOpened && (
+            <p className="settings-description" role="status">
+              {tr('在提醒事项连接器中点击「连接」，完成后刷新列表。')}
+            </p>
+          )}
           <p className="settings-description text-muted-foreground">
             {tr(
               allLists

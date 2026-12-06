@@ -2174,8 +2174,12 @@ export default {
     'The Reminders request timed out. Pending operations were kept.',
   提醒事项没有列表: 'No Reminders lists found.',
   提醒事项已移到同步范围外: 'The reminder moved outside the synchronized lists.',
-  '请打开 Volair 的提醒事项连接器，点击「连接」完成授权':
-    'Open the Volair Reminders Connector and click Connect to grant access.',
+  '请使用随完整 Palboo.app 提供的提醒事项连接器，或单独安装连接器':
+    'Use the Reminders Connector bundled with Palboo.app or install the standalone connector.',
+  无法打开提醒事项连接器: 'Could not open Reminders Connector.',
+  连接器下载与更新: 'Download or update Reminders Connector',
+  '在提醒事项连接器中点击「连接」，完成后刷新列表。':
+    'Click Connect in Reminders Connector, then refresh the lists.',
   提醒事项连接器尚未获授权: 'The Reminders Connector needs access to Apple Reminders.',
   列表已不可用: 'The list is no longer available.',
   '读取提醒事项失败，未把失败解释为空列表': 'Could not read Reminders. Existing items were kept.',

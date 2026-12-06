@@ -102,3 +102,5 @@ dev-host 暂停安装版前将原先打开的 edge 功能 ID 写入恢复记录�
 app-launcher 在正式/开发模式的暂停状态只报告恢复入口，不打开系统浏览器、不调用 start/reconnect，也不提供无关的回正式模式按钮；原连接及模式不变。
 
 verify 的网页产物检查包含 reader.html，完整验收执行 tests/web-library.mjs，报告在 target/reports/web-library；只使用合成库和独立浏览器配置。
+
+- 完整 DMG 要求独立 Reminders Connector 的签名双架构 ZIP。开发及本机安装可从同级仓库 `reminders-connector/dist/RemindersConnector.zip` 读取，或用 `REMINDERS_CONNECTOR_ARCHIVE` 显式指定。发行构建可按已锁定版本从独立项目的发布页下载。两个应用使用同一版本、构建号与 SHA-256 发布记录；Palboo 在签名前验签并内置，安装应用本身不启动或安装连接器。
