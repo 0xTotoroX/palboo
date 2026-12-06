@@ -1,5 +1,5 @@
 // [INPUT]: Paths/Runtime、独立 edge HTTP/IPC、AppKit/Wry/Tao。
-// [OUTPUT]: macOS 14+ 稳定视口与原生整树轮廓、首帧就绪门控的非激活 NSPanel、精确点击与稳定悬停事件、内容高度与凹角命中、固定或跟随 Codex 显示器的跨桌面显示、统一开合进度与独立四主题、显示器枚举与租约退出。
+// [OUTPUT]: macOS 14+ 稳定视口与原生整树轮廓、首帧就绪门控的非激活 NSPanel、精确点击、悬停及 Ultra 提示命中、内容高度与凹角命中、固定或跟随 Codex 显示器的跨桌面显示、统一开合进度与独立四主题、显示器枚举与租约退出。
 // [POS]: 独立窗口子进程；不依赖 panel/workbench，不启动或终止官方宿主。
 // [PROTOCOL]: 集成需在 main 声明模块，并启用 AppKit NSPanel/NSColor/NSResponder features。
 
@@ -344,6 +344,7 @@ struct Surface {
     content_width: f64,
     content_height: f64,
     pointer_state: Option<Value>,
+    ultra_hover_regions: [Rect; 2],
     hover_since: Option<Instant>,
     hover_suppressed: Option<geometry::HoverArea>,
     _parent: NativeParent,
@@ -627,7 +628,20 @@ impl Surface {
         let inside = self
             .hover_area()
             .is_some_and(|area| area.contains(point.x, point.y));
-        let detail = json!({"inside": inside, "buttons": buttons, "option": NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Option), "hoverSuppressed": self.hover_suppressed.is_some()});
+        // 未激活的 WebView 可能收不到鼠标移动，只回传 Ultra 区域的命中变化。
+        let ultra_hover = self.expanded
+            && inside
+            && !ignored
+            && buttons == 0
+            && self
+                .ultra_hover_regions
+                .iter()
+                .any(|region| region.contains(x, frame.height - y));
+        let detail = json!({
+            "inside": inside, "buttons": buttons,
+            "option": NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Option),
+            "hoverSuppressed": self.hover_suppressed.is_some(), "ultraHover": ultra_hover,
+        });
         if self.pointer_state.as_ref() != Some(&detail) {
             self.pointer_state = Some(detail.clone());
             let _ = self.webview.evaluate_script(&format!(
@@ -714,6 +728,7 @@ impl Surface {
                 self.last_scene = None;
                 self.last_detail = None;
                 self.pointer_state = None;
+                self.ultra_hover_regions = [Rect::default(); 2];
                 self.hover_since = None;
                 self.reflow(mtm)?;
                 if self.pending_keyboard {
@@ -735,6 +750,25 @@ impl Surface {
             }
             "expand" => self.expand(value["keyboard"] == true, mtm)?,
             "focus" => self.expand(true, mtm)?,
+            "ultra-hover-regions" => {
+                self.ultra_hover_regions = [0, 1].map(|index| {
+                    let bounds = &value["regions"][index];
+                    match (
+                        bounds[0].as_f64(),
+                        bounds[1].as_f64(),
+                        bounds[2].as_f64(),
+                        bounds[3].as_f64(),
+                    ) {
+                        (Some(x), Some(y), Some(width), Some(height)) => Rect {
+                            x,
+                            y,
+                            width,
+                            height,
+                        },
+                        _ => Rect::default(),
+                    }
+                });
+            }
             "collapse" => {
                 self.hover_suppressed = self.hover_area();
                 self.release_keyboard();
@@ -925,6 +959,7 @@ pub fn run(paths: &Paths, lease: &str) -> Result<()> {
         content_width: 480.,
         content_height: 144.,
         pointer_state: None,
+        ultra_hover_regions: [Rect::default(); 2],
         hover_since: None,
         hover_suppressed: None,
         _parent: parent,

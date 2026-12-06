@@ -6,7 +6,7 @@ import { tr } from '../../shared/i18n.js';
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { ModelHeading } from './heading';
+import { ModelHeading, UltraHeading } from './heading';
 import { SpeedDischarge, useSpeedMotion } from './speed-motion';
 import { ModelSpeedControl, ModelSpeedIcon } from './speed-control';
 import { useModelMotion } from './interaction-motion';
@@ -790,22 +790,15 @@ function CodexModelView({
                     gridTemplateColumns: widths.map((width) => `minmax(${width}px, 1fr)`).join(' '),
                   }}
                 >
-                  {columns.map((c) => (
-                    <span key={c}>
-                      <span
-                        data-reasoning-label={c}
-                        title={
-                          c === 'ultra'
-                            ? tr(
-                                '在支持的聊天中，Codex 可按需将部分任务交给子 Agent。实际思考深度由模型配置决定。',
-                              )
-                            : undefined
-                        }
-                      >
-                        {label(c) || tr('选择')}
+                  {columns.map((c) =>
+                    c === 'ultra' ? (
+                      <UltraHeading key={c} active={active && !others} />
+                    ) : (
+                      <span key={c}>
+                        <span data-reasoning-label>{label(c) || tr('选择')}</span>
                       </span>
-                    </span>
-                  ))}
+                    ),
+                  )}
                 </div>
               </ModelHeading>
               <div className="model-primary">
