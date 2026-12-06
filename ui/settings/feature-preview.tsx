@@ -26,7 +26,7 @@ import type { ReplyLoader } from '../features/bots/messages';
 import { TerminologyView, type Term, type TermData } from '../features/terminology';
 import { installTerminology } from '../terminology/host.js';
 import { PreviewComposer } from './preview-composer';
-import type { PanelSnapshot } from '../shared/contracts';
+import type { OutlineItem, PanelSnapshot } from '../shared/contracts';
 import { sampleProjection, sampleTerms, createDemoTasks } from '../shared/demo-state';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
@@ -52,6 +52,12 @@ export type FeaturePreviewExample = {
   readBotReply?: ReplyLoader;
   botAction?: (data: Record<string, unknown>) => string;
   onOutlineJump?: (id: string) => void;
+};
+export type FeatureOutlineOverride = {
+  items: OutlineItem[];
+  historical: boolean;
+  token: string;
+  onLatest?: () => void;
 };
 const theme = `
 :host{display:block;min-width:0;font:inherit;color-scheme:inherit;--paper:var(--buddy-surface);--surface:var(--paper);--ink:var(--buddy-text);--muted:var(--buddy-muted);--line:var(--buddy-border);--border:var(--line);--hover:var(--buddy-input);--accent:var(--buddy-focus);--danger:var(--error-foreground);--board-bg:transparent;--csw-text:var(--ink);--csw-muted:var(--muted);--csw-divider:var(--line);--csw-hover:var(--hover);--csw-accent:var(--accent);--csw-item-font:1em;--csw-chrome-font:1em;--csw-next-font:1em;--csw-outline-font:1em;--csw-label-weight:500;--feature-refresh-opacity:1;--board-font-size:1em}
@@ -383,6 +389,7 @@ export function FeaturePreviewContent({
   onOutlineJump,
   termSource,
   termPreferences,
+  outlineOverride,
 }: {
   id: Kind;
   form: EditableSettings | null;
@@ -403,6 +410,7 @@ export function FeaturePreviewContent({
   onOutlineJump?: (id: string) => void;
   termSource?: RefObject<HTMLElement | null>;
   termPreferences?: Partial<TermData['preferences']>;
+  outlineOverride?: FeatureOutlineOverride;
 }) {
   useLocale();
   const reading = useRef<Reading>({});
@@ -412,6 +420,8 @@ export function FeaturePreviewContent({
   const [explore, setExplore] = useState(false);
   const [quick, setQuick] = useState<{ label: string; prompt: string }[] | null>(null);
   const revision = useRef(0);
+  const outlineOverrideRef = useRef(outlineOverride);
+  outlineOverrideRef.current = outlineOverride;
   // 可选样本仅在 example 模式生效；设置的 current 数据与默认示例保持原有路径。
   const sample = mode === 'example' ? example : undefined;
   const snapshot = structuredClone(sample?.projection?.(explore) ?? sampleProjection(explore));
@@ -425,6 +435,13 @@ export function FeaturePreviewContent({
   snapshot.settings.quickPromptClickMode =
     form?.quickPromptClickMode ?? snapshot.settings.quickPromptClickMode;
   snapshot.settings.configurationRevision = revision.current;
+  if (outlineOverride) {
+    snapshot.outlineItems = outlineOverride.items;
+    snapshot.outlineHistorical = outlineOverride.historical;
+    snapshot.outlineToken = outlineOverride.token;
+    snapshot.outlineStatus = 'ready';
+    snapshot.outlineError = '';
+  }
   snapshot.display = {
     ...snapshot.display,
     labelOnly: view?.panelPreferences.ui.labelOnly ?? snapshot.display?.labelOnly ?? true,
@@ -513,6 +530,10 @@ export function FeaturePreviewContent({
                     setDraft((previous) =>
                       previous.includes(text) ? previous : previous ? `${previous}\n${text}` : text,
                     );
+                }
+                if (kind === 'outline-latest') {
+                  outlineOverrideRef.current?.onLatest?.();
+                  return;
                 }
                 if (kind === 'outline-jump' || kind === 'outline-anchor') {
                   const item =

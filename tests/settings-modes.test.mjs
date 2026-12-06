@@ -942,6 +942,68 @@ test(
       await featureLinks.getByText('回答大纲', { exact: true }).click();
       await page.getByRole('heading', { level: 1, name: '回答大纲', exact: true }).waitFor();
       assert.equal(writes.length, 0, 'feature list links open details without toggling features');
+      {
+        const outlineScene = page.locator('[data-preview-scene=outline][data-active=true]');
+        await outlineScene.locator('[data-preview-turn=historical]').waitFor();
+        await outlineScene.locator('[data-preview-turn=latest]').waitFor();
+        const historicalOutline = outlineScene.locator(
+          '[data-preview-outline-reply=historical]',
+        );
+        const latestOutline = outlineScene.locator('[data-preview-outline-reply=latest]');
+        assert.equal(await historicalOutline.getAttribute('aria-pressed'), 'false');
+        assert.equal(await latestOutline.getAttribute('aria-pressed'), 'true');
+        await historicalOutline.click();
+        await page.waitForFunction(() => {
+          const root = document.querySelector(
+            '[data-preview-scene=outline][data-active=true]',
+          );
+          return (
+            root
+              ?.querySelector('[data-preview-outline-reply=historical]')
+              ?.getAttribute('aria-pressed') === 'true'
+          );
+        });
+        await outlineScene.getByRole('button', { name: '跟随最新回答', exact: true }).waitFor();
+        const historicalItems = outlineScene.locator('.csw-outline-row[data-outline-id]');
+        await historicalItems.first().waitFor();
+        assert.equal(await historicalItems.first().getAttribute('aria-label'), '先写简介');
+        await historicalItems.first().click();
+        assert.equal(
+          await outlineScene.locator('[data-section][data-selected=true] h3').innerText(),
+          '先写简介',
+        );
+        await outlineScene.getByRole('button', { name: '跟随最新回答', exact: true }).click();
+        await page.waitForFunction(() => {
+          const root = document.querySelector(
+            '[data-preview-scene=outline][data-active=true]',
+          );
+          return (
+            root
+              ?.querySelector('[data-preview-outline-reply=latest]')
+              ?.getAttribute('aria-pressed') === 'true' &&
+            !root
+              ?.querySelector('[data-settings-feature="outline"]')
+              ?.shadowRoot?.querySelector('[data-outline-latest]')
+          );
+        });
+        assert.equal(await latestOutline.getAttribute('aria-pressed'), 'true');
+        assert.equal(await historicalOutline.getAttribute('aria-pressed'), 'false');
+        // Host-like action bar can also select the latest reply directly.
+        await historicalOutline.click();
+        await outlineScene.getByRole('button', { name: '跟随最新回答', exact: true }).waitFor();
+        await latestOutline.click();
+        await page.waitForFunction(() => {
+          const root = document.querySelector(
+            '[data-preview-scene=outline][data-active=true]',
+          );
+          return (
+            root
+              ?.querySelector('[data-preview-outline-reply=latest]')
+              ?.getAttribute('aria-pressed') === 'true'
+          );
+        });
+        assert.equal(await outlineScene.locator('[data-outline-latest]').count(), 0);
+      }
       await category('features');
       const historyLink = featureLinks.getByText('Git', { exact: true });
       const historySwitch = page.getByRole('switch', { name: '启用Git', exact: true });
@@ -1137,17 +1199,20 @@ test(
       await page.getByRole('button', { name: '取消优化', exact: true }).click();
       await page.getByRole('button', { name: '优化提示词', exact: true }).waitFor();
       await category('outline');
-      const outlineItems = page.locator(
-        '[data-preview-scene=outline][data-active=true] .csw-outline-row[data-outline-id]',
-      );
+      const outlineScene = page.locator('[data-preview-scene=outline][data-active=true]');
+      await outlineScene.locator('[data-preview-outline-reply=latest]').click();
+      const outlineItems = outlineScene.locator('.csw-outline-row[data-outline-id]');
       await outlineItems.first().waitFor();
       const heading = await outlineItems.first().getAttribute('aria-label');
       await outlineItems.first().click();
       assert.equal(
-        await page
-          .locator('[data-preview-scene=outline] [data-section][data-selected=true] h3')
-          .innerText(),
+        await outlineScene.locator('[data-section][data-selected=true] h3').innerText(),
         heading,
+      );
+      assert.equal(
+        await outlineScene.locator('[data-preview-turn=historical] [data-preview-outline-reply]').count(),
+        1,
+        'historical reply keeps its outline action in the host-like bar',
       );
       assert.equal(
         await page.evaluate(() => !!window.__palbooPromptEnhancer),
