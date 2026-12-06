@@ -77,6 +77,7 @@ export function outlineCacheCases({ mode, setAnswer }) {
           rowsKept: f.rows.every((row) => row.isConnected),
           top: f.body.scrollTop,
           disabled: f.rows.every((row) => row.disabled),
+          notice: f.body.querySelector('[data-outline-notice]:not([hidden])')?.textContent,
           status: panel.state.outlineStatus,
           sameToken: source.outlineToken === f.source.outlineToken,
           jumps: [
@@ -92,6 +93,7 @@ export function outlineCacheCases({ mode, setAnswer }) {
       assert.equal(missing.rowsKept, true, '暂时失去原文不能重建目录 DOM');
       assert.equal(missing.top, before.top, '保留大纲自己的阅读位置');
       assert.equal(missing.disabled, true);
+      assert.equal(missing.notice, '所选回复未显示，请滚动到原文。');
       assert.equal(missing.sameToken, true);
       assert.deepEqual(missing.jumps, [false, false, false]);
       await page.evaluate(() => {
@@ -143,6 +145,8 @@ export async function checkCachedOutlineProjection(page, outline, advanceProject
   // timers before checking the same mounted rows and their real rendered state.
   await advanceProjectionPolls();
   await outline.locator('[data-outline-id]:disabled').first().waitFor();
+  const notice = outline.getByRole('status').filter({ hasText: '所选回复未显示，请滚动到原文。' });
+  await notice.waitFor();
   assert.equal(await outline.locator('[data-outline-id]').count(), 60);
   assert.equal(
     await page.evaluate(() => window.cachedProjectionRows.every((row) => row.isConnected)),
@@ -154,6 +158,7 @@ export async function checkCachedOutlineProjection(page, outline, advanceProject
   });
   await advanceProjectionPolls();
   await outline.locator('[data-outline-id]:enabled').first().waitFor();
+  await notice.waitFor({ state: 'hidden' });
   assert.equal(
     await page.evaluate(() =>
       window.cachedProjectionRows.every((row) => row.isConnected && !row.disabled),

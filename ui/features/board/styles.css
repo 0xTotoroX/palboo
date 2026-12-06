@@ -746,3 +746,32 @@ h1 {
   outline: 1px solid var(--muted);
   outline-offset: 1px;
 }
+
+.board-feedback {
+  min-width: 0;
+  padding: 4px 0;
+  color: var(--ink);
+  font-size: var(--feature-status-font, var(--board-font-size, 15px));
+  overflow-wrap: anywhere;
+}
+.board-feedback p {
+  margin: 0;
+}
+.board-feedback-error {
+  color: var(--danger);
+}
+.board-app .board-feedback button {
+  max-width: 100%;
+  justify-content: start;
+  text-align: start;
+  text-decoration: underline;
+}
+.task-list-add:has(.board-feedback) {
+  flex-wrap: wrap;
+}
+.task-list-add:has(.board-feedback) input {
+  flex-basis: 0;
+}
+.task-list-add .board-feedback {
+  flex: 0 0 100%;
+}

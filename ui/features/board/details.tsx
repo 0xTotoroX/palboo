@@ -4,8 +4,10 @@ import { tr } from '../../shared/i18n.js';
  * [OUTPUT]: Task details with category selection, Palboo-only removal and conflict-safe editing.
  * [POS]: Board-only presentation; never migrates tasks or writes reminder metadata.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
-import { useEffect, useRef, useId } from 'react';
+import { useEffect, useRef, useId, type ReactNode } from 'react';
 import { Icon } from '../../shared/icons/react';
+import { TaskFeedback } from './notice';
+import type { TaskNotice } from './feedback';
 import {
   columns as defaultColumns,
   columnTitle,
@@ -20,7 +22,9 @@ export function TaskDetails({
   current,
   columns,
   busy,
-  error,
+  notice,
+  noticeAction,
+  writeLocked,
   syncEnabled,
   calendarReadOnly,
   change,
@@ -34,7 +38,9 @@ export function TaskDetails({
   current?: Task;
   columns?: BoardColumn[];
   busy: boolean;
-  error: string;
+  notice: TaskNotice | null;
+  noticeAction?: ReactNode;
+  writeLocked: boolean;
   syncEnabled?: boolean;
   calendarReadOnly?: boolean;
   change: (fields: Fields) => void;
@@ -97,7 +103,7 @@ export function TaskDetails({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy && !readonly && !changed) save();
+          if (!busy && !writeLocked && !readonly && !changed) save();
         }}
       >
         <header>
@@ -107,25 +113,22 @@ export function TaskDetails({
           </button>
         </header>
         <div className="task-details-fields">
-          {!current && <p role="alert">{tr('任务已被移除，未保存内容仍保留。')}</p>}
-          {readonly && current && (
-            <p role="status">
-              {tr(calendarReadOnly ? '提醒事项列表只读' : '此任务暂时只读，请先处理同步状态。')}
-            </p>
-          )}
-          {changed && (
+          {notice && (!changed || noticeAction || !current || writeLocked) ? (
+            <TaskFeedback notice={notice}>{noticeAction}</TaskFeedback>
+          ) : !current ? (
+            <p role="alert">{tr('任务已被移除，未保存内容仍保留。')}</p>
+          ) : changed ? (
             <p role="alert">
               {tr('任务已在其他位置更新，草稿已保留。')}
               <button type="button" disabled={busy} onClick={reload}>
                 {tr('重新载入')}
               </button>
             </p>
-          )}
-          {error && (
-            <p role="alert" className="error">
-              {error}
+          ) : readonly ? (
+            <p role="status">
+              {tr(calendarReadOnly ? '提醒事项列表只读' : '此任务暂时只读，请先处理同步状态。')}
             </p>
-          )}
+          ) : null}
           <label htmlFor={`${fieldId}-title`}>
             <span>{tr('标题')}</span>
             <input
@@ -226,14 +229,14 @@ export function TaskDetails({
             <button
               className="task-details-remove"
               type="button"
-              disabled={busy || changed}
+              disabled={busy || writeLocked || changed}
               onClick={remove}
             >
               {tr('从 Palboo 移除')}
             </button>
           )}
           {removeBoth && !readonly && (
-            <button type="button" disabled={busy || changed} onClick={removeBoth}>
+            <button type="button" disabled={busy || writeLocked || changed} onClick={removeBoth}>
               {tr('删除两端')}
             </button>
           )}
@@ -243,7 +246,7 @@ export function TaskDetails({
           <button
             className="primary"
             type="submit"
-            disabled={busy || readonly || changed || !fields.title.trim()}
+            disabled={busy || writeLocked || readonly || changed || !fields.title.trim()}
           >
             {busy ? tr('正在保存…') : tr('保存')}
           </button>

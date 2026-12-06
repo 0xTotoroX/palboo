@@ -224,7 +224,7 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
   assert.notEqual(unavailable.target.id, newBefore.target.id);
   assert.deepEqual(unavailable.models, []);
   assert.match(unavailable.message, /官方.*模型.*不可用|official.*model.*unavailable/i);
-  await chatPanel.getByText(unavailable.message, { exact: true }).waitFor();
+  await chatPanel.getByText('暂时无法使用当前聊天的模型菜单。', { exact: true }).waitFor();
   assert.equal(await chatPanel.locator('[data-chatgpt-model], [data-model]').count(), 0);
   assert.equal(await page.locator('[data-codex-composer]').innerHTML(), newDraft);
   assert.equal(await page.evaluate(() => window.submits), 0);

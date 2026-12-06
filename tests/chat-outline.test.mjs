@@ -1700,8 +1700,13 @@ test('ordinary Chat releases the official root after reading or losing a model g
         { toggleOnly, missing },
       );
       await more.click();
-      if (missing) await panel.getByText(/目标来源已变化|destination has changed/i).waitFor();
-      else await panel.getByRole('button', { name: 'Thinking' }).waitFor();
+      if (missing) {
+        await panel
+          .getByRole('alert')
+          .filter({ hasText: /模型选项已变化|model options changed/i })
+          .waitFor();
+        assert.equal(await more.getAttribute('aria-disabled'), 'true');
+      } else await panel.getByRole('button', { name: 'Thinking' }).waitFor();
       assert.equal(
         await page.locator('#official-choices').count(),
         0,
@@ -1713,7 +1718,7 @@ test('ordinary Chat releases the official root after reading or losing a model g
         },
         { missing, group },
       );
-      await panel.locator('[data-back]').click();
+      await panel.locator(missing ? '[data-refresh]' : '[data-back]').click();
       await more.waitFor();
       assert.equal(await page.locator('#official-choices').count(), 0);
       await panel.locator('[data-close]').click();
@@ -1743,6 +1748,63 @@ test('ordinary Chat releases the official root after reading or losing a model g
   await panel.getByRole('button', { name: 'Thinking' }).waitFor();
   assert.equal(await page.locator('#unrelated-popup').isVisible(), true);
   assert.deepEqual(await page.evaluate(() => window.modelWrites), []);
+});
+
+test('ordinary Chat checks an unconfirmed model change without clicking the option again', async (t) => {
+  const page = await setupChatModels(t, [{ label: 'Instant' }, { label: 'Thinking' }]);
+  await page.setViewportSize({ width: 300, height: 260 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('[data-palboo-chat-models]').click();
+  const panel = page.locator('.chat-model-view');
+  const thinking = panel.getByRole('button', { name: 'Thinking' });
+  await thinking.waitFor();
+  await page.evaluate(() => {
+    window.nativeOptions = window.modelOptions;
+    window.modelOptions = window.modelOptions.map((option) => ({ ...option }));
+    document.addEventListener(
+      'click',
+      function suppressReadback(event) {
+        if (!event.target.closest('#official-choices [role="menuitemradio"]')) return;
+        document.removeEventListener('click', suppressReadback, true);
+        window.modelOptions = [];
+      },
+      true,
+    );
+  });
+  await thinking.click();
+  const alert = panel.getByRole('alert');
+  await alert.filter({ hasText: /模型切换结果尚未确认|model change is unconfirmed/i }).waitFor();
+  assert.equal(await alert.count(), 1);
+  assert.equal(await thinking.getAttribute('aria-disabled'), 'true');
+  assert.equal(await panel.locator('[aria-pressed="true"]').count(), 0);
+  assert.equal(
+    await alert.evaluate((node) => {
+      const bounds = node.getBoundingClientRect();
+      return bounds.width > 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
+    }),
+    true,
+  );
+  assert.equal(
+    await panel
+      .locator('[data-refresh]')
+      .evaluate((node) => node.getRootNode().activeElement === node),
+    true,
+  );
+  await thinking.evaluate((node) => node.click());
+  await page.keyboard.press('Space');
+  await alert
+    .filter({ hasText: /仍无法确认当前模型|still could not confirm the current model/i })
+    .waitFor();
+  await panel.locator('[data-close]').click();
+  await page.locator('[data-palboo-chat-models]').click();
+  await alert
+    .filter({ hasText: /仍无法确认当前模型|still could not confirm the current model/i })
+    .waitFor();
+  await page.evaluate(() => (window.modelOptions = window.nativeOptions));
+  await page.keyboard.press('Space');
+  await panel.locator('[data-model-key="Thinking"][aria-pressed="true"]').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.modelWrites), ['Thinking']);
+  assert.equal(await panel.getByRole('alert').count(), 0);
 });
 
 test('ordinary Chat waits for the menu named by its trigger when another popup opens first', async (t) => {

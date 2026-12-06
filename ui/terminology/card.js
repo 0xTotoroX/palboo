@@ -26,7 +26,8 @@ export function createCard(term, options = {}) {
     ...options,
   };
   let alive = true,
-    busy = false;
+    busy = false,
+    failedAction = '';
   const animations = new Set();
   const card = document.createElement('article');
   card.className = 'term-card';
@@ -46,6 +47,7 @@ export function createCard(term, options = {}) {
   actions.className = 'term-actions';
   footer.append(category, actions);
   error.className = 'term-error';
+  error.id = `buddy-term-error-${++sequence}`;
   error.setAttribute('role', 'status');
   const controls = {};
   for (const action of ['favorite', 'mastered']) {
@@ -64,8 +66,11 @@ export function createCard(term, options = {}) {
     controls[action] = { button, tip };
     button.addEventListener('click', async () => {
       if (busy || opts.locked) return;
+      const tree = button.getRootNode();
+      const hadFocus =
+        (tree instanceof Document || tree instanceof ShadowRoot) && tree.activeElement === button;
       busy = true;
-      error.textContent = '';
+      failedAction = '';
       render();
       const value = !opts[action];
       try {
@@ -86,11 +91,15 @@ export function createCard(term, options = {}) {
           animations.add(anim);
           anim.finished.finally(() => animations.delete(anim)).catch(() => {});
         }
-      } catch (e) {
-        if (alive) error.textContent = e.message || tr('保存失败，请重试');
+      } catch {
+        failedAction = action;
       } finally {
         busy = false;
-        if (alive) render();
+        if (alive) {
+          render();
+          if (failedAction && hadFocus && document.activeElement === document.body)
+            button.focus({ preventScroll: true });
+        }
       }
     });
   }
@@ -111,6 +120,7 @@ export function createCard(term, options = {}) {
       : [];
     text(category, path.join(' › '));
     category.hidden = !path.length;
+    text(error, failedAction ? tr('保存失败，请重试') : '');
     for (const action of ['favorite', 'mastered']) {
       const { button, tip } = controls[action];
       const chosen = !!opts[action],
@@ -123,6 +133,10 @@ export function createCard(term, options = {}) {
               ? tr('恢复提示')
               : tr('已掌握，不再提示');
       button.setAttribute('aria-label', label);
+      button.setAttribute(
+        'aria-describedby',
+        `${tip.id}${failedAction === action ? ` ${error.id}` : ''}`,
+      );
       button.setAttribute('aria-pressed', String(chosen));
       text(tip, label);
       button.disabled = busy || opts.locked;

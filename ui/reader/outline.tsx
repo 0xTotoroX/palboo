@@ -50,6 +50,6 @@ export function ReadingOutline({
       {rows}
     </nav>
   ) : (
-    <p className="reader-info-empty">{tr('这篇笔记没有标题')}</p>
+    <p className="reader-info-empty">{tr('正文没有可跳转的标题')}</p>
   );
 }

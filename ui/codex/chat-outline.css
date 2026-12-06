@@ -54,6 +54,12 @@
   width: 18px;
   height: 18px;
 }
+.feature-view > [data-outline-notice] {
+  flex: 0 0 auto;
+  max-block-size: 40%;
+  margin: 0;
+  overflow: auto;
+}
 .csw-outline-toolbar {
   opacity: 1;
   pointer-events: auto;

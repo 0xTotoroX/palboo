@@ -34,7 +34,7 @@ export function alignOutlineNestedText(root) {
   });
 }
 
-export function outlineHtml(snapshot) {
+export function outlineHtml(snapshot, inlineNotice = true) {
   const source = snapshot.outlineHistorical
     ? `<div class="csw-outline-source"><button type="button" data-outline-latest>${tr('跟随最新回答')}</button></div>`
     : '';
@@ -50,17 +50,16 @@ export function outlineHtml(snapshot) {
         <span class="csw-progress-copy"><span class="csw-progress-title">${tr('回答完成后显示大纲')}</span></span>
       </div>`;
   }
-  if (snapshot.outlineStatus === 'error') {
-    return `${source}<div class="csw-empty" data-kind="outline">
-        <div class="csw-empty-title">${escapeHtml(outlineErrorTitle(snapshot.outlineError))}</div>
-      </div>`;
-  }
   if (!snapshot.outlineItems.length) {
-    return `${source}<div class="csw-empty" data-kind="outline">
-        <div class="csw-empty-title">${tr(snapshot.outlineStatus === 'unavailable' ? '所选回复未显示，请滚动到原文。' : snapshot.outlineStatus === 'idle' ? '等待回答' : '暂无可导航章节')}</div>
+    const notice = outlineNotice(snapshot);
+    const empty =
+      notice || tr(snapshot.outlineStatus === 'idle' ? '等待回答' : '这条回答没有可导航的章节。');
+    return `${source}<div class="csw-empty" data-kind="outline" role="status">
+        <div class="csw-empty-title">${escapeHtml(empty)}</div>
       </div>`;
   }
   return `<div class="csw-outline-view">${source}
+      ${inlineNotice ? '<p class="csw-progress-title" data-outline-notice role="status" hidden></p>' : ''}
       <div class="csw-outline-list" role="list">${snapshot.outlineItems
         .map((item) => {
           const displayLevel = item.displayLevel ?? 0;
@@ -85,11 +84,18 @@ export function outlineHtml(snapshot) {
 
 function outlineErrorTitle(error = '') {
   const text = normalizeText(error);
-  if (/找不到对应的小节/i.test(text)) return tr('找不到对应内容，刷新后再试');
-  return (
-    FRIENDLY_BRIDGE_ERRORS.find((item) => item.pattern.test(text))?.title ||
-    tr('大纲暂不可用，稍后重试')
-  );
+  if (/找不到对应的?小节|corresponding section/i.test(text))
+    return tr('找不到对应内容，刷新后再试');
+  const match = FRIENDLY_BRIDGE_ERRORS.find((item) => item.pattern.test(text));
+  return tr(match?.title || '大纲暂不可用，点击刷新大纲重试。');
+}
+
+function outlineNotice(snapshot) {
+  if (snapshot.association?.available === false) return tr('关联聊天暂不可用，请回到关联聊天。');
+  if (snapshot.outlineStatus === 'unavailable') return tr('所选回复未显示，请滚动到原文。');
+  if (snapshot.outlineStatus === 'error') return outlineErrorTitle(snapshot.outlineError);
+  if (snapshot.outlineStatus === 'pending') return tr('正在刷新大纲…');
+  return '';
 }
 
 export function attachOutlineEvents(root, command) {
@@ -109,9 +115,14 @@ export function attachOutlineEvents(root, command) {
 }
 
 export function syncOutlineAvailability(root, snapshot, disabled = false) {
-  const unavailable = snapshot.outlineStatus === 'unavailable';
+  const notice = outlineNotice(snapshot);
+  const status = root.querySelector('[data-outline-notice]');
+  if (status) {
+    const noticeWithRows = snapshot.outlineItems.length ? notice : '';
+    if (status.textContent !== noticeWithRows) status.textContent = noticeWithRows;
+    status.hidden = !noticeWithRows;
+  }
   root.querySelectorAll('[data-outline-id],[data-outline-anchor]').forEach((button) => {
-    button.disabled = disabled || unavailable;
-    button.title = unavailable ? tr('所选回复未显示，请滚动到原文。') : '';
+    button.disabled = disabled || !!notice || snapshot.outlineSourceAvailable === false;
   });
 }

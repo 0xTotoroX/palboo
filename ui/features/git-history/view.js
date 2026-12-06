@@ -23,12 +23,15 @@ import {
 
 const connectedEvent = 'palboo-git-history-connected';
 const emptyText = {
-  loading: '正在读取…',
+  loading: '正在读取 Git 历史…',
   empty: '此仓库还没有提交',
   notRepository: '当前聊天未关联 Git 仓库',
   noChat: '找不到当前聊天',
   unavailable: '暂时无法读取 Git 历史',
+  disconnected: 'Codex 尚未连接。',
+  transitioning: '功能正在交接，请稍后重试',
 };
+const missingList = (snapshot) => snapshot?.status === 'ready' && !Array.isArray(snapshot.commits);
 
 /**
  * 支持 (container, options) 先挂载加载态，或 (container, snapshot, options) 直接显示。
@@ -82,6 +85,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
 
   let locale, t, info, refs, selected, savedAnchor, moreButton, refreshButton, request;
   let compared, pageRead, pageData, pageName, savedDirectoryTop;
+  let listFailure;
   let pendingReading = options.reading;
   let listLeft = 0;
   let commits = new Map();
@@ -228,6 +232,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     header.hidden = embedded && name !== 'list';
     if (name !== pageName) {
       pageName = name;
+      listFailure = undefined;
       notice.hidden = true;
       options.onPageChange?.(name);
     }
@@ -240,43 +245,76 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   function renderPageData() {
     if (!pageData) return;
     const result = pageRead?.value ?? null;
+    const showStatus = notice.hidden;
     const content = selected
-      ? fileChanges(doc, result, t)
-      : comparisonContent(doc, info, comparedTree(), result, t);
+      ? fileChanges(doc, result, t, showStatus)
+      : comparisonContent(doc, info, comparedTree(), result, t, showStatus);
     const top = savedTop(detail);
     pageData.replaceChildren(content);
     writeTop(detail, top);
+  }
+
+  function renderNotice() {
+    const message =
+      listFailure ||
+      (pageRead?.failed && pageRead.value?.status === 'ready'
+        ? selected
+          ? '暂时无法读取文件变更'
+          : '暂时无法比较工作树'
+        : '');
+    const parent = listFailure === '加载失败，请重试' ? footer : panel;
+    if (notice.parentNode !== parent) {
+      if (parent === panel) panel.insertBefore(notice, listPane);
+      else footer.append(notice);
+    }
+    notice.textContent = message ? t(message) : '';
+    notice.hidden = !message;
+    empty.hidden = !!message || !!commits.size;
   }
 
   async function readPage(force = false) {
     if (!pageData) return;
     const key = selected ? [selected] : [info.head, comparedTree().head];
     const existing = pageRead;
-    if (
-      !force &&
+    const samePage =
       existing &&
       existing.key.length === key.length &&
-      key.every((id, i) => id === existing.key[i])
-    ) {
+      key.every((id, i) => id === existing.key[i]);
+    if (!force && samePage) {
       renderPageData();
       return;
     }
     clearPageRead();
-    const job = { key, controller: new AbortController(), value: null, pending: true };
+    const job = {
+      key,
+      controller: new AbortController(),
+      value: samePage && existing.value?.status === 'ready' ? existing.value : null,
+      pending: true,
+      failed: false,
+    };
     pageRead = job;
     syncActions();
-    renderPageData();
+    renderNotice();
+    if (!job.value) renderPageData();
+    let result;
     try {
-      job.value = selected
+      result = selected
         ? await options.onFiles(selected, job.controller.signal)
         : await options.onCompare(key[0], key[1], job.controller.signal);
     } catch {
-      job.value = { status: 'unavailable' };
+      result = { status: 'unavailable' };
     }
     if (alive && pageRead === job) {
       job.pending = false;
       syncActions();
-      job.value ||= { status: 'unavailable' };
+      job.failed =
+        result?.status !== 'ready' ||
+        (job.key.length === 1
+          ? !Array.isArray(result.files)
+          : !Array.isArray(result.baseOnly) || !Array.isArray(result.otherOnly));
+      if (!job.failed) job.value = result;
+      else if (!job.value) job.value = { status: 'unavailable' };
+      renderNotice();
       renderPageData();
     }
   }
@@ -365,18 +403,20 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     if (!callback || request || (name === 'refresh' && refreshDetails && pageRead?.pending)) return;
     const ticket = new AbortController();
     request = ticket;
-    notice.hidden = true;
+    listFailure = undefined;
+    renderNotice();
     syncActions();
     const showFailure = () => {
-      notice.textContent = t(name === 'refresh' ? '刷新失败，请重试' : '加载失败，请重试');
-      notice.hidden = false;
+      listFailure = name === 'refresh' ? '刷新失败，请重试' : '加载失败，请重试';
+      renderNotice();
+      renderPageData();
     };
     try {
       const pageAtStart = pageRead;
       const next = await callback(ticket.signal);
       if (!alive || request !== ticket) return;
       if (next?.status) {
-        if (next.status === 'unavailable' && snapshot?.status === 'ready') {
+        if ((next.status === 'unavailable' || missingList(next)) && snapshot?.status === 'ready') {
           showFailure();
         } else {
           update(next, {}, ticket);
@@ -387,9 +427,9 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
         name === 'refresh' &&
         pageData &&
         pageRead === pageAtStart &&
-        (refreshDetails || !pageRead)
+        (refreshDetails || !pageRead || pageRead.interrupted)
       )
-        await readPage(refreshDetails);
+        await readPage(refreshDetails || pageRead?.interrupted);
     } catch {
       if (alive && request === ticket) {
         if ((snapshot?.status ?? 'loading') === 'loading')
@@ -407,7 +447,12 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   function cancelReads() {
     request?.abort();
     request = null;
-    if (pageRead?.pending) clearPageRead();
+    if (pageRead?.pending) {
+      if (pageRead.value?.status === 'ready') {
+        pageRead.controller.abort();
+        pageRead = { ...pageRead, pending: false, interrupted: true };
+      } else clearPageRead();
+    }
     syncActions();
   }
 
@@ -464,6 +509,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
 
   function update(next, changes = {}, sourceRequest = null) {
     if (!alive) return;
+    if (missingList(next)) next = { status: 'unavailable' };
     const nextInfo = contextInfo(next);
     const reading =
       next?.status === 'ready' && pendingReading?.tree === hashText(nextInfo.path)
@@ -482,6 +528,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     t = translate(locale);
     panel.lang = locale;
     info = nextInfo;
+    if (sourceRequest || !sameTree) listFailure = undefined;
     if (!sameTree) {
       selected = null;
       compared = null;
@@ -501,7 +548,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       savedAnchor = anchor;
       savedDirectoryTop = reading.directoryTop;
     }
-    notice.hidden = true;
+    renderNotice();
     const hasDirectory = next?.worktrees?.length > 1;
     const expanded = !!(
       hasDirectory && (reading ? reading.directoryOpen : sameTree && !directory.hidden)
@@ -557,8 +604,10 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       moreButton = action(doc, 'more', 'more', t('加载更多'));
       footer.append(moreButton);
     }
+    renderNotice();
     syncActions();
-    empty.hidden = !!data.length;
+    empty.hidden = !!data.length || !notice.hidden;
+    empty.setAttribute('role', status === 'unavailable' ? 'alert' : 'status');
     empty.textContent = data.length
       ? ''
       : t(emptyText[status === 'ready' ? 'empty' : status] || emptyText.unavailable);

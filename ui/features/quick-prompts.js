@@ -1,4 +1,4 @@
-import { getLocale } from '../shared/i18n.js';
+import { getLocale, tr } from '../shared/i18n.js';
 /* [INPUT]: 独立常用语投影、临时编辑草稿、受保护的填入与保存回调。
  * [OUTPUT]: 内容优先的独立常用语，可切换名称显示及展开长文，保留单击/双击规则和失败草稿。
  * [POS]: 复用既有预设编辑器；聊天身份和写入验证留在 codex。
@@ -25,6 +25,7 @@ export function createQuickPromptsView({
       value.instanceId,
       value.viewToken,
       value.context?.sessionId || value.context?.paneKey,
+      value.association?.available,
       value.quickPromptToken,
       value.settings?.quickPrompts,
       value.settings?.quickPromptsEnabled,
@@ -47,6 +48,7 @@ export function createQuickPromptsView({
         const index = Number(button.dataset.quickPrompt);
         const item = editor.state().items[index];
         if (
+          read().association?.available === false ||
           !item?.prompt ||
           JSON.stringify(item) !== JSON.stringify(read().settings?.quickPrompts?.[index])
         )
@@ -75,7 +77,13 @@ export function createQuickPromptsView({
     });
   }
   return {
-    html: () => editor.html(),
+    html: () => {
+      const unavailable = read().association?.available === false;
+      const notice = unavailable
+        ? `<p class="csw-progress-title" role="status">${tr('关联聊天暂不可用，请回到关联聊天。')}</p>`
+        : '';
+      return `${notice}${editor.html()}`;
+    },
     key: () =>
       JSON.stringify([
         getLocale(),
@@ -92,6 +100,7 @@ export function createQuickPromptsView({
       cancel();
       editor.clear();
     },
-    setDisabled: editor.setDisabled,
+    setDisabled: (disabled) =>
+      editor.setDisabled(disabled || read().association?.available === false),
   };
 }

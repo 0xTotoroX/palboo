@@ -254,7 +254,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
           fixture.outlineProjection = { outlineItems: [], outlineStatus: 'ok' };
         });
         await advanceProjectionPolls();
-        await outline.getByText('暂无可导航章节', { exact: true }).waitFor();
+        await outline.getByText('这条回答没有可导航的章节。', { exact: true }).waitFor();
         await page.evaluate(() => {
           window.workbenchFixture.outlineProjection = window.workbenchFixture.populatedOutline;
         });
@@ -796,7 +796,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
           window.workbenchFixture.modelState.preferences.enabled = false;
         });
         await advanceProjectionPolls();
-        await model.getByText('模型切换已停用，请在设置页开启。').waitFor();
+        await model.getByText('请在 Palboo 设置中开启模型切换。', { exact: true }).waitFor();
         assert.equal(
           await page.getByRole('button', { name: 'Fast', exact: true }).isDisabled(),
           true,

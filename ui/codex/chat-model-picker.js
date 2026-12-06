@@ -7,8 +7,11 @@ const triggerSelector =
   '[aria-haspopup]:is([aria-label^="Model selector" i],[aria-label^="模型选择"]))';
 const menuSelector = '[role="menu"],[role="listbox"]';
 const editorSelector = '#prompt-textarea,main .ProseMirror[contenteditable="true"],form textarea';
-const stale = '目标来源已变化，请刷新后重选';
-const unavailable = '无法确认当前聊天的模型菜单';
+const stale = '聊天或输入框已切换。请重新打开模型选择器。';
+const unavailable = '无法读取 ChatGPT 的模型菜单。请关闭已打开的菜单后刷新。';
+const optionsChanged = 'ChatGPT 的模型选项已变化。请刷新后重新选择。';
+export const unconfirmedChatModel = '模型切换结果尚未确认，请刷新核对';
+export class ChatModelError extends Error {}
 const norm = (v) => v?.trim().replace(/\s+/g, ' ') || '';
 /** @param {unknown} node @returns {node is HTMLElement} */
 const visible = (node) =>
@@ -93,7 +96,7 @@ function menuEntries(menu) {
     )
       continue;
     const key = id || label;
-    if (seen.has(key)) throw Error(unavailable);
+    if (seen.has(key)) throw new ChatModelError(unavailable);
     seen.add(key);
     const selected =
       item.matches('[aria-selected="true"],[aria-checked="true"],[data-state="checked"]') ||
@@ -103,15 +106,28 @@ function menuEntries(menu) {
   return entries;
 }
 
+function selectedEntry(entries, button) {
+  const choices = entries.filter((entry) => !entry.group);
+  const marked = choices.filter((entry) => entry.selected);
+  const visibleLabel = norm(button.innerText);
+  const triggerLabel = norm(button.getAttribute('aria-label'));
+  const confirmed = marked.length
+    ? marked
+    : choices.filter(
+        (entry) => entry.label === visibleLabel || triggerLabel.endsWith(' ' + entry.label),
+      );
+  return confirmed.length === 1 ? confirmed[0] : null;
+}
+
 async function until(check, valid) {
   const end = performance.now() + 850;
   do {
-    if (!valid()) throw Error(stale);
+    if (!valid()) throw new ChatModelError(stale);
     const value = check();
     if (value) return value;
     await new Promise((resolve) => setTimeout(resolve, 18));
   } while (performance.now() < end);
-  throw Error(unavailable);
+  throw new ChatModelError(unavailable);
 }
 
 const keypress = (node, key) =>
@@ -119,20 +135,20 @@ const keypress = (node, key) =>
     new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }),
   );
 
-export async function readChatModels(target, groups, choice, isCurrent) {
+export async function readChatModels(target, groups, choice, isCurrent, onSelect = () => {}) {
   const { button, editor, path } = target;
   const valid = () => {
     if (!isCurrent() || path !== location.pathname) return false;
     const now = chatModelTarget();
     return now?.editor === editor && now.button === button;
   };
-  if (!valid()) throw Error(stale);
+  if (!valid()) throw new ChatModelError(stale);
   if (
     button.matches(':disabled,[aria-disabled="true"]') ||
     shown(menuSelector).length ||
     shown('[role="dialog"][aria-modal="true"],dialog[open]').length
   )
-    throw Error(unavailable);
+    throw new ChatModelError(unavailable);
   // The host may focus its trigger on open or Escape. Retain the last actual
   // control outside that menu, including a Palboo button inside its shadow root.
   let focus = document.activeElement?.shadowRoot?.activeElement || document.activeElement;
@@ -168,7 +184,8 @@ export async function readChatModels(target, groups, choice, isCurrent) {
     let menu = await open(button, null);
     for (const group of groups) {
       const next = menuEntries(menu).find((e) => e.group && e.key === group);
-      if (!next || !valid()) throw Error(stale);
+      if (!valid()) throw new ChatModelError(stale);
+      if (!next) throw new ChatModelError(optionsChanged);
       menu = await open(next.item, menu);
     }
     return menu;
@@ -188,15 +205,20 @@ export async function readChatModels(target, groups, choice, isCurrent) {
       button.click();
   }
   document.addEventListener('focusin', trackFocus, true);
+  let clicked = false;
   try {
     let opened = await walk();
     let entries = menuEntries(opened);
-    if (entries.filter((e) => !e.group && e.selected).length > 1) throw Error(unavailable);
+    if (entries.filter((e) => !e.group && e.selected).length > 1)
+      throw new ChatModelError(unavailable);
     if (choice != null) {
       const matchesChoice = (e) => !e.group && e.key === choice.key && e.label === choice.label;
       const entry = entries.find(matchesChoice);
-      if (!entry || !valid()) throw Error(stale);
-      if (!entry.selected) {
+      if (!valid()) throw new ChatModelError(stale);
+      if (!entry) throw new ChatModelError(optionsChanged);
+      if (selectedEntry(entries, button) !== entry) {
+        clicked = true;
+        onSelect();
         entry.item.click();
         await until(
           () =>
@@ -208,21 +230,21 @@ export async function readChatModels(target, groups, choice, isCurrent) {
           opened = await walk();
         }
         entries = menuEntries(opened);
-        const current = entries.find(matchesChoice);
-        const triggerLabel = norm(button.getAttribute('aria-label') || button.innerText);
-        const choices = entries.filter((e) => !e.group);
-        const marked = choices.filter((e) => e.selected);
-        const visibleLabel = norm(button.innerText);
-        const confirmed = marked.length
-          ? marked
-          : choices.filter((e) => e.label === visibleLabel || triggerLabel.endsWith(' ' + e.label));
-        if (!current || confirmed.length !== 1 || confirmed[0] !== current)
-          throw Error('模型切换结果尚未确认，请刷新核对');
-        current.selected = true;
+        const confirmed = selectedEntry(entries, button);
+        if (!confirmed || !matchesChoice(confirmed)) throw new ChatModelError(unconfirmedChatModel);
       }
     }
-    if (!entries.length) throw Error(unavailable);
-    return entries.map(({ key, label, selected, group }) => ({ key, label, selected, group }));
+    if (!entries.length) throw new ChatModelError(unavailable);
+    const selected = selectedEntry(entries, button);
+    return entries.map((entry) => ({
+      key: entry.key,
+      label: entry.label,
+      selected: entry === selected,
+      group: entry.group,
+    }));
+  } catch (error) {
+    if (clicked) throw new ChatModelError(unconfirmedChatModel);
+    throw error instanceof ChatModelError ? error : new ChatModelError(unavailable);
   } finally {
     document.removeEventListener('focusin', trackFocus, true);
     close();

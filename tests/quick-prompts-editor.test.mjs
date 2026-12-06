@@ -69,6 +69,20 @@ test('standalone quick phrases keep click modes and ignore suggestion refreshes'
   });
   await page.waitForTimeout(350);
   assert.equal(await page.evaluate(() => calls.length), 0);
+  await page.evaluate(() => {
+    snapshot.association = { available: false };
+    mount();
+    disable(false);
+  });
+  await page.getByRole('status').filter({ hasText: '关联聊天暂不可用' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '继续', exact: true }).isDisabled(), true);
+  await page.evaluate(() => {
+    snapshot.association.available = true;
+    mount();
+    disable(false);
+  });
+  assert.equal(await page.getByRole('status').count(), 0);
+  assert.equal(await page.getByRole('button', { name: '继续', exact: true }).isEnabled(), true);
 });
 test('quick prompt editor adds, edits, confirms deletion and keeps unfinished input', async (t) => {
   const page = await fixture(t);
@@ -109,7 +123,7 @@ test('quick prompt editor adds, edits, confirms deletion and keeps unfinished in
     { index: 0, submit: false },
   ]);
 });
-test('quick prompt failures and external conflicts retain drafts without retries or overwrites', async (t) => {
+test('quick prompt save failures keep the same editor and retry against the latest list', async (t) => {
   const page = await fixture(t);
   await page.getByRole('button', { name: '添加快捷指令', exact: true }).click();
   await page.getByLabel('快捷指令名称', { exact: true }).fill('测试');
@@ -117,32 +131,73 @@ test('quick prompt failures and external conflicts retain drafts without retries
   await page.evaluate(() => {
     pending = true;
     fail = true;
+    window.editor = document.querySelector('textarea');
   });
   await page.getByRole('button', { name: '保存', exact: true }).click();
   assert.equal(await page.getByLabel('快捷指令内容', { exact: true }).isDisabled(), true);
   await page.evaluate(() => finish());
   await page.getByRole('status').filter({ hasText: '保存失败' }).waitFor();
   assert.equal(await page.getByLabel('快捷指令内容', { exact: true }).inputValue(), '保留草稿');
+  assert.equal(
+    await page.evaluate(() => window.editor === document.querySelector('textarea')),
+    true,
+  );
   assert.equal(await page.evaluate(() => saves.length), 1);
   await page.evaluate(() => {
     pending = false;
     fail = false;
     snapshot.settings.configurationRevision = 2;
+    snapshot.settings.quickPrompts.push({ label: '其他窗口', prompt: '并发新增' });
     mount();
   });
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: '设置已在其他窗口更新' }).waitFor();
-  assert.equal(await page.evaluate(() => snapshot.settings.quickPrompts.length), 2);
-  assert.equal(await page.getByLabel('快捷指令内容', { exact: true }).inputValue(), '保留草稿');
-  await page.getByLabel('快捷指令名称', { exact: true }).press('Escape');
+  await page.getByRole('button', { name: '测试', exact: true }).waitFor();
   assert.equal(await page.locator('.csw-quick-editor').count(), 0);
   assert.equal(await page.evaluate(() => saves.length), 2);
+  assert.deepEqual(await page.evaluate(() => saves[1]), {
+    revision: 2,
+    items: [
+      { label: '继续', prompt: '继续' },
+      { label: '执行', prompt: '执行' },
+      { label: '其他窗口', prompt: '并发新增' },
+      { label: '测试', prompt: '保留草稿' },
+    ],
+  });
   await page.evaluate(() => {
     snapshot.settings.quickPrompts = [];
+    snapshot.settings.configurationRevision++;
     mount();
   });
+  await page.getByText('点击加号添加常用语。', { exact: true }).waitFor();
   await page.getByRole('button', { name: '添加快捷指令', exact: true }).click();
+  assert.equal(await page.getByText('点击加号添加常用语。', { exact: true }).count(), 0);
   assert.equal(await page.getByLabel('快捷指令名称', { exact: true }).inputValue(), '');
+});
+
+test('a changed phrase keeps its remote version and the local edit can be saved as a new phrase', async (t) => {
+  const page = await fixture(t);
+  await page.getByRole('button', { name: '编辑快捷指令', exact: true }).click();
+  await page.getByRole('button', { name: '继续', exact: true }).click();
+  await page.getByLabel('快捷指令内容', { exact: true }).fill('我的草稿');
+  await page.getByLabel('快捷指令名称', { exact: true }).fill('我的版本');
+  await page.evaluate(() => {
+    snapshot.settings.quickPrompts[0].prompt = '远端已更新';
+    snapshot.settings.configurationRevision++;
+    mount();
+  });
+  const save = page.getByRole('button', { name: '保存', exact: true });
+  await save.click();
+  await page.getByRole('status').filter({ hasText: '该常用语已变化' }).waitFor();
+  assert.equal(await page.evaluate(() => saves.length), 0);
+  assert.equal(await page.getByLabel('快捷指令内容', { exact: true }).inputValue(), '我的草稿');
+  await page.getByRole('button', { name: '另存为常用语' }).click();
+  await page.getByRole('button', { name: '我的版本', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => saves.length), 1);
+  assert.deepEqual(await page.evaluate(() => snapshot.settings.quickPrompts), [
+    { label: '继续', prompt: '远端已更新' },
+    { label: '执行', prompt: '执行' },
+    { label: '我的版本', prompt: '我的草稿' },
+  ]);
 });
 
 test('content-first phrases separate reading from execution and retain disclosure across updates', async (t) => {

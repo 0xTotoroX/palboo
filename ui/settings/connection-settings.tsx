@@ -63,14 +63,22 @@ export function ConnectionSettings({
     }
   }, [connection?.endpoint, connection?.targetId, connectionEdited]);
 
-  async function run(name: string, action: () => Promise<unknown>) {
+  async function run(name: 'connect' | 'copy' | 'disconnect', action: () => Promise<unknown>) {
     if (blocked) return;
     setBusy(name);
     try {
       await action();
-    } catch (error) {
-      notify((error as Error).message, true);
-      throw error;
+    } catch {
+      if (name === 'disconnect')
+        throw Error(tr('无法确认是否已断开。关闭此窗口后，查看桌面连接状态。'));
+      notify(
+        tr(
+          name === 'connect'
+            ? '未能连接 Codex。确认 ChatGPT 已打开，再检查本机调试端口。'
+            : '未能复制启动命令。',
+        ),
+        true,
+      );
     } finally {
       setBusy('');
     }
@@ -86,7 +94,6 @@ export function ConnectionSettings({
         void run('connect', async () => {
           await request('connect', { endpoint, targetId: targetId || null });
           setConnectionEdited(false);
-          notify(tr('已连接 Codex'));
         }).catch(() => {})
       }
     >
@@ -174,7 +181,13 @@ export function ConnectionSettings({
           </Button>
         </div>
         {live && !paused && !connected && !connecting && !needsLaunch && connection?.message && (
-          <Feedback text={connection.message} />
+          <p className="settings-help">
+            {tr(
+              unresponsive
+                ? '切回 ChatGPT，再试「重新连接」。'
+                : '确认 ChatGPT 已打开。需要手动连接时，在「连接诊断」里检查调试端口。',
+            )}
+          </p>
         )}
         <Feedback
           text={performance.message || (performance.busy ? tr('正在保存…') : '')}

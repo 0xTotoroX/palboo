@@ -7,6 +7,7 @@ import type { ReactNode, RefObject } from 'react';
 import type { LinkPreview } from './api';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
+import { readerMessage } from './feedback';
 type PreviewState = {
   link: HTMLAnchorElement;
   target: string;
@@ -72,7 +73,7 @@ function useLinkPreview(
       setState(current.current);
     } catch (error) {
       if (!controller.signal.aborted && current.current?.link === link) {
-        current.current = { ...next, error: (error as Error).message };
+        current.current = { ...next, error: readerMessage(error, '无法读取链接预览') };
         setState(current.current);
       }
     }
@@ -185,7 +186,9 @@ function useLinkPreview(
         }}
       >
         <div className="reader-preview-heading">
-          <strong>{single?.title || tr('链接预览')}</strong>
+          <strong>
+            {single?.title || tr(value && value.total > 1 ? '选择链接目标' : '链接预览')}
+          </strong>
           <button
             className="reader-tool-btn"
             aria-label={tr('关闭预览')}
@@ -195,11 +198,11 @@ function useLinkPreview(
             <Icon name="close" />
           </button>
         </div>
-        <div id="reader-link-preview-body" className="reader-preview-body" aria-live="polite">
+        <div id="reader-link-preview-body" className="reader-preview-body">
           {!value && !state.error && <p role="status">{tr('正在读取预览…')}</p>}
           {state.error && (
             <>
-              <p role="alert">{state.error}</p>
+              <p role="alert">{tr(state.error)}</p>
               <button onClick={() => void show(state.link, true)}>{tr('重试')}</button>
             </>
           )}
@@ -210,15 +213,12 @@ function useLinkPreview(
                 {single.id}
                 {value?.anchor ? ` · ${value.anchor}` : ''}
               </small>
-              <p className="reader-preview-excerpt">
-                {value?.excerpt ||
-                  tr(single.kind === 'spreadsheet' ? '打开查看表格' : '这篇笔记暂无正文')}
-              </p>
+              {value?.excerpt && <p className="reader-preview-excerpt">{value.excerpt}</p>}
+              {!value?.excerpt && single.kind !== 'spreadsheet' && <p>{tr('暂无可预览的文字')}</p>}
             </>
           )}
           {value && value.total > 1 && (
             <>
-              <p>{tr('选择链接目标')}</p>
               <ul>
                 {value.candidates.map((item) => (
                   <li key={item.id}>

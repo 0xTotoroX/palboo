@@ -3,6 +3,7 @@
  * [POS]: Transport-free reader table; never evaluates formulas or changes workbook files.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { tr } from '../shared/i18n.js';
+import { ReaderFeedback } from './feedback';
 export type Workbook = {
   sheets: string[];
   sheet: string;
@@ -26,6 +27,7 @@ export function WorkbookView({
   workbook,
   error = '',
   busy = false,
+  showFeedback = true,
   retry,
   selectSheet,
   selectOffset,
@@ -36,6 +38,7 @@ export function WorkbookView({
   workbook: Workbook | null;
   error?: string;
   busy?: boolean;
+  showFeedback?: boolean;
   retry: () => void;
   selectSheet: (sheet: string) => void;
   selectOffset: (offset: number) => void;
@@ -43,13 +46,8 @@ export function WorkbookView({
   return (
     <section className="reader-workbook" aria-label={id.split('/').at(-1)} aria-busy={busy}>
       <h1>{id.split('/').at(-1)}</h1>
-      {error && (
-        <div role="alert" className="reader-error">
-          {error}
-          <button onClick={retry}>{tr('重试')}</button>
-        </div>
-      )}
-      {!workbook && busy && <p role="status">{tr('正在读取表格…')}</p>}
+      {error && <ReaderFeedback notice={{ message: error, retry }} />}
+      {!workbook && showFeedback && busy && <p role="status">{tr('正在读取表格…')}</p>}
       {workbook && (
         <>
           <div className="reader-sheet-controls">
@@ -69,14 +67,21 @@ export function WorkbookView({
                 ))}
               </select>
             </label>
-            <span>
-              {tr('{{rows}} 行 · {{columns}} 列', {
-                rows: workbook.totalRows,
-                columns: workbook.totalColumns,
-              })}
-            </span>
+            {!!workbook.totalRows && (
+              <span>
+                {tr('{{rows}} 行 · {{columns}} 列', {
+                  rows: workbook.totalRows,
+                  columns: workbook.totalColumns,
+                })}
+              </span>
+            )}
           </div>
-          <div className="reader-sheet-scroll" tabIndex={0} aria-label={tr('表格内容')}>
+          <div
+            className="reader-sheet-scroll"
+            tabIndex={0}
+            aria-label={tr('表格内容')}
+            hidden={workbook.totalRows === 0}
+          >
             <table>
               <thead>
                 <tr>
@@ -107,7 +112,9 @@ export function WorkbookView({
               </tbody>
             </table>
           </div>
-          {workbook.totalRows === 0 && <p>{tr('工作表为空')}</p>}
+          {workbook.totalRows === 0 && !error && showFeedback && !busy && (
+            <p role="status">{tr('工作表为空')}</p>
+          )}
           {workbook.totalRows > 100 && (
             <div className="reader-pagination">
               <button

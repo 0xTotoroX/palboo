@@ -11,6 +11,7 @@ import { createTermPopover } from '../terminology/popover.js';
 import { resolveTypography } from '../shared/typography';
 import { sessionTypography } from '../codex/typography.js';
 import { inheritedAppearance } from '../terminology/appearance.js';
+import { FRIENDLY_BRIDGE_ERRORS } from '../shared/constants.js';
 import type { Appearance } from '../surfaces/theme/appearance';
 import type { Reading } from '../shared/features';
 export type Term = {
@@ -40,6 +41,22 @@ export type TermData = {
   phase: string;
   message: string;
 };
+
+function analysisStatus(state: TermData) {
+  if (!state.context) return tr('请先打开聊天');
+  if (state.phase === 'analyzing') return tr('正在核对词义…');
+  if (state.phase === 'error') {
+    const message = state.message || '';
+    const reason = FRIENDLY_BRIDGE_ERRORS.find((item) => item.pattern.test(message))?.title;
+    if (reason === '模型访问失败，请检查配置') return tr('模型访问失败，请在设置中检查模型配置。');
+    if (message === '部分词义未核对，点击分析重试。') return tr(message);
+    if (message.includes('上下文过长')) return tr('这轮问答太长。可在较短的问答完成后再分析。');
+    return tr('词义核对失败，点击分析重试。');
+  }
+  if (state.preferences.semantic && state.preferences.enabled && state.phase === 'waiting')
+    return tr('有完成的回答后，可点击分析术语。');
+  return '';
+}
 export function TerminologyView({
   state,
   reading,
@@ -67,6 +84,12 @@ export function TerminologyView({
     filter === 'current' ? state.involved || [] : filter === 'favorites' ? favorites : mastered;
   const terms = state.entries.filter((t) => ids.includes(t.id));
   const term = terms.find((t) => t.id === selected);
+  const status =
+    filter === 'current'
+      ? analysisStatus(state) || (!terms.length ? tr('当前聊天暂无术语') : '')
+      : !terms.length
+        ? tr(filter === 'favorites' ? '暂无收藏' : '暂无已掌握术语')
+        : '';
   const module = useRef<HTMLDivElement>(null),
     anchor = useRef<HTMLButtonElement | null>(null);
   const popup = useRef<ReturnType<typeof createTermPopover> | null>(null);
@@ -167,6 +190,11 @@ export function TerminologyView({
       <style>{`.term-module{padding:12px 14px;min-width:0;color:var(--ink);font-size:inherit;line-height:inherit}.term-bricks{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start}.term-brick{border:1px solid var(--line);border-radius:8px;padding:6px 10px;color:var(--ink);background:var(--surface);font:inherit;line-height:1.4;cursor:pointer;max-width:100%;overflow-wrap:anywhere;transition:background 120ms,transform 120ms}.term-brick:active{transform:scale(.97)}.term-brick[aria-pressed=true]{background:var(--hover);border-color:var(--muted)}.term-brick[data-mastered=true]{color:var(--muted)}.term-module .term-status{font-size:var(--feature-status-font,.875em);line-height:1.5;color:var(--feature-status-color,var(--muted));margin:12px 0;overflow-wrap:anywhere}.term-module button:focus-visible{outline:2px solid currentColor;outline-offset:3px}@media(prefers-reduced-motion:reduce){.term-brick{transition:none}}`}</style>
       <style>{`.feature-body > .term-module{padding:0}.term-module > .palboo-term-filters{margin-bottom:12px}`}</style>
       {headerActions ? createPortal(filters, headerActions) : filters}
+      {status && (
+        <p className="term-status" role="status">
+          {status}
+        </p>
+      )}
       <div className="term-bricks">
         {terms.map((t) => (
           <button
@@ -190,27 +218,6 @@ export function TerminologyView({
           </button>
         ))}
       </div>
-      {!terms.length && !(filter === 'current' && ['analyzing', 'error'].includes(state.phase)) && (
-        <p className="term-status">
-          {filter === 'current'
-            ? state.context
-              ? tr('当前聊天暂无术语')
-              : tr('请先打开聊天')
-            : filter === 'favorites'
-              ? tr('暂无收藏')
-              : tr('暂无已掌握术语')}
-        </p>
-      )}
-      {filter === 'current' && state.phase === 'analyzing' && (
-        <p className="term-status" role="status">
-          {tr('正在核对词义…')}
-        </p>
-      )}
-      {filter === 'current' && state.phase === 'error' && (
-        <p className="term-status" role="status">
-          {tr(state.message) || tr('词义核对失败，保留已有结果。')}
-        </p>
-      )}
     </div>
   );
 }

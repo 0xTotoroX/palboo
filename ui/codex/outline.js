@@ -627,6 +627,8 @@ function createOutlineController(overrides = {}) {
     const requestContext = contextSnapshot();
     const requestEpoch = outlineState.outlineEpoch;
     const historical = Boolean(outlineState.outlineSelectedTurnKey);
+    let sourceId = '';
+    let sourceHash = '';
     const requestCurrent = () =>
       outlineEnabled() &&
       requestEpoch === outlineState.outlineEpoch &&
@@ -670,9 +672,8 @@ function createOutlineController(overrides = {}) {
         const message = historical
           ? selectedOutlineMessage(selected)
           : options.message || findLatestAssistantMessage();
-        const sourceHash =
-          (historical ? '' : options.assistantHash) || hashText(message?.text || '');
-        const sourceId = historical
+        sourceHash = (historical ? '' : options.assistantHash) || hashText(message?.text || '');
+        sourceId = historical
           ? `turn:${outlineState.outlineSelectedTurnKey}`
           : assistantMessageId(message);
         if (
@@ -719,7 +720,14 @@ function createOutlineController(overrides = {}) {
       .catch((error) => {
         if (!requestCurrent()) return;
         outlineClearMarks();
-        outlineState.outlineItems = [];
+        if (
+          !sourceId ||
+          outlineState.outlineContext?.assistantMessageId !== sourceId ||
+          outlineState.outlineSourceHash !== sourceHash ||
+          !contextMatches(outlineState.outlineContext, { answer: !historical })
+        ) {
+          outlineState.outlineItems = [];
+        }
         outlineState.outlineStatus = 'error';
         outlineState.outlineError = error?.message || tr('大纲暂不可用');
       })

@@ -2,7 +2,19 @@ import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Authenticated local task API. [OUTPUT]: Task/group/display DTOs and a refreshable state hook with optional surface-owned passive reads.
  * [POS]: Shared board/settings task client. [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { errorMessage } from '../../shared/text.js';
+import {
+  applePending,
+  appleSaved,
+  catalogEditObserved,
+  createPending,
+  deletePending,
+  updatePending,
+  sameReminderFields,
+  shouldCheckApple,
+  taskCommandFailure,
+  taskReadNotice,
+  type TaskNotice,
+} from './feedback';
 export type TaskRequest = <T = TaskState>(path: string, body?: unknown) => Promise<T>;
 const localRequest: TaskRequest = async (path, body) => {
   const { request } = await import('../../settings/api');
@@ -151,39 +163,56 @@ export const emptyFields = (): Fields => ({
   completed: false,
   parentId: null,
 });
+type FeedbackTarget = Pick<TaskNotice, 'at' | 'fallback'> & {
+  success?: string;
+  passive?: boolean;
+  loading?: string;
+};
+type CommandNotice = TaskNotice & {
+  transient?: boolean;
+  checkApple?: { id: string; fields: Fields };
+  checkCatalog?: { data: Record<string, unknown>; resultId: unknown };
+};
+
 export function useTasks(
   poll = false,
   request: TaskRequest = localRequest,
   suppliedState?: TaskState | null,
+  initialReview?: TaskNotice,
 ) {
   const managed = suppliedState !== undefined;
   const [state, setState] = useState<TaskState | null>(null);
-  const [error, setError] = useState('');
-  const [readError, setReadError] = useState('');
+  const [commandNotice, setCommandNotice] = useState<CommandNotice | null>(initialReview ?? null);
+  const [readFailed, setReadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<TaskNotice | null>(null);
   const writing = useRef(false);
   const generation = useRef(0);
-  const revisionRef = useRef<number | undefined>(undefined);
-  // 功能容器负责可见性、外观和首次 ready。命令结束仍立即回读，下一次写入使用新修订。
+  const latest = useRef<TaskState | null>(null);
+  const awaitingReview = useRef(!!initialReview?.review);
+  const accept = useCallback((next: TaskState) => {
+    if (writing.current && latest.current && next.store.revision < latest.current.store.revision)
+      return false;
+    latest.current = next;
+    setState(next);
+    setReadFailed(false);
+    return !next.error;
+  }, []);
+  // 功能容器负责可见性和首次读取。命令结束仍立即回读，下一次写入使用新修订。
   useLayoutEffect(() => {
-    if (!suppliedState) return;
-    revisionRef.current = suppliedState.store.revision;
-    setState(suppliedState);
-    setReadError(suppliedState.error || '');
-  }, [suppliedState]);
+    if (suppliedState) accept(suppliedState);
+  }, [accept, suppliedState]);
   const readState = useCallback(async () => {
     const epoch = ++generation.current;
     try {
       const next = await request<TaskState>('tasks/state');
-      if (epoch === generation.current) {
-        revisionRef.current = next?.store?.revision;
-        setState(next);
-        setReadError(next.error || '');
-      }
-    } catch (e) {
-      if (epoch === generation.current) setReadError(errorMessage(e));
+      if (epoch !== generation.current) return false;
+      return accept(next);
+    } catch {
+      if (epoch === generation.current) setReadFailed(true);
+      return false;
     }
-  }, [request]);
+  }, [accept, request]);
   const reload = useCallback(async () => {
     if (!writing.current) await readState();
   }, [readState]);
@@ -205,30 +234,135 @@ export function useTasks(
       clearInterval(interval);
     };
   }, [managed, poll, reload]);
-  async function command<T = TaskState>(data: Record<string, unknown>): Promise<T | null> {
-    if (writing.current) return null;
+
+  const pendingApple = commandNotice?.checkApple;
+  const current = pendingApple && state?.store.tasks.find((task) => task.id === pendingApple.id);
+  const inflight = state?.store.inflight;
+  const recoveredDelete =
+    commandNotice?.text === deletePending && !!state && inflight?.action !== 'deleteBoth';
+  const recoveredApple =
+    !!pendingApple &&
+    (!current ||
+      (!!current.remote && sameReminderFields(current.remote.fields, pendingApple.fields)));
+  const pendingCatalog = commandNotice?.checkCatalog;
+  const recoveredCatalog =
+    pendingCatalog &&
+    catalogEditObserved(state?.store, pendingCatalog.data, pendingCatalog.resultId);
+  const resolved = recoveredDelete || recoveredApple || recoveredCatalog;
+  useEffect(() => {
+    if (resolved) setCommandNotice((notice) => (notice === commandNotice ? null : notice));
+  }, [commandNotice, resolved]);
+  useEffect(() => {
+    if (!commandNotice?.transient) return;
+    const timer = window.setTimeout(
+      () => setCommandNotice((notice) => (notice === commandNotice ? null : notice)),
+      6000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [commandNotice]);
+  const uncertainApple = pendingApple && inflight?.taskId === pendingApple.id;
+  const notice = resolved
+    ? null
+    : uncertainApple && commandNotice
+      ? { ...commandNotice, text: inflight.action === 'create' ? createPending : updatePending }
+      : commandNotice;
+
+  async function review() {
+    if (writing.current || !awaitingReview.current) return false;
     writing.current = true;
-    generation.current++;
     setBusy(true);
-    setError('');
     try {
-      const result = await request<T & { presentationError?: string }>('tasks/command', {
-        revision: revisionRef.current ?? state?.store.revision,
-        ...data,
-      });
-      if (result.presentationError) setError(result.presentationError);
-      return result;
-    } catch (e) {
-      setError(errorMessage(e));
-      return null;
+      if (await readState()) {
+        awaitingReview.current = false;
+        setCommandNotice(null);
+        return true;
+      }
+      return false;
     } finally {
-      // The next edit needs the revision produced by this one.
-      await readState();
       writing.current = false;
       setBusy(false);
     }
   }
-  return { state, error: error || readError, busy, command, reload, setError };
+
+  async function command<T = TaskState>(
+    data: Record<string, unknown>,
+    target: FeedbackTarget = {},
+  ): Promise<T | null> {
+    const readOnly = ['authorize', 'calendars', 'refreshHierarchy'].includes(String(data.op));
+    if (writing.current || (awaitingReview.current && !readOnly)) return null;
+    const before = latest.current;
+    writing.current = true;
+    generation.current++;
+    setBusy(true);
+    if (!awaitingReview.current && !target.passive) {
+      setCommandNotice(null);
+      if (target.loading) setPending({ at: target.at, text: target.loading });
+    }
+    try {
+      const result = await request<T & { presentationError?: string; id?: string }>(
+        'tasks/command',
+        {
+          revision: before?.store.revision,
+          ...data,
+        },
+      );
+      const snapshot = result as Partial<TaskState>;
+      if (snapshot.store) accept(result as unknown as TaskState);
+      const refreshed = await readState();
+      if (!awaitingReview.current && !target.passive) {
+        const { at, fallback } = target;
+        if (data.op === 'editHierarchy' && (result.presentationError || !refreshed)) {
+          setCommandNotice({
+            at,
+            fallback,
+            text: appleSaved,
+            failed: true,
+            checkCatalog: { data, resultId: result.id },
+          });
+        } else if (shouldCheckApple(data, before)) {
+          const saved = snapshot.store?.tasks ?? latest.current?.store.tasks ?? [];
+          const task =
+            data.op === 'create'
+              ? saved.find((item) => !before?.store.tasks.some(({ id }) => id === item.id))
+              : saved.find(({ id }) => id === data.id);
+          const fields = (data.fields as Fields | undefined) ?? task?.fields;
+          if (!task?.remote || (fields && !sameReminderFields(task.remote.fields, fields)))
+            setCommandNotice({
+              at,
+              fallback,
+              text: applePending,
+              checkApple: task && fields ? { id: task.id, fields } : undefined,
+            });
+        } else if (target.success)
+          setCommandNotice({ at, fallback, text: target.success, transient: true });
+      }
+      return result;
+    } catch (error) {
+      await readState();
+      if (!awaitingReview.current && !target.passive) {
+        const failure = taskCommandFailure(data, error, latest.current);
+        awaitingReview.current = !!failure.review;
+        setCommandNotice({ ...failure, at: target.at, fallback: target.fallback });
+      }
+      return null;
+    } finally {
+      setPending(null);
+      writing.current = false;
+      setBusy(false);
+    }
+  }
+  const readError = taskReadNotice(state, readFailed);
+  return {
+    state,
+    readError,
+    notice,
+    error: tr(notice?.failed ? notice.text : readError),
+    busy,
+    pending,
+    command,
+    reload,
+    review,
+  };
 }
 export function dueText(due: Due | null) {
   if (!due) return '';

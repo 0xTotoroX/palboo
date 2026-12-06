@@ -19,10 +19,13 @@ const bundle = (
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {FeatureView} from './ui/surfaces/workspace/feature-session';
+import {setLocale} from './ui/shared/i18n';
+window.setModelLocale=setLocale;
 window.calls=[]; window.failSave=false; window.sequence=1;
 window.alpha={model:'alpha',reasoning:'high',speed:'fast'};
 window.beta={model:'beta',reasoning:'low',speed:'standard'};
 window.model={revision:1,preferences:{enabled:true,pinned:['alpha','beta'],presets:[{id:'existing',name:'原名称',agent:'codex',selection:window.alpha}]},snapshot:{target:{id:'chat'},revision:'r1',status:'ready',message:'',current:window.alpha,models:[{id:'alpha',label:'Alpha',reasoning:['high'],fast:true},{id:'beta',label:'Beta',reasoning:['low'],fast:false}]}};
+const modelList=structuredClone(window.model.snapshot.models);
 window.entry={id:'model',owner:'owner-1',placement:'sidebar',open:true,pending:null,view:{},size:[500,400],reveal:0};
 if(window.legacyDraft) window.entry.view.modelPresetDraft={id:'legacy-create',name:'',selection:window.alpha,creating:true};
 const notify=()=>{};
@@ -45,11 +48,18 @@ const request=async(input)=>{
     return captured;
   }
   if(input.op==='action') {
+    if(input.action==='refresh') {
+      window.model.snapshot.message='';
+      window.model.snapshot.status='ready';
+      window.model.snapshot.models=structuredClone(modelList);
+      if(window.checkedChoice) window.model.snapshot.current=window.checkedChoice;
+      return structuredClone(window.model);
+    }
     if(input.action==='apply') {
       if(window.failApply) {
         window.model.snapshot.message=window.failApply;
         window.model.snapshot.models=[];
-        return {...structuredClone(window.model),result:{status:'failed',message:window.failApply}};
+        return {...structuredClone(window.model),result:{status:window.failApplyStatus||'failed',message:window.failApply}};
       }
       window.model.snapshot.current=structuredClone(input.data.selection);
       window.model.snapshot.revision+='-applied';
@@ -281,12 +291,9 @@ test('model notices show one blocking reason without duplicate empty or footer m
     });
     await page.locator('.model-preset-choice').click();
     await page.getByRole('alert').waitFor();
-    assert.equal(await page.getByRole('alert').textContent(), '模型配置未能确认，请刷新后重试');
-    assert.equal(
-      await page.getByText('模型配置未能确认，请刷新后重试', { exact: true }).count(),
-      1,
-    );
-    assert.equal(await page.locator('.model-footer').count(), 0);
+    assert.equal(await page.getByRole('alert').textContent(), '无法确认切换结果。');
+    assert.equal(await page.getByText('无法确认切换结果。', { exact: true }).count(), 1);
+    assert.equal(await page.locator('.model-feedback').count(), 1);
     assert.equal(await page.getByText('暂无可用模型', { exact: true }).count(), 0);
     await page.evaluate(() => {
       window.failNextRead = true;
@@ -299,6 +306,39 @@ test('model notices show one blocking reason without duplicate empty or footer m
       window.model.snapshot.message = '';
     });
     await page.getByRole('alert').waitFor({ state: 'detached' });
+  } finally {
+    await context.close();
+  }
+});
+
+test('a partial model switch exposes a read-only check without repeating the model write', async () => {
+  const context = await (await getBrowser()).newContext();
+  try {
+    const page = await fixture(context);
+    await page.evaluate(() => {
+      window.failApply = '切换未完成，请核对当前模型：官方 speed 切换未生效';
+      window.failApplyStatus = 'partial';
+      window.checkedChoice = window.beta;
+      document.getElementById('root').style.width = '240px';
+    });
+    await page.locator('.model-preset-choice').click();
+    const alert = page.getByRole('alert');
+    await alert.waitFor();
+    assert.equal(await alert.textContent(), '切换可能只完成了一部分。');
+    assert.equal(await page.getByText('官方 speed', { exact: false }).count(), 0);
+    await page.evaluate(() => window.setModelLocale('en'));
+    await page.getByText('The switch may have completed only in part.', { exact: true }).waitFor();
+    const check = page.getByRole('button', { name: 'Check Current Settings' });
+    await check.focus();
+    await page.keyboard.press('Enter');
+    await alert.waitFor({ state: 'detached' });
+    await page.locator('[data-model="beta"][data-reasoning="low"][aria-pressed="true"]').waitFor();
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.calls.filter((call) => call.op === 'action').map((call) => call.action),
+      ),
+      ['apply', 'refresh'],
+    );
   } finally {
     await context.close();
   }
@@ -374,7 +414,7 @@ test('legacy preset creation draft survives owner handoff, failure, model change
     assert.equal(await page.evaluate(() => window.model.snapshot.current.model), 'beta');
     await page.evaluate(() => (window.failSave = true));
     await page.getByRole('button', { name: '保存', exact: true }).click();
-    await page.getByRole('alert').filter({ hasText: '模拟保存失败' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: '未能确认模型设置已保存。' }).waitFor();
     assert.equal(await input.inputValue(), first.name);
     assert.deepEqual((await move(page)).modelPresetDraft, first);
     assert.equal(await input.inputValue(), first.name);
@@ -428,7 +468,7 @@ test('rename draft retains identity and captured selection; cancel and Escape cl
     assert.equal(await page.locator('.model-preset-editor [data-icon="bolt-filled"]').count(), 1);
     await page.evaluate(() => (window.failSave = true));
     await page.getByRole('button', { name: '保存', exact: true }).click();
-    await page.getByRole('alert').filter({ hasText: '模拟保存失败' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: '未能确认模型设置已保存。' }).waitFor();
     assert.deepEqual((await move(page)).modelPresetDraft, draft);
     await page.getByRole('button', { name: '取消', exact: true }).click();
     assert.equal((await move(page)).modelPresetDraft, undefined);
@@ -463,7 +503,7 @@ test('add preset captures the current selection immediately and failed saves do 
     const page = await fixture(context);
     await page.evaluate(() => (window.failSave = true));
     await page.getByRole('button', { name: '添加预设', exact: true }).click();
-    await page.getByRole('alert').filter({ hasText: '模拟保存失败' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: '未能确认模型设置已保存。' }).waitFor();
     assert.equal(await page.evaluate(() => window.model.preferences.presets.length), 1);
     assert.equal(await page.getByRole('textbox', { name: '预设名称' }).count(), 0);
     await page.evaluate(() => (window.failSave = false));
@@ -894,7 +934,7 @@ test('model motion acknowledges confirmed pointer actions and cancels for keyboa
     const confirmed = (await calls()).length;
     await page.evaluate(() => (window.failSave = true));
     await page.locator('[data-model-tile="beta"]').click();
-    await page.getByRole('alert').filter({ hasText: '模拟保存失败' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: '未能确认模型设置已保存。' }).waitFor();
     assert.equal((await calls()).length, confirmed, 'failed saves have no success animation');
     await page.evaluate(() => (window.failSave = false));
     await page.keyboard.press('Escape');

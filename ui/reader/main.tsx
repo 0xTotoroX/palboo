@@ -15,7 +15,7 @@ import {
   type LinkPreview,
 } from './api';
 import { NoteEditor, useNoteEditor } from './editor';
-import { Spreadsheet } from './spreadsheet';
+import { readWorkbook, Spreadsheet } from './spreadsheet';
 import { NoteMarkdown, anchorKey, decodeLink } from './markdown';
 import { ReaderPicture } from './picture';
 import { Breadcrumbs, SidebarResize, useSidebarWidth } from './navigation';
@@ -36,12 +36,39 @@ import { useHostAppearance } from '../settings/use-host-appearance';
 import '../shared/tokens.css';
 import '../shared/select-picker.css';
 import './style.css';
+import { ReaderFeedback, readerMessage, type ReaderNotice } from './feedback';
+import type { Workbook } from './spreadsheet-view';
 
 setLocale('system');
 const positionKey = `palboo-reader-positions:${folderId || 'obsidian'}`;
 const shortcutLabel = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
   ? '⌘O'
   : 'Ctrl O';
+type LocatedNotice = ReaderNotice & { place: 'sidebar' | 'choices' | 'document' };
+type PreparedDocument = {
+  id: string;
+  revision: number;
+  file?: Note | TextFile;
+  workbook?: Workbook;
+};
+
+function fileRequest(kind?: Summary['kind']) {
+  if (kind === 'spreadsheet') return { operation: 'workbook', failure: '无法读取表格' };
+  if (kind === 'text') return { operation: 'text', failure: '无法读取文本' };
+  return { operation: 'note', failure: '无法读取笔记' };
+}
+async function readFile(id: string, kind?: Summary['kind'], signal?: AbortSignal) {
+  const file = await read<Note | TextFile>(fileRequest(kind).operation, { id }, signal);
+  if (
+    file?.id !== id ||
+    (kind === 'text'
+      ? !('text' in file) || typeof file.text !== 'string'
+      : !('markdown' in file) || typeof file.markdown !== 'string')
+  ) {
+    throw new Error('invalid-reader-file');
+  }
+  return file;
+}
 function savedPositions(): Record<string, number> {
   try {
     const value = JSON.parse(sessionStorage.getItem(positionKey) || '{}');
@@ -95,7 +122,12 @@ function Reader() {
   const nav = useReaderSidebar(searchInput);
   const menu = nav.visible;
   const recent = useRecentNotes(folderId);
-  const [error, setError] = useState('');
+  const [catalogNotice, setCatalogNotice] = useState<ReaderNotice | null>(null);
+  const [documentNotice, setDocumentNotice] = useState<ReaderNotice | null>(null);
+  const [actionNotice, setActionNotice] = useState<LocatedNotice | null>(null);
+  const [fileRetry, setFileRetry] = useState(0);
+  const [preparedWorkbook, setPreparedWorkbook] = useState<PreparedDocument | null>(null);
+  const historyDocument = useRef<PreparedDocument | null>(null);
   const [busy, setBusy] = useState(false);
   const editor = useNoteEditor(setLoaded);
   const navigation = useRef(false);
@@ -152,12 +184,17 @@ function Reader() {
     const controller = new AbortController();
     catalogRequest.current = controller;
     setBusy(true);
-    setError('');
+    setCatalogNotice(null);
     try {
       const result = await read<Catalog>('catalog', { refresh: rescan }, controller.signal);
+      if (!Array.isArray(result?.notes)) throw new Error('invalid-reader-catalog');
       if (!controller.signal.aborted) setCatalog(result);
     } catch (e) {
-      if (!controller.signal.aborted) setError((e as Error).message);
+      if (!controller.signal.aborted)
+        setCatalogNotice({
+          message: readerMessage(e, '无法读取笔记目录'),
+          retry: () => void refresh(rescan),
+        });
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -174,9 +211,27 @@ function Reader() {
   }, [refresh]);
   const travel = useReaderHistory(
     folderId,
-    async () => {
+    async (retry) => {
       if (navigation.current) return false;
-      return editor.finish();
+      const url = location.href;
+      const id = new URL(url).searchParams.get('note') || '';
+      historyDocument.current = null;
+      setActionNotice(null);
+      if (!(await allowNavigation()) || location.href !== url) return false;
+      try {
+        const prepared = await prepareDocument(id);
+        if (location.href !== url || !(await allowNavigation(true))) return false;
+        historyDocument.current = prepared;
+        return true;
+      } catch (cause) {
+        if (location.href === url)
+          setActionNotice({
+            message: readerMessage(cause, fileRequest(kindFor(id)).failure),
+            place: 'document',
+            retry,
+          });
+        return false;
+      }
     },
     () => {
       remember();
@@ -188,13 +243,14 @@ function Reader() {
       }));
       pendingAnchor.current = decodeLink(location.hash.slice(1));
       const id = new URLSearchParams(location.search).get('note') || '';
+      setActionNotice(null);
       if (id === selectedRef.current && pendingAnchor.current) {
         scrollAnchor(pendingAnchor.current);
         pendingAnchor.current = '';
       }
-      setSelected(id);
+      selectPrepared(id, historyDocument.current);
+      historyDocument.current = null;
       setChoices(null);
-      setError('');
       linkRequest.current?.abort();
       nav.dismiss();
       information.dismiss();
@@ -218,14 +274,11 @@ function Reader() {
     )
       return;
     const controller = new AbortController();
-    readingReady.current = false;
-    setError('');
+    if (!readable) readingReady.current = false;
+    setDocumentNotice(null);
     setLoaded((current) => (current?.id === selected ? current : null));
-    void read<Note | TextFile>(
-      selectedKind === 'text' ? 'text' : 'note',
-      { id: selected },
-      controller.signal,
-    )
+    const request = fileRequest(selectedKind);
+    void readFile(selected, selectedKind, controller.signal)
       .then((value) => {
         if (!controller.signal.aborted && selectedRef.current === selected) {
           loadedRevision.current = { id: selected, revision: catalog.revision };
@@ -234,12 +287,14 @@ function Reader() {
       })
       .catch((e) => {
         if (!controller.signal.aborted && selectedRef.current === selected) {
-          if (selectedKind === 'text') setLoaded(null);
-          setError(e.message);
+          setDocumentNotice({
+            message: readerMessage(e, request.failure),
+            retry: () => setFileRetry((value) => value + 1),
+          });
         }
       });
     return () => controller.abort();
-  }, [selected, selectedKind, catalog?.revision, editor.active]);
+  }, [selected, selectedKind, catalog?.revision, editor.active, fileRetry]);
   function scrollAnchor(anchor: string) {
     const key = anchorKey(anchor);
     const target = [
@@ -254,7 +309,8 @@ function Reader() {
       revealTarget(target, 'start');
       target.tabIndex = -1;
       target.focus({ preventScroll: true });
-    } else if (anchor) setError(tr('未找到这个标题或段落'));
+    } else if (anchor)
+      setActionNotice({ message: '未找到这个标题或段落', place: 'document', neutral: true });
   }
   function revealTarget(target: HTMLElement, block: ScrollLogicalPosition = 'center') {
     let parent = target.parentElement;
@@ -352,18 +408,60 @@ function Reader() {
     if (choices) chooser.current?.showModal();
     else chooser.current?.close();
   }, [choices]);
+  function kindFor(id: string) {
+    return catalog?.notes.find((item) => item.id === id)?.kind;
+  }
+  async function prepareDocument(id: string): Promise<PreparedDocument | null> {
+    if (!id || id === selectedRef.current || !catalog) return null;
+    const kind = kindFor(id);
+    const prepared = { id, revision: catalog.revision };
+    if (kind === 'spreadsheet') {
+      const workbook = await readWorkbook(id);
+      return { ...prepared, workbook };
+    }
+    return { ...prepared, file: await readFile(id, kind) };
+  }
+  function selectPrepared(id: string, prepared: PreparedDocument | null) {
+    if (id === selectedRef.current) return;
+    setPreparedWorkbook(prepared?.workbook ? prepared : null);
+    if (prepared?.file) {
+      loadedRevision.current = { id, revision: prepared.revision };
+      setLoaded(prepared.file);
+    } else {
+      setLoaded(null);
+    }
+    setDocumentNotice(null);
+    setSelected(id);
+  }
+  async function allowNavigation(finish = false) {
+    const allowed = await (finish ? editor.finish() : editor.flush());
+    if (!allowed && editor.activeRef.current?.failure) nav.dismiss();
+    return allowed;
+  }
   async function open(id: string, anchor = '', searchQuery = '', backlink = '') {
     if (navigation.current || travel.busy()) return;
     navigation.current = true;
-    const saved = await editor.finish();
-    navigation.current = false;
-    if (!saved) return;
+    setActionNotice(null);
+    let prepared: PreparedDocument | null;
+    try {
+      if (!(await allowNavigation())) return;
+      prepared = await prepareDocument(id);
+      if (id !== selectedRef.current && !(await allowNavigation(true))) return;
+    } catch (cause) {
+      setActionNotice({
+        message: readerMessage(cause, fileRequest(kindFor(id)).failure),
+        place: choices ? 'choices' : menu && (searchQuery || nav.overlay) ? 'sidebar' : 'document',
+        retry: () => void open(id, anchor, searchQuery, backlink),
+      });
+      return;
+    } finally {
+      navigation.current = false;
+    }
     remember();
     setDestination((value) => ({ id, query: searchQuery, backlink, revision: value.revision + 1 }));
     linkRequest.current?.abort();
     setChoices(null);
     nav.dismiss();
-    setError('');
     information.dismiss();
     travel.push(
       `?${folderId ? `folder=${encodeURIComponent(folderId)}&` : ''}note=${encodeURIComponent(id)}${anchor ? `#${encodeURIComponent(anchor)}` : ''}`,
@@ -376,18 +474,24 @@ function Reader() {
       return;
     }
     pendingAnchor.current = anchor;
-    setSelected(id);
+    selectPrepared(id, prepared);
   }
   async function switchFolder(id: string) {
-    if (navigation.current || id === catalog?.folder) return;
+    if (navigation.current || travel.busy() || id === catalog?.folder) return;
     navigation.current = true;
+    setActionNotice(null);
     try {
-      if (!(await editor.finish())) return;
+      if (!(await allowNavigation())) return;
       remember();
       const result = await write<{ url: string }>('folder-open', { id });
+      if (!(await allowNavigation())) return;
       location.assign(result.url);
     } catch (error) {
-      setError((error as Error).message);
+      setActionNotice({
+        message: readerMessage(error, '无法切换笔记文件夹'),
+        place: 'sidebar',
+        retry: () => void switchFolder(id),
+      });
     } finally {
       navigation.current = false;
     }
@@ -397,6 +501,7 @@ function Reader() {
     linkRequest.current?.abort();
     const controller = new AbortController();
     linkRequest.current = controller;
+    setActionNotice(null);
     try {
       const result = await read<{ candidates: Summary[]; anchor: string }>(
         'resolve',
@@ -407,11 +512,47 @@ function Reader() {
       if (result.candidates.length === 1) open(result.candidates[0].id, result.anchor);
       else if (result.candidates.length)
         setChoices({ notes: result.candidates, anchor: result.anchor });
-      else setError(tr('链接指向的笔记不存在'));
+      else
+        setActionNotice({
+          message: '链接指向的笔记不存在',
+          place: 'document',
+          neutral: true,
+        });
     } catch (e) {
-      if (!controller.signal.aborted) setError((e as Error).message);
+      if (!controller.signal.aborted)
+        setActionNotice({
+          message: readerMessage(e, '无法打开链接指向的笔记'),
+          place: 'document',
+          retry: () => void follow(target),
+        });
     }
   }
+  async function openSettings() {
+    if (navigation.current || travel.busy()) return;
+    navigation.current = true;
+    setActionNotice(null);
+    try {
+      if (await allowNavigation()) await write('settings-open', {});
+    } catch (error) {
+      setActionNotice({
+        message: readerMessage(error, '无法打开笔记文件夹设置'),
+        place: 'sidebar',
+        retry: () => void openSettings(),
+      });
+    } finally {
+      navigation.current = false;
+    }
+  }
+  const notice = editor.failure ? null : actionNotice || documentNotice || catalogNotice;
+  const inChoices =
+    notice && notice === actionNotice && actionNotice?.place === 'choices' && choices;
+  const inSidebar =
+    notice &&
+    !inChoices &&
+    menu &&
+    (nav.overlay || (notice === actionNotice && actionNotice?.place === 'sidebar'));
+  const inDocument = notice && !inChoices && !inSidebar;
+  const dismissNotice = notice === actionNotice ? () => setActionNotice(null) : undefined;
   const selectFolderFromBreadcrumb = (folderPath: string) => {
     setQuery('');
     nav.show('tree');
@@ -585,23 +726,30 @@ function Reader() {
               </kbd>
             )}
           </label>
-          <nav aria-label={tr('搜索结果')} hidden={!query.trim()}>
+          {inSidebar && <ReaderFeedback notice={notice} dismiss={dismissNotice} />}
+          <nav aria-label={tr('搜索结果')} hidden={!query.trim()} aria-busy={searching.pending}>
             {query.trim() && (
               <>
-                {searchError && <p role="alert">{searchError}</p>}
-                {!search && !searchError && !displayedResults.length && (
+                {searchError && !notice && (
+                  <ReaderFeedback notice={{ message: searchError, retry: searching.retry }} />
+                )}
+                {searching.pending && !notice && !displayedResults.length && (
                   <p className="reader-status" role="status">
                     {tr('正在搜索…')}
                   </p>
                 )}
-                {search && displayedResults.length === 0 && (
-                  <p className="reader-status" role="status">
-                    {tr('没有匹配的笔记')}
-                  </p>
-                )}
+                {search &&
+                  !searchError &&
+                  !searching.pending &&
+                  !notice &&
+                  !displayedResults.length && (
+                    <p className="reader-status" role="status">
+                      {tr('没有匹配的笔记')}
+                    </p>
+                  )}
                 {displayedResults.length > 0 && (
                   <>
-                    {search && (
+                    {search && search.total > 50 && (
                       <p className="reader-count">
                         {tr('{{count}} 个结果', { count: search.total })}
                       </p>
@@ -641,7 +789,7 @@ function Reader() {
                     {search && search.total > 50 && (
                       <div className="reader-pagination">
                         <button
-                          disabled={offset === 0}
+                          disabled={searching.pending || offset === 0}
                           onClick={() => {
                             setOffset(Math.max(0, offset - 50));
                           }}
@@ -649,7 +797,7 @@ function Reader() {
                           {tr('上一页')}
                         </button>
                         <button
-                          disabled={offset + 50 >= search.total}
+                          disabled={searching.pending || offset + 50 >= search.total}
                           onClick={() => {
                             setOffset(offset + 50);
                           }}
@@ -663,33 +811,26 @@ function Reader() {
               </>
             )}
           </nav>
-          <LibraryNavigation
-            tab={libraryTab}
-            setTab={setLibraryTab}
-            searching={!!query.trim()}
-            notes={catalog?.notes || []}
-            recent={recent.ids}
-            selected={selected}
-            open={open}
-          >
-            {catalog && (
+          {catalog && (
+            <LibraryNavigation
+              tab={libraryTab}
+              setTab={setLibraryTab}
+              searching={!!query.trim()}
+              notes={catalog.notes}
+              recent={recent.ids}
+              selected={selected}
+              open={open}
+            >
               <NoteTree notes={catalog.notes} selected={selected} open={open} expansion={tree} />
-            )}
-          </LibraryNavigation>
+            </LibraryNavigation>
+          )}
         </div>
         {menu && (
           <div className="reader-sidebar-actions">
             <button
               title={tr('笔记文件夹设置')}
               aria-label={tr('笔记文件夹设置')}
-              onClick={async () => {
-                if (!(await editor.finish())) return;
-                try {
-                  await write('settings-open', {});
-                } catch (error) {
-                  setError((error as Error).message);
-                }
-              }}
+              onClick={() => void openSettings()}
             >
               <Icon name="settings" />
             </button>
@@ -698,7 +839,7 @@ function Reader() {
               aria-label={tr('刷新')}
               disabled={busy}
               onClick={async () => {
-                if (editor.activeRef.current && !(await editor.flush())) return;
+                if (!(await allowNavigation())) return;
                 remember();
                 void refresh();
               }}
@@ -724,106 +865,119 @@ function Reader() {
           updateHeading();
         }}
       >
-        <div className="reader-topbar">
-          <HistoryButtons back={travel.back} forward={travel.forward} go={travel.go} />
-          {!nav.docked && (
-            <div className="reader-navigation-actions">
+        <div
+          className="reader-main-chrome"
+          data-has-content={!!(readable || (catalog && !selected))}
+        >
+          <div className="reader-topbar">
+            <HistoryButtons back={travel.back} forward={travel.forward} go={travel.go} />
+            {!nav.docked && (
+              <div className="reader-navigation-actions">
+                <button
+                  className="reader-tool-btn reader-open-directory"
+                  aria-label={tr('展开侧栏')}
+                  title={tr('展开侧栏')}
+                  aria-controls="reader-navigation"
+                  aria-expanded={menu}
+                  onClick={() => {
+                    setQuery('');
+                    nav.show('tree');
+                  }}
+                >
+                  <Icon name="reader-sidebar" />
+                </button>
+                <button
+                  className="reader-tool-btn"
+                  aria-label={tr('搜索笔记')}
+                  title={tr('搜索笔记')}
+                  onClick={() => nav.show('search')}
+                >
+                  <Icon name="search" />
+                </button>
+              </div>
+            )}
+            {selected ? (
+              <>
+                <button
+                  className="reader-tool-btn"
+                  aria-label={tr('阅读首页')}
+                  title={tr('阅读首页')}
+                  onClick={() => void open('')}
+                >
+                  <Icon name="home" />
+                </button>
+                <Breadcrumbs
+                  id={selected}
+                  title={selectedDocument?.title}
+                  query={destination.id === selected ? destination.query : ''}
+                  onSelectFolder={editor.active ? undefined : selectFolderFromBreadcrumb}
+                />
+              </>
+            ) : (
+              <span className="reader-library-name">{catalog?.name || 'Palboo'}</span>
+            )}
+            {note && !editor.active && (
               <button
-                className="reader-tool-btn reader-open-directory"
-                aria-label={tr('展开侧栏')}
-                title={tr('展开侧栏')}
-                aria-controls="reader-navigation"
-                aria-expanded={menu}
+                ref={information.trigger}
+                className="reader-tool-btn"
+                aria-label={tr('阅读信息')}
+                title={tr('阅读信息')}
+                aria-controls="reader-information"
+                aria-expanded={information.visible}
+                onClick={information.toggle}
+              >
+                <Icon name="dock" />
+              </button>
+            )}
+            {note && !editor.active && (
+              <button
+                type="button"
+                className="reader-edit-btn"
+                aria-label={tr('编辑笔记')}
+                title={tr('编辑 Markdown，自动保存到原文件')}
                 onClick={() => {
-                  setQuery('');
-                  nav.show('tree');
+                  remember();
+                  readingReady.current = false;
+                  editor.begin(note);
                 }}
               >
-                <Icon name="reader-sidebar" />
+                <Icon name="pencil" />
               </button>
-              <button
-                className="reader-tool-btn"
-                aria-label={tr('搜索笔记')}
-                title={tr('搜索笔记')}
-                onClick={() => nav.show('search')}
-              >
-                <Icon name="search" />
-              </button>
-            </div>
-          )}
-          {selected ? (
-            <>
-              <button
-                className="reader-tool-btn"
-                aria-label={tr('阅读首页')}
-                title={tr('阅读首页')}
-                onClick={() => void open('')}
-              >
-                <Icon name="home" />
-              </button>
-              <Breadcrumbs
-                id={selected}
-                title={selectedDocument?.title}
-                query={destination.id === selected ? destination.query : ''}
-                onSelectFolder={editor.active ? undefined : selectFolderFromBreadcrumb}
-              />
-            </>
-          ) : (
-            <span className="reader-library-name">{catalog?.name || 'Palboo'}</span>
-          )}
-          {note && !editor.active && (
-            <button
-              ref={information.trigger}
-              className="reader-tool-btn"
-              aria-label={tr('阅读信息')}
-              title={tr('阅读信息')}
-              aria-controls="reader-information"
-              aria-expanded={information.visible}
-              onClick={information.toggle}
-            >
-              <Icon name="dock" />
-            </button>
-          )}
-          {note && !editor.active && (
-            <button
-              type="button"
-              className="reader-edit-btn"
-              aria-label={tr('编辑笔记')}
-              title={tr('编辑 Markdown，自动保存到原文件')}
-              onClick={() => {
-                remember();
-                readingReady.current = false;
-                editor.begin(note);
-              }}
-            >
-              <Icon name="pencil" />
-            </button>
+            )}
+          </div>
+          {inDocument && (
+            <ReaderFeedback
+              notice={notice}
+              dismiss={
+                dismissNotice ||
+                (readable || (catalog && !selected)
+                  ? () =>
+                      notice === catalogNotice ? setCatalogNotice(null) : setDocumentNotice(null)
+                  : undefined)
+              }
+            />
           )}
         </div>
-        {error && (
-          <div role="alert" className="reader-error">
-            {error}
-            <button onClick={() => void refresh()}>{tr('重试')}</button>
-            <button aria-label={tr('关闭')} onClick={() => setError('')}>
-              <Icon name="close" />
-            </button>
-          </div>
-        )}
-        {catalog && catalog.skipped > 0 && (
+        {!selected && !notice && catalog && catalog.skipped > 0 && (
           <p className="reader-skipped" role="status">
             {tr('{{count}} 篇笔记未索引（无法读取或超过 8 MB）', { count: catalog.skipped })}
           </p>
         )}
-        {!selected && catalog && !error && (
-          <ReaderHome catalog={catalog} recent={recent.ids} open={open} />
+        {!selected && catalog && (
+          <ReaderHome
+            catalog={catalog}
+            recent={recent.ids}
+            open={open}
+            showEmpty={!notice && !catalog.skipped}
+          />
         )}
-        {!readable && selectedKind !== 'spreadsheet' && (selected || !catalog) && !error && (
+        {!readable && selectedKind !== 'spreadsheet' && (selected || !catalog) && !notice && (
           <p className="reader-empty" role="status">
             {busy
               ? tr('正在读取笔记目录…')
-              : selected
+              : selected && catalog
                 ? tr(selectedKind === 'text' ? '正在读取文本…' : '正在读取笔记…')
-                : tr('选择一篇笔记开始阅读')}
+                : tr('正在读取笔记目录…')}
           </p>
         )}
         {selectedKind === 'spreadsheet' && (
@@ -832,6 +986,8 @@ function Reader() {
               key={selected}
               id={selected}
               revision={catalog?.revision || 0}
+              initial={preparedWorkbook?.id === selected ? preparedWorkbook : undefined}
+              showFeedback={!notice}
               onRead={recent.visit}
             />
           </div>
@@ -840,9 +996,11 @@ function Reader() {
           <article>
             {source.text ? (
               <pre className="reader-source">{source.text}</pre>
-            ) : (
-              <p className="reader-empty">{tr('文件为空')}</p>
-            )}
+            ) : !notice ? (
+              <p className="reader-empty" role="status">
+                {tr('文件为空')}
+              </p>
+            ) : null}
           </article>
         )}
         {note && (
@@ -857,6 +1015,11 @@ function Reader() {
                   <header className="reader-note-header">
                     <h1>{note.title}</h1>
                   </header>
+                )}
+                {!note.markdown && !notice && (
+                  <p className="reader-empty" role="status">
+                    {tr('文件为空')}
+                  </p>
                 )}
                 <PreviewableMarkdown
                   source={selected}
@@ -903,8 +1066,16 @@ function Reader() {
         }}
         open={(id) => void open(id, '', '', note?.id || '')}
       />
-      <dialog className="reader-choices" ref={chooser} onClose={() => setChoices(null)}>
+      <dialog
+        className="reader-choices"
+        ref={chooser}
+        onClose={() => {
+          setChoices(null);
+          setActionNotice((current) => (current?.place === 'choices' ? null : current));
+        }}
+      >
         <h2>{tr('选择链接目标')}</h2>
+        {inChoices && <ReaderFeedback notice={notice} dismiss={dismissNotice} />}
         <ul>
           {choices?.notes.map((item) => (
             <li key={item.id}>

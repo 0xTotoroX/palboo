@@ -557,17 +557,38 @@
 .feature-model .model-tile[aria-pressed='true']:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ink) 88%, var(--paper));
 }
-.model-footer {
+.model-feedback {
   display: flex;
-  margin-top: 8px;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  padding-block: 4px 8px;
   color: var(--feature-status-color, var(--muted));
   font-size: var(--feature-status-font, max(14px, 0.875em));
   line-height: 1.5;
 }
-.model-footer > span {
-  flex: 1;
+.feature-view > .model-feedback {
+  padding-inline: 12px;
+}
+.model-feedback > span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.model-feedback > button {
+  min-height: 28px;
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.model-feedback > button:focus-visible {
+  outline: 1px solid currentColor;
+  border-radius: 4px;
 }
 
 @media (prefers-reduced-motion: no-preference) {

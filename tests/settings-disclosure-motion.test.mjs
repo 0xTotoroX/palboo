@@ -296,7 +296,7 @@ function App() {
         live
       />
       <TaskSettings tasks={{ state: tasks, error: '', busy: false, command, reload: async () => {} }} />
-      <ChatArchiveSettings disabled={false} targetId="fixture" notify={() => {}} />
+      <ChatArchiveSettings disabled={false} targetId="fixture" notify={(text, failed) => { window.archiveNotice={text,failed}; }} />
     </div>
   );
 }
@@ -323,10 +323,15 @@ createRoot(document.getElementById('root')!).render(<App />);
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
 
+    let archiveWrites = 0;
     await page.route('http://sync-preview.test/**', async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/api/chat-archive') {
         const body = route.request().postDataJSON();
+        if (body.op === 'apply') {
+          archiveWrites++;
+          return route.fulfill({ status: 503, json: { message: 'synthetic transport failure' } });
+        }
         return route.fulfill({
           json:
             body.op === 'list'
@@ -438,6 +443,15 @@ createRoot(document.getElementById('root')!).render(<App />);
       0,
       'Enter collapses archive details immediately',
     );
+    const confirmation = page.getByRole('dialog').filter({ has: firstRow });
+    await confirmation.getByRole('button', { name: '全部归档', exact: true }).click();
+    await confirmation.waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => window.archiveNotice), {
+      text: '无法确认归档结果。请先查看 ChatGPT 中已归档的聊天。',
+      failed: true,
+    });
+    await page.getByRole('button', { name: '预览归档', exact: true }).waitFor();
+    assert.equal(archiveWrites, 1);
     assert.deepEqual(errors, []);
   },
 );

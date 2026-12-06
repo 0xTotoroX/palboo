@@ -6,7 +6,14 @@
  */
 import { tr } from '../shared/i18n.js';
 
-export async function attachLocalSideChatText(runtime, scope, text, preview, guard) {
+export async function attachLocalSideChatText(
+  runtime,
+  scope,
+  text,
+  preview,
+  guard,
+  onWrite = () => {},
+) {
   const state = runtime.c.CiLO?.exports ?? runtime.c.TSib?.exports;
   if (
     scope?.value.kind !== 'local' ||
@@ -29,7 +36,7 @@ export async function attachLocalSideChatText(runtime, scope, text, preview, gua
   const before = scope.get(state.VH);
   if (!Array.isArray(before)) return false;
   const generation = scope.get(state.kV);
-  const changed = () => Error(tr('草稿或聊天已变化，未继续带回。'));
+  const changed = () => Error(tr('目标聊天或草稿已变化，已停止写入。'));
   const check = () => {
     guard();
     if (
@@ -63,6 +70,7 @@ export async function attachLocalSideChatText(runtime, scope, text, preview, gua
     if (!file?.path || scope.get(state.VH) !== before) throw changed();
     attachment = { file, hostId: 'local', characterCount: text.length, preview };
     // 原生更新器传入 Immer 草稿代理；列表身份在调用前核验，不与代理比较。
+    onWrite();
     state.Rh(scope, 'pastedTextAttachments', (items) => [...items, attachment]);
     check();
     const after = scope.get(state.VH);

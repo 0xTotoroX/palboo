@@ -60,12 +60,14 @@ export function GitHistoryFeature({
       ? identity.threadId
       : '';
   const status = !connected
-    ? 'unavailable'
-    : !state || locked || threadId
-      ? 'loading'
-      : state.status === 'noChat'
-        ? 'noChat'
-        : 'unavailable';
+    ? 'disconnected'
+    : locked
+      ? 'transitioning'
+      : !state || threadId
+        ? 'loading'
+        : state.status === 'noChat'
+          ? 'noChat'
+          : 'unavailable';
 
   useLayoutEffect(() => {
     if (!root.current) return;

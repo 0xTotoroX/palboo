@@ -71,6 +71,15 @@
 .palboo-bot-profile-opener:enabled:hover {
   color: var(--ink, inherit);
 }
+.palboo-bot-catalog-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+.palboo-bot-catalog-state {
+  font-weight: 400;
+}
 .palboo-local-agent-icon {
   display: grid;
   place-items: center;
@@ -150,8 +159,11 @@
   height: 10px;
   background: var(--accent, #087ce8);
 }
-.palboo-bot-badge[data-badge='error'] {
+.palboo-bot-badge:is([data-badge='error'], [data-badge='warning']) {
   background: var(--paper, Canvas);
+  color: var(--ink, CanvasText);
+}
+.palboo-bot-badge[data-badge='error'] {
   color: var(--error, #c33);
 }
 .palboo-bot-actions button {
@@ -369,6 +381,9 @@
   border-radius: 4px;
   min-height: 28px;
   cursor: pointer;
+}
+.palboo-bot-read-error [role='alert'] {
+  color: var(--error, #c33);
 }
 .palboo-bot-markdown {
   line-height: 1.6;

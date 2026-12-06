@@ -269,7 +269,10 @@ with sqlite3.connect(sys.argv[1]) as db:
       await page.waitForFunction((count) => window.progressContextChanges > count, previous);
     const expected = expectedGoal
       ? panel.getByRole('region', { name: expectedGoal, exact: true })
-      : panel.getByText('暂无进行中的长任务', { exact: true });
+      : panel.getByText(
+          chat === unknown ? '打开项目中的 Codex 聊天以查看进度。' : '暂无进行中的长任务',
+          { exact: true },
+        );
     await expected.waitFor().catch((cause) => {
       throw new Error(`选择「${chat.label}」后，进度面板没有显示预期内容`, { cause });
     });

@@ -545,7 +545,7 @@ test('an inherited thread is rejected before navigation and preserves source and
     assert.equal(r.text, 'parent draft');
     assert.equal(r.side, true);
     assert.equal(r.recovery, true);
-    assert.ok(r.status.includes('独立聊天未完整准备'));
+    assert.ok(r.status.includes('独立聊天创建结果尚未确认'));
     assert.equal(
       r.log.some(([k]) => ['navigate', 'close'].includes(k)),
       false,
@@ -613,6 +613,11 @@ test('promotion stops on failed naming or source change; all side actions share 
         false,
       );
       assert.equal(r.text, 'parent draft');
+      if (variant !== 'optimizer') {
+        assert.ok(r.status.includes('独立聊天已创建'));
+        assert.ok(r.status.includes('ChatGPT 的聊天列表中核对'));
+        assert.equal(r.log.filter(([k]) => k === 'thread/start').length, 1);
+      }
     } finally {
       await page.close();
     }
@@ -872,6 +877,21 @@ test('automatic navigation to an unrelated chat, wrong host or ambiguous editor 
         );
         assert.equal(await page.locator('[data-palboo-side-chat=transcript]').count(), 0);
         noSend(r);
+        if (stage === 'start' && change === 'id') {
+          const open = (conversationId) =>
+            page.evaluate((conversationId) => {
+              window.attachScope(document.querySelector('main .ProseMirror'), {
+                conversationId,
+                hostId: 'local',
+                routeKind: 'local-thread',
+              });
+              window.__palbooSideChat.refresh();
+            }, conversationId);
+          await open('other-main-chat');
+          assert.equal(await page.locator('[data-palboo-side-chat=status]').count(), 0);
+          assert.equal((await result(page)).recovery, true);
+          await open('unrelated');
+        }
         await page.getByRole('button', { name: '放弃恢复副本' }).click();
         assert.equal((await result(page)).recovery, false);
         assert.equal((await result(page)).text, 'parent draft');

@@ -12,7 +12,8 @@ import { Input } from './components/ui/input';
 import { Switch } from './components/ui/switch';
 import { NativeSelect } from './components/ui/native-select';
 import { Icon } from '../shared/icons/react';
-import { Feedback } from './settings-controls';
+import { TaskSettingsFeedback } from './task-settings-feedback';
+import { syncSettingsNotice } from '../features/board/feedback';
 import { useFeedbackTarget } from './settings-feedback';
 import {
   useTasks,
@@ -25,7 +26,14 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
   useLocale();
   const listRef = useSettingsListMotion();
   const feedback = useFeedbackTarget();
-  const { state, error, busy, command } = tasks;
+  const { state, readError, notice, pending, busy, command, review } = tasks;
+  const writeDisabled = busy || !!notice?.review;
+  const ownNotice =
+    notice?.at === 'settings' ? notice : pending?.at === 'settings' ? pending : null;
+  function save(data: Record<string, unknown>, success = '已保存在 Palboo。') {
+    feedback.capture();
+    return command(data, { at: 'settings', success, loading: '正在保存…' });
+  }
   const [groupNames, setGroupNames] = useState<Record<string, string>>({});
   const [newGroup, setNewGroup] = useState('');
   const [loadedCalendars, setCalendars] = useState<Calendar[] | null>(null);
@@ -34,24 +42,25 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
   const [confirmed, setConfirmed] = useState(false);
   async function load(op: 'authorize' | 'calendars') {
     feedback.capture();
-    const result = await command<{ calendars?: Calendar[]; setupOpened?: boolean }>({ op });
+    const result = await command<{ calendars?: Calendar[]; setupOpened?: boolean }>(
+      { op },
+      {
+        at: 'settings',
+        loading: '正在读取 Apple 列表…',
+      },
+    );
     if (result) setConnectorSetupOpened(result.setupOpened === true);
-    if (result?.calendars) {
-      setCalendars(result.calendars);
-      setSelectedId(null);
-      setConfirmed(false);
-    }
+    if (result?.calendars) setCalendars(result.calendars);
   }
   const allLists = !!state?.store.bindings.allLists;
   const liveLists = state?.store.syncEnabled ? state.store.appleLists : undefined;
-  const calendars = liveLists?.length
-    ? liveLists
-    : (loadedCalendars ?? state?.store.appleLists ?? []);
+  const calendars = liveLists ?? loadedCalendars ?? state?.store.appleLists ?? [];
   const currentId = state?.store.bindings.calendarId ?? '';
   const hasLinks = state?.store.tasks.some((t) => t.remote !== null);
   const syncEnabled = !!state?.store.syncEnabled;
-  const syncStatus =
-    state?.status === '同步已暂停；本地修改已保存' && syncEnabled ? '' : state?.status;
+  const syncStatus = state && syncSettingsNotice(state);
+  const selectedList = selectedId ?? currentId;
+  const canBind = calendars.some((calendar) => calendar.id === selectedList && calendar.writable);
   const needsRepair =
     !!currentId && calendars.length > 0 && !calendars.some((c) => c.id === currentId && c.writable);
   const locked =
@@ -59,7 +68,11 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
     (!!state?.store.inflight && !!currentId) ||
     (!!hasLinks && !!currentId && !needsRepair);
   return (
-    <section id="settings-tasks" className="settings-section space-y-5">
+    <section
+      id="settings-tasks"
+      className="settings-section space-y-5"
+      onPointerDownCapture={feedback.track}
+    >
       <section id="board-groups" hidden={allLists}>
         <h2>{tr('清单分组')}</h2>
         <div ref={listRef} data-settings-list="board-groups" className="space-y-3">
@@ -71,14 +84,15 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               data-settings-feedback-anchor
               onSubmit={(event) => {
                 event.preventDefault();
-                feedback.capture();
-                void command({
+                if (writeDisabled || !state || !groupNames[column.id]?.trim()) return;
+                void save({
                   op: 'renameColumn',
                   id: column.id,
                   title: groupNames[column.id],
                 }).then((result) => {
                   if (result)
                     setGroupNames((names) => {
+                      if (names[column.id] !== groupNames[column.id]) return names;
                       const next = { ...names };
                       delete next[column.id];
                       return next;
@@ -99,7 +113,9 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
                 type="submit"
                 aria-label={tr('保存分组：{{value1}}', { value1: columnTitle(column) })}
                 disabled={
-                  busy || !groupNames[column.id]?.trim() || groupNames[column.id] === column.title
+                  writeDisabled ||
+                  !groupNames[column.id]?.trim() ||
+                  groupNames[column.id] === column.title
                 }
               >
                 <Icon name="check" />
@@ -109,10 +125,9 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
                   type="button"
                   aria-label={tr('删除分组：{{value1}}', { value1: columnTitle(column) })}
                   title={tr('删除分组')}
-                  disabled={busy || !state}
+                  disabled={writeDisabled || !state}
                   onClick={() => {
-                    feedback.capture();
-                    void command({ op: 'deleteColumn', id: column.id }).then((result) => {
+                    void save({ op: 'deleteColumn', id: column.id }).then((result) => {
                       if (result)
                         setGroupNames((names) => {
                           if (!(column.id in names)) return names;
@@ -136,9 +151,9 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
             data-settings-feedback-anchor
             onSubmit={(event) => {
               event.preventDefault();
-              feedback.capture();
-              void command({ op: 'createColumn', title: newGroup }).then((result) => {
-                if (result) setNewGroup('');
+              if (writeDisabled || !state || !newGroup.trim()) return;
+              void save({ op: 'createColumn', title: newGroup }).then((result) => {
+                if (result) setNewGroup((title) => (title === newGroup ? '' : title));
               });
             }}
           >
@@ -153,7 +168,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
             <IconButton
               type="submit"
               aria-label={tr('新增分组')}
-              disabled={busy || !state || !newGroup.trim()}
+              disabled={writeDisabled || !state || !newGroup.trim()}
             >
               <Icon name="plus" />
             </IconButton>
@@ -163,21 +178,23 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
       </section>
       {remindersSettingsVisible && (
         <>
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-4" data-settings-feedback-anchor>
             <label htmlFor="reminders-enabled" className="settings-row-label">
               {tr('Apple 提醒事项同步')}
             </label>
             <Switch
               id="reminders-enabled"
               checked={state?.store.syncEnabled ?? false}
-              disabled={busy || !state || !!state.error}
+              disabled={writeDisabled || !state || !!state.error}
               onCheckedChange={(syncEnabled) => {
                 if (syncEnabled && !currentId) {
                   void load('authorize');
                   return;
                 }
-                feedback.capture();
-                void command({ op: 'modules', syncEnabled });
+                void save(
+                  { op: 'modules', syncEnabled },
+                  syncEnabled ? 'Apple 提醒事项同步已开启。' : 'Apple 提醒事项同步已暂停。',
+                );
               }}
             />
           </div>
@@ -189,10 +206,9 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               id="reminders-all-lists"
               title={!currentId ? tr('请先在任务设置绑定提醒事项列表') : undefined}
               checked={allLists}
-              disabled={!currentId || busy || !!state?.store.inflight}
+              disabled={!currentId || writeDisabled || !!state?.store.inflight}
               onCheckedChange={(allLists) => {
-                feedback.capture();
-                void command({ op: 'syncScope', allLists });
+                void save({ op: 'syncScope', allLists }, '同步范围已保存在 Palboo。');
               }}
             />
           </div>
@@ -204,10 +220,9 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               <Switch
                 id="prune-empty-sections"
                 checked={state.store.pruneEmptySections ?? false}
-                disabled={busy}
+                disabled={writeDisabled}
                 onCheckedChange={(pruneEmptySections) => {
-                  feedback.capture();
-                  void command({ op: 'modules', pruneEmptySections });
+                  void save({ op: 'modules', pruneEmptySections });
                 }}
               />
             </div>
@@ -220,28 +235,22 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               <Switch
                 id="prune-empty-lists"
                 checked={state.store.pruneEmptyLists ?? false}
-                disabled={busy}
+                disabled={writeDisabled}
                 onCheckedChange={(pruneEmptyLists) => {
-                  feedback.capture();
-                  void command({ op: 'modules', pruneEmptyLists });
+                  void save({ op: 'modules', pruneEmptyLists });
                 }}
               />
             </div>
           )}
           <ReminderCatalog tasks={tasks} />
-          {(!state || syncStatus) && (
-            <p role="status" className="settings-description text-muted-foreground">
-              {syncStatus ? tr(syncStatus) : tr('正在读取任务设置…')}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2" data-settings-feedback-anchor>
             <Button
               variant="outline"
               size="sm"
               disabled={busy}
               onClick={() => void load('authorize')}
             >
-              {busy ? tr('处理中…') : tr('授权并选择列表')}
+              {tr('授权并选择列表')}
             </Button>
             <Button
               variant="ghost"
@@ -279,25 +288,25 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               )}
             </p>
           )}
-          {state?.store.inflight?.action === 'create' && (
-            <p className="settings-description text-muted-foreground">
-              {tr('此前创建结果尚未确认，请先在清单中核对恢复记录。')}
-            </p>
-          )}
           {calendars.length > 0 && (
-            <div className="space-y-3">
+            <div className="space-y-3" data-settings-feedback-anchor>
               <label className="flex items-center justify-between gap-4">
                 <span className="settings-row-label">{tr(allLists ? '默认列表' : '同步列表')}</span>
                 <NativeSelect
                   aria-label={tr(allLists ? '默认列表' : '同步列表')}
                   disabled={busy || locked}
-                  value={selectedId ?? currentId}
+                  value={selectedList}
                   onChange={(e) => {
                     setSelectedId(e.target.value);
                     setConfirmed(false);
                   }}
                 >
                   <option value="">{tr('选择提醒事项列表')}</option>
+                  {selectedList && !canBind && (
+                    <option value={selectedList} disabled>
+                      {tr('所选列表暂不可用')}
+                    </option>
+                  )}
                   {calendars
                     .filter((c) => c.writable)
                     .map((list) => (
@@ -324,14 +333,15 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={busy || !confirmed || !(selectedId ?? currentId)}
+                    disabled={writeDisabled || !confirmed || !canBind}
                     onClick={() => {
-                      feedback.capture();
-                      void command({
+                      void save({
                         op: needsRepair ? 'repairBindings' : 'bindings',
-                        bindings: { ...state?.store.bindings, calendarId: selectedId ?? currentId },
+                        bindings: { ...state?.store.bindings, calendarId: selectedList },
                         iCloudConfirmed: true,
                         confirmRepair: needsRepair,
+                      }).then((result) => {
+                        if (result) setConfirmed(false);
                       });
                     }}
                   >
@@ -343,10 +353,23 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
           )}
         </>
       )}
-      <Feedback
-        text={error || (busy && feedback.target ? tr('正在保存…') : '')}
-        failed={!!error}
+      {!notice && !pending && (readError || syncStatus || !state || state.store.inflight) && (
+        <p role={readError ? 'alert' : 'status'} className="settings-description">
+          {tr(
+            readError ||
+              (!state
+                ? '正在读取任务设置…'
+                : state.store.inflight
+                  ? '请先核对清单中待确认的同步操作。'
+                  : syncStatus || ''),
+          )}
+        </p>
+      )}
+      <TaskSettingsFeedback
+        notice={ownNotice}
         target={feedback.target}
+        busy={busy}
+        review={review}
       />
     </section>
   );

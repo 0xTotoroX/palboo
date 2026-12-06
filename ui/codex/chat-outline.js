@@ -68,7 +68,7 @@ if (
     view.className = 'feature-view';
     view.setAttribute('role', 'region');
     view.innerHTML =
-      '<header class="feature-head"><strong></strong><button type="button" data-refresh></button><button type="button" data-close></button></header><div class="feature-body"></div>';
+      '<header class="feature-head"><strong></strong><button type="button" data-refresh></button><button type="button" data-close></button></header><p data-outline-notice role="status" hidden></p><div class="feature-body"></div>';
     shadow.append(view);
     const body = view.querySelector('.feature-body');
     const modelPanel = createChatModelPanel(container, shadow, view, hostStyle);
@@ -95,7 +95,7 @@ if (
       const fingerprint = `${getLocale()}|${outline.outlineContext?.sessionId || ''}|${outline.outlineContext?.assistantMessageId || ''}|${outline.outlineHistorical}|${outline.outlineFingerprint}|${outline.outlineItems.length ? 'items' : outline.outlineStatus}`;
       if (rendered !== fingerprint) {
         const scroll = body.scrollTop;
-        body.innerHTML = outlineHtml(outline);
+        body.innerHTML = outlineHtml(outline, false);
         attachOutlineEvents(body, (command, data) => {
           if (command === 'outline-jump') controller.outlineJumpTo(data.id);
           if (command === 'outline-anchor') controller.outlineJumpToAnchor(data.anchor);
@@ -106,7 +106,7 @@ if (
         if (outline.outlineItems.length) restoredScroll = null;
         rendered = fingerprint;
       }
-      syncOutlineAvailability(body, outline, !context.bindingSourceReady());
+      syncOutlineAvailability(view, outline, !context.bindingSourceReady());
     };
     const schedule = (delay = 80, urgent = false) => {
       if (!active || !enabled || routeFrame || (scanTimer && (!urgent || immediateScan))) return;

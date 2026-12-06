@@ -248,19 +248,26 @@ export function sideChatAdapter(target, runtime) {
       navigated ? independentMatches(editor) : matchesDestination(editor),
     mainUnchanged,
     independentPosition,
-    async attachText(editor, text, preview, guard) {
+    async attachText(editor, text, preview, guard, onWrite) {
       if (cloud) return false;
       const accepts = (value) => value.value?.kind === 'local';
       const composer = nativeScope(editor, accepts);
-      return attachLocalSideChatText(runtime, composer, text, preview, () => {
-        guard();
-        if (
-          nativeScope(editor, accepts) !== composer ||
-          !(navigated ? independentMatches(editor) : matchesDestination(editor)) ||
-          composer?.value.conversationId !== (navigated ? independentId : parentId)
-        )
-          throw unsupported();
-      });
+      return attachLocalSideChatText(
+        runtime,
+        composer,
+        text,
+        preview,
+        () => {
+          guard();
+          if (
+            nativeScope(editor, accepts) !== composer ||
+            !(navigated ? independentMatches(editor) : matchesDestination(editor)) ||
+            composer?.value.conversationId !== (navigated ? independentId : parentId)
+          )
+            throw Error(tr('目标聊天或草稿已变化，已停止写入。'));
+        },
+        onWrite,
+      );
     },
     async localState() {
       const conversation = await rpc.getConversation(id);
@@ -339,7 +346,7 @@ export function sideChatAdapter(target, runtime) {
       )
         throw unsupported();
     },
-    async createIndependent(title, transcript, check) {
+    async createIndependent(title, transcript, check, onStart = () => {}) {
       if (!current()) throw unsupported();
       if (cloud) {
         independentId = runtime.c.OOaz.exports.co();
@@ -363,6 +370,7 @@ export function sideChatAdapter(target, runtime) {
         throw unsupported();
 
       // 普通主聊天使用宿主的默认权限和工具。只从侧聊继承项目位置，不继承模型历史。
+      onStart();
       const { thread } = await rpc.sendRequest(
         'thread/start',
         {
@@ -433,7 +441,7 @@ export function sideChatAdapter(target, runtime) {
       scope.get(controller.tabById$, target.tabId) == null && !target.panel.isConnected,
     closedParent() {
       panels.W3(scope, 'right');
-      if (!mainUnchanged()) throw Error(tr('草稿或聊天已变化，未继续带回。'));
+      if (!mainUnchanged()) throw Error(tr('目标聊天或草稿已变化，已停止写入。'));
     },
     navigateIndependent() {
       if (!currentAccount() || !independentId) throw unsupported();
@@ -442,7 +450,7 @@ export function sideChatAdapter(target, runtime) {
         return;
       }
       panels.W3(scope, 'right');
-      if (!mainUnchanged()) throw Error(tr('草稿或聊天已变化，未继续带回。'));
+      if (!mainUnchanged()) throw Error(tr('目标聊天或草稿已变化，已停止写入。'));
       navigated = true;
       bus.dispatchHostMessage({
         type: 'navigate-to-route',

@@ -568,7 +568,7 @@ test('preview cancellation, errors, missing and ambiguous targets never replace 
   await page.getByRole('button', { name: '后退', exact: true }).click();
   await link.waitFor();
   for (const [response, expected] of [
-    [{ status: 503, json: { message: '暂时不可用' } }, '暂时不可用'],
+    [{ status: 503, json: { message: '暂时不可用' } }, '无法读取链接预览'],
     [{ json: { candidates: [], total: 0, anchor: '', excerpt: null } }, '链接指向的笔记不存在'],
     [
       { json: { candidates: [notes[1], notes[2]], total: 2, anchor: '章节', excerpt: null } },
@@ -628,7 +628,9 @@ test('back/forward restores scroll, survives reload, truncates branches and reta
   const editor = page.getByRole('textbox', { name: '编辑 Markdown' });
   await editor.fill('# 保留的草稿');
   await back.click();
-  await page.getByText('文件已被其他程序修改', { exact: true }).waitFor();
+  await page
+    .getByText('文件已在其他地方修改，草稿已保留，请比较后重新读取', { exact: true })
+    .waitFor();
   await page.waitForFunction(
     () => !document.querySelector('.reader-history-actions button').disabled,
   );

@@ -143,7 +143,11 @@ export async function exerciseReaderFolders({
     await wait(async () => (await api('web-library')).folders.length === 1, 'remove second folder');
     assert.equal((await api('web-library/reader')).url, primary);
     await secondPage.reload();
-    await secondPage.getByRole('alert').filter({ hasText: '笔记文件夹已移除' }).waitFor();
+    const removed = secondPage
+      .locator('.reader-error')
+      .filter({ hasText: '笔记文件夹已移除，请从 Palboo 重新打开' });
+    await removed.getByRole('alert').waitFor();
+    assert.equal(await removed.getByRole('button', { name: '重试', exact: true }).count(), 0);
     await page.reload();
     await page.getByRole('heading', { name: '第一个文件夹保存', exact: true }).waitFor();
     assert.equal(readFileSync(join(secondPath, '首页.md'), 'utf8'), '# 第二个文件夹保存');

@@ -53,7 +53,7 @@ test('attached card preserves content, colors, transitions, errors and glass lif
     );
     await page.evaluate(() => (window.fail = true));
     await page.getByRole('button', { name: '收藏术语', exact: true }).click();
-    await page.getByText('模拟保存失败').waitFor();
+    await page.getByRole('status').filter({ hasText: '保存失败，请重试' }).waitFor();
     assert.equal(
       await page
         .getByRole('button', { name: '收藏术语', exact: true })
@@ -61,8 +61,9 @@ test('attached card preserves content, colors, transitions, errors and glass lif
       'false',
     );
     await page.evaluate(() => (window.fail = false));
-    await page.getByRole('button', { name: '收藏术语', exact: true }).click();
+    await page.keyboard.press('Enter');
     await page.getByRole('button', { name: '取消收藏', exact: true }).waitFor();
+    assert.equal(await page.getByText('保存失败，请重试').count(), 0);
     await page.evaluate(() => {
       window.closeResult = null;
       window.popup.hide().then((v) => (window.closeResult = v));

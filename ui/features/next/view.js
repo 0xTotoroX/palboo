@@ -23,38 +23,66 @@ export function createNextView({
   changed = () => {},
 }) {
   let dragCleanups = [];
+  let lastSuggestions;
   let container,
     previewTimer = 0,
     clickTimer = 0;
-  function bridgeErrorPresentation(error = read().bridgeError) {
-    const text = normalizeText(error);
+  function bridgeErrorTitle(snapshot) {
+    if (snapshot.scanStatus === 'manual-refresh-no-assistant') return tr('暂无回答，请先开始聊天');
+    if (snapshot.scanStatus === 'manual-refresh-busy') return tr('等待回答完成后重试');
+    const text = normalizeText(snapshot.bridgeError);
     const match = FRIENDLY_BRIDGE_ERRORS.find((item) => item.pattern.test(text));
-    return (
-      match || {
-        title: tr('生成失败，稍后重试'),
-        message: '',
-      }
-    );
+    if (match?.title === '模型访问失败，请检查配置')
+      return tr('模型访问失败，请在设置中检查模型配置。');
+    return tr(match?.title || '生成失败，点击生成建议重试。');
   }
 
-  function nextProgressState() {
-    if (read().bridgeStatus === 'pending') {
-      return {
-        title: tr('正在生成建议'),
-      };
-    }
-    if ((read().settings?.generationMode || 'manual') === 'manual') return null;
-    if (read().scanStatus === 'assistant-changed' || read().scanStatus === 'assistant-settling') {
-      return {
-        title: tr('正在整理回答'),
-      };
-    }
-    if (read().scanStatus === 'not-ready' && read().scanBusy) {
-      return {
-        title: tr('回答完成后生成建议'),
-      };
-    }
-    return null;
+  function nextProgressTitle(snapshot) {
+    if (snapshot.bridgeStatus === 'pending') return tr('正在生成建议');
+    if ((snapshot.settings?.generationMode || 'manual') === 'manual') return '';
+    if (['assistant-changed', 'assistant-settling'].includes(snapshot.scanStatus))
+      return tr('正在整理回答');
+    if (snapshot.scanStatus === 'not-ready' && snapshot.scanBusy) return tr('回答完成后生成建议');
+    return '';
+  }
+
+  function suggestionReadout(snapshot) {
+    const context = snapshot.context || snapshot.activeContext;
+    const answerHash = snapshot.answerHash || snapshot.lastAssistantHash;
+    const identity =
+      context?.assistantMessageId && (context.sessionId || context.paneKey) && answerHash
+        ? JSON.stringify([
+            snapshot.instanceId,
+            context.runtimeGeneration,
+            context.generation,
+            context.sessionId,
+            context.paneKey,
+            context.assistantMessageId,
+            answerHash,
+            snapshot.settings?.generationRevision,
+          ])
+        : null;
+    if (lastSuggestions?.identity !== identity || snapshot.settings?.enabled === false)
+      lastSuggestions = undefined;
+    const failed = snapshot.bridgeStatus === 'failed' || !!snapshot.bridgeError;
+    const progress = snapshot.association?.available === false ? '' : nextProgressTitle(snapshot);
+    if (
+      identity &&
+      snapshot.settings?.enabled !== false &&
+      snapshot.bridgeStatus === 'ok' &&
+      !failed
+    )
+      lastSuggestions = snapshot.prompts.length ? { identity, items: snapshot.prompts } : undefined;
+    const items = snapshot.prompts.length
+      ? snapshot.prompts
+      : failed || snapshot.bridgeStatus === 'pending'
+        ? lastSuggestions?.items || []
+        : [];
+    const unavailable = snapshot.association?.available === false;
+    const notice = unavailable
+      ? tr('关联聊天暂不可用，请回到关联聊天。')
+      : progress || (failed ? bridgeErrorTitle(snapshot) : '');
+    return { items, progress, notice, readonly: unavailable || failed || !!progress };
   }
 
   const quickPrompts = createQuickPrompts({
@@ -72,29 +100,30 @@ export function createNextView({
   }
 
   function nextSuggestionsHtml() {
-    const progress = nextProgressState();
-    if (progress) {
+    const snapshot = read();
+    const { items, progress, notice, readonly } = suggestionReadout(snapshot);
+    if (progress && !items.length) {
       return `<div class="csw-progress" role="status">
         <span class="csw-progress-ring" aria-hidden="true"></span>
         <span class="csw-progress-copy">
-          <span class="csw-progress-title">${progress.title}</span>
+          <span class="csw-progress-title">${escapeHtml(progress)}</span>
         </span>
       </div>`;
     }
-    if (!read().prompts.length) {
-      const empty = nextEmptyState();
-      return `<div class="csw-empty" data-state="${escapeAttr(('state' in empty ? empty.state : '') || 'idle')}">
-        <div class="csw-empty-title">${escapeHtml(empty.title)}</div>
+    if (!items.length) {
+      const empty = notice || nextEmptyTitle(snapshot);
+      return `<div class="csw-empty" role="status"${snapshot.bridgeStatus === 'failed' || snapshot.bridgeError ? ' data-state="error"' : ''}>
+        <div class="csw-empty-title">${escapeHtml(empty)}</div>
       </div>`;
     }
-    const previewIndex = clamp(Number(reading.selected) || 0, 0, read().prompts.length - 1);
-    const previewItem = read().prompts[previewIndex];
+    const previewIndex = clamp(Number(reading.selected) || 0, 0, items.length - 1);
+    const previewItem = items[previewIndex];
     reading.selected = previewIndex;
     return `<div class="csw-next-layout">
-      <div class="csw-list" data-label-only="${read().display?.labelOnly ?? true}" aria-label="${titles.next}">${read()
-        .prompts.map(
+      <div class="csw-list" data-label-only="${snapshot.display?.labelOnly ?? true}" aria-label="${titles.next}">${notice ? `<p class="csw-progress-title" role="status">${escapeHtml(notice)}</p>` : ''}${items
+        .map(
           (item, index) => `
-        <button class="csw-row" type="button" data-index="${index}" data-preview-active="${index === previewIndex}" aria-current="${index === previewIndex ? 'true' : 'false'}">
+        <button class="csw-row" type="button" data-index="${index}" data-preview-active="${index === previewIndex}" aria-current="${index === previewIndex ? 'true' : 'false'}"${readonly ? ' aria-disabled="true"' : ''}>
           <span class="csw-row-arrow" aria-hidden="true">${iconSvg('return')}</span>
           <span class="csw-row-copy">
             <span class="csw-row-label">${escapeHtml(item.label || item.prompt)}</span>
@@ -114,37 +143,17 @@ export function createNextView({
     </div>`;
   }
 
-  function nextEmptyState() {
-    if (read().bridgeError || read().bridgeStatus === 'failed') return bridgeErrorPresentation();
-    if (read().bridgeStatus === 'ok') {
-      return {
-        title: tr('暂无建议'),
-        message: '',
-      };
-    }
-    if (read().bridgeStatus === 'disabled') {
-      return {
-        title: tr('功能已关闭'),
-        message: '',
-      };
-    }
+  function nextEmptyTitle(snapshot) {
+    if (snapshot.bridgeStatus === 'ok') return tr('本轮没有合适的建议。');
+    if (snapshot.bridgeStatus === 'disabled') return tr('功能已关闭');
     if (
-      (read().settings?.generationMode || 'manual') === 'manual' &&
-      read().bridgeStatus === 'manual-ready' &&
-      read().scanStatus === 'ready' &&
-      !read().scanBusy &&
-      read().association?.available !== false
-    ) {
-      return {
-        title: tr('暂无建议'),
-        message: '',
-        state: 'manual',
-      };
-    }
-    return {
-      title: tr(read().scanBusy ? '等待回答完成' : '等待回答'),
-      message: '',
-    };
+      (snapshot.settings?.generationMode || 'manual') === 'manual' &&
+      snapshot.bridgeStatus === 'manual-ready' &&
+      snapshot.scanStatus === 'ready' &&
+      !snapshot.scanBusy
+    )
+      return tr('点击刷新生成建议');
+    return tr(snapshot.scanBusy ? '等待回答完成' : '等待回答');
   }
 
   function attachNextEvents(root) {
@@ -172,7 +181,8 @@ export function createNextView({
         }
       };
       if (!quick) {
-        dragCleanups.push(bindNextDrag(button, dragSnapshot, clearClickTimers));
+        if (!button.hasAttribute('aria-disabled'))
+          dragCleanups.push(bindNextDrag(button, dragSnapshot, clearClickTimers));
         button.addEventListener('pointerenter', () => schedulePromptPreview(button));
         button.addEventListener('pointerleave', cancelScheduledPromptPreview);
         button.addEventListener('focus', () => showPromptPreview(button, true));
@@ -225,7 +235,7 @@ export function createNextView({
 
   function showPromptPreview(button, immediate = false) {
     const index = Number(button.dataset.index);
-    const item = read().prompts[index];
+    const item = suggestionReadout(read()).items[index];
     const preview = container?.querySelector('.csw-prompt-preview');
     if (!item?.prompt || !preview) return;
 
@@ -278,8 +288,14 @@ export function createNextView({
   }
 
   function selectPrompt(button, submit) {
-    const item = read().prompts[Number(button.dataset.index)];
-    if (!item?.prompt) return;
+    const snapshot = read();
+    const item = snapshot.prompts[Number(button.dataset.index)];
+    if (
+      button.hasAttribute('aria-disabled') ||
+      suggestionReadout(snapshot).readonly ||
+      !item?.prompt
+    )
+      return;
     command('fill', { index: Number(button.dataset.index), submit });
   }
 
@@ -303,6 +319,7 @@ export function createNextView({
       snapshot.bridgeError,
       snapshot.scanStatus,
       snapshot.scanBusy,
+      snapshot.association?.available,
     ]);
   }
   return {
@@ -310,6 +327,11 @@ export function createNextView({
     key: contentKey,
     bind: attachNextEvents,
     clear: clearPromptInteractionTimers,
-    setDisabled: quickPrompts.setDisabled,
+    setDisabled: (disabled) => {
+      quickPrompts.setDisabled(disabled);
+      container?.querySelectorAll('.csw-row[aria-disabled="true"]').forEach((row) => {
+        row.disabled = false;
+      });
+    },
   };
 }

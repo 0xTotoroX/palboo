@@ -602,16 +602,14 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   echoRules = false;
   await archive.click();
   await page
-    .getByText('The current Palboo connection did not confirm the selected rules. Preview again.')
+    .getByText('Could not confirm that the preview used your filters. Preview again.')
     .waitFor();
   assert.equal(await dialog.isVisible(), false);
   echoRules = true;
   includeSessions = false;
   await archive.click();
   await page
-    .getByText(
-      'The current Palboo connection did not return the complete session list. Preview again.',
-    )
+    .getByText('The archive preview only loaded part of the chat list. Preview again.')
     .waitFor();
   assert.equal(await dialog.isVisible(), false);
   includeSessions = true;

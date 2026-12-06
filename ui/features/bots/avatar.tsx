@@ -3,7 +3,7 @@
  * [POS]: Pure Bot content. [PROTOCOL]: Keep ui/features/AGENTS.md in sync. */
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../shared/icons/react';
-export type BotBadge = 'error' | 'occupied' | 'unread' | 'stopped';
+export type BotBadge = 'error' | 'warning' | 'occupied' | 'unread' | 'stopped';
 const colors: Record<string, string> = {
   black: '#000',
   brown: '#936439',
@@ -82,7 +82,7 @@ export function BotAvatar({
           {badge === 'stopped' ? (
             <span className="palboo-bot-stop-mark" />
           ) : (
-            badge !== 'unread' && <Icon name={badge === 'error' ? 'warning' : 'connection'} />
+            badge !== 'unread' && <Icon name={badge === 'occupied' ? 'connection' : 'warning'} />
           )}
         </span>
       )}

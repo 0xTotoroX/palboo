@@ -33,13 +33,13 @@ function App(){const state=useTasks(false,request);return <><output>{state.error
     const page = await browser.newPage();
     await page.setContent('<div id="root"></div>');
     await page.addScriptTag({ content: script });
-    await page.getByText('临时断线', { exact: true }).waitFor();
+    await page.getByText('暂时无法读取本机待办。', { exact: true }).waitFor();
     await page.getByRole('button', { name: '重连', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('output').textContent === '');
     await page.getByRole('button', { name: '失败保存', exact: true }).click();
-    await page.getByText('保留保存错误', { exact: true }).waitFor();
+    await page.getByText('未确认本机保存，请核对清单后再试。', { exact: true }).waitFor();
     await page.getByRole('button', { name: '重连', exact: true }).click();
-    assert.equal(await page.locator('output').textContent(), '保留保存错误');
+    assert.equal(await page.locator('output').textContent(), '未确认本机保存，请核对清单后再试。');
   } finally {
     await browser.close();
   }

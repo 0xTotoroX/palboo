@@ -82,6 +82,7 @@ test('Bot list keeps messages opt-in and animates only visible active avatars', 
     // An idle row exposes only its selector, without a redundant status announcement.
     assert.equal(await rows.nth(2).getByRole('status', { includeHidden: true }).count(), 0);
     assert.equal(await rows.nth(2).innerText(), '名称很长的资料整理助手');
+    await page.mouse.move(1, 600);
     assert.doesNotMatch(await rows.first().innerText(), /处理中|查看进度|停止请求/);
     await rows.nth(3).getByRole('button', { name: '工程主管', exact: true }).focus();
     assert.equal(await rows.nth(3).locator('.palboo-bot-state-description').isVisible(), true);

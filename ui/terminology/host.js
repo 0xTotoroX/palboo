@@ -39,6 +39,7 @@ export function installTerminology({
     pending = null,
     loading = false;
   let phase = 'waiting',
+    partial = false,
     lastReport = '',
     reportQueue = Promise.resolve();
   const cache = new Map();
@@ -248,7 +249,7 @@ export function installTerminology({
       ids: [...new Set(ids)].sort(),
       phase: state.preferences.enabled ? phase : 'disabled',
       contextVerified: !!state.preferences.semantic,
-      message: apiObject.lastError || '',
+      message: partial ? '部分词义未核对，点击分析重试。' : apiObject.lastError || '',
     };
     const signature = JSON.stringify(payload);
     if (signature === lastReport) return;
@@ -440,7 +441,8 @@ export function installTerminology({
   }
   function resetAnalysis() {
     pending = null;
-    phase = 'ready';
+    phase = 'waiting';
+    partial = false;
     apiObject.lastError = '';
   }
   function verify(id, checkExchange = true) {
@@ -487,6 +489,7 @@ export function installTerminology({
       applyState(updated);
       if (pending?.id !== id) return;
       remember(exchange, result.matches || [], !result.warning);
+      partial = Boolean(result.warning);
       phase = result.warning ? 'error' : 'ready';
       apiObject.lastError = result.warning || '';
     } catch (e) {
@@ -513,6 +516,7 @@ export function installTerminology({
     if (pending?.key === exchange.key && pending.root === root) return true;
     resetAnalysis();
     if (cache.get(exchange.key)?.complete) {
+      phase = 'ready';
       reconcile();
       return true;
     }

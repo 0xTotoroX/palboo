@@ -9,6 +9,7 @@ export type NoteEditorState = {
   status: string;
   failure: string;
   conflict: boolean;
+  composing?: boolean;
   reloading?: boolean;
   change: (text: string) => void;
   compose: (composing: boolean) => void;
@@ -18,33 +19,44 @@ export type NoteEditorState = {
 };
 export function NoteEditor({ editor }: { editor: NoteEditorState }) {
   const input = useRef<HTMLTextAreaElement>(null);
-  const [copyError, setCopyError] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
   return (
     <section className="reader-editor">
       <div className="reader-edit-actions">
         <span role="status" aria-live="polite">
           {editor.status}
         </span>
-        <button disabled={editor.reloading} onClick={() => void editor.finish()}>
+        <button
+          disabled={editor.reloading || editor.composing}
+          onClick={() => void editor.finish()}
+        >
           {tr('完成编辑')}
         </button>
       </div>
       {editor.failure && (
-        <div className="reader-save-error" role="alert">
-          <p>{editor.failure}</p>
+        <div className="reader-save-error">
+          <p role={copyStatus ? 'status' : 'alert'}>{tr(copyStatus || editor.failure)}</p>
           <div>
             {!editor.conflict && (
-              <button onClick={() => void editor.flush()}>{tr('重试保存')}</button>
+              <button
+                disabled={editor.composing}
+                onClick={() => {
+                  setCopyStatus('');
+                  void editor.flush();
+                }}
+              >
+                {tr('重试保存')}
+              </button>
             )}
             <button
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(editor.text);
-                  setCopyError('');
+                  setCopyStatus('已复制');
                 } catch {
                   input.current?.focus();
                   input.current?.select();
-                  setCopyError(tr('请复制已选中的草稿'));
+                  setCopyStatus('请复制已选中的草稿');
                 }
               }}
             >
@@ -52,15 +64,17 @@ export function NoteEditor({ editor }: { editor: NoteEditorState }) {
             </button>
             {editor.conflict && (
               <button
-                disabled={editor.reloading}
+                disabled={editor.reloading || editor.composing}
                 aria-busy={editor.reloading}
-                onClick={() => void editor.reload()}
+                onClick={() => {
+                  setCopyStatus('');
+                  void editor.reload();
+                }}
               >
                 {tr(editor.reloading ? '正在读取…' : '重新读取')}
               </button>
             )}
           </div>
-          {copyError && <p role="status">{copyError}</p>}
         </div>
       )}
       <textarea
@@ -69,7 +83,10 @@ export function NoteEditor({ editor }: { editor: NoteEditorState }) {
         value={editor.text}
         autoFocus
         spellCheck={false}
-        onChange={(event) => editor.change(event.target.value)}
+        onChange={(event) => {
+          setCopyStatus('');
+          editor.change(event.target.value);
+        }}
         onCompositionStart={() => editor.compose(true)}
         onCompositionEnd={() => editor.compose(false)}
         onKeyDown={(event) => {

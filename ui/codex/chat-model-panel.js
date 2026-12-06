@@ -2,7 +2,13 @@
  * [OUTPUT]: A Palboo entry and on-demand model list backed by the current chat's native menu.
  * [POS]: Isolated Chat surface; content, focus and menu requests stay in this document.
  * [PROTOCOL]: 变更时检查 codex/AGENTS.md。 */
-import { chatModelTarget, retainsChatModelTarget, readChatModels } from './chat-model-picker.js';
+import {
+  chatModelTarget,
+  retainsChatModelTarget,
+  readChatModels,
+  ChatModelError,
+  unconfirmedChatModel,
+} from './chat-model-picker.js';
 import { iconSvg } from '../shared/icons/index.js';
 import { getLocale, tr } from '../shared/i18n.js';
 
@@ -10,6 +16,9 @@ const sidebar = '[data-testid="sidebar"],aside nav,aside [role="navigation"]';
 const navigation = `${sidebar},nav[aria-label],[role="navigation"][aria-label]`;
 const outsideNavigation =
   'main,dialog,[role="dialog"],[hidden],[inert],[aria-hidden="true"],.thread-scroll-container,[data-content-search-turn-key],[contenteditable="true"]';
+const checkNativeModel = '仍无法确认当前模型。请在 ChatGPT 的模型菜单中核对。';
+const sameTarget = (a, b) =>
+  a && b && a.editor === b.editor && a.button === b.button && a.path === b.path;
 
 function visibleRail(node) {
   if (
@@ -51,7 +60,10 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     generation = 0,
     owner = null,
     groups = [],
-    busy = false;
+    busy = false,
+    blocked = false,
+    verificationTarget = null,
+    noticeKey = '';
   const entry = document.createElement('button');
   entry.type = 'button';
   entry.className = 'palboo-chat-model-entry';
@@ -61,8 +73,27 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
   view.className = 'feature-view chat-model-view';
   view.hidden = true;
   view.innerHTML =
-    '<header class="feature-head"><strong></strong><button type="button" data-back></button><button type="button" data-refresh></button><button type="button" data-close></button></header><div class="feature-body" aria-live="polite"></div>';
+    '<header class="feature-head"><strong></strong><button type="button" data-back></button><button type="button" data-refresh></button><button type="button" data-close></button></header><div data-model-notice hidden></div><div class="feature-body"></div>';
   const body = view.querySelector('.feature-body');
+  const notice = /** @type {HTMLDivElement} */ (view.querySelector('[data-model-notice]'));
+  notice.style.cssText =
+    'padding:4px 8px;color:inherit;line-height:1.5;overflow-wrap:anywhere;max-block-size:50%;overflow:auto';
+  function status(key, failed = false) {
+    noticeKey = key;
+    notice.setAttribute('role', failed ? 'alert' : 'status');
+    notice.hidden = !key;
+    const text = key ? tr(key) : '';
+    if (notice.textContent !== text) notice.textContent = text;
+  }
+  function disableOptions(uncertain = false) {
+    for (const row of body.querySelectorAll('button')) {
+      row.setAttribute('aria-disabled', 'true');
+      if (uncertain) {
+        row.removeAttribute('aria-pressed');
+        row.querySelector('svg')?.remove();
+      }
+    }
+  }
   function control(selector, icon) {
     const button = /** @type {HTMLButtonElement} */ (view.querySelector(selector));
     button.innerHTML = iconSvg(icon);
@@ -87,6 +118,7 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     }
     view.querySelector('strong').textContent = tr('选择模型');
     view.setAttribute('aria-label', tr('选择模型'));
+    status(noticeKey, notice.getAttribute('role') === 'alert');
   }
   const inScope = () =>
     enabled &&
@@ -95,8 +127,12 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
   function reset() {
     generation++;
     busy = false;
+    blocked = false;
     owner = null;
     groups = [];
+    status('');
+    refresh.removeAttribute('aria-disabled');
+    body.removeAttribute('aria-busy');
     if (!view.hidden) {
       view.hidden = true;
       outlineView.hidden = false;
@@ -111,28 +147,31 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     if (entry.isConnected) entry.focus({ preventScroll: true });
   }
   async function load(choice = null, nextGroups = groups) {
-    if (!owner || busy) return;
+    if (!owner || busy || (choice && blocked)) return;
     const session = generation,
       target = owner;
     const current = () => session === generation && inScope() && !view.hidden && !container.hidden;
-    const previousGroups = groups;
-    groups = nextGroups;
+    const checkingSelection = () => sameTarget(target, verificationTarget);
     busy = true;
+    status(choice || checkingSelection() ? '正在核对模型切换结果…' : '正在读取 ChatGPT 的模型…');
     refresh.setAttribute('aria-disabled', 'true');
     body.setAttribute('aria-busy', 'true');
+    disableOptions();
     try {
-      const entries = await readChatModels(target, groups, choice, current);
+      const entries = await readChatModels(target, nextGroups, choice, current, () => {
+        verificationTarget = target;
+      });
       if (!current()) return;
       // A menu read may outlive a Tab or a click outside. Use focus at replacement time.
       const active = shadow.activeElement;
       const focusedRow = body.contains(active) ? active : null;
       const parentGroup =
-        active === back && groups.length < previousGroups.length ? previousGroups.at(-1) : null;
-      const sameGroup = previousGroups === groups;
+        active === back && nextGroups.length < groups.length ? groups.at(-1) : null;
+      const sameGroup = groups === nextGroups;
       const key = sameGroup ? focusedRow?.dataset.modelKey : parentGroup;
       const isGroup = Boolean(parentGroup || focusedRow?.hasAttribute('aria-haspopup'));
       let nextFocus = null;
-      if (focusedRow || parentGroup) nextFocus = !sameGroup && groups.length ? back : refresh;
+      if (focusedRow || parentGroup) nextFocus = !sameGroup && nextGroups.length ? back : refresh;
       const fragment = document.createDocumentFragment();
       for (const option of entries) {
         const row = document.createElement('button');
@@ -145,22 +184,32 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
         else row.setAttribute('aria-pressed', String(option.selected));
         if (option.selected) row.insertAdjacentHTML('beforeend', iconSvg('check'));
         row.addEventListener('click', () => {
-          if (!current() || busy) return;
+          if (!current() || busy || blocked) return;
           if (option.group) void load(null, [...groups, option.key]);
           else void load(option);
         });
         fragment.append(row);
       }
+      groups = nextGroups;
+      if (checkingSelection() && entries.some((option) => option.selected))
+        verificationTarget = null;
+      blocked = Boolean(checkingSelection());
       body.replaceChildren(fragment);
       back.hidden = !groups.length;
-      nextFocus?.focus({ preventScroll: true });
+      if (blocked) {
+        disableOptions(true);
+        status(checkNativeModel, true);
+      } else status('');
+      (blocked && focusedRow ? refresh : nextFocus)?.focus({ preventScroll: true });
     } catch (err) {
       if (current()) {
-        const active = shadow.activeElement;
-        const removingFocus = body.contains(active) || (active === back && !groups.length);
-        back.hidden = !groups.length;
-        body.textContent = tr(err instanceof Error ? err.message : '刷新失败，请重试');
-        if (removingFocus) refresh.focus({ preventScroll: true });
+        const key = err instanceof ChatModelError ? err.message : '刷新失败，请重试';
+        const wasFocused = body.contains(shadow.activeElement);
+        const uncertain = checkingSelection();
+        blocked = true;
+        disableOptions(uncertain);
+        status(uncertain ? (choice ? unconfirmedChatModel : checkNativeModel) : key, true);
+        if (wasFocused) refresh.focus({ preventScroll: true });
       }
     } finally {
       if (current()) {
@@ -210,13 +259,9 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     const target =
       !owner && mounted && retainsChatModelTarget(mounted) ? mounted : chatModelTarget();
     mounted = target;
-    if (
-      owner &&
-      (target?.editor !== owner.editor ||
-        target?.button !== owner.button ||
-        owner.path !== location.pathname)
-    )
-      reset();
+    if (verificationTarget && target && !sameTarget(verificationTarget, target))
+      verificationTarget = null;
+    if (owner && !sameTarget(owner, target)) reset();
     if (!target) {
       entry.remove();
       rail = null;
@@ -254,6 +299,7 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     }
     generation++;
     groups = [];
+    back.hidden = true;
     if (!container.isConnected) document.body.append(container);
     shadow.append(view);
     outlineView.hidden = true;
@@ -292,6 +338,7 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     destroy() {
       if (!firstMount) clearCopies();
       enabled = false;
+      verificationTarget = null;
       reset();
       entry.remove();
       view.remove();

@@ -29,6 +29,7 @@ export function EditableTitle({
   // The title and write callback stay paired with the snapshot that opened the editor.
   const pending = useRef(false);
   const composing = useRef(false);
+  const failedValue = useRef<string | null>(null);
   const restore = useRef(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const start = rename
@@ -44,6 +45,7 @@ export function EditableTitle({
   choices.push(...actions);
   useLayoutEffect(() => {
     if (editor) {
+      failedValue.current = null;
       input.current?.focus();
       input.current?.select();
     } else if (restore.current) {
@@ -79,6 +81,7 @@ export function EditableTitle({
   async function commit(returnFocus: boolean) {
     if (!editor || pending.current || composing.current) return;
     const value = input.current?.value.trim();
+    if (!returnFocus && value === failedValue.current) return;
     if (!value || value === editor.value) {
       restore.current = returnFocus;
       setEditor(null);
@@ -93,7 +96,10 @@ export function EditableTitle({
     if (result) {
       restore.current = returnFocus && field.matches(':focus');
       setEditor(null);
-    } else if (returnFocus) field.focus();
+    } else {
+      failedValue.current = value;
+      if (returnFocus) field.focus();
+    }
   }
   function open(event: React.SyntheticEvent<HTMLButtonElement>) {
     if (!choices.length) return;

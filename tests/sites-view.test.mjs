@@ -58,7 +58,7 @@ test('existing website surface exposes each folder independently and retains sea
     });
     const notes = page.getByRole('button', { name: 'Notes', exact: true });
     await notes.click();
-    const alert = page.getByRole('alert').filter({ hasText: 'Synthetic error' });
+    const alert = page.getByRole('alert').filter({ hasText: '未能打开笔记文件夹，请重试' });
     await alert.first().waitFor();
     assert.equal(await alert.count(), 1, 'the workbench and list must not report the same error');
     assert.equal(await page.locator('.sites-view').getByRole('alert').count(), 1);

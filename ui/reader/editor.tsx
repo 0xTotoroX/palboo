@@ -3,7 +3,8 @@
  * [POS]: In-memory draft only; never saves on entry or overwrites an external version.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState } from 'react';
-import { read, ReaderError, write, type Note } from './api';
+import { read, write, type Note } from './api';
+import { readerMessage, ReaderError } from './feedback';
 import { tr } from '../shared/i18n.js';
 type Session = {
   id: string;
@@ -14,6 +15,7 @@ type Session = {
   failure: string;
   conflict: boolean;
   reloading: boolean;
+  savedOnce: boolean;
 };
 const normalized = (text: string) => text.replace(/\r\n/g, '\n');
 export function useNoteEditor(onSave: (note: Note) => void) {
@@ -72,11 +74,14 @@ export function useNoteEditor(onSave: (note: Note) => void) {
           });
           edit.saved = sent;
           edit.version = result.version;
+          edit.savedOnce = true;
           savedCallback.current(result);
           update();
         } catch (error) {
-          edit.failure = (error as Error).message;
           edit.conflict = error instanceof ReaderError && error.status === 409;
+          edit.failure = edit.conflict
+            ? '文件已在其他地方修改，草稿已保留，请比较后重新读取'
+            : readerMessage(error, '保存失败，草稿已保留');
           update();
           return false;
         }
@@ -106,18 +111,23 @@ export function useNoteEditor(onSave: (note: Note) => void) {
   }
   return {
     active: !!session.current,
+    composing: session.current?.composing ?? false,
     activeRef: session,
     text: session.current?.text || '',
     failure: session.current?.failure || '',
     conflict: session.current?.conflict || false,
     reloading: session.current?.reloading || false,
-    status: flight.current
-      ? tr('正在保存…')
-      : session.current?.failure
-        ? tr('未保存')
-        : dirty()
-          ? tr('等待保存…')
-          : tr('已保存'),
+    status: session.current?.reloading
+      ? ''
+      : flight.current
+        ? tr('正在保存…')
+        : session.current?.failure
+          ? ''
+          : dirty()
+            ? tr('等待保存…')
+            : session.current?.savedOnce
+              ? tr('已保存')
+              : '',
     begin(note: Note) {
       session.current = {
         id: note.id,
@@ -128,6 +138,7 @@ export function useNoteEditor(onSave: (note: Note) => void) {
         failure: '',
         conflict: false,
         reloading: false,
+        savedOnce: false,
       };
       update();
     },
@@ -142,6 +153,7 @@ export function useNoteEditor(onSave: (note: Note) => void) {
       session.current.composing = composing;
       if (composing) cancelTimer();
       else schedule();
+      update();
     },
     flush,
     finish,
@@ -161,7 +173,7 @@ export function useNoteEditor(onSave: (note: Note) => void) {
         edit.conflict = false;
         savedCallback.current(note);
       } catch (error) {
-        edit.failure = (error as Error).message;
+        edit.failure = readerMessage(error, '无法重新读取笔记，草稿已保留');
       } finally {
         edit.reloading = false;
         update();

@@ -382,8 +382,15 @@ test('completion waits for saving, hides with motion, and icon recovery preserve
   await page.getByRole('button', { name: '返回待办', exact: true }).click();
   await page.evaluate(() => (window.failSave = true));
   await page.getByRole('checkbox', { name: '完成任务：回复设计反馈', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).first().waitFor();
-  assert.equal(await page.getByRole('alert').filter({ hasText: '合成保存失败' }).count(), 1);
+  await page
+    .getByRole('alert')
+    .filter({ hasText: '未确认本机保存，请核对清单后再试。' })
+    .first()
+    .waitFor();
+  assert.equal(
+    await page.getByRole('alert').filter({ hasText: '未确认本机保存，请核对清单后再试。' }).count(),
+    1,
+  );
   await page.locator('[data-list-task="c"]:not([data-completing])').waitFor();
   assert.equal(
     await page
@@ -675,12 +682,18 @@ test('Palboo-only removal lives in details and restores focus after a successful
   await open('确认 Palboo 更新');
   await page.evaluate(() => (window.failSave = true));
   await removal.press('Enter');
-  await dialog.getByRole('alert').filter({ hasText: '合成保存失败' }).waitFor();
+  await dialog
+    .getByRole('alert')
+    .filter({ hasText: '本机操作结果未确认，请先核对清单。' })
+    .waitFor();
   assert.equal(
     await dialog.getByRole('textbox', { name: '标题', exact: true }).inputValue(),
     '确认 Palboo 更新',
   );
+  assert.equal(await removal.isDisabled(), true);
   await page.evaluate(() => (window.failSave = false));
+  await dialog.getByRole('button', { name: '已核对，关闭提示' }).click();
+  await dialog.getByRole('alert').waitFor({ state: 'hidden' });
   await removal.press('Enter');
   await page.locator('[data-list-task="b"]').waitFor({ state: 'detached' });
   await open('回复设计反馈');
@@ -968,7 +981,7 @@ test('subtask collapse waits for the saved state and survives failure and remoun
     window.remount();
   });
   await toggle.click();
-  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: '未确认本机保存，请核对清单后再试。' }).waitFor();
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
   assert.deepEqual(await page.evaluate(() => state.store.collapsedTasks), ['a']);
   await page.evaluate(() => {
@@ -1178,7 +1191,10 @@ test('unavailable Apple lists share one visible heading and retain each task’s
   await page.evaluate(() => (window.failSave = true));
   page.once('dialog', (dialog) => dialog.accept());
   await restore.click();
-  await page.getByRole('alert').filter({ hasText: '合成保存失败' }).waitFor();
+  await page
+    .getByRole('alert')
+    .filter({ hasText: '恢复结果待确认，请在清单和 Apple 提醒事项中核对。' })
+    .waitFor();
   const { sent, original } = await page.evaluate(() => ({
     sent: writes.at(-1),
     original: state.store.tasks[0],

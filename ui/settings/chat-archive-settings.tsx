@@ -237,7 +237,8 @@ function ArchiveSessionForm({
               value && !inventory.groups.some((group) => group.cli === value) ? undefined : value,
             );
         } catch (error) {
-          if (active && mounted.current) latestNotify.current((error as Error).message, true);
+          if (active && mounted.current)
+            latestNotify.current(archiveReadMessage(error, 'list'), true);
         }
       });
     pendingRequest.current = task;
@@ -254,8 +255,8 @@ function ArchiveSessionForm({
     if (!mounted.current || disabled || pendingRequest.current) return;
     setPreviewing(true);
     const task = action()
-      .catch((error: Error) => {
-        if (mounted.current) latestNotify.current(error.message, true);
+      .catch((error: unknown) => {
+        if (mounted.current) latestNotify.current(archiveReadMessage(error, 'preview'), true);
       })
       .finally(() => {
         if (pendingRequest.current === task) pendingRequest.current = null;
@@ -296,10 +297,12 @@ function ArchiveSessionForm({
         plan.cli !== (cli || null) ||
         appliedRules.some(([key, value]) => plan.filters?.[key] !== value)
       ) {
-        throw Error(tr('当前 Palboo 连接未确认所选归档规则，请重新预览。'));
+        notify(tr(archivePreviewRulesNotice), true);
+        return;
       }
       if (!Array.isArray(sessions) || sessions.length !== plan.count) {
-        throw Error(tr('当前 Palboo 连接未返回完整的归档会话列表，请重新预览。'));
+        notify(tr(archivePreviewListNotice), true);
+        return;
       }
       setInventory(plan);
       if (!plan.count) {
@@ -405,6 +408,20 @@ function ArchiveSessionForm({
           let result: ArchiveResult;
           try {
             result = await write;
+          } catch (error) {
+            if (!mounted.current) return;
+            const message = error instanceof Error ? error.message : '';
+            const expired = message === tr('归档预览已失效，请重新预览。');
+            notify(
+              tr(
+                expired
+                  ? '这次预览已失效。请重新预览归档。'
+                  : '无法确认归档结果。请先查看 ChatGPT 中已归档的聊天。',
+              ),
+              true,
+            );
+            setRefresh((value) => value + 1);
+            return;
           } finally {
             if (pendingRequest.current === write) pendingRequest.current = null;
           }
@@ -412,18 +429,19 @@ function ArchiveSessionForm({
           setInventory(undefined);
           setRefresh((value) => value + 1);
           const incomplete = result.failed > 0 || result.skipped > 0;
-          notify(
-            tr(
-              incomplete
-                ? '已归档 {{archived}} 个聊天，失败 {{failed}} 个，未处理 {{skipped}} 个。'
-                : copy.success,
-              result,
-            ) +
-              (result.verified === false
-                ? ` ${tr('归档结果复核未通过，请查看已归档的聊天。')}`
-                : ''),
-            incomplete || result.verified === false,
-          );
+          if (result.verified === false) {
+            notify(tr('无法确认归档结果。请先查看 ChatGPT 中已归档的聊天。'), true);
+          } else {
+            notify(
+              tr(
+                incomplete
+                  ? '已归档 {{archived}} 个聊天，失败 {{failed}} 个，未处理 {{skipped}} 个。'
+                  : copy.success,
+                result,
+              ),
+              incomplete,
+            );
+          }
         },
       });
     });
@@ -646,4 +664,28 @@ function ArchiveSessionForm({
       {confirmation}
     </Card>
   );
+}
+
+const archivePreviewRulesNotice = '无法确认归档预览使用了当前筛选条件。请重新预览。';
+const archivePreviewListNotice = '归档预览没有读到完整的聊天列表。请重新预览。';
+
+function archiveReadMessage(error: unknown, phase: 'list' | 'preview') {
+  const message = error instanceof Error ? error.message : '';
+  if (message === tr('尚未连接 Codex'))
+    return tr('连接 Codex 后可预览归档。请查看「设置 → Codex 连接」。');
+  if (phase === 'list') {
+    const unsupported = [
+      '当前连接不支持所有范围归档。',
+      '当前连接不支持 Codex 云端聊天归档。',
+      '当前连接不支持 ChatGPT 对话归档。',
+    ];
+    if (unsupported.some((copy) => message === tr(copy)))
+      return tr('当前无法读取此归档范围。请选择其他范围。');
+    return tr('暂时未读到聊天列表。请点「刷新」。');
+  }
+  if (message === tr('当前 Palboo 连接未确认所选归档规则，请重新预览。'))
+    return tr(archivePreviewRulesNotice);
+  if (message === tr('当前 Palboo 连接未返回完整的归档会话列表，请重新预览。'))
+    return tr(archivePreviewListNotice);
+  return tr('未能生成归档预览。请检查筛选条件，再预览归档。');
 }

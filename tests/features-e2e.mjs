@@ -202,7 +202,7 @@ try {
   const outlineTab = tabs.and(page.locator('[data-pane-tab="outline"]'));
   await nextTab.waitFor();
   const nextViewOnOpen = page.locator('[data-feature="next"]');
-  const empty = nextViewOnOpen.getByText('暂无建议', { exact: true });
+  const empty = nextViewOnOpen.getByText('点击刷新生成建议', { exact: true });
   await empty.waitFor();
   const size = await page.locator('.csw-panel').boundingBox();
   assert.ok(Math.abs(size.width - 620) < 2 && Math.abs(size.height - 520) < 2);

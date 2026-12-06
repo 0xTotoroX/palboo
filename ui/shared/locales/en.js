@@ -3,6 +3,213 @@
  * [POS]: Shared interface dictionary consumed by shared/i18n.js.
  * [PROTOCOL]: Keep ui/shared/AGENTS.md in sync. */
 export default {
+  '正在读取 ChatGPT 的模型…': 'Reading models from ChatGPT…',
+  '正在核对模型切换结果…': 'Checking the model change…',
+  '仍无法确认当前模型。请在 ChatGPT 的模型菜单中核对。':
+    'Still could not confirm the current model. Check ChatGPT’s model menu.',
+  '聊天或输入框已切换。请重新打开模型选择器。':
+    'The chat or composer changed. Reopen the model picker.',
+  '无法读取 ChatGPT 的模型菜单。请关闭已打开的菜单后刷新。':
+    'Could not read ChatGPT’s model menu. Close any open menus, then refresh.',
+  'ChatGPT 的模型选项已变化。请刷新后重新选择。':
+    'ChatGPT’s model options changed. Refresh, then choose a model again.',
+  '正在优化提示词…': 'Refining prompt…',
+  '优化完成，草稿内容未变化。': 'Refinement complete. Your draft is unchanged.',
+  '优化已取消，当前草稿已保留。': 'Refinement canceled. Your draft was kept.',
+  '草稿已变化，当前输入已保留。': 'The draft changed. Your current text was kept.',
+  '聊天或输入框已切换，优化结果未填入。':
+    'The chat or composer changed. The refined prompt was not inserted.',
+  '输入框未完整接收结果。可用「恢复原提示词」取回原文。':
+    'The composer did not accept the full result. Select Restore Original Prompt to recover your text.',
+  '提示词优化失败，当前草稿已保留。请再次点按「优化提示词」。':
+    'Could not refine the prompt. Your draft was kept. Select Refine Prompt to try again.',
+  '提示词过长，草稿已保留。请缩短后再优化。':
+    'The prompt is too long. Your draft was kept. Shorten it before refining again.',
+  '优化模型未配置，草稿已保留。请检查 Palboo 的模型设置。':
+    'The refinement model is not configured. Your draft was kept. Check Palboo’s model settings.',
+  '优化配置已变化，当前草稿已保留。请确认模型设置后再优化。':
+    'Refinement settings changed. Your draft was kept. Check the model settings before trying again.',
+  '输入目标或优化设置已变化，优化结果未填入。':
+    'The composer or refinement settings changed. The refined prompt was not inserted.',
+  '正在带回侧聊记录…': 'Bringing back the side chat history…',
+  '正在准备独立聊天…': 'Preparing the independent chat…',
+  '原侧聊或草稿已变化，已停止交接。请回到原侧聊后重试。':
+    'The original side chat or draft changed. The transfer stopped. Return to the original side chat to try again.',
+  '目标聊天或草稿已变化，已停止写入。':
+    'The destination chat or draft changed. The transfer stopped.',
+  '目标聊天正在输入或生成。请稍后重试。':
+    'The destination chat is composing or generating. Try again in a moment.',
+  '目标草稿含引用或特殊内容，已保留。可复制交接文本。':
+    'The destination draft contains references or special content and was kept. You can copy the transfer text.',
+  '侧聊交接已超时，当前草稿未被改写。':
+    'The side chat transfer timed out. The current draft was left unchanged.',
+  '独立聊天已打开。请先核对新聊天输入框中是否已有侧聊草稿。':
+    'The independent chat opened. Check its composer for the side chat draft before continuing.',
+  '独立聊天已打开。请先核对新聊天中是否已显示侧聊记录。':
+    'The independent chat opened. Check whether the side chat history appears in it before continuing.',
+  '独立聊天已打开，侧聊草稿未填入。请检查新聊天输入框。':
+    'The independent chat opened without the side chat draft. Check the new chat’s composer.',
+  '独立聊天已创建，但聊天或草稿已变化。请先在 ChatGPT 的聊天列表中核对。':
+    'The independent chat was created. The chat or draft changed during the transfer. Check the ChatGPT chat list before continuing.',
+  '独立聊天已创建，交接尚未完成。请先在 ChatGPT 的聊天列表中核对。':
+    'The independent chat was created and the transfer is incomplete. Check the ChatGPT chat list before continuing.',
+  '独立聊天创建结果尚未确认。请先在 ChatGPT 的聊天列表中核对，再决定是否重试。':
+    'Could not confirm that the independent chat was created. Check the ChatGPT chat list before trying again.',
+  '侧聊记录已带回原主聊天。请查看原主聊天的草稿和附件。':
+    'The side chat history was brought back. Check the original chat’s draft and attachments.',
+  '带回结果尚未确认。请先核对原主聊天的草稿和附件。':
+    'Could not confirm the transfer. Check the original chat’s draft and attachments before continuing.',
+  '尚未创建独立聊天，原侧聊已保留。请回到原侧聊后重试。':
+    'The original side chat was kept. Return to it to start creating an independent chat again.',
+  '未写入原主聊天，草稿已保留。可回到原侧聊重试。':
+    'The original chat’s draft was kept. Return to the side chat to try the transfer again.',
+  复制交接文本: 'Copy Transfer Text',
+  '交接文本已复制。': 'Transfer text copied.',
+  '复制失败，交接文本仍保留。请重试。':
+    'Could not copy the transfer text. It is still available. Try again.',
+  '侧聊草稿含引用或附件，已保留。可从已完成的回答发起交接。':
+    'The side chat draft contains references or attachments and was kept. Start the transfer from a completed reply.',
+  '侧聊交接结果尚未确认。请先核对 ChatGPT，再决定是否复制交接文本。':
+    'Could not confirm the side chat transfer. Check ChatGPT before copying the transfer text.',
+  没有匹配的笔记文件夹或网站: 'No matching notes folders or websites',
+  在阅读与网页设置中添加笔记文件夹或网站: 'Add a notes folder or website in Notes & Web settings',
+  '未能打开笔记文件夹，请重试': 'Could not open the notes folder. Try again.',
+  无法读取笔记目录: 'Could not load the notes catalog',
+  无法读取笔记: 'Could not load the note',
+  无法读取文本: 'Could not load the text file',
+  无法读取表格: 'Could not load the spreadsheet',
+  无法切换笔记文件夹: 'Could not switch notes folders',
+  无法打开笔记文件夹设置: 'Could not open notes folder settings',
+  无法打开链接指向的笔记: 'Could not open the linked note',
+  无法搜索笔记正文: 'Could not search note contents',
+  无法读取链接预览: 'Could not load the link preview',
+  '无法重新读取笔记，草稿已保留': 'Could not reload the note. Your draft is still here.',
+  暂无可预览的文字: 'No text preview available',
+  正文没有可跳转的标题: 'No headings to jump to in this note',
+  搜索结果: 'Search results',
+  没有匹配的笔记: 'No matching notes',
+  '请先选择提醒事项列表。': 'Choose a Reminders list first.',
+  '请先核对清单中待确认的同步操作。': 'Review the pending sync action in the checklist first.',
+  '这个列表还有未同步的待办，无法删除。':
+    'This list still has unsynced tasks and cannot be deleted.',
+  '默认列表无法删除。': 'The default list cannot be deleted.',
+  '列表已不可写，请核对待办所属列表。':
+    'The list is no longer editable. Check which list the task is in.',
+  '请在提醒事项连接器中完成授权。': 'Allow access in the Reminders Connector.',
+  '暂时无法读取本机待办。': 'Local tasks are temporarily unavailable.',
+  '暂时无法读取本机待办，仍显示上次的清单。':
+    'Local tasks are temporarily unavailable. The last loaded checklist is still shown.',
+  '有待办的 Apple 列表不可用，请在清单中核对。':
+    'Some Apple Reminders lists are unavailable. Check the affected tasks in your checklist.',
+  '请更新提醒事项连接器以使用自动清理。':
+    'Update the Reminders Connector to use automatic cleanup.',
+  '待办已核对，Apple 列表或分区的清理尚未完成。':
+    'Tasks were checked. Cleanup of Apple Reminders lists or sections is still pending.',
+  '暂时无法核对 Apple 提醒事项，仍显示上次的列表。':
+    'Apple Reminders is temporarily unavailable. The last loaded lists are still shown.',
+  '待办已在别处更新，请核对最新清单。':
+    'The checklist changed elsewhere. Check the latest version.',
+  '请更新提醒事项连接器后再操作。': 'Update the Reminders Connector before continuing.',
+  'Apple 目录已变化，请刷新后核对。':
+    'The Apple Reminders lists changed. Refresh and check the latest version.',
+  '清单正在切换，请稍后操作。': 'The checklist is moving to another window. Wait for it to finish.',
+  'Apple 操作结果未确认，请先在 Apple 提醒事项中核对。':
+    'The result is unconfirmed. Check Apple Reminders first.',
+  '暂时无法读取 Apple 列表，仍保留上次的列表。':
+    'Apple Reminders lists could not be loaded. The last loaded lists are still available.',
+  '恢复结果待确认，请在清单和 Apple 提醒事项中核对。':
+    'The restore result is unconfirmed. Check your checklist and Apple Reminders.',
+  '本机操作结果未确认，请先核对清单。':
+    'The local change is unconfirmed. Check the checklist first.',
+  '创建结果未确认，请先核对清单。': 'Creation could not be confirmed. Check the checklist first.',
+  '未确认本机保存，请核对清单后再试。':
+    'The local save could not be confirmed. Check the checklist before trying again.',
+  'Apple 删除结果待确认。同步开启后会自动核对。':
+    'Deletion in Apple Reminders is unconfirmed. Palboo checks automatically when sync is on.',
+  'Apple 创建结果待确认，请先在提醒事项中核对。':
+    'Creation in Apple Reminders is unconfirmed. Check Apple Reminders first.',
+  '已保存在 Palboo，Apple 同步结果待确认。':
+    'Saved in Palboo. The Apple Reminders sync result is unconfirmed.',
+  '已保存在 Palboo，尚未同步到 Apple 提醒事项。':
+    'Saved in Palboo. Still waiting to sync with Apple Reminders.',
+  'Apple 已确认操作，目录暂未更新。':
+    'Apple Reminders confirmed the change. The lists have yet to refresh.',
+  '已核对，关闭提示': 'Mark as checked',
+  '确认已核对 Apple 提醒事项？此操作会归档本地记录。':
+    'Have you checked Apple Reminders? This will archive the local task.',
+  '已核对，归档本地记录': 'Mark as checked and archive locally',
+  '请先在 Apple 提醒事项中找原提醒。恢复会创建一条新提醒。':
+    'Check Apple Reminders for the original item first. Restoring creates a new reminder.',
+  修改: 'Change',
+  有修改: 'Changed',
+  '已保存在 Palboo。': 'Saved in Palboo.',
+  '正在读取 Apple 列表…': 'Loading Apple Reminders lists…',
+  'Apple 提醒事项同步已开启。': 'Apple Reminders sync is on.',
+  'Apple 提醒事项同步已暂停。': 'Apple Reminders sync is paused.',
+  '同步范围已保存在 Palboo。': 'Sync scope saved in Palboo.',
+  所选列表暂不可用: 'Selected list is unavailable',
+  '正在提交 Apple 操作…': 'Updating Apple Reminders…',
+  'Apple 提醒事项已确认操作。': 'Apple Reminders confirmed the change.',
+  '请更新提醒事项连接器以管理 Apple 列表与分区。':
+    'Update the Reminders Connector to manage Apple Reminders lists and sections.',
+  'Bot 忙碌': 'Bot is busy',
+  调用状态待确认: 'Request status unconfirmed',
+  '连接已中断，请在主聊天确认调用状态': 'Connection lost. Check the request in the main chat.',
+  'Grok Bot 暂未连接。请在设置中检查接入。':
+    'Grok Bot is disconnected. Check the connection in Settings.',
+  '暂无可见的 Bot': 'No visible bots',
+  资料已过期: 'Profiles are out of date',
+  填入当前聊天的草稿: "Insert into this chat's draft",
+  命令不可用: 'Command unavailable',
+  填入查看进度的请求: 'Insert a progress request',
+  '填入追问，沿用本聊天的上次调用': 'Insert a follow-up to the last request in this chat',
+  填入对最近回复的追问: 'Insert a follow-up to the latest reply',
+  发送后才会请求停止: 'Send the draft to request a stop',
+  '请在 Grok Bot 中为此 Bot 设置唯一名称。': 'Give this bot a unique name in Grok Bot.',
+  'Grok Bot 暂未连接，回复暂时无法读取。':
+    'Grok Bot is disconnected. Replies are temporarily unavailable.',
+  '打开项目中的 Codex 聊天以查看进度。': 'Open a Codex chat in a project to see its progress.',
+  尚未报告步骤: 'No steps reported yet',
+  '计划已更新。请核对上方计划，草稿已保留。':
+    'The plan changed. Review the update above. Your draft is kept.',
+  继续编辑草稿: 'Continue Editing Draft',
+  只暂缓尚未开始的下一步: 'Defer the next step before it starts',
+  '下一步计划已移除，可以复制草稿。': 'The next step was removed. You can copy your draft.',
+  丢弃草稿: 'Discard Draft',
+  草稿: 'Draft',
+  另存为常用语: 'Save as New Prompt',
+  '点击加号添加常用语。': 'Select Add to create a quick prompt.',
+  暂无常用语: 'No quick prompts',
+  '该常用语已变化。可将草稿另存为常用语。':
+    'This prompt changed. You can save your draft as a new prompt.',
+  '常用语已满。请在设置中腾出位置，再保存草稿。':
+    'Your quick prompts are full. Free a slot in Settings, then save your draft.',
+  '该常用语已变化。请取消并从列表重新选择。':
+    'This prompt changed. Cancel and select it again from the list.',
+  '该常用语已变化，草稿已保留。': 'This prompt changed. Your draft is kept.',
+  '请输入指令内容。': 'Enter a prompt.',
+  '设置已在其他窗口更新。等列表更新后，再点保存。':
+    'Settings changed in another window. Wait for the list to update, then save.',
+  '暂无回答，请先开始聊天': 'Start the chat to get an answer.',
+  等待回答完成后重试: 'Wait for the answer to finish, then try again.',
+  '模型访问失败，请在设置中检查模型配置。':
+    'Could not reach the model. Check the model configuration in Settings.',
+  '生成失败，点击生成建议重试。':
+    'Could not generate suggestions. Select Generate Suggestions to try again.',
+  '关联聊天暂不可用，请回到关联聊天。': 'The linked chat is unavailable. Return to it to continue.',
+  '本轮没有合适的建议。': 'No suitable suggestions for this answer.',
+  '这条回答没有可导航的章节。': 'There are no sections to jump to in this answer.',
+  '大纲暂不可用，点击刷新大纲重试。':
+    'Could not update the outline. Select Refresh Outline to try again.',
+  '正在刷新大纲…': 'Refreshing the outline…',
+  '部分词义未核对，点击分析重试。':
+    'Some definitions could not be checked. Select Analyze to try again.',
+  '这轮问答太长。可在较短的问答完成后再分析。':
+    'This exchange is too long. Analyze a shorter exchange when its answer is complete.',
+  '词义核对失败，点击分析重试。': 'Could not check the definitions. Select Analyze to try again.',
+  '有完成的回答后，可点击分析术语。': 'Select Analyze after an answer is complete.',
+  '分组名称或标识无效，名称不能重复': 'Enter a valid group name that is not already in use.',
+  '模型分类无效，所选分组可能已被删除': 'The selected group is unavailable. Choose another group.',
   '设置页交接未完成，请重试。': 'Settings could not finish opening. Try again.',
   '新设置页尚未确认就绪，已保留原页，请重试':
     'The new settings page is not ready. The previous page is still open. Try again.',
@@ -687,6 +894,8 @@ export default {
   '保护置顶、进行中与计划任务': 'Protect pinned, active, and scheduled',
   '当前 Palboo 连接未返回完整的归档会话列表，请重新预览。':
     'The current Palboo connection did not return the complete session list. Preview again.',
+  '归档预览没有读到完整的聊天列表。请重新预览。':
+    'The archive preview only loaded part of the chat list. Preview again.',
   聊天来源: 'Chat source',
   请选择: 'Select…',
   全部项目: 'All projects',
@@ -722,6 +931,8 @@ export default {
     'Could not verify the archive result. Check Archived chats.',
   '当前 Palboo 连接未确认所选归档规则，请重新预览。':
     'The current Palboo connection did not confirm the selected rules. Preview again.',
+  '无法确认归档预览使用了当前筛选条件。请重新预览。':
+    'Could not confirm that the preview used your filters. Preview again.',
   预览归档: 'Preview archive',
   确认归档: 'Confirm archive',
   '全部本地聊天（{{count}}）': 'All local chats ({{count}})',
@@ -1230,6 +1441,61 @@ export default {
     'Double-click for Ultra Fast. Right-click or press Down to choose a speed.',
   右键或向下键选择速度: 'Right-click or press Down to choose a speed.',
   切换后使用标准速度: 'This choice will switch to Standard speed.',
+  '打开要切换模型的聊天，然后再选模型。': 'Open the chat where you want to switch models.',
+  '聊天已变化，请重新选择模型。': 'The chat changed. Choose a model again.',
+  '无法连接 Codex。请在「设置 → 系统 → Codex 连接」查看状态。':
+    'Could not connect to Codex. Check Codex Connection in Settings.',
+  '暂时无法使用当前聊天的模型菜单。': 'The model menu for this chat is temporarily unavailable.',
+  '暂时未读到模型列表。': 'The model list is temporarily unavailable.',
+  '可用选项已变化，请重新选择。': 'The available options changed. Choose again.',
+  '无法确认切换结果。': 'Could not confirm the switch.',
+  'Codex 连接已变化。': 'The Codex connection changed.',
+  '关闭 Codex 中打开的菜单，再选模型。': 'Close the open menu in Codex, then choose a model.',
+  '独立的 Model Deck 已开启。关闭它后再切换模型。':
+    'The standalone Model Deck is on. Turn it off before switching models.',
+  '这个选项当前不可用。请换一个选项。': 'This option is unavailable. Choose another.',
+  '请在 Codex 的模型菜单里选择这个思考档位。':
+    'Choose this reasoning level in the Codex model menu.',
+  '等当前操作结束后再选模型。': 'Wait for the current action to finish before choosing a model.',
+  '当前模型设置暂时无法确认。': 'Could not confirm the current model settings.',
+  '模型版本已切换。请在 ChatGPT 的模型菜单中核对回答档位。':
+    'The model version changed. Check the response mode in the ChatGPT model menu.',
+  '请在 Palboo 设置中开启模型切换。': 'Turn on Model Switching in Palboo settings.',
+  '无法确认切换结果。请在 ChatGPT 的模型菜单中核对。':
+    'Could not confirm the switch. Check the ChatGPT model menu.',
+  '切换可能只完成了一部分。': 'The switch may have completed only in part.',
+  '未能确认模型设置已保存。': 'Could not confirm that your model settings were saved.',
+  '模型设置已在其他窗口更新。': 'Model settings changed in another window.',
+  核对当前设置: 'Check Current Settings',
+  刷新模型列表: 'Refresh Model List',
+  读取已保存设置: 'Load Saved Settings',
+  '模型设置已在其他窗口更新。请核对当前设置后再保存。':
+    'Model settings changed in another window. Check the current settings before saving again.',
+  '未能确认模型设置已保存。请先核对当前设置。':
+    'Could not confirm that your model settings were saved. Check the current settings first.',
+  '暂时无法读取模型设置。': 'Could not load model settings.',
+  '无法确认模型切换的开关状态。请查看当前开关。':
+    'Could not confirm whether Model Switching is on. Check the current switch.',
+  '未能刷新模型列表。请检查 Codex 连接。':
+    'Could not refresh the model list. Check the Codex connection.',
+  '无法确认是否已断开。关闭此窗口后，查看桌面连接状态。':
+    'Could not confirm disconnection. Close this dialog and check Desktop Connection.',
+  '未能连接 Codex。确认 ChatGPT 已打开，再检查本机调试端口。':
+    'Could not connect to Codex. Check that ChatGPT is open and verify the local debug port.',
+  '未能复制启动命令。': 'Could not copy the launch command.',
+  '切回 ChatGPT，再试「重新连接」。': 'Switch to ChatGPT, then select Reconnect.',
+  '确认 ChatGPT 已打开。需要手动连接时，在「连接诊断」里检查调试端口。':
+    'Check that ChatGPT is open. To connect manually, verify the debug port in Connection Diagnostics.',
+  '这次预览已失效。请重新预览归档。': 'This preview expired. Preview the archive again.',
+  '无法确认归档结果。请先查看 ChatGPT 中已归档的聊天。':
+    'Could not confirm the result. Check archived chats in ChatGPT first.',
+  '连接 Codex 后可预览归档。请查看「设置 → Codex 连接」。':
+    'Connect Codex to preview an archive. Check Codex Connection in Settings.',
+  '当前无法读取此归档范围。请选择其他范围。':
+    'This archive scope is unavailable. Choose another scope.',
+  '暂时未读到聊天列表。请点「刷新」。': 'Could not load the chat list. Select Refresh.',
+  '未能生成归档预览。请检查筛选条件，再预览归档。':
+    'Could not prepare the archive preview. Check the filters and preview again.',
   '在支持的聊天中，Codex 可按需将部分任务交给子 Agent。实际思考深度由模型配置决定。':
     'In supported chats, Codex can delegate parts of a task to subagents as needed. The model configuration determines the actual reasoning effort.',
   官方超快选项不可用: 'The Codex Ultra Fast option is unavailable.',
@@ -2044,6 +2310,18 @@ export default {
   'Codex 集成已暂停，可在性能设置中重新开启。':
     'Codex integration is paused. Re-enable it in Performance settings.',
   '服务正在退出，请求已取消': 'The service is shutting down. The request was cancelled.',
+  'Palboo 未连接': 'Palboo is disconnected.',
+  桌面连接已断开: 'The desktop connection was lost.',
+  '请求不可用，请稍后重试': 'Could not start the request. Try again shortly.',
+  '请求较多，请稍后再试': 'Too many requests. Try again shortly.',
+  请求内容过大: 'The request is too large.',
+  '请求超时，请重试': 'The request timed out. Check the result before trying again.',
+  '弹出请求未收到响应，请检查 Palboo 后台连接后重试':
+    'Could not confirm that the window opened. Check the Palboo connection.',
+  宿主已断开: 'The Codex connection was lost.',
+  宿主连接已变化: 'The Codex connection changed.',
+  '任务文件损坏，已停止写入以保留原数据':
+    'The task file is damaged. Saving is paused to preserve your data.',
   宿主连接建立失败: 'Could not connect to the host.',
   '未发现可连接的 Codex。请通过调试启动入口打开，或指定本机端口。':
     'No available Codex connection. Open it with the debug launcher or specify a local port.',
@@ -2384,7 +2662,8 @@ export default {
     'The current backend does not provide an in-app settings entry.',
   '$1[已隐藏]': '$1[Hidden]',
   请求已取消: 'Request cancelled.',
-  '设置请求未收到响应，请重试': 'No response to the settings request. Try again.',
+  '设置请求未收到响应，请重试':
+    'Could not confirm that Settings opened. Try opening Settings again.',
   '切换 CLI': 'Switching CLI',
   'CLI 标识无效': 'Invalid CLI identifier.',
   聊天关联: 'Chat link',

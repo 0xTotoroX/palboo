@@ -221,7 +221,7 @@ test('progress panels edit the same run on each placement with the ordinary chec
     window.progress.revision++;
     window.dispatchEvent(new Event('focus'));
   });
-  await run.getByText('计划已更新，请取消后重新编辑。').waitFor();
+  await run.getByText('计划已更新。请核对上方计划，草稿已保留。').waitFor();
   assert.equal(await run.getByRole('button', { name: '保存', exact: true }).isDisabled(), true);
   await run.getByRole('textbox').press('Escape');
   await run.getByRole('button', { name: '修改下一步' }).waitFor();
