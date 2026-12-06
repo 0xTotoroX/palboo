@@ -667,7 +667,7 @@ export function TerminologySettings({
                 </div>
               ))}
               {!results.length && (favoritesOnly || masteredOnly || !pendingJobs.length) && (
-                <p className="settings-empty">{tr('没有匹配的术语')}</p>
+                <p className="settings-empty">{tr('没有找到匹配的术语。试试别的关键词。')}</p>
               )}
             </div>
             {results.length > resultLimit && (

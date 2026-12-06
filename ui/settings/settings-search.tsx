@@ -39,7 +39,7 @@ const aliases: Record<string, string> = {
     return tr('检查更新 版本 更新应用');
   },
   get 'settings-performance'() {
-    return tr('性能与开关 性能监测 排查 卡顿');
+    return tr('高级连接选项 排查连接问题 性能监测 调试端口 卡顿');
   },
   get 'connection-pause'() {
     return tr('连接到 Codex 暂停 恢复连接');
