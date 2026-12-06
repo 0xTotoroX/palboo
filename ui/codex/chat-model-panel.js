@@ -11,6 +11,7 @@ import {
 } from './chat-model-picker.js';
 import { iconSvg } from '../shared/icons/index.js';
 import { getLocale, tr } from '../shared/i18n.js';
+import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
 
 const sidebar = '[data-testid="sidebar"],aside nav,aside [role="navigation"]';
 const navigation = `${sidebar},nav[aria-label],[role="navigation"][aria-label]`;
@@ -63,7 +64,8 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     busy = false,
     blocked = false,
     verificationTarget = null,
-    noticeKey = '';
+    noticeKey = '',
+    floating = null;
   const entry = document.createElement('button');
   entry.type = 'button';
   entry.className = 'palboo-chat-model-entry';
@@ -73,17 +75,33 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
   view.className = 'feature-view chat-model-view';
   view.hidden = true;
   view.innerHTML =
-    '<header class="feature-head"><strong></strong><button type="button" data-back></button><button type="button" data-refresh></button><button type="button" data-close></button></header><div data-model-notice hidden></div><div class="feature-body"></div>';
+    '<header class="feature-head"><strong></strong><button type="button" data-back></button><button type="button" data-refresh></button><button type="button" data-close></button></header><div data-model-notice role="status" hidden></div><div class="feature-body"></div>';
   const body = view.querySelector('.feature-body');
   const notice = /** @type {HTMLDivElement} */ (view.querySelector('[data-model-notice]'));
   notice.style.cssText =
     'padding:4px 8px;color:inherit;line-height:1.5;overflow-wrap:anywhere;max-block-size:50%;overflow:auto';
+  const errorNotice = document.createElement('div');
+  errorNotice.setAttribute('role', 'alert');
+  function renderNotice() {
+    const node = floating ? errorNotice : notice;
+    const text = noticeKey ? tr(noticeKey) : '';
+    notice.hidden = !!floating || !noticeKey;
+    if (node.textContent !== text) node.textContent = text;
+  }
   function status(key, failed = false) {
+    floating?.destroy();
+    floating = null;
+    errorNotice.remove();
     noticeKey = key;
-    notice.setAttribute('role', failed ? 'alert' : 'status');
-    notice.hidden = !key;
-    const text = key ? tr(key) : '';
-    if (notice.textContent !== text) notice.textContent = text;
+    if (failed) {
+      floating = createFloatingFeedback(refresh, {
+        dismissible: key !== unconfirmedChatModel && key !== checkNativeModel,
+        onDismiss: () => status(''),
+      });
+      floating.content.append(errorNotice);
+    }
+    renderNotice();
+    floating?.show();
   }
   function disableOptions(uncertain = false) {
     for (const row of body.querySelectorAll('button')) {
@@ -118,7 +136,7 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     }
     view.querySelector('strong').textContent = tr('选择模型');
     view.setAttribute('aria-label', tr('选择模型'));
-    status(noticeKey, notice.getAttribute('role') === 'alert');
+    renderNotice();
   }
   const inScope = () =>
     enabled &&

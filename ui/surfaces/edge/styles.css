@@ -93,10 +93,6 @@ body {
   cursor: default;
   opacity: 0.45;
 }
-#edge-error {
-  margin: 8px 0;
-  color: var(--error, inherit);
-}
 #edge-views {
   min-height: 0;
   flex: 1;

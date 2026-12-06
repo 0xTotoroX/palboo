@@ -6,6 +6,7 @@ import { tr } from '../../shared/i18n.js';
 import { escapeAttr, escapeHtml, hashText } from '../../shared/text.js';
 import { iconSvg } from '../../shared/icons/index.js';
 import { quickPromptName } from '../../shared/quick-prompts.js';
+import { createPromptFeedback } from './feedback.js';
 
 let nextViewId = 0;
 const saveCopyConflict = '常用语已被修改。';
@@ -20,10 +21,13 @@ export function createQuickPrompts({
   expanded = false,
 }) {
   let root,
+    feedbackAnchor,
     sizes,
     busy = false,
     disabled = false,
-    error = '';
+    error = '',
+    saveAttempt = 0;
+  const feedback = createPromptFeedback();
   const viewId = ++nextViewId;
   const itemKey = (item) => hashText(JSON.stringify(item));
   const state = () => {
@@ -35,14 +39,12 @@ export function createQuickPrompts({
   };
   const iconButton = (action, icon, label, extra = '') =>
     `<button type="button" class="csw-quick-action" data-quick-action="${action}" aria-label="${label}" ${extra}>${iconSvg(icon)}</button>`;
-  const feedbackHtml = () =>
-    `<div class="csw-quick-feedback" role="status" ${error ? '' : 'hidden'}>${escapeHtml(error ? tr(error) : '')}</div>`;
   function editorHtml(draft) {
     if (!draft) return '';
     const cancel = `<button type="button" data-quick-action="cancel">${tr('取消')}</button>`;
     if (draft.remove)
-      return `<div class="csw-quick-editor" role="group" aria-label="${tr('确认删除快捷指令')}"><p>${escapeHtml(tr('删除“{{name}}”？', { name: quickPromptName(draft) }))}</p>${feedbackHtml()}<div class="csw-quick-editor-actions">${cancel}<button type="button" data-quick-action="confirm-delete">${tr('确认删除')}</button></div></div>`;
-    return `<form class="csw-quick-editor" aria-label="${draft.index === null ? tr('添加快捷指令') : tr('编辑快捷指令')}"><label>${tr('指令内容')}<textarea name="prompt" aria-label="${tr('快捷指令内容')}" maxlength="4000" rows="4" required>${escapeHtml(draft.prompt)}</textarea></label><label>${tr('短名称（选填）')}<input name="label" aria-label="${tr('快捷指令名称')}" maxlength="20" placeholder="${tr('留空时使用内容开头')}" value="${escapeAttr(draft.label)}"></label>${feedbackHtml()}<div class="csw-quick-editor-actions">${cancel}<button type="button" data-quick-action="save-copy" hidden>${tr('另存为常用语')}</button><button type="submit">${tr('保存')}</button></div></form>`;
+      return `<div class="csw-quick-editor" role="group" aria-label="${tr('确认删除快捷指令')}"><p>${escapeHtml(tr('删除“{{name}}”？', { name: quickPromptName(draft) }))}</p><div class="csw-quick-editor-actions">${cancel}<button type="button" data-quick-action="confirm-delete">${tr('确认删除')}</button></div></div>`;
+    return `<form class="csw-quick-editor" aria-label="${draft.index === null ? tr('添加快捷指令') : tr('编辑快捷指令')}"><label>${tr('指令内容')}<textarea name="prompt" aria-label="${tr('快捷指令内容')}" maxlength="4000" rows="4" required>${escapeHtml(draft.prompt)}</textarea></label><label>${tr('短名称（选填）')}<input name="label" aria-label="${tr('快捷指令名称')}" maxlength="20" placeholder="${tr('留空时使用内容开头')}" value="${escapeAttr(draft.label)}"></label><div class="csw-quick-editor-actions">${cancel}<button type="button" data-quick-action="save-copy" hidden>${tr('另存为常用语')}</button><button type="submit">${tr('保存')}</button></div></form>`;
   }
   function html() {
     const { items } = state();
@@ -89,12 +91,14 @@ export function createQuickPrompts({
     return `<div class="csw-quick-area" data-expanded="${expanded}" data-names-only="${namesOnly}"><div class="csw-quick-prompts" aria-label="${tr('常用提示词')}" data-editing="${!!editing}">${tags}${empty}${actions}</div>${editorHtml(reading.quickPromptDraft)}</div>`;
   }
   function syncFeedback() {
-    root?.querySelector('.csw-quick-editor')?.setAttribute('aria-busy', String(busy));
-    const feedback = root?.querySelector('.csw-quick-feedback');
-    if (feedback) {
-      feedback.textContent = error ? tr(error) : '';
-      feedback.hidden = !feedback.textContent;
-    }
+    const editor = root?.querySelector('.csw-quick-editor');
+    editor?.setAttribute('aria-busy', String(busy));
+    feedback.sync(
+      feedbackAnchor,
+      editor && error ? tr(error) : '',
+      saveAttempt,
+      error !== saveCopyConflict,
+    );
     const copy = root?.querySelector('[data-quick-action="save-copy"]');
     if (copy) {
       const saveButton = root.querySelector('[type="submit"]');
@@ -102,6 +106,8 @@ export function createQuickPrompts({
       const hadFocus = root.getRootNode().activeElement === saveButton;
       copy.hidden = !offerCopy;
       saveButton.hidden = offerCopy;
+      // Leave scroll space to reach the form buttons above the persistent floating notice.
+      root.style.paddingBottom = offerCopy ? '4rem' : '';
       if (offerCopy && hadFocus) copy.focus({ preventScroll: true });
     }
     setDisabled(disabled);
@@ -112,7 +118,7 @@ export function createQuickPrompts({
     holder.innerHTML = html();
     const next = holder.firstElementChild;
     root.replaceWith(next);
-    bind(next);
+    bind(next, feedbackAnchor);
     rendered(next);
     if (focus) next.querySelector(focus)?.focus();
   }
@@ -174,6 +180,7 @@ export function createQuickPrompts({
   async function submit() {
     const draft = reading.quickPromptDraft;
     if (!draft || busy || disabled || !save) return;
+    saveAttempt++;
     if (!draft.remove && !draft.prompt.trim()) {
       error = '请输入指令内容。';
       syncFeedback();
@@ -267,8 +274,9 @@ export function createQuickPrompts({
       if (caption) caption.hidden = !overflow;
     });
   }
-  function bind(node) {
+  function bind(node, scope = node) {
     sizes?.disconnect();
+    feedbackAnchor = scope;
     root = node.matches('.csw-quick-area') ? node : node.querySelector('.csw-quick-area');
     if (!root) return;
     syncFeedback();
@@ -356,6 +364,7 @@ export function createQuickPrompts({
     setDisabled,
     state,
     clear: () => {
+      feedback.clear();
       sizes?.disconnect();
       root = null;
     },

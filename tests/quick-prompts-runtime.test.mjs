@@ -93,6 +93,7 @@ function viewFixture() {
   const context = createContext({
     window: { setTimeout: timers.setTimeout },
     clearTimeout: timers.clearTimeout,
+    queueMicrotask,
     getLocale: () => 'zh-CN',
     tr: (text) => text,
     ResizeObserver: class {
@@ -101,7 +102,13 @@ function viewFixture() {
     },
   });
   load(context, 'ui/shared/constants.js', ['PROMPT_CLICK_DELAY_MS']);
-  load(context, 'ui/features/next/quick-prompts.js', ['nextViewId', 'createQuickPrompts']);
+  load(context, 'ui/features/next/feedback.js', ['createPromptFeedback']);
+  load(context, 'ui/features/next/quick-prompts.js', [
+    'nextViewId',
+    'saveCopyConflict',
+    'unconfirmedSave',
+    'createQuickPrompts',
+  ]);
   load(context, 'ui/features/quick-prompts.js', ['createQuickPromptsView']);
   const button = Object.assign(new EventTarget(), {
     dataset: { quickPrompt: '0' },

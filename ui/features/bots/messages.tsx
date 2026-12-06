@@ -6,6 +6,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { tr } from '../../shared/i18n.js';
 import { errorMessage } from '../../shared/text.js';
+import { FloatingFeedback } from '../../shared/floating-feedback';
 import { readWorkbenchScroll, writeWorkbenchScroll } from '../../shared/scroll.js';
 import type { Reading } from '../../shared/features';
 
@@ -26,6 +27,7 @@ type MessageBot = { id?: string; name: string; preview?: string; available?: boo
 const catalogChanged = 'Bot 资料已变化，请返回最近消息后重试。';
 const replyFormatChanged = 'Grok Bot 回答格式已变化，请更新接入。';
 const replyNeedsSync = '请先在 Grok Bot 中打开此 Bot，同步完整回答后重试。';
+const previewCannotRead = '当前预览不读取 Bot 回答。';
 
 function replyError(message: string, key: string) {
   const matches = (source: string) => message === source || message === tr(source, { lng: 'en' });
@@ -87,7 +89,7 @@ export function BotMessages({
         : bot && !bot.id
           ? catalogChanged
           : !readReply
-            ? '当前预览不读取 Bot 回答。'
+            ? previewCannotRead
             : '';
   const active = !unavailable && result?.key === key ? result : null;
   const reply = active && 'reply' in active ? active.reply : null;
@@ -162,16 +164,28 @@ export function BotMessages({
         aria-busy={!active && !unavailable}
       >
         <h3 tabIndex={-1}>{bot.name}</h3>
-        {!!unavailable && <p role="status">{tr(unavailable)}</p>}
+        {unavailable === previewCannotRead ? (
+          <p role="status">{tr(unavailable)}</p>
+        ) : unavailable ? (
+          <FloatingFeedback noticeKey={`${key}:${tr(unavailable)}`}>
+            <p role="status">{tr(unavailable)}</p>
+          </FloatingFeedback>
+        ) : null}
         {active && 'error' in active && (
-          <div className="palboo-bot-read-error">
+          <FloatingFeedback noticeKey={`${key}:${retry}:${tr(active.error)}`}>
             <p role="alert">{tr(active.error)}</p>
             {active.retryable && (
-              <button type="button" onClick={() => setRetry(retry + 1)}>
+              <button
+                type="button"
+                onClick={() => {
+                  setResult(null);
+                  setRetry(retry + 1);
+                }}
+              >
                 {tr('重试')}
               </button>
             )}
-          </div>
+          </FloatingFeedback>
         )}
         {reply && (
           <>

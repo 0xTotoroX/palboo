@@ -9,6 +9,7 @@ import { BotMessages, type ReplyLoader } from './messages';
 import type { Reading } from '../../shared/features';
 import { createPortal } from 'react-dom';
 import { Icon } from '../../shared/icons/react';
+import { FloatingFeedback } from '../../shared/floating-feedback';
 import { BotAvatar, type BotBadge } from './avatar';
 import { composerDrag } from '../../shared/composer-drag';
 import { botGroups, type BotSidebar } from '../../shared/bot-catalog';
@@ -73,7 +74,9 @@ const status: Record<string, string> = {
     return tr('调用状态待确认');
   },
 };
-type BotNotice = { label: string; icon: string; failed?: boolean };
+type BotNotice = { label: string } & (
+  { icon: string } | { floating: true; failed?: boolean; source?: string }
+);
 function catalogNotice(
   snapshot: NonNullable<BotState['snapshot']>,
   showHistory: boolean,
@@ -90,30 +93,32 @@ function catalogNotice(
   if (catalog?.error)
     return {
       label: '无法读取 Bot 资料。请在设置中检查「接入 Grok Bot」。',
-      icon: 'warning',
+      floating: true,
       failed: !catalog.disconnected,
+      source: catalog.error,
     };
-  if (catalog?.stale) return { label: '请打开 Grok Bot 更新资料。', icon: 'warning' };
+  if (catalog?.stale)
+    return { label: '请打开 Grok Bot 更新资料。', floating: true, source: 'stale' };
   if (showHistory) return null;
   if (!hasBots)
     return { label: snapshot.bots.length ? '暂无可见的 Bot' : '暂无 Bot', icon: 'catalog' };
   if (catalog?.callUnavailable)
-    return { label: '请先接入当前账号，再在 Codex 中调用 Grok Bot。', icon: 'connection' };
-  if (catalog?.sidebarError) return { label: '请打开 Grok Bot 更新资料。', icon: 'warning' };
+    return { label: '请先接入当前账号，再在 Codex 中调用 Grok Bot。', floating: true };
+  if (catalog?.sidebarError)
+    return { label: '请打开 Grok Bot 更新资料。', floating: true, source: catalog.sidebarError };
   return null;
 }
-function BotStatus({
-  label,
-  icon,
-  failed = false,
-}: {
-  label: string;
-  icon: string;
-  failed?: boolean;
-}) {
+function BotStatus(notice: BotNotice) {
+  const label = tr(notice.label);
+  if ('floating' in notice)
+    return (
+      <FloatingFeedback noticeKey={notice.source ? `${label}:${notice.source}` : label}>
+        <p role={notice.failed ? 'alert' : 'status'}>{label}</p>
+      </FloatingFeedback>
+    );
   return (
-    <p className="palboo-bot-notice" role={failed ? 'alert' : 'status'}>
-      <Icon name={icon} />
+    <p className="palboo-bot-notice" role="status">
+      <Icon name={notice.icon} />
       <span>{label}</span>
     </p>
   );
@@ -146,7 +151,6 @@ export function BotsView({
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const previewId = useId();
-  const staleId = useId();
   const snapshot = state.snapshot;
   const catalog = snapshot?.catalog;
   const botEnabled = snapshot?.botEnabled !== false;
@@ -290,8 +294,8 @@ export function BotsView({
         : (hasBots || showHistory || opener || refresh) && (
             <div className="palboo-bot-toolbar">{controls}</div>
           )}
-      {!botEnabled && !showLocal && <BotStatus label={tr('已停用')} icon="connection" />}
-      {needsComposer && <BotStatus label={tr('请先打开可输入的聊天')} icon="connection" />}
+      {!botEnabled && !showLocal && <BotStatus label="已停用" icon="connection" />}
+      {needsComposer && <BotStatus label="请先打开可输入的聊天" floating />}
       {showLocal && (
         <section className="palboo-bot-group" aria-label={tr('本机 Agent')}>
           <h3 className="palboo-bot-group-title">{tr('本机 Agent')}</h3>
@@ -334,36 +338,29 @@ export function BotsView({
             );
           })}
           {!snapshot.localAgents?.length && (
-            <BotStatus label={tr('暂无可用的本机 Agent')} icon="connection" />
+            <BotStatus label="暂无可用的本机 Agent" icon="connection" />
           )}
         </section>
       )}
       {(showProfileOpener || (showLocal && botEnabled)) && (
         <h3 className="palboo-bot-group-title palboo-bot-catalog-title">
           {showProfileOpener ? (
-            <>
-              <button
-                type="button"
-                className="palboo-bot-profile-opener"
-                aria-describedby={staleId}
-                disabled={openDisabled}
-                onClick={openApp}
-              >
-                <span>{tr('打开 Grok Bot')}</span>
-                <Icon name="detach" />
-              </button>
-              <span id={staleId} className="palboo-bot-catalog-state">
-                {tr('资料已过期')}
-              </span>
-            </>
+            <button
+              type="button"
+              className="palboo-bot-profile-opener"
+              aria-description={tr('资料已过期')}
+              disabled={openDisabled}
+              onClick={openApp}
+            >
+              <span>{tr('打开 Grok Bot')}</span>
+              <Icon name="detach" />
+            </button>
           ) : (
             'Grok Bot'
           )}
         </h3>
       )}
-      {!showProfileOpener && !selectedMessage && notice && (
-        <BotStatus label={tr(notice.label)} icon={notice.icon} failed={notice.failed} />
-      )}
+      {!selectedMessage && notice && <BotStatus {...notice} />}
       {showHistory && (
         <BotMessages
           key={snapshot.catalog?.revision || ''}

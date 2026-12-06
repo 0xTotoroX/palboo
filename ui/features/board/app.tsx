@@ -26,7 +26,7 @@ import { Checklist, type AddTarget } from './checklist';
 import { TaskSearch } from './search';
 import { EditableTitle } from './editable-title';
 import { GroupMenu } from './group-menu';
-import { BoardFeedback } from './notice';
+import { TaskFeedback } from './notice';
 import {
   createPending,
   inflightSyncNotice,
@@ -101,16 +101,22 @@ export function Board({
   const {
     state,
     readError,
-    notice: operationNotice,
+    notice: commandNotice,
     busy: taskBusy,
     command,
     review,
   } = useTasks(poll, request, suppliedState, view?.pendingReview);
   const readIssue = readError || (!state && connectionError ? readLocal : '');
-  const writeBlocked = !!operationNotice?.review;
+  const readNotice: TaskNotice | null = readIssue ? { text: readIssue, failed: true } : null;
+  const [dismissedOccurrence, setDismissedOccurrence] = useState<number>();
+  const operationNotice =
+    commandNotice?.occurrence !== undefined && commandNotice.occurrence === dismissedOccurrence
+      ? null
+      : commandNotice;
+  const writeBlocked = !!commandNotice?.review;
   useLayoutEffect(() => {
-    if (view) view.pendingReview = operationNotice?.review ? operationNotice : undefined;
-  }, [view, operationNotice]);
+    if (view) view.pendingReview = commandNotice?.review ? commandNotice : undefined;
+  }, [view, commandNotice]);
   const busy = taskBusy || locked;
   const element = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState(view?.completed ?? false);
@@ -244,7 +250,7 @@ export function Board({
         expectedTask: task,
         ...(both ? { confirmBoth: true } : {}),
       },
-      { at: `detail:${task.id}`, fallback: `task:${task.id}` },
+      { at: `detail:${task.id}` },
     );
     if (result) {
       removalFocus.current = target ?? searchButtonRef.current ?? historyButton.current;
@@ -410,10 +416,8 @@ export function Board({
     return (
       <main className="loading">
         <h1>{titles.board}</h1>
-        {readIssue ? (
-          <p role="alert" className="error">
-            {tr(readIssue)}
-          </p>
+        {readNotice ? (
+          <TaskFeedback notice={readNotice} required />
         ) : (
           <p role="status">{tr('正在读取本地任务…')}</p>
         )}
@@ -505,13 +509,17 @@ export function Board({
       ? {
           text: pendingText,
           at: `detail:${inflight.taskId}`,
-          fallback: `task:${inflight.taskId}`,
         }
       : null;
   const notice =
     (pendingNotice && (operationNotice?.text === reviewSync || operationNotice?.checkDelete)
       ? pendingNotice
-      : operationNotice || pendingNotice) || (readIssue ? { text: readIssue, failed: true } : null);
+      : operationNotice || pendingNotice) || readNotice;
+  const noticeRequired = !!notice && (notice === pendingNotice || notice === readNotice);
+  const dismissNotice =
+    notice && notice === operationNotice
+      ? () => setDismissedOccurrence(notice.occurrence)
+      : undefined;
   const detailNotice =
     showEditor &&
     draft.open &&
@@ -627,6 +635,8 @@ export function Board({
           writeLocked={writeBlocked || inflight?.taskId === draft.task.id}
           notice={detailNotice}
           noticeAction={detailNotice && noticeAction}
+          noticeRequired={noticeRequired}
+          dismissNotice={dismissNotice}
           change={(fields) => updateDraft({ ...draft, fields })}
           remove={history ? undefined : () => void removeTask(draft.task)}
           removeBoth={
@@ -652,21 +662,21 @@ export function Board({
                 expectedTask: draft.task,
                 fields: { ...draft.fields, title: draft.fields.title.trim() },
               },
-              { at: `detail:${draft.task.id}`, fallback: `task:${draft.task.id}` },
+              { at: `detail:${draft.task.id}` },
             ).then((result) => {
               if (result) updateDraft(null);
             });
           }}
         />
       )}
-      <main className="board-main">
+      <main className="board-main" data-feedback-host>
         {!headerActions && (
           <div className="task-list-toolbar">
             <div className="board-tools">{tools}</div>
           </div>
         )}
         {apple && (
-          <div data-board-feedback={`group:${selection}`}>
+          <div>
             <EditableTitle
               key={selection}
               title={selected?.title ?? ''}
@@ -694,9 +704,11 @@ export function Board({
             </EditableTitle>
           </div>
         )}
-        <BoardFeedback notice={draft?.open && showEditor ? null : notice} root={element}>
-          {noticeAction}
-        </BoardFeedback>
+        {notice && !(draft?.open && showEditor) && (
+          <TaskFeedback notice={notice} required={noticeRequired} onDismiss={dismissNotice}>
+            {noticeAction}
+          </TaskFeedback>
+        )}
         <div
           className="task-list"
           ref={scroll}
@@ -733,7 +745,6 @@ export function Board({
                   className={list.unavailable ? undefined : 'board-list'}
                   key={key}
                   data-board-list={list.id}
-                  data-board-feedback={`list:${key}`}
                   aria-label={list.unavailable ? undefined : list.title}
                 >
                   {!list.unavailable && (
@@ -845,10 +856,8 @@ export function Board({
                       command={(data) =>
                         command(data, {
                           at: data.id ? `task:${data.id}` : `add:${key}`,
-                          fallback: `list:${key}`,
                         })
                       }
-                      addFeedbackAt={`add:${key}`}
                       writeBlocked={writeBlocked}
                       edit={editTask}
                       title={quickAdd?.title ?? ''}
@@ -896,7 +905,7 @@ export function Board({
                               parentId: parent.id,
                             },
                           },
-                          { at: `task:${task.id}`, fallback: `list:${key}` },
+                          { at: `task:${task.id}` },
                         );
                         if (result && wasCollapsed) await setCollapsed(parent.id, false, true);
                         return !!result;
@@ -912,7 +921,7 @@ export function Board({
                               parentId: null,
                             },
                           },
-                          { at: `task:${task.id}`, fallback: `list:${key}` },
+                          { at: `task:${task.id}` },
                         );
                         return !!result;
                       }}

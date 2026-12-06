@@ -1,4 +1,5 @@
 import { subscribeLocale, tr } from '../shared/i18n.js';
+import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
 import { measureWork } from '../shared/performance.js';
 /* [INPUT]: Verified input target, shared right-side composer mount, explicit clicks and restricted model bridge.
  * [OUTPUT]: Event-driven optimize/cancel/restore controls; compare-before-write replacement, never send.
@@ -14,7 +15,7 @@ import {
   observeComposerAction,
 } from './composer-actions.js';
 
-const OWN = `[data-palboo-prompt],${PALBOO_SURFACES}`;
+const OWN = `[data-palboo-prompt],.palboo-feedback-center,${PALBOO_SURFACES}`;
 const EDITOR = '[data-codex-composer-root],.ProseMirror,[contenteditable],textarea';
 const SURFACE = `${EDITOR},[role="dialog"],dialog,[data-conversation-id],[data-thread-id],[role="tabpanel"]`;
 const keptDraft = '草稿未改动。请确认当前输入框。';
@@ -58,16 +59,23 @@ export function installPromptEnhancer({
   const message = document.createElement('div');
   message.dataset.palbooPrompt = 'true';
   message.setAttribute('role', 'alert');
-  message.style.cssText =
-    'font-size:.875em;line-height:1.5;padding:4px 8px;color:inherit;overflow-wrap:anywhere';
-  message.hidden = true;
-  let statusKey = '';
-  const status = (key = '') => {
-    statusKey = key;
-    message.hidden = !key;
-    const text = key ? tr(key) : '';
+  let statusKey = '',
+    floating = null;
+  function renderNotice() {
+    const text = statusKey ? tr(statusKey) : '';
     if (message.textContent !== text) message.textContent = text;
-  };
+  }
+  function status(key = '') {
+    floating?.destroy();
+    floating = null;
+    message.remove();
+    statusKey = key;
+    if (!key || !host.isConnected) return;
+    floating = createFloatingFeedback(host, { onDismiss: () => status() });
+    floating.content.append(message);
+    renderNotice();
+    floating.show();
+  }
   const signature = (editor) =>
     editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement
       ? editor.value
@@ -339,7 +347,6 @@ export function installPromptEnhancer({
       local.disconnect();
       composing = false;
       host.remove();
-      message.remove();
       status('');
       return;
     }
@@ -348,7 +355,6 @@ export function installPromptEnhancer({
     if (undo && !matches(undo, target)) undo = null;
     if (!target || target.id !== mounted?.id || target.composer !== mounted?.composer) {
       host.remove();
-      message.remove();
       status('');
       undo = null;
       composing = false;
@@ -372,12 +378,11 @@ export function installPromptEnhancer({
     if (!target) return;
     if (!mountComposerAction(host, composerRoot) && host.parentElement !== composerRoot)
       composerRoot.append(host);
-    if (composerRoot && message.parentElement !== composerRoot) composerRoot.append(message);
     refresh();
   }
   const unobserve = observeComposerAction(refresh);
   const unsubscribeLocale = subscribeLocale(() => {
-    status(statusKey);
+    renderNotice();
     refresh();
   });
   const api = {
@@ -395,7 +400,7 @@ export function installPromptEnhancer({
       structure.disconnect();
       life.abort();
       host.remove();
-      message.remove();
+      status();
       if (window.__palbooPromptEnhancer === api) delete window.__palbooPromptEnhancer;
     },
   };

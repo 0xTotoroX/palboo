@@ -39,7 +39,9 @@ test('regeneration preserves readable suggestions for the same answer only', asy
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 240, height: 280 } });
-  await page.setContent('<div id="root"></div>');
+  await page.setContent(
+    '<section class="feature-view" style="position:relative; height:100vh"><div id="root"></div></section>',
+  );
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const status = page.getByRole('status');
   await status.filter({ hasText: '点「生成建议」获取下一步。' }).waitFor();
@@ -68,7 +70,19 @@ test('regeneration preserves readable suggestions for the same answer only', asy
   await page.keyboard.press('Enter');
   assert.equal(await page.locator('.csw-prompt-preview-body').textContent(), '旧建议二完整正文');
   await page.evaluate(() => render({ bridgeStatus: 'failed', bridgeError: 'HTTP 503' }));
-  const retry = status.filter({ hasText: '生成失败，请稍后点「生成建议」重试。' });
+  const floating = page.locator('.feature-view > .palboo-feedback-center .palboo-feedback');
+  const retry = floating
+    .getByRole('status')
+    .filter({ hasText: '生成失败，请稍后点「生成建议」重试。' });
+  await retry.waitFor();
+  assert.equal(await page.locator('#root').getByText('生成失败', { exact: false }).count(), 0);
+  await floating.locator('.palboo-feedback-dismiss').click();
+  await page.evaluate(() => render());
+  assert.equal(await floating.count(), 0);
+  await page.evaluate(() => {
+    render({ bridgeStatus: 'pending' });
+    render({ bridgeStatus: 'failed' });
+  });
   await retry.waitFor();
   await page.evaluate(() => render({ bridgeError: 'HTTP 429' }));
   await retry.waitFor();

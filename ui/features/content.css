@@ -841,12 +841,6 @@
   opacity: 0.45;
   cursor: default;
 }
-.csw-quick-feedback:not([hidden]) {
-  margin-bottom: 12px;
-  color: var(--csw-text);
-  font-size: 0.9em;
-  overflow-wrap: anywhere;
-}
 
 /* 独立常用语以正文为主；短名称显示由同一偏好控制。 */
 .csw-quick-area[data-expanded='true'] .csw-quick-prompts {

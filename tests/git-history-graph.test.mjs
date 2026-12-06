@@ -375,6 +375,28 @@ test('narrow log keeps the chat pinned, retains its reading anchor and ends pagi
   assert.equal((await current.boundingBox()).y, headerY);
 });
 
+test('pagination and comparison errors share one floating slot and clear on navigation', async (t) => {
+  const { page, frame } = await mount(t);
+  await page.evaluate((snapshot) => {
+    const unavailable = async () => ({ status: 'unavailable' });
+    view.update(snapshot, { onLoadMore: unavailable, onCompare: unavailable });
+  }, sample);
+  const alert = frame.locator('.panel > .palboo-feedback-center').getByRole('alert');
+  const more = frame.locator('[data-action=more]');
+  await more.press('Enter');
+  await alert.filter({ hasText: 'Could not load more commits.' }).waitFor();
+  assert.equal(await frame.locator('.log [role=alert]').count(), 0);
+  await frame.locator('.palboo-feedback-dismiss').press('Enter');
+  await more.press('Enter');
+  await alert.waitFor();
+  await frame.locator('[data-action=trees]').click();
+  await frame.locator('[data-compare]').press('Enter');
+  await alert.filter({ hasText: 'Could not compare worktrees.' }).waitFor();
+  assert.equal(await frame.getByRole('alert').count(), 1);
+  await page.evaluate(() => view.back());
+  assert.equal(await frame.locator('.palboo-feedback-center').count(), 0);
+});
+
 test('sparse statuses, detached HEAD, async retry and independent mount lifetimes', async (t) => {
   const { page, frame } = await mount(t);
   for (const [snapshot, text] of [
@@ -391,7 +413,14 @@ test('sparse statuses, detached HEAD, async retry and independent mount lifetime
       text,
     );
     assert.equal(await frame.locator('[data-commit]').count(), 0);
+    assert.equal(
+      await frame.locator('.palboo-feedback').count(),
+      snapshot?.status === 'unavailable' ? 1 : 0,
+    );
   }
+  await frame.locator('.palboo-feedback-dismiss').press('Enter');
+  await page.evaluate(() => view.update({ status: 'unavailable' }));
+  assert.equal(await frame.locator('.palboo-feedback').count(), 0);
   await page.evaluate(
     (s) => {
       view.destroy();
@@ -413,11 +442,19 @@ test('sparse statuses, detached HEAD, async retry and independent mount lifetime
   assert.ok(await frame.getByText('Detached HEAD · merge').isVisible());
   assert.equal(await frame.getByRole('button', { name: 'Load more' }).count(), 0);
   const refresh = frame.getByRole('button', { name: 'Refresh' });
+  const originalLog = await frame.locator('.log').boundingBox();
   await refresh.press('Enter');
   await refresh.press('Enter');
   assert.equal(await page.evaluate(() => count.refresh), 1);
   await page.evaluate(() => rejectRefresh(new Error('fixture')));
   assert.equal(await frame.getByRole('alert').textContent(), 'Could not refresh the commit list.');
+  assert.equal(await frame.locator('.panel > .palboo-feedback-center [role=alert]').count(), 1);
+  assert.deepEqual(await frame.locator('.log').boundingBox(), originalLog);
+  await frame.locator('.palboo-feedback-dismiss').click();
+  assert.equal(await frame.getByRole('alert').count(), 0);
+  await refresh.press('Enter');
+  await page.evaluate(() => rejectRefresh(new Error('fixture')));
+  assert.equal(await frame.locator('.palboo-feedback [role=alert]').count(), 1);
   assert.ok(await refresh.isEnabled());
   await page.evaluate(async () => {
     const poll = view.refresh(false);

@@ -24,6 +24,8 @@ export function TaskDetails({
   busy,
   notice,
   noticeAction,
+  noticeRequired,
+  dismissNotice,
   writeLocked,
   calendarReadOnly,
   change,
@@ -39,6 +41,8 @@ export function TaskDetails({
   busy: boolean;
   notice: TaskNotice | null;
   noticeAction?: ReactNode;
+  noticeRequired: boolean;
+  dismissNotice?: () => void;
   writeLocked: boolean;
   calendarReadOnly?: boolean;
   change: (fields: Fields) => void;
@@ -74,6 +78,32 @@ export function TaskDetails({
       : current?.conflict || current?.remoteMissing
         ? '请返回清单，打开「需要处理」。'
         : '请返回清单核对同步状态。';
+  const needsRecovery =
+    !calendarReadOnly &&
+    !current?.remote?.recurring &&
+    (current?.conflict || current?.remoteMissing || current?.deleteRequested);
+  const operationFeedback =
+    notice && (!changed || noticeAction || !current || writeLocked) ? notice : null;
+  const detailFeedback =
+    draft.open &&
+    (operationFeedback ? (
+      <TaskFeedback notice={operationFeedback} required={noticeRequired} onDismiss={dismissNotice}>
+        {noticeAction}
+      </TaskFeedback>
+    ) : !current ? (
+      <TaskFeedback
+        notice={{ text: '任务已被移除，请返回清单。草稿已保留。', failed: true }}
+        required
+      />
+    ) : changed ? (
+      <TaskFeedback notice={{ text: '任务已在其他位置更新，草稿已保留。', failed: true }}>
+        <button type="button" disabled={busy} onClick={reload}>
+          {tr('重新载入')}
+        </button>
+      </TaskFeedback>
+    ) : needsRecovery ? (
+      <TaskFeedback notice={{ text: readOnlyHelp }} required />
+    ) : null);
   const fields = draft.fields;
   const activeColumns = (columns ?? defaultColumns)
     .filter((col) => col.id !== 'done')
@@ -117,111 +147,103 @@ export function TaskDetails({
             <Icon name="close" />
           </button>
         </header>
-        <div className="task-details-fields">
-          {notice && (!changed || noticeAction || !current || writeLocked) ? (
-            <TaskFeedback notice={notice}>{noticeAction}</TaskFeedback>
-          ) : !current ? (
-            <p role="alert">{tr('任务已被移除，请返回清单。草稿已保留。')}</p>
-          ) : changed ? (
-            <p role="alert">
-              {tr('任务已在其他位置更新，草稿已保留。')}
-              <button type="button" disabled={busy} onClick={reload}>
-                {tr('重新载入')}
-              </button>
-            </p>
-          ) : readonly ? (
-            <p role="status">{tr(readOnlyHelp)}</p>
-          ) : null}
-          <label htmlFor={`${fieldId}-title`}>
-            <span>{tr('标题')}</span>
-            <input
-              id={`${fieldId}-title`}
-              aria-label={tr('标题')}
-              autoFocus
-              required
-              maxLength={1000}
-              value={fields.title}
-              disabled={busy || readonly}
-              onChange={(e) => change({ ...fields, title: e.target.value })}
-            />
-          </label>
-          <label htmlFor={`${fieldId}-notes`}>
-            <span>{tr('备注')}</span>
-            <textarea
-              id={`${fieldId}-notes`}
-              aria-label={tr('备注')}
-              rows={5}
-              maxLength={8000}
-              value={fields.notes}
-              disabled={busy || readonly}
-              onChange={(e) => change({ ...fields, notes: e.target.value })}
-            />
-          </label>
-          {activeColumns.length > 0 && (
-            <label htmlFor={`${fieldId}-column`}>
-              <span>{tr('分组')}</span>
+        <div className="task-details-content" data-feedback-host>
+          {detailFeedback}
+          <div className="task-details-fields">
+            {!operationFeedback && current && !changed && readonly && !needsRecovery && (
+              <p role="status">{tr(readOnlyHelp)}</p>
+            )}
+            <label htmlFor={`${fieldId}-title`}>
+              <span>{tr('标题')}</span>
+              <input
+                id={`${fieldId}-title`}
+                aria-label={tr('标题')}
+                autoFocus
+                required
+                maxLength={1000}
+                value={fields.title}
+                disabled={busy || readonly}
+                onChange={(e) => change({ ...fields, title: e.target.value })}
+              />
+            </label>
+            <label htmlFor={`${fieldId}-notes`}>
+              <span>{tr('备注')}</span>
+              <textarea
+                id={`${fieldId}-notes`}
+                aria-label={tr('备注')}
+                rows={5}
+                maxLength={8000}
+                value={fields.notes}
+                disabled={busy || readonly}
+                onChange={(e) => change({ ...fields, notes: e.target.value })}
+              />
+            </label>
+            {activeColumns.length > 0 && (
+              <label htmlFor={`${fieldId}-column`}>
+                <span>{tr('分组')}</span>
+                <select
+                  data-slot="native-select"
+                  id={`${fieldId}-column`}
+                  aria-label={tr('分组')}
+                  value={effectiveColumn}
+                  disabled={busy || readonly}
+                  onChange={(e) => {
+                    const column = e.target.value;
+                    change({
+                      ...fields,
+                      column,
+                      ...(fields.parentId && column !== effectiveColumn ? { parentId: null } : {}),
+                    });
+                  }}
+                >
+                  {activeColumns.map((col) => (
+                    <option key={col.id} value={col.id}>
+                      {col.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label htmlFor={`${fieldId}-priority`}>
+              <span>{tr('优先级')}</span>
               <select
                 data-slot="native-select"
-                id={`${fieldId}-column`}
-                aria-label={tr('分组')}
-                value={effectiveColumn}
+                id={`${fieldId}-priority`}
+                aria-label={tr('优先级')}
+                value={fields.priority}
                 disabled={busy || readonly}
-                onChange={(e) => {
-                  const column = e.target.value;
-                  change({
-                    ...fields,
-                    column,
-                    ...(fields.parentId && column !== effectiveColumn ? { parentId: null } : {}),
-                  });
-                }}
+                onChange={(e) => change({ ...fields, priority: Number(e.target.value) })}
               >
-                {activeColumns.map((col) => (
-                  <option key={col.id} value={col.id}>
-                    {col.title}
-                  </option>
-                ))}
+                <option value={0}>{tr('无')}</option>
+                <option value={fields.priority > 0 && fields.priority < 5 ? fields.priority : 1}>
+                  {tr('高')}
+                </option>
+                <option value={5}>{tr('中')}</option>
+                <option value={fields.priority > 5 ? fields.priority : 9}>{tr('低')}</option>
               </select>
             </label>
-          )}
-          <label htmlFor={`${fieldId}-priority`}>
-            <span>{tr('优先级')}</span>
-            <select
-              data-slot="native-select"
-              id={`${fieldId}-priority`}
-              aria-label={tr('优先级')}
-              value={fields.priority}
-              disabled={busy || readonly}
-              onChange={(e) => change({ ...fields, priority: Number(e.target.value) })}
-            >
-              <option value={0}>{tr('无')}</option>
-              <option value={fields.priority > 0 && fields.priority < 5 ? fields.priority : 1}>
-                {tr('高')}
-              </option>
-              <option value={5}>{tr('中')}</option>
-              <option value={fields.priority > 5 ? fields.priority : 9}>{tr('低')}</option>
-            </select>
-          </label>
-          <div className="task-details-date">
-            <label htmlFor={`${fieldId}-date`}>
-              <span>{tr('截止日期')}</span>
-              <input
-                id={`${fieldId}-date`}
-                type="date"
-                value={date}
-                disabled={busy || readonly}
-                onChange={(e) => updateDue(e.target.value, time)}
-              />
-            </label>
-            <label htmlFor={`${fieldId}-time`}>
-              <span>{tr('时间（可选）')}</span>
-              <input
-                id={`${fieldId}-time`}
-                type="time"
-                value={time}
-                disabled={busy || readonly || !date}
-                onChange={(e) => updateDue(date, e.target.value)}
-              />
-            </label>
+            <div className="task-details-date">
+              <label htmlFor={`${fieldId}-date`}>
+                <span>{tr('截止日期')}</span>
+                <input
+                  id={`${fieldId}-date`}
+                  type="date"
+                  value={date}
+                  disabled={busy || readonly}
+                  onChange={(e) => updateDue(e.target.value, time)}
+                />
+              </label>
+              <label htmlFor={`${fieldId}-time`}>
+                <span>{tr('时间（可选）')}</span>
+                <input
+                  id={`${fieldId}-time`}
+                  type="time"
+                  value={time}
+                  disabled={busy || readonly || !date}
+                  onChange={(e) => updateDue(date, e.target.value)}
+                />
+              </label>
+            </div>
           </div>
         </div>
         <footer>

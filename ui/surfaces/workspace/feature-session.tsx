@@ -16,6 +16,7 @@ import {
 import { typographyStyle, layoutZoom } from '../../shared/typography';
 import { readWorkbenchScroll, writeWorkbenchScroll } from './reading.js';
 import { errorMessage } from '../../shared/text.js';
+import { FloatingFeedback } from '../../shared/floating-feedback';
 import {
   FeatureContent,
   contentToken,
@@ -671,7 +672,9 @@ export function FeatureView({
     >
       {error &&
         (typeof error === 'string' ? (
-          <p role="alert">{error}</p>
+          <FloatingFeedback noticeKey={error}>
+            <p role="alert">{error}</p>
+          </FloatingFeedback>
         ) : (
           <ModelFeedback
             alert
@@ -693,7 +696,9 @@ export function FeatureView({
           />
         ))}
       {!connected && showConnectionHelp && !git && entry.id !== 'board' && !error && (
-        <p role="status">{tr('服务暂时没有响应，请检查 Palboo 是否正在运行。')}</p>
+        <FloatingFeedback noticeKey="disconnected">
+          <p role="status">{tr('服务暂时没有响应，请检查 Palboo 是否正在运行。')}</p>
+        </FloatingFeedback>
       )}
       <div
         className="feature-body"

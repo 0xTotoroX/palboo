@@ -7,6 +7,7 @@ import { parseDocument } from 'yaml';
 import { SearchText } from './search';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
+import { ContentFallback } from './feedback';
 
 export function parseProperties(source: string): Record<string, unknown> | null {
   try {
@@ -106,7 +107,7 @@ export function NoteProperties({
         </dl>
       ) : (
         <>
-          <p role="status">{tr('属性无法解析，请检查 YAML 格式。')}</p>
+          <ContentFallback message="属性无法解析，请检查 YAML 格式。" />
           <pre>{source}</pre>
         </>
       )}

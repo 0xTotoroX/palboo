@@ -306,15 +306,22 @@ test('malformed or resource-bearing diagrams retain source and cannot load resou
   const { page } = await setup(t, 'unsafe.md', { locale: 'en' });
   for (const diagram of await page.locator('.reader-diagram').all()) {
     await diagram.scrollIntoViewIfNeeded();
-    await diagram.locator('[role=status]').filter({ hasText: 'Could not render' }).waitFor();
+    await diagram.locator('pre').waitFor();
+    await page.waitForFunction(
+      (node) => node.dataset.state === 'error',
+      await diagram.elementHandle(),
+    );
     assert.ok((await diagram.locator('pre').textContent()).trim());
   }
+  const errors = page.locator('.palboo-feedback [role=status]');
+  assert.equal(await errors.filter({ hasText: 'Could not render this diagram' }).count(), 1);
   const math = page.locator('.reader-math');
   await math.last().scrollIntoViewIfNeeded();
   await page.waitForFunction(() =>
     [...document.querySelectorAll('.reader-math')].every((n) => n.dataset.state !== 'pending'),
   );
   assert.equal(await page.locator('.reader-math[data-state=error]').count(), 2);
+  await errors.filter({ hasText: 'Could not render this formula' }).waitFor();
   assert.equal(
     await page
       .locator('.reader-markdown img, .reader-markdown iframe, .reader-markdown script')

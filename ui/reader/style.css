@@ -1077,12 +1077,6 @@ details.reader-callout[open] > summary.reader-callout-title > .buddy-icon {
   min-width: min(640px, 70vw);
   margin: 0;
 }
-.reader-rich-error {
-  padding: 10px 16px 0;
-  margin: 0;
-  color: var(--reader-muted);
-  font-size: 0.8125rem;
-}
 .reader-math-display {
   margin: 1.15em 0;
   overflow-x: auto;
@@ -1251,36 +1245,15 @@ dialog::backdrop {
 }
 
 .reader-error {
-  max-width: 72ch;
-  margin: 0 auto 20px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  border: 1px solid var(--reader-line);
-  padding: 8px 12px;
-  border-radius: 8px;
-  font-size: 0.875rem;
-  overflow-wrap: anywhere;
-  background: var(--reader-paper);
-}
-.reader-error > [role='alert'],
-.reader-save-error [role='alert'] {
-  color: var(--error-foreground, var(--reader-ink));
+  gap: 8px;
 }
 .reader-error > span {
   flex: 1 1 12ch;
   min-width: 0;
 }
-.reader-sidebar .reader-error {
-  margin-block: 2px 8px;
-}
-.reader-main-chrome[data-has-content='true'] > .reader-error {
-  position: absolute;
-  inset: 100% 0 auto;
-  margin-bottom: 0;
-}
-.reader-skipped,
 .reader-empty {
   max-width: 72ch;
   margin: 0 auto 16px;
@@ -1324,13 +1297,6 @@ dialog::backdrop {
   caret-color: var(--reader-ink);
   overflow-wrap: anywhere;
 }
-.reader-save-error {
-  padding: 10px 12px;
-  margin-bottom: 16px;
-  border: 1px solid var(--reader-line);
-  border-radius: 8px;
-  background: var(--reader-card);
-}
 .reader-save-error p {
   margin: 4px 0 8px;
 }
@@ -1339,7 +1305,8 @@ dialog::backdrop {
   gap: 8px;
   flex-wrap: wrap;
 }
-.reader-save-error button {
+.reader-save-error button,
+.reader-error button {
   border: 1px solid var(--reader-line);
 }
 
@@ -1574,6 +1541,10 @@ dialog::backdrop {
   box-shadow: 0 10px 38px #0002;
   padding: 12px 14px;
   font-size: 0.875rem;
+}
+.reader-link-preview[data-feedback-host] {
+  min-height: min(10rem, calc(100dvh - 24px));
+  overflow: hidden;
 }
 .reader-preview-heading {
   display: flex;

@@ -4,6 +4,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useRef, useState } from 'react';
 import { sitesStyles } from './styles';
+import { FloatingFeedback } from '../../shared/floating-feedback';
 import { Icon } from '../../shared/icons/react';
 import { tr } from '../../shared/i18n.js';
 import { useLocale } from '../../shared/use-locale';
@@ -137,9 +138,9 @@ export function SitesView({
                 <span className="sites-name">{site.name}</span>
               </button>
               {!disabled && !hasNotice && feedback?.id === site.id && (
-                <p className="sites-launch-feedback" role={feedback.blocked ? 'status' : 'alert'}>
-                  {tr(feedback.key)}
-                </p>
+                <FloatingFeedback noticeKey={feedback.key} onDismiss={() => setFeedback(null)}>
+                  <p role={feedback.blocked ? 'status' : 'alert'}>{tr(feedback.key)}</p>
+                </FloatingFeedback>
               )}
             </li>
           ))}

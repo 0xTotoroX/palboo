@@ -157,7 +157,7 @@ export const emptyFields = (): Fields => ({
   completed: false,
   parentId: null,
 });
-type FeedbackTarget = Pick<TaskNotice, 'at' | 'fallback'> & {
+type FeedbackTarget = Pick<TaskNotice, 'at'> & {
   passive?: boolean;
 };
 type CommandNotice = TaskNotice & {
@@ -177,6 +177,7 @@ export function useTasks(
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const generation = useRef(0);
+  const feedbackOccurrence = useRef(initialReview?.occurrence ?? 0);
   const latest = useRef<TaskState | null>(null);
   const awaitingReview = useRef(!!initialReview?.review);
   const accept = useCallback((next: TaskState) => {
@@ -276,11 +277,10 @@ export function useTasks(
       if (snapshot.store) accept(result as unknown as TaskState);
       const refreshed = await readState();
       if (!awaitingReview.current && !target.passive) {
-        const { at, fallback } = target;
         if (data.op === 'editHierarchy' && (result.presentationError || !refreshed)) {
           setCommandNotice({
-            at,
-            fallback,
+            at: target.at,
+            occurrence: ++feedbackOccurrence.current,
             text: appleSaved,
             failed: true,
             checkCatalog: { data, resultId: result.id },
@@ -293,7 +293,11 @@ export function useTasks(
       if (!awaitingReview.current && !target.passive) {
         const failure = taskCommandFailure(data, error, latest.current);
         awaitingReview.current = !!failure.review;
-        setCommandNotice({ ...failure, at: target.at, fallback: target.fallback });
+        setCommandNotice({
+          ...failure,
+          at: target.at,
+          occurrence: ++feedbackOccurrence.current,
+        });
       }
       return null;
     } finally {

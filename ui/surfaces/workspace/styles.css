@@ -1004,11 +1004,6 @@
 .csw-git-history-panel [data-history-refresh][aria-disabled='true'] {
   opacity: 0.5;
 }
-.csw-git-history-panel > [role='alert'] {
-  margin: 0;
-  padding: 4px 10px;
-  color: var(--csw-danger, var(--csw-text));
-}
 .csw-git-history-content {
   min-height: 0;
   flex: 1;

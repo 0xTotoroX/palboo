@@ -704,7 +704,9 @@ test('failed parent writes retain a copyable snapshot across reinjection without
     await settled(page);
     const recovery = await page.evaluate(() => window.__palbooSideChat.recovery());
     assert.ok(recovery.text.includes('first local answer'));
-    await page.getByRole('alert').filter({ hasText: '核对原主聊天的草稿和附件' }).waitFor();
+    const card = page.locator('body > .palboo-feedback-center > .palboo-feedback');
+    await card.getByRole('alert').filter({ hasText: '核对原主聊天的草稿和附件' }).waitFor();
+    assert.equal(await card.locator('.palboo-feedback-dismiss').count(), 0);
     await page.evaluate(() => {
       window.setup();
       Object.defineProperty(navigator, 'clipboard', {

@@ -3,6 +3,7 @@
  * [POS]: Git 面板与设置、官网预览共用的纯 DOM 视图，管理 Git 内层滚动和键盘焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md */
 import { layoutGitHistory } from './graph.js';
+import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 import { hashText } from '../../shared/text.js';
 import { readWorkbenchScroll, writeWorkbenchScroll } from '../../shared/scroll.js';
 import { gitHistoryStyles } from './styles.js';
@@ -22,7 +23,6 @@ import {
 } from './content.js';
 
 const connectedEvent = 'palboo-git-history-connected';
-const moreFailure = '未能加载更多提交。';
 const emptyText = {
   loading: '正在读取 Git 历史…',
   empty: '此仓库还没有提交',
@@ -64,13 +64,11 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   const host = doc.createElement(tag);
   const shadow = host.attachShadow({ mode: 'open' });
   const panel = element(doc, 'section', 'panel');
+  panel.dataset.feedbackHost = '';
   const header = element(doc, 'div', 'context');
   const directory = element(doc, 'ul', 'trees');
   directory.id = 'worktrees';
   directory.hidden = true;
-  const notice = element(doc, 'p', 'notice');
-  notice.setAttribute('role', 'alert');
-  notice.hidden = true;
   const listPane = element(doc, 'div', 'scroll log');
   const list = element(doc, 'ol');
   const footer = element(doc, 'div');
@@ -80,9 +78,13 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   const empty = element(doc, 'p', 'empty');
   empty.setAttribute('role', 'status');
   listPane.append(list, footer);
-  panel.append(header, directory, notice, listPane, detail, empty);
+  panel.append(header, directory, listPane, detail, empty);
   shadow.append(element(doc, 'style', '', gitHistoryStyles), panel);
   container.append(host);
+  const feedback = createFloatingFeedback(panel);
+  const notice = element(doc, 'span');
+  feedback.content.append(notice);
+  let noticeKey = '';
 
   let locale, t, info, refs, selected, savedAnchor, moreButton, refreshButton, request;
   let compared, pageRead, pageData, pageName, savedDirectoryTop;
@@ -234,8 +236,8 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     if (name !== pageName) {
       pageName = name;
       listFailure = undefined;
-      notice.hidden = true;
       options.onPageChange?.(name);
+      renderNotice();
     }
   }
 
@@ -246,7 +248,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
   function renderPageData() {
     if (!pageData) return;
     const result = pageRead?.value ?? null;
-    const showStatus = notice.hidden;
+    const showStatus = !noticeKey;
     const content = selected
       ? fileChanges(doc, result, t, showStatus)
       : comparisonContent(doc, info, comparedTree(), result, t, showStatus);
@@ -255,22 +257,26 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     writeTop(detail, top);
   }
 
+  function failureMessage() {
+    if (listFailure) return listFailure;
+    if (snapshot?.status === 'disconnected') return emptyText.disconnected;
+    if (snapshot?.status === 'unavailable') return emptyText.unavailable;
+    if (!pageRead?.failed) return '';
+    if (pageRead.value?.status === 'ready')
+      return selected ? '未能刷新文件变更。' : '未能刷新工作树对比。';
+    return selected ? '无法读取文件变更，请刷新。' : '无法比较工作树，请刷新。';
+  }
+
   function renderNotice() {
-    const message =
-      listFailure ||
-      (pageRead?.failed && pageRead.value?.status === 'ready'
-        ? selected
-          ? '未能刷新文件变更。'
-          : '未能刷新工作树对比。'
-        : '');
-    const parent = listFailure === moreFailure ? footer : panel;
-    if (notice.parentNode !== parent) {
-      if (parent === panel) panel.insertBefore(notice, listPane);
-      else footer.append(notice);
-    }
-    notice.textContent = message ? t(message) : '';
-    notice.hidden = !message;
+    const message = failureMessage();
     empty.hidden = !!message || !!commits.size;
+    const text = message ? t(message) : '';
+    if (notice.textContent !== text) notice.textContent = text;
+    if (noticeKey === message) return;
+    noticeKey = message;
+    notice.setAttribute('role', message === emptyText.disconnected ? 'status' : 'alert');
+    if (message) feedback.show();
+    else feedback.hide();
   }
 
   async function readPage(force = false) {
@@ -405,7 +411,10 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     const ticket = new AbortController();
     request = ticket;
     listFailure = undefined;
-    renderNotice();
+    if (refreshDetails && snapshot?.status === 'unavailable') {
+      feedback.hide();
+      noticeKey = '';
+    } else renderNotice();
     syncActions();
     const showFailure = () => {
       // 后台轮询失败且仍有可读历史时，不打断阅读。
@@ -414,7 +423,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
           ? undefined
           : name === 'refresh'
             ? '未能刷新提交列表。'
-            : moreFailure;
+            : '未能加载更多提交。';
       renderNotice();
       renderPageData();
     };
@@ -446,6 +455,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     } finally {
       if (alive && request === ticket) {
         request = null;
+        renderNotice();
         syncActions();
       }
     }
@@ -555,7 +565,6 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       savedAnchor = anchor;
       savedDirectoryTop = reading.directoryTop;
     }
-    renderNotice();
     const hasDirectory = next?.worktrees?.length > 1;
     const expanded = !!(
       hasDirectory && (reading ? reading.directoryOpen : sameTree && !directory.hidden)
@@ -613,11 +622,10 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     }
     renderNotice();
     syncActions();
-    empty.hidden = !!data.length || !notice.hidden;
-    empty.setAttribute('role', status === 'unavailable' ? 'alert' : 'status');
-    empty.textContent = data.length
-      ? ''
-      : t(emptyText[status === 'ready' ? 'empty' : status] || emptyText.unavailable);
+    empty.textContent =
+      data.length || status === 'unavailable' || status === 'disconnected'
+        ? ''
+        : t(emptyText[status === 'ready' ? 'empty' : status] || emptyText.unavailable);
     if (
       (selected && commits.has(selected)) ||
       (compared && info.head && comparedTree()?.head && comparedTree().head !== info.head)
@@ -684,10 +692,16 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       if (locale !== nextLocale) update(snapshot, { locale: nextLocale });
     },
     back,
+    setRefreshError(failed) {
+      if (!alive) return;
+      listFailure = failed ? '刷新失败，请重试' : undefined;
+      renderNotice();
+    },
     refresh: (refreshDetails = true) => invoke('refresh', refreshDetails),
     cancelReads,
     destroy() {
       alive = false;
+      feedback.destroy();
       host.removeEventListener(connectedEvent, restoreOnConnect);
       visibility?.disconnect();
       request?.abort();

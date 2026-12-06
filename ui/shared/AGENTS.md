@@ -3,6 +3,8 @@
 `contracts.ts` 的 LifecyclePreviewPreferences 为启停提示及独立演示共用契约（保留旧键）；appearance.lifecyclePreview 保存通知方式、材质和进度。启停提示始终在宿主显示器居中，旧位置字段仅用于向后兼容，保存本身不执行应用启停。
 > L2 | 父级：[AGENTS.md](../../AGENTS.md)
 
+- `floating-feedback-dom.js` 与 `floating-feedback.tsx`：插件共用右下角悬浮反馈。DOM 入口管理当前宿主的卡片、关闭与语言订阅，React 入口通过 Portal 渲染原有文案及恢复操作。按最近的已打开对话框、定位容器 `data-feedback-host` 或 `.feature-view` 归属，独立页面可使用视口。调用方管理错误身份、重试与业务状态，销毁时移除卡片。
+
 - `locales/en.js`：共享英文产品文案，包含侧聊卡片名称、快照轮次/角色与范围，以及本地备份、恢复和集中反馈；用户聊天和草稿原样保留。
 - `use-input-modality.ts`：设置、官网预览和独立看板共用输入方式记录，最后一处卸载时释放键盘与指针监听。
 

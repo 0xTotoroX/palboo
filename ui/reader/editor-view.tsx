@@ -3,6 +3,7 @@
  * [POS]: Transport-free reader view; the website supplies only an in-memory adapter.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useRef, useState } from 'react';
+import { FloatingFeedback } from '../shared/floating-feedback';
 import { tr } from '../shared/i18n.js';
 export type NoteEditorState = {
   text: string;
@@ -21,6 +22,7 @@ export function NoteEditor({ editor }: { editor: NoteEditorState }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [copyStatus, setCopyStatus] = useState('');
   const copied = copyStatus === '已复制';
+  const message = copyStatus && !copied ? copyStatus : editor.failure;
   return (
     <section className="reader-editor">
       <div className="reader-edit-actions">
@@ -35,49 +37,51 @@ export function NoteEditor({ editor }: { editor: NoteEditorState }) {
         </button>
       </div>
       {editor.failure && (
-        <div className="reader-save-error">
-          <p role="alert">{tr(copyStatus && !copied ? copyStatus : editor.failure)}</p>
-          <div>
-            {!editor.conflict && (
+        <FloatingFeedback noticeKey={message} dismissible={false}>
+          <div className="reader-save-error">
+            <p role="alert">{tr(message)}</p>
+            <div>
+              {!editor.conflict && (
+                <button
+                  disabled={editor.composing}
+                  onClick={() => {
+                    setCopyStatus('');
+                    void editor.flush();
+                  }}
+                >
+                  {tr('重试保存')}
+                </button>
+              )}
               <button
-                disabled={editor.composing}
-                onClick={() => {
-                  setCopyStatus('');
-                  void editor.flush();
+                aria-label={tr('复制草稿')}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(editor.text);
+                    setCopyStatus('已复制');
+                  } catch {
+                    input.current?.focus();
+                    input.current?.select();
+                    setCopyStatus('请复制已选中的草稿');
+                  }
                 }}
               >
-                {tr('重试保存')}
+                <span role="status">{tr(copied ? '已复制' : '复制草稿')}</span>
               </button>
-            )}
-            <button
-              aria-label={tr('复制草稿')}
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(editor.text);
-                  setCopyStatus('已复制');
-                } catch {
-                  input.current?.focus();
-                  input.current?.select();
-                  setCopyStatus('请复制已选中的草稿');
-                }
-              }}
-            >
-              <span role="status">{tr(copied ? '已复制' : '复制草稿')}</span>
-            </button>
-            {editor.conflict && (
-              <button
-                disabled={editor.reloading || editor.composing}
-                aria-busy={editor.reloading}
-                onClick={() => {
-                  setCopyStatus('');
-                  void editor.reload();
-                }}
-              >
-                {tr(editor.reloading ? '正在读取…' : '重新读取')}
-              </button>
-            )}
+              {editor.conflict && (
+                <button
+                  disabled={editor.reloading || editor.composing}
+                  aria-busy={editor.reloading}
+                  onClick={() => {
+                    setCopyStatus('');
+                    void editor.reload();
+                  }}
+                >
+                  {tr(editor.reloading ? '正在读取…' : '重新读取')}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        </FloatingFeedback>
       )}
       <textarea
         ref={input}

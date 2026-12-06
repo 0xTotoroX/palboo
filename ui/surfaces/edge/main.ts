@@ -4,6 +4,7 @@ import { setLocale, getLocale } from '../../shared/i18n.js';
  * [POS]: Native hover opens the window. Keeps views mounted; model leave waits 500ms, other views 450ms; retries held collapse on the existing state poll.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { createEdgeTabs } from './tabs';
+import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 import { mountFeature } from '../workspace/mount';
 import { type FeatureState, type Request } from '../../shared/features';
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -16,12 +17,16 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
   style.textContent = styles;
   document.head.append(style);
   const root = document.getElementById('root')!;
-  root.innerHTML = `<button id="edge-handle" aria-label="${tr('展开功能面板')}"></button><section id="edge-panel"><header><nav aria-label="${tr('功能')}"></nav></header><p id="edge-error" role="alert" hidden></p><div id="edge-views"></div></section>`;
+  root.innerHTML = `<button id="edge-handle" aria-label="${tr('展开功能面板')}"></button><section id="edge-panel" data-feedback-host><header><nav aria-label="${tr('功能')}"></nav></header><div id="edge-views"></div></section>`;
   const panel = document.getElementById('edge-panel')!,
     handle = document.getElementById('edge-handle')!,
     tabs = panel.querySelector('nav')!,
-    error = document.getElementById('edge-error')!,
     views = document.getElementById('edge-views')!;
+  const feedback = createFloatingFeedback(panel);
+  const error = document.createElement('p');
+  error.id = 'edge-error';
+  error.setAttribute('role', 'alert');
+  feedback.content.append(error);
   const mounts = new Map<
     string,
     {
@@ -60,7 +65,8 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
     },
     (message) => {
       error.textContent = message;
-      error.hidden = !message;
+      if (message) feedback.show();
+      else feedback.hide();
     },
   );
   const ipc = (value: object) => window.ipc?.postMessage(JSON.stringify(value));
@@ -380,6 +386,7 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
     'pagehide',
     () => {
       stopped = true;
+      feedback.destroy();
       collapsePending = false;
       fonts?.destroy();
       clearInterval(timer);

@@ -146,7 +146,7 @@ export async function exerciseReaderFolders({
     assert.equal((await api('web-library/reader')).url, primary);
     await secondPage.reload();
     const removed = secondPage
-      .locator('.reader-error')
+      .locator('.palboo-feedback .reader-error')
       .filter({ hasText: '笔记文件夹已移除。请在「阅读与网页」设置中重新添加。' });
     await removed.getByRole('alert').waitFor();
     assert.equal(await removed.getByRole('button', { name: '重试', exact: true }).count(), 0);

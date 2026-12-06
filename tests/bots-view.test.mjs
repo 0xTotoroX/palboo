@@ -48,6 +48,13 @@ test('Bot list keeps messages opt-in and animates only visible active avatars', 
       window.render();
     });
     await page.waitForFunction(() => document.querySelector('.palboo-bot-select')?.disabled);
+    const staleNotice = page.locator('body > .palboo-feedback-center .palboo-feedback');
+    await staleNotice
+      .getByRole('status')
+      .filter({ hasText: '请打开 Grok Bot 更新资料。' })
+      .waitFor();
+    await staleNotice.locator('.palboo-feedback-dismiss').click();
+    await staleNotice.waitFor({ state: 'detached' });
     assert.equal(
       await rows.first().getByRole('button', { name: '大总管', exact: true }).isDisabled(),
       true,

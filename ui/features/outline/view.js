@@ -6,6 +6,9 @@ import { tr } from '../../shared/i18n.js';
 import { escapeAttr, escapeHtml } from '../../shared/text.js';
 import { OUTLINE_INDENT_STEP } from '../../shared/constants.js';
 import { iconSvg } from '../../shared/icons/index.js';
+import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
+
+const feedbackByRoot = new WeakMap();
 export function alignOutlineNestedText(root) {
   const rows = Array.from(root?.querySelectorAll?.('.csw-outline-row[data-outline-id]') || []);
   const numberedAncestors = [];
@@ -34,7 +37,7 @@ export function alignOutlineNestedText(root) {
   });
 }
 
-export function outlineHtml(snapshot, inlineNotice = true) {
+export function outlineHtml(snapshot) {
   const source = snapshot.outlineHistorical
     ? `<div class="csw-outline-source"><button type="button" data-outline-latest>${tr('跟随最新回答')}</button></div>`
     : '';
@@ -51,15 +54,12 @@ export function outlineHtml(snapshot, inlineNotice = true) {
   }
   if (!snapshot.outlineItems.length) {
     const notice = outlineNotice(snapshot);
-    const empty =
-      notice || (snapshot.outlineStatus === 'idle' ? '' : tr('这条回答没有可导航的章节。'));
-    if (!empty) return source;
+    if (notice || snapshot.outlineStatus === 'idle') return source;
     return `${source}<div class="csw-empty" data-kind="outline" role="status">
-        <div class="csw-empty-title">${escapeHtml(empty)}</div>
+        <div class="csw-empty-title">${tr('这条回答没有可导航的章节。')}</div>
       </div>`;
   }
   return `<div class="csw-outline-view">${source}
-      ${inlineNotice ? '<p class="csw-progress-title" data-outline-notice role="status" hidden></p>' : ''}
       <div class="csw-outline-list" role="list">${snapshot.outlineItems
         .map((item) => {
           const displayLevel = item.displayLevel ?? 0;
@@ -89,6 +89,49 @@ function outlineNotice(snapshot) {
   return '';
 }
 
+export function destroyOutlineFeedback(root) {
+  feedbackByRoot.get(root)?.view.destroy();
+  feedbackByRoot.delete(root);
+}
+
+function syncOutlineFeedback(root, snapshot, message) {
+  let feedback = feedbackByRoot.get(root);
+  if (!message) {
+    if (feedback?.key) {
+      feedback.view.hide();
+      feedback.key = '';
+    }
+    return;
+  }
+  if (!root.isConnected) return;
+  if (!feedback) {
+    if (
+      root.matches('.csw-workbench-pane') &&
+      !root.closest('dialog[open], [data-feedback-host], .feature-view')
+    ) {
+      if (getComputedStyle(root).position === 'static') root.style.position = 'relative';
+      root.setAttribute('data-feedback-host', '');
+    }
+    const view = createFloatingFeedback(root);
+    const text = root.ownerDocument.createElement('p');
+    text.setAttribute('role', 'status');
+    view.content.append(text);
+    feedback = { view, text, key: '' };
+    feedbackByRoot.set(root, feedback);
+  }
+  const context = snapshot.outlineContext || snapshot.context;
+  const key = JSON.stringify([
+    snapshot.viewToken,
+    context?.assistantMessageId,
+    snapshot.outlineError,
+    message,
+  ]);
+  if (key === feedback.key) return;
+  feedback.key = key;
+  feedback.text.textContent = message;
+  feedback.view.show();
+}
+
 export function attachOutlineEvents(root, command) {
   root
     .querySelector('[data-outline-latest]')
@@ -111,12 +154,7 @@ export function syncOutlineAvailability(root, snapshot, disabled = false) {
   const list = root.querySelector('.csw-outline-list');
   if (pending) list?.setAttribute('aria-busy', 'true');
   else list?.removeAttribute('aria-busy');
-  const status = root.querySelector('[data-outline-notice]');
-  if (status) {
-    const noticeWithRows = snapshot.outlineItems.length ? notice : '';
-    if (status.textContent !== noticeWithRows) status.textContent = noticeWithRows;
-    status.hidden = !noticeWithRows;
-  }
+  syncOutlineFeedback(root, snapshot, notice);
   root.querySelectorAll('[data-outline-id],[data-outline-anchor]').forEach((button) => {
     button.disabled = disabled || !!notice || pending || snapshot.outlineSourceAvailable === false;
   });

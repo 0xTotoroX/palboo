@@ -396,7 +396,7 @@ test('title-above-properties hierarchy, callouts, safe markup, tags and code cli
   await page.keyboard.press('Control+o');
   await page.getByRole('searchbox').fill('错误属性');
   await page.keyboard.press('Enter');
-  await page.getByText('属性无法解析，请检查 YAML 格式。').waitFor();
+  await page.locator('.palboo-feedback').getByText('属性无法解析，请检查 YAML 格式。').waitFor();
   assert.equal(await page.getByRole('heading', { name: '属性错误仍可阅读' }).isVisible(), true);
 });
 
@@ -585,11 +585,16 @@ test('preview cancellation, errors, missing and ambiguous targets never replace 
     await link.hover();
     const card = page.getByRole('dialog', { name: '链接预览' });
     await card.getByText(expected, { exact: true }).waitFor();
-    if (response.status)
+    if (response.status) {
+      await card.locator('.palboo-feedback').getByRole('alert').waitFor();
+      assert.equal(await page.locator('body > .palboo-feedback-center').count(), 0);
       assert.equal(
         await card.getByRole('button', { name: '重试' }).count(),
         response.status === 401 ? 0 : 1,
       );
+      if (response.status === 503)
+        await card.getByRole('button', { name: '重试' }).click({ trial: true });
+    }
     assert.equal(await page.getByRole('heading', { name: '阅读器示例', exact: true }).count(), 1);
     if (expected === '选择链接目标') {
       await card.getByRole('button', { name: '来源 来源.md' }).click();
@@ -617,7 +622,15 @@ test('only an explicit refresh reports a transient catalog error when the curren
   );
   assert.equal(await page.getByRole('alert').count(), 0);
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: 'Could not load the notes catalog' }).waitFor();
+  const feedback = page.locator('body > .palboo-feedback-center .palboo-feedback');
+  await feedback
+    .getByRole('alert')
+    .filter({ hasText: 'Could not load the notes catalog' })
+    .waitFor();
+  await feedback.locator('.palboo-feedback-dismiss').press('Enter');
+  await feedback.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await feedback.getByRole('alert').waitFor();
   await page.unroute('**/api/catalog?*');
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await page.getByRole('alert').waitFor({ state: 'detached' });
@@ -632,8 +645,13 @@ test('an unconfirmed save keeps the draft and the instruction to check the origi
   const editor = page.getByRole('textbox', { name: '编辑 Markdown' });
   await editor.fill('未确认的草稿');
   await editor.press('Control+s');
-  const error = page.locator('.reader-save-error').getByRole('alert');
+  const feedback = page
+    .locator('.palboo-feedback')
+    .filter({ has: page.locator('.reader-save-error') });
+  const error = feedback.getByRole('alert');
   await error.filter({ hasText: '保存结果未确认，请先核对原文件。' }).waitFor();
+  assert.equal(await feedback.locator('.palboo-feedback-dismiss').count(), 0);
+  assert.equal(await page.locator('.reader-editor .reader-save-error').count(), 0);
   await page.getByRole('button', { name: '复制草稿' }).click();
   await page.locator('.reader-save-error').getByText('已复制').waitFor();
   assert.equal(await error.textContent(), '保存结果未确认，请先核对原文件。');

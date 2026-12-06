@@ -53,7 +53,13 @@ test('attached card preserves content, colors, transitions, errors and glass lif
     );
     await page.evaluate(() => (window.fail = true));
     await page.getByRole('button', { name: '收藏术语', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: '保存失败，请重试' }).waitFor();
+    const floating = page.locator('.term-popover > .palboo-feedback-center');
+    await floating.getByRole('alert').filter({ hasText: '保存失败，请重试' }).waitFor();
+    await floating.locator('.palboo-feedback-dismiss').click();
+    assert.equal(await floating.count(), 0);
+    assert.equal(await dialog.isVisible(), true);
+    await page.getByRole('button', { name: '收藏术语', exact: true }).click();
+    await floating.getByRole('alert').filter({ hasText: '保存失败，请重试' }).waitFor();
     assert.equal(
       await page
         .getByRole('button', { name: '收藏术语', exact: true })
@@ -73,7 +79,8 @@ test('attached card preserves content, colors, transitions, errors and glass lif
     await page.evaluate(() => window.popup.update(window.term, window.options));
     await page.getByRole('button', { name: '已掌握，不再提示' }).click();
     await page
-      .getByRole('status')
+      .locator('.term-popover > .palboo-feedback-center')
+      .getByRole('alert')
       .filter({ hasText: '保存结果未确认，请在「已掌握」中核对该术语。' })
       .waitFor();
     await page.evaluate(() => {

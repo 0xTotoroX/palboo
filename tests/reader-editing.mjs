@@ -63,7 +63,11 @@ export async function exerciseReaderEditing({ page, vault, url, record }) {
   await page.getByRole('cell', { name: '带逗号,文本', exact: true }).waitFor();
   assert.equal(await page.getByRole('cell', { name: '=1+1', exact: true }).count(), 1);
   await page.getByRole('button', { name: '损坏.xlsx', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: '表格无法打开' }).waitFor();
+  await page
+    .locator('.palboo-feedback')
+    .getByRole('alert')
+    .filter({ hasText: '表格无法打开' })
+    .waitFor();
   record(
     'XLSX sheets, cached formulas and pagination; quoted CSV; inert HTML; corrupt workbook feedback',
   );

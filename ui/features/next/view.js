@@ -6,6 +6,7 @@ import { tr, getLocale } from '../../shared/i18n.js';
  * [PROTOCOL]: Keep features/next/AGENTS.md in sync. */
 import { createQuickPrompts } from './quick-prompts.js';
 import { bindNextDrag } from './drag.js';
+import { createPromptFeedback } from './feedback.js';
 import { escapeAttr, escapeHtml, normalizeText, clamp } from '../../shared/text.js';
 import {
   FRIENDLY_BRIDGE_ERRORS,
@@ -23,6 +24,7 @@ export function createNextView({
   changed = () => {},
 }) {
   let dragCleanups = [];
+  const feedback = createPromptFeedback();
   let lastSuggestions;
   let container,
     previewTimer = 0,
@@ -112,9 +114,9 @@ export function createNextView({
       </div>`;
     }
     if (!items.length) {
-      const empty = notice || nextEmptyTitle(snapshot);
+      const empty = notice ? '' : nextEmptyTitle(snapshot);
       if (!empty) return '';
-      return `<div class="csw-empty" role="status"${snapshot.bridgeStatus === 'failed' || snapshot.bridgeError ? ' data-state="error"' : ''}>
+      return `<div class="csw-empty" role="status">
         <div class="csw-empty-title">${escapeHtml(empty)}</div>
       </div>`;
     }
@@ -122,7 +124,7 @@ export function createNextView({
     const previewItem = items[previewIndex];
     reading.selected = previewIndex;
     return `<div class="csw-next-layout"${progress ? ' aria-busy="true"' : ''}>
-      <div class="csw-list" data-label-only="${snapshot.display?.labelOnly ?? true}" aria-label="${titles.next}">${notice ? `<p class="csw-progress-title" role="status">${escapeHtml(notice)}</p>` : ''}${items
+      <div class="csw-list" data-label-only="${snapshot.display?.labelOnly ?? true}" aria-label="${titles.next}">${items
         .map(
           (item, index) => `
         <button class="csw-row" type="button" data-index="${index}" data-preview-active="${index === previewIndex}" aria-current="${index === previewIndex ? 'true' : 'false'}"${readonly ? ' aria-disabled="true"' : ''}>
@@ -157,8 +159,26 @@ export function createNextView({
     return '';
   }
 
+  function syncNextFeedback() {
+    const snapshot = read();
+    const context = snapshot.context || snapshot.activeContext;
+    const { notice } = suggestionReadout(snapshot);
+    feedback.sync(
+      container,
+      notice,
+      JSON.stringify([
+        snapshot.viewToken,
+        context?.sessionId || context?.paneKey,
+        context?.assistantMessageId,
+        snapshot.bridgeError,
+        notice,
+      ]),
+    );
+  }
+
   function attachNextEvents(root) {
     container = root;
+    syncNextFeedback();
     quickPrompts.bind(root);
     attachPromptEvents(root);
   }
@@ -210,6 +230,7 @@ export function createNextView({
   }
 
   function clearPromptInteractionTimers() {
+    feedback.clear();
     quickPrompts.clear();
     for (const cleanup of dragCleanups) cleanup();
     dragCleanups = [];
@@ -329,6 +350,7 @@ export function createNextView({
     bind: attachNextEvents,
     clear: clearPromptInteractionTimers,
     setDisabled: (disabled) => {
+      if (container) syncNextFeedback();
       quickPrompts.setDisabled(disabled);
       container?.querySelectorAll('.csw-row[aria-disabled="true"]').forEach((row) => {
         row.disabled = false;

@@ -68,12 +68,4 @@ export const sitesStyles = `.sites-view {
   font-size: 0.875em;
   color: var(--csw-muted, var(--muted));
 }
-.sites-view .sites-launch-feedback {
-  padding: 2px 8px 6px 36px;
-  overflow-wrap: anywhere;
-  font-size: max(14px, .875em);
-}
-.sites-view p[role="alert"] {
-  color: var(--error-foreground, currentColor);
-}
 `;

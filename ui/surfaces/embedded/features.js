@@ -1,6 +1,7 @@
 import { setLocale, tr } from '../../shared/i18n.js';
 import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
+import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
  * [OUTPUT]: Change-driven, owner-checked host projections with immediate prepared-return checks and bounded reconciliation, business views, whole-workbench handoff motion, single-flight window switching with retry feedback cleanup, and reopening enabled main views after window closure.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
@@ -70,6 +71,7 @@ let selected = '';
 let mainReopen = null;
 let mainMove = null;
 let lastError = '';
+let workbenchError;
 let returnState = null;
 let stateFingerprint = '';
 let appearanceFingerprint = '';
@@ -195,22 +197,24 @@ function group(placement) {
 }
 function showError(error) {
   lastError = errorMessage(error);
-  const node = shellState.panel?.querySelector('[data-feature-error]');
-  if (node) {
-    node.textContent = lastError;
-    node.hidden = false;
-  }
-  if (!node?.getBoundingClientRect().width) {
+  const host = shellState.panel?.querySelector('.csw-workbench');
+  if (host?.getBoundingClientRect().width) {
+    workbenchError?.destroy();
+    workbenchError = createFloatingFeedback(host, { onDismiss: clearError });
+    const message = document.createElement('p');
+    message.dataset.featureError = '';
+    message.setAttribute('role', 'alert');
+    message.textContent = lastError;
+    workbenchError.content.append(message);
+    workbenchError.show();
+  } else {
     runtimeState.settingsOpenStatus = lastError;
     emitSignal('render', undefined);
   }
 }
 function clearError() {
-  const node = shellState.panel?.querySelector('[data-feature-error]');
-  if (node) {
-    node.textContent = '';
-    node.hidden = true;
-  }
+  workbenchError?.destroy();
+  workbenchError = undefined;
   if (lastError && runtimeState.settingsOpenStatus === lastError)
     runtimeState.settingsOpenStatus = '';
   lastError = '';
@@ -257,7 +261,8 @@ function frame(container, faceClick) {
   if (root) return root;
   root = document.createElement('div');
   root.className = 'csw-workbench';
-  root.innerHTML = `${workbenchHeadHtml()}<p data-feature-error role="alert" hidden></p><div class="csw-workbench-resize" role="separator" tabindex="0" aria-label="${tr('调整工作台宽度')}" aria-orientation="vertical"></div>`;
+  root.dataset.feedbackHost = '';
+  root.innerHTML = `${workbenchHeadHtml()}<div class="csw-workbench-resize" role="separator" tabindex="0" aria-label="${tr('调整工作台宽度')}" aria-orientation="vertical"></div>`;
   root.querySelector('.csw-workbench-face').addEventListener('click', faceClick);
   composition?.destroy();
   handoffMotion?.destroy();

@@ -18,7 +18,7 @@ test('settings default to no jump and card clicks use the saved toggle and curre
         window.actions=[];const reading={};function App(){const[state,set]=useState(window.initial);
         window.project=(preferences)=>set(s=>({...s,preferences}));
         window.projectAnalysis=(value)=>set(s=>({...s,...value}));
-        return <><section style={{position:'fixed',inset:'0 40% 0 0',overflow:'auto'}}><TerminologySettings active={true}/></section><aside id="sidebar" style={{position:'fixed',inset:'0 0 0 60%',overflow:'auto'}}><TerminologyView state={state} reading={reading} locked={false}
+        return <><section style={{position:'fixed',inset:'0 40% 0 0',overflow:'auto'}}><TerminologySettings active={true}/></section><aside id="sidebar" className="feature-view" style={{position:'fixed',inset:'0 0 0 60%',overflow:'auto'}}><TerminologyView state={state} reading={reading} locked={false}
           action={async(data)=>{window.actions.push(data);return state;}}/></aside><main id="chat"/></>}
         createRoot(document.getElementById('root')).render(<App/>);`,
       },
@@ -141,14 +141,27 @@ test('settings default to no jump and card clicks use the saved toggle and curre
     assert.equal(await status.count(), 0);
     assert.equal(await analyze.getAttribute('aria-busy'), 'true');
     await page.evaluate(() => window.projectAnalysis({ phase: 'error', message: 'HTTP 503' }));
-    await status.filter({ hasText: '词义核对失败，点击分析重试。' }).waitFor();
-    assert.equal(await status.count(), 1);
+    const floating = page.locator('#sidebar > .palboo-feedback-center');
+    const alert = floating.getByRole('alert');
+    await alert.filter({ hasText: '词义核对失败，点击分析重试。' }).waitFor();
+    assert.equal(await status.count(), 0);
+    await floating.locator('.palboo-feedback-dismiss').click();
+    await page.evaluate(() => window.projectAnalysis({ phase: 'error', message: 'HTTP 503' }));
+    assert.equal(await alert.count(), 0);
+    await page.evaluate(() => window.projectAnalysis({ phase: 'analyzing' }));
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#sidebar [data-refresh="terms"]')?.getAttribute('aria-busy') ===
+        'true',
+    );
+    await page.evaluate(() => window.projectAnalysis({ phase: 'error', message: 'HTTP 503' }));
+    await alert.filter({ hasText: '词义核对失败，点击分析重试。' }).waitFor();
     assert.equal(await analyze.isEnabled(), true);
     await term.waitFor();
     await page.evaluate(() =>
       window.projectAnalysis({ message: '部分词义未核对，点击分析重试。' }),
     );
-    await status.filter({ hasText: '部分词义未核对，点击分析重试。' }).waitFor();
+    await alert.filter({ hasText: '部分词义未核对，点击分析重试。' }).waitFor();
     await page.evaluate(() =>
       window.projectAnalysis({ phase: 'ready', message: '', involved: [] }),
     );

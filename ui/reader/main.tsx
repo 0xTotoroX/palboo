@@ -587,6 +587,7 @@ function Reader() {
         ref={nav.panel}
         id="reader-navigation"
         className="reader-sidebar"
+        data-feedback-host=""
         hidden={!menu}
         role={nav.overlay ? 'dialog' : undefined}
         aria-modal={nav.overlay || undefined}
@@ -737,7 +738,13 @@ function Reader() {
               </kbd>
             )}
           </label>
-          {inSidebar && <ReaderFeedback notice={notice} dismiss={dismissNotice} />}
+          {inSidebar && (
+            <ReaderFeedback
+              notice={notice}
+              dismiss={dismissNotice}
+              dismissible={!!dismissNotice || !!catalog}
+            />
+          )}
           <nav aria-label={tr('搜索结果')} hidden={!query.trim()} aria-busy={searching.pending}>
             {query.trim() && (
               <>
@@ -876,10 +883,7 @@ function Reader() {
           updateHeading();
         }}
       >
-        <div
-          className="reader-main-chrome"
-          data-has-content={!!(readable || (catalog && !selected))}
-        >
+        <div className="reader-main-chrome">
           <div className="reader-topbar">
             <HistoryButtons back={travel.back} forward={travel.forward} go={travel.go} />
             {!nav.docked && (
@@ -959,6 +963,7 @@ function Reader() {
           {inDocument && (
             <ReaderFeedback
               notice={notice}
+              dismissible={!!(dismissNotice || readable || (catalog && !selected))}
               dismiss={
                 dismissNotice ||
                 (readable || (catalog && !selected)
@@ -970,11 +975,14 @@ function Reader() {
           )}
         </div>
         {!selected && !notice && catalog && catalog.skipped > 0 && (
-          <p className="reader-skipped" role="status">
-            {tr('{{count}} 篇笔记未索引。请检查读取权限和单篇大小（上限 8 MB）。', {
-              count: catalog.skipped,
-            })}
-          </p>
+          <ReaderFeedback
+            notice={{
+              message: tr('{{count}} 篇笔记未索引。请检查读取权限和单篇大小（上限 8 MB）。', {
+                count: catalog.skipped,
+              }),
+              neutral: true,
+            }}
+          />
         )}
         {!selected && catalog && (
           <ReaderHome
