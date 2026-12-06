@@ -15,6 +15,7 @@ import {
 } from './api';
 import { listSections, type BoardList } from './apple-lists';
 import { Recovery } from './recovery';
+import { activeTask, dragTasks } from './chat-task';
 
 type Command = (data: Record<string, unknown>) => Promise<unknown>;
 export type AddTarget = { column: string; parentId?: string | null; calendarId?: string };
@@ -25,6 +26,7 @@ export function Checklist({
   store,
   list,
   history,
+  canDrag,
   busy,
   inflight,
   command,
@@ -48,6 +50,7 @@ export function Checklist({
   store: TaskState['store'];
   list: BoardList;
   history: boolean;
+  canDrag: boolean;
   busy: boolean;
   inflight?: string;
   command: Command;
@@ -410,6 +413,16 @@ export function Checklist({
           <button
             type="button"
             className="task-list-title"
+            {...dragTasks(
+              task.fields.title,
+              () => [
+                task,
+                ...(options.level === 2
+                  ? list.tasks.filter((child) => child.fields.parentId === task.id)
+                  : []),
+              ],
+              canDrag && !busy && !finishing && activeTask(task),
+            )}
             disabled={busy || !!finishing}
             aria-label={tr('任务详情：{{value1}}', { value1: task.fields.title })}
             onClick={() => edit(task)}
@@ -524,6 +537,7 @@ export function Checklist({
   }
 
   const { sections, unsectioned } = listSections(list, store, rows);
+  const fullSections = canDrag && searching ? listSections(list, store, list.tasks).sections : null;
   return (
     <div ref={root} data-busy={busy || !!finishing || undefined}>
       {renderRows(unsectioned, list.title)}
@@ -536,6 +550,11 @@ export function Checklist({
             <button
               type="button"
               className="task-group-toggle"
+              {...dragTasks(
+                section.title,
+                fullSections?.find(({ id }) => id === section.id)?.tasks ?? section.tasks,
+                canDrag && section.tasks.some(activeTask),
+              )}
               aria-expanded={expanded}
               title={store.appleSectionsFresh === false ? tr('上次读取的分区归属') : undefined}
               onClick={() =>

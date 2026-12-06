@@ -447,3 +447,10 @@
     animation: none;
   }
 }
+
+.palboo-bots .palboo-bot-select[data-composer-drag] {
+  cursor: grab;
+}
+.palboo-bots .palboo-bot-select[data-composer-drag]:active {
+  cursor: grabbing;
+}
