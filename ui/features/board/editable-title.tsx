@@ -3,6 +3,7 @@
  * [POS]: Shared checklist control. See board/AGENTS.md. */
 import { useLayoutEffect, useRef, useState, type ReactNode, type HTMLAttributes } from 'react';
 import { tr } from '../../shared/i18n.js';
+import { positionBoardMenu } from './group-menu';
 
 type Save = (title: string) => Promise<unknown>;
 type MenuAction = { label: string; run: (origin: HTMLButtonElement) => void };
@@ -56,11 +57,7 @@ export function EditableTitle({
     const view = origin.ownerDocument.defaultView!;
     const close = () => setOrigin(null);
     menu.showPopover();
-    const rect = origin.getBoundingClientRect();
-    const fits = rect.bottom + menu.offsetHeight + 6 <= view.innerHeight;
-    menu.style.left =
-      Math.max(4, Math.min(rect.left, view.innerWidth - menu.offsetWidth - 4)) + 'px';
-    menu.style.top = Math.max(4, fits ? rect.bottom : rect.top - menu.offsetHeight) + 'px';
+    positionBoardMenu(menu, origin);
     menu.querySelector('button')?.focus({ preventScroll: true });
     view.addEventListener('resize', close);
     const root = origin.getRootNode();

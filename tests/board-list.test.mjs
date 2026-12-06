@@ -1245,7 +1245,7 @@ test('Apple lists indent each level and keep peers aligned in one scroll area', 
     await dir
       .locator('[data-board-entry]')
       .evaluateAll((ns) => ns.map((n) => n.dataset.boardEntry)),
-    ['default', 'errands', 'empty', 'shared', 'elsewhere'],
+    ['default', 'errands', 'shared'],
   );
   assert.equal(await page.locator('[data-list-task]:visible').count(), 3);
   mkdirSync('target/reports/board-list', { recursive: true });
@@ -1279,7 +1279,7 @@ test('Apple lists indent each level and keep peers aligned in one scroll area', 
   }
   const errands = page.locator('[data-board-entry=errands]');
   await errands.click();
-  assert.equal(await dir.locator('[data-board-entry=empty]').count(), 1);
+  assert.equal(await dir.locator('[data-board-entry=empty]').count(), 0);
   await page.locator('main.csw-workbench-pane').screenshot({
     path: 'target/reports/board-list/inline-apple-folded.png',
   });
@@ -1448,16 +1448,16 @@ test('Apple list details keep identity and read-only state; changes of sync scop
   );
 });
 
-test('empty Apple lists keep an add target and empty sections stay hidden', async (t) => {
+test('Apple lists hide after the last task and remain searchable for adding the first task', async (t) => {
   const page = await appleFixture(t);
   assert.equal(await page.getByRole('button', { name: '空分区', exact: true }).count(), 0);
   const last = page.getByRole('checkbox', { name: '完成任务：确认 Palboo 更新' });
   await last.focus();
   await last.press('Space');
   await last.waitFor({ state: 'detached' });
-  await page.locator('[data-board-list=errands] .board-list-add').waitFor();
+  await page.locator('[data-board-list=errands]').waitFor({ state: 'detached' });
   assert.ok(await page.evaluate(() => document.activeElement !== document.body));
-  assert.equal(await page.getByRole('button', { name: '日常', exact: true }).count(), 1);
+  assert.equal(await page.getByRole('button', { name: '日常', exact: true }).count(), 0);
   await page.getByRole('button', { name: '查看已完成' }).click();
   await page
     .getByRole('region', { name: '本周', exact: true })
@@ -1849,6 +1849,9 @@ test('native directory includes genuinely empty groups, distinguishes same-name 
     ),
   );
   await page.evaluate(() => window.language('zh-CN'));
+  assert.equal(await add.count(), 0);
+  await page.getByRole('button', { name: '搜索任务', exact: true }).click();
+  await page.getByRole('searchbox').fill('其他列表');
   assert.ok(await add.isEnabled());
   await add.click();
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
@@ -2014,6 +2017,37 @@ test('the list add button appears on demand without shifting long titles or dupl
 
   await page.keyboard.press('Tab');
   assert.equal(await opacity(listAdd), '0');
+});
+
+test('right-click and group menus stay reachable on the right edge at 130% host zoom', async (t) => {
+  const page = await appleFixture(t, { all: false });
+  await page.evaluate(() => {
+    state.groupEditable = state.hierarchyEditable = true;
+    window.remount();
+  });
+  await page.locator('main.csw-workbench-pane').evaluate((pane) => {
+    Object.assign(pane.style, {
+      zoom: '1.3',
+      width: '240px',
+      position: 'fixed',
+      right: '0',
+      top: '100px',
+    });
+  });
+  const group = page.locator('.board-group-trigger');
+  await group.click({ button: 'right' });
+  const rename = page.getByRole('menuitem', { name: '重命名' });
+  const anchor = await group.boundingBox();
+  const item = await rename.boundingBox();
+  assert.ok(Math.abs(item.x - anchor.x) < 16 && Math.abs(item.y - anchor.y - anchor.height) < 24);
+  await rename.click();
+  const field = page.getByRole('textbox', { name: '重命名' });
+  assert.equal(await field.inputValue(), 'Project');
+  await field.press('Escape');
+  await group.click();
+  await page.getByRole('menuitemradio', { name: '日常' }).click();
+  await group.getByText('日常').waitFor();
+  assert.deepEqual(await page.evaluate(() => writes), []);
 });
 
 test('four titles edit in place with keyboard, composition, failed writes and correct Apple IDs', async (t) => {

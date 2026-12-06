@@ -6,6 +6,30 @@ import { Icon } from '../../shared/icons/react';
 import type { composerDrag } from '../../shared/composer-drag';
 import { tr } from '../../shared/i18n.js';
 
+// DOM rectangles include the host's CSS zoom. Fixed popover offsets use local CSS pixels.
+export function positionBoardMenu(
+  popup: HTMLElement,
+  anchor: HTMLElement,
+  container?: HTMLElement | null,
+) {
+  const view = anchor.ownerDocument.defaultView!;
+  const zoom = popup.currentCSSZoom || popup.getBoundingClientRect().width / popup.offsetWidth || 1;
+  const rect = anchor.getBoundingClientRect();
+  const gutter = 6;
+  const width = view.innerWidth / zoom;
+  const height = view.innerHeight / zoom;
+  const availableWidth = container ? container.getBoundingClientRect().width / zoom : width;
+  popup.style.maxWidth = `${Math.min(availableWidth, width - gutter * 2)}px`;
+  const spaceBelow = height - rect.bottom / zoom - gutter * 2;
+  const spaceAbove = rect.top / zoom - gutter * 2;
+  const above = popup.scrollHeight > spaceBelow && spaceAbove > spaceBelow;
+  const availableHeight = above ? spaceAbove : spaceBelow;
+  popup.style.maxHeight = `${Math.min(availableHeight, 352)}px`;
+  const left = Math.min(rect.left / zoom, width - popup.offsetWidth - gutter);
+  popup.style.left = `${Math.max(gutter, left)}px`;
+  popup.style.top = `${above ? rect.top / zoom - popup.offsetHeight - gutter : rect.bottom / zoom + gutter}px`;
+}
+
 export function GroupMenu({
   groups,
   bindings,
@@ -42,19 +66,7 @@ export function GroupMenu({
     const anchor = trigger.current;
     const view = anchor?.ownerDocument.defaultView;
     if (!open || !popup || !anchor || !view) return;
-    const position = () => {
-      const rect = anchor.getBoundingClientRect();
-      const availableWidth = root.current?.getBoundingClientRect().width ?? rect.width;
-      const gutter = 6;
-      popup.style.maxWidth = `${Math.min(availableWidth, view.innerWidth - gutter * 2)}px`;
-      const spaceBelow = view.innerHeight - rect.bottom - gutter * 2;
-      const spaceAbove = rect.top - gutter * 2;
-      const above = popup.scrollHeight > spaceBelow && spaceAbove > spaceBelow;
-      const availableHeight = above ? spaceAbove : spaceBelow;
-      popup.style.maxHeight = `${Math.min(availableHeight, 352)}px`;
-      popup.style.left = `${Math.max(gutter, Math.min(rect.left, view.innerWidth - popup.offsetWidth - gutter))}px`;
-      popup.style.top = `${above ? rect.top - popup.offsetHeight - gutter : rect.bottom + gutter}px`;
-    };
+    const position = () => positionBoardMenu(popup, anchor, root.current);
     popup.showPopover();
     position();
     const observer = new IntersectionObserver(([entry]) => {
