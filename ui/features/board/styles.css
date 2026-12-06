@@ -402,12 +402,9 @@ h1 {
 .task-list [data-completing] > .task-list-row .task-list-toggle:disabled {
   opacity: 1;
 }
-.board-app .task-list-subtask-add,
 .board-app .board-list-add {
   opacity: 0;
 }
-.task-list-row:hover .task-list-subtask-add,
-.task-list-row:has(:focus-visible) .task-list-subtask-add,
 .board-list-heading:hover .board-list-add,
 .board-list-heading:has(:focus-visible) .board-list-add {
   opacity: 1;
@@ -469,7 +466,6 @@ h1 {
   }
 }
 @media (pointer: coarse) {
-  .board-app .task-list-subtask-add,
   .board-app .board-list-add {
     opacity: 1;
   }
@@ -671,7 +667,47 @@ h1 {
   text-align: start;
 }
 .board-app .task-list .board-list-toggle {
+  flex: none;
+  grid-template-columns: var(--board-leading-column);
+}
+.board-app .board-title-editor {
+  background: transparent;
+  border: 0;
+  font: inherit;
+  color: inherit;
   flex: 1;
+  min-width: 0;
+  line-height: 1.6;
+  padding: 2px 0;
+}
+.board-app .board-title-editor:focus {
+  outline: none;
+  box-shadow: inset 0 -1px var(--muted);
+}
+.board-app .task-list button:is(.board-list-name, .task-group-toggle, .task-list-title)[hidden],
+.board-group-control:has(.board-group-trigger[hidden]) {
+  display: none;
+}
+.board-app .board-context-menu {
+  max-height: calc(100vh - 8px);
+  max-width: calc(100vw - 8px);
+}
+.board-app .board-context-menu button:focus-visible {
+  outline: 1px solid var(--muted);
+  outline-offset: -1px;
+}
+.board-main > .board-title-editor {
+  flex: none;
+  padding: 2px 6px;
+  font-weight: 600;
+}
+.board-app .task-list .board-list-name,
+.board-app .board-list-heading .board-title-editor {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  text-align: start;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -682,6 +718,11 @@ h1 {
 .task-group-toggle > .buddy-icon {
   justify-self: center;
   color: var(--muted);
+}
+.board-list-group > .board-title-editor {
+  width: calc(100% - var(--board-level-indent));
+  margin-inline-start: var(--board-level-indent);
+  font-weight: 600;
 }
 .board-list-group > .task-group-toggle {
   margin-bottom: 4px;

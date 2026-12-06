@@ -83,7 +83,7 @@ const labels = (page) =>
 test('edge tabs drag and keyboard reorder, persist selection, retain drafts and reject failed saves', async (t) => {
   const page = await fixture(t);
   const nav = page.locator('#edge-panel > header > nav');
-  await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+  await page.locator('.board-list-add').first().click();
   await page.getByRole('textbox', { name: '添加待办', exact: true }).fill('未保存草稿');
   const board = nav.getByRole('button', { name: '任务清单', exact: true }),
     model = nav.getByRole('button', { name: '模型切换', exact: true });
@@ -316,7 +316,8 @@ test('edge outline uses an opaque detail surface within native bounds with reach
   const page = await fixture(t);
   const board = page.locator('[data-feature="board"]');
   await board.locator('.board-app[data-view-mode="list"]').waitFor();
-  await board.getByRole('button', { name: '任务详情：测试任务', exact: true }).click();
+  await board.getByText('测试任务', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /详情/ }).click();
   const dialog = page.getByRole('dialog', { name: '任务详情' });
   await dialog.waitFor();
   await page.getByLabel('备注', { exact: true }).fill('详情草稿');
@@ -635,7 +636,7 @@ test('six icon tabs remain reachable beside model headings and catalog controls 
 
 test('edge and notch views switch language without changing tasks, draft or tab identities', async (t) => {
   const page = await fixture(t);
-  await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+  await page.locator('.board-list-add').first().click();
   await page
     .getByRole('textbox', { name: '添加待办', exact: true })
     .fill('Do not translate my draft');

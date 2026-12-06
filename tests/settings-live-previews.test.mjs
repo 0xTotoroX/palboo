@@ -141,10 +141,15 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       await board.getByText('任务清单已停用，请在设置页开启。', { exact: true }).waitFor();
       await page.getByRole('button', { name: '启停测试', exact: true }).click();
       await board.locator('[data-view-mode=list]').waitFor();
-      await board.getByRole('button', { name: '添加待办', exact: true }).click();
+      await board.locator('.board-list-add').first().click();
       await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('仅预览任务');
       await board.getByRole('textbox', { name: '添加待办', exact: true }).press('Enter');
-      await board.getByText('仅预览任务', { exact: true }).waitFor();
+      await board.getByText('仅预览任务', { exact: true }).click();
+      const rename = board.locator('.task-list-row input');
+      await rename.fill('预览改名');
+      await rename.press('Enter');
+      await board.getByText('预览改名', { exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.commands), []);
       assert.equal(
         await page.locator('[data-task-count]').textContent(),
         '6',

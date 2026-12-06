@@ -373,6 +373,8 @@ export default {
   看板视图: 'Board view',
   清单: 'List',
   待办事项: 'Tasks',
+  '收起列表：{{title}}': 'Collapse list: {{title}}',
+  '展开列表：{{title}}': 'Expand list: {{title}}',
   添加待办: 'Add a task',
   '添加待办：{{title}}': 'Add a task to {{title}}',
   查看已完成: 'View completed tasks',

@@ -323,7 +323,7 @@ try {
   }, 'board ready');
   const board = page.locator('[data-feature="board"]');
   await page.locator('.csw-feature-panes [data-pane-tab="board"]').click();
-  await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+  await page.locator('.board-list-add').first().click();
   await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('仍未保存的草稿');
 
   const before = await api('tasks/state');

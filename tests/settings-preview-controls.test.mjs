@@ -191,9 +191,7 @@ return <div className="settings-app"><aside className="settings-preview" data-pr
         if (width === 360) {
           const checklist = page.locator('[data-settings-feature=board]');
           for (const title of ['完成首页布局', '检查移动端阅读']) {
-            await checklist
-              .getByRole('button', { name: `任务详情：${title}`, exact: true })
-              .waitFor();
+            await checklist.getByText(title, { exact: true }).waitFor();
           }
         }
         assert.equal(

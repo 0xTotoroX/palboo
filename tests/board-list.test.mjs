@@ -70,6 +70,19 @@ window.writes=[];window.entry={id:'board',owner:'fixture',open:true,placement:'s
 const snapshot=()=>structuredClone(window.state);
 async function command(data){window.writes.push(structuredClone(data));if(window.waitSave)await new Promise(r=>window.releaseSave=r);if(window.failSave)throw Error('合成保存失败');if(data.revision!==state.store.revision)throw Error('合成修订冲突');
  if(data.op==='collapse'){const folded=new Set(state.store.collapsedTasks);if(data.collapsed)folded.add(data.id);else folded.delete(data.id);state.store.collapsedTasks=[...folded];}
+ else if(data.op==='editHierarchy'){
+   const list=state.store.appleLists.find(item=>item.id===data.listId);
+   if(!list?.writable) throw Error('Missing writable calendar');
+   if(data.action==='renameGroup'){
+     const group=state.store.appleCatalogAccounts[0].groups.find(item=>item.id===data.groupId);
+     if(!group||group.name!==data.expectedTitle) throw Error('Stale group');
+     group.name=data.title;
+     for(const item of state.store.appleLists)if(item.groupId===group.id)item.group=data.title;
+   }else if(data.action==='renameList'&&list.title===data.expectedTitle) list.title=data.title;
+   else throw Error('Unexpected hierarchy command');
+   state.store.revision++;
+   return {id:data.groupId??list.id};
+ }
  else if(data.op==='update'){const t=state.store.tasks.find(t=>t.id===data.id);if(JSON.stringify(t)!==JSON.stringify(data.expectedTask))throw Error('合成任务已更新');const prevCol=t.fields.column;t.fields=structuredClone(data.fields);if(t.fields.column!==prevCol&&!t.fields.parentId){state.store.tasks.forEach(c=>{if(c.fields.parentId===t.id)c.fields.column=t.fields.column;});}if(typeof data.archived==='boolean'){t.archived=data.archived;if(data.archived)state.store.tasks.forEach(c=>{if(c.fields.parentId===t.id)c.fields.parentId=null;});}}
  else if(data.op==='create'){const nextFields=structuredClone(data.fields);state.store.tasks.push({...task('new-'+state.store.revision,'new'),fields:nextFields});}
  else if(data.op==='remove'){state.store.tasks=state.store.tasks.filter(t=>t.id!==data.id);state.store.tasks.forEach(c=>{if(c.fields.parentId===data.id)c.fields.parentId=null;});}
@@ -99,6 +112,11 @@ window.language=language=>{state.appearance.language=language;setLocale(language
     ],
   })
 ).outputFiles[0].text;
+async function taskMenu(page, title, item) {
+  await page.getByText(title, { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
 async function fixture(t, reducedMotion = 'reduce', { controlledClock = false, ...options } = {}) {
   const browser = await getBrowser();
   const page = await browser.newPage({
@@ -140,7 +158,7 @@ test('task details use opaque host colors over the translucent sidebar', async (
       },
       { theme, material, paper },
     );
-    await page.getByRole('button', { name: '任务详情：整理本周笔记', exact: true }).click();
+    await taskMenu(page, '整理本周笔记', '任务详情');
     const dialog = page.getByRole('dialog', { name: '任务详情' });
     for (const element of [dialog, dialog.getByLabel('备注', { exact: true })]) {
       assert.equal(await element.evaluate((node) => getComputedStyle(node).backgroundColor), paper);
@@ -270,12 +288,12 @@ test('a hidden board pauses passive reads and picks up background changes when r
     node.hidden = false;
     node.style.display = 'flex';
   });
-  await page.getByRole('button', { name: '任务详情：后台修订' }).waitFor();
+  await page.getByRole('button', { name: '后台修订' }).waitFor();
 });
 
 test('task creation stays locked until the saved revision has returned', async (t) => {
   const page = await fixture(t);
-  await page.getByRole('button', { name: '添加待办', exact: true }).click();
+  await page.locator('.board-list-add').first().click();
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
   await input.fill('等待最新版本');
   for (const signal of ['native', 'legacy', 'composition']) {
@@ -307,7 +325,7 @@ test('task creation stays locked until the saved revision has returned', async (
     window.holdBoardRead = false;
     window.releaseBoardRead();
   });
-  await page.getByRole('button', { name: '任务详情：等待最新版本' }).waitFor();
+  await page.getByRole('button', { name: '等待最新版本' }).waitFor();
   assert.equal(await page.evaluate(() => writes.filter((w) => w.op === 'create').length), 1);
 });
 
@@ -379,7 +397,7 @@ test('completion waits for saving, hides with motion, and icon recovery preserve
 test('list stays flat, aligned and keyboard accessible in narrow and short actual shells', async (t) => {
   const page = await fixture(t);
   const measurements = [];
-  await page.getByRole('button', { name: '添加待办', exact: true }).click();
+  await page.locator('.board-list-add').first().click();
   for (const language of ['zh-CN', 'en']) {
     await page.evaluate((language) => window.language(language), language);
     for (const width of [240, 380]) {
@@ -429,10 +447,10 @@ test('list stays flat, aligned and keyboard accessible in narrow and short actua
     true,
   );
   const input = page.getByRole('textbox', { name: 'Add a task', exact: true });
-  await page.getByRole('button', { name: 'Add a task', exact: true }).click();
+  await page.locator('.board-list-add').first().click();
   await input.fill('Keyboard task');
   await input.press('Enter');
-  await page.getByRole('button', { name: 'Task details: Keyboard task', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Keyboard task', exact: true }).waitFor();
   assert.equal(await input.count(), 0);
   mkdirSync('target/reports/board-list', { recursive: true });
   await page
@@ -453,13 +471,13 @@ test('edge outline uses natural content size', async (t) => {
 
 test('search and task entry open only after an explicit icon action and retain their own handoff state', async (t) => {
   const page = await fixture(t);
-  const addIcon = page.getByRole('button', { name: '添加待办', exact: true });
+  const addIcon = page.locator('.board-list-add').first();
   await page.mouse.move(1000, 700);
   assert.equal(await addIcon.evaluate((n) => getComputedStyle(n).opacity), '0');
-  await page.mouse.move(150, 120);
+  await page.locator('.board-list-heading').first().hover();
   assert.equal(await addIcon.evaluate((n) => getComputedStyle(n).opacity), '1');
   await page.mouse.move(1000, 700);
-  await page.locator('.csw-workbench-tabs button').press('Tab');
+  await page.locator('.board-list-name').first().press('Tab');
   assert.ok(await addIcon.evaluate((n) => n.matches(':focus-visible')));
   assert.equal(await addIcon.evaluate((n) => getComputedStyle(n).opacity), '1');
   assert.equal(await page.locator('.board-search,.task-list-add').count(), 0);
@@ -510,7 +528,7 @@ test('search and task entry open only after an explicit icon action and retain t
       .evaluate((n) => document.activeElement === n),
     true,
   );
-  await page.getByRole('button', { name: '添加待办', exact: true }).click();
+  await page.locator('.board-list-add').first().click();
   const add = page.getByRole('textbox', { name: '添加待办', exact: true });
   await add.fill('仅是待办草稿');
   await page.evaluate(() => window.remount());
@@ -523,7 +541,7 @@ test('search and task entry open only after an explicit icon action and retain t
 
 test('task icons toggle, exclude each other and preserve hidden drafts on every surface', async (t) => {
   const page = await fixture(t);
-  const addButton = page.getByRole('button', { name: '添加待办', exact: true });
+  const addButton = page.locator('.board-list-add').first();
   const add = page.getByRole('textbox', { name: '添加待办', exact: true });
   const searchButton = page.getByRole('button', { name: '搜索任务', exact: true });
   const search = page.getByRole('searchbox', { name: '搜索任务', exact: true });
@@ -591,7 +609,11 @@ test('empty transient fields mark active IME composition as editing', async (t) 
     ['searchbox', '搜索任务'],
     ['textbox', '添加待办'],
   ]) {
-    await page.getByRole('button', { name: label, exact: true }).click();
+    await (
+      label === '添加待办'
+        ? page.locator('.board-list-add').first()
+        : page.getByRole('button', { name: label, exact: true })
+    ).click();
     const input = page.getByRole(role, { name: label, exact: true });
     assert.equal(await input.getAttribute('data-editing'), 'false');
     await input.dispatchEvent('compositionstart', { data: '' });
@@ -610,7 +632,7 @@ test('empty results are distinct and task creation has a reachable icon submit a
   await page.getByRole('searchbox').fill('不存在的结果');
   await page.getByRole('status').filter({ hasText: '没有匹配的任务' }).waitFor();
   await page.getByRole('button', { name: '关闭搜索', exact: true }).click();
-  await page.getByRole('button', { name: '添加待办', exact: true }).click();
+  await page.locator('.board-list-add').first().click();
   const save = page.getByRole('button', { name: '保存待办', exact: true });
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
   assert.equal(await save.count(), 0);
@@ -621,7 +643,7 @@ test('empty results are distinct and task creation has a reachable icon submit a
   assert.equal(await save.isEnabled(), true);
   assert.equal(await save.locator('svg[data-icon="check"]').count(), 1);
   await save.click();
-  await page.getByRole('button', { name: '任务详情：点击图标保存', exact: true }).waitFor();
+  await page.getByRole('button', { name: '点击图标保存', exact: true }).waitFor();
   assert.equal(await page.locator('.task-list-add').count(), 0);
   await page.evaluate(() => {
     state.store.tasks = [];
@@ -638,8 +660,7 @@ test('Palboo-only removal lives in details and restores focus after a successful
   const page = await fixture(t);
   const dialog = page.getByRole('dialog');
   const removal = dialog.getByRole('button', { name: '从 Palboo 移除', exact: true });
-  const open = (title) =>
-    page.getByRole('button', { name: `任务详情：${title}`, exact: true }).click();
+  const open = (title) => taskMenu(page, title, '任务详情');
   await page.locator('[data-list-task=a]').hover();
   assert.equal(await page.locator('.task-list-delete').count(), 0);
   await open('整理本周笔记');
@@ -674,7 +695,7 @@ test('Palboo-only removal lives in details and restores focus after a successful
 
 test('touch keeps the icon entry reachable without exposing an idle task input', async (t) => {
   const page = await fixture(t, 'reduce', { hasTouch: true });
-  const add = page.getByRole('button', { name: '添加待办', exact: true });
+  const add = page.locator('.board-list-add').first();
   assert.equal(await add.evaluate((n) => getComputedStyle(n).opacity), '1');
   assert.equal(
     await page
@@ -683,13 +704,7 @@ test('touch keeps the icon entry reachable without exposing an idle task input',
       .evaluate((n) => getComputedStyle(n).opacity),
     '1',
   );
-  assert.equal(
-    await page
-      .locator('.task-list-subtask-add')
-      .first()
-      .evaluate((n) => getComputedStyle(n).opacity),
-    '1',
-  );
+  assert.equal(await page.locator('.task-list-subtask-add').count(), 0);
   assert.equal(await page.locator('.task-list-add').count(), 0);
   await add.tap();
   await page.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
@@ -814,7 +829,7 @@ test('history empty state remains visible while an add draft is retained', async
     state.store.tasks = state.store.tasks.filter((t) => !t.fields.completed && !t.archived);
     window.remount({});
   });
-  await page.getByRole('button', { name: '添加待办', exact: true }).click();
+  await page.locator('.board-list-add').first().click();
   await page.getByRole('textbox', { name: '添加待办', exact: true }).fill('保留草稿');
   await page.getByRole('button', { name: '查看已完成', exact: true }).click();
   await page.getByRole('status').filter({ hasText: '暂无已完成任务' }).waitFor();
@@ -896,7 +911,7 @@ test('short surface panes scroll the checklist to its last task without scrollin
 test('task detail actions stay visible while the short drawer body scrolls', async (t) => {
   const page = await fixture(t);
   await page.setViewportSize({ width: 380, height: 350 });
-  await page.getByRole('button', { name: '任务详情：整理本周笔记', exact: true }).click();
+  await taskMenu(page, '整理本周笔记', '任务详情');
   const dialog = page.getByRole('dialog');
   const save = dialog.getByRole('button', { name: '保存', exact: true });
   for (const [width, height] of [
@@ -973,12 +988,12 @@ test('inline lists support subtask creation, Tab/Shift+Tab and moving a task bet
     state.store.tasks = state.store.tasks.filter((task) => !['b', 'c'].includes(task.id));
     window.remount();
   });
-  await page.getByRole('button', { name: '添加待办', exact: true }).click();
+  await page.locator('.board-list-add').first().click();
   const catInput = page.getByRole('textbox', { name: '添加待办', exact: true });
   await catInput.fill('同组第二个根任务');
   await catInput.press('Enter');
   const secondRootBtn = page.getByRole('button', {
-    name: '任务详情：同组第二个根任务',
+    name: '同组第二个根任务',
     exact: true,
   });
   await secondRootBtn.waitFor();
@@ -1003,7 +1018,7 @@ test('inline lists support subtask creation, Tab/Shift+Tab and moving a task bet
   assert.equal(subStyle.borderLeftWidth, '1px');
 
   // Trying to indent `整理本周笔记` (which has children) under nothing/sibling cannot exceed 3 levels.
-  const firstRootBtn = page.getByRole('button', { name: '任务详情：整理本周笔记', exact: true });
+  const firstRootBtn = page.getByRole('button', { name: '整理本周笔记', exact: true });
   await firstRootBtn.focus();
   await page.keyboard.press('Tab');
   assert.equal(await page.locator('[data-list-task="a"]').getAttribute('data-level'), '2');
@@ -1015,12 +1030,12 @@ test('inline lists support subtask creation, Tab/Shift+Tab and moving a task bet
   await page.getByRole('button', { name: '展开子任务：整理本周笔记', exact: true }).click();
   await page.locator('[data-list-task="a"] .task-list-subtasks').waitFor();
 
-  // Add another Level 3 subtask directly via Level 2 row `+` button.
-  await page.getByRole('button', { name: '添加子任务：整理本周笔记', exact: true }).click();
+  // Add a child from the parent task menu.
+  await taskMenu(page, '整理本周笔记', '添加子任务');
   const subInput = page.getByRole('textbox', { name: '添加子任务', exact: true });
   await subInput.fill('直接添加的子任务');
   await subInput.press('Enter');
-  await page.getByRole('button', { name: '任务详情：直接添加的子任务', exact: true }).waitFor();
+  await page.getByRole('button', { name: '直接添加的子任务', exact: true }).waitFor();
   assert.equal(
     await page.locator('[data-list-task="a"] .task-list-subtasks [data-level="3"]').count(),
     2,
@@ -1028,7 +1043,7 @@ test('inline lists support subtask creation, Tab/Shift+Tab and moving a task bet
 
   // Shift+Tab outdents a Level 3 subtask back to Level 2.
   const directSubBtn = page.getByRole('button', {
-    name: '任务详情：直接添加的子任务',
+    name: '直接添加的子任务',
     exact: true,
   });
   await directSubBtn.focus();
@@ -1043,13 +1058,13 @@ test('inline lists support subtask creation, Tab/Shift+Tab and moving a task bet
   assert.equal(await directSubBtn.evaluate((n) => n.getRootNode().activeElement === n), true);
 
   // Moving a remaining subtask to another category in TaskDetails clears parentId and places it in target category.
-  await page.getByRole('button', { name: '任务详情：同组第二个根任务', exact: true }).click();
+  await taskMenu(page, '同组第二个根任务', '任务详情');
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('分组', { exact: true }).selectOption('doing');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('[data-list-task="a"] .task-list-subtasks').count(), 0);
-  await page.getByRole('button', { name: '任务详情：同组第二个根任务', exact: true }).waitFor();
+  await page.getByRole('button', { name: '同组第二个根任务', exact: true }).waitFor();
   const ops = await page.evaluate(() => writes.map((w) => w.op));
   assert.ok(ops.includes('collapse'));
 });
@@ -1230,7 +1245,7 @@ test('Apple lists indent each level and keep peers aligned in one scroll area', 
     await dir
       .locator('[data-board-entry]')
       .evaluateAll((ns) => ns.map((n) => n.dataset.boardEntry)),
-    ['default', 'errands', 'shared'],
+    ['default', 'errands', 'empty', 'shared', 'elsewhere'],
   );
   assert.equal(await page.locator('[data-list-task]:visible').count(), 3);
   mkdirSync('target/reports/board-list', { recursive: true });
@@ -1240,7 +1255,7 @@ test('Apple lists indent each level and keep peers aligned in one scroll area', 
   await group('日常').press('ArrowRight');
   const bucket = page.getByRole('region', { name: '本周', exact: true });
   const x = async (locator) => (await locator.boundingBox()).x;
-  const heading = (id) => page.locator(`[data-board-entry=${id}] > span:last-child`);
+  const heading = (id) => page.locator(`[data-board-list=${id}] .board-list-name`);
   for (const width of [240, 380]) {
     await page.locator('.csw-workbench-pane').evaluate((n, w) => (n.style.width = w + 'px'), width);
     const groupText = await x(group('日常').locator('.task-group-title'));
@@ -1248,6 +1263,12 @@ test('Apple lists indent each level and keep peers aligned in one scroll area', 
     const sectionText = await x(bucket.locator('.task-group-title'));
     const taskText = await x(bucket.locator('.task-list-title'));
     assert.equal(await x(heading('shared')), groupText);
+    const textOffset = await heading('default').evaluate((n) => {
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      return range.getBoundingClientRect().left - n.getBoundingClientRect().left;
+    });
+    assert.ok(Math.abs(textOffset) < 1);
     assert.equal(await x(heading('default')), listText);
     for (const indent of [listText - groupText, sectionText - listText, taskText - sectionText])
       assert.ok(indent >= 10 && indent <= 16, JSON.stringify({ width, indent }));
@@ -1258,22 +1279,22 @@ test('Apple lists indent each level and keep peers aligned in one scroll area', 
   }
   const errands = page.locator('[data-board-entry=errands]');
   await errands.click();
-  assert.equal(await dir.locator('[data-board-entry=empty]').count(), 0);
+  assert.equal(await dir.locator('[data-board-entry=empty]').count(), 1);
   await page.locator('main.csw-workbench-pane').screenshot({
     path: 'target/reports/board-list/inline-apple-folded.png',
   });
   await errands.click();
   await bucket.locator('[data-list-task=b]').waitFor();
   assert.equal(await page.locator('[data-board-list=errands] [data-list-task]').count(), 1);
-  const addButton = page.getByRole('button', { name: '添加待办', exact: true });
+  const addButton = page.locator('.board-list-add').first();
   await page.getByRole('button', { name: '添加待办：待采购', exact: true }).click();
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
   assert.equal(await x(input), await x(bucket.locator('.task-group-title')));
   await input.fill('给采购列表的待办');
   await input.press('Enter');
-  await page.getByRole('button', { name: '任务详情：给采购列表的待办' }).waitFor();
+  await page.getByRole('button', { name: '给采购列表的待办' }).waitFor();
   assert.equal(await bucket.getByText('给采购列表的待办').count(), 0);
-  await bucket.getByRole('button', { name: '添加子任务：确认 Palboo 更新' }).click();
+  await taskMenu(page, '确认 Palboo 更新', '添加子任务');
   const sub = page.getByRole('textbox', { name: '添加子任务', exact: true });
   await sub.fill('采购子任务');
   await sub.press('Enter');
@@ -1394,7 +1415,7 @@ test('Apple list details keep identity and read-only state; changes of sync scop
   assert.ok(await dialog.getByLabel('标题', { exact: true }).isDisabled());
   assert.ok(await dialog.getByRole('button', { name: '保存', exact: true }).isDisabled());
   await dialog.getByRole('button', { name: '返回', exact: true }).click();
-  await page.locator('[data-list-task=b] .task-list-title').click();
+  await taskMenu(page, '确认 Palboo 更新', '任务详情');
   assert.equal(await dialog.getByLabel('分组', { exact: true }).count(), 0);
   await dialog.getByLabel('备注', { exact: true }).fill('采购备注');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
@@ -1427,15 +1448,16 @@ test('Apple list details keep identity and read-only state; changes of sync scop
   );
 });
 
-test('empty Apple lists and sections leave the active view without modifying Apple', async (t) => {
+test('empty Apple lists keep an add target and empty sections stay hidden', async (t) => {
   const page = await appleFixture(t);
   assert.equal(await page.getByRole('button', { name: '空分区', exact: true }).count(), 0);
   const last = page.getByRole('checkbox', { name: '完成任务：确认 Palboo 更新' });
   await last.focus();
   await last.press('Space');
-  await page.locator('[data-board-entry=errands]').waitFor({ state: 'detached' });
+  await last.waitFor({ state: 'detached' });
+  await page.locator('[data-board-list=errands] .board-list-add').waitFor();
   assert.ok(await page.evaluate(() => document.activeElement !== document.body));
-  assert.equal(await page.getByRole('button', { name: '日常', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '日常', exact: true }).count(), 1);
   await page.getByRole('button', { name: '查看已完成' }).click();
   await page
     .getByRole('region', { name: '本周', exact: true })
@@ -1464,7 +1486,7 @@ test('the Apple default can receive a new task before the first list sync', asyn
   });
   const fallback = page.getByRole('region', { name: '默认列表', exact: true });
   await fallback.getByText('整理本周笔记').waitFor();
-  await page.getByRole('button', { name: '添加待办', exact: true }).click();
+  await page.locator('.board-list-add').first().click();
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
   await input.fill('同步目录载入前新增');
   await input.press('Enter');
@@ -1504,9 +1526,9 @@ test('dragging a category, parent or child fills only its own active checklist s
   const page = await fixture(t);
   await page.evaluate(() => enableTaskDrop());
   const editor = page.getByRole('textbox', { name: '聊天输入框' });
-  const category = page.locator('[data-board-entry=todo]');
-  const parent = page.getByRole('button', { name: '任务详情：整理本周笔记' });
-  const child = page.getByRole('button', { name: '任务详情：补查来源' });
+  const category = page.locator('[data-board-list=todo] .board-list-name');
+  const parent = page.getByRole('button', { name: '整理本周笔记', exact: true });
+  const child = page.getByRole('button', { name: '补查来源', exact: true });
   for (const [source, included, excluded] of [
     [category, [/整理本周笔记/, /补查来源/, /校验交付/], [/合成完成记录/]],
     [parent, [/整理本周笔记/, /  - 补查来源/], [/校验交付/]],
@@ -1535,7 +1557,7 @@ test('dragging a task into a visually empty rich composer starts on the first li
   const page = await fixture(t);
   await page.evaluate(() => enableTaskDrop(true));
   const editor = page.getByRole('textbox', { name: '聊天输入框' });
-  const task = page.getByRole('button', { name: '任务详情：整理本周笔记' });
+  const task = page.getByRole('button', { name: '整理本周笔记', exact: true });
   for (const [html, text] of [
     ['<p><br class="ProseMirror-trailingBreak"></p>'.repeat(3), '\n\n'],
     ['<p>\u200b</p>', '\u200b'],
@@ -1685,14 +1707,14 @@ test('group menu starts on Project and keeps search, history and both add drafts
   const page = await appleFixture(t, { all: false });
   const menu = page.getByRole('button', { name: /^切换群组 · / });
   const choose = (label) => selectGroup(page, label);
-  const add = page.getByRole('button', { name: '添加待办', exact: true });
+  const add = page.locator('.board-list-add').first();
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
   const child = page.getByRole('textbox', { name: '添加子任务', exact: true });
   const bindings = await page.evaluate(() => structuredClone(state.store.bindings));
   const rows = () =>
     page.locator('[data-list-task]').evaluateAll((nodes) => nodes.map((n) => n.dataset.listTask));
   assert.deepEqual(await rows(), ['a']);
-  await page.getByRole('button', { name: '添加子任务：整理本周笔记' }).click();
+  await taskMenu(page, '整理本周笔记', '添加子任务');
   await child.fill('Project 子任务草稿');
   await choose('日常');
   assert.deepEqual(await rows(), ['b']);
@@ -1725,7 +1747,7 @@ test('group menu starts on Project and keeps search, history and both add drafts
   assert.deepEqual(await rows(), ['e']);
   await page.evaluate(() => window.remount());
   await page.getByRole('button', { name: '返回待办' }).click();
-  await add.click();
+  await taskMenu(page, '整理本周笔记', '添加子任务');
   assert.equal(await child.inputValue(), 'Project 子任务草稿');
   await child.press('Enter');
   await page.locator('[data-board-list=default]').getByText('Project 子任务草稿').waitFor();
@@ -1773,7 +1795,7 @@ test('native directory includes genuinely empty groups, distinguishes same-name 
   });
   const menu = page.getByRole('button', { name: /^切换群组 · / });
   const choose = (label) => selectGroup(page, label);
-  const add = page.getByRole('button', { name: '添加待办', exact: true });
+  const add = page.locator('.board-list-add').first();
   await menu.waitFor();
   await menu.click();
   const labels = await page
@@ -1794,7 +1816,7 @@ test('native directory includes genuinely empty groups, distinguishes same-name 
   ]) {
     await choose(label);
     await page.getByText('暂无待办', { exact: true }).waitFor();
-    assert.ok(await add.isDisabled());
+    assert.equal(await add.count(), 0);
     assert.equal(await page.locator('[data-board-list]').count(), 0);
   }
   await choose('未分组');
@@ -1804,7 +1826,7 @@ test('native directory includes genuinely empty groups, distinguishes same-name 
       .evaluateAll((nodes) => nodes.map((n) => n.dataset.listTask)),
     ['c'],
   );
-  assert.ok(await add.isDisabled());
+  assert.equal(await add.count(), 0);
   await choose('Project · iCloud · account-b');
   await page.locator('.csw-workbench-pane').evaluate((node) => {
     node.style.width = '240px';
@@ -1910,7 +1932,7 @@ test('without Project the menu falls back to All, honors explicit All, and disap
   assert.deepEqual(await page.evaluate(() => writes), []);
 });
 
-test('secondary add entries stay hidden by default, align right without shifting long titles, and omit the idle plus icon', async (t) => {
+test('the list add button appears on demand without shifting long titles or duplicating the plus icon', async (t) => {
   const page = await appleFixture(t, { all: false });
   await page.evaluate(() => {
     const store = state.store;
@@ -1930,36 +1952,28 @@ test('secondary add entries stay hidden by default, align right without shifting
 
   await listAdd.waitFor();
   await page.mouse.move(1000, 700);
-  // Default: secondary entries stay hidden.
+  // The only plus belongs to the list.
+  assert.equal(await subtaskAdd.count(), 0);
   assert.equal(await opacity(listAdd), '0');
-  assert.equal(await opacity(subtaskAdd), '0');
 
   // Narrow width (240px): right-aligned and zero layout shift for long titles on hover.
   await page.locator('main.csw-workbench-pane').evaluate((n) => (n.style.width = '240px'));
   const beforeHeading = await listToggle.boundingBox();
   const beforeTask = await taskTitle.boundingBox();
-  const [listAddBox, subtaskAddBox] = await Promise.all([
-    listAdd.boundingBox(),
-    subtaskAdd.boundingBox(),
-  ]);
-  assert.ok(
-    Math.abs(listAddBox.x + listAddBox.width - (subtaskAddBox.x + subtaskAddBox.width)) <= 1,
-    JSON.stringify({ listAddBox, subtaskAddBox }),
-  );
+  assert.equal(await page.locator('#actions button[aria-label="添加待办"]').count(), 0);
+  assert.ok((await listAdd.boundingBox()).width >= 28);
   assert.ok(
     await page.locator('.board-app').evaluate((n) => n.scrollWidth <= n.clientWidth),
     'no horizontal overflow in 240px pane',
   );
 
-  // Hover reveals only the hovered row's secondary `+` without shifting titles.
+  // Hovering a list heading reveals its button without shifting the title.
   await listHeading.hover();
   assert.equal(await opacity(listAdd), '1');
-  assert.equal(await opacity(subtaskAdd), '0');
   assert.deepEqual(await listToggle.boundingBox(), beforeHeading);
 
   await taskRow.hover();
   assert.equal(await opacity(listAdd), '0');
-  assert.equal(await opacity(subtaskAdd), '1');
   assert.deepEqual(await taskTitle.boundingBox(), beforeTask);
 
   // Mouse click on list toggle leaves residual focus, NOT :focus-visible; moving away hides `+`.
@@ -1992,14 +2006,70 @@ test('secondary add entries stay hidden by default, align right without shifting
   assert.equal(await input.count(), 0);
   assert.equal(await opacity(listAdd), '0');
 
-  // True keyboard focus (:focus-visible) reveals each row's secondary `+`.
-  await listToggle.focus();
+  // Keyboard focus reveals the list add control.
+  await listHeading.locator('.board-list-name').focus();
   await page.keyboard.press('Tab');
   assert.ok(await listAdd.evaluate((n) => n.matches(':focus-visible')));
   assert.equal(await opacity(listAdd), '1');
-  assert.equal(await opacity(subtaskAdd), '0');
 
   await page.keyboard.press('Tab');
   assert.equal(await opacity(listAdd), '0');
-  assert.equal(await opacity(subtaskAdd), '1');
+});
+
+test('four titles edit in place with keyboard, composition, failed writes and correct Apple IDs', async (t) => {
+  const page = await appleFixture(t, { all: false });
+  await page.evaluate(() => {
+    state.store.syncEnabled = true;
+    state.groupEditable = state.hierarchyEditable = true;
+    window.remount();
+  });
+  await page.locator('main.csw-workbench-pane').evaluate((n) => {
+    n.style.width = '240px';
+    n.style.height = '220px';
+  });
+  const group = page.locator('.board-group-trigger');
+  await group.press('Shift+F10');
+  await page.getByRole('menuitem', { name: '重命名' }).click();
+  const field = page.getByRole('textbox', { name: '重命名' });
+  await field.fill('项目');
+  await field.press('Enter');
+  await group.getByText('项目', { exact: true }).waitFor();
+  await page.getByText('任务收件箱', { exact: true }).click();
+  await field.fill('项目清单');
+  await field.blur();
+  await page.getByText('项目清单', { exact: true }).waitFor();
+  const parent = page.getByText('整理本周笔记', { exact: true });
+  await parent.click();
+  await field.fill('取消');
+  await field.press('Escape');
+  assert.equal(await page.evaluate(() => writes.length), 2);
+  await parent.click();
+  await field.fill('新标题');
+  await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  assert.equal(await page.evaluate(() => writes.length), 2);
+  await page.evaluate(() => (window.failSave = true));
+  await field.press('Enter');
+  await page.getByRole('alert').waitFor();
+  assert.equal(await field.inputValue(), '新标题');
+  await page.evaluate(() => (window.failSave = false));
+  await field.press('Enter');
+  await taskMenu(page, '新标题', '添加子任务');
+  const child = page.getByRole('textbox', { name: '添加子任务' });
+  await child.fill('子项');
+  await child.press('Enter');
+  await page.getByText('子项', { exact: true }).click();
+  await field.fill('改名的子项');
+  await field.press('Enter');
+  await page.getByText('改名的子项', { exact: true }).waitFor();
+  assert.deepEqual(
+    await page.evaluate(() =>
+      writes.slice(0, 2).map((w) => [w.action, w.listId, w.groupId, w.expectedTitle]),
+    ),
+    [
+      ['renameGroup', 'default', 'group-Project', 'Project'],
+      ['renameList', 'default', undefined, '任务收件箱'],
+    ],
+  );
+  assert.equal(await page.evaluate(() => writes.at(-1).fields.parentId), 'a');
+  assert.equal(await page.evaluate(() => writes.at(-1).fields.calendarId), 'default');
 });

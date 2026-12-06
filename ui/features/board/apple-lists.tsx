@@ -4,6 +4,7 @@
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { type KeyboardEvent, type ReactNode } from 'react';
 import type { composerDrag } from '../../shared/composer-drag';
+import { EditableTitle } from './editable-title';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
 import {
@@ -143,23 +144,45 @@ export function inGroup(list: BoardList, selection: string) {
   return listGroup(list).key === selection;
 }
 
-type GroupChoice = { key: string; title: string; label: string; legacyKey?: string };
+type GroupChoice = {
+  id?: string | null;
+  anchor?: string;
+  key: string;
+  title: string;
+  label: string;
+  legacyKey?: string;
+};
 
 export function appleGroups(
   lists: Map<string, BoardList>,
   accounts: TaskState['store']['appleCatalogAccounts'],
 ): GroupChoice[] {
-  type Group = { key: string; title: string; account: string; source: string; id?: string | null };
+  type Group = {
+    key: string;
+    title: string;
+    account: string;
+    source: string;
+    id?: string | null;
+    anchor?: string;
+  };
   const groups = new Map<string, Group>();
-  function add(title: string, id: string | null | undefined, source: string, account: string) {
+  function add(
+    title: string,
+    id: string | null | undefined,
+    source: string,
+    account: string,
+    anchor?: string,
+  ) {
     const key = groupKey(source, title, id);
-    groups.set(key, { key, title, account, source, id });
+    if (!groups.has(key)) groups.set(key, { key, title, account, source, id, anchor });
   }
   for (const account of accounts ?? []) {
     const anchor = account.listIds.map((id) => lists.get(id)?.calendar).find(Boolean);
     if (!anchor && account.listIds.length) continue;
     const label = anchor?.sourceTitle || account.name || '';
-    for (const group of account.groups) add(group.name, group.id, anchor?.source || label, label);
+    const writable = account.listIds.find((id) => lists.get(id)?.calendar?.writable);
+    for (const group of account.groups)
+      add(group.name, group.id, anchor?.source || label, label, writable);
   }
   for (const { calendar } of lists.values())
     if (calendar?.group)
@@ -190,6 +213,8 @@ export function appleGroups(
       suffix.push(group.id || group.source);
     return {
       key: group.key,
+      id: group.id,
+      anchor: group.anchor,
       title: group.title,
       legacyKey: groupKey(group.source, group.title),
       label: collides ? [group.title, ...suffix.filter(Boolean)].join(' · ') : group.title,
@@ -202,6 +227,7 @@ export function ListGroups<T extends { list: BoardList }>({
   entries,
   selection,
   choices,
+  groupActions,
   drag,
   collapsed,
   toggle,
@@ -210,6 +236,9 @@ export function ListGroups<T extends { list: BoardList }>({
   entries: T[];
   selection: string;
   choices: GroupChoice[];
+  groupActions: (
+    group: GroupChoice | undefined,
+  ) => Pick<React.ComponentProps<typeof EditableTitle>, 'rename' | 'create'>;
   drag: (key: string, heading: string) => ReturnType<typeof composerDrag>;
   collapsed: string[];
   toggle: (key: string) => void;
@@ -223,21 +252,30 @@ export function ListGroups<T extends { list: BoardList }>({
   }
   return Array.from(groups, ([key, group]) => {
     if (!group.title || selection === key) return group.entries.map(render);
-    const heading = choices.find((choice) => choice.key === key)?.label ?? group.title;
+    const choice = choices.find((choice) => choice.key === key);
+    const heading = choice?.label ?? group.title;
     const expanded = !collapsed.includes(key);
     return (
       <section key={key} aria-label={heading} className="board-list-group" data-board-group>
-        <button
-          type="button"
-          className="task-group-toggle"
-          {...drag(key, heading)}
-          data-board-fold
-          aria-expanded={expanded}
-          onClick={() => toggle(key)}
-        >
-          <Icon name={expanded ? 'chevron-down' : 'chevron-right'} className="task-group-chevron" />
-          <span className="task-group-title">{heading}</span>
-        </button>
+        <EditableTitle title={group.title} {...groupActions(choice)}>
+          {(bindings) => (
+            <button
+              {...bindings}
+              type="button"
+              className="task-group-toggle"
+              {...drag(key, heading)}
+              data-board-fold
+              aria-expanded={expanded}
+              onClick={() => toggle(key)}
+            >
+              <Icon
+                name={expanded ? 'chevron-down' : 'chevron-right'}
+                className="task-group-chevron"
+              />
+              <span className="task-group-title">{heading}</span>
+            </button>
+          )}
+        </EditableTitle>
         <div className="board-list-group-content" hidden={!expanded}>
           {group.entries.map(render)}
         </div>

@@ -389,7 +389,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         const board = page.locator('[data-feature="board"]');
         await board.getByText('保留原任务', { exact: true }).waitFor();
         assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
-        await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+        await page.locator('.board-list-add').first().click();
         await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('尚未保存的标题');
         // Switching the inspected chat must leave the selected task list and its draft mounted.
         const priorSize = page.viewportSize();
