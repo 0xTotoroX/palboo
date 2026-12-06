@@ -285,7 +285,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       );
       const groupEntry = page.getByText('自定义模型分组', { exact: true });
       if (await groupEntry.count()) await groupEntry.click();
-      else await page.getByRole('button', { name: '模型分组', exact: true }).click();
+      else await page.getByRole('button', { name: '整理模型列表', exact: true }).click();
       await page.getByRole('textbox', { name: '新模型分组名称', exact: true }).fill('新模型组');
       await clear();
       await page
