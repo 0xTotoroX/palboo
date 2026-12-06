@@ -167,24 +167,47 @@ test('submit hook supplies only verified delegation context and never echoes the
     assert.doesNotMatch(result, /private-account|PRIVATE/);
     return hook.additionalContext;
   }
-  assert.match(submit('「X」本机收藏的 PRIVATE 有哪些\n我们 cubox 里呢'), /"X".*grokbot__ask/);
-  assert.match(submit('PRIVATE\n「Antigravity」'), /"Antigravity".*palboo agent/);
+  const scope = (prompt) =>
+    submit(prompt)
+      .split('\n')
+      .filter((line) => line.startsWith('第 '));
+  const x = /第 1 行："X".*grokbot__ask/;
+  assert.match(scope('「X」本机收藏的 PRIVATE 有哪些\n我们 cubox 里呢')[0], x);
+  assert.equal(scope('「X」本机收藏的 PRIVATE 有哪些\n我们 cubox 里呢').length, 1);
+  assert.match(scope('PRIVATE\n「Antigravity」')[0], /第 2 行："Antigravity".*palboo agent/);
+  assert.match(submit('PRIVATE\n「Antigravity」'), /空任务先询问，不向前绑定/);
+  const multi = scope('「X」\r\nPRIVATE\r\n排序\r\n\u200b \r\n我来查文件夹');
+  assert.equal(multi.length, 1);
+  assert.match(multi[0], /第 1–3 行："X".*grokbot__ask/);
+  assert.match(
+    scope(
+      ['「X」', 'PRIVATE', '~~~text', '「Antigravity」', '', '~~~', '', '查本机'].join('\n'),
+    )[0],
+    /第 1–6 行："X"/,
+  );
+  const split = scope('「X」\nPRIVATE\n「Antigravity」review\n本机查 Cubox');
+  assert.equal(split.length, 2);
+  assert.match(split[0], /第 1–2 行："X"/);
+  assert.match(split[1], /第 3 行："Antigravity"/);
+  assert.match(scope('「X」和「Antigravity」PRIVATE')[0], /第 1 行：目标不可用或有歧义/);
+  assert.match(scope('「X」\nPRIVATE\n「x」查其他内容')[1], /第 3 行：目标不可用或有歧义/);
   for (const prompt of [
     '普通对话',
     '讨论「X」怎么用',
-    '「x」PRIVATE',
     '~~~\n「X」PRIVATE\n~~~',
+    '    「X」PRIVATE',
+    '\t「X」PRIVATE',
     '> 「X」PRIVATE',
   ]) {
     assert.equal(submit(prompt), '');
   }
-  assert.match(submit('「X」PRIVATE\n「Antigravity」'), /确认目标/);
   catalog.localAgents.push({ id: 'local-x', name: 'X', available: true });
-  assert.match(submit('「X」PRIVATE'), /确认目标/);
+  assert.match(scope('「X」PRIVATE')[0], /有歧义/);
   catalog.localEnabled = false;
-  assert.equal(submit('「Antigravity」PRIVATE'), '');
+  assert.match(scope('「X」查书签\n「Antigravity」PRIVATE')[0], x);
+  assert.match(scope('「X」查书签\n「Antigravity」PRIVATE')[1], /第 2 行：目标不可用/);
   catalog.stale = true;
-  assert.equal(submit('「X」PRIVATE'), '');
+  assert.match(scope('「X」PRIVATE')[0], /第 1 行：目标不可用/);
 });
 
 test('composer mentions search only current, available delegation targets', (t) => {
