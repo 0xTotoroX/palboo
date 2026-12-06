@@ -77,6 +77,7 @@ export function Toggle({
 }
 export const FeatureDetailsContext = createContext<((page: SettingsPage) => void) | null>(null);
 export function FeatureSwitch({
+  controlId,
   name,
   featurePage,
   showDetailIcon,
@@ -86,6 +87,7 @@ export function FeatureSwitch({
   actions,
   portalTarget,
 }: {
+  controlId?: string;
   name: string;
   featurePage?: FeaturePage;
   showDetailIcon?: boolean;
@@ -96,7 +98,8 @@ export function FeatureSwitch({
   onChange: (value: boolean) => void;
 }) {
   useLocale();
-  const id = useId();
+  const generatedId = useId();
+  const id = controlId ?? generatedId;
   const openFeature = useContext(FeatureDetailsContext);
   const control = (
     <div className="settings-row settings-feature-switch">

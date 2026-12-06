@@ -17,6 +17,8 @@ type ControlPatch = {
   quickPromptLabelOnly?: boolean;
   answerOutlineEnabled?: boolean;
   promptEnhancementEnabled?: boolean;
+  sideChatHandoffEnabled?: boolean;
+  sideChatIndependentEnabled?: boolean;
   chatArchiveEnabled?: boolean;
   gitHistoryEnabled?: boolean;
   taskProgressEnabled?: boolean;
@@ -188,10 +190,11 @@ export function useSettingsForm(
           // Normalize only fields that were not edited while this save was in flight.
           const latest = current.current;
           const form = { ...latest.form! };
+          const normalized = editable(value);
           if (!control) {
             for (const key of Object.keys(form) as (keyof EditableSettings)[]) {
               if (equal(form[key], submitted.form[key]))
-                Object.assign(form, { [key]: editable(value)[key] });
+                Object.assign(form, { [key]: normalized[key] });
             }
           } else {
             for (const key of [
@@ -200,13 +203,16 @@ export function useSettingsForm(
               'quickPromptLabelOnly',
               'answerOutlineEnabled',
               'promptEnhancementEnabled',
+              'sideChatHandoffEnabled',
+              'sideChatIndependentEnabled',
               'chatArchiveEnabled',
               'gitHistoryEnabled',
               'taskProgressEnabled',
               'grokbotEnabled',
               'grokbotAutoSync',
             ] as const) {
-              if (control[key] !== undefined && form[key] === control[key]) form[key] = value[key];
+              if (control[key] !== undefined && form[key] === control[key])
+                Object.assign(form, { [key]: normalized[key] });
             }
             if (
               control.directionSource !== undefined &&
@@ -291,6 +297,8 @@ export function useSettingsForm(
       key === 'quickPromptLabelOnly' ||
       key === 'answerOutlineEnabled' ||
       key === 'promptEnhancementEnabled' ||
+      key === 'sideChatHandoffEnabled' ||
+      key === 'sideChatIndependentEnabled' ||
       key === 'chatArchiveEnabled' ||
       key === 'gitHistoryEnabled' ||
       key === 'taskProgressEnabled' ||

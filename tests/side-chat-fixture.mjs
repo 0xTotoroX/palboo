@@ -14,6 +14,11 @@ import {rawComposerText} from './ui/codex/composer.js';
 import {setLocale} from './ui/shared/i18n.js';
 import {composerActionBusy} from './ui/codex/composer-actions.js';
 import {installPromptEnhancer} from './ui/codex/prompt-enhancement.js';
+import {runtimeState} from './ui/codex/runtime/state.js';
+window.setSideChatSettings = (patch) => {
+  runtimeState.settings = {...runtimeState.settings,...patch};
+  window.__palbooSideChat.refresh();
+};
 Object.assign(window,{side,native,rawComposerText,setLocale,composerActionBusy,installPromptEnhancer});`,
     },
     bundle: true,

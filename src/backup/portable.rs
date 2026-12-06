@@ -73,7 +73,7 @@ pub(super) fn project(file: &str, v: &Value) -> Result<Value> {
             out["performance"] = fields(&v["performance"], "monitoringEnabled", &[]);
             out["stepwise"] = fields(
                 &v["stepwise"],
-                "enabled quickPromptsEnabled quickPromptLabelOnly answerOutlineEnabled promptEnhancementEnabled tokenMeterEnabled chatArchiveEnabled gitHistoryEnabled taskProgressEnabled grokbotEnabled grokbotAutoSync maxItems maxInputChars maxOutputTokens timeoutMs",
+                "enabled quickPromptsEnabled quickPromptLabelOnly answerOutlineEnabled promptEnhancementEnabled sideChatHandoffEnabled sideChatIndependentEnabled tokenMeterEnabled chatArchiveEnabled gitHistoryEnabled taskProgressEnabled grokbotEnabled grokbotAutoSync maxItems maxInputChars maxOutputTokens timeoutMs",
                 &[
                     ("generationMode", "auto manual"),
                     ("directionSource", "auto manual smart"),

@@ -33,6 +33,7 @@ fn daily_export_is_private_incremental_and_restores_only_included_fields() -> Re
         prompt: "private-marker".into(),
     }];
     config.stepwise.enabled = false;
+    config.stepwise.side_chat_handoff_enabled = false;
     paths.save(&config)?;
     paths.save_keys(Some("private-marker"), Some("private-marker"))?;
     fs::write(paths.root.join("web-library.json"), br#"{"enabled":true,"sites":[{"id":"s","name":"private-marker","url":"https://example.test/?token=private-marker"}],"vault":"/private-marker"}"#)?;
@@ -75,12 +76,15 @@ fn daily_export_is_private_incremental_and_restores_only_included_fields() -> Re
     let target = Paths::new(Some(home.join("release")))?;
     let mut local = target.load()?;
     local.stepwise.quick_prompts = config.stepwise.quick_prompts.clone();
+    local.stepwise.side_chat_independent_enabled = false;
     local.base_url = Some("https://example.test/local".into());
     target.save(&local)?;
     let sections = archive.sections.keys().cloned().collect::<Vec<_>>();
     let restored = snapshot::build(&target, &archive, &sections)?;
     let preview: Value = serde_json::from_slice(&restored["config.json"])?;
     assert_eq!(preview["stepwise"]["enabled"], false);
+    assert_eq!(preview["stepwise"]["sideChatHandoffEnabled"], false);
+    assert_eq!(preview["stepwise"]["sideChatIndependentEnabled"], true);
     assert_eq!(preview["baseUrl"], "https://example.test/local");
     assert_eq!(
         preview["stepwise"]["quickPrompts"][0]["prompt"],

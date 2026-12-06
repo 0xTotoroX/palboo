@@ -44,6 +44,7 @@ contracts 声明术语实例 startAnalysis(context)、contextKey()/contextChange
 `features.ts` 同步功能开关、预览和工作台名称。可编排窗格从 `titles`、`featureIcons` 和 `defaultFontSizes` 读取同一标识，Git 为 `git-history`，开关为 `gitHistoryEnabled`；其他独立工具使用 `toolTitles`。
 
 EditableSettings.promptEnhancementEnabled是提示词优化独立开关，历史配置由后台默认true；不归入四功能FeatureId或布局。
+`EditableSettings.sideChatHandoffEnabled` 与 `sideChatIndependentEnabled` 为默认开启的侧聊操作开关，仅同步当前设置，无面板标识。
 
 features.ts 增加 terms、默认14px字号与术语筛选/选择阅读状态，其他功能身份和保存协议不变。
 

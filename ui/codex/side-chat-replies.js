@@ -1,5 +1,5 @@
 /* [INPUT]: The confirmed right-side chat, shared turn identity filter and native answer rows used by Outline.
- * [OUTPUT]: Two per-answer actions with batched native row measurements, verified handlers after host remounts, and cutoff identity/content validation.
+ * [OUTPUT]: Independently enabled per-answer actions with batched native row measurements, verified handlers after host remounts, and cutoff identity/content validation.
  * [POS]: Sole side-chat action entry in the reply row; no composer controls, history reads or routing.
  * [PROTOCOL]: Keep ui/codex/AGENTS.md in sync. */
 import {
@@ -49,10 +49,13 @@ export function createSideReplyActions(run) {
     clear() {
       document.querySelectorAll(SELECTOR).forEach((button) => button.remove());
     },
-    refresh(target, disabled) {
-      const turns = turnsIn(target);
+    refresh(target, disabled, isActionEnabled) {
+      const enabledActions = actions.filter(([mode]) => isActionEnabled(mode)).reverse();
+      const turns = enabledActions.length ? turnsIn(target) : [];
       const turnSet = new Set(turns);
       const stale = [...document.querySelectorAll(SELECTOR)].filter((button) => {
+        const mode = button.getAttribute('data-side-action');
+        if (!enabledActions.some(([enabled]) => enabled === mode)) return true;
         // 正文子单元可能另带 turn key；任一已识别的外层轮次仍拥有它下面的操作行。
         for (
           let owner = button.closest(CONVERSATION_TURN_SELECTOR);
@@ -83,7 +86,9 @@ export function createSideReplyActions(run) {
         const reference = row.querySelector(
           'button:not([data-palboo-side-chat]):not([data-palboo-outline-reply])',
         );
-        for (const [mode, icon, label] of actions) {
+        // Insert from right to left so a re-enabled action returns to its original position.
+        let nextAction = null;
+        for (const [mode, icon, label] of enabledActions) {
           let button = turn.querySelector(`${SELECTOR}[data-side-action="${mode}"]`);
           const owner = owners.get(button);
           if (owner?.turn !== turn || owner.panel !== target.panel) {
@@ -103,7 +108,8 @@ export function createSideReplyActions(run) {
               if (cutoff && !button.disabled) void run(mode, cutoff);
             });
           }
-          if (button.parentElement !== row) row.append(button);
+          if (button.parentElement !== row) row.insertBefore(button, nextAction);
+          nextAction = button;
           const className = reference?.className || '';
           if (button.className !== className) button.className = className;
           const title = tr(label);

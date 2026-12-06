@@ -59,6 +59,8 @@ function editable(value: Settings): EditableSettings {
     enabled,
     answerOutlineEnabled,
     promptEnhancementEnabled,
+    sideChatHandoffEnabled = true,
+    sideChatIndependentEnabled = true,
     chatArchiveEnabled = true,
     gitHistoryEnabled = true,
     taskProgressEnabled = false,
@@ -88,6 +90,8 @@ function editable(value: Settings): EditableSettings {
     enabled,
     answerOutlineEnabled,
     promptEnhancementEnabled,
+    sideChatHandoffEnabled,
+    sideChatIndependentEnabled,
     chatArchiveEnabled,
     gitHistoryEnabled,
     taskProgressEnabled,
@@ -171,14 +175,18 @@ function App() {
   const common = page === 'features';
   const [featureQuery, setFeatureQuery] = useState('');
   const query = featureQuery.trim().toLocaleLowerCase();
-  const groups = settingsFeatureGroups.map((group) => ({
-    ...group,
-    matches: group.pages.filter((id) =>
-      [pageTitles[id], group.title, id === 'agent-delegation' ? 'Grok Bot' : ''].some((label) =>
-        label.toLocaleLowerCase().includes(query),
+  const groups = settingsFeatureGroups.map((group) => {
+    const matchesQuery = (...labels: string[]) =>
+      [group.title, ...labels].some((label) => label.toLocaleLowerCase().includes(query));
+    const switches = group.switches ?? [];
+    const matches = [
+      ...group.pages.filter((id) =>
+        matchesQuery(pageTitles[id], id === 'agent-delegation' ? 'Grok Bot' : ''),
       ),
-    ),
-  }));
+      ...switches.filter(({ title }) => matchesQuery(title)).map(({ id }) => id),
+    ];
+    return { ...group, switches, matches };
+  });
   const agentSkill = useAgentSkill(live && page === 'agent-delegation');
   const surfacesVisible = page === 'surfaces' || page === 'appearance';
   const progress = useProgressPreview(
@@ -318,7 +326,13 @@ function App() {
           </a>
           <div className="settings-header-actions">
             <div className="settings-header-tools">
-              <SettingsSearch navigate={navigate} />
+              <SettingsSearch
+                navigate={(target, hash) => {
+                  if (target === 'features' && hash.startsWith('#settings-features/'))
+                    setFeatureQuery('');
+                  navigate(target, hash);
+                }}
+              />
               <SettingsTheme
                 codexTheme={view?.panelTheme}
                 hostAppearance={view?.settingsAppearance}
@@ -475,6 +489,17 @@ function App() {
                       {group.pages.map((id) => (
                         <div key={id} hidden={!group.matches.includes(id)}>
                           {featureSwitches[id]}
+                        </div>
+                      ))}
+                      {group.switches.map(({ field, id, title }) => (
+                        <div key={id} hidden={!group.matches.includes(id)}>
+                          <FeatureSwitch
+                            controlId={id}
+                            name={title}
+                            checked={editor.form?.[field] ?? true}
+                            disabled={!live || !editor.form}
+                            onChange={(value) => editor.change(field, value)}
+                          />
                         </div>
                       ))}
                     </div>

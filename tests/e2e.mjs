@@ -40,11 +40,20 @@ const artifact = prepareTestBinary();
 const binary = artifact.binary;
 const popoutOnly = process.argv.includes('--popout-only');
 const nativePopout = process.argv.includes('--native-popout');
-const settingsOnly = process.argv.includes('--settings-only');
+const sideChatSettingsOnly = process.argv.includes('--side-chat-settings-only');
+const settingsOnly = sideChatSettingsOnly || process.argv.includes('--settings-only');
 const output = join(
   root,
   'target/reports',
-  nativePopout ? 'native-popout' : settingsOnly ? 'settings' : popoutOnly ? 'popout' : 'e2e',
+  sideChatSettingsOnly
+    ? 'side-chat-settings'
+    : nativePopout
+      ? 'native-popout'
+      : settingsOnly
+        ? 'settings'
+        : popoutOnly
+          ? 'popout'
+          : 'e2e',
 );
 mkdirSync(output, { recursive: true });
 rmSync(join(output, 'e2e-report.json'), { force: true });
@@ -414,6 +423,92 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   record('统一设置保留配置、宽窄分类、草稿与旧链接、平台限制');
 }
 
+async function checkSideChatSwitches(page, desktop, settings, api) {
+  await selectSettingsCategory(page, 'features');
+  const entries = [
+    ['sideChatHandoffEnabled', '带回原主聊天', 'parent'],
+    ['sideChatIndependentEnabled', '创建独立聊天', 'independent'],
+  ];
+  await desktop.evaluate(() => {
+    const fixture = document.createElement('aside');
+    fixture.id = 'side-reply-settings-fixture';
+    fixture.dataset.appShellFocusArea = 'right-panel';
+    fixture.innerHTML = `
+      <section role="tabpanel" data-tab-id="sidechat:settings-fixture">
+        <div class="contents" data-content-search-turn-key="settings-turn">
+          <div class="group">
+            <h4 class="sr-only" data-conversation-role="assistant">Assistant</h4>
+            <p>Fixture side reply</p>
+            <div style="display:flex"><button aria-label="Copy">Copy</button><button aria-label="Read aloud"></button><button aria-label="Like"></button></div>
+          </div>
+        </div>
+        <form data-codex-composer-root><div class="ProseMirror" contenteditable="true">Side draft</div></form>
+      </section>`;
+    document.body.append(fixture);
+  });
+  const fixture = desktop.locator('#side-reply-settings-fixture');
+  const action = (mode) =>
+    fixture.locator(`[data-palboo-side-chat="reply"][data-side-action="${mode}"]`);
+  const before = await settings();
+  try {
+    for (const [field, name, mode] of entries) {
+      const [otherField, , otherMode] = entries.find(([key]) => key !== field);
+      const control = page.getByRole('switch', { name: `启用${name}`, exact: true });
+      const filter = page.getByRole('searchbox', { name: '查找功能' });
+      await filter.fill(name);
+      await control.waitFor({ state: 'visible' });
+      assert.equal(await page.locator('.settings-feature-switch:visible').count(), 1);
+      await filter.clear();
+      await action(mode).waitFor();
+      assert.equal(await control.isChecked(), true);
+      assert.equal(before[field], true);
+      await control.click();
+      await action(mode).waitFor({ state: 'detached', timeout: 5000 });
+      assert.equal(await action(otherMode).count(), 1);
+      assert.equal(await fixture.getByRole('button', { name: 'Copy' }).count(), 1);
+      const saved = await settings();
+      assert.equal(saved[field], false);
+      assert.equal(saved[otherField], true);
+      assert.equal(saved.generationRevision, before.generationRevision);
+      await control.focus();
+      await control.press('Space');
+      await action(mode).waitFor({ timeout: 5000 });
+      assert.deepEqual(
+        await fixture
+          .locator('[data-side-action]')
+          .evaluateAll((buttons) => buttons.map((button) => button.dataset.sideAction)),
+        ['parent', 'independent'],
+      );
+      assert.equal((await settings())[field], true);
+    }
+  } finally {
+    await fixture.evaluate((node) => node.remove());
+  }
+  await page.getByRole('searchbox', { name: '查找功能' }).fill('Git');
+  await page.getByRole('button', { name: '搜索设置' }).click();
+  const search = page.getByRole('searchbox', { name: '搜索设置' });
+  await search.fill('创建独立聊天');
+  await search.press('Enter');
+  await page.waitForFunction(
+    () => document.activeElement?.id === 'settings-side-chat-independent-enabled',
+  );
+  const setLanguage = async (language) => {
+    const { body } = await api('appearance');
+    const response = await api('appearance', { language, expectedRevision: body.revision });
+    assert.equal(response.status, 200);
+  };
+  await setLanguage('en');
+  try {
+    for (const name of ['Enable Bring to original chat', 'Enable Create independent chat']) {
+      await page.getByRole('switch', { name, exact: true }).waitFor();
+    }
+  } finally {
+    await setLanguage('zh-CN');
+  }
+  await page.getByRole('switch', { name: '启用带回原主聊天', exact: true }).waitFor();
+  record('功能开关独立启停两项侧聊操作，即时更新同一回答行并保留原生操作，支持中英文');
+}
+
 const suggestions = [
   {
     title: '拆解开发步骤',
@@ -685,11 +780,26 @@ try {
   };
 
   await waitFor(async () => (await panelState())?.active, 'Desktop floating runtime did not start');
-  if (settingsOnly) {
+  if (sideChatSettingsOnly) {
+    page = await context.newPage();
+    page.on('pageerror', (error) => errors.push(`settings: ${error.message}`));
+    await page.goto(`${base}/#token=${runtime.token}`);
+    await checkSideChatSwitches(page, desktop, settings, api);
+    assert.deepEqual(errors, []);
+    writeFileSync(
+      join(output, 'e2e-report.json'),
+      JSON.stringify(
+        { artifact, scope: 'side-chat-settings', reports, pageErrors: errors },
+        null,
+        2,
+      ),
+    );
+  } else if (settingsOnly) {
     page = await checkSettingsHandoff(desktop, context, base, runtime.token, api);
     record('设置页首次打开、原地重开与返回时按需读取侧栏和正文排版，保留当前子页和草稿');
     page.on('pageerror', (error) => errors.push(`settings: ${error.message}`));
     await checkSettingsNavigation(page, context, base, runtime);
+    await checkSideChatSwitches(page, desktop, settings, api);
     const nav = page.getByRole('navigation', { name: '设置分类' });
     const featureFlags = async () => {
       const value = await settings();
@@ -1460,6 +1570,7 @@ try {
       'undefined',
     );
     await checkSettingsNavigation(page, context, base, runtime);
+    await checkSideChatSwitches(page, desktop, settings, api);
     await page.getByRole('link', { name: '模型服务', exact: true }).click();
     await page.getByText('密钥已配置', { exact: true }).waitFor();
     await page.getByRole('button', { name: '更换密钥', exact: true }).click();

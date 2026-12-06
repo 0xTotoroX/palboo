@@ -83,6 +83,91 @@ async function replies(page, keys = ['b-selected']) {
 const clickReply = (page, mode) =>
   page.locator(`[data-palboo-side-chat=reply][data-side-action=${mode}]`).first().click();
 
+test('each side-chat switch blocks new actions and preserves an operation already in flight', async () => {
+  const actions = [
+    { mode: 'parent', field: 'sideChatHandoffEnabled', command: 'bringToParent' },
+    { mode: 'independent', field: 'sideChatIndependentEnabled', command: 'makeIndependent' },
+  ];
+  for (const off of actions) {
+    const on = actions.find(({ mode }) => mode !== off.mode);
+    const page = await fixture({ pastedCards: true });
+    try {
+      await replies(page);
+      const row = page.locator('.answer-actions');
+      const offButton = row.locator(`[data-side-action=${off.mode}]`);
+      const onButton = row.locator(`[data-side-action=${on.mode}]`);
+      const staleButton = await offButton.elementHandle();
+      await page.evaluate((field) => window.setSideChatSettings({ [field]: false }), off.field);
+      assert.equal(await offButton.count(), 0);
+      assert.equal(await onButton.isEnabled(), true);
+      assert.equal(await row.getByRole('button', { name: 'Outline' }).count(), 1);
+      await staleButton.evaluate((button) => button.click());
+      await page.evaluate((command) => window.__palbooSideChat[command](), off.command);
+      assert.deepEqual((await result(page)).log, []);
+
+      await page.evaluate(() => {
+        window.hooks.history = () =>
+          new Promise((resolve) => {
+            delete window.hooks.history;
+            window.resumeSideHistory = resolve;
+          });
+      });
+      await onButton.click();
+      await page.waitForFunction(() => !!window.resumeSideHistory);
+      await page.evaluate((field) => window.setSideChatSettings({ [field]: false }), on.field);
+      assert.equal(await row.locator('[data-side-action]').count(), 0);
+      assert.equal(await page.evaluate(() => window.composerActionBusy()), true);
+      await page.evaluate(() => window.resumeSideHistory());
+      await settle(page);
+      const r = await result(page);
+      if (on.mode === 'parent') {
+        assert.equal(r.cards.length, 1);
+        assert.equal(r.text, 'parent draft');
+      } else {
+        assert.equal(r.independent?.id, 'independent-a');
+        assert.ok(
+          r.log.some(([kind, path]) => kind === 'navigate' && path === '/local/independent-a'),
+        );
+      }
+      assert.equal(r.recovery, false);
+      noSend(r);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('side-chat recovery remains available with both switches off', async () => {
+  const page = await fixture({ pastedCards: true });
+  try {
+    await replies(page);
+    await page.evaluate(() => {
+      window.hooks.createAttachment = () => {
+        throw Error('fixture attachment failure');
+      };
+    });
+    await clickReply(page, 'parent');
+    await settle(page);
+    assert.equal((await result(page)).recovery, true);
+    await page.evaluate(() =>
+      window.setSideChatSettings({
+        sideChatHandoffEnabled: false,
+        sideChatIndependentEnabled: false,
+      }),
+    );
+    assert.equal(await page.locator('[data-side-action]').count(), 0);
+    assert.equal(await page.getByRole('button', { name: '复制保留的草稿' }).isVisible(), true);
+    await page.getByRole('button', { name: '放弃恢复副本' }).click();
+    assert.equal((await result(page)).recovery, false);
+    assert.equal((await result(page)).text, 'parent draft');
+    await page.evaluate(() => window.setSideChatSettings({ sideChatHandoffEnabled: true }));
+    assert.equal(await page.locator('[data-side-action=parent]').isEnabled(), true);
+    assert.equal(await page.locator('[data-side-action=independent]').count(), 0);
+  } finally {
+    await page.close();
+  }
+});
+
 test('whole local promotion opens an ordinary chat in the same project with visible turns, model context and exact draft', async () => {
   const page = await fixture({
     pastedCards: true,

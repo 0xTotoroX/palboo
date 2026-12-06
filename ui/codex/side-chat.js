@@ -1,11 +1,12 @@
 /*
- * [INPUT]: 右侧侧聊面板、回答操作行、受限宿主适配、共用草稿操作与侧聊消息。
+ * [INPUT]: 右侧侧聊面板、回答操作行、受限宿主适配、共用草稿操作与侧聊消息，以及已同步的宿主设置。
  * [OUTPUT]: 回答行双操作与完整/历史范围命令；原聊天接力、新聊天逐条记录和草稿保护，无输入框入口。
  * [POS]: 不发送或调用模型；协调独立主聊天、保留草稿的接力及失败内存恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { tr } from '../shared/i18n.js';
 import { rawComposerText, setEditableText, setNativeValue } from './composer.js';
+import { runtimeState } from './runtime/state.js';
 import { composerBusy } from './context.js';
 import {
   acquireComposerAction,
@@ -17,6 +18,10 @@ import { installSideTranscripts } from './side-chat-transcript.js';
 import { createSideReplyActions, validSideReply } from './side-chat-replies.js';
 
 const OWN = '[data-companion-stepwise-root],[data-palboo-features-root],[data-palboo-side-chat]';
+const actionEnabled = (mode) =>
+  runtimeState.settings?.[
+    mode === 'parent' ? 'sideChatHandoffEnabled' : 'sideChatIndependentEnabled'
+  ] !== false;
 const EDITOR =
   '.ProseMirror[contenteditable="true"],[data-codex-composer][contenteditable="true"],textarea';
 const PANEL = '[role="tabpanel"][data-tab-id^="sidechat:"]';
@@ -231,7 +236,7 @@ export function installSideChatSwitcher({
       !next ||
       !editable(next.composer) ||
       composerBusy(next.composer);
-    replies.refresh(next, disabled);
+    replies.refresh(next, disabled, actionEnabled);
     if (recovery) status(message.textContent);
   }
   const active = (operation) => {
@@ -360,7 +365,8 @@ export function installSideChatSwitcher({
     return editor;
   }
   async function run(mode = 'parent', cutoff = null) {
-    if (pending || recovery || disposed || !isEnabled() || composing) return;
+    if (pending || recovery || disposed || !isEnabled() || !actionEnabled(mode) || composing)
+      return;
     const target = getTarget();
     if (!target || target.composer !== mounted?.composer || composerBusy(target.composer)) return;
     if (!cutoff && unsupportedDraft(target)) {

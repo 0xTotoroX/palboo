@@ -43,6 +43,8 @@ A right-side Side Chat has two actions beside Outline under completed replies. H
 
 Both actions include **the conversation from its beginning through that reply**, excluding later messages and the current draft. The original side chat and later content remain intact. The composer has no duplicate side-chat buttons. **Nothing is sent automatically**, and these actions cannot overlap with prompt optimization/restore. Text handoffs carry the visible questions and answers. Uncertain identities, incomplete history or changed ranges stop the operation and preserve the source.
 
+Both actions are on by default. Toggle either separately under **Settings → Feature switches → Chat & models**.
+
 ## Installation
 
 Requires **macOS 14+ on Apple Silicon** and the **Codex / ChatGPT desktop app**.

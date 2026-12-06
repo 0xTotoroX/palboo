@@ -25,6 +25,8 @@ pub struct Options {
     pub quick_prompt_label_only: bool,
     pub answer_outline_enabled: bool,
     pub prompt_enhancement_enabled: bool,
+    pub side_chat_handoff_enabled: bool,
+    pub side_chat_independent_enabled: bool,
     // Legacy setting retained for stored profiles and config clients.
     pub token_meter_enabled: bool,
     pub chat_archive_enabled: bool,
@@ -93,6 +95,8 @@ mod tests {
         let legacy: Config = serde_json::from_str(r#"{"stepwise":{"enabled":true}}"#).unwrap();
         let switches = [
             ("promptEnhancementEnabled", true),
+            ("sideChatHandoffEnabled", true),
+            ("sideChatIndependentEnabled", true),
             ("gitHistoryEnabled", true),
             ("taskProgressEnabled", false),
             ("tokenMeterEnabled", true),
@@ -470,6 +474,8 @@ impl Default for Options {
             quick_prompt_label_only: false,
             answer_outline_enabled: true,
             prompt_enhancement_enabled: true,
+            side_chat_handoff_enabled: true,
+            side_chat_independent_enabled: true,
             token_meter_enabled: true,
             chat_archive_enabled: true,
             git_history_enabled: true,
@@ -510,6 +516,8 @@ pub struct Update {
     pub quick_prompt_label_only: Option<bool>,
     pub answer_outline_enabled: Option<bool>,
     pub prompt_enhancement_enabled: Option<bool>,
+    pub side_chat_handoff_enabled: Option<bool>,
+    pub side_chat_independent_enabled: Option<bool>,
     pub token_meter_enabled: Option<bool>,
     pub chat_archive_enabled: Option<bool>,
     pub git_history_enabled: Option<bool>,
@@ -692,6 +700,12 @@ impl App {
         }
         if let Some(value) = patch.prompt_enhancement_enabled {
             options.prompt_enhancement_enabled = value;
+        }
+        if let Some(value) = patch.side_chat_handoff_enabled {
+            options.side_chat_handoff_enabled = value;
+        }
+        if let Some(value) = patch.side_chat_independent_enabled {
+            options.side_chat_independent_enabled = value;
         }
         if let Some(value) = patch.generation_mode {
             if !["manual", "auto"].contains(&value.as_str()) {

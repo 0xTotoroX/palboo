@@ -151,6 +151,8 @@ export interface EditableSettings {
   enabled: boolean;
   answerOutlineEnabled: boolean;
   promptEnhancementEnabled: boolean;
+  sideChatHandoffEnabled?: boolean;
+  sideChatIndependentEnabled?: boolean;
   chatArchiveEnabled: boolean;
   gitHistoryEnabled: boolean;
   taskProgressEnabled: boolean;
