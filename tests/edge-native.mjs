@@ -310,6 +310,7 @@ function probePage() {
               picker: root?.querySelector('[data-model-picker]')?.getAttribute('aria-expanded'),
               groups: root?.querySelectorAll('[data-model-group]').length,
               rows: root?.querySelectorAll('.model-row').length,
+              ultraTooltip: !!root?.querySelector('.model-ultra-tooltip:popover-open'),
               divider: divider ? getComputedStyle(divider).borderTopWidth : null,
               editing: root?.activeElement?.matches('input[aria-label="预设名称"]') || false,
               presetCount: root?.querySelectorAll('.model-preset-tag').length,
@@ -752,6 +753,29 @@ try {
   assert.equal(telemetry.native.expanded, false);
   if (pointerInputEnabled) {
     await measureModelHover();
+    enterEdge();
+    await until(
+      () => telemetry.native.expanded && !telemetry.native.animating && telemetry.modelView.rows,
+      'Ultra heading is visible in the expanded model matrix',
+    );
+    const [x, y] = await command(`(() => {
+      const root = document.querySelector('.edge-view:not([hidden])').shadowRoot;
+      const box = root.querySelector('.model-ultra-heading').getBoundingClientRect();
+      return [box.left + 4, box.top + 5];
+    })()`);
+    const bounds = await shownWindowBounds();
+    pointerInput('move', [bounds.X + x, bounds.Y + y]);
+    await until(
+      () => telemetry.pointer?.ultraHover && telemetry.modelView.ultraTooltip,
+      'real pointer reveals the Ultra tooltip without activating the WebView',
+    );
+    assert.equal(telemetry.native.keyboard, false);
+    await leaveEdge();
+    await until(
+      () => !telemetry.native.expanded && !telemetry.modelView.ultraTooltip,
+      'pointer exit clears the Ultra tooltip',
+    );
+    check('Ultra tooltip works in the unfocused native model matrix');
     extraFeature = true;
     await until(
       () => telemetry.availableFeatures.includes('board'),

@@ -1,9 +1,10 @@
 /* [INPUT]: Surface header slot, matrix geometry, reasoning columns and catalog group/controls.
- * [OUTPUT]: Title-aligned Fast/reasoning headings or current catalog group/controls, including scroll alignment and space for surface icon navigation.
+ * [OUTPUT]: Title-aligned Fast/reasoning headings, Ultra tooltip, or current catalog group/controls.
  * [POS]: Model-only presentation adapter for the existing surface header slot.
  * [PROTOCOL]: Keep model/AGENTS.md in sync. */
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { tr } from '../../shared/i18n.js';
 
 const styles = `
 .model-heading-host { position: relative; }
@@ -21,7 +22,27 @@ const styles = `
 .model-heading-portal .model-inline-heading { position: absolute; top: 0; height: 100%; }
 .model-inline-heading .model-choices { display: grid; gap: 4px; align-items: center; text-align: center; grid-column: 2; opacity: .65; }
 .model-inline-heading [data-reasoning-label] { white-space: nowrap; }
-.model-inline-heading [data-reasoning-label='ultra'] { pointer-events: auto; }
+.model-ultra-heading { display: grid; place-items: center; min-height: 28px; pointer-events: auto; }
+.model-ultra-heading:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; border-radius: 6px; }
+.model-ultra-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(240px, calc(100vw - 12px));
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: .9em;
+  line-height: 1.4;
+  text-align: start;
+  white-space: normal;
+  pointer-events: auto;
+}
 .model-inline-heading .model-fast { position: absolute; top: 50%; transform: translateY(-50%); pointer-events: auto; display: grid; place-items: center; width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 5px; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: 1; cursor: pointer; }
 .model-inline-heading .model-fast:disabled { opacity: .45; cursor: default; }
 .model-inline-heading .model-fast[data-phase='charging'], .model-inline-heading .model-fast[data-phase='charged'], .model-inline-heading .model-fast[data-phase='striking'] { opacity: 1; }
@@ -162,4 +183,160 @@ export function ModelHeading({
         actions,
       )
     : row;
+}
+
+function trackEdgeUltraHover(
+  label: HTMLSpanElement,
+  tooltip: HTMLSpanElement,
+  enter: () => void,
+  leave: () => void,
+  signal: AbortSignal,
+) {
+  const scroll = label.closest('.model-scroll');
+  if (!scroll || !label.ownerDocument.getElementById('edge-panel') || !window.ipc) return;
+  let lastReport = '';
+  function report(regions: (number[] | null)[]) {
+    const message = JSON.stringify({ action: 'ultra-hover-regions', regions });
+    if (message === lastReport) return;
+    lastReport = message;
+    window.ipc?.postMessage(message);
+  }
+  const measure = () => {
+    const header = label.getBoundingClientRect();
+    const clip = scroll.getBoundingClientRect();
+    const x = Math.max(header.left, clip.left);
+    const y = Math.max(header.top, clip.top);
+    const width = Math.min(header.right, clip.right) - x;
+    const height = Math.min(header.bottom, clip.bottom) - y;
+    const note = tooltip.getBoundingClientRect();
+    report([
+      width > 0 && height > 0 ? [x, y, width, height] : null,
+      note.width && note.height ? [note.x, note.y, note.width, note.height] : null,
+    ]);
+  };
+  let hovering = false;
+  window.addEventListener(
+    'edge-pointer',
+    (event) => {
+      const over = (event as CustomEvent).detail?.ultraHover === true;
+      if (hovering === over) return;
+      hovering = over;
+      if (over) enter();
+      else leave();
+    },
+    { signal },
+  );
+  scroll.addEventListener('scroll', measure, { signal });
+  window.addEventListener('edge-native', measure, { signal });
+  const resize = new ResizeObserver(measure);
+  resize.observe(label);
+  resize.observe(scroll);
+  resize.observe(tooltip);
+  measure();
+  return () => {
+    resize.disconnect();
+    report([]);
+  };
+}
+
+export function UltraHeading({ active }: { active: boolean }) {
+  const id = useId();
+  const anchor = useRef<HTMLSpanElement>(null);
+  const tooltip = useRef<HTMLSpanElement>(null);
+  const timer = useRef(0);
+  const lastClosed = useRef(-Infinity);
+  const close = useCallback(() => {
+    window.clearTimeout(timer.current);
+    timer.current = 0;
+    const note = tooltip.current;
+    if (note?.matches(':popover-open')) {
+      note.hidePopover();
+      lastClosed.current = performance.now();
+    }
+  }, []);
+
+  const show = useCallback(() => {
+    const label = anchor.current;
+    const note = tooltip.current;
+    if (!active || !label?.getClientRects().length || !note || note.matches(':popover-open'))
+      return;
+    note.showPopover();
+    const rect = label.getBoundingClientRect();
+    const { width, height } = note.getBoundingClientRect();
+    const margin = 6;
+    const center = rect.left + (rect.width - width) / 2;
+    const below = rect.bottom + height <= window.innerHeight - margin;
+    note.style.left = `${Math.max(margin, Math.min(center, window.innerWidth - width - margin))}px`;
+    note.style.top = `${Math.max(margin, below ? rect.bottom : rect.top - height)}px`;
+  }, [active]);
+
+  const hover = useCallback(() => {
+    if (!active || timer.current || tooltip.current?.matches(':popover-open')) return;
+    if (performance.now() - lastClosed.current < 300) show();
+    else
+      timer.current = window.setTimeout(() => {
+        timer.current = 0;
+        show();
+      }, 150);
+  }, [active, show]);
+
+  useLayoutEffect(() => {
+    const label = anchor.current;
+    const note = tooltip.current;
+    if (!active || !label || !note) return;
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const doc = label.ownerDocument;
+    doc.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key !== 'Escape' || !tooltip.current?.matches(':popover-open')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      },
+      { capture: true, signal },
+    );
+    const scrollOptions = { capture: true, signal };
+    label.getRootNode().addEventListener('scroll', close, scrollOptions);
+    doc.addEventListener('scroll', close, scrollOptions);
+    window.addEventListener('resize', close, { signal });
+    window.addEventListener('blur', close, { signal });
+    const stopEdgeHover = trackEdgeUltraHover(
+      label,
+      note,
+      hover,
+      () => {
+        if (!label.matches(':focus-visible')) close();
+      },
+      signal,
+    );
+    return () => {
+      listeners.abort();
+      close();
+      stopEdgeHover?.();
+    };
+  }, [active, close, hover]);
+
+  return (
+    <span
+      className="model-ultra-heading"
+      ref={anchor}
+      tabIndex={active ? 0 : -1}
+      aria-describedby={id}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== 'touch') hover();
+      }}
+      onPointerLeave={(event) => {
+        if (!event.currentTarget.matches(':focus-visible')) close();
+      }}
+      onFocus={show}
+      onBlur={close}
+    >
+      <span data-reasoning-label>Ultra</span>
+      <span className="model-ultra-tooltip" ref={tooltip} id={id} role="tooltip" popover="manual">
+        {tr('在支持的聊天中，Codex 可按需将部分任务交给子 Agent。实际思考深度由模型配置决定。')}
+      </span>
+    </span>
+  );
 }
