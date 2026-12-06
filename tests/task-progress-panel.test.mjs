@@ -214,14 +214,17 @@ test('progress panels edit the same run on each placement with the ordinary chec
   assert.equal(await run.getByRole('textbox').inputValue(), '保留草稿');
   await page.evaluate(() => (window.fail = true));
   await run.getByRole('textbox').press('Enter');
-  await page.getByRole('alert', { name: '' }).filter({ hasText: '保存失败' }).waitFor();
+  await run
+    .getByRole('alert')
+    .filter({ hasText: '无法确认保存结果。请先核对当前计划。' })
+    .waitFor();
   assert.equal(await run.getByRole('textbox').inputValue(), '保留草稿');
   await page.evaluate(() => {
     window.progress.runs[0].modules[0].next.title = '其他窗口已更新';
     window.progress.revision++;
     window.dispatchEvent(new Event('focus'));
   });
-  await run.getByText('计划已更新。请核对上方计划，草稿已保留。').waitFor();
+  await run.getByText('计划已更新。请先核对上方计划。').waitFor();
   assert.equal(await run.getByRole('button', { name: '保存', exact: true }).isDisabled(), true);
   await run.getByRole('textbox').press('Escape');
   await run.getByRole('button', { name: '修改下一步' }).waitFor();

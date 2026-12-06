@@ -114,6 +114,7 @@ test('each side-chat switch blocks new actions and preserves an operation alread
       });
       await onButton.click();
       await page.waitForFunction(() => !!window.resumeSideHistory);
+      assert.equal((await result(page)).status, '');
       await page.evaluate((field) => window.setSideChatSettings({ [field]: false }), on.field);
       assert.equal(await row.locator('[data-side-action]').count(), 0);
       assert.equal(await page.evaluate(() => window.composerActionBusy()), true);
@@ -130,6 +131,7 @@ test('each side-chat switch blocks new actions and preserves an operation alread
         );
       }
       assert.equal(r.recovery, false);
+      assert.equal(r.status, '');
       noSend(r);
     } finally {
       await page.close();
@@ -248,7 +250,7 @@ test('an ambiguous parent editor stops independent promotion before renaming or 
       r.log.some(([kind]) => ['thread/start', 'close', 'navigate'].includes(kind)),
       false,
     );
-    assert.ok(r.status.includes('无法确认原主聊天输入框'));
+    assert.ok(r.status.includes('确认原主聊天的输入框可用'));
   } finally {
     await page.close();
   }
@@ -271,7 +273,7 @@ test('cloud history refuses incomplete answers or ambiguous branch keys before c
         r.log.some(([kind]) => ['new-cloud', 'close', 'navigate'].includes(kind)),
         false,
       );
-      assert.ok(r.status.includes('无法确认所选回答'));
+      assert.ok(r.status.includes('从已完成的回答重新交接'));
     } finally {
       await page.close();
     }
@@ -388,7 +390,7 @@ test('unified panel requires right-side ownership before and during the handoff'
       const r = await result(page);
       assert.equal(r.text, 'parent draft');
       assert.equal(r.independent, null);
-      assert.ok(r.status.includes(change === 'unknown' ? '不支持' : '已变化'));
+      assert.ok(r.status.includes(change === 'unknown' ? '手动复制' : '从已完成的回答重新交接'));
       noSend(r);
     } finally {
       await page.close();
@@ -545,7 +547,7 @@ test('an inherited thread is rejected before navigation and preserves source and
     assert.equal(r.text, 'parent draft');
     assert.equal(r.side, true);
     assert.equal(r.recovery, true);
-    assert.ok(r.status.includes('独立聊天创建结果尚未确认'));
+    assert.ok(r.status.includes('创建结果未确认'));
     assert.equal(
       r.log.some(([k]) => ['navigate', 'close'].includes(k)),
       false,
@@ -615,7 +617,7 @@ test('promotion stops on failed naming or source change; all side actions share 
       assert.equal(r.text, 'parent draft');
       if (variant !== 'optimizer') {
         assert.ok(r.status.includes('独立聊天已创建'));
-        assert.ok(r.status.includes('ChatGPT 的聊天列表中核对'));
+        assert.ok(r.status.includes('ChatGPT 的聊天列表中打开并核对'));
         assert.equal(r.log.filter(([k]) => k === 'thread/start').length, 1);
       }
     } finally {
@@ -870,7 +872,7 @@ test('automatic navigation to an unrelated chat, wrong host or ambiguous editor 
         await settle(page);
         const r = await result(page);
         assert.equal(r.recovery, true, [change, stage]);
-        assert.ok(r.status.includes('已变化'));
+        assert.ok(r.status.includes('独立聊天已创建'));
         assert.equal(
           r.log.some(([k]) => ['thread/name/set', 'navigate', 'close', 'hide'].includes(k)),
           false,

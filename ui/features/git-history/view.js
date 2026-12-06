@@ -22,14 +22,15 @@ import {
 } from './content.js';
 
 const connectedEvent = 'palboo-git-history-connected';
+const moreFailure = '未能加载更多提交。';
 const emptyText = {
   loading: '正在读取 Git 历史…',
   empty: '此仓库还没有提交',
-  notRepository: '当前聊天未关联 Git 仓库',
-  noChat: '找不到当前聊天',
-  unavailable: '暂时无法读取 Git 历史',
-  disconnected: 'Codex 尚未连接。',
-  transitioning: '功能正在交接，请稍后重试',
+  notRepository: '请打开关联 Git 仓库的本机聊天。',
+  noChat: '请打开关联 Git 仓库的本机聊天。',
+  unavailable: '无法读取 Git 历史，请刷新。',
+  disconnected: '无法连接 Codex。请在「设置 → 系统 → Codex 连接」查看状态。',
+  transitioning: '正在读取 Git 历史…',
 };
 const missingList = (snapshot) => snapshot?.status === 'ready' && !Array.isArray(snapshot.commits);
 
@@ -259,10 +260,10 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       listFailure ||
       (pageRead?.failed && pageRead.value?.status === 'ready'
         ? selected
-          ? '暂时无法读取文件变更'
-          : '暂时无法比较工作树'
+          ? '未能刷新文件变更。'
+          : '未能刷新工作树对比。'
         : '');
-    const parent = listFailure === '加载失败，请重试' ? footer : panel;
+    const parent = listFailure === moreFailure ? footer : panel;
     if (notice.parentNode !== parent) {
       if (parent === panel) panel.insertBefore(notice, listPane);
       else footer.append(notice);
@@ -407,7 +408,13 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
     renderNotice();
     syncActions();
     const showFailure = () => {
-      listFailure = name === 'refresh' ? '刷新失败，请重试' : '加载失败，请重试';
+      // 后台轮询失败且仍有可读历史时，不打断阅读。
+      listFailure =
+        !refreshDetails && snapshot?.status === 'ready'
+          ? undefined
+          : name === 'refresh'
+            ? '未能刷新提交列表。'
+            : moreFailure;
       renderNotice();
       renderPageData();
     };
@@ -594,7 +601,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
           doc,
           'p',
           'limit',
-          t('已显示最近 {{count}} 条提交').replace(
+          t('仅显示最近 {{count}} 条提交。用 git log 查看更多。').replace(
             '{{count}}',
             new Intl.NumberFormat(locale).format(data.length),
           ),

@@ -7,7 +7,7 @@ import { tr } from '../../shared/i18n.js';
 import { useEffect, useRef, useId, type ReactNode } from 'react';
 import { Icon } from '../../shared/icons/react';
 import { TaskFeedback } from './notice';
-import type { TaskNotice } from './feedback';
+import { readOnlyList, type TaskNotice } from './feedback';
 import {
   columns as defaultColumns,
   columnTitle,
@@ -25,7 +25,6 @@ export function TaskDetails({
   notice,
   noticeAction,
   writeLocked,
-  syncEnabled,
   calendarReadOnly,
   change,
   close,
@@ -41,7 +40,6 @@ export function TaskDetails({
   notice: TaskNotice | null;
   noticeAction?: ReactNode;
   writeLocked: boolean;
-  syncEnabled?: boolean;
   calendarReadOnly?: boolean;
   change: (fields: Fields) => void;
   close: () => void;
@@ -69,6 +67,13 @@ export function TaskDetails({
     !!current.conflict ||
     !!current.remote?.recurring ||
     current.deleteRequested;
+  const readOnlyHelp = calendarReadOnly
+    ? readOnlyList
+    : current?.remote?.recurring
+      ? '重复提醒请在 Apple 提醒事项中编辑，本地只读'
+      : current?.conflict || current?.remoteMissing
+        ? '请返回清单，打开「需要处理」。'
+        : '请返回清单核对同步状态。';
   const fields = draft.fields;
   const activeColumns = (columns ?? defaultColumns)
     .filter((col) => col.id !== 'done')
@@ -116,7 +121,7 @@ export function TaskDetails({
           {notice && (!changed || noticeAction || !current || writeLocked) ? (
             <TaskFeedback notice={notice}>{noticeAction}</TaskFeedback>
           ) : !current ? (
-            <p role="alert">{tr('任务已被移除，未保存内容仍保留。')}</p>
+            <p role="alert">{tr('任务已被移除，请返回清单。草稿已保留。')}</p>
           ) : changed ? (
             <p role="alert">
               {tr('任务已在其他位置更新，草稿已保留。')}
@@ -125,9 +130,7 @@ export function TaskDetails({
               </button>
             </p>
           ) : readonly ? (
-            <p role="status">
-              {tr(calendarReadOnly ? '提醒事项列表只读' : '此任务暂时只读，请先处理同步状态。')}
-            </p>
+            <p role="status">{tr(readOnlyHelp)}</p>
           ) : null}
           <label htmlFor={`${fieldId}-title`}>
             <span>{tr('标题')}</span>
@@ -220,9 +223,6 @@ export function TaskDetails({
               />
             </label>
           </div>
-          {syncEnabled && (
-            <p className="task-details-hint">{tr('优先级和截止日期仅保存在 Palboo。')}</p>
-          )}
         </div>
         <footer>
           {remove && current && (!calendarReadOnly || current.remoteMissing) && (

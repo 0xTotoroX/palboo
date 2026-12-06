@@ -67,10 +67,10 @@ const status: Record<string, string> = {
     return tr('调用状态待确认');
   },
   get unexpected() {
-    return tr('Bot 身份异常，请在主聊天核查');
+    return tr('调用状态待确认');
   },
   get disconnected() {
-    return tr('连接已中断，请在主聊天确认调用状态');
+    return tr('调用状态待确认');
   },
 };
 type BotNotice = { label: string; icon: string; failed?: boolean };
@@ -80,25 +80,26 @@ function catalogNotice(
   hasBots: boolean,
 ): BotNotice | null {
   const { catalog } = snapshot;
-  if (catalog?.disconnected)
-    return {
-      label: catalog.error ? 'Grok Bot 暂未连接。请在设置中检查接入。' : '等待 Codex 连接…',
-      icon: 'connection',
-    };
+  if (catalog?.disconnected && !catalog.error) return null;
   if (
     !catalog?.revision &&
     (catalog?.error === '正在同步 Grok Bot…' ||
       catalog?.error === tr('正在同步 Grok Bot…', { lng: 'en' }))
   )
-    return { label: '正在同步 Grok Bot…', icon: 'connection' };
-  if (catalog?.error) return { label: catalog.error, icon: 'warning', failed: true };
+    return null;
+  if (catalog?.error)
+    return {
+      label: '无法读取 Bot 资料。请在设置中检查「接入 Grok Bot」。',
+      icon: 'warning',
+      failed: !catalog.disconnected,
+    };
   if (catalog?.stale) return { label: '请打开 Grok Bot 更新资料。', icon: 'warning' };
   if (showHistory) return null;
   if (!hasBots)
     return { label: snapshot.bots.length ? '暂无可见的 Bot' : '暂无 Bot', icon: 'catalog' };
   if (catalog?.callUnavailable)
     return { label: '请先接入当前账号，再在 Codex 中调用 Grok Bot。', icon: 'connection' };
-  if (catalog?.sidebarError) return { label: catalog.sidebarError, icon: 'warning', failed: true };
+  if (catalog?.sidebarError) return { label: '请打开 Grok Bot 更新资料。', icon: 'warning' };
   return null;
 }
 function BotStatus({
@@ -210,11 +211,10 @@ export function BotsView({
     );
   if (!snapshot)
     return (
-      <section className="palboo-bots">
+      <section className="palboo-bots" aria-label={tr('Agent 委派')}>
         {headerActions
           ? createPortal(opener, headerActions)
           : opener && <div className="palboo-bot-toolbar">{opener}</div>}
-        <BotStatus label={tr('等待 Codex 连接…')} icon="connection" />
       </section>
     );
   const callUnavailable = snapshot.catalog?.callUnavailable;
@@ -244,7 +244,7 @@ export function BotsView({
   const needsComposer =
     !showHistory &&
     !snapshot.target &&
-    notice?.label !== '等待 Codex 连接…' &&
+    !(catalog?.disconnected && !catalog.error) &&
     ((!notice && botEnabled && hasBots) ||
       (showLocal && snapshot.localAgents?.some((agent) => agent.available)));
   const refresh =
@@ -408,12 +408,11 @@ export function BotsView({
                 : Boolean(bot.preview?.trim());
               const hasActions = Boolean(bot.current) || canFollowup;
               const followupNotice =
-                bot.current && !pending && !canFollowup
-                  ? tr('此调用暂时无法追问，请先在主聊天确认状态。')
-                  : '';
+                bot.current && !pending && !canFollowup ? tr('请在主聊天核对调用状态。') : '';
               const label = [
                 bot.available === false ? tr('请在 Grok Bot 中为此 Bot 设置唯一名称。') : '',
                 callStatus ? status[callStatus] || status.unknown : '',
+                followupNotice,
                 bot.occupied ? tr('其他聊天正在调用') : '',
                 bot.unread ? tr('有未读消息') : '',
               ]
@@ -462,6 +461,7 @@ export function BotsView({
                         className="palboo-bot-avatar-status"
                         role={label ? 'status' : undefined}
                         aria-label={label || undefined}
+                        aria-live="off"
                       >
                         <BotAvatar
                           avatar={bot.avatar}

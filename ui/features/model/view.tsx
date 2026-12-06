@@ -64,7 +64,12 @@ export function ModelView(props: ModelViewProps) {
 function ChatModelView(props: ModelViewProps) {
   useLocale();
   const { snapshot } = props.state;
-  const notice = !props.hasNotice && modelNotice(snapshot.message, undefined, undefined, 'chatgpt');
+  const notice =
+    !props.hasNotice &&
+    !props.busy &&
+    snapshot.status !== 'busy' &&
+    snapshot.status !== 'ready' &&
+    modelNotice(snapshot.message, undefined, undefined, 'chatgpt');
   const canSelect = () =>
     !props.busy &&
     props.active !== false &&
@@ -205,13 +210,14 @@ function CodexModelView({
   } | null>(null);
   const restoredReading = useRef(false);
   const prefs = state.preferences;
-  const statusNotice = hasNotice
-    ? null
-    : !prefs.enabled
-      ? modelNotice('模型切换已停用，请在设置页开启。')
-      : s.status === 'busy'
-        ? null
-        : modelNotice(s.message);
+  const statusNotice =
+    hasNotice || busy
+      ? null
+      : !prefs.enabled
+        ? modelNotice('模型切换已停用，请在设置页开启。')
+        : s.status === 'busy' || s.status === 'ready' || (s.status === 'waiting' && s.models.length)
+          ? null
+          : modelNotice(s.message);
   const emptyMessage =
     hasNotice || statusNotice || s.status === 'busy'
       ? ''

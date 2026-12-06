@@ -108,6 +108,8 @@ test('optimize and restore protect drafts, sessions, IME and cancellation withou
     await editor.fill(original);
     await optimize().click();
     assert.equal(await page.getByRole('button', { name: '取消优化' }).count(), 1);
+    const messages = page.locator('[data-palboo-prompt][role]:visible');
+    assert.equal(await messages.count(), 0);
     assert.equal(
       await page.evaluate(() =>
         window.__palbooPromptEnhancer.verify(window.calls[0].payload.requestId),
@@ -148,10 +150,16 @@ test('optimize and restore protect drafts, sessions, IME and cancellation withou
     );
     await page.evaluate(() => window.replies.shift()({ prompt: '过期结果' }));
     assert.equal(await editor.inputValue(), '我正在继续编辑');
+    assert.equal(await messages.count(), 0);
     await optimize().click();
     await page.getByRole('button', { name: '取消优化' }).click();
     await page.evaluate(() => window.replies.shift()({ prompt: '已取消结果' }));
     assert.equal(await editor.inputValue(), '我正在继续编辑');
+    assert.equal(await messages.count(), 0);
+    await optimize().click();
+    await page.evaluate(() => window.replies.shift()({ prompt: '我正在继续编辑' }));
+    await optimize().waitFor();
+    assert.equal(await messages.count(), 0);
     await optimize().click();
     await page.evaluate(() => (window.session = 'two'));
     await page.evaluate(() => window.replies.shift()({ prompt: '错误会话' }));
@@ -172,10 +180,14 @@ test('optimize and restore protect drafts, sessions, IME and cancellation withou
     await editor.dispatchEvent('compositionend');
     assert.equal(await optimize().isEnabled(), true);
     await optimize().click();
+    const retry = page.getByRole('alert').filter({ hasText: '请再点「优化提示词」' });
     await page.evaluate(() => window.replies.shift()({ error: '模拟服务失败' }));
-    await page.getByRole('alert').filter({ hasText: '当前草稿已保留' }).waitFor();
+    await retry.waitFor();
     assert.equal(await page.getByText('模拟服务失败').count(), 0);
     assert.equal(await editor.inputValue(), '新输入框');
+    await optimize().click();
+    await page.evaluate(() => window.replies.shift()({ prompt: '' }));
+    await retry.waitFor();
     await page.evaluate(() => window.setup());
     assert.equal(await optimize().count(), 1);
     await page.evaluate(() => {
@@ -194,7 +206,7 @@ test('optimize and restore protect drafts, sessions, IME and cancellation withou
         '文本 <span contenteditable="false">引用</span>';
     });
     await optimize().click();
-    await page.getByRole('alert').filter({ hasText: '特殊内容' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: '请用纯文本草稿优化' }).waitFor();
     assert.equal(await page.evaluate(() => window.replies.length), 0);
     assert.equal(await optimize().getAttribute('title'), '优化提示词');
     await page.evaluate(() => window.__palbooPromptEnhancer.destroy());
@@ -215,7 +227,11 @@ test('partial prompt replacement offers the original even when the host clears t
   const draft = page.getByLabel('草稿');
   await draft.fill('原始草稿');
   await page.getByRole('button', { name: '优化提示词' }).click();
-  await page.getByRole('status').filter({ hasText: '正在优化提示词' }).waitFor();
+  assert.equal(
+    await page.getByRole('button', { name: '取消优化' }).getAttribute('aria-busy'),
+    'true',
+  );
+  assert.equal(await page.locator('[data-palboo-prompt][role]:visible').count(), 0);
   await draft.evaluate((editor) => {
     editor.addEventListener('input', () => (editor.value = ''), { once: true });
     window.replies.shift()({ prompt: '合成结果' });

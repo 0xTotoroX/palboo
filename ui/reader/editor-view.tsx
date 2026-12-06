@@ -20,6 +20,7 @@ export type NoteEditorState = {
 export function NoteEditor({ editor }: { editor: NoteEditorState }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [copyStatus, setCopyStatus] = useState('');
+  const copied = copyStatus === '已复制';
   return (
     <section className="reader-editor">
       <div className="reader-edit-actions">
@@ -35,7 +36,7 @@ export function NoteEditor({ editor }: { editor: NoteEditorState }) {
       </div>
       {editor.failure && (
         <div className="reader-save-error">
-          <p role={copyStatus ? 'status' : 'alert'}>{tr(copyStatus || editor.failure)}</p>
+          <p role="alert">{tr(copyStatus && !copied ? copyStatus : editor.failure)}</p>
           <div>
             {!editor.conflict && (
               <button
@@ -49,6 +50,7 @@ export function NoteEditor({ editor }: { editor: NoteEditorState }) {
               </button>
             )}
             <button
+              aria-label={tr('复制草稿')}
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(editor.text);
@@ -60,7 +62,7 @@ export function NoteEditor({ editor }: { editor: NoteEditorState }) {
                 }
               }}
             >
-              {tr('复制草稿')}
+              <span role="status">{tr(copied ? '已复制' : '复制草稿')}</span>
             </button>
             {editor.conflict && (
               <button

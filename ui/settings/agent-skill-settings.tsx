@@ -31,7 +31,7 @@ type Hook =
 
 const trustLabels = {
   untrusted: '待审阅',
-  modified: '已更改，需重新审阅',
+  modified: '待审阅',
   trusted: '已信任',
   managed: '由策略信任',
 };
@@ -56,16 +56,12 @@ function ProgressHook({ plugin }: { plugin: Status['plugin'] }) {
   const review = registered?.trustStatus === 'untrusted' || registered?.trustStatus === 'modified';
   const label = registered
     ? tr(trustLabels[registered.trustStatus])
-    : tr(
-        !hook
-          ? '正在读取…'
-          : hook.state === 'notRegistered'
-            ? '未发现进度钩子'
-            : '无法读取钩子状态',
-      );
+    : hook
+      ? tr('无法确认钩子状态')
+      : '';
   return (
     <>
-      <div className="settings-row" role="status">
+      <div className="settings-row" role="status" aria-busy={!hook}>
         <span>{tr('长任务进度钩子')}</span>
         <span>
           {label}
@@ -74,9 +70,7 @@ function ProgressHook({ plugin }: { plugin: Status['plugin'] }) {
       </div>
       {review && (
         <p>
-          {tr(
-            '在 Hooks 的插件列表展开 Palboo，核对 PostToolUse 后选择「信任」。终端版在 /hooks 进入 PostToolUse，选中 Palboo 的 /bin/echo 后按 t。',
-          )}
+          {tr('在 Codex 的 Hooks 中审阅 Palboo 的 PostToolUse，再选「信任」。终端版用 /hooks。')}
         </p>
       )}
       <div className="settings-actions">
@@ -115,9 +109,9 @@ export function useAgentSkill(active: boolean) {
             ? await request<Status>('agent-delegation/plugin', {})
             : await request<Status>('agent-delegation', change),
         );
-      } catch (cause) {
+      } catch {
         if (!change) setStatus(null);
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(change ? '无法确认变更是否已保存。' : '无法读取插件状态。');
       } finally {
         pending.current = false;
         setBusy(false);
@@ -173,10 +167,12 @@ export function AgentSkillSettings({
     ? tr('未连接')
     : plugin?.version
       ? `${plugin.version} · ${tr(plugin.enabled ? '已启用' : '已停用')}`
-      : tr(status ? '未安装' : busy ? '正在读取…' : '未读取');
+      : status
+        ? tr('未安装')
+        : '';
   return (
     <section className="settings-section" data-settings-page="agent-delegation">
-      <div className="settings-row" role="status">
+      <div className="settings-row" role="status" aria-busy={busy}>
         <span>{tr('Palboo 插件')}</span>
         <span>{installation}</span>
       </div>
@@ -204,10 +200,6 @@ export function AgentSkillSettings({
             {tr('重新读取')}
           </Button>
         </div>
-      )}
-      <p>{tr('插件自带 palboo Skill，随 Palboo 更新。安装后可在新聊天中使用。')}</p>
-      {live && status?.installed && (
-        <p>{tr('在 Codex 聊天里说「让 Antigravity 检查这次改动」。')}</p>
       )}
     </section>
   );

@@ -3,14 +3,8 @@ import { tr } from '../../shared/i18n.js';
  * [POS]: Shared board/settings task client. [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  applePending,
   appleSaved,
   catalogEditObserved,
-  createPending,
-  deletePending,
-  updatePending,
-  sameReminderFields,
-  shouldCheckApple,
   taskCommandFailure,
   taskReadNotice,
   type TaskNotice,
@@ -164,13 +158,9 @@ export const emptyFields = (): Fields => ({
   parentId: null,
 });
 type FeedbackTarget = Pick<TaskNotice, 'at' | 'fallback'> & {
-  success?: string;
   passive?: boolean;
-  loading?: string;
 };
 type CommandNotice = TaskNotice & {
-  transient?: boolean;
-  checkApple?: { id: string; fields: Fields };
   checkCatalog?: { data: Record<string, unknown>; resultId: unknown };
 };
 
@@ -185,7 +175,6 @@ export function useTasks(
   const [commandNotice, setCommandNotice] = useState<CommandNotice | null>(initialReview ?? null);
   const [readFailed, setReadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<TaskNotice | null>(null);
   const writing = useRef(false);
   const generation = useRef(0);
   const latest = useRef<TaskState | null>(null);
@@ -235,37 +224,17 @@ export function useTasks(
     };
   }, [managed, poll, reload]);
 
-  const pendingApple = commandNotice?.checkApple;
-  const current = pendingApple && state?.store.tasks.find((task) => task.id === pendingApple.id);
-  const inflight = state?.store.inflight;
   const recoveredDelete =
-    commandNotice?.text === deletePending && !!state && inflight?.action !== 'deleteBoth';
-  const recoveredApple =
-    !!pendingApple &&
-    (!current ||
-      (!!current.remote && sameReminderFields(current.remote.fields, pendingApple.fields)));
+    commandNotice?.checkDelete && !!state && state.store.inflight?.action !== 'deleteBoth';
   const pendingCatalog = commandNotice?.checkCatalog;
   const recoveredCatalog =
     pendingCatalog &&
     catalogEditObserved(state?.store, pendingCatalog.data, pendingCatalog.resultId);
-  const resolved = recoveredDelete || recoveredApple || recoveredCatalog;
+  const resolved = recoveredDelete || recoveredCatalog;
   useEffect(() => {
     if (resolved) setCommandNotice((notice) => (notice === commandNotice ? null : notice));
   }, [commandNotice, resolved]);
-  useEffect(() => {
-    if (!commandNotice?.transient) return;
-    const timer = window.setTimeout(
-      () => setCommandNotice((notice) => (notice === commandNotice ? null : notice)),
-      6000,
-    );
-    return () => window.clearTimeout(timer);
-  }, [commandNotice]);
-  const uncertainApple = pendingApple && inflight?.taskId === pendingApple.id;
-  const notice = resolved
-    ? null
-    : uncertainApple && commandNotice
-      ? { ...commandNotice, text: inflight.action === 'create' ? createPending : updatePending }
-      : commandNotice;
+  const notice = resolved ? null : commandNotice;
 
   async function review() {
     if (writing.current || !awaitingReview.current) return false;
@@ -294,10 +263,7 @@ export function useTasks(
     writing.current = true;
     generation.current++;
     setBusy(true);
-    if (!awaitingReview.current && !target.passive) {
-      setCommandNotice(null);
-      if (target.loading) setPending({ at: target.at, text: target.loading });
-    }
+    if (!awaitingReview.current && !target.passive) setCommandNotice(null);
     try {
       const result = await request<T & { presentationError?: string; id?: string }>(
         'tasks/command',
@@ -319,22 +285,7 @@ export function useTasks(
             failed: true,
             checkCatalog: { data, resultId: result.id },
           });
-        } else if (shouldCheckApple(data, before)) {
-          const saved = snapshot.store?.tasks ?? latest.current?.store.tasks ?? [];
-          const task =
-            data.op === 'create'
-              ? saved.find((item) => !before?.store.tasks.some(({ id }) => id === item.id))
-              : saved.find(({ id }) => id === data.id);
-          const fields = (data.fields as Fields | undefined) ?? task?.fields;
-          if (!task?.remote || (fields && !sameReminderFields(task.remote.fields, fields)))
-            setCommandNotice({
-              at,
-              fallback,
-              text: applePending,
-              checkApple: task && fields ? { id: task.id, fields } : undefined,
-            });
-        } else if (target.success)
-          setCommandNotice({ at, fallback, text: target.success, transient: true });
+        }
       }
       return result;
     } catch (error) {
@@ -346,7 +297,6 @@ export function useTasks(
       }
       return null;
     } finally {
-      setPending(null);
       writing.current = false;
       setBusy(false);
     }
@@ -358,7 +308,6 @@ export function useTasks(
     notice,
     error: tr(notice?.failed ? notice.text : readError),
     busy,
-    pending,
     command,
     reload,
     review,

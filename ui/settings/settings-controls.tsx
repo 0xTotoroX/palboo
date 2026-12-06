@@ -189,19 +189,6 @@ export function SettingsForm({
   const { dirty, saving, remoteChanged, save, schedule, load } = editor;
   const formId = useId();
   const [manualState, setManualState] = useState<ActionState>('idle');
-  const [savedBriefly, setSavedBriefly] = useState(false);
-  const wasSaving = useRef(false);
-  useEffect(() => {
-    if (wasSaving.current && !saving && !dirty && !editor.saveError && !remoteChanged)
-      setSavedBriefly(true);
-    if (dirty || saving || editor.saveError || remoteChanged) setSavedBriefly(false);
-    wasSaving.current = saving;
-  }, [saving, dirty, editor.saveError, remoteChanged]);
-  useEffect(() => {
-    if (!savedBriefly) return;
-    const timer = setTimeout(() => setSavedBriefly(false), 1200);
-    return () => clearTimeout(timer);
-  }, [savedBriefly]);
   const manualFlight = useRef(false);
   useEffect(() => {
     if (manualState !== 'success') return;
@@ -270,12 +257,7 @@ export function SettingsForm({
           hidden={
             (!active && !editor.feedbackAt) ||
             !editor.form ||
-            (!dirty &&
-              !saving &&
-              !editor.saveError &&
-              !remoteChanged &&
-              manualState === 'idle' &&
-              !savedBriefly)
+            (!dirty && !editor.saveError && !remoteChanged && manualState === 'idle')
           }
         >
           {!remoteChanged && <Feedback text={editor.saveError} failed />}
@@ -299,15 +281,8 @@ export function SettingsForm({
           <div
             className="settings-save"
             data-save-state={saving ? 'saving' : dirty ? 'dirty' : 'saved'}
-            hidden={!dirty && !saving && manualState === 'idle' && !savedBriefly}
+            hidden={!dirty && manualState === 'idle'}
           >
-            <span role="status">
-              {saving
-                ? tr('正在保存…')
-                : !dirty && !editor.saveError && (savedBriefly || actionState === 'success')
-                  ? tr('已保存')
-                  : ''}
-            </span>
             {(dirty || manualState !== 'idle') && (
               <Button
                 type="submit"

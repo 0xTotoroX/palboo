@@ -1007,6 +1007,14 @@ details.reader-callout[open] > summary.reader-callout-title > .buddy-icon {
 .reader-copy-code[data-copied='true'] {
   color: var(--reader-ink);
 }
+.reader-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .reader-code-block pre {
   margin: 0;
   padding: 14px 16px;

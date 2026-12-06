@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { tr } from '../shared/i18n.js';
 import { Icon } from '../shared/icons/react';
 import { useTasks, type Calendar } from '../features/board/api';
+import { syncSettingsNotice, updateConnector } from '../features/board/feedback';
 import { Button, IconButton } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
@@ -98,11 +99,7 @@ function ListEditor({
           : { expectedTitle: edit.original }),
         ...(edit.mode === 'delete' ? {} : { title: edit.title.trim() }),
       },
-      {
-        at: 'catalog',
-        loading: '正在提交 Apple 操作…',
-        success: 'Apple 提醒事项已确认操作。',
-      },
+      { at: 'catalog' },
     );
     if (result) {
       setEdit(null);
@@ -241,7 +238,7 @@ function ListEditor({
 }
 
 export function ReminderCatalog({ tasks }: { tasks: Tasks }) {
-  const { state, busy, command, notice, pending, review } = tasks;
+  const { state, busy, command, notice, review } = tasks;
   const feedback = useFeedbackTarget();
   const [accounts, setAccounts] = useState<CatalogAccount[] | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Edit | null>>({});
@@ -250,11 +247,7 @@ export function ReminderCatalog({ tasks }: { tasks: Tasks }) {
     if (!passive) feedback.capture();
     const response = await command<{ accounts: CatalogAccount[] }>(
       { op: 'refreshHierarchy' },
-      {
-        at: 'catalog',
-        passive,
-        loading: '正在读取 Apple 列表…',
-      },
+      { at: 'catalog', passive },
     );
     if (response?.accounts) setAccounts(response.accounts);
   }
@@ -267,8 +260,10 @@ export function ReminderCatalog({ tasks }: { tasks: Tasks }) {
       );
     }
   }
-  const catalogNotice =
-    notice?.at === 'catalog' ? notice : pending?.at === 'catalog' ? pending : null;
+  const catalogNotice = notice?.at === 'catalog' ? notice : null;
+  const needsUpdate =
+    state.hierarchyEditable === false &&
+    (state.status === '已与 Apple 提醒事项核对' || state.status?.startsWith('已核对'));
   const lists = appleLists.filter((l) => bindings.allLists || l.id === bindings.calendarId);
   const list =
     lists.find((l) => l.id === selected) ??
@@ -321,9 +316,9 @@ export function ReminderCatalog({ tasks }: { tasks: Tasks }) {
             onCreated={setSelected}
           />
         )}
-        {state.hierarchyEditable === false && (
-          <p className="settings-description">
-            {tr('请更新提醒事项连接器以管理 Apple 列表与分区。')}
+        {needsUpdate && !notice && !syncSettingsNotice(state) && (
+          <p className="settings-description" role="status">
+            {tr(updateConnector)}
           </p>
         )}
         <TaskSettingsFeedback

@@ -709,15 +709,27 @@ test('failed parent writes retain a copyable snapshot across reinjection without
       window.setup();
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
-        value: { writeText: async (text) => (window.copied = text) },
+        value: {
+          async writeText(text) {
+            if (!window.copyAttempted) {
+              window.copyAttempted = true;
+              throw Error('fixture clipboard failure');
+            }
+            window.copied = text;
+          },
+        },
       });
     });
     await page.getByRole('alert').filter({ hasText: '核对原主聊天的草稿和附件' }).waitFor();
-    await page.getByRole('button', { name: '复制交接文本' }).click();
+    const copy = page.getByRole('button', { name: '复制交接文本' });
+    await copy.click();
+    await page.getByRole('alert').filter({ hasText: '请再点「复制交接文本」' }).waitFor();
+    await copy.click();
     assert.equal(await page.evaluate(() => window.copied), recovery.text);
     assert.equal(await mainText(page), 'parent draft');
     assert.equal(await page.locator('aside').isVisible(), true);
     assert.equal(await page.evaluate(() => window.__palbooSideChat.recovery()), null);
+    assert.equal(await page.locator('[data-palboo-side-chat=status]:visible').count(), 0);
   } finally {
     await page.close();
   }

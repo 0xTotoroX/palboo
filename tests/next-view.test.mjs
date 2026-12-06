@@ -42,9 +42,13 @@ test('regeneration preserves readable suggestions for the same answer only', asy
   await page.setContent('<div id="root"></div>');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const status = page.getByRole('status');
-  await status.filter({ hasText: '点击刷新生成建议' }).waitFor();
+  await status.filter({ hasText: '点「生成建议」获取下一步。' }).waitFor();
   await page.evaluate(() => render({ scanBusy: true }));
-  await status.filter({ hasText: '等待回答完成' }).waitFor();
+  assert.equal(await status.count(), 0);
+  await page.evaluate(() => render({ bridgeStatus: 'pending' }));
+  const loading = page.getByRole('status', { name: '正在生成建议' });
+  await loading.locator('.csw-progress-ring').waitFor({ state: 'attached' });
+  assert.equal((await loading.textContent()).trim(), '');
   await page.evaluate(() => {
     render({
       scanBusy: false,
@@ -57,24 +61,27 @@ test('regeneration preserves readable suggestions for the same answer only', asy
     });
     render({ bridgeStatus: 'pending', prompts: [], promptToken: 'empty' });
   });
-  await status.filter({ hasText: '正在生成建议' }).waitFor();
+  assert.equal(await status.count(), 0);
   const old = page.getByRole('button', { name: '旧建议二', exact: true });
   assert.equal(await old.getAttribute('aria-disabled'), 'true');
   await old.focus();
   await page.keyboard.press('Enter');
   assert.equal(await page.locator('.csw-prompt-preview-body').textContent(), '旧建议二完整正文');
   await page.evaluate(() => render({ bridgeStatus: 'failed', bridgeError: 'HTTP 503' }));
-  await status.filter({ hasText: '服务暂时不可用，稍后重试' }).waitFor();
+  const retry = status.filter({ hasText: '生成失败，请稍后点「生成建议」重试。' });
+  await retry.waitFor();
+  await page.evaluate(() => render({ bridgeError: 'HTTP 429' }));
+  await retry.waitFor();
   assert.equal(await status.count(), 1);
   assert.equal(await old.count(), 1);
   assert.deepEqual(await page.evaluate(() => commands), []);
   await page.evaluate(() => render({ context: { ...snapshot.context, sessionId: 'another' } }));
   assert.equal(await old.count(), 0);
   await page.evaluate(() => render({ bridgeStatus: 'ok', bridgeError: '' }));
-  await status.filter({ hasText: '本轮没有合适的建议。' }).waitFor();
+  await status.filter({ hasText: '暂无建议' }).waitFor();
   await page.evaluate(() => {
     setLocale('en');
     render({ bridgeStatus: 'manual-ready' });
   });
-  await status.filter({ hasText: 'Refresh to generate suggestions' }).waitFor();
+  await status.filter({ hasText: 'Select Generate Suggestions to get next steps.' }).waitFor();
 });

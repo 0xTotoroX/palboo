@@ -59,13 +59,13 @@ export function openGitHistory(root, trigger) {
       page = next;
       labels();
     },
-    onRefresh: () => sync(true),
+    onRefresh: () => sync(true, { manual: true }),
     onFiles: (commit, signal) => query({ op: 'files', commit }, signal),
     onCompare: (base, other, signal) => query({ op: 'compare', base, other }, signal),
     onLoadMore: () => {
       if (!pending && snapshot.hasMore) {
         limit += PAGE;
-        return sync(true);
+        return sync(true, { manual: true });
       }
     },
   });
@@ -78,9 +78,9 @@ export function openGitHistory(root, trigger) {
     error.textContent = tr('刷新失败，请重试');
     error.hidden = false;
   }
-  function show(value) {
+  function show(value, manual = false) {
     if (value.status === 'unavailable' && snapshot.status === 'ready') {
-      showRefreshError();
+      if (manual) showRefreshError();
       return;
     }
     error.hidden = true;
@@ -152,7 +152,7 @@ export function openGitHistory(root, trigger) {
       updateBusy();
     }
   }
-  async function sync(force = false) {
+  async function sync(force = false, { manual = false } = {}) {
     if (life.signal.aborted) return;
     if (!root.isConnected || !panel.isConnected) return close(false);
     if (!visible()) return;
@@ -175,9 +175,10 @@ export function openGitHistory(root, trigger) {
     try {
       const value = await read(target, { limit }, controller.signal);
       if (pending !== controller || controller.signal.aborted) return;
-      show(value);
+      show(value, manual);
     } catch (cause) {
-      if (cause?.name !== 'AbortError' && pending === controller) show({ status: 'unavailable' });
+      if (cause?.name !== 'AbortError' && pending === controller)
+        show({ status: 'unavailable' }, manual);
     } finally {
       if (pending === controller) {
         pending = null;

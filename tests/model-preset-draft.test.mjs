@@ -19,7 +19,9 @@ const bundle = (
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {FeatureView} from './ui/surfaces/workspace/feature-session';
+import {modelNotice} from './ui/features/model/feedback';
 import {setLocale} from './ui/shared/i18n';
+window.modelNotice=modelNotice;
 window.setModelLocale=setLocale;
 window.calls=[]; window.failSave=false; window.sequence=1;
 window.alpha={model:'alpha',reasoning:'high',speed:'fast'};
@@ -282,6 +284,39 @@ test('only the active owner keeps a periodic reading save while a view is mounte
   }
 });
 
+test('model feedback groups equivalent actions and stays quiet on busy or cancelled operations', async (t) => {
+  const context = await (await getBrowser()).newContext();
+  t.after(() => context.close());
+  const page = await fixture(context);
+  const feedback = await page.evaluate(() => {
+    const reasons = [
+      '目标聊天或 DOM 已变化',
+      '连接已变化，操作已停止',
+      '未收到官方模型列表，请稍后重新刷新',
+      '官方控件已失效',
+      'The target or revision is out of date. Refresh and retry.',
+    ];
+    return {
+      refresh: reasons.map((reason) => window.modelNotice(reason, 'apply')),
+      quiet: [
+        '操作已取消',
+        '用户接管官方菜单',
+        '已有功能操作正在进行',
+        'Another model operation is in progress. Try again shortly.',
+      ].map((reason) => window.modelNotice(reason, 'apply')),
+      partial: window.modelNotice('操作已取消', 'apply', 'partial'),
+      chat: window.modelNotice('官方控件已失效', 'apply', 'failed', 'chatgpt'),
+    };
+  });
+  assert.deepEqual(
+    feedback.refresh,
+    Array(5).fill({ message: '请刷新列表后重新选择。', recovery: 'refresh' }),
+  );
+  assert.deepEqual(feedback.quiet, Array(4).fill(null));
+  assert.equal(feedback.partial.recovery, 'verify');
+  assert.deepEqual(feedback.chat, { message: '请在 ChatGPT 的模型菜单中重新选择。' });
+});
+
 test('model notices show one blocking reason without duplicate empty or footer messages', async () => {
   const context = await (await getBrowser()).newContext();
   try {
@@ -291,8 +326,8 @@ test('model notices show one blocking reason without duplicate empty or footer m
     });
     await page.locator('.model-preset-choice').click();
     await page.getByRole('alert').waitFor();
-    assert.equal(await page.getByRole('alert').textContent(), '无法确认切换结果。');
-    assert.equal(await page.getByText('无法确认切换结果。', { exact: true }).count(), 1);
+    assert.equal(await page.getByRole('alert').textContent(), '模型设置可能未完全生效。');
+    assert.equal(await page.getByText('模型设置可能未完全生效。', { exact: true }).count(), 1);
     assert.equal(await page.locator('.model-feedback').count(), 1);
     assert.equal(await page.getByText('暂无可用模型', { exact: true }).count(), 0);
     await page.evaluate(() => {
@@ -300,7 +335,7 @@ test('model notices show one blocking reason without duplicate empty or footer m
     });
     await page.waitForFunction(() => window.readFailed);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    assert.equal(await page.getByText('连接已断开，保留上次内容。', { exact: true }).count(), 0);
+    assert.equal(await page.getByText(/服务暂时没有响应/).count(), 0);
     await page.evaluate(() => {
       window.model.snapshot.target = { id: 'other-chat' };
       window.model.snapshot.message = '';
@@ -324,10 +359,12 @@ test('a partial model switch exposes a read-only check without repeating the mod
     await page.locator('.model-preset-choice').click();
     const alert = page.getByRole('alert');
     await alert.waitFor();
-    assert.equal(await alert.textContent(), '切换可能只完成了一部分。');
+    assert.equal(await alert.textContent(), '模型设置可能未完全生效。');
     assert.equal(await page.getByText('官方 speed', { exact: false }).count(), 0);
     await page.evaluate(() => window.setModelLocale('en'));
-    await page.getByText('The switch may have completed only in part.', { exact: true }).waitFor();
+    await page
+      .getByText('Some model settings may not have taken effect.', { exact: true })
+      .waitFor();
     const check = page.getByRole('button', { name: 'Check Current Settings' });
     await check.focus();
     await page.keyboard.press('Enter');
@@ -369,7 +406,7 @@ for (const fails of [false, true]) {
           .count(),
         1,
       );
-      assert.equal(await page.getByText('连接已断开，保留上次内容。', { exact: true }).count(), 0);
+      assert.equal(await page.getByText(/服务暂时没有响应/).count(), 0);
     } finally {
       await context.close();
     }

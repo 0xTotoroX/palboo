@@ -319,7 +319,7 @@ test(
       status = 401;
       response = { message: 'API 密钥无效' };
       await testButton.click();
-      await page.getByRole('alert').getByText('连接测试失败：API 密钥无效').waitFor();
+      await page.getByText('请检查 API 密钥和模型访问权限，再测试连接。').waitFor();
       assert.equal(await testButton.isEnabled(), true, 'failure is retryable');
       status = 200;
       response = { generationAttempted: false, items: [] };
@@ -335,7 +335,8 @@ test(
       assert.equal(await feedback.count(), 0, 'editing clears a previous success');
       const beforeSaveFailure = requests;
       await page.getByRole('button', { name: '保存并测试', exact: true }).click();
-      await page.getByText('保存失败，尚未测试：配置保存失败').waitFor();
+      await page.getByText('配置保存失败', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('alert').count(), 1);
       assert.equal(requests, beforeSaveFailure, 'save failure must not test older saved config');
       assert.equal(await input.inputValue(), 'unsaved-model');
 
@@ -414,7 +415,7 @@ test('connection feedback belongs to the tested settings across edits and respon
         : {
             success: /连接成功/,
             incomplete: /测试未完成/,
-            failure: /连接测试失败.*fixture-offline/,
+            failure: /请检查 API 地址和模型名称，再测试连接/,
           }[outcome];
       assert.match(await feedback.textContent(), expected, label);
       assert.equal(

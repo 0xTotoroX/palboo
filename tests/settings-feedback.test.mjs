@@ -240,16 +240,16 @@ test(
       assert.equal(saved.model, 'newer-unsaved-draft');
       assert.equal(saved.quickPrompts[0].prompt, '合成提示词草稿');
       release = hold();
-      await page.getByRole('switch', { name: '启用下一步' }).click();
-      const pending = page.getByRole('status').filter({ hasText: '正在保存' });
-      await pending.waitFor();
-      assert.equal(
-        await pending.evaluate((node) => !!node.closest('#settings-feedback-center')),
-        true,
-        'outside-form switches use the central region',
-      );
+      const toggle = page.getByRole('switch', { name: '启用下一步' });
+      const started = page.waitForRequest('**/api/settings');
+      const finished = page.waitForResponse('**/api/settings');
+      await toggle.click();
+      await started;
+      assert.equal(await page.getByText('正在保存…', { exact: true }).count(), 0);
       release();
-      await page.getByRole('status').filter({ hasText: '已保存' }).waitFor();
+      await finished;
+      assert.equal(await toggle.isChecked(), saved.enabled);
+      assert.equal(await page.getByText('已保存', { exact: true }).count(), 0);
       assert.deepEqual(Object.keys(writes.at(-1)).sort(), ['enabled', 'expectedRevision']);
       await page.getByLabel('内容显示', { exact: true }).selectOption('true');
       const appearanceError = page.getByRole('alert').filter({ hasText: '合成外观保存失败' });
@@ -285,7 +285,8 @@ test('board group save failures use the central region and retain the draft for 
     const input = page.getByRole('textbox', { name: '分组名称：待办' });
     await input.fill('测试草稿');
     await page.getByRole('button', { name: '保存分组：待办' }).click();
-    await page.getByRole('status').filter({ hasText: '正在保存' }).waitFor();
+    await page.waitForFunction(() => window.writes.length === 1);
+    assert.equal(await page.getByText('正在保存…', { exact: true }).count(), 0);
     await page.evaluate(() => window.release());
     const error = page.getByRole('alert');
     await error.waitFor();
@@ -293,7 +294,7 @@ test('board group save failures use the central region and retain the draft for 
     assert.equal(await input.inputValue(), '测试草稿');
     await page.evaluate(() => (window.reject = false));
     await page.getByRole('button', { name: '保存分组：待办' }).click();
-    await page.getByRole('status').filter({ hasText: '正在保存' }).waitFor();
+    await page.waitForFunction(() => window.writes.length === 2);
     await page.evaluate(() => window.release());
     await page.getByRole('textbox', { name: '分组名称：测试草稿' }).waitFor();
     assert.equal(await page.getByRole('alert').count(), 0);
@@ -358,7 +359,7 @@ test('global form actions survive navigation and field errors follow their visib
             context,
           );
           assert.equal(
-            await center.getByText('正在保存…', { exact: true }).isVisible(),
+            (await save.getAttribute('aria-busy')) === 'true',
             status === 'saving',
             context,
           );

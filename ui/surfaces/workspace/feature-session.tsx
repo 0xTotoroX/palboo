@@ -118,6 +118,16 @@ export function FeatureView({
     [entry.id],
   );
   const [connected, setConnected] = useState(true);
+  const [showConnectionHelp, setShowConnectionHelp] = useState(false);
+  useEffect(() => {
+    if (connected) {
+      setShowConnectionHelp(false);
+      return;
+    }
+    // 给后台轮询留出恢复时间，单次读取失败不打断用户。
+    const timer = setTimeout(() => setShowConnectionHelp(true), 2500);
+    return () => clearTimeout(timer);
+  }, [connected]);
   const viewActivation = useRef(0);
   const [readActivation, setReadActivation] = useState<number | null>(0);
   const [appearance, setAppearance] = useState<Appearance>({});
@@ -682,11 +692,12 @@ export function FeatureView({
             }
           />
         ))}
-      {!connected && value && !progress && !git && entry.id !== 'board' && !error && (
-        <p role="status">{tr('连接已断开，保留上次内容。')}</p>
+      {!connected && showConnectionHelp && !git && entry.id !== 'board' && !error && (
+        <p role="status">{tr('服务暂时没有响应，请检查 Palboo 是否正在运行。')}</p>
       )}
       <div
         className="feature-body"
+        aria-busy={!connected}
         data-reading-key={reading.current.token || entry.id}
         ref={body}
         inert={!active}

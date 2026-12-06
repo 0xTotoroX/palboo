@@ -122,7 +122,9 @@ function Reader() {
   const nav = useReaderSidebar(searchInput);
   const menu = nav.visible;
   const recent = useRecentNotes(folderId);
-  const [catalogNotice, setCatalogNotice] = useState<ReaderNotice | null>(null);
+  const [catalogNotice, setCatalogNotice] = useState<
+    (ReaderNotice & { background: boolean }) | null
+  >(null);
   const [documentNotice, setDocumentNotice] = useState<ReaderNotice | null>(null);
   const [actionNotice, setActionNotice] = useState<LocatedNotice | null>(null);
   const [fileRetry, setFileRetry] = useState(0);
@@ -179,7 +181,7 @@ function Reader() {
       }
     }
   }, [readable, editor.activeRef]);
-  const refresh = useCallback(async (rescan = true) => {
+  const refresh = useCallback(async (rescan = true, background = false) => {
     catalogRequest.current?.abort();
     const controller = new AbortController();
     catalogRequest.current = controller;
@@ -192,6 +194,7 @@ function Reader() {
     } catch (e) {
       if (!controller.signal.aborted)
         setCatalogNotice({
+          background,
           message: readerMessage(e, '无法读取笔记目录'),
           retry: () => void refresh(rescan),
         });
@@ -201,7 +204,7 @@ function Reader() {
   }, []);
   useEffect(() => {
     void refresh();
-    const focus = () => void refresh();
+    const focus = () => void refresh(true, true);
     window.addEventListener('focus', focus);
     return () => {
       window.removeEventListener('focus', focus);
@@ -310,7 +313,11 @@ function Reader() {
       target.tabIndex = -1;
       target.focus({ preventScroll: true });
     } else if (anchor)
-      setActionNotice({ message: '未找到这个标题或段落', place: 'document', neutral: true });
+      setActionNotice({
+        message: '未找到标题或段落，请检查链接。',
+        place: 'document',
+        neutral: true,
+      });
   }
   function revealTarget(target: HTMLElement, block: ScrollLogicalPosition = 'center') {
     let parent = target.parentElement;
@@ -514,14 +521,14 @@ function Reader() {
         setChoices({ notes: result.candidates, anchor: result.anchor });
       else
         setActionNotice({
-          message: '链接指向的笔记不存在',
+          message: '找不到目标笔记，请检查链接。',
           place: 'document',
           neutral: true,
         });
     } catch (e) {
       if (!controller.signal.aborted)
         setActionNotice({
-          message: readerMessage(e, '无法打开链接指向的笔记'),
+          message: readerMessage(e, '无法读取笔记'),
           place: 'document',
           retry: () => void follow(target),
         });
@@ -543,7 +550,11 @@ function Reader() {
       navigation.current = false;
     }
   }
-  const notice = editor.failure ? null : actionNotice || documentNotice || catalogNotice;
+  const quietRefresh =
+    catalog && catalogNotice?.background && catalogNotice.message === '无法读取笔记目录';
+  const notice = editor.failure
+    ? null
+    : actionNotice || documentNotice || (quietRefresh ? null : catalogNotice);
   const inChoices =
     notice && notice === actionNotice && actionNotice?.place === 'choices' && choices;
   const inSidebar =
@@ -960,7 +971,9 @@ function Reader() {
         </div>
         {!selected && !notice && catalog && catalog.skipped > 0 && (
           <p className="reader-skipped" role="status">
-            {tr('{{count}} 篇笔记未索引（无法读取或超过 8 MB）', { count: catalog.skipped })}
+            {tr('{{count}} 篇笔记未索引。请检查读取权限和单篇大小（上限 8 MB）。', {
+              count: catalog.skipped,
+            })}
           </p>
         )}
         {!selected && catalog && (
@@ -973,11 +986,7 @@ function Reader() {
         )}
         {!readable && selectedKind !== 'spreadsheet' && (selected || !catalog) && !notice && (
           <p className="reader-empty" role="status">
-            {busy
-              ? tr('正在读取笔记目录…')
-              : selected && catalog
-                ? tr(selectedKind === 'text' ? '正在读取文本…' : '正在读取笔记…')
-                : tr('正在读取笔记目录…')}
+            {tr('正在读取…')}
           </p>
         )}
         {selectedKind === 'spreadsheet' && (

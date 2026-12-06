@@ -14,7 +14,7 @@ const script = (
 import {setLocale} from './ui/shared/i18n.js'; window.setLocale=setLocale;
 window.reading={};window.calls=[];window.saves=[];window.fail=false;window.pending=false;
 window.snapshot={settings:{enabled:false,quickPromptsEnabled:true,quickPromptClickMode:null,quickPromptLabelOnly:false,configurationRevision:1,generationMode:'manual',quickPrompts:[{label:'继续',prompt:'继续'},{label:'执行',prompt:'执行'}]},display:{promptClickMode:'fill'},prompts:[],promptToken:'same',bridgeStatus:'ready'};
-let view;window.mount=()=>{view?.clear();view=createQuickPromptsView({read:()=>snapshot,reading,command:(...args)=>calls.push(args),saveQuickPrompts:async(items,revision)=>{saves.push({items,revision});if(pending)await new Promise(resolve=>window.finish=resolve);if(fail)throw Error('保存失败');if(revision!==snapshot.settings.configurationRevision)throw Error('设置已在其他窗口更新');snapshot.settings={...snapshot.settings,quickPrompts:items,configurationRevision:revision+1};return snapshot.settings;}});document.querySelector('#root').innerHTML=view.html();view.bind(document.querySelector('#root'));};window.disable=(value)=>view.setDisabled(value);mount();`,
+let view;window.mount=()=>{view?.clear();view=createQuickPromptsView({read:()=>snapshot,reading,command:(...args)=>calls.push(args),saveQuickPrompts:async(items,revision)=>{saves.push({items,revision});if(pending)await new Promise(resolve=>window.finish=resolve);if(fail)throw Error('保存失败');if(revision!==snapshot.settings.configurationRevision)throw Error('设置已在其他窗口更新');snapshot.settings={...snapshot.settings,quickPrompts:items,configurationRevision:revision+1};return window.loseReceipt ? undefined : snapshot.settings;}});document.querySelector('#root').innerHTML=view.html();view.bind(document.querySelector('#root'));};window.disable=(value)=>view.setDisabled(value);mount();`,
     },
     bundle: true,
     write: false,
@@ -135,6 +135,8 @@ test('quick prompt save failures keep the same editor and retry against the late
   });
   await page.getByRole('button', { name: '保存', exact: true }).click();
   assert.equal(await page.getByLabel('快捷指令内容', { exact: true }).isDisabled(), true);
+  assert.equal(await page.locator('.csw-quick-editor').getAttribute('aria-busy'), 'true');
+  assert.equal(await page.getByRole('status').count(), 0);
   await page.evaluate(() => finish());
   await page.getByRole('status').filter({ hasText: '保存失败' }).waitFor();
   assert.equal(await page.getByLabel('快捷指令内容', { exact: true }).inputValue(), '保留草稿');
@@ -168,10 +170,25 @@ test('quick prompt save failures keep the same editor and retry against the late
     snapshot.settings.configurationRevision++;
     mount();
   });
-  await page.getByText('点击加号添加常用语。', { exact: true }).waitFor();
+  await page.getByText('暂无常用语', { exact: true }).waitFor();
   await page.getByRole('button', { name: '添加快捷指令', exact: true }).click();
-  assert.equal(await page.getByText('点击加号添加常用语。', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('暂无常用语', { exact: true }).count(), 0);
   assert.equal(await page.getByLabel('快捷指令名称', { exact: true }).inputValue(), '');
+});
+
+test('a lost save receipt tells users to check the list and keeps the draft', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => (window.loseReceipt = true));
+  await page.getByRole('button', { name: '添加快捷指令', exact: true }).click();
+  const editor = page.getByLabel('快捷指令内容', { exact: true });
+  await editor.fill('未确认的保存');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await page
+    .getByRole('status')
+    .filter({ hasText: '保存结果未确认，请先核对常用语列表。' })
+    .waitFor();
+  assert.equal(await editor.inputValue(), '未确认的保存');
+  assert.equal(await page.evaluate(() => saves.length), 1);
 });
 
 test('a changed phrase keeps its remote version and the local edit can be saved as a new phrase', async (t) => {
@@ -187,7 +204,7 @@ test('a changed phrase keeps its remote version and the local edit can be saved 
   });
   const save = page.getByRole('button', { name: '保存', exact: true });
   await save.click();
-  await page.getByRole('status').filter({ hasText: '该常用语已变化' }).waitFor();
+  await page.getByRole('status').filter({ hasText: '常用语已被修改。' }).waitFor();
   assert.equal(await page.evaluate(() => saves.length), 0);
   assert.equal(await page.getByLabel('快捷指令内容', { exact: true }).inputValue(), '我的草稿');
   await page.getByRole('button', { name: '另存为常用语' }).click();

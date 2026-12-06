@@ -8,6 +8,8 @@ import { iconSvg } from '../../shared/icons/index.js';
 import { quickPromptName } from '../../shared/quick-prompts.js';
 
 let nextViewId = 0;
+const saveCopyConflict = '常用语已被修改。';
+const unconfirmedSave = '保存结果未确认，请先核对常用语列表。';
 
 export function createQuickPrompts({
   read,
@@ -34,7 +36,7 @@ export function createQuickPrompts({
   const iconButton = (action, icon, label, extra = '') =>
     `<button type="button" class="csw-quick-action" data-quick-action="${action}" aria-label="${label}" ${extra}>${iconSvg(icon)}</button>`;
   const feedbackHtml = () =>
-    `<div class="csw-quick-feedback" role="status" ${error || busy ? '' : 'hidden'}>${escapeHtml(tr(error || '正在保存…'))}</div>`;
+    `<div class="csw-quick-feedback" role="status" ${error ? '' : 'hidden'}>${escapeHtml(error ? tr(error) : '')}</div>`;
   function editorHtml(draft) {
     if (!draft) return '';
     const cancel = `<button type="button" data-quick-action="cancel">${tr('取消')}</button>`;
@@ -82,21 +84,21 @@ export function createQuickPrompts({
       : '';
     const empty =
       expanded && !items.length && !reading.quickPromptDraft
-        ? `<div class="csw-progress-title">${tr(save && read().association?.available !== false ? '点击加号添加常用语。' : '暂无常用语')}</div>`
+        ? `<div class="csw-progress-title">${tr('暂无常用语')}</div>`
         : '';
     return `<div class="csw-quick-area" data-expanded="${expanded}" data-names-only="${namesOnly}"><div class="csw-quick-prompts" aria-label="${tr('常用提示词')}" data-editing="${!!editing}">${tags}${empty}${actions}</div>${editorHtml(reading.quickPromptDraft)}</div>`;
   }
   function syncFeedback() {
+    root?.querySelector('.csw-quick-editor')?.setAttribute('aria-busy', String(busy));
     const feedback = root?.querySelector('.csw-quick-feedback');
     if (feedback) {
-      feedback.textContent = error || busy ? tr(error || '正在保存…') : '';
+      feedback.textContent = error ? tr(error) : '';
       feedback.hidden = !feedback.textContent;
     }
     const copy = root?.querySelector('[data-quick-action="save-copy"]');
     if (copy) {
       const saveButton = root.querySelector('[type="submit"]');
-      const offerCopy =
-        error === '该常用语已变化。可将草稿另存为常用语。' && state().items.length < 8;
+      const offerCopy = error === saveCopyConflict && state().items.length < 8;
       const hadFocus = root.getRootNode().activeElement === saveButton;
       copy.hidden = !offerCopy;
       saveButton.hidden = offerCopy;
@@ -164,8 +166,8 @@ export function createQuickPrompts({
         draft.remove
           ? '该常用语已变化。请取消并从列表重新选择。'
           : current.items.length < 8
-            ? '该常用语已变化。可将草稿另存为常用语。'
-            : '该常用语已变化，草稿已保留。',
+            ? saveCopyConflict
+            : '常用语已满。请在设置中腾出位置，再保存草稿。',
       );
     return { ...current, index: index === null || unchanged ? index : moved[0] };
   }
@@ -208,16 +210,28 @@ export function createQuickPrompts({
         !Array.isArray(result.quickPrompts) ||
         !Number.isFinite(result.configurationRevision)
       )
-        throw Error(tr('未收到保存确认，请重试'));
+        throw Error(unconfirmedSave);
       reading.quickPromptSaved = {
         items: result.quickPrompts,
         revision: result.configurationRevision,
       };
       delete reading.quickPromptDraft;
     } catch (e) {
-      error = /设置已在其他窗口更新|settings (?:have )?changed in another window/i.test(e?.message)
-        ? '设置已在其他窗口更新。等列表更新后，再点保存。'
-        : '保存失败，请重试';
+      const message = e?.message || '';
+      if (/设置已在其他窗口更新|settings (?:have )?changed in another window/i.test(message))
+        error = '常用语列表已在别处更新，请核对后再保存。';
+      else if (
+        message === unconfirmedSave ||
+        message === tr('未收到保存确认，请重试') ||
+        message === '桌面连接已断开' ||
+        message === tr('桌面连接已断开') ||
+        e instanceof TypeError ||
+        e instanceof SyntaxError ||
+        e?.name === 'AbortError' ||
+        /超时|timed out|timeout/i.test(message)
+      )
+        error = unconfirmedSave;
+      else error = '保存失败，请重试';
     } finally {
       busy = false;
       const tree = root?.getRootNode();

@@ -309,7 +309,7 @@ test('follow-up rejects unsupported call states in both the host and visible fea
           document.querySelector('#mount').shadowRoot.querySelector('[aria-label="追问"]')
             ?.disabled,
       );
-      assert.equal(await followup.getAttribute('aria-description'), blocked);
+      assert.equal(await followup.getAttribute('aria-description'), '请在主聊天核对调用状态。');
     }
     assert.equal(await page.evaluate(() => window.draft()), before);
   }

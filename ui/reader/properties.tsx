@@ -106,7 +106,7 @@ export function NoteProperties({
         </dl>
       ) : (
         <>
-          <p role="status">{tr('属性无法解析，显示原文')}</p>
+          <p role="status">{tr('属性无法解析，请检查 YAML 格式。')}</p>
           <pre>{source}</pre>
         </>
       )}

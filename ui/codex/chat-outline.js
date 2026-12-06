@@ -83,7 +83,7 @@ if (
       view.setAttribute('aria-label', titles.outline);
       view.querySelector('strong').textContent = titles.outline;
       for (const [selector, icon, label] of [
-        ['[data-refresh]', 'refresh', '刷新'],
+        ['[data-refresh]', 'refresh', '刷新大纲'],
         ['[data-close]', 'close', '关闭'],
       ]) {
         const button = view.querySelector(selector);

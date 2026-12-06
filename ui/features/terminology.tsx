@@ -44,7 +44,6 @@ export type TermData = {
 
 function analysisStatus(state: TermData) {
   if (!state.context) return tr('请先打开聊天');
-  if (state.phase === 'analyzing') return tr('正在核对词义…');
   if (state.phase === 'error') {
     const message = state.message || '';
     const reason = FRIENDLY_BRIDGE_ERRORS.find((item) => item.pattern.test(message))?.title;
@@ -53,8 +52,6 @@ function analysisStatus(state: TermData) {
     if (message.includes('上下文过长')) return tr('这轮问答太长。可在较短的问答完成后再分析。');
     return tr('词义核对失败，点击分析重试。');
   }
-  if (state.preferences.semantic && state.preferences.enabled && state.phase === 'waiting')
-    return tr('有完成的回答后，可点击分析术语。');
   return '';
 }
 export function TerminologyView({
@@ -84,9 +81,13 @@ export function TerminologyView({
     filter === 'current' ? state.involved || [] : filter === 'favorites' ? favorites : mastered;
   const terms = state.entries.filter((t) => ids.includes(t.id));
   const term = terms.find((t) => t.id === selected);
+  const analyzing = state.phase === 'analyzing';
+  const awaitingAnalysis =
+    state.phase === 'waiting' && state.preferences.semantic && state.preferences.enabled;
   const status =
     filter === 'current'
-      ? analysisStatus(state) || (!terms.length ? tr('当前聊天暂无术语') : '')
+      ? analysisStatus(state) ||
+        (!terms.length && !analyzing && !awaitingAnalysis ? tr('当前聊天暂无术语') : '')
       : !terms.length
         ? tr(filter === 'favorites' ? '暂无收藏' : '暂无已掌握术语')
         : '';
@@ -153,7 +154,8 @@ export function TerminologyView({
           data-refresh="terms"
           title={tr('分析当前聊天术语')}
           aria-label={tr('分析当前聊天术语')}
-          disabled={locked || !state.context || state.phase === 'analyzing'}
+          aria-busy={analyzing}
+          disabled={locked || !state.context || analyzing}
           onClick={() => {
             void action({ action: 'analyze', context: state.context }).catch(() => {});
           }}

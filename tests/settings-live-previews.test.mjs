@@ -33,13 +33,15 @@ function App(){const state=useTasks(false,request);return <><output>{state.error
     const page = await browser.newPage();
     await page.setContent('<div id="root"></div>');
     await page.addScriptTag({ content: script });
-    await page.getByText('暂时无法读取本机待办。', { exact: true }).waitFor();
+    await page
+      .getByText('无法读取本机待办。请确认 Palboo 正在运行，再打开清单。', { exact: true })
+      .waitFor();
     await page.getByRole('button', { name: '重连', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('output').textContent === '');
     await page.getByRole('button', { name: '失败保存', exact: true }).click();
-    await page.getByText('未确认本机保存，请核对清单后再试。', { exact: true }).waitFor();
+    await page.getByText('本机写入结果未确认，请核对清单。', { exact: true }).waitFor();
     await page.getByRole('button', { name: '重连', exact: true }).click();
-    assert.equal(await page.locator('output').textContent(), '未确认本机保存，请核对清单后再试。');
+    assert.equal(await page.locator('output').textContent(), '本机写入结果未确认，请核对清单。');
   } finally {
     await browser.close();
   }

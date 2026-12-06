@@ -19,6 +19,21 @@ import { request, type EditableSettings } from './api';
 import type { SettingsEditor } from './use-settings-form';
 import { ActionIcon, ActionLabel } from './components/ui/action-feedback';
 import { ModelApiKey, DeleteModelApiKey } from './model-credentials';
+
+function testFailure(error: unknown, provider: string) {
+  const message = error instanceof Error ? error.message : '';
+  if (/HTTP 429|Codex 配额/.test(message)) return tr('请检查模型额度，稍后再测试。');
+  if (provider === 'codex') {
+    if (message.includes('未找到 Codex CLI')) return tr('请安装 Codex CLI 后再测试。');
+    if (message.includes('登录不支持此模型'))
+      return tr('请换用当前账号可用的模型，或选择「指定 API」。');
+    return tr('请检查 Codex 登录状态和模型名称，再测试连接。');
+  }
+  if (/HTTP 40[13]|API 密钥/.test(message))
+    return tr('请检查 API 密钥和模型访问权限，再测试连接。');
+  return tr('请检查 API 地址和模型名称，再测试连接。');
+}
+
 export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simple?: boolean }) {
   useLocale();
   const { form, saved, change, dirty, save, remoteChanged, apiKey, clearKey } = editor;
@@ -90,15 +105,13 @@ export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simp
               ? tr('当前登录未返回候选，可留空沿用当前模型，或直接输入模型 ID。')
               : tr('服务未返回模型列表，可直接输入模型 ID。'),
       });
-    } catch (error) {
+    } catch {
       if (modelRequest.current !== requestId) return;
       setCatalog({
         revision,
         models: [],
         loading: false,
-        message: tr('{{value1}}。可直接输入模型 ID，或重新展开重试。', {
-          value1: (error as Error).message,
-        }),
+        message: tr('模型列表暂不可用，请直接输入模型 ID。'),
       });
     }
   }
@@ -111,10 +124,12 @@ export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simp
     setBusy(phase);
     const start = performance.now();
     let revision = saved.configurationRevision;
+    let provider = saved.provider;
     let feedback: NonNullable<typeof testFeedback>;
     try {
       const testedSettings = phase === 'saving' ? await save() : saved;
       revision = testedSettings?.configurationRevision ?? revision;
+      provider = testedSettings?.provider ?? provider;
       phase = 'test';
       setBusy(phase);
       const result = await request<{ items: unknown[]; generationAttempted: boolean }>(
@@ -132,10 +147,8 @@ export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simp
     } catch (error) {
       feedback = {
         failed: true,
-        text: tr('{{value1}}：{{value2}}', {
-          value1: phase === 'saving' ? tr('保存失败，尚未测试') : tr('连接测试失败'),
-          value2: (error as Error).message,
-        }),
+        // 保存失败由同一表单的保存入口提示。
+        text: phase === 'saving' ? '' : testFailure(error, provider),
       };
     } finally {
       testing.current = false;
@@ -180,7 +193,7 @@ export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simp
                     : 'idle'
             }
             aria-busy={!!busy}
-            aria-describedby={busy || testFeedback ? 'model-test-feedback' : undefined}
+            aria-describedby={busy || testFeedback?.text ? 'model-test-feedback' : undefined}
           >
             <ActionIcon
               name="connection"
@@ -212,7 +225,7 @@ export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simp
             />
           </Button>
         </div>
-        {(busy || testFeedback) && (
+        {(busy || testFeedback?.text) && (
           <NearbyFeedback>
             <p
               id="model-test-feedback"

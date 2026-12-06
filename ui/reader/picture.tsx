@@ -55,12 +55,12 @@ export function ReaderPicture({
     );
   if (failed || !source)
     return (
-      <span className="reader-image-error" role="status">
+      <span className="reader-image-error" role={external ? 'alert' : 'status'}>
         {alt ? `${alt} · ` : ''}
-        {tr('图片无法显示')}
+        {tr(external ? '图片无法显示，请检查链接。' : '图片无法显示，请检查文件路径。')}
       </span>
     );
-  if (!displayed) return <span role="status">{tr('正在读取图片…')}</span>;
+  if (!displayed) return <span aria-busy="true">{alt}</span>;
   return (
     <span className="reader-picture">
       <button type="button" aria-label={tr('放大图片')} onClick={() => dialog.current?.showModal()}>

@@ -122,8 +122,10 @@ export async function exerciseReaderFolders({
     await secondPage
       .getByRole('textbox', { name: '编辑 Markdown', exact: true })
       .fill('# 第二个文件夹保存');
-    await secondPage.getByText('已保存', { exact: true }).waitFor();
-    assert.equal(readFileSync(join(secondPath, '首页.md'), 'utf8'), '# 第二个文件夹保存');
+    await wait(
+      () => readFileSync(join(secondPath, '首页.md'), 'utf8') === '# 第二个文件夹保存',
+      'save the note in the second folder',
+    );
     assert.equal(readFileSync(firstFile, 'utf8'), '# 第一个文件夹保存');
     await secondPage.getByRole('button', { name: '完成编辑', exact: true }).click();
     await page
@@ -145,7 +147,7 @@ export async function exerciseReaderFolders({
     await secondPage.reload();
     const removed = secondPage
       .locator('.reader-error')
-      .filter({ hasText: '笔记文件夹已移除，请从 Palboo 重新打开' });
+      .filter({ hasText: '笔记文件夹已移除。请在「阅读与网页」设置中重新添加。' });
     await removed.getByRole('alert').waitFor();
     assert.equal(await removed.getByRole('button', { name: '重试', exact: true }).count(), 0);
     await page.reload();

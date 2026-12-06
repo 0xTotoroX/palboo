@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { expect } from 'playwright/test';
 
 export async function exerciseReaderEditing({ page, vault, url, record }) {
   await page.goto(url);
@@ -103,8 +104,7 @@ export async function exerciseReaderEditing({ page, vault, url, record }) {
   await started;
   await input.fill('# 自动保存\n\n后续输入');
   release();
-  await page.getByText('已保存', { exact: true }).waitFor();
-  assert.equal(readFileSync(file, 'utf8'), '# 自动保存\n\n后续输入');
+  await expect.poll(() => readFileSync(file, 'utf8')).toBe('# 自动保存\n\n后续输入');
   assert.equal(saveRequests.length, 2);
   await page.unroute('**/api/save');
   const count = saveRequests.length;
@@ -113,8 +113,7 @@ export async function exerciseReaderEditing({ page, vault, url, record }) {
   await page.waitForTimeout(850);
   assert.equal(saveRequests.length, count, 'IME composition does not save partial text');
   await input.dispatchEvent('compositionend');
-  await page.getByText('已保存', { exact: true }).waitFor();
-  assert.equal(readFileSync(file, 'utf8'), '# 自动保存\n\n中文输入中');
+  await expect.poll(() => readFileSync(file, 'utf8')).toBe('# 自动保存\n\n中文输入中');
   await input.fill('# 自动保存\n\n切换前的最后修改');
   await page.keyboard.press('Control+o');
   const search = page.getByRole('searchbox', { name: '搜索笔记' });
@@ -157,8 +156,8 @@ export async function exerciseReaderEditing({ page, vault, url, record }) {
   assert.equal(readFileSync(file, 'utf8'), '# 外部修改\n\n来自另一个编辑器');
   await page.unroute('**/api/save');
   await page.getByRole('button', { name: '重试保存', exact: true }).click();
-  await page.getByText('已保存', { exact: true }).waitFor();
-  assert.equal(readFileSync(file, 'utf8'), '# 断线草稿\n\n仍然保留');
+  await expect.poll(() => readFileSync(file, 'utf8')).toBe('# 断线草稿\n\n仍然保留');
+  await page.locator('.reader-save-error').waitFor({ state: 'detached' });
   await page.getByRole('button', { name: '完成编辑', exact: true }).click();
   await page.getByRole('heading', { name: '断线草稿', exact: true }).waitFor();
   record(

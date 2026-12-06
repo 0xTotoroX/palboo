@@ -134,15 +134,21 @@ test('settings default to no jump and card clicks use the saved toggle and curre
     const status = page.locator('#sidebar').getByRole('status');
     const term = page.locator('#sidebar').getByRole('button', { name: '防抖', exact: true });
     await page.evaluate(() => window.projectAnalysis({ phase: 'waiting', involved: [] }));
-    await status.filter({ hasText: '有完成的回答后，可点击分析术语。' }).waitFor();
+    await term.waitFor({ state: 'hidden' });
+    assert.equal(await status.count(), 0);
     await page.evaluate(() => window.projectAnalysis({ phase: 'analyzing', involved: ['a'] }));
-    await status.filter({ hasText: '正在核对词义…' }).waitFor();
     await term.waitFor();
+    assert.equal(await status.count(), 0);
+    assert.equal(await analyze.getAttribute('aria-busy'), 'true');
     await page.evaluate(() => window.projectAnalysis({ phase: 'error', message: 'HTTP 503' }));
     await status.filter({ hasText: '词义核对失败，点击分析重试。' }).waitFor();
     assert.equal(await status.count(), 1);
     assert.equal(await analyze.isEnabled(), true);
     await term.waitFor();
+    await page.evaluate(() =>
+      window.projectAnalysis({ message: '部分词义未核对，点击分析重试。' }),
+    );
+    await status.filter({ hasText: '部分词义未核对，点击分析重试。' }).waitFor();
     await page.evaluate(() =>
       window.projectAnalysis({ phase: 'ready', message: '', involved: [] }),
     );

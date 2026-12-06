@@ -59,7 +59,8 @@ test('Bot list keeps messages opt-in and animates only visible active avatars', 
       window.disabled = true;
       window.render();
     });
-    await page.getByRole('status').getByText('等待 Codex 连接…', { exact: true }).waitFor();
+    await page.getByRole('region', { name: 'Agent 委派' }).waitFor();
+    assert.equal(await page.getByText('等待 Codex 连接…', { exact: true }).count(), 0);
     await opener.focus();
     await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(() => window.opens), 3);

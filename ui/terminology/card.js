@@ -27,7 +27,8 @@ export function createCard(term, options = {}) {
   };
   let alive = true,
     busy = false,
-    failedAction = '';
+    failedAction = '',
+    errorMessage = '';
   const animations = new Set();
   const card = document.createElement('article');
   card.className = 'term-card';
@@ -71,6 +72,7 @@ export function createCard(term, options = {}) {
         (tree instanceof Document || tree instanceof ShadowRoot) && tree.activeElement === button;
       busy = true;
       failedAction = '';
+      errorMessage = '';
       render();
       const value = !opts[action];
       try {
@@ -91,8 +93,19 @@ export function createCard(term, options = {}) {
           animations.add(anim);
           anim.finished.finally(() => animations.delete(anim)).catch(() => {});
         }
-      } catch {
+      } catch (e) {
         failedAction = action;
+        const message = e?.message || '';
+        const unconfirmed =
+          e instanceof TypeError ||
+          e instanceof SyntaxError ||
+          e?.name === 'AbortError' ||
+          message === '桌面连接已断开' ||
+          message === tr('桌面连接已断开') ||
+          /超时|timed out|timeout/i.test(message);
+        errorMessage = unconfirmed
+          ? '保存结果未确认，请在「{{filter}}」中核对该术语。'
+          : '保存失败，请重试';
       } finally {
         busy = false;
         if (alive) {
@@ -120,7 +133,8 @@ export function createCard(term, options = {}) {
       : [];
     text(category, path.join(' › '));
     category.hidden = !path.length;
-    text(error, failedAction ? tr('保存失败，请重试') : '');
+    const filter = failedAction === 'favorite' ? tr('收藏') : tr('已掌握');
+    text(error, errorMessage ? tr(errorMessage, { filter }) : '');
     for (const action of ['favorite', 'mastered']) {
       const { button, tip } = controls[action];
       const chosen = !!opts[action],

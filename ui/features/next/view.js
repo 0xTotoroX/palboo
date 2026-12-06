@@ -29,12 +29,14 @@ export function createNextView({
     clickTimer = 0;
   function bridgeErrorTitle(snapshot) {
     if (snapshot.scanStatus === 'manual-refresh-no-assistant') return tr('暂无回答，请先开始聊天');
-    if (snapshot.scanStatus === 'manual-refresh-busy') return tr('等待回答完成后重试');
     const text = normalizeText(snapshot.bridgeError);
     const match = FRIENDLY_BRIDGE_ERRORS.find((item) => item.pattern.test(text));
+    if (snapshot.scanStatus === 'manual-refresh-busy' || match?.title === '等待回答完成后重试')
+      return '';
+    if (match?.title === '暂无回答，请先开始聊天') return tr(match.title);
     if (match?.title === '模型访问失败，请检查配置')
       return tr('模型访问失败，请在设置中检查模型配置。');
-    return tr(match?.title || '生成失败，点击生成建议重试。');
+    return tr('生成失败，请稍后点「生成建议」重试。');
   }
 
   function nextProgressTitle(snapshot) {
@@ -81,7 +83,9 @@ export function createNextView({
     const unavailable = snapshot.association?.available === false;
     const notice = unavailable
       ? tr('关联聊天暂不可用，请回到关联聊天。')
-      : progress || (failed ? bridgeErrorTitle(snapshot) : '');
+      : !progress && failed
+        ? bridgeErrorTitle(snapshot)
+        : '';
     return { items, progress, notice, readonly: unavailable || failed || !!progress };
   }
 
@@ -103,15 +107,13 @@ export function createNextView({
     const snapshot = read();
     const { items, progress, notice, readonly } = suggestionReadout(snapshot);
     if (progress && !items.length) {
-      return `<div class="csw-progress" role="status">
+      return `<div class="csw-progress" role="status" aria-label="${escapeAttr(progress)}">
         <span class="csw-progress-ring" aria-hidden="true"></span>
-        <span class="csw-progress-copy">
-          <span class="csw-progress-title">${escapeHtml(progress)}</span>
-        </span>
       </div>`;
     }
     if (!items.length) {
       const empty = notice || nextEmptyTitle(snapshot);
+      if (!empty) return '';
       return `<div class="csw-empty" role="status"${snapshot.bridgeStatus === 'failed' || snapshot.bridgeError ? ' data-state="error"' : ''}>
         <div class="csw-empty-title">${escapeHtml(empty)}</div>
       </div>`;
@@ -119,7 +121,7 @@ export function createNextView({
     const previewIndex = clamp(Number(reading.selected) || 0, 0, items.length - 1);
     const previewItem = items[previewIndex];
     reading.selected = previewIndex;
-    return `<div class="csw-next-layout">
+    return `<div class="csw-next-layout"${progress ? ' aria-busy="true"' : ''}>
       <div class="csw-list" data-label-only="${snapshot.display?.labelOnly ?? true}" aria-label="${titles.next}">${notice ? `<p class="csw-progress-title" role="status">${escapeHtml(notice)}</p>` : ''}${items
         .map(
           (item, index) => `
@@ -144,16 +146,15 @@ export function createNextView({
   }
 
   function nextEmptyTitle(snapshot) {
-    if (snapshot.bridgeStatus === 'ok') return tr('本轮没有合适的建议。');
-    if (snapshot.bridgeStatus === 'disabled') return tr('功能已关闭');
+    if (snapshot.bridgeStatus === 'ok') return tr('暂无建议');
     if (
       (snapshot.settings?.generationMode || 'manual') === 'manual' &&
       snapshot.bridgeStatus === 'manual-ready' &&
       snapshot.scanStatus === 'ready' &&
       !snapshot.scanBusy
     )
-      return tr('点击刷新生成建议');
-    return tr(snapshot.scanBusy ? '等待回答完成' : '等待回答');
+      return tr('点「生成建议」获取下一步。');
+    return '';
   }
 
   function attachNextEvents(root) {

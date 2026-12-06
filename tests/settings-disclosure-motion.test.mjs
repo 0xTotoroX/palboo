@@ -447,7 +447,7 @@ createRoot(document.getElementById('root')!).render(<App />);
     await confirmation.getByRole('button', { name: '全部归档', exact: true }).click();
     await confirmation.waitFor({ state: 'hidden' });
     assert.deepEqual(await page.evaluate(() => window.archiveNotice), {
-      text: '无法确认归档结果。请先查看 ChatGPT 中已归档的聊天。',
+      text: '无法确认归档结果。请先在 ChatGPT 设置中查看「已归档的聊天」。',
       failed: true,
     });
     await page.getByRole('button', { name: '预览归档', exact: true }).waitFor();

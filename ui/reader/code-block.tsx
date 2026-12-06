@@ -55,7 +55,13 @@ export function CodeFrame({
             }}
           >
             <Icon name={copied ? 'check' : 'reader-copy'} />
-            <span role="status">{status || tr('复制代码')}</span>
+            {copied && <span aria-hidden="true">{tr('复制代码')}</span>}
+            <span
+              role={status && !copied ? 'alert' : 'status'}
+              className={copied ? 'reader-sr' : undefined}
+            >
+              {status || tr('复制代码')}
+            </span>
           </button>
         </div>
       </div>

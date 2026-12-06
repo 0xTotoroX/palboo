@@ -4,7 +4,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState } from 'react';
 import { read, write, type Note } from './api';
-import { readerMessage, ReaderError } from './feedback';
+import { readerMessage, ReaderError, saveMessage } from './feedback';
 import { tr } from '../shared/i18n.js';
 type Session = {
   id: string;
@@ -15,7 +15,6 @@ type Session = {
   failure: string;
   conflict: boolean;
   reloading: boolean;
-  savedOnce: boolean;
 };
 const normalized = (text: string) => text.replace(/\r\n/g, '\n');
 export function useNoteEditor(onSave: (note: Note) => void) {
@@ -74,14 +73,13 @@ export function useNoteEditor(onSave: (note: Note) => void) {
           });
           edit.saved = sent;
           edit.version = result.version;
-          edit.savedOnce = true;
           savedCallback.current(result);
           update();
         } catch (error) {
           edit.conflict = error instanceof ReaderError && error.status === 409;
           edit.failure = edit.conflict
-            ? '文件已在其他地方修改，草稿已保留，请比较后重新读取'
-            : readerMessage(error, '保存失败，草稿已保留');
+            ? '文件已在其他地方修改。请先复制草稿，再重新读取。'
+            : saveMessage(error);
           update();
           return false;
         }
@@ -117,17 +115,7 @@ export function useNoteEditor(onSave: (note: Note) => void) {
     failure: session.current?.failure || '',
     conflict: session.current?.conflict || false,
     reloading: session.current?.reloading || false,
-    status: session.current?.reloading
-      ? ''
-      : flight.current
-        ? tr('正在保存…')
-        : session.current?.failure
-          ? ''
-          : dirty()
-            ? tr('等待保存…')
-            : session.current?.savedOnce
-              ? tr('已保存')
-              : '',
+    status: !session.current?.reloading && !session.current?.failure && dirty() ? tr('未保存') : '',
     begin(note: Note) {
       session.current = {
         id: note.id,
@@ -138,7 +126,6 @@ export function useNoteEditor(onSave: (note: Note) => void) {
         failure: '',
         conflict: false,
         reloading: false,
-        savedOnce: false,
       };
       update();
     },

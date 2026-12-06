@@ -3,8 +3,8 @@ import { tr } from '../../shared/i18n.js';
  * [OUTPUT]: Borderless dotted outline rows and navigation; source availability updates controls in place without replacing cached rows.
  * [POS]: Content only; Codex parsing and scrolling stay in the adapter.
  * [PROTOCOL]: Keep features/outline/AGENTS.md in sync. */
-import { escapeAttr, escapeHtml, normalizeText } from '../../shared/text.js';
-import { OUTLINE_INDENT_STEP, FRIENDLY_BRIDGE_ERRORS } from '../../shared/constants.js';
+import { escapeAttr, escapeHtml } from '../../shared/text.js';
+import { OUTLINE_INDENT_STEP } from '../../shared/constants.js';
 import { iconSvg } from '../../shared/icons/index.js';
 export function alignOutlineNestedText(root) {
   const rows = Array.from(root?.querySelectorAll?.('.csw-outline-row[data-outline-id]') || []);
@@ -39,7 +39,7 @@ export function outlineHtml(snapshot, inlineNotice = true) {
     ? `<div class="csw-outline-source"><button type="button" data-outline-latest>${tr('跟随最新回答')}</button></div>`
     : '';
   if (snapshot.outlineStatus === 'pending' && !snapshot.outlineItems.length) {
-    return `${source}<div class="csw-progress" data-kind="outline" role="status" aria-label="${tr('回答完成后显示大纲')}">
+    return `${source}<div class="csw-progress" data-kind="outline" role="status" aria-label="${tr('正在刷新大纲…')}">
         <span class="csw-progress-ring" aria-hidden="true">
           <svg class="csw-outline-progress-arc" viewBox="0 0 18 18" focusable="false">
             <path d="M3.343 3.343A8 8 0 0 1 14.657 3.343" fill="none" stroke="currentColor" stroke-width="2">
@@ -47,13 +47,13 @@ export function outlineHtml(snapshot, inlineNotice = true) {
             </path>
           </svg>
         </span>
-        <span class="csw-progress-copy"><span class="csw-progress-title">${tr('回答完成后显示大纲')}</span></span>
       </div>`;
   }
   if (!snapshot.outlineItems.length) {
     const notice = outlineNotice(snapshot);
     const empty =
-      notice || tr(snapshot.outlineStatus === 'idle' ? '等待回答' : '这条回答没有可导航的章节。');
+      notice || (snapshot.outlineStatus === 'idle' ? '' : tr('这条回答没有可导航的章节。'));
+    if (!empty) return source;
     return `${source}<div class="csw-empty" data-kind="outline" role="status">
         <div class="csw-empty-title">${escapeHtml(empty)}</div>
       </div>`;
@@ -82,19 +82,10 @@ export function outlineHtml(snapshot, inlineNotice = true) {
     </div>`;
 }
 
-function outlineErrorTitle(error = '') {
-  const text = normalizeText(error);
-  if (/找不到对应的?小节|corresponding section/i.test(text))
-    return tr('找不到对应内容，刷新后再试');
-  const match = FRIENDLY_BRIDGE_ERRORS.find((item) => item.pattern.test(text));
-  return tr(match?.title || '大纲暂不可用，点击刷新大纲重试。');
-}
-
 function outlineNotice(snapshot) {
   if (snapshot.association?.available === false) return tr('关联聊天暂不可用，请回到关联聊天。');
   if (snapshot.outlineStatus === 'unavailable') return tr('所选回复未显示，请滚动到原文。');
-  if (snapshot.outlineStatus === 'error') return outlineErrorTitle(snapshot.outlineError);
-  if (snapshot.outlineStatus === 'pending') return tr('正在刷新大纲…');
+  if (snapshot.outlineStatus === 'error') return tr('大纲暂不可用，点击刷新大纲重试。');
   return '';
 }
 
@@ -116,6 +107,10 @@ export function attachOutlineEvents(root, command) {
 
 export function syncOutlineAvailability(root, snapshot, disabled = false) {
   const notice = outlineNotice(snapshot);
+  const pending = snapshot.outlineStatus === 'pending';
+  const list = root.querySelector('.csw-outline-list');
+  if (pending) list?.setAttribute('aria-busy', 'true');
+  else list?.removeAttribute('aria-busy');
   const status = root.querySelector('[data-outline-notice]');
   if (status) {
     const noticeWithRows = snapshot.outlineItems.length ? notice : '';
@@ -123,6 +118,6 @@ export function syncOutlineAvailability(root, snapshot, disabled = false) {
     status.hidden = !noticeWithRows;
   }
   root.querySelectorAll('[data-outline-id],[data-outline-anchor]').forEach((button) => {
-    button.disabled = disabled || !!notice || snapshot.outlineSourceAvailable === false;
+    button.disabled = disabled || !!notice || pending || snapshot.outlineSourceAvailable === false;
   });
 }

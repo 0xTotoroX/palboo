@@ -475,6 +475,8 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   const requests = [];
   let echoRules = true;
   let includeSessions = true;
+  let applyResult = { archived: 3, failed: 1, skipped: 0 };
+  let failList = false;
   let inventory = {
     total: 10,
     groups: [
@@ -487,6 +489,8 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
       assert.equal(route.request().headers().authorization, 'Bearer fixture');
       const body = route.request().postDataJSON();
       requests.push(body);
+      if (body.op === 'list' && failList)
+        return route.fulfill({ status: 503, json: { error: 'Fixture list read failed' } });
       if (body.op === 'apply') {
         inventory = {
           total: 6,
@@ -532,7 +536,7 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
                       }))
                     : [],
                 }
-              : { archived: 3, failed: 1, skipped: 0 },
+              : applyResult,
       });
     }
     await route.fulfill({
@@ -580,7 +584,9 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   assert.deepEqual(requests, [{ op: 'list' }, previewRequest]);
   await archive.click();
   await dialog.getByRole('button', { name: 'Confirm archive', exact: true }).click();
-  await page.getByText('Archived 3 chats. 1 failed and 0 were skipped.').waitFor();
+  await page
+    .getByText('Archived 3 chats. 1 failed and 0 were skipped. Preview the remaining chats again.')
+    .waitFor();
   await scope.getByText('All local chats (6)', { exact: true }).waitFor({ state: 'attached' });
   assert.equal(await page.locator('#result').getAttribute('data-failed'), 'true');
   assert.deepEqual(requests, [
@@ -601,16 +607,12 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   await page.getByRole('combobox', { name: 'Archive protection' }).selectOption('pinned');
   echoRules = false;
   await archive.click();
-  await page
-    .getByText('Could not confirm that the preview used your filters. Preview again.')
-    .waitFor();
+  await page.getByText('Could not verify the archive preview. Preview again.').waitFor();
   assert.equal(await dialog.isVisible(), false);
   echoRules = true;
   includeSessions = false;
   await archive.click();
-  await page
-    .getByText('The archive preview only loaded part of the chat list. Preview again.')
-    .waitFor();
+  await page.getByText('Could not verify the archive preview. Preview again.').waitFor();
   assert.equal(await dialog.isVisible(), false);
   includeSessions = true;
   await archive.click();
@@ -668,6 +670,21 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
     includeSessions: true,
     filters: { keepPinned: true },
   });
+  applyResult = { archived: 3, failed: 0, skipped: 0, verified: false };
+  failList = true;
+  await dialog.getByRole('button', { name: 'Confirm archive', exact: true }).click();
+  const unknown = 'Could not confirm the result. Check Archived Chats in ChatGPT Settings first.';
+  await page.getByText(unknown, { exact: true }).waitFor();
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+  await refresh.and(page.locator('button:not(:disabled)')).waitFor();
+  assert.equal(await page.locator('#result').textContent(), unknown);
+  failList = false;
+  await refresh.click();
+  await archive.click();
+  applyResult = { archived: 4, failed: 0, skipped: 0, verified: true };
+  await dialog.getByRole('button', { name: 'Confirm archive', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#result').textContent(), '');
 });
 
 test('38-candidate archive dialog keeps first row unclipped, safe focus and keyboard details', async (t) => {

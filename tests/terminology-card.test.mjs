@@ -64,6 +64,18 @@ test('attached card preserves content, colors, transitions, errors and glass lif
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: '取消收藏', exact: true }).waitFor();
     assert.equal(await page.getByText('保存失败，请重试').count(), 0);
+    await page.evaluate(
+      () =>
+        (window.options.onMaster = async () => {
+          throw Error('请求超时，请重试');
+        }),
+    );
+    await page.evaluate(() => window.popup.update(window.term, window.options));
+    await page.getByRole('button', { name: '已掌握，不再提示' }).click();
+    await page
+      .getByRole('status')
+      .filter({ hasText: '保存结果未确认，请在「已掌握」中核对该术语。' })
+      .waitFor();
     await page.evaluate(() => {
       window.closeResult = null;
       window.popup.hide().then((v) => (window.closeResult = v));
