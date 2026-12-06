@@ -3643,6 +3643,10 @@ const cases = [
         [540, 'horizontal'],
       ]) {
         await page.setViewportSize({ width, height: 564 });
+        await page.waitForFunction(
+          (expected) => document.querySelector('.csw-workbench-panes')?.dataset.axis === expected,
+          axis,
+        );
         await settle(page);
         assert.equal(await page.locator('.csw-workbench-panes').getAttribute('data-axis'), axis);
       }

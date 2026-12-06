@@ -1312,9 +1312,20 @@ test('inline group keyboard disclosure and reading position survive handoff', as
   assert.ok(await entry.evaluate((n) => n === n.getRootNode().activeElement));
   await entry.press('Enter');
   assert.equal(await entry.getAttribute('aria-expanded'), 'false');
-  const scroll = await list.evaluate((n) => n.scrollTop);
+  const scroll = await list.evaluate((n) => {
+    if (n.scrollTop <= 0) return 0;
+    n.scrollTop -= 24;
+    const position = n.scrollTop;
+    window.remount();
+    return position;
+  });
   assert.ok(scroll > 0);
-  await page.evaluate(() => window.remount());
+  await page.waitForFunction(
+    (position) =>
+      document.querySelector('#mount')?.shadowRoot?.querySelector('.task-list')?.scrollTop ===
+      position,
+    scroll,
+  );
   assert.equal(await list.evaluate((n) => n.scrollTop), scroll);
   assert.equal(await project.getAttribute('aria-expanded'), 'false');
   assert.equal(await entry.getAttribute('aria-expanded'), 'false');

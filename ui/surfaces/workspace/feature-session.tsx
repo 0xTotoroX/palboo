@@ -148,12 +148,18 @@ export function FeatureView({
   );
   const capture = useCallback(() => {
     gitSession.capture?.();
+    const board = reading.current.board;
+    if (entry.id === 'board' && board) {
+      const list = body.current?.querySelector<HTMLElement>('.task-list');
+      // A handoff can precede the scroll event dispatched after keyboard navigation.
+      if (list?.clientHeight) board.listScrollTop = list.scrollTop;
+    }
     if (body.current?.clientHeight && restored.current) {
       reading.current.top = readWorkbenchScroll(body.current);
       reading.current.left = body.current.scrollLeft;
     }
     return reading.current;
-  }, [gitSession]);
+  }, [entry.id, gitSession]);
   // Each lease has its own writer. Snapshot mutable Reading at navigation time, and let
   // reload wait for the most recent page even when an earlier save is still in flight.
   const saveGitReading = useMemo(() => {
