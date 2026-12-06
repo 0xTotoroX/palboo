@@ -26,7 +26,7 @@ export function activeProgressRun(run: ProgressRun) {
   );
 }
 
-export type ProgressState = { revision: number; runs: ProgressRun[] };
+export type ProgressState = { revision: number; runs: ProgressRun[]; scope?: string | null };
 export type GuidanceCommand = {
   action: 'set-guidance';
   revision: number;

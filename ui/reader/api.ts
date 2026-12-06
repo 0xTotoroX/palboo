@@ -2,7 +2,7 @@
  * [OUTPUT]: Folder-scoped JSON/image reads, layout preferences and same-origin edits; each tab retains its own folder credential.
  * [POS]: Reader transport; URL credentials are removed before rendering any note.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
-import { tr } from '../shared/i18n.js';
+import { ReaderError } from './feedback';
 const params = new URLSearchParams(location.hash.slice(1));
 export const folderId = new URLSearchParams(location.search).get('folder') || '';
 const credentialKey = folderId ? `palboo-reader:${folderId}` : 'palboo-reader';
@@ -33,14 +33,6 @@ export async function raw(
     { signal },
   );
 }
-export class ReaderError extends Error {
-  constructor(
-    message: string,
-    public status: number,
-  ) {
-    super(message);
-  }
-}
 async function request(url: string, options: RequestInit) {
   let response: Response;
   try {
@@ -56,11 +48,11 @@ async function request(url: string, options: RequestInit) {
     });
   } catch (error) {
     if ((error as Error).name === 'AbortError') throw error;
-    throw new ReaderError(tr('本地服务暂时断开，请重试；若仍无法连接，请从 Palboo 重新打开'), 0);
+    throw new ReaderError(0);
   }
   if (!response.ok) {
     const failure = await response.json().catch(() => null);
-    throw new ReaderError(tr(failure?.message || '读取失败，请重试'), response.status);
+    throw new ReaderError(response.status, failure?.message);
   }
   return response;
 }

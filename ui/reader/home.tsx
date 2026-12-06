@@ -39,10 +39,12 @@ export function ReaderHome({
   catalog,
   recent,
   open,
+  showEmpty = true,
 }: {
   catalog: Catalog;
   recent: string[];
   open: (id: string) => void;
+  showEmpty?: boolean;
 }) {
   const notes = recent
     .map((id) => catalog.notes.find((note) => note.id === id))
@@ -74,9 +76,9 @@ export function ReaderHome({
         </>
       ) : catalog.notes.length ? (
         <NoteTree notes={catalog.notes} selected="" open={open} />
-      ) : (
+      ) : showEmpty ? (
         <p role="status">{tr('这个文件夹中暂无可阅读的笔记')}</p>
-      )}
+      ) : null}
     </section>
   );
 }

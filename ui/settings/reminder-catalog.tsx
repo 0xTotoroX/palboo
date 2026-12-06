@@ -7,6 +7,8 @@ import { useTasks, type Calendar } from '../features/board/api';
 import { Button, IconButton } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
+import { TaskSettingsFeedback } from './task-settings-feedback';
+import { useFeedbackTarget } from './settings-feedback';
 
 type Tasks = ReturnType<typeof useTasks>;
 type Group = { id: string; name: string };
@@ -20,6 +22,7 @@ type Edit = {
   original: string;
   title: string;
   requestId: string;
+  targetGroup: string;
 };
 
 function Action({
@@ -51,36 +54,60 @@ function ListEditor({
   tasks,
   onCreated,
   groups,
+  edit,
+  setEdit,
+  capture,
 }: {
   list: Calendar;
   tasks: Tasks;
   onCreated: (id: string) => void;
   groups: Group[];
+  edit: Edit | null;
+  setEdit: (edit: Edit | null) => void;
+  capture: () => void;
 }) {
-  const [targetGroup, setTargetGroup] = useState('same');
-  const [edit, setEdit] = useState<Edit | null>(null);
-  const { state, command, busy } = tasks;
+  const { state, command, busy, notice } = tasks;
+  const writeDisabled = busy || !!notice?.review || !!state?.store.inflight;
   const writable = !!state?.hierarchyEditable && list.writable;
   const start = (mode: Mode, kind: Kind, id = '', original = '') =>
-    setEdit({ mode, kind, id, original, title: original, requestId: crypto.randomUUID() });
-  async function save() {
-    if (!edit) return;
-    const result = await command<{ id: string }>({
-      op: 'editHierarchy',
-      action: edit.mode + edit.kind,
-      listId: list.id,
-      ...(edit.mode === 'create' && edit.kind === 'List' && targetGroup !== 'same'
-        ? { targetGroupId: targetGroup || null }
-        : {}),
-      ...(edit.kind === 'Section' && edit.id ? { sectionId: edit.id } : {}),
-      ...(edit.mode === 'create'
-        ? { requestId: edit.requestId }
-        : { expectedTitle: edit.original }),
-      ...(edit.mode === 'delete' ? {} : { title: edit.title.trim() }),
+    setEdit({
+      mode,
+      kind,
+      id,
+      original,
+      title: original,
+      targetGroup: 'same',
+      requestId: crypto.randomUUID(),
     });
+  async function save() {
+    if (!edit || writeDisabled || !writable) return;
+    if (edit.mode !== 'delete' && (!edit.title.trim() || edit.title.trim() === edit.original))
+      return;
+    capture();
+    const result = await command<{ id: string }>(
+      {
+        op: 'editHierarchy',
+        action: edit.mode + edit.kind,
+        listId: list.id,
+        ...(edit.mode === 'create' && edit.kind === 'List' && edit.targetGroup !== 'same'
+          ? { targetGroupId: edit.targetGroup || null }
+          : {}),
+        ...(edit.kind === 'Section' && edit.id ? { sectionId: edit.id } : {}),
+        ...(edit.mode === 'create'
+          ? { requestId: edit.requestId }
+          : { expectedTitle: edit.original }),
+        ...(edit.mode === 'delete' ? {} : { title: edit.title.trim() }),
+      },
+      {
+        at: 'catalog',
+        loading: '正在提交 Apple 操作…',
+        success: 'Apple 提醒事项已确认操作。',
+      },
+    );
     if (result) {
       setEdit(null);
-      if (edit.mode === 'create' && edit.kind === 'List') onCreated(result.id.toUpperCase());
+      if (edit.mode === 'create' && edit.kind === 'List' && result.id)
+        onCreated(result.id.toUpperCase());
     }
   }
   const row = (kind: Kind, id: string, title: string) => (
@@ -92,13 +119,17 @@ function ListEditor({
           <Action
             label={tr('重命名「{{value1}}」', { value1: title })}
             icon="pencil"
-            disabled={busy}
+            disabled={writeDisabled || !!edit}
             onClick={() => start('rename', kind, id, title)}
           />
           <Action
             label={tr('删除「{{value1}}」', { value1: title })}
             icon="trash"
-            disabled={busy || (kind === 'List' && id === state?.store.bindings.calendarId)}
+            disabled={
+              writeDisabled ||
+              !!edit ||
+              (kind === 'List' && id === state?.store.bindings.calendarId)
+            }
             onClick={() => start('delete', kind, id, title)}
           />
         </>
@@ -117,7 +148,7 @@ function ListEditor({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={busy}
+            disabled={writeDisabled || !!edit}
             onClick={() => start('create', 'Section')}
           >
             <Icon name="plus" />
@@ -128,11 +159,8 @@ function ListEditor({
               type="button"
               variant="ghost"
               size="sm"
-              disabled={busy}
-              onClick={() => {
-                setTargetGroup('same');
-                start('create', 'List');
-              }}
+              disabled={writeDisabled || !!edit}
+              onClick={() => start('create', 'List')}
             >
               <Icon name="plus" />
               {tr('新建列表')}
@@ -143,6 +171,7 @@ function ListEditor({
       {writable && edit && (
         <form
           className="flex flex-wrap items-center gap-2"
+          data-settings-feedback-anchor
           onSubmit={(e) => {
             e.preventDefault();
             void save();
@@ -152,10 +181,9 @@ function ListEditor({
             <NativeSelect
               aria-label={tr('所属群组')}
               disabled={busy}
-              value={targetGroup}
+              value={edit.targetGroup}
               onChange={(e) => {
-                setTargetGroup(e.target.value);
-                setEdit({ ...edit, requestId: crypto.randomUUID() });
+                setEdit({ ...edit, targetGroup: e.target.value, requestId: crypto.randomUUID() });
               }}
             >
               <option value="same">{tr('与当前列表同组')}</option>
@@ -190,7 +218,7 @@ function ListEditor({
             variant="outline"
             size="sm"
             disabled={
-              busy ||
+              writeDisabled ||
               (edit.mode !== 'delete' &&
                 (!edit.title.trim() || edit.title.trim() === edit.original))
             }
@@ -213,62 +241,101 @@ function ListEditor({
 }
 
 export function ReminderCatalog({ tasks }: { tasks: Tasks }) {
-  const { state, busy, command } = tasks;
-  const [accounts, setAccounts] = useState<CatalogAccount[]>([]);
-  async function refresh() {
-    const response = await command<{ accounts: CatalogAccount[] }>({ op: 'refreshHierarchy' });
-    if (response) setAccounts(response.accounts);
-  }
+  const { state, busy, command, notice, pending, review } = tasks;
+  const feedback = useFeedbackTarget();
+  const [accounts, setAccounts] = useState<CatalogAccount[] | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, Edit | null>>({});
   const [selected, setSelected] = useState('');
+  async function refresh(passive = false) {
+    if (!passive) feedback.capture();
+    const response = await command<{ accounts: CatalogAccount[] }>(
+      { op: 'refreshHierarchy' },
+      {
+        at: 'catalog',
+        passive,
+        loading: '正在读取 Apple 列表…',
+      },
+    );
+    if (response?.accounts) setAccounts(response.accounts);
+  }
   if (!state?.store.syncEnabled) return null;
-  const { appleLists = [], bindings } = state.store;
+  const { appleLists = [], appleCatalogAccounts, bindings } = state.store;
+  async function reviewCatalog() {
+    if (await review()) {
+      setDrafts((current) =>
+        Object.fromEntries(Object.entries(current).filter(([, edit]) => edit?.mode !== 'delete')),
+      );
+    }
+  }
+  const catalogNotice =
+    notice?.at === 'catalog' ? notice : pending?.at === 'catalog' ? pending : null;
   const lists = appleLists.filter((l) => bindings.allLists || l.id === bindings.calendarId);
   const list =
     lists.find((l) => l.id === selected) ??
     lists.find((l) => l.id === bindings.calendarId) ??
     lists[0];
   return (
-    <details
-      className="space-y-3"
-      onToggle={(e) => {
-        if (e.currentTarget.open) void refresh();
-      }}
-    >
-      <summary className="settings-row-label cursor-pointer">{tr('管理 Apple 列表与分区')}</summary>
-      <div className="flex items-center gap-2">
-        <NativeSelect
-          value={list?.id ?? ''}
-          aria-label={tr('选择管理的列表')}
-          disabled={!lists.length || busy}
-          onChange={(e) => setSelected(e.target.value)}
-        >
-          {lists.map((l) => (
-            <option key={l.id} value={l.id}>
-              {[l.sourceTitle, l.group, l.title].filter(Boolean).join(' / ')}
-            </option>
-          ))}
-        </NativeSelect>
-        <Action
-          label={tr('刷新目录')}
-          icon="refresh"
-          disabled={busy}
-          onClick={() => void refresh()}
+    <>
+      <details
+        className="space-y-3"
+        onPointerDownCapture={feedback.track}
+        onToggle={(e) => {
+          if (e.currentTarget.open) void refresh(true);
+        }}
+      >
+        <summary className="settings-row-label cursor-pointer">
+          {tr('管理 Apple 列表与分区')}
+        </summary>
+        <div className="flex items-center gap-2" data-settings-feedback-anchor>
+          <NativeSelect
+            value={list?.id ?? ''}
+            aria-label={tr('选择管理的列表')}
+            disabled={!lists.length || busy}
+            onChange={(e) => setSelected(e.target.value)}
+          >
+            {lists.map((l) => (
+              <option key={l.id} value={l.id}>
+                {[l.sourceTitle, l.group, l.title].filter(Boolean).join(' / ')}
+              </option>
+            ))}
+          </NativeSelect>
+          <Action
+            label={tr('刷新目录')}
+            icon="refresh"
+            disabled={busy}
+            onClick={() => void refresh()}
+          />
+        </div>
+        {list && (
+          <ListEditor
+            groups={
+              (appleCatalogAccounts ?? accounts)?.find((a) => a.listIds.includes(list.id))
+                ?.groups ?? []
+            }
+            key={list.id}
+            list={list}
+            tasks={tasks}
+            capture={feedback.capture}
+            edit={drafts[list.id] ?? null}
+            setEdit={(edit) => setDrafts((current) => ({ ...current, [list.id]: edit }))}
+            onCreated={setSelected}
+          />
+        )}
+        {state.hierarchyEditable === false && (
+          <p className="settings-description">
+            {tr('请更新提醒事项连接器以管理 Apple 列表与分区。')}
+          </p>
+        )}
+        <TaskSettingsFeedback
+          notice={catalogNotice?.review ? null : catalogNotice}
+          target={feedback.target}
+          busy={busy}
+          review={reviewCatalog}
         />
-      </div>
-      {list && (
-        <ListEditor
-          groups={accounts.find((a) => a.listIds.includes(list.id))?.groups ?? []}
-          key={list.id}
-          list={list}
-          tasks={tasks}
-          onCreated={setSelected}
-        />
+      </details>
+      {catalogNotice?.review && (
+        <TaskSettingsFeedback notice={catalogNotice} busy={busy} review={reviewCatalog} />
       )}
-      {state.hierarchyEditable === false && (
-        <p className="settings-description">
-          {tr('管理 Apple 列表与分区需要提醒事项连接器 build 11 或更高')}
-        </p>
-      )}
-    </details>
+    </>
   );
 }

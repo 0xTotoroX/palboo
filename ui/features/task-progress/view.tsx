@@ -4,6 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { activeProgressRun } from './state';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
+import { useLocale } from '../../shared/use-locale';
 import { ProgressChecklist, ProgressStatus } from './modules';
 import type {
   GuidanceCommand,
@@ -15,7 +16,7 @@ import type {
 } from './state';
 
 function currentModule(modules: ProgressModule[]) {
-  for (const status of ['blocked', 'running', 'waiting', 'pending'] as const) {
+  for (const status of ['blocked', 'running', 'waiting', 'pending', 'deferred'] as const) {
     const index = modules.findIndex((module) => module.status === status);
     if (index >= 0) return index;
   }
@@ -28,13 +29,16 @@ export function ProgressOutline({
   guide,
   reading,
   disclosure,
+  hasNotice = false,
 }: {
   state: ProgressState | null;
   locked: boolean;
   reading?: ModuleReading[];
   disclosure?: ProgressDisclosure;
+  hasNotice?: boolean;
   guide: (command: GuidanceCommand) => Promise<unknown>;
 }) {
+  useLocale();
   const localReading = useRef<ModuleReading[]>([]);
   const localDisclosure = useRef<ProgressDisclosure>({});
   const modules = reading ?? localReading.current;
@@ -43,10 +47,17 @@ export function ProgressOutline({
   const prefix = useId();
   // Older services can still return finished, archived or not-yet-closed all-done runs.
   const active = state?.runs.filter(activeProgressRun);
+  if (!state && hasNotice) return null;
   if (!state || !active?.length)
     return (
       <p className="feature-placeholder" role="status">
-        {tr(state ? '暂无进行中的长任务' : '正在读取进度…')}
+        {tr(
+          !state
+            ? '正在读取进度…'
+            : state.scope === null
+              ? '打开项目中的 Codex 聊天以查看进度。'
+              : '暂无进行中的长任务',
+        )}
       </p>
     );
 
@@ -64,6 +75,7 @@ export function ProgressOutline({
       {active.map((run) => {
         const open = single || openIds.includes(run.runId);
         const index = currentModule(run.modules);
+        const current = run.modules[index];
         const done = run.modules.filter((module) => module.status === 'done').length;
         const total = run.modules.length;
         const bodyId = prefix + run.runId;
@@ -95,34 +107,39 @@ export function ProgressOutline({
                   title={run.goal}
                   onClick={() => toggle(run)}
                 >
-                  <ProgressStatus status={run.modules[index]?.status ?? 'pending'} />
+                  {current && <ProgressStatus status={current.status} />}
                   {heading}
                   <Icon name={open ? 'chevron-down' : 'chevron-right'} />
                 </button>
               )}
             </h3>
             <div id={bodyId} hidden={!open}>
-              {open && (
-                <ProgressChecklist
-                  runId={run.runId}
-                  reading={modules}
-                  disclosure={view}
-                  currentIndex={index}
-                  title={run.goal}
-                  modules={run.modules}
-                  locked={locked}
-                  guide={(moduleId, guidance, deferred) =>
-                    guide({
-                      action: 'set-guidance',
-                      revision: state.revision,
-                      runId: run.runId,
-                      moduleId,
-                      guidance,
-                      deferred,
-                    })
-                  }
-                />
-              )}
+              {open &&
+                (total ? (
+                  <ProgressChecklist
+                    runId={run.runId}
+                    reading={modules}
+                    disclosure={view}
+                    currentIndex={index}
+                    title={run.goal}
+                    modules={run.modules}
+                    locked={locked}
+                    guide={(moduleId, guidance, deferred) =>
+                      guide({
+                        action: 'set-guidance',
+                        revision: state.revision,
+                        runId: run.runId,
+                        moduleId,
+                        guidance,
+                        deferred,
+                      })
+                    }
+                  />
+                ) : (
+                  <p className="progress-unreported" role="status">
+                    {tr('尚未报告步骤')}
+                  </p>
+                ))}
             </div>
           </section>
         );

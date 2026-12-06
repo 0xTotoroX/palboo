@@ -268,7 +268,7 @@ test(
       await settings.getByRole('button', { name: '新增分组' }).click();
       await page
         .getByRole('alert')
-        .filter({ hasText: /模拟保存失败/ })
+        .filter({ hasText: /未能确认模型设置已保存/ })
         .waitFor();
       assert.equal(await settings.getByLabel('新模型分组名称').inputValue(), '编程');
       await settings.getByRole('button', { name: '新增分组' }).click();

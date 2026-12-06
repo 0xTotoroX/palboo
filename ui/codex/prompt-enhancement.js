@@ -1,4 +1,4 @@
-import { tr } from '../shared/i18n.js';
+import { subscribeLocale, tr } from '../shared/i18n.js';
 import { measureWork } from '../shared/performance.js';
 /* [INPUT]: Verified input target, shared right-side composer mount, explicit clicks and restricted model bridge.
  * [OUTPUT]: Event-driven optimize/cancel/restore controls; compare-before-write replacement, never send.
@@ -17,6 +17,25 @@ import {
 const OWN = `[data-palboo-prompt],${PALBOO_SURFACES}`;
 const EDITOR = '[data-codex-composer-root],.ProseMirror,[contenteditable],textarea';
 const SURFACE = `${EDITOR},[role="dialog"],dialog,[data-conversation-id],[data-thread-id],[role="tabpanel"]`;
+const invalidResult = '未收到有效的优化结果，原文未修改。';
+const draftChanged = '输入已变化，优化已取消。';
+const targetChanged = '聊天或输入框已切换，优化结果未填入。';
+const unsupportedDraft = '输入含引用或特殊内容，已保留原文。';
+const unconfirmedWrite = '输入框未完整接收结果，请检查当前草稿。';
+const recoverOriginal = '输入框未完整接收结果。可用「恢复原提示词」取回原文。';
+const serviceFailed = '提示词优化失败，当前草稿已保留。请再次点按「优化提示词」。';
+const modelUnconfigured = '优化模型未配置，草稿已保留。请检查 Palboo 的模型设置。';
+const serviceMessages = new Map([
+  ['提示词过长，未进行截断或发送', '提示词过长，草稿已保留。请缩短后再优化。'],
+  ['优化结果格式不正确，原文未修改', invalidResult],
+  ['优化结果缺少正文，原文未修改', invalidResult],
+  ['优化结果为空或过长，原文未修改', invalidResult],
+  ['请在配置网页填写模型和 API 密钥', modelUnconfigured],
+  ['API 密钥未配置', modelUnconfigured],
+  ['功能或模型配置已变化，请求已取消', '优化配置已变化，当前草稿已保留。请确认模型设置后再优化。'],
+  ['输入目标或配置已变化，结果未写回', '输入目标或优化设置已变化，优化结果未填入。'],
+]);
+class PromptFeedback extends Error {}
 
 /** @param {{request:(path:string,payload:object)=>Promise<any>, getTarget?:()=>any, isEnabled?:()=>boolean}} options */
 export function installPromptEnhancer({
@@ -43,12 +62,16 @@ export function installPromptEnhancer({
   const button = shadow.querySelector('button');
   const message = document.createElement('div');
   message.dataset.palbooPrompt = 'true';
-  message.setAttribute('role', 'status');
-  message.style.cssText = 'font-size:12px;line-height:1.5;padding:4px 8px;color:inherit;';
+  message.style.cssText =
+    'font-size:.875em;line-height:1.5;padding:4px 8px;color:inherit;overflow-wrap:anywhere';
   message.hidden = true;
-  const status = (text) => {
-    message.textContent = text;
-    message.hidden = !text;
+  let statusKey = '';
+  const status = (key = '', failed = false) => {
+    statusKey = key;
+    message.setAttribute('role', failed ? 'alert' : 'status');
+    message.hidden = !key;
+    const text = key ? tr(key) : '';
+    if (message.textContent !== text) message.textContent = text;
   };
   const signature = (editor) =>
     editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement
@@ -81,24 +104,25 @@ export function installPromptEnhancer({
       signature(snapshot.editor) === snapshot.signature
     );
   }
-  function cancel(text = '') {
+  function cancel(key) {
     const previous = pending;
     pending = null;
     previous?.release();
-    status(text);
+    status(key);
     refresh();
   }
   function refresh() {
     if (!mounted) return;
+    if (undo && !matches(undo, mounted)) undo = null;
     button.disabled =
       !pending &&
       (composerActionBusy() ||
         composing ||
         !editable(mounted.composer) ||
-        !rawComposerText(mounted.composer)
-          .replace(/\u200b/g, '')
-          .trim());
-    if (undo && !matches(undo, mounted)) undo = null;
+        (!undo &&
+          !rawComposerText(mounted.composer)
+            .replace(/\u200b/g, '')
+            .trim()));
     button.setAttribute(
       'aria-label',
       pending ? tr('取消优化') : undo ? tr('恢复原提示词') : tr('优化提示词'),
@@ -109,8 +133,10 @@ export function installPromptEnhancer({
     button.setAttribute('aria-busy', String(!!pending));
   }
   function write(snapshot, text) {
-    if (!matches(snapshot)) throw Error(tr('草稿或聊天已变化，未覆盖你的输入。'));
-    if (complex(snapshot.editor)) throw Error(tr('输入含引用或特殊内容，已保留原文。'));
+    if (!sameTarget(snapshot)) throw new PromptFeedback(targetChanged);
+    if (!matches(snapshot)) throw new PromptFeedback('草稿已变化，当前输入已保留。');
+    if (complex(snapshot.editor)) throw new PromptFeedback(unsupportedDraft);
+    snapshot.writeStarted = true;
     applying = true;
     try {
       const editor = snapshot.editor;
@@ -120,15 +146,27 @@ export function installPromptEnhancer({
       editor.dispatchEvent(
         new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }),
       );
-      if (rawComposerText(editor) !== text)
-        throw Error(tr('输入框未完整接收结果，请检查当前草稿。'));
+      if (!sameTarget(snapshot) || rawComposerText(editor) !== text)
+        throw new PromptFeedback(unconfirmedWrite);
     } finally {
       applying = false;
     }
   }
+  function failedWrite(snapshot, original, error) {
+    if (!snapshot.writeStarted) {
+      status(error instanceof PromptFeedback ? error.message : unconfirmedWrite, true);
+      return;
+    }
+    if (sameTarget(snapshot) && !complex(snapshot.editor)) {
+      undo = { ...snapshot, signature: signature(snapshot.editor), original, writeStarted: false };
+      status(recoverOriginal, true);
+    } else {
+      status(unconfirmedWrite, true);
+    }
+  }
   button.addEventListener('click', async () => {
     if (pending) {
-      cancel();
+      cancel('优化已取消，当前草稿已保留。');
       return;
     }
     if (undo) {
@@ -139,7 +177,7 @@ export function installPromptEnhancer({
         undo = null;
         status('');
       } catch (error) {
-        status(String(error.message || error));
+        failedWrite(undo, undo.original, error);
       } finally {
         release();
       }
@@ -150,7 +188,7 @@ export function installPromptEnhancer({
     const target = getTarget();
     if (!target || target.composer !== mounted?.composer || composing) return;
     if (complex(target.composer)) {
-      status(tr('输入含引用或特殊内容，已保留原文。'));
+      status(unsupportedDraft, true);
       return;
     }
     const snapshot = {
@@ -161,6 +199,7 @@ export function installPromptEnhancer({
       text: rawComposerText(target.composer),
       signature: signature(target.composer),
       requestId: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
+      writeStarted: false,
     };
     if (!snapshot.text.replace(/\u200b/g, '').trim()) return;
     const release = acquireComposerAction();
@@ -168,7 +207,7 @@ export function installPromptEnhancer({
     snapshot.release = release;
     undo = null;
     pending = snapshot;
-    status('');
+    status('正在优化提示词…');
     refresh();
     try {
       const result = await request('/prompt/enhance', {
@@ -176,26 +215,32 @@ export function installPromptEnhancer({
         text: snapshot.text,
       });
       if (pending !== snapshot) return;
-      if (!matches(snapshot)) {
-        cancel(tr('草稿或聊天已变化，未覆盖你的输入。'));
+      const target = getTarget();
+      if (!matches(snapshot, target)) {
+        cancel(sameTarget(snapshot, target) ? draftChanged : targetChanged);
         return;
       }
-      if (result.error) throw Error(result.error);
-      if (typeof result.prompt !== 'string' || !result.prompt.trim())
-        throw Error(tr('未收到有效的优化结果，原文未修改。'));
+      if (result?.error)
+        throw new PromptFeedback(serviceMessages.get(result.error) || serviceFailed);
+      if (typeof result?.prompt !== 'string' || !result.prompt.trim())
+        throw new PromptFeedback(invalidResult);
       if (result.prompt === snapshot.text) {
-        status(tr('原文已清晰，未作修改。'));
+        status('优化完成，草稿内容未变化。');
         return;
       }
       write(snapshot, result.prompt);
-      undo = { ...snapshot, signature: signature(snapshot.editor), original: snapshot.text };
+      undo = {
+        ...snapshot,
+        signature: signature(snapshot.editor),
+        original: snapshot.text,
+        writeStarted: false,
+      };
       status('');
     } catch (error) {
       if (pending === snapshot) {
-        // Keep a recovery copy even if the host only accepted part of the replacement.
-        if (sameTarget(snapshot) && signature(snapshot.editor) !== snapshot.signature)
-          undo = { ...snapshot, signature: signature(snapshot.editor), original: snapshot.text };
-        status(String(error.message || error));
+        if (snapshot.writeStarted) failedWrite(snapshot, snapshot.text, error);
+        else if (!sameTarget(snapshot)) status(targetChanged);
+        else status(error instanceof PromptFeedback ? error.message : serviceFailed, true);
       }
     } finally {
       if (pending === snapshot) pending = null;
@@ -207,7 +252,8 @@ export function installPromptEnhancer({
     if (applying || !mounted || !event.composedPath().includes(mounted.composer)) return;
     if (event.type === 'compositionstart') composing = true;
     if (event.type === 'compositionend') composing = false;
-    if (pending) cancel(tr('输入已变化，优化已取消。'));
+    if (pending) cancel(draftChanged);
+    else if (event.type === 'input') status('');
     undo = null;
     refresh();
   }
@@ -237,7 +283,8 @@ export function installPromptEnhancer({
         remount = true;
     }
     if (draftChanged) {
-      if (pending && !matches(pending, mounted)) cancel(tr('草稿或聊天已变化，优化已取消。'));
+      if (pending && !matches(pending, mounted))
+        cancel(sameTarget(pending, mounted) ? draftChanged : targetChanged);
       else refresh();
     }
     if (remount) schedule();
@@ -306,7 +353,8 @@ export function installPromptEnhancer({
       return;
     }
     const target = getTarget();
-    if (pending && !matches(pending, target)) cancel(tr('草稿或聊天已变化，优化已取消。'));
+    if (pending && !matches(pending, target))
+      cancel(sameTarget(pending, target) ? draftChanged : targetChanged);
     if (undo && !matches(undo, target)) undo = null;
     if (!target || target.id !== mounted?.id || target.composer !== mounted?.composer) {
       host.remove();
@@ -338,6 +386,10 @@ export function installPromptEnhancer({
     refresh();
   }
   const unobserve = observeComposerAction(refresh);
+  const unsubscribeLocale = subscribeLocale(() => {
+    status(statusKey, message.getAttribute('role') === 'alert');
+    refresh();
+  });
   const api = {
     verify: (requestId) => !!pending && pending.requestId === requestId && matches(pending),
     destroy() {
@@ -345,6 +397,7 @@ export function installPromptEnhancer({
       const previous = pending;
       pending = null;
       unobserve();
+      unsubscribeLocale();
       previous?.release();
       undo = null;
       cancelAnimationFrame(frame);

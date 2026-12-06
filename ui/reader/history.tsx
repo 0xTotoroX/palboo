@@ -8,7 +8,7 @@ import { tr } from '../shared/i18n.js';
 type Cursor = { session: string; index: number; scope: string };
 export function useReaderHistory(
   scope: string,
-  before: () => Promise<boolean>,
+  before: (retry: () => void) => Promise<boolean>,
   change: () => void,
 ) {
   const key = `palboo-reader-history:${scope}`;
@@ -70,7 +70,19 @@ export function useReaderHistory(
       persist();
       let allowed = false;
       try {
-        allowed = await callbacks.current.before();
+        let attempt: Cursor;
+        do {
+          attempt = latest.current!;
+          const origin = current.cursor.index;
+          const delta = attempt.index - origin;
+          allowed = await callbacks.current.before(() => {
+            if (!delta || moving.current || requested.current || current.cursor.index !== origin)
+              return;
+            requested.current = true;
+            persist();
+            history.go(delta);
+          });
+        } while (attempt.index !== latest.current!.index);
       } catch {
         /* Keep the current draft. */
       }

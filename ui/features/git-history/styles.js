@@ -100,6 +100,7 @@ button:hover:not([aria-disabled="true"]), .commit:focus { background: var(--tint
 .file-stats, .compare-id { color: var(--muted-ink); font-size: .85em; font-variant-numeric: tabular-nums; }
 .file-stats { white-space: pre-wrap; }
 .detail-status { color: var(--muted-ink); margin: .25em 0; }
+.detail-status[role="alert"], .empty[role="alert"] { color: var(--error-foreground, currentColor); }
 .metadata { display: grid; grid-template-columns: fit-content(32%) minmax(0,1fr); gap: .5em .8em; margin: .8em 0; }
 .metadata dt { color: var(--muted-ink); }
 .metadata dd { min-width: 0; margin: 0; }
@@ -111,7 +112,7 @@ button:hover:not([aria-disabled="true"]), .commit:focus { background: var(--tint
 }
 .empty { margin: auto; padding: .5em; text-align: center; font-size: max(14px,.875em); color: var(--muted-ink); }
 .limit { text-align: center; margin: .55em 0; color: var(--muted-ink); font-size: .875em; }
-.notice { margin: 2px 0; font-size: .875em; color: var(--error-foreground, currentColor); }
+.notice { margin: 2px 0; font-size: max(14px,.875em); color: var(--error-foreground, currentColor); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {
   .location .chevron { transition: transform 120ms ease-out; }
 }

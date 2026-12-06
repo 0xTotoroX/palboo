@@ -55,7 +55,7 @@ const status: Record<string, string> = {
     return tr('已回复');
   },
   get busy() {
-    return tr('忙碌');
+    return tr('Bot 忙碌');
   },
   get interrupted() {
     return tr('已停止');
@@ -64,15 +64,43 @@ const status: Record<string, string> = {
     return tr('调用失败');
   },
   get unknown() {
-    return tr('状态待确认');
+    return tr('调用状态待确认');
   },
   get unexpected() {
     return tr('Bot 身份异常，请在主聊天核查');
   },
   get disconnected() {
-    return tr('连接已变化，请在主聊天核查');
+    return tr('连接已中断，请在主聊天确认调用状态');
   },
 };
+type BotNotice = { label: string; icon: string; failed?: boolean };
+function catalogNotice(
+  snapshot: NonNullable<BotState['snapshot']>,
+  showHistory: boolean,
+  hasBots: boolean,
+): BotNotice | null {
+  const { catalog } = snapshot;
+  if (catalog?.disconnected)
+    return {
+      label: catalog.error ? 'Grok Bot 暂未连接。请在设置中检查接入。' : '等待 Codex 连接…',
+      icon: 'connection',
+    };
+  if (
+    !catalog?.revision &&
+    (catalog?.error === '正在同步 Grok Bot…' ||
+      catalog?.error === tr('正在同步 Grok Bot…', { lng: 'en' }))
+  )
+    return { label: '正在同步 Grok Bot…', icon: 'connection' };
+  if (catalog?.error) return { label: catalog.error, icon: 'warning', failed: true };
+  if (catalog?.stale) return { label: '请打开 Grok Bot 更新资料。', icon: 'warning' };
+  if (showHistory) return null;
+  if (!hasBots)
+    return { label: snapshot.bots.length ? '暂无可见的 Bot' : '暂无 Bot', icon: 'catalog' };
+  if (catalog?.callUnavailable)
+    return { label: '请先接入当前账号，再在 Codex 中调用 Grok Bot。', icon: 'connection' };
+  if (catalog?.sidebarError) return { label: catalog.sidebarError, icon: 'warning', failed: true };
+  return null;
+}
 function BotStatus({
   label,
   icon,
@@ -117,15 +145,24 @@ export function BotsView({
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const previewId = useId();
+  const staleId = useId();
   const snapshot = state.snapshot;
-  useEffect(() => setSelected(null), [snapshot?.catalog?.revision]);
+  const catalog = snapshot?.catalog;
   const botEnabled = snapshot?.botEnabled !== false;
+  const groups = snapshot && botEnabled ? botGroups(snapshot.bots, catalog?.sidebar) : [];
+  const messages = groups.flatMap((group) => group.bots).filter((bot) => bot.preview?.trim());
+  const selectedMessage = messages.some((bot) => (bot.id || bot.name) === selected)
+    ? selected
+    : null;
+  useEffect(() => setSelected(null), [catalog?.revision]);
+  useEffect(() => {
+    if (selected && !selectedMessage) setSelected(null);
+  }, [selected, selectedMessage]);
   useEffect(() => {
     if (!botEnabled) setExpanded(false);
   }, [botEnabled]);
-  const catalog = snapshot?.catalog;
-  const catalogError = catalog?.error || catalog?.sidebarError;
-  const showProfileOpener = botEnabled && openApp && catalog?.stale && !catalogError;
+  const showProfileOpener =
+    botEnabled && !expanded && openApp && catalog?.stale && !catalog.disconnected && !catalog.error;
   const opener =
     openApp && botEnabled && !showProfileOpener ? (
       <button
@@ -168,10 +205,6 @@ export function BotsView({
   if (!snapshot && setupButton)
     return (
       <section className="palboo-bots" aria-label={tr('Agent 委派')}>
-        <BotStatus
-          label={tr(setup === 'install' ? '委派需要安装 Palboo 插件。' : 'Palboo 插件已停用。')}
-          icon="connection"
-        />
         {setupButton}
       </section>
     );
@@ -185,8 +218,8 @@ export function BotsView({
       </section>
     );
   const callUnavailable = snapshot.catalog?.callUnavailable;
-  const blocked = disabled || !snapshot.target || snapshot.catalog?.stale || callUnavailable;
-  const groups = botEnabled ? botGroups(snapshot.bots, snapshot.catalog?.sidebar) : [];
+  const blocked =
+    disabled || !snapshot.target || catalog?.stale || catalog?.disconnected || callUnavailable;
   const sections: { id: string; heading: string; label: string; bots: typeof snapshot.bots }[] = [];
   for (const group of groups) {
     const heading = group.kind === 'pinned' ? '' : group.name;
@@ -207,25 +240,13 @@ export function BotsView({
   const showHistory = expanded && botEnabled;
   const showLocal = snapshot.localEnabled === true && !showHistory;
   const hasBots = groups.some((group) => group.bots.length);
-  const messages = groups.flatMap((group) => group.bots).filter((bot) => bot.preview);
-  const notice =
-    catalogError ||
-    (catalog?.stale
-      ? tr('请打开 Grok Bot 更新资料。')
-      : !hasBots
-        ? tr('暂无 Bot')
-        : callUnavailable
-          ? tr('请先接入当前账号，再在 Codex 中调用 Grok Bot。')
-          : !snapshot.target
-            ? tr('请先打开可输入的聊天')
-            : '');
-  const noticeIcon = catalog?.disconnected
-    ? 'connection'
-    : catalogError || catalog?.stale
-      ? 'warning'
-      : !hasBots
-        ? 'catalog'
-        : 'connection';
+  const notice = botEnabled ? catalogNotice(snapshot, showHistory, hasBots) : null;
+  const needsComposer =
+    !showHistory &&
+    !snapshot.target &&
+    notice?.label !== '等待 Codex 连接…' &&
+    ((!notice && botEnabled && hasBots) ||
+      (showLocal && snapshot.localAgents?.some((agent) => agent.available)));
   const refresh =
     botEnabled && state.autoSync === false ? (
       <button
@@ -238,7 +259,7 @@ export function BotsView({
         <Icon name="refresh" />
       </button>
     ) : null;
-  const historyLabel = selected
+  const historyLabel = selectedMessage
     ? tr('返回最近消息')
     : expanded
       ? tr('返回 Bot 列表')
@@ -246,7 +267,7 @@ export function BotsView({
   const controls = (
     <>
       {refresh}
-      {hasBots && (
+      {(hasBots || showHistory) && (
         <button
           type="button"
           className="palboo-bot-history"
@@ -254,9 +275,9 @@ export function BotsView({
           title={historyLabel}
           aria-expanded={expanded}
           aria-controls={expanded ? previewId : undefined}
-          onClick={() => (selected ? setSelected(null) : setExpanded(!expanded))}
+          onClick={() => (selectedMessage ? setSelected(null) : setExpanded(!expanded))}
         >
-          <Icon name={selected ? 'back' : expanded ? 'catalog' : 'outline'} />
+          <Icon name={selectedMessage ? 'back' : expanded ? 'catalog' : 'outline'} />
         </button>
       )}
       {opener}
@@ -266,8 +287,11 @@ export function BotsView({
     <section className="palboo-bots" aria-label={tr('Agent 委派')}>
       {headerActions
         ? createPortal(controls, headerActions)
-        : (hasBots || opener || refresh) && <div className="palboo-bot-toolbar">{controls}</div>}
+        : (hasBots || showHistory || opener || refresh) && (
+            <div className="palboo-bot-toolbar">{controls}</div>
+          )}
       {!botEnabled && !showLocal && <BotStatus label={tr('已停用')} icon="connection" />}
+      {needsComposer && <BotStatus label={tr('请先打开可输入的聊天')} icon="connection" />}
       {showLocal && (
         <section className="palboo-bot-group" aria-label={tr('本机 Agent')}>
           <h3 className="palboo-bot-group-title">{tr('本机 Agent')}</h3>
@@ -290,7 +314,13 @@ export function BotsView({
                 className="palboo-bot-select palboo-local-agent"
                 disabled={unavailable}
                 {...composerDrag(unavailable ? undefined : () => ({ agent: selection }))}
-                title={!agent.available ? tr('未找到本机命令') : undefined}
+                title={
+                  !agent.available
+                    ? tr('未找到本机命令')
+                    : unavailable
+                      ? undefined
+                      : tr('填入当前聊天的草稿')
+                }
                 onClick={() => action(selection)}
               >
                 <span className="palboo-local-agent-icon">
@@ -298,7 +328,7 @@ export function BotsView({
                 </span>
                 <span className="palboo-bot-copy">{agent.name}</span>
                 {!agent.available && (
-                  <span className="palboo-local-agent-state">{tr('未安装')}</span>
+                  <span className="palboo-local-agent-state">{tr('命令不可用')}</span>
                 )}
               </button>
             );
@@ -306,43 +336,44 @@ export function BotsView({
           {!snapshot.localAgents?.length && (
             <BotStatus label={tr('暂无可用的本机 Agent')} icon="connection" />
           )}
-          {!botEnabled && !snapshot.target && (
-            <BotStatus label={tr('请先打开可输入的聊天')} icon="connection" />
-          )}
         </section>
       )}
       {(showProfileOpener || (showLocal && botEnabled)) && (
-        <h3 className="palboo-bot-group-title">
+        <h3 className="palboo-bot-group-title palboo-bot-catalog-title">
           {showProfileOpener ? (
-            <button
-              type="button"
-              className="palboo-bot-profile-opener"
-              disabled={openDisabled}
-              onClick={openApp}
-            >
-              <span>{tr('打开 Grok Bot')}</span>
-              <Icon name="detach" />
-            </button>
+            <>
+              <button
+                type="button"
+                className="palboo-bot-profile-opener"
+                aria-describedby={staleId}
+                disabled={openDisabled}
+                onClick={openApp}
+              >
+                <span>{tr('打开 Grok Bot')}</span>
+                <Icon name="detach" />
+              </button>
+              <span id={staleId} className="palboo-bot-catalog-state">
+                {tr('资料已过期')}
+              </span>
+            </>
           ) : (
             'Grok Bot'
           )}
         </h3>
       )}
-      {!showProfileOpener && botEnabled && notice && (
-        <BotStatus
-          label={tr(notice)}
-          icon={noticeIcon}
-          failed={!!catalogError && !catalog?.disconnected}
-        />
+      {!showProfileOpener && !selectedMessage && notice && (
+        <BotStatus label={tr(notice.label)} icon={notice.icon} failed={notice.failed} />
       )}
       {showHistory && (
         <BotMessages
           key={snapshot.catalog?.revision || ''}
           bots={messages}
-          selected={selected}
+          selected={selectedMessage}
           select={setSelected}
           revision={snapshot.catalog?.revision || ''}
-          stale={Boolean(snapshot.catalog?.stale)}
+          stale={Boolean(catalog?.stale)}
+          disconnected={catalog?.disconnected}
+          showEmpty={!notice}
           readReply={readReply}
           reading={reading}
           id={previewId}
@@ -356,20 +387,21 @@ export function BotsView({
               const id = bot.id || bot.name;
               const working =
                 bot.occupied || ['calling', 'running'].includes(bot.current?.status || '');
-              const abnormal =
-                bot.available === false ||
-                ['error', 'unknown', 'unexpected', 'disconnected'].includes(
-                  bot.current?.status || '',
-                );
-              const badge: BotBadge | undefined = abnormal
+              const callStatus = bot.current?.status;
+              const failed =
+                bot.available === false || ['error', 'unexpected'].includes(callStatus || '');
+              const uncertain = ['unknown', 'disconnected'].includes(callStatus || '');
+              const badge: BotBadge | undefined = failed
                 ? 'error'
-                : bot.occupied
-                  ? 'occupied'
-                  : bot.unread
-                    ? 'unread'
-                    : bot.current?.status === 'interrupted'
-                      ? 'stopped'
-                      : undefined;
+                : uncertain
+                  ? 'warning'
+                  : bot.occupied
+                    ? 'occupied'
+                    : bot.unread
+                      ? 'unread'
+                      : callStatus === 'interrupted'
+                        ? 'stopped'
+                        : undefined;
               const pending = ['calling', 'running'].includes(bot.current?.status || '');
               const canFollowup = bot.current
                 ? ['finished', 'interrupted'].includes(bot.current.status)
@@ -380,17 +412,21 @@ export function BotsView({
                   ? tr('此调用暂时无法追问，请先在主聊天确认状态。')
                   : '';
               const label = [
-                bot.available === false ? tr('Bot 重名，请在 Grok Bot 中改名。') : '',
-                bot.current ? status[bot.current.status] || tr('状态待确认') : '',
+                bot.available === false ? tr('请在 Grok Bot 中为此 Bot 设置唯一名称。') : '',
+                callStatus ? status[callStatus] || status.unknown : '',
                 bot.occupied ? tr('其他聊天正在调用') : '',
                 bot.unread ? tr('有未读消息') : '',
-                followupNotice,
               ]
                 .filter(Boolean)
                 .join(' · ');
               const unavailable = Boolean(blocked || bot.occupied || bot.available === false);
               const descriptionId = `${previewId}-${encodeURIComponent(id)}`;
               const primaryAction = pending ? tr('查看进度') : tr('追问');
+              const primaryHint = pending
+                ? tr('填入查看进度的请求')
+                : bot.current
+                  ? tr('填入追问，沿用本聊天的上次调用')
+                  : tr('填入对最近回复的追问');
               const selection = (intent: string) => ({
                 ...snapshot.target,
                 agent: bot.name,
@@ -415,6 +451,7 @@ export function BotsView({
                       className="palboo-bot-select"
                       aria-label={bot.name}
                       aria-describedby={label ? descriptionId : undefined}
+                      title={!label && !unavailable ? tr('填入当前聊天的草稿') : undefined}
                       disabled={unavailable}
                       {...composerDrag(
                         unavailable ? undefined : () => ({ agent: selection('ask') }),
@@ -457,13 +494,13 @@ export function BotsView({
                           type="button"
                           className="palboo-bot-hint"
                           aria-label={primaryAction}
-                          aria-description={followupNotice || undefined}
+                          aria-description={followupNotice || primaryHint}
                           disabled={unavailable || (!pending && !canFollowup)}
                           onClick={() => action(selection(pending ? 'check' : 'followup'))}
                         >
                           <Icon name={pending ? 'eye' : 'feature-bots'} />
                           <span className="palboo-bot-hint-text" aria-hidden="true">
-                            {primaryAction}
+                            {followupNotice || primaryHint}
                           </span>
                         </button>
                         {pending && (
@@ -471,12 +508,13 @@ export function BotsView({
                             type="button"
                             className="palboo-bot-hint"
                             aria-label={tr('填入停止请求')}
+                            aria-description={tr('发送后才会请求停止')}
                             disabled={unavailable}
                             onClick={() => action(selection('stop'))}
                           >
                             <Icon name="close" />
                             <span className="palboo-bot-hint-text" aria-hidden="true">
-                              {tr('填入停止请求')}
+                              {tr('发送后才会请求停止')}
                             </span>
                           </button>
                         )}

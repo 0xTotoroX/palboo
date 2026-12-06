@@ -4,7 +4,7 @@
  * [POS]: 不发送或调用模型；协调独立主聊天、保留草稿的接力及失败内存恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
-import { tr } from '../shared/i18n.js';
+import { subscribeLocale, tr } from '../shared/i18n.js';
 import { rawComposerText, setEditableText, setNativeValue } from './composer.js';
 import { runtimeState } from './runtime/state.js';
 import { composerBusy } from './context.js';
@@ -13,7 +13,7 @@ import {
   composerActionBusy,
   observeComposerAction,
 } from './composer-actions.js';
-import { openSideChatAdapter, loadedRuntime } from './side-chat-native.js';
+import { openSideChatAdapter, loadedRuntime, nativeScope } from './side-chat-native.js';
 import { installSideTranscripts } from './side-chat-transcript.js';
 import { createSideReplyActions, validSideReply } from './side-chat-replies.js';
 
@@ -29,6 +29,56 @@ const BUTTON = 'button,[role="button"]';
 const REPLY_STRUCTURE =
   '[data-content-search-turn-key],h4.sr-only,h4[data-conversation-role],.turn-action-controls';
 const CONTROL = [EDITOR, BUTTON, REPLY_STRUCTURE].join(',');
+/**
+ * @typedef {{
+ *   key: string, failed: boolean, tabId?: string, cutoff?: {turn: Element, reply: Element},
+ *   fallback?: {main: Element, path: string, identity: string | null}
+ * }} SideChatFeedback
+ */
+const sourceChanged = '原侧聊或草稿已变化，已停止交接。请回到原侧聊后重试。';
+const targetChanged = '目标聊天或草稿已变化，已停止写入。';
+const destinationBusy = '目标聊天正在输入或生成。请稍后重试。';
+const safeFailures = [
+  sourceChanged,
+  targetChanged,
+  destinationBusy,
+  '所选回答已变化，请重新选择。',
+  '无法确认所选回答或完整聊天记录，请重新选择。',
+  '无法完整读取侧边聊天，未继续带回。',
+  '侧边聊天内容过长，未截断或关闭原聊天。',
+  '此侧边聊天尚未就绪或仍在处理，请稍后重试。',
+  '侧边聊天还没有可带回的文字。',
+  '当前宿主不支持此侧聊操作。',
+  '无法确认原主聊天输入框。',
+  '目标草稿含引用或特殊内容，已保留。可复制交接文本。',
+  '侧聊交接已超时，当前草稿未被改写。',
+];
+
+function failureMessage(operation, error) {
+  const reason = safeFailures.find((key) => tr(key) === error?.message);
+  if (operation.mode === 'independent') {
+    if (operation.writeAttempted) return '独立聊天已打开。请先核对新聊天输入框中是否已有侧聊草稿。';
+    if (operation.opened)
+      return operation.waitingForTranscript
+        ? '独立聊天已打开。请先核对新聊天中是否已显示侧聊记录。'
+        : '独立聊天已打开，侧聊草稿未填入。请检查新聊天输入框。';
+    if (operation.created)
+      return reason === sourceChanged || reason === targetChanged
+        ? '独立聊天已创建，但聊天或草稿已变化。请先在 ChatGPT 的聊天列表中核对。'
+        : '独立聊天已创建，交接尚未完成。请先在 ChatGPT 的聊天列表中核对。';
+    if (operation.creationRequested)
+      return '独立聊天创建结果尚未确认。请先在 ChatGPT 的聊天列表中核对，再决定是否重试。';
+  } else {
+    if (operation.writeConfirmed) return '侧聊记录已带回原主聊天。请查看原主聊天的草稿和附件。';
+    if (operation.writeAttempted) return '带回结果尚未确认。请先核对原主聊天的草稿和附件。';
+  }
+  return (
+    reason ||
+    (operation.mode === 'independent'
+      ? '尚未创建独立聊天，原侧聊已保留。请回到原侧聊后重试。'
+      : '未写入原主聊天，草稿已保留。可回到原侧聊重试。')
+  );
+}
 const touches = (nodes, selector) =>
   Array.from(nodes).some(
     (node) =>
@@ -42,6 +92,16 @@ const visible = (node) =>
   node.getBoundingClientRect().height > 0 &&
   !node.closest('[hidden],[inert],[aria-hidden="true"],[data-app-shell-active-page="false"]') &&
   getComputedStyle(node).visibility !== 'hidden';
+function mainIdentity(main) {
+  const identities = new Set();
+  for (const editor of main.querySelectorAll(EDITOR)) {
+    if (!visible(editor) || editor.closest(OWN)) continue;
+    const route = nativeScope(editor)?.value;
+    if (route?.conversationId)
+      identities.add(JSON.stringify([route.hostId, route.routeKind, route.conversationId]));
+  }
+  return identities.size === 1 ? identities.values().next().value : null;
+}
 const signature = (editor) =>
   editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement
     ? editor.value
@@ -140,6 +200,7 @@ export function installSideChatSwitcher({
   getTarget = sideChatTarget,
 } = {}) {
   const previous = window.__palbooSideChat;
+  /** @type {{text: string, feedback?: SideChatFeedback} | null} */
   let recovery = previous?.recovery?.() || window.__palbooSideChatRecovery || null;
   previous?.destroy();
   // 热更新时一并清理旧版输入框入口，不留下布局占位。
@@ -150,38 +211,90 @@ export function installSideChatSwitcher({
   let pending = null,
     disposed = false,
     composing = false,
-    mounted = null;
+    mounted = null,
+    copying = false,
+    feedback = recovery?.feedback || null;
   const replies = createSideReplyActions(run);
   const notice = document.createElement('div');
   notice.dataset.palbooSideChat = 'status';
-  notice.style.cssText = 'font:inherit;font-size:12px;padding:4px 8px;color:inherit';
+  notice.style.cssText =
+    'font:inherit;font-size:.875em;line-height:1.5;padding:4px 8px;color:inherit;overflow-wrap:anywhere';
   notice.hidden = true;
   const message = document.createElement('span');
-  message.setAttribute('role', 'status');
   const recover = document.createElement('button');
   recover.type = 'button';
-  recover.textContent = tr('复制保留的草稿');
   recover.style.cssText =
-    'font:inherit;color:inherit;background:transparent;border:0;text-decoration:underline;cursor:pointer';
+    'font:inherit;color:inherit;background:transparent;border:0;min-height:28px;text-decoration:underline;cursor:pointer';
   const dismiss = document.createElement('button');
   dismiss.type = 'button';
-  dismiss.textContent = tr('放弃恢复副本');
   dismiss.style.cssText = recover.style.cssText;
   notice.append(message, recover, dismiss);
-  function status(text) {
-    message.textContent = text;
+  function renderNotice(target) {
+    if (!feedback || !isEnabled()) {
+      notice.remove();
+      return;
+    }
+    const { key, failed, tabId, cutoff, fallback } = feedback;
+    const text = tr(key);
+    const role = failed ? 'alert' : 'status';
+    if (message.getAttribute('role') !== role) message.setAttribute('role', role);
+    if (message.textContent !== text) message.textContent = text;
+    const copyLabel = tr('复制交接文本');
+    const discardLabel = tr('放弃恢复副本');
+    if (recover.textContent !== copyLabel) recover.textContent = copyLabel;
+    if (dismiss.textContent !== discardLabel) dismiss.textContent = discardLabel;
     recover.hidden = !recovery || !!pending;
     dismiss.hidden = recover.hidden;
-    notice.hidden = !text && !recovery;
-    const anchor =
-      getTarget()?.composerRoot ||
+    recover.disabled = dismiss.disabled = copying;
+    if (target && target.tabId === tabId) {
+      const row =
+        target.panel.contains(cutoff?.turn) &&
+        cutoff.turn.querySelector('[data-palboo-side-chat="reply"]')?.parentElement;
+      if (row && visible(row)) {
+        const anchor = cutoff.reply.contains(row) ? cutoff.reply : row;
+        if (anchor.nextElementSibling !== notice) anchor.after(notice);
+      } else if (notice.parentElement !== target.composerRoot) {
+        target.composerRoot.append(notice);
+      }
+    } else if (
+      !target &&
+      fallback &&
+      location.pathname === fallback.path &&
+      visible(fallback.main) &&
+      mainIdentity(fallback.main) === fallback.identity
+    ) {
+      if (notice.parentElement !== fallback.main) fallback.main.append(notice);
+    } else {
+      notice.remove();
+    }
+    notice.hidden = false;
+  }
+  function status(key, operation = pending, failed = false) {
+    if (!key) {
+      feedback = null;
+      notice.remove();
+      return;
+    }
+    const target = getTarget();
+    const main =
+      failed &&
+      !target &&
       [...document.querySelectorAll('[data-app-shell-main-content-layout],main')].find(visible);
-    if (anchor && notice.parentElement !== anchor) anchor.append(notice);
+    feedback = {
+      ...(operation ? { tabId: operation.target.tabId, cutoff: operation.cutoff } : feedback),
+      ...(main
+        ? { fallback: { main, path: location.pathname, identity: mainIdentity(main) } }
+        : {}),
+      key,
+      failed,
+    };
+    if (recovery && failed) recovery.feedback = feedback;
+    renderNotice(target);
   }
   dismiss.addEventListener(
     'click',
     () => {
-      if (pending || !recovery) return;
+      if (pending || copying || !recovery) return;
       recovery = null;
       status('');
       refresh();
@@ -191,14 +304,21 @@ export function installSideChatSwitcher({
   recover.addEventListener(
     'click',
     async () => {
-      if (pending || !recovery) return;
+      if (pending || copying || !recovery) return;
+      const snapshot = recovery;
+      copying = true;
+      refresh();
       try {
-        await navigator.clipboard.writeText(recovery.text);
+        await navigator.clipboard.writeText(snapshot.text);
+        if (disposed || recovery !== snapshot) return;
         recovery = null;
-        status(tr('已复制。'));
-        refresh();
+        status('交接文本已复制。');
       } catch {
-        status(tr('复制失败，草稿仍保留，可重试。'));
+        if (!disposed && recovery === snapshot)
+          status('复制失败，交接文本仍保留。请重试。', null, true);
+      } finally {
+        copying = false;
+        if (!disposed) refresh();
       }
     },
     { signal: life.signal },
@@ -209,6 +329,7 @@ export function installSideChatSwitcher({
       pending = null;
       previous?.release();
       replies.clear();
+      notice.remove();
       return;
     }
     // 宿主保留未激活页面的 DOM；重新展开可能只改变祖先布局，不产生子树变化。
@@ -237,11 +358,11 @@ export function installSideChatSwitcher({
       !editable(next.composer) ||
       composerBusy(next.composer);
     replies.refresh(next, disabled, actionEnabled);
-    if (recovery) status(message.textContent);
+    if (feedback) renderNotice(next);
   }
   const active = (operation) => {
     if (disposed || !isEnabled() || pending !== operation || Date.now() > operation.deadline)
-      throw Error(tr('带回操作已取消或超时，草稿已保留。'));
+      throw Error(tr('侧聊交接已超时，当前草稿未被改写。'));
   };
   async function step(operation, promise) {
     active(operation);
@@ -250,7 +371,7 @@ export function installSideChatSwitcher({
       return await Promise.race([
         promise,
         new Promise((_, reject) => {
-          abort = () => reject(Error(tr('带回操作已取消或超时，草稿已保留。')));
+          abort = () => reject(Error(tr('侧聊交接已超时，当前草稿未被改写。')));
           timer = setTimeout(abort, Math.max(0, operation.deadline - Date.now()));
           life.signal.addEventListener('abort', abort, { once: true });
         }),
@@ -279,7 +400,7 @@ export function installSideChatSwitcher({
       composerBusy(target.composer) ||
       !operation.native?.current()
     )
-      throw Error(tr('草稿或聊天已变化，未继续带回。'));
+      throw Error(tr(sourceChanged));
     if (operation.cutoff && !validSideReply(target, operation.cutoff))
       throw Error(tr('所选回答已变化，请重新选择。'));
   }
@@ -319,38 +440,46 @@ export function installSideChatSwitcher({
     if (!text) return editor;
     const before = signature(editor),
       original = rawComposerText(editor);
-    if (!editable(editor)) throw Error(tr('输入含引用或特殊内容，已保留原文。'));
-    if (compositions.has(editor) || composerBusy(editor))
-      throw Error(tr('原主聊天仍在输入或生成，请稍后重试。'));
-    if (original.includes(text)) return editor;
+    if (!editable(editor)) throw Error(tr(targetChanged));
+    if (compositions.has(editor) || composerBusy(editor)) throw Error(tr(destinationBusy));
+    if (original.includes(text)) {
+      operation.writeConfirmed = true;
+      return editor;
+    }
     const check = () => {
       active(operation);
       if (!independent) checkSource(operation, revealed);
       if (
         destination(operation.native) !== editor ||
         signature(editor) !== before ||
-        compositions.has(editor) ||
-        composerBusy(editor) ||
         !editable(editor)
       )
-        throw Error(tr('草稿或聊天已变化，未继续带回。'));
+        throw Error(tr(targetChanged));
+      if (compositions.has(editor) || composerBusy(editor)) throw Error(tr(destinationBusy));
     };
     check();
     if (
       preview &&
-      (await step(operation, operation.native.attachText(editor, text, preview, check)))
+      (await step(
+        operation,
+        operation.native.attachText(editor, text, preview, check, () => {
+          operation.writeAttempted = true;
+        }),
+      ))
     ) {
+      operation.writeConfirmed = true;
       check();
       editor.focus();
       check();
       return editor;
     }
-    if (complex(editor)) throw Error(tr('输入含引用或特殊内容，已保留原文。'));
+    if (complex(editor)) throw Error(tr('目标草稿含引用或特殊内容，已保留。可复制交接文本。'));
     const suffix = original
       ? `${original.endsWith('\n\n') ? '' : original.endsWith('\n') ? '\n' : '\n\n'}${text}`
       : text;
     editor.focus();
     check();
+    operation.writeAttempted = true;
     if (editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement)
       setNativeValue(editor, original + suffix);
     // 已拒绝引用节点；合并后一次受控写入，避免浏览器在尾部空段多插入换行。
@@ -362,6 +491,7 @@ export function installSideChatSwitcher({
     active(operation);
     if (destination(operation.native) !== editor || rawComposerText(editor) !== original + suffix)
       throw Error(tr('输入框未完整接收结果，请检查当前草稿。'));
+    operation.writeConfirmed = true;
     return editor;
   }
   async function run(mode = 'parent', cutoff = null) {
@@ -370,7 +500,7 @@ export function installSideChatSwitcher({
     const target = getTarget();
     if (!target || target.composer !== mounted?.composer || composerBusy(target.composer)) return;
     if (!cutoff && unsupportedDraft(target)) {
-      status(tr('输入含引用或特殊内容，已保留原文。'));
+      status('侧聊草稿含引用或附件，已保留。可从已完成的回答发起交接。', { target }, true);
       return;
     }
     const operation = {
@@ -381,12 +511,18 @@ export function installSideChatSwitcher({
       draft: cutoff ? '' : rawComposerText(target.composer),
       deadline: Date.now() + 30000,
       native: null,
+      creationRequested: false,
+      created: false,
+      opened: false,
+      waitingForTranscript: false,
+      writeAttempted: false,
+      writeConfirmed: false,
     };
     const release = acquireComposerAction();
     if (!release) return;
     operation.release = release;
     pending = operation;
-    status('');
+    status(mode === 'parent' ? '正在带回侧聊记录…' : '正在准备独立聊天…');
     refresh();
     try {
       operation.native = await step(operation, adapter(target));
@@ -440,6 +576,7 @@ export function installSideChatSwitcher({
           ? handoffText({ ...snapshot, draft: '' }, !!cutoff)
           : '';
         const checkCreation = async (created) => {
+          if (created && native.kind === 'local') operation.created = true;
           active(operation);
           if (created && native.kind === 'local' && !getTarget()) {
             // 此时源范围已经核对并固定。仅接受本次创建的同一台主机、唯一前台输入框。
@@ -453,7 +590,7 @@ export function installSideChatSwitcher({
                 composer.isConnected &&
                 (signature(composer) !== operation.signature || unsupportedDraft(operation.target))
               )
-                throw Error(tr('草稿或聊天已变化，未继续带回。'));
+                throw Error(tr(sourceChanged));
               return;
             }
           }
@@ -461,10 +598,13 @@ export function installSideChatSwitcher({
         };
         const target = await step(
           operation,
-          native.createIndependent(snapshot.title, transcript, checkCreation),
+          native.createIndependent(snapshot.title, transcript, checkCreation, () => {
+            operation.creationRequested = true;
+          }),
         );
         if (transcript) await step(operation, transcripts.save(target, snapshot.turns, transcript));
         await checkCreation(true);
+        if (native.kind === 'cloud') operation.creationRequested = true;
         native.prepareCloudDestination(transcript);
         if (native.kind === 'cloud' && !cutoff) {
           native.close();
@@ -477,13 +617,21 @@ export function installSideChatSwitcher({
           const editor = destination(native);
           return editor && (await native.promoted(editor)) && editor;
         });
-        if (transcript) await waitFor(operation, () => transcripts.presented(editor, target));
+        operation.opened = true;
+        if (transcript) {
+          operation.waitingForTranscript = true;
+          await waitFor(operation, () => transcripts.presented(editor, target));
+          operation.waitingForTranscript = false;
+        }
         if (operation.draft) await fill(operation, operation.draft, true);
       }
       recovery = null;
       status('');
     } catch (error) {
-      if (!disposed) status(error.message || String(error));
+      if (!disposed) {
+        if (mode === 'parent' && operation.writeConfirmed) recovery = null;
+        status(failureMessage(operation, error), operation, true);
+      }
     } finally {
       if (pending === operation) pending = null;
       release();
@@ -514,12 +662,21 @@ export function installSideChatSwitcher({
       refresh();
     }, 80);
   };
+  window.addEventListener('popstate', scheduleRefresh, { signal: life.signal });
   const observedPanels = new Set();
   const sizes = new ResizeObserver(scheduleRefresh);
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       const target = mutation.target;
       if (!(target instanceof Element) || target.closest(OWN)) continue;
+      const fallback = feedback?.fallback?.main;
+      if (
+        fallback &&
+        (fallback.contains(target) || target.contains(fallback)) &&
+        (mutation.type === 'attributes' ||
+          touches([...mutation.addedNodes, ...mutation.removedNodes], EDITOR))
+      )
+        return scheduleRefresh();
       if (mutation.type === 'attributes') {
         // 标签身份可能刚被移除；祖先的可见性、焦点区变化也会改变已登记面板。
         if (
@@ -576,6 +733,8 @@ export function installSideChatSwitcher({
       'aria-hidden',
       'data-tab-id',
       'data-state',
+      'data-thread-id',
+      'data-conversation-id',
       'data-app-shell-active-page',
       'data-app-shell-focus-area',
       'contenteditable',
@@ -587,17 +746,20 @@ export function installSideChatSwitcher({
     ],
   });
   const unobserve = observeComposerAction(refresh);
+  const unsubscribeLocale = subscribeLocale(refresh);
   const api = {
     refresh,
     bringToParent: () => run('parent'),
     makeIndependent: () => run('independent'),
     recovery: () => recovery,
     destroy() {
+      if (recovery && pending) status(failureMessage(pending), pending, true);
       if (recovery) window.__palbooSideChatRecovery = recovery;
       disposed = true;
       const previous = pending;
       pending = null;
       unobserve();
+      unsubscribeLocale();
       previous?.release();
       observer.disconnect();
       sizes.disconnect();
@@ -611,6 +773,14 @@ export function installSideChatSwitcher({
     },
   };
   window.__palbooSideChat = api;
+  if (recovery && !feedback) {
+    const target = getTarget();
+    status(
+      '侧聊交接结果尚未确认。请先核对 ChatGPT，再决定是否复制交接文本。',
+      target ? { target } : null,
+      true,
+    );
+  }
   refresh();
   return api;
 }

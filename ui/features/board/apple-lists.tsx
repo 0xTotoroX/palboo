@@ -256,7 +256,13 @@ export function ListGroups<T extends { list: BoardList }>({
     const heading = choice?.label ?? group.title;
     const expanded = !collapsed.includes(key);
     return (
-      <section key={key} aria-label={heading} className="board-list-group" data-board-group>
+      <section
+        key={key}
+        aria-label={heading}
+        className="board-list-group"
+        data-board-group
+        data-board-feedback={`group:${key}`}
+      >
         <EditableTitle title={group.title} {...groupActions(choice)}>
           {(bindings) => (
             <button

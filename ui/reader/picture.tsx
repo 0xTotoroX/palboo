@@ -22,11 +22,11 @@ export function ReaderPicture({
   const external = webUrl(source);
   const [allowed, setAllowed] = useState(false);
   const [url, setUrl] = useState('');
-  const [error, setError] = useState('');
+  const [failed, setFailed] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     setUrl('');
-    setError('');
+    setFailed(false);
     setAllowed(false);
     if (!source || external) return;
     const controller = new AbortController();
@@ -38,8 +38,8 @@ export function ReaderPicture({
         blob = URL.createObjectURL(value);
         setUrl(blob);
       })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
       });
     return () => {
       controller.abort();
@@ -53,10 +53,11 @@ export function ReaderPicture({
         {tr('加载外部图片')} · {alt || new URL(external).hostname}
       </button>
     );
-  if (error)
+  if (failed || !source)
     return (
       <span className="reader-image-error" role="status">
-        {alt} — {error}
+        {alt ? `${alt} · ` : ''}
+        {tr('图片无法显示')}
       </span>
     );
   if (!displayed) return <span role="status">{tr('正在读取图片…')}</span>;
@@ -69,7 +70,7 @@ export function ReaderPicture({
           width={width}
           height={height}
           referrerPolicy="no-referrer"
-          onError={() => setError(tr('图片无法显示'))}
+          onError={() => setFailed(true)}
         />
       </button>
       <dialog ref={dialog} className="reader-lightbox" onClick={() => dialog.current?.close()}>

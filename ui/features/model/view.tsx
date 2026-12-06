@@ -7,6 +7,7 @@ import { tr } from '../../shared/i18n.js';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { ModelHeading, UltraHeading } from './heading';
+import { ModelFeedback, modelNotice, type ModelAction } from './feedback';
 import { SpeedDischarge, useSpeedMotion } from './speed-motion';
 import { ModelSpeedControl, ModelSpeedIcon } from './speed-control';
 import { useModelMotion } from './interaction-motion';
@@ -50,7 +51,7 @@ type ModelViewProps = {
   headerActions?: HTMLElement;
   reading: Reading;
   state: ModelState;
-  action: (data: unknown, action: string) => Promise<unknown>;
+  action: (data: unknown, action: ModelAction) => Promise<unknown>;
   busy: boolean;
 };
 export function ModelView(props: ModelViewProps) {
@@ -63,6 +64,7 @@ export function ModelView(props: ModelViewProps) {
 function ChatModelView(props: ModelViewProps) {
   useLocale();
   const { snapshot } = props.state;
+  const notice = !props.hasNotice && modelNotice(snapshot.message, undefined, undefined, 'chatgpt');
   const canSelect = () =>
     !props.busy &&
     props.active !== false &&
@@ -96,7 +98,7 @@ function ChatModelView(props: ModelViewProps) {
             {model.label}
           </button>
         ))}
-        {!props.hasNotice && snapshot.message && <span role="status">{tr(snapshot.message)}</span>}
+        {notice && <ModelFeedback notice={notice} />}
       </div>
     </div>
   );
@@ -203,15 +205,15 @@ function CodexModelView({
   } | null>(null);
   const restoredReading = useRef(false);
   const prefs = state.preferences;
-  const statusMessage = hasNotice
-    ? ''
+  const statusNotice = hasNotice
+    ? null
     : !prefs.enabled
-      ? tr('模型切换已停用，请在设置页开启。')
+      ? modelNotice('模型切换已停用，请在设置页开启。')
       : s.status === 'busy'
-        ? ''
-        : tr(s.message);
+        ? null
+        : modelNotice(s.message);
   const emptyMessage =
-    hasNotice || statusMessage || s.status === 'busy'
+    hasNotice || statusNotice || s.status === 'busy'
       ? ''
       : tr(s.status === 'waiting' ? '正在读取模型…' : '暂无可用模型');
   const scopedPresets = prefs.presets.filter(
@@ -658,6 +660,12 @@ function CodexModelView({
         } as CSSProperties
       }
     >
+      {statusNotice && (
+        <ModelFeedback
+          notice={statusNotice}
+          onRefresh={busy || !prefs.enabled ? undefined : () => void action({}, 'refresh')}
+        />
+      )}
       <div className="model-main" ref={main} data-view={others ? 'all' : 'favorites'}>
         <div className="model-home" ref={favorites} aria-hidden={others} inert={others}>
           <div className="model-toolbar">
@@ -887,7 +895,7 @@ function CodexModelView({
                 <SpeedDischarge motion={motion} />
 
                 {rows(visible)}
-                {!hasNotice && !statusMessage && !!models.length && !visible.length && (
+                {!hasNotice && !statusNotice && !!models.length && !visible.length && (
                   <p className="model-empty-favorites">{tr('在目录中固定常用模型')}</p>
                 )}
                 {!models.length && emptyMessage && <p role="status">{emptyMessage}</p>}
@@ -938,11 +946,6 @@ function CodexModelView({
           </div>
         )}
       </div>
-      {statusMessage && (
-        <footer className="model-footer">
-          <span role="status">{statusMessage}</span>
-        </footer>
-      )}
     </section>
   );
 }

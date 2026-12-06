@@ -704,6 +704,7 @@ test('failed parent writes retain a copyable snapshot across reinjection without
     await settled(page);
     const recovery = await page.evaluate(() => window.__palbooSideChat.recovery());
     assert.ok(recovery.text.includes('first local answer'));
+    await page.getByRole('alert').filter({ hasText: '核对原主聊天的草稿和附件' }).waitFor();
     await page.evaluate(() => {
       window.setup();
       Object.defineProperty(navigator, 'clipboard', {
@@ -711,7 +712,8 @@ test('failed parent writes retain a copyable snapshot across reinjection without
         value: { writeText: async (text) => (window.copied = text) },
       });
     });
-    await page.getByRole('button', { name: '复制保留的草稿' }).click();
+    await page.getByRole('alert').filter({ hasText: '核对原主聊天的草稿和附件' }).waitFor();
+    await page.getByRole('button', { name: '复制交接文本' }).click();
     assert.equal(await page.evaluate(() => window.copied), recovery.text);
     assert.equal(await mainText(page), 'parent draft');
     assert.equal(await page.locator('aside').isVisible(), true);

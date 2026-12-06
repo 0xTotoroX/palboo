@@ -217,10 +217,14 @@ try {
           model.snapshot.revision = 'v2';
         }
         if (p.action === 'preferences') {
-          if (rejectPinnedSave && p.data.patch.pinned)
-            return route.fulfill({ status: 409, json: { ok: false, message: '常用保存冲突' } });
-          if (rejectPresetSave && p.data.patch.presets)
-            return route.fulfill({ status: 409, json: { ok: false, message: '预设保存冲突' } });
+          if (
+            (rejectPinnedSave && p.data.patch.pinned) ||
+            (rejectPresetSave && p.data.patch.presets)
+          )
+            return route.fulfill({
+              status: 409,
+              json: { ok: false, message: 'model_control_conflict' },
+            });
           Object.assign(model.preferences, p.data.patch);
           model.revision++;
         }
@@ -416,7 +420,9 @@ try {
   assert.equal(await view.locator('.model-tile svg').count(), 0);
   rejectPinnedSave = true;
   await tile('a').click();
-  await view.getByText('常用保存冲突', { exact: true }).waitFor();
+  const saveConflict = view.getByText('模型设置已在其他窗口更新。', { exact: true });
+  await saveConflict.waitFor();
+  await view.getByRole('button', { name: '读取已保存设置', exact: true }).waitFor();
   assert.deepEqual(model.preferences.pinned, []);
   assert.equal(await tile('a').getAttribute('aria-pressed'), 'false');
   assert.equal(await picker().getAttribute('aria-expanded'), 'true');
@@ -528,11 +534,7 @@ try {
     });
   rejectPresetSave = true;
   await presetButton.click();
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll('.edge-view')].some((node) =>
-      node.shadowRoot?.textContent.includes('预设保存冲突'),
-    ),
-  );
+  await saveConflict.waitFor();
   assert.equal(model.preferences.presets.length, 0);
   assert.equal(await view.locator('.model-preset-editor').count(), 0);
   rejectPresetSave = false;
@@ -561,11 +563,7 @@ try {
   await nameInput.fill('  日常  ');
   rejectPresetSave = true;
   await nameInput.press('Enter');
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll('.edge-view')].some((node) =>
-      node.shadowRoot?.textContent.includes('预设保存冲突'),
-    ),
-  );
+  await saveConflict.waitFor();
   assert.equal(await nameInput.inputValue(), '  日常  ', 'failed rename keeps the name');
   assert.equal(model.preferences.presets.length, 1);
   rejectPresetSave = false;

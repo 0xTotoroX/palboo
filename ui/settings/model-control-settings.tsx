@@ -10,7 +10,25 @@ import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
 import { ModelOrganization } from './model-organization';
 import { type ModelState, type ModelPreferences } from '../features/model/catalog';
+import { modelNotice } from '../features/model/feedback';
 type SwitchState = { preferences: Pick<ModelPreferences, 'enabled'> };
+type FeedbackMessage = { text: string; phase: 'read' | 'action' };
+
+function preferenceMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  const conflict = '模型控制设置已更新，请刷新后重试';
+  if (['model_control_conflict', conflict, tr(conflict, { lng: 'en' })].includes(message))
+    return '模型设置已在其他窗口更新。请核对当前设置后再保存。';
+  const editableValidation = [
+    '分组名称或标识无效，名称不能重复',
+    '模型分类无效，所选分组可能已被删除',
+  ];
+  return (
+    editableValidation.find((text) => message === text || message === tr(text, { lng: 'en' })) ??
+    '未能确认模型设置已保存。请先核对当前设置。'
+  );
+}
+
 async function readModelState(
   switchOnly: boolean,
 ): Promise<{ enabled: boolean; catalog?: ModelState }> {
@@ -39,8 +57,9 @@ export function ModelControlSettings({
   useLocale();
   const [state, setState] = useState<ModelState | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(null),
-    [busy, setBusy] = useState(false),
-    [message, setMessage] = useState('');
+    [pending, setPending] = useState<'save' | 'refresh' | null>(null),
+    [message, setMessage] = useState<FeedbackMessage | null>(null);
+  const busy = pending !== null;
   const writing = useRef(false);
   const feedback = useFeedbackTarget();
   const generation = useRef(0);
@@ -58,9 +77,11 @@ export function ModelControlSettings({
         if (!disposed && version === generation.current) {
           setEnabled(value.enabled);
           if (value.catalog) setState(value.catalog);
+          setMessage((current) => (current?.phase === 'read' ? null : current));
         }
-      } catch (error) {
-        if (!disposed && version === generation.current) setMessage(String(error));
+      } catch {
+        if (!disposed && version === generation.current)
+          setMessage((current) => current ?? { text: '暂时无法读取模型设置。', phase: 'read' });
       } finally {
         reading = false;
       }
@@ -82,18 +103,18 @@ export function ModelControlSettings({
     feedback.capture();
     writing.current = true;
     generation.current++;
-    setBusy(true);
-    setMessage('');
+    setPending('save');
+    setMessage(null);
     try {
       await request(`model-control/${open ? 'open' : 'close'}`, {});
       const value = await readModelState(switchOnly);
       if (value.catalog) setState(value.catalog);
       setEnabled(value.enabled);
-    } catch (error) {
-      setMessage(String(error));
+    } catch {
+      setMessage({ text: '无法确认模型切换的开关状态。请查看当前开关。', phase: 'action' });
     } finally {
       writing.current = false;
-      setBusy(false);
+      setPending(null);
     }
   }
   async function operate(patch?: Partial<ModelPreferences>) {
@@ -101,8 +122,8 @@ export function ModelControlSettings({
     feedback.capture();
     writing.current = true;
     generation.current++;
-    setBusy(true);
-    setMessage('');
+    setPending(patch ? 'save' : 'refresh');
+    setMessage(null);
     try {
       const value = await request<ModelState>(
         patch ? 'model-control/preferences' : 'model-control/refresh',
@@ -110,13 +131,19 @@ export function ModelControlSettings({
       );
       setState(value);
       setEnabled(value.preferences.enabled);
+      if (!patch && ['unavailable', 'conflict'].includes(value.snapshot.status)) {
+        const notice = modelNotice(value.snapshot.message, 'refresh');
+        if (notice) {
+          setMessage({ text: notice.message, phase: 'action' });
+          return false;
+        }
+      }
       return true;
     } catch (error) {
-      setMessage(
-        String(error).includes('model_control_conflict')
-          ? tr('模型设置已在其他窗口更新，已重新读取。请检查后再保存。')
-          : String(error),
-      );
+      setMessage({
+        text: patch ? preferenceMessage(error) : '未能刷新模型列表。请检查 Codex 连接。',
+        phase: 'action',
+      });
       try {
         const value = await request<ModelState>('model-control/state');
         setState(value);
@@ -127,7 +154,7 @@ export function ModelControlSettings({
       return false;
     } finally {
       writing.current = false;
-      setBusy(false);
+      setPending(null);
     }
   }
 
@@ -149,7 +176,13 @@ export function ModelControlSettings({
       />
       {!feedback.target?.closest('dialog') && (
         <Feedback
-          text={message || (busy ? tr('正在保存…') : '')}
+          text={
+            message
+              ? tr(message.text)
+              : pending
+                ? tr(pending === 'save' ? '正在保存…' : '正在刷新…')
+                : ''
+          }
           failed={!!message}
           target={feedback.target || (!detailed ? enablementTarget : null)}
         />
@@ -157,7 +190,7 @@ export function ModelControlSettings({
       <div hidden={!detailed}>
         {state?.snapshot?.models && (
           <ModelOrganization
-            feedback={message}
+            feedback={message ? tr(message.text) : ''}
             state={{
               ...state,
               preferences: {

@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Feature identity, business envelope, guarded transport, reading state and optional header slot.
- * [OUTPUT]: Shared feature views, delegation setup and owner-guarded business adapters, including chat-bound, cancellable Git reads.
+ * [OUTPUT]: Shared feature views, delegation setup, guarded business actions and scoped model recovery.
  * [POS]: Fixed feature composition; persistence and validation remain in existing services.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useCallback, useRef } from 'react';
@@ -16,6 +16,7 @@ import { Board } from './board/app';
 import { TerminologyView, type TermData } from './terminology';
 import type { TaskRequest, TaskState } from './board/api';
 import { ModelView, type ModelState } from './model/view';
+import { ModelActionError, modelNotice, type ModelAction } from './model/feedback';
 import { ProjectedContent } from './projected';
 import type { PanelSnapshot, PanelCommand, CommandResult } from '../shared/contracts';
 import type { FeatureId, Reading } from '../shared/features';
@@ -27,6 +28,29 @@ export type FeatureCall = <T>(
   signal?: AbortSignal,
 ) => Promise<T>;
 export type FeatureOperation = <T>(fn: () => Promise<T>, propagate?: boolean) => Promise<T | null>;
+
+export async function requestModelAction(
+  call: FeatureCall,
+  update: (state: FeatureData) => void,
+  source: string | undefined,
+  data: unknown,
+  action: ModelAction,
+) {
+  let response: ModelState & { result?: { status: string; message: string } };
+  try {
+    response = await call('action', { data, action });
+  } catch (error) {
+    throw new ModelActionError(modelNotice(String(error), action, undefined, source));
+  }
+  update(response);
+  const result = response.result;
+  if (result && result.status !== 'success')
+    throw new ModelActionError(modelNotice(result.message, action, result.status, source));
+  if (action === 'refresh' && ['unavailable', 'conflict'].includes(response.snapshot.status))
+    throw new ModelActionError(modelNotice(response.snapshot.message, action, undefined, source));
+  return response;
+}
+
 export function contentToken(id: FeatureId, value: FeatureData) {
   if (!['outline', 'next'].includes(id) || !value.snapshot) return null;
   const snapshot = value.snapshot as PanelSnapshot;
@@ -125,6 +149,7 @@ export function FeatureContent({
     return (
       <SitesView
         state={value as SiteState | null}
+        hasNotice={hasNotice}
         disabled={locked || !connected}
         reading={reading}
         open={async (id) => {
@@ -141,11 +166,14 @@ export function FeatureContent({
         reading={reading}
         locked={locked || !connected}
         action={(data) =>
-          operation(async () => {
-            const result = await call<FeatureData>('action', { data });
-            update(result);
-            return result;
-          }, true)
+          operation(
+            async () => {
+              const result = await call<FeatureData>('action', { data });
+              update(result);
+              return result;
+            },
+            ['favorite', 'unfavorite', 'master', 'restore'].includes(String(data.action)),
+          )
         }
       />
     ) : (
@@ -167,7 +195,7 @@ export function FeatureContent({
             await call<ProgressState>('action', { data: { ...data, scope } });
             // Apply only a fresh host-validated read. An action can finish after switching chats.
             return true;
-          })
+          }, true)
         }
       />
     );
@@ -193,15 +221,15 @@ export function FeatureContent({
         busy={locked || !connected}
         isSnapshotCurrent={isModelSnapshotCurrent}
         action={(data, action) =>
-          operation(async () => {
-            const result = await call<
-              ModelState & { result?: { status: string; message: string } }
-            >('action', { data, action });
-            update(result);
-            if (result.result && result.result.status !== 'success')
-              throw Error(result.result.message);
-            return result;
-          })
+          operation(() =>
+            requestModelAction(
+              call,
+              update,
+              (value as unknown as ModelState).snapshot.source,
+              data,
+              action,
+            ),
+          )
         }
       />
     ) : (

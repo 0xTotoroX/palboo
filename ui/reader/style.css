@@ -499,11 +499,11 @@ p {
 .reader-main article,
 .reader-sheet-shell,
 .reader-home,
-.reader-main > .reader-topbar {
+.reader-main > .reader-main-chrome {
   max-width: 72ch;
   margin: 0 auto;
 }
-.reader-main > .reader-topbar {
+.reader-main > .reader-main-chrome {
   position: sticky;
   top: -1px;
   z-index: 4;
@@ -1246,6 +1246,7 @@ dialog::backdrop {
   max-width: 72ch;
   margin: 0 auto 20px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   border: 1px solid var(--reader-line);
@@ -1253,9 +1254,23 @@ dialog::backdrop {
   border-radius: 8px;
   font-size: 0.875rem;
   overflow-wrap: anywhere;
+  background: var(--reader-paper);
 }
-.reader-error button {
-  margin-left: auto;
+.reader-error > [role='alert'],
+.reader-save-error [role='alert'] {
+  color: var(--error-foreground, var(--reader-ink));
+}
+.reader-error > span {
+  flex: 1 1 12ch;
+  min-width: 0;
+}
+.reader-sidebar .reader-error {
+  margin-block: 2px 8px;
+}
+.reader-main-chrome[data-has-content='true'] > .reader-error {
+  position: absolute;
+  inset: 100% 0 auto;
+  margin-bottom: 0;
 }
 .reader-skipped,
 .reader-empty {

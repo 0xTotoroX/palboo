@@ -378,15 +378,18 @@ test('narrow log keeps the chat pinned, retains its reading anchor and ends pagi
 test('sparse statuses, detached HEAD, async retry and independent mount lifetimes', async (t) => {
   const { page, frame } = await mount(t);
   for (const [snapshot, text] of [
-    [null, 'Loading…'],
-    [{ status: 'loading' }, 'Loading…'],
+    [null, 'Loading Git history…'],
+    [{ status: 'loading' }, 'Loading Git history…'],
     [{ status: 'empty' }, 'This repository has no commits yet'],
     [{ status: 'notRepository' }, 'This chat is not linked to a Git repository'],
     [{ status: 'noChat' }, 'No current chat'],
     [{ status: 'unavailable' }, 'Git history is unavailable'],
   ]) {
     await page.evaluate((s) => view.update(s), snapshot);
-    assert.equal(await frame.getByRole('status').textContent(), text);
+    assert.equal(
+      await frame.getByRole(snapshot?.status === 'unavailable' ? 'alert' : 'status').textContent(),
+      text,
+    );
     assert.equal(await frame.locator('[data-commit]').count(), 0);
   }
   await page.evaluate(

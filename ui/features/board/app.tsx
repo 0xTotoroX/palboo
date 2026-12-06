@@ -26,6 +26,8 @@ import { Checklist, type AddTarget } from './checklist';
 import { TaskSearch } from './search';
 import { EditableTitle } from './editable-title';
 import { GroupMenu } from './group-menu';
+import { BoardFeedback } from './notice';
+import { createPending, deletePending, type TaskNotice } from './feedback';
 import { activeTask, dragTasks } from './chat-task';
 import {
   ListGroups,
@@ -68,6 +70,7 @@ export type BoardView = {
   collapsedGroups?: string[];
   collapsedLists?: string[];
   listScrollTop?: number;
+  pendingReview?: TaskNotice;
 };
 export function Board({
   request,
@@ -91,11 +94,17 @@ export function Board({
   useLocale();
   const {
     state,
-    error: taskError,
+    readError,
+    notice: operationNotice,
     busy: taskBusy,
     command,
-  } = useTasks(poll, request, suppliedState);
-  const error = taskError || connectionError || '';
+    review,
+  } = useTasks(poll, request, suppliedState, view?.pendingReview);
+  const readIssue = connectionError || readError;
+  const writeBlocked = !!operationNotice?.review;
+  useLayoutEffect(() => {
+    if (view) view.pendingReview = operationNotice?.review ? operationNotice : undefined;
+  }, [view, operationNotice]);
   const busy = taskBusy || locked;
   const element = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState(view?.completed ?? false);
@@ -222,12 +231,15 @@ export function Board({
       toggles.at(-1) ??
       group?.querySelector<HTMLButtonElement>('.board-list-toggle') ??
       group?.closest('[data-board-group]')?.querySelector<HTMLButtonElement>('[data-board-fold]');
-    const result = await command({
-      op: both ? 'deleteBoth' : 'remove',
-      id: task.id,
-      expectedTask: task,
-      ...(both ? { confirmBoth: true } : {}),
-    });
+    const result = await command(
+      {
+        op: both ? 'deleteBoth' : 'remove',
+        id: task.id,
+        expectedTask: task,
+        ...(both ? { confirmBoth: true } : {}),
+      },
+      { at: `detail:${task.id}`, fallback: `task:${task.id}` },
+    );
     if (result) {
       removalFocus.current = target ?? searchButtonRef.current ?? historyButton.current;
       updateDraft(null);
@@ -392,9 +404,9 @@ export function Board({
     return (
       <main className="loading">
         <h1>{titles.board}</h1>
-        {error ? (
+        {readIssue ? (
           <p role="alert" className="error">
-            {error}
+            {tr(readIssue)}
           </p>
         ) : (
           <p role="status">{tr('正在读取本地任务…')}</p>
@@ -405,19 +417,22 @@ export function Board({
     return <div className="loading">{tr('任务清单已停用，请在设置页开启。')}</div>;
   const selected = groups.find((group) => group.key === selection);
   function groupActions(group: typeof selected) {
-    if (!group?.anchor || !group.id || history || busy || settling) return {};
+    if (!group?.anchor || !group.id || history || busy || settling || writeBlocked) return {};
     const { anchor: listId, id: groupId, title: expectedTitle, key } = group;
     function createList() {
       const requestId = crypto.randomUUID();
       return async (title: string) => {
-        const result = await command<{ id: string }>({
-          op: 'editHierarchy',
-          action: 'createList',
-          listId,
-          targetGroupId: groupId,
-          requestId,
-          title,
-        });
+        const result = await command<{ id: string }>(
+          {
+            op: 'editHierarchy',
+            action: 'createList',
+            listId,
+            targetGroupId: groupId,
+            requestId,
+            title,
+          },
+          { at: `group:${key}` },
+        );
         if (result) {
           setSearchOpen(false);
           setSearch('');
@@ -439,14 +454,17 @@ export function Board({
     }
     function renameGroup(title: string) {
       setRequestedGroup(selection);
-      return command({
-        op: 'editHierarchy',
-        action: 'renameGroup',
-        listId,
-        groupId,
-        expectedTitle,
-        title,
-      });
+      return command(
+        {
+          op: 'editHierarchy',
+          action: 'renameGroup',
+          listId,
+          groupId,
+          expectedTitle,
+          title,
+        },
+        { at: `group:${key}` },
+      );
     }
     return {
       create: state?.hierarchyEditable ? createList : undefined,
@@ -470,15 +488,57 @@ export function Board({
   const editingList =
     editingTask && lists.get(taskCalendarId(editingTask) || store.bindings.calendarId);
   const editorInGroup = !apple || !editingList || inGroup(editingList, selection);
+  const showEditor =
+    draft &&
+    editorInGroup &&
+    (editingTask || !store.tasks.some((task) => task.id === draft.task.id));
+  const inflight = store.inflight;
+  const pendingNotice: TaskNotice | null =
+    inflight?.action === 'deleteBoth'
+      ? {
+          text: deletePending,
+          at: `detail:${inflight.taskId}`,
+          fallback: `task:${inflight.taskId}`,
+        }
+      : inflight?.action === 'create'
+        ? { text: createPending, at: `task:${inflight.taskId}` }
+        : null;
+  const notice =
+    operationNotice || pendingNotice || (readIssue ? { text: readIssue, failed: true } : null);
+  const detailNotice =
+    showEditor &&
+    draft.open &&
+    (notice?.at === `detail:${draft.task.id}` ||
+      notice?.at === `task:${draft.task.id}` ||
+      notice?.review ||
+      (notice && !notice.at))
+      ? notice
+      : null;
+  const noticeAction = notice?.review ? (
+    <button type="button" disabled={busy} onClick={() => void review()}>
+      {tr('已核对，关闭提示')}
+    </button>
+  ) : notice?.text === createPending && inflight?.action === 'create' ? (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => {
+        if (confirm(tr('确认已核对 Apple 提醒事项？此操作会归档本地记录。')))
+          void command({ op: 'uncertain', confirmChecked: true });
+      }}
+    >
+      {tr('已核对，归档本地记录')}
+    </button>
+  ) : null;
   const isTaskCollapsed = (id: string) =>
     store.collapsedTasks?.includes(id) ?? !!localCollapsedTasks[id];
-  async function setCollapsed(id: string, collapsed: boolean) {
+  async function setCollapsed(id: string, collapsed: boolean, passive = false) {
     if (locked || !store) return;
     if (store.collapsedTasks === undefined) {
       setLocalCollapsedTasks((previous) => ({ ...previous, [id]: collapsed }));
       return;
     }
-    await command({ op: 'collapse', target: 'task', id, collapsed });
+    await command({ op: 'collapse', target: 'task', id, collapsed }, { at: `task:${id}`, passive });
   }
   const editTask = (task: Task) => {
     if (draft?.task.id === task.id) return updateDraft({ ...draft, open: true });
@@ -550,46 +610,49 @@ export function Board({
           <h1>{tr(history ? '已完成' : '待办事项')}</h1>
         </header>
       )}
-      {draft &&
-        editorInGroup &&
-        (editingTask || !store.tasks.some((task) => task.id === draft.task.id)) && (
-          <TaskDetails
-            draft={draft}
-            current={editingTask}
-            calendarReadOnly={!!editingTask && taskReadOnly(editingTask, store)}
-            columns={apple ? [] : columns}
-            busy={busy || state.store.inflight?.taskId === draft.task.id}
-            error={error}
-            syncEnabled={state.store.syncEnabled}
-            change={(fields) => updateDraft({ ...draft, fields })}
-            remove={history ? undefined : () => void removeTask(draft.task)}
-            removeBoth={
-              !history && state.checkedDelete && editingTask?.remote
-                ? () => void removeTask(draft.task, true)
-                : undefined
-            }
-            close={() => updateDraft({ ...draft, open: false })}
-            reload={() => {
-              const task = state.store.tasks.find((t) => t.id === draft.task.id);
-              if (task && confirm(tr('丢弃未保存修改并载入最新任务？')))
-                updateDraft({
-                  task: structuredClone(task),
-                  fields: structuredClone(task.fields),
-                  open: true,
-                });
-            }}
-            save={() => {
-              void command({
+      {showEditor && (
+        <TaskDetails
+          draft={draft}
+          current={editingTask}
+          calendarReadOnly={!!editingTask && taskReadOnly(editingTask, store)}
+          columns={apple ? [] : columns}
+          busy={busy}
+          writeLocked={writeBlocked || inflight?.taskId === draft.task.id}
+          notice={detailNotice}
+          noticeAction={detailNotice && noticeAction}
+          syncEnabled={state.store.syncEnabled}
+          change={(fields) => updateDraft({ ...draft, fields })}
+          remove={history ? undefined : () => void removeTask(draft.task)}
+          removeBoth={
+            !history && state.checkedDelete && editingTask?.remote
+              ? () => void removeTask(draft.task, true)
+              : undefined
+          }
+          close={() => updateDraft({ ...draft, open: false })}
+          reload={() => {
+            const task = state.store.tasks.find((t) => t.id === draft.task.id);
+            if (task && confirm(tr('丢弃未保存修改并载入最新任务？')))
+              updateDraft({
+                task: structuredClone(task),
+                fields: structuredClone(task.fields),
+                open: true,
+              });
+          }}
+          save={() => {
+            void command(
+              {
                 op: 'update',
                 id: draft.task.id,
                 expectedTask: draft.task,
                 fields: { ...draft.fields, title: draft.fields.title.trim() },
-              }).then((result) => {
-                if (result) updateDraft(null);
-              });
-            }}
-          />
-        )}
+              },
+              { at: `detail:${draft.task.id}`, fallback: `task:${draft.task.id}` },
+            ).then((result) => {
+              if (result) updateDraft(null);
+            });
+          }}
+        />
+      )}
       <main className="board-main">
         {!headerActions && (
           <div className="task-list-toolbar">
@@ -597,55 +660,37 @@ export function Board({
           </div>
         )}
         {apple && (
-          <EditableTitle key={selection} title={selected?.title ?? ''} {...groupActions(selected)}>
-            {(bindings) => (
-              <GroupMenu
-                bindings={bindings}
-                groups={groups}
-                drag={dragTasks(
-                  groups.find(({ key }) => key === selection)?.title || '',
-                  visibleLists.flatMap((list) => list.tasks),
-                  canDrag &&
-                    selection !== allGroups &&
-                    visibleLists.some((list) => list.tasks.some(activeTask)),
-                )}
-                value={selection}
-                disabled={busy || settling}
-                change={(key) => {
-                  setRequestedGroup(key);
-                  if (scroll.current) scroll.current.scrollTop = 0;
-                }}
-              />
-            )}
-          </EditableTitle>
-        )}
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        {state.store.inflight?.action === 'deleteBoth' && !error && (
-          <p role="status" className="recovery">
-            {tr('删除结果待确认。开启提醒事项同步后会自动核对。')}
-          </p>
-        )}
-        {state.store.inflight?.action === 'create' && (
-          <div className="recovery">
-            <strong>{tr('创建结果待确认')}</strong>
-            <p>{tr('请先在 Apple 提醒事项中检查。同步会尝试找到此前创建的任务，不会盲目重建。')}</p>
-            <button
-              disabled={busy}
-              onClick={() => {
-                if (
-                  confirm(tr('确认已核对 Apple 提醒事项？此次操作将保留并归档本地记录，停止重试。'))
-                )
-                  void command({ op: 'uncertain', confirmChecked: true });
-              }}
+          <div data-board-feedback={`group:${selection}`}>
+            <EditableTitle
+              key={selection}
+              title={selected?.title ?? ''}
+              {...groupActions(selected)}
             >
-              {tr('已核对，归档并停止重试')}
-            </button>
+              {(bindings) => (
+                <GroupMenu
+                  bindings={bindings}
+                  groups={groups}
+                  drag={dragTasks(
+                    groups.find(({ key }) => key === selection)?.title || '',
+                    visibleLists.flatMap((list) => list.tasks),
+                    canDrag &&
+                      selection !== allGroups &&
+                      visibleLists.some((list) => list.tasks.some(activeTask)),
+                  )}
+                  value={selection}
+                  disabled={busy || settling}
+                  change={(key) => {
+                    setRequestedGroup(key);
+                    if (scroll.current) scroll.current.scrollTop = 0;
+                  }}
+                />
+              )}
+            </EditableTitle>
           </div>
         )}
+        <BoardFeedback notice={draft?.open && showEditor ? null : notice} root={element}>
+          {noticeAction}
+        </BoardFeedback>
         <div
           className="task-list"
           ref={scroll}
@@ -682,6 +727,7 @@ export function Board({
                   className={list.unavailable ? undefined : 'board-list'}
                   key={key}
                   data-board-list={list.id}
+                  data-board-feedback={`list:${key}`}
                   aria-label={list.unavailable ? undefined : list.title}
                 >
                   {!list.unavailable && (
@@ -710,6 +756,7 @@ export function Board({
                         rename={
                           !history &&
                           !busy &&
+                          !writeBlocked &&
                           !settling &&
                           (!apple || (state.hierarchyEditable && list.calendar?.writable))
                             ? (title) =>
@@ -728,6 +775,7 @@ export function Board({
                                         title,
                                         revision: store.revision,
                                       },
+                                  { at: `list:${key}` },
                                 )
                             : undefined
                         }
@@ -788,7 +836,14 @@ export function Board({
                       canDrag={canDrag}
                       busy={busy || (settling && settlingList !== key)}
                       inflight={store.inflight?.taskId}
-                      command={command}
+                      command={(data) =>
+                        command(data, {
+                          at: data.id ? `task:${data.id}` : `add:${key}`,
+                          fallback: `list:${key}`,
+                        })
+                      }
+                      addFeedbackAt={`add:${key}`}
+                      writeBlocked={writeBlocked}
                       edit={editTask}
                       title={quickAdd?.title ?? ''}
                       adding={listAdd}
@@ -813,7 +868,7 @@ export function Board({
                             ? 'todo'
                             : task.fields.column
                           : list.id;
-                        if (isTaskCollapsed(task.id)) void setCollapsed(task.id, false);
+                        if (isTaskCollapsed(task.id)) void setCollapsed(task.id, false, true);
                         openAdd({
                           scope,
                           column: col,
@@ -824,29 +879,35 @@ export function Board({
                       }}
                       onIndent={async (task, parent) => {
                         const wasCollapsed = isTaskCollapsed(parent.id);
-                        const result = await command({
-                          op: 'update',
-                          id: task.id,
-                          expectedTask: task,
-                          fields: {
-                            ...task.fields,
-                            column: parent.fields.column,
-                            parentId: parent.id,
+                        const result = await command(
+                          {
+                            op: 'update',
+                            id: task.id,
+                            expectedTask: task,
+                            fields: {
+                              ...task.fields,
+                              column: parent.fields.column,
+                              parentId: parent.id,
+                            },
                           },
-                        });
-                        if (result && wasCollapsed) await setCollapsed(parent.id, false);
+                          { at: `task:${task.id}`, fallback: `list:${key}` },
+                        );
+                        if (result && wasCollapsed) await setCollapsed(parent.id, false, true);
                         return !!result;
                       }}
                       onOutdent={async (task) => {
-                        const result = await command({
-                          op: 'update',
-                          id: task.id,
-                          expectedTask: task,
-                          fields: {
-                            ...task.fields,
-                            parentId: null,
+                        const result = await command(
+                          {
+                            op: 'update',
+                            id: task.id,
+                            expectedTask: task,
+                            fields: {
+                              ...task.fields,
+                              parentId: null,
+                            },
                           },
-                        });
+                          { at: `task:${task.id}`, fallback: `list:${key}` },
+                        );
                         return !!result;
                       }}
                       setTitle={(title) =>
@@ -891,7 +952,7 @@ export function Board({
               );
             }}
           />
-          {!hasRows && !adding && !settling && !error && (
+          {!hasRows && !adding && !settling && !notice && (
             <div className="task-list-empty" role="status">
               {tr(query ? '没有匹配的任务' : history ? '暂无已完成任务' : '暂无待办')}
             </div>

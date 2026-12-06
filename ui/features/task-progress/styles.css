@@ -26,6 +26,10 @@
   & .error {
     color: var(--danger);
   }
+  .progress-unreported {
+    margin: 2px 0 8px;
+    color: var(--muted);
+  }
   .task-progress,
   .task-progress-history {
     list-style: none;
@@ -147,7 +151,7 @@
     gap: 8px;
     flex-wrap: wrap;
   }
-  .task-progress-actions button {
+  :is(.task-progress-actions, .task-progress-feedback) button {
     min-height: 28px;
     padding: 2px 5px;
     font-size: max(14px, calc(var(--board-font-size, 15px) - 1px));
@@ -159,5 +163,11 @@
   }
   .task-progress-editor {
     margin: 6px 0 0;
+  }
+  .task-progress-feedback {
+    margin: 6px 0;
+  }
+  .task-progress-feedback p {
+    margin: 0;
   }
 }

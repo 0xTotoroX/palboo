@@ -4,7 +4,41 @@ import { tr } from '../../shared/i18n.js';
  * [OUTPUT]: Conditional inline recovery choices; no task detail editor.
  * [POS]: Board-only exception handling. [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { Icon } from '../../shared/icons/react';
-import type { Fields, Task } from './api';
+import { dueText, type Fields, type Task } from './api';
+
+const conflictLabels: Record<string, string> = {
+  title: '标题',
+  notes: '备注',
+  due: '截止日期',
+  priority: '优先级',
+  column: '阶段',
+  completed: '完成状态',
+  delete: '删除',
+};
+
+function fieldValue(fields: Fields, key: string) {
+  switch (key) {
+    case 'title':
+    case 'notes':
+      return fields[key] || tr('无');
+    case 'completed':
+      return tr(fields.completed ? '已完成' : '未完成');
+    case 'due':
+      return dueText(fields.due) || tr('无');
+    case 'priority':
+      return tr(
+        fields.priority === 0
+          ? '无'
+          : fields.priority < 5
+            ? '高'
+            : fields.priority === 5
+              ? '中'
+              : '低',
+      );
+    default:
+      return tr('有修改');
+  }
+}
 export function Recovery({
   task,
   busy,
@@ -28,33 +62,18 @@ export function Recovery({
       {task.conflict && (
         <section className="recovery">
           <h3>{tr('两端修改需要选择')}</h3>
-          <p>{tr('不同字段已自动合并。下列字段在两端同时改变：')}</p>
           {task.conflict.fields.map((key) => (
             <div key={key} className="conflict-values">
-              <strong>
-                {(
-                  {
-                    title: tr('标题'),
-                    notes: tr('备注'),
-                    due: tr('截止日期'),
-                    priority: tr('优先级'),
-                    column: tr('阶段'),
-                    completed: tr('完成状态'),
-                    delete: tr('删除'),
-                  } as Record<string, string>
-                )[key] ?? key}
-              </strong>
+              <strong>{tr(conflictLabels[key] ?? '修改')}</strong>
               <p>
                 {tr('本地：')}
-                {key === 'delete'
-                  ? tr('请求永久删除')
-                  : JSON.stringify(task.fields[key as keyof Fields])}
+                {key === 'delete' ? tr('请求永久删除') : fieldValue(task.fields, key)}
               </p>
               <p>
-                Apple：
+                {tr('Apple：')}
                 {key === 'delete'
                   ? tr('任务已修改')
-                  : JSON.stringify(task.conflict!.remote.fields[key as keyof Fields])}
+                  : fieldValue(task.conflict!.remote.fields, key)}
               </p>
             </div>
           ))}
@@ -78,8 +97,7 @@ export function Recovery({
       )}
       {task.remoteMissing && (
         <section className="recovery">
-          <h3>{tr('Apple 任务已删除、移动或身份待核对')}</h3>
-          <p>{tr('请先检查 Apple 原提醒。恢复会新建提醒；原列表不可写时使用默认列表。')}</p>
+          <p>{tr('请先在 Apple 提醒事项中找原提醒。恢复会创建一条新提醒。')}</p>
           <button
             type="button"
             disabled={busy}

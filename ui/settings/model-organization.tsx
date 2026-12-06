@@ -269,9 +269,6 @@ export function ModelOrganization({
             </fieldset>
           </SettingsCollapse>
           {feedback && <Feedback text={feedback} failed />}
-          {!feedback && busy && (
-            <Feedback text={refreshState === 'pending' ? tr('正在刷新…') : tr('正在保存…')} />
-          )}
         </>
       }
     >

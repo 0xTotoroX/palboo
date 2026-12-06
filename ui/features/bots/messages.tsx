@@ -23,6 +23,7 @@ export type ReplyLoader = (data: {
   revision: string;
 }) => Promise<BotReply>;
 type MessageBot = { id?: string; name: string; preview?: string; available?: boolean };
+const catalogChanged = 'Bot 资料已变化，请返回最近消息后重试。';
 
 export function BotMessages({
   bots,
@@ -30,6 +31,8 @@ export function BotMessages({
   select,
   revision,
   stale,
+  disconnected,
+  showEmpty,
   readReply,
   reading,
   id,
@@ -39,6 +42,8 @@ export function BotMessages({
   select: (id: string | null) => void;
   revision: string;
   stale: boolean;
+  disconnected?: boolean;
+  showEmpty: boolean;
   readReply?: ReplyLoader;
   reading?: Reading;
   id: string;
@@ -47,15 +52,27 @@ export function BotMessages({
   const positions = useRef(new Map<string, number>());
   const previous = useRef('directory');
   const returnFocus = useRef<string | null>(null);
-  const [result, setResult] = useState<{ key: string; reply?: BotReply; error?: string } | null>(
-    null,
-  );
+  const [result, setResult] = useState<
+    { key: string; reply: BotReply } | { key: string; error: string; retryable: boolean } | null
+  >(null);
   const [retry, setRetry] = useState(0);
   const bot = bots.find((bot) => (bot.id || bot.name) === selected);
   const key = bot ? `${revision}:${bot.id || bot.name}` : 'directory';
   const loader = useRef(readReply);
   loader.current = readReply;
-  const active = result?.key === key ? result : null;
+  const unavailable = disconnected
+    ? 'Grok Bot 暂未连接，回复暂时无法读取。'
+    : stale
+      ? '请打开 Grok Bot 更新资料。'
+      : bot?.available === false
+        ? '请在 Grok Bot 中为此 Bot 设置唯一名称。'
+        : bot && !bot.id
+          ? catalogChanged
+          : !readReply
+            ? '当前预览不读取 Bot 回答。'
+            : '';
+  const active = !unavailable && result?.key === key ? result : null;
+  const reply = active && 'reply' in active ? active.reply : null;
 
   const scrollNode = () =>
     root.current?.closest<HTMLElement>('.feature-body') ||
@@ -69,7 +86,7 @@ export function BotMessages({
   useLayoutEffect(() => {
     const node = scrollNode();
     const save = () => {
-      if (node?.clientHeight && (key === 'directory' || active?.reply))
+      if (node?.clientHeight && (key === 'directory' || reply))
         positions.current.set(key, readWorkbenchScroll(node));
     };
     const top = positions.current.get(key) || 0;
@@ -85,54 +102,59 @@ export function BotMessages({
     previous.current = key;
     node?.addEventListener('scroll', save);
     return () => node?.removeEventListener('scroll', save);
-  }, [key, Boolean(active?.reply), reading]);
+  }, [key, Boolean(reply), reading]);
 
   useEffect(() => {
-    if (!bot) {
-      setResult(null);
-      return;
-    }
-    let cancelled = false;
     setResult(null);
+    if (!bot?.id || unavailable) return;
+    const botId = bot.id;
+    let cancelled = false;
     void (async () => {
       try {
-        if (stale || bot.available === false)
-          throw Error(tr('Bot 资料已变化，请返回最近消息后重试。'));
-        if (!loader.current || !bot.id) throw Error(tr('当前预览不读取 Bot 回答。'));
-        const reply = await loader.current({ botId: bot.id, agent: bot.name, revision });
+        const read = loader.current;
+        if (!read) return;
+        const reply = await read({ botId, agent: bot.name, revision });
+        if (cancelled) return;
         if (
-          reply.botId !== bot.id ||
+          reply.botId !== botId ||
           reply.agent !== bot.name ||
           reply.revision !== revision ||
           typeof reply.text !== 'string'
         )
-          throw Error(tr('Bot 资料已变化，请返回最近消息后重试。'));
-        if (!cancelled) setResult({ key, reply });
+          setResult({ key, error: catalogChanged, retryable: false });
+        else setResult({ key, reply });
       } catch (error) {
-        if (!cancelled) setResult({ key, error: errorMessage(error) });
+        if (!cancelled) {
+          const message = errorMessage(error);
+          const changed =
+            message === catalogChanged || message === tr(catalogChanged, { lng: 'en' });
+          setResult({ key, error: changed ? catalogChanged : message, retryable: !changed });
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [key, retry, stale, bot?.available]);
+  }, [key, retry, unavailable]);
 
   if (bot)
     return (
       <article ref={root} className="palboo-bot-reader" id={id} aria-label={bot.name}>
         <h3 tabIndex={-1}>{bot.name}</h3>
-        {!active && <p role="status">{tr('正在读取回答…')}</p>}
-        {active?.error && (
+        {!active && <p role="status">{tr(unavailable || '正在读取回答…')}</p>}
+        {active && 'error' in active && (
           <div className="palboo-bot-read-error">
-            <p role="alert">{active.error}</p>
-            <button type="button" onClick={() => setRetry(retry + 1)}>
-              {tr('重试')}
-            </button>
+            <p role="alert">{tr(active.error)}</p>
+            {active.retryable && (
+              <button type="button" onClick={() => setRetry(retry + 1)}>
+                {tr('重试')}
+              </button>
+            )}
           </div>
         )}
-        {active?.reply && (
+        {reply && (
           <>
-            {active.reply.text ? (
+            {reply.text ? (
               <div className="palboo-bot-markdown">
                 <Markdown
                   remarkPlugins={[remarkGfm]}
@@ -156,13 +178,13 @@ export function BotMessages({
                       ),
                   }}
                 >
-                  {active.reply.text}
+                  {reply.text}
                 </Markdown>
               </div>
             ) : (
-              !active.reply.hasAttachments && <p role="status">{tr('暂无完整回答')}</p>
+              !reply.hasAttachments && <p role="status">{tr('暂无完整回答')}</p>
             )}
-            {active.reply.hasAttachments && (
+            {reply.hasAttachments && (
               <p role="status">{tr('此回答包含附件，请在 Grok Bot 中查看。')}</p>
             )}
           </>
@@ -189,11 +211,11 @@ export function BotMessages({
             <span className="palboo-bot-preview">{bot.preview}</span>
           </button>
         ))
-      ) : (
+      ) : showEmpty ? (
         <p role="status" aria-label={tr('暂无最近消息')}>
           {tr('暂无最近消息')}
         </p>
-      )}
+      ) : null}
     </section>
   );
 }

@@ -21,6 +21,7 @@ const english = {
   无独有提交: 'No unique commits',
   仅显示部分提交: 'Showing a limited number of commits',
   暂时无法比较工作树: 'Worktree comparison is unavailable',
+  '正在比较工作树…': 'Comparing worktrees…',
   文件变更: 'File changes',
   无文件变更: 'No changed files',
   二进制文件: 'Binary file',
@@ -28,6 +29,7 @@ const english = {
   删除行数: 'Lines deleted',
   仅显示部分文件: 'Showing a limited number of files',
   暂时无法读取文件变更: 'File changes are unavailable',
+  '正在读取文件变更…': 'Loading file changes…',
   提交信息: 'Commit metadata',
   仓库: 'Repository',
   分支: 'Branch',
@@ -47,6 +49,7 @@ const english = {
   '当前聊天未关联 Git 仓库': 'This chat is not linked to a Git repository',
   找不到当前聊天: 'No current chat',
   '暂时无法读取 Git 历史': 'Git history is unavailable',
+  '正在读取 Git 历史…': 'Loading Git history…',
   '刷新失败，请重试': 'Refresh failed. Try again.',
   '加载失败，请重试': 'Could not load more commits. Try again.',
 };
@@ -339,19 +342,26 @@ export function commitDetails(doc, commit, refs, locale, t, { embeddedBack = fal
   return fragment;
 }
 
-function statusLine(doc, text) {
+function statusLine(doc, text, failed = false) {
   const line = element(doc, 'p', 'detail-status', text);
-  line.setAttribute('role', 'status');
+  line.setAttribute('role', failed ? 'alert' : 'status');
   return line;
 }
 
-export function fileChanges(doc, response, t) {
+export function fileChanges(doc, response, t, showStatus = true) {
   const fragment = doc.createDocumentFragment();
   const section = element(doc, 'section', 'file-changes');
   section.append(element(doc, 'h4', '', t('文件变更')));
   fragment.append(section);
   if (response?.status !== 'ready') {
-    section.append(statusLine(doc, t(response == null ? '正在读取…' : '暂时无法读取文件变更')));
+    if (showStatus)
+      section.append(
+        statusLine(
+          doc,
+          t(response == null ? '正在读取文件变更…' : '暂时无法读取文件变更'),
+          response != null,
+        ),
+      );
     return fragment;
   }
 
@@ -378,15 +388,22 @@ export function fileChanges(doc, response, t) {
     list.append(row);
   }
   if (list.childElementCount) section.append(list);
-  else if (!response.truncated) section.append(statusLine(doc, t('无文件变更')));
-  if (response.truncated) section.append(statusLine(doc, t('仅显示部分文件')));
+  else if (!response.truncated && showStatus) section.append(statusLine(doc, t('无文件变更')));
+  if (response.truncated && showStatus) section.append(statusLine(doc, t('仅显示部分文件')));
   return fragment;
 }
 
-export function comparisonContent(doc, currentTree, otherTree, response, t) {
+export function comparisonContent(doc, currentTree, otherTree, response, t, showStatus = true) {
   const fragment = doc.createDocumentFragment();
   if (response?.status !== 'ready') {
-    fragment.append(statusLine(doc, t(response == null ? '正在读取…' : '暂时无法比较工作树')));
+    if (showStatus)
+      fragment.append(
+        statusLine(
+          doc,
+          t(response == null ? '正在比较工作树…' : '暂时无法比较工作树'),
+          response != null,
+        ),
+      );
     return fragment;
   }
 
@@ -407,8 +424,8 @@ export function comparisonContent(doc, currentTree, otherTree, response, t) {
       list.append(row);
     }
     if (list.childElementCount) section.append(list);
-    else if (!more) section.append(statusLine(doc, t('无独有提交')));
-    if (more) section.append(statusLine(doc, t('仅显示部分提交')));
+    else if (!more && showStatus) section.append(statusLine(doc, t('无独有提交')));
+    if (more && showStatus) section.append(statusLine(doc, t('仅显示部分提交')));
     fragment.append(section);
   }
   side(0, response.baseOnly, response.baseMore);

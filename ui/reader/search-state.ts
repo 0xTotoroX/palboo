@@ -4,16 +4,24 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useMemo, useState } from 'react';
 import { read, type Catalog, type Search, type Summary } from './api';
+import { readerMessage } from './feedback';
 
 export function useReaderSearch(catalog: Catalog | null) {
   const [query, setQuery] = useState('');
-  const [offset, setOffset] = useState(0);
+  const [requestedOffset, setOffset] = useState(0);
+  const [retry, setRetry] = useState(0);
   const [response, setResponse] = useState<{ query: string; offset: number; value: Search } | null>(
     null,
   );
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ query: string; offset: number; message: string } | null>(
+    null,
+  );
   const [activeId, setActiveId] = useState('');
-  const search = response?.query === query && response.offset === offset ? response.value : null;
+  const search = response?.query === query ? response.value : null;
+  const offset = search?.offset ?? 0;
+  const error =
+    failure?.query === query && failure.offset === requestedOffset ? failure.message : '';
+  const pending = !!catalog && !!query.trim() && !error && (!search || offset !== requestedOffset);
   const quick = useMemo(() => {
     const trimmed = query.trim().toLocaleLowerCase();
     if (!trimmed || !catalog || offset) return [];
@@ -44,43 +52,52 @@ export function useReaderSearch(catalog: Catalog | null) {
   useEffect(() => {
     if (!query.trim() || !catalog) {
       setResponse(null);
-      setError('');
+      setFailure(null);
       return;
     }
     const controller = new AbortController();
-    setError('');
+    setFailure(null);
     const timer = setTimeout(() => {
-      void read<Search>('search', { q: query, offset }, controller.signal)
+      void read<Search>('search', { q: query, offset: requestedOffset }, controller.signal)
         .then((value) => {
-          if (!controller.signal.aborted) setResponse({ query, offset, value });
+          if (!Array.isArray(value?.results)) throw new Error('invalid-reader-search');
+          if (!controller.signal.aborted) setResponse({ query, offset: requestedOffset, value });
         })
         .catch((error) => {
-          if (!controller.signal.aborted) setError(error.message);
+          if (!controller.signal.aborted)
+            setFailure({
+              query,
+              offset: requestedOffset,
+              message: readerMessage(error, '无法搜索笔记正文'),
+            });
         });
     }, 120);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, offset, catalog?.revision]);
+  }, [query, requestedOffset, catalog?.revision, retry]);
   return {
     query,
     offset,
     search,
     error,
+    pending,
+    retry: () => setRetry((value) => value + 1),
     results,
     active,
     setActive: (index: number) => setActiveId(results[index]?.id || ''),
     change: (value: string) => {
+      if (value === query && !requestedOffset) return;
       setQuery(value);
       setOffset(0);
       setActiveId('');
       setResponse(null);
+      setFailure(null);
     },
     page: (value: number) => {
       setOffset(value);
-      setActiveId('');
-      setResponse(null);
+      setFailure(null);
     },
   };
 }

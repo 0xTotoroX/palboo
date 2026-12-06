@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { setLocale, tr } from '../../shared/i18n.js';
 /* [INPUT]: Owner lease, business projection, cancellable request function, optional surface refresh clock and header slot.
- * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, errors and draft/reading handoff.
+ * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, in-place feedback and draft/reading handoff.
  * [POS]: Shared by native windows and host Shadow DOM surfaces; no host parsing.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import {
@@ -16,7 +16,18 @@ import {
 import { typographyStyle, layoutZoom } from '../../shared/typography';
 import { readWorkbenchScroll, writeWorkbenchScroll } from './reading.js';
 import { errorMessage } from '../../shared/text.js';
-import { FeatureContent, contentToken, type FeatureData } from '../../features/content';
+import {
+  FeatureContent,
+  contentToken,
+  requestModelAction,
+  type FeatureData,
+} from '../../features/content';
+import {
+  ModelActionError,
+  ModelFeedback,
+  modelNotice,
+  type ModelNotice,
+} from '../../features/model/feedback';
 import { activeProgressRun, type ProgressRun } from '../../features/task-progress/state';
 import type { GitProjection, GitSession } from '../../features/git-history/feature';
 import type { PanelSnapshot } from '../../shared/contracts';
@@ -69,7 +80,7 @@ export function FeatureView({
   const wasMoving = useRef('');
   const handoffOwner = useRef('');
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<string | ModelNotice>('');
   const [value, setValue] = useState<FeatureData | null>(null);
   const latestValue = useRef<FeatureData | null>(null);
   const operationVersion = useRef(0);
@@ -543,8 +554,9 @@ export function FeatureView({
       return await fn();
     } catch (e) {
       if (entry.id === 'model') modelErrorTarget.current = modelNoticeTarget(latestValue.current);
-      // The task form and website list show their own propagated errors.
-      if (!propagate || (entry.id !== 'board' && entry.id !== 'sites')) setError(errorMessage(e));
+      // Propagated errors are shown by the editor or action that received them.
+      if (e instanceof ModelActionError) setError(e.notice ?? '');
+      else if (!propagate) setError(errorMessage(e));
       if (propagate) throw e;
       return null;
     } finally {
@@ -647,7 +659,29 @@ export function FeatureView({
         } as CSSProperties
       }
     >
-      {error && <p role="alert">{error}</p>}
+      {error &&
+        (typeof error === 'string' ? (
+          <p role="alert">{error}</p>
+        ) : (
+          <ModelFeedback
+            alert
+            notice={error}
+            onRefresh={
+              connected && !locked
+                ? (recovery) =>
+                    void operation(async () => {
+                      if (recovery !== 'reload')
+                        return requestModelAction(call, update, undefined, {}, 'refresh');
+                      try {
+                        update(await call<FeatureData>('read'));
+                      } catch {
+                        throw new ModelActionError(modelNotice('', 'preferences'));
+                      }
+                    })
+                : undefined
+            }
+          />
+        ))}
       {!connected && value && !progress && !git && entry.id !== 'board' && !error && (
         <p role="status">{tr('连接已断开，保留上次内容。')}</p>
       )}

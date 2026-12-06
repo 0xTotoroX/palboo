@@ -187,14 +187,8 @@ try {
       });
       const note = JSON.stringify({ ...input, ...row });
       const firstMenuOnly = input.initial !== undefined;
-      if (
-        input.initial === 'duplicate' ||
-        input.initial === 'both' ||
-        input.evidence === 'duplicate'
-      )
-        assert.match(row.error || '', /无法确认当前聊天的模型菜单/, note);
-      else if (input.evidence === 'cancelled')
-        assert.match(row.error || '', /目标来源已变化/, note);
+      if (input.initial === 'duplicate' || input.initial === 'both')
+        assert.match(row.error || '', /无法读取 ChatGPT 的模型菜单/, note);
       else if (input.initial === 'none') assert.deepEqual(row.selected, [], note);
       else if (
         input.initial === 'requested' ||

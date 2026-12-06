@@ -33,12 +33,14 @@ export function createQuickPrompts({
   };
   const iconButton = (action, icon, label, extra = '') =>
     `<button type="button" class="csw-quick-action" data-quick-action="${action}" aria-label="${label}" ${extra}>${iconSvg(icon)}</button>`;
+  const feedbackHtml = () =>
+    `<div class="csw-quick-feedback" role="status" ${error || busy ? '' : 'hidden'}>${escapeHtml(tr(error || '正在保存…'))}</div>`;
   function editorHtml(draft) {
     if (!draft) return '';
     const cancel = `<button type="button" data-quick-action="cancel">${tr('取消')}</button>`;
     if (draft.remove)
-      return `<div class="csw-quick-editor" role="group" aria-label="${tr('确认删除快捷指令')}"><p>${escapeHtml(tr('删除“{{name}}”？', { name: quickPromptName(draft) }))}</p><div class="csw-quick-editor-actions">${cancel}<button type="button" data-quick-action="confirm-delete">${tr('确认删除')}</button></div></div>`;
-    return `<form class="csw-quick-editor" aria-label="${draft.index === null ? tr('添加快捷指令') : tr('编辑快捷指令')}"><label>${tr('指令内容')}<textarea name="prompt" aria-label="${tr('快捷指令内容')}" maxlength="4000" rows="4" required>${escapeHtml(draft.prompt)}</textarea></label><label>${tr('短名称（选填）')}<input name="label" aria-label="${tr('快捷指令名称')}" maxlength="20" placeholder="${tr('留空时使用内容开头')}" value="${escapeAttr(draft.label)}"></label><div class="csw-quick-editor-actions">${cancel}<button type="submit">${tr('保存')}</button></div></form>`;
+      return `<div class="csw-quick-editor" role="group" aria-label="${tr('确认删除快捷指令')}"><p>${escapeHtml(tr('删除“{{name}}”？', { name: quickPromptName(draft) }))}</p>${feedbackHtml()}<div class="csw-quick-editor-actions">${cancel}<button type="button" data-quick-action="confirm-delete">${tr('确认删除')}</button></div></div>`;
+    return `<form class="csw-quick-editor" aria-label="${draft.index === null ? tr('添加快捷指令') : tr('编辑快捷指令')}"><label>${tr('指令内容')}<textarea name="prompt" aria-label="${tr('快捷指令内容')}" maxlength="4000" rows="4" required>${escapeHtml(draft.prompt)}</textarea></label><label>${tr('短名称（选填）')}<input name="label" aria-label="${tr('快捷指令名称')}" maxlength="20" placeholder="${tr('留空时使用内容开头')}" value="${escapeAttr(draft.label)}"></label>${feedbackHtml()}<div class="csw-quick-editor-actions">${cancel}<button type="button" data-quick-action="save-copy" hidden>${tr('另存为常用语')}</button><button type="submit">${tr('保存')}</button></div></form>`;
   }
   function html() {
     const { items } = state();
@@ -78,8 +80,29 @@ export function createQuickPrompts({
     const actions = save
       ? `<div class="csw-quick-actions">${iconButton('edit', 'pencil', editing ? tr('完成编辑快捷指令') : tr('编辑快捷指令'), `aria-pressed="${!!editing}"`)}${iconButton('add', 'plus', tr('添加快捷指令'))}</div>`
       : '';
-    const feedback = error || (busy ? tr('正在保存…') : '');
-    return `<div class="csw-quick-area" data-expanded="${expanded}" data-names-only="${namesOnly}"><div class="csw-quick-prompts" aria-label="${tr('常用提示词')}" data-editing="${!!editing}">${tags}${actions}</div>${editorHtml(reading.quickPromptDraft)}<div class="csw-quick-feedback" role="status" ${feedback ? '' : 'hidden'}>${escapeHtml(feedback)}</div></div>`;
+    const empty =
+      expanded && !items.length && !reading.quickPromptDraft
+        ? `<div class="csw-progress-title">${tr(save && read().association?.available !== false ? '点击加号添加常用语。' : '暂无常用语')}</div>`
+        : '';
+    return `<div class="csw-quick-area" data-expanded="${expanded}" data-names-only="${namesOnly}"><div class="csw-quick-prompts" aria-label="${tr('常用提示词')}" data-editing="${!!editing}">${tags}${empty}${actions}</div>${editorHtml(reading.quickPromptDraft)}</div>`;
+  }
+  function syncFeedback() {
+    const feedback = root?.querySelector('.csw-quick-feedback');
+    if (feedback) {
+      feedback.textContent = error || busy ? tr(error || '正在保存…') : '';
+      feedback.hidden = !feedback.textContent;
+    }
+    const copy = root?.querySelector('[data-quick-action="save-copy"]');
+    if (copy) {
+      const saveButton = root.querySelector('[type="submit"]');
+      const offerCopy =
+        error === '该常用语已变化。可将草稿另存为常用语。' && state().items.length < 8;
+      const hadFocus = root.getRootNode().activeElement === saveButton;
+      copy.hidden = !offerCopy;
+      saveButton.hidden = offerCopy;
+      if (offerCopy && hadFocus) copy.focus({ preventScroll: true });
+    }
+    setDisabled(disabled);
   }
   function repaint(focus) {
     if (!root?.isConnected) return;
@@ -118,20 +141,68 @@ export function createQuickPrompts({
     error = '';
     repaint('[data-quick-action="' + (reading.quickPromptEditing ? 'edit' : 'add') + '"]');
   }
+  const sameItem = (a, b) => a?.label === b?.label && a?.prompt === b?.prompt;
+  function saveTarget(draft) {
+    const current = state();
+    if (!Number.isFinite(current.revision) || current.revision <= draft.revision)
+      return { ...draft };
+    const unchanged =
+      current.items.length === draft.items.length &&
+      current.items.every((item, index) => sameItem(item, draft.items[index]));
+    const index = draft.index;
+    const unique =
+      index !== null &&
+      draft.items.filter((item) => sameItem(item, draft.items[index])).length === 1;
+    const moved =
+      !unique || unchanged
+        ? []
+        : current.items.flatMap((item, pos) => (sameItem(item, draft.items[index]) ? [pos] : []));
+    if (index === null && current.items.length >= 8)
+      throw Error('常用语已满。请在设置中腾出位置，再保存草稿。');
+    if (index !== null && !unchanged && moved.length !== 1)
+      throw Error(
+        draft.remove
+          ? '该常用语已变化。请取消并从列表重新选择。'
+          : current.items.length < 8
+            ? '该常用语已变化。可将草稿另存为常用语。'
+            : '该常用语已变化，草稿已保留。',
+      );
+    return { ...current, index: index === null || unchanged ? index : moved[0] };
+  }
   async function submit() {
     const draft = reading.quickPromptDraft;
     if (!draft || busy || disabled || !save) return;
-    if (!draft.remove && !draft.prompt.trim()) return;
-    const items = structuredClone(draft.items);
-    if (draft.remove) items.splice(draft.index, 1);
-    else if (draft.index === null)
-      items.push({ label: draft.label.trim(), prompt: draft.prompt.trim() });
-    else items[draft.index] = { label: draft.label.trim(), prompt: draft.prompt.trim() };
+    if (!draft.remove && !draft.prompt.trim()) {
+      error = '请输入指令内容。';
+      syncFeedback();
+      root?.querySelector('textarea')?.focus();
+      return;
+    }
+    let target;
+    try {
+      target = saveTarget(draft);
+    } catch (e) {
+      error = e.message;
+      syncFeedback();
+      return;
+    }
+    const { index, revision } = target;
+    const items = structuredClone(target.items);
+    const trigger = root?.querySelector(
+      draft.remove ? '[data-quick-action="confirm-delete"]' : '[type="submit"]',
+    );
+    const focus = root?.getRootNode().activeElement;
+    if (draft.remove) items.splice(index, 1);
+    else {
+      const item = { label: draft.label.trim(), prompt: draft.prompt.trim() };
+      if (index === null) items.push(item);
+      else items[index] = item;
+    }
     busy = true;
     error = '';
-    repaint();
+    syncFeedback();
     try {
-      const result = await save(items, draft.revision);
+      const result = await save(items, revision);
       if (
         !result ||
         !Array.isArray(result.quickPrompts) ||
@@ -144,10 +215,22 @@ export function createQuickPrompts({
       };
       delete reading.quickPromptDraft;
     } catch (e) {
-      error = e.message || tr('保存失败，请重试');
+      error = /设置已在其他窗口更新|settings (?:have )?changed in another window/i.test(e?.message)
+        ? '设置已在其他窗口更新。等列表更新后，再点保存。'
+        : '保存失败，请重试';
     } finally {
       busy = false;
-      repaint(error ? 'textarea, [data-quick-action="cancel"]' : '[data-quick-action="add"]');
+      const tree = root?.getRootNode();
+      const currentFocus = tree?.activeElement;
+      const restore =
+        !!focus && (currentFocus === focus || document.activeElement === document.body);
+      if (error) {
+        syncFeedback();
+        if (restore && (focus === trigger || focus.matches('input,textarea')))
+          focus.focus({ preventScroll: true });
+      } else {
+        repaint(restore ? '[data-quick-action="add"]' : undefined);
+      }
     }
   }
   function setDisabled(value) {
@@ -174,7 +257,7 @@ export function createQuickPrompts({
     sizes?.disconnect();
     root = node.matches('.csw-quick-area') ? node : node.querySelector('.csw-quick-area');
     if (!root) return;
-    setDisabled(disabled);
+    syncFeedback();
     syncDisclosure();
     sizes = new ResizeObserver(syncDisclosure);
     sizes.observe(root);
@@ -208,7 +291,15 @@ export function createQuickPrompts({
         else if (action.startsWith('delete:')) begin(Number(action.split(':')[1]), true);
         else if (action === 'cancel') cancel();
         else if (action === 'confirm-delete') void submit();
-        else if (action === 'edit') {
+        else if (action === 'save-copy') {
+          const draft = reading.quickPromptDraft;
+          const { items, revision } = state();
+          if (!draft || items.length >= 8) return;
+          Object.assign(draft, { index: null, items: structuredClone(items), revision });
+          error = '';
+          repaint('[type="submit"]');
+          void submit();
+        } else if (action === 'edit') {
           if (reading.quickPromptDraft) {
             root.querySelector('textarea, [data-quick-action="cancel"]')?.focus();
             return;

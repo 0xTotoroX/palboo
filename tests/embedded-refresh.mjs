@@ -541,7 +541,7 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
       async (page) => {
         await setup(page, mode);
         const outline = page.locator('[data-feature="outline"]');
-        const empty = outline.getByText('暂无可导航章节', { exact: true });
+        const empty = outline.getByText('这条回答没有可导航的章节。', { exact: true });
         const folder = page.getByText('外部目录', { exact: true });
         await page.evaluate(() => {
           const f = refreshFixture;

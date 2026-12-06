@@ -31,6 +31,8 @@ export function Checklist({
   busy,
   inflight,
   command,
+  addFeedbackAt,
+  writeBlocked,
   edit,
   title,
   adding,
@@ -55,6 +57,8 @@ export function Checklist({
   busy: boolean;
   inflight?: string;
   command: Command;
+  addFeedbackAt: string;
+  writeBlocked: boolean;
   edit: (task: Task) => void;
   title: string;
   adding: boolean;
@@ -279,11 +283,12 @@ export function Checklist({
     const hasText = !!title.trim();
     return (
       <form
+        data-board-feedback={addFeedbackAt}
         ref={addForm}
         className={`task-list-add${isSubtask ? ' task-list-add-subtask' : ''}`}
         onSubmit={(event) => {
           event.preventDefault();
-          if (busy || finishing || composing || !title.trim()) return;
+          if (busy || writeBlocked || finishing || composing || !title.trim()) return;
           void command({
             op: 'create',
             fields: {
@@ -304,7 +309,7 @@ export function Checklist({
             className="task-list-add-icon"
             aria-label={tr('保存待办')}
             title={tr('保存待办')}
-            disabled={busy || !!finishing || composing}
+            disabled={busy || writeBlocked || !!finishing || composing}
           >
             <Icon name="check" />
           </button>
@@ -363,6 +368,7 @@ export function Checklist({
       busy ||
       !!finishing ||
       inflight === task.id ||
+      writeBlocked ||
       task.remoteMissing ||
       !!task.conflict ||
       !!task.remote?.recurring;
@@ -389,6 +395,7 @@ export function Checklist({
       <li
         key={task.id}
         data-list-task={task.id}
+        data-board-feedback={`task:${task.id}`}
         data-level={options.level}
         data-completing={completing || undefined}
         data-completed={completed || undefined}
@@ -494,7 +501,7 @@ export function Checklist({
         {(task.conflict || task.remoteMissing) && (
           <Recovery
             task={task}
-            busy={busy || inflight === task.id}
+            busy={busy || writeBlocked || inflight === task.id}
             calendarReadOnly={calendarReadOnly}
             command={command}
           />

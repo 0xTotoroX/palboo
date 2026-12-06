@@ -4,6 +4,7 @@
  * [PROTOCOL]: Keep task-progress/AGENTS.md in sync. */
 import { useId, useRef, useState } from 'react';
 import { tr } from '../../shared/i18n.js';
+import { errorMessage } from '../../shared/text.js';
 import { Icon } from '../../shared/icons/react';
 import type { ModuleReading, ProgressDisclosure, ProgressModule } from './state';
 
@@ -101,9 +102,14 @@ function NextPlan({
   guide,
   reading,
   runId,
-}: Guidance & { next: Next; moduleId: string }) {
+  onDiscardRemovedPlan,
+}: Guidance & { next?: Next | null; moduleId: string; onDiscardRemovedPlan: () => void }) {
   const record = reading?.find((item) => item.runId === runId && item.moduleId === moduleId);
   const [draft, updateDraft] = useState(record?.draft ?? null);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState('');
+  const inFlight = useRef(false);
+  const feedbackId = useId();
   function setDraft(value: typeof draft) {
     if (record) record.draft = value;
     updateDraft(value);
@@ -112,6 +118,7 @@ function NextPlan({
   const editButton = useRef<HTMLButtonElement>(null);
   const editor = useRef<HTMLFormElement>(null);
   const stale =
+    next &&
     draft &&
     (draft.original.title !== next.title ||
       draft.original.deferred !== next.deferred ||
@@ -119,32 +126,53 @@ function NextPlan({
   function closeEditor() {
     const focused = (editor.current?.getRootNode() as ShadowRoot | Document)?.activeElement;
     const refocus = !focused || editor.current?.contains(focused);
+    const heading = editor.current?.closest('li')?.querySelector<HTMLButtonElement>('button');
     setDraft(null);
-    if (refocus) requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
+    setFailure('');
+    if (!next) onDiscardRemovedPlan();
+    if (refocus)
+      requestAnimationFrame(() => (editButton.current ?? heading)?.focus({ preventScroll: true }));
   }
+  async function savePlan(title: string, deferred: boolean) {
+    if (locked || inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    setFailure('');
+    try {
+      if ((await guide(moduleId, title, deferred)) && draft) closeEditor();
+    } catch (error) {
+      setFailure(errorMessage(error));
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  }
+  if (!next && !draft) return null;
   return (
     <div className="task-progress-plan">
-      <div className="task-progress-turn">
-        <TurnArrow />
-        <ProgressStatus status={next.deferred ? 'deferred' : 'pending'} />
-        <span>
-          <span className="task-progress-plan-label">{tr('下一步计划')}</span>
-          {next.title}
-        </span>
-      </div>
+      {next && (
+        <div className="task-progress-turn">
+          <TurnArrow />
+          <ProgressStatus status={next.deferred ? 'deferred' : 'pending'} />
+          <span>
+            <span className="task-progress-plan-label">{tr('下一步计划')}</span>
+            {next.title}
+          </span>
+        </div>
+      )}
       {draft ? (
         <form
           ref={editor}
           className="task-progress-editor"
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
             const title = draft.title.trim();
-            if (!title || locked || stale) return;
-            if (await guide(moduleId, title, next.deferred)) closeEditor();
+            if (title && next && !stale) void savePlan(title, next.deferred);
           }}
         >
           <input
-            aria-label={tr('下一步计划')}
+            aria-label={tr(next ? '下一步计划' : '草稿')}
+            aria-describedby={stale || failure || !next ? feedbackId : undefined}
             value={draft.title}
             ref={(input) => {
               if (input && focusEditor.current) {
@@ -152,7 +180,7 @@ function NextPlan({
                 focusEditor.current = false;
               }
             }}
-            readOnly={locked}
+            readOnly={locked || saving || !next}
             onChange={(event) => setDraft({ ...draft, title: event.target.value })}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
@@ -162,45 +190,81 @@ function NextPlan({
               if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
-                closeEditor();
+                if (!inFlight.current) closeEditor();
               }
             }}
           />
-          {stale && (
-            <p className="error" role="alert">
-              {tr('计划已更新，请取消后重新编辑。')}
+          {!next && (
+            <p className="task-progress-feedback" id={feedbackId} role="status">
+              {tr('下一步计划已移除，可以复制草稿。')}
+            </p>
+          )}
+          {next && stale && (
+            <div className="task-progress-feedback">
+              <p className="error" id={feedbackId} role="alert">
+                {tr('计划已更新。请核对上方计划，草稿已保留。')}
+              </p>
+              <button
+                type="button"
+                disabled={locked || saving}
+                onClick={() => {
+                  setFailure('');
+                  setDraft({ ...draft, original: next });
+                  editor.current?.querySelector('input')?.focus({ preventScroll: true });
+                }}
+              >
+                {tr('继续编辑草稿')}
+              </button>
+            </div>
+          )}
+          {next && failure && !stale && (
+            <p className="error task-progress-feedback" id={feedbackId} role="alert">
+              {failure}
             </p>
           )}
           <div className="task-progress-actions">
-            <button type="submit" disabled={locked || !draft.title.trim() || !!stale}>
-              {tr('保存')}
-            </button>
-            <button type="button" disabled={locked} onClick={closeEditor}>
-              {tr('取消')}
+            {next && (
+              <button type="submit" disabled={locked || saving || !draft.title.trim() || !!stale}>
+                {tr(saving ? '正在保存…' : '保存')}
+              </button>
+            )}
+            <button type="button" disabled={saving} onClick={closeEditor}>
+              {tr(next ? '取消' : '丢弃草稿')}
             </button>
           </div>
         </form>
       ) : (
-        <div className="task-progress-actions">
-          <button
-            type="button"
-            disabled={locked}
-            onClick={() => void guide(moduleId, next.title, !next.deferred)}
-          >
-            {tr(next.deferred ? '恢复计划' : '暂缓计划')}
-          </button>
-          <button
-            ref={editButton}
-            type="button"
-            disabled={locked}
-            onClick={() => {
-              focusEditor.current = true;
-              setDraft({ original: next, title: next.title });
-            }}
-          >
-            {tr('修改下一步')}
-          </button>
-        </div>
+        next && (
+          <>
+            {failure && (
+              <p className="error task-progress-feedback" role="alert">
+                {failure}
+              </p>
+            )}
+            <div className="task-progress-actions">
+              <button
+                type="button"
+                disabled={locked || saving}
+                title={next.deferred ? undefined : tr('只暂缓尚未开始的下一步')}
+                onClick={() => void savePlan(next.title, !next.deferred)}
+              >
+                {tr(saving ? '正在保存…' : next.deferred ? '恢复计划' : '暂缓计划')}
+              </button>
+              <button
+                ref={editButton}
+                type="button"
+                disabled={locked || saving}
+                onClick={() => {
+                  focusEditor.current = true;
+                  setFailure('');
+                  setDraft({ original: next, title: next.title });
+                }}
+              >
+                {tr('修改下一步')}
+              </button>
+            </div>
+          </>
+        )
       )}
     </div>
   );
@@ -228,7 +292,9 @@ function ModuleRow({
   const latest = module.changes.at(-1);
   const historyLabel = tr('之前的转向：{{value1}}', { value1: module.title });
   const hasHistory = module.changes.length > 1;
-  const hasDetails = !!(module.owner || module.step || latest || module.next);
+  const hasDraft = reading?.find(isModule)?.draft;
+  const hasReportedDetails = !!(module.owner || module.step || latest || module.next);
+  const hasDetails = hasReportedDetails || !!hasDraft;
   const heading = (
     <>
       <ProgressStatus status={module.status} />
@@ -261,7 +327,7 @@ function ModuleRow({
                 <div className="task-progress-step">{module.step}</div>
               )}
               {latest && <RouteChange {...latest} />}
-              {module.next && (
+              {(module.next || hasDraft) && (
                 <NextPlan
                   runId={runId}
                   moduleId={module.id}
@@ -269,6 +335,9 @@ function ModuleRow({
                   next={module.next}
                   locked={locked}
                   guide={guide}
+                  onDiscardRemovedPlan={() => {
+                    if (!hasReportedDetails) toggle();
+                  }}
                 />
               )}
               {hasHistory && (

@@ -17,6 +17,7 @@ test('settings default to no jump and card clicks use the saved toggle and curre
         import{TerminologyView}from'./ui/features/terminology';
         window.actions=[];const reading={};function App(){const[state,set]=useState(window.initial);
         window.project=(preferences)=>set(s=>({...s,preferences}));
+        window.projectAnalysis=(value)=>set(s=>({...s,...value}));
         return <><section style={{position:'fixed',inset:'0 40% 0 0',overflow:'auto'}}><TerminologySettings active={true}/></section><aside id="sidebar" style={{position:'fixed',inset:'0 0 0 60%',overflow:'auto'}}><TerminologyView state={state} reading={reading} locked={false}
           action={async(data)=>{window.actions.push(data);return state;}}/></aside><main id="chat"/></>}
         createRoot(document.getElementById('root')).render(<App/>);`,
@@ -130,6 +131,22 @@ test('settings default to no jump and card clicks use the saved toggle and curre
       action: 'analyze',
       context: 'chat-one',
     });
+    const status = page.locator('#sidebar').getByRole('status');
+    const term = page.locator('#sidebar').getByRole('button', { name: '防抖', exact: true });
+    await page.evaluate(() => window.projectAnalysis({ phase: 'waiting', involved: [] }));
+    await status.filter({ hasText: '有完成的回答后，可点击分析术语。' }).waitFor();
+    await page.evaluate(() => window.projectAnalysis({ phase: 'analyzing', involved: ['a'] }));
+    await status.filter({ hasText: '正在核对词义…' }).waitFor();
+    await term.waitFor();
+    await page.evaluate(() => window.projectAnalysis({ phase: 'error', message: 'HTTP 503' }));
+    await status.filter({ hasText: '词义核对失败，点击分析重试。' }).waitFor();
+    assert.equal(await status.count(), 1);
+    assert.equal(await analyze.isEnabled(), true);
+    await term.waitFor();
+    await page.evaluate(() =>
+      window.projectAnalysis({ phase: 'ready', message: '', involved: [] }),
+    );
+    await status.filter({ hasText: '当前聊天暂无术语' }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

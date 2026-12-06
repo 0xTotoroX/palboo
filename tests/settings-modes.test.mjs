@@ -513,6 +513,8 @@ test(
         历史记录: ['聊天归档', 'Git'],
       };
       const featureNames = Object.values(featureGroups).flat();
+      const sideChatSwitchNames = ['启用带回原主聊天', '启用创建独立聊天'];
+      const overviewSwitchCount = featureNames.length - 1 + sideChatSwitchNames.length;
       assert.deepEqual(groups.find((group) => group.title === '功能').pages, [
         '功能开关',
         ...featureNames,
@@ -818,7 +820,13 @@ test(
       await category('features');
       assert.equal(await page.locator('.settings-mode').count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
-      assert.equal(await page.getByRole('switch').count(), featureNames.length - 1);
+      assert.equal(await page.getByRole('switch').count(), overviewSwitchCount);
+      const conversationFeatures = page.getByRole('region', { name: '对话与模型', exact: true });
+      for (const name of sideChatSwitchNames)
+        assert.equal(
+          await conversationFeatures.getByRole('switch', { name, exact: true }).count(),
+          1,
+        );
       for (const [name, members] of Object.entries(featureGroups)) {
         const rows = page
           .locator('.settings-feature-overview')
@@ -830,7 +838,10 @@ test(
       }
       const directory = page.locator('.settings-feature-overview');
       const filter = page.getByRole('searchbox', { name: '查找功能', exact: true });
-      assert.equal(await filter.getAttribute('placeholder'), `查找 ${featureNames.length} 项功能`);
+      assert.equal(
+        await filter.getAttribute('placeholder'),
+        `查找 ${featureNames.length + sideChatSwitchNames.length} 项功能`,
+      );
       await filter.fill('gIT');
       assert.deepEqual(await directory.getByRole('link').allInnerTexts(), ['Git']);
       assert.equal(await directory.getByRole('switch').count(), 1);
@@ -871,7 +882,7 @@ test(
       await secondRun.getByRole('button', { name: '暂缓计划' }).waitFor();
       progressProject = null;
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await progress.getByText('暂无进行中的长任务', { exact: true }).waitFor();
+      await progress.getByText('打开项目中的 Codex 聊天以查看进度。', { exact: true }).waitFor();
       assert.equal(await secondRun.count(), 0);
       assert.equal(await run.count(), 0);
       progressProject = 'project-a';
@@ -1050,7 +1061,12 @@ test(
       webLibrary.sites.push({ id: 'example', name: '示例网站', url: 'https://example.test' });
       await category('sites');
       await libraryPreview.getByRole('button', { name: '示例网站', exact: true }).waitFor();
-      assert.equal(await libraryPreview.getByText('在阅读与网页设置中添加笔记文件夹').count(), 0);
+      assert.equal(
+        await libraryPreview
+          .getByText('在阅读与网页设置中添加笔记文件夹或网站', { exact: true })
+          .count(),
+        0,
+      );
       webLibrary.sites.length = 0;
       await category('prompt-enhancement');
       const promptPreview = page.getByLabel('提示词优化演示', { exact: true });
@@ -1207,7 +1223,7 @@ test(
           assert.equal(await page.locator('.preview-scene[data-active="true"]').count(), 1);
         if (id === 'features') {
           assert.equal(await page.locator('.settings-preview').count(), 0);
-          assert.equal(await page.getByRole('switch').count(), featureNames.length - 1);
+          assert.equal(await page.getByRole('switch').count(), overviewSwitchCount);
           assert.equal(
             await page.getByRole('button', { name: '模型分组', exact: true }).isVisible(),
             false,
@@ -1908,7 +1924,7 @@ test(
                 0,
                 'common switches have no preview',
               );
-              assert.equal(await page.getByRole('switch').count(), featureNames.length - 1);
+              assert.equal(await page.getByRole('switch').count(), overviewSwitchCount);
               const top = await page.locator('.settings-body').evaluate((node) => ({
                 body: node.getBoundingClientRect().top,
                 controls: node.querySelector('.settings-form-column').getBoundingClientRect().top,

@@ -173,7 +173,8 @@ test('optimize and restore protect drafts, sessions, IME and cancellation withou
     assert.equal(await optimize().isEnabled(), true);
     await optimize().click();
     await page.evaluate(() => window.replies.shift()({ error: '模拟服务失败' }));
-    await page.getByRole('status').filter({ hasText: '模拟服务失败' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: '当前草稿已保留' }).waitFor();
+    assert.equal(await page.getByText('模拟服务失败').count(), 0);
     assert.equal(await editor.inputValue(), '新输入框');
     await page.evaluate(() => window.setup());
     assert.equal(await optimize().count(), 1);
@@ -193,7 +194,7 @@ test('optimize and restore protect drafts, sessions, IME and cancellation withou
         '文本 <span contenteditable="false">引用</span>';
     });
     await optimize().click();
-    await page.getByRole('status').filter({ hasText: '特殊内容' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: '特殊内容' }).waitFor();
     assert.equal(await page.evaluate(() => window.replies.length), 0);
     assert.equal(await optimize().getAttribute('title'), '优化提示词');
     await page.evaluate(() => window.__palbooPromptEnhancer.destroy());
@@ -201,6 +202,32 @@ test('optimize and restore protect drafts, sessions, IME and cancellation withou
   } finally {
     await page.close();
   }
+});
+
+test('partial prompt replacement offers the original even when the host clears the editor', async (t) => {
+  const page = await (await getBrowser()).newPage();
+  t.after(() => page.close());
+  await page.setViewportSize({ width: 300, height: 240 });
+  await page.setContent(
+    '<main data-codex-composer-root><textarea aria-label="草稿"></textarea></main>',
+  );
+  await page.addScriptTag({ content: bundle });
+  const draft = page.getByLabel('草稿');
+  await draft.fill('原始草稿');
+  await page.getByRole('button', { name: '优化提示词' }).click();
+  await page.getByRole('status').filter({ hasText: '正在优化提示词' }).waitFor();
+  await draft.evaluate((editor) => {
+    editor.addEventListener('input', () => (editor.value = ''), { once: true });
+    window.replies.shift()({ prompt: '合成结果' });
+  });
+  await page.getByRole('alert').filter({ hasText: '取回原文' }).waitFor();
+  assert.equal(await draft.inputValue(), '');
+  const restore = page.getByRole('button', { name: '恢复原提示词' });
+  await restore.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await draft.inputValue(), '原始草稿');
+  assert.equal(await page.getByRole('alert').count(), 0);
+  assert.equal(await page.evaluate(() => window.calls.length), 1);
 });
 
 test('multiline editor DOM keeps line boundaries and empty lines through optimize and restore', async () => {
