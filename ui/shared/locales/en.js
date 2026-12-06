@@ -1379,6 +1379,7 @@ export default {
   全部: 'All',
   未分组: 'Ungrouped',
   切换群组: 'Switch group',
+  '请处理「{{title}}」中的待办。': 'Please handle the tasks under “{{title}}”.',
   全部提醒事项列表: 'All Reminders lists',
   默认列表: 'Default list',
   提醒事项列表只读: 'This Reminders list is read-only',

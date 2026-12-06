@@ -3,14 +3,17 @@
  * [POS]: Task checklist header. See board/AGENTS.md. */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '../../shared/icons/react';
+import type { composerDrag } from '../../shared/composer-drag';
 import { tr } from '../../shared/i18n.js';
 
 export function GroupMenu({
   groups,
+  drag,
   value,
   disabled,
   change,
 }: {
+  drag: ReturnType<typeof composerDrag>;
   groups: { key: string; label: string }[];
   value: string;
   disabled: boolean;
@@ -138,6 +141,7 @@ export function GroupMenu({
       <button
         type="button"
         className="board-group-trigger"
+        {...drag}
         ref={trigger}
         value={value}
         title={tr('切换群组')}

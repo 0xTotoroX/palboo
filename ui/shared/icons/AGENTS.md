@@ -13,6 +13,7 @@
 
 [PROTOCOL]: 图标变更时同步语义映射与固定来源，保留许可原文。
 
+- 本机委派的 `agent-antigravity`、`agent-grok` 保留 [Lobe Icons 固定提交](https://github.com/lobehub/lobe-icons/tree/5034719d101444e1e5931831bdc1a858c9111f8a/packages/static-svg/icons) 的图形路径，沿宿主颜色显示；保留 [MIT 许可](lobe-icons/LICENSE)，标记用于识别供应商。
 - `react.tsx`：设置和看板共用的React适配，读取共享 --buddy-action-icon-size，缺少样式时回退18px；SVG与外层占位保持同尺寸，不引入第二套图标。新增语义映射：eye→Eye、eye-off→EyeOff、arrow-up→ArrowUp、arrow-down→ArrowDown、trash→Trash、search→Search、warning→ExclamationMarkCircle；均来自上述固定提交。加载动画复用refresh旋转。
 
 window-expand→ExpandMd、window-restore→CollapseSmall，来自同一固定提交；仅供窗口控件，不改变内容面板专注图标。

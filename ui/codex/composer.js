@@ -200,7 +200,8 @@ function submitComposerWhenReady(target, intent, expectedText = '', attempt = 0)
     scheduleComposerSubmit(currentTarget, intent, expectedText, SUBMIT_RETRY_DELAY_MS, attempt + 1);
     return false;
   }
-  if (submitComposer(currentTarget, attempt >= SUBMIT_RETRY_LIMIT)) return true;
+  if (submitComposer(currentTarget, !intent.nativeButtonOnly && attempt >= SUBMIT_RETRY_LIMIT))
+    return true;
   if (attempt >= SUBMIT_RETRY_LIMIT) return false;
   scheduleComposerSubmit(currentTarget, intent, expectedText, SUBMIT_RETRY_DELAY_MS, attempt + 1);
   return false;

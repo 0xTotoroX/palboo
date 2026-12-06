@@ -25,6 +25,7 @@ import { TaskDetails, type TaskDraft } from './details';
 import { Checklist, type AddTarget } from './checklist';
 import { TaskSearch } from './search';
 import { GroupMenu } from './group-menu';
+import { activeTask, dragTasks } from './chat-task';
 import {
   ListGroups,
   allGroups,
@@ -402,6 +403,7 @@ export function Board({
       return [];
     return [{ list, matching, hasRows }];
   });
+  const canDrag = !history && !locked && !connectionError && !busy && !settling;
   const hasRows = entries.some((entry) => entry.hasRows);
   const editingTask = tasks.find((task) => task.id === draft?.task.id);
   const editingList =
@@ -555,6 +557,13 @@ export function Board({
         {apple && (
           <GroupMenu
             groups={groups}
+            drag={dragTasks(
+              groups.find(({ key }) => key === selection)?.title || '',
+              visibleLists.flatMap((list) => list.tasks),
+              canDrag &&
+                selection !== allGroups &&
+                visibleLists.some((list) => list.tasks.some(activeTask)),
+            )}
             value={selection}
             disabled={busy || settling}
             change={(key) => {
@@ -600,6 +609,12 @@ export function Board({
         >
           <ListGroups
             entries={entries}
+            drag={(key, heading) => {
+              const tasks = visibleLists
+                .filter((list) => listGroup(list).key === key)
+                .flatMap((list) => list.tasks);
+              return dragTasks(heading, tasks, canDrag && tasks.some(activeTask));
+            }}
             selection={selection}
             choices={groups}
             collapsed={foldedGroups}
@@ -625,6 +640,11 @@ export function Board({
                       <button
                         type="button"
                         className="board-list-toggle"
+                        {...dragTasks(
+                          list.title,
+                          list.tasks,
+                          canDrag && list.tasks.some(activeTask),
+                        )}
                         data-board-fold
                         data-board-entry={list.id}
                         aria-expanded={expanded}
@@ -675,6 +695,7 @@ export function Board({
                       tasks={matching}
                       store={store}
                       history={history}
+                      canDrag={canDrag}
                       busy={busy || (settling && settlingList !== key)}
                       inflight={store.inflight?.taskId}
                       command={command}

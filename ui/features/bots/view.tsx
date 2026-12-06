@@ -10,6 +10,7 @@ import type { Reading } from '../../shared/features';
 import { createPortal } from 'react-dom';
 import { Icon } from '../../shared/icons/react';
 import { BotAvatar, type BotBadge } from './avatar';
+import { composerDrag } from '../../shared/composer-drag';
 import { botGroups, type BotSidebar } from '../../shared/bot-catalog';
 export type BotState = {
   pluginSetup?: 'install' | 'enable' | null;
@@ -251,29 +252,38 @@ export function BotsView({
       {showLocal && (
         <section className="palboo-bot-group" aria-label={tr('本机 Agent')}>
           <h3 className="palboo-bot-group-title">{tr('本机 Agent')}</h3>
-          {snapshot.localAgents?.map((agent) => (
-            <button
-              type="button"
-              key={agent.id}
-              className="palboo-bot-select palboo-local-agent"
-              disabled={disabled || !snapshot.target || !agent.available}
-              title={!agent.available ? tr('未找到本机命令') : undefined}
-              onClick={() =>
-                action({
-                  ...snapshot.target,
-                  action: 'select-local',
-                  agentId: agent.id,
-                  agent: agent.name,
-                })
-              }
-            >
-              <span className="palboo-local-agent-icon">
-                <Icon name="connection" />
-              </span>
-              <span className="palboo-bot-copy">{agent.name}</span>
-              {!agent.available && <span className="palboo-local-agent-state">{tr('未安装')}</span>}
-            </button>
-          ))}
+          {snapshot.localAgents?.map((agent) => {
+            const unavailable = disabled || !snapshot.target || !agent.available;
+            const selection = {
+              ...snapshot.target,
+              action: 'select-local',
+              agentId: agent.id,
+              agent: agent.name,
+            };
+            const icon =
+              agent.id === 'antigravity' || agent.id === 'grok'
+                ? `agent-${agent.id}`
+                : 'connection';
+            return (
+              <button
+                type="button"
+                key={agent.id}
+                className="palboo-bot-select palboo-local-agent"
+                disabled={unavailable}
+                {...composerDrag(unavailable ? undefined : () => ({ agent: selection }))}
+                title={!agent.available ? tr('未找到本机命令') : undefined}
+                onClick={() => action(selection)}
+              >
+                <span className="palboo-local-agent-icon">
+                  <Icon name={icon} />
+                </span>
+                <span className="palboo-bot-copy">{agent.name}</span>
+                {!agent.available && (
+                  <span className="palboo-local-agent-state">{tr('未安装')}</span>
+                )}
+              </button>
+            );
+          })}
           {!snapshot.localAgents?.length && (
             <BotStatus label={tr('暂无可用的本机 Agent')} icon="connection" />
           )}
@@ -355,15 +365,14 @@ export function BotsView({
               const unavailable = Boolean(blocked || bot.occupied || bot.available === false);
               const descriptionId = `${previewId}-${encodeURIComponent(id)}`;
               const primaryAction = pending ? tr('查看进度') : tr('追问');
-              const send = (intent: string) =>
-                action({
-                  ...snapshot.target,
-                  agent: bot.name,
-                  botId: bot.id,
-                  revision: snapshot.catalog?.revision,
-                  action: intent,
-                  key: bot.current?.key,
-                });
+              const selection = (intent: string) => ({
+                ...snapshot.target,
+                agent: bot.name,
+                botId: bot.id,
+                revision: snapshot.catalog?.revision,
+                action: intent,
+                key: bot.current?.key,
+              });
               return (
                 <div
                   className="palboo-bot"
@@ -381,7 +390,10 @@ export function BotsView({
                       aria-label={bot.name}
                       aria-describedby={label ? descriptionId : undefined}
                       disabled={unavailable}
-                      onClick={() => send('ask')}
+                      {...composerDrag(
+                        unavailable ? undefined : () => ({ agent: selection('ask') }),
+                      )}
+                      onClick={() => action(selection('ask'))}
                     >
                       <span
                         className="palboo-bot-avatar-status"
@@ -421,7 +433,7 @@ export function BotsView({
                           aria-label={primaryAction}
                           aria-description={followupNotice || undefined}
                           disabled={unavailable || (!pending && !canFollowup)}
-                          onClick={() => send(pending ? 'check' : 'followup')}
+                          onClick={() => action(selection(pending ? 'check' : 'followup'))}
                         >
                           <Icon name={pending ? 'eye' : 'feature-bots'} />
                           <span className="palboo-bot-hint-text" aria-hidden="true">
@@ -434,7 +446,7 @@ export function BotsView({
                             className="palboo-bot-hint"
                             aria-label={tr('填入停止请求')}
                             disabled={unavailable}
-                            onClick={() => send('stop')}
+                            onClick={() => action(selection('stop'))}
                           >
                             <Icon name="close" />
                             <span className="palboo-bot-hint-text" aria-hidden="true">

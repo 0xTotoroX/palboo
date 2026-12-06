@@ -22,6 +22,7 @@ export default defineConfig({
           ['Palboo — GPL-3.0-only', '../../LICENSE'],
           ['Palboo licensing scope', '../../LICENSING.md'],
           ['OpenAI apps-sdk-ui control icons — MIT', '../shared/icons/LICENSE'],
+          ['Lobe Icons — MIT', '../shared/icons/lobe-icons/LICENSE'],
           ['GitHub Octicons — MIT; GitHub mark is a GitHub trademark', './media/LICENSE-octicons'],
           ['i18next — MIT', '../../node_modules/i18next/LICENSE'],
           ['React — MIT', '../../node_modules/react/LICENSE'],

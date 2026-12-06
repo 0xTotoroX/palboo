@@ -660,3 +660,10 @@ h1 {
 .board-list-group > .task-group-toggle {
   margin-bottom: 4px;
 }
+
+.board-app button[data-composer-drag] {
+  cursor: grab;
+}
+.board-app button[data-composer-drag]:active {
+  cursor: grabbing;
+}

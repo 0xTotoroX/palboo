@@ -2,15 +2,35 @@
  * [OUTPUT]: 输入框落点反馈、释放后追加；错误来源或过期推荐不会写入或发送。
  * [POS]: Codex 宿主拖放适配，停用/销毁清理全部监听和临时轮廓。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
+import {
+  COMPOSER_DRAG_TYPE,
+  activeComposerDrag,
+  connectComposerDrag,
+  takeComposerDrag,
+} from '../shared/composer-drag';
 import { NEXT_DRAG_TYPE } from '../shared/next-drag.js';
 import {
   composerCandidates,
   mainComposerCandidate,
   bindingSourceReady,
   contextMatches,
+  composerBusy,
 } from './context.js';
-import { composerRootForContext } from './composer.js';
-export function installNextDrop({ read, command }) {
+import { composerActionBusy } from './composer-actions.js';
+import {
+  composerRootForContext,
+  rawComposerText,
+  setEditableText,
+  setNativeValue,
+  submitComposerWhenReady,
+} from './composer.js';
+export function installNextDrop({
+  read,
+  command,
+  readComposer = () => null,
+  tasksEnabled = () => false,
+}) {
+  const disconnect = connectComposerDrag(readComposer);
   let ring,
     animation,
     timer = 0;
@@ -21,8 +41,27 @@ export function installNextDrop({ read, command }) {
     ring?.remove();
     ring = null;
   };
-  const isOurs = (event) => Array.from(event.dataTransfer?.types || []).includes(NEXT_DRAG_TYPE);
-  const targetAt = (event) => {
+  const dropType = (event) => {
+    const types = event.dataTransfer?.types;
+    return types?.includes(COMPOSER_DRAG_TYPE)
+      ? COMPOSER_DRAG_TYPE
+      : types?.includes(NEXT_DRAG_TYPE)
+        ? NEXT_DRAG_TYPE
+        : null;
+  };
+  const hitComposer = (event, target) =>
+    target &&
+    !target.matches(':disabled,[readonly],[aria-disabled="true"]') &&
+    event
+      .composedPath()
+      .some((node) => node === target || (node instanceof Node && target.contains(node)));
+  const taskOrAgentTarget = (event) => {
+    if (composerActionBusy()) return null;
+    const drag = activeComposerDrag();
+    if (!drag || ('task' in drag.value && !tasksEnabled())) return null;
+    return hitComposer(event, drag.target.composer) ? drag.target.composer : null;
+  };
+  const recommendationTarget = (event) => {
     const snapshot = read();
     if (
       !snapshot?.settings?.enabled ||
@@ -33,19 +72,10 @@ export function installNextDrop({ read, command }) {
       return null;
     const root = composerRootForContext(snapshot.context);
     const target = root && mainComposerCandidate(composerCandidates(root), root);
-    if (
-      !target ||
-      target.disabled ||
-      target.readOnly ||
-      target.getAttribute('aria-disabled') === 'true'
-    )
-      return null;
-    return event
-      .composedPath()
-      .some((node) => node === target || (node instanceof Node && target.contains(node)))
-      ? target
-      : null;
+    return hitComposer(event, target) ? target : null;
   };
+  const targetAt = (event, type) =>
+    type === COMPOSER_DRAG_TYPE ? taskOrAgentTarget(event) : recommendationTarget(event);
   const show = (target) => {
     if (!ring) {
       ring = document.createElement('div');
@@ -65,37 +95,75 @@ export function installNextDrop({ read, command }) {
     });
   };
   const over = (event) => {
-    if (!isOurs(event)) return;
+    const type = dropType(event);
+    if (!type) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    const target = targetAt(event);
+    const target = targetAt(event, type);
     event.dataTransfer.dropEffect = target ? 'copy' : 'none';
     if (target) show(target);
     else clear();
   };
+  function acceptDrop(event, type) {
+    if (type === COMPOSER_DRAG_TYPE) {
+      const drag = takeComposerDrag(event);
+      if (!drag) return false;
+      if ('agent' in drag.value) return window.__palbooBots?.fill(drag.value.agent)?.ok;
+      return dispatchTask(drag.value.task, drag.target);
+    }
+    try {
+      const data = JSON.parse(event.dataTransfer.getData(NEXT_DRAG_TYPE));
+      if (data?.kind === 'fill' && Number.isInteger(data.index))
+        return command({ ...data, submit: false })?.ok;
+    } catch {
+      return false;
+    }
+    return false;
+  }
+  function dispatchTask(task, { composer, token }) {
+    const isCurrent = () =>
+      tasksEnabled() &&
+      !composerActionBusy() &&
+      readComposer()?.token === token &&
+      !composer.matches(':disabled,[readonly],[aria-disabled="true"]');
+    const textInput =
+      composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement;
+    if (!textInput && !composer.isContentEditable) return false;
+    composer.focus();
+    if (!isCurrent()) return false;
+    const current = rawComposerText(composer);
+    const attachment =
+      '[contenteditable="false"],[data-attachment],[data-testid*="attachment" i],[data-file-id],img';
+    const scope = composer.closest('form,[class*="ComposerLayoutRoot"]');
+    const attachments = composer.querySelector(attachment) || scope?.querySelector(attachment);
+    if (current === task) return true;
+    const addition = (current && !current.endsWith('\n') ? '\n\n' : '') + task;
+    if (textInput) setNativeValue(composer, current + addition);
+    else setEditableText(composer, addition, Boolean(current || attachments));
+    composer.dispatchEvent(
+      new InputEvent('input', { bubbles: true, inputType: 'insertText', data: addition }),
+    );
+    if (textInput) composer.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!current && !attachments && scope && !composerBusy(composer)) {
+      submitComposerWhenReady(
+        composer,
+        {
+          isCurrent: () => isCurrent() && !scope.querySelector(attachment),
+          resolveTarget: () => readComposer()?.composer,
+          nativeButtonOnly: true,
+        },
+        task,
+      );
+    }
+    return true;
+  }
   const drop = (event) => {
-    if (!isOurs(event)) return;
+    const type = dropType(event);
+    if (!type) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    const target = targetAt(event);
-    if (!target) {
-      clear();
-      return;
-    }
-    let data;
-    try {
-      data = JSON.parse(event.dataTransfer.getData(NEXT_DRAG_TYPE));
-    } catch {
-      clear();
-      return;
-    }
-    if (data?.kind !== 'fill' || !Number.isInteger(data.index)) {
-      clear();
-      return;
-    }
-    // 接收端始终强制只填入，并从当前权威推荐读取正文。
-    const result = command({ ...data, submit: false });
-    if (!result?.ok) {
+    const target = targetAt(event, type);
+    if (!target || !acceptDrop(event, type)) {
       clear();
       return;
     }
@@ -135,6 +203,7 @@ export function installNextDrop({ read, command }) {
   for (const [name, handler] of listeners) window.addEventListener(name, handler, true);
   window.addEventListener('blur', clear);
   return () => {
+    disconnect();
     clear();
     for (const [name, handler] of listeners) window.removeEventListener(name, handler, true);
     window.removeEventListener('blur', clear);

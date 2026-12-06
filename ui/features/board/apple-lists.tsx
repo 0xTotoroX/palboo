@@ -3,6 +3,7 @@
  * [POS]: Read-only grouping; Checklist owns task rows and writes.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { type KeyboardEvent, type ReactNode } from 'react';
+import type { composerDrag } from '../../shared/composer-drag';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
 import {
@@ -201,6 +202,7 @@ export function ListGroups<T extends { list: BoardList }>({
   entries,
   selection,
   choices,
+  drag,
   collapsed,
   toggle,
   render,
@@ -208,6 +210,7 @@ export function ListGroups<T extends { list: BoardList }>({
   entries: T[];
   selection: string;
   choices: GroupChoice[];
+  drag: (key: string, heading: string) => ReturnType<typeof composerDrag>;
   collapsed: string[];
   toggle: (key: string) => void;
   render: (entry: T) => ReactNode;
@@ -227,6 +230,7 @@ export function ListGroups<T extends { list: BoardList }>({
         <button
           type="button"
           className="task-group-toggle"
+          {...drag(key, heading)}
           data-board-fold
           aria-expanded={expanded}
           onClick={() => toggle(key)}

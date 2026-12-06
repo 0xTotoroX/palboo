@@ -17,8 +17,49 @@ const bundle = (
       resolveDir: process.cwd(),
       loader: 'tsx',
       contents: `
+import{createRoot}from'react-dom/client';
+import{BotsView}from'./ui/features/bots/view';
+import{installBots}from'./ui/codex/bots';
+import{runtimeState}from'./ui/codex/runtime/state';
 import{mountFeature}from'./ui/surfaces/workspace/mount';
 import{setLocale}from'./ui/shared/i18n';import{iconSvg}from'./ui/shared/icons';
+import { installNextDrop } from './ui/codex/next-drop';
+window.enableTaskDrop = () => {
+  runtimeState.diagnostics = [];
+  const form = document.createElement('form');
+  form.style.cssText = 'margin:12px';
+  form.innerHTML = '<textarea aria-label="聊天输入框"></textarea><button type="submit" aria-label="发送消息">发送</button>';
+  document.body.append(form);
+  const composer = form.querySelector('textarea');
+  window.sent = [];
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    window.sent.push(composer.value);
+    composer.value = '';
+  });
+  window.token = 'chat-a';
+  installNextDrop({read: () => null, command: () => null, tasksEnabled: () => true,
+    readComposer: () => ({composer, token: window.token})});
+  state.store.tasks.push(task('child','补查来源','todo',false,false,'a'));
+  state.store.tasks.push(task('peer','校验交付','todo'));
+  window.remount();
+};
+window.enableAgentDrop = () => {
+  const composer = document.querySelector('textarea');
+  const catalog = installBots({
+    localEnabled: () => true,
+    botEnabled: () => false,
+    getTarget: () => ({id:window.token, composer, scope:composer.closest('form')}),
+  });
+  catalog.setLocalAgents([
+    {id:'antigravity',name:'Antigravity',available:true},
+    {id:'grok',name:'Grok',available:true},
+    {id:'custom',name:'Custom',available:false}
+  ]);
+  const root = document.createElement('div');
+  document.body.append(root);
+  createRoot(root).render(<BotsView state={{snapshot:catalog.read()}} disabled={false} action={catalog.fill}/>);
+};
 const task=(id,title,column='todo',completed=false,archived=false,parentId=null)=>({id,fields:{title,column,completed,notes:'notes-'+id,priority:3,due:{year:2026,month:12,day:1,hour:9,minute:30,timeZone:'Asia/Shanghai'},parentId},archived,remote:null,remoteMissing:false,conflict:null,deleteRequested:false});
 window.state={status:'ready',store:{revision:1,displayMode:'list',viewMode:'expanded',boardEnabled:true,syncEnabled:false,bindings:{calendarId:''},columns:[{id:'todo',title:'待办'},{id:'doing',title:'进行中'},{id:'custom',title:'自定义分组'},{id:'done',title:'完成'}],collapsedColumns:[],collapsedTasks:[],tasks:[task('a','整理本周笔记'),task('b','确认 Palboo 更新'),task('c','回复设计反馈'),task('d','合成完成记录','todo',true),task('e','历史归档记录','todo',false,true)],inflight:null},appearance:{theme:'dark',colors:{text:'#eee',muted:'#aaa',accent:'#a67df2','surface-opaque':'#000'}}};
 window.writes=[];window.entry={id:'board',owner:'fixture',open:true,placement:'sidebar',pending:null,reveal:1,view:{},size:[380,460]};
@@ -66,13 +107,13 @@ async function fixture(t, reducedMotion = 'reduce', { controlledClock = false, .
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   t.after(() => assert.deepEqual(errors, []));
-  await page.route('http://board-list.test/', (r) =>
+  await page.route('http://localhost/board-list-test', (r) =>
     r.fulfill({
       contentType: 'text/html',
       body: '<meta charset="utf-8"><main class="csw-workbench csw-workbench-pane" style="display:flex;flex-direction:column;width:380px;height:460px;background:#000;color:#eee;--csw-text:#eee;--csw-muted:#aaa;--csw-accent:#a67df2"><header class="csw-feature-pane-head"><nav class="csw-workbench-tabs" data-icon-tabs><button aria-label="任务看板">任务</button></nav><div class="csw-feature-header-actions" id="actions"></div></header><div class="csw-feature-content"><div id="mount" style="height:100%"></div></div></main>',
     }),
   );
-  await page.goto('http://board-list.test/');
+  await page.goto('http://localhost/board-list-test');
   await page.addStyleTag({ content: readFileSync('ui/surfaces/workspace/styles.css', 'utf8') });
   if (controlledClock) await page.clock.install();
   await page.addScriptTag({ content: bundle });
@@ -1396,6 +1437,60 @@ test('unavailable Apple lists share one recovery heading and completed records s
   await recovery.getByText('合成完成记录').waitFor();
   assert.equal(await recovery.locator('[data-list-task]').count(), 1);
   assert.equal(await page.evaluate(() => writes.length), 0);
+});
+
+test('dragging a category, parent or child submits only its own active checklist scope', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => enableTaskDrop());
+  const editor = page.getByRole('textbox', { name: '聊天输入框' });
+  const category = page.locator('[data-board-entry=todo]');
+  const parent = page.getByRole('button', { name: '任务详情：整理本周笔记' });
+  const child = page.getByRole('button', { name: '任务详情：补查来源' });
+  for (const [source, included, excluded] of [
+    [category, [/整理本周笔记/, /补查来源/, /校验交付/], [/合成完成记录/]],
+    [parent, [/整理本周笔记/, /  - 补查来源/], [/校验交付/]],
+    [child, [/补查来源/], [/整理本周笔记/, /校验交付/]],
+  ]) {
+    const n = await page.evaluate(() => sent.length);
+    await source.dragTo(editor);
+    await page.waitForFunction((before) => sent.length === before + 1, n);
+    const message = await page.evaluate(() => sent.at(-1));
+    for (const pattern of included) assert.match(message, pattern);
+    for (const pattern of excluded) assert.doesNotMatch(message, pattern);
+  }
+  await editor.fill('原草稿');
+  await parent.dragTo(editor);
+  assert.match(await editor.inputValue(), /^原草稿\n\n.*整理本周笔记/s);
+  assert.equal(await page.evaluate(() => sent.length), 3);
+  await child.dragTo(page.locator('nav button'));
+  assert.equal(await page.evaluate(() => sent.length), 3);
+  assert.deepEqual(await page.evaluate(() => writes), []);
+});
+
+test('dragging a local Agent icon routes through the same guarded draft operation as clicking', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    enableTaskDrop();
+    enableAgentDrop();
+  });
+  const editor = page.getByRole('textbox', { name: '聊天输入框' });
+  const icon = page
+    .getByRole('button', { name: 'Antigravity', exact: true })
+    .locator('[data-icon="agent-antigravity"]');
+  await icon.dragTo(editor);
+  assert.match(await editor.inputValue(), /本机 Agent「Antigravity」/);
+  assert.equal(await page.evaluate(() => sent.length), 0);
+  const grok = page.getByRole('button', { name: 'Grok', exact: true });
+  assert.ok(await grok.locator('[data-icon="agent-grok"]').isVisible());
+  await grok.click();
+  assert.match(await editor.inputValue(), /本机 Agent「Grok」/);
+  await editor.fill('');
+  await page.evaluate(() => {
+    window.token = 'new-chat';
+  });
+  await icon.dragTo(editor);
+  assert.equal(await editor.inputValue(), '');
+  assert.equal(await page.getByRole('button', { name: /Custom/ }).getAttribute('draggable'), null);
 });
 
 test('group picker uses the opaque host menu and supports cancel, keyboard selection and outside dismissal', async (t) => {

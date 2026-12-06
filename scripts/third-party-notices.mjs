@@ -123,6 +123,14 @@ export function generateNotices(directory = join(root, 'dist/licenses')) {
   });
   components.push({
     ecosystem: 'source',
+    name: 'Lobe Icons',
+    version: '5034719d101444e1e5931831bdc1a858c9111f8a',
+    license: 'MIT',
+    source: 'https://github.com/lobehub/lobe-icons',
+    directory: join(root, 'ui/shared/icons/lobe-icons'),
+  });
+  components.push({
+    ecosystem: 'source',
     name: 'GitHub Octicons',
     version: 'vendored',
     license: 'MIT',

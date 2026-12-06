@@ -78,6 +78,7 @@ import {
   clearPromptsForNewAssistant,
   requestBridgeStepwise,
   resetStepwiseFeature,
+  quickInputTarget,
 } from '../next.js';
 import {
   cancelMorphAnimations,
@@ -833,13 +834,13 @@ function syncTools() {
   if (IS_POPOUT || !isCurrentInstance() || !runtimeState.settingsLoaded) return;
   if (!window.__palbooSideChat) installSideChatSwitcher({ isEnabled: isCurrentInstance });
   else window.__palbooSideChat.refresh();
-  if (stepwiseEnabled()) {
-    if (!stopNextDrop)
-      stopNextDrop = installNextDrop({ read: exportPanelState, command: panelCommand });
-  } else {
-    stopNextDrop?.();
-    stopNextDrop = null;
-  }
+  if (!stopNextDrop)
+    stopNextDrop = installNextDrop({
+      read: exportPanelState,
+      command: panelCommand,
+      readComposer: () => (isCurrentInstance() ? quickInputTarget() : null),
+      tasksEnabled: () => isCurrentInstance() && runtimeState.settings?.taskBoardEnabled === true,
+    });
   if (
     runtimeState.settings?.grokbotEnabled === true ||
     runtimeState.settings?.agentDelegationEnabled === true
