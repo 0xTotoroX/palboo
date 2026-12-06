@@ -87,6 +87,8 @@ For Grok, register `~/.config/palboo/agent-adapters/grok.json` with `{"command":
 
 When **All lists** is selected in Apple Reminders sync settings, the checklist shows groups such as Project and daily reminders, with their lists and tasks together. Click a list heading to expand or collapse it in place. Items keep their Apple list when edited. The bound default list receives new tasks without an explicit destination. Codex chats share this setting within the current Palboo data environment. The local Reminders Connector supplies groups and sections. With connector build 10, confirmed Apple deletions propagate to Palboo. Items with pending local edits remain available for review. Enable automatic deletion of empty Apple sections in task list settings to remove sections after confirming they contain no reminders, including completed ones.
 
+With connector build 11, open **Task list → Manage Apple lists and sections** to browse, create, rename, or delete them. Choose a group when creating a list, including an empty group. Edits in Apple appear under the same IDs in Palboo. Only empty lists and sections can be deleted from Palboo. Completed reminders count as contents.
+
 ## Codex long-task progress
 
 Open Long Task Progress in Palboo. The Palboo plugin above supplies the skill and hook. Codex can select the skill from its description. To also prompt the agent on native plan, goal or desktop work-summary updates, review the plugin’s hook under **Settings → Hooks** or run `/hooks` in the CLI. Short tasks need no report. For multi-stage work, the agent updates one summary at the start, at material changes of direction, when blocked or waiting, and at delivery. Reports contain brief facts in the agent’s own words.

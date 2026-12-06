@@ -4,6 +4,7 @@ import { tr } from '../shared/i18n.js';
  * [OUTPUT]: Checklist group management, Apple Reminders sync controls for ordinary reminders.
  * [POS]: Task settings do not modify model-control or workbench preferences.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
+import { ReminderCatalog } from './reminder-catalog';
 import { useSettingsListMotion } from './settings-list-motion';
 import { useState } from 'react';
 import { Button, IconButton } from './components/ui/button';
@@ -40,7 +41,10 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
     }
   }
   const allLists = !!state?.store.bindings.allLists;
-  const calendars = loadedCalendars ?? state?.store.appleLists ?? [];
+  const liveLists = state?.store.syncEnabled ? state.store.appleLists : undefined;
+  const calendars = liveLists?.length
+    ? liveLists
+    : (loadedCalendars ?? state?.store.appleLists ?? []);
   const currentId = state?.store.bindings.calendarId ?? '';
   const hasLinks = state?.store.tasks.some((t) => t.remote !== null);
   const syncEnabled = !!state?.store.syncEnabled;
@@ -202,6 +206,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               />
             </div>
           )}
+          <ReminderCatalog tasks={tasks} />
           {(!state || syncStatus) && (
             <p role="status" className="settings-description text-muted-foreground">
               {syncStatus ? tr(syncStatus) : tr('正在读取任务设置…')}

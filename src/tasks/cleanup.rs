@@ -46,7 +46,45 @@ pub(super) async fn mirror_deletions(store: &mut Store, snapshot: &Snapshot) -> 
     Ok(())
 }
 
-pub(super) type Sections = BTreeSet<(String, String)>;
+type SectionKey = (String, String);
+type SectionKeys = BTreeSet<SectionKey>;
+
+#[derive(Default)]
+pub(super) struct Sections {
+    occupied: SectionKeys,
+    eligible_at: BTreeMap<SectionKey, std::time::Instant>,
+}
+
+impl Sections {
+    pub(super) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn observe(
+        &mut self,
+        empty: SectionKeys,
+        occupied: SectionKeys,
+        now: std::time::Instant,
+    ) -> SectionKeys {
+        let ready = empty
+            .iter()
+            .filter(|key| self.eligible_at.get(*key).is_some_and(|at| *at <= now))
+            .cloned()
+            .collect();
+        self.eligible_at.retain(|key, _| empty.contains(key));
+        for key in empty {
+            // Allow time to fill a newly created section. An observed last-item removal still takes two reads.
+            let at = if self.occupied.contains(&key) {
+                now
+            } else {
+                now + std::time::Duration::from_secs(300)
+            };
+            self.eligible_at.entry(key).or_insert(at);
+        }
+        self.occupied = occupied;
+        ready
+    }
+}
 
 pub(super) async fn prune_sections(
     store: &Store,
@@ -55,23 +93,82 @@ pub(super) async fn prune_sections(
     previous: &mut Sections,
 ) -> Result<()> {
     let occupied: HashSet<_> = tree.membership.values().collect();
-    let mut empty = Sections::new();
+    let mut empty = SectionKeys::new();
+    let mut filled = SectionKeys::new();
     if tree.fresh {
         for list in &snapshot.calendars {
             if list.writable && store.bindings.includes(&list.id) {
                 for section in tree.sections.get(&list.id).into_iter().flatten() {
-                    if !occupied.contains(&section.id) {
-                        empty.insert((list.id.clone(), section.id.clone()));
+                    let key = (list.id.clone(), section.id.clone());
+                    if occupied.contains(&section.id) {
+                        filled.insert(key);
+                    } else {
+                        empty.insert(key);
                     }
                 }
             }
         }
     }
-    let twice: Vec<_> = empty.intersection(previous).cloned().collect();
-    *previous = empty;
-    for (list, section) in twice {
+    for (list, section) in previous.observe(empty, filled, std::time::Instant::now()) {
         hierarchy::request(json!({"op":"pruneEmptySection","listId":list,"sectionId":section}))
             .await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn new_section_has_time_to_be_filled_and_a_vacated_section_gets_a_second_read() {
+        let mut seen = Sections::default();
+        let section = SectionKeys::from([("list".to_string(), "section".to_string())]);
+        let now = Instant::now();
+        assert!(
+            seen.observe(section.clone(), SectionKeys::new(), now)
+                .is_empty()
+        );
+        assert!(
+            seen.observe(
+                section.clone(),
+                SectionKeys::new(),
+                now + Duration::from_secs(30)
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            seen.observe(
+                section.clone(),
+                SectionKeys::new(),
+                now + Duration::from_secs(301)
+            ),
+            section
+        );
+        assert!(
+            seen.observe(
+                SectionKeys::new(),
+                section.clone(),
+                now + Duration::from_secs(302)
+            )
+            .is_empty()
+        );
+        assert!(
+            seen.observe(
+                section.clone(),
+                SectionKeys::new(),
+                now + Duration::from_secs(303)
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            seen.observe(
+                section.clone(),
+                SectionKeys::new(),
+                now + Duration::from_secs(333)
+            ),
+            section
+        );
+    }
 }

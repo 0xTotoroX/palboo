@@ -26,6 +26,8 @@ pub struct Section {
 pub struct Hierarchy {
     /// 只收录有直接父群组的列表。键与 EKCalendar.calendarIdentifier 相同。
     pub groups: BTreeMap<String, String>,
+    /// All groups of each account, including those without a list to use as an anchor.
+    pub accounts: Vec<CatalogAccount>,
     /// 包含每个可见列表，即使列表或分区没有事项。分区沿用连接器顺序。
     pub sections: BTreeMap<String, Vec<Section>>,
     /// 键与 EKReminder.calendarItemIdentifier 相同；值是所属列表内的连接器分区 ID。
@@ -34,6 +36,13 @@ pub struct Hierarchy {
     pub fresh: bool,
     /// 按连接器 accounts/lists 的原始顺序，含空列表。v2 未承诺 Apple 侧栏的手动顺序。
     pub order: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogAccount {
+    list_ids: Vec<String>,
+    groups: Vec<Group>,
 }
 
 const SHARED: &str = "Library/Application Support/RemindersConnector/runtime.json";
@@ -244,6 +253,38 @@ pub async fn request(payload: Value) -> Result<Value> {
             "两端删除需要 Volair 提醒事项连接器 build 9 或更高"
         );
     }
+    if operation == Some("editHierarchy") {
+        ensure!(
+            health.connector_build >= 11,
+            "管理 Apple 列表与分区需要提醒事项连接器 build 11 或更高"
+        );
+        let response = client
+            .post(format!("http://{address}/api/reminders/sync"))
+            .bearer_auth(runtime.token)
+            .json(&payload)
+            .send()
+            .await
+            .context("未收到目录操作回执，请先刷新目录")?;
+        let status = response.status();
+        let result: Value = response
+            .json()
+            .await
+            .context("目录操作回执格式无效，请先刷新目录")?;
+        if !status.is_success() {
+            let message = result["error"]
+                .as_str()
+                .filter(|s| s.chars().count() <= 150)
+                .unwrap_or("目录已变化或无法修改，请刷新后核对");
+            anyhow::bail!("{message}");
+        }
+        ensure!(
+            result["id"]
+                .as_str()
+                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok()),
+            "未确认目录身份，请先刷新目录"
+        );
+        return Ok(result);
+    }
     if operation == Some("authorize") {
         let mut result: Value = read_json(
             client
@@ -263,6 +304,7 @@ pub async fn request(payload: Value) -> Result<Value> {
     )
     .await?;
     if operation == Some("snapshot") {
+        result["hierarchyEditable"] = json!(health.connector_build >= 11);
         result["verifiedMaintenance"] = json!(health.connector_build >= 10);
         result
             .as_object_mut()
@@ -292,7 +334,7 @@ struct Account {
     lists: Vec<List>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Group {
     id: String,
     name: String,
@@ -336,6 +378,14 @@ impl Tree {
         };
         let mut seen_items = BTreeSet::new();
         for account in self.accounts {
+            result.accounts.push(CatalogAccount {
+                list_ids: account
+                    .lists
+                    .iter()
+                    .map(|l| eventkit_id(&l.id))
+                    .collect::<Result<_>>()?,
+                groups: account.groups.clone(),
+            });
             let mut groups = BTreeMap::new();
             for group in account.groups {
                 ensure!(
@@ -425,6 +475,24 @@ mod tests {
             BTreeMap::from([(ITEM.to_ascii_uppercase(), "z".into())])
         );
         assert!(h.fresh);
+        Ok(())
+    }
+
+    #[test]
+    fn catalog_keeps_empty_groups_in_their_original_account() -> Result<()> {
+        let mut tree = fixture();
+        tree["accounts"][0]["groups"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"empty","name":"Daily"}));
+        let catalog = project(tree)?;
+        assert!(catalog.accounts[0].groups.iter().any(|g| g.id == "empty"));
+        assert!(
+            catalog.accounts[0]
+                .list_ids
+                .iter()
+                .all(|id| catalog.order.contains(id))
+        );
         Ok(())
     }
 
