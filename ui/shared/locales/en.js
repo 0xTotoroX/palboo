@@ -3107,4 +3107,6 @@ export default {
   工作台预览: 'Workspace preview',
   '显示工作台预览': 'Show workspace preview',
   '收起工作台预览': 'Hide workspace preview',
+  '显示联动预览': 'Show linked preview',
+  '收起联动预览': 'Hide linked preview',
 };

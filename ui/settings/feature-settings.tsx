@@ -68,10 +68,16 @@ export function FeatureSettings({
       }
     };
     void read();
-    const timer = setInterval(() => void read(), 2000);
+    const onFocus = () => void read();
+    const onVisibility = () => {
+      if (!document.hidden) void read();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       disposed = true;
-      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [live, active]);
   const primary = state.mainPlacement || 'sidebar';

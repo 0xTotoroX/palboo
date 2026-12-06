@@ -850,6 +850,16 @@ html:root .settings-nav {
   font-size: 0.75rem;
   color: var(--buddy-muted);
 }
+/* Short but wide: leave room so the fixed save/feedback chip does not cover the last controls. */
+@media (min-width: 641px) and (max-height: 700px) {
+  .settings-form-column {
+    padding-bottom: calc(24px + 5.5rem);
+  }
+  .settings-content {
+    padding-bottom: 0.5rem;
+  }
+}
+
 /* Keep a sidebar through medium widths; only compact screens use the disclosure. */
 @media (min-width: 641px) {
   .settings-app {

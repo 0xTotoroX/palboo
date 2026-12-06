@@ -158,8 +158,10 @@ export function TerminologySettings({
       })
       .catch(() => setReadFailed(true));
   useEffect(() => {
-    if (active && live) void load();
-  }, [active, live]);
+    // Details page or overview enablement portal may read once; pending imports keep the short poll.
+    if (!live || (!active && !enablementTarget)) return;
+    void load();
+  }, [active, live, enablementTarget]);
   const hasPending = data?.imports?.jobs.some((job) => job.status === 'prepared');
   useEffect(() => {
     if (!active || !hasPending) return;

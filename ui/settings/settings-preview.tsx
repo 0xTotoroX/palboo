@@ -58,11 +58,20 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
   useLocale();
   const [tab, setTab] = useState<Scene>('next');
   const activeScene = pageScene[page] ?? tab;
-  // A dedicated page pays only for previews the user has opened. Keep visited
-  // scenes mounted so returning to one preserves its draft and reading position.
-  const [visited, setVisited] = useState<Scene[]>([activeScene]);
-  if (!visited.includes(activeScene)) setVisited([...visited, activeScene]);
-  const mountedScenes = page === 'features' ? scenes : visited;
+  // Keep only the current scene plus the previous one so returns keep a draft
+  // without mounting the whole overview catalog at once. Update during render so
+  // the incoming scene exists before usePreviewTransition measures it.
+  const [mountedScenes, setMountedScenes] = useState<Scene[]>([activeScene]);
+  if (!mountedScenes.includes(activeScene)) {
+    const last = mountedScenes[mountedScenes.length - 1];
+    setMountedScenes(last && last !== activeScene ? [last, activeScene] : [activeScene]);
+  } else if (
+    mountedScenes.length > 1 &&
+    mountedScenes[mountedScenes.length - 1] !== activeScene
+  ) {
+    const last = mountedScenes[mountedScenes.length - 1];
+    setMountedScenes([last, activeScene]);
+  }
   const transition = usePreviewTransition(activeScene);
   return (
     <Frame
@@ -89,7 +98,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
           </button>
         ))}
       </SegmentedGroup>
-      <div className="preview-scenes" data-single-scene={page !== 'features'} ref={transition}>
+      <div className="preview-scenes" data-single-scene={mountedScenes.length < 2} ref={transition}>
         {mountedScenes.map((scene) => {
           return (
             <div
