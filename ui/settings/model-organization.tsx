@@ -121,7 +121,7 @@ export function ModelOrganization({
   return (
     <SettingsDetail
       id="model-organization"
-      title={tr('模型分组')}
+      title={tr('整理模型列表')}
       toolbar={
         <>
           <div className="settings-catalog-tools" data-settings-feedback-anchor>
@@ -304,7 +304,7 @@ export function ModelOrganization({
           </IconButton>
         </form>
         {!models.length && (
-          <p className="text-muted-foreground">{tr('暂无模型。开启模型切换后刷新可用列表。')}</p>
+          <p className="text-muted-foreground">{tr('还没有可用模型。确认已连接 ChatGPT，再点右上角刷新。')}</p>
         )}
         {term && !visibleGroups.length && (
           <p role="status" className="settings-feedback">

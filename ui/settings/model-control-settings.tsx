@@ -192,6 +192,19 @@ export function ModelControlSettings({
         />
       )}
       <div hidden={!detailed}>
+        {detailed && enabled && (
+          <p className="settings-help mb-4">
+            {tr('左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。')}
+          </p>
+        )}
+        {detailed && enabled === false && (
+          <p className="settings-help mb-4">{tr('开启后，可在聊天里快速切换模型和思考档。')}</p>
+        )}
+        {detailed && enabled && !levels.length && !state?.snapshot?.models?.length && (
+          <p className="settings-help mb-4" role="status">
+            {tr('尚未读到可用模型。确认 ChatGPT 已连接后，打开「整理模型列表」再刷新。')}
+          </p>
+        )}
         {levels.length > 0 && (
           <SettingsDisclosure
             id="model-levels"
@@ -202,13 +215,16 @@ export function ModelControlSettings({
             <summary>
               <span>
                 <span className="settings-disclosure-title" id="model-levels-title">
-                  {tr('显示的思考等级')}
+                  {tr('快切里显示的思考档')}
                 </span>
-                <span className="settings-disclosure-summary">{tr('选择快速切换里出现的等级')}</span>
+                <span className="settings-disclosure-summary">
+                  {tr('已显示 {{count}} / {{total}}', { count: shown.length, total: levels.length })}
+                </span>
               </span>
               <Icon name="chevron-right" />
             </summary>
             <div className="settings-disclosure-content">
+              <p className="settings-help mb-3">{tr('至少保留一档。隐藏的档位不会出现在快速切换矩阵里。')}</p>
               <div className="mb-2 flex justify-end">
                 <Button
                   type="button"
@@ -220,24 +236,29 @@ export function ModelControlSettings({
                   {tr('恢复全部')}
                 </Button>
               </div>
-              <div className="flex flex-wrap gap-x-5 gap-y-1">
-                {levels.map((level) => (
-                  <label key={level} className="settings-row-label flex min-h-8 items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={shown.includes(level)}
-                      disabled={busy || !live || (shown.length === 1 && shown[0] === level)}
-                      onChange={(event) =>
+              <div className="model-level-chip-row" role="group" aria-labelledby="model-levels-title">
+                {levels.map((level) => {
+                  const active = shown.includes(level);
+                  const only = shown.length === 1 && active;
+                  return (
+                    <button
+                      key={level}
+                      type="button"
+                      className="model-level-chip"
+                      aria-pressed={active}
+                      disabled={busy || !live || only}
+                      onClick={() =>
                         void operate({
-                          hiddenReasoningLevels: event.target.checked
-                            ? hidden.filter((item) => item !== level)
-                            : [...hidden, level],
+                          hiddenReasoningLevels: active
+                            ? [...hidden, level]
+                            : hidden.filter((item) => item !== level),
                         })
                       }
-                    />
-                    {modelLabel(level)}
-                  </label>
-                ))}
+                    >
+                      {modelLabel(level)}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </SettingsDisclosure>

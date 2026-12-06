@@ -282,7 +282,7 @@ return <div className="settings-app" ref={ref}><div style={{width:430}}><Setting
         await save.locator('[data-action-state]').getAttribute('data-action-state'),
         'idle',
       );
-      await page.getByRole('button', { name: '模型分组', exact: true }).click();
+      await page.getByRole('button', { name: '整理模型列表', exact: true }).click();
       status = 200;
       const refresh = page.getByRole('button', { name: '刷新可用模型', exact: true });
       release = holdResponse();
