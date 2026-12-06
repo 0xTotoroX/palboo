@@ -612,8 +612,14 @@ test('empty results are distinct and task creation has a reachable icon submit a
   await page.getByRole('button', { name: '关闭搜索', exact: true }).click();
   await page.getByRole('button', { name: '添加待办', exact: true }).click();
   const save = page.getByRole('button', { name: '保存待办', exact: true });
-  assert.equal(await save.isDisabled(), true);
-  await page.getByRole('textbox', { name: '添加待办', exact: true }).fill('点击图标保存');
+  const input = page.getByRole('textbox', { name: '添加待办', exact: true });
+  assert.equal(await save.count(), 0);
+  assert.equal(await page.locator('.task-list-add svg').count(), 0);
+  await input.fill('   ');
+  assert.equal(await save.count(), 0);
+  await input.fill('点击图标保存');
+  assert.equal(await save.isEnabled(), true);
+  assert.equal(await save.locator('svg[data-icon="check"]').count(), 1);
   await save.click();
   await page.getByRole('button', { name: '任务详情：点击图标保存', exact: true }).waitFor();
   assert.equal(await page.locator('.task-list-add').count(), 0);
@@ -670,6 +676,13 @@ test('touch keeps the icon entry reachable without exposing an idle task input',
   const page = await fixture(t, 'reduce', { hasTouch: true });
   const add = page.getByRole('button', { name: '添加待办', exact: true });
   assert.equal(await add.evaluate((n) => getComputedStyle(n).opacity), '1');
+  assert.equal(
+    await page
+      .locator('.board-list-add')
+      .first()
+      .evaluate((n) => getComputedStyle(n).opacity),
+    '1',
+  );
   assert.equal(
     await page
       .locator('.task-list-subtask-add')
@@ -1567,12 +1580,12 @@ test('dragging a local Agent icon routes through the same guarded draft operatio
     .getByRole('button', { name: 'Antigravity', exact: true })
     .locator('[data-icon="agent-antigravity"]');
   await icon.dragTo(editor);
-  assert.match(await editor.inputValue(), /本机 Agent「Antigravity」/);
+  assert.equal(await editor.inputValue(), '「Antigravity」');
   assert.equal(await page.evaluate(() => sent.length), 0);
   const grok = page.getByRole('button', { name: 'Grok', exact: true });
   assert.ok(await grok.locator('[data-icon="agent-grok"]').isVisible());
   await grok.click();
-  assert.match(await editor.inputValue(), /本机 Agent「Grok」/);
+  assert.equal(await editor.inputValue(), '「Antigravity」\n「Grok」');
   await editor.fill('');
   await page.evaluate(() => {
     window.token = 'new-chat';
@@ -1895,4 +1908,98 @@ test('without Project the menu falls back to All, honors explicit All, and disap
     ['a'],
   );
   assert.deepEqual(await page.evaluate(() => writes), []);
+});
+
+test('secondary add entries stay hidden by default, align right without shifting long titles, and omit the idle plus icon', async (t) => {
+  const page = await appleFixture(t, { all: false });
+  await page.evaluate(() => {
+    const store = state.store;
+    store.appleLists[0].title = '非常长的项目列表名称用于检查窄栏换行与右侧加号对齐';
+    store.tasks[0].fields.title =
+      '非常长的根任务标题用于检查悬停或键盘焦点露出次级入口时不挤动换行';
+    ++store.revision;
+    window.remount();
+  });
+  const listHeading = page.locator('[data-board-list="default"] .board-list-heading');
+  const listToggle = page.locator('[data-board-list="default"] .board-list-toggle');
+  const listAdd = page.locator('[data-board-list="default"] .board-list-add');
+  const taskRow = page.locator('[data-list-task="a"] > .task-list-row');
+  const taskTitle = taskRow.locator('.task-list-title');
+  const subtaskAdd = taskRow.locator('.task-list-subtask-add');
+  const opacity = (locator) => locator.evaluate((n) => getComputedStyle(n).opacity);
+
+  await listAdd.waitFor();
+  await page.mouse.move(1000, 700);
+  // Default: secondary entries stay hidden.
+  assert.equal(await opacity(listAdd), '0');
+  assert.equal(await opacity(subtaskAdd), '0');
+
+  // Narrow width (240px): right-aligned and zero layout shift for long titles on hover.
+  await page.locator('main.csw-workbench-pane').evaluate((n) => (n.style.width = '240px'));
+  const beforeHeading = await listToggle.boundingBox();
+  const beforeTask = await taskTitle.boundingBox();
+  const [listAddBox, subtaskAddBox] = await Promise.all([
+    listAdd.boundingBox(),
+    subtaskAdd.boundingBox(),
+  ]);
+  assert.ok(
+    Math.abs(listAddBox.x + listAddBox.width - (subtaskAddBox.x + subtaskAddBox.width)) <= 1,
+    JSON.stringify({ listAddBox, subtaskAddBox }),
+  );
+  assert.ok(
+    await page.locator('.board-app').evaluate((n) => n.scrollWidth <= n.clientWidth),
+    'no horizontal overflow in 240px pane',
+  );
+
+  // Hover reveals only the hovered row's secondary `+` without shifting titles.
+  await listHeading.hover();
+  assert.equal(await opacity(listAdd), '1');
+  assert.equal(await opacity(subtaskAdd), '0');
+  assert.deepEqual(await listToggle.boundingBox(), beforeHeading);
+
+  await taskRow.hover();
+  assert.equal(await opacity(listAdd), '0');
+  assert.equal(await opacity(subtaskAdd), '1');
+  assert.deepEqual(await taskTitle.boundingBox(), beforeTask);
+
+  // Mouse click on list toggle leaves residual focus, NOT :focus-visible; moving away hides `+`.
+  await listToggle.click();
+  await listToggle.click();
+  await page.mouse.move(1000, 700);
+  assert.equal(await opacity(listAdd), '0');
+
+  // Mouse click on list `+` opens empty add row: no gray `+`, aligned input, and expanded list `+` stays hidden when mouse leaves.
+  await listAdd.click();
+  await page.mouse.move(1000, 700);
+  assert.equal(await listAdd.getAttribute('aria-expanded'), 'true');
+  assert.equal(await opacity(listAdd), '0');
+  const input = page.getByRole('textbox', { name: '添加待办', exact: true });
+  const save = page.getByRole('button', { name: '保存待办', exact: true });
+  assert.equal(await save.count(), 0);
+  assert.equal(await page.locator('.task-list-add svg').count(), 0);
+  const emptyInputX = (await input.boundingBox()).x;
+  assert.ok(Math.abs(emptyInputX - beforeTask.x) <= 1);
+
+  // Typing valid text reveals clickable check in the same icon slot without shifting the input.
+  await input.fill('新待办');
+  assert.equal(await save.count(), 1);
+  assert.equal(await save.locator('svg[data-icon="check"]').count(), 1);
+  assert.ok(Math.abs((await input.boundingBox()).x - emptyInputX) <= 1);
+
+  // Toggling closed by mouse click does not keep `+` stuck visible once the mouse leaves.
+  await listAdd.click();
+  await page.mouse.move(1000, 700);
+  assert.equal(await input.count(), 0);
+  assert.equal(await opacity(listAdd), '0');
+
+  // True keyboard focus (:focus-visible) reveals each row's secondary `+`.
+  await listToggle.focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await listAdd.evaluate((n) => n.matches(':focus-visible')));
+  assert.equal(await opacity(listAdd), '1');
+  assert.equal(await opacity(subtaskAdd), '0');
+
+  await page.keyboard.press('Tab');
+  assert.equal(await opacity(listAdd), '0');
+  assert.equal(await opacity(subtaskAdd), '1');
 });

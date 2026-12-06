@@ -275,6 +275,7 @@ export function Checklist({
 
   function renderAddForm(target: AddTarget, isSubtask = false) {
     const label = tr(isSubtask ? '添加子任务' : '添加待办');
+    const hasText = !!title.trim();
     return (
       <form
         ref={addForm}
@@ -296,15 +297,19 @@ export function Checklist({
           });
         }}
       >
-        <button
-          type="submit"
-          className="task-list-add-icon"
-          aria-label={tr('保存待办')}
-          title={tr('保存待办')}
-          disabled={busy || !!finishing || !title.trim() || composing}
-        >
-          <Icon name={title.trim() ? 'check' : 'plus'} />
-        </button>
+        {hasText ? (
+          <button
+            type="submit"
+            className="task-list-add-icon"
+            aria-label={tr('保存待办')}
+            title={tr('保存待办')}
+            disabled={busy || !!finishing || composing}
+          >
+            <Icon name="check" />
+          </button>
+        ) : (
+          <span className="task-list-add-icon" aria-hidden="true" />
+        )}
         <input
           autoFocus
           aria-label={label}

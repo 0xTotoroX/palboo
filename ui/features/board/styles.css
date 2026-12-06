@@ -1,4 +1,4 @@
-/* [INPUT]: Shared semantic tokens. [OUTPUT]: Inline list groups, scoped task rows, completion motion, hover actions, details drawer and inline recovery.
+/* [INPUT]: Shared semantic tokens. [OUTPUT]: Inline list groups, scoped task rows, completion motion, hover/keyboard-focus secondary actions, details drawer and inline recovery.
  * [POS]: Standalone scoped page styling. [PROTOCOL]: Keep board/AGENTS.md in sync. */
 :root {
   font:
@@ -407,10 +407,9 @@ h1 {
   opacity: 0;
 }
 .task-list-row:hover .task-list-subtask-add,
-.task-list-row:focus-within .task-list-subtask-add,
+.task-list-row:has(:focus-visible) .task-list-subtask-add,
 .board-list-heading:hover .board-list-add,
-.board-list-heading:focus-within .board-list-add,
-.board-list-heading .board-list-add[aria-expanded='true'] {
+.board-list-heading:has(:focus-visible) .board-list-add {
   opacity: 1;
 }
 .task-list-action:hover,
@@ -433,6 +432,7 @@ h1 {
   color: var(--accent);
 }
 .board-app .task-list-add input {
+  flex: 1;
   width: 100%;
   min-width: 0;
   padding: 2px 0;
@@ -671,6 +671,7 @@ h1 {
   text-align: start;
 }
 .board-app .task-list .board-list-toggle {
+  flex: 1;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
