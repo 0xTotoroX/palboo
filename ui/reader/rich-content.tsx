@@ -55,7 +55,7 @@ export function MathFormula({ source, display = false }: { source: string; displ
       ref={ref}
       className={display ? 'reader-math reader-math-display' : 'reader-math'}
       data-state={current?.failed ? 'error' : current?.html ? 'ready' : 'pending'}
-      title={current?.failed ? tr('公式无法显示，已保留源码') : undefined}
+      title={current?.failed ? tr('公式无法显示，请检查公式语法。') : undefined}
     >
       {current?.html ? (
         <span dangerouslySetInnerHTML={{ __html: current.html }} />
@@ -141,7 +141,7 @@ export function MermaidDiagram({ source }: { source: string }) {
       >
         {current?.failed && (
           <p className="reader-rich-error" role="status">
-            {tr('图表无法显示，已保留源码')}
+            {tr('图表无法显示，请检查 Mermaid 源码。')}
           </p>
         )}
         {current?.url && !showSource ? (

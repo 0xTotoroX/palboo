@@ -14,7 +14,8 @@ const compiled = await build({
 import {createRoot} from 'react-dom/client';import {SitesView} from './ui/features/sites/view';import {setLocale} from './ui/shared/i18n';setLocale('zh-CN');
 import {FeatureView} from './ui/surfaces/workspace/feature-session';
 window.opened=[];window.fail=false;window.state={enabled:true,configured:true,folders:[{id:'notes',name:'Notes'},{id:'projects',name:'Projects'}],sites:[{id:'example',name:'Example',url:'https://example.invalid'}]};
-const root=createRoot(document.querySelector('#root'));window.render=()=>root.render(<SitesView state={window.state} open={async id=>{if(window.fail)throw Error('Synthetic error');window.opened.push(id)}}/>);
+window.setLocale=setLocale;
+const root=createRoot(document.querySelector('#root'));window.render=()=>root.render(<SitesView state={window.state} open={async id=>{if(window.fail)throw Error(window.fail);window.opened.push(id)}}/>);
 window.renderWorkspace=()=>root.render(<FeatureView entry={{id:'sites',owner:'fixture',open:true,placement:'sidebar',view:{}}} owner="fixture" onState={()=>{}} request={async({op})=>{if(op==='action'&&window.fail)throw Error('Synthetic error');return window.state}}/>);
 window.render();`,
   },
@@ -34,8 +35,28 @@ test('existing website surface exposes each folder independently and retains sea
     assert.equal(await page.getByRole('searchbox').count(), 0);
     await page.evaluate(() => (window.fail = true));
     await page.getByRole('button', { name: 'Example', exact: true }).click();
-    await page.getByRole('alert').waitFor();
+    const example = page.getByRole('button', { name: 'Example', exact: true });
+    await page.getByRole('alert').filter({ hasText: '未能打开，请重试。' }).waitFor();
+    for (const reason of [
+      '未确认地址已提交，请检查浏览器标签。',
+      '未能确认网页已打开，请查看 ChatGPT 的浏览器标签。',
+    ]) {
+      await page.evaluate((reason) => (window.fail = reason), reason);
+      await example.press('Enter');
+      await page.getByRole('alert').filter({ hasText: '请查看 ChatGPT 的浏览器标签' }).waitFor();
+    }
     await page.evaluate(() => {
+      window.setLocale('en');
+      window.fail = 'A page is already opening. Try again shortly.';
+    });
+    await example.click();
+    await page
+      .getByRole('status')
+      .filter({ hasText: 'Try opening this item again in a moment.' })
+      .waitFor();
+    assert.equal(await page.getByRole('alert').count(), 0);
+    await page.evaluate(() => {
+      window.setLocale('zh-CN');
       window.fail = false;
       window.state.sites = Array.from({ length: 8 }, (_, i) => ({
         id: 'site' + i,
@@ -58,7 +79,7 @@ test('existing website surface exposes each folder independently and retains sea
     });
     const notes = page.getByRole('button', { name: 'Notes', exact: true });
     await notes.click();
-    const alert = page.getByRole('alert').filter({ hasText: '未能打开笔记文件夹，请重试' });
+    const alert = page.getByRole('alert').filter({ hasText: '未能打开，请重试。' });
     await alert.first().waitFor();
     assert.equal(await alert.count(), 1, 'the workbench and list must not report the same error');
     assert.equal(await page.locator('.sites-view').getByRole('alert').count(), 1);

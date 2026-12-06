@@ -191,8 +191,9 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
   const firstReads = await page.evaluate(() => readCalls.length);
   const count = await page.evaluate(() => batches.length);
   await page.evaluate(() => (window.disconnected = true));
-  const offline = page.getByText('连接已断开，保留上次内容。', { exact: true });
+  const offline = page.locator('.feature-body[aria-busy="true"]');
   await offline.first().waitFor({ state: 'attached' });
+  assert.equal(await page.getByText(/服务暂时没有响应/).count(), 0);
   await page.waitForFunction((count) => batches.length >= count + 2, count);
   assert.equal(
     await offline.count(),

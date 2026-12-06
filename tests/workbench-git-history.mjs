@@ -142,7 +142,7 @@ export async function gitHistoryInWorkbench(page, mode) {
   assert.equal(await panel.locator('button:visible').count(), 2);
   assert.ok(await refresh.isDisabled());
   await complete(page, files.id, { error: 'fixture read failed' });
-  await panel.getByText('暂时无法读取文件变更').waitFor();
+  await panel.getByText('无法读取文件变更，请刷新。').waitFor();
   await refresh.evaluate((button) => {
     button.click();
     button.click();
@@ -168,7 +168,9 @@ export async function gitHistoryInWorkbench(page, mode) {
   const failure = panel.getByText('刷新失败，请重试', { exact: true });
   await nextListStatus('unavailable');
   await page.clock.setFixedTime(new Date((await page.evaluate(() => Date.now())) + 16000));
-  await failure.waitFor();
+  await page.waitForFunction(() => window.workbenchFixture.git.nextListStatus !== 'unavailable');
+  await page.waitForFunction(() => window.__companionDesktop.pending() === 0);
+  assert.ok(await failure.isHidden());
   assert.equal(await title.innerText(), '提交详情');
   assert.ok(await panel.getByText('retried.js', { exact: true }).isVisible());
   await nextListStatus('unavailable');
@@ -239,7 +241,7 @@ export async function gitHistoryInWorkbench(page, mode) {
     },
     [third.id, fileResult('private-third.js')],
   );
-  await panel.getByText('找不到当前聊天').waitFor();
+  await panel.getByText('请打开关联 Git 仓库的本机聊天。').waitFor();
   assert.equal(await title.innerText(), 'Git');
   assert.equal(await page.evaluate(() => window.workbenchFixture.git.sawStale), false);
   assert.ok(
@@ -251,13 +253,13 @@ export async function gitHistoryInWorkbench(page, mode) {
   await page.evaluate(() => {
     window.workbenchFixture.git.binding.hostId = 'local';
   });
-  await panel.getByText('暂时无法读取 Git 历史').waitFor();
+  await panel.getByText('无法读取 Git 历史，请刷新。').waitFor();
   assert.equal(await panel.getByText('commit in third').count(), 0);
   await refresh.click();
   await panel.getByText('commit in third').waitFor();
   await nextListStatus('noChat');
   await refresh.click();
-  await panel.getByText('找不到当前聊天').waitFor();
+  await panel.getByText('请打开关联 Git 仓库的本机聊天。').waitFor();
   assert.equal(await panel.getByText('commit in third').count(), 0);
   await back.press('Escape');
   assert.equal(await page.locator('[data-git-history-open]').count(), 0);

@@ -664,7 +664,7 @@ test(
         .getByRole('link', { name: '开发来源', exact: true })
         .click();
       await expired.locator('#buddy-dev-sources [data-state][data-error="true"]').waitFor();
-      await expired.getByRole('alert').filter({ hasText: '设置连接已过期' }).waitFor();
+      await expired.getByRole('alert').filter({ hasText: '尚未连接 Palboo' }).waitFor();
       await expired.close();
       const events = readFileSync(join(base, 'events.jsonl'), 'utf8')
         .trim()

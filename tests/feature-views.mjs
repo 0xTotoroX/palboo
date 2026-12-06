@@ -420,7 +420,7 @@ try {
   assert.equal(await view.locator('.model-tile svg').count(), 0);
   rejectPinnedSave = true;
   await tile('a').click();
-  const saveConflict = view.getByText('模型设置已在其他窗口更新。', { exact: true });
+  const saveConflict = view.getByText('未能确认模型设置已保存。', { exact: true });
   await saveConflict.waitFor();
   await view.getByRole('button', { name: '读取已保存设置', exact: true }).waitFor();
   assert.deepEqual(model.preferences.pinned, []);

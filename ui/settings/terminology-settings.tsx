@@ -50,7 +50,7 @@ const jobStatus = (job: ImportJob) =>
       ? tr('未完成')
       : job.status === 'prepared'
         ? tr('等待聊天处理')
-        : tr('待下次聊天处理');
+        : tr('下次在主聊天发消息时处理');
 type Library = {
   entries: Term[];
   imports?: { revision: number; jobs: ImportJob[] };
@@ -110,7 +110,8 @@ export function TerminologySettings({
   const [data, setData] = useState<Library | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [readFailed, setReadFailed] = useState(false);
+  const [showAnalysisHint, setShowAnalysisHint] = useState(false);
   const [query, setQuery] = useState(''),
     [masteredOnly, setMasteredOnly] = useState(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -150,8 +151,11 @@ export function TerminologySettings({
   }, [active, expandedTerm]);
   const load = () =>
     request<Library>('terminology')
-      .then(setData)
-      .catch((e) => setError(e.message));
+      .then((library) => {
+        setData(library);
+        setReadFailed(false);
+      })
+      .catch(() => setReadFailed(true));
   useEffect(() => {
     if (active && live) void load();
   }, [active, live]);
@@ -167,14 +171,11 @@ export function TerminologySettings({
     feedback.capture();
     setBusy(true);
     setError('');
-    setMessage('');
+    setShowAnalysisHint(false);
     try {
       const state = await request<Library>('terminology', payload);
       setData(state);
-      if (payload.semantic === true)
-        setMessage(tr('点击术语面板的分析按钮后，最近已完成的问答会发送到已配置的模型。'));
-      if (payload.action === 'add-names' || payload.action === 'retry-import')
-        setMessage(tr('已加入待处理；下次在主聊天发送消息时处理。'));
+      if (payload.semantic === true) setShowAnalysisHint(true);
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -234,7 +235,9 @@ export function TerminologySettings({
       onPointerDownCapture={feedback.track}
     >
       {confirmation}
-      <Feedback text={message} />
+      {showAnalysisHint && !error && (
+        <Feedback text={tr('点击「分析」会将最近完成的问答发送给所选模型。')} />
+      )}
       <style>{cardStyles}</style>
       <FeatureSwitch
         name={pageTitles.terminology}
@@ -247,7 +250,7 @@ export function TerminologySettings({
         }
       />
       <Feedback
-        text={error}
+        text={error || (!data && readFailed ? tr('请重新打开「术语释义」设置。') : '')}
         failed
         target={
           feedback.target?.closest('dialog')
@@ -256,7 +259,7 @@ export function TerminologySettings({
         }
       />
       {!prefs ? (
-        <p>{tr('正在读取术语库…')}</p>
+        !readFailed && !error && <p>{tr('正在读取术语库…')}</p>
       ) : (
         <>
           <div className="settings-local-preview" aria-label={tr('联动预览')}>
@@ -473,7 +476,6 @@ export function TerminologySettings({
                               if (!file.size || file.size > 8_000_000)
                                 throw Error(tr('文件需为 1 字节至 8 MB'));
                               setData(await uploadTerminology<Library>(file));
-                              setMessage(tr('已加入待处理；下次在主聊天发送消息时处理。'));
                             } catch (e) {
                               setError((e as Error).message);
                             } finally {
@@ -522,8 +524,11 @@ export function TerminologySettings({
                         <div className="term-import-job" key={job.id}>
                           <div>
                             <strong>{job.name}</strong>
-                            <span>{jobStatus(job)}</span>
-                            {job.error && <p role="alert">{tr(job.error)}</p>}
+                            {job.error ? (
+                              <p role="alert">{tr(job.error)}</p>
+                            ) : (
+                              <span>{jobStatus(job)}</span>
+                            )}
                           </div>
                           <div className="settings-actions">
                             {['prepared', 'error'].includes(job.status) && (

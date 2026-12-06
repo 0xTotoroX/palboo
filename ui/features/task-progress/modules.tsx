@@ -17,6 +17,18 @@ const labels = {
   deferred: '已暂缓',
 };
 
+function planSaveFeedback(error: unknown) {
+  const message = errorMessage(error);
+  const matches = (source: string) => message === source || message === tr(source, { lng: 'en' });
+  const invalid = '下一步应为 1–200 个字符';
+  if (matches(invalid)) return tr(invalid);
+  if (['进度已在别处更新，请刷新后再试', '当前项目已切换，请刷新后重试'].some(matches))
+    return tr('进度已变化。请核对当前计划后再试。');
+  if (['长任务不存在', '当前长任务无法修改', '模块不存在', '该模块没有后续计划'].some(matches))
+    return tr('当前计划不可修改。请核对任务进度。');
+  return tr('无法确认保存结果。请先核对当前计划。');
+}
+
 export function ProgressStatus({ status }: { status: keyof typeof labels }) {
   const label = tr(labels[status]);
   return (
@@ -141,7 +153,7 @@ function NextPlan({
     try {
       if ((await guide(moduleId, title, deferred)) && draft) closeEditor();
     } catch (error) {
-      setFailure(errorMessage(error));
+      setFailure(planSaveFeedback(error));
     } finally {
       inFlight.current = false;
       setSaving(false);
@@ -202,7 +214,7 @@ function NextPlan({
           {next && stale && (
             <div className="task-progress-feedback">
               <p className="error" id={feedbackId} role="alert">
-                {tr('计划已更新。请核对上方计划，草稿已保留。')}
+                {tr('计划已更新。请先核对上方计划。')}
               </p>
               <button
                 type="button"
@@ -224,8 +236,12 @@ function NextPlan({
           )}
           <div className="task-progress-actions">
             {next && (
-              <button type="submit" disabled={locked || saving || !draft.title.trim() || !!stale}>
-                {tr(saving ? '正在保存…' : '保存')}
+              <button
+                type="submit"
+                aria-busy={saving}
+                disabled={locked || saving || !draft.title.trim() || !!stale}
+              >
+                {tr('保存')}
               </button>
             )}
             <button type="button" disabled={saving} onClick={closeEditor}>
@@ -244,11 +260,12 @@ function NextPlan({
             <div className="task-progress-actions">
               <button
                 type="button"
+                aria-busy={saving}
                 disabled={locked || saving}
                 title={next.deferred ? undefined : tr('只暂缓尚未开始的下一步')}
                 onClick={() => void savePlan(next.title, !next.deferred)}
               >
-                {tr(saving ? '正在保存…' : next.deferred ? '恢复计划' : '暂缓计划')}
+                {tr(next.deferred ? '恢复计划' : '暂缓计划')}
               </button>
               <button
                 ref={editButton}

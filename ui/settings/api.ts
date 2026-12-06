@@ -167,7 +167,7 @@ export function useCompanion(followSettingsUrl = true) {
   useEffect(() => {
     setLive(false);
     if (!credential) {
-      setError(tr('此标签页尚未连接 Palboo。请从眼睛菜单打开一次设置，其他标签页会自动恢复。'));
+      setError(tr('尚未连接 Palboo。请右键点击左栏的 Palboo 图标，重新打开设置。'));
       return;
     }
     const controller = new AbortController();
@@ -200,7 +200,7 @@ export function useCompanion(followSettingsUrl = true) {
           });
           if (response.status === 401) {
             setLive(false);
-            setError(tr('设置连接已过期。请从眼睛菜单重新打开设置，其他标签页会自动恢复。'));
+            setError(tr('尚未连接 Palboo。请右键点击左栏的 Palboo 图标，重新打开设置。'));
             return;
           }
           if (!response.ok || !response.body) throw new Error(tr('服务连接暂时中断'));
@@ -246,7 +246,7 @@ export function useCompanion(followSettingsUrl = true) {
           receiving = false;
           if (disposed) return;
           setLive(false);
-          setError(tr('与本地服务的连接中断，正在重试…'));
+          setError(delay >= 3000 ? tr('服务暂时没有响应，请检查 Palboo 是否正在运行。') : '');
           await new Promise((resolve) => setTimeout(resolve, delay));
           delay = Math.min(delay * 2, 6000);
         }

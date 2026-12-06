@@ -340,7 +340,7 @@ test(
       await settings.getByRole('button', { name: /^保存分组名称 / }).click();
       await page
         .getByRole('alert')
-        .filter({ hasText: /已在其他窗口更新/ })
+        .filter({ hasText: '未能确认模型设置已保存。请先核对当前设置。' })
         .waitFor();
       assert.equal(
         await settings.getByLabel('分组名称 编程', { exact: true }).inputValue(),

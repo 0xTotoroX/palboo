@@ -104,6 +104,7 @@ export function FeatureContent({
     },
     [call],
   );
+  if (!value && !connected && id !== 'git-history' && id !== 'board') return null;
   if (id === 'git-history')
     return (
       <GitHistoryFeature
@@ -180,9 +181,7 @@ export function FeatureContent({
       <p className="feature-placeholder">{tr('正在读取术语…')}</p>
     );
   if (id === 'task-progress')
-    return !connected && !value ? (
-      <p role="status">{tr('与本地服务的连接中断，正在重试…')}</p>
-    ) : (
+    return (
       <ProgressOutline
         state={value as ProgressState | null}
         reading={reading.progress ?? (reading.progress = [])}
@@ -205,7 +204,9 @@ export function FeatureContent({
         headerActions={headerActions}
         locked={locked}
         suppliedState={value as TaskState | null}
-        connectionError={connected ? undefined : tr('连接已断开，保留上次内容。')}
+        connectionError={
+          connected ? undefined : tr('服务暂时没有响应，请检查 Palboo 是否正在运行。')
+        }
         request={taskRequest}
         embedded
         view={reading.board ?? (reading.board = { search: '', stage: 'todo', tab: 'board' })}
@@ -238,6 +239,7 @@ export function FeatureContent({
       </p>
     );
   const snapshot = value?.snapshot as PanelSnapshot | undefined;
+  if (!snapshot && hasNotice) return null;
   if (!snapshot)
     return (
       <p className="feature-placeholder" role="status">
@@ -269,7 +271,7 @@ export function FeatureContent({
   }
   return (
     <>
-      {!enabled && <p role="status">{tr('功能已停用，可在设置中重新开启。')}</p>}
+      {!enabled && connected && <p role="status">{tr('功能已停用，可在设置中重新开启。')}</p>}
       <ProjectedContent
         headerActions={headerActions}
         id={id}

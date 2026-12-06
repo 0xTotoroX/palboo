@@ -16,9 +16,6 @@ type FeedbackMessage = { text: string; phase: 'read' | 'action' };
 
 function preferenceMessage(error: unknown) {
   const message = error instanceof Error ? error.message : '';
-  const conflict = '模型控制设置已更新，请刷新后重试';
-  if (['model_control_conflict', conflict, tr(conflict, { lng: 'en' })].includes(message))
-    return '模型设置已在其他窗口更新。请核对当前设置后再保存。';
   const editableValidation = [
     '分组名称或标识无效，名称不能重复',
     '模型分类无效，所选分组可能已被删除',
@@ -81,7 +78,7 @@ export function ModelControlSettings({
         }
       } catch {
         if (!disposed && version === generation.current)
-          setMessage((current) => current ?? { text: '暂时无法读取模型设置。', phase: 'read' });
+          setMessage((current) => current ?? { text: '请重新打开模型切换设置。', phase: 'read' });
       } finally {
         reading = false;
       }
@@ -111,7 +108,7 @@ export function ModelControlSettings({
       if (value.catalog) setState(value.catalog);
       setEnabled(value.enabled);
     } catch {
-      setMessage({ text: '无法确认模型切换的开关状态。请查看当前开关。', phase: 'action' });
+      setMessage({ text: '未能确认模型设置已保存。请先核对当前设置。', phase: 'action' });
     } finally {
       writing.current = false;
       setPending(null);
@@ -158,6 +155,8 @@ export function ModelControlSettings({
     }
   }
 
+  const feedbackText =
+    message && (message.phase === 'action' || enabled === null) ? tr(message.text) : '';
   return (
     <section
       id="settings-model-control"
@@ -176,21 +175,15 @@ export function ModelControlSettings({
       />
       {!feedback.target?.closest('dialog') && (
         <Feedback
-          text={
-            message
-              ? tr(message.text)
-              : pending
-                ? tr(pending === 'save' ? '正在保存…' : '正在刷新…')
-                : ''
-          }
-          failed={!!message}
+          text={feedbackText}
+          failed
           target={feedback.target || (!detailed ? enablementTarget : null)}
         />
       )}
       <div hidden={!detailed}>
         {state?.snapshot?.models && (
           <ModelOrganization
-            feedback={message ? tr(message.text) : ''}
+            feedback={feedbackText}
             state={{
               ...state,
               preferences: {

@@ -24,6 +24,24 @@ export type ReplyLoader = (data: {
 }) => Promise<BotReply>;
 type MessageBot = { id?: string; name: string; preview?: string; available?: boolean };
 const catalogChanged = 'Bot 资料已变化，请返回最近消息后重试。';
+const replyFormatChanged = 'Grok Bot 回答格式已变化，请更新接入。';
+const replyNeedsSync = '请先在 Grok Bot 中打开此 Bot，同步完整回答后重试。';
+
+function replyError(message: string, key: string) {
+  const matches = (source: string) => message === source || message === tr(source, { lng: 'en' });
+  if (matches(catalogChanged)) return { key, error: catalogChanged, retryable: false };
+  if (matches(replyFormatChanged))
+    return {
+      key,
+      error: '无法读取回答。请在设置中检查「接入 Grok Bot」。',
+      retryable: false,
+    };
+  return {
+    key,
+    error: matches(replyNeedsSync) ? replyNeedsSync : '无法读取回答。',
+    retryable: true,
+  };
+}
 
 export function BotMessages({
   bots,
@@ -61,7 +79,7 @@ export function BotMessages({
   const loader = useRef(readReply);
   loader.current = readReply;
   const unavailable = disconnected
-    ? 'Grok Bot 暂未连接，回复暂时无法读取。'
+    ? '无法读取 Bot 资料。请在设置中检查「接入 Grok Bot」。'
     : stale
       ? '请打开 Grok Bot 更新资料。'
       : bot?.available === false
@@ -125,10 +143,7 @@ export function BotMessages({
         else setResult({ key, reply });
       } catch (error) {
         if (!cancelled) {
-          const message = errorMessage(error);
-          const changed =
-            message === catalogChanged || message === tr(catalogChanged, { lng: 'en' });
-          setResult({ key, error: changed ? catalogChanged : message, retryable: !changed });
+          setResult(replyError(errorMessage(error), key));
         }
       }
     })();
@@ -139,9 +154,15 @@ export function BotMessages({
 
   if (bot)
     return (
-      <article ref={root} className="palboo-bot-reader" id={id} aria-label={bot.name}>
+      <article
+        ref={root}
+        className="palboo-bot-reader"
+        id={id}
+        aria-label={bot.name}
+        aria-busy={!active && !unavailable}
+      >
         <h3 tabIndex={-1}>{bot.name}</h3>
-        {!active && <p role="status">{tr(unavailable || '正在读取回答…')}</p>}
+        {!!unavailable && <p role="status">{tr(unavailable)}</p>}
         {active && 'error' in active && (
           <div className="palboo-bot-read-error">
             <p role="alert">{tr(active.error)}</p>

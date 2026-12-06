@@ -153,7 +153,7 @@ export function createChatModelPanel(container, shadow, outlineView, css) {
     const current = () => session === generation && inScope() && !view.hidden && !container.hidden;
     const checkingSelection = () => sameTarget(target, verificationTarget);
     busy = true;
-    status(choice || checkingSelection() ? '正在核对模型切换结果…' : '正在读取 ChatGPT 的模型…');
+    status(body.childElementCount ? '' : '正在读取 ChatGPT 的模型…');
     refresh.setAttribute('aria-disabled', 'true');
     body.setAttribute('aria-busy', 'true');
     disableOptions();

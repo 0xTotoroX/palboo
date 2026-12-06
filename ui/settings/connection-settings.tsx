@@ -75,7 +75,7 @@ export function ConnectionSettings({
         tr(
           name === 'connect'
             ? '未能连接 Codex。确认 ChatGPT 已打开，再检查本机调试端口。'
-            : '未能复制启动命令。',
+            : '复制失败，请再点「复制启动命令」。',
         ),
         true,
       );
@@ -169,7 +169,6 @@ export function ConnectionSettings({
               onConfirm={() =>
                 run('disconnect', async () => {
                   await request('disconnect', {});
-                  notify(tr('连接已断开，桌面浮窗已移除。'));
                 })
               }
             >
@@ -190,7 +189,7 @@ export function ConnectionSettings({
           </p>
         )}
         <Feedback
-          text={performance.message || (performance.busy ? tr('正在保存…') : '')}
+          text={performance.message}
           failed={!!performance.message}
           target={performance.target}
         />

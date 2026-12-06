@@ -366,7 +366,7 @@ test('narrow log keeps the chat pinned, retains its reading anchor and ends pagi
     commits: [...commits, commit('c40')],
   });
   assert.equal(await more.count(), 0);
-  assert.ok(await frame.getByText('已显示最近 41 条提交').isVisible());
+  assert.ok(await frame.getByText('仅显示最近 41 条提交。用 git log 查看更多。').isVisible());
   assert.ok(
     await frame.locator('[data-commit="c40"]').evaluate((n) => n === n.getRootNode().activeElement),
   );
@@ -381,9 +381,9 @@ test('sparse statuses, detached HEAD, async retry and independent mount lifetime
     [null, 'Loading Git history…'],
     [{ status: 'loading' }, 'Loading Git history…'],
     [{ status: 'empty' }, 'This repository has no commits yet'],
-    [{ status: 'notRepository' }, 'This chat is not linked to a Git repository'],
-    [{ status: 'noChat' }, 'No current chat'],
-    [{ status: 'unavailable' }, 'Git history is unavailable'],
+    [{ status: 'notRepository' }, 'Open a local chat linked to a Git repository.'],
+    [{ status: 'noChat' }, 'Open a local chat linked to a Git repository.'],
+    [{ status: 'unavailable' }, 'Could not load Git history. Refresh to try again.'],
   ]) {
     await page.evaluate((s) => view.update(s), snapshot);
     assert.equal(
@@ -417,8 +417,15 @@ test('sparse statuses, detached HEAD, async retry and independent mount lifetime
   await refresh.press('Enter');
   assert.equal(await page.evaluate(() => count.refresh), 1);
   await page.evaluate(() => rejectRefresh(new Error('fixture')));
-  assert.equal(await frame.getByRole('alert').textContent(), 'Refresh failed. Try again.');
+  assert.equal(await frame.getByRole('alert').textContent(), 'Could not refresh the commit list.');
   assert.ok(await refresh.isEnabled());
+  await page.evaluate(async () => {
+    const poll = view.refresh(false);
+    rejectRefresh(new Error('background read'));
+    await poll;
+  });
+  assert.equal(await frame.getByRole('alert').count(), 0);
+  assert.ok(await frame.getByText('Detached HEAD · merge').isVisible());
   await page.evaluate((s) => {
     const another = historyModule.mountGitHistory(container, s, { locale: 'zh-CN' });
     view.destroy();
@@ -595,7 +602,7 @@ test('secondary pages restore their entry point and ignore superseded file reads
   await compare.press('Enter');
   await frame.getByText('Only on the feature branch', { exact: true }).waitFor();
   assert.ok(await frame.getByRole('heading', { name: 'Only in main' }).isVisible());
-  assert.ok(await frame.getByText('Showing a limited number of commits').isVisible());
+  assert.ok(await frame.getByText('Run git log --left-right').isVisible());
   assert.ok(await frame.locator('.log').isHidden());
   await page.evaluate(() => view.back());
   assert.ok(await compare.evaluate((n) => n.getRootNode().activeElement === n));

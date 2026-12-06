@@ -621,11 +621,6 @@ h1 {
   background: transparent;
   border-color: transparent;
 }
-.task-details-hint {
-  color: var(--muted);
-  font-size: 14px;
-  margin: 0;
-}
 .board-app .task-details {
   opacity: 0;
   transform: translateX(16px);

@@ -58,7 +58,7 @@ test('recent messages open one complete reply without reusing Bot composer click
     assert.ok(top > 100);
     await item.focus();
     await page.keyboard.press('Enter');
-    await page.getByRole('status').filter({ hasText: '正在读取回答' }).waitFor();
+    await page.locator('.palboo-bot-reader[aria-busy="true"]').waitFor();
     assert.equal(await page.evaluate(() => window.reads[0].botId), 'b8');
     assert.equal(await page.locator('.palboo-bot-message').count(), 0);
     const markdown =

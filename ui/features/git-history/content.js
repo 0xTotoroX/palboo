@@ -19,16 +19,12 @@ const english = {
   工作树比较: 'Worktree comparison',
   '仅 {{name}} 包含': 'Only in {{name}}',
   无独有提交: 'No unique commits',
-  仅显示部分提交: 'Showing a limited number of commits',
-  暂时无法比较工作树: 'Worktree comparison is unavailable',
   '正在比较工作树…': 'Comparing worktrees…',
   文件变更: 'File changes',
   无文件变更: 'No changed files',
   二进制文件: 'Binary file',
   新增行数: 'Lines added',
   删除行数: 'Lines deleted',
-  仅显示部分文件: 'Showing a limited number of files',
-  暂时无法读取文件变更: 'File changes are unavailable',
   '正在读取文件变更…': 'Loading file changes…',
   提交信息: 'Commit metadata',
   仓库: 'Repository',
@@ -44,14 +40,8 @@ const english = {
   '提交 ID': 'Commit ID',
   父提交: 'Parents',
   无父提交: 'No parents',
-  '已显示最近 {{count}} 条提交': 'Showing the latest {{count}} commits',
   此仓库还没有提交: 'This repository has no commits yet',
-  '当前聊天未关联 Git 仓库': 'This chat is not linked to a Git repository',
-  找不到当前聊天: 'No current chat',
-  '暂时无法读取 Git 历史': 'Git history is unavailable',
   '正在读取 Git 历史…': 'Loading Git history…',
-  '刷新失败，请重试': 'Refresh failed. Try again.',
-  '加载失败，请重试': 'Could not load more commits. Try again.',
 };
 export const translate = (locale) => (zh) =>
   locale === 'en' ? (sharedEnglish[zh] ?? english[zh] ?? zh) : zh;
@@ -358,7 +348,7 @@ export function fileChanges(doc, response, t, showStatus = true) {
       section.append(
         statusLine(
           doc,
-          t(response == null ? '正在读取文件变更…' : '暂时无法读取文件变更'),
+          t(response == null ? '正在读取文件变更…' : '无法读取文件变更，请刷新。'),
           response != null,
         ),
       );
@@ -389,7 +379,8 @@ export function fileChanges(doc, response, t, showStatus = true) {
   }
   if (list.childElementCount) section.append(list);
   else if (!response.truncated && showStatus) section.append(statusLine(doc, t('无文件变更')));
-  if (response.truncated && showStatus) section.append(statusLine(doc, t('仅显示部分文件')));
+  if (response.truncated && showStatus)
+    section.append(statusLine(doc, t('仅显示部分文件。用 git show <提交 ID> 查看完整变更。')));
   return fragment;
 }
 
@@ -400,7 +391,7 @@ export function comparisonContent(doc, currentTree, otherTree, response, t, show
       fragment.append(
         statusLine(
           doc,
-          t(response == null ? '正在比较工作树…' : '暂时无法比较工作树'),
+          t(response == null ? '正在比较工作树…' : '无法比较工作树，请刷新。'),
           response != null,
         ),
       );
@@ -425,10 +416,16 @@ export function comparisonContent(doc, currentTree, otherTree, response, t, show
     }
     if (list.childElementCount) section.append(list);
     else if (!more && showStatus) section.append(statusLine(doc, t('无独有提交')));
-    if (more && showStatus) section.append(statusLine(doc, t('仅显示部分提交')));
     fragment.append(section);
   }
   side(0, response.baseOnly, response.baseMore);
   side(1, response.otherOnly, response.otherMore);
+  if ((response.baseMore || response.otherMore) && showStatus)
+    fragment.append(
+      statusLine(
+        doc,
+        t('仅显示部分提交。用 git log --left-right <分支一>...<分支二> 查看完整对比。'),
+      ),
+    );
   return fragment;
 }

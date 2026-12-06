@@ -17,23 +17,18 @@ import {
 const OWN = `[data-palboo-prompt],${PALBOO_SURFACES}`;
 const EDITOR = '[data-codex-composer-root],.ProseMirror,[contenteditable],textarea';
 const SURFACE = `${EDITOR},[role="dialog"],dialog,[data-conversation-id],[data-thread-id],[role="tabpanel"]`;
-const invalidResult = '未收到有效的优化结果，原文未修改。';
-const draftChanged = '输入已变化，优化已取消。';
-const targetChanged = '聊天或输入框已切换，优化结果未填入。';
-const unsupportedDraft = '输入含引用或特殊内容，已保留原文。';
-const unconfirmedWrite = '输入框未完整接收结果，请检查当前草稿。';
-const recoverOriginal = '输入框未完整接收结果。可用「恢复原提示词」取回原文。';
-const serviceFailed = '提示词优化失败，当前草稿已保留。请再次点按「优化提示词」。';
-const modelUnconfigured = '优化模型未配置，草稿已保留。请检查 Palboo 的模型设置。';
+const keptDraft = '草稿未改动。请确认当前输入框。';
+const unsupportedDraft = '原文已保留。请用纯文本草稿优化。';
+const unconfirmedWrite = '写入未确认。请核对当前草稿。';
+const recoverOriginal = '写入未确认。请点「恢复原提示词」取回原文。';
+const serviceFailed = '优化失败，草稿已保留。请再点「优化提示词」。';
+const checkModel = '草稿已保留。请检查 Palboo 设置中的「模型服务」。';
 const serviceMessages = new Map([
   ['提示词过长，未进行截断或发送', '提示词过长，草稿已保留。请缩短后再优化。'],
-  ['优化结果格式不正确，原文未修改', invalidResult],
-  ['优化结果缺少正文，原文未修改', invalidResult],
-  ['优化结果为空或过长，原文未修改', invalidResult],
-  ['请在配置网页填写模型和 API 密钥', modelUnconfigured],
-  ['API 密钥未配置', modelUnconfigured],
-  ['功能或模型配置已变化，请求已取消', '优化配置已变化，当前草稿已保留。请确认模型设置后再优化。'],
-  ['输入目标或配置已变化，结果未写回', '输入目标或优化设置已变化，优化结果未填入。'],
+  ['请在配置网页填写模型和 API 密钥', checkModel],
+  ['API 密钥未配置', checkModel],
+  ['功能或模型配置已变化，请求已取消', checkModel],
+  ['输入目标或配置已变化，结果未写回', checkModel],
 ]);
 class PromptFeedback extends Error {}
 
@@ -62,13 +57,13 @@ export function installPromptEnhancer({
   const button = shadow.querySelector('button');
   const message = document.createElement('div');
   message.dataset.palbooPrompt = 'true';
+  message.setAttribute('role', 'alert');
   message.style.cssText =
     'font-size:.875em;line-height:1.5;padding:4px 8px;color:inherit;overflow-wrap:anywhere';
   message.hidden = true;
   let statusKey = '';
-  const status = (key = '', failed = false) => {
+  const status = (key = '') => {
     statusKey = key;
-    message.setAttribute('role', failed ? 'alert' : 'status');
     message.hidden = !key;
     const text = key ? tr(key) : '';
     if (message.textContent !== text) message.textContent = text;
@@ -104,11 +99,11 @@ export function installPromptEnhancer({
       signature(snapshot.editor) === snapshot.signature
     );
   }
-  function cancel(key) {
+  function cancel() {
     const previous = pending;
     pending = null;
     previous?.release();
-    status(key);
+    status();
     refresh();
   }
   function refresh() {
@@ -133,8 +128,8 @@ export function installPromptEnhancer({
     button.setAttribute('aria-busy', String(!!pending));
   }
   function write(snapshot, text) {
-    if (!sameTarget(snapshot)) throw new PromptFeedback(targetChanged);
-    if (!matches(snapshot)) throw new PromptFeedback('草稿已变化，当前输入已保留。');
+    if (!sameTarget(snapshot)) throw new PromptFeedback(keptDraft);
+    if (!matches(snapshot)) throw new PromptFeedback(keptDraft);
     if (complex(snapshot.editor)) throw new PromptFeedback(unsupportedDraft);
     snapshot.writeStarted = true;
     applying = true;
@@ -154,19 +149,19 @@ export function installPromptEnhancer({
   }
   function failedWrite(snapshot, original, error) {
     if (!snapshot.writeStarted) {
-      status(error instanceof PromptFeedback ? error.message : unconfirmedWrite, true);
+      status(error instanceof PromptFeedback ? error.message : unconfirmedWrite);
       return;
     }
     if (sameTarget(snapshot) && !complex(snapshot.editor)) {
       undo = { ...snapshot, signature: signature(snapshot.editor), original, writeStarted: false };
-      status(recoverOriginal, true);
+      status(recoverOriginal);
     } else {
-      status(unconfirmedWrite, true);
+      status(unconfirmedWrite);
     }
   }
   button.addEventListener('click', async () => {
     if (pending) {
-      cancel('优化已取消，当前草稿已保留。');
+      cancel();
       return;
     }
     if (undo) {
@@ -188,7 +183,7 @@ export function installPromptEnhancer({
     const target = getTarget();
     if (!target || target.composer !== mounted?.composer || composing) return;
     if (complex(target.composer)) {
-      status(unsupportedDraft, true);
+      status(unsupportedDraft);
       return;
     }
     const snapshot = {
@@ -207,7 +202,7 @@ export function installPromptEnhancer({
     snapshot.release = release;
     undo = null;
     pending = snapshot;
-    status('正在优化提示词…');
+    status();
     refresh();
     try {
       const result = await request('/prompt/enhance', {
@@ -217,17 +212,14 @@ export function installPromptEnhancer({
       if (pending !== snapshot) return;
       const target = getTarget();
       if (!matches(snapshot, target)) {
-        cancel(sameTarget(snapshot, target) ? draftChanged : targetChanged);
+        cancel();
         return;
       }
       if (result?.error)
         throw new PromptFeedback(serviceMessages.get(result.error) || serviceFailed);
       if (typeof result?.prompt !== 'string' || !result.prompt.trim())
-        throw new PromptFeedback(invalidResult);
-      if (result.prompt === snapshot.text) {
-        status('优化完成，草稿内容未变化。');
-        return;
-      }
+        throw new PromptFeedback(serviceFailed);
+      if (result.prompt === snapshot.text) return;
       write(snapshot, result.prompt);
       undo = {
         ...snapshot,
@@ -239,8 +231,8 @@ export function installPromptEnhancer({
     } catch (error) {
       if (pending === snapshot) {
         if (snapshot.writeStarted) failedWrite(snapshot, snapshot.text, error);
-        else if (!sameTarget(snapshot)) status(targetChanged);
-        else status(error instanceof PromptFeedback ? error.message : serviceFailed, true);
+        else if (sameTarget(snapshot))
+          status(error instanceof PromptFeedback ? error.message : serviceFailed);
       }
     } finally {
       if (pending === snapshot) pending = null;
@@ -252,7 +244,7 @@ export function installPromptEnhancer({
     if (applying || !mounted || !event.composedPath().includes(mounted.composer)) return;
     if (event.type === 'compositionstart') composing = true;
     if (event.type === 'compositionend') composing = false;
-    if (pending) cancel(draftChanged);
+    if (pending) cancel();
     else if (event.type === 'input') status('');
     undo = null;
     refresh();
@@ -283,8 +275,7 @@ export function installPromptEnhancer({
         remount = true;
     }
     if (draftChanged) {
-      if (pending && !matches(pending, mounted))
-        cancel(sameTarget(pending, mounted) ? draftChanged : targetChanged);
+      if (pending && !matches(pending, mounted)) cancel();
       else refresh();
     }
     if (remount) schedule();
@@ -353,8 +344,7 @@ export function installPromptEnhancer({
       return;
     }
     const target = getTarget();
-    if (pending && !matches(pending, target))
-      cancel(sameTarget(pending, target) ? draftChanged : targetChanged);
+    if (pending && !matches(pending, target)) cancel();
     if (undo && !matches(undo, target)) undo = null;
     if (!target || target.id !== mounted?.id || target.composer !== mounted?.composer) {
       host.remove();
@@ -387,7 +377,7 @@ export function installPromptEnhancer({
   }
   const unobserve = observeComposerAction(refresh);
   const unsubscribeLocale = subscribeLocale(() => {
-    status(statusKey, message.getAttribute('role') === 'alert');
+    status(statusKey);
     refresh();
   });
   const api = {

@@ -90,7 +90,7 @@ test('settings tabs recover shared credentials and token rotation without replay
     await c.getByLabel('未保存草稿').fill('不要丢弃这段编辑');
     expected = 'fixture-two';
     for (const stream of streams) stream.end();
-    await c.getByText(/连接已过期/).waitFor();
+    await c.getByText(/尚未连接 Palboo/).waitFor();
     await b.goto(origin + '/#token=fixture-two');
     await connected(a);
     await connected(c);

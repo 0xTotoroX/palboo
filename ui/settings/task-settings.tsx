@@ -13,7 +13,12 @@ import { Switch } from './components/ui/switch';
 import { NativeSelect } from './components/ui/native-select';
 import { Icon } from '../shared/icons/react';
 import { TaskSettingsFeedback } from './task-settings-feedback';
-import { syncSettingsNotice } from '../features/board/feedback';
+import {
+  connectReminder,
+  inflightSyncNotice,
+  reviewSync,
+  syncSettingsNotice,
+} from '../features/board/feedback';
 import { useFeedbackTarget } from './settings-feedback';
 import {
   useTasks,
@@ -26,13 +31,12 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
   useLocale();
   const listRef = useSettingsListMotion();
   const feedback = useFeedbackTarget();
-  const { state, readError, notice, pending, busy, command, review } = tasks;
+  const { state, readError, notice, busy, command, review } = tasks;
   const writeDisabled = busy || !!notice?.review;
-  const ownNotice =
-    notice?.at === 'settings' ? notice : pending?.at === 'settings' ? pending : null;
-  function save(data: Record<string, unknown>, success = '已保存在 Palboo。') {
+  const ownNotice = notice?.at === 'settings' ? notice : null;
+  function save(data: Record<string, unknown>) {
     feedback.capture();
-    return command(data, { at: 'settings', success, loading: '正在保存…' });
+    return command(data, { at: 'settings' });
   }
   const [groupNames, setGroupNames] = useState<Record<string, string>>({});
   const [newGroup, setNewGroup] = useState('');
@@ -44,10 +48,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
     feedback.capture();
     const result = await command<{ calendars?: Calendar[]; setupOpened?: boolean }>(
       { op },
-      {
-        at: 'settings',
-        loading: '正在读取 Apple 列表…',
-      },
+      { at: 'settings' },
     );
     if (result) setConnectorSetupOpened(result.setupOpened === true);
     if (result?.calendars) setCalendars(result.calendars);
@@ -58,7 +59,13 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
   const currentId = state?.store.bindings.calendarId ?? '';
   const hasLinks = state?.store.tasks.some((t) => t.remote !== null);
   const syncEnabled = !!state?.store.syncEnabled;
-  const syncStatus = state && syncSettingsNotice(state);
+  const syncStatus = state && (inflightSyncNotice(state) || syncSettingsNotice(state));
+  const inflight = state?.store.inflight?.action;
+  const setupReminder = connectorSetupOpened || syncStatus === connectReminder;
+  const issue =
+    readError ||
+    (syncStatus !== connectReminder ? syncStatus : '') ||
+    (inflight === 'create' && !setupReminder ? reviewSync : '');
   const selectedList = selectedId ?? currentId;
   const canBind = calendars.some((calendar) => calendar.id === selectedList && calendar.writable);
   const needsRepair =
@@ -191,10 +198,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
                   void load('authorize');
                   return;
                 }
-                void save(
-                  { op: 'modules', syncEnabled },
-                  syncEnabled ? 'Apple 提醒事项同步已开启。' : 'Apple 提醒事项同步已暂停。',
-                );
+                void save({ op: 'modules', syncEnabled });
               }}
             />
           </div>
@@ -208,7 +212,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               checked={allLists}
               disabled={!currentId || writeDisabled || !!state?.store.inflight}
               onCheckedChange={(allLists) => {
-                void save({ op: 'syncScope', allLists }, '同步范围已保存在 Palboo。');
+                void save({ op: 'syncScope', allLists });
               }}
             />
           </div>
@@ -269,23 +273,14 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               {tr('连接器下载与更新')}
             </a>
           </div>
-          {connectorSetupOpened && (
+          {setupReminder && !issue && !notice && (
             <p className="settings-description" role="status">
-              {tr('在提醒事项连接器中点击「连接」，完成后刷新列表。')}
+              {tr(connectReminder)}
             </p>
           )}
-          <p className="settings-description text-muted-foreground">
-            {tr(
-              allLists
-                ? '新待办默认写入已绑定列表。'
-                : '一个列表，只同步标题、备注和完成状态。分类分组、子任务层级与归档仅在 Palboo 内管理；归档不会删除提醒事项。',
-            )}
-          </p>
           {!allLists && !currentId && hasLinks && (
             <p className="settings-description text-muted-foreground">
-              {tr(
-                '旧同步已暂停，所有任务和关联已保留。请先在 Apple 提醒事项中将原列表的任务移入一个列表，再在这里选择它。未找到的任务保留本地，不会自动重建。',
-              )}
+              {tr('请在 Apple 提醒事项中将原任务移入一个列表，再在这里选择该列表。')}
             </p>
           )}
           {calendars.length > 0 && (
@@ -353,16 +348,9 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
           )}
         </>
       )}
-      {!notice && !pending && (readError || syncStatus || !state || state.store.inflight) && (
+      {!notice && (issue || !state) && (
         <p role={readError ? 'alert' : 'status'} className="settings-description">
-          {tr(
-            readError ||
-              (!state
-                ? '正在读取任务设置…'
-                : state.store.inflight
-                  ? '请先核对清单中待确认的同步操作。'
-                  : syncStatus || ''),
-          )}
+          {tr(issue || '正在读取任务设置…')}
         </p>
       )}
       <TaskSettingsFeedback

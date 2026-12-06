@@ -83,7 +83,7 @@ test('board details preserve fields, drafts and priority through failure, extern
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await dialog
       .getByRole('alert')
-      .filter({ hasText: '未确认本机保存，请核对清单后再试。' })
+      .filter({ hasText: '本机写入结果未确认，请核对清单。' })
       .waitFor();
     assert.equal(await page.getByLabel('备注', { exact: true }).inputValue(), '未保存草稿');
     await page.evaluate(() => {

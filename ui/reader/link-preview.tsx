@@ -7,7 +7,7 @@ import type { ReactNode, RefObject } from 'react';
 import type { LinkPreview } from './api';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
-import { readerMessage } from './feedback';
+import { ReaderFeedback, readerMessage } from './feedback';
 type PreviewState = {
   link: HTMLAnchorElement;
   target: string;
@@ -201,12 +201,11 @@ function useLinkPreview(
         <div id="reader-link-preview-body" className="reader-preview-body">
           {!value && !state.error && <p role="status">{tr('正在读取预览…')}</p>}
           {state.error && (
-            <>
-              <p role="alert">{tr(state.error)}</p>
-              <button onClick={() => void show(state.link, true)}>{tr('重试')}</button>
-            </>
+            <ReaderFeedback
+              notice={{ message: state.error, retry: () => void show(state.link, true) }}
+            />
           )}
-          {value?.total === 0 && <p>{tr('链接指向的笔记不存在')}</p>}
+          {value?.total === 0 && <p>{tr('找不到目标笔记，请检查链接。')}</p>}
           {single && (
             <>
               <small>

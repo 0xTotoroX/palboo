@@ -237,7 +237,7 @@ return <div className="settings-app" ref={ref}><div style={{width:430}}><Setting
       assert.match(iconDurations, /0.16s/);
       status = 500;
       await testButton.click();
-      await page.getByText(/连接测试失败：合成请求失败/).waitFor();
+      await page.getByText('请检查 API 地址和模型名称，再测试连接。').waitFor();
       assert.equal(
         await testButton.locator('[data-action-state]').getAttribute('data-action-state'),
         'idle',

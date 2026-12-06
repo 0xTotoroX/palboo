@@ -1084,8 +1084,9 @@ export function outlineCases({ mode, createPopout, project }) {
             0,
           );
           const pending = page.locator('[data-view-body="outline"]');
-          const waiting = pending.getByRole('status').filter({ hasText: '回答完成后显示大纲' });
+          const waiting = pending.getByRole('status', { name: '正在刷新大纲…' });
           await waiting.waitFor();
+          assert.equal((await waiting.textContent()).trim(), '');
           assert.equal(await pending.locator('[data-outline-id]').count(), 0);
           if (label === '停止生成') {
             const ring = waiting.locator('.csw-progress-ring');

@@ -202,7 +202,7 @@ try {
   const outlineTab = tabs.and(page.locator('[data-pane-tab="outline"]'));
   await nextTab.waitFor();
   const nextViewOnOpen = page.locator('[data-feature="next"]');
-  const empty = nextViewOnOpen.getByText('点击刷新生成建议', { exact: true });
+  const empty = nextViewOnOpen.getByText('点「生成建议」获取下一步。', { exact: true });
   await empty.waitFor();
   const size = await page.locator('.csw-panel').boundingBox();
   assert.ok(Math.abs(size.width - 620) < 2 && Math.abs(size.height - 520) < 2);
@@ -1129,7 +1129,8 @@ try {
     .locator('.bot-settings-heading')
     .getByRole('button', { name: '刷新 Bot 资料', exact: true })
     .click();
-  await settingsPage.locator('.bot-settings-heading [data-action-state="success"]').waitFor();
+  await wait(() => botListCalls > callsBeforeSettingsRefresh, 'settings requested the Bot list');
+  await settingsPage.locator('.bot-settings-catalog[aria-busy="false"]').waitFor();
   assert.equal(botListCalls, callsBeforeSettingsRefresh + 1);
   const geometry = await settingsPage.evaluate(() => {
     const heading = document.querySelector('.bot-settings-heading h2').getBoundingClientRect();
@@ -1160,7 +1161,7 @@ try {
   await settingsPage.getByRole('button', { name: '接入 Grok Bot', exact: true }).click();
   const setupDetail = settingsPage.getByRole('region', { name: '接入 Grok Bot', exact: true });
   await setupDetail.getByRole('button', { name: '重新检查' }).click();
-  await setupDetail.getByRole('status').filter({ hasText: '已复用本机 BDK' }).waitFor();
+  await setupDetail.getByRole('status').filter({ hasText: '已连接' }).waitFor();
   assert.equal(await setupDetail.getByRole('button', { name: '安装官方 BDK' }).count(), 0);
   await returnFromDetail(setupDetail);
   await settingsPage.getByRole('switch', { name: '自动同步 Bot 资料', exact: true }).click();
@@ -1187,7 +1188,7 @@ try {
   await api('features', { op: 'bots-catalog', refresh: true });
   await settingsPage
     .locator('#settings-feedback-center')
-    .getByText('本机 Grok Bot 服务返回的资料不可用，请检查接入。', { exact: true })
+    .getByText('无法读取 Bot 资料。请在设置中检查「接入 Grok Bot」。', { exact: true })
     .waitFor();
   assert.equal((await botRead()).snapshot.catalog.stale, true);
   botCatalog = {

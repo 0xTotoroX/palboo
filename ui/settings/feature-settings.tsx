@@ -277,9 +277,9 @@ export function FeatureSettings({
         </section>
       </div>
       <Feedback
-        text={error || readError || (busy ? tr('正在保存…') : '')}
-        failed={!!(error || readError)}
-        target={error || busy ? feedback.target : null}
+        text={error || (!ready && readError ? tr('请重新打开「布局与位置」。') : '')}
+        failed
+        target={error ? feedback.target : null}
       />
     </section>
   );

@@ -27,7 +27,13 @@ import { TaskSearch } from './search';
 import { EditableTitle } from './editable-title';
 import { GroupMenu } from './group-menu';
 import { BoardFeedback } from './notice';
-import { createPending, deletePending, type TaskNotice } from './feedback';
+import {
+  createPending,
+  inflightSyncNotice,
+  readLocal,
+  reviewSync,
+  type TaskNotice,
+} from './feedback';
 import { activeTask, dragTasks } from './chat-task';
 import {
   ListGroups,
@@ -100,7 +106,7 @@ export function Board({
     command,
     review,
   } = useTasks(poll, request, suppliedState, view?.pendingReview);
-  const readIssue = connectionError || readError;
+  const readIssue = readError || (!state && connectionError ? readLocal : '');
   const writeBlocked = !!operationNotice?.review;
   useLayoutEffect(() => {
     if (view) view.pendingReview = operationNotice?.review ? operationNotice : undefined;
@@ -493,18 +499,19 @@ export function Board({
     editorInGroup &&
     (editingTask || !store.tasks.some((task) => task.id === draft.task.id));
   const inflight = store.inflight;
+  const pendingText = inflight?.action === 'create' ? createPending : inflightSyncNotice(state);
   const pendingNotice: TaskNotice | null =
-    inflight?.action === 'deleteBoth'
+    inflight && pendingText
       ? {
-          text: deletePending,
+          text: pendingText,
           at: `detail:${inflight.taskId}`,
           fallback: `task:${inflight.taskId}`,
         }
-      : inflight?.action === 'create'
-        ? { text: createPending, at: `task:${inflight.taskId}` }
-        : null;
+      : null;
   const notice =
-    operationNotice || pendingNotice || (readIssue ? { text: readIssue, failed: true } : null);
+    (pendingNotice && (operationNotice?.text === reviewSync || operationNotice?.checkDelete)
+      ? pendingNotice
+      : operationNotice || pendingNotice) || (readIssue ? { text: readIssue, failed: true } : null);
   const detailNotice =
     showEditor &&
     draft.open &&
@@ -620,7 +627,6 @@ export function Board({
           writeLocked={writeBlocked || inflight?.taskId === draft.task.id}
           notice={detailNotice}
           noticeAction={detailNotice && noticeAction}
-          syncEnabled={state.store.syncEnabled}
           change={(fields) => updateDraft({ ...draft, fields })}
           remove={history ? undefined : () => void removeTask(draft.task)}
           removeBoth={

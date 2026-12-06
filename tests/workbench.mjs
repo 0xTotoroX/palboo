@@ -3788,11 +3788,8 @@ const cases = [
         window.__companionFloatingPanel.scan();
       });
       const body = page.locator('[data-view-body="outline"]');
-      await page.waitForFunction(() =>
-        document
-          .querySelector('[data-view-body="outline"]')
-          ?.textContent.includes('回答完成后显示大纲'),
-      );
+      await body.getByRole('status', { name: '正在刷新大纲…' }).waitFor();
+      assert.equal(await body.locator('.csw-progress').innerText(), '');
       assert.equal(await body.locator('.csw-progress-ring').count(), 1);
       assert.equal(
         await body.locator('[data-outline-id]').count(),
@@ -3801,10 +3798,10 @@ const cases = [
       );
       const popout = await createPopout(page, true);
       try {
-        assert.match(
-          await popout.page.locator('[data-view-body="outline"]').innerText(),
-          /回答完成后显示大纲/,
-        );
+        await popout.page
+          .locator('[data-view-body="outline"]')
+          .getByRole('status', { name: '正在刷新大纲…' })
+          .waitFor();
         assert.equal(
           await popout.page.locator('[data-view-body="outline"] .csw-progress-ring').count(),
           1,

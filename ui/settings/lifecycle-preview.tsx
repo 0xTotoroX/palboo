@@ -74,7 +74,6 @@ export function LifecyclePreviewSettings({
   const [draft, setDraft] = useState(value?.lifecyclePreview || defaults);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState(false);
   const [flow, setFlow] = useState<'start' | 'exit'>('start');
   const [step, setStep] = useState(2);
   const [running, setRunning] = useState(false);
@@ -98,7 +97,6 @@ export function LifecyclePreviewSettings({
     setBusy(true);
     setDraft(next);
     setError('');
-    setSaved(false);
     try {
       const result = await request<AppearanceSettings>('appearance', {
         expectedRevision: prefs.revision,
@@ -108,7 +106,6 @@ export function LifecyclePreviewSettings({
         throw new Error(tr('当前后台尚未支持启停预览，请等待开发更新完成。'));
       setPrefs(result);
       setDraft(result.lifecyclePreview);
-      setSaved(true);
     } catch (e) {
       setError((e as Error).message);
       try {
@@ -304,7 +301,6 @@ export function LifecyclePreviewSettings({
         {tr('网页材质为近似预览。原生预览在旧系统使用磨砂；减少透明度时使用哑光。')}
       </p>
       <Feedback text={error} failed />
-      <Feedback text={saved ? tr('设置已保存') : ''} />
       {error && (
         <Button
           type="button"

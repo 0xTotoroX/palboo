@@ -383,7 +383,8 @@ test('title-above-properties hierarchy, callouts, safe markup, tags and code cli
   assert.equal(await page.locator('.reader-code-lang').textContent(), 'js');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByRole('button', { name: '复制代码', exact: true }).click();
-  await page.getByText('已复制', { exact: true }).waitFor();
+  await page.locator('.reader-copy-code[data-copied=true]').waitFor();
+  assert.equal(await page.locator('.reader-copy-code [role=status]').textContent(), '已复制');
   assert.equal(
     await page.evaluate(() => navigator.clipboard.readText()),
     "const value = '<script>unsafe</script>';\n",
@@ -395,7 +396,7 @@ test('title-above-properties hierarchy, callouts, safe markup, tags and code cli
   await page.keyboard.press('Control+o');
   await page.getByRole('searchbox').fill('错误属性');
   await page.keyboard.press('Enter');
-  await page.getByText('属性无法解析，显示原文').waitFor();
+  await page.getByText('属性无法解析，请检查 YAML 格式。').waitFor();
   assert.equal(await page.getByRole('heading', { name: '属性错误仍可阅读' }).isVisible(), true);
 });
 
@@ -569,7 +570,11 @@ test('preview cancellation, errors, missing and ambiguous targets never replace 
   await link.waitFor();
   for (const [response, expected] of [
     [{ status: 503, json: { message: '暂时不可用' } }, '无法读取链接预览'],
-    [{ json: { candidates: [], total: 0, anchor: '', excerpt: null } }, '链接指向的笔记不存在'],
+    [{ status: 401, json: { message: 'private details' } }, '请从 Palboo 重新打开阅读器。'],
+    [
+      { json: { candidates: [], total: 0, anchor: '', excerpt: null } },
+      '找不到目标笔记，请检查链接。',
+    ],
     [
       { json: { candidates: [notes[1], notes[2]], total: 2, anchor: '章节', excerpt: null } },
       '选择链接目标',
@@ -580,6 +585,11 @@ test('preview cancellation, errors, missing and ambiguous targets never replace 
     await link.hover();
     const card = page.getByRole('dialog', { name: '链接预览' });
     await card.getByText(expected, { exact: true }).waitFor();
+    if (response.status)
+      assert.equal(
+        await card.getByRole('button', { name: '重试' }).count(),
+        response.status === 401 ? 0 : 1,
+      );
     assert.equal(await page.getByRole('heading', { name: '阅读器示例', exact: true }).count(), 1);
     if (expected === '选择链接目标') {
       await card.getByRole('button', { name: '来源 来源.md' }).click();
@@ -592,6 +602,43 @@ test('preview cancellation, errors, missing and ambiguous targets never replace 
       await link.waitFor();
     }
   }
+});
+
+test('only an explicit refresh reports a transient catalog error when the current note is readable', async (t) => {
+  const { page } = await setup(t, { locale: 'en' });
+  await page.route('**/api/catalog?*', (route) =>
+    route.fulfill({ status: 503, json: { message: 'private details' } }),
+  );
+  const response = page.waitForResponse('**/api/catalog?*');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await response;
+  await page.waitForFunction(
+    () => !document.querySelector('.reader-sidebar-actions button:last-child').disabled,
+  );
+  assert.equal(await page.getByRole('alert').count(), 0);
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'Could not load the notes catalog' }).waitFor();
+  await page.unroute('**/api/catalog?*');
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await page.getByRole('alert').waitFor({ state: 'detached' });
+  assert.ok(await page.getByRole('heading', { name: '阅读器示例', exact: true }).isVisible());
+});
+
+test('an unconfirmed save keeps the draft and the instruction to check the original after copying', async (t) => {
+  const { page, context } = await setup(t, { viewport: { width: 380, height: 550 } });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.route('**/api/save', (route) => route.abort('failed'));
+  await page.getByRole('button', { name: '编辑笔记', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: '编辑 Markdown' });
+  await editor.fill('未确认的草稿');
+  await editor.press('Control+s');
+  const error = page.locator('.reader-save-error').getByRole('alert');
+  await error.filter({ hasText: '保存结果未确认，请先核对原文件。' }).waitFor();
+  await page.getByRole('button', { name: '复制草稿' }).click();
+  await page.locator('.reader-save-error').getByText('已复制').waitFor();
+  assert.equal(await error.textContent(), '保存结果未确认，请先核对原文件。');
+  assert.equal(await editor.inputValue(), '未确认的草稿');
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '未确认的草稿');
 });
 
 test('back/forward restores scroll, survives reload, truncates branches and retains history on an editor conflict', async (t) => {
@@ -629,7 +676,7 @@ test('back/forward restores scroll, survives reload, truncates branches and reta
   await editor.fill('# 保留的草稿');
   await back.click();
   await page
-    .getByText('文件已在其他地方修改，草稿已保留，请比较后重新读取', { exact: true })
+    .getByText('文件已在其他地方修改。请先复制草稿，再重新读取。', { exact: true })
     .waitFor();
   await page.waitForFunction(
     () => !document.querySelector('.reader-history-actions button').disabled,

@@ -41,10 +41,18 @@ window.propagateCatalog = () => {
   state.store.revision++;
   window.dispatchEvent(new Event('focus'));
 };
-window.finishDelete = () => {
+window.setInflight = (action, syncEnabled, status = '已与 Apple 提醒事项核对') => {
+  state.store.inflight = action ? { action, taskId:task.id } : null;
+  state.store.syncEnabled = syncEnabled;
+  state.status = status;
+  state.store.revision++;
+  window.dispatchEvent(new Event('focus'));
+};
+window.finishDelete = (verified = true) => {
   state.store.inflight = null;
   state.store.revision++;
-  state.store.tasks = [];
+  if (verified) state.store.tasks = [];
+  else task.remoteMissing = true;
   window.dispatchEvent(new Event('focus'));
 };
 const request = async (path, data) => {
@@ -53,6 +61,11 @@ const request = async (path, data) => {
     return structuredClone(state);
   }
   window.writes.push(data);
+  if (data.op === 'modules') {
+    state.store.syncEnabled = data.syncEnabled;
+    state.store.revision++;
+    return structuredClone(state);
+  }
   if (data.op === 'update') {
     task.fields = data.fields;
     state.store.revision++;
@@ -64,6 +77,12 @@ const request = async (path, data) => {
     state.store.inflight = { action:'deleteBoth', taskId:task.id };
     state.store.revision++;
     throw Error('Apple 删除未确认，本地任务已保留');
+  }
+  if (data.op === 'uncertain' && data.confirmChecked && state.store.inflight?.action === 'create') {
+    state.store.inflight = null;
+    task.archived = true;
+    state.store.revision++;
+    return structuredClone(state);
   }
   if (data.op === 'refreshHierarchy') {
     if (window.mode === 'failed-read') throw Error('connector internals');
@@ -111,7 +130,7 @@ async function visit(t, settings = false, readFails = false) {
   return page;
 }
 
-test('a confirmed local edit survives a failed follow-up read and clears once Apple agrees', async (t) => {
+test('the saved local edit stays visible while Apple sync and passive read recovery are silent', async (t) => {
   const page = await visit(t);
   await page.getByRole('button', { name: '合成旧任务' }).click();
   const input = page.getByRole('textbox', { name: '重命名' });
@@ -120,13 +139,12 @@ test('a confirmed local edit survives a failed follow-up read and clears once Ap
   await input.press('Enter');
   const row = page.locator('[data-list-task="a"]');
   await row.getByRole('button', { name: '合成本机新标题' }).waitFor();
-  const pending = '已保存在 Palboo，尚未同步到 Apple 提醒事项。';
-  await row.getByText(pending, { exact: true }).waitFor();
-  assert.equal(await page.getByText(pending, { exact: true }).count(), 1);
+  assert.equal(await page.locator('.board-feedback').count(), 0);
   assert.equal(await page.getByRole('alert').count(), 0);
   assert.equal(await page.getByText(/private path/).count(), 0);
   await page.evaluate(() => window.recovered());
-  await page.getByText(pending, { exact: true }).waitFor({ state: 'detached' });
+  await row.getByRole('button', { name: '合成本机新标题' }).waitFor();
+  assert.equal(await page.locator('.board-feedback').count(), 0);
   assert.equal(await page.evaluate(() => writes.length), 1);
 });
 
@@ -143,7 +161,7 @@ test('Apple catalog keeps drafts on failed refresh and only offers review after 
   await catalog.getByRole('button', { name: '刷新目录' }).click();
   await page
     .getByRole('alert')
-    .filter({ hasText: '暂时无法读取 Apple 列表，仍保留上次的列表。' })
+    .filter({ hasText: '请打开提醒事项连接器，再刷新 Apple 列表。' })
     .waitFor();
   assert.equal(await list.inputValue(), 'other');
   assert.equal(await draft.inputValue(), '保留目录草稿');
@@ -177,7 +195,7 @@ test('an Apple receipt with failed catalog readback closes the editor without lo
   await draft.fill('已经更名');
   await page.evaluate(() => (window.mode = 'ack'));
   await catalog.getByRole('button', { name: '保存', exact: true }).click();
-  const warning = page.getByText('Apple 已确认操作，目录暂未更新。', { exact: true });
+  const warning = page.getByText('Apple 已保存，请在任务清单设置中刷新目录。', { exact: true });
   await warning.waitFor();
   await draft.waitFor({ state: 'detached' });
   assert.equal(await list.inputValue(), 'other');
@@ -203,7 +221,7 @@ test('an unconfirmed two-sided deletion stays locked until sync verifies the res
   await details.getByRole('textbox', { name: '备注' }).fill('保留中的详情草稿');
   page.once('dialog', (dialog) => dialog.accept());
   await remove.click();
-  const pending = details.getByText('Apple 删除结果待确认。同步开启后会自动核对。', {
+  const pending = details.getByText('Apple 操作结果未确认，请先在 Apple 提醒事项中核对。', {
     exact: true,
   });
   await pending.waitFor();
@@ -218,7 +236,7 @@ test('an unconfirmed two-sided deletion stays locked until sync verifies the res
   await pending.waitFor({ state: 'detached' });
   await details
     .getByRole('alert')
-    .filter({ hasText: '任务已被移除，未保存内容仍保留。' })
+    .filter({ hasText: '任务已被移除，请返回清单。草稿已保留。' })
     .waitFor();
   assert.equal(
     await details.getByRole('textbox', { name: '备注' }).inputValue(),
@@ -227,9 +245,68 @@ test('an unconfirmed two-sided deletion stays locked until sync verifies the res
   assert.equal(await page.evaluate(() => writes.length), 1);
 });
 
+test('automatic update and delete checks stay silent until the user has a blocker to fix', async (t) => {
+  const page = await visit(t);
+  const toggle = page.getByRole('checkbox', { name: '完成任务：合成旧任务' });
+  await toggle.waitFor();
+  await page.evaluate(() => window.setInflight('update', false));
+  const paused = page.getByText('Apple 同步结果未确认，请在任务清单设置中开启同步。', {
+    exact: true,
+  });
+  await paused.waitFor();
+  assert.equal(await toggle.isDisabled(), true);
+  await page.evaluate(() => window.setInflight('deleteBoth', true));
+  await paused.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.board-feedback').count(), 0);
+  assert.equal(await toggle.isDisabled(), true);
+  await page.evaluate(() => window.setInflight('update', true, '无法读取本机提醒事项连接器'));
+  const blocked = page.getByText('请打开提醒事项连接器，再刷新 Apple 列表。', { exact: true });
+  await blocked.waitFor();
+  assert.equal(await page.locator('.board-feedback').count(), 1);
+  await page.evaluate(() => window.setInflight(null, true));
+  await blocked.waitFor({ state: 'detached' });
+  assert.equal(await toggle.isDisabled(), false);
+  assert.deepEqual(await page.evaluate(() => writes), []);
+});
+
+test('the unknown creation retains the explicit check-and-archive action', async (t) => {
+  const page = await visit(t);
+  await page.getByRole('button', { name: '合成旧任务' }).waitFor();
+  await page.evaluate(() => window.setInflight('create', true));
+  await page.getByText('创建结果未确认，请在 Apple 提醒事项中核对。').waitFor();
+  const archive = page.getByRole('button', { name: '已核对，归档本地记录' });
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await archive.click();
+  assert.deepEqual(await page.evaluate(() => writes), []);
+  page.once('dialog', (dialog) => dialog.accept());
+  await archive.click();
+  await archive.waitFor({ state: 'detached' });
+  assert.deepEqual(
+    await page.evaluate(() => writes.map(({ op, confirmChecked }) => [op, confirmChecked])),
+    [['uncertain', true]],
+  );
+});
+
+test('a deletion without proof keeps the task and its original-reminder recovery action', async (t) => {
+  const page = await visit(t);
+  await page.getByRole('button', { name: '合成旧任务' }).waitFor();
+  await page.evaluate(() => window.enableDelete());
+  await page.evaluate(() => window.setInflight('deleteBoth', true));
+  await page.evaluate(() => window.finishDelete(false));
+  const recovery = page.locator('[data-list-task="a"] .task-recovery');
+  await recovery.getByText('需要处理', { exact: true }).click();
+  const restore = recovery.getByRole('button', { name: '创建新提醒并恢复同步' });
+  await restore.waitFor();
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await restore.click();
+  assert.deepEqual(await page.evaluate(() => writes), []);
+});
+
 test('initial read failure recovers quietly without exposing diagnostic text', async (t) => {
   const page = await visit(t, false, true);
-  const failed = page.getByRole('alert').filter({ hasText: '暂时无法读取本机待办。' });
+  const failed = page
+    .getByRole('alert')
+    .filter({ hasText: '无法读取本机待办。请确认 Palboo 正在运行，再打开清单。' });
   await failed.waitFor();
   assert.equal(await page.getByText(/private path/).count(), 0);
   await page.evaluate(() => window.recovered());
@@ -237,4 +314,22 @@ test('initial read failure recovers quietly without exposing diagnostic text', a
   await page.getByRole('button', { name: '合成旧任务' }).waitFor();
   assert.equal(await page.getByRole('status').count(), 0);
   assert.deepEqual(await page.evaluate(() => writes), []);
+});
+
+test('a saved sync switch uses its checked state without an extra notice', async (t) => {
+  const page = await visit(t, true);
+  const sync = page.getByRole('switch', { name: 'Apple 提醒事项同步', exact: true });
+  await page.waitForFunction(
+    () => document.querySelector('#reminders-enabled')?.getAttribute('aria-checked') === 'true',
+  );
+  await sync.click();
+  await page.waitForFunction(
+    () => document.querySelector('#reminders-enabled')?.getAttribute('aria-checked') === 'false',
+  );
+  assert.equal(await page.locator('#settings-feedback-center [data-feedback-content]').count(), 0);
+  assert.equal(await page.locator('#settings-tasks [role="status"]').count(), 0);
+  assert.deepEqual(
+    await page.evaluate(() => writes.map(({ op, syncEnabled }) => [op, syncEnabled])),
+    [['modules', false]],
+  );
 });

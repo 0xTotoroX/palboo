@@ -245,11 +245,7 @@ export function PanelSettings({
           </section>
         </>
       )}
-      <Feedback
-        text={error || (busy ? tr('正在保存…') : '')}
-        failed={!!error}
-        target={feedback.target}
-      />
+      <Feedback text={error} failed={!!error} target={feedback.target} />
     </fieldset>
   );
 }

@@ -73,7 +73,6 @@ export function BotSettings({
   const [catalog, setCatalog] = useState<BotCatalog | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [refreshed, setRefreshed] = useState(false);
   const sequence = useRef(0);
   useEffect(() => {
     onSnapshot?.(error ? { ...catalog, bots: catalog?.bots ?? [], stale: true, error } : catalog);
@@ -84,7 +83,6 @@ export function BotSettings({
     if (!quiet) {
       setBusy(true);
       setError('');
-      setRefreshed(false);
     }
     try {
       const value = await request<BotCatalog>('features', { op: 'bots-catalog', refresh });
@@ -93,7 +91,6 @@ export function BotSettings({
           JSON.stringify(previous) === JSON.stringify(value) ? previous : value,
         );
         setError('');
-        setRefreshed(refresh && !value.stale && !value.error);
       }
     } catch (e) {
       if (id === sequence.current) setError((e as Error).message);
@@ -140,23 +137,21 @@ export function BotSettings({
       ),
     }))
     .filter((group) => group.bots.length);
-  const disconnected = !error && catalog?.disconnected === true;
-  const catalogError = error || catalog?.error || catalog?.sidebarError;
-  const status = disconnected
-    ? catalog?.error
-    : catalogError
-      ? ''
-      : catalog?.stale
-        ? '请打开 Grok Bot 更新资料。'
-        : !catalog && busy
-          ? '正在读取 Bot 资料…'
-          : catalog && !catalog.bots.length
-            ? '暂无 Bot'
-            : term && !groups.length
-              ? '没有匹配的 Bot'
-              : catalog?.callUnavailable
-                ? 'Bot 名单已同步。要从 Codex 调用，请接入当前账号。'
-                : '';
+  const catalogError = error || catalog?.error || catalog?.disconnected;
+  const connectionNotice = '无法读取 Bot 资料。请在设置中检查「接入 Grok Bot」。';
+  const status = catalogError
+    ? catalog?.disconnected && !error
+      ? connectionNotice
+      : ''
+    : catalog?.stale || catalog?.sidebarError
+      ? '请打开 Grok Bot 更新资料。'
+      : catalog && !catalog.bots.length
+        ? '暂无 Bot'
+        : term && !groups.length
+          ? '没有匹配的 Bot'
+          : catalog?.callUnavailable
+            ? '请先接入当前账号，再在 Codex 中调用 Grok Bot。'
+            : '';
 
   return (
     <section data-settings-page="bots" hidden={!active} className="settings-section bot-settings">
@@ -210,15 +205,12 @@ export function BotSettings({
                 disabled={!live || busy}
                 onClick={() => void load(true)}
               >
-                <ActionIcon
-                  name="refresh"
-                  state={busy ? 'pending' : refreshed ? 'success' : 'idle'}
-                />
+                <ActionIcon name="refresh" state={busy ? 'pending' : 'idle'} />
               </IconButton>
             )}
           </div>
         </div>
-        {!disconnected && <Feedback text={catalogError} failed />}
+        {active && catalogError && !status && <Feedback text={connectionNotice} failed />}
         {status && (
           <p role="status" className="settings-description">
             {tr(status)}

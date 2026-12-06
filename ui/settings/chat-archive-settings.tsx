@@ -33,46 +33,13 @@ import {
 import { FeatureDetailsContext, Field } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
 
-const archiveMessages = {
-  all: {
-    loading: '正在读取所有范围的聊天…',
-    empty: '所有范围内都没有可归档的聊天。',
-    noMatches: '所有范围内都没有符合条件的聊天。',
-    confirm: '归档所有范围内的 {{count}} 个聊天？',
-    success: '已归档 {{archived}} 个聊天。',
-  },
-  local: {
-    loading: '正在读取本地聊天…',
-    empty: '没有可归档的本地聊天。',
-    noMatches: '没有符合条件的本地聊天。',
-    confirm: '归档 {{count}} 个本地聊天？',
-    success: '已归档 {{archived}} 个本地聊天。',
-  },
-  cloud: {
-    loading: '正在读取 Codex 云端聊天…',
-    empty: '没有可归档的 Codex 云端聊天。',
-    noMatches: '没有符合条件的 Codex 云端聊天。',
-    confirm: '归档 {{count}} 个 Codex 云端聊天？',
-    success: '已归档 {{archived}} 个 Codex 云端聊天。',
-  },
-  chatgpt: {
-    loading: '正在读取普通 ChatGPT 对话…',
-    empty: '没有可归档的普通 ChatGPT 对话。',
-    noMatches: '没有符合条件的普通 ChatGPT 对话。',
-    confirm: '归档 {{count}} 个普通 ChatGPT 对话？',
-    success: '已归档 {{archived}} 个普通 ChatGPT 对话。',
-  },
-  'chatgpt-work': {
-    loading: '正在读取 ChatGPT Work 对话…',
-    empty: '没有可归档的 ChatGPT Work 对话。',
-    noMatches: '没有符合条件的 ChatGPT Work 对话。',
-    confirm: '归档 {{count}} 个 ChatGPT Work 对话？',
-    success: '已归档 {{archived}} 个 ChatGPT Work 对话。',
-  },
-} satisfies Record<
-  ArchiveSource,
-  Record<'loading' | 'empty' | 'noMatches' | 'confirm' | 'success', string>
->;
+const archiveConfirm = {
+  all: '归档所有范围内的 {{count}} 个聊天？',
+  local: '归档 {{count}} 个本地聊天？',
+  cloud: '归档 {{count}} 个 Codex 云端聊天？',
+  chatgpt: '归档 {{count}} 个普通 ChatGPT 对话？',
+  'chatgpt-work': '归档 {{count}} 个 ChatGPT Work 对话？',
+} satisfies Record<ArchiveSource, string>;
 type ArchiveInventory = {
   source?: Exclude<ArchiveSource, 'local'>;
   total: number;
@@ -184,8 +151,6 @@ function ArchiveSessionForm({
   const cloud = source === 'cloud';
   const local = source === 'local';
   const cli = local ? localCli : '';
-  const copy = archiveMessages[source];
-  const loadingLabel = tr(copy.loading);
   const [listing, setListing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -204,11 +169,19 @@ function ArchiveSessionForm({
   const changeRule = (patch: Partial<RuleDraft>) =>
     setRule((current) => ({ ...current, ...patch }));
   const latestNotify = useRef(notify);
+  const keepWriteNotice = useRef(false);
+  const noticeOrigin = useRef<'list' | 'action' | null>(null);
   latestNotify.current = notify;
+  function reportAction(text: string, failed = false) {
+    noticeOrigin.current = 'action';
+    latestNotify.current(text, failed);
+  }
 
   useEffect(() => {
     if (disabled) return;
     let active = true;
+    const reportListError = !keepWriteNotice.current;
+    keepWriteNotice.current = false;
     setListing(true);
     // Let an earlier request settle so a quick return does not hit the host's busy lock.
     const task = Promise.resolve(pendingRequest.current)
@@ -231,14 +204,20 @@ function ArchiveSessionForm({
               ),
             );
           if (!active || !mounted.current) return;
+          if (noticeOrigin.current === 'list') {
+            noticeOrigin.current = null;
+            latestNotify.current('');
+          }
           setInventory(inventory);
           if (source === 'local')
             setCli((value) =>
               value && !inventory.groups.some((group) => group.cli === value) ? undefined : value,
             );
         } catch (error) {
-          if (active && mounted.current)
+          if (reportListError && active && mounted.current) {
+            noticeOrigin.current = 'list';
             latestNotify.current(archiveReadMessage(error, 'list'), true);
+          }
         }
       });
     pendingRequest.current = task;
@@ -253,10 +232,14 @@ function ArchiveSessionForm({
 
   function read(action: () => Promise<void>) {
     if (!mounted.current || disabled || pendingRequest.current) return;
+    if (noticeOrigin.current) {
+      noticeOrigin.current = null;
+      latestNotify.current('');
+    }
     setPreviewing(true);
     const task = action()
       .catch((error: unknown) => {
-        if (mounted.current) latestNotify.current(archiveReadMessage(error, 'preview'), true);
+        if (mounted.current) reportAction(archiveReadMessage(error, 'preview'), true);
       })
       .finally(() => {
         if (pendingRequest.current === task) pendingRequest.current = null;
@@ -295,18 +278,16 @@ function ArchiveSessionForm({
       if (
         (plan.source ?? 'local') !== source ||
         plan.cli !== (cli || null) ||
-        appliedRules.some(([key, value]) => plan.filters?.[key] !== value)
+        appliedRules.some(([key, value]) => plan.filters?.[key] !== value) ||
+        !Array.isArray(sessions) ||
+        sessions.length !== plan.count
       ) {
-        notify(tr(archivePreviewRulesNotice), true);
-        return;
-      }
-      if (!Array.isArray(sessions) || sessions.length !== plan.count) {
-        notify(tr(archivePreviewListNotice), true);
+        reportAction(tr(archivePreviewNotice), true);
         return;
       }
       setInventory(plan);
       if (!plan.count) {
-        notify(tr(copy.noMatches));
+        reportAction(tr('没有符合条件的聊天。请调整筛选条件。'));
         return;
       }
       const cliCounts = new Map<string, number>();
@@ -382,7 +363,7 @@ function ArchiveSessionForm({
                 label: archiveCliLabel(plan.cli),
                 count: plan.count,
               })
-            : tr(copy.confirm, { count: plan.count }),
+            : tr(archiveConfirm[source], { count: plan.count }),
         description: scopeSummary,
         notice: impact ? (
           <div className="archive-confirm-impact" role="note">
@@ -410,36 +391,28 @@ function ArchiveSessionForm({
             result = await write;
           } catch (error) {
             if (!mounted.current) return;
-            const message = error instanceof Error ? error.message : '';
-            const expired = message === tr('归档预览已失效，请重新预览。');
-            notify(
-              tr(
-                expired
-                  ? '这次预览已失效。请重新预览归档。'
-                  : '无法确认归档结果。请先查看 ChatGPT 中已归档的聊天。',
-              ),
-              true,
-            );
+            const expired = matchesArchiveError(error, '归档预览已失效，请重新预览。');
+            reportAction(tr(expired ? archivePreviewNotice : archiveUnknownNotice), true);
+            keepWriteNotice.current = true;
             setRefresh((value) => value + 1);
             return;
           } finally {
             if (pendingRequest.current === write) pendingRequest.current = null;
           }
           if (!mounted.current) return;
+          const incomplete = result.failed > 0 || result.skipped > 0;
+          keepWriteNotice.current = result.verified === false || incomplete;
           setInventory(undefined);
           setRefresh((value) => value + 1);
-          const incomplete = result.failed > 0 || result.skipped > 0;
           if (result.verified === false) {
-            notify(tr('无法确认归档结果。请先查看 ChatGPT 中已归档的聊天。'), true);
-          } else {
-            notify(
+            reportAction(tr(archiveUnknownNotice), true);
+          } else if (incomplete) {
+            reportAction(
               tr(
-                incomplete
-                  ? '已归档 {{archived}} 个聊天，失败 {{failed}} 个，未处理 {{skipped}} 个。'
-                  : copy.success,
+                '已归档 {{archived}} 个聊天，失败 {{failed}} 个，未处理 {{skipped}} 个。请重新预览剩余聊天。',
                 result,
               ),
-              incomplete,
+              true,
             );
           }
         },
@@ -623,14 +596,9 @@ function ArchiveSessionForm({
           )}
         </div>
       )}
-      {!disabled && !inventory && listing && (
-        <p className="settings-help" role="status">
-          {loadingLabel}
-        </p>
-      )}
       {!disabled && inventory?.total === 0 && (
         <p className="settings-help" role="status">
-          {tr(copy.empty)}
+          {tr('所选范围没有可归档的聊天。')}
         </p>
       )}
       <div className="settings-actions" data-settings-navigation>
@@ -658,7 +626,7 @@ function ArchiveSessionForm({
           aria-busy={previewing}
           onClick={() => void preview()}
         >
-          {previewing ? loadingLabel : tr('预览归档')}
+          {tr('预览归档')}
         </Button>
       </div>
       {confirmation}
@@ -666,12 +634,18 @@ function ArchiveSessionForm({
   );
 }
 
-const archivePreviewRulesNotice = '无法确认归档预览使用了当前筛选条件。请重新预览。';
-const archivePreviewListNotice = '归档预览没有读到完整的聊天列表。请重新预览。';
+const archivePreviewNotice = '未能确认归档预览。请重新预览。';
+const archiveUnknownNotice = '无法确认归档结果。请先在 ChatGPT 设置中查看「已归档的聊天」。';
+
+function matchesArchiveError(error: unknown, source: string) {
+  return (
+    error instanceof Error &&
+    (error.message === source || error.message === tr(source, { lng: 'en' }))
+  );
+}
 
 function archiveReadMessage(error: unknown, phase: 'list' | 'preview') {
-  const message = error instanceof Error ? error.message : '';
-  if (message === tr('尚未连接 Codex'))
+  if (matchesArchiveError(error, '尚未连接 Codex'))
     return tr('连接 Codex 后可预览归档。请查看「设置 → Codex 连接」。');
   if (phase === 'list') {
     const unsupported = [
@@ -679,13 +653,10 @@ function archiveReadMessage(error: unknown, phase: 'list' | 'preview') {
       '当前连接不支持 Codex 云端聊天归档。',
       '当前连接不支持 ChatGPT 对话归档。',
     ];
-    if (unsupported.some((copy) => message === tr(copy)))
+    if (unsupported.some((copy) => matchesArchiveError(error, copy)))
       return tr('当前无法读取此归档范围。请选择其他范围。');
     return tr('暂时未读到聊天列表。请点「刷新」。');
   }
-  if (message === tr('当前 Palboo 连接未确认所选归档规则，请重新预览。'))
-    return tr(archivePreviewRulesNotice);
-  if (message === tr('当前 Palboo 连接未返回完整的归档会话列表，请重新预览。'))
-    return tr(archivePreviewListNotice);
-  return tr('未能生成归档预览。请检查筛选条件，再预览归档。');
+  const invalidRule = '归档规则无效，请检查项目、日期和保留数量。';
+  return tr(matchesArchiveError(error, invalidRule) ? invalidRule : archivePreviewNotice);
 }

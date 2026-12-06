@@ -991,7 +991,7 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
           refreshFixture.bridgeDown = true;
           refreshFixture.label = '断线期间未确认';
         });
-        const offline = page.getByText('连接已断开，保留上次内容。', { exact: true });
+        const offline = page.locator('.feature-body[aria-busy="true"]');
         await during(4000, offline.first().waitFor({ timeout: 4000 }));
         const lastConfirmed = page.getByText('本机恢复', { exact: true }).first();
         const unconfirmed = page.getByText('断线期间未确认', { exact: true });

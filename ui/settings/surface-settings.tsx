@@ -295,7 +295,7 @@ export function SurfaceSettings({
         </div>
       </section>
       <Feedback
-        text={message || state?.error || (busy ? tr('正在保存…') : '')}
+        text={message || state?.error}
         failed={!!(message || state?.error)}
         target={feedback.target}
       />

@@ -31,53 +31,33 @@ const REPLY_STRUCTURE =
 const CONTROL = [EDITOR, BUTTON, REPLY_STRUCTURE].join(',');
 /**
  * @typedef {{
- *   key: string, failed: boolean, tabId?: string, cutoff?: {turn: Element, reply: Element},
+ *   key: string, tabId?: string, cutoff?: {turn: Element, reply: Element},
  *   fallback?: {main: Element, path: string, identity: string | null}
  * }} SideChatFeedback
  */
 const sourceChanged = '原侧聊或草稿已变化，已停止交接。请回到原侧聊后重试。';
 const targetChanged = '目标聊天或草稿已变化，已停止写入。';
 const destinationBusy = '目标聊天正在输入或生成。请稍后重试。';
-const safeFailures = [
-  sourceChanged,
-  targetChanged,
-  destinationBusy,
-  '所选回答已变化，请重新选择。',
-  '无法确认所选回答或完整聊天记录，请重新选择。',
-  '无法完整读取侧边聊天，未继续带回。',
-  '侧边聊天内容过长，未截断或关闭原聊天。',
-  '此侧边聊天尚未就绪或仍在处理，请稍后重试。',
-  '侧边聊天还没有可带回的文字。',
-  '当前宿主不支持此侧聊操作。',
-  '无法确认原主聊天输入框。',
-  '目标草稿含引用或特殊内容，已保留。可复制交接文本。',
-  '侧聊交接已超时，当前草稿未被改写。',
-];
+const retryFromReply = '请回到原侧聊，从已完成的回答重新交接。';
+const unreadableParent = '无法确认原主聊天输入框。';
 
-function failureMessage(operation, error) {
-  const reason = safeFailures.find((key) => tr(key) === error?.message);
+function failureMessage(operation, error, canCopy) {
   if (operation.mode === 'independent') {
-    if (operation.writeAttempted) return '独立聊天已打开。请先核对新聊天输入框中是否已有侧聊草稿。';
-    if (operation.opened)
-      return operation.waitingForTranscript
-        ? '独立聊天已打开。请先核对新聊天中是否已显示侧聊记录。'
-        : '独立聊天已打开，侧聊草稿未填入。请检查新聊天输入框。';
-    if (operation.created)
-      return reason === sourceChanged || reason === targetChanged
-        ? '独立聊天已创建，但聊天或草稿已变化。请先在 ChatGPT 的聊天列表中核对。'
-        : '独立聊天已创建，交接尚未完成。请先在 ChatGPT 的聊天列表中核对。';
+    if (operation.opened) return '独立聊天已打开。请核对新聊天的正文和草稿。';
+    if (operation.created) return '独立聊天已创建。请在 ChatGPT 的聊天列表中打开并核对。';
     if (operation.creationRequested)
-      return '独立聊天创建结果尚未确认。请先在 ChatGPT 的聊天列表中核对，再决定是否重试。';
-  } else {
-    if (operation.writeConfirmed) return '侧聊记录已带回原主聊天。请查看原主聊天的草稿和附件。';
-    if (operation.writeAttempted) return '带回结果尚未确认。请先核对原主聊天的草稿和附件。';
+      return '创建结果未确认。请先在 ChatGPT 的聊天列表中核对是否已有新聊天。';
+  } else if (operation.writeAttempted) {
+    return '带回结果未确认。请先核对原主聊天的草稿和附件。';
   }
-  return (
-    reason ||
-    (operation.mode === 'independent'
-      ? '尚未创建独立聊天，原侧聊已保留。请回到原侧聊后重试。'
-      : '未写入原主聊天，草稿已保留。可回到原侧聊重试。')
-  );
+  if (canCopy) return '交接未写入。请复制交接文本，确认目标聊天后粘贴。';
+  if (error?.message === tr(unreadableParent)) return '请确认原主聊天的输入框可用，再重试。';
+  if (
+    error?.message === tr('侧边聊天内容过长，未截断或关闭原聊天。') ||
+    error?.message === tr('当前宿主不支持此侧聊操作。')
+  )
+    return '这段侧聊无法自动交接。请手动复制所需内容。';
+  return retryFromReply;
 }
 const touches = (nodes, selector) =>
   Array.from(nodes).some(
@@ -221,6 +201,7 @@ export function installSideChatSwitcher({
     'font:inherit;font-size:.875em;line-height:1.5;padding:4px 8px;color:inherit;overflow-wrap:anywhere';
   notice.hidden = true;
   const message = document.createElement('span');
+  message.setAttribute('role', 'alert');
   const recover = document.createElement('button');
   recover.type = 'button';
   recover.style.cssText =
@@ -234,10 +215,8 @@ export function installSideChatSwitcher({
       notice.remove();
       return;
     }
-    const { key, failed, tabId, cutoff, fallback } = feedback;
+    const { key, tabId, cutoff, fallback } = feedback;
     const text = tr(key);
-    const role = failed ? 'alert' : 'status';
-    if (message.getAttribute('role') !== role) message.setAttribute('role', role);
     if (message.textContent !== text) message.textContent = text;
     const copyLabel = tr('复制交接文本');
     const discardLabel = tr('放弃恢复副本');
@@ -269,7 +248,7 @@ export function installSideChatSwitcher({
     }
     notice.hidden = false;
   }
-  function status(key, operation = pending, failed = false) {
+  function status(key, operation = pending) {
     if (!key) {
       feedback = null;
       notice.remove();
@@ -277,7 +256,6 @@ export function installSideChatSwitcher({
     }
     const target = getTarget();
     const main =
-      failed &&
       !target &&
       [...document.querySelectorAll('[data-app-shell-main-content-layout],main')].find(visible);
     feedback = {
@@ -286,9 +264,8 @@ export function installSideChatSwitcher({
         ? { fallback: { main, path: location.pathname, identity: mainIdentity(main) } }
         : {}),
       key,
-      failed,
     };
-    if (recovery && failed) recovery.feedback = feedback;
+    if (recovery) recovery.feedback = feedback;
     renderNotice(target);
   }
   dismiss.addEventListener(
@@ -312,10 +289,9 @@ export function installSideChatSwitcher({
         await navigator.clipboard.writeText(snapshot.text);
         if (disposed || recovery !== snapshot) return;
         recovery = null;
-        status('交接文本已复制。');
+        status('');
       } catch {
-        if (!disposed && recovery === snapshot)
-          status('复制失败，交接文本仍保留。请重试。', null, true);
+        if (!disposed && recovery === snapshot) status('复制失败。请再点「复制交接文本」。', null);
       } finally {
         copying = false;
         if (!disposed) refresh();
@@ -436,7 +412,7 @@ export function installSideChatSwitcher({
       editor = await waitFor(operation, () => destination(operation.native));
     }
     if (!revealed && !independent) checkSource(operation);
-    if (!(editor instanceof HTMLElement)) throw Error(tr('无法确认原主聊天输入框。'));
+    if (!(editor instanceof HTMLElement)) throw Error(tr(unreadableParent));
     if (!text) return editor;
     const before = signature(editor),
       original = rawComposerText(editor);
@@ -500,7 +476,7 @@ export function installSideChatSwitcher({
     const target = getTarget();
     if (!target || target.composer !== mounted?.composer || composerBusy(target.composer)) return;
     if (!cutoff && unsupportedDraft(target)) {
-      status('侧聊草稿含引用或附件，已保留。可从已完成的回答发起交接。', { target }, true);
+      status(retryFromReply, { target });
       return;
     }
     const operation = {
@@ -514,7 +490,6 @@ export function installSideChatSwitcher({
       creationRequested: false,
       created: false,
       opened: false,
-      waitingForTranscript: false,
       writeAttempted: false,
       writeConfirmed: false,
     };
@@ -522,7 +497,7 @@ export function installSideChatSwitcher({
     if (!release) return;
     operation.release = release;
     pending = operation;
-    status(mode === 'parent' ? '正在带回侧聊记录…' : '正在准备独立聊天…');
+    status('');
     refresh();
     try {
       operation.native = await step(operation, adapter(target));
@@ -618,19 +593,17 @@ export function installSideChatSwitcher({
           return editor && (await native.promoted(editor)) && editor;
         });
         operation.opened = true;
-        if (transcript) {
-          operation.waitingForTranscript = true;
-          await waitFor(operation, () => transcripts.presented(editor, target));
-          operation.waitingForTranscript = false;
-        }
+        if (transcript) await waitFor(operation, () => transcripts.presented(editor, target));
         if (operation.draft) await fill(operation, operation.draft, true);
       }
       recovery = null;
       status('');
     } catch (error) {
       if (!disposed) {
-        if (mode === 'parent' && operation.writeConfirmed) recovery = null;
-        status(failureMessage(operation, error), operation, true);
+        if (mode === 'parent' && operation.writeConfirmed) {
+          recovery = null;
+          status('');
+        } else status(failureMessage(operation, error, !!recovery), operation);
       }
     } finally {
       if (pending === operation) pending = null;
@@ -753,7 +726,7 @@ export function installSideChatSwitcher({
     makeIndependent: () => run('independent'),
     recovery: () => recovery,
     destroy() {
-      if (recovery && pending) status(failureMessage(pending), pending, true);
+      if (recovery && pending) status(failureMessage(pending, null, true), pending);
       if (recovery) window.__palbooSideChatRecovery = recovery;
       disposed = true;
       const previous = pending;
@@ -775,11 +748,7 @@ export function installSideChatSwitcher({
   window.__palbooSideChat = api;
   if (recovery && !feedback) {
     const target = getTarget();
-    status(
-      '侧聊交接结果尚未确认。请先核对 ChatGPT，再决定是否复制交接文本。',
-      target ? { target } : null,
-      true,
-    );
+    status('交接结果未确认。请先核对 ChatGPT 的聊天列表和目标草稿。', target ? { target } : null);
   }
   refresh();
   return api;
