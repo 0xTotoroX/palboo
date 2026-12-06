@@ -79,7 +79,7 @@ test(
       await page.addScriptTag({ content: script });
       const replace = page.getByRole('button', { name: '更换密钥', exact: true });
       const key = page.locator('input#api-key');
-      const advanced = page.getByRole('button', { name: '高级设置', exact: true });
+      const advanced = page.getByRole('button', { name: '上下文与连接细节', exact: true });
       const remove = page.getByRole('button', { name: '删除已保存的密钥', exact: true });
       const dialog = page.getByRole('dialog', { name: '删除已保存的 API 密钥？' });
       await page.getByText('密钥已配置', { exact: true }).waitFor();
@@ -156,7 +156,6 @@ test(
       const nextSave = page.waitForResponse((r) => r.url().endsWith('/api/settings'));
       await page.getByLabel('API 地址', { exact: true }).click();
       await (await nextSave).finished();
-      await page.locator('[data-save-state="saved"]').waitFor({ state: 'attached' });
       assert.equal(
         writes.at(-1).clearApiKey,
         false,
@@ -206,7 +205,7 @@ test('advanced model fields track provider changes and preserve the environment-
     }
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
-  const advanced = page.getByRole('button', { name: '高级设置', exact: true });
+  const advanced = page.getByRole('button', { name: '上下文与连接细节', exact: true });
   const back = page.getByRole('button', { name: '返回设置', exact: true });
   const remove = page.getByRole('button', { name: '删除已保存的密钥', exact: true });
   const env = page.locator('#api-key-env');

@@ -54,7 +54,7 @@ export function ConnectionSettings({
     !paused &&
     !attached &&
     !connecting &&
-    !import.meta.env.DEV &&
+    !import.meta.env?.DEV &&
     !connection?.endpoint &&
     !connection?.targets.length;
 
@@ -140,7 +140,7 @@ export function ConnectionSettings({
         {needsLaunch && (
           <p className="settings-help">
             {tr(
-              import.meta.env.DEV
+              import.meta.env?.DEV
                 ? '首次接入：等待任务结束并完整退出 ChatGPT，再在终端运行启动命令。'
                 : '首次接入：请先完整退出 ChatGPT，再按下方按钮准备连接。',
             )}
@@ -159,7 +159,7 @@ export function ConnectionSettings({
                 }).catch(() => {})
               }
             >
-              {tr(import.meta.env.DEV ? '复制启动命令' : '准备启动命令')}
+              {tr(import.meta.env?.DEV ? '复制启动命令' : '准备启动命令')}
             </Button>
           )}
           {pauseButton}
@@ -272,7 +272,7 @@ export function ConnectionSettings({
                   <Field id="cdp-endpoint" label={tr('本机调试端口')}>
                     <Input
                       id="cdp-endpoint"
-                      readOnly={import.meta.env.DEV}
+                      readOnly={import.meta.env?.DEV}
                       value={endpoint}
                       onChange={(event) => {
                         setEndpoint(event.target.value);
@@ -287,7 +287,7 @@ export function ConnectionSettings({
                     <Field id="target" label={tr('Codex 窗口')}>
                       <NativeSelect
                         id="target"
-                        disabled={import.meta.env.DEV}
+                        disabled={import.meta.env?.DEV}
                         value={targetId}
                         onChange={(event) => {
                           setTargetId(event.target.value);

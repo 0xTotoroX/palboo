@@ -672,7 +672,7 @@ test(
         location.hash = 'settings-performance';
       });
       await page.getByRole('switch', { name: '性能监测' }).waitFor();
-      assert.equal(await page.locator('#connection-diagnostics summary').count(), 1);
+      assert.equal(await page.locator('#connection-diagnostics > summary').count(), 1);
       assert.equal(await page.locator('#connection-diagnostics').evaluate((n) => n.open), true);
       assert.equal(await page.getByLabel('本机调试端口', { exact: true }).isVisible(), true);
       assert.equal(await page.locator('#connection-troubleshooting').evaluate((n) => n.open), true);
@@ -1582,7 +1582,7 @@ test(
       await page.getByRole('searchbox', { name: '搜索术语', exact: true }).fill('Fixture');
       await page.setViewportSize({ width: 1360, height: 900 });
       await page.getByLabel('只看收藏', { exact: true }).check();
-      await termSettings.getByText('没有匹配的术语', { exact: true }).waitFor();
+      await termSettings.getByText('没有找到匹配的术语。试试别的关键词。', { exact: true }).waitFor();
       await page.getByLabel('只看收藏', { exact: true }).uncheck();
       await page.getByRole('button', { name: '词库管理', exact: true }).click();
       await page.getByLabel('术语名称', { exact: true }).fill('未保存的术语');
@@ -1615,11 +1615,11 @@ test(
         await page.getByRole('button', { name: '保存设置', exact: true }).click();
       await page.locator('.settings-save[data-save-state="saved"]').waitFor({ state: 'attached' });
       const limits = page.locator('#settings-limits');
-      await page.getByRole('button', { name: '高级设置', exact: true }).click();
+      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       await page.getByLabel('输入字符上限', { exact: true }).fill('18000');
       await page.getByRole('button', { name: '返回设置', exact: true }).click();
       await roundTrip();
-      await page.getByRole('button', { name: '高级设置', exact: true }).click();
+      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       assert.equal(await limits.locator('.settings-detail').isVisible(), true);
       assert.equal(await page.getByLabel('输入字符上限', { exact: true }).inputValue(), '18000');
       await page.getByRole('button', { name: '返回设置', exact: true }).click();
@@ -1674,13 +1674,13 @@ test(
       await page.locator('#settings-surfaces-more').evaluate((node) => {
         if (node instanceof HTMLDetailsElement) node.open = true;
       });
-      for (const label of ['侧栏宽度（px）', '回答大纲默认位置', '贴边屏幕'])
+      for (const label of ['侧栏宽度', '回答大纲默认位置', '贴边屏幕'])
         assert.equal(
           await page.getByLabel(label, { exact: true }).isVisible(),
           true,
           `${label} is reachable after expanding advanced layout groups`,
         );
-      const dockWidth = page.getByLabel('侧栏宽度（px）', { exact: true });
+      const dockWidth = page.getByLabel('侧栏宽度', { exact: true });
       assert.equal(await dockWidth.inputValue(), '689');
       const beforeWidth = writes.length;
       await dockWidth.focus();
@@ -1762,7 +1762,7 @@ test(
       await page.locator('#settings-surfaces-more').evaluate((node) => {
         if (node instanceof HTMLDetailsElement) node.open = true;
       });
-      await page.getByLabel('侧栏宽度（px）', { exact: true }).waitFor();
+      await page.getByLabel('侧栏宽度', { exact: true }).waitFor();
       await page.evaluate(() => {
         window.surfaceWidthInput = document.getElementById('dock-width');
         window.surfaceSelects = [...document.querySelectorAll('#feature-placements select')];
@@ -2568,8 +2568,8 @@ test(
       );
       const beforeMotion = writes.length;
       await page.getByRole('link', { name: '模型服务', exact: true }).click();
-      const drawer = limits.getByRole('region', { name: '高级设置', exact: true });
-      await page.getByRole('button', { name: '高级设置', exact: true }).click();
+      const drawer = limits.getByRole('region', { name: '上下文与连接细节', exact: true });
+      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       await drawer.waitFor();
       assert.equal(await page.getByRole('heading', { level: 1, name: '模型服务' }).count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
@@ -2588,7 +2588,7 @@ test(
         'keyboard navigation has no entry animation',
       );
       await page.getByRole('link', { name: '模型服务', exact: true }).click();
-      await page.getByRole('button', { name: '高级设置', exact: true }).click();
+      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       await emulateMedia(page, { reducedMotion: 'reduce' });
       assert.equal(await drawer.evaluate((n) => n.getAnimations().length), 0);
       await page.getByRole('button', { name: '返回设置', exact: true }).click();

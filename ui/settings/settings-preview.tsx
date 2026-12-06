@@ -203,7 +203,7 @@ export function SettingsPreview(props: PreviewProps) {
   return (
     <aside
       className="settings-preview"
-      aria-label={tr('联动预览')}
+      aria-label={tr('工作台预览')}
       hidden={['terminology', 'dev'].includes(props.page)}
       data-preview-kind={workspace ? 'workspace' : props.page}
     >
