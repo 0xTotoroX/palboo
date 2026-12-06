@@ -792,7 +792,18 @@ function CodexModelView({
                 >
                   {columns.map((c) => (
                     <span key={c}>
-                      <span data-reasoning-label>{label(c) || tr('选择')}</span>
+                      <span
+                        data-reasoning-label={c}
+                        title={
+                          c === 'ultra'
+                            ? tr(
+                                '在支持的聊天中，Codex 可按需将部分任务交给子 Agent。实际思考深度由模型配置决定。',
+                              )
+                            : undefined
+                        }
+                      >
+                        {label(c) || tr('选择')}
+                      </span>
                     </span>
                   ))}
                 </div>

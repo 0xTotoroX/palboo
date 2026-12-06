@@ -21,6 +21,7 @@ const styles = `
 .model-heading-portal .model-inline-heading { position: absolute; top: 0; height: 100%; }
 .model-inline-heading .model-choices { display: grid; gap: 4px; align-items: center; text-align: center; grid-column: 2; opacity: .65; }
 .model-inline-heading [data-reasoning-label] { white-space: nowrap; }
+.model-inline-heading [data-reasoning-label='ultra'] { pointer-events: auto; }
 .model-inline-heading .model-fast { position: absolute; top: 50%; transform: translateY(-50%); pointer-events: auto; display: grid; place-items: center; width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 5px; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: 1; cursor: pointer; }
 .model-inline-heading .model-fast:disabled { opacity: .45; cursor: default; }
 .model-inline-heading .model-fast[data-phase='charging'], .model-inline-heading .model-fast[data-phase='charged'], .model-inline-heading .model-fast[data-phase='striking'] { opacity: 1; }
