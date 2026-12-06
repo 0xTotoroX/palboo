@@ -6,13 +6,10 @@ import { tr } from '../shared/i18n.js';
  * [OUTPUT]: 设置页使用单个可见页名，窄屏标题即目录入口；分组表单保留草稿、保存与错误反馈。
  * [POS]: 设置展示层，不执行后台业务或读取聊天正文。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
-import { BackupSettings } from './backup-settings';
 import { setLocale, getLocale } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BotSettings, BotSetupSettings, type BotCatalog } from './bot-settings';
-import { WebLibrarySettings } from './web-library-settings';
-import { TerminologySettings } from './terminology-settings';
+import { StrictMode, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { BotCatalog } from './bot-settings';
 import { createRoot } from 'react-dom/client';
 import '../shared/tokens.css';
 import './styles.css';
@@ -36,23 +33,17 @@ import {
   type SettingsPage,
 } from './settings-outline';
 import { SettingsForm, FeatureSwitch, FeatureDetailsContext, Feedback } from './settings-controls';
-import { TaskSettings } from './task-settings';
-import { ModelControlSettings } from './model-control-settings';
-import { SurfaceSettings } from './surface-settings';
 import { NextSettings } from './next-settings';
 import { QuickPromptSettings } from './quick-prompt-settings';
 import { ModelSettings } from './model-settings';
 import { useTasks } from '../features/board/api';
 import { ConnectionSettings } from './connection-settings';
-import { AgentSkillSettings, useAgentSkill } from './agent-skill-settings';
-import { ChatArchiveSettings } from './chat-archive-settings';
+import { useAgentSkill } from './agent-skill-settings';
 import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
 import { SettingsDisclosure } from './settings-disclosure';
 import { useProgressPreview } from './progress-preview';
-import { SettingsPreview } from './settings-preview';
 import { PreviewFrame } from './preview-frame';
-import { GitHistoryPreview } from './git-history-preview';
 import { PromptPreview } from './prompt-preview';
 import { useBrandEyeBlink, useSettingsMotion } from './settings-motion';
 import { SettingsTheme } from './settings-theme';
@@ -60,6 +51,44 @@ import type { FeatureState } from '../shared/features';
 import type { SurfaceState } from './surface-settings';
 import type { ModelState } from '../features/model/catalog';
 import type { WebLibrary } from '../shared/web-library';
+
+const BackupSettings = lazy(() =>
+  import('./backup-settings').then((module) => ({ default: module.BackupSettings })),
+);
+const BotSettings = lazy(() =>
+  import('./bot-settings').then((module) => ({ default: module.BotSettings })),
+);
+const BotSetupSettings = lazy(() =>
+  import('./bot-settings').then((module) => ({ default: module.BotSetupSettings })),
+);
+const WebLibrarySettings = lazy(() =>
+  import('./web-library-settings').then((module) => ({ default: module.WebLibrarySettings })),
+);
+const TerminologySettings = lazy(() =>
+  import('./terminology-settings').then((module) => ({ default: module.TerminologySettings })),
+);
+const TaskSettings = lazy(() =>
+  import('./task-settings').then((module) => ({ default: module.TaskSettings })),
+);
+const ModelControlSettings = lazy(() =>
+  import('./model-control-settings').then((module) => ({ default: module.ModelControlSettings })),
+);
+const SurfaceSettings = lazy(() =>
+  import('./surface-settings').then((module) => ({ default: module.SurfaceSettings })),
+);
+const AgentSkillSettings = lazy(() =>
+  import('./agent-skill-settings').then((module) => ({ default: module.AgentSkillSettings })),
+);
+const ChatArchiveSettings = lazy(() =>
+  import('./chat-archive-settings').then((module) => ({ default: module.ChatArchiveSettings })),
+);
+const SettingsPreview = lazy(() =>
+  import('./settings-preview').then((module) => ({ default: module.SettingsPreview })),
+);
+const GitHistoryPreview = lazy(() =>
+  import('./git-history-preview').then((module) => ({ default: module.GitHistoryPreview })),
+);
+
 function editable(value: Settings): EditableSettings {
   const {
     enabled,
@@ -498,22 +527,24 @@ function App() {
                 inert={previewable && previewCollapsed ? true : undefined}
                 data-workspace-preview={workspacePreview ? '' : undefined}
               >
-                <SettingsPreview
-                  page={page}
-                  form={editor.form}
-                  dirty={editor.dirty}
-                  features={features}
-                  surfaces={surfaces}
-                  model={model}
-                  bots={bots}
-                  sites={sites}
-                  progress={progress}
-                  tasks={tasks.state}
-                  view={view}
-                  live={live}
-                  appearancePlacement={appearancePlacement}
-                  onAppearancePlacement={selectAppearance}
-                />
+                <Suspense fallback={null}>
+                  <SettingsPreview
+                    page={page}
+                    form={editor.form}
+                    dirty={editor.dirty}
+                    features={features}
+                    surfaces={surfaces}
+                    model={model}
+                    bots={bots}
+                    sites={sites}
+                    progress={progress}
+                    tasks={tasks.state}
+                    view={view}
+                    live={live}
+                    appearancePlacement={appearancePlacement}
+                    onAppearancePlacement={selectAppearance}
+                  />
+                </Suspense>
               </div>
             )}
             {previewable && (
@@ -560,7 +591,9 @@ function App() {
                 data-preview-collapsed={previewable && previewCollapsed ? 'true' : undefined}
               >
                 <PreviewFrame title={pageTitles['git-history']}>
-                  <GitHistoryPreview />
+                  <Suspense fallback={null}>
+                    <GitHistoryPreview />
+                  </Suspense>
                 </PreviewFrame>
                 <p className="settings-help">
                   <a href="#settings-surfaces/placement-git-history">{tr('设置 Git 的位置')}</a>
@@ -569,11 +602,13 @@ function App() {
             )}
             <div className="settings-form-column">
               {kept('backup') && (
-                <BackupSettings
-                  active={page === 'backup'}
-                  live={live}
-                  dirty={editor.dirty || editor.saving || editor.remoteChanged}
-                />
+                <Suspense fallback={null}>
+                  <BackupSettings
+                    active={page === 'backup'}
+                    live={live}
+                    dirty={editor.dirty || editor.saving || editor.remoteChanged}
+                  />
+                </Suspense>
               )}
 
               {kept('features') && (
@@ -642,6 +677,7 @@ function App() {
               )}
               {(kept('agent-delegation') || page === 'agent-delegation') && (
               <div hidden={page !== 'agent-delegation'}>
+                <Suspense fallback={null}>
                 <AgentSkillSettings
                   skill={agentSkill}
                   live={live}
@@ -656,31 +692,36 @@ function App() {
                     showDetailIcon
                   />
                 </AgentSkillSettings>
+                </Suspense>
               </div>
               )}
               {kept('chat-archive') && (
               <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
-                <ChatArchiveSettings
-                  enabled={
-                    editor.saved?.chatArchiveEnabled !== false &&
-                    editor.form?.chatArchiveEnabled !== false
-                  }
-                  disabled={!connected || !editor.saved || page !== 'chat-archive'}
-                  targetId={view?.connection.targetId ?? null}
-                  notify={notify}
-                />
+                <Suspense fallback={null}>
+                  <ChatArchiveSettings
+                    enabled={
+                      editor.saved?.chatArchiveEnabled !== false &&
+                      editor.form?.chatArchiveEnabled !== false
+                    }
+                    disabled={!connected || !editor.saved || page !== 'chat-archive'}
+                    targetId={view?.connection.targetId ?? null}
+                    notify={notify}
+                  />
+                </Suspense>
               </div>
               )}
               {(kept('model-control') || common) && (
               <div data-settings-page="model-control" hidden={page !== 'model-control'}>
-                <ModelControlSettings
-                  live={live}
-                  active={common || page === 'model-control'}
-                  detailed={page === 'model-control'}
-                  switchOnly={common}
-                  enablementTarget={modelEnablement}
-                  onSnapshot={setModel}
-                />
+                <Suspense fallback={null}>
+                  <ModelControlSettings
+                    live={live}
+                    active={common || page === 'model-control'}
+                    detailed={page === 'model-control'}
+                    switchOnly={common}
+                    enablementTarget={modelEnablement}
+                    onSnapshot={setModel}
+                  />
+                </Suspense>
               </div>
               )}
               {(kept('bots') || page === 'agent-delegation') && (
@@ -691,25 +732,31 @@ function App() {
                 hidden={page !== 'bots'}
                 className="settings-actions"
               >
-                <BotSetupSettings hidden={page !== 'bots'} live={live} />
+                <Suspense fallback={null}>
+                  <BotSetupSettings hidden={page !== 'bots'} live={live} />
+                </Suspense>
               </div>
-              <BotSettings
-                active={page === 'bots'}
-                previewActive={page === 'agent-delegation'}
-                onSnapshot={setBots}
-                live={live}
-                editor={editor}
-              />
+              <Suspense fallback={null}>
+                <BotSettings
+                  active={page === 'bots'}
+                  previewActive={page === 'agent-delegation'}
+                  onSnapshot={setBots}
+                  live={live}
+                  editor={editor}
+                />
+              </Suspense>
               </>
               )}
               {(kept('sites') || !!siteEnablement) && (
-              <WebLibrarySettings
-                live={live}
-                active={page === 'sites'}
-                previewActive={false}
-                onSnapshot={setSites}
-                enablementTarget={siteEnablement}
-              />
+              <Suspense fallback={null}>
+                <WebLibrarySettings
+                  live={live}
+                  active={page === 'sites'}
+                  previewActive={false}
+                  onSnapshot={setSites}
+                  enablementTarget={siteEnablement}
+                />
+              </Suspense>
               )}
               {(kept('surfaces') || kept('appearance')) && (
               <section
@@ -717,28 +764,32 @@ function App() {
                 hidden={!surfacesVisible}
                 className="settings-section settings-common-surface"
               >
-                <SurfaceSettings
-                  live={live}
-                  active={surfacesVisible}
-                  desktopSupported={editor.saved?.popoutSupported === true}
-                  gitEnabled={editor.saved?.gitHistoryEnabled !== false}
-                  progressEnabled={editor.saved?.taskProgressEnabled === true}
-                  appearance={view?.panelPreferences}
-                  page={page === 'appearance' ? 'appearance' : 'surfaces'}
-                  appearancePlacement={appearancePlacement}
-                  onFeatures={setFeatures}
-                  onSnapshot={setSurfaces}
-                />
+                <Suspense fallback={null}>
+                  <SurfaceSettings
+                    live={live}
+                    active={surfacesVisible}
+                    desktopSupported={editor.saved?.popoutSupported === true}
+                    gitEnabled={editor.saved?.gitHistoryEnabled !== false}
+                    progressEnabled={editor.saved?.taskProgressEnabled === true}
+                    appearance={view?.panelPreferences}
+                    page={page === 'appearance' ? 'appearance' : 'surfaces'}
+                    appearancePlacement={appearancePlacement}
+                    onFeatures={setFeatures}
+                    onSnapshot={setSurfaces}
+                  />
+                </Suspense>
               </section>
               )}
               {(kept('terminology') || common) && (
               <div data-settings-page="terminology" hidden={page !== 'terminology'}>
-                <TerminologySettings
-                  live={live}
-                  active={page === 'terminology'}
-                  detailsVisible={page === 'terminology'}
-                  enablementTarget={termEnablement}
-                />
+                <Suspense fallback={null}>
+                  <TerminologySettings
+                    live={live}
+                    active={page === 'terminology'}
+                    detailsVisible={page === 'terminology'}
+                    enablementTarget={termEnablement}
+                  />
+                </Suspense>
               </div>
               )}
               <SettingsForm
@@ -775,7 +826,9 @@ function App() {
               </SettingsForm>
               {kept('board') && (
               <div data-settings-page="board" hidden={page !== 'board'}>
-                <TaskSettings tasks={tasks} />
+                <Suspense fallback={null}>
+                  <TaskSettings tasks={tasks} />
+                </Suspense>
               </div>
               )}
               {kept('general') && (

@@ -1,11 +1,18 @@
 /* [INPUT]: 展开浮层几何、左栏入口矩形与可中断的开合进度。
- * [OUTPUT]: 整个实时浮层向入口曲面收拢的动画；保留内容尺寸与节点，不采集页面像素。
+ * [OUTPUT]: 整个实时浮层向入口曲面收拢的动画；默认仅 transform/opacity，位移滤镜可选。
  * [POS]: geometry 的页面浮层动效适配；系统窗口仍使用原生形变。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const maps = new Map();
 let active = null;
 let sequence = 0;
+
+function overlayWarpEnabled() {
+  return (
+    document.documentElement.dataset.overlayWarp === 'true' ||
+    /** @type {{ __palbooOverlayWarp?: boolean }} */ (window).__palbooOverlayWarp === true
+  );
+}
 
 // 只绘制数学位移场，不绘制聊天或功能内容。沿用原生网格的前缘收窄曲线。
 function displacementMap(horizontal, forward) {
@@ -61,6 +68,13 @@ function warpFilter(parent, width, height, dx, dy) {
   };
 }
 
+function clearOverlayFilter(motion) {
+  if (!motion) return;
+  motion.filter?.svg.remove();
+  motion.filter = null;
+  motion.popover?.style.removeProperty('filter');
+}
+
 export function overlayMotionState() {
   return active ? { progress: active.progress(), anchor: active.anchor } : null;
 }
@@ -68,8 +82,7 @@ export function overlayMotionState() {
 export function cancelOverlayMotion() {
   if (!active) return;
   cancelAnimationFrame(active.frame);
-  active.filter?.svg.remove();
-  active.popover.style.removeProperty('filter');
+  clearOverlayFilter(active);
   delete active.popover.dataset.overlayMotion;
   active = null;
 }
@@ -93,9 +106,12 @@ export function animateOverlay(popover, geometry, anchor, start, target, duratio
     };
   });
   popover.dataset.overlayMotion = 'true';
-  const filter = anchored
-    ? warpFilter(popover.parentElement, geometry.width, geometry.height, dx, dy)
-    : null;
+  // Default path: transform/opacity only. SVG displacement is opt-in via
+  // data-overlay-warp / window.__palbooOverlayWarp for machines that want the warp.
+  const filter =
+    anchored && overlayWarpEnabled()
+      ? warpFilter(popover.parentElement, geometry.width, geometry.height, dx, dy)
+      : null;
   if (filter) popover.style.filter = `url(#${filter.id})`;
   const animation = popover.animate(frames, { duration, easing: 'linear', fill: 'both' });
   const motion = {
@@ -113,5 +129,14 @@ export function animateOverlay(popover, geometry, anchor, start, target, duratio
     if (animation.playState !== 'finished') motion.frame = requestAnimationFrame(update);
   };
   update();
+  // Strip the filter as soon as the WAAPI finishes (settleMorph also cancels).
+  void animation.finished
+    .then(() => {
+      if (active === motion) {
+        cancelAnimationFrame(motion.frame);
+        clearOverlayFilter(motion);
+      }
+    })
+    .catch(() => {});
   return animation;
 }

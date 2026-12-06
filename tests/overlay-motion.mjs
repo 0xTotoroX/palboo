@@ -1,5 +1,5 @@
 /* [INPUT]: 已挂载真实功能视图的合成浮层与 Playwright 页面。
- * [OUTPUT]: 曲面缩放中间帧、反向、草稿、减少动态效果和销毁回归。
+ * [OUTPUT]: 默认 transform/opacity 中间帧、反向、草稿、减少动态效果和销毁回归；可选位移滤镜门控。
  * [POS]: independent-features 的浮层动效验收；不读取真实聊天。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import assert from 'node:assert/strict';
@@ -37,6 +37,8 @@ function sampleFrame(page, target, fraction) {
             ?.getAttribute('scale'),
         ),
         transform: getComputedStyle(state.popover).transform,
+        duration: Number(animation.effect.getTiming().duration),
+        playState: animation.playState,
       };
     },
     { target, fraction },
@@ -95,6 +97,11 @@ export async function checkOverlayDestinations(page, mode) {
 export async function checkOverlayMotion(page, configureFeature) {
   const sample = (target, fraction) => sampleFrame(page, target, fraction);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // Ensure default path has warp gated off.
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.overlayWarp;
+    delete window.__palbooOverlayWarp;
+  });
   const start = await page.locator('.csw-popover').boundingBox();
   const halfway = await sample(false, 0.2);
   assert.equal(halfway.panelVisible, true, 'content stays visible while closing');
@@ -104,18 +111,18 @@ export async function checkOverlayMotion(page, configureFeature) {
   assert.equal(halfway.glassHeight, halfway.fullHeight);
   assert.ok(halfway.width < start.width && halfway.width > 36);
   assert.ok(halfway.left < start.x, 'whole panel travels toward the left launcher');
-  assert.ok(halfway.filter.includes('csw-overlay-warp-') && halfway.warp > 0);
+  // Default: transform/opacity only — no SVG displacement filter.
+  assert.equal(halfway.filter, 'none', 'default overlay motion uses no displacement filter');
+  assert.equal(await page.locator('[id^="csw-overlay-warp-"]').count(), 0);
+  assert.ok(
+    halfway.transform !== 'none' && halfway.transform.includes('matrix'),
+    'default path still scales/translates via transform',
+  );
+  assert.ok(halfway.duration > 0, 'transform-only path keeps a real duration');
   await page.screenshot({ path: 'target/reports/workbench/overlay-genie-midpoint.png' });
-  const warped = await page.screenshot();
   await page.evaluate(() => {
-    window.__companionFloatingPanel.state.popover.style.filter = 'none';
-  });
-  const unwarped = await page.screenshot();
-  assert.notDeepEqual(warped, unwarped, 'filter changes actual rendered pixels');
-  await page.evaluate((filter) => {
-    window.__companionFloatingPanel.state.popover.style.filter = filter;
     document.querySelector('nav').style.transform = 'translateY(-80px)';
-  }, halfway.filter);
+  });
 
   const reverse = await sample(true, 0);
   assert.ok(Math.abs(reverse.width - halfway.width) < 2, 'reverse starts at current visible size');
@@ -127,7 +134,8 @@ export async function checkOverlayMotion(page, configureFeature) {
     Math.abs(reverse.top - halfway.top) < 2,
     'moving launcher does not jump a reversed flight',
   );
-  assert.ok(Math.abs(reverse.warp - halfway.warp) < 0.1, 'reverse retains the current curve');
+  assert.equal(reverse.filter, 'none', 'interruptible reverse also stays filter-free by default');
+  assert.ok(reverse.duration > 0, 'interrupted flight keeps its duration without filter');
   await page.evaluate(() => document.querySelector('nav').style.removeProperty('transform'));
   await page.evaluate(() => window.__companionFloatingPanel.state.morphAnimation.finish());
   await page.waitForFunction(
@@ -140,6 +148,25 @@ export async function checkOverlayMotion(page, configureFeature) {
     '尚未保存的标题',
   );
 
+  // Opt-in warp path: filter mounts while gated, then clears on finish.
+  await page.evaluate(() => {
+    document.documentElement.dataset.overlayWarp = 'true';
+  });
+  const gated = await sample(false, 0.2);
+  assert.ok(
+    gated.filter.includes('csw-overlay-warp-') && gated.warp > 0,
+    'performance gate can re-enable displacement',
+  );
+  await page.evaluate(() => window.__companionFloatingPanel.state.morphAnimation.finish());
+  await page.waitForFunction(
+    () => window.__companionFloatingPanel.state.popover.dataset.morphing === 'false',
+  );
+  assert.equal(await page.locator('[id^="csw-overlay-warp-"]').count(), 0);
+  assert.equal(await page.locator('.csw-popover').evaluate((node) => node.style.filter), '');
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.overlayWarp;
+  });
+
   await page.evaluate(() => window.__companionFloatingPanel.setOpen(false));
   await page.waitForFunction(
     () => window.__companionFloatingPanel.state.popover.dataset.morphing === 'false',
@@ -148,6 +175,7 @@ export async function checkOverlayMotion(page, configureFeature) {
   const opening = await sample(true, 0.2);
   assert.equal(opening.panelVisible, true);
   assert.ok(opening.width > 36 && opening.width < start.width);
+  assert.equal(opening.filter, 'none');
   await page.evaluate(() => window.__companionFloatingPanel.state.morphAnimation.finish());
   await page.waitForFunction(
     () => window.__companionFloatingPanel.state.popover.dataset.morphing === 'false',

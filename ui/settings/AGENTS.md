@@ -66,7 +66,7 @@
 - `preview-frame.tsx`：设置和介绍页共用单层哑光内容框与可访问名称，支持标准语义属性透传，几何样式来自 `../shared/preview-frame.css`，不叠加玻璃折射、透明染色或额外观察器。整体界面预览仍沿原样式；必要状态在框外，不读取或保存配置。
 - `liquid-variant-toggle.tsx`：材质选择框内的共享Clear星星按钮，中性色空心/主题色实心对应Regular/Clear，保留键盘、禁用与按下状态，复用各调用方保存及修订流程。
 - [settings-preview.css](settings-preview.css)：聊天功能和模型使用页面可用宽度的单层内容框；聊天预览正文与右侧功能分别滚动，输入框固定在左侧底部，窄屏改为上下；其他摘要最大480px、高度自适应，长内容内部滚动。真实模型沿用组件样式与底栏，独立示例可使用名称下方强度选项。整体场景为16:9，材质效果为近似预览。
-- [settings-list-motion.ts](settings-list-motion.ts)：配置列表增删/排序补位和新项4px淡入，共用宿主公共进入时长（缺失时200ms）及减少动效判断；以稳定ID测量相对位置，提示词没有持久ID时使用仅在界面保留的身份，兼容重复内容、后台整表回读与删除确认；不改变布局、保存时机或数据结构。
+- [settings-list-motion.ts](settings-list-motion.ts)：配置列表增删/排序补位和新项4px淡入，共用宿主公共进入时长（缺失时200ms）及减少动效判断；仅在列表 identity／长度／行 key 变化时做 FLIP 测量；普通字段逐字编辑不调用 getBoundingClientRect，也不再每帧 JSON.stringify；提示词没有持久ID时使用仅在界面保留的身份，兼容重复内容、后台整表回读与删除确认；不改变布局、保存时机或数据结构。
 - [settings-motion.ts](settings-motion.ts)：共享 240ms 展开／190ms 收起／220ms 切换节奏、减少动效与共享的键盘/指针输入方式（`../shared/use-input-modality.ts`）、统一 WAAPI 中断清理（`bindMotionInterrupt`）、顶栏 ResizeObserver、分类切换 4px 入场（跳过首屏）、功能预览、服务字段与左上角 PALBOO 字标双眼轻眨（`useBrandEyeBlink`，仅作用于已有 `[data-brand-eyes]`，单次可取消不排队，键盘／减少动效／初载／URL 历史与分类标题不触发）。
 - `settings-collapse.tsx`：共享可中断高度＋淡入＋3px 微位移展开组件（`SettingsCollapse`）、同步高度容器钩子（`useHeightTransition`，借由可见区 ResizeObserver 持续跟踪稳定高度，避免异步撑高或缩窗后跳帧）及同位切换微淡入（`useRevealTransition`）；支持 `keepMounted`（收起期间仍接收新 props 并保留表单草稿，落位后 `hidden`）与 `unmountOnExit`（退出期 `inert`/`aria-hidden`，结束卸载），`ready` 门控避免异步初载误播，卸载及键盘/减少动效即时清理。
 - [settings-motion.css](settings-motion.css)：普通设置菜单即时开合；模型候选入场按已确认300ms/bounce0.1的弹簧采样，scale .8、opacity0及blur8px恢复到正常状态；定义 `--settings-disclosure-ease` 与字标双眼 `transform-box: fill-box` 中心轴；控件不添加无依据的按压缩放。保留可中断关闭、焦点恢复及减少动态效果；普通确认/搜索弹窗不附加整窗缩放或淡入淡出，仅内容高度过渡；设置二级页直接切换，保留原确认和搜索交互。
@@ -123,7 +123,7 @@ settings-search.tsx在页头提供本地设置搜索：打开时从唯一挂载�
 
 预览不附带“仅演示／不保存／不发送”等免责声明或点选、拖动教学；输入区使用正常消息占位。只保留未保存配置、断线和失败等影响判断的状态；列表已有位置与数量时不重复追加排序／数量说明。
 
-页头只使用 shared/brand.tsx 的 PALBOO 融合矢量字标，末尾双 O 为直立圆润双眼及淡粉腮红，不另列图标；链接保留完整可访问名称。深浅主题改变字母和双眼颜色，腮红保持淡粉；favicon 与启动器仍使用未改动的 ui/icon.png。设计系统统一见根 DESIGN_SYSTEM.md。
+页头只使用 shared/brand.tsx 的 PALBOO 融合矢量字标，末尾双 O 为直立圆润双眼及淡粉腮红，不另列图标；链接保留完整可访问名称。深浅主题改变字母和双眼颜色，腮红保持淡粉；设置页 favicon 使用 ui/settings/favicon.png（≤128px）；启动器／ICNS 仍用未改动的 ui/icon.png。设计系统统一见根 DESIGN_SYSTEM.md。
 
 - `settings-confirmation.tsx`：设置页共用确认弹窗与按钮，每次打开从顶部开始并默认聚焦取消（不滚偏首条），支持可选影响提示、可滚动详情区与固定底部说明；Esc/取消不执行动作，在途禁止重复提交/关闭，失败原位反馈，修订变化拒绝旧确认；不读写业务配置。
 - 危险操作统一确认：API/Jev 密钥删除、方向/提示词删除、模型分组删除与恢复自动分类、强制重开策略、断开连接、丢弃草稿重新载入及词库导入。普通开关、排序、移除可重新选择的方向位置及掌握/恢复提示保持直接操作。

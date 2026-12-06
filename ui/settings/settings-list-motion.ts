@@ -1,6 +1,6 @@
 /* [INPUT]: Keyed configuration rows, committed list geometry, input modality and shared motion preferences.
  * [OUTPUT]: Presentation-only row keys and interruptible themed list reflow (200ms in the original theme); no persistence.
- * [POS]: Settings lists reuse their DOM, layout and existing save handlers.
+ * [POS]: Settings lists reuse their DOM, layout and existing save handlers. FLIP only on list identity/length/row keys.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useId, useLayoutEffect, useRef } from 'react';
 import { motionTiming, reducedMotion } from './settings-motion';
@@ -58,6 +58,32 @@ export function usePromptKeys(
 
 type Row = { node: HTMLElement; x: number; y: number; width: number; height: number };
 type List = { width: number; rows: Map<string, Row> };
+
+/** Cheap key scan — never calls getBoundingClientRect. */
+function scanListKeys(root: HTMLElement | null) {
+  const lists = new Map<string, string[]>();
+  if (!root) return lists;
+  const nodes = [...root.querySelectorAll<HTMLElement>('[data-settings-list]')];
+  if (root.hasAttribute('data-settings-list')) nodes.unshift(root);
+  for (const list of nodes) {
+    const keys = [
+      ...list.querySelectorAll<HTMLElement>(':scope > [data-settings-list-item]'),
+    ].map((node) => node.dataset.settingsListItem!);
+    lists.set(list.dataset.settingsList!, keys);
+  }
+  return lists;
+}
+
+function sameRowKeys(before: List | undefined, keys: string[]) {
+  if (!before) return false;
+  if (before.rows.size !== keys.length) return false;
+  let i = 0;
+  for (const key of before.rows.keys()) {
+    if (key !== keys[i++]) return false;
+  }
+  return true;
+}
+
 export function useSettingsListMotion<T extends HTMLElement = HTMLDivElement>() {
   const ref = useRef<T>(null);
   const previous = useRef(new Map<string, List>());
@@ -111,17 +137,24 @@ export function useSettingsListMotion<T extends HTMLElement = HTMLDivElement>() 
     };
   }, []);
   useLayoutEffect(() => {
+    const keySnapshot = scanListKeys(ref.current);
+    const structureChanged = [...keySnapshot].some(
+      ([id, keys]) => previous.current.has(id) && !sameRowKeys(previous.current.get(id), keys),
+    );
+    const needsSeed =
+      previous.current.size === 0 ||
+      [...keySnapshot.keys()].some((id) => !previous.current.has(id)) ||
+      [...previous.current.keys()].some((id) => !keySnapshot.has(id));
+
+    // Ordinary field edits (typing) change neither list identity, length, nor row keys —
+    // skip getBoundingClientRect entirely and leave the last structural snapshot alone.
+    if (!structureChanged && !needsSeed) return;
+
     const next = read();
     const immediate =
       reducedMotion(matchMedia('(prefers-reduced-motion: reduce)')) ||
       document.documentElement.dataset.settingsInput === 'keyboard';
     const pending: { node: HTMLElement; frames: Keyframe[] }[] = [];
-    const structureChanged = [...next].some(([id, list]) => {
-      const before = previous.current.get(id);
-      return (
-        before && JSON.stringify([...before.rows.keys()]) !== JSON.stringify([...list.rows.keys()])
-      );
-    });
     for (const [id, list] of next) {
       const before = previous.current.get(id);
       if (!structureChanged || !before) continue;

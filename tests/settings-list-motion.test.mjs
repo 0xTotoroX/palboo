@@ -152,8 +152,26 @@ createRoot(document.getElementById('root')).render(<App/>);`,
         `provider transition changes field size: ${JSON.stringify({ geometry, settled })}`,
       );
       await clear();
+      await page.evaluate(() => {
+        window.__listRectCalls = 0;
+        if (!window.__listRectPatched) {
+          window.__listRectPatched = true;
+          const original = Element.prototype.getBoundingClientRect;
+          Element.prototype.getBoundingClientRect = function patchedRect() {
+            if (this.closest?.('[data-settings-list], [data-settings-list-item]')) {
+              window.__listRectCalls += 1;
+            }
+            return original.apply(this, arguments);
+          };
+        }
+      });
       await page.locator('#base-url').fill('https://fixture.test/v1');
       assert.equal((await animations()).length, 0, 'typing never replays entry');
+      assert.equal(
+        await page.evaluate(() => window.__listRectCalls),
+        0,
+        'ordinary field edits never measure list geometry',
+      );
       await page.locator('#provider').selectOption('codex');
       await page.locator('#provider').selectOption('api');
       assert.equal(await page.locator('#base-url').inputValue(), 'https://fixture.test/v1');
