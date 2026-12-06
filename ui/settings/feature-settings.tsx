@@ -178,6 +178,9 @@ export function FeatureSettings({
               <h2>{tr('主界面')}</h2>
               {manager}
             </div>
+            <p className="settings-help mb-3" hidden={simple}>
+              {tr('左侧预览会跟着位置和布局一起变，方便确认胶囊／工作台外观。')}
+            </p>
             <div className={simple ? undefined : 'settings-surface-rows settings-main-layout-rows'}>
               <div className="settings-surface-item">
                 <div
