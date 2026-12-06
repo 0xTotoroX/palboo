@@ -192,7 +192,7 @@ test('streamed main text never refreshes Side Chat; late panel and native contro
     assert.equal(await page.locator('[data-palboo-side-chat=reply]').count(), 0);
     await page.evaluate(() => {
       document.querySelector('footer').innerHTML =
-        '<button>Copy</button><button>Like</button><button>Read aloud</button>';
+        '<button aria-label="复制"></button><button aria-label="反馈"></button><button aria-label="朗读"></button>';
     });
     await page.getByRole('button', { name: '带回原主聊天（截至此处）' }).waitFor();
     await page.evaluate(() =>

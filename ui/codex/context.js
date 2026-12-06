@@ -1327,7 +1327,7 @@ function messageCandidates(root = chatRoot()) {
 
 function actionButton(node) {
   const label = normalizeText(node.getAttribute('aria-label') || node.textContent || '');
-  return /^(复制|喜欢|不喜欢|评价回复|朗读|更多操作|从此处开始分叉|挂钩|copy|like|dislike|rate (?:this )?(?:response|reply)|give feedback|read aloud|more actions|fork)/i.test(
+  return /^(复制|喜欢|不喜欢|评价回复|反馈$|朗读|更多操作|从此处开始分叉|挂钩|copy|like|dislike|rate (?:this )?(?:response|reply)|give feedback|feedback$|read aloud|more actions|fork)/i.test(
     label,
   );
 }

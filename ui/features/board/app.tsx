@@ -423,14 +423,16 @@ export function Board({
           setSearch('');
           setRequestedGroup(selection);
           setCollapsedGroups((ids) => ids.filter((id) => id !== key));
-          if (result.id)
-            requestAnimationFrame(() =>
-              element.current
-                ?.querySelector<HTMLButtonElement>(
-                  `[data-board-list="${CSS.escape(result.id.toUpperCase())}"] .board-list-add`,
-                )
-                ?.focus(),
-            );
+          if (result.id) {
+            addOrigin.current = null;
+            openAdd({
+              scope,
+              column: defaultColumnId,
+              calendarId: result.id.toUpperCase(),
+              title: '',
+              parentId: null,
+            });
+          }
         }
         return result;
       };
@@ -458,7 +460,8 @@ export function Board({
     const hasRows = matching.some((task) => (taskGroup(task) === 'done') === history);
     const addingHere = adding && draftList === list;
     const keepEmpty = settlingList === listKey(list) || addingHere;
-    if (!hasRows && !keepEmpty && (history || list.unavailable || (query && !nameMatch))) return [];
+    const showEmpty = !history && !list.unavailable && (nameMatch || (!apple && !query));
+    if (!hasRows && !keepEmpty && !showEmpty) return [];
     return [{ list, matching, hasRows }];
   });
   const canDrag = !history && !locked && !connectionError && !busy && !settling;
