@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 临时源码路径、进程锁与实际开发启动入口。
- * [OUTPUT]: 开发入口唤起/重连/失效窗口回查、早期错误透传、其他会话保护与启动参数回归、宿主退出冻结/等待/幂等及跨来源数据目录。
+ * [OUTPUT]: 开发入口唤起/重连/失效窗口回查、重开确认计时、早期错误透传、其他会话保护与启动参数回归、宿主退出冻结/等待/幂等及跨来源数据目录。
  * [POS]: 独立 Node 验收，不连接宿主或启动实际开发后台。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -524,6 +524,89 @@ test('a failed terminal startup is reported without waiting for the full readine
   );
 });
 
+test('Dev can recover its workspace after restart confirmation outlasts the readiness budget', async (t) => {
+  const { root, requests } = await developmentFixture(t, (req, res) => {
+    res.end(
+      JSON.stringify(
+        req.url === '/api/state' ? { connection: { status: 'connected' } } : { ok: true },
+      ),
+    );
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000 });
+  const data = join(root, 'target/dev');
+  const progressFile = join(data, 'events.jsonl');
+  const supervisorPid = 321;
+  const phases = [
+    { phase: 'supervisor', atMs: 10_000, pid: supervisorPid },
+    { phase: 'confirmation', atMs: 10_010, pid: 456 },
+  ];
+  const writeProgress = () =>
+    writeFileSync(progressFile, phases.map(JSON.stringify).join('\n') + '\n', { mode: 0o600 });
+  writeProgress();
+  const revealed = revealDevelopment(root, {
+    progressFile,
+    supervisorPid,
+    timeout: 100,
+    interval: 5,
+  });
+  const verified = assert.doesNotReject(revealed);
+  // Pass the original deadline with no session available while confirmation is still on screen.
+  t.mock.timers.setTime(10_200);
+  assert.equal(await Promise.race([revealed, delay(25, 'waiting')]), 'waiting');
+  phases.push({ phase: 'closing', atMs: 10_200, pid: 456 });
+  writeProgress();
+  t.mock.timers.setTime(10_250);
+  writeFileSync(join(data, 'session.json'), JSON.stringify({ supervisorPid }));
+  assert.deepEqual(await revealed, { ok: true });
+  await verified;
+  assert.deepEqual(
+    requests.map((r) => r.path),
+    ['/api/state', '/api/development/reveal'],
+  );
+});
+
+test('confirmation cannot hide cancellation, a workspace timeout or a stale startup', async (t) => {
+  const { root } = await developmentFixture(t, (_, res) => res.end('{}'));
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000 });
+  const data = join(root, 'target/dev');
+  const progressFile = join(data, 'events.jsonl');
+  const failure = join(data, 'launcher-error.json');
+  const writeProgress = (supervisorPid, closed) => {
+    const phases = [
+      { phase: 'supervisor', atMs: 10_000, pid: supervisorPid },
+      { phase: 'confirmation', atMs: 10_010, pid: 456 },
+    ];
+    if (closed) phases.push({ phase: 'closing', atMs: 10_200, pid: 456 });
+    writeFileSync(progressFile, phases.map(JSON.stringify).join('\n') + '\n', { mode: 0o600 });
+  };
+  const reveal = () =>
+    revealDevelopment(root, {
+      progressFile,
+      supervisorPid: 321,
+      checkStartupError: true,
+      timeout: 100,
+      interval: 5,
+    });
+
+  writeProgress(321, false);
+  const cancelled = reveal();
+  t.mock.timers.setTime(10_200);
+  writeFileSync(failure, JSON.stringify({ pid: 321, message: '已取消重开，ChatGPT 保持运行。' }));
+  await assert.rejects(cancelled, /已取消重开/);
+  rmSync(failure);
+
+  for (const [pid, closed] of [
+    [321, true],
+    [999, false],
+  ]) {
+    t.mock.timers.setTime(10_000);
+    writeProgress(pid, closed);
+    const pending = reveal();
+    t.mock.timers.setTime(10_300);
+    await assert.rejects(pending, /开发工作台尚未就绪/);
+  }
+});
+
 test('early supervisor failures reach the launcher without removing another session', async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'buddy-early-failure-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -575,7 +658,13 @@ test(
     for (const directory of ['scripts', 'target/dev', 'node_modules/vite'])
       mkdirSync(join(root, directory), { recursive: true });
     writeFileSync(join(root, 'node_modules/vite/package.json'), '{}');
-    for (const name of ['dev-launcher.mjs', 'dev-host.mjs', 'dev-sources.mjs', 'dev-dock.mjs'])
+    for (const name of [
+      'dev-launcher.mjs',
+      'dev-host.mjs',
+      'dev-sources.mjs',
+      'dev-dock.mjs',
+      'startup-progress.mjs',
+    ])
       copyFileSync(new URL('../scripts/' + name, import.meta.url), join(root, 'scripts', name));
     writeFileSync(
       join(root, 'scripts/dev.mjs'),
