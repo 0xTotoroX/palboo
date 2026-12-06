@@ -211,6 +211,7 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
             "revision",
             "inflight",
             "appleLists",
+            "appleCatalogAccounts",
             "appleSections",
             "appleSectionsFresh",
         ],
@@ -225,6 +226,8 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
             &[
                 "bindings",
                 "bindingSource",
+                "pruneEmptySections",
+                "pruneEmptyLists",
                 "syncEnabled",
                 "progressSyncEnabled",
             ],
@@ -454,6 +457,8 @@ fn check_fields(id: &str, file: &str, value: &Value) -> Result<()> {
             &[
                 "bindings",
                 "bindingSource",
+                "pruneEmptySections",
+                "pruneEmptyLists",
                 "syncEnabled",
                 "progressSyncEnabled",
             ],

@@ -206,6 +206,22 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               />
             </div>
           )}
+          {state?.store.syncEnabled && allLists && (
+            <div className="flex items-center justify-between gap-4" data-settings-feedback-anchor>
+              <label className="settings-row-label" htmlFor="prune-empty-lists">
+                {tr('自动删除已空置五分钟的 Apple 列表')}
+              </label>
+              <Switch
+                id="prune-empty-lists"
+                checked={state.store.pruneEmptyLists ?? false}
+                disabled={busy}
+                onCheckedChange={(pruneEmptyLists) => {
+                  feedback.capture();
+                  void command({ op: 'modules', pruneEmptyLists });
+                }}
+              />
+            </div>
+          )}
           <ReminderCatalog tasks={tasks} />
           {(!state || syncStatus) && (
             <p role="status" className="settings-description text-muted-foreground">

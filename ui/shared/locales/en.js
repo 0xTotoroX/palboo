@@ -1426,6 +1426,9 @@ export default {
     'No response was received for this change. Refresh the directory.',
   '未确认目录身份，请先刷新目录': 'The item identity could not be verified. Refresh the directory.',
   '自动删除 Apple 的空分区': 'Automatically delete empty Apple sections',
+  '自动删除已空置五分钟的 Apple 列表': 'Delete Apple lists after five minutes empty',
+  '已核对待办；自动清理列表需要提醒事项连接器 build 11':
+    'Tasks checked. Automatic list cleanup requires Reminders Connector build 11.',
   原列表暂缺的任务: 'Tasks from unavailable lists',
   删除两端: 'Delete from both',
   '同时删除 Palboo 和 Apple 提醒事项中的这条任务？':

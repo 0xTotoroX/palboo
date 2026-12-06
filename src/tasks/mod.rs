@@ -45,6 +45,7 @@ pub struct Inner {
     catalog_generation: u64,
     hierarchy_editable: bool,
     empty_sections: cleanup::Sections,
+    empty_lists: cleanup::EmptyLists,
     pub window: Option<Child>,
     pub lease: String,
     pub reveal: u64,
@@ -191,6 +192,7 @@ impl Service {
                 catalog_generation: 0,
                 hierarchy_editable: false,
                 empty_sections: Default::default(),
+                empty_lists: Default::default(),
                 window: None,
                 lease: String::new(),
                 reveal: 0,
@@ -451,14 +453,22 @@ impl Service {
                     "请先选择新建任务的默认列表"
                 );
                 next.bindings.all_lists = all;
+                if all != inner.store.bindings.all_lists {
+                    inner.empty_lists = Default::default();
+                }
             }
             "modules" => {
                 if let Some(enabled) = command["pruneEmptySections"].as_bool() {
                     next.prune_empty_sections = enabled;
                     inner.empty_sections.clear();
                 }
+                if let Some(enabled) = command["pruneEmptyLists"].as_bool() {
+                    next.prune_empty_lists = enabled;
+                    inner.empty_lists = Default::default();
+                }
                 if command["syncEnabled"] == false {
                     inner.empty_sections.clear();
+                    inner.empty_lists = Default::default();
                 }
                 if let Some(enabled) = command["boardEnabled"].as_bool() {
                     next.board_enabled = enabled;
@@ -877,6 +887,7 @@ impl Service {
                             Ok(())
                         };
                     if let Err(error) = result {
+                        inner.empty_lists = Default::default();
                         inner.status = error.to_string();
                         inner.checked_delete = false;
                     }
@@ -913,14 +924,28 @@ impl Service {
         inner.checked_delete = data["checkedDelete"] == true;
         let mut snapshot: Snapshot = serde_json::from_value(data)?;
         inner.store.bindings.validate_scope(&snapshot.calendars)?;
+        let mut maintenance_error = None;
+        if inner.store.prune_empty_lists && inner.hierarchy_editable {
+            let previous_count = snapshot.calendars.len();
+            maintenance_error = inner
+                .empty_lists
+                .prune(&inner.store, &mut snapshot, &self.desired)
+                .await;
+            if snapshot.calendars.len() != previous_count {
+                inner.catalog_generation += 1;
+            }
+        } else {
+            inner.empty_lists = Default::default();
+        }
         let mut next = inner.store.clone();
         next.exclude_isolated(&mut snapshot);
         apple_lists::project(&mut next, &snapshot, hierarchy);
         recover_inflight(&mut next, &snapshot);
         reconcile(&mut next, &snapshot);
-        let mut maintenance_error = None;
         if maintenance {
-            maintenance_error = cleanup::mirror_deletions(&mut next, &snapshot).await.err();
+            if let Err(error) = cleanup::mirror_deletions(&mut next, &snapshot).await {
+                maintenance_error = Some(error);
+            }
             if next.prune_empty_sections && self.desired.load(Ordering::SeqCst) {
                 match hierarchy {
                     Some(Ok(tree)) => {
@@ -989,6 +1014,8 @@ impl Service {
             .count();
         inner.status = if let Some(error) = maintenance_error {
             format!("已核对待办；清理暂未完成：{error}")
+        } else if inner.store.prune_empty_lists && !inner.hierarchy_editable {
+            "已核对待办；自动清理列表需要提醒事项连接器 build 11".into()
         } else if inner.store.prune_empty_sections && !maintenance {
             "已核对待办；自动清理分区需要提醒事项连接器 build 10".into()
         } else if unavailable_targets > 0 {

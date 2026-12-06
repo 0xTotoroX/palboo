@@ -69,6 +69,7 @@ export type TaskState = {
     displayMode?: TaskDisplayMode;
     syncEnabled: boolean;
     pruneEmptySections?: boolean;
+    pruneEmptyLists?: boolean;
     bindings: Bindings;
     appleLists?: Calendar[];
     appleSections?: Record<string, string>;
