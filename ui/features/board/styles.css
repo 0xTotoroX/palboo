@@ -109,6 +109,7 @@ h1 {
   font-weight: 500;
 }
 .board-main {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -147,23 +148,76 @@ h1 {
   font-size: var(--board-font-size, 15px);
   border-radius: 10px;
 }
-.board-app .board-group-select {
-  align-self: flex-start;
-  field-sizing: content;
-  max-width: 100%;
-  min-height: 28px;
-  margin: 0 0 4px;
-  padding: 2px 4px;
+.board-group-control {
+  flex: none;
+  min-width: 0;
+  margin-block-end: 4px;
+}
+.board-app .board-group-trigger,
+.board-app .board-group-menu button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--ink);
   background: transparent;
   border: 0;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  cursor: pointer;
+  border-radius: 7px;
+  min-height: 28px;
+  transform: none;
+  filter: none;
 }
-.board-group-select option {
+.board-app .board-group-trigger {
+  max-width: 100%;
+  padding: 2px 6px;
+  font-weight: 600;
+  --buddy-action-icon-size: 14px;
+}
+.board-group-trigger > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.board-group-trigger .buddy-icon {
+  color: var(--muted);
+}
+.board-group-trigger[aria-expanded='true'] .buddy-icon {
+  rotate: 180deg;
+}
+.board-app .board-group-trigger:is(:hover, [aria-expanded='true']),
+.board-app .board-group-menu button:hover {
+  background: var(--hover, color-mix(in srgb, var(--ink) 7%, transparent));
+}
+.board-app .board-group-control button:focus-visible {
+  outline: 1px solid var(--muted);
+  outline-offset: -1px;
+}
+.board-group-menu {
+  position: absolute;
+  z-index: 5;
+  margin-top: 3px;
+  width: max-content;
+  min-width: min(9em, calc(100% - 16px));
+  max-width: calc(100% - 24px);
+  max-height: min(22em, max(40px, calc(100% - 74px)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper, var(--surface));
   color: var(--ink);
-  background: var(--surface);
+}
+.board-app .board-group-menu button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  text-align: start;
+  min-height: 32px;
+  padding: 4px 8px;
+  gap: 12px;
+  font: inherit;
+  overflow-wrap: anywhere;
+  --buddy-action-icon-size: 14px;
 }
 .task-list {
   flex: 1;

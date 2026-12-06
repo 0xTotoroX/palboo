@@ -963,6 +963,10 @@ test('inline lists support subtask creation, Tab/Shift+Tab and moving a task bet
   assert.ok(ops.includes('collapse'));
 });
 
+async function selectGroup(page, label) {
+  await page.locator('.board-group-trigger').click();
+  await page.getByRole('menuitemradio', { name: label, exact: true }).click();
+}
 async function appleFixture(t, { all = true } = {}) {
   const page = await fixture(t);
   await page.evaluate(() => {
@@ -1018,10 +1022,10 @@ async function appleFixture(t, { all = true } = {}) {
     window.remount();
     window.dispatchEvent(new Event('focus'));
   });
-  const selector = page.getByRole('combobox', { name: '切换群组' });
+  const selector = page.getByRole('button', { name: /^切换群组 · / });
   await selector.waitFor();
-  assert.equal(await selector.locator(':checked').textContent(), 'Project');
-  if (all) await selector.selectOption({ label: '全部' });
+  assert.equal(await selector.locator(':scope > span').first().textContent(), 'Project');
+  if (all) await selectGroup(page, '全部');
   return page;
 }
 
@@ -1221,7 +1225,7 @@ test('inline group keyboard disclosure and reading position survive handoff', as
     }
     window.remount({});
   });
-  await page.getByRole('combobox', { name: '切换群组' }).selectOption({ label: '全部' });
+  await selectGroup(page, '全部');
   const list = page.locator('.task-list');
   const project = list.getByRole('button', { name: 'Project', exact: true });
   await project.press('ArrowLeft');
@@ -1394,10 +1398,87 @@ test('unavailable Apple lists share one recovery heading and completed records s
   assert.equal(await page.evaluate(() => writes.length), 0);
 });
 
+test('group picker uses the opaque host menu and supports cancel, keyboard selection and outside dismissal', async (t) => {
+  const page = await appleFixture(t, { all: false });
+  // The desktop host can re-focus its editor during layout after a menu closes.
+  await page.evaluate(() => {
+    const editor = document.createElement('div');
+    editor.contentEditable = 'true';
+    document.body.append(editor);
+    window.addEventListener(
+      'keyup',
+      (e) => {
+        if (e.key === 'Escape') requestAnimationFrame(() => editor.focus());
+      },
+      true,
+    );
+  });
+  const trigger = page.locator('.board-group-trigger');
+  const menu = page.getByRole('menu', { name: '切换群组' });
+  for (const [theme, paper, ink] of [
+    ['light', 'rgb(255, 255, 255)', '#202020'],
+    ['dark', 'rgb(30, 30, 30)', '#eeeeee'],
+  ]) {
+    await page.evaluate(
+      ({ theme, paper, ink }) => {
+        Object.assign(window.state.appearance, {
+          theme,
+          surface: { theme: 'native-glass', liquidVariant: 'clear' },
+        });
+        const pane = document.querySelector('.csw-workbench-pane');
+        pane.style.backgroundColor = paper;
+        pane.style.setProperty('--csw-text', ink);
+        Object.assign(window.state.appearance.colors, { 'surface-opaque': paper, text: ink });
+        window.remount();
+      },
+      { theme, paper, ink },
+    );
+    await trigger.click();
+    assert.equal(await trigger.evaluate((n) => getComputedStyle(n).outlineStyle), 'none');
+    assert.equal(await menu.evaluate((n) => getComputedStyle(n).backgroundColor), paper);
+    const selected = menu.getByRole('menuitemradio', { checked: true });
+    assert.equal(await selected.locator(':scope > span').first().textContent(), 'Project');
+    assert.ok(await selected.locator('svg[data-icon="check"]').isVisible());
+    assert.equal(await menu.locator('svg[data-icon="check"]').count(), 1);
+    const [anchor, box] = await Promise.all([trigger.boundingBox(), menu.boundingBox()]);
+    assert.ok(Math.abs(anchor.x - box.x) <= 1 && box.y >= anchor.y + anchor.height);
+    await page.mouse.move(620, 300);
+    mkdirSync('target/reports/board-list', { recursive: true });
+    await page.screenshot({
+      path: `target/reports/board-list/group-menu-${theme}.png`,
+      clip: {
+        x: Math.floor(anchor.x - 3),
+        y: Math.floor(anchor.y - 3),
+        width: Math.ceil(Math.max(box.width, anchor.width)) + 3,
+        height: Math.ceil(box.y + box.height - anchor.y) + 8,
+      },
+    });
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    assert.equal(await trigger.locator(':scope > span').first().textContent(), 'Project');
+    assert.ok(
+      await trigger.evaluate(async (n) => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return n === n.getRootNode().activeElement;
+      }),
+    );
+    assert.equal(await trigger.evaluate((n) => getComputedStyle(n).outlineWidth), '1px');
+    await trigger.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    assert.equal(await trigger.locator(':scope > span').first().textContent(), '日常');
+    await selectGroup(page, 'Project');
+    await trigger.click();
+    await page.mouse.click(620, 300);
+    assert.equal(await menu.count(), 0);
+  }
+  assert.deepEqual(await page.evaluate(() => writes), []);
+});
+
 test('group menu starts on Project and keeps search, history and both add drafts scoped across handoff', async (t) => {
   const page = await appleFixture(t, { all: false });
-  const menu = page.getByRole('combobox', { name: '切换群组' });
-  const choose = (label) => menu.selectOption({ label });
+  const menu = page.getByRole('button', { name: /^切换群组 · / });
+  const choose = (label) => selectGroup(page, label);
   const add = page.getByRole('button', { name: '添加待办', exact: true });
   const input = page.getByRole('textbox', { name: '添加待办', exact: true });
   const child = page.getByRole('textbox', { name: '添加子任务', exact: true });
@@ -1422,7 +1503,7 @@ test('group menu starts on Project and keeps search, history and both add drafts
   await page.getByText('没有匹配的任务', { exact: true }).waitFor();
   await page.evaluate(() => window.remount());
   await menu.waitFor();
-  assert.equal(await menu.locator(':checked').textContent(), '日常');
+  assert.equal(await menu.locator(':scope > span').first().textContent(), '日常');
   assert.equal(await search.inputValue(), 'notes-a');
   await choose('全部');
   assert.deepEqual(await rows(), ['a']);
@@ -1484,13 +1565,21 @@ test('native directory includes genuinely empty groups, distinguishes same-name 
     ++store.revision;
     window.remount({});
   });
-  const menu = page.getByRole('combobox', { name: '切换群组' });
-  const choose = (label) => menu.selectOption({ label });
+  const menu = page.getByRole('button', { name: /^切换群组 · / });
+  const choose = (label) => selectGroup(page, label);
   const add = page.getByRole('button', { name: '添加待办', exact: true });
   await menu.waitFor();
-  const labels = await menu.locator('option').allTextContents();
+  await menu.click();
+  const labels = await page
+    .getByRole('menuitemradio')
+    .locator('span:first-child')
+    .allTextContents();
+  await page.keyboard.press('Escape');
   assert.equal(labels.length, new Set(labels).size);
-  assert.equal(await menu.locator(':checked').textContent(), 'Project · iCloud · account-a');
+  assert.equal(
+    await menu.locator(':scope > span').first().textContent(),
+    'Project · iCloud · account-a',
+  );
   for (const label of [
     '日常 · iCloud · account-a',
     '日常 · iCloud · account-b',
@@ -1515,10 +1604,15 @@ test('native directory includes genuinely empty groups, distinguishes same-name 
     node.style.width = '240px';
   });
   await page.evaluate(() => window.language('en'));
-  const english = page.getByRole('combobox', { name: 'Switch group' });
+  const english = page.getByRole('button', { name: /^Switch group · / });
   await english.waitFor();
-  assert.equal(await english.locator(':checked').textContent(), 'Project · iCloud · account-b');
-  assert.ok((await english.locator('option').allTextContents()).includes('Ungrouped'));
+  assert.equal(
+    await english.locator(':scope > span').first().textContent(),
+    'Project · iCloud · account-b',
+  );
+  await english.click();
+  assert.ok(await page.getByRole('menuitemradio', { name: 'Ungrouped' }).isVisible());
+  await page.keyboard.press('Escape');
   assert.ok(
     await english.evaluate(
       (node) =>
@@ -1543,8 +1637,8 @@ test('native directory includes genuinely empty groups, distinguishes same-name 
   });
   await page.waitForFunction(
     () =>
-      document.querySelector('#mount').shadowRoot.querySelector('.board-group-select')
-        ?.selectedOptions[0].textContent === '改名后',
+      document.querySelector('#mount').shadowRoot.querySelector('.board-group-trigger > span')
+        ?.textContent === '改名后',
   );
   assert.equal(await input.inputValue(), '只属于另一个账号');
   await page.evaluate(() => {
@@ -1554,7 +1648,7 @@ test('native directory includes genuinely empty groups, distinguishes same-name 
     window.dispatchEvent(new Event('focus'));
   });
   await page.getByText('整理本周笔记', { exact: true }).waitFor();
-  assert.equal(await menu.locator(':checked').textContent(), 'Project');
+  assert.equal(await menu.locator(':scope > span').first().textContent(), 'Project');
   assert.equal(await input.count(), 0);
   assert.deepEqual(await page.evaluate(() => writes), []);
 });
@@ -1571,11 +1665,11 @@ test('without Project the menu falls back to All, honors explicit All, and disap
     ++state.store.revision;
     window.remount({});
   });
-  const menu = page.getByRole('combobox', { name: '切换群组' });
+  const menu = page.getByRole('button', { name: /^切换群组 · / });
   await menu.waitFor();
-  assert.equal(await menu.locator(':checked').textContent(), '全部');
-  await menu.selectOption({ label: '工作' });
-  const legacyKey = await menu.inputValue();
+  assert.equal(await menu.locator(':scope > span').first().textContent(), '全部');
+  await selectGroup(page, '工作');
+  const legacyKey = await menu.getAttribute('value');
   await page.evaluate(() => {
     state.store.appleLists[0].groupId = 'stable-group';
     ++state.store.revision;
@@ -1583,18 +1677,18 @@ test('without Project the menu falls back to All, honors explicit All, and disap
   });
   await page.waitForFunction(
     (old) =>
-      document.querySelector('#mount').shadowRoot.querySelector('select.board-group-select')
-        .value !== old,
+      document.querySelector('#mount').shadowRoot.querySelector('.board-group-trigger').value !==
+      old,
     legacyKey,
   );
-  assert.equal(await menu.locator(':checked').textContent(), '工作');
-  await menu.selectOption({ label: '全部' });
+  assert.equal(await menu.locator(':scope > span').first().textContent(), '工作');
+  await selectGroup(page, '全部');
   await page.evaluate(() => {
     state.store.appleLists[0].group = 'Project';
     ++state.store.revision;
     window.remount();
   });
-  assert.equal(await menu.locator(':checked').textContent(), '全部');
+  assert.equal(await menu.locator(':scope > span').first().textContent(), '全部');
   await page.evaluate(() => {
     state.store.bindings.allLists = false;
     ++state.store.revision;
