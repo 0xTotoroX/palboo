@@ -392,6 +392,14 @@ test('unified panel requires right-side ownership before and during the handoff'
       assert.equal(r.independent, null);
       assert.ok(r.status.includes(change === 'unknown' ? '手动复制' : '从已完成的回答重新交接'));
       noSend(r);
+      if (change === 'unknown') {
+        const card = page.locator('body > .palboo-feedback-center > .palboo-feedback');
+        await card.locator('.palboo-feedback-dismiss').click();
+        await page.evaluate(() => window.__palbooSideChat.refresh());
+        assert.equal(await card.count(), 0);
+        await clickReply(page, 'independent');
+        await card.getByRole('alert').filter({ hasText: '手动复制' }).waitFor();
+      }
     } finally {
       await page.close();
     }

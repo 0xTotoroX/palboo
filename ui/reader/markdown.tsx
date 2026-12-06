@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { SearchText, searchPattern } from './search';
 import { NoteProperties } from './properties';
+import { NoteFeedback } from './feedback';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -238,13 +239,15 @@ export function NoteMarkdown({ tone = 'light', ...props }: MarkdownProps) {
   const openExternal = useCallback((url: string) => adapters.current.openExternal?.(url), []);
   return (
     <MarkdownTone.Provider value={tone}>
-      <StableMarkdown
-        {...props}
-        locale={locale}
-        follow={follow}
-        onTag={props.onTag ? onTag : undefined}
-        openExternal={props.openExternal ? openExternal : undefined}
-      />
+      <NoteFeedback key={props.id}>
+        <StableMarkdown
+          {...props}
+          locale={locale}
+          follow={follow}
+          onTag={props.onTag ? onTag : undefined}
+          openExternal={props.openExternal ? openExternal : undefined}
+        />
+      </NoteFeedback>
     </MarkdownTone.Provider>
   );
 }

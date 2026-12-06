@@ -77,7 +77,9 @@ export function outlineCacheCases({ mode, setAnswer }) {
           rowsKept: f.rows.every((row) => row.isConnected),
           top: f.body.scrollTop,
           disabled: f.rows.every((row) => row.disabled),
-          notice: f.body.querySelector('[data-outline-notice]:not([hidden])')?.textContent,
+          notice: f.body
+            .closest('[data-pane="outline"], .feature-view')
+            ?.querySelector(':scope > .palboo-feedback-center [role="status"]')?.textContent,
           status: panel.state.outlineStatus,
           sameToken: source.outlineToken === f.source.outlineToken,
           jumps: [
@@ -96,6 +98,13 @@ export function outlineCacheCases({ mode, setAnswer }) {
       assert.equal(missing.notice, '所选回复未显示，请滚动到原文。');
       assert.equal(missing.sameToken, true);
       assert.deepEqual(missing.jumps, [false, false, false]);
+      const floating = page.locator('[data-pane="outline"] .palboo-feedback');
+      await floating.locator('.palboo-feedback-dismiss').click();
+      assert.equal(await floating.count(), 0);
+      assert.equal(
+        await page.evaluate(() => window.outlineCacheFixture.rows.every((row) => row.disabled)),
+        true,
+      );
       await page.evaluate(() => {
         window.outlineCacheFixture.remount();
         window.__companionFloatingPanel.scan();
@@ -145,7 +154,10 @@ export async function checkCachedOutlineProjection(page, outline, advanceProject
   // timers before checking the same mounted rows and their real rendered state.
   await advanceProjectionPolls();
   await outline.locator('[data-outline-id]:disabled').first().waitFor();
-  const notice = outline.getByRole('status').filter({ hasText: '所选回复未显示，请滚动到原文。' });
+  const notice = outline
+    .locator('.palboo-feedback')
+    .getByRole('status')
+    .filter({ hasText: '所选回复未显示，请滚动到原文。' });
   await notice.waitFor();
   assert.equal(await outline.locator('[data-outline-id]').count(), 60);
   assert.equal(

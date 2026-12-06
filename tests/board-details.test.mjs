@@ -81,10 +81,13 @@ test('board details preserve fields, drafts and priority through failure, extern
       window.fixture.fail = true;
     });
     await page.getByRole('button', { name: '保存', exact: true }).click();
-    await dialog
+    const saveError = dialog
       .getByRole('alert')
-      .filter({ hasText: '本机写入结果未确认，请核对清单。' })
-      .waitFor();
+      .filter({ hasText: '本机写入结果未确认，请核对清单。' });
+    await saveError.waitFor();
+    await dialog.locator('.palboo-feedback').getByRole('button', { name: '关闭提示' }).click();
+    await saveError.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => window.fixture.writes.length), 1);
     assert.equal(await page.getByLabel('备注', { exact: true }).inputValue(), '未保存草稿');
     await page.evaluate(() => {
       window.unmount();

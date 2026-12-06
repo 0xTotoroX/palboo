@@ -3,6 +3,7 @@
  * [POS]: Presentation boundary. Host diagnostics and the model write protocol stay intact.
  * [PROTOCOL]: Keep model/AGENTS.md in sync. */
 import { tr } from '../../shared/i18n.js';
+import { FloatingFeedback } from '../../shared/floating-feedback';
 
 export type ModelAction = 'apply' | 'refresh' | 'preferences';
 type Recovery = 'refresh' | 'verify' | 'reload';
@@ -160,7 +161,7 @@ export function ModelFeedback({
   alert?: boolean;
   onRefresh?: (recovery: Recovery) => void;
 }) {
-  return (
+  const content = (
     <div className="model-feedback">
       <span role={alert ? 'alert' : 'status'}>{tr(notice.message)}</span>
       {notice.recovery && onRefresh && (
@@ -174,4 +175,6 @@ export function ModelFeedback({
       )}
     </div>
   );
+  if (!alert && notice.message === '暂无可用模型') return content;
+  return <FloatingFeedback noticeKey={notice.message}>{content}</FloatingFeedback>;
 }

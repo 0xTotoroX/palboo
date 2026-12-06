@@ -36,14 +36,20 @@ test('existing website surface exposes each folder independently and retains sea
     await page.evaluate(() => (window.fail = true));
     await page.getByRole('button', { name: 'Example', exact: true }).click();
     const example = page.getByRole('button', { name: 'Example', exact: true });
-    await page.getByRole('alert').filter({ hasText: '未能打开，请重试。' }).waitFor();
+    const standalone = page.locator('body > .palboo-feedback-center .palboo-feedback');
+    await standalone.getByRole('alert').filter({ hasText: '未能打开，请重试。' }).waitFor();
     for (const reason of [
       '未确认地址已提交，请检查浏览器标签。',
       '未能确认网页已打开，请查看 ChatGPT 的浏览器标签。',
     ]) {
       await page.evaluate((reason) => (window.fail = reason), reason);
       await example.press('Enter');
-      await page.getByRole('alert').filter({ hasText: '请查看 ChatGPT 的浏览器标签' }).waitFor();
+      await standalone
+        .getByRole('alert')
+        .filter({ hasText: '请查看 ChatGPT 的浏览器标签' })
+        .waitFor();
+      await standalone.locator('.palboo-feedback-dismiss').press('Enter');
+      await standalone.waitFor({ state: 'detached' });
     }
     await page.evaluate(() => {
       window.setLocale('en');
@@ -82,7 +88,11 @@ test('existing website surface exposes each folder independently and retains sea
     const alert = page.getByRole('alert').filter({ hasText: '未能打开，请重试。' });
     await alert.first().waitFor();
     assert.equal(await alert.count(), 1, 'the workbench and list must not report the same error');
-    assert.equal(await page.locator('.sites-view').getByRole('alert').count(), 1);
+    assert.equal(
+      await page.locator('.feature-view > .palboo-feedback-center').getByRole('alert').count(),
+      1,
+    );
+    assert.equal(await page.locator('.sites-view').getByRole('alert').count(), 0);
     await page.evaluate(() => (window.fail = false));
     await notes.click();
     await alert.waitFor({ state: 'detached' });

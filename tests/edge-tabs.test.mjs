@@ -296,7 +296,18 @@ test('edge model closes with its reading state while its first snapshot is pendi
         await page.clock.runFor(32);
         assert.ok((await page.evaluate(() => reads.length)) > before, owner);
       }
-      await page.getByText('正在读取模型…', { exact: true }).waitFor();
+      if (fail) {
+        const view = page.locator('.feature-view[data-feature="model"]');
+        await view.locator('.feature-body[aria-busy="true"]').waitFor({ state: 'attached' });
+        assert.equal(await view.locator('.palboo-feedback').count(), 0);
+        await page.clock.runFor(2700);
+        await view
+          .locator('.palboo-feedback')
+          .getByText(/请检查 Palboo 是否正在运行/)
+          .waitFor();
+      } else {
+        await page.getByText('正在读取模型…', { exact: true }).waitFor();
+      }
       await page.evaluate(() => window.dispatchEvent(new Event('feature-close')));
       await page.clock.runFor(32);
       results.push([

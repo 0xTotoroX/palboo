@@ -138,13 +138,20 @@ test('quick prompt save failures keep the same editor and retry against the late
   assert.equal(await page.locator('.csw-quick-editor').getAttribute('aria-busy'), 'true');
   assert.equal(await page.getByRole('status').count(), 0);
   await page.evaluate(() => finish());
-  await page.getByRole('status').filter({ hasText: '保存失败' }).waitFor();
+  const feedback = page.locator('.palboo-feedback').filter({ hasText: '保存失败' });
+  await feedback.waitFor();
   assert.equal(await page.getByLabel('快捷指令内容', { exact: true }).inputValue(), '保留草稿');
   assert.equal(
     await page.evaluate(() => window.editor === document.querySelector('textarea')),
     true,
   );
   assert.equal(await page.evaluate(() => saves.length), 1);
+  await feedback.locator('.palboo-feedback-dismiss').click();
+  assert.equal(await feedback.count(), 0);
+  assert.equal(await page.evaluate(() => saves.length), 1);
+  await page.evaluate(() => (pending = false));
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await feedback.waitFor();
   await page.evaluate(() => {
     pending = false;
     fail = false;
@@ -155,8 +162,8 @@ test('quick prompt save failures keep the same editor and retry against the late
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await page.getByRole('button', { name: '测试', exact: true }).waitFor();
   assert.equal(await page.locator('.csw-quick-editor').count(), 0);
-  assert.equal(await page.evaluate(() => saves.length), 2);
-  assert.deepEqual(await page.evaluate(() => saves[1]), {
+  assert.equal(await page.evaluate(() => saves.length), 3);
+  assert.deepEqual(await page.evaluate(() => saves[2]), {
     revision: 2,
     items: [
       { label: '继续', prompt: '继续' },
@@ -204,10 +211,12 @@ test('a changed phrase keeps its remote version and the local edit can be saved 
   });
   const save = page.getByRole('button', { name: '保存', exact: true });
   await save.click();
-  await page.getByRole('status').filter({ hasText: '常用语已被修改。' }).waitFor();
+  const conflict = page.locator('.palboo-feedback').filter({ hasText: '常用语已被修改。' });
+  await conflict.waitFor();
+  assert.equal(await conflict.locator('.palboo-feedback-dismiss').count(), 0);
   assert.equal(await page.evaluate(() => saves.length), 0);
   assert.equal(await page.getByLabel('快捷指令内容', { exact: true }).inputValue(), '我的草稿');
-  await page.getByRole('button', { name: '另存为常用语' }).click();
+  await page.locator('form.csw-quick-editor').getByRole('button', { name: '另存为常用语' }).click();
   await page.getByRole('button', { name: '我的版本', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => saves.length), 1);
   assert.deepEqual(await page.evaluate(() => snapshot.settings.quickPrompts), [

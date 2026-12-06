@@ -384,6 +384,10 @@ for (const historical of [false, true])
       historical ? 'z-old' : 'a-latest',
     );
     await page.waitForFunction(() => window.__palbooChatOutline.status().status === 'unavailable');
+    const blockingNotice = page.locator(
+      `${surface} .feature-view > .palboo-feedback-center .palboo-feedback`,
+    );
+    await blockingNotice.getByRole('status').waitFor();
     assert.equal(await page.locator(items).count(), 24);
     assert.equal(
       await page.evaluate(() => {
@@ -402,6 +406,7 @@ for (const historical of [false, true])
         .insertBefore(window.savedTurn, window.savedNext),
     );
     await page.waitForFunction(() => window.__palbooChatOutline.status().status === 'ready');
+    await blockingNotice.waitFor({ state: 'detached' });
     assert.equal(
       await page.evaluate(() => {
         const root = document.querySelector('[data-palboo-chat-outline]').shadowRoot;
@@ -1701,10 +1706,13 @@ test('ordinary Chat releases the official root after reading or losing a model g
       );
       await more.click();
       if (missing) {
-        await panel
+        const card = panel.locator(':scope > .palboo-feedback-center > .palboo-feedback');
+        await card
           .getByRole('alert')
           .filter({ hasText: /模型选项已变化|model options changed/i })
           .waitFor();
+        await card.locator('.palboo-feedback-dismiss').click();
+        assert.equal(await card.count(), 0);
         assert.equal(await more.getAttribute('aria-disabled'), 'true');
       } else await panel.getByRole('button', { name: 'Thinking' }).waitFor();
       assert.equal(
@@ -1754,8 +1762,13 @@ test('ordinary Chat checks an unconfirmed model change without clicking the opti
   const page = await setupChatModels(t, [{ label: 'Instant' }, { label: 'Thinking' }]);
   await page.setViewportSize({ width: 300, height: 260 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => (window.holdMenu = true));
   await page.locator('[data-palboo-chat-models]').click();
   const panel = page.locator('.chat-model-view');
+  await panel.locator(':scope > [data-model-notice][role="status"]:visible').waitFor();
+  assert.equal(await panel.locator('.palboo-feedback').count(), 0);
+  await page.waitForFunction(() => typeof window.releaseMenu === 'function');
+  await page.evaluate(() => window.releaseMenu());
   const thinking = panel.getByRole('button', { name: 'Thinking' });
   await thinking.waitFor();
   await page.evaluate(() => {
@@ -1775,6 +1788,9 @@ test('ordinary Chat checks an unconfirmed model change without clicking the opti
   const alert = panel.getByRole('alert');
   await alert.filter({ hasText: /模型切换结果尚未确认|model change is unconfirmed/i }).waitFor();
   assert.equal(await alert.count(), 1);
+  const card = panel.locator(':scope > .palboo-feedback-center > .palboo-feedback');
+  assert.equal(await card.getByRole('alert').count(), 1);
+  assert.equal(await card.locator('.palboo-feedback-dismiss').count(), 0);
   assert.equal(await thinking.getAttribute('aria-disabled'), 'true');
   assert.equal(await panel.locator('[aria-pressed="true"]').count(), 0);
   assert.equal(

@@ -4,6 +4,7 @@ import { getLocale, tr } from '../shared/i18n.js';
  * [POS]: 复用既有预设编辑器；聊天身份和写入验证留在 codex。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { createQuickPrompts } from './next/quick-prompts.js';
+import { createPromptFeedback } from './next/feedback.js';
 import { PROMPT_CLICK_DELAY_MS } from '../shared/constants.js';
 
 export function createQuickPromptsView({
@@ -15,6 +16,7 @@ export function createQuickPromptsView({
   includeQuickPrompts: _unused = false,
 }) {
   let timer = 0;
+  const feedback = createPromptFeedback();
   const cancel = () => {
     clearTimeout(timer);
     timer = 0;
@@ -77,13 +79,7 @@ export function createQuickPromptsView({
     });
   }
   return {
-    html: () => {
-      const unavailable = read().association?.available === false;
-      const notice = unavailable
-        ? `<p class="csw-progress-title" role="status">${tr('关联聊天暂不可用，请回到关联聊天。')}</p>`
-        : '';
-      return `${notice}${editor.html()}`;
-    },
+    html: () => editor.html(),
     key: () =>
       JSON.stringify([
         getLocale(),
@@ -93,11 +89,18 @@ export function createQuickPromptsView({
         read().display?.promptClickMode,
       ]),
     bind: (root) => {
+      const snapshot = read();
+      feedback.sync(
+        root,
+        snapshot.association?.available === false ? tr('关联聊天暂不可用，请回到关联聊天。') : '',
+        snapshot.viewToken,
+      );
       editor.bind(root);
       bindClicks(root);
     },
     clear: () => {
       cancel();
+      feedback.clear();
       editor.clear();
     },
     setDisabled: (disabled) =>

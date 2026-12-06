@@ -5,6 +5,7 @@
 import { useId, useRef, useState } from 'react';
 import { tr } from '../../shared/i18n.js';
 import { errorMessage } from '../../shared/text.js';
+import { FloatingFeedback } from '../../shared/floating-feedback';
 import { Icon } from '../../shared/icons/react';
 import type { ModuleReading, ProgressDisclosure, ProgressModule } from './state';
 
@@ -160,6 +161,7 @@ function NextPlan({
     }
   }
   if (!next && !draft) return null;
+  const conflictNotice = stale ? tr('计划已更新。请先核对上方计划。') : '';
   return (
     <div className="task-progress-plan">
       {next && (
@@ -212,9 +214,9 @@ function NextPlan({
             </p>
           )}
           {next && stale && (
-            <div className="task-progress-feedback">
-              <p className="error" id={feedbackId} role="alert">
-                {tr('计划已更新。请先核对上方计划。')}
+            <FloatingFeedback noticeKey={conflictNotice} dismissible={false}>
+              <p id={feedbackId} role="alert">
+                {conflictNotice}
               </p>
               <button
                 type="button"
@@ -227,12 +229,7 @@ function NextPlan({
               >
                 {tr('继续编辑草稿')}
               </button>
-            </div>
-          )}
-          {next && failure && !stale && (
-            <p className="error task-progress-feedback" id={feedbackId} role="alert">
-              {failure}
-            </p>
+            </FloatingFeedback>
           )}
           <div className="task-progress-actions">
             {next && (
@@ -251,37 +248,37 @@ function NextPlan({
         </form>
       ) : (
         next && (
-          <>
-            {failure && (
-              <p className="error task-progress-feedback" role="alert">
-                {failure}
-              </p>
-            )}
-            <div className="task-progress-actions">
-              <button
-                type="button"
-                aria-busy={saving}
-                disabled={locked || saving}
-                title={next.deferred ? undefined : tr('只暂缓尚未开始的下一步')}
-                onClick={() => void savePlan(next.title, !next.deferred)}
-              >
-                {tr(next.deferred ? '恢复计划' : '暂缓计划')}
-              </button>
-              <button
-                ref={editButton}
-                type="button"
-                disabled={locked || saving}
-                onClick={() => {
-                  focusEditor.current = true;
-                  setFailure('');
-                  setDraft({ original: next, title: next.title });
-                }}
-              >
-                {tr('修改下一步')}
-              </button>
-            </div>
-          </>
+          <div className="task-progress-actions">
+            <button
+              type="button"
+              aria-busy={saving}
+              disabled={locked || saving}
+              title={next.deferred ? undefined : tr('只暂缓尚未开始的下一步')}
+              onClick={() => void savePlan(next.title, !next.deferred)}
+            >
+              {tr(next.deferred ? '恢复计划' : '暂缓计划')}
+            </button>
+            <button
+              ref={editButton}
+              type="button"
+              disabled={locked || saving}
+              onClick={() => {
+                focusEditor.current = true;
+                setFailure('');
+                setDraft({ original: next, title: next.title });
+              }}
+            >
+              {tr('修改下一步')}
+            </button>
+          </div>
         )
+      )}
+      {next && failure && !stale && (
+        <FloatingFeedback noticeKey={failure} onDismiss={() => setFailure('')}>
+          <p id={feedbackId} role="alert">
+            {failure}
+          </p>
+        </FloatingFeedback>
       )}
     </div>
   );

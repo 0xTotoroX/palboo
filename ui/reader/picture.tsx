@@ -4,6 +4,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState } from 'react';
 import { raw } from './api';
+import { ContentFallback, ReaderFeedback } from './feedback';
 import { tr } from '../shared/i18n.js';
 import { webUrl } from './markdown';
 export function ReaderPicture({
@@ -55,9 +56,13 @@ export function ReaderPicture({
     );
   if (failed || !source)
     return (
-      <span className="reader-image-error" role={external ? 'alert' : 'status'}>
-        {alt ? `${alt} · ` : ''}
-        {tr(external ? '图片无法显示，请检查链接。' : '图片无法显示，请检查文件路径。')}
+      <span className="reader-image-error">
+        {alt}
+        {external ? (
+          <ReaderFeedback notice={{ message: '图片无法显示，请检查链接。' }} />
+        ) : (
+          <ContentFallback message="图片无法显示，请检查文件路径。" />
+        )}
       </span>
     );
   if (!displayed) return <span aria-busy="true">{alt}</span>;

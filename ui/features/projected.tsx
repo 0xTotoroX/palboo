@@ -12,6 +12,7 @@ import {
   outlineHtml,
   alignOutlineNestedText,
   attachOutlineEvents,
+  destroyOutlineFeedback,
   syncOutlineAvailability,
 } from './outline/view.js';
 import { createNextView } from './next/view.js';
@@ -114,14 +115,27 @@ export function ProjectedContent({
       syncOutlineAvailability(node, snapshot, disabled);
       alignOutlineNestedText(node);
     }
-  }, [contentKey, html, disabled, id, reading, snapshot.outlineStatus]);
-  useLayoutEffect(
-    () => () => {
+  }, [
+    contentKey,
+    html,
+    disabled,
+    id,
+    reading,
+    snapshot.outlineStatus,
+    snapshot.outlineError,
+    snapshot.outlineSourceAvailable,
+    snapshot.association?.available,
+    snapshot.context?.assistantMessageId,
+    snapshot.viewToken,
+  ]);
+  useLayoutEffect(() => {
+    const node = root.current;
+    return () => {
+      if (node) destroyOutlineFeedback(node);
       next.current?.clear();
       releaseScroll.current();
-    },
-    [],
-  );
+    };
+  }, []);
   const refreshLabel =
     id === 'outline'
       ? tr('刷新大纲')

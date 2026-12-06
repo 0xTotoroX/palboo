@@ -77,9 +77,6 @@
   align-items: center;
   gap: 0 8px;
 }
-.palboo-bot-catalog-state {
-  font-weight: 400;
-}
 .palboo-local-agent-icon {
   display: grid;
   place-items: center;
@@ -252,9 +249,6 @@
   margin: 0 0 8px;
   overflow-wrap: anywhere;
 }
-.palboo-bot-notice[role='alert'] {
-  color: var(--error, #c33);
-}
 .palboo-bots button:disabled {
   opacity: 0.4;
   cursor: default;
@@ -372,18 +366,6 @@
 }
 .palboo-bot-reader p {
   margin: 0 0 1em;
-}
-.palboo-bot-read-error button {
-  font: inherit;
-  color: inherit;
-  background: var(--hover);
-  border: 0;
-  border-radius: 4px;
-  min-height: 28px;
-  cursor: pointer;
-}
-.palboo-bot-read-error [role='alert'] {
-  color: var(--error, #c33);
 }
 .palboo-bot-markdown {
   line-height: 1.6;

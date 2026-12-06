@@ -3,6 +3,7 @@
  * [POS]: Isolated browser regression. No daily data, EventKit or external network. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
@@ -67,6 +68,7 @@ const request = async (path, data) => {
     return structuredClone(state);
   }
   if (data.op === 'update') {
+    if (window.mode === 'update-fails') throw Error('synthetic task write failure');
     task.fields = data.fields;
     state.store.revision++;
     const receipt = structuredClone(state);
@@ -111,7 +113,10 @@ else root.render(<Board request={request} poll={false}/>);
 async function visit(t, settings = false, readFails = false) {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 340, height: 540 } });
+  const page = await browser.newPage({
+    viewport: { width: 340, height: 540 },
+    reducedMotion: 'reduce',
+  });
   page.setDefaultTimeout(5000);
   await page.route('**/*', (route) =>
     route.request().url() === 'http://localhost/fixture'
@@ -127,8 +132,31 @@ async function visit(t, settings = false, readFails = false) {
     { settings, readFails },
   );
   await page.addScriptTag({ content: outputFiles[0].text });
+  if (!settings)
+    await page.addStyleTag({ content: readFileSync('ui/features/board/styles.css', 'utf8') });
   return page;
 }
+
+test('a dismissed board error reappears on a separate identical failure without shifting the task row', async (t) => {
+  const page = await visit(t);
+  const row = page.locator('[data-list-task="a"]');
+  const toggle = row.getByRole('checkbox', { name: '完成任务：合成旧任务' });
+  await toggle.waitFor();
+  const before = await row.boundingBox();
+  await page.evaluate(() => (window.mode = 'update-fails'));
+  const panel = page.locator('.board-main > .palboo-feedback-center');
+  const error = panel.getByRole('alert').filter({ hasText: '本机写入结果未确认，请核对清单。' });
+  await toggle.click();
+  await error.waitFor();
+  assert.deepEqual(await row.boundingBox(), before);
+  await panel.getByRole('button', { name: '关闭提示' }).click();
+  await error.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => writes.length), 1);
+  await toggle.click();
+  await error.waitFor();
+  assert.equal(await panel.locator('.palboo-feedback').count(), 1);
+  assert.equal(await page.evaluate(() => writes.length), 2);
+});
 
 test('the saved local edit stays visible while Apple sync and passive read recovery are silent', async (t) => {
   const page = await visit(t);
@@ -139,12 +167,12 @@ test('the saved local edit stays visible while Apple sync and passive read recov
   await input.press('Enter');
   const row = page.locator('[data-list-task="a"]');
   await row.getByRole('button', { name: '合成本机新标题' }).waitFor();
-  assert.equal(await page.locator('.board-feedback').count(), 0);
+  assert.equal(await page.locator('.palboo-feedback').count(), 0);
   assert.equal(await page.getByRole('alert').count(), 0);
   assert.equal(await page.getByText(/private path/).count(), 0);
   await page.evaluate(() => window.recovered());
   await row.getByRole('button', { name: '合成本机新标题' }).waitFor();
-  assert.equal(await page.locator('.board-feedback').count(), 0);
+  assert.equal(await page.locator('.palboo-feedback').count(), 0);
   assert.equal(await page.evaluate(() => writes.length), 1);
 });
 
@@ -225,7 +253,14 @@ test('an unconfirmed two-sided deletion stays locked until sync verifies the res
     exact: true,
   });
   await pending.waitFor();
-  assert.equal(await page.locator('.board-feedback').count(), 1);
+  const card = details.locator(
+    '.task-details-content > .palboo-feedback-center > .palboo-feedback',
+  );
+  assert.equal(await card.count(), 1);
+  assert.equal(await card.locator('.palboo-feedback-dismiss').count(), 0);
+  const cardBounds = await card.boundingBox();
+  const footerBounds = await details.locator('footer').boundingBox();
+  assert.ok(cardBounds.y + cardBounds.height <= footerBounds.y);
   assert.equal(await remove.isDisabled(), true);
   assert.equal(
     await details.getByRole('textbox', { name: '备注' }).inputValue(),
@@ -257,12 +292,12 @@ test('automatic update and delete checks stay silent until the user has a blocke
   assert.equal(await toggle.isDisabled(), true);
   await page.evaluate(() => window.setInflight('deleteBoth', true));
   await paused.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.board-feedback').count(), 0);
+  assert.equal(await page.locator('.palboo-feedback').count(), 0);
   assert.equal(await toggle.isDisabled(), true);
   await page.evaluate(() => window.setInflight('update', true, '无法读取本机提醒事项连接器'));
   const blocked = page.getByText('请打开提醒事项连接器，再刷新 Apple 列表。', { exact: true });
   await blocked.waitFor();
-  assert.equal(await page.locator('.board-feedback').count(), 1);
+  assert.equal(await page.locator('.palboo-feedback').count(), 1);
   await page.evaluate(() => window.setInflight(null, true));
   await blocked.waitFor({ state: 'detached' });
   assert.equal(await toggle.isDisabled(), false);
@@ -275,6 +310,7 @@ test('the unknown creation retains the explicit check-and-archive action', async
   await page.evaluate(() => window.setInflight('create', true));
   await page.getByText('创建结果未确认，请在 Apple 提醒事项中核对。').waitFor();
   const archive = page.getByRole('button', { name: '已核对，归档本地记录' });
+  assert.equal(await page.locator('.palboo-feedback-dismiss').count(), 0);
   page.once('dialog', (dialog) => dialog.dismiss());
   await archive.click();
   assert.deepEqual(await page.evaluate(() => writes), []);
@@ -308,6 +344,8 @@ test('initial read failure recovers quietly without exposing diagnostic text', a
     .getByRole('alert')
     .filter({ hasText: '无法读取本机待办。请确认 Palboo 正在运行，再打开清单。' });
   await failed.waitFor();
+  assert.equal(await page.locator('body > .palboo-feedback-center[data-fixed]').count(), 1);
+  assert.equal(await page.locator('.palboo-feedback-dismiss').count(), 0);
   assert.equal(await page.getByText(/private path/).count(), 0);
   await page.evaluate(() => window.recovered());
   await failed.waitFor({ state: 'detached' });

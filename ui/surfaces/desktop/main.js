@@ -6,6 +6,7 @@ import { setLocale, getLocale } from '../../shared/i18n.js';
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
 import { createHostFontSync } from '../../shared/host-fonts';
+import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 import { mountFeature } from '../workspace/mount';
 import { installFeatureLayout } from '../workspace/layout';
 import { installHandoffMotion } from '../workspace/handoff.js';
@@ -29,7 +30,13 @@ export function startDesktop(request, lease, fontSource) {
     '--csw-default-chip-width:84px;--csw-default-chip-height:36px;--csw-default-panel-radius:24px;position:fixed;inset:12px;width:auto;height:auto;pointer-events:auto;';
   root.innerHTML = `<div class="csw-popover" data-open="true" data-morphing="false" style="position:absolute;inset:0;width:100%;height:100%"><div class="csw-glass" style="inset:0;width:100%;height:100%;border-radius:24px"></div><section class="csw-panel" style="inset:0;width:100%;height:100%;border-radius:24px"><div class="csw-workbench">${workbenchHeadHtml(true)}</div></section><div class="csw-resize-handle" data-corner="bl" style="position:absolute;left:0;bottom:0;width:20px;height:20px;pointer-events:auto" aria-label="${tr('从左下角调整窗口大小')}"></div><div class="csw-resize-handle" data-corner="br" style="position:absolute;right:0;bottom:0;width:20px;height:20px;pointer-events:auto" aria-label="${tr('从右下角调整窗口大小')}"></div></div>`;
   const mounts = new Map();
-  const handoffMotion = installHandoffMotion(root.querySelector('.csw-workbench'), {
+  const workbench = root.querySelector('.csw-workbench');
+  workbench.dataset.feedbackHost = '';
+  const feedback = createFloatingFeedback(workbench);
+  const alertText = document.createElement('p');
+  alertText.setAttribute('role', 'alert');
+  feedback.content.append(alertText);
+  const handoffMotion = installHandoffMotion(workbench, {
     native: true,
   });
   let state,
@@ -50,13 +57,9 @@ export function startDesktop(request, lease, fontSource) {
   const native = (message) => window.ipc?.postMessage(JSON.stringify(message));
   const call = (op, data = {}) => request({ op: `main-${op}`, lease, ...data });
   function error(e) {
-    let message = root.querySelector('[role="alert"]');
-    if (!message) {
-      message = document.createElement('p');
-      message.setAttribute('role', 'alert');
-      root.querySelector('.csw-workbench').append(message);
-    }
-    message.textContent = String(e);
+    if (stopped) return;
+    alertText.textContent = String(e);
+    feedback.show();
   }
   async function show() {
     if (shown) return;
@@ -321,6 +324,7 @@ export function startDesktop(request, lease, fontSource) {
         ?.setAttribute('aria-label', tr('从右下角调整窗口大小'));
       if (!windowState.valid) {
         stopped = true;
+        feedback.destroy();
         fonts?.destroy();
         nativeResize.destroy();
         windowMenu.destroy();
@@ -399,11 +403,13 @@ export function startDesktop(request, lease, fontSource) {
       renderContent();
       windowMenu.update(state, windowState.alwaysOnTop !== false);
       windowControls.refresh();
+      if (failures) feedback.hide();
       failures = 0;
     } catch (e) {
       error(e);
       if (++failures >= 3) {
         stopped = true;
+        feedback.destroy();
         fonts?.destroy();
         nativeResize.destroy();
         windowMenu.destroy();

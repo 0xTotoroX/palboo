@@ -7,7 +7,7 @@ export type TaskNotice = {
   failed?: boolean;
   review?: 'local' | 'apple';
   at?: string;
-  fallback?: string;
+  occurrence?: number;
   checkDelete?: boolean;
 };
 

@@ -110,10 +110,24 @@ test('recent messages open one complete reply without reusing Bot composer click
     await page.evaluate(() =>
       window.pending[3].reject(Error('请先在 Grok Bot 中打开此 Bot，同步完整回答后重试。')),
     );
-    await page.getByRole('alert').waitFor();
-    await page.getByRole('button', { name: '重试', exact: true }).click();
+    const card = page.locator(
+      '.feature-view[data-feature="bots"] > .palboo-feedback-center .palboo-feedback',
+    );
+    await card.getByRole('alert').waitFor();
+    assert.equal(await page.locator('.palboo-bot-reader').getByRole('alert').count(), 0);
+    await card.locator('.palboo-feedback-dismiss').click();
+    await card.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => window.reads.length), 4);
+    await page.getByRole('button', { name: '返回最近消息', exact: true }).click();
+    await item.click();
     await page.waitForFunction(() => window.reads.length === 5);
-    await page.evaluate(() => window.finish(4, '# 重试成功\n\n正文完整'));
+    await page.evaluate(() =>
+      window.pending[4].reject(Error('请先在 Grok Bot 中打开此 Bot，同步完整回答后重试。')),
+    );
+    await card.getByRole('alert').waitFor();
+    await card.getByRole('button', { name: '重试', exact: true }).click();
+    await page.waitForFunction(() => window.reads.length === 6);
+    await page.evaluate(() => window.finish(5, '# 重试成功\n\n正文完整'));
     await page.getByRole('heading', { name: '重试成功' }).waitFor();
     await page.setViewportSize({ width: 260, height: 220 });
     assert.equal(
@@ -311,6 +325,10 @@ window.show=(width,height,language,font,theme,stale=false)=>{
         'one borderless action in the group heading shares the roster left edge',
       );
       assert.equal(await page.locator('.palboo-bot-notice').count(), 0);
+      await page
+        .locator('.feature-view[data-feature="bots"] > .palboo-feedback-center')
+        .getByRole('status')
+        .waitFor();
       assert.equal(
         await page.getByRole('button', { name: '短回答', exact: true }).isDisabled(),
         true,

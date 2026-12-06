@@ -12,6 +12,7 @@ import { resolveTypography } from '../shared/typography';
 import { sessionTypography } from '../codex/typography.js';
 import { inheritedAppearance } from '../terminology/appearance.js';
 import { FRIENDLY_BRIDGE_ERRORS } from '../shared/constants.js';
+import { FloatingFeedback } from '../shared/floating-feedback';
 import type { Appearance } from '../surfaces/theme/appearance';
 import type { Reading } from '../shared/features';
 export type Term = {
@@ -42,17 +43,12 @@ export type TermData = {
   message: string;
 };
 
-function analysisStatus(state: TermData) {
-  if (!state.context) return tr('请先打开聊天');
-  if (state.phase === 'error') {
-    const message = state.message || '';
-    const reason = FRIENDLY_BRIDGE_ERRORS.find((item) => item.pattern.test(message))?.title;
-    if (reason === '模型访问失败，请检查配置') return tr('模型访问失败，请在设置中检查模型配置。');
-    if (message === '部分词义未核对，点击分析重试。') return tr(message);
-    if (message.includes('上下文过长')) return tr('这轮问答太长。可在较短的问答完成后再分析。');
-    return tr('词义核对失败，点击分析重试。');
-  }
-  return '';
+function analysisErrorMessage(message: string) {
+  const reason = FRIENDLY_BRIDGE_ERRORS.find((item) => item.pattern.test(message))?.title;
+  if (reason === '模型访问失败，请检查配置') return tr('模型访问失败，请在设置中检查模型配置。');
+  if (message === '部分词义未核对，点击分析重试。') return tr(message);
+  if (message.includes('上下文过长')) return tr('这轮问答太长。可在较短的问答完成后再分析。');
+  return tr('词义核对失败，点击分析重试。');
 }
 export function TerminologyView({
   state,
@@ -86,11 +82,21 @@ export function TerminologyView({
     state.phase === 'waiting' && state.preferences.semantic && state.preferences.enabled;
   const status =
     filter === 'current'
-      ? analysisStatus(state) ||
-        (!terms.length && !analyzing && !awaitingAnalysis ? tr('当前聊天暂无术语') : '')
+      ? !state.context
+        ? tr('请先打开聊天')
+        : !terms.length && !analyzing && !awaitingAnalysis
+          ? tr('当前聊天暂无术语')
+          : ''
       : !terms.length
         ? tr(filter === 'favorites' ? '暂无收藏' : '暂无已掌握术语')
         : '';
+  const analysisError =
+    state.context && state.phase === 'error' ? analysisErrorMessage(state.message || '') : '';
+  const noticeKey = analysisError ? JSON.stringify([state.context, analysisError]) : '';
+  const dismissed = useRef('');
+  useLayoutEffect(() => {
+    if (dismissed.current !== noticeKey) dismissed.current = '';
+  }, [noticeKey]);
   const module = useRef<HTMLDivElement>(null),
     anchor = useRef<HTMLButtonElement | null>(null);
   const popup = useRef<ReturnType<typeof createTermPopover> | null>(null);
@@ -192,11 +198,23 @@ export function TerminologyView({
       <style>{`.term-module{padding:12px 14px;min-width:0;color:var(--ink);font-size:inherit;line-height:inherit}.term-bricks{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start}.term-brick{border:1px solid var(--line);border-radius:8px;padding:6px 10px;color:var(--ink);background:var(--surface);font:inherit;line-height:1.4;cursor:pointer;max-width:100%;overflow-wrap:anywhere;transition:background 120ms,transform 120ms}.term-brick:active{transform:scale(.97)}.term-brick[aria-pressed=true]{background:var(--hover);border-color:var(--muted)}.term-brick[data-mastered=true]{color:var(--muted)}.term-module .term-status{font-size:var(--feature-status-font,.875em);line-height:1.5;color:var(--feature-status-color,var(--muted));margin:12px 0;overflow-wrap:anywhere}.term-module button:focus-visible{outline:2px solid currentColor;outline-offset:3px}@media(prefers-reduced-motion:reduce){.term-brick{transition:none}}`}</style>
       <style>{`.feature-body > .term-module{padding:0}.term-module > .palboo-term-filters{margin-bottom:12px}`}</style>
       {headerActions ? createPortal(filters, headerActions) : filters}
-      {status && (
-        <p className="term-status" role="status">
-          {status}
-        </p>
-      )}
+      {filter === 'current' && analysisError
+        ? active &&
+          noticeKey !== dismissed.current && (
+            <FloatingFeedback
+              noticeKey={noticeKey}
+              onDismiss={() => {
+                dismissed.current = noticeKey;
+              }}
+            >
+              <p role="alert">{analysisError}</p>
+            </FloatingFeedback>
+          )
+        : status && (
+            <p className="term-status" role="status">
+              {status}
+            </p>
+          )}
       <div className="term-bricks">
         {terms.map((t) => (
           <button

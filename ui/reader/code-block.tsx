@@ -4,6 +4,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../shared/icons/react';
+import { FloatingFeedback } from '../shared/floating-feedback';
 import { tr } from '../shared/i18n.js';
 
 export function CodeFrame({
@@ -56,13 +57,15 @@ export function CodeFrame({
           >
             <Icon name={copied ? 'check' : 'reader-copy'} />
             {copied && <span aria-hidden="true">{tr('复制代码')}</span>}
-            <span
-              role={status && !copied ? 'alert' : 'status'}
-              className={copied ? 'reader-sr' : undefined}
-            >
-              {status || tr('复制代码')}
+            <span role="status" className={copied ? 'reader-sr' : undefined}>
+              {copied ? status : tr('复制代码')}
             </span>
           </button>
+          {status && !copied && (
+            <FloatingFeedback noticeKey={status} onDismiss={() => setStatus('')}>
+              <span role="alert">{status}</span>
+            </FloatingFeedback>
+          )}
         </div>
       </div>
       {children}

@@ -183,11 +183,16 @@ test('optimize and restore protect drafts, sessions, IME and cancellation withou
     const retry = page.getByRole('alert').filter({ hasText: '请再点「优化提示词」' });
     await page.evaluate(() => window.replies.shift()({ error: '模拟服务失败' }));
     await retry.waitFor();
+    const card = page.locator('body > .palboo-feedback-center > .palboo-feedback');
+    assert.equal(await card.getByRole('alert').count(), 1);
+    await card.locator('.palboo-feedback-dismiss').click();
+    assert.equal(await retry.count(), 0);
     assert.equal(await page.getByText('模拟服务失败').count(), 0);
     assert.equal(await editor.inputValue(), '新输入框');
     await optimize().click();
     await page.evaluate(() => window.replies.shift()({ prompt: '' }));
     await retry.waitFor();
+    assert.equal(await card.count(), 1);
     await page.evaluate(() => window.setup());
     assert.equal(await optimize().count(), 1);
     await page.evaluate(() => {
@@ -221,7 +226,7 @@ test('partial prompt replacement offers the original even when the host clears t
   t.after(() => page.close());
   await page.setViewportSize({ width: 300, height: 240 });
   await page.setContent(
-    '<main data-codex-composer-root><textarea aria-label="草稿"></textarea></main>',
+    '<main data-codex-composer-root data-feedback-host style="position:relative;min-height:150px"><textarea aria-label="草稿"></textarea></main>',
   );
   await page.addScriptTag({ content: bundle });
   const draft = page.getByLabel('草稿');
@@ -237,6 +242,10 @@ test('partial prompt replacement offers the original even when the host clears t
     window.replies.shift()({ prompt: '合成结果' });
   });
   await page.getByRole('alert').filter({ hasText: '取回原文' }).waitFor();
+  const recoveryCard = page.locator('main > .palboo-feedback-center .palboo-feedback');
+  assert.equal(await recoveryCard.getByRole('alert').count(), 1);
+  await recoveryCard.locator('.palboo-feedback-dismiss').click();
+  assert.equal(await recoveryCard.count(), 0);
   assert.equal(await draft.inputValue(), '');
   const restore = page.getByRole('button', { name: '恢复原提示词' });
   await restore.focus();

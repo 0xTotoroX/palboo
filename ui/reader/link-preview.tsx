@@ -171,6 +171,7 @@ function useLinkPreview(
         ref={card}
         popover="manual"
         className="reader-link-preview"
+        data-feedback-host={state.error ? '' : undefined}
         role="dialog"
         aria-label={tr('链接预览')}
         onPointerEnter={cancelTimer}
@@ -203,6 +204,7 @@ function useLinkPreview(
           {state.error && (
             <ReaderFeedback
               notice={{ message: state.error, retry: () => void show(state.link, true) }}
+              dismissible={false}
             />
           )}
           {value?.total === 0 && <p>{tr('找不到目标笔记，请检查链接。')}</p>}

@@ -60,7 +60,7 @@ const request=async(input)=>{
     if(input.action==='apply') {
       if(window.failApply) {
         window.model.snapshot.message=window.failApply;
-        window.model.snapshot.models=[];
+        if(!window.keepList) window.model.snapshot.models=[];
         return {...structuredClone(window.model),result:{status:window.failApplyStatus||'failed',message:window.failApply}};
       }
       window.model.snapshot.current=structuredClone(input.data.selection);
@@ -346,6 +346,38 @@ test('model notices show one blocking reason without duplicate empty or footer m
   }
 });
 
+test('floating feedback stays inside the panel without moving the matrix and reopens on a new attempt', async (t) => {
+  const context = await (await getBrowser()).newContext();
+  t.after(() => context.close());
+  const page = await fixture(context);
+  for (const path of ['ui/features/model/styles.css', 'ui/surfaces/workspace/content.css'])
+    await page.addStyleTag({ path });
+  await page.evaluate(() => {
+    window.keepList = true;
+    window.failApply = '模型配置未能确认，请刷新后重试';
+    document.getElementById('root').style.cssText = 'width:260px;height:230px';
+  });
+  const panel = page.locator('.feature-view');
+  const heading = panel.locator('.model-matrix-head');
+  const preset = panel.locator('.model-preset-choice');
+  const original = await heading.boundingBox();
+  await preset.click();
+  const card = panel.locator('.palboo-feedback');
+  await card.waitFor();
+  assert.deepEqual(await heading.boundingBox(), original);
+  const bounds = await panel.boundingBox();
+  const box = await card.boundingBox();
+  assert.ok(box.x >= bounds.x && box.x + box.width < bounds.x + bounds.width);
+  assert.ok(box.y > bounds.y && box.y + box.height < bounds.y + bounds.height);
+  await card.getByRole('button', { name: '关闭提示' }).click();
+  await card.waitFor({ state: 'detached' });
+  assert.deepEqual(await heading.boundingBox(), original);
+  assert.equal(await page.evaluate(() => window.calls.filter((c) => c.op === 'action').length), 1);
+  await preset.click();
+  await card.getByRole('button', { name: '核对当前设置' }).waitFor();
+  assert.equal(await panel.locator('.palboo-feedback-center').count(), 1);
+});
+
 test('a partial model switch exposes a read-only check without repeating the model write', async () => {
   const context = await (await getBrowser()).newContext();
   try {
@@ -362,6 +394,7 @@ test('a partial model switch exposes a read-only check without repeating the mod
     assert.equal(await alert.textContent(), '模型设置可能未完全生效。');
     assert.equal(await page.getByText('官方 speed', { exact: false }).count(), 0);
     await page.evaluate(() => window.setModelLocale('en'));
+    await page.getByRole('button', { name: 'Dismiss notification' }).waitFor();
     await page
       .getByText('Some model settings may not have taken effect.', { exact: true })
       .waitFor();

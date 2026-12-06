@@ -31,7 +31,6 @@ export function Checklist({
   busy,
   inflight,
   command,
-  addFeedbackAt,
   writeBlocked,
   edit,
   title,
@@ -57,7 +56,6 @@ export function Checklist({
   busy: boolean;
   inflight?: string;
   command: Command;
-  addFeedbackAt: string;
   writeBlocked: boolean;
   edit: (task: Task) => void;
   title: string;
@@ -283,7 +281,6 @@ export function Checklist({
     const hasText = !!title.trim();
     return (
       <form
-        data-board-feedback={addFeedbackAt}
         ref={addForm}
         className={`task-list-add${isSubtask ? ' task-list-add-subtask' : ''}`}
         onSubmit={(event) => {
@@ -395,7 +392,6 @@ export function Checklist({
       <li
         key={task.id}
         data-list-task={task.id}
-        data-board-feedback={`task:${task.id}`}
         data-level={options.level}
         data-completing={completing || undefined}
         data-completed={completed || undefined}

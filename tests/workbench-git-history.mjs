@@ -142,7 +142,7 @@ export async function gitHistoryInWorkbench(page, mode) {
   assert.equal(await panel.locator('button:visible').count(), 2);
   assert.ok(await refresh.isDisabled());
   await complete(page, files.id, { error: 'fixture read failed' });
-  await panel.getByText('无法读取文件变更，请刷新。').waitFor();
+  await panel.locator('.palboo-feedback').getByText('无法读取文件变更，请刷新。').waitFor();
   await refresh.evaluate((button) => {
     button.click();
     button.click();
@@ -165,7 +165,7 @@ export async function gitHistoryInWorkbench(page, mode) {
     page.evaluate((status) => {
       window.workbenchFixture.git.nextListStatus = status;
     }, status);
-  const failure = panel.getByText('刷新失败，请重试', { exact: true });
+  const failure = panel.locator('.palboo-feedback').getByText('刷新失败，请重试', { exact: true });
   await nextListStatus('unavailable');
   await page.clock.setFixedTime(new Date((await page.evaluate(() => Date.now())) + 16000));
   await page.waitForFunction(() => window.workbenchFixture.git.nextListStatus !== 'unavailable');

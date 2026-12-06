@@ -332,9 +332,9 @@ export function commitDetails(doc, commit, refs, locale, t, { embeddedBack = fal
   return fragment;
 }
 
-function statusLine(doc, text, failed = false) {
+function statusLine(doc, text) {
   const line = element(doc, 'p', 'detail-status', text);
-  line.setAttribute('role', failed ? 'alert' : 'status');
+  line.setAttribute('role', 'status');
   return line;
 }
 
@@ -344,14 +344,7 @@ export function fileChanges(doc, response, t, showStatus = true) {
   section.append(element(doc, 'h4', '', t('文件变更')));
   fragment.append(section);
   if (response?.status !== 'ready') {
-    if (showStatus)
-      section.append(
-        statusLine(
-          doc,
-          t(response == null ? '正在读取文件变更…' : '无法读取文件变更，请刷新。'),
-          response != null,
-        ),
-      );
+    if (showStatus && response == null) section.append(statusLine(doc, t('正在读取文件变更…')));
     return fragment;
   }
 
@@ -387,14 +380,7 @@ export function fileChanges(doc, response, t, showStatus = true) {
 export function comparisonContent(doc, currentTree, otherTree, response, t, showStatus = true) {
   const fragment = doc.createDocumentFragment();
   if (response?.status !== 'ready') {
-    if (showStatus)
-      fragment.append(
-        statusLine(
-          doc,
-          t(response == null ? '正在比较工作树…' : '无法比较工作树，请刷新。'),
-          response != null,
-        ),
-      );
+    if (showStatus && response == null) fragment.append(statusLine(doc, t('正在比较工作树…')));
     return fragment;
   }
 

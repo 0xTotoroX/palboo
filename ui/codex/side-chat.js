@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { subscribeLocale, tr } from '../shared/i18n.js';
+import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
 import { rawComposerText, setEditableText, setNativeValue } from './composer.js';
 import { runtimeState } from './runtime/state.js';
 import { composerBusy } from './context.js';
@@ -17,7 +18,8 @@ import { openSideChatAdapter, loadedRuntime, nativeScope } from './side-chat-nat
 import { installSideTranscripts } from './side-chat-transcript.js';
 import { createSideReplyActions, validSideReply } from './side-chat-replies.js';
 
-const OWN = '[data-companion-stepwise-root],[data-palboo-features-root],[data-palboo-side-chat]';
+const OWN =
+  '[data-companion-stepwise-root],[data-palboo-features-root],[data-palboo-side-chat],.palboo-feedback-center';
 const actionEnabled = (mode) =>
   runtimeState.settings?.[
     mode === 'parent' ? 'sideChatHandoffEnabled' : 'sideChatIndependentEnabled'
@@ -31,7 +33,7 @@ const REPLY_STRUCTURE =
 const CONTROL = [EDITOR, BUTTON, REPLY_STRUCTURE].join(',');
 /**
  * @typedef {{
- *   key: string, tabId?: string, cutoff?: {turn: Element, reply: Element},
+ *   key: string, tabId?: string, cutoff?: {turn: Element},
  *   fallback?: {main: Element, path: string, identity: string | null}
  * }} SideChatFeedback
  */
@@ -193,13 +195,13 @@ export function installSideChatSwitcher({
     composing = false,
     mounted = null,
     copying = false,
-    feedback = recovery?.feedback || null;
+    feedback = recovery?.feedback || null,
+    shownFeedback = null,
+    noticeAnchor = null,
+    floating = null;
   const replies = createSideReplyActions(run);
   const notice = document.createElement('div');
   notice.dataset.palbooSideChat = 'status';
-  notice.style.cssText =
-    'font:inherit;font-size:.875em;line-height:1.5;padding:4px 8px;color:inherit;overflow-wrap:anywhere';
-  notice.hidden = true;
   const message = document.createElement('span');
   message.setAttribute('role', 'alert');
   const recover = document.createElement('button');
@@ -210,12 +212,47 @@ export function installSideChatSwitcher({
   dismiss.type = 'button';
   dismiss.style.cssText = recover.style.cssText;
   notice.append(message, recover, dismiss);
+  function removeNotice() {
+    floating?.destroy();
+    floating = null;
+    noticeAnchor = null;
+    shownFeedback = null;
+    notice.remove();
+  }
   function renderNotice(target) {
     if (!feedback || !isEnabled()) {
-      notice.remove();
+      removeNotice();
       return;
     }
     const { key, tabId, cutoff, fallback } = feedback;
+    let anchor = null;
+    if (target && target.tabId === tabId) {
+      const action =
+        target.panel.contains(cutoff?.turn) &&
+        cutoff.turn.querySelector('[data-palboo-side-chat="reply"]');
+      anchor = action && visible(action) ? action : target.composerRoot;
+    } else if (
+      !target &&
+      fallback &&
+      location.pathname === fallback.path &&
+      visible(fallback.main) &&
+      mainIdentity(fallback.main) === fallback.identity
+    ) {
+      anchor = fallback.main;
+    }
+    if (!anchor?.isConnected) {
+      removeNotice();
+      return;
+    }
+    if (noticeAnchor !== anchor || !notice.isConnected) {
+      removeNotice();
+      noticeAnchor = anchor;
+      floating = createFloatingFeedback(anchor, {
+        dismissible: !recovery,
+        onDismiss: () => status(''),
+      });
+      floating.content.append(notice);
+    }
     const text = tr(key);
     if (message.textContent !== text) message.textContent = text;
     const copyLabel = tr('复制交接文本');
@@ -225,33 +262,15 @@ export function installSideChatSwitcher({
     recover.hidden = !recovery || !!pending;
     dismiss.hidden = recover.hidden;
     recover.disabled = dismiss.disabled = copying;
-    if (target && target.tabId === tabId) {
-      const row =
-        target.panel.contains(cutoff?.turn) &&
-        cutoff.turn.querySelector('[data-palboo-side-chat="reply"]')?.parentElement;
-      if (row && visible(row)) {
-        const anchor = cutoff.reply.contains(row) ? cutoff.reply : row;
-        if (anchor.nextElementSibling !== notice) anchor.after(notice);
-      } else if (notice.parentElement !== target.composerRoot) {
-        target.composerRoot.append(notice);
-      }
-    } else if (
-      !target &&
-      fallback &&
-      location.pathname === fallback.path &&
-      visible(fallback.main) &&
-      mainIdentity(fallback.main) === fallback.identity
-    ) {
-      if (notice.parentElement !== fallback.main) fallback.main.append(notice);
-    } else {
-      notice.remove();
+    if (shownFeedback !== feedback) {
+      shownFeedback = feedback;
+      floating.show();
     }
-    notice.hidden = false;
   }
   function status(key, operation = pending) {
     if (!key) {
       feedback = null;
-      notice.remove();
+      removeNotice();
       return;
     }
     const target = getTarget();
@@ -305,7 +324,7 @@ export function installSideChatSwitcher({
       pending = null;
       previous?.release();
       replies.clear();
-      notice.remove();
+      removeNotice();
       return;
     }
     // 宿主保留未激活页面的 DOM；重新展开可能只改变祖先布局，不产生子树变化。
@@ -741,7 +760,7 @@ export function installSideChatSwitcher({
       clearTimeout(refreshTimer);
       life.abort();
       replies.clear();
-      notice.remove();
+      removeNotice();
       if (window.__palbooSideChat === api) delete window.__palbooSideChat;
     },
   };

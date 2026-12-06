@@ -213,19 +213,36 @@ test('progress panels edit the same run on each placement with the ordinary chec
   await run.getByRole('textbox').waitFor();
   assert.equal(await run.getByRole('textbox').inputValue(), '保留草稿');
   await page.evaluate(() => (window.fail = true));
+  const feedback = page.locator(
+    '.feature-view[data-feature="task-progress"] > .palboo-feedback-center',
+  );
+  const saveFailure = feedback.locator('.palboo-feedback').filter({
+    has: page.getByRole('alert').filter({ hasText: '无法确认保存结果。请先核对当前计划。' }),
+  });
   await run.getByRole('textbox').press('Enter');
-  await run
-    .getByRole('alert')
-    .filter({ hasText: '无法确认保存结果。请先核对当前计划。' })
-    .waitFor();
+  await saveFailure.waitFor();
+  await saveFailure.locator('.palboo-feedback-dismiss').click();
+  await saveFailure.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => window.calls.length), 13);
+  assert.equal(await run.getByRole('textbox').inputValue(), '保留草稿');
+  await run.getByRole('textbox').press('Enter');
+  await saveFailure.waitFor();
   assert.equal(await run.getByRole('textbox').inputValue(), '保留草稿');
   await page.evaluate(() => {
     window.progress.runs[0].modules[0].next.title = '其他窗口已更新';
     window.progress.revision++;
     window.dispatchEvent(new Event('focus'));
   });
-  await run.getByText('计划已更新。请先核对上方计划。').waitFor();
+  const conflict = feedback
+    .locator('.palboo-feedback')
+    .filter({ hasText: '计划已更新。请先核对上方计划。' });
+  await conflict.getByRole('alert').waitFor();
+  assert.equal(await conflict.locator('.palboo-feedback-dismiss').count(), 0);
   assert.equal(await run.getByRole('button', { name: '保存', exact: true }).isDisabled(), true);
+  await conflict.getByRole('button', { name: '继续编辑草稿' }).click();
+  await conflict.waitFor({ state: 'detached' });
+  assert.equal(await run.getByRole('textbox').inputValue(), '保留草稿');
+  assert.equal(await run.getByRole('button', { name: '保存', exact: true }).isEnabled(), true);
   await run.getByRole('textbox').press('Escape');
   await run.getByRole('button', { name: '修改下一步' }).waitFor();
   // An old surface has module records but no run/history disclosure fields.
@@ -350,7 +367,7 @@ test('progress panels edit the same run on each placement with the ordinary chec
   await page.getByText('暂无进行中的长任务').waitFor();
   assert.equal(
     await page.evaluate(() => window.calls.length),
-    13,
+    14,
     'browsing and completion never write to the progress service',
   );
 });

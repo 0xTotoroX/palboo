@@ -234,7 +234,7 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
     await page.waitForFunction(() => !!window.moveReply);
     assert.equal(await page.evaluate(() => moves.length), before + 1);
     assert.equal(await page.evaluate(() => moving()), true);
-    assert.equal(await feedback.textContent(), '');
+    assert.equal(await feedback.count(), 0);
     assert.equal(await feedback.isHidden(), true);
     await page.evaluate(async () => {
       moveReply();
@@ -260,7 +260,7 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
   });
   assert.equal(await page.evaluate(() => independent() || moving()), false);
   assert.equal(await page.evaluate(() => runtime.settingsOpenStatus), '其他设置提示');
-  assert.equal(await feedback.textContent(), '');
+  assert.equal(await feedback.count(), 0);
   assert.deepEqual(errors, []);
 });
 

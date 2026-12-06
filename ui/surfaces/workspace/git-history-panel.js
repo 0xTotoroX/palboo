@@ -17,11 +17,10 @@ export function openGitHistory(root, trigger) {
   if (!gitHistoryEnabled() || root.hasAttribute('data-git-history-open')) return;
   const panel = root.ownerDocument.createElement('section');
   panel.className = 'csw-git-history-panel';
-  panel.innerHTML = `<header><button type="button" class="csw-icon" data-history-back>${iconSvg('back')}</button><h2></h2><button type="button" class="csw-icon" data-history-refresh>${iconSvg('refresh')}</button></header><p role="alert" hidden></p><div class="csw-git-history-content"></div>`;
+  panel.innerHTML = `<header><button type="button" class="csw-icon" data-history-back>${iconSvg('back')}</button><h2></h2><button type="button" class="csw-icon" data-history-refresh>${iconSvg('refresh')}</button></header><div class="csw-git-history-content"></div>`;
   const title = panel.querySelector('h2');
   const back = panel.querySelector('[data-history-back]');
   const refresh = panel.querySelector('[data-history-refresh]');
-  const error = panel.querySelector('[role="alert"]');
   const content = panel.querySelector('.csw-git-history-content');
   const life = new AbortController();
   const queries = new Set();
@@ -41,7 +40,6 @@ export function openGitHistory(root, trigger) {
     back.setAttribute('aria-label', back.title);
     refresh.title = tr('刷新');
     refresh.setAttribute('aria-label', refresh.title);
-    if (!error.hidden) error.textContent = tr('刷新失败，请重试');
   }
   function updateBusy() {
     const busy = !!(refreshing || pending || queries.size || snapshot.status === 'loading');
@@ -55,7 +53,6 @@ export function openGitHistory(root, trigger) {
   const view = mountGitHistory(content, {
     locale: getLocale(),
     onPageChange(next) {
-      if (page !== next) error.hidden = true;
       page = next;
       labels();
     },
@@ -74,16 +71,12 @@ export function openGitHistory(root, trigger) {
     labels();
     draw();
   });
-  function showRefreshError() {
-    error.textContent = tr('刷新失败，请重试');
-    error.hidden = false;
-  }
   function show(value, manual = false) {
     if (value.status === 'unavailable' && snapshot.status === 'ready') {
-      if (manual) showRefreshError();
+      if (manual) view.setRefreshError(true);
       return;
     }
-    error.hidden = true;
+    view.setRefreshError(false);
     const key = JSON.stringify(value);
     if (key === fingerprint) return;
     fingerprint = key;
@@ -97,7 +90,7 @@ export function openGitHistory(root, trigger) {
     for (const controller of queries) controller.abort();
     queries.clear();
     refreshing = null;
-    error.hidden = true;
+    view.setRefreshError(false);
   }
   function close(returnFocus = true) {
     life.abort();
@@ -200,13 +193,12 @@ export function openGitHistory(root, trigger) {
     const ticket = {};
     const startPage = page;
     refreshing = ticket;
-    error.hidden = true;
     updateBusy();
     try {
       await view.refresh();
     } catch (cause) {
       if (refreshing === ticket && page === startPage && cause?.name !== 'AbortError')
-        showRefreshError();
+        view.setRefreshError(true);
     } finally {
       if (refreshing === ticket) {
         refreshing = null;

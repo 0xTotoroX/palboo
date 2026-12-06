@@ -2,8 +2,9 @@
  * [OUTPUT]: A localized notice with optional recovery actions.
  * [POS]: Reader UI only; never displays response bodies or transport diagnostics.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { tr } from '../shared/i18n.js';
-import { Icon } from '../shared/icons/react';
+import { FloatingFeedback } from '../shared/floating-feedback';
 
 const reopen = '请从 Palboo 重新打开阅读器。';
 const expiredCredentials = '阅读凭据已过期，请从 Palboo 重新打开阅读器';
@@ -81,24 +82,53 @@ export type ReaderNotice = {
   neutral?: boolean;
 };
 
+// 同一篇笔记里多处相同的渲染错误共用一张卡片，最后一处恢复时移除。
+const ReportFallback = createContext<((message: string) => () => void) | null>(null);
+
+export function NoteFeedback({ children }: { children: ReactNode }) {
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const report = useCallback((message: string) => {
+    setCounts((current) => ({ ...current, [message]: (current[message] || 0) + 1 }));
+    return () => setCounts((current) => ({ ...current, [message]: current[message] - 1 }));
+  }, []);
+  return (
+    <ReportFallback.Provider value={report}>
+      {children}
+      {Object.keys(counts).map(
+        (message) =>
+          counts[message] > 0 && (
+            <ReaderFeedback key={message} notice={{ message, neutral: true }} />
+          ),
+      )}
+    </ReportFallback.Provider>
+  );
+}
+
+export function ContentFallback({ message }: { message: string }) {
+  const report = useContext(ReportFallback);
+  useEffect(() => report?.(message), [report, message]);
+  return report ? null : <ReaderFeedback notice={{ message, neutral: true }} />;
+}
+
 export function ReaderFeedback({
   notice,
   dismiss,
+  dismissible = true,
 }: {
   notice: ReaderNotice;
   dismiss?: () => void;
+  dismissible?: boolean;
 }) {
   return (
-    <div className="reader-error">
-      <span role={notice.neutral ? 'status' : 'alert'}>{tr(notice.message)}</span>
-      {notice.retry && !needsDifferentAction.has(notice.message) && (
-        <button onClick={notice.retry}>{tr('重试')}</button>
-      )}
-      {dismiss && (
-        <button aria-label={tr('关闭')} onClick={dismiss}>
-          <Icon name="close" />
-        </button>
-      )}
-    </div>
+    <FloatingFeedback noticeKey={notice.message} dismissible={dismissible} onDismiss={dismiss}>
+      <div className="reader-error">
+        <span role={notice.neutral ? 'status' : 'alert'}>{tr(notice.message)}</span>
+        {notice.retry && !needsDifferentAction.has(notice.message) && (
+          <button type="button" onClick={notice.retry}>
+            {tr('重试')}
+          </button>
+        )}
+      </div>
+    </FloatingFeedback>
   );
 }

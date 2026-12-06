@@ -4,6 +4,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { CodeFrame } from './code-block';
+import { ContentFallback } from './feedback';
 import { tr } from '../shared/i18n.js';
 import { Icon } from '../shared/icons/react';
 export const MarkdownTone = createContext('light');
@@ -55,8 +56,8 @@ export function MathFormula({ source, display = false }: { source: string; displ
       ref={ref}
       className={display ? 'reader-math reader-math-display' : 'reader-math'}
       data-state={current?.failed ? 'error' : current?.html ? 'ready' : 'pending'}
-      title={current?.failed ? tr('公式无法显示，请检查公式语法。') : undefined}
     >
+      {current?.failed && <ContentFallback message="公式无法显示，请检查公式语法。" />}
       {current?.html ? (
         <span dangerouslySetInnerHTML={{ __html: current.html }} />
       ) : (
@@ -139,11 +140,7 @@ export function MermaidDiagram({ source }: { source: string }) {
           )
         }
       >
-        {current?.failed && (
-          <p className="reader-rich-error" role="status">
-            {tr('图表无法显示，请检查 Mermaid 源码。')}
-          </p>
-        )}
+        {current?.failed && <ContentFallback message="图表无法显示，请检查 Mermaid 源码。" />}
         {current?.url && !showSource ? (
           <button
             type="button"
