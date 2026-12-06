@@ -106,6 +106,15 @@ export async function checkedBuild(api, context) {
 export function checkedDmg(root, plan, candidate) {
   const artifact = JSON.parse(readFileSync(join(root, 'target/reports/package.json'), 'utf8'));
   const bytes = readFileSync(join(root, plan.assets[0]));
+  const connector = JSON.parse(
+    readFileSync(join(root, 'target/reports/reminders-connector.json'), 'utf8'),
+  );
+  if (
+    connector.version !== artifact.remindersConnector?.version ||
+    connector.build !== artifact.remindersConnector?.build ||
+    connector.sha256 !== artifact.remindersConnector?.sha256
+  )
+    throw new Error('打包记录与提醒事项连接器版本锁不一致');
   if (
     artifact.version !== plan.version ||
     artifact.commit !== candidate.commit ||

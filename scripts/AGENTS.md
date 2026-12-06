@@ -40,9 +40,10 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 - [install.mjs](install.mjs)：先构建/签名/验收完整 App，再取得统一模式锁、重新核验后台、迁移独立旧数据及替换 App/兼容 CLI；保留配置与旧程序，启动失败回滚并读回身份。不覆盖未知后台，不更新被活动 Dev 接管的安装版；旧 App 只通过同卷改名归档，保留活动程序 inode 与系统权限身份；跨卷等归档失败保留原恢复路径。
 - [install-archive.mjs](install-archive.mjs)：仅改名保留安装前 App 原件，失败不复制后删除，不清理仍在运行的旧程序。
 - [launcher.mjs](launcher.mjs)：从 ui/icon.png 生成多尺寸 ICNS，供完整 App 构建器和隔离原生测试使用。
-- [package.mjs](package.mjs)：每个版本打包完整 App DMG，复用已验证 release 程序，收集许可和安装帮助，检查签名、包身份与可运行性后写入 dist；target/reports/package.json 记录提交、版本和摘要。只打包，不安装、不发布、不清理历史发行包。
+- [reminders-connector-release.py](reminders-connector-release.py)：与 Volair 使用相同的发布前检查，读取独立仓库的最新稳定版，验证记录、ZIP、签名和原生架构后在构建目录生成新版本锁。
+- [package.mjs](package.mjs)：每个版本先确认连接器最新稳定版，再打包完整 App DMG，复用已验证 release 程序，收集许可和安装帮助，检查签名、包身份与可运行性后写入 dist；target/reports/package.json 记录提交、版本和摘要。只打包，不安装、不发布、不清理历史发行包。
 - [release-plan.mjs](release-plan.mjs)：严格解析 SemVer，统一 DMG 名称及预发布状态，核对 Cargo/npm 及锁文件版本、发行说明，不接触远端。
-- [release.mjs](release.mjs)：官方 main 的只读预检查与发布入口；从已验证 DMG 生成稳定版 `update.json`，与 DMG 一起上传草稿，复用已校验附件并回读公开状态，不删除 Release；仅清理自身草稿的空 starter 附件。发布前后核对标签、说明、附件摘要及 Latest，逐阶段保存 publication.json。
+- [release.mjs](release.mjs)：官方 main 的只读预检查与发布入口；复核候选连接器仍为最新稳定版，从已验证 DMG 生成稳定版 `update.json`，与 DMG 一起上传草稿，复用已校验附件并回读公开状态，不删除 Release；仅清理自身草稿的空 starter 附件。发布前后核对标签、说明、附件摘要及 Latest，逐阶段保存 publication.json。
 - [release-api.mjs](release-api.mjs)：固定官方 GitHub REST 边界；GET 有界退避与分页，写请求只执行一次，由上层回读处理不确定响应。
 - [release-candidate.mjs](release-candidate.mjs)：校验官方 main 构建 run、完整门禁、不可变 artifact 的 ID、非空大小与来源（返回的 run ID、分支须与已核验构建一致）、Git 祖先与实际 DMG；仅发布工具/测试/文档变化允许复用，产品、构建、版本说明与 workflow 变化须完整重建。
 - [artifact-audit.mjs](artifact-audit.mjs)：release 编译路径映射及成品字节扫描，包含二进制、常见凭据/个人目录、UTF-16主目录与禁止文件；错误只输出文件和问题类型。它是有限检查，不证明不存在所有敏感内容或漏洞。
@@ -103,4 +104,4 @@ app-launcher 在正式/开发模式的暂停状态只报告恢复入口，不打
 
 verify 的网页产物检查包含 reader.html，完整验收执行 tests/web-library.mjs，报告在 target/reports/web-library；只使用合成库和独立浏览器配置。
 
-- 完整 DMG 要求独立 Reminders Connector 的签名双架构 ZIP。开发及本机安装可从同级仓库 `reminders-connector/dist/RemindersConnector.zip` 读取，或用 `REMINDERS_CONNECTOR_ARCHIVE` 显式指定。发行构建可按已锁定版本从独立项目的发布页下载。两个应用使用同一版本、构建号与 SHA-256 发布记录；Palboo 在签名前验签并内置，安装应用本身不启动或安装连接器。
+- 完整 DMG 要求独立 Reminders Connector 的签名双架构 ZIP。开发及本机安装可从同级仓库 `reminders-connector/dist/RemindersConnector.zip` 读取，或用 `REMINDERS_CONNECTOR_ARCHIVE` 显式指定。发行构建先查询独立项目的 GitHub Latest 稳定版并写入本次版本锁，放入签名应用及打包报告。提交内的版本锁提供开发默认值和发行下限，构建保持标签源码不变。CI 在发布前复查候选的连接器版本，期间上游更新则要求重新打包。两个应用使用同一版本、构建号与 SHA-256 发布记录；Palboo 在签名前验签并内置，安装应用本身不启动或安装连接器。

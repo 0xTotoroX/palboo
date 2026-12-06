@@ -38,6 +38,8 @@ jobs:
           node-version: '22.16.0'
       - name: Check publication and recovery contracts
         run: node --test tests/release.test.mjs
+      - name: Check connector release resolution
+        run: python3 -B tests/reminders-connector-release-test.py
       - name: Check version and release notes
         run: node scripts/release-plan.mjs
 
@@ -118,6 +120,7 @@ jobs:
           path: |
             dist/*.dmg
             target/reports/package.json
+            target/reports/reminders-connector.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 30

@@ -682,7 +682,9 @@ test('moving a product file into an allowed test path still requires full verifi
 
 test('version, notes, packaged checks and actual bytes are validated before any publication', (t) => {
   const f = fixture(t);
+  const connector = { version: '1.0.0', build: 13, sha256: '1'.repeat(64) };
   const metadata = {
+    remindersConnector: connector,
     version: plan.version,
     commit: sha,
     artifact: plan.assets[0],
@@ -691,6 +693,7 @@ test('version, notes, packaged checks and actual bytes are validated before any 
     image: { bytes: candidate.bytes.length, relocated: true },
   };
   f.put(plan.assets[0], candidate.bytes);
+  f.put('target/reports/reminders-connector.json', JSON.stringify(connector));
   f.put('target/reports/package.json', JSON.stringify(metadata));
   assert.equal(validateRelease(f.root).version, plan.version);
   assert.equal(checkedDmg(f.root, plan, candidate).sha256, candidate.sha256);
@@ -719,6 +722,8 @@ test('version, notes, packaged checks and actual bytes are validated before any 
     { commit: newer },
     { version: '9.0.0' },
     { app: { passed: false } },
+    { remindersConnector: undefined },
+    { remindersConnector: { ...connector, build: 14 } },
     { sha256: '0'.repeat(64) },
   ]) {
     f.put('target/reports/package.json', JSON.stringify({ ...metadata, ...edit }));
