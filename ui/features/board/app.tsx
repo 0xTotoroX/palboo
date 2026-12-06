@@ -24,6 +24,7 @@ import {
 import { TaskDetails, type TaskDraft } from './details';
 import { Checklist, type AddTarget } from './checklist';
 import { TaskSearch } from './search';
+import { GroupMenu } from './group-menu';
 import {
   ListGroups,
   allGroups,
@@ -552,22 +553,15 @@ export function Board({
           </div>
         )}
         {apple && (
-          <select
-            className="board-group-select"
-            aria-label={tr('切换群组')}
+          <GroupMenu
+            groups={groups}
             value={selection}
             disabled={busy || settling}
-            onChange={(event) => {
-              setRequestedGroup(event.target.value);
+            change={(key) => {
+              setRequestedGroup(key);
               if (scroll.current) scroll.current.scrollTop = 0;
             }}
-          >
-            {groups.map(({ key, label }) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
+          />
         )}
         {error && (
           <p role="alert" className="error">
