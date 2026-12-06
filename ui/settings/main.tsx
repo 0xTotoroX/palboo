@@ -29,7 +29,12 @@ import './lifecycle-preview.css';
 import { PalbooWordmark } from '../shared/brand';
 import { useCompanion, type Settings, type EditableSettings } from './api';
 import { useSettingsForm } from './use-settings-form';
-import { SettingsOutline, useSettingsPage, pageTitles } from './settings-outline';
+import {
+  SettingsOutline,
+  useSettingsPage,
+  pageTitles,
+  type SettingsPage,
+} from './settings-outline';
 import { SettingsForm, FeatureSwitch, FeatureDetailsContext, Feedback } from './settings-controls';
 import { TaskSettings } from './task-settings';
 import { ModelControlSettings } from './model-control-settings';
@@ -155,14 +160,29 @@ function App() {
   const [selectedAppearance, selectAppearance] = useState<string | null>(null);
   const appearancePlacement = selectedAppearance || features?.mainPlacement || 'sidebar';
   const workspacePreview = page === 'surfaces' || page === 'appearance';
+  // Pages that show a linked preview share the short/narrow collapse chrome.
+  const previewable =
+    workspacePreview ||
+    [
+      'outline',
+      'next',
+      'prompts',
+      'board',
+      'model-control',
+      'bots',
+      'agent-delegation',
+      'task-progress',
+      'prompt-enhancement',
+      'git-history',
+    ].includes(page);
   const [previewCollapsed, setPreviewCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
     return window.innerHeight <= 700 || window.innerWidth <= 640;
   });
   useEffect(() => {
-    if (!workspacePreview) return;
+    if (!previewable) return;
     const isShort = () => window.innerHeight <= 700 || window.innerWidth <= 640;
-    // Entering layout/appearance, or crossing into a short viewport, starts collapsed.
+    // Entering a preview page, or crossing into a short viewport, starts collapsed.
     let wasShort = isShort();
     setPreviewCollapsed(wasShort);
     const onResize = () => {
@@ -172,7 +192,7 @@ function App() {
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [workspacePreview, page]);
+  }, [previewable, page]);
   useEffect(() => {
     const reveal = (event: Event) => {
       const row =
@@ -193,6 +213,17 @@ function App() {
   const contentRef = useSettingsMotion(page);
   const { brandRef, blink: blinkBrandEyes } = useBrandEyeBlink();
   const common = page === 'features';
+  // Keep-alive: mount a page after first visit so drafts/scroll survive; never-visited stay out.
+  const [visitedPages, setVisitedPages] = useState(() => new Set<SettingsPage>([page]));
+  useEffect(() => {
+    setVisitedPages((prev) => {
+      if (prev.has(page)) return prev;
+      const next = new Set(prev);
+      next.add(page);
+      return next;
+    });
+  }, [page]);
+  const kept = (id: SettingsPage) => visitedPages.has(id);
   const [featureQuery, setFeatureQuery] = useState('');
   const query = featureQuery.trim().toLocaleLowerCase();
   const groups = settingsFeatureGroups.map((group) => {
@@ -215,7 +246,11 @@ function App() {
         (surfacesVisible &&
           !!features?.features.some((entry) => entry.id === 'task-progress' && entry.open))),
   );
-  const tasks = useTasks(live && (common || surfacesVisible || page === 'board'));
+  // 2s poll only on the board page; features overview warms once for the board switch.
+  const tasks = useTasks(live && page === 'board');
+  useEffect(() => {
+    if (live && common) void tasks.reload();
+  }, [live, common, tasks.reload]);
   useEffect(() => {
     setNotice((current) => (current.failed ? current : { text: '', failed: false }));
   }, [page]);
@@ -447,13 +482,17 @@ function App() {
           <div
             className="settings-body"
             data-preview-layout={
-              workspacePreview && !previewCollapsed ? 'side' : workspacePreview ? 'collapsed' : undefined
+              workspacePreview && !previewCollapsed
+                ? 'side'
+                : previewable && previewCollapsed
+                  ? 'collapsed'
+                  : undefined
             }
           >
             {page !== 'features' && page !== 'backup' && (
               <div
                 className="settings-preview-shell"
-                hidden={workspacePreview && previewCollapsed}
+                hidden={previewable && previewCollapsed}
                 data-workspace-preview={workspacePreview ? '' : undefined}
               >
                 <SettingsPreview
@@ -474,7 +513,7 @@ function App() {
                 />
               </div>
             )}
-            {workspacePreview && (
+            {previewable && (
               <div className="settings-preview-toggle-row">
                 <button
                   type="button"
@@ -483,19 +522,27 @@ function App() {
                   onClick={() => setPreviewCollapsed((value) => !value)}
                 >
                   <Icon name={previewCollapsed ? 'chevron-right' : 'chevron-down'} />
-                  {previewCollapsed ? tr('显示工作台预览') : tr('收起工作台预览')}
+                  {previewCollapsed
+                    ? workspacePreview
+                      ? tr('显示工作台预览')
+                      : tr('显示联动预览')
+                    : workspacePreview
+                      ? tr('收起工作台预览')
+                      : tr('收起联动预览')}
                 </button>
               </div>
             )}
-            <section
-              data-settings-page="prompt-enhancement"
-              hidden={page !== 'prompt-enhancement'}
-              className="settings-local-preview preview-prompt"
-              aria-label={pageTitles['prompt-enhancement']}
-            >
-              <PromptPreview active={page === 'prompt-enhancement'} />
-            </section>
-            {page === 'git-history' && (
+            {kept('prompt-enhancement') && (
+              <section
+                data-settings-page="prompt-enhancement"
+                hidden={page !== 'prompt-enhancement' || (previewable && previewCollapsed)}
+                className="settings-local-preview preview-prompt"
+                aria-label={pageTitles['prompt-enhancement']}
+              >
+                <PromptPreview active={page === 'prompt-enhancement'} />
+              </section>
+            )}
+            {kept('git-history') && page === 'git-history' && !(previewable && previewCollapsed) && (
               <section className="settings-local-preview" data-settings-page="git-history">
                 <PreviewFrame title={pageTitles['git-history']}>
                   <GitHistoryPreview />
@@ -506,12 +553,15 @@ function App() {
               </section>
             )}
             <div className="settings-form-column">
-              <BackupSettings
-                active={page === 'backup'}
-                live={live}
-                dirty={editor.dirty || editor.saving || editor.remoteChanged}
-              />
+              {kept('backup') && (
+                <BackupSettings
+                  active={page === 'backup'}
+                  live={live}
+                  dirty={editor.dirty || editor.saving || editor.remoteChanged}
+                />
+              )}
 
+              {kept('features') && (
               <section
                 hidden={!common}
                 data-settings-page="features"
@@ -574,6 +624,8 @@ function App() {
                   </p>
                 )}
               </section>
+              )}
+              {(kept('agent-delegation') || page === 'agent-delegation') && (
               <div hidden={page !== 'agent-delegation'}>
                 <AgentSkillSettings
                   skill={agentSkill}
@@ -590,6 +642,8 @@ function App() {
                   />
                 </AgentSkillSettings>
               </div>
+              )}
+              {kept('chat-archive') && (
               <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
                 <ChatArchiveSettings
                   enabled={
@@ -601,16 +655,21 @@ function App() {
                   notify={notify}
                 />
               </div>
+              )}
+              {(kept('model-control') || common) && (
               <div data-settings-page="model-control" hidden={page !== 'model-control'}>
                 <ModelControlSettings
                   live={live}
-                  active={common || page === 'model-control' || surfacesVisible}
+                  active={common || page === 'model-control'}
                   detailed={page === 'model-control'}
                   switchOnly={common}
                   enablementTarget={modelEnablement}
                   onSnapshot={setModel}
                 />
               </div>
+              )}
+              {(kept('bots') || page === 'agent-delegation') && (
+              <>
               <div
                 id="settings-grokbot"
                 data-settings-page="bots"
@@ -621,18 +680,23 @@ function App() {
               </div>
               <BotSettings
                 active={page === 'bots'}
-                previewActive={surfacesVisible || page === 'agent-delegation'}
+                previewActive={page === 'agent-delegation'}
                 onSnapshot={setBots}
                 live={live}
                 editor={editor}
               />
+              </>
+              )}
+              {(kept('sites') || !!siteEnablement) && (
               <WebLibrarySettings
                 live={live}
                 active={page === 'sites'}
-                previewActive={surfacesVisible}
+                previewActive={false}
                 onSnapshot={setSites}
                 enablementTarget={siteEnablement}
               />
+              )}
+              {(kept('surfaces') || kept('appearance')) && (
               <section
                 data-settings-page="surfaces"
                 hidden={!surfacesVisible}
@@ -651,28 +715,38 @@ function App() {
                   onSnapshot={setSurfaces}
                 />
               </section>
+              )}
+              {(kept('terminology') || common) && (
               <div data-settings-page="terminology" hidden={page !== 'terminology'}>
                 <TerminologySettings
                   live={live}
-                  active={common || page === 'terminology'}
+                  active={page === 'terminology'}
                   detailsVisible={page === 'terminology'}
                   enablementTarget={termEnablement}
                 />
               </div>
+              )}
               <SettingsForm
                 editor={editor}
                 notify={notify}
                 active={['model', 'next', 'prompts', 'features', 'connection'].includes(page)}
               >
+                {kept('next') && (
                 <div hidden={page !== 'next'}>
                   <NextSettings editor={editor} appearance={view?.panelPreferences} />
                 </div>
+                )}
+                {kept('prompts') && (
                 <div hidden={page !== 'prompts'}>
                   <QuickPromptSettings editor={editor} appearance={view?.panelPreferences} />
                 </div>
+                )}
+                {kept('model') && (
                 <div data-settings-page="model" hidden={page !== 'model'}>
                   <ModelSettings editor={editor} />
                 </div>
+                )}
+                {kept('connection') && (
                 <div data-settings-page="connection" hidden={page !== 'connection'}>
                   <ConnectionSettings
                     editor={editor}
@@ -682,13 +756,19 @@ function App() {
                     notify={notify}
                   />
                 </div>
+                )}
               </SettingsForm>
+              {kept('board') && (
               <div data-settings-page="board" hidden={page !== 'board'}>
                 <TaskSettings tasks={tasks} />
               </div>
+              )}
+              {kept('general') && (
               <div data-settings-page="general" hidden={page !== 'general'}>
                 <GeneralSettings live={live} view={view} editor={editor} />
               </div>
+              )}
+              {kept('dev') && (
               <section
                 data-settings-page="dev"
                 hidden={page !== 'dev' || !dev}
@@ -696,6 +776,7 @@ function App() {
               >
                 <div id="settings-dev-content" />
               </section>
+              )}
             </div>
           </div>
         </main>

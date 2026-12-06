@@ -93,12 +93,11 @@ export function ModelControlSettings({
     };
     const refresh = () => void load();
     void load(true);
+    // Idle pages rely on focus/visibility; full catalog refresh is explicit.
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
-    const timer = setInterval(refresh, 2000);
     return () => {
       disposed = true;
-      clearInterval(timer);
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };

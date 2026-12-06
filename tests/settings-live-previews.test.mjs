@@ -135,7 +135,8 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       assert.equal(await board.locator('[data-list-task]:visible').count(), 4);
       assert.equal(await page.locator('#task-display-mode,#board-view-mode').count(), 0);
       assert.equal(await page.locator('#board-groups').isVisible(), true);
-      assert.equal(await page.locator('#reminders-enabled').isVisible(), true);
+      // Reminders stay behind one closed disclosure; mount presence is enough here.
+      assert.equal(await page.locator('#reminders-enabled').count(), 1);
       assert.equal(await board.locator('.task-progress-module').count(), 0);
       assert.equal(await page.locator('#progress-sync-enabled').count(), 0);
       assert.deepEqual(await page.evaluate(() => window.commands), []);
@@ -319,6 +320,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       await page.getByRole('button', { name: 'English', exact: true }).click();
       await page.getByRole('button', { name: 'board', exact: true }).click();
       await page.getByText('Checklist groups', { exact: true }).waitFor();
+      await page.locator('#board-reminders-sync > summary').click();
       await page.getByLabel('Apple Reminders sync', { exact: true }).waitFor();
       await page
         .getByRole('button', { name: 'Authorize and choose a list', exact: true })
