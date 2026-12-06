@@ -6,6 +6,7 @@
 
 - [apple_lists.rs](apple_lists.rs)、[hierarchy.rs](hierarchy.rs)：通过 Volair 维护的独立提醒事项连接器（build 6 或以上）验证权限、读写、回读以及获取群组、分区和顺序。连接失效时保留上次的归属；缓存不参与备份。停止 Palboo 或停用同步只影响 Palboo 的请求。
 - [cleanup.rs](cleanup.rs) 通过连接器 build 10 核实 Apple 删除标记。启用真实空分区清理后，两次新鲜层级均为空才请求删除；连接器再次检查成员（含已完成及子事项）和原列表。
+- [catalog.rs](catalog.rs) 按同步范围与原名称校验设置页目录编辑，创建使用稳定请求编号。写入后回读 Apple 目录，忽略编辑前发出的迟到层级结果。
 - [progress.rs](progress.rs) 按 run UUID 和来源聊天维护活动目标、模块、转向和下一步指引。CLI 与项目面板复用同一本机线程归属解析，优先显式项目 ID，其次是线程元数据的规范目录，支持非 Git 目录。磁盘只保存不透明 `projectKey`，查不到项目时暂存来源线程哈希；后续同一聊天确定项目可补齐，已知项目在该 run 内固定。
 - [progress_store.rs](progress_store.rs) 独立锁和原子写入保护 `progress.json`。文件沿用 schema 1，`runs` 保存活动内容，`removedRuns` 保存以往已移除的 UUID；`finishedRuns` 只保存结束 UUID 对应的来源哈希，收尾、冷启动兼容升级和备份恢复均清除已完成／归档正文。成功的 `finish` 和同来源重试返回 `{id,revision,completed:true,modules:[]}`，迟到普通上报被拒绝。结束后的 `status` 只有编号、完成标记和空模块。
 - 项目面板由后台验证聊天后调用 `project_state` 与 `project_command`，两者按同一组项目键和旧来源哈希过滤。调整使用 `{action:"set-guidance",revision,runId,moduleId,guidance,deferred}`，成功返回当前项目的 `{revision,runs}`，旧修订和越界写入均拒绝。CLI 直接请求 `/api/progress/command`，支持 `probe`、`report`、`status`，插件通过 `--local-only --active-only` 确认 CLI 版本。在线时探针返回 `{localProgress:true,activeOnly:true}`，带 `--active-only` 的 CLI 要求后台明确声明两项能力后才发业务请求。

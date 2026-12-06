@@ -469,6 +469,11 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
         || patch["jevConsent"] == true
         || (patch["jev"]["consent"] == true && before["jev"]["consent"] != true)
         || patch["syncEnabled"] == true
+        || (op == "editHierarchy"
+            && matches!(
+                patch["action"].as_str(),
+                Some("deleteList" | "deleteSection")
+            ))
         || patch["pruneEmptySections"] == true
         || (op == "syncScope" && patch["allLists"] == true)
         || ["import", "reset-library", "remove-import"]
@@ -773,7 +778,11 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                                 _ => {}
                             }
                         }
-                        let result = runtime.request(scope.write(), Some(patch)).await?;
+                        let timeout =
+                            matches!(scope, Scope::Tasks).then_some(crate::tasks::CLI_TIMEOUT);
+                        let result = runtime
+                            .request_with_timeout(scope.write(), Some(patch), timeout)
+                            .await?;
                         let (path, body) = scope.read();
                         json!({"saved":true,"scope":scope.name(),"result":result,"current":runtime.request(path,body).await?})
                     }

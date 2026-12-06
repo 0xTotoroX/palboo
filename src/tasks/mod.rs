@@ -3,6 +3,7 @@
 // [POS]: Local task service; no dependency on Codex sessions or model control.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
 mod apple_lists;
+mod catalog;
 mod cleanup;
 mod hierarchy;
 pub mod model;
@@ -41,6 +42,8 @@ pub struct Inner {
     error: Option<String>,
     pub status: String,
     checked_delete: bool,
+    catalog_generation: u64,
+    hierarchy_editable: bool,
     empty_sections: cleanup::Sections,
     pub window: Option<Child>,
     pub lease: String,
@@ -101,6 +104,7 @@ fn validate_and_sync_parent(
 impl Inner {
     fn state(&self) -> Value {
         json!({"store":self.store,"status":self.status,"error":self.error,
+            "hierarchyEditable":self.store.sync_enabled && self.hierarchy_editable,
             "checkedDelete":self.store.sync_enabled && self.checked_delete})
     }
 
@@ -184,6 +188,8 @@ impl Service {
                 error,
                 status: "尚未同步".into(),
                 checked_delete: false,
+                catalog_generation: 0,
+                hierarchy_editable: false,
                 empty_sections: Default::default(),
                 window: None,
                 lease: String::new(),
@@ -274,6 +280,10 @@ impl Service {
         if ["authorize", "calendars"].contains(&op) {
             return hierarchy::request(json!({"op":op})).await;
         }
+        if op == "refreshHierarchy" {
+            ensure!(inner.store.sync_enabled, "请先开启 Apple 提醒事项同步");
+            return Ok(json!({"accounts":self.refresh_catalog(&mut inner).await?}));
+        }
         if op == "open" {
             ensure!(inner.store.board_enabled, "请先开启任务清单");
             if let Some(child) = inner.window.as_mut() {
@@ -321,6 +331,9 @@ impl Service {
             self.update_sync_flags(&inner.store);
             self.wake.notify_one();
             bail!("任务已在别处更新，请刷新后再试；当前编辑未丢弃");
+        }
+        if op == "editHierarchy" {
+            return self.edit_catalog(&mut inner, &command).await;
         }
         if op == "deleteBoth" {
             return self.delete_both(&mut inner, &command).await;
@@ -833,13 +846,12 @@ impl Service {
         tokio::spawn(async move {
             let mut checked_hierarchy: Option<std::time::Instant> = None;
             let mut lookups = tokio::task::JoinSet::new();
-            let mut hierarchy = None;
+            let mut hierarchy: Option<(u64, Result<hierarchy::Hierarchy>)> = None;
             loop {
                 if service.desired.load(Ordering::SeqCst) {
-                    let read_hierarchy = {
+                    let (read_hierarchy, generation) = {
                         let inner = service.inner.lock().await;
-                        inner.store.sync_enabled
-                            && (inner.store.bindings.all_lists || inner.store.prune_empty_sections)
+                        (inner.store.sync_enabled, inner.catalog_generation)
                     };
                     if !read_hierarchy {
                         lookups.abort_all();
@@ -850,12 +862,17 @@ impl Service {
                     {
                         checked_hierarchy = Some(std::time::Instant::now());
                         // Slow connector reads must not delay EventKit sync or editing.
-                        lookups.spawn(hierarchy::fetch());
+                        lookups.spawn(async move { (generation, hierarchy::fetch().await) });
                     }
                     let mut inner = service.inner.lock().await;
                     let result =
                         if inner.store.sync_enabled && service.desired.load(Ordering::SeqCst) {
-                            service.sync(&mut inner, hierarchy.take().as_ref()).await
+                            let fresh = hierarchy
+                                .take()
+                                .filter(|(generation, _)| *generation == inner.catalog_generation);
+                            service
+                                .sync(&mut inner, fresh.as_ref().map(|(_, tree)| tree))
+                                .await
                         } else {
                             Ok(())
                         };
@@ -891,15 +908,14 @@ impl Service {
         inner.status = "正在核对提醒事项…".into();
         let data =
             hierarchy::request(json!({"op":"snapshot","bindings":inner.store.bindings})).await?;
+        inner.hierarchy_editable = data["hierarchyEditable"] == true;
         let maintenance = data["verifiedMaintenance"] == true;
         inner.checked_delete = data["checkedDelete"] == true;
         let mut snapshot: Snapshot = serde_json::from_value(data)?;
         inner.store.bindings.validate_scope(&snapshot.calendars)?;
         let mut next = inner.store.clone();
         next.exclude_isolated(&mut snapshot);
-        if next.bindings.all_lists {
-            apple_lists::project(&mut next, &snapshot, hierarchy);
-        }
+        apple_lists::project(&mut next, &snapshot, hierarchy);
         recover_inflight(&mut next, &snapshot);
         reconcile(&mut next, &snapshot);
         let mut maintenance_error = None;

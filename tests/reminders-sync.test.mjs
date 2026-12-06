@@ -63,6 +63,8 @@ test(
       pauseSnapshots = false,
       deletions = 0;
     const provenRemovals = new Set();
+    const sections = [];
+    const hierarchyWrites = [];
     const server = createServer(async (req, res) => {
       const send = (code, value) => {
         res.writeHead(code, { 'Content-Type': 'application/json' });
@@ -80,11 +82,24 @@ test(
       if (req.url.startsWith('/api/reminders/tree'))
         return send(200, {
           schema_version: 2,
-          accounts: [{ groups: [], lists: [{ id: calendar.id, sections: [], items: [] }] }],
+          accounts: [{ groups: [], lists: [{ id: calendar.id, sections, items: [] }] }],
         });
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks));
+      if (body.op === 'editHierarchy') {
+        hierarchyWrites.push(body);
+        if (body.action === 'createSection') {
+          const section = { id: id().toLowerCase(), name: body.title };
+          sections.push(section);
+          return send(200, { id: section.id });
+        }
+        assert.equal(body.action, 'renameSection');
+        const section = sections.find((s) => s.id === body.sectionId);
+        if (section?.name !== body.expectedTitle) return send(409, { error: '名称已变化，请刷新' });
+        section.name = body.title;
+        return send(200, { id: section.id });
+      }
       if (body.op === 'calendars') return send(200, { calendars: [calendar, otherCalendar] });
       if (body.op === 'snapshot') {
         if (pauseSnapshots) return send(503, { message: 'Synthetic snapshot unavailable' });
@@ -278,5 +293,44 @@ test(
     await sync();
     await until(async () => !(await named('Keep separate')));
     assert.equal(deletions, 2);
+    build = 11;
+    await set({ op: 'refreshHierarchy' });
+    const create = {
+      op: 'editHierarchy',
+      action: 'createSection',
+      listId: calendar.id,
+      requestId: id(),
+      title: 'One',
+    };
+    const created = await set(create);
+    const sectionId = created.result.id;
+    const directory = async () => (await read()).store.appleLists.find((l) => l.id === calendar.id);
+    assert.equal((await directory()).sections[0].id, sectionId);
+    sections[0].name = 'Changed in Apple';
+    const rename = {
+      op: 'editHierarchy',
+      action: 'renameSection',
+      listId: calendar.id,
+      sectionId,
+      expectedTitle: 'One',
+      title: 'Two',
+    };
+    await assert.rejects(() => set(rename), /名称已变化/);
+    await set({ op: 'refreshHierarchy' });
+    assert.equal((await directory()).sections[0].title, 'Changed in Apple');
+    await set({ ...rename, expectedTitle: 'Changed in Apple' });
+    assert.equal((await directory()).sections[0].title, 'Two');
+    const writes = hierarchyWrites.length;
+    await assert.rejects(
+      () =>
+        set({
+          op: 'editHierarchy',
+          action: 'deleteList',
+          listId: calendar.id,
+          expectedTitle: calendar.title,
+        }),
+      /默认写入列表/,
+    );
+    assert.equal(hierarchyWrites.length, writes);
   },
 );
