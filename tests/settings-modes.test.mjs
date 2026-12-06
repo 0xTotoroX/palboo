@@ -693,7 +693,7 @@ test(
       assert.equal(await more.evaluate((n) => n.open), false);
       await more.locator('summary').click();
       const eyes = page.locator('#settings-launcher');
-      await eyes.getByRole('heading', { name: '眼睛按钮', exact: true }).waitFor();
+      await eyes.getByRole('heading', { name: '菜单栏眼睛', exact: true }).waitFor();
       const eyeNode = await page.locator('#launcher-double-action').elementHandle();
       assert.equal(await eyes.locator('select:visible').count(), 3);
       await category('appearance');
