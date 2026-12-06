@@ -193,11 +193,11 @@ export function ModelControlSettings({
       <div hidden={!detailed}>
         {detailed && enabled && (
           <p className="settings-help mb-4">
-            {tr('左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。')}
+            {tr('入口在贴边／刘海。左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。')}
           </p>
         )}
         {detailed && enabled === false && (
-          <p className="settings-help mb-4">{tr('开启后，可在聊天里快速切换模型和思考档。')}</p>
+          <p className="settings-help mb-4">{tr('开启后，可在贴边／刘海快速切换模型和思考档。')}</p>
         )}
         {detailed && enabled && !levels.length && !state?.snapshot?.models?.length && (
           <p className="settings-help mb-4" role="status">

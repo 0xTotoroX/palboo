@@ -768,7 +768,7 @@ function App() {
                 <GeneralSettings live={live} view={view} editor={editor} />
               </div>
               )}
-              {kept('dev') && (
+              {/* Slot stays mounted so an injected Dev widget can enable the nav entry. */}
               <section
                 data-settings-page="dev"
                 hidden={page !== 'dev' || !dev}
@@ -776,7 +776,6 @@ function App() {
               >
                 <div id="settings-dev-content" />
               </section>
-              )}
             </div>
           </div>
         </main>

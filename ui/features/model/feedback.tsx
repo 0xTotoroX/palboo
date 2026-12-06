@@ -52,8 +52,13 @@ const reasons: ReadonlyArray<readonly [ModelNotice, readonly string[]]> = [
     ['另一个官方菜单仍然打开，请先关闭该菜单再选择模型'],
   ],
   [
-    { message: '请先关闭独立的 Model Deck。' },
-    ['Model Deck 正在运行', 'Model Deck 正在运行，请显式关闭后重试'],
+    { message: '请先关闭其他独立的模型切换工具。' },
+    [
+      'Model Deck 正在运行',
+      'Model Deck 正在运行，请显式关闭后重试',
+      '独立的模型切换工具正在运行',
+      '独立的模型切换工具正在运行，请关闭后重试',
+    ],
   ],
   [
     { message: '该选项不可用，请换一个。' },
