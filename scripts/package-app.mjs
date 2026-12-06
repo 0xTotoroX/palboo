@@ -53,6 +53,7 @@ export function copyAgentMarketplace(market) {
       'LICENSE',
       'AGENTS.md',
       '.mcp.json',
+      'assets/icon.png',
       'skills/palboo/SKILL.md',
       'skills/palboo/references/cli.md',
       'skills/palboo/references/grok-bot.md',

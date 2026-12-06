@@ -56,6 +56,8 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
   assert.ok(listing.plugins.some((p) => p.source.path === './plugins/task-progress'));
   const manifest = readJson(join(plugin, '.codex-plugin/plugin.json'));
   assert.deepEqual(readdirSync(join(plugin, 'skills')), ['palboo']);
+  assert.equal(manifest.interface.logo, manifest.interface.composerIcon);
+  assert.equal(readFileSync(join(plugin, manifest.interface.logo)).readUInt32BE(16), 128);
   const { mcpServers } = readJson(join(plugin, manifest.mcpServers));
   assert.deepEqual(Object.keys(mcpServers), ['palboo_grokbot']);
   const mcp = mcpServers.palboo_grokbot;
@@ -75,10 +77,15 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
     .split('\n')
     .map((line) => JSON.parse(line).result);
   assert.equal(replies[0].protocolVersion, '2025-06-18');
+  assert.deepEqual(replies[0].capabilities.extensions['openai/mentions'], {
+    searchTool: 'search_targets',
+  });
   assert.deepEqual(
     replies[1].tools.map((tool) => tool.name),
-    ['call_tool'],
+    ['call_tool', 'search_targets'],
   );
+  assert.deepEqual(replies[1].tools[1]._meta.ui.visibility, ['app']);
+  assert.equal(replies[1].tools[1].annotations.readOnlyHint, true);
   assert.equal(replies[2].isError, true);
   const { hooks } = readJson(join(plugin, manifest.hooks));
   assert.deepEqual(Object.keys(hooks), ['PostToolUse']);
@@ -129,6 +136,50 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
   assert.notEqual(invoke('sync-progress').status, 0);
   assert.notEqual(invoke('sync').status, 0);
   assert.notEqual(invoke('list').status, 0);
+});
+
+test('composer mentions search only current, available delegation targets', (t) => {
+  const { plugin, run } = fixture(t);
+  output(
+    run('/usr/bin/python3', [
+      '-I',
+      '-B',
+      '-c',
+      String.raw`
+import runpy, sys
+from unittest.mock import patch
+
+functions = runpy.run_path(sys.argv[1])
+search, read = functions['search_mentions'], functions['read_mention']
+catalog = {
+    'botEnabled': True, 'localEnabled': True, 'stale': False, 'account': 'fixture',
+    'localAgents': [{'id': 'antigravity', 'name': 'Antigravity', 'available': True},
+                    {'id': 'offline', 'name': 'Offline', 'available': False}],
+    'bots': [{'id': 'x', 'name': 'X', 'available': True},
+             {'id': 'hidden', 'name': 'Hidden', 'available': True, 'hidden': True},
+             {'id': 'a', 'name': 'Ambiguous', 'available': True},
+             {'id': 'b', 'name': 'Ambiguous', 'available': True}],
+}
+with patch.dict(search.__globals__, {'mention_catalog': lambda: catalog}):
+    def items(query):
+        return search(query)['structuredContent']['items']
+    anti, = items('aNtI')
+    x, = items('X')
+    assert anti['name'] == 'Antigravity' and anti['description'] == 'Local Agent'
+    assert x['name'] == 'X' and x['description'] == 'Grok Bot'
+    assert {row['name'] for row in items('')} == {'X', 'Antigravity'}
+    assert 'fixture' not in x['uri']
+    assert read(x['uri'])['contents'][0]['uri'] == x['uri']
+    catalog['account'] = 'changed'
+    assert read(x['uri']) is None
+    catalog['stale'] = True
+    assert not items('X') and items('Antigravity')
+    catalog['localEnabled'] = False
+    assert not items('') and read(anti['uri']) is None
+`,
+      join(plugin, 'scripts/grokbot.py'),
+    ]),
+  );
 });
 
 const codex = process.env.PALBOO_TEST_CODEX;
@@ -200,7 +251,7 @@ test(
         (server) => server.pluginId === pluginId && server.name === 'palboo_grokbot',
       );
       assert.equal(mcp?.runtimeStatus, 'connected', mcp?.toolsError);
-      assert.deepEqual(Object.keys(mcp.tools), ['call_tool']);
+      assert.deepEqual(Object.keys(mcp.tools).sort(), ['call_tool', 'search_targets']);
       assert.equal(skill.path, join(receipt.installedPath, 'skills/palboo/SKILL.md'));
       const [registered] = (await request('hooks/list', { cwds: [cwd] })).data;
       const hooks = registered.hooks.filter((h) => h.pluginId === pluginId);
