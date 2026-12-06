@@ -489,17 +489,44 @@ test(
           (await directory.locator('.settings-nav-disclosure').allTextContents()).map((name) =>
             name.trim(),
           ),
-          ['对话与模型', '历史记录'],
+          ['对话与模型', '阅读与理解', '任务与协作', '历史记录'],
         );
         assert.equal(await directory.locator('.settings-nav-subpages a:visible').count(), 0);
         const conversation = directory.locator('.settings-nav-disclosure', { hasText: '对话与模型' });
+        const reading = directory.locator('.settings-nav-disclosure', { hasText: '阅读与理解' });
+        const work = directory.locator('.settings-nav-disclosure', { hasText: '任务与协作' });
         const history = directory.locator('.settings-nav-disclosure', { hasText: '历史记录' });
         await conversation.click();
-        await directory.getByRole('link', { name: '常用提示词', exact: true }).waitFor();
-        assert.equal(await directory.getByRole('link', { name: '模型切换', exact: true }).count(), 0);
-        await history.click();
+        assert.deepEqual(
+          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map((name) =>
+            name.trim(),
+          ),
+          ['常用提示词', '提示词优化', '下一步建议', '模型切换'],
+        );
+        await reading.click();
         assert.equal(await conversation.getAttribute('aria-expanded'), 'false');
-        await directory.getByRole('link', { name: '聊天归档', exact: true }).waitFor();
+        assert.deepEqual(
+          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map((name) =>
+            name.trim(),
+          ),
+          ['回答大纲', '术语释义', '阅读与网页'],
+        );
+        await work.click();
+        assert.equal(await reading.getAttribute('aria-expanded'), 'false');
+        assert.deepEqual(
+          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map((name) =>
+            name.trim(),
+          ),
+          ['任务清单', '长任务进度', 'Agent 委派'],
+        );
+        await history.click();
+        assert.equal(await work.getAttribute('aria-expanded'), 'false');
+        assert.deepEqual(
+          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map((name) =>
+            name.trim(),
+          ),
+          ['聊天归档', 'Git'],
+        );
         await history.click();
         await page.keyboard.press('Escape');
       }
@@ -520,10 +547,7 @@ test(
         历史记录: ['聊天归档', 'Git'],
       };
       const featureNames = Object.values(featureGroups).flat();
-      const sidebarFeatureGroups = {
-        对话与模型: ['常用提示词', '下一步建议'],
-        历史记录: ['聊天归档'],
-      };
+      const sidebarFeatureGroups = featureGroups;
       const sidebarFeatureNames = Object.values(sidebarFeatureGroups).flat();
       const sideChatSwitchNames = ['启用带回原主聊天', '启用创建独立聊天'];
       const overviewSwitchCount = featureNames.length - 1 + sideChatSwitchNames.length;
@@ -915,24 +939,40 @@ test(
         ...sidebarFeatureNames.map((name) => {
           const href = {
             常用提示词: '#settings-prompts',
+            提示词优化: '#settings-prompt-enhancement',
             下一步建议: '#settings-next',
             模型切换: '#settings-model-control',
+            回答大纲: '#settings-outline',
             术语释义: '#settings-terminology',
             阅读与网页: '#settings-sites',
             任务清单: '#settings-board',
+            长任务进度: '#settings-task-progress',
             'Agent 委派': '#settings-agent-delegation',
             聊天归档: '#settings-chat-archive',
+            Git: '#settings-git-history',
           }[name];
+          assert.ok(href, `missing sidebar href for ${name}`);
           return href;
         }),
       ]);
-      for (const name of ['回答大纲', '提示词优化', '长任务进度', 'Git', '术语释义', 'Agent 委派', '模型切换', '阅读与网页', '任务清单'])
+      assert.deepEqual(sidebarFeatureGroups, featureGroups, 'sidebar groups match Feature switches');
+      for (const name of featureNames)
         assert.equal(
           await page.locator(`.settings-nav-group[aria-label="功能"] a`).filter({ hasText: name }).count(),
-          0,
-          `${name} stays off the sidebar`,
+          1,
+          `${name} stays on the sidebar under its Feature switches group`,
         );
       await featureLinks.getByText('长任务进度', { exact: true }).click();
+      assert.equal(
+        await page.locator('.settings-nav-group[aria-label="功能"] a[aria-current="page"]').getAttribute('href'),
+        '#settings-task-progress',
+      );
+      assert.equal(
+        await page
+          .locator('.settings-nav-group[aria-label="功能"] a[href="#settings-features"]')
+          .getAttribute('aria-current'),
+        null,
+      );
       const progress = page.locator('[data-settings-page="task-progress"]');
       const run = progress.getByRole('region', { name: '独立进度示例', exact: true });
       await run.getByRole('heading', { name: /独立进度示例/ }).waitFor();

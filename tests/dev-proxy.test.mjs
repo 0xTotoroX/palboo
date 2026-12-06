@@ -191,5 +191,18 @@ test('captured development commands return endpoints and preserve cancellation e
     ),
     /已取消重开/,
   );
+  await assert.rejects(
+    command(
+      process.execPath,
+      [
+        '-e',
+        'console.error("ui/settings/feature-chat-preview.tsx(91,41): error TS2339: Property level does not exist"); process.exit(2)',
+      ],
+      {},
+      children,
+      true,
+    ),
+    /失败 \(2\).+error TS2339/,
+  );
   assert.equal(children.size, 0);
 });

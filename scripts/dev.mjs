@@ -145,7 +145,10 @@ function prepareSourceWeb(path, buildOptions) {
   const buildEnv = { ...buildOptions.env, NODE_ENV: packagedNodeEnv };
   return prepareWebAssets(
     path,
-    () => execute('npm', ['run', 'build:web'], { ...buildOptions, env: buildEnv }),
+    () => {
+      if (closing) throw new Error('开发会话正在退出，不再启动构建进程');
+      return command('npm', ['run', 'build:web'], { ...buildOptions, env: buildEnv }, children, true);
+    },
     webBuildStop.signal,
     buildEnv,
   );
