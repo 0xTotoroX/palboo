@@ -122,11 +122,13 @@ test('Bot view uses the sole main composer, preserves drafts, rejects stale targ
       contents: `
       import {installBots} from './ui/codex/bots.js';
       import {BotsView} from './ui/features/bots/view';
+      import {setLocale} from './ui/shared/i18n.js';
       import {createRoot} from 'react-dom/client';
       window.session='a';window.enabled=true;window.submits=0;
       document.querySelector('form').addEventListener('submit',e=>{e.preventDefault();window.submits++});
       window.__palbooModelControl={inputTarget:()=>({id:window.session,scope:document.querySelector('main'),composer:document.querySelector('textarea')})};
-      window.setup=()=>installBots({isEnabled:()=>window.enabled});
+      window.setup=()=>installBots({isEnabled:()=>window.enabled,localEnabled:()=>true});
+      window.setLocale=setLocale;
       window.api=window.setup();window.api.setCatalog(${JSON.stringify(catalog)});
       window.react=createRoot(document.querySelector('#view'));
       window.render=()=>window.react.render(<BotsView state={{snapshot:window.api.read()}} disabled={false} action={data=>{window.last=window.api.fill(data)}}/>);
@@ -144,7 +146,7 @@ test('Bot view uses the sole main composer, preserves drafts, rejects stale targ
     await page.route('http://127.0.0.1:47990/', (route) =>
       route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: '<main><form><textarea>原草稿\n\n保留空行</textarea><button>发送</button></form></main><div id="view"></div>',
+        body: '<main><form><textarea>原草稿里提过「通用」\n\n保留空行</textarea><button>发送</button></form></main><div id="view"></div>',
       }),
     );
     await page.goto('http://127.0.0.1:47990/');
@@ -152,14 +154,22 @@ test('Bot view uses the sole main composer, preserves drafts, rejects stale targ
     await page.getByRole('button', { name: '通用', exact: true }).click();
     const draft = await page.locator('textarea').inputValue();
     assert.ok(
-      draft.startsWith('原草稿\n\n保留空行\n'),
+      draft.startsWith('原草稿里提过「通用」\n\n保留空行\n'),
       JSON.stringify({ draft, last: await page.evaluate(() => window.last) }),
     );
-    assert.equal(draft, '原草稿\n\n保留空行\n请问「通用」：');
+    assert.equal(draft, '原草稿里提过「通用」\n\n保留空行\n「通用」');
     assert.equal(await page.locator('#view textarea,#view input').count(), 0);
     assert.equal(await page.evaluate(() => window.submits), 0);
     await page.getByRole('button', { name: '通用', exact: true }).click();
     assert.equal(await page.locator('textarea').inputValue(), draft);
+    await page.evaluate(() => {
+      window.setLocale('en');
+      window.api.setLocalAgents([{ id: 'antigravity', name: 'Antigravity', available: true }]);
+      window.render();
+    });
+    await page.getByRole('button', { name: 'Antigravity', exact: true }).click();
+    assert.equal(await page.locator('textarea').inputValue(), `${draft}\n「Antigravity」`);
+    await page.evaluate(() => window.setLocale('zh-CN'));
     const stale = await page.evaluate(() => ({
       ...window.api.read().target,
       agent: '通用',
