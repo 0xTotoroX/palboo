@@ -194,7 +194,7 @@ test('Bot list keeps messages opt-in and animates only visible active avatars', 
           };
         }),
       );
-      assert.ok(geometry.every((g) => g.fits && g.badgeFits && Math.abs(g.inset - 42) < 1));
+      assert.ok(geometry.every((g) => g.fits && g.badgeFits && Math.abs(g.inset - 36) < 1));
     }
     await history.focus();
     await page.mouse.move(750, 650);
@@ -324,6 +324,62 @@ test('Bot list keeps messages opt-in and animates only visible active avatars', 
     const localText = await local.locator('.palboo-bot-copy').boundingBox();
     const botText = await rows.first().locator('.palboo-bot-copy').boundingBox();
     assert.ok(Math.abs(localText.x - botText.x) <= 1, 'target names align in a narrow panel');
+
+    await page.evaluate(() => {
+      const { snapshot } = window.state;
+      snapshot.localAgents[1] = { id: 'grok', name: 'Grok', available: true };
+      snapshot.catalog.stale = false;
+      snapshot.catalog.sidebar = {
+        version: 1,
+        groups: [
+          { id: 'pinned', kind: 'pinned', name: '置顶', botIds: ['a'] },
+          { id: 'other', kind: 'unassigned', name: '', botIds: ['b', 'c', 'd'] },
+        ],
+      };
+      snapshot.bots.forEach((bot) => {
+        bot.hidden = false;
+        bot.current = null;
+        bot.preview = '';
+      });
+      window.render();
+    });
+    await rows.nth(3).waitFor();
+    assert.deepEqual(await rows.evaluateAll((items) => items.map((e) => e.ariaLabel)), [
+      '大总管',
+      '优惠雷达',
+      '名称很长的资料整理助手',
+      '工程主管',
+    ]);
+    const targetGrid = () =>
+      page.locator('.palboo-bot-select').evaluateAll((targets) =>
+        targets.map((target) => {
+          const row = target.getBoundingClientRect();
+          const name = target.querySelector('.palboo-bot-copy').getBoundingClientRect();
+          return { x: row.x, y: row.y, height: row.height, nameX: name.x };
+        }),
+      );
+    const narrow = await targetGrid();
+    assert.ok(narrow.every((item) => item.x === narrow[0].x && item.height >= 44));
+    assert.ok(narrow.slice(1).every((item, i) => item.y > narrow[i].y));
+
+    await page.setViewportSize({ width: 440, height: 700 });
+    const [agentLeft, agentRight, botFirst, botSecond, botThird, botFourth] = await targetGrid();
+    assert.ok(agentLeft.x < agentRight.x);
+    assert.equal(botFirst.y, botSecond.y, 'first Bot shares a row with the following Bot');
+    assert.equal(botThird.y, botFourth.y);
+    assert.ok(botThird.y > botFirst.y);
+    assert.equal(agentLeft.nameX, botFirst.nameX);
+    assert.equal(agentRight.nameX, botSecond.nameX);
+    assert.equal(botFirst.nameX, botThird.nameX);
+    assert.equal(botSecond.nameX, botFourth.nameX);
+
+    await page.evaluate(() => {
+      window.state.snapshot.catalog.sidebar.groups[1].name = '资料';
+      window.render();
+    });
+    await page.getByRole('heading', { name: '资料', exact: true }).waitFor();
+    const named = await targetGrid();
+    assert.ok(named[3].y > named[2].y, 'a named group starts on its own row');
     await page.evaluate(() => {
       window.state.snapshot.target = null;
       window.render();

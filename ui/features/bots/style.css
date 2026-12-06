@@ -2,9 +2,11 @@
  * [OUTPUT]: Compact top-aligned Bot selectors, full-width left-aligned message rows and icon-only fallback actions; surface headers own hosted actions.
  * [POS]: Feature styles only. [PROTOCOL]: Keep ui/features/AGENTS.md in sync. */
 .palboo-bots {
+  --palboo-target-icon-slot: 28px;
+  --palboo-target-column-gap: 12px;
   display: grid;
   align-content: start;
-  gap: 10px;
+  gap: 8px;
   padding: 16px;
 }
 .feature-body > .palboo-bots {
@@ -33,26 +35,29 @@
 }
 .palboo-bot-group {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11em), 1fr));
-  align-items: start;
-  gap: 12px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11em), 1fr));
+  gap: 4px var(--palboo-target-column-gap);
   min-width: 0;
 }
+.palboo-bots > .palboo-bot-group-title,
 .palboo-bot-group + .palboo-bot-group {
-  margin-top: 8px;
+  margin-block-start: 8px;
 }
 .palboo-bot-group-title {
   grid-column: 1 / -1;
   margin: 0;
   font: inherit;
+  font-size: 0.875em;
   font-weight: 600;
-  color: var(--muted, inherit);
+  line-height: 1.4;
+  color: var(--feature-status-color, var(--muted, inherit));
   overflow-wrap: anywhere;
 }
 .palboo-local-agent-icon {
   display: grid;
   place-items: center;
-  flex: 0 0 32px;
+  flex: 0 0 var(--palboo-target-icon-slot);
+  block-size: var(--palboo-target-icon-slot);
 }
 .palboo-local-agent-state {
   margin-inline-start: auto;
@@ -61,7 +66,7 @@
 }
 .palboo-bot-row {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 4px;
   min-width: 0;
 }
@@ -72,11 +77,12 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
-  padding: 6px 0;
+  gap: 8px;
+  padding: 4px 0;
   text-align: left;
   color: inherit;
   font: inherit;
+  line-height: 1.4;
   background: none;
   border: 0;
   cursor: pointer;
@@ -85,8 +91,8 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: var(--palboo-target-icon-slot, 28px);
+  height: var(--palboo-target-icon-slot, 28px);
   border-radius: 10px;
   background: color-mix(in srgb, currentColor 8%, transparent);
   flex: none;
@@ -234,8 +240,8 @@
   background: none;
 }
 .palboo-bot-avatar > svg {
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   overflow: visible;
 }
 .palboo-bot-copy {

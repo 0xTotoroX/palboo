@@ -184,6 +184,23 @@ export function BotsView({
   const callUnavailable = snapshot.catalog?.callUnavailable;
   const blocked = disabled || !snapshot.target || snapshot.catalog?.stale || callUnavailable;
   const groups = botEnabled ? botGroups(snapshot.bots, snapshot.catalog?.sidebar) : [];
+  const sections: { id: string; heading: string; label: string; bots: typeof snapshot.bots }[] = [];
+  for (const group of groups) {
+    const heading = group.kind === 'pinned' ? '' : group.name;
+    if (!heading && !group.bots.length) continue;
+    const previous = sections.at(-1);
+    if (!heading && previous && !previous.heading) {
+      previous.bots.push(...group.bots);
+      previous.label = tr('Bot 列表');
+    } else {
+      sections.push({
+        id: group.id,
+        heading,
+        label: group.name || tr('Bot 列表'),
+        bots: [...group.bots],
+      });
+    }
+  }
   const showHistory = expanded && botEnabled;
   const showLocal = snapshot.localEnabled === true && !showHistory;
   const hasBots = groups.some((group) => group.bots.length);
@@ -317,15 +334,9 @@ export function BotsView({
         />
       )}
       {!showHistory &&
-        groups.map((group) => (
-          <section
-            className="palboo-bot-group"
-            key={group.id}
-            aria-label={group.name || tr('Bot 列表')}
-          >
-            {group.kind !== 'pinned' && group.name && (
-              <h3 className="palboo-bot-group-title">{group.name}</h3>
-            )}
+        sections.map((group) => (
+          <section className="palboo-bot-group" key={group.id} aria-label={group.label}>
+            {group.heading && <h3 className="palboo-bot-group-title">{group.heading}</h3>}
             {group.bots.map((bot) => {
               const id = bot.id || bot.name;
               const working =
