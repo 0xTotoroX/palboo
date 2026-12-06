@@ -44,6 +44,7 @@ pub struct Inner {
     checked_delete: bool,
     catalog_generation: u64,
     hierarchy_editable: bool,
+    group_editable: bool,
     empty_sections: cleanup::Sections,
     empty_lists: cleanup::EmptyLists,
     pub window: Option<Child>,
@@ -106,6 +107,7 @@ impl Inner {
     fn state(&self) -> Value {
         json!({"store":self.store,"status":self.status,"error":self.error,
             "hierarchyEditable":self.store.sync_enabled && self.hierarchy_editable,
+            "groupEditable":self.store.sync_enabled && self.store.bindings.all_lists && self.group_editable,
             "checkedDelete":self.store.sync_enabled && self.checked_delete})
     }
 
@@ -191,6 +193,7 @@ impl Service {
                 checked_delete: false,
                 catalog_generation: 0,
                 hierarchy_editable: false,
+                group_editable: false,
                 empty_sections: Default::default(),
                 empty_lists: Default::default(),
                 window: None,
@@ -238,7 +241,12 @@ impl Service {
                 "sync",
                 "uncertain"
             ]
-            .contains(&command["op"].as_str().unwrap_or("")),
+            .contains(&command["op"].as_str().unwrap_or(""))
+                || (command["op"] == "editHierarchy"
+                    && matches!(
+                        command["action"].as_str(),
+                        Some("renameGroup" | "createList" | "renameList")
+                    )),
             "此入口仅支持任务操作；授权及同步设置请使用设置页"
         );
         self.command(command).await
@@ -920,6 +928,7 @@ impl Service {
         let data =
             hierarchy::request(json!({"op":"snapshot","bindings":inner.store.bindings})).await?;
         inner.hierarchy_editable = data["hierarchyEditable"] == true;
+        inner.group_editable = data["groupEditable"] == true;
         let maintenance = data["verifiedMaintenance"] == true;
         inner.checked_delete = data["checkedDelete"] == true;
         let mut snapshot: Snapshot = serde_json::from_value(data)?;

@@ -64,6 +64,8 @@ test(
       deletions = 0;
     const provenRemovals = new Set();
     const sections = [];
+    const group = { id: id().toLowerCase(), name: 'Project' };
+    const foreign = { id: id().toLowerCase(), name: 'Project' };
     const hierarchyWrites = [];
     const server = createServer(async (req, res) => {
       const send = (code, value) => {
@@ -82,13 +84,25 @@ test(
       if (req.url.startsWith('/api/reminders/tree'))
         return send(200, {
           schema_version: 2,
-          accounts: [{ groups: [], lists: [{ id: calendar.id, sections, items: [] }] }],
+          accounts: [
+            {
+              groups: [group],
+              lists: [{ id: calendar.id, parent_group_id: group.id, sections, items: [] }],
+            },
+            { groups: [foreign], lists: [{ id: otherCalendar.id, sections: [], items: [] }] },
+          ],
         });
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks));
       if (body.op === 'editHierarchy') {
         hierarchyWrites.push(body);
+        if (body.action === 'renameGroup') {
+          assert.equal(body.groupId, group.id);
+          assert.equal(body.expectedTitle, group.name);
+          group.name = body.title;
+          return send(200, { id: group.id });
+        }
         if (body.action === 'createSection') {
           const section = { id: id().toLowerCase(), name: body.title };
           sections.push(section);
@@ -320,6 +334,27 @@ test(
     assert.equal((await directory()).sections[0].title, 'Changed in Apple');
     await set({ ...rename, expectedTitle: 'Changed in Apple' });
     assert.equal((await directory()).sections[0].title, 'Two');
+    const renameGroup = {
+      op: 'editHierarchy',
+      action: 'renameGroup',
+      listId: calendar.id,
+      groupId: group.id,
+      expectedTitle: 'Project',
+      title: 'Projects',
+    };
+    assert.equal((await read()).groupEditable, false);
+    await assert.rejects(() => set(renameGroup), /build 12/);
+    build = 12;
+    await set({ op: 'refreshHierarchy' });
+    assert.equal((await read()).groupEditable, true);
+    const beforeRename = hierarchyWrites.length;
+    await assert.rejects(() => set({ ...renameGroup, groupId: foreign.id }), /所属账户/);
+    await assert.rejects(() => set({ ...renameGroup, expectedTitle: 'Stale' }), /名称已变化/);
+    assert.equal(hierarchyWrites.length, beforeRename);
+    await set(renameGroup);
+    assert.equal((await directory()).group, 'Projects');
+    assert.equal((await directory()).groupId, group.id);
+    assert.equal(foreign.name, 'Project');
     const writes = hierarchyWrites.length;
     await assert.rejects(
       () =>
