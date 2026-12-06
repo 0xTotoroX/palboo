@@ -4,8 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Reviewed commit or tag to build
+        description: Reviewed commit or tag (full commit SHA when reusing an artifact)
         required: true
+        type: string
+      reuse_run_id:
+        description: Successful Website run to reuse (leave empty to build)
+        required: false
+        type: string
+      artifact_sha256:
+        description: SHA-256 of the reviewed artifact.tar when reusing a run
+        required: false
         type: string
       publish:
         description: Publish the reviewed website to GitHub Pages
@@ -21,6 +29,7 @@ concurrency:
 
 jobs:
   build:
+    if: inputs.reuse_run_id == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -57,9 +66,61 @@ jobs:
         with:
           path: target/site
 
+  reuse:
+    if: inputs.reuse_run_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Find the reviewed Pages artifact
+        id: candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.reuse_run_id }}
+          SOURCE_SHA: ${{ inputs.ref }}
+          ARCHIVE_SHA: ${{ inputs.artifact_sha256 }}
+        run: |
+          if [[ ! "$SOURCE_RUN" =~ ^[1-9][0-9]*$ || ! "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ || ! "$ARCHIVE_SHA" =~ ^[a-f0-9]{64}$ ]]; then
+            echo 'Reuse requires a Website run ID, a full commit SHA and an artifact SHA-256.' >&2
+            exit 1
+          fi
+          run_api="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
+          gh api "$run_api" | jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .path == ".github/workflows/site.yml" and .head_repository.full_name == $repo
+            and .head_sha == $sha and .status == "completed" and .conclusion == "success"
+          '
+          artifact_id=$(gh api "$run_api/artifacts?name=github-pages" | jq -er '
+            [.artifacts[] | select(.name == "github-pages" and .expired == false)]
+            | if length == 1 then .[0].id else error("Expected one unexpired Pages artifact") end
+          ')
+          printf 'id=%s\n' "$artifact_id" >> "$GITHUB_OUTPUT"
+
+      - name: Download the reviewed Pages artifact
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run_id }}
+          artifact-ids: ${{ steps.candidate.outputs.id }}
+          path: ${{ runner.temp }}/reviewed-site
+
+      - name: Verify the reviewed archive checksum
+        env:
+          ARCHIVE_SHA: ${{ inputs.artifact_sha256 }}
+        run: printf '%s  %s\n' "$ARCHIVE_SHA" "$RUNNER_TEMP/reviewed-site/artifact.tar" | sha256sum --check --strict
+
+      - name: Stage the verified archive for Pages
+        uses: actions/upload-artifact@v7
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/reviewed-site/artifact.tar
+          if-no-files-found: error
+          retention-days: 1
+
   deploy:
-    if: inputs.publish == true
-    needs: build
+    if: ${{ !cancelled() && inputs.publish && (needs.build.result == 'success' || needs.reuse.result == 'success') }}
+    needs: [build, reuse]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
