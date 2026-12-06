@@ -14,6 +14,8 @@ import { titles, type FeatureState } from '../shared/features';
 import { resolveFeatureLayout } from '../surfaces/workspace/layout';
 import { layoutGroups } from '../surfaces/workspace/layout-tree';
 import { LayoutPresetSettings } from './layout-preset-settings';
+import { SettingsDisclosure } from './settings-disclosure';
+import { Icon } from '../shared/icons/react';
 export function FeatureSettings({
   live,
   active = true,
@@ -236,45 +238,59 @@ export function FeatureSettings({
         )}
       />
       <div hidden={simple}>
-        <section id="feature-placements" className="settings-subsection">
-          <h3>{tr('各功能位置')}</h3>
-          <div className="settings-feature-grid">
-            {Object.entries(titles).map(([id, title]) => (
-              <div key={id} className="settings-feature-cell">
-                <Field id={`placement-${id}`} label={title}>
-                  <NativeSelect
-                    id={`placement-${id}`}
-                    aria-label={tr('{{title}}默认位置', { title: title })}
-                    disabled={
-                      moving ||
-                      (id === 'git-history' && !gitEnabled) ||
-                      (id === 'task-progress' && !progressEnabled)
-                    }
-                    value={placementFor(id)}
-                    onChange={(e) => {
-                      const placement = e.target.value;
-                      void change(
-                        placement === 'menu'
-                          ? {
-                              op: 'unpin',
-                              id,
-                              owner: state.features.find((entry) => entry.id === id)?.owner,
-                            }
-                          : { op: 'move', id, placement },
-                      );
-                    }}
-                  >
-                    {id === 'git-history' && <option value="menu">{tr('未固定')}</option>}
-                    <option value={primary}>{labels[primary]}</option>
-                    <option value="edge" disabled={!desktopSupported}>
-                      {tr('贴边 / 刘海')}
-                    </option>
-                  </NativeSelect>
-                </Field>
-              </div>
-            ))}
+        <SettingsDisclosure
+          id="feature-placements"
+          className="settings-disclosure settings-subsection"
+          initiallyOpen={false}
+        >
+          <summary>
+            <span>
+              <span className="settings-disclosure-title">{tr('各功能位置')}</span>
+              <span className="settings-disclosure-summary">
+                {tr('{{count}} 项可改', { count: Object.keys(titles).length })}
+              </span>
+            </span>
+            <Icon name="chevron-right" />
+          </summary>
+          <div className="settings-disclosure-content">
+            <div className="settings-feature-grid">
+              {Object.entries(titles).map(([id, title]) => (
+                <div key={id} className="settings-feature-cell">
+                  <Field id={`placement-${id}`} label={title}>
+                    <NativeSelect
+                      id={`placement-${id}`}
+                      aria-label={tr('{{title}}默认位置', { title: title })}
+                      disabled={
+                        moving ||
+                        (id === 'git-history' && !gitEnabled) ||
+                        (id === 'task-progress' && !progressEnabled)
+                      }
+                      value={placementFor(id)}
+                      onChange={(e) => {
+                        const placement = e.target.value;
+                        void change(
+                          placement === 'menu'
+                            ? {
+                                op: 'unpin',
+                                id,
+                                owner: state.features.find((entry) => entry.id === id)?.owner,
+                              }
+                            : { op: 'move', id, placement },
+                        );
+                      }}
+                    >
+                      {id === 'git-history' && <option value="menu">{tr('未固定')}</option>}
+                      <option value={primary}>{labels[primary]}</option>
+                      <option value="edge" disabled={!desktopSupported}>
+                        {tr('贴边 / 刘海')}
+                      </option>
+                    </NativeSelect>
+                  </Field>
+                </div>
+              ))}
+            </div>
           </div>
-        </section>
+        </SettingsDisclosure>
       </div>
       <Feedback
         text={error || (!ready && readError ? tr('请重新打开「布局与位置」。') : '')}

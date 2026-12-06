@@ -52,6 +52,21 @@ export const settingsFeatureGroups = [
   switches?: typeof sideChatSwitches;
 }[];
 
+/** Feature pages that stay in the sidebar / compact folder. Preview-only pages open from Feature switches. */
+export const settingsFeatureSidebarPages = [
+  'prompts',
+  'next',
+  'model-control',
+  'terminology',
+  'sites',
+  'board',
+  'agent-delegation',
+  'chat-archive',
+] as const satisfies readonly Exclude<FeaturePage, 'bots'>[];
+
+export const isFeatureSidebarPage = (page: string) =>
+  (settingsFeatureSidebarPages as readonly string[]).includes(page);
+
 export const overviewIcons = {
   prompts: featureIcons.prompts,
   'prompt-enhancement': 'prompt-improve',

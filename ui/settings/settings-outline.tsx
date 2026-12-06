@@ -1,4 +1,4 @@
-import { settingsFeatureGroups } from './feature-groups';
+import { isFeatureSidebarPage, settingsFeatureGroups } from './feature-groups';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: URL anchors/authenticated entry queries, saved page preference (legacy mode ignored), shared icons and the Dev source widget.
@@ -716,6 +716,8 @@ export function SettingsOutline({
                 <>
                   {renderLink('features')}
                   {settingsFeatureGroups.map((group) => {
+                    const sidebarPages = group.pages.filter(isFeatureSidebarPage);
+                    if (!sidebarPages.length) return null;
                     const key = group.pages[0];
                     const expanded = directory.expanded === key;
                     const listId = `${menuId}-${key}`;
@@ -735,7 +737,7 @@ export function SettingsOutline({
                           <Icon name={expanded ? 'chevron-down' : 'chevron-right'} />
                         </button>
                         <div id={listId} className="settings-nav-subpages" hidden={!expanded}>
-                          {group.pages.map(renderLink)}
+                          {sidebarPages.map(renderLink)}
                         </div>
                       </div>
                     );

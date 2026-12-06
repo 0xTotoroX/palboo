@@ -184,17 +184,13 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
   const expectedPages = [
     'features',
     'prompts',
-    'prompt-enhancement',
     'next',
     'model-control',
-    'outline',
     'terminology',
     'sites',
     'board',
-    'task-progress',
     'agent-delegation',
     'chat-archive',
-    'git-history',
   ];
   const cases = [
     ['#settings-model/timeout', 'model'],
