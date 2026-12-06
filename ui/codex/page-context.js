@@ -265,7 +265,7 @@ export function hostPageAllowed(preferences) {
     (foreground ||
       recentChatSurface()?.matches(TAB) ||
       document.querySelector(
-        '[data-app-shell-active-page="true"] webview,[data-app-shell-active-page="true"] iframe',
+        '[data-app-shell-active-page="true"][data-rail-home-surface="other"],[data-app-shell-active-page="true"] webview,[data-app-shell-active-page="true"] iframe',
       ))
   )
     return false;
