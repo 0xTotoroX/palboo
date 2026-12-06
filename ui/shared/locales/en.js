@@ -3105,4 +3105,6 @@ export default {
   '没有找到匹配的术语。试试别的关键词。': 'No matching terms. Try another keyword.',
   '没有找到匹配的模型。试试别的关键词或厂家。': 'No matching models. Try another keyword or manufacturer.',
   '高级连接选项 排查连接问题 性能监测 调试端口 卡顿': 'advanced connection troubleshoot performance port lag',
+  '显示工作台预览': 'Show workspace preview',
+  '收起工作台预览': 'Hide workspace preview',
 };
