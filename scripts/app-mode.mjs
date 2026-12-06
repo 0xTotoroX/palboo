@@ -120,11 +120,19 @@ export async function developmentAction(root, action, connection) {
           code === 0 ? done() : fail(new Error(`开发源码构建失败${suffix}`)),
         );
       });
-    await prepareWebAssets(source, () => {
-      startupPhase('web');
-      return runBuild('npm', ['run', 'build:web']);
-    });
-    await prepareNativeBinary(source, () => runBuild('cargo', ['build', '--locked']), buildEnv);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await prepareWebAssets(source, () => {
+          startupPhase('web');
+          return runBuild('npm', ['run', 'build:web']);
+        });
+        await prepareNativeBinary(source, () => runBuild('cargo', ['build', '--locked']), buildEnv);
+        break;
+      } catch (error) {
+        if (!coldOpen || attempt > 0 || error.code !== 'PALBOO_BUILD_INPUT_CHANGED') throw error;
+        console.log('开发源码在构建期间有更新，正在用最新源码重试一次。');
+      }
+    }
     if (action === 'prepare') return { ready: true };
   }
   if (action === 'stop') {
