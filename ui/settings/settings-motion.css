@@ -370,6 +370,71 @@ html[data-settings-input='keyboard'] .settings-action-label-value {
   }
 }
 
+/* Shared liveliness for disclosures, preview chrome and feature switches. */
+.settings-disclosure > summary .buddy-icon {
+  transition: transform 200ms var(--settings-disclosure-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.settings-disclosure > summary:active {
+  transform: translateY(0.5px);
+}
+.settings-preview-shell {
+  transition:
+    opacity 200ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.settings-body[data-preview-layout='collapsed'] .settings-preview-shell[hidden] {
+  /* keep hidden attribute authoritative; transition only when unhiding */
+}
+.settings-preview-toggle .buddy-icon {
+  transition: transform 180ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.settings-preview-toggle[aria-expanded='true'] .buddy-icon {
+  transform: rotate(0deg);
+}
+.settings-preview-toggle[aria-expanded='false'] .buddy-icon {
+  transform: rotate(-90deg);
+}
+.settings-nav-subpages:not([hidden]) {
+  animation: settings-nav-subpages-enter 200ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+@keyframes settings-nav-subpages-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.settings-app [data-slot='switch-thumb'] {
+  transition:
+    transform 180ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color 160ms ease;
+}
+.settings-page-title {
+  transition: opacity 160ms ease;
+}
+html[data-settings-input='keyboard'] .settings-disclosure > summary .buddy-icon,
+html[data-settings-input='keyboard'] .settings-preview-shell,
+html[data-settings-input='keyboard'] .settings-preview-toggle .buddy-icon,
+html[data-settings-input='keyboard'] .settings-nav-subpages:not([hidden]),
+html[data-settings-input='keyboard'] .settings-app [data-slot='switch-thumb'] {
+  transition: none;
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-disclosure > summary .buddy-icon,
+  .settings-preview-shell,
+  .settings-preview-toggle .buddy-icon,
+  .settings-app [data-slot='switch-thumb'] {
+    transition: none !important;
+  }
+  .settings-nav-subpages:not([hidden]) {
+    animation: none !important;
+  }
+}
+
 /* 跟随主题读取宿主动效参数；键盘与本机无障碍偏好继续优先。 */
 html[data-settings-style='chatgpt']:not([data-settings-input='keyboard'])
   .settings-app
