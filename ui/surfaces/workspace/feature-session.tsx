@@ -32,6 +32,7 @@ import {
 import { activeProgressRun, type ProgressRun } from '../../features/task-progress/state';
 import type { GitProjection, GitSession } from '../../features/git-history/feature';
 import type { PanelSnapshot } from '../../shared/contracts';
+import type { ModelState } from '../../features/model/catalog';
 import { surfaceStyle, type Appearance } from '../theme/appearance';
 import { featureFontSize, type Entry, type Request, type Reading } from '../../shared/features';
 function hasVisibleBox(node: Element | null, header = false) {
@@ -640,6 +641,20 @@ export function FeatureView({
     }, 2000);
     return () => clearInterval(timer);
   }, [active, call, capture, git, gitSession, saveGitReading]);
+  // Size the collapsed matrix from newer display preferences without advancing its action revision.
+  let displayValue = value;
+  if (entry.id === 'model' && awaitingRead && value && entry.modelColumns) {
+    const model = value as ModelState;
+    if (entry.modelColumns.revision > model.revision) {
+      displayValue = {
+        ...model,
+        preferences: {
+          ...model.preferences,
+          hiddenReasoningLevels: entry.modelColumns.hiddenReasoningLevels,
+        },
+      };
+    }
+  }
   const projection = value?.snapshot as PanelSnapshot | undefined;
   const style = surfaceStyle({
     ...appearance,
@@ -739,7 +754,7 @@ export function FeatureView({
           hasNotice={!!error || !connected}
           id={entry.id}
           reading={reading.current}
-          value={value}
+          value={displayValue}
           locked={
             locked || ((progress || entry.id === 'outline' || entry.id === 'next') && awaitingRead)
           }

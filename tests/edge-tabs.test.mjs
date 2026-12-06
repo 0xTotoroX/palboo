@@ -243,6 +243,56 @@ test('edge Chat model buttons wait for the current revision when reopened or res
   }
 });
 
+test('a collapsed model panel resizes for saved columns without reading the chat', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    model.snapshot.models[0].reasoning = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+    const transport = window.request;
+    window.hiddenReads = 0;
+    window.request = (input, signal) => {
+      if (input.id === 'model' && input.op === 'read' && !expanded) window.hiddenReads++;
+      return transport(input, signal);
+    };
+  });
+  await page.locator('[data-edge-tab="model"]').click();
+  await page.locator('[data-model="a"][data-reasoning="medium"]').waitFor();
+  await page.evaluate(() => {
+    window.expanded = false;
+    geometry();
+  });
+  const panel = page.locator('#edge-panel');
+  await page.waitForFunction(() => document.querySelector('#edge-panel').inert);
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  const fullWidth = (await panel.boundingBox()).width;
+  await page.evaluate(() => {
+    const hiddenReasoningLevels = ['none', 'low', 'medium', 'max'];
+    model.preferences.hiddenReasoningLevels = hiddenReasoningLevels;
+    model.revision++;
+    features.find((entry) => entry.id === 'model').modelColumns = {
+      revision: model.revision,
+      hiddenReasoningLevels,
+    };
+  });
+  await page.waitForFunction(
+    (width) => document.querySelector('#edge-panel').offsetWidth < width - 50,
+    fullWidth,
+  );
+  assert.equal(await page.evaluate(() => hiddenReads), 0);
+  await page.evaluate(() => {
+    window.expanded = true;
+    geometry();
+  });
+  await page.locator('[data-model="a"][data-reasoning="high"]:enabled').waitFor();
+  const choices = page.locator('[data-model="a"][data-reasoning]');
+  assert.deepEqual(
+    await choices.evaluateAll((buttons) => buttons.map((b) => b.dataset.reasoning)),
+    ['high', 'xhigh', 'ultra'],
+  );
+  assert.ok((await panel.boundingBox()).width < fullWidth - 50);
+});
+
 test('edge model verifies the chat before showing a retained switch warning on reopen', async (t) => {
   const page = await fixture(t, undefined, async (page) => {
     await page.clock.install({ time: 0 });

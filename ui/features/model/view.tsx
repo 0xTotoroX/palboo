@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Existing model control envelope and serialized actions.
- * [OUTPUT]: Native model and reasoning matrix, speed controls, catalog, pinned models and editable presets.
+ * [OUTPUT]: Filtered reasoning columns, current level, speed controls, catalog, pinned models and editable presets.
  * [POS]: Reusable business view; surfaces own placement and theme; saved column widths override estimated defaults.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
@@ -15,6 +15,8 @@ import { iconSvg } from '../../shared/icons/index.js';
 import type { ModelPresetDraft, Reading } from '../../shared/features';
 import {
   groupedModels,
+  modelLabel as label,
+  reasoningLevels,
   orderedModelIds,
   uniquePresetName,
   modelSpeedLabel,
@@ -24,7 +26,6 @@ import {
   type Selection,
 } from './catalog';
 export type { ModelState } from './catalog';
-const label = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 // 只估算自然宽度预算；实际名称仍由网格宽度和换行布局决定。
 function estimateTextWidth(text: string) {
   let width = 16;
@@ -313,11 +314,16 @@ function CodexModelView({
           preset.catalogPin && preset.agent === 'codex' && preset.selection.model === model.id,
       ),
   );
+  const hiddenLevels = prefs.hiddenReasoningLevels ?? [];
+  const hiddenCurrent = s.current && hiddenLevels.includes(s.current.reasoning) ? s.current : null;
   const visible = fixedModels.length
-    ? fixedModels
+    ? [...fixedModels]
     : s.current
-      ? models.filter((model) => model.id === s.current?.model)
+      ? models.filter((m) => m.id === s.current?.model)
       : models;
+  // A preset can activate an unpinned model. Show its hidden level without changing favorites.
+  if (hiddenCurrent && currentModel && !visible.includes(currentModel))
+    visible.unshift(currentModel);
   const boundPreset = (model: ModelState['snapshot']['models'][number]) =>
     prefs.presets.find(
       (p) => p.catalogPin && p.agent === 'codex' && p.selection.model === model.id,
@@ -341,10 +347,7 @@ function CodexModelView({
   };
   const groups = groupedModels(models, prefs);
   const dragType = 'application/x-palboo-model';
-  const order = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-  const columns = [
-    ...new Set(visible.flatMap((m) => (m.reasoning.length ? m.reasoning : ['']))),
-  ].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const columns = reasoningLevels(visible).filter((level) => !hiddenLevels.includes(level));
   // 按实际表头文字保留思考列的可读宽度，不用最长标题把每一列都撑宽。
   useLayoutEffect(() => {
     const node = matrix.current;
@@ -467,7 +470,7 @@ function CodexModelView({
       >
         <div className="model-name">
           <strong
-            draggable={!busy && prefs.enabled && snapshotReady}
+            draggable={!busy && prefs.enabled && snapshotReady && fixedModels.includes(m)}
             onDragStart={(event) => {
               event.stopPropagation();
               event.dataTransfer.setData(dragType, m.id);
@@ -476,6 +479,9 @@ function CodexModelView({
             onDragEnd={() => setDrop('')}
           >
             <span>{label(m.label).split(' · ')[0]}</span>
+            {hiddenCurrent?.model === m.id && (
+              <small className="model-current-level"> · {label(hiddenCurrent.reasoning)}</small>
+            )}
             {m.label.includes(' · ') && (
               <span className="model-route">{m.label.split(' · ').slice(1).join(' · ')}</span>
             )}
@@ -901,6 +907,11 @@ function CodexModelView({
                 <SpeedDischarge motion={motion} />
 
                 {rows(visible)}
+                {!hasNotice && !statusNotice && visible.length > 0 && !columns.length && (
+                  <p className="model-empty-favorites" role="status">
+                    {tr('请在「模型切换」设置中勾选这些模型支持的思考等级。')}
+                  </p>
+                )}
                 {!hasNotice && !statusNotice && !!models.length && !visible.length && (
                   <p className="model-empty-favorites">{tr('在目录中固定常用模型')}</p>
                 )}

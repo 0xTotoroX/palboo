@@ -303,12 +303,15 @@
 .model-row[data-drop='after'] {
   box-shadow: inset 0 -2px var(--accent);
 }
+.model-current-level,
 .model-route {
-  display: block;
   color: var(--muted);
   font-weight: normal;
   font-size: 0.875em;
   overflow-wrap: anywhere;
+}
+.model-route {
+  display: block;
 }
 /* 外框宽度按模型名称与推理档位自适应，高度按实际名称列宽及换行测量。 */
 .model-intrinsic-width {

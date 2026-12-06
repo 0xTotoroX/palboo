@@ -1,6 +1,6 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
-/* [INPUT]: Model state, revision-checked API. [OUTPUT]: Feature switch, serialized organization settings and read-only preview snapshot.
+/* [INPUT]: Model state, revision-checked API. [OUTPUT]: Feature switch, visible reasoning levels, serialized organization settings and read-only preview snapshot.
  * [POS]: Business enablement only; all placement and themes belong to shared settings.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useEffect, useRef, useState } from 'react';
@@ -9,7 +9,13 @@ import { FeatureSwitch, Feedback } from './settings-controls';
 import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
 import { ModelOrganization } from './model-organization';
-import { type ModelState, type ModelPreferences } from '../features/model/catalog';
+import { Button } from './components/ui/button';
+import {
+  modelLabel,
+  reasoningLevels,
+  type ModelState,
+  type ModelPreferences,
+} from '../features/model/catalog';
 import { modelNotice } from '../features/model/feedback';
 type SwitchState = { preferences: Pick<ModelPreferences, 'enabled'> };
 type FeedbackMessage = { text: string; phase: 'read' | 'action' };
@@ -157,6 +163,9 @@ export function ModelControlSettings({
 
   const feedbackText =
     message && (message.phase === 'action' || enabled === null) ? tr(message.text) : '';
+  const levels = reasoningLevels(state?.snapshot?.models ?? []).filter(Boolean);
+  const hidden = state?.preferences.hiddenReasoningLevels ?? [];
+  const shown = levels.filter((level) => !hidden.includes(level));
   return (
     <section
       id="settings-model-control"
@@ -181,6 +190,47 @@ export function ModelControlSettings({
         />
       )}
       <div hidden={!detailed}>
+        {levels.length > 0 && (
+          <section
+            className="mb-5"
+            aria-labelledby="model-levels-title"
+            data-settings-feedback-anchor
+          >
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4">
+              <h2 id="model-levels-title" className="mb-0!">
+                {tr('显示的思考等级')}
+              </h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy || !live || !hidden.length}
+                onClick={() => void operate({ hiddenReasoningLevels: [] })}
+              >
+                {tr('恢复全部')}
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-x-5 gap-y-1">
+              {levels.map((level) => (
+                <label key={level} className="settings-row-label flex min-h-8 items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={shown.includes(level)}
+                    disabled={busy || !live || (shown.length === 1 && shown[0] === level)}
+                    onChange={(event) =>
+                      void operate({
+                        hiddenReasoningLevels: event.target.checked
+                          ? hidden.filter((item) => item !== level)
+                          : [...hidden, level],
+                      })
+                    }
+                  />
+                  {modelLabel(level)}
+                </label>
+              ))}
+            </div>
+          </section>
+        )}
         {state?.snapshot?.models && (
           <ModelOrganization
             feedback={feedbackText}

@@ -1256,6 +1256,10 @@ export default {
   '删除已保存的 Jev 密钥': 'Delete saved Jev key',
   删除已保存的密钥: 'Delete saved key',
   模型分组: 'Model groups',
+  显示的思考等级: 'Visible reasoning levels',
+  '请在「模型切换」设置中勾选这些模型支持的思考等级。':
+    'Select a reasoning level supported by these models in Model switching settings.',
+  恢复全部: 'Show all',
   搜索模型: 'Search models',
   搜索模型或厂家: 'Search models or providers',
   筛选模型分组: 'Filter model groups',

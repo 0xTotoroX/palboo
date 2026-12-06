@@ -28,7 +28,7 @@ ui/codex 是宿主识别和写入的唯一实现，经受限请求桥请求模�
 
 开发版 `window_warp` 动态解析 CGS 私有网格接口，不截屏；原生内容尺寸在动画中固定，合成后网格按临时坐标收束。入场在窗口显示前预置来源网格，再沿收回曲线反向展开，取消起步停顿与淡入遮挡；来源与目标按 NSScreen 全局逻辑坐标分别校验，可跨屏，不乘 backingScaleFactor；失效坐标仍回退。每 16ms 至多更新一次，完成、取消或接管后复位；失败停用，正式构建不加载。临时原生测试可在 debug 程序使用 `PALBOO_DEV_GENIE=1`。
 
-模型快切由 model_control 管理能力、串行切换、实际回读、置顶模型、固定 CLI 与可绑定 CLI 的预设；各返回路径隐藏旧版 Agent 切换选项并拒绝旧页 CLI 切换，保留当前归属、模型与业务配置；与生成建议的 model.rs 分离。模型指令绑定宿主当前唯一输入目标和版本。原生普通 Chat 按官方行 ID 选择并回读该行的选中状态；Work/Codex 经官方菜单执行后核验完整配置；preserveSpeed 用于模型格在同一事务内保留实际可用速度档位，预设指定完整配置。私有 model-control.json 只保存业务开关、置顶、预设和兼容列宽，不保存聊天正文；旧视觉偏好由 surfaces 一次迁移到 surfaces.json。model-control-diagnostic.json 只保留最近一次显式刷新/切换的阶段与失败计数，0600 写入，不含聊天身份、正文或凭据，被动轮询不覆盖。既有 handoff/ 历史快照保留原位。设置功能开关页通过认证的 `GET /api/model-control/state?scope=switch` 仅读本地启用偏好；详情与布局预览仍读取对应宿主状态。
+模型快切由 model_control 管理能力、串行切换、实际回读、置顶模型、固定 CLI 与可绑定 CLI 的预设；各返回路径隐藏旧版 Agent 切换选项并拒绝旧页 CLI 切换，保留当前归属、模型与业务配置；与生成建议的 model.rs 分离。模型指令绑定宿主当前唯一输入目标和版本。原生普通 Chat 按官方行 ID 选择并回读该行的选中状态；Work/Codex 经官方菜单执行后核验完整配置；preserveSpeed 用于模型格在同一事务内保留实际可用速度档位，预设指定完整配置。私有 model-control.json 保存业务开关、置顶、分组、预设、列宽和隐藏的思考等级（hiddenReasoningLevels，缺省为空），不保存聊天正文；旧视觉偏好由 surfaces 一次迁移到 surfaces.json。model-control-diagnostic.json 只保留最近一次显式刷新/切换的阶段与失败计数，0600 写入，不含聊天身份、正文或凭据，被动轮询不覆盖。既有 handoff/ 历史快照保留原位。设置功能开关页通过认证的 `GET /api/model-control/state?scope=switch` 仅读本地启用偏好；详情与布局预览仍读取对应宿主状态。
 
 features 的 state 请求可携带内嵌投影项（功能 ID、owner）。后台按本次归属快照分别核验当前打开或已就绪的交接目标，只为有效侧栏／浮层请求导出一次宿主快照，并按位置共享外观。单项 read 与命令继续校验各自归属。
 
@@ -79,7 +79,7 @@ panel 的 settingsAccent 默认跟随宿主，独立保存来源及自定义 #RR
 工作台 Ui.feature 选择兼容组合/大纲/看板；ReadingState.taskView 不使用聊天 token，接续自定义分组、快速新建草稿与横向位置；editor 字段接续详情快照和编辑草稿。panel 的 expand 交接意图只来自显式位置选择。requests 对宿主任务操作限制为视图命令；桌面本机 HTTP 仍使用既有 bearer 认证。
 
 独立功能呈现：
-- [features.rs](features.rs)：ownership_token 只汇总持久偏好写入代数与在途/已生效的归属字段；state.rs 在既有桌面状态同步中附上此标记及外观修订，宿主按变化回读，不传阅读草稿或展开完整投影。与 config CLI 共用布局快照的类型语义。固定功能的位置偏好、命名布局预设、来源快照/目标 ready 交接、owner 校验、返回位置、只读锚点、内存阅读状态与主窗口监督；业务开关变更复用关闭/按原位置唤起，关闭先等待当前 owner 回传草稿再回收窗口，5 秒无响应时保留最近快照退出；快速重新启用会取消关闭并恢复持久化状态；仅当前 owner 可补存关闭视图，不复制业务服务。
+- [features.rs](features.rs)：state 给已打开的贴边快切附带 modelColumns（偏好修订与隐藏档位），供收起时预量宽度。ownership_token 只汇总持久偏好写入代数与在途/已生效的归属字段；state.rs 在既有桌面状态同步中附上此标记及外观修订，宿主按变化回读，不传阅读草稿或展开完整投影。与 config CLI 共用布局快照的类型语义。固定功能的位置偏好、命名布局预设、来源快照/目标 ready 交接、owner 校验、返回位置、只读锚点、内存阅读状态与主窗口监督；业务开关变更复用关闭/按原位置唤起，关闭先等待当前 owner 回传草稿再回收窗口，5 秒无响应时保留最近快照退出；快速重新启用会取消关闭并恢复持久化状态；仅当前 owner 可补存关闭视图，不复制业务服务。
 - [features/AGENTS.md](features/AGENTS.md)：唯一主界面的偏好迁移、共享桌面窗口租约与整组原子交接。
 - [feature_window.rs](feature_window.rs)：共享 main lease 的轻量入口，复用 panel_window::run_surface 的原生材质、几何与往返动效；唤起复用窗口而不重播入场。
 
