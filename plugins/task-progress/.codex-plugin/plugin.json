@@ -12,7 +12,9 @@
     "displayName": "Palboo",
     "shortDescription": "Agents, bots and task progress",
     "developerName": "Palboo",
-    "category": "Productivity"
+    "category": "Productivity",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
   },
   "mcpServers": "./.mcp.json"
 }
