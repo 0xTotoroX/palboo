@@ -131,7 +131,7 @@ export function installNextDrop({
     if (!isCurrent()) return false;
     const current = rawComposerText(composer);
     if (current === task) return true;
-    const draft = current.trim() ? current : '';
+    const draft = /[^\s\u200b]/.test(current) ? current : '';
     const attachment =
       '[contenteditable="false"],[data-attachment],[data-testid*="attachment" i],[data-file-id],img';
     const addition = (draft && !draft.endsWith('\n') ? '\n\n' : '') + task;
