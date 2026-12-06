@@ -132,10 +132,10 @@ export function useSettingsMotion(identity: string) {
     const timing = motionTiming(element, CONTENT_SWITCH_MS);
     const animation = element.animate(
       [
-        { opacity: 0.72, transform: 'translateY(4px)' },
+        { opacity: 0.6, transform: 'translateY(6px) scale(0.992)' },
         { opacity: 1, transform: 'none' },
       ],
-      { duration: timing.duration, easing: disclosureEasing(element) },
+      { duration: Math.min(timing.duration + 40, 280), easing: disclosureEasing(element) },
     );
     return bindMotionInterrupt({ animations: [animation], media: reduce, keyboard: false });
   }, [identity]);
