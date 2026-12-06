@@ -87,6 +87,8 @@ DMG 包含完整 App，日常使用无需终端指令、Node.js 或 Rust。可�
 
 接入 Grok 时，在 `~/.config/palboo/agent-adapters/grok.json` 登记 `{"command":["grok","agent","--no-leader","stdio"]}`。已有的任务和结果可继续回读。从 Palboo Agents 升级时，装好 Skill 后移除 `agent-delegation@palboo-local`。[架构与适配器](src/agent_runtime/AGENTS.md) · [读取旧会话](src/agent_runtime/HISTORY.md)
 
+在「设置 → 功能 → 任务清单」连接 Apple 提醒事项。Palboo 随包提供独立发版的提醒事项连接器。打开连接窗口后点击「连接」并授权，再回任务设置刷新并选择可写列表。Palboo 和 Volair 自动发现同一个服务并沿用已有授权。连接器也可以通过自己的签名安装包单独升级。[提醒事项连接器发布页](https://github.com/0xTotoroX/reminders-connector/releases)
+
 在任务清单的 Apple 提醒事项同步设置中选择全部列表后，清单默认显示 Project（如有），可用群组菜单切换到日常等群组。右键群组名可以新建列表或重命名群组（群组改名需要连接器 build 12）。点列表箭头收放，点列表名改名（build 11 起），点列表旁的加号直接在该列表添加待办。点待办或子任务标题原地改名，右键待办查看详情或添加子任务。缩进关系保存在 Palboo 本机。当前 Palboo 数据环境中的 Codex 聊天共用此设置。本机提醒事项连接器可用时提供群组与分区。连接器 build 10 可识别 Apple 已删除的事项，本地有未同步修改时保留待处理记录。在任务清单设置中开启「自动删除 Apple 的空分区」后，确认分区内连已完成事项也清空时，才会从 Apple 删除该分区。
 
 连接器 build 11 起，「任务清单 → 管理 Apple 列表与分区」可以查看、新建、改名和删除。新列表可以放入已有的空群组。在 Apple 端编辑后，Palboo 按同一编号更新。手动删除仅适用于空列表和空分区，已完成事项也计入内容。全部列表模式可开启空列表自动清理。可写列表连续五分钟没有任何提醒后，两边同步移除；保留默认写入列表及有待同步事项的列表。

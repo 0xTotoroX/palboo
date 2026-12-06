@@ -1,12 +1,14 @@
 /*
- * [INPUT]: 当前 release CLI、Swift 启动器、版本、许可资源、聚合插件与系统打包工具。
- * [OUTPUT]: copyAgentMarketplace、buildApplication、packageDmg；按调用方显式身份签名完整 App（默认临时签名）与验证后的 DMG。
- * [POS]: 纯本地分发构建，不安装、不启动宿主、不读用户配置。
+ * [INPUT]: 当前 release CLI、Swift 启动器、版本、许可资源、聚合插件、连接器发布锁与系统打包工具。
+ * [OUTPUT]: 验证独立连接器的版本、构建号及签名；产出已签名完整 App 与经验证的 DMG。
+ * [POS]: 分发构建；缺少本地连接器归档时，发行构建可从固定版本下载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
+  existsSync,
+  renameSync,
   mkdirSync,
   writeFileSync,
   rmSync,
@@ -70,6 +72,70 @@ export function copyAgentMarketplace(market) {
   }
 }
 
+function copyRemindersConnector(contents, required) {
+  const explicit = process.env.REMINDERS_CONNECTOR_ARCHIVE;
+  const local = join(root, '../reminders-connector/dist/RemindersConnector.zip');
+  const pin = JSON.parse(readFileSync(join(root, 'scripts/reminders-connector.json'), 'utf8'));
+  let archive = explicit || local;
+  if (!existsSync(archive)) {
+    if (explicit) throw Error('REMINDERS_CONNECTOR_ARCHIVE 所指定的文件不存在');
+    if (!required) return;
+    if (!/^\d+\.\d+\.\d+$/.test(pin.version)) throw Error('提醒事项连接器版本无效');
+    const directory = join(root, 'target/package');
+    const name = `RemindersConnector-${pin.version}-macos-universal.zip`;
+    archive = join(directory, name);
+    if (!existsSync(archive) || digest(archive) !== pin.sha256) {
+      mkdirSync(directory, { recursive: true });
+      const stage = mkdtempSync(join(directory, 'connector-'));
+      try {
+        const downloaded = join(stage, name);
+        const url = `https://github.com/0xTotoroX/reminders-connector/releases/download/v${pin.version}/${name}`;
+        run('/usr/bin/curl', [
+          '--fail',
+          '--silent',
+          '--show-error',
+          '--location',
+          '--proto',
+          '=https',
+          '--proto-redir',
+          '=https',
+          '--max-time',
+          '75',
+          '--output',
+          downloaded,
+          url,
+        ]);
+        if (digest(downloaded) !== pin.sha256)
+          throw Error('下载的提醒事项连接器未通过 SHA-256 核验');
+        renameSync(downloaded, archive);
+      } finally {
+        rmSync(stage, { recursive: true, force: true });
+      }
+    }
+  }
+  if (digest(archive) !== pin.sha256) throw Error('提醒事项连接器 ZIP 的 SHA-256 与发布锁不匹配');
+  const helpers = join(contents, 'Helpers');
+  const app = join(helpers, 'Reminders Connector.app');
+  mkdirSync(helpers, { recursive: true });
+  run('/usr/bin/ditto', ['-x', '-k', archive, helpers]);
+  const plist = join(app, 'Contents/Info.plist');
+  const read = (key) => run('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, plist]).trim();
+  if (
+    read('CFBundleIdentifier') !== 'local.reminders-connector.app' ||
+    read('CFBundleShortVersionString') !== pin.version ||
+    Number(read('CFBundleVersion')) !== pin.build
+  ) {
+    throw Error('提醒事项连接器的身份或构建号与发布锁不匹配');
+  }
+  run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
+  run('/usr/bin/lipo', [
+    '-verify_arch',
+    'arm64',
+    'x86_64',
+    join(app, 'Contents/MacOS/RemindersConnector'),
+  ]);
+}
+
 export function buildApplication({
   binary,
   version,
@@ -77,12 +143,14 @@ export function buildApplication({
   destination,
   sourceFingerprint,
   signingIdentity = '-',
+  requireRemindersConnector = false,
 }) {
   const contents = join(destination, 'Contents');
   mkdirSync(join(contents, 'MacOS'), { recursive: true });
   mkdirSync(join(contents, 'Resources'), { recursive: true });
   cpSync(resources, join(contents, 'Resources'), { recursive: true });
   copyAgentMarketplace(join(contents, 'Resources/agent-marketplace'));
+  copyRemindersConnector(contents, requireRemindersConnector);
   const cli = join(contents, 'MacOS/palboo');
   copyFileSync(binary, cli);
   const launcher = join(contents, 'MacOS/PalbooLauncher');

@@ -10,7 +10,7 @@ use std::{
     io::ErrorKind,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     os::unix::fs::MetadataExt,
-    path::Path,
+    path::{Path, PathBuf},
     time::Duration,
 };
 use tokio::{fs::File, io::AsyncReadExt, process::Command, time::timeout};
@@ -232,6 +232,65 @@ async fn read_tree(home: &Path) -> Result<Tree> {
     .await
 }
 
+async fn connector_bundle_version(path: &Path) -> Option<u32> {
+    if !path.is_dir() {
+        return None;
+    }
+    let plist = path.join("Contents/Info.plist");
+    let read = async |key| {
+        let output = Command::new("/usr/libexec/PlistBuddy")
+            .args(["-c", key])
+            .arg(&plist)
+            .output()
+            .await
+            .ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    };
+    if read("Print :CFBundleIdentifier").await?.as_str() != "local.reminders-connector.app" {
+        return None;
+    }
+    read("Print :CFBundleVersion").await?.parse().ok()
+}
+
+async fn setup_bundle(home: &Path, running_build: u32) -> Result<Option<(u32, PathBuf)>> {
+    let installed =
+        home.join("Library/Application Support/RemindersConnector/service/Reminders Connector.app");
+    let bundled = crate::app_mode::window_application()?
+        .map(|app| app.join("Contents/Helpers/Reminders Connector.app"));
+    let floor = running_build
+        .max(
+            connector_bundle_version(&installed)
+                .await
+                .unwrap_or_default(),
+        )
+        .max(6);
+    let mut best = None;
+    for path in std::iter::once(installed).chain(bundled) {
+        if let Some(build) = connector_bundle_version(&path).await
+            && build >= floor
+            && best.as_ref().is_none_or(|(version, _)| build > *version)
+            && Command::new("/usr/bin/codesign")
+                .args([
+                    "--verify",
+                    "--deep",
+                    "--strict",
+                    "--test-requirement",
+                    r#"=anchor apple generic and identifier "local.reminders-connector.app""#,
+                ])
+                .arg(&path)
+                .output()
+                .await
+                .is_ok_and(|output| output.status.success())
+        {
+            best = Some((build, path));
+        }
+    }
+    Ok(best)
+}
+
 pub async fn request(payload: Value) -> Result<Value> {
     let home = dirs::home_dir().context("无法定位当前用户目录")?;
     let connection = connect(&home).await;
@@ -240,34 +299,37 @@ pub async fn request(payload: Value) -> Result<Value> {
         return Ok(
             json!({"authorized":connection.as_ref().is_ok_and(|(_, _, _, health)|
             health.connector_build >= 6 && health.reminders_authorized),
+            "connectorBuild":connection.as_ref().ok().map(|(_, _, _, health)| health.connector_build),
             "checkedDelete":connection.as_ref().is_ok_and(|(_, _, _, health)|
             health.connector_build >= 9 && health.reminders_authorized)}),
         );
     }
-    if operation == Some("authorize")
-        && !connection.as_ref().is_ok_and(|(_, _, _, health)| {
-            health.connector_build >= 6 && health.reminders_authorized
-        })
-    {
-        let installed = home
-            .join("Library/Application Support/RemindersConnector/service/Reminders Connector.app");
-        if installed.is_dir() {
-            let _ = Command::new("/usr/bin/open").arg(installed).status().await;
+    if operation == Some("authorize") {
+        let health = connection.as_ref().ok().map(|(_, _, _, health)| health);
+        let running = health.map_or(0, |health| health.connector_build);
+        let ready = health.is_some_and(|health| health.reminders_authorized && running >= 6);
+        let candidate = setup_bundle(&home, running).await?;
+        let upgrade = candidate
+            .as_ref()
+            .is_some_and(|(build, _)| *build > running);
+        if !ready || upgrade {
+            let (_, app) = candidate
+                .context("请使用随完整 Palboo.app 提供的提醒事项连接器，或单独安装连接器")?;
+            let result = Command::new("/usr/bin/open").arg(app).output().await?;
+            ensure!(result.status.success(), "无法打开提醒事项连接器");
+            return Ok(json!({"setupOpened":true}));
         }
-        return Err(anyhow!(
-            "请打开 Volair 的提醒事项连接器，点击「连接」完成授权"
-        ));
     }
     let (client, address, runtime, health) = connection?;
     ensure!(
         health.connector_build >= 6,
-        "请升级到 Volair 的提醒事项连接器（build 6 或更高）"
+        "请升级提醒事项连接器（构建号 6 或更高）"
     );
     ensure!(health.reminders_authorized, "提醒事项连接器尚未获授权");
     if operation == Some("write") && payload["intent"]["action"] == "deleteBoth" {
         ensure!(
             health.connector_build >= 9,
-            "两端删除需要 Volair 提醒事项连接器 build 9 或更高"
+            "两端删除需要提醒事项连接器构建号 9 或更高"
         );
     }
     if operation == Some("editHierarchy") {
