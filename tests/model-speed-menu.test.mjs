@@ -314,7 +314,7 @@ test('speed menu distinguishes disabled tiers in light and dark themes and handl
   }
 });
 
-test('speed menu closes on page/ancestor scroll without blocking scroll, and stays open on internal or sibling scroll', async () => {
+test('speed menu closes when scrolling moves its anchor and stays open while the header is sticky', async () => {
   for (const inShadow of [false, true]) {
     const { page, errors } = await openHarness(browser, { inShadow });
     try {
@@ -353,25 +353,18 @@ test('speed menu closes on page/ancestor scroll without blocking scroll, and sta
         'scrolling inside the menu itself must not close it',
       );
 
-      // 3. Ancestor (.model-favorites) scroll closes the menu without stealing focus.
+      // 3. A vertical matrix scroll leaves the sticky Fast button in place.
       await page.setViewportSize({ width: 900, height: 700 });
       await bolt.click({ button: 'right' });
       assert.equal(await menu.evaluate((el) => el.matches(':popover-open')), true);
       await favorites.evaluate((el) => {
         el.scrollTop = 40;
       });
-      await page.waitForFunction(() => {
-        const root = document.getElementById('host')?.shadowRoot ?? document;
-        return !root.querySelector('.model-speed-menu')?.matches(':popover-open');
-      });
       assert.equal(await favorites.evaluate((el) => el.scrollTop > 0), true);
+      await page.waitForTimeout(80);
+      assert.equal(await menu.evaluate((el) => el.matches(':popover-open')), true);
 
       // 4. Page scroll closes the menu and does not prevent scrolling.
-      await favorites.evaluate((el) => {
-        el.scrollTop = 0;
-      });
-      await bolt.click({ button: 'right' });
-      assert.equal(await menu.evaluate((el) => el.matches(':popover-open')), true);
       await page.evaluate(() => window.scrollBy(0, 240));
       await page.waitForFunction(() => {
         const root = document.getElementById('host')?.shadowRoot ?? document;

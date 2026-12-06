@@ -108,7 +108,7 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
       await filters.nth(2).focus();
       await page.keyboard.press('Enter');
       assert.deepEqual(await terms.locator('.term-brick').allTextContents(), ['Viewport']);
-      const footer = () =>
+      const toolbar = () =>
         model.evaluate((n) => {
           const s = n.querySelector('.feature-mount').shadowRoot,
             b = s.querySelector('.feature-body').getBoundingClientRect(),
@@ -121,14 +121,14 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
             scrollWidth: s.querySelector('.feature-body').scrollWidth,
           };
         });
-      const before = await footer();
+      const before = await toolbar();
       assert.equal(before.inside, true, JSON.stringify({ width, height, before }));
       assert.ok(before.scrollWidth <= before.bodyWidth + 1);
       await model.locator('.model-favorites').evaluate((n) => {
         n.scrollTop = n.scrollHeight;
       });
-      const after = await footer();
-      assert.ok(Math.abs(before.top - after.top) < 1, 'scrolling models does not move the footer');
+      const after = await toolbar();
+      assert.ok(Math.abs(before.top - after.top) < 1, 'scrolling models keeps the toolbar at the top');
       const presetGeometry = await model
         .locator('.model-preset-choice:has(.model-preset-reasoning)')
         .evaluateAll((buttons) =>

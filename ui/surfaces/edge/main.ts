@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Native edge geometry/events, effective fonts and feature owners. [OUTPUT]: Reorderable tabs, a stable expanded footprint, bounded dialogs and per-view header slots.
- * [POS]: Keeps mounted views alive while collapsed or in another tab; model leave waits 1500ms, other views 450ms; retries held collapse on the existing state poll; no business state.
+ * [POS]: Native hover opens the window. Keeps views mounted; model leave waits 500ms, other views 450ms; retries held collapse on the existing state poll.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { createEdgeTabs } from './tabs';
 import { mountFeature } from '../workspace/mount';
@@ -40,7 +40,6 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
     buttons = 0;
   let native: Record<string, any> = {},
     scene = -1,
-    enter = 0,
     leave = 0,
     measureFrame = 0,
     measured = '',
@@ -123,7 +122,6 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
       node.shadowRoot?.querySelector('[data-busy="true"],dialog[open],[role="dialog"]'),
     );
   function collapse() {
-    clearTimeout(enter);
     clearTimeout(leave);
     leave = 0;
     collapsePending = false;
@@ -144,7 +142,7 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
     !tabs.dataset.dragging &&
     !held();
   function scheduleCollapse() {
-    if (stopped) return;
+    if (stopped || !expanded) return;
     clearTimeout(leave);
     collapsePending = true;
     leave = window.setTimeout(
@@ -152,7 +150,7 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
         leave = 0;
         if (canCollapse()) collapse();
       },
-      navigation.selected() === 'model' ? 1500 : 450,
+      navigation.selected() === 'model' ? 500 : 450,
     );
   }
   function visibility(revealModel = false) {
@@ -281,9 +279,16 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
   }
   window.addEventListener('edge-native', (event) => {
     if (stopped) return;
+    const previous = native;
     const wasExpanded = expanded;
     native = (event as CustomEvent).detail;
     expanded = !!native.expanded;
+    const unfold = native.unfold ?? (expanded ? 1 : 0);
+    panel.style.opacity = String(unfold);
+    handle.style.opacity = String(1 - unfold);
+    // The native contour moves inside a stable viewport. Only a changed scene or
+    // the end of motion needs layout and measurement again.
+    if (native.animating && previous.animating && native.sceneRevision === scene) return;
     if (expanded && !wasExpanded)
       expandedSize = { width: native.layoutWidth || 0, height: native.layoutHeight || 0 };
     if (!expanded && wasExpanded) {
@@ -302,12 +307,10 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
     panel.style.top = `${native.layoutY || 0}px`;
     panel.style.width = `${native.layoutWidth || 480}px`;
     panel.style.height = `${native.layoutHeight || 600}px`;
-    panel.style.opacity = String(native.unfold ?? (expanded ? 1 : 0));
     handle.style.left = `${native.compactX || 0}px`;
     handle.style.top = `${native.compactY || 0}px`;
     handle.style.width = `${native.compactWidth || 16}px`;
     handle.style.height = `${native.compactHeight || 64}px`;
-    handle.style.opacity = String(1 - (native.unfold ?? 0));
     handle.inert = expanded;
     const appearance = {
       theme: native.appearance?.hostTheme?.theme || (native.nativeDark ? 'dark' : 'light'),
@@ -340,18 +343,15 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
     inside = detail.inside;
     panel.dataset.pointerInside = String(inside);
     buttons = detail.buttons;
-    clearTimeout(enter);
     if (inside) {
       if (!wasInside && expanded && navigation.selected() === 'model') visibility(true);
       clearTimeout(leave);
       leave = 0;
       collapsePending = false;
-      if (!expanded && !detail.hoverSuppressed && !buttons)
-        enter = window.setTimeout(() => ipc({ action: 'expand', keyboard: false }), 100);
     } else {
       if (wasInside && focusedEditors().some((active) => active.dataset.editing === 'false'))
         pointerInteraction = true;
-      scheduleCollapse();
+      if (!collapsePending) scheduleCollapse();
     }
   });
   handle.onclick = (event) => {
@@ -371,7 +371,10 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
   const timer = setInterval(() => {
     void refresh();
     // 业务忙碌、编辑或拖动结束后重试；复用低频回读，不另建持续计时器。
-    if (collapsePending && !leave && canCollapse()) scheduleCollapse();
+    if (collapsePending && !leave && canCollapse()) {
+      if (navigation.selected() === 'model') collapse();
+      else scheduleCollapse();
+    }
   }, 600);
   window.addEventListener(
     'pagehide',
@@ -385,7 +388,6 @@ export function startEdge(request: Request, fontSource?: HostFontSource) {
       contentResize.disconnect();
       for (const item of mounts.values()) item.mount.dispose();
       mounts.clear();
-      clearTimeout(enter);
       clearTimeout(leave);
     },
     { once: true },

@@ -344,6 +344,7 @@ struct Surface {
     content_width: f64,
     content_height: f64,
     pointer_state: Option<Value>,
+    hover_since: Option<Instant>,
     hover_suppressed: Option<geometry::HoverArea>,
     _parent: NativeParent,
     panel: Retained<ControlPanel>,
@@ -596,15 +597,16 @@ impl Surface {
         })
     }
 
-    fn mouse_passthrough(&mut self) {
+    fn mouse_passthrough(&mut self) -> bool {
         if !self.ready
             || !self.painted
             || !self.valid
             || self.hidden
+            || self.scope_hidden
             || !self.panel.isVisible()
             || !self.panel.isOnActiveSpace()
         {
-            return;
+            return false;
         }
         let point = NSEvent::mouseLocation();
         let buttons = NSEvent::pressedMouseButtons();
@@ -632,6 +634,19 @@ impl Surface {
                 "window.dispatchEvent(new CustomEvent('edge-pointer',{{detail:{detail}}}));"
             ));
         }
+        !self.expanded && inside && buttons == 0 && self.hover_suppressed.is_none()
+    }
+
+    fn poll_hover(&mut self, now: Instant, mtm: MainThreadMarker) -> Result<()> {
+        if !self.mouse_passthrough() {
+            self.hover_since = None;
+        } else if now.duration_since(*self.hover_since.get_or_insert(now))
+            >= Duration::from_millis(50)
+        {
+            self.hover_since = None;
+            self.expand(false, mtm)?;
+        }
+        Ok(())
     }
 
     fn release_keyboard(&mut self) {
@@ -699,6 +714,7 @@ impl Surface {
                 self.last_scene = None;
                 self.last_detail = None;
                 self.pointer_state = None;
+                self.hover_since = None;
                 self.reflow(mtm)?;
                 if self.pending_keyboard {
                     self.expand(true, mtm)?;
@@ -909,6 +925,7 @@ pub fn run(paths: &Paths, lease: &str) -> Result<()> {
         content_width: 480.,
         content_height: 144.,
         pointer_state: None,
+        hover_since: None,
         hover_suppressed: None,
         _parent: parent,
         panel,
@@ -963,9 +980,10 @@ pub fn run(paths: &Paths, lease: &str) -> Result<()> {
                     surface.expand(true, mtm)
                 }
             }
-            Event::MainEventsCleared if Instant::now() >= next_tick => {
-                next_tick = Instant::now() + Duration::from_millis(16);
-                surface.mouse_passthrough();
+            Event::MainEventsCleared if Instant::now() >= next_tick => (|| {
+                let now = Instant::now();
+                next_tick = now + Duration::from_millis(16);
+                surface.poll_hover(now, mtm)?;
                 if surface.keyboard && !surface.panel.isKeyWindow() {
                     surface.panel.ivars().allowed.set(false);
                     surface.keyboard = false;
@@ -979,7 +997,7 @@ pub fn run(paths: &Paths, lease: &str) -> Result<()> {
                 } else {
                     Ok(())
                 }
-            }
+            })(),
             _ => Ok(()),
         };
         if let Err(failure) = result {

@@ -100,8 +100,8 @@ test('edge retries a busy operation after it finishes without another pointer ev
   await page.clock.runFor(1800);
   assert.equal(await collapsed(page), 0);
   await page.evaluate(() => (feature.querySelector('[data-busy]').dataset.busy = 'false'));
-  await page.clock.runFor(2099);
-  assert.equal(await collapsed(page), 0, 'the model retry waits 1500ms after the next state poll');
+  await page.clock.runFor(599);
+  assert.equal(await collapsed(page), 0, 'the existing state poll detects release');
   await page.clock.runFor(1);
   assert.equal(await collapsed(page), 1);
   await page.clock.runFor(1800);
@@ -161,7 +161,7 @@ test('pointer reentry cancels a deferred collapse and a new leave keeps the norm
   await page.clock.runFor(1800);
   assert.equal(await collapsed(page), 0);
   await page.evaluate(() => pointer(false));
-  await page.clock.runFor(1499);
+  await page.clock.runFor(499);
   assert.equal(await collapsed(page), 0);
   await page.clock.runFor(1);
   assert.equal(await collapsed(page), 1);
@@ -328,7 +328,6 @@ test('page exit clears the deferred retry, pending timeout and state poll', asyn
   });
   await page.clock.runFor(600);
   await page.evaluate(() => (feature.querySelector('[data-busy]').dataset.busy = 'false'));
-  await page.clock.runFor(600);
   const reads = await page.evaluate(() => {
     window.dispatchEvent(new Event('pagehide'));
     pointer(false);

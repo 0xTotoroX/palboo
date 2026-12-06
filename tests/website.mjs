@@ -1382,8 +1382,8 @@ test('shared model choices and Bot messages remain interactive', async () => {
     });
     assert.equal(modelLayout.presets.length, 4);
     assert.ok(
-      modelLayout.presets.every((p) => p.rect.bottom <= modelLayout.fav.bottom + 1),
-      `presets stay visible on initial load: ${JSON.stringify(modelLayout)}`,
+      modelLayout.presets.every((p) => p.rect.bottom <= modelLayout.fav.top + 1),
+      `presets stay above the matrix on initial load: ${JSON.stringify(modelLayout)}`,
     );
     assert.ok(
       modelLayout.presets.some((p) => p.hasUltraIcon),

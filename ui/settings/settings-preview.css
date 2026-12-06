@@ -240,14 +240,6 @@
 .preview-model-control .feature-model {
   flex: none;
 }
-.preview-model-control .model-collections,
-.preview-model-control .model-status-row {
-  margin-top: 12px;
-  padding-top: 0;
-}
-.preview-model-control .model-favorites:has(.model-presets:empty) + .model-status-row {
-  margin-top: 0;
-}
 
 /* Narrow samples keep the same actions and state, with content arranged for reading. */
 .preview-model-control {

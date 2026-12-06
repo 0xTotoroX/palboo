@@ -1,5 +1,5 @@
 /* [INPUT]: Model matrix, all-model picker, wrapping presets and surface semantic colors.
- * [OUTPUT]: Content-sized matrix, separate Fast and electric divider controls, and recessed preset tags with readable saved reasoning, a wrapping bottom row with lower-edge-aligned account usage and a single-surface model catalog.
+ * [OUTPUT]: Compact scrollable matrix, a top row of wrapping presets and actions, speed controls and a separate catalog.
  * [POS]: Shared model content styling; no outer window or material.
  * [PROTOCOL]: Keep model/AGENTS.md in sync. */
 .feature-model {
@@ -11,6 +11,9 @@
   --model-tile: color-mix(in srgb, var(--paper) 86%, var(--ink));
   --model-tile-on: var(--ink);
   --model-preset-height: max(28px, calc(1.3em + 6px));
+}
+.feature-model[data-source='codex'] {
+  font-size: max(11px, 0.82em);
 }
 .feature-model button {
   border: 0;
@@ -37,10 +40,10 @@
   flex: 1;
   min-height: 0;
 }
-.model-favorites {
-  flex: 0 1 auto;
+.model-home {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-  overflow: auto;
 }
 .model-main[data-view='all'] > :not(.model-picker) {
   display: none;
@@ -51,8 +54,20 @@
 }
 .model-scroll {
   min-height: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 28px;
+}
+.model-scroll .model-matrix-head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+.model-scroll[data-scrolled] .model-matrix-head {
+  background: var(--paper);
+}
+.model-scroll .model-matrix-head .model-choices {
+  opacity: 1;
 }
 .model-matrix {
   position: relative;
@@ -252,8 +267,8 @@
   text-align: center;
 }
 .model-row {
-  min-height: 36px;
-  padding-block: 4px;
+  min-height: 28px;
+  padding-block: 2px;
 }
 .model-name {
   display: flex;
@@ -267,11 +282,12 @@
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
-  line-height: 1.4;
+  line-height: 1.25;
 }
 .model-choices button {
-  padding: 4px 2px;
-  font-size: inherit;
+  padding: 2px;
+  font-size: max(14px, 1em);
+  line-height: 1;
   color: var(--muted);
 }
 .model-choices button[aria-pressed='true'] {
@@ -291,6 +307,7 @@
   display: block;
   color: var(--muted);
   font-weight: normal;
+  font-size: 0.875em;
   overflow-wrap: anywhere;
 }
 /* 外框宽度按模型名称与推理档位自适应，高度按实际名称列宽及换行测量。 */
@@ -303,7 +320,7 @@
 :host([data-measuring='true']) .feature-model {
   flex: none;
 }
-:host([data-measuring='true']) .model-favorites {
+:host([data-measuring='true']) .model-scroll {
   flex: none;
   overflow: visible;
 }
@@ -315,9 +332,25 @@
   color: var(--muted);
   margin: 8px 0;
 }
+.model-toolbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px 8px;
+  margin-bottom: 4px;
+}
 .model-collections {
-  margin-top: 12px;
-  padding: 2px 0 0;
+  flex: 1 1 min(140px, 100%);
+  min-width: 0;
+  max-height: 96px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-left: -6px;
+  padding: 2px 0 2px 6px;
+}
+.model-collections:has(.model-presets:empty) {
+  display: none;
 }
 .model-presets {
   display: flex;
@@ -325,7 +358,7 @@
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
-  font-size: 0.875em;
+  font-size: max(11px, 0.875em);
   line-height: 1.3;
 }
 .model-preset-tag {
@@ -397,12 +430,6 @@
   border-radius: 50%;
   background: var(--paper);
   color: var(--muted);
-}
-.model-status-row {
-  flex: none;
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 24px;
 }
 .model-preset-actions {
   display: flex;
