@@ -88,7 +88,7 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
   assert.equal(replies[1].tools[1].annotations.readOnlyHint, true);
   assert.equal(replies[2].isError, true);
   const { hooks } = readJson(join(plugin, manifest.hooks));
-  assert.deepEqual(Object.keys(hooks), ['PostToolUse']);
+  assert.deepEqual(Object.keys(hooks).sort(), ['PostToolUse', 'UserPromptSubmit']);
   const [
     {
       matcher,
@@ -136,6 +136,55 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
   assert.notEqual(invoke('sync-progress').status, 0);
   assert.notEqual(invoke('sync').status, 0);
   assert.notEqual(invoke('list').status, 0);
+});
+
+test('submit hook supplies only verified delegation context and never echoes the draft', (t) => {
+  const { dir, env, plugin, run } = fixture(t);
+  const { hooks } = readJson(join(plugin, 'hooks/hooks.json'));
+  const [{ command }] = hooks.UserPromptSubmit[0].hooks;
+  env.PLUGIN_ROOT = plugin;
+  env.PALBOO_BIN = join(dir, 'fixture cli');
+  const catalog = {
+    botEnabled: true,
+    localEnabled: true,
+    account: 'private-account',
+    stale: false,
+    bots: [{ id: 'x', name: 'X', available: true }],
+    localAgents: [{ id: 'antigravity', name: 'Antigravity', available: true }],
+  };
+  writeFileSync(
+    env.PALBOO_BIN,
+    '#!/bin/sh\n[ "$*" = "config catalog bots" ] || exit 1\ncat "$PALBOO_BIN.json"\n',
+    { mode: 0o700 },
+  );
+  function submit(prompt) {
+    writeFileSync(env.PALBOO_BIN + '.json', JSON.stringify(catalog));
+    const input = JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt });
+    const result = output(run('/bin/sh', ['-c', command], { input }));
+    if (!result) return '';
+    const hook = JSON.parse(result).hookSpecificOutput;
+    assert.equal(hook.hookEventName, 'UserPromptSubmit');
+    assert.doesNotMatch(result, /private-account|PRIVATE/);
+    return hook.additionalContext;
+  }
+  assert.match(submit('「X」本机收藏的 PRIVATE 有哪些\n我们 cubox 里呢'), /"X".*grokbot__ask/);
+  assert.match(submit('PRIVATE\n「Antigravity」'), /"Antigravity".*palboo agent/);
+  for (const prompt of [
+    '普通对话',
+    '讨论「X」怎么用',
+    '「x」PRIVATE',
+    '~~~\n「X」PRIVATE\n~~~',
+    '> 「X」PRIVATE',
+  ]) {
+    assert.equal(submit(prompt), '');
+  }
+  assert.match(submit('「X」PRIVATE\n「Antigravity」'), /确认目标/);
+  catalog.localAgents.push({ id: 'local-x', name: 'X', available: true });
+  assert.match(submit('「X」PRIVATE'), /确认目标/);
+  catalog.localEnabled = false;
+  assert.equal(submit('「Antigravity」PRIVATE'), '');
+  catalog.stale = true;
+  assert.equal(submit('「X」PRIVATE'), '');
 });
 
 test('composer mentions search only current, available delegation targets', (t) => {
@@ -256,10 +305,10 @@ test(
       const [registered] = (await request('hooks/list', { cwds: [cwd] })).data;
       const hooks = registered.hooks.filter((h) => h.pluginId === pluginId);
       const packaged = readJson(join(receipt.installedPath, 'hooks/hooks.json'));
-      assert.deepEqual(
-        hooks.map((h) => [h.eventName, h.matcher, h.trustStatus]),
-        [['postToolUse', packaged.hooks.PostToolUse[0].matcher, 'untrusted']],
-      );
+      assert.deepEqual(hooks.map((h) => [h.eventName, h.matcher ?? null, h.trustStatus]).sort(), [
+        ['postToolUse', packaged.hooks.PostToolUse[0].matcher, 'untrusted'],
+        ['userPromptSubmit', null, 'untrusted'],
+      ]);
       return resolve(dirname(skill.path), '../../scripts/task.sh');
     });
 

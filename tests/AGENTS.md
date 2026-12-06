@@ -1,6 +1,6 @@
 # tests/ — 自动测试与验收
 
-- `task-progress.test.mjs` 核验随包市场、唯一聚合 Skill、Grok Bot MCP 握手和工具、钩子输出及 CLI 入参；指定本机 Codex 和 Palboo 程序时，在独立目录安装、查询技能与钩子，验证同一任务跨命令更新、回读用户暂缓与编辑、拒绝其他聊天读取及单任务同步的离线边界。
+- `task-progress.test.mjs` 核验随包市场、唯一聚合 Skill、Grok Bot MCP 握手和工具、发送时的点名匹配与正文隔离、进度钩子及 CLI 入参；指定本机 Codex 和 Palboo 程序时，在独立目录安装、查询技能与钩子，验证同一任务跨命令更新、回读用户暂缓与编辑、拒绝其他聊天读取及单任务同步的离线边界。
 - `delegation-first-use.test.mjs` 从实际工作台菜单进入委派，验证内嵌只打开认证详情、贴边安装失败后可重试、拒绝旧归属与旧安装状态、保留草稿和零发送。指定 `PALBOO_TEST_CODEX` 与 `PALBOO_TEST_APP` 可运行包内程序；也可指定 `PALBOO_TEST_PROGRESS_BIN=target/debug/palboo`，使用随包市场及隔离 Grok 目录复验单独开关与插件重新启用。
 - `agent-skill-settings.test.mjs` 在隔离浏览器检查进度钩子的按需读取、原生审阅指引及刷新；上面的插件升级用例通过实际 Codex 核对唯一聚合技能、旧委派偏好和未审阅状态。
 

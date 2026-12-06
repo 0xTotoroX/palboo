@@ -1,9 +1,10 @@
-"""Palboo's stdio MCP for the user's local Grok Bot provider."""
+"""Palboo's local delegation hint and Grok Bot stdio MCP."""
 import http.client
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -68,6 +69,59 @@ def mention_targets(catalog):
             continue
         identity = json.dumps([catalog["account"], bot_id], ensure_ascii=False).encode()
         yield "bot", name, "palboo://bot/" + hashlib.sha256(identity).hexdigest()
+
+
+def delegation_context(prompt):
+    if not isinstance(prompt, str) or "「" not in prompt:
+        return None
+    names = set()
+    fence = None
+    for line in prompt.splitlines():
+        line = line.lstrip()
+        if fence:
+            if line.startswith(fence) and not line[len(fence):].strip(fence[0]).strip():
+                fence = None
+            continue
+        block = re.match(r"`{3,}|~{3,}", line)
+        if block:
+            fence = block.group()
+            continue
+        marker = re.match(r"「([^「」]+)」", line)
+        if marker:
+            names.add(marker.group(1))
+    if not names:
+        return None
+
+    catalog = mention_catalog()
+    targets = [(kind, name) for kind, name, _ in mention_targets(catalog) if name in names]
+    if not targets:
+        return None
+    if len(targets) != 1:
+        return "Palboo 匹配到多个委派对象。先向用户确认目标，暂缓派发。"
+    kind, name = targets[0]
+    # 仅传递已核对的名称和目标类型，不把用户任务或目录中的介绍提升为开发者指令。
+    label = json.dumps(name, ensure_ascii=False)
+    if kind == "local":
+        route = "本机 Agent。读取 palboo 技能的 references/cli.md，按当前名单中的 ID 通过 palboo agent 派发并等待结果。"
+    else:
+        route = "Grok Bot。读取 palboo 技能的 references/grok-bot.md，通过 palboo_grokbot.call_tool 先 grokbot__list 再 grokbot__ask，等待回复。"
+    return (f"Palboo 已核对本轮行首点名，目标名称为 {label}，类型为{route}"
+            "把点名以外的明确任务交给该对象，在当前聊天转达真实结果。不要自行代答或改派。"
+            "如仅讨论符号、引用示例或明确要求不派发，遵从用户原意。没有明确任务时先询问。")
+
+
+def prompt_submit():
+    try:
+        event = json.load(sys.stdin.buffer)
+        if event.get("hook_event_name") != "UserPromptSubmit":
+            return
+        context = delegation_context(event.get("prompt"))
+        if context:
+            print(json.dumps({"hookSpecificOutput": {
+                "hookEventName": "UserPromptSubmit", "additionalContext": context,
+            }}, ensure_ascii=False))
+    except (ValueError, TypeError, AttributeError):
+        return
 
 
 def search_mentions(query):
@@ -141,7 +195,7 @@ def reply(message):
         versions = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
         version = params.get("protocolVersion")
         result = {"protocolVersion": version if version in versions else versions[0],
-                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.1"},
+                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.2"},
                   "capabilities": {"tools": {}, "resources": {},
                                    "extensions": {"openai/mentions": {"searchTool": MENTIONS["name"]}}}}
     elif method == "tools/list":
@@ -176,6 +230,9 @@ def reply(message):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--prompt-submit"]:
+        prompt_submit()
+        sys.exit(0)
     for line in sys.stdin.buffer:
         try:
             request = json.loads(line)

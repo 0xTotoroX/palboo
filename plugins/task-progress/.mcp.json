@@ -7,7 +7,7 @@
         "-c",
         "exec /usr/bin/env python3 -I \"${CODEX_HOME:-$HOME/.codex}/plugins/cache/palboo-local/task-progress/$1/scripts/grokbot.py\"",
         "palboo-grokbot",
-        "0.4.1"
+        "0.4.2"
       ],
       "env_vars": [
         "CODEX_HOME"

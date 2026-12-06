@@ -1,5 +1,16 @@
 {
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/env python3 -I \"$PLUGIN_ROOT/scripts/grokbot.py\" --prompt-submit",
+            "timeout": 6
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "^(update_plan|create_goal|update_goal|mcp__codex_app__update_running_summary)$",
