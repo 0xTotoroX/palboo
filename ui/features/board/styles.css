@@ -192,13 +192,12 @@ h1 {
   outline-offset: -1px;
 }
 .board-group-menu {
-  position: absolute;
-  z-index: 5;
-  margin-top: 3px;
+  position: fixed;
+  inset: auto;
+  margin: 0;
   width: max-content;
-  min-width: min(9em, calc(100% - 16px));
-  max-width: calc(100% - 24px);
-  max-height: min(22em, max(40px, calc(100% - 74px)));
+  min-width: min(140px, calc(100vw - 24px));
+  overflow-wrap: anywhere;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 4px;
@@ -225,6 +224,32 @@ h1 {
   overflow: auto;
   overscroll-behavior: contain;
   padding: 0 0 4px;
+}
+.task-scroll-edge {
+  display: block;
+  height: 1px;
+  pointer-events: none;
+}
+.task-list {
+  --task-fade: min(18px, 30%);
+  --task-fade-top: 0px;
+  --task-fade-bottom: 0px;
+  scroll-padding-block: 18px;
+}
+.task-list[data-more-above] {
+  --task-fade-top: var(--task-fade);
+}
+.task-list[data-more-below] {
+  --task-fade-bottom: var(--task-fade);
+}
+.task-list:is([data-more-above], [data-more-below]) {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--task-fade-top),
+    #000 calc(100% - var(--task-fade-bottom)),
+    transparent
+  );
 }
 .task-list-empty {
   display: grid;
@@ -666,4 +691,16 @@ h1 {
 }
 .board-app button[data-composer-drag]:active {
   cursor: grabbing;
+}
+
+.board-app .task-details {
+  --picker-surface: var(--paper, var(--surface));
+  --picker-text: var(--ink);
+  --picker-line: var(--line);
+  --picker-muted: var(--muted);
+  --picker-hover: var(--hover, color-mix(in srgb, var(--ink) 7%, transparent));
+}
+.board-app .task-details select:focus-visible {
+  outline: 1px solid var(--muted);
+  outline-offset: 1px;
 }

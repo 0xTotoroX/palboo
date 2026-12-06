@@ -6,6 +6,7 @@
  */
 import { faceStyles } from './face-styles.js';
 import transcriptCss from '../../../codex/side-chat-transcript.css?inline';
+import pickerCss from '../../../shared/select-picker.css?inline';
 import sharedTokens from '../../../shared/tokens.css?inline';
 import tokensCss from '../../theme/tokens.css?inline';
 import layoutCss from './styles/layout.css?inline';
@@ -61,6 +62,7 @@ export function installStyle(force = false) {
     nativeCss +
     embeddedGlassCss +
     workbenchCss +
-    transcriptCss;
+    transcriptCss +
+    pickerCss;
   document.head.appendChild(style);
 }

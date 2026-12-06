@@ -141,6 +141,30 @@ test('task details use opaque host colors over the translucent sidebar', async (
     for (const element of [dialog, dialog.getByLabel('备注', { exact: true })]) {
       assert.equal(await element.evaluate((node) => getComputedStyle(node).backgroundColor), paper);
     }
+    for (const name of ['优先级', '分组']) {
+      const field = dialog.getByRole('combobox', { name, exact: true });
+      await field.click();
+      const popup = await field.evaluate((n) => {
+        const picker = getComputedStyle(n, '::picker(select)');
+        return {
+          open: n.matches(':open'),
+          appearance: picker.appearance,
+          background: picker.backgroundColor,
+          radius: picker.borderRadius,
+          focus: getComputedStyle(n).outlineWidth,
+        };
+      });
+      assert.deepEqual(popup, {
+        open: true,
+        appearance: 'base-select',
+        background: paper,
+        radius: '10px',
+        focus: '1px',
+      });
+      await page.keyboard.press('Escape');
+      await dialog.waitFor();
+      assert.equal(await field.evaluate((n) => n.matches(':open')), false);
+    }
     await dialog.getByRole('button', { name: '关闭任务详情' }).click();
   }
 });
@@ -816,6 +840,10 @@ test('short surface panes scroll the checklist to its last task without scrollin
         const scrollable = await list.evaluate((n) => n.scrollHeight > n.clientHeight);
         const input = JSON.stringify({ placement, count, height });
         assert.equal(scrollable, count > 1, input);
+        await page.waitForFunction(
+          ({ n, scrollable }) => n.hasAttribute('data-more-below') === scrollable,
+          { n: await list.elementHandle(), scrollable },
+        );
         const hostY = await page.evaluate(() => scrollY);
         if (scrollable) {
           const box = await list.boundingBox();
@@ -827,6 +855,11 @@ test('short surface panes scroll the checklist to its last task without scrollin
             { timeout: 5000 },
           );
         }
+        await page.waitForFunction(
+          ({ n, scrollable }) =>
+            !n.hasAttribute('data-more-below') && n.hasAttribute('data-more-above') === scrollable,
+          { n: await list.elementHandle(), scrollable },
+        );
         const inside = await last.evaluate((n) => {
           const r = n.getBoundingClientRect(),
             x = r.left + r.width / 2,
@@ -1439,7 +1472,7 @@ test('unavailable Apple lists share one recovery heading and completed records s
   assert.equal(await page.evaluate(() => writes.length), 0);
 });
 
-test('dragging a category, parent or child submits only its own active checklist scope', async (t) => {
+test('dragging a category, parent or child fills only its own active checklist scope without sending', async (t) => {
   const page = await fixture(t);
   await page.evaluate(() => enableTaskDrop());
   const editor = page.getByRole('textbox', { name: '聊天输入框' });
@@ -1451,19 +1484,18 @@ test('dragging a category, parent or child submits only its own active checklist
     [parent, [/整理本周笔记/, /  - 补查来源/], [/校验交付/]],
     [child, [/补查来源/], [/整理本周笔记/, /校验交付/]],
   ]) {
-    const n = await page.evaluate(() => sent.length);
+    await editor.fill('');
     await source.dragTo(editor);
-    await page.waitForFunction((before) => sent.length === before + 1, n);
-    const message = await page.evaluate(() => sent.at(-1));
+    const message = await editor.inputValue();
     for (const pattern of included) assert.match(message, pattern);
     for (const pattern of excluded) assert.doesNotMatch(message, pattern);
   }
   await editor.fill('原草稿');
   await parent.dragTo(editor);
   assert.match(await editor.inputValue(), /^原草稿\n\n.*整理本周笔记/s);
-  assert.equal(await page.evaluate(() => sent.length), 3);
+  assert.equal(await page.evaluate(() => sent.length), 0);
   await child.dragTo(page.locator('nav button'));
-  assert.equal(await page.evaluate(() => sent.length), 3);
+  assert.equal(await page.evaluate(() => sent.length), 0);
   assert.deepEqual(await page.evaluate(() => writes), []);
 });
 
@@ -1567,6 +1599,15 @@ test('group picker uses the opaque host menu and supports cancel, keyboard selec
     await page.mouse.click(620, 300);
     assert.equal(await menu.count(), 0);
   }
+  await page.locator('main.csw-workbench-pane').evaluate((n) => {
+    n.style.height = '112px';
+  });
+  await trigger.click();
+  const pane = await page.locator('main.csw-workbench-pane').boundingBox();
+  const box = await menu.boundingBox();
+  assert.ok(box.y + box.height > pane.y + pane.height);
+  await menu.getByRole('menuitemradio', { name: '日常', exact: true }).click();
+  assert.match(await trigger.innerText(), /日常/);
   assert.deepEqual(await page.evaluate(() => writes), []);
 });
 

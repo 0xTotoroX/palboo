@@ -234,7 +234,10 @@ test(
         '未保存草稿',
       );
       assert.equal(await page.evaluate(() => window.original.scrollTop), 240);
-      assert.ok((await page.evaluate(() => window.transitions)).includes(200));
+      const transitions = await page.evaluate(() => window.transitions);
+      assert.ok(transitions.includes(200));
+      assert.ok(transitions.includes(42), 'closing text fades before the grid contracts');
+      assert.ok(transitions.includes(95), 'opening text fades in after the grid has expanded');
       // Interrupt the real grid animation before it completes, then select another row.
       await page.evaluate(() => {
         document.querySelector('[data-pane-tab="outline"]').click();

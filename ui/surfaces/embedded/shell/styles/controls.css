@@ -778,3 +778,12 @@ html:not([data-presentation='popout']) .csw-popover[data-view='settings'] .csw-r
 .csw-resize-handle[data-corner='br'] {
   right: 0;
 }
+
+.csw-panel,
+.csw-workbench {
+  --picker-surface: var(--csw-surface-opaque);
+  --picker-text: var(--csw-text);
+  --picker-line: var(--csw-divider);
+  --picker-muted: var(--csw-muted);
+  --picker-hover: var(--csw-hover);
+}

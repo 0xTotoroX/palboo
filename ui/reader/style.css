@@ -1591,3 +1591,11 @@ dialog::backdrop {
   margin-top: 8px;
   font-weight: 500;
 }
+
+.reader-app {
+  --picker-surface: var(--reader-paper);
+  --picker-text: var(--reader-ink);
+  --picker-line: var(--reader-line);
+  --picker-muted: var(--reader-muted);
+  --picker-hover: var(--reader-hover);
+}

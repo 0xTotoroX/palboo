@@ -56,6 +56,7 @@ export function WorkbookView({
             <label>
               {tr('工作表')}
               <select
+                data-slot="native-select"
                 aria-label={tr('工作表')}
                 value={sheet || workbook.sheet}
                 disabled={busy}

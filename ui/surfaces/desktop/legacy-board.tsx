@@ -13,6 +13,7 @@ import { useLocale } from '../../shared/use-locale';
 import { Board } from '../../features/board/app';
 import '../../shared/tokens.css';
 import '../../features/board/styles.css';
+import '../../shared/select-picker.css';
 function DesktopBoard() {
   const { view } = useCompanion(false);
   const locale = useLocale();

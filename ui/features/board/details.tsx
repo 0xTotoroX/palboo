@@ -155,6 +155,7 @@ export function TaskDetails({
             <label htmlFor={`${fieldId}-column`}>
               <span>{tr('分组')}</span>
               <select
+                data-slot="native-select"
                 id={`${fieldId}-column`}
                 aria-label={tr('分组')}
                 value={effectiveColumn}
@@ -179,6 +180,7 @@ export function TaskDetails({
           <label htmlFor={`${fieldId}-priority`}>
             <span>{tr('优先级')}</span>
             <select
+              data-slot="native-select"
               id={`${fieldId}-priority`}
               aria-label={tr('优先级')}
               value={fields.priority}

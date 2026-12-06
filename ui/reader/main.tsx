@@ -34,6 +34,7 @@ import { tr, setLocale } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
 import { useHostAppearance } from '../settings/use-host-appearance';
 import '../shared/tokens.css';
+import '../shared/select-picker.css';
 import './style.css';
 
 setLocale('system');
@@ -444,6 +445,7 @@ function Reader() {
             ((catalog?.folders?.length || 0) > 1 ? (
               <div className="reader-folder-select">
                 <select
+                  data-slot="native-select"
                   aria-label={tr('切换笔记文件夹')}
                   value={catalog?.folder || ''}
                   onChange={(e) => void switchFolder(e.target.value)}

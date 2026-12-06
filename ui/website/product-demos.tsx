@@ -10,6 +10,7 @@ import { ProjectedContent } from '../features/projected';
 import { TerminologyView, type TermData } from '../features/terminology';
 import { Board } from '../features/board/app';
 import contentStyles from '../features/content.css?inline';
+import pickerStyles from '../shared/select-picker.css?inline';
 import boardStyles from '../features/board/styles.css?inline';
 import { DemoSurface } from './demo-surface';
 import { createDemoTasks, sampleProjection } from './demo-state';
@@ -198,7 +199,7 @@ export function BoardDemo({
   );
   return (
     <div ref={wrap} className="board-tour-scope" data-tour-status={tourStatus ?? ''}>
-      <DemoSurface kind="board" styles={boardStyles}>
+      <DemoSurface kind="board" styles={pickerStyles + boardStyles}>
         <Board embedded poll={false} request={request} headerActions={headerActions} />
       </DemoSurface>
     </div>
