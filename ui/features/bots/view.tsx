@@ -311,25 +311,29 @@ export function BotsView({
           )}
         </section>
       )}
-      {showLocal && botEnabled && <h3 className="palboo-bot-group-title">Grok Bot</h3>}
-      {showProfileOpener ? (
-        <button
-          type="button"
-          className="palboo-bot-profile-opener"
-          disabled={openDisabled}
-          onClick={openApp}
-        >
-          {tr('打开 Grok Bot')}
-        </button>
-      ) : (
-        botEnabled &&
-        notice && (
-          <BotStatus
-            label={tr(notice)}
-            icon={noticeIcon}
-            failed={!!catalogError && !catalog?.disconnected}
-          />
-        )
+      {(showProfileOpener || (showLocal && botEnabled)) && (
+        <h3 className="palboo-bot-group-title">
+          {showProfileOpener ? (
+            <button
+              type="button"
+              className="palboo-bot-profile-opener"
+              disabled={openDisabled}
+              onClick={openApp}
+            >
+              <span>{tr('打开 Grok Bot')}</span>
+              <Icon name="detach" />
+            </button>
+          ) : (
+            'Grok Bot'
+          )}
+        </h3>
+      )}
+      {!showProfileOpener && botEnabled && notice && (
+        <BotStatus
+          label={tr(notice)}
+          icon={noticeIcon}
+          failed={!!catalogError && !catalog?.disconnected}
+        />
       )}
       {showHistory && (
         <BotMessages

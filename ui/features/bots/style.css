@@ -12,7 +12,7 @@
 .feature-body > .palboo-bots {
   padding: 0;
 }
-:is(.palboo-bot-setup, .palboo-bot-profile-opener) {
+.palboo-bot-setup {
   justify-self: start;
   min-height: 28px;
   padding: 3px 10px;
@@ -23,7 +23,7 @@
   font: inherit;
   cursor: pointer;
 }
-:is(.palboo-bot-setup, .palboo-bot-profile-opener):enabled:hover {
+.palboo-bot-setup:enabled:hover {
   background: var(--hover);
 }
 .palboo-bot {
@@ -39,7 +39,7 @@
   gap: 4px var(--palboo-target-column-gap);
   min-width: 0;
 }
-.palboo-bots > .palboo-bot-group-title,
+.palboo-bots > .palboo-bot-group + .palboo-bot-group-title,
 .palboo-bot-group + .palboo-bot-group {
   margin-block-start: 8px;
 }
@@ -52,6 +52,24 @@
   line-height: 1.4;
   color: var(--feature-status-color, var(--muted, inherit));
   overflow-wrap: anywhere;
+}
+.palboo-bot-profile-opener {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: top;
+  gap: 6px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.palboo-bot-profile-opener:enabled:hover {
+  color: var(--ink, inherit);
 }
 .palboo-local-agent-icon {
   display: grid;
