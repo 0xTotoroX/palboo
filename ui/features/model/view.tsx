@@ -27,7 +27,7 @@ const label = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 // 只估算自然宽度预算；实际名称仍由网格宽度和换行布局决定。
 function estimateTextWidth(text: string) {
   let width = 16;
-  for (const character of text) width += character.charCodeAt(0) > 0x2e7f ? 16.5 : 8.8;
+  for (const character of text) width += character.charCodeAt(0) > 0x2e7f ? 14 : 7.5;
   return Math.ceil(width);
 }
 const presetLabel = (name: string, selection: Selection) =>
@@ -362,7 +362,7 @@ function CodexModelView({
     measure();
     return () => observer.disconnect();
   }, [columns.join('|'), others]);
-  const widths = columns.length ? columns.map((_, i) => metrics.widths[i] || 63) : [28];
+  const widths = columns.length ? columns.map((_, i) => metrics.widths[i] || 52) : [28];
   const reasoningWidth = widths.reduce((sum, width) => sum + width, 0) + (widths.length - 1) * 4;
   const naturalNameWidth = Math.max(
     140,
@@ -380,8 +380,8 @@ function CodexModelView({
       );
     }),
   );
-  const defaultNameWidth = Math.min(260, naturalNameWidth);
-  const intrinsicNameWidth = Math.max(196, Math.min(340, naturalNameWidth + 52));
+  const defaultNameWidth = Math.min(224, naturalNameWidth);
+  const intrinsicNameWidth = Math.max(196, Math.min(340, naturalNameWidth + 36));
   const maxNameWidth = metrics.available
     ? Math.max(100, Math.min(560, Math.floor(metrics.available - 16 - reasoningWidth)))
     : 560;
@@ -637,6 +637,7 @@ function CodexModelView({
     <section
       ref={root}
       className="feature-model"
+      data-source="codex"
       aria-busy={busy || s.status === 'busy'}
       onPointerDownCapture={feedback.pointer}
       onKeyDown={(event) => {
@@ -658,13 +659,108 @@ function CodexModelView({
       }
     >
       <div className="model-main" ref={main} data-view={others ? 'all' : 'favorites'}>
-        <div className="model-favorites" ref={favorites} aria-hidden={others} inert={others}>
+        <div className="model-home" ref={favorites} aria-hidden={others} inert={others}>
+          <div className="model-toolbar">
+            <section className="model-collections" aria-label={tr('收藏')}>
+              <div className="model-presets" data-editing={tools}>
+                {scopedPresets.map((p) => (
+                  <div className="model-preset-tag" key={p.id}>
+                    {presetDraft?.id === p.id && !presetDraft.creating ? (
+                      presetEditor
+                    ) : (
+                      <button
+                        className="model-preset-choice"
+                        disabled={busy}
+                        aria-disabled={!tools && (!allowed || !valid(p.selection))}
+                        aria-label={presetLabel(p.name, p.selection)}
+                        aria-description={tools ? tr('点击重命名') : undefined}
+                        title={presetLabel(
+                          s.models.find((m) => m.id === p.selection.model)?.label ||
+                            p.selection.model,
+                          p.selection,
+                        )}
+                        aria-pressed={
+                          s.current?.model === p.selection.model &&
+                          s.current.reasoning === p.selection.reasoning &&
+                          s.current.speed === p.selection.speed
+                        }
+                        onClick={async (event) => {
+                          if (tools) renamePreset(p);
+                          else if (allowed && valid(p.selection)) {
+                            const button = event.currentTarget;
+                            const pointer = event.detail > 0;
+                            const result = await apply(p.selection);
+                            feedback.confirm(result, button, pointer);
+                          }
+                        }}
+                      >
+                        {['fast', 'ultrafast'].includes(p.selection.speed) && (
+                          <ModelSpeedIcon speed={p.selection.speed} />
+                        )}
+                        <span>
+                          {p.name}
+                          {p.selection.reasoning && (
+                            <span className="model-preset-reasoning">
+                              {' · '}
+                              {label(p.selection.reasoning)}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    )}
+                    {tools && (
+                      <button
+                        className="model-preset-delete"
+                        aria-label={tr('删除预设 {{value1}}', { value1: p.name })}
+                        disabled={busy}
+                        onClick={async () => {
+                          const result = await save({
+                            presets: prefs.presets.filter((item) => item.id !== p.id),
+                          });
+                          if (result !== null && presetDraft?.id === p.id) setPresetDraft(null);
+                        }}
+                      >
+                        {icon('close')}
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {presetDraft?.creating && presetEditor}
+              </div>
+            </section>
+            <div className="model-preset-actions">
+              <button
+                className="model-icon-button model-preset-edit"
+                aria-label={tr('编辑预设')}
+                title={tr('编辑预设')}
+                aria-pressed={tools}
+                disabled={busy || !scopedPresets.length}
+                onClick={() => {
+                  setTools((reading.modelTools = !tools));
+                  if (tools) setPresetDraft(null);
+                }}
+              >
+                {icon('pencil')}
+              </button>
+              <button
+                className="model-icon-button model-preset-add"
+                aria-label={tr('添加预设')}
+                title={tr('添加预设')}
+                disabled={busy || !allowed || !s.current}
+                onClick={addPreset}
+              >
+                {icon('bookmark')}
+              </button>
+              {allButton}
+            </div>
+          </div>
           <div
-            className="model-scroll"
+            className="model-scroll model-favorites"
             ref={matrix}
             onScroll={(event) => {
-              if (restoredReading.current && event.currentTarget.clientWidth)
-                reading.modelLeft = event.currentTarget.scrollLeft;
+              const node = event.currentTarget;
+              node.toggleAttribute('data-scrolled', node.scrollTop > 0);
+              if (restoredReading.current && node.clientWidth) reading.modelLeft = node.scrollLeft;
             }}
           >
             <div className="model-matrix">
@@ -793,100 +889,6 @@ function CodexModelView({
                 {!models.length && emptyMessage && <p role="status">{emptyMessage}</p>}
               </div>
             </div>
-          </div>
-          <section className="model-collections" aria-label={tr('收藏')}>
-            <div className="model-presets" data-editing={tools}>
-              {scopedPresets.map((p) => (
-                <div className="model-preset-tag" key={p.id}>
-                  {presetDraft?.id === p.id && !presetDraft.creating ? (
-                    presetEditor
-                  ) : (
-                    <button
-                      className="model-preset-choice"
-                      disabled={busy}
-                      aria-disabled={!tools && (!allowed || !valid(p.selection))}
-                      aria-label={presetLabel(p.name, p.selection)}
-                      aria-description={tools ? tr('点击重命名') : undefined}
-                      title={presetLabel(
-                        s.models.find((m) => m.id === p.selection.model)?.label ||
-                          p.selection.model,
-                        p.selection,
-                      )}
-                      aria-pressed={
-                        s.current?.model === p.selection.model &&
-                        s.current.reasoning === p.selection.reasoning &&
-                        s.current.speed === p.selection.speed
-                      }
-                      onClick={async (event) => {
-                        if (tools) renamePreset(p);
-                        else if (allowed && valid(p.selection)) {
-                          const button = event.currentTarget;
-                          const pointer = event.detail > 0;
-                          const result = await apply(p.selection);
-                          feedback.confirm(result, button, pointer);
-                        }
-                      }}
-                    >
-                      {['fast', 'ultrafast'].includes(p.selection.speed) && (
-                        <ModelSpeedIcon speed={p.selection.speed} />
-                      )}
-                      <span>
-                        {p.name}
-                        {p.selection.reasoning && (
-                          <span className="model-preset-reasoning">
-                            {' · '}
-                            {label(p.selection.reasoning)}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                  )}
-                  {tools && (
-                    <button
-                      className="model-preset-delete"
-                      aria-label={tr('删除预设 {{value1}}', { value1: p.name })}
-                      disabled={busy}
-                      onClick={async () => {
-                        const result = await save({
-                          presets: prefs.presets.filter((item) => item.id !== p.id),
-                        });
-                        if (result !== null && presetDraft?.id === p.id) setPresetDraft(null);
-                      }}
-                    >
-                      {icon('close')}
-                    </button>
-                  )}
-                </div>
-              ))}
-              {presetDraft?.creating && presetEditor}
-            </div>
-          </section>
-        </div>
-        <div className="model-status-row">
-          <div className="model-preset-actions">
-            <button
-              className="model-icon-button model-preset-edit"
-              aria-label={tr('编辑预设')}
-              title={tr('编辑预设')}
-              aria-pressed={tools}
-              disabled={busy || !scopedPresets.length}
-              onClick={() => {
-                setTools((reading.modelTools = !tools));
-                if (tools) setPresetDraft(null);
-              }}
-            >
-              {icon('pencil')}
-            </button>
-            <button
-              className="model-icon-button model-preset-add"
-              aria-label={tr('添加预设')}
-              title={tr('添加预设')}
-              disabled={busy || !allowed || !s.current}
-              onClick={addPreset}
-            >
-              {icon('bookmark')}
-            </button>
-            {allButton}
           </div>
         </div>
         {others && (

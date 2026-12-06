@@ -19,6 +19,9 @@ let screenshots = process.argv.includes('--screenshots');
 const binaryIndex = process.argv.indexOf('--binary');
 const binary =
   binaryIndex < 0 ? join(root, 'target/debug/palboo') : resolve(process.argv[binaryIndex + 1]);
+const positionIndex = process.argv.indexOf('--position');
+const initialPosition = positionIndex < 0 ? 0.5 : Number(process.argv[positionIndex + 1]);
+assert.ok(initialPosition >= 0 && initialPosition <= 0.9, 'fixture position leaves room to drag');
 const dir = mkdtempSync(join(tmpdir(), 'buddy-model-control-'));
 const output = join(root, 'target/reports/edge-native');
 mkdirSync(output, { recursive: true });
@@ -33,7 +36,7 @@ const prefs = {
   theme: 'black',
   liquidVariant: 'regular',
   edge: 'right',
-  position: 0.5,
+  position: initialPosition,
   screen: '',
   keepOpen: false,
   modelColumnWidth: 144,
@@ -198,11 +201,23 @@ function probePage() {
     pointer = null;
   const errors = [];
   const motion = [];
+  const hoverTiming = {};
+  let pointerEntry = 0,
+    pointerExit = 0;
   window.resetMotion = () => {
     motion.length = 0;
   };
   let lastFrame = 0;
   function frame(now) {
+    if (pointerEntry && native?.expanded) {
+      const row = document
+        .querySelector('.edge-view:not([hidden],[inert])')
+        ?.shadowRoot.querySelector('button[data-model="fixture-a"]:not(:disabled)');
+      if (row && native.unfold >= 0.95) {
+        hoverTiming.ready = performance.now() - pointerEntry;
+        pointerEntry = 0;
+      }
+    }
     if (window.recordMotion && native?.animating && lastFrame) {
       motion.push({ theme: native.theme, dt: now - lastFrame });
       if (motion.length > 1200) motion.shift();
@@ -214,9 +229,25 @@ function probePage() {
   window.addEventListener('error', (event) => errors.push(event.message));
   window.addEventListener('unhandledrejection', (event) => errors.push(String(event.reason)));
   window.addEventListener('edge-pointer', (event) => {
+    if (window.recordHoverTiming && event.detail.inside && !pointer?.inside && !native?.expanded) {
+      pointerEntry = performance.now();
+    } else if (
+      window.recordHoverTiming &&
+      !event.detail.inside &&
+      pointer?.inside &&
+      native?.expanded
+    ) {
+      pointerExit = performance.now();
+    }
     pointer = event.detail;
   });
   window.addEventListener('edge-native', (event) => {
+    if (event.detail.expanded && !native?.expanded && pointerEntry)
+      hoverTiming.open = performance.now() - pointerEntry;
+    if (!event.detail.expanded && native?.expanded && pointerExit) {
+      hoverTiming.close = performance.now() - pointerExit;
+      pointerExit = 0;
+    }
     if (event.detail.keyboard && !native?.keyboard) keyboardActivations++;
     native = event.detail;
     nativeEvents++;
@@ -252,6 +283,7 @@ function probePage() {
           keyboardActivations,
           errors,
           pointerDown,
+          hoverTiming,
           pointer,
           selectedFeature: document.querySelector('[data-edge-tab][aria-pressed="true"]')?.dataset
             .edgeTab,
@@ -358,7 +390,13 @@ function probePage() {
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, 'http://localhost').pathname;
   let body = '';
-  for await (const chunk of request) body += chunk;
+  try {
+    for await (const chunk of request) body += chunk;
+  } catch (error) {
+    // The view can cancel an in-flight read during collapse or an owner change.
+    if (error.code === 'ECONNRESET' && request.aborted) return;
+    throw error;
+  }
   const json = (value, status = 200) => {
     response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     response.end(JSON.stringify(value));
@@ -559,6 +597,37 @@ function enterEdge() {
     b.Y + telemetry.native.compactY + telemetry.native.compactHeight / 2,
   ]);
 }
+async function measureModelHover() {
+  const opened = () => telemetry.native.expanded && !telemetry.native.animating;
+  const closed = () => !telemetry.native.expanded && !telemetry.native.animating;
+  await leaveEdge();
+  await command('window.ignoreNativePointer = true');
+  enterEdge();
+  await until(opened, 'native hover opens even without WebView pointer delivery');
+  assert.equal(telemetry.native.keyboard, false);
+  check('native hover opens even without WebView pointer delivery');
+  await command('window.ignoreNativePointer = false');
+  await leaveEdge();
+  await until(closed, 'collapse after restoring WebView pointer delivery');
+
+  await command('window.recordHoverTiming = true');
+  const hoverCycles = [];
+  for (let cycle = 0; cycle < 3; cycle++) {
+    enterEdge();
+    await until(opened, 'real pointer entry expands the model panel');
+    assert.equal(telemetry.selectedFeature, 'model');
+    const { open, ready } = telemetry.hoverTiming;
+    await leaveEdge();
+    await until(closed, 'real pointer exit collapses the model panel');
+    const close = telemetry.hoverTiming.close;
+    assert.ok(open > 0 && open < 500, `native hover starts opening in ${open}ms`);
+    assert.ok(close >= 480 && close < 1100, `model collapse starts after ${close}ms`);
+    assert.ok(ready >= open && ready < 1300, `model controls are ready in ${ready}ms`);
+    hoverCycles.push({ open, close, ready });
+  }
+  await command('window.recordHoverTiming = false');
+  check('three real mouse cycles start promptly and keep the model selected', hoverCycles);
+}
 async function clickNativeElement(expression) {
   // Switching content can move the header and leave the cursor outside; reacquire the real panel.
   enterEdge();
@@ -682,6 +751,7 @@ try {
   assert.equal(telemetry.native.keyboard, false);
   assert.equal(telemetry.native.expanded, false);
   if (pointerInputEnabled) {
+    await measureModelHover();
     extraFeature = true;
     await until(
       () => telemetry.availableFeatures.includes('board'),
@@ -901,7 +971,7 @@ try {
   if (pointerInputEnabled) {
     enterEdge();
   } else {
-    await command('window.fixturePointer({inside:true,buttons:0,hoverSuppressed:false})');
+    await ipc({ action: 'expand', keyboard: false });
   }
   await until(
     () => telemetry.native.expanded && telemetry.native.animating,
@@ -926,7 +996,7 @@ try {
   check(
     pointerInputEnabled
       ? 'real native hover expands without stealing focus'
-      : 'synthetic native pointer message expands without stealing focus',
+      : 'non-key IPC expand opens without stealing focus',
   );
   assert.equal(telemetry.featureVisible, true);
   assert.equal(telemetry.modelView.picker, 'false');
@@ -974,20 +1044,6 @@ try {
       selected: edgeTabs.selected,
       footprint,
     });
-    for (let cycle = 0; cycle < 3; cycle++) {
-      await leaveEdge();
-      await until(
-        () => !telemetry.native.expanded && !telemetry.native.animating,
-        'real pointer exit collapses edge',
-      );
-      enterEdge();
-      await until(
-        () => telemetry.native.expanded && !telemetry.native.animating,
-        'real pointer reentry expands edge',
-      );
-      assert.equal(telemetry.selectedFeature, 'model');
-    }
-    check('three real hover leave/reenter cycles preserve the selected feature');
     const modelRoot = "document.querySelector('.edge-view').shadowRoot";
     prefs.presets = [
       {
@@ -1428,7 +1484,7 @@ try {
   assert.equal(prefs.screen, saved);
   await ipc({ action: 'position', delta: 0.1 });
   await until(
-    () => prefs.screen !== '' && prefs.position === 0.6,
+    () => prefs.screen !== '' && Math.abs(prefs.position - initialPosition - 0.1) < 0.001,
     'explicit drag saves display UUID',
   );
   check('only explicit drag persists display identity', { screen: prefs.screen });
@@ -1558,10 +1614,17 @@ try {
     list.scrollTop = list.scrollHeight;
     const last = root.querySelector('[data-model-row="dense-23"]').getBoundingClientRect();
     const viewport = list.getBoundingClientRect();
+    const heading = root.querySelector('.model-matrix-head').getBoundingClientRect();
     return { scrollable: list.scrollTop > 0, lastVisible: last.top >= viewport.top - 1 && last.bottom <= viewport.bottom + 1,
-      actionsVisible: actions.height > 0 && actions.bottom <= panel.getBoundingClientRect().bottom };
+      actionsVisible: actions.height > 0 && actions.bottom <= viewport.top,
+      headingVisible: Math.abs(heading.top - viewport.top) < 1 };
   })()`);
-  assert.deepEqual(denseLayout, { scrollable: true, lastVisible: true, actionsVisible: true });
+  assert.deepEqual(denseLayout, {
+    scrollable: true,
+    lastVisible: true,
+    actionsVisible: true,
+    headingVisible: true,
+  });
   assert.ok(telemetry.native.layoutWidth <= telemetry.native.layoutWidthLimit);
   check(
     'dense model list scrolls inside the display budget and keeps controls visible',

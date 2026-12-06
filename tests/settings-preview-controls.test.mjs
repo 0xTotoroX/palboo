@@ -130,8 +130,8 @@ return <div className="settings-app"><aside className="settings-preview" data-pr
         const rect = (selector) => node.querySelector(selector).getBoundingClientRect();
         return {
           height: node.getBoundingClientRect().height,
-          gap: rect('.model-status-row').top - rect('.model-favorites').bottom,
-          bottom: node.getBoundingClientRect().bottom - rect('.model-status-row').bottom,
+          gap: rect('.model-favorites').top - rect('.model-toolbar').bottom,
+          bottom: node.getBoundingClientRect().bottom - rect('.model-favorites').bottom,
         };
       });
     const compact = await measurePreview();
@@ -189,10 +189,12 @@ return <div className="settings-app"><aside className="settings-preview" data-pr
           `${width}px model controls fit the preview`,
         );
         if (width === 360) {
-          const doingGroup = page.locator('[data-settings-feature=board] [data-task-group=doing]');
-          await doingGroup.waitFor();
-          assert.match(await doingGroup.textContent(), /完成首页布局/);
-          assert.match(await doingGroup.textContent(), /检查移动端阅读/);
+          const checklist = page.locator('[data-settings-feature=board]');
+          for (const title of ['完成首页布局', '检查移动端阅读']) {
+            await checklist
+              .getByRole('button', { name: `任务详情：${title}`, exact: true })
+              .waitFor();
+          }
         }
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),

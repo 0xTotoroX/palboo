@@ -429,7 +429,7 @@ try {
       .locator('.model-name strong')
       .first()
       .evaluate((n) => getComputedStyle(n).fontSize),
-    '16.3px',
+    `${fontSizes.model * 0.82}px`,
   );
   const resizeBox = await page.getByRole('button', { name: 'Fast', exact: true }).boundingBox();
   const headerBox = await page.locator('.model-matrix-head:visible').boundingBox();
@@ -508,7 +508,7 @@ try {
     .locator('#edge-panel')
     .evaluate((n) => n.getBoundingClientRect().height);
   record(
-    'refresh lives beside picker close; independent Fast/divider controls and trailing edit/add/catalog actions',
+    'refresh lives beside picker close; independent Fast/divider controls and top edit/add/catalog actions',
   );
   const savedSelection = structuredClone(model.snapshot.current);
   const presetButton = view.getByRole('button', { name: '添加预设', exact: true });

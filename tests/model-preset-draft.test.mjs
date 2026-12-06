@@ -660,13 +660,11 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
       'editing keeps the current configuration visibly selected',
     );
     await page.getByRole('button', { name: '编辑预设', exact: true }).click();
-    const footerGap = await view.evaluate((node) => {
-      const lastTag = node.querySelector('.model-presets').getBoundingClientRect();
-      return (
-        node.querySelector('.model-preset-actions').getBoundingClientRect().top - lastTag.bottom
-      );
+    const toolbarAboveMatrix = await view.evaluate((node) => {
+      const toolbar = node.querySelector('.model-toolbar').getBoundingClientRect();
+      return toolbar.bottom <= node.querySelector('.model-matrix').getBoundingClientRect().top;
     });
-    assert.ok(Math.abs(footerGap - 24) < 1, `preset controls are ${footerGap}px below the tags`);
+    assert.ok(toolbarAboveMatrix, 'presets and actions are above the model matrix');
     const contrast = (a, b) => {
       const luminance = (rgb) =>
         rgb

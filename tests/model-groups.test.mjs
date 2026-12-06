@@ -655,18 +655,21 @@ test(
         };
       });
       assert.ok(wrapped.rows > 3, 'presets continue wrapping in the collection');
-      assert.equal(wrapped.scroll, wrapped.height, 'presets use the shared favorites scroller');
-      const favorites = view.locator('.model-favorites');
+      const collection = view.locator('.model-collections');
+      assert.ok(
+        await collection.evaluate((node) => node.scrollHeight > node.clientHeight),
+        'many presets scroll independently above the matrix',
+      );
 
       const lastPreset = view.getByRole('button', { name: '收藏快捷组合 24 · High', exact: true });
       await lastPreset.scrollIntoViewIfNeeded();
       const presetBox = await lastPreset.boundingBox(),
-        presetViewport = await favorites.boundingBox();
+        presetViewport = await collection.boundingBox();
       // Scroll offsets round to CSS pixels while flex heights retain fractional pixels.
       assert.ok(
         presetBox.y >= presetViewport.y - 1 &&
           presetBox.y + presetBox.height <= presetViewport.y + presetViewport.height + 1,
-        `last wrapped preset remains reachable in the shared viewport: ${JSON.stringify({ presetBox, presetViewport })}`,
+        `last wrapped preset remains reachable at the top: ${JSON.stringify({ presetBox, presetViewport })}`,
       );
       assert.deepEqual(errors, []);
     } finally {
