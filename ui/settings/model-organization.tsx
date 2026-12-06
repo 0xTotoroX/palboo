@@ -308,7 +308,7 @@ export function ModelOrganization({
         )}
         {term && !visibleGroups.length && (
           <p role="status" className="settings-feedback">
-            {tr('没有匹配的模型')}
+            {tr('没有找到匹配的模型。试试别的关键词或厂家。')}
           </p>
         )}
         <SettingsSortableList
