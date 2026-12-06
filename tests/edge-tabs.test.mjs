@@ -453,6 +453,39 @@ test('outline stays within screen bounds as tasks grow and scrolls on a constrai
   assert.ok(rect.x >= 0 && rect.x + rect.width <= 420 && rect.y + rect.height <= 600);
 });
 
+test('the long model catalog uses the available edge panel height', async (t) => {
+  const page = await fixture(t, { width: 520, height: 540 });
+  await page.evaluate(() => {
+    model.snapshot.models.push(
+      ...Array.from({ length: 40 }, (_, i) => ({
+        id: `catalog-${i}`,
+        label: `Claude model ${i}`,
+        reasoning: ['high'],
+        fast: false,
+      })),
+    );
+  });
+  await page.locator('[data-edge-tab="model"]').click();
+  await page.locator('[data-model-picker]').click();
+  const list = page.locator('.model-other-list');
+  await list.locator('[data-model-tile="catalog-39"]').waitFor({ state: 'attached' });
+  const geometry = await list.evaluate((node) => {
+    const picker = node.parentElement.getBoundingClientRect();
+    const viewport = node.getBoundingClientRect();
+    node.scrollTop = node.scrollHeight;
+    const lastBox = [...node.querySelectorAll('.model-tile')].at(-1).getBoundingClientRect();
+    return {
+      unusedHeight: picker.bottom - viewport.bottom,
+      scrolled: node.scrollTop > 0,
+      lastVisible: lastBox.top >= viewport.top && lastBox.bottom <= viewport.bottom + 1,
+    };
+  });
+  assert.ok(Math.abs(geometry.unusedHeight) <= 1, JSON.stringify(geometry));
+  assert.ok(geometry.scrolled && geometry.lastVisible, JSON.stringify(geometry));
+  await page.getByRole('button', { name: '关闭所有模型', exact: true }).click();
+  await page.locator('[data-model-picker]').waitFor();
+});
+
 test('six icon tabs remain reachable beside model headings and catalog controls in a narrow panel', async (t) => {
   const page = await fixture(t, { width: 420, height: 920 });
   const errors = [];
