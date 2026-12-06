@@ -485,17 +485,22 @@ test(
       {
         await page.locator('.settings-nav-trigger').click();
         const directory = page.locator('.settings-nav');
-        const reading = directory.getByRole('button', { name: '阅读与理解', exact: true });
-        const work = directory.getByRole('button', { name: '任务与协作', exact: true });
+        assert.deepEqual(
+          (await directory.locator('.settings-nav-disclosure').allTextContents()).map((name) =>
+            name.trim(),
+          ),
+          ['对话与模型', '历史记录'],
+        );
         assert.equal(await directory.locator('.settings-nav-subpages a:visible').count(), 0);
-        await reading.click();
-        await directory.getByRole('link', { name: '术语释义', exact: true }).waitFor();
-        assert.equal(await directory.getByRole('link', { name: '回答大纲', exact: true }).count(), 0);
-        await work.click();
-        assert.equal(await reading.getAttribute('aria-expanded'), 'false');
-        await directory.getByRole('link', { name: '任务清单', exact: true }).waitFor();
-        assert.equal(await directory.getByRole('link', { name: '长任务进度', exact: true }).count(), 0);
-        await work.click();
+        const conversation = directory.locator('.settings-nav-disclosure', { hasText: '对话与模型' });
+        const history = directory.locator('.settings-nav-disclosure', { hasText: '历史记录' });
+        await conversation.click();
+        await directory.getByRole('link', { name: '常用提示词', exact: true }).waitFor();
+        assert.equal(await directory.getByRole('link', { name: '模型切换', exact: true }).count(), 0);
+        await history.click();
+        assert.equal(await conversation.getAttribute('aria-expanded'), 'false');
+        await directory.getByRole('link', { name: '聊天归档', exact: true }).waitFor();
+        await history.click();
         await page.keyboard.press('Escape');
       }
       const groups = await page.locator('.settings-nav-group').evaluateAll((nodes) =>
@@ -516,9 +521,7 @@ test(
       };
       const featureNames = Object.values(featureGroups).flat();
       const sidebarFeatureGroups = {
-        对话与模型: ['常用提示词', '下一步建议', '模型切换'],
-        阅读与理解: ['术语释义', '阅读与网页'],
-        任务与协作: ['任务清单', 'Agent 委派'],
+        对话与模型: ['常用提示词', '下一步建议'],
         历史记录: ['聊天归档'],
       };
       const sidebarFeatureNames = Object.values(sidebarFeatureGroups).flat();
@@ -613,7 +616,10 @@ test(
       assert.equal(writes.length, 0, 'theme subscription never writes business preferences');
       await page.setViewportSize({ width: 620, height: 740 });
       await category('general');
-      // General now places the saved lifecycle preview before run mode and updates.
+      // Lifecycle feedback stays collapsed until opened; language/startup remain first-screen.
+      const lifecycle = page.locator('#settings-lifecycle-more');
+      assert.equal(await lifecycle.evaluate((n) => n.open), false);
+      await lifecycle.locator('summary').click();
       const noticeHeading = page.getByRole('heading', { name: '启停反馈', exact: true });
       await noticeHeading.waitFor();
       const noticeBox = await noticeHeading.boundingBox();
@@ -628,7 +634,8 @@ test(
       assert.equal(await page.locator('#app-mode').isVisible(), true);
       await category('connection');
       await page.getByRole('button', { name: '持续暂停', exact: true }).waitFor();
-      assert.equal(await page.locator('#cdp-endpoint').isVisible(), true);
+      assert.equal(await page.locator('#connection-diagnostics').evaluate((n) => n.open), false);
+      assert.equal(await page.locator('#cdp-endpoint').isVisible(), false);
       assert.deepEqual(archiveReads, [], 'the archive page is not read in the background');
       await page.locator('#settings-connection').getByRole('link', { name: '聊天归档' }).click();
       await page.getByRole('combobox', { name: '聊天来源', exact: true }).waitFor();
@@ -641,7 +648,9 @@ test(
         location.hash = 'settings-performance';
       });
       await page.getByRole('switch', { name: '性能监测' }).waitFor();
-      assert.equal(await page.locator('#connection-diagnostics summary').count(), 0);
+      assert.equal(await page.locator('#connection-diagnostics summary').count(), 1);
+      assert.equal(await page.locator('#connection-diagnostics').evaluate((n) => n.open), true);
+      assert.equal(await page.getByLabel('本机调试端口', { exact: true }).isVisible(), true);
       await category('backup');
       const restore = page.getByLabel('备份文件', { exact: true });
       await restore.waitFor();
@@ -655,6 +664,9 @@ test(
       await page.setViewportSize({ width: 420, height: 800 });
       assert.equal(writes.length, 0, 'the compact System and legacy routes never write');
       await category('surfaces');
+      const more = page.locator('#settings-surfaces-more');
+      assert.equal(await more.evaluate((n) => n.open), false);
+      await more.locator('summary').click();
       const eyes = page.locator('#settings-launcher');
       await eyes.getByRole('heading', { name: '眼睛按钮', exact: true }).waitFor();
       const eyeNode = await page.locator('#launcher-double-action').elementHandle();
@@ -849,8 +861,17 @@ test(
       await category('features');
       assert.equal(await page.locator('.settings-mode').count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
-      assert.equal(await page.getByRole('switch').count(), overviewSwitchCount);
       const conversationFeatures = page.getByRole('region', { name: '对话与模型', exact: true });
+      const sideChatDisclosure = conversationFeatures.locator('details.settings-disclosure');
+      assert.equal(await sideChatDisclosure.count(), 1);
+      assert.equal(await sideChatDisclosure.evaluate((n) => n.open), false);
+      assert.equal(
+        await page.getByRole('switch').count(),
+        overviewSwitchCount - sideChatSwitchNames.length,
+        'side-chat switches stay collapsed by default',
+      );
+      await sideChatDisclosure.locator('summary').click();
+      assert.equal(await page.getByRole('switch').count(), overviewSwitchCount);
       for (const name of sideChatSwitchNames)
         assert.equal(
           await conversationFeatures.getByRole('switch', { name, exact: true }).count(),
@@ -905,7 +926,7 @@ test(
           return href;
         }),
       ]);
-      for (const name of ['回答大纲', '提示词优化', '长任务进度', 'Git'])
+      for (const name of ['回答大纲', '提示词优化', '长任务进度', 'Git', '术语释义', 'Agent 委派', '模型切换', '阅读与网页', '任务清单'])
         assert.equal(
           await page.locator(`.settings-nav-group[aria-label="功能"] a`).filter({ hasText: name }).count(),
           0,
@@ -1386,6 +1407,9 @@ test(
       assert.equal(new URL(page.url()).hash, '#settings-terminology/settings-library');
       await page.getByRole('button', { name: '返回设置', exact: true }).click();
       await page.getByLabel('搜索术语', { exact: true }).waitFor();
+      const termBehavior = page.locator('#term-behavior');
+      assert.equal(await termBehavior.evaluate((n) => n.open), false);
+      await termBehavior.locator('summary').click();
       assert.equal(await page.getByText('允许点击分析聊天术语', { exact: true }).isVisible(), true);
       await page.getByRole('button', { name: '已掌握：合成术语', exact: true }).click();
       await page.getByRole('button', { name: '恢复提示：合成术语', exact: true }).click();
@@ -1411,6 +1435,9 @@ test(
             .querySelector('[aria-label="允许点击分析聊天术语"]')
             .getAttribute('aria-checked') === 'false',
       );
+      const termAppearance = page.locator('#term-appearance');
+      assert.equal(await termAppearance.evaluate((n) => n.open), false);
+      await termAppearance.locator('summary').click();
       await page.getByLabel('术语卡片背景', { exact: true }).selectOption('native-glass');
       const termClear = page.getByRole('button', { name: '术语卡片液态变体', exact: true });
       await termClear.click();
@@ -2078,7 +2105,10 @@ test(
                 0,
                 'common switches have no preview',
               );
-              assert.equal(await page.getByRole('switch').count(), overviewSwitchCount);
+              assert.equal(
+                await page.getByRole('switch').count(),
+                overviewSwitchCount - sideChatSwitchNames.length,
+              );
               const top = await page.locator('.settings-body').evaluate((node) => ({
                 body: node.getBoundingClientRect().top,
                 controls: node.querySelector('.settings-form-column').getBoundingClientRect().top,
@@ -2099,7 +2129,7 @@ test(
               continue;
             }
             if (id === 'terminology') {
-              await page.locator('#settings-terminology .settings-row').first().waitFor();
+              await page.getByLabel('搜索术语', { exact: true }).waitFor();
               await page
                 .locator('#settings-terminology')
                 .getByRole('button', { name: '响应式布局', exact: true })
@@ -2306,11 +2336,15 @@ test(
               `${colorScheme} ${width} ${id} fits`,
             );
             if (id === 'terminology') {
+              for (const id of ['#term-behavior', '#term-appearance']) {
+                const details = page.locator(id);
+                if (!(await details.evaluate((n) => n.open))) await details.locator('summary').click();
+              }
               const geometry = await page.locator('#settings-terminology').evaluate((root) => {
                 const rect = (selector) => root.querySelector(selector).getBoundingClientRect();
                 return {
-                  behavior: rect('.term-behavior').toJSON(),
-                  appearance: rect('[aria-labelledby="term-appearance-title"]').toJSON(),
+                  behavior: rect('#term-behavior').toJSON(),
+                  appearance: rect('#term-appearance').toJSON(),
                   library: rect('[aria-labelledby="term-library-title"]').toJSON(),
                   search: rect('[aria-label="搜索术语"]').toJSON(),
                   manage: rect('.settings-detail-trigger').toJSON(),

@@ -12,6 +12,8 @@ import { Input } from './components/ui/input';
 import { Card } from './components/ui/card';
 import { NativeSelect } from './components/ui/native-select';
 import { Field, Feedback } from './settings-controls';
+import { SettingsDisclosure } from './settings-disclosure';
+import { Icon } from '../shared/icons/react';
 import { PerformanceSettings, usePerformanceSettings } from './performance-settings';
 import { request, type View } from './api';
 import type { SettingsEditor } from './use-settings-form';
@@ -194,9 +196,20 @@ export function ConnectionSettings({
           target={performance.target}
         />
       </Card>
-      <Card id="connection-diagnostics">
-        <h2>{tr('连接诊断')}</h2>
-        <div className="settings-control-group">
+      <SettingsDisclosure
+        id="connection-diagnostics"
+        className="settings-disclosure settings-subsection"
+        initiallyOpen={false}
+      >
+        <summary>
+          <span>
+            <span className="settings-disclosure-title">{tr('连接诊断')}</span>
+            <span className="settings-disclosure-summary">{tr('调试端口、重启策略与性能监测')}</span>
+          </span>
+          <Icon name="chevron-right" />
+        </summary>
+        <div className="settings-disclosure-content space-y-5">
+          <div className="settings-control-group">
           <div
             data-settings-navigation
             onChange={(event) => event.stopPropagation()}
@@ -273,9 +286,10 @@ export function ConnectionSettings({
               </NativeSelect>
             </Field>
           )}
+          </div>
+          <PerformanceSettings performance={performance} active={active} />
         </div>
-      </Card>
-      <PerformanceSettings performance={performance} active={active} />
+      </SettingsDisclosure>
     </>
   );
 }

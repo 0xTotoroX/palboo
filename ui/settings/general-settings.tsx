@@ -9,6 +9,8 @@ import { Card } from './components/ui/card';
 import { LanguageSettings } from './language-settings';
 import { StartupSettings } from './startup-settings';
 import { LifecyclePreviewSettings } from './lifecycle-preview';
+import { SettingsDisclosure } from './settings-disclosure';
+import { Icon } from '../shared/icons/react';
 import type { View } from './api';
 import type { SettingsEditor } from './use-settings-form';
 
@@ -33,7 +35,22 @@ export function GeneralSettings({
           outsideAvailable={editor.saved?.popoutSupported === true}
         />
       </Card>
-      <LifecyclePreviewSettings value={view?.panelPreferences} live={live} />
+      <SettingsDisclosure
+        id="settings-lifecycle-more"
+        className="settings-disclosure settings-subsection"
+        initiallyOpen={false}
+      >
+        <summary>
+          <span>
+            <span className="settings-disclosure-title">{tr('启停反馈')}</span>
+            <span className="settings-disclosure-summary">{tr('启动与退出提示方式')}</span>
+          </span>
+          <Icon name="chevron-right" />
+        </summary>
+        <div className="settings-disclosure-content">
+          <LifecyclePreviewSettings value={view?.panelPreferences} live={live} />
+        </div>
+      </SettingsDisclosure>
       <AppModeSettings live={live} editor={editor} />
     </div>
   );

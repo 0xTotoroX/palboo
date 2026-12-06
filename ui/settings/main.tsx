@@ -43,6 +43,7 @@ import { AgentSkillSettings, useAgentSkill } from './agent-skill-settings';
 import { ChatArchiveSettings } from './chat-archive-settings';
 import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
+import { SettingsDisclosure } from './settings-disclosure';
 import { useProgressPreview } from './progress-preview';
 import { SettingsPreview } from './settings-preview';
 import { PreviewFrame } from './preview-frame';
@@ -534,17 +535,36 @@ function App() {
                           {featureSwitches[id]}
                         </div>
                       ))}
-                      {group.switches.map(({ field, id, title }) => (
-                        <div key={id} hidden={!group.matches.includes(id)}>
-                          <FeatureSwitch
-                            controlId={id}
-                            name={title}
-                            checked={editor.form?.[field] ?? true}
-                            disabled={!live || !editor.form}
-                            onChange={(value) => editor.change(field, value)}
-                          />
-                        </div>
-                      ))}
+                      {!!group.switches.length && (
+                        <SettingsDisclosure
+                          className="settings-disclosure settings-subsection"
+                          initiallyOpen={false}
+                          hidden={!group.switches.some(({ id }) => group.matches.includes(id))}
+                        >
+                          <summary>
+                            <span>
+                              <span className="settings-disclosure-title">{tr('对话操作')}</span>
+                              <span className="settings-disclosure-summary">
+                                {tr('带回原主聊天与独立聊天')}
+                              </span>
+                            </span>
+                            <Icon name="chevron-right" />
+                          </summary>
+                          <div className="settings-disclosure-content settings-feature-list">
+                            {group.switches.map(({ field, id, title }) => (
+                              <div key={id} hidden={!group.matches.includes(id)}>
+                                <FeatureSwitch
+                                  controlId={id}
+                                  name={title}
+                                  checked={editor.form?.[field] ?? true}
+                                  disabled={!live || !editor.form}
+                                  onChange={(value) => editor.change(field, value)}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        </SettingsDisclosure>
+                      )}
                     </div>
                   </section>
                 ))}

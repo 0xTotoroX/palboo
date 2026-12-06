@@ -12,6 +12,7 @@ import { Input } from './components/ui/input';
 import { Switch } from './components/ui/switch';
 import { NativeSelect } from './components/ui/native-select';
 import { Icon } from '../shared/icons/react';
+import { SettingsDisclosure } from './settings-disclosure';
 import { TaskSettingsFeedback } from './task-settings-feedback';
 import {
   connectReminder,
@@ -184,7 +185,19 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
         </div>
       </section>
       {remindersSettingsVisible && (
-        <>
+        <SettingsDisclosure
+          id="board-reminders-sync"
+          className="settings-disclosure settings-subsection"
+          initiallyOpen={false}
+        >
+          <summary>
+            <span>
+              <span className="settings-disclosure-title">{tr('Apple 提醒事项同步')}</span>
+              <span className="settings-disclosure-summary">{tr('授权、列表与清理规则')}</span>
+            </span>
+            <Icon name="chevron-right" />
+          </summary>
+          <div className="settings-disclosure-content space-y-5">
           <div className="flex items-center justify-between gap-4" data-settings-feedback-anchor>
             <label htmlFor="reminders-enabled" className="settings-row-label">
               {tr('Apple 提醒事项同步')}
@@ -346,7 +359,8 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               )}
             </div>
           )}
-        </>
+          </div>
+        </SettingsDisclosure>
       )}
       {!notice && (issue || !state) && (
         <p role={readError ? 'alert' : 'status'} className="settings-description">

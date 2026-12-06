@@ -12,6 +12,8 @@ import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { Field, Feedback, Toggle } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
+import { SettingsDisclosure } from './settings-disclosure';
+import { Icon } from '../shared/icons/react';
 import { SettingsDetail, showSettingsDetail, closeSettingsDetails } from './settings-detail';
 
 type Target = { id: string; label: string; path: string; version: string | null; current: boolean };
@@ -385,6 +387,19 @@ export function BackupSettings({
       <Card id="backup-export" aria-labelledby="backup-export-title">
         <h2 id="backup-export-title">{tr('备份到文件')}</h2>
         <div className="settings-control-group">
+          <SettingsDisclosure
+            id="backup-export-options"
+            className="settings-disclosure settings-subsection"
+            initiallyOpen={false}
+          >
+            <summary>
+              <span>
+                <span className="settings-disclosure-title">{tr('备份内容选项')}</span>
+                <span className="settings-disclosure-summary">{tr('任务数据、密钥与加密')}</span>
+              </span>
+              <Icon name="chevron-right" />
+            </summary>
+            <div className="settings-disclosure-content">
           <Toggle
             label={tr('包含任务与术语数据')}
             checked={data}
@@ -418,6 +433,8 @@ export function BackupSettings({
               />
             </Field>
           </SettingsCollapse>
+            </div>
+          </SettingsDisclosure>
           <div className="settings-actions">
             <Button
               type="button"
@@ -429,9 +446,19 @@ export function BackupSettings({
           </div>
         </div>
       </Card>
-      <Card id="backup-icloud" aria-labelledby="backup-icloud-title">
-        <h2 id="backup-icloud-title">{local('iCloud 云盘', 'iCloud Drive')}</h2>
-        <div className="settings-control-group">
+      <SettingsDisclosure
+        id="backup-icloud"
+        className="settings-disclosure settings-subsection"
+        initiallyOpen={false}
+      >
+        <summary>
+          <span>
+            <span className="settings-disclosure-title" id="backup-icloud-title">{local('iCloud 云盘', 'iCloud Drive')}</span>
+            <span className="settings-disclosure-summary">{local('自动备份设置偏好', 'Automatic preference backups')}</span>
+          </span>
+          <Icon name="chevron-right" />
+        </summary>
+        <div className="settings-disclosure-content settings-control-group">
           <Toggle
             label={local('自动备份设置', 'Back up settings automatically')}
             checked={cloud?.enabled === true}
@@ -463,7 +490,7 @@ export function BackupSettings({
             </p>
           )}
         </div>
-      </Card>
+      </SettingsDisclosure>
       <Card id="backup-restore" aria-labelledby="backup-restore-title" tabIndex={-1}>
         <h2 id="backup-restore-title">{tr('从文件恢复')}</h2>
         <div className="settings-control-group">

@@ -6,6 +6,7 @@ import { tr } from '../shared/i18n.js';
  * [POS]: 详细设置的功能区，不访问主聊天内容。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { SettingsDetail } from './settings-detail';
+import { SettingsDisclosure } from './settings-disclosure';
 import { SettingsCollapse, useRevealTransition } from './settings-collapse';
 import { PreviewFrame } from './preview-frame';
 import { Field, Toggle, FeatureSwitch, Feedback } from './settings-controls';
@@ -278,38 +279,61 @@ export function TerminologySettings({
               />
             </PreviewFrame>
           </div>
-          <div className="term-behavior" role="group" aria-label={tr('识别与操作')}>
-            <Toggle
-              label={tr('允许点击分析聊天术语')}
-              checked={prefs.semantic}
-              disabled={busy}
-              onChange={(semantic) =>
-                void command({ action: 'settings', revision: prefs.revision, semantic })
-              }
-            />
-            <Toggle
-              label={tr('分析时联网补充新词')}
-              checked={prefs.autoExpand}
-              disabled={busy}
-              onChange={(autoExpand) =>
-                void command({ action: 'settings', revision: prefs.revision, autoExpand })
-              }
-            />
-
-            <div className="settings-row">
-              <label htmlFor="terms-jump-on-click">{tr('点击术语时跳转到上下文')}</label>
-              <Switch
-                id="terms-jump-on-click"
-                checked={prefs.jumpOnClick ?? false}
+          <SettingsDisclosure
+            id="term-behavior"
+            className="settings-disclosure settings-subsection"
+            initiallyOpen={false}
+          >
+            <summary>
+              <span>
+                <span className="settings-disclosure-title">{tr('识别与操作')}</span>
+                <span className="settings-disclosure-summary">{tr('分析、联网补充与点击跳转')}</span>
+              </span>
+              <Icon name="chevron-right" />
+            </summary>
+            <div className="settings-disclosure-content term-behavior" role="group" aria-label={tr('识别与操作')}>
+              <Toggle
+                label={tr('允许点击分析聊天术语')}
+                checked={prefs.semantic}
                 disabled={busy}
-                onCheckedChange={(jumpOnClick) =>
-                  void command({ action: 'settings', revision: prefs.revision, jumpOnClick })
+                onChange={(semantic) =>
+                  void command({ action: 'settings', revision: prefs.revision, semantic })
                 }
               />
+              <Toggle
+                label={tr('分析时联网补充新词')}
+                checked={prefs.autoExpand}
+                disabled={busy}
+                onChange={(autoExpand) =>
+                  void command({ action: 'settings', revision: prefs.revision, autoExpand })
+                }
+              />
+              <div className="settings-row">
+                <label htmlFor="terms-jump-on-click">{tr('点击术语时跳转到上下文')}</label>
+                <Switch
+                  id="terms-jump-on-click"
+                  checked={prefs.jumpOnClick ?? false}
+                  disabled={busy}
+                  onCheckedChange={(jumpOnClick) =>
+                    void command({ action: 'settings', revision: prefs.revision, jumpOnClick })
+                  }
+                />
+              </div>
             </div>
-          </div>
-          <section className="term-section" aria-labelledby="term-appearance-title">
-            <h2 id="term-appearance-title">{tr('卡片外观')}</h2>
+          </SettingsDisclosure>
+          <SettingsDisclosure
+            id="term-appearance"
+            className="settings-disclosure settings-subsection term-section"
+            initiallyOpen={false}
+          >
+            <summary>
+              <span>
+                <span className="settings-disclosure-title" id="term-appearance-title">{tr('卡片外观')}</span>
+                <span className="settings-disclosure-summary">{tr('背景材质与颜色')}</span>
+              </span>
+              <Icon name="chevron-right" />
+            </summary>
+            <div className="settings-disclosure-content">
             <Field id="term-material" label={tr('背景材质')}>
               <NativeSelect
                 id="term-material"
@@ -367,7 +391,8 @@ export function TerminologySettings({
                 />
               </Field>
             </SettingsCollapse>
-          </section>
+            </div>
+          </SettingsDisclosure>
           <section className="term-section" aria-labelledby="term-library-title">
             <div className="term-library-heading">
               <h2 id="term-library-title">{tr('术语库')}</h2>

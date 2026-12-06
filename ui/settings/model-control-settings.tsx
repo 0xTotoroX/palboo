@@ -6,6 +6,8 @@ import { tr } from '../shared/i18n.js';
 import { useEffect, useRef, useState } from 'react';
 import { pageTitles } from './settings-outline';
 import { FeatureSwitch, Feedback } from './settings-controls';
+import { SettingsDisclosure } from './settings-disclosure';
+import { Icon } from '../shared/icons/react';
 import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
 import { ModelOrganization } from './model-organization';
@@ -191,45 +193,54 @@ export function ModelControlSettings({
       )}
       <div hidden={!detailed}>
         {levels.length > 0 && (
-          <section
-            className="mb-5"
-            aria-labelledby="model-levels-title"
+          <SettingsDisclosure
+            id="model-levels"
+            className="settings-disclosure settings-subsection mb-5"
+            initiallyOpen={false}
             data-settings-feedback-anchor
           >
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4">
-              <h2 id="model-levels-title" className="mb-0!">
-                {tr('显示的思考等级')}
-              </h2>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={busy || !live || !hidden.length}
-                onClick={() => void operate({ hiddenReasoningLevels: [] })}
-              >
-                {tr('恢复全部')}
-              </Button>
+            <summary>
+              <span>
+                <span className="settings-disclosure-title" id="model-levels-title">
+                  {tr('显示的思考等级')}
+                </span>
+                <span className="settings-disclosure-summary">{tr('选择快速切换里出现的等级')}</span>
+              </span>
+              <Icon name="chevron-right" />
+            </summary>
+            <div className="settings-disclosure-content">
+              <div className="mb-2 flex justify-end">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy || !live || !hidden.length}
+                  onClick={() => void operate({ hiddenReasoningLevels: [] })}
+                >
+                  {tr('恢复全部')}
+                </Button>
+              </div>
+              <div className="flex flex-wrap gap-x-5 gap-y-1">
+                {levels.map((level) => (
+                  <label key={level} className="settings-row-label flex min-h-8 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={shown.includes(level)}
+                      disabled={busy || !live || (shown.length === 1 && shown[0] === level)}
+                      onChange={(event) =>
+                        void operate({
+                          hiddenReasoningLevels: event.target.checked
+                            ? hidden.filter((item) => item !== level)
+                            : [...hidden, level],
+                        })
+                      }
+                    />
+                    {modelLabel(level)}
+                  </label>
+                ))}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-x-5 gap-y-1">
-              {levels.map((level) => (
-                <label key={level} className="settings-row-label flex min-h-8 items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={shown.includes(level)}
-                    disabled={busy || !live || (shown.length === 1 && shown[0] === level)}
-                    onChange={(event) =>
-                      void operate({
-                        hiddenReasoningLevels: event.target.checked
-                          ? hidden.filter((item) => item !== level)
-                          : [...hidden, level],
-                      })
-                    }
-                  />
-                  {modelLabel(level)}
-                </label>
-              ))}
-            </div>
-          </section>
+          </SettingsDisclosure>
         )}
         {state?.snapshot?.models && (
           <ModelOrganization

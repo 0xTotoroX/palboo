@@ -12,6 +12,7 @@ import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { Field, Toggle, Feedback } from './settings-controls';
 import { SettingsDisclosure } from './settings-disclosure';
+import { LauncherSettings } from './launcher-settings';
 import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
 import type { AppearanceSettings, PanelPreferences } from '../shared/contracts';
@@ -19,10 +20,12 @@ export function PanelSettings({
   value,
   section = 'surfaces',
   page,
+  outsideAvailable = false,
 }: {
   value?: AppearanceSettings;
   section?: 'next' | 'surfaces';
   page?: 'surfaces' | 'appearance';
+  outsideAvailable?: boolean;
 }) {
   useLocale();
   const feedback = useFeedbackTarget();
@@ -201,7 +204,10 @@ export function PanelSettings({
             initiallyOpen={false}
           >
             <summary>
-              <span className="settings-disclosure-title">{tr('更多窗口选项')}</span>
+              <span>
+                <span className="settings-disclosure-title">{tr('更多窗口选项')}</span>
+                <span className="settings-disclosure-summary">{tr('启用范围、尺寸、置顶与眼睛按钮')}</span>
+              </span>
               <Icon name="chevron-right" />
             </summary>
             <div className="settings-disclosure-content">
@@ -254,6 +260,7 @@ export function PanelSettings({
                   </div>
                 </div>
               </section>
+              <LauncherSettings value={prefs} outsideAvailable={outsideAvailable} />
             </div>
           </SettingsDisclosure>
         </>
