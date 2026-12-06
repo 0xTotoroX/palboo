@@ -24,6 +24,7 @@ import {
 import { TaskDetails, type TaskDraft } from './details';
 import { Checklist, type AddTarget } from './checklist';
 import { TaskSearch } from './search';
+import { EditableTitle } from './editable-title';
 import { GroupMenu } from './group-menu';
 import { activeTask, dragTasks } from './chat-task';
 import {
@@ -103,7 +104,7 @@ export function Board({
   const historyButton = useRef<HTMLButtonElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const returnSearchFocus = useRef(false);
-  const addButton = useRef<HTMLButtonElement>(null);
+
   const addOrigin = useRef<HTMLButtonElement | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState(view?.collapsedGroups ?? []);
   const [collapsedLists, setCollapsedLists] = useState(view?.collapsedLists ?? []);
@@ -199,7 +200,7 @@ export function Board({
     const searchInput = (headerActions ?? element.current)?.querySelector<HTMLInputElement>(
       '.board-search',
     );
-    const fallback = searchInput ?? addButton.current ?? historyButton.current;
+    const fallback = searchInput ?? searchButtonRef.current ?? historyButton.current;
     (target.isConnected ? target : fallback)?.focus({ preventScroll: true });
   }, [draft, headerActions]);
 
@@ -228,7 +229,7 @@ export function Board({
       ...(both ? { confirmBoth: true } : {}),
     });
     if (result) {
-      removalFocus.current = target ?? addButton.current ?? historyButton.current;
+      removalFocus.current = target ?? searchButtonRef.current ?? historyButton.current;
       updateDraft(null);
     }
   }
@@ -291,17 +292,10 @@ export function Board({
   const quickAdd = addDrafts.find(draftTarget);
   const draftList = quickAdd && draftTarget(quickAdd);
   const adding = !history && listAdding && !!draftList && !searchOpen;
-  function groupAddList() {
-    if (!store || selection === allGroups) return defaultList;
-    if (defaultList && inGroup(defaultList, selection) && calendarWritable(store, defaultList.id))
-      return defaultList;
-    return visibleLists.find((list) => calendarWritable(store, list.id));
-  }
-  const addList = ((adding || quickAdd?.title) && draftList) || groupAddList();
   function openAdd(target: AddDraft) {
     setAddDrafts((previous) => {
       const saved = previous.find((d) => sameTarget(d, target));
-      const others = previous.filter((d) => d !== saved && d.title && (apple || d.calendarId));
+      const others = previous.filter((d) => d !== saved && d.title);
       return [saved ?? target, ...others];
     });
     setListAdding(true);
@@ -327,8 +321,8 @@ export function Board({
     } else if (type === 'groups') setCollapsedGroups(toggle);
     else setCollapsedLists(toggle);
   }
-  function toggleAdd(list: BoardList, origin: HTMLButtonElement, resumeSubtask = false) {
-    const resume = draftList === list && (resumeSubtask || !quickAdd?.parentId);
+  function toggleAdd(list: BoardList, origin: HTMLButtonElement) {
+    const resume = draftList === list && !quickAdd?.parentId;
     if (adding && resume) {
       setListAdding(false);
       origin.focus({ preventScroll: true });
@@ -409,6 +403,54 @@ export function Board({
     );
   if (!state.store.boardEnabled)
     return <div className="loading">{tr('任务清单已停用，请在设置页开启。')}</div>;
+  const selected = groups.find((group) => group.key === selection);
+  function groupActions(group: typeof selected) {
+    if (!group?.anchor || !group.id || history || busy || settling) return {};
+    const { anchor: listId, id: groupId, title: expectedTitle, key } = group;
+    function createList() {
+      const requestId = crypto.randomUUID();
+      return async (title: string) => {
+        const result = await command<{ id: string }>({
+          op: 'editHierarchy',
+          action: 'createList',
+          listId,
+          targetGroupId: groupId,
+          requestId,
+          title,
+        });
+        if (result) {
+          setSearchOpen(false);
+          setSearch('');
+          setRequestedGroup(selection);
+          setCollapsedGroups((ids) => ids.filter((id) => id !== key));
+          if (result.id)
+            requestAnimationFrame(() =>
+              element.current
+                ?.querySelector<HTMLButtonElement>(
+                  `[data-board-list="${CSS.escape(result.id.toUpperCase())}"] .board-list-add`,
+                )
+                ?.focus(),
+            );
+        }
+        return result;
+      };
+    }
+    function renameGroup(title: string) {
+      setRequestedGroup(selection);
+      return command({
+        op: 'editHierarchy',
+        action: 'renameGroup',
+        listId,
+        groupId,
+        expectedTitle,
+        title,
+      });
+    }
+    return {
+      create: state?.hierarchyEditable ? createList : undefined,
+      rename: state?.groupEditable ? renameGroup : undefined,
+    };
+  }
   const entries = visibleLists.flatMap((list) => {
     const nameMatch = !!query && matchesList(list, query);
     const matching =
@@ -416,13 +458,7 @@ export function Board({
     const hasRows = matching.some((task) => (taskGroup(task) === 'done') === history);
     const addingHere = adding && draftList === list;
     const keepEmpty = settlingList === listKey(list) || addingHere;
-    if (
-      !hasRows &&
-      !keepEmpty &&
-      (history || query || apple) &&
-      (list.unavailable || history || !nameMatch)
-    )
-      return [];
+    if (!hasRows && !keepEmpty && (history || list.unavailable || (query && !nameMatch))) return [];
     return [{ list, matching, hasRows }];
   });
   const canDrag = !history && !locked && !connectionError && !busy && !settling;
@@ -485,25 +521,6 @@ export function Board({
     />
   ) : (
     <>
-      {!history && (
-        <button
-          ref={addButton}
-          type="button"
-          aria-label={tr('添加待办')}
-          title={tr('添加待办')}
-          aria-expanded={adding && addList === draftList}
-          disabled={busy || settling || !addList || (apple && !calendarWritable(store, addList.id))}
-          onMouseDown={(event) => {
-            // Keep an empty input's blur dismissal from reopening it on this same click.
-            if (adding && addList === draftList) event.preventDefault();
-          }}
-          onClick={(event) => {
-            if (addList) toggleAdd(addList, event.currentTarget, true);
-          }}
-        >
-          <Icon name="plus" />
-        </button>
-      )}
       {searchButton}
       <button
         ref={historyButton}
@@ -577,22 +594,27 @@ export function Board({
           </div>
         )}
         {apple && (
-          <GroupMenu
-            groups={groups}
-            drag={dragTasks(
-              groups.find(({ key }) => key === selection)?.title || '',
-              visibleLists.flatMap((list) => list.tasks),
-              canDrag &&
-                selection !== allGroups &&
-                visibleLists.some((list) => list.tasks.some(activeTask)),
+          <EditableTitle key={selection} title={selected?.title ?? ''} {...groupActions(selected)}>
+            {(bindings) => (
+              <GroupMenu
+                bindings={bindings}
+                groups={groups}
+                drag={dragTasks(
+                  groups.find(({ key }) => key === selection)?.title || '',
+                  visibleLists.flatMap((list) => list.tasks),
+                  canDrag &&
+                    selection !== allGroups &&
+                    visibleLists.some((list) => list.tasks.some(activeTask)),
+                )}
+                value={selection}
+                disabled={busy || settling}
+                change={(key) => {
+                  setRequestedGroup(key);
+                  if (scroll.current) scroll.current.scrollTop = 0;
+                }}
+              />
             )}
-            value={selection}
-            disabled={busy || settling}
-            change={(key) => {
-              setRequestedGroup(key);
-              if (scroll.current) scroll.current.scrollTop = 0;
-            }}
-          />
+          </EditableTitle>
         )}
         {error && (
           <p role="alert" className="error">
@@ -640,6 +662,7 @@ export function Board({
             }}
             selection={selection}
             choices={groups}
+            groupActions={groupActions}
             collapsed={foldedGroups}
             toggle={(key) => {
               if (adding && draftList && listGroup(draftList).key === key) setListAdding(false);
@@ -663,11 +686,9 @@ export function Board({
                       <button
                         type="button"
                         className="board-list-toggle"
-                        {...dragTasks(
-                          list.title,
-                          list.tasks,
-                          canDrag && list.tasks.some(activeTask),
-                        )}
+                        aria-label={tr(expanded ? '收起列表：{{title}}' : '展开列表：{{title}}', {
+                          title: list.title,
+                        })}
                         data-board-fold
                         data-board-entry={list.id}
                         aria-expanded={expanded}
@@ -680,8 +701,51 @@ export function Board({
                           name={expanded ? 'chevron-down' : 'chevron-right'}
                           className="task-group-chevron"
                         />
-                        <span>{list.title}</span>
                       </button>
+                      <EditableTitle
+                        title={list.title}
+                        rename={
+                          !history &&
+                          !busy &&
+                          !settling &&
+                          (!apple || (state.hierarchyEditable && list.calendar?.writable))
+                            ? (title) =>
+                                command(
+                                  apple
+                                    ? {
+                                        op: 'editHierarchy',
+                                        action: 'renameList',
+                                        listId: list.id,
+                                        expectedTitle: list.title,
+                                        title,
+                                      }
+                                    : {
+                                        op: 'renameColumn',
+                                        id: list.id,
+                                        title,
+                                        revision: store.revision,
+                                      },
+                                )
+                            : undefined
+                        }
+                      >
+                        {(bindings, start) => (
+                          <button
+                            type="button"
+                            className="board-list-name"
+                            {...bindings}
+                            {...dragTasks(
+                              list.title,
+                              list.tasks,
+                              canDrag && list.tasks.some(activeTask),
+                            )}
+                            onClick={start}
+                            aria-disabled={!start}
+                          >
+                            {list.title}
+                          </button>
+                        )}
+                      </EditableTitle>
                       {!history &&
                         (!searchOpen || (apple && !!query && matchesList(list, query))) &&
                         (!apple || calendarWritable(store, list.id)) && (
@@ -793,7 +857,7 @@ export function Board({
                         setAddDrafts((current) => current.filter((d) => d !== quickAdd));
                         (addOrigin.current?.isConnected
                           ? addOrigin.current
-                          : addButton.current
+                          : searchButtonRef.current
                         )?.focus({
                           preventScroll: true,
                         });
@@ -802,7 +866,9 @@ export function Board({
                         const searchInput = (
                           headerActions ?? element.current
                         )?.querySelector<HTMLInputElement>('.board-search');
-                        const add = addButton.current;
+                        const add = element.current?.querySelector<HTMLButtonElement>(
+                          `[data-board-list="${CSS.escape(list.id)}"] .board-list-add`,
+                        );
                         (
                           searchInput ??
                           (add?.disabled ? null : add) ??

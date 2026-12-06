@@ -872,19 +872,13 @@ try {
       () => telemetry.native.expanded && !telemetry.native.animating,
       'reopen clean task toolbar',
     );
-    await clickNativeElement(
-      "document.querySelector('#edge-panel > header [aria-label=添加待办]')",
-    );
+    await clickNativeElement("document.querySelector('#edge-panel .board-list-add')");
     await until(() => telemetry.taskView.addFocused, 'real add click focuses the editor');
     await capture('task-add');
-    await clickNativeElement(
-      "document.querySelector('#edge-panel > header [aria-label=添加待办]')",
-    );
+    await clickNativeElement("document.querySelector('#edge-panel .board-list-add')");
     await until(() => !telemetry.taskView.adding, 'the same add icon closes the empty editor');
     check('real repeated add-icon click does not reopen the empty editor on blur');
-    await clickNativeElement(
-      "document.querySelector('#edge-panel > header [aria-label=添加待办]')",
-    );
+    await clickNativeElement("document.querySelector('#edge-panel .board-list-add')");
     await until(() => telemetry.taskView.addFocused, 'reopen draft input');
     await setTaskInput('.task-list-add input', '未提交的合成草稿');
     await until(() => telemetry.taskView.addValue === '未提交的合成草稿', 'draft text is retained');
@@ -899,9 +893,7 @@ try {
       "document.querySelector('#edge-panel > header [aria-label=搜索任务]')",
     );
     await until(() => !telemetry.taskView.headerSearch, 'close search before restoring the draft');
-    await clickNativeElement(
-      "document.querySelector('#edge-panel > header [aria-label=添加待办]')",
-    );
+    await clickNativeElement("document.querySelector('#edge-panel .board-list-add')");
     await until(
       () => telemetry.taskView.addValue === '未提交的合成草稿',
       'the same draft is restored',

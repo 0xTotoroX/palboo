@@ -229,6 +229,11 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
       revision: number;
       id?: string;
       title?: string;
+      action?: string;
+      listId?: string;
+      groupId?: string;
+      targetGroupId?: string | null;
+      expectedTitle?: string;
       target?: 'column' | 'task';
       collapsed?: boolean;
       fields?: Fields;
@@ -238,6 +243,36 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
       displayMode?: 'board' | 'list';
     };
     if (data.revision !== state.store.revision) throw Error(tr('内容已更新，请重试'));
+    if (data.op === 'editHierarchy') {
+      const lists = state.store.appleLists ?? [];
+      const list = lists.find((item) => item.id === data.listId);
+      const account = state.store.appleCatalogAccounts?.find((item) =>
+        item.listIds.includes(data.listId ?? ''),
+      );
+      const title = data.title?.trim();
+      if (!list?.writable || !title) throw Error(tr('内容已更新，请重试'));
+      let id = list.id;
+      if (data.action === 'renameList' && list.title === data.expectedTitle) {
+        list.title = title;
+      } else if (data.action === 'renameGroup' && account) {
+        const group = account.groups.find((item) => item.id === data.groupId);
+        if (!group || group.name !== data.expectedTitle) throw Error(tr('内容已更新，请重试'));
+        id = group.id;
+        group.name = title;
+        for (const item of lists) {
+          if (account.listIds.includes(item.id) && item.groupId === id) item.group = title;
+        }
+      } else if (data.action === 'createList' && account) {
+        const groupId = data.targetGroupId === undefined ? list.groupId : data.targetGroupId;
+        const group = account.groups.find((item) => item.id === groupId);
+        if (groupId && !group) throw Error(tr('内容已更新，请重试'));
+        id = crypto.randomUUID().toUpperCase();
+        lists.push({ ...list, id, title, groupId, group: group?.name, sections: [] });
+        account.listIds.push(id);
+      } else throw Error(tr('内容已更新，请重试'));
+      state.store.revision++;
+      return { id } as T;
+    }
     if (data.op === 'create' && data.fields?.title.trim()) {
       const nextFields = structuredClone(data.fields);
       if (nextFields.parentId) {

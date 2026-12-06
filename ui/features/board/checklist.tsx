@@ -14,6 +14,7 @@ import {
   type TaskState,
 } from './api';
 import { listSections, type BoardList } from './apple-lists';
+import { EditableTitle } from './editable-title';
 import { Recovery } from './recovery';
 import { activeTask, dragTasks } from './chat-task';
 
@@ -415,35 +416,64 @@ export function Checklist({
           >
             <span className="task-list-circle">{completed && <Icon name="check" />}</span>
           </button>
-          <button
-            type="button"
-            className="task-list-title"
-            {...dragTasks(
-              task.fields.title,
-              () => [
-                task,
-                ...(options.level === 2
-                  ? list.tasks.filter((child) => child.fields.parentId === task.id)
-                  : []),
-              ],
-              canDrag && !busy && !finishing && activeTask(task),
-            )}
-            disabled={busy || !!finishing}
-            aria-label={tr('任务详情：{{value1}}', { value1: task.fields.title })}
-            onClick={() => edit(task)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return;
-              if (event.shiftKey && canOutdent) {
-                event.preventDefault();
-                void handleOutdent(task);
-              } else if (!event.shiftKey && canIndent && options.prevRoot) {
-                event.preventDefault();
-                void handleIndent(task, options.prevRoot);
-              }
-            }}
+          <EditableTitle
+            title={task.fields.title}
+            rename={
+              !readonly && !history
+                ? (title) =>
+                    command({
+                      op: 'update',
+                      id: task.id,
+                      expectedTask: task,
+                      fields: { ...task.fields, title },
+                    })
+                : undefined
+            }
+            actions={[
+              { label: tr('任务详情'), run: () => edit(task) },
+              ...(canBeParent && canCreate && !readonly
+                ? [
+                    {
+                      label: tr('添加子任务'),
+                      run: (origin: HTMLButtonElement) => onStartSubtaskAdd(task, origin),
+                    },
+                  ]
+                : []),
+            ]}
           >
-            <span>{task.fields.title}</span>
-          </button>
+            {(bindings, start) => (
+              <button
+                {...bindings}
+                type="button"
+                className="task-list-title"
+                {...dragTasks(
+                  task.fields.title,
+                  () => [
+                    task,
+                    ...(options.level === 2
+                      ? list.tasks.filter((child) => child.fields.parentId === task.id)
+                      : []),
+                  ],
+                  canDrag && !busy && !finishing && activeTask(task),
+                )}
+                disabled={busy || !!finishing}
+                onClick={start ?? (() => edit(task))}
+                onKeyDown={(event) => {
+                  bindings.onKeyDown?.(event);
+                  if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return;
+                  if (event.shiftKey && canOutdent) {
+                    event.preventDefault();
+                    void handleOutdent(task);
+                  } else if (!event.shiftKey && canIndent && options.prevRoot) {
+                    event.preventDefault();
+                    void handleIndent(task, options.prevRoot);
+                  }
+                }}
+              >
+                <span>{task.fields.title}</span>
+              </button>
+            )}
+          </EditableTitle>
           {!history && hasSubtasks && (
             <button
               type="button"
@@ -458,21 +488,6 @@ export function Checklist({
             >
               <Icon name={taskCollapsed ? 'chevron-right' : 'chevron-down'} />
               <span>{subtasks.length}</span>
-            </button>
-          )}
-          {canBeParent && (
-            <button
-              type="button"
-              className="task-list-action task-list-subtask-add"
-              aria-label={tr('添加子任务：{{value1}}', { value1: task.fields.title })}
-              title={tr('添加子任务')}
-              disabled={!canCreate || readonly}
-              onMouseDown={(event) => {
-                if (adding && addTarget.parentId === task.id) event.preventDefault();
-              }}
-              onClick={(event) => onStartSubtaskAdd(task, event.currentTarget)}
-            >
-              <Icon name="plus" />
             </button>
           )}
         </div>

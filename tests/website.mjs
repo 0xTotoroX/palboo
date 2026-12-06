@@ -1334,19 +1334,21 @@ test('the real task board can edit and create tasks without leaving the shared f
       assert.equal(await list.locator('[data-list-task]').count(), 3);
       assert.equal(await list.locator('[data-level="3"]').count(), 1);
     }
-    await board.getByRole('button', { name: '任务详情：整理三个代表作品', exact: true }).click();
+    await board.getByText('整理三个代表作品', { exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /详情/ }).click();
     await board.getByRole('textbox', { name: '标题', exact: true }).fill('整理作品与截图');
     await board.getByRole('button', { name: '保存', exact: true }).click();
-    await board.getByRole('button', { name: '任务详情：整理作品与截图', exact: true }).waitFor();
-    await board.getByRole('button', { name: '添加待办', exact: true }).click();
+    await board.locator('.task-list-title').filter({ hasText: '整理作品与截图' }).waitFor();
+    await board.locator('.board-list-add').first().click();
     await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('给作品配上介绍');
     await page.keyboard.press('Enter');
     await select(page, 'model');
     await select(page, 'board');
-    await board.getByRole('button', { name: '任务详情：给作品配上介绍', exact: true }).waitFor();
+    await board.locator('.task-list-title').filter({ hasText: '给作品配上介绍' }).waitFor();
     await board.getByRole('checkbox', { name: '完成任务：给作品配上介绍', exact: true }).click();
     await board
-      .getByRole('button', { name: '任务详情：给作品配上介绍', exact: true })
+      .locator('.task-list-title')
+      .filter({ hasText: '给作品配上介绍' })
       .waitFor({ state: 'detached' });
     await board.getByRole('button', { name: '查看已完成', exact: true }).click();
     const todoPage = board.locator('[data-board-list="todo"]');
@@ -1354,7 +1356,7 @@ test('the real task board can edit and create tasks without leaving the shared f
       .getByRole('checkbox', { name: '恢复任务：给作品配上介绍', exact: true })
       .waitFor();
     await board.getByRole('button', { name: '返回待办', exact: true }).click();
-    await todoPage.getByRole('button', { name: '任务详情：检查移动端阅读', exact: true }).waitFor();
+    await todoPage.locator('.task-list-title').filter({ hasText: '检查移动端阅读' }).waitFor();
     await page.screenshot({ path: resolve(reports, 'desktop-board.png') });
   } finally {
     await page.close();

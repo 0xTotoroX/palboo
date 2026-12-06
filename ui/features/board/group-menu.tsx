@@ -8,6 +8,7 @@ import { tr } from '../../shared/i18n.js';
 
 export function GroupMenu({
   groups,
+  bindings,
   drag,
   value,
   disabled,
@@ -15,6 +16,7 @@ export function GroupMenu({
 }: {
   drag: ReturnType<typeof composerDrag>;
   groups: { key: string; label: string }[];
+  bindings: React.HTMLAttributes<HTMLButtonElement>;
   value: string;
   disabled: boolean;
   change: (key: string) => void;
@@ -182,6 +184,7 @@ export function GroupMenu({
         type="button"
         className="board-group-trigger"
         {...drag}
+        {...bindings}
         ref={trigger}
         value={value}
         title={tr('切换群组')}
@@ -193,6 +196,7 @@ export function GroupMenu({
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           closingEscape.current = false;
+          bindings.onKeyDown?.(e);
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
             e.stopPropagation();

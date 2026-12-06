@@ -317,7 +317,8 @@ try {
     'rgba(0, 0, 0, 0)',
   );
   await page.screenshot({ path: join(output, 'board-liquid.png') });
-  await board.getByRole('button', { name: '任务详情：隔离任务', exact: true }).click();
+  await board.getByText('隔离任务', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /详情/ }).click();
   await board
     .getByRole('dialog', { name: '任务详情' })
     .getByLabel('分组', { exact: true })
@@ -332,7 +333,8 @@ try {
     .waitFor({ state: 'detached' });
   await board.locator('[data-board-list="doing"]').getByText('隔离任务', { exact: true }).waitFor();
   assert.equal(task.fields.column, 'doing');
-  await board.getByRole('button', { name: '任务详情：隔离任务', exact: true }).click();
+  await board.getByText('隔离任务', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /详情/ }).click();
   await board
     .getByRole('dialog', { name: '任务详情' })
     .getByLabel('分组', { exact: true })
@@ -350,7 +352,7 @@ try {
   record('TaskDetails category selector moves tasks across outline groups inside Shadow DOM');
   surfaceTheme = 'matte';
   if (!(await board.getByRole('textbox', { name: '添加待办', exact: true }).isVisible()))
-    await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+    await page.locator('.board-list-add').first().click();
   await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('还未保存');
   await page.evaluate(() => window.ipc.postMessage(JSON.stringify({ action: 'collapse' })));
   await page.evaluate(() => window.ipc.postMessage(JSON.stringify({ action: 'expand' })));
@@ -828,7 +830,7 @@ try {
   assert.equal(await page.locator('.csw-workbench-face .csw-fab-eye').count(), 0);
   await page.getByRole('tab', { name: '任务清单', exact: true }).click();
   if (!(await board.getByRole('textbox', { name: '添加待办', exact: true }).isVisible()))
-    await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+    await page.locator('.board-list-add').first().click();
   await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('还未保存');
 
   await page.getByRole('tab', { name: '模型切换', exact: true }).click();
@@ -1286,7 +1288,7 @@ try {
   };
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.reload();
-  await page.getByRole('button', { name: '添加待办', exact: true }).first().click();
+  await page.locator('.board-list-add').first().click();
   await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('嵌套分栏中保留的草稿');
   const dragTab = async (name, destination, edge) => {
     const source = await page.getByRole('tab', { name, exact: true }).boundingBox();

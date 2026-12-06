@@ -75,7 +75,8 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         await page.getByLabel('显示功能', { exact: true }).selectOption('board');
         const board = page.locator('.csw-board-mount');
         await board.getByText('试点任务', { exact: true }).waitFor();
-        await board.getByRole('button', { name: '任务详情：试点任务', exact: true }).click();
+        await board.getByText('试点任务', { exact: true }).click({ button: 'right' });
+        await page.getByRole('menuitem', { name: /详情/ }).click();
         await board
           .getByRole('dialog', { name: '任务详情' })
           .getByLabel('分组', { exact: true })
@@ -100,7 +101,7 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         await board.getByText('试点任务', { exact: true }).waitFor();
         assert.equal(await taskSearch(board).inputValue(), '试点');
         await board.getByRole('button', { name: '关闭搜索', exact: true }).click();
-        await board.getByRole('button', { name: '添加待办', exact: true }).first().click();
+        await board.locator('.board-list-add').first().click();
         await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('');
         await board.getByRole('textbox', { name: '添加待办', exact: true }).press('Shift+O');
         assert.equal(

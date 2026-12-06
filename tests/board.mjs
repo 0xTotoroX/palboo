@@ -94,7 +94,7 @@ try {
   await page.locator('[data-view-mode="list"]').waitFor();
   const entry = (id) => page.locator(`[data-board-entry="${id}"]`);
   const list = (id) => page.locator(`[data-board-list="${id}"]`);
-  const addBtn = page.getByRole('button', { name: '添加待办', exact: true });
+  const addBtn = page.locator('.board-list-add').first();
   await addBtn.click();
   const titleField = page.getByRole('textbox', { name: '添加待办', exact: true });
   await titleField.fill('整理下一次发布');
@@ -106,10 +106,11 @@ try {
   await titleField.fill('整理下一次发布');
   await command({ op: 'windowSize', size: [980, 680] });
   await page.getByRole('button', { name: '保存待办', exact: true }).click();
-  await page.getByRole('button', { name: '任务详情：整理下一次发布', exact: true }).waitFor();
+  await page.locator('.task-list-title').filter({ hasText: '整理下一次发布' }).waitFor();
 
   // Edit task category, notes, priority, and due date in TaskDetails.
-  await page.getByRole('button', { name: '任务详情：整理下一次发布', exact: true }).click();
+  await page.getByText('整理下一次发布', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /详情/ }).click();
   const details = page.getByRole('dialog', { name: '任务详情' });
   await details.waitFor();
   await details.getByLabel('分组', { exact: true }).selectOption('doing');
@@ -128,7 +129,8 @@ try {
 
   await page.getByText('整理下一次发布', { exact: true }).hover();
   assert.equal(await page.locator('.task-list-delete').count(), 0);
-  await page.getByRole('button', { name: '任务详情：整理下一次发布', exact: true }).click();
+  await page.getByText('整理下一次发布', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /详情/ }).click();
   await details.getByRole('button', { name: '从 Palboo 移除', exact: true }).waitFor();
   await details.getByRole('button', { name: '返回', exact: true }).click();
 
@@ -154,7 +156,7 @@ try {
   assert.equal(await list('todo').getByText('等待设计反馈', { exact: true }).count(), 1);
 
   // Tab indents sibling root task under `完善大纲交互` (Level 3) and persists via backend.
-  const subTitleBtn = page.getByRole('button', { name: '任务详情：拆分子任务步骤', exact: true });
+  const subTitleBtn = page.locator('.task-list-title').filter({ hasText: '拆分子任务步骤' });
   await subTitleBtn.focus();
   await page.keyboard.press('Tab');
   await page.locator('[data-level="3"]').getByText('拆分子任务步骤', { exact: true }).waitFor();
@@ -250,9 +252,10 @@ try {
   await page.reload();
   state = await api('tasks/state');
   const custom = state.store.columns.find((c) => c.title === '等待确认');
-  assert.equal(await entry(custom.id).innerText(), '等待确认');
-  assert.equal(await entry('todo').innerText(), '准备做');
-  await page.getByRole('button', { name: '任务详情：等待设计反馈', exact: true }).click();
+  assert.equal(await list(custom.id).locator('.board-list-name').innerText(), '等待确认');
+  assert.equal(await list('todo').locator('.board-list-name').innerText(), '准备做');
+  await page.getByText('等待设计反馈', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /详情/ }).click();
   const moveDialog = page.getByRole('dialog', { name: '任务详情' });
   await moveDialog.getByLabel('分组', { exact: true }).selectOption(custom.id);
   await moveDialog.getByRole('button', { name: '保存', exact: true }).click();
@@ -283,7 +286,8 @@ try {
   await page.getByRole('checkbox', { name: '恢复任务：等待设计反馈', exact: true }).click();
   await page.getByRole('button', { name: '返回待办', exact: true }).click();
   const removedId = legacy.id;
-  await page.getByRole('button', { name: '任务详情：等待设计反馈', exact: true }).click();
+  await page.getByText('等待设计反馈', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /详情/ }).click();
   await details.getByRole('button', { name: '从 Palboo 移除', exact: true }).click();
   await page.getByText('等待设计反馈', { exact: true }).waitFor({ state: 'detached' });
   assert.equal(
