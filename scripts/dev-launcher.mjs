@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 当前源码目录、Node/Rust 工具路径、现有开发进程锁与 dev-dock 的旧固定入口迁移。
- * [OUTPUT]: install:dev 登记源码和 Node、必要时安装统一 App，迁移 Dock 并归档旧 Dev App；保留 settings/open/stop/run 兼容入口，串行启动与宿主/窗口身份回读，固定连接交接失败只清理本次会话。
+ * [OUTPUT]: install:dev 登记源码和 Node、必要时安装统一 App，迁移 Dock 并归档旧 Dev App；串行启动与宿主/窗口身份回读，App 冷启动的就绪期限扣除宿主重开确认等待，固定连接交接失败只清理本次会话。
  * [POS]: 统一 App 的开发来源适配；复用现有监督进程和数据，冷启动沿用宿主准备策略。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -29,6 +29,7 @@ import {
 } from './dev-host.mjs';
 import { claimLease } from './dev-sources.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { restartConfirmationMs } from './startup-progress.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const identifier = 'local.palboo.dev-launcher';
@@ -347,12 +348,15 @@ export async function revealDevelopment(
     expectedSession,
     supervisorPid,
     requireOwner = false,
+    progressFile = process.env.PALBOO_STARTUP_PROGRESS,
   } = {},
 ) {
   const deadline = Date.now() + timeout;
   let reconnected = false;
   let lastError;
-  while (Date.now() < deadline) {
+  for (;;) {
+    const now = Date.now();
+    if (now - restartConfirmationMs(supervisorPid, now, progressFile) >= deadline) break;
     const failure =
       checkStartupError && readJson(join(directory, 'target/dev/launcher-error.json'));
     // A losing concurrent launcher must not report its error to the winning session.
