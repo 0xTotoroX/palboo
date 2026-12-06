@@ -39,7 +39,8 @@ export function installArrangement(
   let suppressClick = false;
   let suppressTimer;
   let activationTimer;
-  const paneSize = () => `${panes.clientWidth}:${panes.clientHeight}`;
+  const paneSize = () =>
+    `${window.innerWidth}:${window.innerHeight}:${panes.clientWidth}:${panes.clientHeight}`;
   const bounds = () => {
     const style = getComputedStyle(panes);
     return {
@@ -186,6 +187,7 @@ export function installArrangement(
     { capture: true, signal: events.signal },
   );
   window.addEventListener('blur', cancel, { signal: events.signal });
+  window.addEventListener('resize', cancel, { signal: events.signal });
   panes.addEventListener(
     'pointerdown',
     (event) => {

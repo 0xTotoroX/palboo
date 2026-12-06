@@ -669,7 +669,7 @@ export function FeatureView({
           value={value}
           locked={
             locked ||
-            ((entry.id === 'outline' || entry.id === 'next') &&
+            ((progress || entry.id === 'outline' || entry.id === 'next') &&
               readActivation !== viewActivation.current)
           }
           connected={connected}

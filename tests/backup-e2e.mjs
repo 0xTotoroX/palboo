@@ -119,10 +119,10 @@ async function verifyDailyBackup(service) {
       if (status.error) throw Error(status.error);
       return status.lastFile && status;
     });
+    await page.getByText(saved.lastFile, { exact: true }).waitFor();
     assert.equal(await toggle.isChecked(), true);
     assert.equal(saved.folder, join(drive, 'Palboo Backups'));
     assert.equal((await cli('get', 'icloud-backup')).lastFile, saved.lastFile);
-    await page.getByText(saved.lastFile, { exact: true }).waitFor();
     const bytes = await readFile(saved.lastFile);
     const archive = JSON.parse(bytes);
     assert.equal(archive.version, 2);
