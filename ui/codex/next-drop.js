@@ -130,13 +130,13 @@ export function installNextDrop({
     composer.focus();
     if (!isCurrent()) return false;
     const current = rawComposerText(composer);
+    if (current === task) return true;
+    const draft = current.trim() ? current : '';
     const attachment =
       '[contenteditable="false"],[data-attachment],[data-testid*="attachment" i],[data-file-id],img';
-    const attachments = composer.querySelector(attachment);
-    if (current === task) return true;
-    const addition = (current && !current.endsWith('\n') ? '\n\n' : '') + task;
-    if (textInput) setNativeValue(composer, current + addition);
-    else setEditableText(composer, addition, Boolean(current || attachments));
+    const addition = (draft && !draft.endsWith('\n') ? '\n\n' : '') + task;
+    if (textInput) setNativeValue(composer, draft + addition);
+    else setEditableText(composer, addition, Boolean(draft || composer.querySelector(attachment)));
     composer.dispatchEvent(
       new InputEvent('input', { bubbles: true, inputType: 'insertText', data: addition }),
     );
