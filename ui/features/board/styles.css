@@ -147,6 +147,24 @@ h1 {
   font-size: var(--board-font-size, 15px);
   border-radius: 10px;
 }
+.board-app .board-group-select {
+  align-self: flex-start;
+  field-sizing: content;
+  max-width: 100%;
+  min-height: 28px;
+  margin: 0 0 4px;
+  padding: 2px 4px;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.board-group-select option {
+  color: var(--ink);
+  background: var(--surface);
+}
 .task-list {
   flex: 1;
   min-height: 0;

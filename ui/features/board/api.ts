@@ -56,6 +56,7 @@ export type Calendar = {
   sourceTitle: string;
   writable: boolean;
   group?: string | null;
+  groupId?: string | null;
   sections?: BoardColumn[];
 };
 export type BoardColumn = { id: string; title: string };
@@ -72,6 +73,11 @@ export type TaskState = {
     pruneEmptyLists?: boolean;
     bindings: Bindings;
     appleLists?: Calendar[];
+    appleCatalogAccounts?: {
+      name?: string;
+      listIds: string[];
+      groups: { id: string; name: string }[];
+    }[];
     appleSections?: Record<string, string>;
     appleSectionsFresh?: boolean;
     columns?: BoardColumn[];
