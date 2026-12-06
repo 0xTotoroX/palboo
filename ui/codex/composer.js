@@ -260,7 +260,13 @@ function rawComposerText(target) {
   return target ? read(target) : '';
 }
 
+function composerDraftText(target) {
+  const text = rawComposerText(target);
+  return /[^\s\u200b]/.test(text) ? text : '';
+}
+
 export {
+  composerDraftText,
   composerRootForContext,
   rawComposerText,
   scheduleComposerSubmit,

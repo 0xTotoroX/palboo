@@ -29,8 +29,9 @@ window.draft=()=>rawComposerText(window.editor());
 document.querySelector('form').addEventListener('submit',event=>{event.preventDefault();window.submits++});
 window.reset=()=>{
   window.session='a';window.enabled=true;
-  window.api=installBots({isEnabled:()=>window.enabled,getTarget:()=>({id:window.session,composer:window.editor(),scope:document.querySelector('main')})});
+  window.api=installBots({isEnabled:()=>window.enabled,localEnabled:()=>true,getTarget:()=>({id:window.session,composer:window.editor(),scope:document.querySelector('main')})});
   window.api.setCatalog(window.catalog);
+  window.api.setLocalAgents([{id:'antigravity',name:'Antigravity',available:true}]);
 };
 window.observe=({status='finished',threadId='a',itemId='call-a',agent='通用'}={})=>{
   const params={threadId,turnId:'turn-a',item:{id:itemId,type:'mcpToolCall',server:'grokbot',tool:'call_tool',
@@ -121,6 +122,25 @@ async function observe(page, value = {}) {
     window.refresh();
   }, value);
 }
+
+test('selecting a delegation target starts on the first line of a blank rich draft', async (t) => {
+  const page = await setup(t, true);
+  for (const [markup, name] of [
+    ['<p data-empty-paragraph><br class="ProseMirror-trailingBreak"></p>', 'Antigravity'],
+    ['<p>\u200b</p>', 'Antigravity'],
+    ['<p><br></p><p><br class="ProseMirror-trailingBreak"></p>', '通用'],
+  ]) {
+    await page.evaluate((markup) => (window.editor().innerHTML = markup), markup);
+    const target = page.getByRole('button', { name, exact: true });
+    await target.click();
+    const expected = `「${name}」`;
+    assert.equal(await page.evaluate(() => window.draft()), expected);
+    assert.equal(await page.locator('[data-composer]').innerText(), expected);
+    await target.click();
+    assert.equal(await page.evaluate(() => window.draft()), expected);
+  }
+  assert.equal(await page.evaluate(() => window.submits), 0);
+});
 
 for (const mode of ['textarea', 'contenteditable', 'insertText fallback']) {
   test(`real feature follow-up appends to ${mode}, restores the caret and never sends`, async (t) => {
