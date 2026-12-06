@@ -1094,7 +1094,7 @@ try {
     false,
   );
   assert.equal(
-    await settingsPage.getByRole('complementary', { name: '联动预览' }).isVisible(),
+    await settingsPage.getByRole('complementary', { name: '工作台预览' }).isVisible(),
     true,
   );
   const settingsBot = settingsPage

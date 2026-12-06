@@ -226,7 +226,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
 <Input id="invalid" aria-label="无效输入" aria-invalid="true" defaultValue="example"/>
 <input id="slider" type="range" aria-label="位置" defaultValue="50"/>
 <Switch aria-label="功能开关" checked onCheckedChange={()=>{}}/>
-<SettingsDetail id="sample" title="高级设置"><Input aria-label="抽屉草稿" defaultValue="保留抽屉草稿"/><button type="button" title="抽屉提示">提示测试</button></SettingsDetail>
+<SettingsDetail id="sample" title="上下文与连接细节"><Input aria-label="抽屉草稿" defaultValue="保留抽屉草稿"/><button type="button" title="抽屉提示">提示测试</button></SettingsDetail>
 <DirectionPicker library={[{id:'demo',name:'示例方向',instruction:'说明',enabled:true}]} builtIns={[{id:'demo'}]} selected={[]} onSelect={()=>{}}/>
 <PanelSettings value={appearance} section="surfaces" page="appearance"/>
 </div></main></div>);`,
@@ -595,7 +595,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
       'search text clears its leading icon',
     );
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: '高级设置', exact: true }).click();
+    await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
     await page.getByRole('textbox', { name: '抽屉草稿' }).fill('新抽屉草稿');
     assert.deepEqual(
       await page.locator('.settings-detail').evaluate((n) => ({
@@ -714,7 +714,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
       await page.locator('#action').evaluate((n) => getComputedStyle(n).transitionDuration),
       '0s',
     );
-    await page.getByRole('button', { name: '高级设置', exact: true }).click();
+    await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
     assert.equal(await page.getByRole('textbox', { name: '抽屉草稿' }).inputValue(), '新抽屉草稿');
     await page.keyboard.press('Escape');
     const motionEnabled = await hostPage.evaluate(() => {
@@ -745,7 +745,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
       ),
     );
     // Existing native title content follows host tooltip tokens on detail pages.
-    await page.getByRole('button', { name: '高级设置', exact: true }).click();
+    await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
     await page.getByRole('button', { name: '提示测试', exact: true }).focus();
     await page.getByRole('tooltip').waitFor({ state: 'visible' });
     assert.equal(

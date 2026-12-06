@@ -3091,7 +3091,6 @@ export default {
   打开聊天内工作台: 'Open chat workspace',
   打开桌面浮窗: 'Open desktop window',
   在聊天与桌面之间切换: 'Switch between chat and desktop',
-  打开设置: 'Open settings',
   在哪里启用: 'Where to enable',
   '启用位置、窗口大小、置顶与菜单栏眼睛': 'Placement, window size, pin, and menu-bar eyes',
   侧栏宽度: 'Sidebar width',
@@ -3105,6 +3104,7 @@ export default {
   '没有找到匹配的术语。试试别的关键词。': 'No matching terms. Try another keyword.',
   '没有找到匹配的模型。试试别的关键词或厂家。': 'No matching models. Try another keyword or manufacturer.',
   '高级连接选项 排查连接问题 性能监测 调试端口 卡顿': 'advanced connection troubleshoot performance port lag',
+  工作台预览: 'Workspace preview',
   '显示工作台预览': 'Show workspace preview',
   '收起工作台预览': 'Hide workspace preview',
 };

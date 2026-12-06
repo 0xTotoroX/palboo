@@ -127,7 +127,7 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     );
     assert.deepEqual(saves.at(-1).ui, { sidebarNewChat: false });
     assert.equal(await dots.getAttribute('aria-checked'), 'true');
-    const width = page.getByLabel('侧栏宽度（px）', { exact: true });
+    const width = page.getByLabel('侧栏宽度', { exact: true });
     assert.equal(await width.inputValue(), '341');
     assert.equal(prefs.ui.dockWidth, 340.6875, 'displaying a legacy width must not rewrite it');
     for (const [input, rounded, writes] of [

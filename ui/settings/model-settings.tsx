@@ -254,7 +254,7 @@ export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simp
         <div id="model-edit">
           <div ref={fieldsRef} className="settings-model-editor settings-control-group">
             <div>
-              {import.meta.env.DEV && saved.environmentOverrides.length > 0 && (
+              {import.meta.env?.DEV && saved.environmentOverrides.length > 0 && (
                 <div className="settings-description mb-4 rounded-[9px] border border-notice-border bg-notice px-[13px] py-[11px] text-notice-foreground [overflow-wrap:anywhere]">
                   {tr('当前进程环境变量优先：')}
                   {saved.environmentOverrides.join('、')}

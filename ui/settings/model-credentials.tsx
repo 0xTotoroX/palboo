@@ -46,7 +46,7 @@ export function ModelApiKey({ editor, busy, kind = 'api' }: KeyProps) {
       hint={
         !stored && configured
           ? tr(
-              import.meta.env.DEV
+              import.meta.env?.DEV
                 ? '当前使用后台环境变量中的密钥；此处填写仅作为备用。'
                 : '已通过安全存储配置密钥；如需更换可在下方填写。',
             )
@@ -137,7 +137,7 @@ export function DeleteModelApiKey({ editor, busy, kind = 'api' }: KeyProps) {
         draft
           ? tr('请先保存或取消新密钥，再删除已保存的密钥。')
           : tr(
-              import.meta.env.DEV
+              import.meta.env?.DEV
                 ? '删除后可能无法{{value1}}，需要重新填写密钥。此操作不会修改环境变量。'
                 : '删除后可能无法{{value1}}，需要重新填写密钥。',
               {

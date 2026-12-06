@@ -22,7 +22,7 @@ import{SettingsSearch}from'./ui/settings/settings-search';
 import{ConfirmationButton}from'./ui/settings/settings-confirmation';
 function App(){const{page,navigate}=useSettingsPage(true);const[draft,setDraft]=useState('原始内容');window.counts??={blur:0,submit:0,delete:0};
 const editor={dirty:false,saving:false,remoteChanged:false,form:{},schedule:()=>window.counts.blur++,save:()=>{window.counts.submit++;return Promise.resolve(null)}};
-return <div className="settings-app"><SettingsSearch navigate={navigate}/><button data-settings-navigation onClick={()=>navigate('features','#settings-features')}>功能</button><button data-settings-navigation onClick={()=>navigate('model','#settings-model')}>系统</button><main className="settings-content"><SettingsForm editor={editor} notify={()=>{}} active><section data-settings-page="model" hidden={page!=='model'}><SettingsDetail id="settings-limits" title="高级设置"><label htmlFor="timeout">超时草稿</label><input id="timeout" required value={draft} onChange={e=>setDraft(e.target.value)}/><button type="button">普通操作</button><ConfirmationButton title="删除测试内容？" confirmLabel="确认删除" description="合成测试" onConfirm={async()=>{window.counts.delete++;return true}}>删除测试</ConfirmationButton><div style={{height:1200}}>滚动测试区域</div></SettingsDetail></section><section data-settings-page="features" hidden={page!=='features'}><SettingsDetail id="library" title="词库管理"><label htmlFor="term">术语草稿</label><input id="term" defaultValue="词条"/></SettingsDetail></section><button type="submit">提交测试</button></SettingsForm></main></div>}
+return <div className="settings-app"><SettingsSearch navigate={navigate}/><button data-settings-navigation onClick={()=>navigate('features','#settings-features')}>功能</button><button data-settings-navigation onClick={()=>navigate('model','#settings-model')}>系统</button><main className="settings-content"><SettingsForm editor={editor} notify={()=>{}} active><section data-settings-page="model" hidden={page!=='model'}><SettingsDetail id="settings-limits" title="上下文与连接细节"><label htmlFor="timeout">超时草稿</label><input id="timeout" required value={draft} onChange={e=>setDraft(e.target.value)}/><button type="button">普通操作</button><ConfirmationButton title="删除测试内容？" confirmLabel="确认删除" description="合成测试" onConfirm={async()=>{window.counts.delete++;return true}}>删除测试</ConfirmationButton><div style={{height:1200}}>滚动测试区域</div></SettingsDetail></section><section data-settings-page="features" hidden={page!=='features'}><SettingsDetail id="library" title="词库管理"><label htmlFor="term">术语草稿</label><input id="term" defaultValue="词条"/></SettingsDetail></section><button type="submit">提交测试</button></SettingsForm></main></div>}
 const root=createRoot(document.getElementById('root'));
 root.render(<App/>);
 function Directory(){
@@ -62,9 +62,9 @@ async function fixture(hash = 'settings-model') {
 test('detail navigation keeps one native form, drafts, history, focus and reading position', async () => {
   const { browser, page } = await fixture();
   try {
-    const open = page.getByRole('button', { name: '高级设置', exact: true });
+    const open = page.getByRole('button', { name: '上下文与连接细节', exact: true });
     const back = page.getByRole('button', { name: '返回设置', exact: true });
-    const detail = page.getByRole('region', { name: '高级设置', exact: true });
+    const detail = page.getByRole('region', { name: '上下文与连接细节', exact: true });
     const input = page.locator('#timeout');
     const counts = () => page.evaluate(() => window.counts);
     await open.click();
@@ -124,7 +124,7 @@ test('Escape returns from the visible detail at first focus or after render and 
   const { browser, page } = await fixture();
   t.after(() => browser.close());
   for (const [parent, title, id] of [
-    ['系统', '高级设置', 'settings-limits'],
+    ['系统', '上下文与连接细节', 'settings-limits'],
     ['功能', '词库管理', 'library'],
   ]) {
     await page.getByRole('button', { name: parent, exact: true }).click();
@@ -243,7 +243,7 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
 test('initial links and search open the right detail page and retain its fields', async () => {
   const { browser, page } = await fixture('settings-model/timeout');
   try {
-    await page.getByRole('region', { name: '高级设置', exact: true }).waitFor();
+    await page.getByRole('region', { name: '上下文与连接细节', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement.id), 'timeout');
     await page.getByRole('button', { name: '返回设置', exact: true }).click();
     const search = page.getByRole('searchbox', { name: '搜索设置' });
@@ -257,7 +257,7 @@ test('initial links and search open the right detail page and retain its fields'
     await page.getByRole('button', { name: '搜索设置', exact: true }).click();
     await search.fill('超时草稿');
     await search.press('Enter');
-    await page.getByRole('region', { name: '高级设置', exact: true }).waitFor();
+    await page.getByRole('region', { name: '上下文与连接细节', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement.id), 'timeout');
     assert.equal(await page.evaluate(() => window.counts.submit), 0);
   } finally {
@@ -309,12 +309,12 @@ test('form blur schedules only an editable source leaving for an ordinary destin
 test('manual submit reveals invalid hidden detail fields without discarding their draft', async () => {
   const { browser, page } = await fixture();
   try {
-    await page.getByRole('button', { name: '高级设置', exact: true }).click();
+    await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
     await page.getByLabel('超时草稿').fill('');
     await page.getByRole('button', { name: '返回设置', exact: true }).click();
     await page.getByRole('button', { name: '功能', exact: true }).click();
     await page.getByRole('button', { name: '提交测试', exact: true }).click();
-    await page.getByRole('region', { name: '高级设置', exact: true }).waitFor();
+    await page.getByRole('region', { name: '上下文与连接细节', exact: true }).waitFor();
     assert.equal(new URL(page.url()).hash, '#settings-model/timeout');
     assert.equal(await page.getByLabel('超时草稿').inputValue(), '');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'timeout');
