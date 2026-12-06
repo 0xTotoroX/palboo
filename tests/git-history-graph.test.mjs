@@ -74,6 +74,31 @@ test('octopus merge, unrelated tip, common ancestor and page boundary follow act
   checkEdges(layoutGitHistory([...merge, commit('outside')], 'merge').rows);
 });
 
+test('successive merges from the same base can keep their tracks without crossing', () => {
+  const commits = [
+    commit('first', 'second', 'a'),
+    commit('a', 'base'),
+    commit('second', 'third', 'b'),
+    commit('b', 'base'),
+    commit('third', 'base', 'c'),
+    commit('c', 'base'),
+    commit('base'),
+  ];
+  const { rows, laneCount } = layoutGitHistory(commits, 'first');
+  checkEdges(rows);
+  assert.equal(laneCount, 4);
+  assert.equal(rows.at(-1).incoming.length, 4);
+  for (const row of rows) {
+    for (const { lane } of [...row.incoming, ...row.outgoing]) {
+      assert.ok(
+        !row.passing.some(
+          (p) => p.lane > Math.min(row.lane, lane) && p.lane < Math.max(row.lane, lane),
+        ),
+      );
+    }
+  }
+});
+
 let browser, bundle, workspaceCss;
 before(async () => {
   const result = await build({
@@ -213,6 +238,32 @@ async function mount(t, locale = 'en') {
   }, locale);
   return { page, frame };
 }
+
+test('a crossing cuts only the passing rail and leaves shared commit endpoints connected', async (t) => {
+  const { page, frame } = await mount(t);
+  const commits = [
+    commit('merge', 'a', 'b'),
+    commit('a', 'p', 'q'),
+    commit('b', 'p', 'q'),
+    commit('p', 'base'),
+    commit('q', 'base'),
+    commit('base'),
+  ];
+  await page.evaluate((s) => view.update(s), { ...sample, commits });
+  for (const id of ['a', 'b']) {
+    const svg = frame.locator(`[data-commit="${id}"] .drawing svg`);
+    const mask = svg.locator('mask');
+    const maskId = await mask.getAttribute('id');
+    assert.equal(await svg.locator('g').getAttribute('mask'), `url(#${maskId})`);
+    const curve = await mask.locator('path').getAttribute('d');
+    assert.match(curve, /C/);
+    assert.equal(await svg.locator(`:scope > path[d="${curve}"]`).count(), 1);
+  }
+  const base = frame.locator('[data-commit="base"] .drawing');
+  assert.equal(await base.locator('mask').count(), 0);
+  assert.equal(await base.locator('.point').count(), 1);
+  assert.equal(await base.locator('path').count(), 2);
+});
 
 test('foreign document, scoped CSS, merge details and native keyboard navigation', async (t) => {
   const { page, frame } = await mount(t);
