@@ -5,6 +5,7 @@ import { FeatureView } from './feature-session';
 import type { GitSession } from '../../features/git-history/feature';
 import type { Entry, Request } from '../../shared/features';
 import styles from './content.css?inline';
+import pickerStyles from '../../shared/select-picker.css?inline';
 import contentStyles from '../../features/content.css?inline';
 import botsStyles from '../../features/bots/style.css?inline';
 import sharedTokens from '../../shared/tokens.css?inline';
@@ -71,6 +72,7 @@ export function mountFeature(
   const gitSession: GitSession = {};
   element.dataset.placement = placement;
   const css =
+    pickerStyles +
     botsStyles +
     boardStyles.replaceAll(':root', ':host').replace(/\bbody\s*\{/g, '.board-app {') +
     '\n' +
@@ -206,7 +208,8 @@ function isolatedRoot(element: HTMLElement, css: string) {
 export function mountBoard(element: HTMLElement, request: TaskRequest, view: BoardView) {
   const root = isolatedRoot(
     element,
-    boardStyles.replaceAll(':root', ':host').replace(/\bbody\s*\{/g, '.board-app {') +
+    pickerStyles +
+      boardStyles.replaceAll(':root', ':host').replace(/\bbody\s*\{/g, '.board-app {') +
       ':host{display:block;height:100%;min-height:0;overflow:auto;container-type:inline-size}.board-app{min-height:100%;}',
   );
   root.render(<Board request={request} embedded view={view} />);

@@ -32,8 +32,48 @@ export function GroupMenu({
   }
 
   useLayoutEffect(() => {
-    if (disabled) setOpen(false);
-    else if (open)
+    if (disabled) {
+      setOpen(false);
+      return;
+    }
+    const popup = menu.current;
+    const anchor = trigger.current;
+    const view = anchor?.ownerDocument.defaultView;
+    if (!open || !popup || !anchor || !view) return;
+    const position = () => {
+      const rect = anchor.getBoundingClientRect();
+      const availableWidth = root.current?.getBoundingClientRect().width ?? rect.width;
+      const gutter = 6;
+      popup.style.maxWidth = `${Math.min(availableWidth, view.innerWidth - gutter * 2)}px`;
+      const spaceBelow = view.innerHeight - rect.bottom - gutter * 2;
+      const spaceAbove = rect.top - gutter * 2;
+      const above = popup.scrollHeight > spaceBelow && spaceAbove > spaceBelow;
+      const availableHeight = above ? spaceAbove : spaceBelow;
+      popup.style.maxHeight = `${Math.min(availableHeight, 352)}px`;
+      popup.style.left = `${Math.max(gutter, Math.min(rect.left, view.innerWidth - popup.offsetWidth - gutter))}px`;
+      popup.style.top = `${above ? rect.top - popup.offsetHeight - gutter : rect.bottom + gutter}px`;
+    };
+    popup.showPopover();
+    position();
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) setOpen(false);
+    });
+    observer.observe(anchor);
+    const scope = anchor.getRootNode();
+    view.addEventListener('resize', position);
+    view.addEventListener('scroll', position, true);
+    if (scope instanceof ShadowRoot) scope.addEventListener('scroll', position, true);
+    return () => {
+      observer.disconnect();
+      view.removeEventListener('resize', position);
+      view.removeEventListener('scroll', position, true);
+      if (scope instanceof ShadowRoot) scope.removeEventListener('scroll', position, true);
+      if (popup.matches(':popover-open')) popup.hidePopover();
+    };
+  }, [open, disabled]);
+
+  useLayoutEffect(() => {
+    if (open && !disabled)
       menu.current
         ?.querySelector<HTMLButtonElement>('[aria-checked="true"]')
         ?.focus({ preventScroll: true });
@@ -169,6 +209,7 @@ export function GroupMenu({
           id={id}
           ref={menu}
           role="menu"
+          popover="manual"
           aria-label={tr('切换群组')}
           onKeyDown={navigate}
         >

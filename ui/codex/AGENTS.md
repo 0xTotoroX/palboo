@@ -69,7 +69,7 @@ prompt-enhancement接收isEnabled只读配置；关闭时移除按钮、取消�
 
 typography.createTypographyTracker 通过 lifecycle 提供的当前聊天/唯一输入框取样；左侧标题选择器集中在本文件。按 body/session/composer 缓存有效快照。普通读取连续相同且间隔至少 200ms 才发布，显式打开设置时重读可见来源。源节点和缓存缺失时，按 Codex 前台已应用的外观变量补足聊天正文与侧栏标题。
 
-- `next-drop.js` 接收清单、Agent 和推荐拖放，按来源校验当前编辑器。清单有原草稿或附件时追加，否则经宿主发送按钮派发；Agent 复用 click 的 `__palbooBots.fill`；推荐复用旧 panelCommand 只填入。共用落点轮廓、释放反馈与销毁清理。
+- `next-drop.js` 接收清单、Agent 和推荐拖放，按来源校验当前编辑器。清单只填入草稿，保留原文字与附件；Agent 复用 click 的 `__palbooBots.fill`；推荐复用旧 panelCommand 只填入。共用落点轮廓、释放反馈与销毁清理。
 
 
 next.js追加草稿只补齐一处换行，复用已有末尾换行；保留用户有意留下的空行，不添加空段。openSettingsBrowser为10秒有界流程，恢复分屏后确认聊天，排除旧地址栏/旧标签，提交前复核身份及输入节点；只确认宿主接受地址提交，不等同页面加载成功。

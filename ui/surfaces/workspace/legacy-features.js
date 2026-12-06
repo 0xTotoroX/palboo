@@ -50,7 +50,7 @@ const taskRequest = async (path, body) => {
 export function installFeatureControls(root) {
   const toolbar = document.createElement('div');
   toolbar.className = 'csw-feature-controls';
-  toolbar.innerHTML = `<label>${tr('功能 ')}<select data-feature-picker aria-label="${tr('显示功能')}">${featureViews.map((f) => `<option value="${f.id}">${f.title}</option>`).join('')}</select></label><label>${tr('显示于 ')}<select data-placement-picker aria-label="${tr('功能显示位置')}"><option value="sidebar">${tr('侧栏')}</option><option value="overlay">${tr('页面浮层')}</option><option value="desktop">${tr('桌面窗口')}</option></select></label>`;
+  toolbar.innerHTML = `<label>${tr('功能 ')}<select data-slot="native-select" data-feature-picker aria-label="${tr('显示功能')}">${featureViews.map((f) => `<option value="${f.id}">${f.title}</option>`).join('')}</select></label><label>${tr('显示于 ')}<select data-slot="native-select" data-placement-picker aria-label="${tr('功能显示位置')}"><option value="sidebar">${tr('侧栏')}</option><option value="overlay">${tr('页面浮层')}</option><option value="desktop">${tr('桌面窗口')}</option></select></label>`;
   root.querySelector('.csw-workbench-head').after(toolbar);
   const picker = /** @type {HTMLSelectElement} */ (toolbar.querySelector('[data-feature-picker]'));
   if (!IS_POPOUT) {

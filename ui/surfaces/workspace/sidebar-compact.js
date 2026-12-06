@@ -11,6 +11,7 @@ export const compactColumnWidth = 44;
 export function installSidebarCompact(panes) {
   const held = new Map();
   const animations = new Map();
+  const bodyAnimations = new Map();
   const targets = new WeakMap();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let animateNext = false;
@@ -42,7 +43,8 @@ export function installSidebarCompact(panes) {
   function collapse(section, closed) {
     const body = section.querySelector('.csw-feature-content');
     if (!body) return;
-    if (closed && !held.has(body)) {
+    const changed = held.has(body) !== closed;
+    if (closed && changed) {
       held.set(body, readings(body));
       // Keep the actual content viewport alive behind the clipped header.
       body.style.flex = `0 0 ${Math.max(84, body.offsetHeight)}px`;
@@ -57,7 +59,7 @@ export function installSidebarCompact(panes) {
     body.setAttribute('aria-hidden', String(closed));
     for (const tab of section.querySelectorAll('[data-pane-tab]'))
       tab.setAttribute('aria-expanded', String(!closed));
-    if (!closed && held.has(body)) {
+    if (!closed && changed) {
       body.style.removeProperty('flex');
       const entries = held.get(body);
       held.delete(body);
@@ -71,6 +73,28 @@ export function installSidebarCompact(panes) {
         }
       }
     }
+    if (changed) {
+      bodyAnimations.get(body)?.cancel();
+      bodyAnimations.delete(body);
+      if (animateNext && !reduced.matches && section.getClientRects().length) {
+        const animation = body.animate(
+          closed
+            ? [
+                { opacity: 1, visibility: 'visible' },
+                { opacity: 0, visibility: 'visible' },
+              ]
+            : [{ opacity: 0 }, { opacity: 1 }],
+          { duration: closed ? 42 : 95, delay: closed ? 0 : 105, fill: 'backwards' },
+        );
+        bodyAnimations.set(body, animation);
+        animation.finished.then(
+          () => {
+            if (bodyAnimations.get(body) === animation) bodyAnimations.delete(body);
+          },
+          () => {},
+        );
+      }
+    }
   }
   function stop(freeze = false) {
     for (const [container, animation] of animations) {
@@ -80,6 +104,8 @@ export function installSidebarCompact(panes) {
       if (current) container.style[property] = current;
     }
     animations.clear();
+    for (const animation of bodyAnimations.values()) animation.cancel();
+    bodyAnimations.clear();
   }
   const onReduced = () => stop();
   reduced.addEventListener('change', onReduced);
@@ -136,6 +162,12 @@ export function installSidebarCompact(panes) {
         ),
         horizontal ? (dragging ? compactColumnWidth : 180) : 0,
       );
+      const closing = rows.some(
+        (row, i) =>
+          row.collapsed &&
+          !node.groups[i].groups &&
+          container.children[i * 2].dataset.compact === 'false',
+      );
       rows.forEach((row, i) => {
         if (!node.groups[i].groups) collapse(container.children[i * 2], row.collapsed);
       });
@@ -155,10 +187,18 @@ export function installSidebarCompact(panes) {
           previous !== 'none' &&
           previous.split(' ').length === tracks.split(' ').length
         ) {
-          const animation = container.animate([{ [property]: previous }, { [property]: tracks }], {
-            duration: 200,
-            easing: 'cubic-bezier(.22,1,.36,1)',
-          });
+          const animation = container.animate(
+            [
+              { [property]: previous, offset: 0 },
+              {
+                [property]: previous,
+                offset: closing ? 0.21 : 0,
+                easing: 'cubic-bezier(.22,1,.36,1)',
+              },
+              { [property]: tracks },
+            ],
+            { duration: 200 },
+          );
           animations.set(container, animation);
           animation.finished
             .then(() => {

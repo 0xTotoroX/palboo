@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 @import './components/ui/native-select.css';
+@import '../shared/select-picker.css';
 @import './components/ui/segmented-group.css';
 @import './chat-archive-sessions.css';
 @import 'tailwindcss' source(none);

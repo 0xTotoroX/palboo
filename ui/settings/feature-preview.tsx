@@ -33,6 +33,7 @@ import { tr } from '../shared/i18n.js';
 import { featureIcons, titles, type Reading } from '../shared/features';
 import { Icon } from '../shared/icons/react';
 import type { EditableSettings, View } from './api';
+import pickerStyles from '../shared/select-picker.css?inline';
 import surfaceStyles from '../surfaces/workspace/content.css?inline';
 import workspaceStyles from '../surfaces/workspace/styles.css?inline';
 import contentStyles from '../features/content.css?inline';
@@ -66,7 +67,7 @@ const theme = `
 .feature-view:hover .csw-outline-toolbar,.csw-outline-toolbar:focus-within{opacity:1;pointer-events:auto;transform:none}
 @media(hover:hover) and (pointer:fine){:host{--feature-refresh-opacity:0}:host(:hover),:host(:focus-within){--feature-refresh-opacity:1}}
 `;
-const styles = `${boardStyles.replaceAll(':root', ':host').replace(/\bbody\s*\{/g, '.board-app {')}\n${workspaceStyles}\n${surfaceStyles}\n${contentStyles}\n${botStyles}\n${progressStyles}\n${theme}`;
+const styles = `${pickerStyles}\n${boardStyles.replaceAll(':root', ':host').replace(/\bbody\s*\{/g, '.board-app {')}\n${workspaceStyles}\n${surfaceStyles}\n${contentStyles}\n${botStyles}\n${progressStyles}\n${theme}`;
 
 function Surface({
   id,

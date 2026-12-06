@@ -113,6 +113,28 @@ export function Board({
     lists: [] as string[],
   });
   const scroll = useRef<HTMLDivElement>(null);
+  const firstRow = useRef<HTMLSpanElement>(null);
+  const lastRow = useRef<HTMLSpanElement>(null);
+  const boardReady = state?.store.boardEnabled === true;
+  useLayoutEffect(() => {
+    const list = scroll.current;
+    const first = firstRow.current;
+    const last = lastRow.current;
+    if (!list || !first || !last || !boardReady) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, intersectionRatio } of entries)
+          list.toggleAttribute(
+            target === first ? 'data-more-above' : 'data-more-below',
+            intersectionRatio < 1,
+          );
+      },
+      { root: list, threshold: 1 },
+    );
+    observer.observe(first);
+    observer.observe(last);
+    return () => observer.disconnect();
+  }, [boardReady]);
   const initialScrollTop = useRef(view?.listScrollTop ?? 0);
   const [localCollapsedTasks, setLocalCollapsedTasks] = useState<Record<string, boolean>>({});
   useInputModality();
@@ -607,6 +629,7 @@ export function Board({
             if (view) view.listScrollTop = event.currentTarget.scrollTop;
           }}
         >
+          <span ref={firstRow} className="task-scroll-edge" aria-hidden="true" />
           <ListGroups
             entries={entries}
             drag={(key, heading) => {
@@ -804,6 +827,7 @@ export function Board({
               {tr(query ? '没有匹配的任务' : history ? '暂无已完成任务' : '暂无待办')}
             </div>
           )}
+          <span ref={lastRow} className="task-scroll-edge" aria-hidden="true" />
         </div>
         {headerActions && createPortal(tools, headerActions)}
       </main>

@@ -14,7 +14,6 @@ import {
   mainComposerCandidate,
   bindingSourceReady,
   contextMatches,
-  composerBusy,
 } from './context.js';
 import { composerActionBusy } from './composer-actions.js';
 import {
@@ -22,7 +21,6 @@ import {
   rawComposerText,
   setEditableText,
   setNativeValue,
-  submitComposerWhenReady,
 } from './composer.js';
 export function installNextDrop({
   read,
@@ -109,7 +107,7 @@ export function installNextDrop({
       const drag = takeComposerDrag(event);
       if (!drag) return false;
       if ('agent' in drag.value) return window.__palbooBots?.fill(drag.value.agent)?.ok;
-      return dispatchTask(drag.value.task, drag.target);
+      return appendTask(drag.value.task, drag.target);
     }
     try {
       const data = JSON.parse(event.dataTransfer.getData(NEXT_DRAG_TYPE));
@@ -120,7 +118,7 @@ export function installNextDrop({
     }
     return false;
   }
-  function dispatchTask(task, { composer, token }) {
+  function appendTask(task, { composer, token }) {
     const isCurrent = () =>
       tasksEnabled() &&
       !composerActionBusy() &&
@@ -134,8 +132,7 @@ export function installNextDrop({
     const current = rawComposerText(composer);
     const attachment =
       '[contenteditable="false"],[data-attachment],[data-testid*="attachment" i],[data-file-id],img';
-    const scope = composer.closest('form,[class*="ComposerLayoutRoot"]');
-    const attachments = composer.querySelector(attachment) || scope?.querySelector(attachment);
+    const attachments = composer.querySelector(attachment);
     if (current === task) return true;
     const addition = (current && !current.endsWith('\n') ? '\n\n' : '') + task;
     if (textInput) setNativeValue(composer, current + addition);
@@ -144,17 +141,6 @@ export function installNextDrop({
       new InputEvent('input', { bubbles: true, inputType: 'insertText', data: addition }),
     );
     if (textInput) composer.dispatchEvent(new Event('change', { bubbles: true }));
-    if (!current && !attachments && scope && !composerBusy(composer)) {
-      submitComposerWhenReady(
-        composer,
-        {
-          isCurrent: () => isCurrent() && !scope.querySelector(attachment),
-          resolveTarget: () => readComposer()?.composer,
-          nativeButtonOnly: true,
-        },
-        task,
-      );
-    }
     return true;
   }
   const drop = (event) => {

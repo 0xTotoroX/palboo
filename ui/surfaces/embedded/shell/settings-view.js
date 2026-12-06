@@ -134,7 +134,7 @@ function appearanceSettingsHtml() {
         <div class="csw-control-group">
           <span class="csw-control-label">${tr('外观')}</span>
           <span class="csw-control-row">
-            <select class="csw-control-button" data-action="material" aria-label="${tr('外观')}">${[
+            <select data-slot="native-select" class="csw-control-button" data-action="material" aria-label="${tr('外观')}">${[
               ['matte', tr('哑光')],
               ['frosted', tr('磨砂')],
               ['native-glass', tr('液态')],
@@ -158,7 +158,7 @@ function appearanceSettingsHtml() {
         <div class="csw-control-group">
           <span class="csw-control-label">${tr('显示')}</span>
           <span class="csw-control-row">
-            <select class="csw-control-button" data-action="label-only" aria-label="${tr('显示方式')}"><option value="false" ${!shellState.labelOnly ? 'selected' : ''}>${tr('标题 + 摘要')}</option><option value="true" ${shellState.labelOnly ? 'selected' : ''}>${tr('仅标题')}</option></select>
+            <select data-slot="native-select" class="csw-control-button" data-action="label-only" aria-label="${tr('显示方式')}"><option value="false" ${!shellState.labelOnly ? 'selected' : ''}>${tr('标题 + 摘要')}</option><option value="true" ${shellState.labelOnly ? 'selected' : ''}>${tr('仅标题')}</option></select>
           </span>
         </div>
       </div>
@@ -189,11 +189,11 @@ function settingsHtml() {
             <div class="csw-runtime-grid" aria-label="${tr('配置摘要')}">
               <div class="csw-generation-mode" data-generation-mode-control>
                 <span class="csw-metric-label">${tr('模式')}</span>
-                <select class="csw-metric-action" data-action="generation-mode" aria-label="${tr('生成模式')}">${GENERATION_MODES.map((mode) => `<option value="${mode}" ${stepwiseGenerationMode() === mode ? 'selected' : ''}>${generationModeLabel(mode)}</option>`).join('')}</select>
+                <select data-slot="native-select" class="csw-metric-action" data-action="generation-mode" aria-label="${tr('生成模式')}">${GENERATION_MODES.map((mode) => `<option value="${mode}" ${stepwiseGenerationMode() === mode ? 'selected' : ''}>${generationModeLabel(mode)}</option>`).join('')}</select>
               </div>
               <div class="csw-click-mode" data-prompt-click-control>
                 <span class="csw-metric-label">${tr('点击')}</span>
-                <select class="csw-metric-action" data-action="prompt-click-mode" aria-label="${tr('建议点击行为')}">${PROMPT_CLICK_MODES.map((mode) => `<option value="${mode}" ${shellState.promptClickMode === mode ? 'selected' : ''}>${promptClickModeLabel(mode)}</option>`).join('')}</select>
+                <select data-slot="native-select" class="csw-metric-action" data-action="prompt-click-mode" aria-label="${tr('建议点击行为')}">${PROMPT_CLICK_MODES.map((mode) => `<option value="${mode}" ${shellState.promptClickMode === mode ? 'selected' : ''}>${promptClickModeLabel(mode)}</option>`).join('')}</select>
               </div>
             </div>
             <div class="csw-command-deck" aria-label="${tr('设置操作')}">

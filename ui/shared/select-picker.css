@@ -1,0 +1,86 @@
+/* [INPUT]: Opt-in native selects and surface color roles.
+ * [OUTPUT]: Shared host-themed menus with native selection and keyboard behavior. */
+/* Unsupported browsers retain the native picker and its keyboard/form behavior. */
+@supports (appearance: base-select) {
+  select[data-slot='native-select'],
+  select[data-slot='native-select']::picker(select) {
+    appearance: base-select;
+  }
+  select[data-slot='native-select'] {
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    align-items: center;
+    cursor: pointer;
+  }
+  select[data-slot='native-select']:disabled {
+    cursor: not-allowed;
+  }
+  select[data-slot='native-select']:open {
+    outline: 1px solid var(--picker-muted, var(--buddy-focus, GrayText));
+    outline-offset: 1px;
+  }
+  select[data-slot='native-select']::picker-icon {
+    color: var(--picker-muted, var(--buddy-muted, currentColor));
+  }
+  .settings-native-select select[data-slot='native-select']::picker-icon {
+    display: none;
+  }
+  select[data-slot='native-select']::picker(select) {
+    color-scheme: inherit;
+    color: var(--picker-text, var(--buddy-text, CanvasText));
+    background: var(--picker-surface, var(--settings-menu-surface, Canvas));
+    border: 1px solid var(--picker-line, var(--buddy-border, GrayText));
+    border-radius: var(--picker-radius, var(--settings-control-radius, 10px));
+    box-shadow: var(--picker-shadow, var(--settings-menu-shadow, none));
+    padding: 4px;
+    margin-block: 5px;
+    width: anchor-size(width);
+    min-width: 0;
+    max-width: calc(100vw - 24px);
+    max-height: min(360px, 60vh);
+    overflow-y: auto;
+    font: inherit;
+  }
+  select[data-slot='native-select'] option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 36px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    color: var(--picker-text, var(--buddy-text, CanvasText));
+    background: transparent;
+    font: inherit;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  select[data-slot='native-select'] option:checked {
+    background: var(--picker-selected, var(--settings-selected, transparent));
+    color: var(--picker-text, var(--settings-selected-text, CanvasText));
+    font-weight: 600;
+  }
+  select[data-slot='native-select'] option:focus-visible {
+    outline: 1px solid var(--picker-muted, var(--buddy-focus, GrayText));
+    outline-offset: -1px;
+  }
+  select[data-slot='native-select'] option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: var(--picker-muted, var(--buddy-muted, GrayText));
+  }
+  select[data-slot='native-select'] option:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  @media (hover: hover) {
+    select[data-slot='native-select'] option:hover:not(:disabled):not(:checked) {
+      background: var(
+        --picker-hover,
+        var(--buddy-subtle, color-mix(in srgb, currentColor 7%, transparent))
+      );
+    }
+  }
+}
