@@ -243,6 +243,72 @@ test('edge Chat model buttons wait for the current revision when reopened or res
   }
 });
 
+test('edge model verifies the chat before showing a retained switch warning on reopen', async (t) => {
+  const page = await fixture(t, undefined, async (page) => {
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(60_000);
+  });
+  await page.evaluate(() => {
+    model.preferences.pinned = ['a'];
+    model.snapshot.models[0].reasoning.push('low');
+    model.preferences.presets = [
+      { id: 'sample', name: '预设', agent: 'codex', selection: model.snapshot.current },
+    ];
+    const transport = window.request;
+    window.actions = [];
+    window.request = async (input, signal) => {
+      if (input.id === 'model' && input.op === 'action') {
+        actions.push(input.action);
+        return {
+          ...structuredClone(model),
+          snapshot: {
+            target: null,
+            revision: '',
+            status: 'unavailable',
+            current: null,
+            models: [],
+            message: '实际配置尚未确认',
+          },
+          result: { status: 'failed', message: '连接中断或操作超时，实际配置尚未确认，请刷新核对' },
+        };
+      }
+      if (input.id === 'model' && input.op === 'read' && window.hold)
+        await new Promise((resolve) => (window.release = resolve));
+      return transport(input, signal);
+    };
+    document.querySelector('[data-edge-tab="model"]').click();
+  });
+  await page.clock.runFor(64);
+  const choice = page.locator('[data-model="a"][data-reasoning="low"]');
+  const verify = page.getByRole('button', { name: '核对当前设置' });
+  await choice.evaluate((node) => node.click());
+  await verify.waitFor();
+  for (const target of ['fixture', 'another-chat']) {
+    await page.evaluate(() => {
+      window.expanded = false;
+      geometry();
+    });
+    await page.clock.runFor(64);
+    await page.evaluate((id) => {
+      window.hold = true;
+      model.snapshot.target.id = id;
+      window.expanded = true;
+      geometry();
+    }, target);
+    await page.clock.runFor(64);
+    assert.equal(await page.locator('.model-preset-choice').getAttribute('aria-disabled'), 'true');
+    assert.equal(await verify.isVisible(), false, 'no previous warning during the opening read');
+    await page.evaluate(() => {
+      window.hold = false;
+      window.release();
+    });
+    await page.clock.runFor(64);
+    assert.equal(await choice.isEnabled(), true);
+    assert.equal(await verify.isVisible(), target === 'fixture');
+  }
+  assert.deepEqual(await page.evaluate(() => actions), ['apply']);
+});
+
 test('edge model closes with its reading state while its first snapshot is pending or failed', async (t) => {
   const page = await fixture(t, undefined, async (page) => {
     await page.clock.install({ time: 0 });
