@@ -463,3 +463,36 @@ html[data-settings-reduced-motion='true'] {
     opacity: 0.2;
   }
 }
+
+/* Feature switch and save feedback micro-motion */
+@keyframes settings-feature-switch-press {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.97); }
+  100% { transform: scale(1); }
+}
+.settings-feature-switch:has([data-slot='switch'][data-state='checked']) {
+  /* keep layout stable; thumb already transitions */
+}
+.settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled) {
+  animation: settings-feature-switch-press 180ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.settings-feedback[data-failed='true'],
+.settings-feedback:not([hidden]) {
+  animation: settings-feedback 200ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.settings-save-pulse {
+  animation: settings-save-pulse 420ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+@keyframes settings-save-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 0%, transparent); }
+  40% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 18%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled),
+  .settings-feedback[data-failed='true'],
+  .settings-feedback:not([hidden]),
+  .settings-save-pulse {
+    animation: none !important;
+  }
+}

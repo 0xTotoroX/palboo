@@ -155,6 +155,7 @@ export function Feedback({
     <NearbyFeedback target={target}>
       <p
         className={failed ? 'settings-feedback settings-error' : 'settings-feedback'}
+        data-failed={failed ? 'true' : 'false'}
         role={failed ? 'alert' : 'status'}
       >
         {tr(text)}
