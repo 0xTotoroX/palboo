@@ -496,3 +496,26 @@ html[data-settings-reduced-motion='true'] {
     animation: none !important;
   }
 }
+
+/* Preview shell reveal: short and interruptible; hidden attribute still wins. */
+@keyframes settings-preview-shell-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.settings-preview-shell:not([hidden]) {
+  animation: settings-preview-shell-enter 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+html[data-settings-input='keyboard'] .settings-preview-shell:not([hidden]) {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-preview-shell:not([hidden]) {
+    animation: none !important;
+  }
+}

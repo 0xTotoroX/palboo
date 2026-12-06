@@ -483,7 +483,7 @@ function App() {
                   onClick={() => setPreviewCollapsed((value) => !value)}
                 >
                   <Icon name={previewCollapsed ? 'chevron-right' : 'chevron-down'} />
-                  {previewCollapsed ? tr('显示联动预览') : tr('收起联动预览')}
+                  {previewCollapsed ? tr('显示工作台预览') : tr('收起工作台预览')}
                 </button>
               </div>
             )}

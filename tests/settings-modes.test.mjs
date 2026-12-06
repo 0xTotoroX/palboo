@@ -602,9 +602,9 @@ test(
           shortFirst.y >= 0 && shortFirst.y + shortFirst.height <= 568,
           'collapsed preview keeps the first control reachable on 320×568',
         );
-        await landing.getByRole('button', { name: '显示联动预览', exact: true }).click();
+        await landing.getByRole('button', { name: '显示工作台预览', exact: true }).click();
         await landing.locator('.settings-preview:visible').waitFor();
-        await landing.getByRole('button', { name: '收起联动预览', exact: true }).click();
+        await landing.getByRole('button', { name: '收起工作台预览', exact: true }).click();
         assert.equal(await landing.locator('.settings-preview:visible').count(), 0);
       } finally {
         await landing.close();
@@ -1876,7 +1876,7 @@ test(
       await page.setViewportSize({ width: 1360, height: 900 });
       await page.clock.install();
       await page.getByRole('link', { name: '布局与位置', exact: true }).click();
-      const preview = page.getByRole('complementary', { name: '联动预览' });
+      const preview = page.getByRole('complementary', { name: '工作台预览' });
       await preview.locator('[data-ready="true"]').waitFor();
       assert.equal(
         await preview.locator('[data-preview-workspace]').getAttribute('data-material'),
@@ -1894,7 +1894,7 @@ test(
       await page.getByLabel('侧栏主题', { exact: true }).selectOption('black');
       await preview.locator('[data-preview-workspace][data-material="black"]').waitFor();
       await category('surfaces');
-      const collapsePreview = page.getByRole('button', { name: '收起联动预览', exact: true });
+      const collapsePreview = page.getByRole('button', { name: '收起工作台预览', exact: true });
       if (await collapsePreview.count()) await collapsePreview.click();
       await page.locator('#feature-placements').evaluate((node) => {
         if (node instanceof HTMLDetailsElement) node.open = true;
@@ -1922,7 +1922,7 @@ test(
           Math.abs(outlineAfter.x - outlineBefore.x) < 1,
         'central feedback does not displace placement controls',
       );
-      const showPreview = page.getByRole('button', { name: '显示联动预览', exact: true });
+      const showPreview = page.getByRole('button', { name: '显示工作台预览', exact: true });
       if (await showPreview.count()) await showPreview.click();
       await preview.waitFor();
       await page.getByLabel('主界面布局', { exact: true }).selectOption('horizontal');
@@ -2193,7 +2193,7 @@ test(
               );
             }
             if (id === 'surfaces' || id === 'appearance') {
-              const showPreview = page.getByRole('button', { name: '显示联动预览', exact: true });
+              const showPreview = page.getByRole('button', { name: '显示工作台预览', exact: true });
               if (await showPreview.count()) await showPreview.click();
               await page.locator('.settings-preview:visible').waitFor();
             }
