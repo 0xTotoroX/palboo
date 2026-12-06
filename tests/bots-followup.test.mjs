@@ -142,6 +142,22 @@ test('selecting a delegation target starts on the first line of a blank rich dra
   assert.equal(await page.evaluate(() => window.submits), 0);
 });
 
+test('delegation uses one visible line break and repairs a lone target with a leftover blank line', async (t) => {
+  const page = await setup(t, true);
+  const editor = page.locator('[data-composer]');
+  const target = page.getByRole('button', { name: 'Antigravity', exact: true });
+  await editor.evaluate((node) => (node.innerHTML = '<p>原草稿</p>'));
+  await target.click();
+  assert.equal(await editor.innerText(), '原草稿\n「Antigravity」');
+  await target.click();
+  assert.equal(await page.evaluate(() => window.draft()), '原草稿\n「Antigravity」');
+
+  await editor.evaluate((node) => (node.innerHTML = '<p><br></p><p>「Antigravity」</p>'));
+  await target.click();
+  assert.equal(await editor.innerText(), '「Antigravity」');
+  assert.equal(await page.evaluate(() => window.submits), 0);
+});
+
 for (const mode of ['textarea', 'contenteditable', 'insertText fallback']) {
   test(`real feature follow-up appends to ${mode}, restores the caret and never sends`, async (t) => {
     const page = await setup(t, mode !== 'textarea');

@@ -206,7 +206,7 @@ function submitComposerWhenReady(target, intent, expectedText = '', attempt = 0)
   return false;
 }
 
-function setEditableText(target, prompt, append = false) {
+function setEditableText(target, prompt, append = false, { softLineBreak = false } = {}) {
   target.focus();
   const selection = window.getSelection?.();
   const range = document.createRange();
@@ -216,13 +216,24 @@ function setEditableText(target, prompt, append = false) {
   selection?.addRange(range);
 
   let inserted = false;
+  let insertedLineBreak = false;
   try {
+    // In a rich composer, inserting a newline as text can create a new paragraph.
+    insertedLineBreak =
+      append &&
+      softLineBreak &&
+      prompt.startsWith('\n') &&
+      document.execCommand?.('insertLineBreak', false) === true;
+    if (insertedLineBreak) prompt = prompt.slice(1);
     inserted = document.execCommand?.('insertText', false, prompt) === true;
   } catch {
     inserted = false;
   }
   if (!inserted) {
-    if (append) target.appendChild(document.createTextNode(prompt));
+    const caret = insertedLineBreak && selection?.rangeCount ? selection.getRangeAt(0) : null;
+    if (caret?.collapsed && target.contains(caret.startContainer)) {
+      caret.insertNode(document.createTextNode(prompt));
+    } else if (append) target.appendChild(document.createTextNode(prompt));
     else target.textContent = prompt;
   }
 }

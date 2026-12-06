@@ -138,9 +138,18 @@ export function installBots({
       return { ok: false, message: tr('聊天或输入框已变化，请重新选择 Bot。') };
     if (input.action === 'select-local' ? !localEnabled() : !botEnabled())
       return { ok: false, message: tr('Bot 操作无效。') };
-    const existing = composerDraftText(editor);
-    // A name mentioned inside existing prose is not a previously selected target.
+    const draft = composerDraftText(editor);
+    const hasAttachment =
+      !textInput &&
+      Boolean(editor.querySelector('[contenteditable="false"],[data-attachment],img'));
     const targetOnly = input.action === 'select-local' || input.action === 'ask';
+    const leftoverBlankBeforeTarget =
+      targetOnly &&
+      !hasAttachment &&
+      /^[\s\u200b]*[\r\n]/.test(draft) &&
+      draft.replace(/^[\s\u200b]+/, '') === prompt;
+    const existing = leftoverBlankBeforeTarget ? '' : draft;
+    // A name mentioned inside existing prose is not a previously selected target.
     const alreadyInserted = targetOnly
       ? existing.startsWith(prompt) || existing.includes(`\n${prompt}`)
       : existing.includes(prompt);
@@ -153,10 +162,9 @@ export function installBots({
         );
         editor.dispatchEvent(new Event('change', { bubbles: true }));
       } else {
-        const hasAttachment = editor.querySelector(
-          '[contenteditable="false"],[data-attachment],img',
-        );
-        setEditableText(editor, addition, !!existing || !!hasAttachment);
+        setEditableText(editor, addition, Boolean(existing || hasAttachment), {
+          softLineBreak: true,
+        });
         editor.dispatchEvent(
           new InputEvent('input', { bubbles: true, inputType: 'insertText', data: addition }),
         );
