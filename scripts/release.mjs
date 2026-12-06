@@ -4,6 +4,7 @@
  * [POS]: CI 的只读预检查和发布入口；永不删除 Release，写响应不确定时先回读。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -303,6 +304,16 @@ async function main() {
       artifactId: candidate.artifactId,
       sha256: artifact.sha256,
     });
+    execFileSync(
+      'python3',
+      [
+        '-B',
+        join(root, 'scripts/reminders-connector-release.py'),
+        join(directory, 'reminders-connector.json'),
+        '--check',
+      ],
+      { stdio: 'inherit' },
+    );
     await publishCandidate(api, artifact, plan, notes, record);
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(

@@ -6,7 +6,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync, mkdtempSync, rmSync, renameSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { resolve, join } from 'node:path';
 import { prepareTestBinary } from './verify.mjs';
 import { releasePlan } from './release-plan.mjs';
@@ -25,14 +25,32 @@ auditSource(root);
 if (!readFileSync(join(root, 'Cargo.toml'), 'utf8').includes(`version = "${version}"`))
   throw new Error('Cargo 与网页版本不一致');
 const started = Date.now();
-const artifact = prepareTestBinary('release');
-auditArtifact(artifact.binary);
-const built = Date.now();
 mkdirSync(join(root, 'target/package'), { recursive: true });
 mkdirSync(join(root, 'target/reports'), { recursive: true });
 mkdirSync(join(root, 'dist'), { recursive: true });
 const staging = mkdtempSync(join(root, 'target/package/dmg-'));
 try {
+  const resolvedConnector = join(staging, 'connector');
+  const archiveHint =
+    process.env.REMINDERS_CONNECTOR_ARCHIVE ||
+    join(root, '../reminders-connector/dist/RemindersConnector.zip');
+  execFileSync(
+    'python3',
+    [
+      '-B',
+      join(root, 'scripts/reminders-connector-release.py'),
+      join(root, 'scripts/reminders-connector.json'),
+      '--stage',
+      resolvedConnector,
+      '--archive',
+      archiveHint,
+    ],
+    { stdio: 'inherit' },
+  );
+  const connectorLock = readFileSync(join(resolvedConnector, 'reminders-connector.json'), 'utf8');
+  const artifact = prepareTestBinary('release');
+  auditArtifact(artifact.binary);
+  const built = Date.now();
   const resources = join(staging, 'resources');
   mkdirSync(resources);
   copyProjectLicenses(root, resources);
@@ -84,7 +102,7 @@ Codex 桌面应用及可选 Agent 使用你自己的安装、登录与配置；�
     resources,
     destination: app,
     sourceFingerprint: artifact.source,
-    requireRemindersConnector: true,
+    resolvedConnector,
   });
   const candidate = join(staging, 'Palboo.dmg');
   const image = packageDmg({ app, output: candidate, version, temporary: staging });
@@ -99,12 +117,14 @@ Codex 桌面应用及可选 Agent 使用你自己的安装、登录与配置；�
       null,
     artifact: plan.assets[0],
     sha256,
+    remindersConnector: JSON.parse(connectorLock),
     app: inspection,
     image,
     buildSeconds: (built - started) / 1000,
     packageSeconds: (Date.now() - built) / 1000,
     notarized: false,
   };
+  writeFileSync(join(root, 'target/reports/reminders-connector.json'), connectorLock);
   writeFileSync(join(root, 'target/reports/package.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(`产物：${output}\n${JSON.stringify(report)}`);
 } finally {
