@@ -6,6 +6,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      prepare_only:
+        description: 'Build and verify the release candidate without publishing it'
+        type: boolean
+        default: false
       reuse_run_id:
         description: 'Resume publication from a verified official CI run (leave empty to build)'
         required: false
@@ -129,7 +133,7 @@ jobs:
   publish:
     name: Publish new version
     needs: [release-check, build]
-    if: always() && !cancelled() && needs.release-check.result == 'success' && needs.release-check.outputs.publish == 'true' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.reuse_run_id != ''))
+    if: always() && !cancelled() && !inputs.prepare_only && needs.release-check.result == 'success' && needs.release-check.outputs.publish == 'true' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.reuse_run_id != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
