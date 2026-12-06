@@ -82,9 +82,9 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     }, prefs);
     await page.locator('#settings-surfaces-more summary').click();
     for (const [label, key, fallback, next] of [
-      ['眼睛单击', 'launcherAction', 'inside', 'outside'],
-      ['眼睛双击', 'launcherDoubleAction', 'toggle', 'settings'],
-      ['眼睛右键', 'launcherContextAction', 'settings', 'inside'],
+      ['单击', 'launcherAction', 'inside', 'outside'],
+      ['双击', 'launcherDoubleAction', 'toggle', 'settings'],
+      ['右键', 'launcherContextAction', 'settings', 'inside'],
     ]) {
       const control = page.getByLabel(label, { exact: true });
       assert.equal(await control.inputValue(), fallback);

@@ -206,7 +206,7 @@ export function PanelSettings({
             <summary>
               <span>
                 <span className="settings-disclosure-title">{tr('更多窗口选项')}</span>
-                <span className="settings-disclosure-summary">{tr('启用范围、尺寸、置顶与眼睛按钮')}</span>
+                <span className="settings-disclosure-summary">{tr('启用范围、尺寸、置顶与菜单栏眼睛')}</span>
               </span>
               <Icon name="chevron-right" />
             </summary>

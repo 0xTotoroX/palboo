@@ -2,7 +2,7 @@ import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Existing appearance preferences and revision-checked settings API.
  * [OUTPUT]: Persisted single-click, double-click and context-menu actions for the eyes launcher.
- * [POS]: 布局与位置中的眼睛按钮分组；保留外观配置存储，不改变导航或窗口位置。
+ * [POS]: 布局与位置中的菜单栏入口（眼睛）动作；保留外观配置存储，不改变导航或窗口位置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useState } from 'react';
 import { request } from './api';
@@ -46,13 +46,14 @@ export function LauncherSettings({
   }
   return (
     <section id="settings-launcher" className="settings-section" aria-labelledby="launcher-title">
-      <h2 id="launcher-title">{tr('眼睛按钮')}</h2>
+      <h2 id="launcher-title">{tr('菜单栏眼睛')}</h2>
+      <p className="settings-help mb-3">{tr('控制菜单栏那双眼睛的单击、双击和右键会打开哪里。')}</p>
       <div className="settings-control-group">
         {(
           [
-            ['launcherAction', 'launcher-click-action', '眼睛单击', 'inside'],
-            ['launcherDoubleAction', 'launcher-double-action', '眼睛双击', 'toggle'],
-            ['launcherContextAction', 'launcher-context-action', '眼睛右键', 'settings'],
+            ['launcherAction', 'launcher-click-action', '单击', 'inside'],
+            ['launcherDoubleAction', 'launcher-double-action', '双击', 'toggle'],
+            ['launcherContextAction', 'launcher-context-action', '右键', 'settings'],
           ] as const
         ).map(([key, id, label, fallback]) => (
           <Field key={key} id={id} label={tr(label)}>
@@ -64,16 +65,16 @@ export function LauncherSettings({
               value={prefs?.[key] ?? fallback}
               onChange={(e) => void change(key, e.target.value)}
             >
-              <option value="inside">{tr('内 · 聊天内工作台')}</option>
+              <option value="inside">{tr('打开聊天内工作台')}</option>
               <option value="outside" disabled={!outsideAvailable}>
-                {tr('外 · 桌面浮窗')}
+                {tr('打开桌面浮窗')}
               </option>
               {key !== 'launcherAction' && (
                 <option value="toggle" disabled={!outsideAvailable}>
-                  {tr('聊天与桌面之间切换')}
+                  {tr('在聊天与桌面之间切换')}
                 </option>
               )}
-              <option value="settings">{tr('设置')}</option>
+              <option value="settings">{tr('打开设置')}</option>
             </NativeSelect>
           </Field>
         ))}
