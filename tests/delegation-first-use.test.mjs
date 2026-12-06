@@ -211,9 +211,7 @@ for (const standalone of [false, true])
           const agent = host.getByRole('button', { name: 'fixture', exact: true });
           await agent.click();
           await host.waitForFunction(() =>
-            document
-              .querySelector('[data-codex-composer]')
-              .textContent.includes('让本机 Agent「fixture」'),
+            document.querySelector('[data-codex-composer]').textContent.includes('「fixture」'),
           );
           assert.equal(await host.evaluate(() => window.submitCount), 0);
           assert.equal(pluginRegistered(), false);

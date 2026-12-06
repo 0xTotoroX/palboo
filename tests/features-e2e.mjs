@@ -696,7 +696,7 @@ try {
   assert.equal(await localEditor.innerText(), '原草稿');
   await selectRequest(select);
   await selectRequest(select);
-  assert.equal(await localEditor.innerText(), '原草稿\n让本机 Agent「fixture」：');
+  assert.equal(await localEditor.innerText(), '原草稿\n「fixture」');
   writeFileSync(localAdapter, JSON.stringify({ command: ['/missing/fixture-agent'] }));
   await assert.rejects(selectRequest(select));
   rmSync(localAdapter);
@@ -774,7 +774,7 @@ try {
       action: 'ask',
     },
   });
-  assert.match(await composer.innerText(), /^保留我的原草稿\n请问「通用」：$/);
+  assert.equal(await composer.innerText(), '保留我的原草稿\n「通用」');
   assert.equal(await page.evaluate(() => window.submitCount), sends);
   await assert.rejects(
     api('features', {
@@ -1026,7 +1026,7 @@ try {
   await page.getByRole('button', { name: '新测试 Bot', exact: true }).waitFor({ timeout: 15000 });
   await page.getByRole('button', { name: '新测试 Bot', exact: true }).click();
   await wait(
-    async () => (await composer.innerText()).includes('请问「新测试 Bot」：'),
+    async () => (await composer.innerText()).includes('「新测试 Bot」'),
     'dynamic Bot selection',
   );
   assert.equal(await page.evaluate(() => window.submitCount), sends);

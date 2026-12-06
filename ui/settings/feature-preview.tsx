@@ -242,7 +242,7 @@ function BotPreview({
       action={(data) => {
         if (data.action === 'select-local') {
           const agent = state.snapshot?.localAgents?.find((entry) => entry.id === data.agentId);
-          if (agent) onInsert(tr('让本机 Agent「{{agent}}」：', { agent: agent.name }));
+          if (agent) onInsert(`「${agent.name}」`);
           return;
         }
         if (example?.botAction) {
@@ -268,9 +268,7 @@ function BotPreview({
           );
           return;
         }
-        onInsert(
-          tr('请问「{{selectedBot}}」：帮我检查这个方案。', { selectedBot: String(data.agent) }),
-        );
+        onInsert(`「${String(data.agent)}」`);
       }}
     />
   );

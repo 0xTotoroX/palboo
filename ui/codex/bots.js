@@ -67,8 +67,7 @@ export function installBots({
       const agent = agents.find((row) => row.id === input.agentId && row.available);
       if (!localEnabled() || !agent || (input.agent !== undefined && input.agent !== agent.name))
         return { ok: false, message: tr('Bot 操作无效。') };
-      const prompt = tr('让本机 Agent「{{agent}}」：', { agent: agent.name });
-      return append(next.composer, input, prompt);
+      return append(next.composer, input, `「${agent.name}」`);
     }
     if (!botEnabled()) return { ok: false, message: tr('Bot 操作无效。') };
     if (catalog.callUnavailable === true)
@@ -124,7 +123,7 @@ export function installBots({
               : tr('追问「{{agent}}」，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：', {
                   agent: input.agent,
                 })
-            : tr('请问「{{agent}}」：', { agent: input.agent });
+            : `「${input.agent}」`;
     return append(next.composer, input, prompt);
   }
   function append(editor, input, prompt) {
@@ -140,8 +139,12 @@ export function installBots({
     if (input.action === 'select-local' ? !localEnabled() : !botEnabled())
       return { ok: false, message: tr('Bot 操作无效。') };
     const existing = rawComposerText(editor);
-    // Repeated clicks do not duplicate the routing sentence or change a draft.
-    if (!existing.includes(prompt)) {
+    // A name mentioned inside existing prose is not a previously selected target.
+    const targetOnly = input.action === 'select-local' || input.action === 'ask';
+    const alreadyInserted = targetOnly
+      ? existing.startsWith(prompt) || existing.includes(`\n${prompt}`)
+      : existing.includes(prompt);
+    if (!alreadyInserted) {
       const addition = `${existing && !/[\r\n]$/.test(existing) ? '\n' : ''}${prompt}`;
       if (textInput) {
         setNativeValue(editor, existing + addition);
