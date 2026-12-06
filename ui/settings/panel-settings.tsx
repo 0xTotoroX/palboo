@@ -11,6 +11,7 @@ import { SurfaceTypographySettings } from './typography-settings';
 import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { Field, Toggle, Feedback } from './settings-controls';
+import { SettingsDisclosure } from './settings-disclosure';
 import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
 import type { AppearanceSettings, PanelPreferences } from '../shared/contracts';
@@ -192,57 +193,69 @@ export function PanelSettings({
               />
             </div>
           </section>
-          <section
-            className="settings-section settings-surface-group"
-            id="settings-sidebar-pages"
+          <SettingsDisclosure
+            id="settings-surfaces-more"
+            className="settings-disclosure settings-subsection"
             data-settings-page="surfaces"
             hidden={page === 'appearance'}
+            initiallyOpen={false}
           >
-            <h2>{tr('启用范围')}</h2>
-            <div className="settings-surface-rows">
-              <div id="sidebar-new-chat" className="settings-surface-item">
-                <Toggle
-                  label={tr('在新聊天中启用 Palboo')}
-                  checked={ui.sidebarNewChat === true}
-                  onChange={(v) => change('sidebarNewChat', v)}
-                />
-              </div>
-              <div id="sidebar-dots" className="settings-surface-item">
-                <Toggle
-                  label={tr('在 Dots 中启用 Palboo')}
-                  checked={ui.sidebarDots === true}
-                  onChange={(v) => change('sidebarDots', v)}
-                />
-              </div>
+            <summary>
+              <span className="settings-disclosure-title">{tr('更多窗口选项')}</span>
+              <Icon name="chevron-right" />
+            </summary>
+            <div className="settings-disclosure-content">
+              <section
+                className="settings-section settings-surface-group"
+                id="settings-sidebar-pages"
+                data-settings-page="surfaces"
+              >
+                <h2>{tr('启用范围')}</h2>
+                <div className="settings-surface-rows">
+                  <div id="sidebar-new-chat" className="settings-surface-item">
+                    <Toggle
+                      label={tr('在新聊天中启用 Palboo')}
+                      checked={ui.sidebarNewChat === true}
+                      onChange={(v) => change('sidebarNewChat', v)}
+                    />
+                  </div>
+                  <div id="sidebar-dots" className="settings-surface-item">
+                    <Toggle
+                      label={tr('在 Dots 中启用 Palboo')}
+                      checked={ui.sidebarDots === true}
+                      onChange={(v) => change('sidebarDots', v)}
+                    />
+                  </div>
+                </div>
+              </section>
+              <section
+                className="settings-section settings-surface-group"
+                id="settings-window"
+                data-settings-page="surfaces"
+              >
+                <h2>{tr('尺寸与窗口')}</h2>
+                <div className="settings-surface-rows">
+                  <div className="settings-surface-item">
+                    {number(
+                      'dock-width',
+                      tr('侧栏宽度（px）'),
+                      Math.round(ui.dockWidth),
+                      DOCK_MIN_WIDTH,
+                      Infinity,
+                      (n) => change('dockWidth', n),
+                    )}
+                  </div>
+                  <div id="window-pinning" className="settings-surface-item">
+                    <Toggle
+                      label={tr('桌面窗口置顶')}
+                      checked={prefs.alwaysOnTop}
+                      onChange={(v) => void update({ alwaysOnTop: v })}
+                    />
+                  </div>
+                </div>
+              </section>
             </div>
-          </section>
-          <section
-            className="settings-section settings-surface-group"
-            id="settings-window"
-            data-settings-page="surfaces"
-            hidden={page === 'appearance'}
-          >
-            <h2>{tr('尺寸与窗口')}</h2>
-            <div className="settings-surface-rows">
-              <div className="settings-surface-item">
-                {number(
-                  'dock-width',
-                  tr('侧栏宽度（px）'),
-                  Math.round(ui.dockWidth),
-                  DOCK_MIN_WIDTH,
-                  Infinity,
-                  (n) => change('dockWidth', n),
-                )}
-              </div>
-              <div id="window-pinning" className="settings-surface-item">
-                <Toggle
-                  label={tr('桌面窗口置顶')}
-                  checked={prefs.alwaysOnTop}
-                  onChange={(v) => void update({ alwaysOnTop: v })}
-                />
-              </div>
-            </div>
-          </section>
+          </SettingsDisclosure>
         </>
       )}
       <Feedback text={error} failed={!!error} target={feedback.target} />

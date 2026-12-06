@@ -489,10 +489,12 @@ test(
         const work = directory.getByRole('button', { name: '任务与协作', exact: true });
         assert.equal(await directory.locator('.settings-nav-subpages a:visible').count(), 0);
         await reading.click();
-        await directory.getByRole('link', { name: '回答大纲', exact: true }).waitFor();
+        await directory.getByRole('link', { name: '术语释义', exact: true }).waitFor();
+        assert.equal(await directory.getByRole('link', { name: '回答大纲', exact: true }).count(), 0);
         await work.click();
         assert.equal(await reading.getAttribute('aria-expanded'), 'false');
-        await directory.getByRole('link', { name: '长任务进度', exact: true }).waitFor();
+        await directory.getByRole('link', { name: '任务清单', exact: true }).waitFor();
+        assert.equal(await directory.getByRole('link', { name: '长任务进度', exact: true }).count(), 0);
         await work.click();
         await page.keyboard.press('Escape');
       }
@@ -513,11 +515,18 @@ test(
         历史记录: ['聊天归档', 'Git'],
       };
       const featureNames = Object.values(featureGroups).flat();
+      const sidebarFeatureGroups = {
+        对话与模型: ['常用提示词', '下一步建议', '模型切换'],
+        阅读与理解: ['术语释义', '阅读与网页'],
+        任务与协作: ['任务清单', 'Agent 委派'],
+        历史记录: ['聊天归档'],
+      };
+      const sidebarFeatureNames = Object.values(sidebarFeatureGroups).flat();
       const sideChatSwitchNames = ['启用带回原主聊天', '启用创建独立聊天'];
       const overviewSwitchCount = featureNames.length - 1 + sideChatSwitchNames.length;
       assert.deepEqual(groups.find((group) => group.title === '功能').pages, [
         '功能开关',
-        ...featureNames,
+        ...sidebarFeatureNames,
       ]);
       assert.deepEqual(groups.find((group) => group.title === '系统').pages, [
         '通用',
@@ -530,7 +539,14 @@ test(
       try {
         await landing.setViewportSize({ width: 1360, height: 900 });
         await landing.goto(origin + '/#settings-surfaces');
-        await landing.getByLabel('侧栏宽度（px）', { exact: true }).waitFor();
+        const mainPlacement = landing.getByRole('button', { name: '侧栏', exact: true });
+        await mainPlacement.waitFor();
+        const firstControl = await mainPlacement.boundingBox();
+        assert.ok(
+          firstControl.y >= 0 && firstControl.y + firstControl.height <= 900,
+          'first layout control stays on-screen without scrolling past a tall preview',
+        );
+        await landing.locator('.settings-preview').waitFor();
         await landing.evaluate(() => document.fonts.ready);
         await landing.evaluate(
           () =>
@@ -550,6 +566,19 @@ test(
         const field = await landing.locator('#dock-width').boundingBox();
         assert.ok(field.y >= 0 && field.y + field.height <= 900, JSON.stringify(field));
         assert.equal(writes.length, 0, 'page and field navigation leave preferences unchanged');
+        await landing.setViewportSize({ width: 320, height: 568 });
+        await landing.goto(origin + '/#settings-surfaces');
+        await landing.getByRole('button', { name: '侧栏', exact: true }).waitFor();
+        assert.equal(await landing.locator('.settings-preview:visible').count(), 0);
+        const shortFirst = await landing.getByRole('button', { name: '侧栏', exact: true }).boundingBox();
+        assert.ok(
+          shortFirst.y >= 0 && shortFirst.y + shortFirst.height <= 568,
+          'collapsed preview keeps the first control reachable on 320×568',
+        );
+        await landing.getByRole('button', { name: '显示联动预览', exact: true }).click();
+        await landing.locator('.settings-preview:visible').waitFor();
+        await landing.getByRole('button', { name: '收起联动预览', exact: true }).click();
+        assert.equal(await landing.locator('.settings-preview:visible').count(), 0);
       } finally {
         await landing.close();
       }
@@ -862,8 +891,26 @@ test(
       const destinations = (links) => links.evaluateAll((nodes) => nodes.map((node) => node.hash));
       assert.deepEqual(await destinations(featureMenu), [
         '#settings-features',
-        ...(await destinations(featureLinks)),
+        ...sidebarFeatureNames.map((name) => {
+          const href = {
+            常用提示词: '#settings-prompts',
+            下一步建议: '#settings-next',
+            模型切换: '#settings-model-control',
+            术语释义: '#settings-terminology',
+            阅读与网页: '#settings-sites',
+            任务清单: '#settings-board',
+            'Agent 委派': '#settings-agent-delegation',
+            聊天归档: '#settings-chat-archive',
+          }[name];
+          return href;
+        }),
       ]);
+      for (const name of ['回答大纲', '提示词优化', '长任务进度', 'Git'])
+        assert.equal(
+          await page.locator(`.settings-nav-group[aria-label="功能"] a`).filter({ hasText: name }).count(),
+          0,
+          `${name} stays off the sidebar`,
+        );
       await featureLinks.getByText('长任务进度', { exact: true }).click();
       const progress = page.locator('[data-settings-page="task-progress"]');
       const run = progress.getByRole('region', { name: '独立进度示例', exact: true });
@@ -1188,15 +1235,31 @@ test(
       assert.equal(await model.isVisible(), true);
       assert.equal(await key.inputValue(), 'fixture-unsaved-key');
       assert.equal(writes.length, 0, 'page changes do not save typed drafts');
-      // On a short screen, the save reminder overlaps the last menu rows.
+      // On a short screen the open folder hides fixed save feedback so the last menu row stays clickable.
       const previousViewport = page.viewportSize();
       await page.setViewportSize({ width: 320, height: 568 });
       await category('git-history');
       await page.locator('.settings-save[data-save-state="dirty"]:visible').waitFor();
       await page.locator('.settings-nav-trigger').click();
-      await page.locator('.settings-category-links').evaluate((node) => {
-        node.scrollTop = node.scrollHeight;
-      });
+      await page.waitForFunction(
+        () =>
+          document.querySelector('.settings-nav')?.getAttribute('data-open') === 'true' &&
+          getComputedStyle(document.getElementById('settings-feedback-center')).visibility ===
+            'hidden',
+      );
+      const lastMenuLink = page.locator('.settings-category-links a').last();
+      await lastMenuLink.scrollIntoViewIfNeeded();
+      const lastBox = await lastMenuLink.boundingBox();
+      assert.ok(lastBox, 'last menu destination is laid out');
+      assert.equal(
+        await lastMenuLink.evaluate((node) => {
+          const sampleX = node.getBoundingClientRect().left + Math.min(12, node.clientWidth / 2);
+          const sampleY = node.getBoundingClientRect().top + Math.min(12, node.clientHeight / 2);
+          return document.elementFromPoint(sampleX, sampleY)?.closest('a') === node;
+        }),
+        true,
+        'save feedback does not cover the last menu destination',
+      );
       await page.getByRole('link', { name: '模型服务', exact: true }).click();
       assert.equal(await key.inputValue(), 'fixture-unsaved-key');
       assert.equal(writes.length, 0);
@@ -1467,11 +1530,22 @@ test(
         true,
       );
       await page.getByRole('link', { name: '布局与位置', exact: true }).click();
+      assert.equal(
+        await page.getByRole('button', { name: '侧栏', exact: true }).isVisible(),
+        true,
+        'main placement stays directly visible',
+      );
+      await page.locator('#feature-placements').evaluate((node) => {
+        if (node instanceof HTMLDetailsElement) node.open = true;
+      });
+      await page.locator('#settings-surfaces-more').evaluate((node) => {
+        if (node instanceof HTMLDetailsElement) node.open = true;
+      });
       for (const label of ['侧栏宽度（px）', '回答大纲默认位置', '贴边屏幕'])
         assert.equal(
           await page.getByLabel(label, { exact: true }).isVisible(),
           true,
-          `${label} is directly visible`,
+          `${label} is reachable after expanding advanced layout groups`,
         );
       const dockWidth = page.getByLabel('侧栏宽度（px）', { exact: true });
       assert.equal(await dockWidth.inputValue(), '689');
@@ -1549,6 +1623,13 @@ test(
       const surfaceTheme = await page.evaluate(
         () => document.documentElement.dataset.settingsTheme,
       );
+      await page.locator('#feature-placements').evaluate((node) => {
+        if (node instanceof HTMLDetailsElement) node.open = true;
+      });
+      await page.locator('#settings-surfaces-more').evaluate((node) => {
+        if (node instanceof HTMLDetailsElement) node.open = true;
+      });
+      await page.getByLabel('侧栏宽度（px）', { exact: true }).waitFor();
       await page.evaluate(() => {
         window.surfaceWidthInput = document.getElementById('dock-width');
         window.surfaceSelects = [...document.querySelectorAll('#feature-placements select')];
@@ -1680,7 +1761,13 @@ test(
       await page.getByLabel('侧栏主题', { exact: true }).selectOption('black');
       await preview.locator('[data-preview-workspace][data-material="black"]').waitFor();
       await category('surfaces');
+      const collapsePreview = page.getByRole('button', { name: '收起联动预览', exact: true });
+      if (await collapsePreview.count()) await collapsePreview.click();
+      await page.locator('#feature-placements').evaluate((node) => {
+        if (node instanceof HTMLDetailsElement) node.open = true;
+      });
       rejectFeature = true;
+      const outlineBefore = await page.locator('#placement-outline').boundingBox();
       await page.locator('#placement-outline').selectOption('edge');
       await page
         .locator('#settings-feedback-center')
@@ -1690,19 +1777,21 @@ test(
       assert.equal(await page.locator('#placement-outline').inputValue(), 'sidebar');
       assert.equal(
         await page
-          .locator('#feature-placements > .settings-feature-grid > .settings-feature-cell')
+          .locator('#feature-placements .settings-feature-grid > .settings-feature-cell')
           .count(),
         10,
       );
-      const neighborOffset = await page
-        .locator('#placement-board')
-        .evaluate((e) =>
-          Math.abs(
-            e.getBoundingClientRect().top -
-              document.getElementById('placement-outline').getBoundingClientRect().top,
-          ),
-        );
-      assert.ok(neighborOffset < 1, 'central feedback does not displace neighboring controls');
+      const outlineAfter = await page.locator('#placement-outline').boundingBox();
+      assert.ok(
+        outlineBefore &&
+          outlineAfter &&
+          Math.abs(outlineAfter.y - outlineBefore.y) < 1 &&
+          Math.abs(outlineAfter.x - outlineBefore.x) < 1,
+        'central feedback does not displace placement controls',
+      );
+      const showPreview = page.getByRole('button', { name: '显示联动预览', exact: true });
+      if (await showPreview.count()) await showPreview.click();
+      await preview.waitFor();
       await page.getByLabel('主界面布局', { exact: true }).selectOption('horizontal');
       await page.waitForFunction(
         () => document.querySelectorAll('.layout-demo .csw-workbench-pane').length === 3,
@@ -1967,6 +2056,11 @@ test(
                 'matte term card follows the active theme',
               );
             }
+            if (id === 'surfaces' || id === 'appearance') {
+              const showPreview = page.getByRole('button', { name: '显示联动预览', exact: true });
+              if (await showPreview.count()) await showPreview.click();
+              await page.locator('.settings-preview:visible').waitFor();
+            }
             const prompt = id === 'prompt-enhancement';
             if (prompt) assert.equal(await page.locator('.preview-frame:visible').count(), 0);
             const boundary = page.locator(
@@ -2011,26 +2105,35 @@ test(
                 controls: controls.toJSON(),
               };
             });
-            assert.ok(
-              previewOrder.bottom <= previewOrder.controls.top,
-              `${id}: preview above every setting`,
-            );
             const format = ['surfaces', 'appearance'].includes(id) ? 'interface' : 'feature';
+            const sideBySide =
+              format === 'interface' &&
+              (await page.locator('.settings-body[data-preview-layout="side"]').count()) > 0;
+            const stacked = previewOrder.bottom <= previewOrder.controls.top + 1;
+            const beside =
+              previewOrder.left + previewOrder.width <= previewOrder.controls.left + 2 ||
+              previewOrder.controls.left + previewOrder.controls.width <= previewOrder.left + 2;
+            assert.ok(
+              stacked || (sideBySide && beside),
+              `${id}: preview stays above or beside settings (${JSON.stringify(previewOrder)})`,
+            );
             const leftGap = previewOrder.left - previewOrder.controls.left;
             const rightGap = previewOrder.controls.right - previewOrder.left - previewOrder.width;
-            assert.ok(
-              format === 'interface' ? Math.abs(leftGap - rightGap) < 1 : Math.abs(leftGap) < 1,
-              `${id}: ${format === 'interface' ? 'equal preview side margins' : 'preview and controls align'}`,
-            );
-            assert.ok(
-              Math.abs(
-                previewOrder.width -
-                  (format === 'interface'
-                    ? Math.min(previewOrder.controls.width, 520)
-                    : previewOrder.controls.width),
-              ) < 1,
-              `${id}: shared preview width`,
-            );
+            if (stacked) {
+              assert.ok(
+                format === 'interface' ? Math.abs(leftGap - rightGap) < 1 : Math.abs(leftGap) < 1,
+                `${id}: ${format === 'interface' ? 'equal preview side margins' : 'preview and controls align'}`,
+              );
+              assert.ok(
+                Math.abs(
+                  previewOrder.width -
+                    (format === 'interface'
+                      ? Math.min(previewOrder.controls.width, 520)
+                      : previewOrder.controls.width),
+                ) < 1,
+                `${id}: shared preview width`,
+              );
+            }
             assert.equal(
               stage.format,
               prompt ? undefined : format,

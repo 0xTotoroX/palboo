@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useFeedbackTarget } from './settings-feedback';
 import { Feedback, Toggle } from './settings-controls';
 import { useRevealTransition } from './settings-collapse';
+import { SettingsDisclosure } from './settings-disclosure';
+import { Icon } from '../shared/icons/react';
 import { FeatureSettings } from './feature-settings';
 import { request } from './api';
 import { NativeSelect } from './components/ui/native-select';
@@ -68,10 +70,29 @@ export function SurfaceSettings({
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
     [position, setPosition] = useState(50),
-    [primary, setPrimary] = useState('sidebar');
+    [primary, setPrimary] = useState('sidebar'),
+    [featureState, setFeatureState] = useState<FeatureState | null>(null),
+    [edgeRevealed, setEdgeRevealed] = useState(false);
   const writing = useRef(false),
     generation = useRef(0);
   useEffect(() => onSnapshot?.(state), [state, onSnapshot]);
+  useEffect(() => {
+    const fromHash = () => {
+      const hash = location.hash;
+      if (/edge-position|edge-keep-open|edge-screen|edge-/.test(hash)) setEdgeRevealed(true);
+    };
+    fromHash();
+    const onReveal = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('#edge-position')) setEdgeRevealed(true);
+    };
+    window.addEventListener('hashchange', fromHash);
+    document.addEventListener('buddy-settings-detail-reveal', onReveal);
+    return () => {
+      window.removeEventListener('hashchange', fromHash);
+      document.removeEventListener('buddy-settings-detail-reveal', onReveal);
+    };
+  }, []);
   useEffect(() => {
     if (!live || !active) return;
     let disposed = false;
@@ -130,6 +151,15 @@ export function SurfaceSettings({
   }
   const disabled = !live || !state || busy || !!state.error,
     edge = state?.preferences.edge;
+  const usesEdge = (() => {
+    if (!featureState) return false;
+    for (const entry of featureState.features) {
+      if ((entry.pending?.placement || entry.placement) === 'edge') return true;
+    }
+    // FeatureSettings defaults the model switcher to edge until a snapshot lists it.
+    return !featureState.features.some((entry) => entry.id === 'model');
+  })();
+  const showEdge = usesEdge || edgeRevealed;
   const feedback = useFeedbackTarget();
   const appearanceReveal = useRevealTransition(simple ? primary : appearancePlacement || 'all', {
     enabled: page === 'appearance' || simple,
@@ -151,7 +181,10 @@ export function SurfaceSettings({
           gitEnabled={gitEnabled}
           progressEnabled={progressEnabled}
           onPlacement={setPrimary}
-          onSnapshot={onFeatures}
+          onSnapshot={(next) => {
+            setFeatureState(next);
+            onFeatures?.(next);
+          }}
           simple={simple}
         />
       </div>
@@ -216,14 +249,19 @@ export function SurfaceSettings({
         </div>
         <PanelSettings value={appearance} page={page} />
       </div>
-      <section
+      <SettingsDisclosure
         id="edge-position"
         data-settings-page="surfaces"
-        className="settings-section settings-surface-group"
-        hidden={simple || page === 'appearance'}
+        className="settings-disclosure settings-section settings-surface-group"
+        hidden={simple || page === 'appearance' || !showEdge}
+        forceOpen={showEdge || undefined}
+        initiallyOpen={showEdge}
       >
-        <h2>{tr('贴边 / 刘海位置')}</h2>
-        <div className="settings-surface-rows">
+        <summary>
+          <span className="settings-disclosure-title">{tr('贴边 / 刘海位置')}</span>
+          <Icon name="chevron-right" />
+        </summary>
+        <div className="settings-disclosure-content settings-surface-rows">
           <div className="settings-surface-item">
             <label className="settings-field text-sm">
               <span className="whitespace-nowrap">{tr('屏幕')}</span>
@@ -293,7 +331,7 @@ export function SurfaceSettings({
             />
           </div>
         </div>
-      </section>
+      </SettingsDisclosure>
       <Feedback
         text={message || state?.error}
         failed={!!(message || state?.error)}

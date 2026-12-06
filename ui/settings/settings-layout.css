@@ -302,6 +302,60 @@ html:root .settings-nav {
   gap: 20px;
   align-items: start;
 }
+.settings-body[data-preview-layout='side'] {
+  gap: 16px 24px;
+}
+.settings-preview-shell {
+  min-width: 0;
+}
+.settings-preview-toggle-row {
+  display: flex;
+  justify-content: flex-start;
+}
+.settings-preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--buddy-muted);
+  font: inherit;
+  font-size: 0.875em;
+  cursor: pointer;
+}
+.settings-preview-toggle:focus-visible {
+  outline: 2px solid var(--buddy-focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.settings-preview-toggle .buddy-icon {
+  width: 14px;
+  height: 14px;
+}
+.settings-disclosure-title {
+  font-weight: 600;
+}
+.settings-disclosure-summary {
+  margin-inline-start: 8px;
+  color: var(--buddy-muted);
+  font-weight: 400;
+  font-size: 0.925em;
+}
+@media (min-width: 1100px) {
+  .settings-body[data-preview-layout='side'] {
+    grid-template-columns: minmax(260px, 0.95fr) minmax(0, 1.05fr);
+    grid-template-rows: auto auto;
+  }
+  .settings-body[data-preview-layout='side'] > .settings-preview-shell {
+    grid-column: 1;
+    grid-row: 1 / span 8;
+  }
+  .settings-body[data-preview-layout='side'] > :not(.settings-preview-shell) {
+    grid-column: 2;
+  }
+}
 .settings-form-column {
   min-width: 0;
 }
@@ -998,9 +1052,10 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
   html:root .settings-nav[data-folder-painted] {
     background: transparent;
   }
-  /* Keep a pending save reachable again as soon as the folder closes. */
+  /* Hide fixed save feedback while the folder is open so the last menu rows stay clickable. */
   .settings-app:has(.settings-nav[data-open='true']) > #settings-feedback-center {
-    z-index: 8;
+    visibility: hidden;
+    pointer-events: none;
   }
   .settings-nav-trigger {
     display: flex;

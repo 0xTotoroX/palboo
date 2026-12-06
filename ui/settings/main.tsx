@@ -153,6 +153,25 @@ function App() {
   const [surfaces, setSurfaces] = useState<SurfaceState | null>(null);
   const [selectedAppearance, selectAppearance] = useState<string | null>(null);
   const appearancePlacement = selectedAppearance || features?.mainPlacement || 'sidebar';
+  const workspacePreview = page === 'surfaces' || page === 'appearance';
+  const [previewCollapsed, setPreviewCollapsed] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerHeight <= 700 || window.innerWidth <= 640;
+  });
+  useEffect(() => {
+    if (!workspacePreview) return;
+    const isShort = () => window.innerHeight <= 700 || window.innerWidth <= 640;
+    // Entering layout/appearance, or crossing into a short viewport, starts collapsed.
+    let wasShort = isShort();
+    setPreviewCollapsed(wasShort);
+    const onResize = () => {
+      const short = isShort();
+      if (short && !wasShort) setPreviewCollapsed(true);
+      wasShort = short;
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [workspacePreview, page]);
   useEffect(() => {
     const reveal = (event: Event) => {
       const row =
@@ -424,24 +443,48 @@ function App() {
             text={notice.text === editor.saveError ? '' : notice.text}
             failed={notice.failed}
           />
-          <div className="settings-body">
+          <div
+            className="settings-body"
+            data-preview-layout={
+              workspacePreview && !previewCollapsed ? 'side' : workspacePreview ? 'collapsed' : undefined
+            }
+          >
             {page !== 'features' && page !== 'backup' && (
-              <SettingsPreview
-                page={page}
-                form={editor.form}
-                dirty={editor.dirty}
-                features={features}
-                surfaces={surfaces}
-                model={model}
-                bots={bots}
-                sites={sites}
-                progress={progress}
-                tasks={tasks.state}
-                view={view}
-                live={live}
-                appearancePlacement={appearancePlacement}
-                onAppearancePlacement={selectAppearance}
-              />
+              <div
+                className="settings-preview-shell"
+                hidden={workspacePreview && previewCollapsed}
+                data-workspace-preview={workspacePreview ? '' : undefined}
+              >
+                <SettingsPreview
+                  page={page}
+                  form={editor.form}
+                  dirty={editor.dirty}
+                  features={features}
+                  surfaces={surfaces}
+                  model={model}
+                  bots={bots}
+                  sites={sites}
+                  progress={progress}
+                  tasks={tasks.state}
+                  view={view}
+                  live={live}
+                  appearancePlacement={appearancePlacement}
+                  onAppearancePlacement={selectAppearance}
+                />
+              </div>
+            )}
+            {workspacePreview && (
+              <div className="settings-preview-toggle-row">
+                <button
+                  type="button"
+                  className="settings-preview-toggle"
+                  aria-expanded={!previewCollapsed}
+                  onClick={() => setPreviewCollapsed((value) => !value)}
+                >
+                  <Icon name={previewCollapsed ? 'chevron-right' : 'chevron-down'} />
+                  {previewCollapsed ? tr('显示联动预览') : tr('收起联动预览')}
+                </button>
+              </div>
             )}
             <section
               data-settings-page="prompt-enhancement"

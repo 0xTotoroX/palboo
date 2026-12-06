@@ -353,6 +353,9 @@ async function checkSettingsNavigation(page, context, base, runtime) {
         })
         .waitFor();
       if (id === 'surfaces' && width === 1280) {
+        await page.locator('#feature-placements').evaluate((node) => {
+          if (node instanceof HTMLDetailsElement) node.open = true;
+        });
         const rows = await page.locator('#feature-placements select').evaluateAll((selects) =>
           selects.map((select) => ({
             id: select.id.replace('placement-', ''),
@@ -370,10 +373,24 @@ async function checkSettingsNavigation(page, context, base, runtime) {
             links.map((link) => link.hash).filter((hash) => hash !== '#settings-features'),
           );
         assert.deepEqual(
-          switches.map((item) => item.page),
           featurePages,
-          'every feature in the settings directory has a switch and a detail page',
+          [
+            '#settings-prompts',
+            '#settings-next',
+            '#settings-model-control',
+            '#settings-terminology',
+            '#settings-sites',
+            '#settings-board',
+            '#settings-agent-delegation',
+            '#settings-chat-archive',
+          ],
+          'sidebar keeps only feature pages that have independent forms',
         );
+        for (const hash of featurePages)
+          assert.ok(
+            switches.some((item) => item.page === hash),
+            `${hash} remains reachable from Feature switches`,
+          );
         // Composer and archive actions have no workbench placement.
         const toolPages = new Set(['#settings-prompt-enhancement', '#settings-chat-archive']);
         assert.deepEqual(
