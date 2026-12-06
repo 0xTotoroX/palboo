@@ -71,43 +71,66 @@ def mention_targets(catalog):
         yield "bot", name, "palboo://bot/" + hashlib.sha256(identity).hexdigest()
 
 
+def delegation_spans(prompt):
+    marker = re.compile(r"^ {0,3}「([^「」]+)」(.*)$")
+    adjacent_marker = re.compile(r"^(?:(?:和|与|及|、|&|and)\s*)?「[^「」]+」")
+    fence_line = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+    spans = []
+    active = None
+    fence = None
+    for number, line in enumerate(re.split(r"\r\n?|\n", prompt), 1):
+        block = fence_line.match(line)
+        if fence:
+            if active is not None:
+                active[2] = number
+            if block and block[1].startswith(fence) and not block[2].strip():
+                fence = None
+            continue
+        if block and (block[1][0] == "~" or "`" not in block[2]):
+            fence = block[1]
+            if active is not None:
+                active[2] = number
+            continue
+        match = marker.match(line)
+        if match:
+            task = match[2].strip().strip("\u200b").strip()
+            name = None if adjacent_marker.match(task) else match[1]
+            span = [name, number, number]
+            spans.append(span)
+            active = span if not task else None
+        elif not line.replace("\u200b", "").strip():
+            active = None
+        elif active is not None:
+            active[2] = number
+    return spans
+
+
 def delegation_context(prompt):
     if not isinstance(prompt, str) or "「" not in prompt:
         return None
-    names = set()
-    fence = None
-    for line in prompt.splitlines():
-        line = line.lstrip()
-        if fence:
-            if line.startswith(fence) and not line[len(fence):].strip(fence[0]).strip():
-                fence = None
-            continue
-        block = re.match(r"`{3,}|~{3,}", line)
-        if block:
-            fence = block.group()
-            continue
-        marker = re.match(r"「([^「」]+)」", line)
-        if marker:
-            names.add(marker.group(1))
-    if not names:
+    spans = delegation_spans(prompt)
+    if not spans:
         return None
 
-    catalog = mention_catalog()
-    targets = [(kind, name) for kind, name, _ in mention_targets(catalog) if name in names]
-    if not targets:
-        return None
-    if len(targets) != 1:
-        return "Palboo 匹配到多个委派对象。先向用户确认目标，暂缓派发。"
-    kind, name = targets[0]
-    # 仅传递已核对的名称和目标类型，不把用户任务或目录中的介绍提升为开发者指令。
-    label = json.dumps(name, ensure_ascii=False)
-    if kind == "local":
-        route = "本机 Agent。读取 palboo 技能的 references/cli.md，按当前名单中的 ID 通过 palboo agent 派发并等待结果。"
-    else:
-        route = "Grok Bot。读取 palboo 技能的 references/grok-bot.md，通过 palboo_grokbot.call_tool 先 grokbot__list 再 grokbot__ask，等待回复。"
-    return (f"Palboo 已核对本轮行首点名，目标名称为 {label}，类型为{route}"
-            "把点名以外的明确任务交给该对象，在当前聊天转达真实结果。不要自行代答或改派。"
-            "如仅讨论符号、引用示例或明确要求不派发，遵从用户原意。没有明确任务时先询问。")
+    targets = list(mention_targets(mention_catalog()))
+    routes = []
+    for name, first, last in spans:
+        location = f"第 {first} 行" if last == first else f"第 {first}–{last} 行"
+        kinds = [kind for kind, label, _ in targets if label == name]
+        if len(kinds) != 1:
+            routes.append(f"{location}：目标不可用或有歧义，先确认，保留在原聊天。")
+            continue
+        # 只提供行号和已核对的名称，不把正文提升为开发者指令。
+        label = json.dumps(name, ensure_ascii=False)
+        kind = "本机 Agent（palboo agent）" if kinds[0] == "local" else "Grok Bot（palboo_grokbot.call_tool，先 grokbot__list 再 grokbot__ask）"
+        routes.append(f"{location}：{label}，{kind}。")
+
+    return ("Palboo 委派范围按用户原文的显式换行从 1 开始编号，空行计数：\n"
+            + "\n".join(routes)
+            + "\n先按范围拆分任务。向每个对象只传其已匹配范围内的任务，去掉行首标记。"
+            "其他行的任务由当前 Codex 聊天执行。范围外的正文、其他对象的任务和本机附件禁止转交。"
+            "读取 palboo 技能的对应说明并核对回执。空任务先询问，不向前绑定。"
+            "引用示例、讨论、明确指定本机执行或拒绝委派的内容，按用户原意处理。")
 
 
 def prompt_submit():
@@ -195,7 +218,7 @@ def reply(message):
         versions = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
         version = params.get("protocolVersion")
         result = {"protocolVersion": version if version in versions else versions[0],
-                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.2"},
+                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.3"},
                   "capabilities": {"tools": {}, "resources": {},
                                    "extensions": {"openai/mentions": {"searchTool": MENTIONS["name"]}}}}
     elif method == "tools/list":
