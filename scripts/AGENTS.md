@@ -95,7 +95,7 @@ verify 追加 config-cli.mjs，以隔离真实后台验证配置命令与数据�
 
 dev-host 暂停安装版前将原先打开的 edge 功能 ID 写入恢复记录，以 owner 校验关闭；停止 Dev 后仅在原连接 reveal 原功能，保留关闭/位置/业务偏好，不把已关闭功能一起打开。涉及 edge 的在途交接阻止接管；恢复须等功能 ready 后才删除记录，失败或异常中断保留恢复记录。
 
-- [app-mode.mjs](app-mode.mjs)：统一模式的一次性开发适配，切换准备与无活动监督进程的冷启动均按保存 worktree 复用网页及原生构建记录，有变化才编译 Rust（15 分钟构建预算），再进入 Dev 监督进程唤起；固定宿主目标、受限准备时间、私有请求/结果，不维护新常驻服务。Finder 启动补齐 Homebrew keg-only Rust 与 CARGO_HOME 工具路径，保留继承工具链优先级；准备或新建 Dev 前检查 npm/Cargo/rustc，不读取 shell 启动文件。
+- [app-mode.mjs](app-mode.mjs)：统一模式的一次性开发适配，切换准备与无活动监督进程的冷启动均按保存 worktree 复用网页及原生构建记录，有变化才编译 Rust（15 分钟构建预算），再进入 Dev 监督进程唤起；冷启动时网页或原生构建输入变化只重试一次，编译报错正常返回；固定宿主目标、受限准备时间、私有请求/结果，不维护新常驻服务。Finder 启动补齐 Homebrew keg-only Rust 与 CARGO_HOME 工具路径，保留继承工具链优先级；准备或新建 Dev 前检查 npm/Cargo/rustc，不读取 shell 启动文件。
 
 开发设置入口保持宿主内：dev.mjs 初次打开和 dev-launcher --settings 都 POST 认证 `/api/settings/open`，等待宿主提交后返回，不调用系统 open；宿主不可用明确失败。命令入口从同一份开发会话记录读取地址、凭据和来源标识，代理继续拒绝已过期的来源。
 

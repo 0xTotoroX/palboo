@@ -138,7 +138,11 @@ function packagedWebBuild(checkedSource, env) {
       publish() {
         const output = webOutput();
         if (!output) throw Error('网页构建缺少完整入口');
-        if (webSource(env) !== source) throw Error('网页源码在构建中变化，等待下一次更新');
+        if (webSource(env) !== source) {
+          throw Object.assign(new Error('网页源码在构建中变化，等待下一次更新'), {
+            code: 'PALBOO_BUILD_INPUT_CHANGED',
+          });
+        }
         const record = { source, output, generation: randomUUID() };
         publish(path, record);
         return record;

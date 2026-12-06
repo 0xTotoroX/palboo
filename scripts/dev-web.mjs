@@ -56,7 +56,11 @@ export async function prepareWebAssets(root, build, signal, env) {
   )
     return;
   await build();
-  if (before !== webFingerprint(root)) throw new Error('网页源码在构建中变化，等待下一次更新');
+  if (before !== webFingerprint(root)) {
+    throw Object.assign(new Error('网页源码在构建中变化，等待下一次更新'), {
+      code: 'PALBOO_BUILD_INPUT_CHANGED',
+    });
+  }
   if (
     !existsSync(join(root, 'target/web/reader.html')) ||
     !existsSync(join(root, 'target/web/index.html'))

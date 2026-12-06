@@ -76,6 +76,10 @@ echo "npm run build:web:\${CARGO_TARGET_DIR:-}" >> ${JSON.stringify(log)}
 mkdir -p target/web
 printf 'index' > target/web/index.html
 cat ui/reader/main.tsx > target/web/reader.html
+if [ -e drift-web-once ]; then
+  printf '\nweb changed' >> ui/reader/main.tsx
+  rm drift-web-once
+fi
 `,
     { mode: 0o700 },
   );
@@ -89,6 +93,11 @@ echo "${tool} $*:\${CARGO_TARGET_DIR:-}" >> ${JSON.stringify(log)}
 mkdir -p target/debug
 printf '%s\\n' '#!/bin/sh' '[ "$1 $2" = "--native-desktop --version" ]' > target/debug/palboo
 chmod 700 target/debug/palboo
+if [ -e drift-native-once ] || [ -e drift-native-always ]; then
+  mkdir -p src
+  printf '\nnative changed' >> src/change.rs
+  rm -f drift-native-once
+fi
 `,
       { mode: 0o700 },
     );
@@ -145,6 +154,29 @@ fs.writeFileSync('target/dev/session.json', JSON.stringify({ nativeDesktop: true
     rmSync(targetDir, { recursive: true, force: true });
     rmSync(log);
   }
+  for (const [stage, extraBuild] of [
+    ['web', expectedBuilds[0]],
+    ['native', expectedBuilds[1]],
+  ]) {
+    writeFileSync(join(root, `drift-${stage}-once`), '');
+    assert.equal((await developmentAction(root, 'open')).pid, process.pid);
+    const expected =
+      stage === 'web' ? [extraBuild, ...expectedBuilds] : [...expectedBuilds, extraBuild];
+    assert.deepEqual(builds(), expected);
+    assert.equal(readFileSync(join(root, 'starts.log'), 'utf8'), 'start\n');
+    rmSync(targetDir, { recursive: true });
+    rmSync(join(root, 'starts.log'));
+    rmSync(log);
+  }
+  const changesKeepComing = join(root, 'drift-native-always');
+  writeFileSync(changesKeepComing, '');
+  await assert.rejects(developmentAction(root, 'open'), /编译期间源码或开发环境发生变化/);
+  assert.deepEqual(builds(), [...expectedBuilds, expectedBuilds[1]]);
+  assert.equal(existsSync(join(root, 'starts.log')), false);
+  rmSync(changesKeepComing);
+  rmSync(targetDir, { recursive: true });
+  rmSync(log);
+
   for (const prepared of [false, true]) {
     if (prepared) {
       await developmentAction(root, 'prepare');
