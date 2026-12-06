@@ -71,3 +71,19 @@ export const previewTermSections = () => [
     text: tr('切换项目时忽略旧请求的迟到结果，避免竞态条件覆盖当前内容。'),
   },
 ];
+
+export const previewHistoricalQuestion = () => tr('作品集第一版要写哪些部分？');
+export const previewHistoricalSections = () => [
+  {
+    id: 'h0',
+    title: tr('先写简介'),
+    text: tr('用两三句话说明你的方向和近期作品。'),
+    items: [tr('说明你关注的问题。'), tr('点出三个代表项目。')],
+  },
+  {
+    id: 'h1',
+    title: tr('列出项目贡献'),
+    text: tr('每个项目写清背景、职责和结果。'),
+    items: [tr('背景与问题各一段。'), tr('贡献用可核实的事实。')],
+  },
+];
