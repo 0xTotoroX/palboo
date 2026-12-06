@@ -53,13 +53,9 @@ export const settingsFeatureGroups = [
 }[];
 
 /** Standing feature destinations in the sidebar / compact folder.
- * High-frequency form pages stay listed; rarer details open from Feature switches.
- * Preview-only pages (outline / prompt-enhancement / task-progress / git) stay off the sidebar. */
-export const settingsFeatureSidebarPages = [
-  'prompts',
-  'next',
-  'chat-archive',
-] as const satisfies readonly Exclude<FeaturePage, 'bots'>[];
+ * 1:1 with Feature switches: every feature detail page stays listed under the same group and order.
+ * Switch-only rows (side-chat handoff / independent chat) do not invent pages. */
+export const settingsFeatureSidebarPages = settingsFeatureGroups.flatMap((group) => group.pages);
 
 export const isFeatureSidebarPage = (page: string) =>
   (settingsFeatureSidebarPages as readonly string[]).includes(page);

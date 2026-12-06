@@ -633,24 +633,11 @@ export function SettingsOutline({
       document.removeEventListener('keydown', escape);
     };
   }, [open]);
-  const featureHubPages = new Set<string>([
-    ...settingsFeatureGroups.flatMap((group) => group.pages),
-    'bots',
-  ]);
   const renderLink = (id: SettingsPage) => (
     <a
       key={id}
       href={`#settings-${id}`}
-      aria-current={
-        id === 'features'
-          ? activePage === 'features' ||
-            (featureHubPages.has(activePage) && !isFeatureSidebarPage(activePage))
-            ? 'page'
-            : undefined
-          : activePage === id
-            ? 'page'
-            : undefined
-      }
+      aria-current={activePage === id ? 'page' : undefined}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();

@@ -33,6 +33,19 @@ export async function stopChild(child, { timeout = 10000 } = {}) {
     await until(() => child.exitCode !== null || child.signalCode !== null, '无法停止开发子进程');
   }
 }
+function commandFailureMessage(program, code, signal, stdout, stderr) {
+  const status = `${program} 失败 (${code ?? signal})`;
+  const output = [stderr, stdout].map((text) => text.trim()).filter(Boolean).join('\n');
+  if (!output) return status;
+  const lines = output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const errors = lines.filter((line) => /error TS\d+|error:/i.test(line));
+  const detail = (errors.length ? errors : lines.slice(-8)).slice(0, 8).join('；');
+  const clipped = detail.length > 800 ? `${detail.slice(0, 797)}…` : detail;
+  return `${status}：${clipped}`;
+}
 export function command(program, args, options, children, capture = false) {
   const child = spawn(program, args, {
     ...options,
@@ -43,9 +56,11 @@ export function command(program, args, options, children, capture = false) {
     stderr = '';
   child.stdout?.on('data', (chunk) => {
     stdout += chunk;
+    if (capture) process.stdout.write(chunk);
   });
   child.stderr?.on('data', (chunk) => {
     stderr += chunk;
+    if (capture) process.stderr.write(chunk);
   });
   child.developmentGroup = true;
   children.add(child);
@@ -57,7 +72,7 @@ export function command(program, args, options, children, capture = false) {
     child.on('close', (code, signal) => {
       children.delete(child);
       if (code === 0) resolve(stdout);
-      else reject(new Error(stderr.trim() || `${program} 失败 (${code ?? signal})`));
+      else reject(new Error(commandFailureMessage(program, code, signal, stdout, stderr)));
     });
   });
 }
