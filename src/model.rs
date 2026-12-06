@@ -172,6 +172,8 @@ impl Model {
         let mut options = self.options.clone();
         options.answer_outline_enabled = other.options.answer_outline_enabled;
         options.prompt_enhancement_enabled = other.options.prompt_enhancement_enabled;
+        options.side_chat_handoff_enabled = other.options.side_chat_handoff_enabled;
+        options.side_chat_independent_enabled = other.options.side_chat_independent_enabled;
         options.token_meter_enabled = other.options.token_meter_enabled;
         options.chat_archive_enabled = other.options.chat_archive_enabled;
         options.task_progress_enabled = other.options.task_progress_enabled;

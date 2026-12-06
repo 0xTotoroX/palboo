@@ -17,6 +17,8 @@ impl Scope {
                 "quickPromptLabelOnly",
                 "answerOutlineEnabled",
                 "promptEnhancementEnabled",
+                "sideChatHandoffEnabled",
+                "sideChatIndependentEnabled",
                 "tokenMeterEnabled",
                 "chatArchiveEnabled",
                 "gitHistoryEnabled",
@@ -328,10 +330,12 @@ pub(super) fn schema(scope: Scope) -> Value {
                 "taskProgressEnabled":"默认 false。独立开启长任务进度面板。",
                 "gitHistoryEnabled":"默认 true。Git 面板初始未固定。关闭后停用 Git 读取，保留已固定的位置。",
                 "chatArchiveEnabled":"默认 true。关闭后禁止查询、预览和确认并撤销旧预览；重新开启后须重新预览并确认。",
+                "sideChatHandoffEnabled":"默认 true。关闭后隐藏侧聊的带回入口并阻止发起新的带回操作。",
+                "sideChatIndependentEnabled":"默认 true。关闭后隐藏侧聊的独立聊天入口并阻止新建操作。",
                 "quickPrompts":"独立开关、点击模式与仅名称显示；短名称选填，默认展示内容；模式未设置时沿用原 ui.promptClickMode，编辑不取消建议生成",
                 "maxInputChars":"0 表示完整上下文，正数为字符上限"
             },
-            "examples":[{"chatArchiveEnabled":false},{"grokbotAutoSync":false},{"directionSource":"manual","selectedDirections":["advance","explore"]}],
+            "examples":[{"chatArchiveEnabled":false},{"sideChatHandoffEnabled":false,"sideChatIndependentEnabled":true},{"grokbotAutoSync":false},{"directionSource":"manual","selectedDirections":["advance","explore"]}],
         }),
         Scope::Appearance => json!({
             "nestedFields":{

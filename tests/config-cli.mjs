@@ -83,6 +83,11 @@ try {
   await assert.rejects(() => auto('get', 'appearance'), /运行模式配置无法读取/);
   const schemaFor = (scope) => schema.find((item) => item.scope === scope);
   assert.ok(schemaFor('settings').fields.includes('chatArchiveEnabled'));
+  const sideChatFields = ['sideChatHandoffEnabled', 'sideChatIndependentEnabled'];
+  for (const field of sideChatFields) {
+    assert.ok(schemaFor('settings').fields.includes(field));
+    assert.ok(schemaFor('settings').notes[field]);
+  }
   assert.ok(schemaFor('settings').examples.some((patch) => patch.chatArchiveEnabled === false));
   assert.ok(schemaFor('appearance').nestedFields.ui.includes('promptClickMode'));
   assert.ok(schemaFor('model-control').nestedFields.patch.includes('showUsage'));
@@ -272,6 +277,17 @@ try {
     () => cli('archive-local-chats', '--list', '--keep-pinned'),
     /cannot be used/,
   );
+  const sideChatSettings = await auto('get', 'settings');
+  for (const field of sideChatFields) {
+    const other = sideChatFields.find((key) => key !== field);
+    assert.equal(sideChatSettings[field], true);
+    const saved = await set('settings', { [field]: false });
+    assert.equal(saved.current[field], false);
+    assert.equal(saved.current[other], true);
+    assert.equal(saved.current.generationRevision, sideChatSettings.generationRevision);
+    assert.equal((await cli('get', 'settings'))[field], false);
+    await set('settings', { [field]: true });
+  }
   const archiveSettings = await auto('get', 'settings');
   assert.equal(archiveSettings.chatArchiveEnabled, true);
   await set('settings', { chatArchiveEnabled: false }, '--dry-run');

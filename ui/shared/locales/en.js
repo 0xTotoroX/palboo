@@ -239,6 +239,7 @@ export default {
   用户: 'User',
   助手: 'Assistant',
   带回原主聊天: 'Bring to original chat',
+  创建独立聊天: 'Create independent chat',
   转为独立主聊天: 'Make independent main chat',
   '带回原主聊天（截至此处）': 'Bring to original chat through this reply',
   '创建独立聊天（截至此处）': 'Create independent chat through this reply',
