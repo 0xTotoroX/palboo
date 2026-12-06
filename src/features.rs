@@ -1286,9 +1286,9 @@ impl App {
             .get("bots")
             .is_some_and(|e| e.pref.open || e.pending.is_some());
         drop(f);
-        if !self.model.read().await.options.grokbot_enabled
-            && !plugin_unavailable
-            && !(enabled && already_open)
+        if !(self.model.read().await.options.grokbot_enabled
+            || plugin_unavailable
+            || (enabled && already_open))
         {
             let result = if enabled {
                 self.feature_request(json!({"op":"reveal","id":"bots"}))

@@ -128,7 +128,10 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
         n.scrollTop = n.scrollHeight;
       });
       const after = await toolbar();
-      assert.ok(Math.abs(before.top - after.top) < 1, 'scrolling models keeps the toolbar at the top');
+      assert.ok(
+        Math.abs(before.top - after.top) < 1,
+        'scrolling models keeps the toolbar at the top',
+      );
       const presetGeometry = await model
         .locator('.model-preset-choice:has(.model-preset-reasoning)')
         .evaluateAll((buttons) =>

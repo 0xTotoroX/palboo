@@ -366,10 +366,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
           'every feature in the settings directory has a switch and a detail page',
         );
         // Composer and archive actions have no workbench placement.
-        const toolPages = new Set([
-          '#settings-prompt-enhancement',
-          '#settings-chat-archive',
-        ]);
+        const toolPages = new Set(['#settings-prompt-enhancement', '#settings-chat-archive']);
         assert.deepEqual(
           rows.map((row) => row.id).sort(),
           layoutIds,
@@ -600,8 +597,12 @@ try {
       }),
     );
   }
+  const codexHome = join(dataDir, 'codex-home');
+  mkdirSync(join(codexHome, 'palboo'), { recursive: true });
+  writeFileSync(join(codexHome, 'palboo/delegation.json'), 'false');
   const env = {
     ...process.env,
+    CODEX_HOME: codexHome,
     PALBOO_LAUNCHER_HOME: join(dataDir, 'launcher'),
     PALBOO_PANEL_TEST: settingsOnly ? '1' : 'legacy',
   };
@@ -1961,7 +1962,12 @@ try {
     }, 'Enabled quick phrases did not migrate independently of Stepwise');
     record('关闭 Stepwise 保留大纲，常用语仍可独立打开');
 
-    await patch({ enabled: false, answerOutlineEnabled: false, quickPromptsEnabled: false });
+    await patch({
+      enabled: false,
+      answerOutlineEnabled: false,
+      quickPromptsEnabled: false,
+      grokbotEnabled: false,
+    });
     await waitFor(
       async () => (await desktop.locator('[data-companion-stepwise-root]').count()) === 0,
       'Disabled runtime still mounted',
