@@ -62,58 +62,16 @@ body,
     transform: translateY(var(--settings-menu-offset)) scale(0.95);
   }
 }
-/* Desktop ModelPicker: 300ms / bounce .1, sampled through its 10ms CSS
-   spring path. The tiny overshoot is intentional; no exit spring was bound. */
-.settings-suggestion-list[data-model-picker='true'] {
-  --settings-model-spring: cubic-bezier(0.23, 1, 0.32, 1);
-  filter: blur(0px);
-}
-@supports (transition-timing-function: linear(0, 1)) {
-  .settings-suggestion-list[data-model-picker='true'] {
-    --settings-model-spring: linear(
-      0,
-      0.0359,
-      0.1208,
-      0.2289,
-      0.3438,
-      0.4549,
-      0.5566,
-      0.6459,
-      0.722,
-      0.7854,
-      0.8369,
-      0.8782,
-      0.9106,
-      0.9356,
-      0.9547,
-      0.9689,
-      0.9794,
-      0.9869,
-      0.9922,
-      0.9959,
-      0.9983,
-      0.9999,
-      1.0008,
-      1.0013,
-      1.0015,
-      1.0015,
-      1.0014,
-      1.0013,
-      1.0011,
-      1
-    );
-  }
-}
+/* Desktop model candidate menu: light opacity + scale enter; close stays instant. */
 .settings-suggestion-list[data-model-picker='true']:not([hidden]) {
-  transition-property: opacity, transform, filter;
-  transition-duration: 300ms;
-  transition-timing-function: var(--settings-model-spring);
+  transition-property: opacity, transform;
+  transition-duration: 220ms;
+  transition-timing-function: var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 @starting-style {
   .settings-suggestion-list[data-model-picker='true']:not([hidden]) {
     opacity: 0;
-    transform: scale(0.8);
-    filter: blur(8px);
+    transform: translateY(-4px) scale(0.96);
   }
 }
 .settings-native-select > .buddy-icon,
@@ -378,12 +336,29 @@ html[data-settings-input='keyboard'] .settings-action-label-value {
   transform: translateY(0.5px);
 }
 .settings-preview-shell {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: none;
+  overflow: clip;
   transition:
-    opacity 200ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    transform 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+    grid-template-rows 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 180ms ease,
+    transform 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    margin 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    padding 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
-.settings-body[data-preview-layout='collapsed'] .settings-preview-shell[hidden] {
-  /* keep hidden attribute authoritative; transition only when unhiding */
+.settings-preview-shell > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.settings-body[data-preview-layout='collapsed'] .settings-preview-shell {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(4px) scale(0.992);
+  margin-block: 0;
+  padding-block: 0;
+  pointer-events: none;
 }
 .settings-preview-toggle .buddy-icon {
   transition: transform 180ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
@@ -464,17 +439,17 @@ html[data-settings-reduced-motion='true'] {
   }
 }
 
-/* Feature switch and save feedback micro-motion */
-@keyframes settings-feature-switch-press {
-  0% { transform: scale(1); }
-  45% { transform: scale(0.97); }
-  100% { transform: scale(1); }
-}
-.settings-feature-switch:has([data-slot='switch'][data-state='checked']) {
-  /* keep layout stable; thumb already transitions */
-}
+/* Feature switch press: compress thumb, brighten track — no whole-control bounce. */
 .settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled) {
-  animation: settings-feature-switch-press 180ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  filter: brightness(1.08);
+  transition: filter 120ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled) [data-slot='switch-thumb'] {
+  scale: 0.88;
+  transition:
+    scale 120ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 180ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color 160ms ease;
 }
 .settings-feedback[data-failed='true'],
 .settings-feedback:not([hidden]) {
@@ -485,37 +460,90 @@ html[data-settings-reduced-motion='true'] {
 }
 @keyframes settings-save-pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 0%, transparent); }
-  40% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 18%, transparent); }
+  35% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 12%, transparent); }
   100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 0%, transparent); }
+}
+.settings-save-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0;
+  margin-inline-end: 0;
+  opacity: 0;
+  overflow: hidden;
+  color: var(--buddy-accent, var(--buddy-text));
+  font-size: 0.85em;
+  line-height: 1;
+  pointer-events: none;
+  transition:
+    width 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 180ms ease,
+    margin 220ms ease;
+}
+.settings-save-check[data-show='true'] {
+  width: 1em;
+  margin-inline-end: 6px;
+  opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled),
+  .settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled) [data-slot='switch-thumb'],
   .settings-feedback[data-failed='true'],
   .settings-feedback:not([hidden]),
-  .settings-save-pulse {
+  .settings-save-pulse,
+  .settings-save-check {
     animation: none !important;
+    transition: none !important;
+    filter: none !important;
   }
 }
 
 /* Preview shell reveal: short and interruptible; hidden attribute still wins. */
-@keyframes settings-preview-shell-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.992);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.settings-preview-shell:not([hidden]) {
-  animation: settings-preview-shell-enter 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
-}
-html[data-settings-input='keyboard'] .settings-preview-shell:not([hidden]) {
-  animation: none !important;
+/* Expand/collapse uses grid-template-rows above; keyboard/reduced-motion stay instant. */
+html[data-settings-input='keyboard'] .settings-preview-shell,
+html[data-settings-reduced-motion='true'] .settings-preview-shell {
+  transition: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  .settings-preview-shell:not([hidden]) {
-    animation: none !important;
+  .settings-preview-shell {
+    transition: none !important;
   }
+}
+
+/* Menu-bar / brand eyes: press then blink (blink itself stays in WAAPI). */
+.settings-brand:active .settings-wordmark [data-brand-eyes] {
+  transform: scale(0.96);
+  transform-origin: center;
+  transition: transform 90ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+html[data-settings-input='keyboard'] .settings-brand:active .settings-wordmark [data-brand-eyes] {
+  transform: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-brand:active .settings-wordmark [data-brand-eyes] {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+/* Disclosure hierarchy scent: second level nests with a dashed rail; stop visual drill at two. */
+.settings-disclosure .settings-disclosure {
+  margin-block-start: 10px;
+  border: 1px dashed color-mix(in srgb, var(--buddy-border) 85%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--buddy-input, transparent) 35%, transparent);
+}
+.settings-disclosure .settings-disclosure > summary {
+  padding-inline: 12px;
+}
+.settings-disclosure .settings-disclosure .settings-disclosure-content {
+  padding-inline: 12px;
+}
+.settings-disclosure .settings-disclosure .settings-disclosure {
+  /* Third+ levels stay flat: no further nest chrome (product stays ≤ two layers). */
+  margin-block-start: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }

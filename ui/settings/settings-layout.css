@@ -1365,3 +1365,39 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
 .settings-footer {
   align-items: center;
 }
+
+/* Agent 委派等：总览仅配置入口，无总开关。 */
+.settings-feature-config-only .settings-feature-link {
+  color: var(--buddy-muted);
+}
+.settings-feature-config-only .feature-glyph {
+  color: var(--buddy-muted);
+}
+.settings-feature-config-only .settings-directory-link[data-config-hint]::after {
+  content: attr(data-config-hint);
+  margin-inline-start: auto;
+  margin-inline-end: 4px;
+  font-size: 0.75em;
+  font-weight: 500;
+  color: var(--buddy-muted);
+  white-space: nowrap;
+}
+.settings-feature-config-only .settings-directory-link > .buddy-icon:last-child {
+  margin-inline-start: 0;
+}
+.settings-local-preview[data-preview-collapsed='true'] {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  overflow: clip;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 180ms ease;
+}
+.settings-local-preview[data-preview-collapsed='true'] > * {
+  min-height: 0;
+  overflow: hidden;
+}

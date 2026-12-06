@@ -76,8 +76,8 @@
 }
 .preview-selector button {
   flex: 1;
-  min-height: 28px;
-  padding: 4px 8px;
+  min-height: 44px;
+  padding: 8px 10px;
   color: var(--buddy-muted);
   cursor: pointer;
   white-space: nowrap;
