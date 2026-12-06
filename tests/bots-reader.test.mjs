@@ -153,12 +153,12 @@ import {setLocale} from './ui/shared/i18n';
 import {iconSvg} from './ui/shared/icons';
 let mounted;
 window.calls=[];
-window.show=(width,height,language,font,theme)=>{
+window.show=(width,height,language,font,theme,stale=false)=>{
  mounted?.dispose();setLocale(language);
  const pane=document.querySelector('main');
  pane.style.cssText='display:flex;flex-direction:column;width:'+width+'px;height:'+height+'px;--csw-chrome-font:'+font+'px;--feature-refresh-opacity:1';
  pane.innerHTML='<header class="csw-workbench-pane-header"><span class="csw-feature-tabs">'+iconSvg('feature-bots')+'</span><span class="csw-feature-header-actions"></span></header><div class="feature-mount" style="flex:1;min-height:0"></div>';
- const state={appearance:{theme,language,fontSizes:{bots:font}},snapshot:{target:{threadId:'fixture',token:'safe'},catalog:{revision:'r1',stale:false},bots:[
+ const state={appearance:{theme,language,fontSizes:{bots:font}},snapshot:{target:{threadId:'fixture',token:'safe'},catalog:{revision:'r1',stale},bots:[
   {id:'short',name:'短回答',available:true,occupied:false,current:null,preview:'完成。'},
   {id:'long',name:'长回答',available:true,occupied:false,current:null,preview:'这是一段较长的合成消息。'.repeat(30)}
  ]}};
@@ -166,6 +166,7 @@ window.show=(width,height,language,font,theme)=>{
   if(request.op==='action'){
    window.calls.push(request.data);
    if(request.data.action==='latest-reply')return {reply:{...request.data,messageId:'reply',text:'# 完整回答\\n\\n'+'合成完整正文。\\n\\n'.repeat(80)+'END_OF_FULL_REPLY',hasAttachments:false}};
+   if(request.data.action==='open-app')return {opened:true};
   }
   return state;
  },()=>{});
@@ -281,6 +282,28 @@ window.show=(width,height,language,font,theme)=>{
         .click();
       await page.getByRole('button', { name: '短回答', exact: true }).click();
       assert.equal(await page.evaluate(() => window.calls.at(-1).action), 'ask');
+
+      await page.evaluate(
+        (args) => window.show(...args),
+        [width, height, language, font, theme, true],
+      );
+      const staleOpener = page.locator('.palboo-bots').getByRole('button', {
+        name: english ? 'Open Grok Bot' : '打开 Grok Bot',
+        exact: true,
+      });
+      await staleOpener.waitFor();
+      assert.equal(await opener.count(), 0);
+      assert.equal(await page.locator('.palboo-bot-notice').count(), 0);
+      assert.equal(
+        await page.getByRole('button', { name: '短回答', exact: true }).isDisabled(),
+        true,
+      );
+      const count = await page.evaluate(() => window.calls.length);
+      await staleOpener.press('Enter');
+      await page.waitForFunction((previous) => window.calls.length > previous, count);
+      assert.deepEqual(await page.evaluate((previous) => window.calls.slice(previous), count), [
+        { action: 'open-app' },
+      ]);
     }
   } finally {
     await browser.close();
