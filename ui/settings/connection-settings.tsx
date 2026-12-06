@@ -139,7 +139,11 @@ export function ConnectionSettings({
         {paused && <p className="settings-help">{tr('重启后仍保持暂停。')}</p>}
         {needsLaunch && (
           <p className="settings-help">
-            {tr('首次接入：等待任务结束并完整退出 ChatGPT，再在终端运行启动命令。')}
+            {tr(
+              import.meta.env.DEV
+                ? '首次接入：等待任务结束并完整退出 ChatGPT，再在终端运行启动命令。'
+                : '首次接入：请先完整退出 ChatGPT，再按下方按钮准备连接。',
+            )}
           </p>
         )}
         <div className="settings-actions mt-4" data-settings-navigation>
@@ -155,7 +159,7 @@ export function ConnectionSettings({
                 }).catch(() => {})
               }
             >
-              {tr('复制启动命令')}
+              {tr(import.meta.env.DEV ? '复制启动命令' : '准备启动命令')}
             </Button>
           )}
           {pauseButton}
@@ -186,7 +190,7 @@ export function ConnectionSettings({
             {tr(
               unresponsive
                 ? '切回 ChatGPT，再试「重新连接」。'
-                : '确认 ChatGPT 已打开。需要手动连接时，在「连接诊断」里检查调试端口。',
+                : '确认 ChatGPT 已打开。仍无法连接时，可在「高级连接选项」中排查。',
             )}
           </p>
         )}
@@ -203,91 +207,108 @@ export function ConnectionSettings({
       >
         <summary>
           <span>
-            <span className="settings-disclosure-title">{tr('连接诊断')}</span>
-            <span className="settings-disclosure-summary">{tr('调试端口、重启策略与性能监测')}</span>
+            <span className="settings-disclosure-title">{tr('高级连接选项')}</span>
+            <span className="settings-disclosure-summary">{tr('自动重开与排查工具')}</span>
           </span>
           <Icon name="chevron-right" />
         </summary>
         <div className="settings-disclosure-content space-y-5">
           <div className="settings-control-group">
-          <div
-            data-settings-navigation
-            onChange={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              if (
-                event.key === 'Enter' &&
-                !event.nativeEvent.isComposing &&
-                event.target instanceof HTMLInputElement
-              )
-                event.preventDefault();
-            }}
-          >
-            <Field id="cdp-endpoint" label={tr('本机调试端口')}>
-              <Input
-                id="cdp-endpoint"
-                readOnly={import.meta.env.DEV}
-                value={endpoint}
-                onChange={(event) => {
-                  setEndpoint(event.target.value);
-                  setTargetId('');
-                  setConnectionEdited(true);
-                }}
-                placeholder={tr('9229 或 http://127.0.0.1:9229')}
-                spellCheck={false}
-              />
-            </Field>
-            {(connection?.targets.length || 0) > 1 && (
-              <Field id="target" label={tr('Codex 窗口')}>
+            {form && (
+              <Field id="host-restart-policy" label={tr('ChatGPT 已打开却无法自动连接时')}>
                 <NativeSelect
-                  id="target"
-                  disabled={import.meta.env.DEV}
-                  value={targetId}
+                  id="host-restart-policy"
+                  controlWidth="medium"
+                  value={form.hostRestartPolicy}
                   onChange={(event) => {
-                    setTargetId(event.target.value);
-                    setConnectionEdited(true);
+                    if (event.target.value === 'force') {
+                      event.stopPropagation();
+                      confirm({
+                        title: tr('允许直接强制重开？'),
+                        description: tr(
+                          '以后无法连接已打开的 Codex 时，将不再询问而直接强制退出，可能中断任务或丢失未保存内容。',
+                        ),
+                        confirmLabel: tr('确认启用'),
+                        action: () => {
+                          change('hostRestartPolicy', 'force');
+                          return editor.save();
+                        },
+                      });
+                    } else change('hostRestartPolicy', 'ask');
                   }}
                 >
-                  <option value="">{tr('自动选择')}</option>
-                  {connection?.targets.map((target) => (
-                    <option key={target.id} value={target.id}>
-                      {target.title}
-                    </option>
-                  ))}
+                  <option value="ask">{tr('询问后正常重开')}</option>
+                  <option value="force">{tr('直接强制重开')}</option>
                 </NativeSelect>
               </Field>
             )}
-            {!paused && <div className="settings-actions">{connectButton}</div>}
           </div>
-          {form && (
-            <Field id="host-restart-policy" label={tr('ChatGPT 已打开，但没有调试连接时')}>
-              <NativeSelect
-                id="host-restart-policy"
-                controlWidth="medium"
-                value={form.hostRestartPolicy}
-                onChange={(event) => {
-                  if (event.target.value === 'force') {
-                    event.stopPropagation();
-                    confirm({
-                      title: tr('允许直接强制重开？'),
-                      description: tr(
-                        '以后无法连接已打开的 Codex 时，将不再询问而直接强制退出，可能中断任务或丢失未保存内容。',
-                      ),
-                      confirmLabel: tr('确认启用'),
-                      action: () => {
-                        change('hostRestartPolicy', 'force');
-                        return editor.save();
-                      },
-                    });
-                  } else change('hostRestartPolicy', 'ask');
-                }}
-              >
-                <option value="ask">{tr('询问后正常重开')}</option>
-                <option value="force">{tr('直接强制重开')}</option>
-              </NativeSelect>
-            </Field>
-          )}
-          </div>
-          <PerformanceSettings performance={performance} active={active} />
+          <SettingsDisclosure
+            id="connection-troubleshooting"
+            className="settings-disclosure settings-subsection"
+            initiallyOpen={false}
+          >
+            <summary>
+              <span>
+                <span className="settings-disclosure-title">{tr('排查连接问题')}</span>
+                <span className="settings-disclosure-summary">{tr('端口、窗口与性能监测')}</span>
+              </span>
+              <Icon name="chevron-right" />
+            </summary>
+            <div className="settings-disclosure-content space-y-5">
+              <div className="settings-control-group">
+                <div
+                  data-settings-navigation
+                  onChange={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === 'Enter' &&
+                      !event.nativeEvent.isComposing &&
+                      event.target instanceof HTMLInputElement
+                    )
+                      event.preventDefault();
+                  }}
+                >
+                  <Field id="cdp-endpoint" label={tr('本机调试端口')}>
+                    <Input
+                      id="cdp-endpoint"
+                      readOnly={import.meta.env.DEV}
+                      value={endpoint}
+                      onChange={(event) => {
+                        setEndpoint(event.target.value);
+                        setTargetId('');
+                        setConnectionEdited(true);
+                      }}
+                      placeholder={tr('9229 或 http://127.0.0.1:9229')}
+                      spellCheck={false}
+                    />
+                  </Field>
+                  {(connection?.targets.length || 0) > 1 && (
+                    <Field id="target" label={tr('Codex 窗口')}>
+                      <NativeSelect
+                        id="target"
+                        disabled={import.meta.env.DEV}
+                        value={targetId}
+                        onChange={(event) => {
+                          setTargetId(event.target.value);
+                          setConnectionEdited(true);
+                        }}
+                      >
+                        <option value="">{tr('自动选择')}</option>
+                        {connection?.targets.map((target) => (
+                          <option key={target.id} value={target.id}>
+                            {target.title}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
+                  {!paused && <div className="settings-actions">{connectButton}</div>}
+                </div>
+              </div>
+              <PerformanceSettings performance={performance} active={active} />
+            </div>
+          </SettingsDisclosure>
         </div>
       </SettingsDisclosure>
     </>
