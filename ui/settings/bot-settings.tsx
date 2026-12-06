@@ -146,7 +146,7 @@ export function BotSettings({
     : catalog?.stale || catalog?.sidebarError
       ? '请打开 Grok Bot 更新资料。'
       : catalog && !catalog.bots.length
-        ? '暂无 Bot'
+        ? '还没有可用的 Bot'
         : term && !groups.length
           ? '没有匹配的 Bot'
           : catalog?.callUnavailable
@@ -232,7 +232,7 @@ export function BotSettings({
                   title={bot.name}
                   hidden={!active}
                 >
-                  <p className="bot-settings-description">{bot.description || tr('暂无简介')}</p>
+                  <p className="bot-settings-description">{bot.description || tr('还没有简介')}</p>
                 </SettingsDetail>
               ))}
             </section>

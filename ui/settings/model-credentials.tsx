@@ -44,7 +44,13 @@ export function ModelApiKey({ editor, busy, kind = 'api' }: KeyProps) {
       id={id}
       label={jev ? tr('Jev API 密钥') : tr('API 密钥')}
       hint={
-        !stored && configured ? tr('当前使用后台环境变量中的密钥；此处填写仅作为备用。') : undefined
+        !stored && configured
+          ? tr(
+              import.meta.env.DEV
+                ? '当前使用后台环境变量中的密钥；此处填写仅作为备用。'
+                : '已通过安全存储配置密钥；如需更换可在下方填写。',
+            )
+          : undefined
       }
     >
       {!showInput ? (
@@ -130,9 +136,14 @@ export function DeleteModelApiKey({ editor, busy, kind = 'api' }: KeyProps) {
       description={
         draft
           ? tr('请先保存或取消新密钥，再删除已保存的密钥。')
-          : tr('删除后可能无法{{value1}}，需要重新填写密钥。此操作不会修改环境变量。', {
-              value1: jev ? tr('使用智能挑选') : tr('调用模型'),
-            })
+          : tr(
+              import.meta.env.DEV
+                ? '删除后可能无法{{value1}}，需要重新填写密钥。此操作不会修改环境变量。'
+                : '删除后可能无法{{value1}}，需要重新填写密钥。',
+              {
+                value1: jev ? tr('使用智能挑选') : tr('调用模型'),
+              },
+            )
       }
       confirmLabel={tr('确认删除')}
       onConfirm={() => editor.removeApiKey(revision, kind)}

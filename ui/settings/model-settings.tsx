@@ -239,7 +239,7 @@ export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simp
               {busy === 'saving'
                 ? tr('正在保存配置，随后测试连接。')
                 : busy
-                  ? tr('正在用固定示例请求模型…')
+                  ? tr('正在测试模型连接…')
                   : testFeedback?.text}
               {busy && (
                 <span aria-hidden="true">
@@ -254,7 +254,7 @@ export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simp
         <div id="model-edit">
           <div ref={fieldsRef} className="settings-model-editor settings-control-group">
             <div>
-              {saved.environmentOverrides.length > 0 && (
+              {import.meta.env.DEV && saved.environmentOverrides.length > 0 && (
                 <div className="settings-description mb-4 rounded-[9px] border border-notice-border bg-notice px-[13px] py-[11px] text-notice-foreground [overflow-wrap:anywhere]">
                   {tr('当前进程环境变量优先：')}
                   {saved.environmentOverrides.join('、')}
@@ -306,7 +306,7 @@ export function ModelSettings({ editor, simple }: { editor: SettingsEditor; simp
               </Field>
             </div>
           </div>
-          <SettingsDetail id="settings-limits" title={tr('高级设置')} hidden={simple}>
+          <SettingsDetail id="settings-limits" title={tr('上下文与连接细节')} hidden={simple}>
             <section hidden={form.provider !== 'api'}>
               <h2 className="settings-detail-subtitle">{tr('连接与密钥')}</h2>
               <Field id="protocol" label={tr('API 协议')}>
