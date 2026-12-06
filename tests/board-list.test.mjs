@@ -24,18 +24,22 @@ import{runtimeState}from'./ui/codex/runtime/state';
 import{mountFeature}from'./ui/surfaces/workspace/mount';
 import{setLocale}from'./ui/shared/i18n';import{iconSvg}from'./ui/shared/icons';
 import { installNextDrop } from './ui/codex/next-drop';
-window.enableTaskDrop = () => {
+import { rawComposerText } from './ui/codex/composer';
+window.enableTaskDrop = (rich = false) => {
   runtimeState.diagnostics = [];
   const form = document.createElement('form');
   form.style.cssText = 'margin:12px';
-  form.innerHTML = '<textarea aria-label="聊天输入框"></textarea><button type="submit" aria-label="发送消息">发送</button>';
+  form.innerHTML = rich
+    ? '<div contenteditable="true" class="ProseMirror" role="textbox" aria-label="聊天输入框"></div>'
+    : '<textarea aria-label="聊天输入框"></textarea>';
+  form.insertAdjacentHTML('beforeend', '<button type="submit" aria-label="发送消息">发送</button>');
   document.body.append(form);
-  const composer = form.querySelector('textarea');
+  const composer = form.firstElementChild;
+  window.readTaskDraft = () => rawComposerText(composer);
   window.sent = [];
   form.addEventListener('submit', event => {
     event.preventDefault();
-    window.sent.push(composer.value);
-    composer.value = '';
+    window.sent.push(rawComposerText(composer));
   });
   window.token = 'chat-a';
   installNextDrop({read: () => null, command: () => null, tasksEnabled: () => true,
@@ -1487,9 +1491,13 @@ test('dragging a category, parent or child fills only its own active checklist s
     await editor.fill('');
     await source.dragTo(editor);
     const message = await editor.inputValue();
+    assert.match(message, /^请处理「/);
     for (const pattern of included) assert.match(message, pattern);
     for (const pattern of excluded) assert.doesNotMatch(message, pattern);
   }
+  await editor.fill(' \n\n');
+  await parent.dragTo(editor);
+  assert.match(await editor.inputValue(), /^请处理「/);
   await editor.fill('原草稿');
   await parent.dragTo(editor);
   assert.match(await editor.inputValue(), /^原草稿\n\n.*整理本周笔记/s);
@@ -1497,6 +1505,39 @@ test('dragging a category, parent or child fills only its own active checklist s
   await child.dragTo(page.locator('nav button'));
   assert.equal(await page.evaluate(() => sent.length), 0);
   assert.deepEqual(await page.evaluate(() => writes), []);
+});
+
+test('dragging a task into a visually empty rich composer starts on the first line', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => enableTaskDrop(true));
+  const editor = page.getByRole('textbox', { name: '聊天输入框' });
+  const task = page.getByRole('button', { name: '任务详情：整理本周笔记' });
+  await editor.evaluate((node) => {
+    node.innerHTML = '<p><br class="ProseMirror-trailingBreak"></p>'.repeat(3);
+  });
+  assert.equal(await page.evaluate(() => readTaskDraft()), '\n\n');
+  await task.dragTo(editor);
+  assert.match(await page.evaluate(() => readTaskDraft()), /^请处理「.*」中的待办。\n\n- /);
+
+  await editor.evaluate((node) => {
+    node.innerHTML =
+      '<p><strong>原草稿</strong><span contenteditable="false" data-attachment></span></p>';
+    window.sourceAttachment = node.querySelector('[data-attachment]');
+  });
+  await task.dragTo(editor);
+  assert.match(await page.evaluate(() => readTaskDraft()), /^原草稿\n\n请处理「/);
+  assert.equal(await editor.locator('strong').first().textContent(), '原草稿');
+  assert.equal(await page.evaluate(() => sourceAttachment.isConnected), true);
+
+  await editor.evaluate((node) => {
+    node.innerHTML = '<p><span contenteditable="false" data-attachment></span><br></p>';
+    window.sourceAttachment = node.querySelector('[data-attachment]');
+  });
+  assert.equal(await page.evaluate(() => readTaskDraft()), '');
+  await task.dragTo(editor);
+  assert.match(await page.evaluate(() => readTaskDraft()), /请处理「/);
+  assert.equal(await page.evaluate(() => sourceAttachment.isConnected), true);
+  assert.deepEqual(await page.evaluate(() => sent), []);
 });
 
 test('dragging a local Agent icon routes through the same guarded draft operation as clicking', async (t) => {
