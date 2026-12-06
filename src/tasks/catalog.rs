@@ -1,5 +1,5 @@
 // [INPUT]: A scoped Apple list, the selected section and the name shown when editing.
-// [OUTPUT]: Checked list/section edits and a refreshed directory for Palboo settings.
+// [OUTPUT]: Checked group, list and section edits and a refreshed directory for settings and the board.
 use super::{Inner, Service, Snapshot, apple_lists, hierarchy};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -14,6 +14,7 @@ impl Service {
             hierarchy::fetch()
         )?;
         inner.hierarchy_editable = data["hierarchyEditable"] == true;
+        inner.group_editable = data["groupEditable"] == true;
         let mut snapshot: Snapshot = serde_json::from_value(data)?;
         let mut next = inner.store.clone();
         next.bindings.validate_scope(&snapshot.calendars)?;
@@ -73,6 +74,22 @@ impl Service {
                     payload["targetGroupId"] = group.clone();
                 }
             }
+            "renameGroup" => {
+                ensure!(store.bindings.all_lists, "请先选择全部提醒事项列表");
+                let id = command["groupId"].as_str().context("请选择 Apple 群组")?;
+                uuid::Uuid::parse_str(id).context("群组编号无效")?;
+                let group = store
+                    .apple_catalog_accounts
+                    .iter()
+                    .find_map(|account| account.group_for_list(list_id, id))
+                    .context("群组或所属账户已变化，请刷新目录")?;
+                ensure!(
+                    command["expectedTitle"].as_str() == Some(&group.name),
+                    "名称已变化，请刷新目录"
+                );
+                payload["groupId"] = json!(group.id);
+                payload["expectedTitle"] = json!(group.name);
+            }
             "renameList" | "deleteList" | "renameSection" | "deleteSection" => {
                 let title = if action.ends_with("Section") {
                     let section_id = command["sectionId"].as_str().context("请选择分区")?;
@@ -108,7 +125,9 @@ impl Service {
         }
         let mut result = hierarchy::request(payload).await?;
         if !action.starts_with("create") {
-            let expected = if action.ends_with("List") {
+            let expected = if action == "renameGroup" {
+                command["groupId"].as_str().context("缺少群组编号")?
+            } else if action.ends_with("List") {
                 list_id
             } else {
                 command["sectionId"].as_str().context("缺少分区编号")?

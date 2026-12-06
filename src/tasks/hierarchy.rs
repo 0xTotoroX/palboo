@@ -47,6 +47,21 @@ pub struct CatalogAccount {
     groups: Vec<Group>,
 }
 
+impl CatalogAccount {
+    pub(super) fn group_for_list(&self, list_id: &str, group_id: &str) -> Option<&Group> {
+        if !self
+            .list_ids
+            .iter()
+            .any(|id| id.eq_ignore_ascii_case(list_id))
+        {
+            return None;
+        }
+        self.groups
+            .iter()
+            .find(|group| group.id.eq_ignore_ascii_case(group_id))
+    }
+}
+
 const SHARED: &str = "Library/Application Support/RemindersConnector/runtime.json";
 const LEGACY: &str = ".local/share/0xTotoro/runtime.json";
 const TREE: &str = "/api/reminders/tree?group=&include_completed=true";
@@ -257,6 +272,10 @@ pub async fn request(payload: Value) -> Result<Value> {
     }
     if operation == Some("editHierarchy") {
         ensure!(
+            payload["action"] != "renameGroup" || health.connector_build >= 12,
+            "重命名 Apple 群组需要提醒事项连接器 build 12 或更高"
+        );
+        ensure!(
             health.connector_build >= 11,
             "管理 Apple 列表与分区需要提醒事项连接器 build 11 或更高"
         );
@@ -307,6 +326,7 @@ pub async fn request(payload: Value) -> Result<Value> {
     .await?;
     if operation == Some("snapshot") {
         result["hierarchyEditable"] = json!(health.connector_build >= 11);
+        result["groupEditable"] = json!(health.connector_build >= 12);
         result["verifiedMaintenance"] = json!(health.connector_build >= 10);
         result
             .as_object_mut()

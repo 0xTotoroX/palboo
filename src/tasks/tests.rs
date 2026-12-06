@@ -768,6 +768,26 @@ async fn embedded_view_cannot_authorize_or_change_sync_configuration() {
             "{op}"
         );
     }
+    for action in [
+        "deleteList",
+        "deleteSection",
+        "renameSection",
+        "createSection",
+    ] {
+        let error = service
+            .view_command(json!({"op":"editHierarchy", "action":action, "revision":1}))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("此入口仅支持任务操作"));
+    }
+    let revision = &service.state().await["store"]["revision"];
+    for action in ["renameGroup", "createList", "renameList"] {
+        let error = service
+            .view_command(json!({"op":"editHierarchy", "action":action, "revision":revision}))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("请先完成提醒事项同步"));
+    }
     assert!(!service.board_enabled().await);
     assert_eq!(service.state().await["store"]["syncEnabled"], false);
 }
