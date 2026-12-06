@@ -70,7 +70,13 @@ if (group === '--cpu-tests') {
 delete env.NODE_TEST_CONTEXT;
 execFileSync(
   process.execPath,
-  ['--test', `--test-concurrency=${workers}`, ...args, ...files.map((f) => 'tests/' + f)],
+  [
+    '--experimental-strip-types',
+    '--test',
+    `--test-concurrency=${workers}`,
+    ...args,
+    ...files.map((f) => 'tests/' + f),
+  ],
   {
     cwd: root,
     env,
