@@ -185,11 +185,6 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
     'features',
     'prompts',
     'next',
-    'model-control',
-    'terminology',
-    'sites',
-    'board',
-    'agent-delegation',
     'chat-archive',
   ];
   const cases = [

@@ -15,6 +15,7 @@ import { ConfirmationButton } from './settings-confirmation';
 import { Field, Toggle } from './settings-controls';
 import { quickPromptName } from '../shared/quick-prompts.js';
 import { NativeSelect } from './components/ui/native-select';
+import { SettingsDisclosure } from './settings-disclosure';
 export function QuickPromptSettings({
   editor,
   appearance,
@@ -32,26 +33,41 @@ export function QuickPromptSettings({
   if (!form || !saved) return null;
   return (
     <div data-settings-page="prompts">
-      <Toggle
-        id="quick-prompt-label-only"
-        label={tr('仅显示名称')}
-        checked={form.quickPromptLabelOnly ?? false}
-        onChange={(value) => change('quickPromptLabelOnly', value)}
-      />
-      <Field id="quick-prompt-click" label={tr('指令执行模式')}>
-        <NativeSelect
-          id="quick-prompt-click"
-          controlWidth="medium"
-          value={form.quickPromptClickMode ?? appearance?.ui.promptClickMode ?? 'fill'}
-          onChange={(e) =>
-            change('quickPromptClickMode', e.target.value as 'fill' | 'direct' | 'hybrid')
-          }
-        >
-          <option value="fill">{tr('仅填入')}</option>
-          <option value="direct">{tr('直接发送')}</option>
-          <option value="hybrid">{tr('单击填入 · 双击发送')}</option>
-        </NativeSelect>
-      </Field>
+      <SettingsDisclosure
+        id="quick-prompt-display"
+        className="settings-disclosure settings-subsection"
+        initiallyOpen={false}
+      >
+        <summary>
+          <span>
+            <span className="settings-disclosure-title">{tr('显示与操作')}</span>
+            <span className="settings-disclosure-summary">{tr('名称显示与点击发送方式')}</span>
+          </span>
+          <Icon name="chevron-right" />
+        </summary>
+        <div className="settings-disclosure-content">
+          <Toggle
+            id="quick-prompt-label-only"
+            label={tr('仅显示名称')}
+            checked={form.quickPromptLabelOnly ?? false}
+            onChange={(value) => change('quickPromptLabelOnly', value)}
+          />
+          <Field id="quick-prompt-click" label={tr('指令执行模式')}>
+            <NativeSelect
+              id="quick-prompt-click"
+              controlWidth="medium"
+              value={form.quickPromptClickMode ?? appearance?.ui.promptClickMode ?? 'fill'}
+              onChange={(e) =>
+                change('quickPromptClickMode', e.target.value as 'fill' | 'direct' | 'hybrid')
+              }
+            >
+              <option value="fill">{tr('仅填入')}</option>
+              <option value="direct">{tr('直接发送')}</option>
+              <option value="hybrid">{tr('单击填入 · 双击发送')}</option>
+            </NativeSelect>
+          </Field>
+        </div>
+      </SettingsDisclosure>
       <Card tabIndex={-1} id="settings-quick-prompts" aria-labelledby="quick-prompts-title">
         <h2 id="quick-prompts-title">{tr('提示词列表')}</h2>
         <div ref={listRef} data-settings-list="quick-prompts" className="settings-entry-list">

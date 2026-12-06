@@ -16,9 +16,8 @@ test('workbench settings save only their own preference fields', { timeout: 7500
         import { createRoot } from 'react-dom/client';
         import { flushSync } from 'react-dom';
         import { PanelSettings } from './ui/settings/panel-settings';
-        import { LauncherSettings } from './ui/settings/launcher-settings';
         const root = createRoot(document.getElementById('root')); window.renderSettings = (value) => flushSync(() => root.render(
-          <><LauncherSettings value={value} outsideAvailable={true} /><PanelSettings value={value} /><PanelSettings value={value} section="next" /></>));`,
+          <><PanelSettings value={value} outsideAvailable={true} /><PanelSettings value={value} section="next" /></>));`,
       resolveDir: new URL('..', import.meta.url).pathname,
       loader: 'tsx',
     },
@@ -81,6 +80,7 @@ test('workbench settings save only their own preference fields', { timeout: 7500
       window.notices = [];
       window.renderSettings(value);
     }, prefs);
+    await page.locator('#settings-surfaces-more summary').click();
     for (const [label, key, fallback, next] of [
       ['眼睛单击', 'launcherAction', 'inside', 'outside'],
       ['眼睛双击', 'launcherDoubleAction', 'toggle', 'settings'],

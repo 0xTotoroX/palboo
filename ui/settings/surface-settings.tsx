@@ -14,7 +14,6 @@ import { request } from './api';
 import { NativeSelect } from './components/ui/native-select';
 import { LiquidVariantToggle } from './liquid-variant-toggle';
 import { PanelSettings } from './panel-settings';
-import { LauncherSettings } from './launcher-settings';
 import type { AppearanceSettings } from '../shared/contracts';
 import type { SurfaceTheme } from '../surfaces/theme/appearance';
 import type { FeatureState } from '../shared/features';
@@ -244,10 +243,11 @@ export function SurfaceSettings({
         </div>
       </section>
       <div hidden={simple}>
-        <div hidden={page === 'appearance'} data-settings-page="surfaces">
-          <LauncherSettings value={appearance} outsideAvailable={desktopSupported} />
-        </div>
-        <PanelSettings value={appearance} page={page} />
+        <PanelSettings
+          value={appearance}
+          page={page}
+          outsideAvailable={desktopSupported}
+        />
       </div>
       <SettingsDisclosure
         id="edge-position"

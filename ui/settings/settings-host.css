@@ -570,6 +570,11 @@ html[data-settings-style='chatgpt'] .settings-app input[type='range'] {
     background: currentColor;
     box-shadow: 0 1px 2px #0002;
   }
+
+  &:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--buddy-text) 55%, transparent);
+    outline-offset: 3px;
+  }
   &:disabled {
     color: var(--settings-disabled-text);
     cursor: not-allowed;

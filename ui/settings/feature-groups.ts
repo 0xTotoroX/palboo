@@ -52,15 +52,12 @@ export const settingsFeatureGroups = [
   switches?: typeof sideChatSwitches;
 }[];
 
-/** Feature pages that stay in the sidebar / compact folder. Preview-only pages open from Feature switches. */
+/** Standing feature destinations in the sidebar / compact folder.
+ * High-frequency form pages stay listed; rarer details open from Feature switches.
+ * Preview-only pages (outline / prompt-enhancement / task-progress / git) stay off the sidebar. */
 export const settingsFeatureSidebarPages = [
   'prompts',
   'next',
-  'model-control',
-  'terminology',
-  'sites',
-  'board',
-  'agent-delegation',
   'chat-archive',
 ] as const satisfies readonly Exclude<FeaturePage, 'bots'>[];
 
