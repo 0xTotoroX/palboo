@@ -1512,12 +1512,17 @@ test('dragging a task into a visually empty rich composer starts on the first li
   await page.evaluate(() => enableTaskDrop(true));
   const editor = page.getByRole('textbox', { name: '聊天输入框' });
   const task = page.getByRole('button', { name: '任务详情：整理本周笔记' });
-  await editor.evaluate((node) => {
-    node.innerHTML = '<p><br class="ProseMirror-trailingBreak"></p>'.repeat(3);
-  });
-  assert.equal(await page.evaluate(() => readTaskDraft()), '\n\n');
-  await task.dragTo(editor);
-  assert.match(await page.evaluate(() => readTaskDraft()), /^请处理「.*」中的待办。\n\n- /);
+  for (const [html, text] of [
+    ['<p><br class="ProseMirror-trailingBreak"></p>'.repeat(3), '\n\n'],
+    ['<p>\u200b</p>', '\u200b'],
+  ]) {
+    await editor.evaluate((node, markup) => {
+      node.innerHTML = markup;
+    }, html);
+    assert.equal(await page.evaluate(() => readTaskDraft()), text);
+    await task.dragTo(editor);
+    assert.match(await page.evaluate(() => readTaskDraft()), /^请处理「.*」中的待办。\n\n- /);
+  }
 
   await editor.evaluate((node) => {
     node.innerHTML =
