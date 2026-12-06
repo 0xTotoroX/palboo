@@ -675,6 +675,7 @@ test(
       assert.equal(await page.locator('#connection-diagnostics summary').count(), 1);
       assert.equal(await page.locator('#connection-diagnostics').evaluate((n) => n.open), true);
       assert.equal(await page.getByLabel('本机调试端口', { exact: true }).isVisible(), true);
+      assert.equal(await page.locator('#connection-troubleshooting').evaluate((n) => n.open), true);
       await category('backup');
       const restore = page.getByLabel('备份文件', { exact: true });
       await restore.waitFor();

@@ -29,7 +29,7 @@
 - [direction-picker.tsx](direction-picker.tsx)：排除已选项的小型分类选择面板，优先可选自定义方向，搜索跨内置和自定义名称/说明；点选只追加已有 ID，编辑留在方向库。支持键盘选择、Esc 返回、外点/移出焦点关闭、上下避让与内部滚动；页面滚动时重新计算避让，入口离开视口后关闭，避免点击入口后的滚动事件误关面板；导航和搜索不触发表单保存。
 - [direction-library.tsx](direction-library.tsx)：单个二级页中的“内置方向 / 我的方向”目录，选择条目后进入名称/说明编辑，返回恢复目录焦点与滚动；字段持续挂载，关闭与分级导航不触发保存。后台只读目录确定来源，修改过的内置文案可恢复默认并保留勾选及顺序。无效字段及深链接通过 detail-reveal 事件同步打开对应条目；私有条目名称不进入全局设置搜索。
 - `general-settings.tsx`：语言与启动、运行模式、应用更新共用平铺设置行。开发模式的源码和 Node 字段条件显示；保持原保存与更新接口。
-- [connection-settings.tsx](connection-settings.tsx)：统一 Codex 连接状态、临时断开和跨重启暂停；手动端口、窗口、宿主重开与性能监测直接显示，保留确认和 Dev 锁定边界。
+- [connection-settings.tsx](connection-settings.tsx)：统一 Codex 连接状态、临时断开和跨重启暂停；自动重开收入高级连接选项，端口／窗口／性能监测再收在排查层，保留确认、深链接和 Dev 锁定边界。
 - [git-history-preview.tsx](git-history-preview.tsx)：Git 功能页和布局预览用真实列表与详情组件展示内存样例。总开关负责启停。「各功能位置」可将 Git 固定到当前主界面或贴边／刘海，选择「未固定」可取消固定。该选项沿用原值 `menu` 和原有 `unpin` 操作。已固定窗格随预设保存。
 - [agent-skill-settings.tsx](agent-skill-settings.tsx) 在 Agent 委派详情按进入、聚焦或重试读取本机 Codex 插件状态。详情页预览本机 Agent 与 Bot，分别启停本机 Agent 和 Grok Bot，后者的名称链接到接入设置，安装、启用、升级插件，委派开关独立按修订保存。仅在详情可见且插件已启用时读取原生进度钩子，待审阅或已更改时引导用户进入 Codex 设置中的 Hooks。
 - [chat-archive-settings.tsx](chat-archive-settings.tsx)：功能开关默认启用。停用时详情页只提供返回开关的入口，关闭已有确认框并忽略晚到的预览。启用且连接后进入归档页时自动读取 CLI 与项目分组并展开筛选，可切到 Codex 云端聊天、普通 ChatGPT 或 ChatGPT Work 对话，也可选「所有范围」同时预览四组并一次确认，各范围分别保留筛选草稿；两个 ChatGPT 来源均提供置顶保护。置顶保护和完整保护在同一选择框设置。刷新和预览串行，离页或切换连接后忽略晚到的列表，确认绑定所选范围；固定反馈区显示部分失败和复核状态。
