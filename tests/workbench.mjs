@@ -2686,6 +2686,39 @@ const cases = [
     },
     { advanceInitialOutline: true },
   ],
+  [
+    'plugin management temporarily hides the open workbench and restores it in chat',
+    async (page) => {
+      const root = page.locator('[data-companion-stepwise-root]');
+      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await page.locator('[data-companion-stepwise-root] .csw-popover[data-open="true"]').waitFor();
+      const composer = page.locator('#composer-form .ProseMirror');
+      await composer.fill('未发送的草稿');
+      await page.evaluate(() => {
+        const chat = document.querySelector('#fixture-host-content');
+        const management = document.createElement('main');
+        management.dataset.appShellActivePage = 'true';
+        management.dataset.railHomeSurface = 'other';
+        management.textContent = '插件详情';
+        chat.hidden = true;
+        chat.after(management);
+        window.__companionFloatingPanel.renderFloat();
+      });
+      await root.waitFor({ state: 'hidden' });
+      assert.equal(
+        await page.evaluate(() => window.__companionFloatingPanel.hostPageAllowed()),
+        false,
+      );
+      await page.evaluate(() => {
+        document.querySelector('[data-rail-home-surface="other"]').remove();
+        document.querySelector('#fixture-host-content').hidden = false;
+        window.__companionFloatingPanel.renderFloat();
+      });
+      await root.waitFor({ state: 'visible' });
+      await page.locator('[data-companion-stepwise-root] .csw-popover[data-open="true"]').waitFor();
+      assert.equal(await composer.innerText(), '未发送的草稿');
+    },
+  ],
   ...['new chat', 'Dots'].map((kind) => [
     `sidebar opts into ${kind} independently with one official composer marker and no message list`,
     async (page, baseline) => {
