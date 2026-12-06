@@ -121,17 +121,37 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .csw-glass,
+  .csw-popover[data-snap-right='true'],
+  .csw-popover[data-snap-right='true'] .csw-fab,
+  .csw-popover[data-snap-right='true'] .csw-glass,
+  .csw-popover[data-snap-right='true'] .csw-rim,
+  .csw-glass::before,
+  .csw-head-side,
+  .csw-head-face,
+  .csw-source-dot,
   .csw-view-indicator,
-  .csw-view-tabs .csw-icon {
+  .csw-icon,
+  .csw-view-tabs .csw-icon,
+  .companion-stepwise-outline-target-flash {
     transition: none !important;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
+  .csw-completion-beam,
+  .csw-completion-beam::before,
+  .csw-runtime-dot[data-tone='busy'],
+  .csw-command-icon[data-busy='true'] svg {
+    animation: none !important;
+  }
+
   .csw-completion-beam,
   .csw-completion-beam::before {
-    animation: none !important;
     opacity: 0 !important;
+  }
+
+  .csw-runtime-dot[data-tone='busy'] {
+    opacity: 0.7;
+    transform: none;
   }
 
   :is(.csw-fab, .csw-head-face) .csw-fab-eye,

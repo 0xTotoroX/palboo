@@ -40,6 +40,26 @@ export function motionTiming(element: Element, fallback: number) {
   };
 }
 
+/** Keys that should cancel in-flight presentation motion (not ordinary typing). */
+const NAVIGATION_KEYS = new Set([
+  'Tab',
+  'Escape',
+  'Enter',
+  ' ',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+]);
+
+export function isMotionNavigationKey(key: string) {
+  return NAVIGATION_KEYS.has(key);
+}
+
 // Unified interrupt & cleanup helper shared by all WAAPI transitions in settings.
 export function bindMotionInterrupt({
   animations,
@@ -66,7 +86,7 @@ export function bindMotionInterrupt({
     media.removeEventListener('change', interrupt);
     extraMedia?.removeEventListener('change', interrupt);
     window.removeEventListener('settings-motion-change', interrupt);
-    if (keyboard) window.removeEventListener('keydown', interrupt, true);
+    if (keyboard) window.removeEventListener('keydown', onKeyDown, true);
     if (resize) window.removeEventListener('resize', interrupt);
   };
   const cancel = () => {
@@ -78,6 +98,10 @@ export function bindMotionInterrupt({
     cancel();
     onInterrupt?.();
   };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (!isMotionNavigationKey(event.key)) return;
+    interrupt();
+  };
   const finish = () => {
     if (disposed) return;
     unbind();
@@ -86,7 +110,7 @@ export function bindMotionInterrupt({
   media.addEventListener('change', interrupt);
   extraMedia?.addEventListener('change', interrupt);
   window.addEventListener('settings-motion-change', interrupt);
-  if (keyboard) window.addEventListener('keydown', interrupt, true);
+  if (keyboard) window.addEventListener('keydown', onKeyDown, true);
   if (resize) window.addEventListener('resize', interrupt);
   primary?.addEventListener('finish', finish, { once: true });
   primary?.addEventListener('cancel', unbind, { once: true });
@@ -129,9 +153,6 @@ export function useSettingsMotion(identity: string) {
     const root = document.documentElement;
     const header = document.querySelector<HTMLElement>('.settings-header');
     const picker = document.querySelector<HTMLElement>('.settings-nav-trigger');
-    const keyboard = () => {
-      ref.current?.getAnimations().forEach((animation) => animation.cancel());
-    };
     const measure = () => {
       if (header)
         root.style.setProperty('--settings-sticky-offset', `${header.offsetHeight + 18}px`);
@@ -141,10 +162,8 @@ export function useSettingsMotion(identity: string) {
     if (header) observer.observe(header);
     if (picker) observer.observe(picker);
     measure();
-    window.addEventListener('keydown', keyboard, true);
     return () => {
       observer.disconnect();
-      window.removeEventListener('keydown', keyboard, true);
       root.style.removeProperty('--settings-sticky-offset');
       root.style.removeProperty('--settings-picker-height');
     };
@@ -185,7 +204,7 @@ export function useSettingsMotion(identity: string) {
     // Fallback when a page has no title/groups yet (empty keep-alive shell).
     if (!animations.length)
       animations.push(element.animate(frames, { duration, easing }));
-    return bindMotionInterrupt({ animations, media: reduce, keyboard: false });
+    return bindMotionInterrupt({ animations, media: reduce, keyboard: true });
   }, [identity]);
   return ref;
 }

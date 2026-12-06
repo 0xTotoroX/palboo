@@ -23,12 +23,15 @@ body,
     border-color 180ms ease;
 }
 .settings-app :is(button, a, input, select, textarea, .settings-search-input) {
+  /* No transform here — WAAPI/FLIP and dedicated switch/menu rules own transform. */
   transition:
     color 150ms ease,
     background-color 150ms ease,
     border-color 150ms ease,
-    opacity 150ms ease,
-    transform 140ms var(--settings-ease);
+    opacity 150ms ease;
+}
+.settings-app [data-settings-list-item][data-list-motion='true'] {
+  transition: none !important;
 }
 /* Retain the surface until its fade finishes; React makes closing content inert. */
 .settings-menu-motion {

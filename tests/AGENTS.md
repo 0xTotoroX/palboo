@@ -182,6 +182,8 @@ workbench 用例覆盖三材质、标签/分栏/专注、旧 capsule 偏好弹�
 
 features-e2e 另覆盖主视图全部关闭后从侧栏、浮层及保存的桌面位置单击入口恢复；先等待已停用 Bot 的视图关闭确认，再构造关闭主视图的状态，避免与异步停用重复关闭。验证仍启用的视图重新 ready、实际内容可见，已停用 Bot、贴边 owner 和任务数据不变，不为该用例启动原生窗口。依据后台 popoutSupported 验证桌面恢复；macOS 14 改验桌面请求被拒绝且已恢复侧栏的 owner、开合及窗口状态不变。
 
+`embedded-reduced-motion.test.mjs`：内嵌 shell 在 prefers-reduced-motion 下关闭 busy/spin 无限动画与相关 transition。
+
 `overlay-motion.mjs`：由 independent-features 调用，暂停真实动画采样中间帧，核对完整内容可见、默认无位移滤镜的 transform/opacity、可选 warp 门控、入口方向、快速反向、展开尺寸与草稿保留；覆盖减少动态效果、动画中切侧栏、窗口缩放和入口缺失。independent-features 另在动画中销毁，检查滤镜与功能节点回收。无头几何用例在三个入口位置暂停并反向收放，测量四条边和展开终点。
 
 看板简化验收：board.mjs 覆盖组内创建、宽跨列/窄标签真实拖放、分组改名新增与重启保留、旧 waiting/日期及归档记录保留、本地删除持久化与双端删除拒绝；feature-surfaces 保持搜索与草稿跨容器接续。
@@ -322,7 +324,7 @@ macOS 的 Tab 遍历受运行器系统键盘导航偏好影响；轮廓验收对
 
 - `settings-safety.test.mjs`：真实设置控件与合成 API 验证 Jev 更换取消/删除失败无重试、独立删除补丁、方向及提示词删除取消/确认/失败保留、断开/重启/回退零误操作，以及合并词库入口、导入确认与部分完成报错。startup-settings 同步验证强制重开策略及冲突重新载入的取消与确认；credentials 验证共用弹窗旧修订拒绝。全部使用假密钥与模拟宿主。
 
-- [settings-list-motion.test.mjs](settings-list-motion.test.mjs)：实际配置组件与合成服务验证200ms补位的中间帧、重复提示词身份/草稿、列表增删排序、模型来源180ms入场、原保存次数与数据结构、连续操作、窄屏和减少动态效果/键盘降级；不访问真实配置。
+- [settings-motion-interrupt.test.mjs](settings-motion-interrupt.test.mjs)：bindMotionInterrupt 仅导航键取消、打字不打断；[settings-list-motion.test.mjs](settings-list-motion.test.mjs)：实际配置组件与合成服务验证200ms补位的中间帧、重复提示词身份/草稿、列表增删排序、模型来源180ms入场、原保存次数与数据结构、连续操作、窄屏和减少动态效果/键盘降级；不访问真实配置。
 
 - `settings-detail.test.mjs`：真实二级页、表单、目录与搜索的合成浏览器回归，验证浏览器往返、页面返回、首帧 Esc、焦点及阅读恢复，切页保留草稿与原字段/表单归属，按字段、导航标记与目标检查失焦保存；交叉检查入口锚点、保存页、目录可达性及 Esc 被消费的时序。确认独立取消，旧链接/搜索/无效字段定位及窄屏/减少动态效果；不读取真实配置。
 

@@ -1,6 +1,6 @@
 /* [INPUT]: Keyed configuration rows, committed list geometry, input modality and shared motion preferences.
  * [OUTPUT]: Presentation-only row keys and interruptible themed list reflow (200ms in the original theme); no persistence.
- * [POS]: Settings lists reuse their DOM, layout and existing save handlers. FLIP only on list identity/length/row keys.
+ * [POS]: Settings lists reuse their DOM, layout and existing save handlers. FLIP only on list identity/length/row keys; rows set data-list-motion so CSS transitions do not fight WAAPI.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useId, useLayoutEffect, useRef } from 'react';
 import { motionTiming, reducedMotion } from './settings-motion';
@@ -117,7 +117,10 @@ export function useSettingsListMotion<T extends HTMLElement = HTMLDivElement>() 
   useLayoutEffect(() => {
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
     const cancel = () => {
-      active.current.forEach((animation) => animation.cancel());
+      active.current.forEach((animation, node) => {
+        animation.cancel();
+        delete node.dataset.listMotion;
+      });
       active.current.clear();
     };
     // Capture resized textareas and newly opened groups before their next operation.
@@ -192,11 +195,15 @@ export function useSettingsListMotion<T extends HTMLElement = HTMLDivElement>() 
     }
     previous.current = next;
     for (const { node, frames } of pending) {
+      node.dataset.listMotion = 'true';
       const animation = node.animate(frames, motionTiming(node, 200));
       active.current.set(node, animation);
-      animation.onfinish = () => {
+      const clear = () => {
         if (active.current.get(node) === animation) active.current.delete(node);
+        delete node.dataset.listMotion;
       };
+      animation.onfinish = clear;
+      animation.oncancel = clear;
     }
   });
   return ref;

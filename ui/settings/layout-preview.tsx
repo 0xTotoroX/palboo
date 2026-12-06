@@ -2,7 +2,7 @@ import { SegmentedGroup } from './components/ui/segmented-group';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Saved feature/surface/typography snapshots, optional website renderer/stops/framing/material/display geometry and shared workspace controller.
- * [OUTPUT]: Isolated previews with presentation-only text scaling, the brand backdrop and reversible device-to-material motion.
+ * [OUTPUT]: Isolated previews with light placeholders by default; only focused layout slots mount real feature trees.
  * [POS]: Shared layout/appearance sample content; save callbacks stay in memory and never call an API.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import {
@@ -27,6 +27,7 @@ import {
 import { titles, type FeatureLayout, type FeatureState } from '../shared/features';
 import type { SurfaceState } from './surface-settings';
 import { installFeatureLayout, resolveFeatureLayout } from '../surfaces/workspace/layout';
+import { layoutGroups } from '../surfaces/workspace/layout-tree.js';
 import { LayoutPreviewScene, demoFrames } from './layout-preview-scene';
 import { useDemoJourney } from './layout-preview-journey';
 import { createPortal } from 'react-dom';
@@ -193,14 +194,21 @@ function WorkspaceSample({
         data-variant={variant}
       />
       {renderFeature &&
-        slots.map(({ id, title, node, mount }) =>
-          createPortal(
-            renderFeature(id, mount.headerActions) ??
-              (id.startsWith('demo-') ? <ExtraSample title={title} /> : null),
-            node,
-            id,
-          ),
-        )}
+        (() => {
+          const focused = new Set(
+            layoutGroups(layout).map((group) => group.active).filter(Boolean),
+          );
+          return slots.map(({ id, title, node, mount }) =>
+            createPortal(
+              focused.has(id)
+                ? (renderFeature(id, mount.headerActions) ??
+                  (id.startsWith('demo-') ? <ExtraSample title={title} /> : null))
+                : <ExtraSample title={title} />,
+              node,
+              id,
+            ),
+          );
+        })()}
     </>
   );
 }

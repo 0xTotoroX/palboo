@@ -44,6 +44,15 @@ const aliases: Record<string, string> = {
   get 'connection-pause'() {
     return tr('连接到 Codex 暂停 恢复连接');
   },
+  get 'settings-launcher'() {
+    return tr('眼睛 菜单栏 小组件 菜单栏眼睛');
+  },
+  get 'launcher-title'() {
+    return tr('眼睛 菜单栏 小组件');
+  },
+  get 'settings-surfaces-more'() {
+    return tr('眼睛 菜单栏 小组件 更多窗口选项');
+  },
 };
 function pageEntries(): Entry[] {
   return pageGroups
@@ -57,7 +66,9 @@ function pageEntries(): Entry[] {
       keywords: normalize(
         category === 'agent-delegation'
           ? `${pageTitles[category]} Antigravity palboo Skill ${tr('派活')}`
-          : pageTitles[category],
+          : category === 'surfaces'
+            ? `${pageTitles[category]} ${tr('眼睛 菜单栏 小组件 菜单栏眼睛 更多窗口选项')}`
+            : pageTitles[category],
       ),
     }));
 }
