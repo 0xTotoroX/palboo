@@ -514,6 +514,10 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+/* Mounted features already have a bounded body. The viewport cap is for standalone previews. */
+:host([data-placement]) .model-other-list {
+  max-height: none;
+}
 .model-group + .model-group {
   margin-top: 16px;
 }
