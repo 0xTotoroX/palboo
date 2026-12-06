@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: First-use plugin state, host metadata, guarded composer actions and an explicit read-only reply loader.
- * [OUTPUT]: Current-call or recent-reply follow-up actions, message navigation and icon-only header controls.
+ * [OUTPUT]: Follow-up actions, message navigation, header controls and a direct app opener for stale profiles.
  * [POS]: Palboo feature content, shared by existing surfaces; no second chat input.
  * [PROTOCOL]: Keep ui/features/AGENTS.md in sync. */
 import { useEffect, useId, useState } from 'react';
@@ -123,8 +123,11 @@ export function BotsView({
   useEffect(() => {
     if (!botEnabled) setExpanded(false);
   }, [botEnabled]);
+  const catalog = snapshot?.catalog;
+  const catalogError = catalog?.error || catalog?.sidebarError;
+  const showProfileOpener = botEnabled && openApp && catalog?.stale && !catalogError;
   const opener =
-    openApp && botEnabled ? (
+    openApp && botEnabled && !showProfileOpener ? (
       <button
         type="button"
         className="palboo-bot-open"
@@ -206,9 +209,8 @@ export function BotsView({
   const hasBots = groups.some((group) => group.bots.length);
   const messages = groups.flatMap((group) => group.bots).filter((bot) => bot.preview);
   const notice =
-    snapshot.catalog?.error ||
-    snapshot.catalog?.sidebarError ||
-    (snapshot.catalog?.stale
+    catalogError ||
+    (catalog?.stale
       ? tr('请打开 Grok Bot 更新资料。')
       : !hasBots
         ? tr('暂无 Bot')
@@ -217,9 +219,9 @@ export function BotsView({
           : !snapshot.target
             ? tr('请先打开可输入的聊天')
             : '');
-  const noticeIcon = snapshot.catalog?.disconnected
+  const noticeIcon = catalog?.disconnected
     ? 'connection'
-    : snapshot.catalog?.error || snapshot.catalog?.sidebarError || snapshot.catalog?.stale
+    : catalogError || catalog?.stale
       ? 'warning'
       : !hasBots
         ? 'catalog'
@@ -310,15 +312,24 @@ export function BotsView({
         </section>
       )}
       {showLocal && botEnabled && <h3 className="palboo-bot-group-title">Grok Bot</h3>}
-      {botEnabled && notice && (
-        <BotStatus
-          label={tr(notice)}
-          icon={noticeIcon}
-          failed={
-            !!(snapshot.catalog?.error || snapshot.catalog?.sidebarError) &&
-            !snapshot.catalog?.disconnected
-          }
-        />
+      {showProfileOpener ? (
+        <button
+          type="button"
+          className="palboo-bot-profile-opener"
+          disabled={openDisabled}
+          onClick={openApp}
+        >
+          {tr('打开 Grok Bot')}
+        </button>
+      ) : (
+        botEnabled &&
+        notice && (
+          <BotStatus
+            label={tr(notice)}
+            icon={noticeIcon}
+            failed={!!catalogError && !catalog?.disconnected}
+          />
+        )
       )}
       {showHistory && (
         <BotMessages

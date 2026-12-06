@@ -12,7 +12,7 @@
 .feature-body > .palboo-bots {
   padding: 0;
 }
-.palboo-bot-setup {
+:is(.palboo-bot-setup, .palboo-bot-profile-opener) {
   justify-self: start;
   min-height: 28px;
   padding: 3px 10px;
@@ -23,7 +23,7 @@
   font: inherit;
   cursor: pointer;
 }
-.palboo-bot-setup:enabled:hover {
+:is(.palboo-bot-setup, .palboo-bot-profile-opener):enabled:hover {
   background: var(--hover);
 }
 .palboo-bot {
