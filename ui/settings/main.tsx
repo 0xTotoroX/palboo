@@ -41,13 +41,14 @@ import { ConnectionSettings } from './connection-settings';
 import { useAgentSkill } from './agent-skill-settings';
 import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
+import { FeaturePlacement, FeatureSettings, useFeaturePlacementSettings } from './feature-settings';
+import type { FeatureId } from '../shared/features';
 import { SettingsDisclosure } from './settings-disclosure';
 import { useProgressPreview } from './progress-preview';
 import { PreviewFrame } from './preview-frame';
 import { PromptPreview } from './prompt-preview';
 import { useBrandEyeBlink, useSettingsMotion } from './settings-motion';
 import { SettingsTheme } from './settings-theme';
-import type { FeatureState } from '../shared/features';
 import type { AppearanceSettings } from '../shared/contracts';
 import type { SurfaceState } from './surface-settings';
 import type { ModelState } from '../features/model/catalog';
@@ -175,7 +176,7 @@ function App() {
   const [notice, setNotice] = useState({ text: '', failed: false });
   const notify = (text: string, failed = false) => setNotice({ text, failed });
   const editor = useSettingsForm(live, view?.configurationRevision, editable, notify);
-  const { page, dev, navigate } = useSettingsPage(!!editor.form);
+  const { page, dev, navigate, advancedLink } = useSettingsPage(!!editor.form);
   const pageHeading = useRef<HTMLHeadingElement>(null);
   const requestedFeature = useRef<typeof page | null>(null);
   const openFeature = (feature: typeof page) => {
@@ -191,11 +192,12 @@ function App() {
       : document.querySelector<HTMLButtonElement>('.settings-nav-trigger');
     destination?.focus({ preventScroll: true });
   }, [page]);
-  const [features, setFeatures] = useState<FeatureState | null>(null);
+  const workspacePreview = page === 'overview';
+  const layoutSettings = useFeaturePlacementSettings(live, workspacePreview);
+  const features = layoutSettings.snapshot;
   const [surfaces, setSurfaces] = useState<SurfaceState | null>(null);
   const [selectedAppearance, selectAppearance] = useState<string | null>(null);
   const appearancePlacement = selectedAppearance || features?.mainPlacement || 'sidebar';
-  const workspacePreview = page === 'overview';
   const hasSettingsPreview =
     workspacePreview ||
     [
@@ -263,6 +265,14 @@ function App() {
   }, [page]);
   const kept = (id: SettingsPage) => visitedPages.has(id);
   const [featureQuery, setFeatureQuery] = useState('');
+  useEffect(() => {
+    const clearFeatureFilter = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('#settings-features'))
+        setFeatureQuery('');
+    };
+    document.addEventListener('buddy-settings-detail-reveal', clearFeatureFilter);
+    return () => document.removeEventListener('buddy-settings-detail-reveal', clearFeatureFilter);
+  }, []);
   const query = featureQuery.trim().toLocaleLowerCase();
   const featureAliases: Partial<Record<FeaturePage, string>> = {
     'model-control': '模型快切 Deck 思考深度 思考等级 quick switch reasoning',
@@ -302,12 +312,22 @@ function App() {
     setNotice((current) => (current.failed ? current : { text: '', failed: false }));
   }, [page]);
   const connected = live && view?.connection.status === 'connected';
+  const desktopSupported = editor.saved?.popoutSupported === true;
+  const placement = (id: FeatureId, disabled?: boolean) => (
+    <FeaturePlacement
+      id={id}
+      settings={layoutSettings}
+      desktopSupported={desktopSupported}
+      disabled={disabled}
+    />
+  );
   const featureSwitches = {
     outline: (
       <div id="settings-outline-enabled">
         <FeatureSwitch
           name={pageTitles.outline}
           featurePage="outline"
+          actions={placement('outline')}
           checked={editor.form?.answerOutlineEnabled ?? false}
           disabled={!live || !editor.form}
           onChange={(v) => editor.change('answerOutlineEnabled', v)}
@@ -320,6 +340,7 @@ function App() {
         <FeatureSwitch
           name={pageTitles.next}
           featurePage="next"
+          actions={placement('next')}
           checked={editor.form?.enabled ?? false}
           disabled={!live || !editor.form}
           onChange={(v) => editor.change('enabled', v)}
@@ -331,6 +352,7 @@ function App() {
         <FeatureSwitch
           name={pageTitles.prompts}
           featurePage="prompts"
+          actions={placement('prompts')}
           checked={editor.form?.quickPromptsEnabled ?? false}
           disabled={!live || !editor.form}
           onChange={(v) => editor.change('quickPromptsEnabled', v)}
@@ -354,6 +376,7 @@ function App() {
         <FeatureSwitch
           name={pageTitles.board}
           featurePage="board"
+          actions={placement('board')}
           checked={tasks.state?.store.boardEnabled ?? false}
           disabled={tasks.busy || !tasks.state || !!tasks.state.error}
           onChange={(boardEnabled) => void tasks.command({ op: 'modules', boardEnabled })}
@@ -365,6 +388,7 @@ function App() {
         <FeatureSwitch
           name={pageTitles['task-progress']}
           featurePage="task-progress"
+          actions={placement('task-progress', editor.saved?.taskProgressEnabled !== true)}
           checked={editor.form?.taskProgressEnabled ?? false}
           disabled={!live || !editor.form}
           onChange={(value) => editor.change('taskProgressEnabled', value)}
@@ -376,6 +400,7 @@ function App() {
         <FeatureSwitch
           name={pageTitles['git-history']}
           featurePage="git-history"
+          actions={placement('git-history', editor.saved?.gitHistoryEnabled === false)}
           checked={editor.form?.gitHistoryEnabled ?? true}
           disabled={!live || !editor.form}
           onChange={(value) => editor.change('gitHistoryEnabled', value)}
@@ -389,13 +414,13 @@ function App() {
           className="settings-feature-link settings-directory-link"
           data-settings-navigation
           href="#settings-agent-delegation"
-          data-config-hint={tr('仅配置')}
           aria-description={tr('仅配置，无总开关')}
         >
           <Icon name={overviewIcons['agent-delegation']} className="feature-glyph" />
           <span>{pageTitles['agent-delegation']}</span>
           <Icon name="chevron-right" />
         </a>
+        {placement('bots')}
       </div>
     ),
     'chat-archive': (
@@ -556,6 +581,13 @@ function App() {
           <h1 className="settings-page-title" ref={pageHeading} tabIndex={-1}>
             {pageTitles[page]}
           </h1>
+          {common && !advanced && advancedLink && (
+            <p className="settings-help">
+              <a href="#settings-general/settings-advanced" data-settings-navigation>
+                {tr('此选项在高级设置中')}
+              </a>
+            </p>
+          )}
           <Feedback text={error} failed />
           {!editor.form && !error && <p role="status">{tr('正在读取设置…')}</p>}
           <Feedback
@@ -609,6 +641,24 @@ function App() {
 
               {(kept('overview') || common) && (
                 <section
+                  id="settings-surfaces"
+                  data-settings-page="overview"
+                  hidden={!common}
+                  className="settings-section settings-common-surface"
+                  aria-labelledby="overview-layout-heading"
+                >
+                  <h2 id="overview-layout-heading">{tr('布局与位置')}</h2>
+                  <FeatureSettings
+                    advanced={advanced}
+                    desktopSupported={desktopSupported}
+                    progressEnabled={editor.saved?.taskProgressEnabled === true}
+                    settings={layoutSettings}
+                  />
+                  {common && linkedPreview}
+                </section>
+              )}
+              {(kept('overview') || common) && (
+                <section
                   hidden={!common}
                   id="settings-features"
                   data-settings-page="overview"
@@ -616,7 +666,7 @@ function App() {
                   aria-labelledby="overview-features-heading"
                 >
                   <div className="settings-section-heading settings-overview-heading">
-                    <h2 id="overview-features-heading">{tr('功能开关')}</h2>
+                    <h2 id="overview-features-heading">{tr('功能与位置')}</h2>
                     <label className="feature-filter">
                       <Icon name="search" />
                       <input
@@ -634,7 +684,7 @@ function App() {
                       />
                     </label>
                   </div>
-                  <div className="settings-feature-overview">
+                  <div className="settings-feature-overview" id="feature-placements">
                     {groups.map((group) => (
                       <section
                         key={group.pages[0]}
@@ -749,6 +799,7 @@ function App() {
                           !features?.features.some((entry) => entry.id === 'model' && entry.open))
                       }
                       enablementTarget={modelEnablement}
+                      enablementActions={common ? placement('model') : undefined}
                       onSnapshot={setModel}
                     />
                   </Suspense>
@@ -786,31 +837,23 @@ function App() {
                     overviewActive={common}
                     onSnapshot={setSites}
                     enablementTarget={siteEnablement}
+                    enablementActions={common ? placement('sites') : undefined}
                   />
                 </Suspense>
               )}
               {(kept('overview') || common) && (
-                <section
-                  id="settings-surfaces"
-                  data-settings-page="overview"
-                  hidden={!common}
-                  className="settings-section settings-common-surface"
-                  aria-labelledby="overview-layout-heading"
-                >
-                  <h2 id="overview-layout-heading">{tr('布局与位置')}</h2>
-                  {common && linkedPreview}
+                <section data-settings-page="overview" hidden={!common}>
                   <Suspense fallback={null}>
                     <SurfaceSettings
                       advanced={advanced}
                       live={live}
                       active={common}
-                      desktopSupported={editor.saved?.popoutSupported === true}
-                      gitEnabled={editor.saved?.gitHistoryEnabled !== false}
-                      progressEnabled={editor.saved?.taskProgressEnabled === true}
+                      desktopSupported={desktopSupported}
+                      primary={layoutSettings.primary}
+                      featureState={features}
                       appearance={view?.panelPreferences}
                       appearancePlacement={appearancePlacement}
                       onAppearancePlacement={selectAppearance}
-                      onFeatures={setFeatures}
                       onSnapshot={setSurfaces}
                     />
                   </Suspense>
@@ -825,6 +868,7 @@ function App() {
                       detailsVisible={page === 'terminology'}
                       overviewActive={common}
                       enablementTarget={termEnablement}
+                      enablementActions={common ? placement('terms') : undefined}
                     />
                   </Suspense>
                 </div>

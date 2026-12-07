@@ -79,6 +79,7 @@ export function WebLibrarySettings({
   overviewActive,
   onSnapshot,
   enablementTarget,
+  enablementActions,
 }: {
   live: boolean;
   active: boolean;
@@ -86,6 +87,7 @@ export function WebLibrarySettings({
   overviewActive?: boolean;
   onSnapshot?: (state: WebLibrary | null) => void;
   enablementTarget: HTMLElement | null;
+  enablementActions?: import('react').ReactNode;
 }) {
   useLocale();
   const [state, setState] = useState<WebLibrary | null>(null);
@@ -206,6 +208,7 @@ export function WebLibrarySettings({
     <>
       <FeatureSwitch
         portalTarget={enablementTarget}
+        actions={enablementTarget ? enablementActions : undefined}
         name={titles.sites}
         featurePage="sites"
         checked={state?.enabled || false}

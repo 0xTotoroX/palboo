@@ -31,8 +31,10 @@ export function LayoutPresetSettings({
   busy,
   change,
   renderControls,
+  hideManager = false,
 }: {
   state: FeatureState;
+  hideManager?: boolean;
   layout: FeatureLayout;
   busy: boolean;
   change: (input: object) => Promise<boolean>;
@@ -155,6 +157,7 @@ export function LayoutPresetSettings({
         id="layout-presets"
         title={tr('布局预设')}
         triggerLabel={tr('管理布局预设')}
+        hideTrigger={hideManager}
         compact
       >
         {editing ? (

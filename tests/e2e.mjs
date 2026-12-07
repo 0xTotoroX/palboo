@@ -363,9 +363,6 @@ async function checkSettingsNavigation(page, context, base, runtime) {
         })
         .waitFor();
       if (id === 'overview' && switches) {
-        await page.locator('#feature-placements').evaluate((node) => {
-          if (node instanceof HTMLDetailsElement) node.open = true;
-        });
         const rows = await page.locator('#feature-placements select').evaluateAll((selects) =>
           selects.map((select) => ({
             id: select.id.replace('placement-', ''),

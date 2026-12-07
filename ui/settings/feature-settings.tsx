@@ -10,37 +10,20 @@ import { request } from './api';
 import { Field, Feedback } from './settings-controls';
 import { useFeedbackTarget } from './settings-feedback';
 import { NativeSelect } from './components/ui/native-select';
-import { titles, type FeatureState } from '../shared/features';
+import { titles, type FeatureId, type FeatureState } from '../shared/features';
 import { resolveFeatureLayout } from '../surfaces/workspace/layout';
 import { layoutGroups } from '../surfaces/workspace/layout-tree';
 import { LayoutPresetSettings } from './layout-preset-settings';
-import { SettingsDisclosure } from './settings-disclosure';
-import { Icon } from '../shared/icons/react';
-export function FeatureSettings({
-  live,
-  active = true,
-  desktopSupported,
-  gitEnabled,
-  progressEnabled,
-  onPlacement,
-  onSnapshot,
-  simple = false,
-}: {
-  simple?: boolean;
-  live: boolean;
-  active?: boolean;
-  desktopSupported: boolean;
-  gitEnabled: boolean;
-  progressEnabled: boolean;
-  onPlacement: (placement: string) => void;
-  onSnapshot?: (state: FeatureState | null) => void;
-}) {
-  useLocale();
-  const [state, setState] = useState<FeatureState>({ features: [] }),
-    [ready, setReady] = useState(false),
+const emptyState: FeatureState = { features: [] };
+
+export function useFeaturePlacementSettings(live: boolean, active: boolean) {
+  const [snapshot, setState] = useState<FeatureState | null>(null);
+  const state = snapshot || emptyState;
+  const [ready, setReady] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [readError, setReadError] = useState('');
+  const feedback = useFeedbackTarget();
   const writing = useRef(false),
     generation = useRef(0);
   const placementPending =
@@ -83,12 +66,6 @@ export function FeatureSettings({
     };
   }, [live, active, placementPending]);
   const primary = state.mainPlacement || 'sidebar';
-  useEffect(() => onPlacement(primary), [primary, onPlacement]);
-  // Other pages can show the last snapshot while placement controls wait for a fresh owner.
-  useEffect(() => {
-    if (!live) onSnapshot?.(null);
-    else if (ready) onSnapshot?.(state);
-  }, [live, state, ready, onSnapshot]);
   async function change(input: object) {
     if (writing.current) return false;
     feedback.capture();
@@ -100,7 +77,7 @@ export function FeatureSettings({
       const next = await request<FeatureState>('features', input);
       setState((previous) => ({
         ...next,
-        legacyLayouts: next.legacyLayouts ?? previous.legacyLayouts,
+        legacyLayouts: next.legacyLayouts ?? previous?.legacyLayouts,
       }));
       return true;
     } catch (e) {
@@ -114,12 +91,6 @@ export function FeatureSettings({
       setBusy(false);
     }
   }
-  const labels = {
-    sidebar: tr('侧栏'),
-    overlay: tr('页面浮层'),
-    desktop: tr('桌面窗口'),
-    edge: tr('贴边 / 刘海'),
-  };
   const moving = !live || !ready || busy || placementPending;
   function placementFor(id: string) {
     const entry = state.features.find((item) => item.id === id);
@@ -127,6 +98,95 @@ export function FeatureSettings({
     if (id === 'git-history') return 'menu';
     return id === 'model' ? 'edge' : primary;
   }
+  return {
+    state,
+    snapshot: live ? snapshot : null,
+    primary,
+    moving,
+    ready,
+    error,
+    readError,
+    feedback,
+    change,
+    placementFor,
+  };
+}
+
+type PlacementSettings = ReturnType<typeof useFeaturePlacementSettings>;
+
+const labels = {
+  get sidebar() {
+    return tr('侧栏');
+  },
+  get overlay() {
+    return tr('页面浮层');
+  },
+  get desktop() {
+    return tr('桌面窗口');
+  },
+};
+
+export function FeaturePlacement({
+  id,
+  settings,
+  desktopSupported,
+  disabled,
+}: {
+  id: FeatureId;
+  settings: PlacementSettings;
+  desktopSupported: boolean;
+  disabled?: boolean;
+}) {
+  const { state, primary, moving, change, placementFor, feedback } = settings;
+  return (
+    <div
+      className="settings-feature-placement"
+      aria-busy={moving || undefined}
+      data-settings-feedback-anchor
+      onChangeCapture={feedback.track}
+    >
+      <label htmlFor={`placement-${id}`} className="sr-only">
+        {titles[id]}
+      </label>
+      <NativeSelect
+        id={`placement-${id}`}
+        aria-label={tr('{{title}}默认位置', { title: titles[id] })}
+        controlWidth="short"
+        disabled={moving || disabled}
+        value={placementFor(id)}
+        onChange={(event) => {
+          const placement = event.target.value;
+          void change(
+            placement === 'menu'
+              ? { op: 'unpin', id, owner: state.features.find((entry) => entry.id === id)?.owner }
+              : { op: 'move', id, placement },
+          );
+        }}
+      >
+        {id === 'git-history' && <option value="menu">{tr('未固定')}</option>}
+        <option value={primary}>{labels[primary as keyof typeof labels]}</option>
+        <option value="edge" disabled={!desktopSupported}>
+          {tr('贴边 / 刘海')}
+        </option>
+      </NativeSelect>
+    </div>
+  );
+}
+
+export function FeatureSettings({
+  advanced = true,
+  desktopSupported,
+  progressEnabled,
+  settings,
+}: {
+  advanced?: boolean;
+  desktopSupported: boolean;
+  progressEnabled: boolean;
+  settings: PlacementSettings;
+}) {
+  useLocale();
+  const { state, primary, moving, ready, change, error, readError, feedback, placementFor } =
+    settings;
   const ids = Object.keys(titles).filter(
     (id) => placementFor(id) === primary && (id !== 'task-progress' || progressEnabled),
   );
@@ -166,7 +226,6 @@ export function FeatureSettings({
       },
     });
   }
-  const feedback = useFeedbackTarget();
   return (
     <section
       className="settings-section"
@@ -178,20 +237,17 @@ export function FeatureSettings({
         state={state}
         layout={layout}
         busy={moving}
+        hideManager={!advanced}
         change={change}
         renderControls={({ selector, manager }) => (
           <>
-            <div className="settings-section-heading settings-main-layout-heading" hidden={simple}>
+            <div className="settings-section-heading settings-main-layout-heading">
               <h2>{tr('主界面')}</h2>
-              {manager}
+              <div data-settings-search-ignore={!advanced || undefined}>{manager}</div>
             </div>
-            <div className={simple ? undefined : 'settings-surface-rows settings-main-layout-rows'}>
+            <div className="settings-surface-rows settings-main-layout-rows">
               <div className="settings-surface-item">
-                <div
-                  className={
-                    simple ? 'settings-placement-row' : 'settings-field settings-placement-row'
-                  }
-                >
+                <div className="settings-field settings-placement-row">
                   <span>{tr('主界面位置')}</span>
                   <SegmentedGroup
                     value={state.pendingPlacement || primary}
@@ -208,15 +264,13 @@ export function FeatureSettings({
                         disabled={moving || (p === 'desktop' && !desktopSupported)}
                         onClick={() => void change({ op: 'main-placement', placement: p })}
                       >
-                        {simple
-                          ? { sidebar: tr('侧栏'), overlay: tr('浮层'), desktop: tr('桌面') }[p]
-                          : labels[p]}
+                        {labels[p]}
                       </button>
                     ))}
                   </SegmentedGroup>
                 </div>
               </div>
-              <div className="settings-surface-item" hidden={simple}>
+              <div className="settings-surface-item" hidden={!advanced} data-settings-advanced-only>
                 <Field id="main-layout" label={tr('主界面布局')}>
                   <NativeSelect
                     id="main-layout"
@@ -237,68 +291,11 @@ export function FeatureSettings({
                   </NativeSelect>
                 </Field>
               </div>
-              <div className="settings-surface-item" hidden={simple}>
-                {selector}
-              </div>
+              <div className="settings-surface-item">{selector}</div>
             </div>
           </>
         )}
       />
-      <div hidden={simple}>
-        <SettingsDisclosure
-          id="feature-placements"
-          className="settings-disclosure settings-subsection"
-          initiallyOpen={false}
-        >
-          <summary>
-            <span>
-              <span className="settings-disclosure-title">{tr('各功能位置')}</span>
-              <span className="settings-disclosure-summary">
-                {tr('{{count}} 项可改', { count: Object.keys(titles).length })}
-              </span>
-            </span>
-            <Icon name="chevron-right" />
-          </summary>
-          <div className="settings-disclosure-content">
-            <div className="settings-feature-grid">
-              {Object.entries(titles).map(([id, title]) => (
-                <div key={id} className="settings-feature-cell">
-                  <Field id={`placement-${id}`} label={title}>
-                    <NativeSelect
-                      id={`placement-${id}`}
-                      aria-label={tr('{{title}}默认位置', { title: title })}
-                      disabled={
-                        moving ||
-                        (id === 'git-history' && !gitEnabled) ||
-                        (id === 'task-progress' && !progressEnabled)
-                      }
-                      value={placementFor(id)}
-                      onChange={(e) => {
-                        const placement = e.target.value;
-                        void change(
-                          placement === 'menu'
-                            ? {
-                                op: 'unpin',
-                                id,
-                                owner: state.features.find((entry) => entry.id === id)?.owner,
-                              }
-                            : { op: 'move', id, placement },
-                        );
-                      }}
-                    >
-                      {id === 'git-history' && <option value="menu">{tr('未固定')}</option>}
-                      <option value={primary}>{labels[primary]}</option>
-                      <option value="edge" disabled={!desktopSupported}>
-                        {tr('贴边 / 刘海')}
-                      </option>
-                    </NativeSelect>
-                  </Field>
-                </div>
-              ))}
-            </div>
-          </div>
-        </SettingsDisclosure>
-      </div>
       <Feedback
         text={error || (!ready && readError ? tr('请重新打开「布局与位置」。') : '')}
         failed

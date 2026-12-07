@@ -21,12 +21,14 @@ export function PanelSettings({
   section = 'surfaces',
   page,
   outsideAvailable = false,
+  desktopActive = true,
   advanced = true,
 }: {
   value?: AppearanceSettings;
   section?: 'next' | 'surfaces';
   page?: 'surfaces' | 'appearance';
   outsideAvailable?: boolean;
+  desktopActive?: boolean;
   advanced?: boolean;
 }) {
   useLocale();
@@ -40,6 +42,9 @@ export function PanelSettings({
   }, [value]);
   if (!prefs) return null;
   const { ui } = prefs;
+  const showNewChat = advanced || ui.sidebarNewChat === true;
+  const showDots = advanced || ui.sidebarDots === true;
+  const showPinning = advanced || (outsideAvailable && desktopActive);
   async function update(body: object) {
     if (!prefs || busy) return;
     feedback.capture();
@@ -207,14 +212,15 @@ export function PanelSettings({
             id="settings-surfaces-more"
             className="settings-disclosure settings-subsection"
             data-settings-page="overview"
-            hidden={page === 'appearance'}
+            hidden={page === 'appearance' || !(showNewChat || showDots || showPinning)}
+            data-settings-advanced-only
             initiallyOpen={false}
           >
             <summary>
               <span>
                 <span className="settings-disclosure-title">{tr('更多窗口选项')}</span>
                 <span className="settings-disclosure-summary">
-                  {tr('启用位置、窗口大小、置顶与菜单栏眼睛')}
+                  {advanced && tr('启用位置、窗口大小、置顶与菜单栏眼睛')}
                 </span>
               </span>
               <Icon name="chevron-right" />
@@ -224,17 +230,29 @@ export function PanelSettings({
                 className="settings-section settings-surface-group"
                 id="settings-sidebar-pages"
                 data-settings-page="overview"
+                hidden={!showNewChat && !showDots}
+                data-settings-advanced-only
               >
                 <h2>{tr('在哪里启用')}</h2>
                 <div className="settings-surface-rows">
-                  <div id="sidebar-new-chat" className="settings-surface-item">
+                  <div
+                    id="sidebar-new-chat"
+                    className="settings-surface-item"
+                    hidden={!showNewChat}
+                    data-settings-advanced-only
+                  >
                     <Toggle
                       label={tr('在新聊天中启用 Palboo')}
                       checked={ui.sidebarNewChat === true}
                       onChange={(v) => change('sidebarNewChat', v)}
                     />
                   </div>
-                  <div id="sidebar-dots" className="settings-surface-item">
+                  <div
+                    id="sidebar-dots"
+                    className="settings-surface-item"
+                    hidden={!showDots}
+                    data-settings-advanced-only
+                  >
                     <Toggle
                       label={tr('在 Dots 中启用 Palboo')}
                       checked={ui.sidebarDots === true}
@@ -247,10 +265,16 @@ export function PanelSettings({
                 className="settings-section settings-surface-group"
                 id="settings-window"
                 data-settings-page="overview"
+                hidden={!showPinning}
+                data-settings-advanced-only
               >
                 <h2>{tr('尺寸与窗口')}</h2>
                 <div className="settings-surface-rows">
-                  <div className="settings-surface-item">
+                  <div
+                    className="settings-surface-item"
+                    hidden={!advanced}
+                    data-settings-advanced-only
+                  >
                     {number(
                       'dock-width',
                       tr('侧栏宽度'),
@@ -260,7 +284,12 @@ export function PanelSettings({
                       (n) => change('dockWidth', n),
                     )}
                   </div>
-                  <div id="window-pinning" className="settings-surface-item">
+                  <div
+                    id="window-pinning"
+                    className="settings-surface-item"
+                    hidden={!showPinning}
+                    data-settings-advanced-only
+                  >
                     <Toggle
                       label={tr('桌面窗口置顶')}
                       checked={prefs.alwaysOnTop}
@@ -269,7 +298,9 @@ export function PanelSettings({
                   </div>
                 </div>
               </section>
-              <LauncherSettings value={prefs} outsideAvailable={outsideAvailable} />
+              <div hidden={!advanced} data-settings-advanced-only>
+                <LauncherSettings value={prefs} outsideAvailable={outsideAvailable} />
+              </div>
             </div>
           </SettingsDisclosure>
         </>

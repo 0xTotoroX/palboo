@@ -76,9 +76,7 @@ export async function pinnedGitWorkbench({
     await page.bringToFront();
   }
   await navigate('surfaces');
-  await settings.locator('#feature-placements').evaluate((node) => {
-    if (node instanceof HTMLDetailsElement) node.open = true;
-  });
+
   const placement = settings.locator('#feature-placements:visible #placement-git-history:enabled');
   await placement.waitFor();
   assert.equal(await placement.locator('option:checked').innerText(), '未固定');
@@ -356,9 +354,7 @@ export async function pinnedGitWorkbench({
   await settings.route('**/api/features', holdState);
   try {
     await navigate('surfaces');
-    await settings.locator('#feature-placements').evaluate((node) => {
-      if (node instanceof HTMLDetailsElement) node.open = true;
-    });
+
     await expect.poll(() => pendingReads.length).toBeGreaterThan(0);
     assert.ok(
       await settings.locator('#feature-placements:visible #placement-git-history').isDisabled(),

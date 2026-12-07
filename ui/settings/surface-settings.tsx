@@ -9,7 +9,6 @@ import { Feedback, Field, Toggle } from './settings-controls';
 import { useRevealTransition } from './settings-collapse';
 import { SettingsDisclosure } from './settings-disclosure';
 import { Icon } from '../shared/icons/react';
-import { FeatureSettings } from './feature-settings';
 import { request } from './api';
 import { NativeSelect } from './components/ui/native-select';
 import { LiquidVariantToggle } from './liquid-variant-toggle';
@@ -44,12 +43,11 @@ export function SurfaceSettings({
   live,
   active = true,
   desktopSupported,
-  gitEnabled,
-  progressEnabled,
+  primary,
+  featureState,
   appearance,
   appearancePlacement,
   onAppearancePlacement,
-  onFeatures,
   onSnapshot,
 }: {
   advanced?: boolean;
@@ -58,10 +56,9 @@ export function SurfaceSettings({
   live: boolean;
   active?: boolean;
   desktopSupported: boolean;
-  gitEnabled: boolean;
-  progressEnabled: boolean;
+  primary: string;
+  featureState: FeatureState | null;
   appearance?: AppearanceSettings;
-  onFeatures?: (state: FeatureState | null) => void;
   onSnapshot?: (state: SurfaceState | null) => void;
 }) {
   useLocale();
@@ -70,8 +67,6 @@ export function SurfaceSettings({
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
     [position, setPosition] = useState(50),
-    [primary, setPrimary] = useState('sidebar'),
-    [featureState, setFeatureState] = useState<FeatureState | null>(null),
     [edgeRevealed, setEdgeRevealed] = useState(false);
   const writing = useRef(false),
     generation = useRef(0);
@@ -179,18 +174,6 @@ export function SurfaceSettings({
       onChangeCapture={feedback.track}
       onPointerDownCapture={feedback.track}
     >
-      <FeatureSettings
-        live={live}
-        active={active}
-        desktopSupported={desktopSupported}
-        gitEnabled={gitEnabled}
-        progressEnabled={progressEnabled}
-        onPlacement={setPrimary}
-        onSnapshot={(next) => {
-          setFeatureState(next);
-          onFeatures?.(next);
-        }}
-      />
       <SettingsDisclosure
         id="settings-surface-materials"
         className="settings-disclosure settings-subsection"
@@ -268,13 +251,16 @@ export function SurfaceSettings({
           </div>
         </div>
       </SettingsDisclosure>
-      <PanelSettings value={appearance} outsideAvailable={desktopSupported} advanced={advanced} />
+      <PanelSettings
+        value={appearance}
+        outsideAvailable={desktopSupported}
+        desktopActive={primary === 'desktop' || appearance?.detached === true}
+        advanced={advanced}
+      />
       <SettingsDisclosure
         id="edge-position"
         className="settings-disclosure settings-section settings-surface-group"
         hidden={!showEdge}
-        forceOpen={showEdge || undefined}
-        initiallyOpen={showEdge}
       >
         <summary>
           <span className="settings-disclosure-title">{tr('贴边 / 刘海位置')}</span>
