@@ -29,7 +29,7 @@ async function drivePlayback(page, observation, reached) {
   for (const result of results) if (result.status === 'rejected') throw result.reason;
 }
 
-// This component is mounted inside the same General settings card/hidden page boundary.
+// This component is mounted inside the advanced lifecycle page boundary.
 test(
   'lifecycle preview saves choices, centers legacy placements, and never runs real lifecycle actions',
   { timeout: 90000 },
@@ -41,7 +41,7 @@ test(
     import {LifecyclePreviewSettings} from './ui/settings/lifecycle-preview';
     import {setLocale} from './ui/shared/i18n.js';
     const lang = new URLSearchParams(location.search).get('lang') || 'zh-CN'; setLocale(lang);
-    fetch('/api/appearance').then(r=>r.json()).then(value => createRoot(document.getElementById('app')).render(<div data-settings-page="general"><LifecyclePreviewSettings value={value} live={true}/></div>));
+    fetch('/api/appearance').then(r=>r.json()).then(value => createRoot(document.getElementById('app')).render(<div data-settings-page="lifecycle"><LifecyclePreviewSettings value={value} live={true}/></div>));
   `,
         resolveDir: process.cwd(),
         loader: 'tsx',
@@ -134,6 +134,7 @@ test(
     const url = `http://127.0.0.1:${server.address().port}`;
     await page.clock.install();
     await page.goto(url);
+    await page.locator('button[aria-controls="lifecycle-demo"]').click();
     await page.locator('#lifecycle-display').waitFor();
     const choose = async (id, value) => {
       await page.locator(id).selectOption(value);
@@ -175,6 +176,7 @@ test(
         screen: 42,
       };
       await page.reload();
+      await page.locator('button[aria-controls="lifecycle-demo"]').click();
       await header.waitFor();
       assert.equal(await page.locator('#lifecycle-material').inputValue(), 'matte');
       await assertCentered();
@@ -261,6 +263,7 @@ test(
           await page.setViewportSize({ width, height: 1050 });
           await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
           await page.goto(`${url}/?lang=${lang}`);
+          await page.locator('button[aria-controls="lifecycle-demo"]').click();
           await header.waitFor();
           const geometry = await page.evaluate(() => {
             const n = document.querySelector('.lifecycle-notification').getBoundingClientRect(),

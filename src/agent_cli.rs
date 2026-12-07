@@ -99,19 +99,24 @@ pub(crate) async fn discover_targets() -> Result<Vec<AgentTarget>> {
 }
 
 pub(crate) fn run(args: Vec<OsString>) -> Result<()> {
+    let mut command = Command::new("python3");
+    command.env_remove("PALBOO_LOCAL_AGENT_POLICY");
     if args
         .first()
         .is_some_and(|arg| arg == "start" || arg == "follow")
         && !args.iter().any(|arg| arg == "--help" || arg == "-h")
     {
-        crate::agent_skill::ensure_enabled()?;
+        let choices = crate::agent_skill::ensure_enabled()?;
+        command.env(
+            "PALBOO_LOCAL_AGENT_POLICY",
+            serde_json::to_string(&choices)?,
+        );
     }
     let root = runtime_dir()?;
     let (script, args) = match args.split_first() {
         Some((command, rest)) if command == "history" => ("history.py", rest),
         _ => ("delegate.py", args.as_slice()),
     };
-    let mut command = Command::new("python3");
     command
         .args(["-B"])
         .arg(root.join("scripts").join(script))

@@ -429,7 +429,6 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   assert.equal(await group.inputValue(), '尚未保存的分组名称');
   await page.evaluate(() => (location.hash = 'settings-limits'));
   await page.getByLabel('输入上下文', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '返回设置', exact: true }).click();
   const gated = await context.newPage();
   await gated.route('**/api/settings', async (route) => {
     const response = await route.fetch();

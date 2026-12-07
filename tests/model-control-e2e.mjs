@@ -622,7 +622,7 @@ integration: try {
   {
     await openSettingsPage(settingsPage, 'model-control');
     const modelSettings = settingsPage.locator('#settings-model-control');
-    await modelSettings.getByRole('button', { name: '整理模型列表', exact: true }).click();
+    await modelSettings.getByRole('region', { name: '整理模型列表', exact: true }).waitFor();
     const preserved = (await api('state')).preferences;
     await modelSettings.getByLabel('新模型分组名称').fill('合成分组');
     await modelSettings.getByRole('button', { name: '新增分组', exact: true }).click();
@@ -676,7 +676,6 @@ integration: try {
       async () => !(await api('state')).preferences.modelOverrides.alpha,
       'automatic classification restored',
     );
-    await modelSettings.getByRole('button', { name: '返回设置' }).click();
     record(
       'real settings persist manufacturer and custom group across reload, delete safely and preserve favorites/order/presets',
     );

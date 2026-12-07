@@ -283,7 +283,7 @@ return <div className="settings-app" ref={ref}>
         await save.locator('[data-action-state]').getAttribute('data-action-state'),
         'idle',
       );
-      await page.getByRole('button', { name: '整理模型列表', exact: true }).click();
+      await page.getByRole('region', { name: '整理模型列表', exact: true }).waitFor();
       status = 200;
       const refresh = page.getByRole('button', { name: '刷新可用模型', exact: true });
       release = holdResponse();
@@ -298,7 +298,6 @@ return <div className="settings-app" ref={ref}>
         await refresh.locator('[data-action-state]').getAttribute('data-action-state'),
         'idle',
       );
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
       // Reduced motion cancels in-flight WAAPI and suppresses spinner/CSS transforms, but keeps state feedback.
       await tabs.getByRole('button', { name: '回答大纲', exact: true }).click();
       await emulateMedia(page, { reducedMotion: 'reduce' });

@@ -48,6 +48,7 @@ import { ModelSettings } from './model-settings';
 import { useTasks } from '../features/board/api';
 import { ConnectionSettings } from './connection-settings';
 import { useAgentDelegationMaster, useAgentSkill } from './agent-skill-settings';
+import { LifecyclePreviewSettings } from './lifecycle-preview';
 import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
 import { FeaturePlacement, FeatureSettings, useFeaturePlacementSettings } from './feature-settings';
@@ -226,6 +227,7 @@ function App() {
       'bots',
       'agent-delegation',
       'task-progress',
+      'chat-archive',
     ].includes(page);
   const previewable = hasSettingsPreview && page !== 'outline' && page !== 'task-progress';
   const preview = usePreviewExpansion(page);
@@ -521,6 +523,7 @@ function App() {
             {hasSettingsPreview && (
               <PreviewSection
                 id="settings-preview-shell"
+                demo={page}
                 workspace={workspacePreview}
                 expanded={!previewCollapsed}
                 onToggle={
@@ -541,7 +544,16 @@ function App() {
                     features={features}
                     surfaces={surfaces}
                     model={model}
-                    bots={bots}
+                    bots={
+                      page === 'agent-delegation' && bots && agentSkill.status?.agents
+                        ? {
+                            ...bots,
+                            localEnabled: agentSkill.status.enabled,
+                            localAgents: agentSkill.status.agents.filter((agent) => agent.enabled),
+                            botEnabled: editor.form?.grokbotEnabled ?? bots.botEnabled,
+                          }
+                        : bots
+                    }
                     sites={sites}
                     progress={progress}
                     tasks={tasks.state}
@@ -559,7 +571,7 @@ function App() {
                 aria-label={pageTitles['prompt-enhancement']}
                 data-settings-search-ignore
               >
-                <PromptPreview active={page === 'prompt-enhancement'} />
+                <PromptPreview demo active={page === 'prompt-enhancement'} />
               </section>
             )}
             {kept('git-history') && (
@@ -571,7 +583,7 @@ function App() {
               >
                 <PreviewFrame title={pageTitles['git-history']}>
                   <Suspense fallback={null}>
-                    <GitHistoryPreview />
+                    <GitHistoryPreview demo={page === 'git-history'} />
                   </Suspense>
                 </PreviewFrame>
                 <p className="settings-preview-location">
@@ -656,7 +668,6 @@ function App() {
                         checked={editor.form?.grokbotEnabled ?? false}
                         disabled={!live || !editor.form}
                         onChange={(value) => editor.change('grokbotEnabled', value)}
-                        showDetailIcon
                       />
                     </AgentSkillSettings>
                   </Suspense>
@@ -744,6 +755,20 @@ function App() {
                       enablementActions={common ? placement('terms') : undefined}
                     />
                   </Suspense>
+                </div>
+              )}
+              {advanced && kept('lifecycle') && (
+                <div
+                  id="settings-lifecycle-more"
+                  data-settings-page="lifecycle"
+                  hidden={page !== 'lifecycle'}
+                  tabIndex={-1}
+                >
+                  <LifecyclePreviewSettings
+                    value={systemPreferences}
+                    live={live}
+                    active={page === 'lifecycle'}
+                  />
                 </div>
               )}
               {kept('general') && (

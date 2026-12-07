@@ -202,11 +202,6 @@ export function ModelControlSettings({
         {detailed && enabled === false && (
           <p className="settings-help mb-4">{tr('开启后，可在贴边／刘海快速切换模型和思考档。')}</p>
         )}
-        {detailed && enabled && state && !levels.length && !state.snapshot?.models?.length && (
-          <p className="settings-help mb-4" role="status">
-            {tr('尚未读到可用模型。确认 ChatGPT 已连接后，打开「整理模型列表」再刷新。')}
-          </p>
-        )}
         {levels.length > 0 && (
           <Card id="model-levels" data-settings-feedback-anchor>
             <div className="settings-section-heading">
@@ -258,7 +253,6 @@ export function ModelControlSettings({
         )}
         {state?.snapshot?.models && (
           <ModelOrganization
-            feedback={feedbackText}
             state={{
               ...state,
               preferences: {

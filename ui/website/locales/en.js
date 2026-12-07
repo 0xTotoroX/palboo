@@ -2,13 +2,12 @@
 export default {
   '在原 Codex 聊天里委派本机 Agent 或咨询 Grok Bot，查看回复并继续追问。':
     'Delegate to local agents or ask Grok Bots, then read replies and follow up in the same Codex chat.',
-  '在「布局与位置 → 各功能位置」固定 Git 面板，即可查看当前聊天对应仓库的提交历史、变更文件和工作树差异。':
-    'Pin the Git panel under Layout & position → Feature positions to browse commits, inspect changed files, and compare worktrees in the current chat’s repository.',
+  '选择一次提交，查看变更文件和增删行数，也可以对比两个工作树。':
+    'Select a commit to review files and line changes, or compare two worktrees.',
   '按来源、项目和时间筛选聊天，确认前查看每条会话。':
     'Filter chats by source, project, and date, then review every session before archiving.',
   整理移动端交互细节: 'Refine mobile interactions',
-  '查看当前项目正在执行的任务清单和完成步数。':
-    'See active tasks in the current project and how many steps are complete.',
+  '跟踪项目进度，调整或暂缓下一步。': 'Track progress, revise or defer the next step.',
   核对作品集导航: 'Review portfolio navigation',
   比较项目卡片的布局: 'Compare project card layouts',
   '长回答里的重点，一眼找到。': 'Find your way through long answers.',

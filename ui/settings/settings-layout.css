@@ -468,6 +468,10 @@ html:root .settings-nav {
 .settings-section:not(:has(~ :not([hidden]))) {
   margin-bottom: 0;
 }
+.settings-control-group:not([hidden]) + .settings-section,
+.settings-control-group:not([hidden]) ~ #settings-limits {
+  margin-block-start: var(--settings-group-gap);
+}
 .settings-section h2 {
   margin: 0 0 var(--settings-heading-gap);
 }

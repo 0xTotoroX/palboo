@@ -254,7 +254,7 @@ test(
       await view.getByRole('button', { name: '所有模型', exact: true }).click();
       await view.locator('[data-model-tile="route-b/claude-test"]').click();
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await settings.getByRole('button', { name: '整理模型列表', exact: true }).click();
+      await settings.getByRole('region', { name: '整理模型列表', exact: true }).waitFor();
       assert.equal(await settings.getByLabel('批量指定厂家').isVisible(), false);
       const writesBeforeSearch = writes;
       await settings.getByRole('searchbox', { name: '搜索模型' }).fill('route-b/');
@@ -418,7 +418,6 @@ test(
         'route-b/claude-test',
         'custom',
       ]);
-      await settings.getByRole('button', { name: '返回设置' }).click();
       await page.evaluate((state) => window.render(state), state);
       await view.getByRole('button', { name: '所有模型', exact: true }).click();
       await view.locator('[data-model-group="vendor:Anthropic"]').waitFor();
@@ -429,7 +428,7 @@ test(
       state.snapshot.models = state.snapshot.models.filter((m) => m.id !== 'custom');
       state.preferences.modelOverrides.custom = { manufacturer: '保留厂家' };
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await settings.getByRole('button', { name: '整理模型列表', exact: true }).click();
+      await settings.getByRole('region', { name: '整理模型列表', exact: true }).waitFor();
       await settings
         .getByRole('region', { name: '分组：保留厂家' })
         .getByText('手动 · 暂不可用')
@@ -468,7 +467,6 @@ test(
           path: 'target/reports/model-groups/settings-narrow.png',
           fullPage: true,
         });
-      await settings.getByRole('button', { name: '返回设置' }).click();
       // Render the real component with a representative dense catalog, not a hand-drawn mockup.
       const favoriteLabels = [
         'GPT-6-Astra',
@@ -1396,7 +1394,7 @@ test(
       for (const [, href] of html.matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"/g))
         await page.addStyleTag({ content: readFileSync(`target/web${href}`, 'utf8') });
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
-      await page.getByRole('button', { name: '整理模型列表', exact: true }).click();
+      await page.getByRole('region', { name: '整理模型列表', exact: true }).waitFor();
       const drawer = page.getByRole('region', { name: '整理模型列表', exact: true });
       await drawer.getByRole('button', { name: '全选当前列表' }).click();
       for (const width of [360, 740, 1360])
@@ -1480,13 +1478,7 @@ test(
         'selection, search and action-mode changes never save preferences',
       );
       await page.keyboard.press('Escape');
-      await drawer.waitFor({ state: 'hidden' });
-      assert.equal(
-        await page
-          .getByRole('button', { name: '整理模型列表', exact: true })
-          .evaluate((e) => e === document.activeElement),
-        true,
-      );
+      assert.equal(await drawer.isVisible(), true);
     } finally {
       await browser.close();
     }

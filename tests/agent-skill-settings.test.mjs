@@ -7,7 +7,7 @@ import { useFileBrowser } from './file-browser.mjs';
 
 const browser = useFileBrowser({ executablePath: process.env.PALBOO_CHROME_BIN || undefined });
 
-test('delegation settings load only plugin status', async (t) => {
+test('delegation settings keep local switches independent and hide a healthy plugin', async (t) => {
   const page = await (await browser()).newPage({ viewport: { width: 340, height: 550 } });
   t.after(() => page.context().close());
   const bundle = await build({
@@ -27,15 +27,29 @@ test('delegation settings load only plugin status', async (t) => {
     write: false,
   });
   let pluginEnabled = true;
+  let antigravity = true;
   const requests = [];
   await page.route('https://settings.test/**', (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname.startsWith('/api/')) requests.push(pathname);
+    if (pathname === '/api/agent-delegation' && route.request().method() === 'POST') {
+      assert.deepEqual(route.request().postDataJSON(), {
+        agentId: 'antigravity',
+        expectedRevision: 'r1',
+        enabled: false,
+      });
+      antigravity = false;
+    }
     if (pathname === '/api/agent-delegation')
       return route.fulfill({
         json: {
           installed: true,
-          enabled: false,
+          revision: 'r1',
+          agents: [
+            { id: 'antigravity', name: 'Antigravity', available: true, enabled: antigravity },
+            { id: 'grok', name: 'Grok', available: true, enabled: true },
+          ],
+          enabled: true,
           plugin: { version: '0.5.0', enabled: pluginEnabled },
         },
       });
@@ -43,11 +57,17 @@ test('delegation settings load only plugin status', async (t) => {
   });
   await page.goto('https://settings.test/');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  await page.getByRole('switch', { name: '本机 Agent 委派' }).waitFor();
+  const first = page.getByRole('switch', { name: 'Antigravity' });
+  await first.waitFor();
+  assert.equal(await page.getByText('Palboo 插件').count(), 0);
+  await first.click();
+  await page.locator('[role=switch][aria-checked=false]').waitFor();
+  assert.equal(await first.isChecked(), false);
+  assert.equal(await page.getByRole('switch', { name: 'Grok' }).isChecked(), true);
   pluginEnabled = false;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.getByRole('button', { name: '启用插件' }).waitFor();
-  assert.deepEqual(requests, ['/api/agent-delegation', '/api/agent-delegation']);
+  assert.deepEqual(requests, Array(3).fill('/api/agent-delegation'));
 });
 
 test('BDK setup describes the old-name creation risk before connecting', async (t) => {

@@ -31,7 +31,7 @@ impl AccessRevision {
         };
         let files = [
             codex.join("config.toml"),
-            codex.join("palboo/delegation.json"),
+            agent_skill::policy_path(&codex),
             agent_skill::master_path(&codex),
             codex.join(PLUGIN_CACHE),
             codex.join(SKILL),
@@ -182,7 +182,11 @@ impl App {
             return Ok(Vec::new());
         }
         let catalog = self.features.lock().await.local_catalog.clone();
-        catalog.read(force).await
+        let mut targets = catalog.read(force).await?;
+        let (home, codex) = agent_plugin::homes()?;
+        let choices = agent_skill::local_policy(&home, &codex)?;
+        targets.retain(|agent| choices.permits(&agent.id));
+        Ok(targets)
     }
     pub(super) async fn bot_view(&self, action: Option<Value>) -> Result<Value> {
         self.bot_view_for_target(action, None).await

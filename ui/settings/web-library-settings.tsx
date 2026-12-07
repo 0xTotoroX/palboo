@@ -1,5 +1,5 @@
 /* [INPUT]: Local revisioned website/vault grants and existing settings controls/preview.
- * [OUTPUT]: Direct folder/site setup for an empty library, a preview for saved entries, and retained detail editors.
+ * [OUTPUT]: Direct folder/site setup for an empty library, an isolated example when empty, and retained detail editors.
  * [POS]: Settings only; drafts bind a website snapshot/revision and survive conflicts; previews never navigate or read notes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState } from 'react';
@@ -99,6 +99,17 @@ export function WebLibrarySettings({
   const preview = usePreviewExpansion('sites');
   const [state, setState] = useState<WebLibrary | null>(null);
   useEffect(() => onSnapshot?.(state), [state, onSnapshot]);
+  const empty = state && !state.folders?.length && !state.vault && !state.sites.length;
+  const previewLibrary: WebLibrary | null = empty
+    ? {
+        revision: 0,
+        enabled: true,
+        vault: null,
+        attachments: [],
+        folders: [{ id: 'portfolio', name: tr('个人作品集'), path: '', attachments: [] }],
+        sites: [{ id: 'layout', name: tr('桌面与手机'), url: 'https://example.org/layout' }],
+      }
+    : state;
   const [site, setSite] = useState<Site>(emptySite);
   const siteDraft = useRef<{ revision: number; signature: string } | null>(null);
   const [filter, setFilter] = useState('');
@@ -228,18 +239,19 @@ export function WebLibrarySettings({
         hidden={!active}
         className="web-library-settings"
       >
-        {state && (Boolean(state.folders?.length) || state.sites.length > 0) && (
+        {state && (
           <PreviewSection
+            demo={active ? 'sites' : undefined}
             id="sites-preview"
             expanded={preview.expanded}
             onToggle={active ? preview.toggle : undefined}
           >
             <div>
-              <PreviewFrame title={titles.sites}>
+              <PreviewFrame title={titles.sites} status={empty ? tr('示例内容') : undefined}>
                 <FeaturePreviewContent
                   id="sites"
-                  sites={state}
-                  mode="current"
+                  sites={previewLibrary}
+                  mode={empty ? 'example' : 'current'}
                   active={active && preview.expanded}
                   form={null}
                   view={null}

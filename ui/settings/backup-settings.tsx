@@ -587,7 +587,7 @@ export function BackupSettings({
       {advanced && multipleTargets && (
         <Card id="backup-copy" aria-labelledby="backup-copy-title" tabIndex={-1}>
           <h2 id="backup-copy-title">{tr('在本机环境间复制')}</h2>
-          <div className="settings-control-group">
+          <ControlGroup>
             <Field id="backup-source" label={tr('复制来源')}>
               <NativeSelect
                 id="backup-source"
@@ -626,7 +626,7 @@ export function BackupSettings({
                 {tr('预览复制')}
               </Button>
             </div>
-          </div>
+          </ControlGroup>
         </Card>
       )}
       <SettingsDetail

@@ -239,6 +239,20 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   await backup.waitFor({ state: 'hidden' });
   await page.evaluate(() => window.setBackupActive(true));
   const copyForm = page.getByRole('region', { name: '在本机环境间复制', exact: true });
+  await copyForm.waitFor();
+  const spacing = await copyForm.evaluate((section) => {
+    const heading = section.querySelector('h2').getBoundingClientRect();
+    const previous = section.previousElementSibling.getBoundingClientRect();
+    const controls = section.querySelector('.settings-control-group').getBoundingClientRect();
+    const style = getComputedStyle(section);
+    return {
+      gaps: [heading.top - previous.bottom, controls.top - heading.bottom],
+      expected: ['--settings-group-gap', '--settings-heading-gap'].map((key) =>
+        parseFloat(style.getPropertyValue(key)),
+      ),
+    };
+  });
+  assert.deepEqual(spacing.gaps, spacing.expected);
   await copyForm.getByLabel('目标环境', { exact: true }).selectOption('release');
   await copyForm.getByLabel('API 密钥', { exact: true }).check();
   await copyForm.getByRole('button', { name: '预览复制', exact: true }).click();

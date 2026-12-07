@@ -2,68 +2,24 @@
  * [OUTPUT]: One persistent preview with a scroll-linked, keyboard-accessible feature rail.
  * [POS]: Website presentation only; previews retain memory state and never contact a host.
  * [PROTOCOL]: Keep website/AGENTS.md and browser acceptance in sync. */
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { GitHistoryPreview } from '../settings/git-history-preview';
 import { ModelPreview } from '../settings/model-preview';
 import { PromptPreview } from '../settings/prompt-preview';
-import { ArchiveSessions, ArchiveSourceOptions } from '../settings/chat-archive-sessions';
-import { NativeSelect } from '../settings/components/ui/native-select';
+import { ArchiveExample } from '../settings/archive-example';
 import { Icon } from '../shared/icons/react';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 import { useSiteTheme } from './theme';
 import { sampleProjection } from '../shared/demo-state';
-import {
-  featurePages,
-  modelExample,
-  archiveExample,
-  portfolioPhrases,
-  portfolioPrompt,
-} from './feature-examples';
+import { featurePages, modelExample, portfolioPhrases, portfolioPrompt } from './feature-examples';
 import { FeatureContentExample } from './feature-context';
 import { LocalLibraryPreview } from './library-preview';
 import { useFeatureScroll } from './feature-scroll';
 
 type Page = (typeof featurePages)[number];
 
-function ArchiveExample() {
-  const [source, setSource] = useState('local');
-  const sessions = archiveExample().filter(
-    (session) => source === 'all' || session.source === source,
-  );
-  return (
-    <div className="feature-archive-example">
-      <div className="feature-archive-controls">
-        <h3>{tr('预览归档')}</h3>
-        <NativeSelect
-          aria-label={tr('聊天来源')}
-          value={source}
-          onChange={(e) => setSource(e.target.value)}
-        >
-          <ArchiveSourceOptions />
-        </NativeSelect>
-      </div>
-      <ArchiveSessions sessions={sessions} />
-    </div>
-  );
-}
-
-function sampleButton(root: HTMLElement, selector: string) {
-  return (
-    root.querySelector<HTMLElement>(selector) ??
-    root
-      .querySelector('[data-settings-feature]')
-      ?.shadowRoot?.querySelector<HTMLElement>(selector) ??
-    root.querySelector('[data-real-feature]')?.shadowRoot?.querySelector<HTMLElement>(selector)
-  );
-}
+import { usePreviewDemo } from '../settings/use-preview-demo';
 
 function FeaturePage({
   page,
@@ -79,68 +35,8 @@ function FeaturePage({
   useLocale();
   useSiteTheme();
   const root = useRef<HTMLDivElement>(null);
-  const touched = useRef(false);
-  const played = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [namesOnly, setNamesOnly] = useState(false);
-  const [modelSelection, setModelSelection] =
-    useState<ReturnType<typeof modelExample>['snapshot']['current']>();
-  const [promptStep, setPromptStep] = useState<number>();
-  const stop = useCallback(() => {
-    clearTimeout(timer.current);
-    timer.current = undefined;
-  }, []);
-  const takeOver = useCallback(() => {
-    touched.current = true;
-    stop();
-  }, [stop]);
-  useEffect(() => {
-    const media = matchMedia('(prefers-reduced-motion: reduce)');
-    const { id } = page;
-    if (
-      id === 'task-progress' ||
-      id === 'agent-delegation' ||
-      id === 'chat-archive' ||
-      id === 'git-history' ||
-      !active ||
-      !inView ||
-      played.current ||
-      touched.current ||
-      media.matches ||
-      document.hidden
-    )
-      return;
-    // 示范只通过现有预览的操作入口；切走、开始编辑或进入后台立即取消。
-    timer.current = setTimeout(() => {
-      if (!root.current || touched.current) return;
-      played.current = true;
-      if (id === 'model') {
-        setModelSelection({ model: 'example-b', reasoning: 'high', speed: 'standard' });
-      } else if (id === 'prompt') {
-        setPromptStep(1);
-      } else {
-        const selector = {
-          outline: '.csw-outline-row[data-outline-id="1"]',
-          next: '.csw-row[data-index="0"]',
-          prompts: '[data-quick-expand="2"]:not([hidden])',
-          terms: '.term-brick',
-          board: '',
-          sites: '.reader-sidebar button[data-note-id="reading-tool.md"]',
-        }[id];
-        if (selector) sampleButton(root.current, selector)?.click();
-      }
-    }, 1300);
-    const visibility = () => {
-      if (document.hidden) stop();
-    };
-    media.addEventListener('change', stop);
-    document.addEventListener('visibilitychange', visibility);
-    return () => {
-      stop();
-      media.removeEventListener('change', stop);
-      document.removeEventListener('visibilitychange', visibility);
-    };
-  }, [active, inView, page.id, stop]);
+  usePreviewDemo(root, page.id, active && inView);
   const form = {
     ...sampleProjection().settings,
     directionSource: 'auto' as const,
@@ -160,10 +56,6 @@ function FeaturePage({
       data-feature-page={page.id}
       data-active={active}
       data-direction={direction}
-      onPointerDownCapture={takeOver}
-      onKeyDownCapture={takeOver}
-      onFocusCapture={takeOver}
-      onDragStartCapture={takeOver}
     >
       <header className="feature-heading">
         <h2>{page.title}</h2>
@@ -190,13 +82,7 @@ function FeaturePage({
         )}
         {page.id === 'model' ? (
           <>
-            <ModelPreview
-              model={modelExample()}
-              demoSelection={modelSelection ?? undefined}
-              mode="current"
-              active={active}
-              preserveEdits
-            />
+            <ModelPreview model={modelExample()} mode="current" active={active} preserveEdits />
           </>
         ) : page.id === 'prompt' ? (
           <div className="preview-prompt">
@@ -213,11 +99,7 @@ function FeaturePage({
                 )}
               </p>
             </section>
-            <PromptPreview
-              active={active && inView}
-              tourStep={promptStep}
-              example={portfolioPrompt()}
-            />
+            <PromptPreview active={active && inView} example={portfolioPrompt()} />
           </div>
         ) : page.id === 'agent-delegation' ? (
           <FeatureContentExample id="bots" form={form} active={active && inView} />

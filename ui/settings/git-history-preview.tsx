@@ -1,3 +1,4 @@
+import { usePreviewDemo } from './use-preview-demo';
 /* [INPUT]: Shared locale and an in-memory portfolio repository with two worktrees.
  * [OUTPUT]: Commit graph, file statistics and worktree comparison for settings and the website.
  * [POS]: Reuses the real history component with local sample data and no desktop bridge.
@@ -76,8 +77,9 @@ const snapshot = {
   ],
 };
 
-export function GitHistoryPreview() {
+export function GitHistoryPreview({ demo = false }: { demo?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
+  usePreviewDemo(root, 'git-history', demo);
   useEffect(() => {
     if (!root.current) return;
     const view = mountGitHistory(root.current, snapshot, {
@@ -100,5 +102,5 @@ export function GitHistoryPreview() {
       view.destroy();
     };
   }, []);
-  return <div ref={root} style={{ height: '13rem' }} />;
+  return <div ref={root} className="preview-git-history" />;
 }

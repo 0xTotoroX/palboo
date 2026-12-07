@@ -1,3 +1,4 @@
+import { usePreviewDemo } from './use-preview-demo';
 /* [INPUT]: Real composer enhancer, a local textarea and optional isolated example text.
  * [OUTPUT]: Product optimize/cancel/restore control, preserving manually edited drafts.
  * [POS]: Shared settings/website demo target and transport; never discovers a host or calls a model.
@@ -9,12 +10,14 @@ import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 
 export function PromptPreview({
+  demo = false,
   tourStep,
   active = true,
   draft,
   onDraftChange,
   example,
 }: {
+  demo?: boolean;
   tourStep?: number;
   active?: boolean;
   draft?: string;
@@ -23,6 +26,7 @@ export function PromptPreview({
 }) {
   const locale = useLocale();
   const root = useRef<HTMLDivElement>(null);
+  usePreviewDemo(root, 'prompt', demo && active);
   const editor = useRef<HTMLTextAreaElement>(null);
   const edited = useRef(false);
   const original = example?.original ?? tr('帮我把这个作品集方案安排一下');

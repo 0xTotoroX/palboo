@@ -296,15 +296,15 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       // Board/model grouping use the same motion with successful synthetic persistence.
       await page.getByRole('textbox', { name: '新分组名称', exact: true }).fill('新看板分组');
       await clear();
-      await page.getByRole('button', { name: '新增分组', exact: true }).click();
+      await page
+        .locator('#board-groups')
+        .getByRole('button', { name: '新增分组', exact: true })
+        .click();
       await page.waitForFunction(() =>
         window.motion.some(
           (x) => x.list === 'board-groups' && x.key === 'new' && x.duration === 200,
         ),
       );
-      const groupEntry = page.getByText('自定义模型分组', { exact: true });
-      if (await groupEntry.count()) await groupEntry.click();
-      else await page.getByRole('button', { name: '整理模型列表', exact: true }).click();
       await page.getByRole('textbox', { name: '新模型分组名称', exact: true }).fill('新模型组');
       await clear();
       await page
@@ -314,8 +314,6 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       await page.waitForFunction(() =>
         window.motion.some((x) => x.list === 'model-groups' && x.duration === 200),
       );
-      const closeGroups = page.getByRole('button', { name: '返回设置', exact: true });
-      if (await closeGroups.count()) await closeGroups.click();
       // Reduced motion cancels in flight and performs future operations immediately.
       await emulateMedia(page, { reducedMotion: 'reduce' });
       await clear();

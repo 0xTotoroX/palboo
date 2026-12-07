@@ -1,3 +1,4 @@
+import { previewSections } from '../shared/preview-conversation';
 /* [INPUT]: Current local snapshots, saved preferences, shared components and optional isolated example adapters.
  * [OUTPUT]: Interactive product content with its real header/body layout; populated library previews show the saved entries.
  * [POS]: Settings preview adapter; incoming snapshots are copied, preview actions never call hosts or persist edits.
@@ -210,6 +211,11 @@ function BotPreview({
           : null
         : (example?.bots ?? {
             target: { threadId: 'settings-preview', token: 'example' },
+            localEnabled: delegation,
+            localAgents: [
+              { id: 'antigravity', name: 'Antigravity', available: true },
+              { id: 'grok', name: 'Grok', available: true },
+            ],
             catalog: { revision: 'example', stale: false },
             bots: [
               {
@@ -415,6 +421,13 @@ export function FeaturePreviewContent({
   useLocale();
   const reading = useRef<Reading>({});
   const [localDraft, setLocalDraft] = useState('');
+  const [openedSite, setOpenedSite] = useState('');
+  const siteName =
+    openedSite === 'obsidian'
+      ? 'Obsidian'
+      : openedSite.startsWith('folder:')
+        ? sites?.folders?.find((folder) => 'folder:' + folder.id === openedSite)?.name
+        : sites?.sites.find((site) => site.id === openedSite)?.name;
   const draft = controlledDraft ?? localDraft;
   const setDraft = onDraftChange ?? setLocalDraft;
   const [explore, setExplore] = useState(false);
@@ -428,7 +441,11 @@ export function FeaturePreviewContent({
   const limit =
     form?.directionSource === 'manual' ? form.selectedDirections.length : (form?.maxItems ?? 3);
   snapshot.prompts = snapshot.prompts.slice(0, Math.max(0, limit));
-  snapshot.settings.quickPrompts = quick || form?.quickPrompts || snapshot.settings.quickPrompts;
+  snapshot.settings.quickPrompts =
+    quick ??
+    (mode === 'example' && !form?.quickPrompts.length
+      ? snapshot.settings.quickPrompts
+      : (form?.quickPrompts ?? snapshot.settings.quickPrompts));
   snapshot.settings.quickPromptLabelOnly = form?.quickPromptLabelOnly ?? false;
   snapshot.settings.quickPromptsEnabled =
     form?.quickPromptsEnabled ?? snapshot.settings.quickPromptsEnabled;
@@ -465,15 +482,11 @@ export function FeaturePreviewContent({
                   : null
               }
               open={async (id) => {
-                setDraft(
-                  id === 'obsidian'
-                    ? 'Obsidian'
-                    : sites?.sites.find((s) => s.id === id)?.name || '',
-                );
+                setOpenedSite(id);
               }}
             />
           ) : id === 'task-progress' ? (
-            <ProgressPreview state={progress} />
+            <ProgressPreview state={progress} example={mode === 'example'} />
           ) : id === 'board' ? (
             <BoardPreview
               tasks={tasks}
@@ -551,6 +564,12 @@ export function FeaturePreviewContent({
           )
         }
       </Surface>
+      {id === 'sites' && siteName && !headerActions && (
+        <article className="preview-site-result" role="status">
+          <strong>{siteName}</strong>
+          {mode === 'example' && <p>{previewSections()[openedSite === 'layout' ? 2 : 0].text}</p>}
+        </article>
+      )}
       {composer && (!headerActions || draft) && ['next', 'prompts', 'bots'].includes(id) && (
         <PreviewComposer value={draft} onValueChange={setDraft} />
       )}

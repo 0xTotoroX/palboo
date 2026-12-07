@@ -305,9 +305,8 @@ window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSyn
   const help = page.locator('#model-edit .settings-description');
   const git = page.locator('.preview-frame .commit .subject').first();
   const date = page.locator('.archive-session-date');
-  const detail = page.locator('[data-settings-detail-heading]');
-  const subheading = page.getByRole('heading', { level: 2, name: '连接与密钥' });
-  const button = page.locator('#settings-limits > .settings-detail-trigger');
+  const heading = page.locator('#settings-limits-title');
+  const context = page.locator('#context-scope');
   await render(initial);
   assert.equal(
     await date.evaluate((node) => getComputedStyle(node).fontVariantNumeric),
@@ -318,7 +317,7 @@ window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSyn
     const title = page.locator(width > 640 ? '.settings-content > h1' : '.settings-nav-current');
     await render(null);
     assert.ok(await title.isVisible());
-    const controls = [title, group, toggle, field, link, help, button];
+    const controls = [title, group, toggle, field, link, help, heading, context];
     const ownTypography = await Promise.all(controls.map(read));
     assert.match(ownTypography[0][0], /system-ui/);
     for (const [sample, preference, medium] of [
@@ -332,12 +331,7 @@ window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSyn
         false,
       );
     }
-    await button.click();
-    assert.ok(await detail.isVisible());
-    const detailTypography = await Promise.all([read(detail), read(subheading)]);
-    await render(initial);
-    assert.deepEqual(await Promise.all([read(detail), read(subheading)]), detailTypography);
-    await page.locator('[data-settings-detail-back]').click();
+    assert.ok(await context.isVisible());
   }
   assert.ok(await git.isVisible());
   assert.deepEqual(errors, []);

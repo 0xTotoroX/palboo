@@ -22,6 +22,9 @@ import {
   type SettingsDetailRoute,
 } from './settings-detail';
 export const pageTitles = {
+  get lifecycle() {
+    return tr('启停反馈');
+  },
   get general() {
     return tr('通用');
   },
@@ -90,7 +93,7 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
     get title() {
       return tr('功能');
     },
-    pages: settingsFeatureSidebarPages,
+    pages: [...settingsFeatureSidebarPages, 'lifecycle'],
   },
   {
     get title() {
@@ -102,7 +105,8 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
 // Ordinary mode keeps the public system fields together in General.
 export function visiblePage(page: SettingsPage, advanced: boolean, dev: boolean): SettingsPage {
   if (page === 'dev' && !dev) return 'general';
-  if (!advanced && ['connection', 'model', 'backup', 'dev'].includes(page)) return 'general';
+  if (!advanced && ['lifecycle', 'connection', 'model', 'backup', 'dev'].includes(page))
+    return 'general';
   return page;
 }
 export const pageGroup = (page: SettingsPage) =>
@@ -139,7 +143,10 @@ const aliases: Record<string, SettingsPage> = {
   'settings-fonts': 'overview',
   'settings-launcher': 'overview',
   'settings-startup': 'general',
-  'settings-lifecycle-preview': 'general',
+  'settings-lifecycle-preview': 'lifecycle',
+  'settings-lifecycle-more': 'lifecycle',
+  'lifecycle-display': 'lifecycle',
+  'lifecycle-material': 'lifecycle',
   'settings-app-mode': 'general',
   'settings-app-update': 'general',
   'settings-app-development': 'general',
@@ -167,9 +174,7 @@ export function targetPage(field: string): SettingsPage | undefined {
     return 'overview';
   if (/^quick-prompt/.test(field)) return 'prompts';
   if (
-    /^(interface-language|settings-advanced)$|^app-mode(?:-|$)|^app-update-|^startup-|^settings-lifecycle-more$/.test(
-      field,
-    )
+    /^(interface-language|settings-advanced)$|^app-mode(?:-|$)|^app-update-|^startup-/.test(field)
   )
     return 'general';
   if (
@@ -389,6 +394,10 @@ export function useSettingsPage(ready: boolean, advanced = false) {
     )
       ? 'settings-surfaces'
       : requested;
+    if (!advanced && selection.page === 'lifecycle') {
+      setAdvancedLink(hash);
+      return;
+    }
     if (!target || !ready) return;
     const focusTarget = () => {
       let node = document.getElementById(target);

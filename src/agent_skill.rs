@@ -1,19 +1,51 @@
 // [INPUT]: Local Codex plugin registration, previous standalone skill preferences and delegation policy.
-// [OUTPUT]: Plugin installation status and the independent delegation switch.
+// [OUTPUT]: Plugin installation status and per-agent delegation choices with legacy switch compatibility.
 use crate::agent_plugin::{self, Installation};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const SKILL: &str = "skills/palboo/SKILL.md";
+
+#[derive(Serialize)]
+struct AgentSetting {
+    #[serde(flatten)]
+    target: crate::agent_cli::AgentTarget,
+    enabled: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+pub(super) enum LocalPolicy {
+    All(bool),
+    Agents(BTreeMap<String, bool>),
+}
+
+impl LocalPolicy {
+    pub(super) fn permits(&self, id: &str) -> bool {
+        match self {
+            Self::All(enabled) => *enabled,
+            Self::Agents(agents) => agents.get(id).copied().unwrap_or(false),
+        }
+    }
+
+    fn enabled(&self) -> bool {
+        match self {
+            Self::All(enabled) => *enabled,
+            Self::Agents(agents) => agents.values().any(|enabled| *enabled),
+        }
+    }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Status {
     installed: bool,
     enabled: bool,
+    agents: Vec<AgentSetting>,
     revision: String,
     plugin: Installation,
 }
@@ -22,6 +54,7 @@ pub(crate) struct Status {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Update {
     enabled: bool,
+    agent_id: Option<String>,
     expected_revision: String,
 }
 
@@ -53,22 +86,25 @@ fn allowed(config: &toml::Value, candidates: &[PathBuf]) -> bool {
         })
 }
 
-fn policy_path(codex: &Path) -> PathBuf {
+pub(super) fn policy_path(codex: &Path) -> PathBuf {
     codex.join("palboo/delegation.json")
 }
 
 pub(super) fn policy(home: &Path, codex: &Path) -> Result<bool> {
+    Ok(local_policy(home, codex)?.enabled())
+}
+
+pub(super) fn local_policy(home: &Path, codex: &Path) -> Result<LocalPolicy> {
     match std::fs::read(policy_path(codex)) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(allowed(
-            &agent_plugin::config(codex)?,
-            &skill_paths(home, codex),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(LocalPolicy::All(
+            allowed(&agent_plugin::config(codex)?, &skill_paths(home, codex)),
         )),
         Err(error) => Err(error.into()),
     }
 }
 
-pub(super) fn save_policy(codex: &Path, enabled: bool) -> Result<()> {
+pub(super) fn save_policy(codex: &Path, enabled: impl Serialize) -> Result<()> {
     let path = policy_path(codex);
     std::fs::create_dir_all(path.parent().unwrap())?;
     crate::config::write_private(&path, &serde_json::to_vec(&enabled)?)
@@ -97,13 +133,14 @@ pub(crate) fn save_master(enabled: bool) -> Result<()> {
     crate::config::write_private(&master_path(&codex), &serde_json::to_vec(&enabled)?)
 }
 
-pub(crate) fn ensure_enabled() -> Result<()> {
+pub(crate) fn ensure_enabled() -> Result<LocalPolicy> {
     let (home, codex) = agent_plugin::homes()?;
+    let choices = local_policy(&home, &codex)?;
     ensure!(
-        master_enabled_at(&codex)? && policy(&home, &codex)?,
+        master_enabled_at(&codex)? && choices.enabled(),
         "Agent 委派已停用。可在 Palboo 功能开关重新启用。"
     );
-    Ok(())
+    Ok(choices)
 }
 
 pub(crate) async fn read() -> Result<Status> {
@@ -114,14 +151,38 @@ pub(crate) async fn read() -> Result<Status> {
     } else {
         skill_paths(&home, &codex).iter().any(|p| p.is_file())
     };
-    let enabled = installed && policy(&home, &codex)?;
+    let choices = local_policy(&home, &codex)?;
+    let enabled = installed && choices.enabled();
+    let agents: Vec<_> = if installed {
+        crate::agent_cli::discover_targets()
+            .await?
+            .into_iter()
+            .map(|target| AgentSetting {
+                enabled: choices.permits(&target.id),
+                target,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let revision = format!(
         "{:x}",
-        Sha256::digest(json!([installed, enabled, plugin.version, plugin.enabled]).to_string())
+        Sha256::digest(
+            json!([
+                installed,
+                enabled,
+                choices,
+                agents,
+                plugin.version,
+                plugin.enabled
+            ])
+            .to_string()
+        )
     );
     Ok(Status {
         installed,
         enabled,
+        agents,
         revision,
         plugin,
     })
@@ -136,12 +197,49 @@ pub(crate) async fn save(update: Update) -> Result<Status> {
         status.revision == update.expected_revision,
         "委派状态已变化，请刷新后再试"
     );
-    save_policy(&codex, update.enabled)?;
+    if let Some(id) = update.agent_id {
+        ensure!(
+            status.agents.iter().any(|a| a.target.id == id),
+            "本机 Agent 已变化或不可用"
+        );
+        let (home, _) = agent_plugin::homes()?;
+        let mut agents = match local_policy(&home, &codex)? {
+            LocalPolicy::Agents(agents) => agents,
+            LocalPolicy::All(enabled) => status
+                .agents
+                .into_iter()
+                .map(|a| (a.target.id, enabled))
+                .collect(),
+        };
+        agents.insert(id, update.enabled);
+        save_policy(&codex, LocalPolicy::Agents(agents))?;
+    } else {
+        save_policy(&codex, update.enabled)?;
+    }
     read().await
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_choices_preserve_legacy_switch_and_filter_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let codex = dir.path();
+        for enabled in [true, false] {
+            save_policy(codex, enabled).unwrap();
+            let policy = local_policy(codex, codex).unwrap();
+            assert_eq!(policy.permits("antigravity"), enabled);
+            assert_eq!(policy.permits("grok"), enabled);
+        }
+        save_policy(codex, json!({"antigravity":false,"grok":true})).unwrap();
+        let choices = local_policy(codex, codex).unwrap();
+        assert!(choices.enabled() && choices.permits("grok"));
+        assert!(!choices.permits("antigravity"));
+        assert!(!choices.permits("other"));
+        save_policy(codex, json!({"antigravity":false,"grok":false})).unwrap();
+        assert!(!policy(codex, codex).unwrap());
+    }
 
     #[test]
     fn cli_applies_only_a_disable_for_the_standalone_skill() {

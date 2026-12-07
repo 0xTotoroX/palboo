@@ -131,7 +131,7 @@
   color: var(--buddy-danger, #b86c16);
 }
 .lifecycle-actions {
-  margin: 14px 0 20px;
+  margin: var(--settings-heading-gap) 0 0;
 }
 .lifecycle-quiet {
   position: absolute;
