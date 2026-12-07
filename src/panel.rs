@@ -1,4 +1,4 @@
-// [INPUT]: App、宿主投影、窗口租约与私有 panel 偏好（含下次启动显示/内外位置及独立启停预览选择）。
+// [INPUT]: App、宿主投影、窗口租约与私有 panel 偏好（含下次启动显示/内外位置及独立启停预览选择、逐页预览显隐）。
 // [OUTPUT]: 设置页独立强调色、macOS 15+ arm64 弹出能力与入口校验、Panel、独立胶囊/工作台尺寸、分窗口字体族/跟随/字号偏好及旧统一偏好兼容、兼容分功能字号及分呈现方式的排列/比例偏好、带分栏阅读位置与新建任务草稿接续的弹出/收回/受限命令（含常用提示词填入），以及保留原实例的开发唤起目标。
 // [POS]: 后台系统浮窗管理层，从准备租约起保护窗口快照，原生呈现后隐藏内嵌胶囊；临时坐标不持久化，收回偏好按版本校验并保存。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
 
@@ -172,6 +172,7 @@ pub struct Position {
 pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settings_advanced: Option<bool>,
+    pub hidden_settings_previews: BTreeSet<String>,
     pub startup: StartupPreferences,
     pub lifecycle_preview: LifecyclePreviewPreferences,
     pub typography: TypographyPreferences,
@@ -320,6 +321,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             settings_advanced: None,
+            hidden_settings_previews: BTreeSet::new(),
             startup: StartupPreferences::default(),
             lifecycle_preview: LifecyclePreviewPreferences::default(),
             revision: 0,
@@ -939,6 +941,43 @@ impl App {
 
     pub async fn appearance(&self) -> Preferences {
         self.panel.lock().await.prefs.clone()
+    }
+
+    // A page toggle is independent of window geometry and pending appearance edits.
+    pub async fn save_settings_preview(&self, page: String, expanded: bool) -> Result<()> {
+        ensure!(
+            matches!(
+                page.as_str(),
+                "overview"
+                    | "outline"
+                    | "prompts"
+                    | "prompt-enhancement"
+                    | "next"
+                    | "board"
+                    | "model-control"
+                    | "terminology"
+                    | "sites"
+                    | "bots"
+                    | "agent-delegation"
+                    | "chat-archive"
+                    | "task-progress"
+                    | "git-history"
+                    | "lifecycle"
+            ),
+            "无效的预览页面"
+        );
+        let mut panel = self.panel.lock().await;
+        let mut next = panel.prefs.clone();
+        let changed = if expanded {
+            next.hidden_settings_previews.remove(&page)
+        } else {
+            next.hidden_settings_previews.insert(page)
+        };
+        if changed {
+            next.save(&self.paths)?;
+            panel.prefs = next;
+        }
+        Ok(())
     }
 
     pub async fn save_appearance(&self, input: Value) -> Result<Preferences> {
@@ -2110,6 +2149,38 @@ mod tests {
         assert!(!effective.ui.open && !effective.ui.dock_open && !effective.detached);
         assert_eq!(restarted.view().panel_preferences, effective);
         assert_eq!(effective.startup, saved.startup);
+    }
+
+    #[tokio::test]
+    async fn preview_visibility_survives_restart_without_invalidating_appearance_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(Some(dir.path().into())).unwrap();
+        let app = App::new(paths, crate::config::Config::default(), None, true);
+        let before = app.appearance().await;
+        assert!(before.hidden_settings_previews.is_empty());
+        app.save_settings_preview("git-history".into(), false)
+            .await
+            .unwrap();
+        app.save_settings_preview("overview".into(), false)
+            .await
+            .unwrap();
+        app.save_settings_preview("overview".into(), true)
+            .await
+            .unwrap();
+        assert!(
+            app.save_settings_preview("unknown".into(), false)
+                .await
+                .is_err()
+        );
+        app.save_appearance(json!({"expectedRevision":before.revision,"language":"en"}))
+            .await
+            .unwrap();
+        let saved = Preferences::read(&app.paths);
+        assert_eq!(
+            saved.hidden_settings_previews,
+            BTreeSet::from(["git-history".into()])
+        );
+        assert_eq!(saved.language, "en");
     }
 
     #[tokio::test]

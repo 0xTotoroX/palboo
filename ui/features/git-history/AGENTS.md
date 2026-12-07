@@ -18,7 +18,7 @@
 
 实例提供 `update(snapshot, options?)`、`setLocale(locale)` 和 `destroy()`。更新接收累计的完整快照，第二个参数只覆盖传入的选项。当前工作树刷新保留仍存在的详情、阅读锚点和键盘焦点。更换聊天时固定窗格销毁旧视图，即使两段聊天共用仓库也会回到列表。销毁撤销列表和详情读取，只移除本次挂载。标题栏的刷新、返回及 Esc 复用视图内的导航。
 
-支持 `ready`、`empty`、`notRepository`、`unavailable`、`noChat`、`disconnected`、`transitioning` 和 `loading`（或 `null`）。非就绪状态无需数组。就绪快照读取 `root/branch/head/worktrees/branches/commits/hasMore`；时间戳为 Unix 秒。`limitReached: true` 时显示最近提交数，停止分页。提交行可用 Tab、上下键或 Home/End 定位，Enter/空格打开，Esc 或“提交列表”返回。
+支持 `ready`、`empty`、`notRepository`、`unavailable`、`noChat`、`disconnected`、`transitioning` 和 `loading`（或 `null`）。非就绪状态无需数组。就绪快照读取 `root/branch/head/worktrees/branches/commits/hasMore`；时间戳为 Unix 秒。`limitReached: true` 时显示最近提交数，停止分页。提交行可用 Tab、上下键或 Home/End 定位，Enter/空格打开，Esc 或返回箭头回到提交列表。
 
 工作树多于一棵时，点击顶部仓库与分支展开目录。目录使用快照的完整 `worktrees`，每项按工作树名及分支／游离 HEAD 展示；短名称按需增加末端路径以消除重名，完整路径保留在提示中。`worktrees[].ahead/behind` 是该工作树相对当前聊天工作树的整数提交数，无读数时显示未知，相同 HEAD 单列标记。从目录可定位已加载的提交。不同 HEAD 的工作树可进入比较，即使不在当前页也可读取双向独有提交。按 Esc 先收起目录。当前工作树刷新和切换语言保留展开状态。
 

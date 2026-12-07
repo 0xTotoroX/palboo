@@ -25,7 +25,7 @@ import{SettingsForm}from'./ui/settings/settings-controls';import{Input}from'./ui
 import{useSettingsForm}from'./ui/settings/use-settings-form';
 function App(){const e=useSettingsForm(false,undefined,({configurationRevision,generationRevision,...v})=>v,()=>{});
 useEffect(()=>{e.load(window.fixture);window.reloadFixture=()=>e.load(window.fixture)},[]);
-return <div className="settings-app" style={{maxWidth:720,margin:'20px auto',padding:16}}>
+return <div className="settings-app" data-saved={!e.dirty && !e.saving && !e.saveError} style={{maxWidth:720,margin:'20px auto',padding:16}}>
 <SettingsForm editor={e} notify={()=>{}} active>
 <Input aria-label="保留草稿" value={e.form?.model||''} onChange={event=>e.change('model',event.target.value)}/>
 {e.form&&<DirectionSettings editor={e}/>}<button type="button" data-settings-navigation>其他操作</button>
@@ -102,9 +102,7 @@ return <div className="settings-app" style={{maxWidth:720,margin:'20px auto',pad
         );
         await action();
         await response;
-        await page
-          .locator('.settings-save[data-save-state="saved"]')
-          .waitFor({ state: 'attached' });
+        await page.locator('.settings-app[data-saved="true"]').waitFor();
       };
       await page.getByRole('textbox', { name: '保留草稿' }).fill('尚未保存的模型');
       await trigger.click();

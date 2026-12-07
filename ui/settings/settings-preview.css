@@ -207,25 +207,7 @@
 }
 
 .settings-local-preview {
-  margin-bottom: 20px;
   font-size: 0.8125em;
-}
-.settings-local-preview .settings-preview-location {
-  display: flex;
-  justify-content: flex-end;
-  margin: calc(var(--settings-space) * 2) 0 0;
-  font-size: var(--settings-text-size);
-}
-.settings-preview-location a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--settings-control-height);
-  padding-inline: var(--settings-control-padding);
-  border-radius: var(--settings-control-radius);
-  color: var(--buddy-text);
-}
-.settings-preview-location a:hover {
-  background: var(--settings-ghost-hover);
 }
 .settings-local-preview.preview-prompt > .preview-composer-stack {
   container-type: inline-size;

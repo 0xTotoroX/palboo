@@ -10,7 +10,8 @@ import { Card } from './components/ui/card';
 import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
 import { ModelOrganization } from './model-organization';
-import { Button } from './components/ui/button';
+import { Icon } from '../shared/icons/react';
+import { IconButton } from './components/ui/button';
 import {
   modelLabel,
   reasoningLevels,
@@ -206,15 +207,13 @@ export function ModelControlSettings({
           <Card id="model-levels" data-settings-feedback-anchor>
             <div className="settings-section-heading">
               <h2 id="model-levels-title">{tr('快切里显示的思考档')}</h2>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
+              <IconButton
+                aria-label={tr('恢复全部')}
                 disabled={busy || !live || !hidden.length}
                 onClick={() => void operate({ hiddenReasoningLevels: [] })}
               >
-                {tr('恢复全部')}
-              </Button>
+                <Icon name="refresh" />
+              </IconButton>
             </div>
             <p className="settings-help mb-3">
               {tr('至少保留一档。隐藏的档位不会出现在快速切换矩阵里。')}

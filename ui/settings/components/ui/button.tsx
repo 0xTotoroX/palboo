@@ -1,6 +1,6 @@
 /*
  * [INPUT]: React 属性、Tailwind 语义变量、settings-controls.css 几何与 cn 类名合并。
- * [OUTPUT]: Button 与必须具备无障碍名称的 IconButton；基于 shadcn/ui 定制，许可见 LICENSE。
+ * [OUTPUT]: Button 与以无障碍名称作为默认悬停及键盘提示的 IconButton；基于 shadcn/ui 定制，许可见 LICENSE。
  * [POS]: Web 设置页基础组件，不用于宿主注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -50,6 +50,8 @@ function IconButton({
   variant = 'ghost',
   ...props
 }: Omit<React.ComponentProps<typeof Button>, 'asChild' | 'size'> & { 'aria-label': string }) {
-  return <Button type={type} variant={variant} size="icon" {...props} />;
+  return (
+    <Button type={type} variant={variant} size="icon" title={props['aria-label']} {...props} />
+  );
 }
 export { Button, IconButton, buttonVariants };

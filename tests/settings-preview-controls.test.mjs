@@ -33,8 +33,8 @@ return <div className="settings-app"><aside className="settings-preview" data-pr
 <button onClick={()=>setSurfaces(s=>({...s,preferences:{...s.preferences,themes:{...s.preferences.themes,edge:{theme:'black'}}}}))}>更改贴边纯黑</button>
 <div className="preview-demo"><ModelPreview model={null}/></div>
 <SettingsPreview page="board" form={null} tasks={tasks} live/>
-<SettingsPreview page="bots" bots={bots} form={{grokbotEnabled:true}} live/>
-<SettingsPreview page="next" form={{maxItems:2}} live/>
+<SettingsPreview page="bots" bots={bots} form={{grokbotEnabled:true,quickPrompts:[]}} live/>
+<SettingsPreview page="next" form={{maxItems:2,quickPrompts:[]}} live/>
 <FeatureSwitch name="大纲" checked disabled onChange={()=>{}}/>
 <label htmlFor="choice">示例选择</label><NativeSelect id="choice" defaultValue="a"><option value="a">选项 A</option><option value="b">选项 B</option></NativeSelect>
 <div className="settings-choice"><button aria-pressed="true">已选</button><button aria-pressed="false">未选</button></div>

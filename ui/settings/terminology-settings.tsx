@@ -473,8 +473,8 @@ export function TerminologySettings({
                         />
                       </Field>
                       <div className="settings-actions">
-                        <Button
-                          type="button"
+                        <IconButton
+                          aria-label={tr('添加')}
                           disabled={busy || !name.trim()}
                           onClick={async () => {
                             if (
@@ -489,8 +489,8 @@ export function TerminologySettings({
                               setName('');
                           }}
                         >
-                          {tr('添加')}
-                        </Button>
+                          <Icon name="plus" />
+                        </IconButton>
                       </div>
                     </div>
 
@@ -580,14 +580,13 @@ export function TerminologySettings({
                           </div>
                           <div className="settings-actions">
                             {['prepared', 'error'].includes(job.status) && (
-                              <Button
-                                type="button"
-                                variant="ghost"
+                              <IconButton
+                                aria-label={tr('重试')}
                                 disabled={busy}
                                 onClick={() => void command({ action: 'retry-import', id: job.id })}
                               >
-                                {tr('重试')}
-                              </Button>
+                                <Icon name="refresh" />
+                              </IconButton>
                             )}
                             <IconButton
                               aria-label={tr('移除记录：{{value1}}', { value1: job.name })}

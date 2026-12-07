@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
  * [POS]: Read on entry/focus and explicit retry. No polling or layout registration. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { request } from './api';
-import { Button } from './components/ui/button';
+import { Icon } from '../shared/icons/react';
+import { Button, IconButton } from './components/ui/button';
 import { Feedback, Toggle } from './settings-controls';
 import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
@@ -195,9 +196,9 @@ export function AgentSkillSettings({
       {live && error && (
         <div className="settings-row">
           <Feedback text={error} failed />
-          <Button variant="outline" size="sm" disabled={busy} onClick={refresh}>
-            {tr('重新读取')}
-          </Button>
+          <IconButton aria-label={tr('重新读取')} disabled={busy} onClick={refresh}>
+            <Icon name="refresh" />
+          </IconButton>
         </div>
       )}
     </section>

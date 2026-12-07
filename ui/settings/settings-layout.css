@@ -566,9 +566,6 @@ html:root .settings-nav {
   color: var(--buddy-muted);
   margin: 8px 0 0;
 }
-.settings-preview-shell[aria-hidden='true'] > .settings-local-preview {
-  margin-bottom: 0;
-}
 /* The page name and its preview action move together, including during page transitions. */
 .settings-page-heading {
   display: flex;

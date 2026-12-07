@@ -134,7 +134,7 @@ test(
     const url = `http://127.0.0.1:${server.address().port}`;
     await page.clock.install();
     await page.goto(url);
-    await page.locator('button[aria-controls="lifecycle-demo"]').click();
+    await page.locator('button[aria-controls="lifecycle-demo"][aria-expanded="true"]').waitFor();
     await page.locator('#lifecycle-display').waitFor();
     const choose = async (id, value) => {
       await page.locator(id).selectOption(value);
@@ -176,7 +176,7 @@ test(
         screen: 42,
       };
       await page.reload();
-      await page.locator('button[aria-controls="lifecycle-demo"]').click();
+      await page.locator('button[aria-controls="lifecycle-demo"][aria-expanded="true"]').waitFor();
       await header.waitFor();
       assert.equal(await page.locator('#lifecycle-material').inputValue(), 'matte');
       await assertCentered();
@@ -263,7 +263,9 @@ test(
           await page.setViewportSize({ width, height: 1050 });
           await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
           await page.goto(`${url}/?lang=${lang}`);
-          await page.locator('button[aria-controls="lifecycle-demo"]').click();
+          await page
+            .locator('button[aria-controls="lifecycle-demo"][aria-expanded="true"]')
+            .waitFor();
           await header.waitFor();
           const geometry = await page.evaluate(() => {
             const n = document.querySelector('.lifecycle-notification').getBoundingClientRect(),

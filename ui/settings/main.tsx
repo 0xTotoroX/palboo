@@ -36,6 +36,7 @@ import {
 import {
   SettingsForm,
   PreviewSection,
+  PreviewPreferencesContext,
   usePreviewExpansion,
   FeatureSwitch,
   FeatureDetailsContext,
@@ -229,9 +230,9 @@ function App() {
       'task-progress',
       'chat-archive',
     ].includes(page);
-  const previewable = hasSettingsPreview && page !== 'outline' && page !== 'task-progress';
-  const preview = usePreviewExpansion(page);
-  const previewCollapsed = previewable && !preview.expanded;
+  const previewPreferences = { hidden: appearance?.hiddenSettingsPreviews, notify };
+  const preview = usePreviewExpansion(page, previewPreferences);
+  const previewCollapsed = !preview.expanded;
   useEffect(() => {
     const reveal = (event: Event) => {
       const row =
@@ -251,6 +252,10 @@ function App() {
   const [siteEnablement, setSiteEnablement] = useState<HTMLDivElement | null>(null);
   const contentRef = useSettingsMotion(page);
   const { brandRef, blink: blinkBrandEyes } = useBrandEyeBlink();
+  function togglePreview() {
+    blinkBrandEyes();
+    preview.toggle();
+  }
   const common = workspacePreview;
   // Keep-alive: mount a page after first visit so drafts/scroll survive; never-visited stay out.
   const [visitedPages, setVisitedPages] = useState(() => new Set<SettingsPage>([page]));
@@ -269,9 +274,9 @@ function App() {
   const agentSkill = useAgentSkill(live && page === 'agent-delegation');
   const progress = useProgressPreview(
     live &&
+      !previewCollapsed &&
       (page === 'task-progress' ||
         (common &&
-          !previewCollapsed &&
           !!features?.features.some((entry) => entry.id === 'task-progress' && entry.open))),
   );
   // Poll only on the board page; read once (and on focus) while the features overview is open.
@@ -526,14 +531,7 @@ function App() {
                 demo={page}
                 workspace={workspacePreview}
                 expanded={!previewCollapsed}
-                onToggle={
-                  previewable
-                    ? () => {
-                        blinkBrandEyes();
-                        preview.toggle();
-                      }
-                    : undefined
-                }
+                onToggle={togglePreview}
               >
                 <Suspense fallback={null}>
                   <SettingsPreview
@@ -563,34 +561,42 @@ function App() {
                 </Suspense>
               </PreviewSection>
             )}
-            {kept('prompt-enhancement') && (
-              <section
-                data-settings-page="prompt-enhancement"
-                hidden={page !== 'prompt-enhancement'}
-                className="settings-local-preview preview-prompt"
-                aria-label={pageTitles['prompt-enhancement']}
-                data-settings-search-ignore
-              >
-                <PromptPreview demo active={page === 'prompt-enhancement'} />
-              </section>
-            )}
-            {kept('git-history') && (
-              <section
-                className="settings-local-preview"
-                data-settings-page="git-history"
-                hidden={page !== 'git-history'}
-                data-settings-search-ignore
-              >
-                <PreviewFrame title={pageTitles['git-history']}>
-                  <Suspense fallback={null}>
-                    <GitHistoryPreview demo={page === 'git-history'} />
-                  </Suspense>
-                </PreviewFrame>
-                <p className="settings-preview-location">
-                  <a href="#settings-overview/placement-git-history">{tr('设置 Git 的位置')}</a>
-                </p>
-              </section>
-            )}
+            {(['prompt-enhancement', 'git-history'] as const).map((feature) => {
+              if (!kept(feature)) return null;
+              const active = page === feature;
+              const visible = active && preview.expanded;
+              return (
+                <section
+                  key={feature}
+                  data-settings-page={feature}
+                  hidden={!active}
+                  data-settings-search-ignore
+                >
+                  <PreviewSection
+                    id={feature + '-preview'}
+                    expanded={visible}
+                    onToggle={active ? togglePreview : undefined}
+                  >
+                    {feature === 'prompt-enhancement' ? (
+                      <div
+                        className="settings-local-preview preview-prompt"
+                        aria-label={pageTitles[feature]}
+                      >
+                        <PromptPreview demo active={visible} />
+                      </div>
+                    ) : (
+                      <div className="settings-local-preview">
+                        <PreviewFrame title={pageTitles[feature]}>
+                          <Suspense fallback={null}>
+                            <GitHistoryPreview demo={visible} />
+                          </Suspense>
+                        </PreviewFrame>
+                      </div>
+                    )}
+                  </PreviewSection>
+                </section>
+              );
+            })}
             <div className="settings-form-column">
               {(kept('overview') || common) && (
                 <section
@@ -864,7 +870,9 @@ function App() {
     </div>
   );
   return (
-    <FeatureDetailsContext.Provider value={openFeature}>{content}</FeatureDetailsContext.Provider>
+    <PreviewPreferencesContext.Provider value={previewPreferences}>
+      <FeatureDetailsContext.Provider value={openFeature}>{content}</FeatureDetailsContext.Provider>
+    </PreviewPreferencesContext.Provider>
   );
 }
 // A Vite dependency update can re-evaluate this entry without replacing its container.

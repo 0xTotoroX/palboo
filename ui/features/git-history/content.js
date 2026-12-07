@@ -58,7 +58,7 @@ export function action(doc, className, actionName, label, icon) {
   node.type = 'button';
   node.dataset.action = actionName;
   if (icon) node.innerHTML = iconSvg(icon);
-  if (className === 'icon') {
+  if (className === 'icon' || className === 'back') {
     node.title = label;
     node.setAttribute('aria-label', label);
   } else node.append(label);

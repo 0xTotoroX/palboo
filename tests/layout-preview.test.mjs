@@ -74,7 +74,7 @@ test(
         await page.getByLabel('下一步建议示例草稿', { exact: true }).inputValue(),
         '保留的示例草稿',
       );
-      await page.getByRole('button', { name: '＋ 添加示例功能', exact: true }).click();
+      await page.getByRole('button', { name: '添加示例功能', exact: true }).click();
       await page.getByRole('tab', { name: '笔记', exact: true }).waitFor();
       assert.equal(await pane.count(), 5);
       await page.getByRole('button', { name: '演示移到副屏', exact: true }).click();

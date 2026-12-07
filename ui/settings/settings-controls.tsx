@@ -10,6 +10,7 @@ import {
   useContext,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useEffect,
@@ -29,20 +30,42 @@ import { request, type Settings } from './api';
 import type { SettingsEditor } from './use-settings-form';
 import { NearbyFeedback } from './settings-feedback';
 
-export function usePreviewExpansion(page: SettingsPage) {
-  const [expanded, setExpanded] = useState<Partial<Record<SettingsPage, boolean>>>({});
-  useEffect(() => {
-    const compact = window.matchMedia('(max-height: 700px), (max-width: 640px)');
-    const collapse = (event: MediaQueryListEvent) => {
-      if (event.matches) setExpanded({});
-    };
-    compact.addEventListener('change', collapse);
-    return () => compact.removeEventListener('change', collapse);
-  }, []);
-  return {
-    expanded: !!expanded[page],
-    toggle: () => setExpanded((current) => ({ ...current, [page]: !current[page] })),
-  };
+type PreviewPreferences = {
+  hidden?: readonly string[];
+  notify: (message: string, failed: boolean) => void;
+};
+
+export const PreviewPreferencesContext = createContext<PreviewPreferences | null>(null);
+
+export function usePreviewExpansion(page: SettingsPage, preferences?: PreviewPreferences) {
+  const inherited = useContext(PreviewPreferencesContext);
+  const store = preferences ?? inherited;
+  const pending = useRef(Promise.resolve());
+  const key = 'palboo.settings.preview.' + page;
+  const saved = useMemo(() => {
+    try {
+      return localStorage.getItem(key) !== 'hidden';
+    } catch {
+      return true;
+    }
+  }, [key]);
+  const [choices, setChoices] = useState<Partial<Record<SettingsPage, boolean>>>({});
+  const expanded = choices[page] ?? (store?.hidden ? !store.hidden.includes(page) : saved);
+  function toggle() {
+    setChoices((current) => ({ ...current, [page]: !expanded }));
+    try {
+      localStorage.setItem(key, expanded ? 'hidden' : 'shown');
+    } catch {
+      // Older services and restricted browsers still retain this tab's choice.
+    }
+    if (store?.hidden) {
+      pending.current = pending.current
+        .then(() => request('settings/preview', { page, expanded: !expanded }))
+        .then(() => undefined)
+        .catch(() => store.notify(tr('保存失败，请重试'), true));
+    }
+  }
+  return { expanded, toggle };
 }
 
 export function PreviewSection({
