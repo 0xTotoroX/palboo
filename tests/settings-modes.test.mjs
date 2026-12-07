@@ -436,7 +436,7 @@ test(
     const category = (id) => openSettingsPage(page, id);
     const roundTrip = async () => {
       const current = await page.locator('.settings-app').getAttribute('data-settings-category');
-      await category(current === 'features' ? 'model' : 'features');
+      await category(current === 'overview' ? 'model' : 'overview');
       await category(current);
     };
     const themeButton = (name) =>
@@ -518,11 +518,11 @@ test(
       await page.locator('#settings-connection #connect-codex-manual').waitFor();
       await page.locator('#cdp-endpoint').waitFor();
       publishTheme(panelTheme, 'connected');
-      await category('appearance');
-      await page.getByText('通透液态（Clear）', { exact: true }).waitFor();
+      await category('overview');
+      assert.equal(await page.locator('#settings-surface-materials').isVisible(), false);
       assert.equal(await page.getByLabel('材质位置', { exact: true }).isVisible(), false);
       assert.equal(await page.locator('.settings-theme-trigger').count(), 0);
-      await category('surfaces');
+      await category('overview');
       assert.equal(
         await page.getByRole('button', { name: '页面浮层', exact: true }).isVisible(),
         true,
@@ -556,9 +556,19 @@ test(
       await advancedSettings.click();
       await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
       assert.equal(await page.locator('#startup-mode').isVisible(), true);
-      await category('surfaces');
+      await category('overview');
       assert.equal(await materials.count(), 0);
       await page.getByRole('button', { name: '收起工作台预览', exact: true }).click();
+      await page.evaluate(() => {
+        location.hash = '#settings-appearance/theme-edge';
+      });
+      await page.getByLabel('贴边 / 刘海主题', { exact: true }).waitFor();
+      assert.equal(
+        await page.locator('#settings-surface-materials').evaluate((node) => node.open),
+        true,
+      );
+      await page.getByLabel('材质位置', { exact: true }).selectOption('sidebar');
+      await page.locator('#settings-surface-materials > summary').click();
       assert.deepEqual(
         writes.map(({ path, body }) => [path, body.settingsAdvanced]),
         [
@@ -567,7 +577,7 @@ test(
         ],
       );
       writes.length = 0;
-      await category('features');
+      await category('overview');
       {
         await page.locator('.settings-nav-trigger').click();
         const directory = page.locator('.settings-nav');
@@ -624,10 +634,7 @@ test(
           pages: [...node.querySelectorAll('a')].map((link) => link.textContent),
         })),
       );
-      assert.deepEqual(groups.find((group) => group.title === '界面').pages, [
-        '布局与位置',
-        '外观与字体',
-      ]);
+      assert.deepEqual(groups.find((group) => group.title === '界面').pages, ['总览']);
       const featureGroups = {
         对话与模型: ['常用提示词', '提示词优化', '下一步建议', '模型切换'],
         阅读与理解: ['回答大纲', '术语释义', '阅读与网页'],
@@ -639,10 +646,7 @@ test(
       const sidebarFeatureNames = Object.values(sidebarFeatureGroups).flat();
       const sideChatSwitchNames = ['启用带回原主聊天', '启用创建独立聊天'];
       const overviewSwitchCount = featureNames.length - 1 + sideChatSwitchNames.length;
-      assert.deepEqual(groups.find((group) => group.title === '功能').pages, [
-        '功能开关',
-        ...sidebarFeatureNames,
-      ]);
+      assert.deepEqual(groups.find((group) => group.title === '功能').pages, sidebarFeatureNames);
       assert.deepEqual(groups.find((group) => group.title === '系统').pages, [
         '通用',
         'Codex 连接',
@@ -653,13 +657,14 @@ test(
       const landing = await context.newPage();
       try {
         await landing.setViewportSize({ width: 1360, height: 900 });
-        await landing.goto(origin + '/#settings-surfaces');
+        await landing.goto(origin + '/#settings-surfaces/main-placement');
         const mainPlacement = landing.getByRole('button', { name: '侧栏', exact: true });
         await mainPlacement.waitFor();
+        await landing.waitForFunction(() => document.activeElement?.id === 'main-placement');
         const firstControl = await mainPlacement.boundingBox();
         assert.ok(
           firstControl.y >= 0 && firstControl.y + firstControl.height <= 900,
-          'first layout control stays on-screen without scrolling past a tall preview',
+          'legacy layout link focuses the position control',
         );
         assert.equal(
           await landing.locator('#settings-preview-shell').evaluate((node) => node.inert),
@@ -670,7 +675,7 @@ test(
         const headingSize = await landing
           .locator('main > h1')
           .evaluate((node) => getComputedStyle(node).fontSize);
-        await landing.getByRole('link', { name: '功能开关', exact: true }).click();
+        await landing.getByRole('link', { name: '总览', exact: true }).click();
         for (const [locator, previous] of [
           ['.settings-layout', layout],
           ['.settings-content', body],
@@ -683,7 +688,7 @@ test(
           await landing.locator('main > h1').evaluate((node) => getComputedStyle(node).fontSize),
           headingSize,
         );
-        await landing.getByRole('link', { name: '布局与位置', exact: true }).click();
+        await landing.getByRole('link', { name: '总览', exact: true }).click();
         await landing.getByRole('button', { name: '显示工作台预览', exact: true }).click();
         await landing.locator('.settings-preview').waitFor();
         await landing.evaluate(() => document.fonts.ready);
@@ -692,13 +697,13 @@ test(
             new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
         );
         const preview = await landing.locator('.settings-preview').boundingBox();
-        assert.ok(preview.y >= -1 && preview.y + preview.height <= 900, JSON.stringify(preview));
+        assert.ok(preview.width > 0 && preview.height > 0, JSON.stringify(preview));
         assert.equal(writes.length, 0, 'opening the layout page does not save settings');
         await landing.evaluate(() => scrollTo({ top: 450, behavior: 'instant' }));
         const reading = await landing.evaluate(() => scrollY);
         assert.ok(reading > 100);
-        await landing.getByRole('link', { name: '外观与字体', exact: true }).click();
-        await landing.getByRole('link', { name: '布局与位置', exact: true }).click();
+        await landing.getByRole('link', { name: '通用', exact: true }).click();
+        await landing.getByRole('link', { name: '总览', exact: true }).click();
         assert.ok(Math.abs((await landing.evaluate(() => scrollY)) - reading) < 3);
         await landing.goto(origin + '/#settings-surfaces/dock-width');
         await landing.waitForFunction(() => document.activeElement?.id === 'dock-width');
@@ -706,15 +711,14 @@ test(
         assert.ok(field.y >= 0 && field.y + field.height <= 900, JSON.stringify(field));
         assert.equal(writes.length, 0, 'page and field navigation leave preferences unchanged');
         await landing.setViewportSize({ width: 320, height: 568 });
-        await landing.goto(origin + '/#settings-surfaces');
+        await landing.goto(origin + '/#settings-overview');
+        await landing.reload();
         await landing.getByRole('button', { name: '侧栏', exact: true }).waitFor();
         assert.equal(await landing.locator('.settings-preview:visible').count(), 0);
-        const shortFirst = await landing
-          .getByRole('button', { name: '侧栏', exact: true })
-          .boundingBox();
+        const shortFirst = await landing.locator('#overview-features-heading').boundingBox();
         assert.ok(
           shortFirst.y >= 0 && shortFirst.y + shortFirst.height <= 568,
-          'collapsed preview keeps the first control reachable on 320×568',
+          JSON.stringify(shortFirst),
         );
         await landing.getByRole('button', { name: '显示工作台预览', exact: true }).click();
         await landing.locator('.settings-preview:visible').waitFor();
@@ -730,7 +734,7 @@ test(
       ]);
       assert.equal(
         await page
-          .locator('.settings-nav-group[aria-label="功能"] a[href="#settings-features"]')
+          .locator('.settings-nav-group[aria-label="界面"] a[href="#settings-overview"]')
           .count(),
         1,
       );
@@ -802,7 +806,7 @@ test(
       assert.equal(await page.getByRole('region', { name: '在本机环境间复制' }).count(), 0);
       await page.setViewportSize({ width: 420, height: 800 });
       assert.equal(writes.length, 0, 'the compact System and legacy routes never write');
-      await category('surfaces');
+      await category('overview');
       const more = page.locator('#settings-surfaces-more');
       assert.equal(await more.evaluate((n) => n.open), false);
       await more.locator('summary').click();
@@ -810,7 +814,7 @@ test(
       await eyes.getByRole('heading', { name: '菜单栏眼睛', exact: true }).waitFor();
       const eyeNode = await page.locator('#launcher-double-action').elementHandle();
       assert.equal(await eyes.locator('select:visible').count(), 3);
-      await category('appearance');
+      await more.locator('summary').click();
       assert.equal(await eyes.isVisible(), false);
       assert.equal(await page.locator('#typography-surface').isVisible(), false);
       await page.locator('#settings-fonts > summary').click();
@@ -840,14 +844,14 @@ test(
         location.hash = 'settings-appearance/launcher-double-action';
       });
       await page.waitForFunction(
-        () => document.querySelector('.settings-app').dataset.settingsCategory === 'surfaces',
+        () => document.querySelector('.settings-app').dataset.settingsCategory === 'overview',
       );
       assert.equal(
         await eyeNode.evaluate((n) => n === document.querySelector('#launcher-double-action')),
         true,
       );
       assert.equal(await page.locator('#launcher-double-action').isVisible(), true);
-      await category('features');
+      await category('overview');
       assert.equal(
         await page
           .locator('.settings-feature-list .settings-row')
@@ -999,7 +1003,7 @@ test(
       await (await restoreSave).finished();
       assert.equal(settings.generationMode, 'manual', 'pointer selection uses the same queue');
       writes.length = 0;
-      await category('features');
+      await category('overview');
       assert.equal(await page.locator('.settings-mode').count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
       const conversationFeatures = page.getByRole('region', { name: '对话与模型', exact: true });
@@ -1007,12 +1011,15 @@ test(
       assert.equal(await sideChatDisclosure.count(), 1);
       assert.equal(await sideChatDisclosure.evaluate((n) => n.open), false);
       assert.equal(
-        await page.getByRole('switch').count(),
+        await page.locator('#settings-features').getByRole('switch').count(),
         overviewSwitchCount - sideChatSwitchNames.length,
         'side-chat switches stay collapsed by default',
       );
       await sideChatDisclosure.locator('summary').click();
-      assert.equal(await page.getByRole('switch').count(), overviewSwitchCount);
+      assert.equal(
+        await page.locator('#settings-features').getByRole('switch').count(),
+        overviewSwitchCount,
+      );
       for (const name of sideChatSwitchNames)
         assert.equal(
           await conversationFeatures.getByRole('switch', { name, exact: true }).count(),
@@ -1052,7 +1059,6 @@ test(
       const featureMenu = page.locator('.settings-nav-group[aria-label="功能"] a');
       const destinations = (links) => links.evaluateAll((nodes) => nodes.map((node) => node.hash));
       assert.deepEqual(await destinations(featureMenu), [
-        '#settings-features',
         ...sidebarFeatureNames.map((name) => {
           const href = {
             常用提示词: '#settings-prompts',
@@ -1095,7 +1101,7 @@ test(
       );
       assert.equal(
         await page
-          .locator('.settings-nav-group[aria-label="功能"] a[href="#settings-features"]')
+          .locator('.settings-nav-group[aria-label="界面"] a[href="#settings-overview"]')
           .getAttribute('aria-current'),
         null,
       );
@@ -1125,7 +1131,7 @@ test(
       await run.getByRole('button', { name: /核对/ }).click();
       await run.getByRole('button', { name: '暂缓计划' }).waitFor();
       assert.equal(writes.length, 0, 'progress preview edits stay in memory');
-      await category('features');
+      await category('overview');
       await featureLinks.getByText('回答大纲', { exact: true }).click();
       await page.getByRole('heading', { level: 1, name: '回答大纲', exact: true }).waitFor();
       assert.equal(writes.length, 0, 'feature list links open details without toggling features');
@@ -1183,7 +1189,7 @@ test(
         });
         assert.equal(await outlineScene.locator('[data-outline-latest]').count(), 0);
       }
-      await category('features');
+      await category('overview');
       const historyLink = featureLinks.getByText('Git', { exact: true });
       const historySwitch = page.getByRole('switch', { name: '启用Git', exact: true });
       assert.equal(await historySwitch.isChecked(), true);
@@ -1288,7 +1294,7 @@ test(
       } finally {
         page.off('console', onConsole);
       }
-      await category('features');
+      await category('overview');
       const archiveEntry = featureLinks.filter({ hasText: '聊天归档' });
       const archiveSwitch = page.getByRole('switch', { name: '启用聊天归档', exact: true });
       assert.equal(await archiveSwitch.isChecked(), true);
@@ -1320,7 +1326,7 @@ test(
       await page.getByRole('heading', { level: 1, name: '聊天归档', exact: true }).waitFor();
       assert.equal(await page.getByRole('combobox', { name: '聊天来源', exact: true }).count(), 0);
       assert.deepEqual(archiveReads, ['list']);
-      await category('features');
+      await category('overview');
       await toggleArchive(true);
       assert.deepEqual(archiveReads, ['list'], 'enabling alone does not access any chats');
       writes.length = 0;
@@ -1334,7 +1340,7 @@ test(
       await archiveReloaded;
       assert.deepEqual(archiveReads, ['list', 'list']);
       assert.equal(writes.length, 0, 'archive navigation does not change settings');
-      await category('features');
+      await category('overview');
       assert.equal(
         await page.getByRole('switch', { name: '启用聊天测速', exact: true }).count(),
         0,
@@ -1347,7 +1353,7 @@ test(
       const libraryPreview = librarySettings.locator('.preview-frame');
       await librarySettings.getByRole('button', { name: '添加文件夹', exact: true }).waitFor();
       assert.equal(await libraryPreview.count(), 0, 'an empty library opens directly on setup');
-      await category('features');
+      await category('overview');
       webLibrary.sites.push({ id: 'example', name: '示例网站', url: 'https://example.test' });
       await category('sites');
       await libraryPreview.getByRole('button', { name: '示例网站', exact: true }).waitFor();
@@ -1409,7 +1415,7 @@ test(
         0,
         'preview optimize, cancel, restore and navigation never write to services',
       );
-      await category('features');
+      await category('overview');
       assert.equal(await page.getByRole('button', { name: /^打开/ }).count(), 0);
       {
         const path = '/api/terminology';
@@ -1440,7 +1446,7 @@ test(
         true,
         'custom API can select its protocol in either mode',
       );
-      await category('features');
+      await category('overview');
       await page.goBack();
       await page.waitForFunction(
         () => document.querySelector('.settings-app').dataset.settingsCategory === 'model',
@@ -1518,14 +1524,13 @@ test(
       await page.setViewportSize(previousViewport);
       const splitWrites = writes.length;
       for (const id of [
-        'features',
+        'overview',
         'outline',
         'prompt-enhancement',
         'next',
         'board',
         'model-control',
-        'surfaces',
-        'appearance',
+        'overview',
         'connection',
       ]) {
         await category(id);
@@ -1536,19 +1541,21 @@ test(
         assert.equal(await page.getByLabel('搜索术语', { exact: true }).isVisible(), false);
         if (['outline', 'next', 'board', 'model-control'].includes(id))
           assert.equal(await page.locator('.preview-scene[data-active="true"]').count(), 1);
-        if (id === 'features') {
-          assert.equal(await page.locator('.settings-preview').count(), 0);
-          assert.equal(await page.getByRole('switch').count(), overviewSwitchCount);
+        if (id === 'overview') {
+          assert.equal(
+            await page.locator('#settings-preview-shell').evaluate((node) => node.inert),
+            true,
+          );
+          assert.equal(
+            await page.locator('#settings-features').getByRole('switch').count(),
+            overviewSwitchCount,
+          );
           assert.equal(
             await page.getByRole('button', { name: '整理模型列表', exact: true }).isVisible(),
             false,
           );
         }
-        if (id === 'surfaces')
-          assert.equal(await page.getByLabel('侧栏主题', { exact: true }).isVisible(), false);
-        if (id === 'appearance')
-          assert.equal(await page.getByLabel('主界面布局', { exact: true }).isVisible(), false);
-        if (id !== 'features')
+        if (id !== 'overview')
           assert.equal(
             await page
               .getByRole('switch', {
@@ -1769,8 +1776,8 @@ test(
       const scroll = await page.evaluate(() => scrollY);
       assert.ok(scroll > 100);
       // Do not let the automation scroll the sidebar into view before clicking.
-      await page.locator('.settings-nav a[href="#settings-features"]').evaluate((n) => n.click());
-      await page.getByRole('main', { name: '功能开关', exact: true }).waitFor();
+      await page.locator('.settings-nav a[href="#settings-overview"]').evaluate((n) => n.click());
+      await page.getByRole('main', { name: '总览', exact: true }).waitFor();
       await page.locator('.settings-nav a[href="#settings-model"]').evaluate((n) => n.click());
       await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
       assert.ok(
@@ -1785,11 +1792,8 @@ test(
       assert.equal(await model.inputValue(), '失败后保留模型');
       await page.setViewportSize({ width: 1100, height: 850 });
       assert.equal(await page.getByLabel('详细设置分类').isVisible(), false);
-      assert.equal(
-        await page.getByRole('link', { name: '布局与位置', exact: true }).isVisible(),
-        true,
-      );
-      await page.getByRole('link', { name: '布局与位置', exact: true }).click();
+      assert.equal(await page.getByRole('link', { name: '总览', exact: true }).isVisible(), true);
+      await page.getByRole('link', { name: '总览', exact: true }).click();
       assert.equal(
         await page.getByRole('button', { name: '侧栏', exact: true }).isVisible(),
         true,
@@ -1827,7 +1831,7 @@ test(
       ]);
       assert.equal(await dockWidth.inputValue(), '701');
       assert.equal(appearance.ui.dockWidth, 701, 'settings edits save integer pixels');
-      await category('appearance');
+      await category('overview');
       await page.getByLabel('窗口', { exact: true }).selectOption('sidebar');
       const font = page.locator('#typography-sidebar-size');
       await font.waitFor();
@@ -1839,6 +1843,7 @@ test(
       assert.equal(appearance.typography.customSize, 17);
       assert.equal(appearance.ui.fontSizes.outline, 17);
       assert.equal(writes.length, beforeFont, 'page navigation keeps unsaved font input');
+      await page.locator('#settings-surface-materials > summary').click();
       const theme = page.locator('#theme-sidebar');
       assert.equal(await theme.locator('summary').count(), 0);
       await roundTrip();
@@ -1850,7 +1855,7 @@ test(
       );
 
       await page.setViewportSize({ width: 360, height: 800 });
-      await category('features');
+      await category('overview');
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
         false,
@@ -1863,7 +1868,7 @@ test(
           path: 'target/reports/settings-unified-switches.png',
           fullPage: true,
         });
-      await category('surfaces');
+      await category('overview');
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
         false,
@@ -1966,17 +1971,22 @@ test(
       await page.setViewportSize({ width: 360, height: 800 });
       assert.equal(writes.length, surfaceWrites, 'responsive layout never saves preferences');
       const count = writes.length;
-      await category('features');
+      await category('overview');
       await page.reload();
       await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
       assert.equal(
         await page.locator('.settings-app').getAttribute('data-settings-category'),
-        'features',
+        'overview',
       );
       assert.equal(writes.length, count);
-      for (const hash of ['settings-simple', 'settings-overview']) {
+      for (const hash of [
+        'settings-simple',
+        'settings-features',
+        'settings-appearance',
+        'settings-overview',
+      ]) {
         await page.goto(origin + '/#' + hash);
-        await page.getByRole('main', { name: '功能开关', exact: true }).waitFor();
+        await page.getByRole('main', { name: '总览', exact: true }).waitFor();
         assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
         assert.equal(await page.locator('.settings-mode').count(), 0);
       }
@@ -2002,7 +2012,7 @@ test(
       // Previews consume existing saved snapshots; rejected saves never look successful.
       await page.setViewportSize({ width: 1360, height: 900 });
       await page.clock.install();
-      await page.getByRole('link', { name: '布局与位置', exact: true }).click();
+      await page.getByRole('link', { name: '总览', exact: true }).click();
       const preview = page.getByRole('complementary', { name: '工作台预览' });
       if (await revealWorkspace.isVisible()) await revealWorkspace.click();
       await preview.locator('[data-ready="true"]').waitFor();
@@ -2011,18 +2021,18 @@ test(
         'frosted',
       );
       rejectSurface = true;
-      await category('appearance');
-      if (await revealWorkspace.isVisible()) await revealWorkspace.click();
+      if (!(await page.locator('#settings-surface-materials').evaluate((details) => details.open)))
+        await page.locator('#settings-surface-materials > summary').click();
       await page.getByLabel('侧栏主题', { exact: true }).selectOption('black');
       await page.getByText('合成材质保存失败', { exact: false }).waitFor();
       assert.equal(
         await preview.locator('[data-preview-workspace]').getAttribute('data-material'),
         'frosted',
       );
-      await category('appearance');
+      await category('overview');
       await page.getByLabel('侧栏主题', { exact: true }).selectOption('black');
       await preview.locator('[data-preview-workspace][data-material="black"]').waitFor();
-      await category('surfaces');
+      await category('overview');
       const collapsePreview = page.getByRole('button', { name: '收起工作台预览', exact: true });
       if (await collapsePreview.count()) await collapsePreview.click();
       await page.locator('#feature-placements').evaluate((node) => {
@@ -2063,7 +2073,7 @@ test(
         3,
         'only opened main features appear',
       );
-      await category('surfaces');
+      await category('overview');
       await page.getByRole('button', { name: '页面浮层', exact: true }).click();
       await preview.locator('.layout-demo-canvas[data-demo-placement="overlay"]').waitFor();
       assert.equal(
@@ -2147,7 +2157,7 @@ test(
       await category('general');
       await page.locator('#app-mode').selectOption('release');
       await page.locator('#app-mode').selectOption('development');
-      await category('surfaces');
+      await category('overview');
       await preview.getByRole('button', { name: '贴边 / 刘海', exact: true }).click();
       assert.equal(
         writes.length,
@@ -2246,9 +2256,7 @@ test(
           // Header breakpoints are checked above; exercise every page at both layout extremes.
           if (width !== 360 && width !== 1360) continue;
           for (const id of [
-            'surfaces',
-            'appearance',
-            'features',
+            'overview',
             'outline',
             'prompt-enhancement',
             'next',
@@ -2268,22 +2276,19 @@ test(
               `${id}: one host-style page heading`,
             );
             assert.equal(await page.locator('.preview-heading').count(), 0);
-            if (id === 'features') {
+            if (id === 'overview') {
               assert.equal(
-                await page.locator('.settings-preview').count(),
-                0,
-                'common switches have no preview',
-              );
-              assert.equal(
-                await page.getByRole('switch').count(),
+                await page.locator('#settings-features').getByRole('switch').count(),
                 overviewSwitchCount - sideChatSwitchNames.length,
               );
               const top = await page.locator('.settings-body').evaluate((node) => ({
                 body: node.getBoundingClientRect().top,
                 controls: node.querySelector('.settings-form-column').getBoundingClientRect().top,
               }));
-              assert.ok(Math.abs(top.body - top.controls) < 1, 'no empty preview space remains');
-              continue;
+              assert.ok(
+                Math.abs(top.body - top.controls) < 1,
+                'no empty preview space precedes the switches',
+              );
             }
             if (['connection', 'model', 'general'].includes(id)) {
               assert.equal(await page.locator('.settings-preview').count(), 0);
@@ -2364,7 +2369,10 @@ test(
                 .querySelector(
                   document.querySelector('.settings-app').dataset.settingsCategory === 'terminology'
                     ? '#settings-terminology .settings-row'
-                    : '.settings-form-column',
+                    : document.querySelector('.settings-app').dataset.settingsCategory ===
+                        'overview'
+                      ? '#settings-surfaces > .settings-section'
+                      : '.settings-form-column',
                 )
                 .getBoundingClientRect();
               return {
@@ -2376,7 +2384,7 @@ test(
                 controls: controls.toJSON(),
               };
             });
-            const format = ['surfaces', 'appearance'].includes(id) ? 'interface' : 'feature';
+            const format = id === 'overview' ? 'interface' : 'feature';
             const sideBySide =
               format === 'interface' &&
               (await page.locator('.settings-body[data-preview-layout="side"]').count()) > 0;
@@ -2490,7 +2498,7 @@ test(
               process.env.PALBOO_TEST_SCREENSHOTS === '1' &&
               [360, 1360].includes(width) &&
               [
-                'surfaces',
+                'overview',
                 'next',
                 'board',
                 'model-control',
@@ -2558,8 +2566,8 @@ test(
                 );
             }
           }
-          if (width <= 640) await category('surfaces');
-          else await page.getByRole('link', { name: '布局与位置', exact: true }).click();
+          if (width <= 640) await category('overview');
+          else await page.getByRole('link', { name: '总览', exact: true }).click();
           if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
             await page.screenshot({
               path: `target/reports/settings-tom-${colorScheme}-${width}.png`,
@@ -2621,9 +2629,9 @@ test(
         ).includes('「代码审查」'),
       );
       assert.equal(writes.length, botWrites, 'Bot preview never calls a Bot or saves settings');
-      await category('appearance');
+      await category('overview');
       if (await revealWorkspace.isVisible()) await revealWorkspace.click();
-      await preview.getByRole('region', { name: '外观效果', exact: true }).waitFor();
+      await preview.getByRole('region', { name: '你的工作空间', exact: true }).waitFor();
       await preview.getByRole('button', { name: '重置预览', exact: true }).click();
       const sampleStyle = await preview
         .locator('[data-preview-workspace]')
@@ -2634,6 +2642,9 @@ test(
         'appearance preview scales saved typography to 65% without changing the preference',
       );
       await preview.getByRole('button', { name: '演示页面浮层', exact: true }).click();
+      if (!(await page.locator('#settings-surface-materials').evaluate((details) => details.open)))
+        await page.locator('#settings-surface-materials > summary').click();
+      await page.getByLabel('材质位置', { exact: true }).selectOption('overlay');
       assert.equal(await page.getByLabel('侧栏主题', { exact: true }).isVisible(), false);
       await page.getByLabel('页面浮层主题', { exact: true }).selectOption('native-glass');
       await preview.locator('[data-preview-workspace][data-material="native-glass"]').waitFor();
@@ -2649,7 +2660,7 @@ test(
         regularColor,
         'Clear changes the rendered sample material',
       );
-      await category('surfaces');
+      await category('overview');
       const themeWrites = writes.length;
       const peer = await context.newPage();
       await peer.goto(origin);
@@ -2719,7 +2730,7 @@ test(
       assert.equal(await drawer.evaluate((n) => n.getAnimations().length), 0);
       await page.keyboard.press('Escape');
       await drawer.waitFor({ state: 'hidden' });
-      const nav = page.getByRole('link', { name: '布局与位置', exact: true });
+      const nav = page.getByRole('link', { name: '总览', exact: true });
       await nav.press('Enter');
       assert.equal(
         await page.locator('.settings-content').evaluate((n) => n.getAnimations().length),
@@ -2918,9 +2929,9 @@ test(
             );
             await page.keyboard.press('Home');
             await page.keyboard.press('Enter');
-            await page.getByRole('main', { name: '布局与位置', exact: true }).waitFor();
+            await page.getByRole('main', { name: '总览', exact: true }).waitFor();
             assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
-            assert.equal(await trigger.textContent(), '布局与位置');
+            assert.equal(await trigger.textContent(), '总览');
             await category('model');
             await trigger.press('ArrowDown');
             await page.keyboard.press('Escape');
@@ -3089,9 +3100,7 @@ test(
       for (const width of [390, 742, 1280]) {
         await page.setViewportSize({ width, height: 920 });
         for (const id of [
-          'features',
-          'surfaces',
-          'appearance',
+          'overview',
           'next',
           'terminology',
           'board',
@@ -3111,7 +3120,7 @@ test(
           assert.equal(result.overflow, false, `English ${id} fits ${width}px`);
           viewReports.push({ page: id, ...result });
         }
-        await category('appearance');
+        await category('overview');
         await page.screenshot({ path: `target/reports/localization/settings-en-${width}.png` });
       }
       assert.deepEqual(settings, userSettings, 'language switches never save translated settings');
@@ -3284,9 +3293,7 @@ async function verifyMenuEyeBlink(browser, origin) {
     await page.evaluate(() => {
       location.hash = '#settings-appearance';
     });
-    await page
-      .locator('.settings-nav a[href="#settings-appearance"][aria-current="page"]')
-      .waitFor();
+    await page.locator('.settings-nav a[href="#settings-overview"][aria-current="page"]').waitFor();
     await page.goBack();
     assert.equal(
       await page.evaluate(() => window.brandBlinks.length),
@@ -3295,7 +3302,7 @@ async function verifyMenuEyeBlink(browser, origin) {
     );
 
     // Clicking a menu item blinks once on [data-brand-eyes] only.
-    const appearanceLink = page.locator('.settings-nav a[href="#settings-appearance"]');
+    const appearanceLink = page.locator('.settings-nav a[href="#settings-overview"]');
     await appearanceLink.click();
     assert.equal(await page.evaluate(() => window.brandBlinks.length), 1, 'menu click blinks once');
     assert.equal(await page.evaluate(() => window.brandBlinks[0].duration), 220);
@@ -3315,8 +3322,8 @@ async function verifyMenuEyeBlink(browser, origin) {
     );
 
     // Rapid consecutive clicks never queue multiple animations on the eyes.
-    await page.locator('.settings-nav a[href="#settings-surfaces"]').click();
-    await page.locator('.settings-nav a[href="#settings-features"]').click();
+    await page.locator('.settings-nav a[href="#settings-overview"]').click();
+    await page.locator('.settings-nav a[href="#settings-overview"]').click();
     await openSettingsPage(page, 'board');
     const activeEyeAnims = await page
       .locator('.settings-wordmark [data-brand-eyes]')
@@ -3339,7 +3346,7 @@ async function verifyMenuEyeBlink(browser, origin) {
 
     // Reduced motion prevents blinking and cancels in-flight blink.
     await emulateMedia(page, { reducedMotion: 'reduce' });
-    await page.locator('.settings-nav a[href="#settings-features"]').click();
+    await page.locator('.settings-nav a[href="#settings-overview"]').click();
     assert.equal(
       await page.evaluate(() => window.brandBlinks.length),
       0,

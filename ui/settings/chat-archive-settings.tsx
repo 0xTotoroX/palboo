@@ -5,7 +5,6 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import {
-  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -30,7 +29,7 @@ import {
   type ArchiveSource,
   type ArchiveSession,
 } from './chat-archive-sessions';
-import { FeatureDetailsContext, Field } from './settings-controls';
+import { Field } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
 import { SettingsDisclosure } from './settings-disclosure';
 
@@ -80,7 +79,6 @@ export function ChatArchiveSettings({
   enabled = true,
   ...props
 }: ArchivePageProps & { enabled?: boolean }) {
-  const navigate = useContext(FeatureDetailsContext);
   // 草稿跨切页保留。正在宿主执行的请求也跨启停排队，避免重新开启时碰到忙锁。
   const pendingRequest = useRef<Promise<unknown> | null>(null);
   const [source, setSource] = useState<ArchiveSource>('local');
@@ -96,17 +94,7 @@ export function ChatArchiveSettings({
         <p role="status">{tr('聊天归档已停用。')}</p>
         <div className="settings-actions" data-settings-navigation>
           <Button asChild variant="outline">
-            <a
-              href="#settings-features"
-              onClick={(event) => {
-                if (!navigate || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-                  return;
-                event.preventDefault();
-                navigate('features');
-              }}
-            >
-              {tr('功能开关')}
-            </a>
+            <a href="#settings-overview/settings-features">{tr('功能开关')}</a>
           </Button>
         </div>
       </Card>

@@ -521,23 +521,14 @@ html:root .settings-nav {
 .settings-help {
   margin: 8px 0 0;
 }
-/* Keep the directory aligned to the available content area in both settings hosts. */
-.settings-app[data-settings-category='features'] .settings-content {
+.settings-overview-features {
   container: feature-directory / inline-size;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-content: start;
-  align-items: center;
 }
-.settings-app[data-settings-category='features'] .settings-content > * {
-  grid-column: 1 / -1;
+.settings-overview-heading {
+  flex-wrap: wrap;
 }
-.settings-app[data-settings-category='features'] .settings-content > .settings-page-title {
-  grid-area: 1 / 1;
-  margin: 0;
-}
-.settings-app[data-settings-category='features'] .settings-content > .feature-filter {
-  grid-area: 1 / 2;
+.settings-common-surface .settings-preview-toggle-row {
+  margin-block-end: calc(var(--settings-space) * 4);
 }
 .feature-filter {
   display: flex;
@@ -573,26 +564,13 @@ html:root .settings-nav {
   grid-template-columns: minmax(0, 1fr);
   gap: 30px clamp(24px, 3vw, 48px);
   align-items: start;
-  padding-top: 32px;
 }
 @container feature-directory (min-width: 30rem) {
   .settings-feature-overview:not([hidden]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 640px) {
-  .settings-app[data-settings-category='features'] .settings-content > .feature-filter {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-  .settings-feature-overview:not([hidden]) {
-    padding-top: 20px;
-  }
-}
-.settings-app[data-settings-category='features']
-  .settings-feature-overview
-  .settings-feature-group
-  > h2 {
+.settings-app .settings-feature-overview .settings-feature-group > h3 {
   display: flex;
   align-items: baseline;
   gap: 8px;

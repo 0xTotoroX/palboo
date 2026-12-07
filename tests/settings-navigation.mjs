@@ -23,8 +23,8 @@ export async function openSettingsPage(page, id) {
     await link.click();
     return;
   }
-  if (id === 'features') throw new Error('settings navigation missing Feature switches');
-  await openSettingsPage(page, 'features');
+  if (id === 'overview') throw new Error('settings navigation missing Overview');
+  await openSettingsPage(page, 'overview');
   await page
     .locator('.settings-feature-list .settings-feature-link[href="#settings-' + id + '"]')
     .click();

@@ -1,4 +1,3 @@
-import { SegmentedGroup } from './components/ui/segmented-group';
 import { GitHistoryPreview } from './git-history-preview';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
@@ -39,12 +38,9 @@ type PreviewProps = {
   sites?: WebLibrary | null;
   view: View | null;
   live: boolean;
-  appearancePlacement?: string;
-  onAppearancePlacement?: (placement: string) => void;
 };
 
-const scenes = ['outline', 'next', 'prompts', 'board', 'model', 'bots'] as const;
-type Scene = (typeof scenes)[number];
+type Scene = 'outline' | 'next' | 'prompts' | 'board' | 'model' | 'bots';
 const pageScene: Partial<Record<SettingsPage, Scene>> = {
   outline: 'outline',
   next: 'next',
@@ -57,8 +53,7 @@ const pageScene: Partial<Record<SettingsPage, Scene>> = {
 
 function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: PreviewProps) {
   useLocale();
-  const [tab, setTab] = useState<Scene>('next');
-  const activeScene = pageScene[page] ?? tab;
+  const activeScene = pageScene[page] ?? 'next';
   // Keep only the current scene plus the previous one so returns keep a draft
   // without mounting the whole overview catalog at once. Update during render so
   // the incoming scene exists before usePreviewTransition measures it.
@@ -66,10 +61,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
   if (!mountedScenes.includes(activeScene)) {
     const last = mountedScenes[mountedScenes.length - 1];
     setMountedScenes(last && last !== activeScene ? [last, activeScene] : [activeScene]);
-  } else if (
-    mountedScenes.length > 1 &&
-    mountedScenes[mountedScenes.length - 1] !== activeScene
-  ) {
+  } else if (mountedScenes.length > 1 && mountedScenes[mountedScenes.length - 1] !== activeScene) {
     const last = mountedScenes[mountedScenes.length - 1];
     setMountedScenes([last, activeScene]);
   }
@@ -80,25 +72,6 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
       className="preview-chat-frame"
       status={dirty ? tr('包含未保存的编辑') : undefined}
     >
-      <SegmentedGroup
-        value={activeScene}
-        className="preview-selector"
-        role="group"
-        aria-label={tr('功能预览')}
-        hidden={page !== 'features'}
-        data-settings-navigation
-      >
-        {scenes.map((id) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={activeScene === id}
-            onClick={() => setTab(id)}
-          >
-            {titles[id]}
-          </button>
-        ))}
-      </SegmentedGroup>
       <div className="preview-scenes" data-single-scene={mountedScenes.length < 2} ref={transition}>
         {mountedScenes.map((scene) => {
           return (
@@ -206,10 +179,10 @@ export function SettingsPreview(props: PreviewProps) {
             />
           </Frame>
         )}
-        <a href="#settings-surfaces/placement-task-progress">{tr('各功能位置')}</a>
+        <a href="#settings-overview/placement-task-progress">{tr('各功能位置')}</a>
       </section>
     );
-  const workspace = props.page === 'surfaces' || props.page === 'appearance';
+  const workspace = props.page === 'overview';
   return (
     <aside
       className="settings-preview"
@@ -223,16 +196,13 @@ export function SettingsPreview(props: PreviewProps) {
           surfaces={props.surfaces}
           live={props.live}
           sceneZoom={1}
-          appearance={props.page === 'appearance'}
-          previewMaterials={!props.advanced && props.page === 'surfaces'}
-          appearancePlacement={props.appearancePlacement}
-          onAppearancePlacement={props.onAppearancePlacement}
+          previewMaterials={!props.advanced}
           typography={props.view?.panelTypography}
           typographyPreferences={props.view?.panelPreferences.typography}
           surfaceTypography={props.view?.panelPreferences.surfaceTypography}
           renderFeature={renderFeature}
         />
-      ) : props.page === 'features' || pageScene[props.page] ? (
+      ) : pageScene[props.page] ? (
         <FeaturePreview {...props} />
       ) : null}
     </aside>

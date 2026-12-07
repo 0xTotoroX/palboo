@@ -195,7 +195,7 @@ function App() {
   const [surfaces, setSurfaces] = useState<SurfaceState | null>(null);
   const [selectedAppearance, selectAppearance] = useState<string | null>(null);
   const appearancePlacement = selectedAppearance || features?.mainPlacement || 'sidebar';
-  const workspacePreview = page === 'surfaces' || page === 'appearance';
+  const workspacePreview = page === 'overview';
   const hasSettingsPreview =
     workspacePreview ||
     [
@@ -218,18 +218,15 @@ function App() {
     if (typeof window === 'undefined') return false;
     return window.matchMedia(compactPreviewQuery).matches;
   });
-  const [workspacePreviews, setWorkspacePreviews] = useState({
-    surfaces: false,
-    appearance: false,
-  });
-  const previewCollapsed = workspacePreview ? !workspacePreviews[page] : featurePreviewCollapsed;
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
+  const previewCollapsed = workspacePreview ? !workspaceExpanded : featurePreviewCollapsed;
   useEffect(() => {
     const compact = window.matchMedia(compactPreviewQuery);
     if (previewable && !workspacePreview) setFeaturePreviewCollapsed(compact.matches);
     const collapsePreview = (event: MediaQueryListEvent) => {
       if (!event.matches) return;
       setFeaturePreviewCollapsed(true);
-      setWorkspacePreviews({ surfaces: false, appearance: false });
+      setWorkspaceExpanded(false);
     };
     compact.addEventListener('change', collapsePreview);
     return () => compact.removeEventListener('change', collapsePreview);
@@ -253,7 +250,7 @@ function App() {
   const [siteEnablement, setSiteEnablement] = useState<HTMLDivElement | null>(null);
   const contentRef = useSettingsMotion(page);
   const { brandRef, blink: blinkBrandEyes } = useBrandEyeBlink();
-  const common = page === 'features';
+  const common = workspacePreview;
   // Keep-alive: mount a page after first visit so drafts/scroll survive; never-visited stay out.
   const [visitedPages, setVisitedPages] = useState(() => new Set<SettingsPage>([page]));
   useEffect(() => {
@@ -286,11 +283,11 @@ function App() {
     return { ...group, switches, matches };
   });
   const agentSkill = useAgentSkill(live && page === 'agent-delegation');
-  const surfacesVisible = page === 'surfaces' || page === 'appearance';
   const progress = useProgressPreview(
     live &&
       (page === 'task-progress' ||
-        (surfacesVisible &&
+        (common &&
+          !previewCollapsed &&
           !!features?.features.some((entry) => entry.id === 'task-progress' && entry.open))),
   );
   // Poll only on the board page; read once (and on focus) while the features overview is open.
@@ -413,13 +410,69 @@ function App() {
       </div>
     ),
   } satisfies Record<Exclude<FeaturePage, 'bots'>, React.ReactNode>;
+  const linkedPreview = (
+    <>
+      {hasSettingsPreview && (
+        <div
+          id="settings-preview-shell"
+          className="settings-preview-shell"
+          aria-hidden={previewable && previewCollapsed ? true : undefined}
+          inert={previewable && previewCollapsed ? true : undefined}
+          data-workspace-preview={workspacePreview ? '' : undefined}
+          data-settings-search-ignore
+        >
+          <Suspense fallback={null}>
+            <SettingsPreview
+              page={page}
+              advanced={advanced}
+              form={editor.form}
+              dirty={editor.dirty}
+              features={features}
+              surfaces={surfaces}
+              model={model}
+              bots={bots}
+              sites={sites}
+              progress={progress}
+              tasks={tasks.state}
+              view={view}
+              live={live}
+            />
+          </Suspense>
+        </div>
+      )}
+      {previewable && (
+        <div className="settings-preview-toggle-row">
+          <button
+            type="button"
+            className="settings-preview-toggle"
+            aria-expanded={!previewCollapsed}
+            aria-controls="settings-preview-shell"
+            onClick={() => {
+              blinkBrandEyes();
+              if (workspacePreview) setWorkspaceExpanded((current) => !current);
+              else setFeaturePreviewCollapsed((value) => !value);
+            }}
+          >
+            <Icon name="chevron-down" />
+            {previewCollapsed
+              ? workspacePreview
+                ? tr('显示工作台预览')
+                : tr('显示联动预览')
+              : workspacePreview
+                ? tr('收起工作台预览')
+                : tr('收起联动预览')}
+          </button>
+        </div>
+      )}
+    </>
+  );
   const content = (
     <div className="settings-app" data-settings-category={page} data-settings-advanced={advanced}>
       <header className="settings-header">
         <div className="settings-topline">
           <a
             ref={brandRef}
-            href="#settings-features"
+            href="#settings-overview"
             className="settings-brand"
             aria-label={tr('Palboo {{value1}}', {
               value1: import.meta.env.DEV ? tr('开发版') : tr('设置'),
@@ -436,7 +489,7 @@ function App() {
               <SettingsSearch
                 advanced={advanced}
                 navigate={(target, hash) => {
-                  if (target === 'features' && hash.startsWith('#settings-features/'))
+                  if (target === 'overview' && hash.startsWith('#settings-overview/'))
                     setFeatureQuery('');
                   navigate(target, hash);
                 }}
@@ -489,12 +542,7 @@ function App() {
       </header>
       <div className="settings-layout">
         <SettingsOutline page={page} dev={dev} navigate={navigate} onMenuSelect={blinkBrandEyes} />
-        <main
-          id={surfacesVisible ? 'settings-surfaces' : undefined}
-          className="settings-content min-w-0"
-          aria-label={pageTitles[page]}
-          ref={contentRef}
-        >
+        <main className="settings-content min-w-0" aria-label={pageTitles[page]} ref={contentRef}>
           {page === 'bots' && (
             <a
               className="settings-parent-link"
@@ -508,24 +556,6 @@ function App() {
           <h1 className="settings-page-title" ref={pageHeading} tabIndex={-1}>
             {pageTitles[page]}
           </h1>
-          {common && (
-            <label className="feature-filter">
-              <Icon name="search" />
-              <input
-                type="search"
-                aria-label={tr('查找功能')}
-                value={featureQuery}
-                placeholder={tr('查找 {{count}} 项功能', { count: featureCount })}
-                onChange={(event) => setFeatureQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' && featureQuery) {
-                    event.preventDefault();
-                    setFeatureQuery('');
-                  }
-                }}
-              />
-            </label>
-          )}
           <Feedback text={error} failed />
           {!editor.form && !error && <p role="status">{tr('正在读取设置…')}</p>}
           <Feedback
@@ -536,64 +566,7 @@ function App() {
             className="settings-body"
             data-preview-layout={previewable && previewCollapsed ? 'collapsed' : undefined}
           >
-            {page !== 'features' && page !== 'backup' && (
-              <div
-                id="settings-preview-shell"
-                className="settings-preview-shell"
-                hidden={!hasSettingsPreview}
-                aria-hidden={
-                  !hasSettingsPreview || (previewable && previewCollapsed) ? true : undefined
-                }
-                inert={!hasSettingsPreview || (previewable && previewCollapsed) ? true : undefined}
-                data-workspace-preview={workspacePreview ? '' : undefined}
-                data-settings-search-ignore
-              >
-                <Suspense fallback={null}>
-                  <SettingsPreview
-                    page={page}
-                    advanced={advanced}
-                    form={editor.form}
-                    dirty={editor.dirty}
-                    features={features}
-                    surfaces={surfaces}
-                    model={model}
-                    bots={bots}
-                    sites={sites}
-                    progress={progress}
-                    tasks={tasks.state}
-                    view={view}
-                    live={live}
-                    appearancePlacement={appearancePlacement}
-                    onAppearancePlacement={selectAppearance}
-                  />
-                </Suspense>
-              </div>
-            )}
-            {previewable && (
-              <div className="settings-preview-toggle-row">
-                <button
-                  type="button"
-                  className="settings-preview-toggle"
-                  aria-expanded={!previewCollapsed}
-                  aria-controls="settings-preview-shell"
-                  onClick={() => {
-                    blinkBrandEyes();
-                    if (workspacePreview)
-                      setWorkspacePreviews((current) => ({ ...current, [page]: !current[page] }));
-                    else setFeaturePreviewCollapsed((value) => !value);
-                  }}
-                >
-                  <Icon name="chevron-down" />
-                  {previewCollapsed
-                    ? workspacePreview
-                      ? tr('显示工作台预览')
-                      : tr('显示联动预览')
-                    : workspacePreview
-                      ? tr('收起工作台预览')
-                      : tr('收起联动预览')}
-                </button>
-              </div>
-            )}
+            {!common && linkedPreview}
             {kept('prompt-enhancement') && (
               <section
                 data-settings-page="prompt-enhancement"
@@ -618,7 +591,7 @@ function App() {
                   </Suspense>
                 </PreviewFrame>
                 <p className="settings-help">
-                  <a href="#settings-surfaces/placement-git-history">{tr('设置 Git 的位置')}</a>
+                  <a href="#settings-overview/placement-git-history">{tr('设置 Git 的位置')}</a>
                 </p>
               </section>
             )}
@@ -634,74 +607,98 @@ function App() {
                 </Suspense>
               )}
 
-              {kept('features') && (
+              {(kept('overview') || common) && (
                 <section
                   hidden={!common}
-                  data-settings-page="features"
-                  className="settings-section settings-feature-overview"
-                  aria-label={tr('功能开关')}
+                  id="settings-features"
+                  data-settings-page="overview"
+                  className="settings-section settings-overview-features"
+                  aria-labelledby="overview-features-heading"
                 >
-                  {groups.map((group) => (
-                    <section
-                      key={group.pages[0]}
-                      aria-label={group.title}
-                      className="settings-feature-group"
-                      hidden={!group.matches.length}
-                    >
-                      <h2>
-                        {group.title}
-                        <span className="feature-group-count">{group.matches.length}</span>
-                      </h2>
-                      <div className="settings-feature-list">
-                        {group.pages.map((id) => (
-                          <div key={id} hidden={!group.matches.includes(id)}>
-                            {featureSwitches[id]}
-                          </div>
-                        ))}
-                        {!!group.switches.length && (
-                          <SettingsDisclosure
-                            id="settings-side-chat-actions"
-                            className="settings-disclosure settings-subsection"
-                            initiallyOpen={false}
-                            forceOpen={
-                              query && group.switches.some(({ id }) => group.matches.includes(id))
-                                ? true
-                                : undefined
-                            }
-                            hidden={!group.switches.some(({ id }) => group.matches.includes(id))}
-                          >
-                            <summary>
-                              <span>
-                                <span className="settings-disclosure-title">{tr('对话操作')}</span>
-                                <span className="settings-disclosure-summary">
-                                  {tr('带回原主聊天与独立聊天')}
-                                </span>
-                              </span>
-                              <Icon name="chevron-right" />
-                            </summary>
-                            <div className="settings-disclosure-content settings-feature-list">
-                              {group.switches.map(({ field, id, title }) => (
-                                <div key={id} hidden={!group.matches.includes(id)}>
-                                  <FeatureSwitch
-                                    controlId={id}
-                                    name={title}
-                                    checked={editor.form?.[field] ?? true}
-                                    disabled={!live || !editor.form}
-                                    onChange={(value) => editor.change(field, value)}
-                                  />
-                                </div>
-                              ))}
+                  <div className="settings-section-heading settings-overview-heading">
+                    <h2 id="overview-features-heading">{tr('功能开关')}</h2>
+                    <label className="feature-filter">
+                      <Icon name="search" />
+                      <input
+                        type="search"
+                        aria-label={tr('查找功能')}
+                        value={featureQuery}
+                        placeholder={tr('查找 {{count}} 项功能', { count: featureCount })}
+                        onChange={(event) => setFeatureQuery(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && featureQuery) {
+                            event.preventDefault();
+                            setFeatureQuery('');
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div className="settings-feature-overview">
+                    {groups.map((group) => (
+                      <section
+                        key={group.pages[0]}
+                        aria-label={group.title}
+                        className="settings-feature-group"
+                        hidden={!group.matches.length}
+                      >
+                        <h3>
+                          {group.title}
+                          <span className="feature-group-count">{group.matches.length}</span>
+                        </h3>
+                        <div className="settings-feature-list">
+                          {group.pages.map((id) => (
+                            <div key={id} hidden={!group.matches.includes(id)}>
+                              {featureSwitches[id]}
                             </div>
-                          </SettingsDisclosure>
-                        )}
-                      </div>
-                    </section>
-                  ))}
-                  {groups.every((group) => !group.matches.length) && (
-                    <p className="feature-no-results" role="status">
-                      {tr('没有匹配的功能')}
-                    </p>
-                  )}
+                          ))}
+                          {!!group.switches.length && (
+                            <SettingsDisclosure
+                              id="settings-side-chat-actions"
+                              className="settings-disclosure settings-subsection"
+                              initiallyOpen={false}
+                              forceOpen={
+                                query && group.switches.some(({ id }) => group.matches.includes(id))
+                                  ? true
+                                  : undefined
+                              }
+                              hidden={!group.switches.some(({ id }) => group.matches.includes(id))}
+                            >
+                              <summary>
+                                <span>
+                                  <span className="settings-disclosure-title">
+                                    {tr('对话操作')}
+                                  </span>
+                                  <span className="settings-disclosure-summary">
+                                    {tr('带回原主聊天与独立聊天')}
+                                  </span>
+                                </span>
+                                <Icon name="chevron-right" />
+                              </summary>
+                              <div className="settings-disclosure-content settings-feature-list">
+                                {group.switches.map(({ field, id, title }) => (
+                                  <div key={id} hidden={!group.matches.includes(id)}>
+                                    <FeatureSwitch
+                                      controlId={id}
+                                      name={title}
+                                      checked={editor.form?.[field] ?? true}
+                                      disabled={!live || !editor.form}
+                                      onChange={(value) => editor.change(field, value)}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </SettingsDisclosure>
+                          )}
+                        </div>
+                      </section>
+                    ))}
+                    {groups.every((group) => !group.matches.length) && (
+                      <p className="feature-no-results" role="status">
+                        {tr('没有匹配的功能')}
+                      </p>
+                    )}
+                  </div>
                 </section>
               )}
               {(kept('agent-delegation') || page === 'agent-delegation') && (
@@ -746,7 +743,11 @@ function App() {
                       live={live}
                       active={common || page === 'model-control'}
                       detailed={page === 'model-control'}
-                      switchOnly={common}
+                      switchOnly={
+                        common &&
+                        (previewCollapsed ||
+                          !features?.features.some((entry) => entry.id === 'model' && entry.open))
+                      }
                       enablementTarget={modelEnablement}
                       onSnapshot={setModel}
                     />
@@ -788,22 +789,25 @@ function App() {
                   />
                 </Suspense>
               )}
-              {(kept('surfaces') || kept('appearance')) && (
+              {(kept('overview') || common) && (
                 <section
-                  data-settings-page="surfaces"
-                  hidden={!surfacesVisible}
+                  id="settings-surfaces"
+                  data-settings-page="overview"
+                  hidden={!common}
                   className="settings-section settings-common-surface"
+                  aria-labelledby="overview-layout-heading"
                 >
+                  <h2 id="overview-layout-heading">{tr('布局与位置')}</h2>
+                  {common && linkedPreview}
                   <Suspense fallback={null}>
                     <SurfaceSettings
                       advanced={advanced}
                       live={live}
-                      active={surfacesVisible}
+                      active={common}
                       desktopSupported={editor.saved?.popoutSupported === true}
                       gitEnabled={editor.saved?.gitHistoryEnabled !== false}
                       progressEnabled={editor.saved?.taskProgressEnabled === true}
                       appearance={view?.panelPreferences}
-                      page={page === 'appearance' ? 'appearance' : 'surfaces'}
                       appearancePlacement={appearancePlacement}
                       onAppearancePlacement={selectAppearance}
                       onFeatures={setFeatures}
@@ -828,7 +832,7 @@ function App() {
               <SettingsForm
                 editor={editor}
                 notify={notify}
-                active={['model', 'next', 'prompts', 'features', 'connection'].includes(page)}
+                active={['model', 'next', 'prompts', 'overview', 'connection'].includes(page)}
               >
                 {kept('next') && (
                   <div hidden={page !== 'next'}>

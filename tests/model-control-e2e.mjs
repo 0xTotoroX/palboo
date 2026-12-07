@@ -688,7 +688,7 @@ integration: try {
   await settingsPage.locator('.settings-app[data-settings-advanced="true"]').waitFor();
   await settingsPage
     .getByRole('navigation', { name: '设置分类' })
-    .getByRole('link', { name: '布局与位置', exact: true })
+    .getByRole('link', { name: '总览', exact: true })
     .click();
   const section = settingsPage.locator('#settings-surfaces');
   const themeControl = async (placement, label) => {
@@ -705,7 +705,8 @@ integration: try {
   const beforeAppearance = (await request('state')).body.panelPreferences;
   const beforeModel = (await api('state')).preferences;
   const chosen = { sidebar: 'black', overlay: 'frosted', desktop: 'matte', edge: 'native-glass' };
-  await openSettingsPage(settingsPage, 'appearance');
+  await openSettingsPage(settingsPage, 'overview');
+  await settingsPage.locator('#settings-surface-materials > summary').click();
   for (const [placement, label] of Object.entries({
     sidebar: '侧栏',
     overlay: '页面浮层',
@@ -741,7 +742,8 @@ integration: try {
     'keyboard position saves',
   );
   await settingsPage.reload();
-  await openSettingsPage(settingsPage, 'appearance');
+  await openSettingsPage(settingsPage, 'overview');
+  await settingsPage.locator('#settings-surface-materials > summary').click();
   for (const [placement, label] of Object.entries({
     sidebar: '侧栏',
     overlay: '页面浮层',
@@ -762,7 +764,7 @@ integration: try {
   );
   assert.deepEqual((await request('state')).body.panelPreferences, beforeAppearance);
   assert.deepEqual((await api('state')).preferences, beforeModel);
-  await settingsPage.getByRole('link', { name: '布局与位置', exact: true }).click();
+  await settingsPage.getByRole('link', { name: '总览', exact: true }).click();
   await settingsPage
     .getByRole('group', { name: '主界面形式', exact: true })
     .getByRole('button', { name: '页面浮层', exact: true })
@@ -788,7 +790,7 @@ integration: try {
     );
   }
   await settingsPage
-    .getByRole('main', { name: '布局与位置', exact: true })
+    .getByRole('main', { name: '总览', exact: true })
     .screenshot({ path: join(output, 'settings-placement-themes.png') });
   await settingsPage.close();
   record(

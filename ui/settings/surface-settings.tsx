@@ -47,16 +47,12 @@ export function SurfaceSettings({
   gitEnabled,
   progressEnabled,
   appearance,
-  simple = false,
-  page,
   appearancePlacement,
   onAppearancePlacement,
   onFeatures,
   onSnapshot,
 }: {
   advanced?: boolean;
-  simple?: boolean;
-  page?: 'surfaces' | 'appearance';
   appearancePlacement?: string;
   onAppearancePlacement?: (placement: string) => void;
   live: boolean;
@@ -173,9 +169,7 @@ export function SurfaceSettings({
   })();
   const showEdge = usesEdge || edgeRevealed;
   const feedback = useFeedbackTarget();
-  const appearanceReveal = useRevealTransition(simple ? primary : appearancePlacement || 'all', {
-    enabled: page === 'appearance' || simple,
-  });
+  const appearanceReveal = useRevealTransition(appearancePlacement || 'all', { enabled: advanced });
   return (
     <section
       tabIndex={-1}
@@ -185,30 +179,30 @@ export function SurfaceSettings({
       onChangeCapture={feedback.track}
       onPointerDownCapture={feedback.track}
     >
-      <div hidden={page === 'appearance'} data-settings-page="surfaces">
-        <FeatureSettings
-          live={live}
-          active={active}
-          desktopSupported={desktopSupported}
-          gitEnabled={gitEnabled}
-          progressEnabled={progressEnabled}
-          onPlacement={setPrimary}
-          onSnapshot={(next) => {
-            setFeatureState(next);
-            onFeatures?.(next);
-          }}
-          simple={simple}
-        />
-      </div>
-      <section
-        className="settings-section"
-        data-settings-page="appearance"
-        hidden={!advanced || (!simple && page === 'surfaces')}
+      <FeatureSettings
+        live={live}
+        active={active}
+        desktopSupported={desktopSupported}
+        gitEnabled={gitEnabled}
+        progressEnabled={progressEnabled}
+        onPlacement={setPrimary}
+        onSnapshot={(next) => {
+          setFeatureState(next);
+          onFeatures?.(next);
+        }}
+      />
+      <SettingsDisclosure
+        id="settings-surface-materials"
+        className="settings-disclosure settings-subsection"
+        hidden={!advanced}
         data-settings-advanced-only
       >
-        <h2 hidden={simple}>{tr('各形式外观')}</h2>
-        <div className={simple ? 'space-y-3' : 'settings-control-group'}>
-          {!simple && onAppearancePlacement && (
+        <summary>
+          <span className="settings-disclosure-title">{tr('窗口材质')}</span>
+          <Icon name="chevron-right" />
+        </summary>
+        <div className="settings-disclosure-content settings-control-group">
+          {onAppearancePlacement && (
             <Field id="appearance-placement" label={tr('材质位置')}>
               <NativeSelect
                 id="appearance-placement"
@@ -235,10 +229,10 @@ export function SurfaceSettings({
                   key={placement}
                   id={`theme-${placement}`}
                   data-appearance-placement={placement}
-                  hidden={placement !== (simple ? primary : appearancePlacement || placement)}
+                  hidden={placement !== (appearancePlacement || primary)}
                 >
                   <div className="settings-field">
-                    <span className="text-sm">{simple ? tr('主界面材质') : label}</span>
+                    <span className="text-sm">{label}</span>
                     <div className="settings-control-pair">
                       <NativeSelect
                         controlWidth="short"
@@ -273,48 +267,12 @@ export function SurfaceSettings({
             })}
           </div>
         </div>
-      </section>
-      {!advanced && page === 'appearance' && (
-        <section
-          className="settings-section settings-surface-group"
-          data-settings-page="appearance"
-        >
-          <h2>{tr('各形式外观')}</h2>
-          <dl className="settings-control-group">
-            {Object.entries(labels).map(([placement, label]) => (
-              <div key={placement} className="settings-field">
-                <dt>{label}</dt>
-                <dd>
-                  {tr(
-                    placement === 'sidebar'
-                      ? '通透液态（Clear）'
-                      : placement === 'edge'
-                        ? '纯黑'
-                        : '哑光',
-                  )}
-                </dd>
-              </div>
-            ))}
-            <div className="settings-field">
-              <dt>{tr('窗口字体')}</dt>
-              <dd>{tr('跟随 ChatGPT')}</dd>
-            </div>
-          </dl>
-        </section>
-      )}
-      <div hidden={simple}>
-        <PanelSettings
-          value={appearance}
-          page={page}
-          outsideAvailable={desktopSupported}
-          advanced={advanced}
-        />
-      </div>
+      </SettingsDisclosure>
+      <PanelSettings value={appearance} outsideAvailable={desktopSupported} advanced={advanced} />
       <SettingsDisclosure
         id="edge-position"
-        data-settings-page="surfaces"
         className="settings-disclosure settings-section settings-surface-group"
-        hidden={simple || page === 'appearance' || !showEdge}
+        hidden={!showEdge}
         forceOpen={showEdge || undefined}
         initiallyOpen={showEdge}
       >

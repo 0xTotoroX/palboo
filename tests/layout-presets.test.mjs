@@ -791,7 +791,7 @@ window.fetch=async(url,options)=>{
  }else if(input.op==='main-preset-apply')server.layouts.desktop=structuredClone(server.layoutPresets.find(p=>p.id===input.id).layout);
  return new Response(JSON.stringify(error?{ok:false,code:'conflict',message:error}:server),{status:error?409:200});
 };
-function App(){const nav=useSettingsPage(true);return <div className="settings-app" data-settings-category={nav.page}><main data-settings-page="surfaces" hidden={nav.page!=='surfaces'}><FeatureSettings live desktopSupported onPlacement={()=>{}} /></main></div>}
+function App(){const nav=useSettingsPage(true);return <div className="settings-app" data-settings-category={nav.page}><main data-settings-page="overview" hidden={nav.page!=='overview'}><FeatureSettings live desktopSupported onPlacement={()=>{}} /></main></div>}
 createRoot(document.getElementById('root')).render(<App/>);
 `,
       },
