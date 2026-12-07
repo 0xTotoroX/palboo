@@ -178,7 +178,10 @@ test('the saved local edit stays visible while Apple sync and passive read recov
 
 test('Apple catalog keeps drafts on failed refresh and only offers review after an unknown deletion', async (t) => {
   const page = await visit(t, true);
-  const catalog = page.locator('details').filter({ hasText: '管理 Apple 列表与分区' });
+  await page.locator('#board-reminders-sync > summary').click();
+  const catalog = page
+    .locator('#board-reminders-sync details')
+    .filter({ hasText: '管理 Apple 列表与分区' });
   await catalog.locator('summary').click();
   const list = page.getByRole('combobox', { name: '选择管理的列表' });
   await list.selectOption('other');
@@ -214,7 +217,10 @@ test('Apple catalog keeps drafts on failed refresh and only offers review after 
 
 test('an Apple receipt with failed catalog readback closes the editor without losing the last list', async (t) => {
   const page = await visit(t, true);
-  const catalog = page.locator('details').filter({ hasText: '管理 Apple 列表与分区' });
+  await page.locator('#board-reminders-sync > summary').click();
+  const catalog = page
+    .locator('#board-reminders-sync details')
+    .filter({ hasText: '管理 Apple 列表与分区' });
   await catalog.locator('summary').click();
   const list = page.getByRole('combobox', { name: '选择管理的列表' });
   await list.selectOption('other');
@@ -356,6 +362,7 @@ test('initial read failure recovers quietly without exposing diagnostic text', a
 
 test('a saved sync switch uses its checked state without an extra notice', async (t) => {
   const page = await visit(t, true);
+  await page.locator('#board-reminders-sync > summary').click();
   const sync = page.getByRole('switch', { name: 'Apple 提醒事项同步', exact: true });
   await page.waitForFunction(
     () => document.querySelector('#reminders-enabled')?.getAttribute('aria-checked') === 'true',

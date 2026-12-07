@@ -156,16 +156,37 @@ function targetPage(field: string): SettingsPage | undefined {
     return 'model';
   if (/^(font-|theme-)/.test(field)) return 'appearance';
   if (/^launcher-(click|double|context)-action$/.test(field)) return 'surfaces';
+  if (field === 'model-levels') return 'model-control';
   if (
-    /^(edge-|placement-|main-|dock-width|sidebar-|window-pinning|settings-window|settings-sidebar)/.test(
+    /^(edge-|placement-|main-|dock-width|sidebar-|window-pinning|settings-window|settings-sidebar|settings-surfaces-more|feature-placements|layout-presets)/.test(
       field,
     )
   )
     return 'surfaces';
   if (/^quick-prompt/.test(field)) return 'prompts';
-  if (/^app-mode(?:-|$)|^app-update-|^startup-|^interface-language$/.test(field)) return 'general';
-  if (/^(cdp-endpoint|target|host-restart-policy|performance-monitoring)$/.test(field))
+  if (
+    /^app-mode(?:-|$)|^app-update-|^startup-|^interface-language$|^settings-lifecycle-more$/.test(
+      field,
+    )
+  )
+    return 'general';
+  if (
+    /^(cdp-endpoint|target|host-restart-policy|performance-monitoring|connection-diagnostics|connection-troubleshooting|connection-pause)$/.test(
+      field,
+    )
+  )
     return 'connection';
+  if (/^(board-groups|board-reminders-sync|reminders-)/.test(field)) return 'board';
+  if (
+    /^(term-behavior|term-appearance|term-material|term-custom-color|terms-jump-on-click)$/.test(
+      field,
+    )
+  )
+    return 'terminology';
+  if (/^backup-/.test(field)) return 'backup';
+  if (/^chat-archive-/.test(field)) return 'chat-archive';
+  if (/^settings-side-chat-/.test(field)) return 'features';
+  if (/^settings-bot-setup$/.test(field)) return 'bots';
   if (/^(generation-mode|direction-|jev-|suggestion-)/.test(field)) return 'next';
   return undefined;
 }
@@ -253,9 +274,14 @@ export function useSettingsPage(ready: boolean) {
   const [dev, setDev] = useState(false);
   const positions = useRef(new Map<string, number>());
   const current = useRef(selection);
-  function select(next: { page: SettingsPage }, hash: string) {
+  function select(next: { page: SettingsPage }, hash: string, forceFocus = false) {
     const previous = current.current;
-    if (previous.page === next.page && previous.hash === hash) return;
+    if (previous.page === next.page && previous.hash === hash) {
+      if (!forceFocus || !hash.includes('/')) return;
+      current.current = { ...previous };
+      setSelection(current.current);
+      return;
+    }
     if (!document.querySelector('[data-settings-detail-open]'))
       positions.current.set(previous.page, window.scrollY);
     closeSettingsDetails({ focus: next.page === previous.page, navigate: false });
@@ -264,7 +290,7 @@ export function useSettingsPage(ready: boolean) {
   }
   function navigate(next: SettingsPage, hash: string) {
     if (location.hash !== hash) history.pushState({ buddySettings: { page: next } }, '', hash);
-    select({ page: next }, hash);
+    select({ page: next }, hash, true);
   }
   useEffect(() => {
     const scrollRestoration = history.scrollRestoration;
@@ -355,11 +381,21 @@ export function useSettingsPage(ready: boolean) {
       if (node.closest('[hidden]')) return false;
       for (let parent: HTMLElement | null = node; parent; parent = parent.parentElement)
         if (parent instanceof HTMLDetailsElement) parent.open = true;
-      if (!node.hasAttribute('tabindex') && !node.matches('input,select,button,a'))
-        node.tabIndex = -1;
-      node.focus({ preventScroll: true });
-      if (!entryTarget) node.scrollIntoView({ behavior: 'instant', block: 'center' });
-      reportInvalidField(node);
+      let focusEl = node;
+      if (node instanceof HTMLDetailsElement) {
+        const interactive =
+          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]';
+        focusEl =
+          node.querySelector<HTMLElement>(`[data-settings-focus-target] :is(${interactive})`) ||
+          node.querySelector<HTMLElement>(`.settings-disclosure-content :is(${interactive})`) ||
+          node.querySelector<HTMLElement>(':scope > summary') ||
+          node;
+      }
+      if (!focusEl.hasAttribute('tabindex') && !focusEl.matches('input,select,button,a,summary'))
+        focusEl.tabIndex = -1;
+      focusEl.focus({ preventScroll: true });
+      if (!entryTarget) focusEl.scrollIntoView({ behavior: 'instant', block: 'center' });
+      reportInvalidField(focusEl);
       return true;
     };
     // Detail navigation may synchronously reveal a mounted React field. Run after

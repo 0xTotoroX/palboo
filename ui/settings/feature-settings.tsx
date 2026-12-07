@@ -43,43 +43,45 @@ export function FeatureSettings({
     [readError, setReadError] = useState('');
   const writing = useRef(false),
     generation = useRef(0);
+  const placementPending =
+    !!state.pendingPlacement || state.features.some((entry) => !!entry.pending);
   useEffect(() => {
     if (!live || !active) {
       setReady(false);
       return;
     }
-    let disposed = false;
     let reading = false;
+    const controller = new AbortController();
     const read = async () => {
-      if (reading || writing.current || document.hidden) return;
+      if (controller.signal.aborted || reading || writing.current || document.hidden) return;
       reading = true;
       const version = ++generation.current;
       try {
-        const next = await request<FeatureState>('features', { op: 'state' });
-        if (!disposed && version === generation.current) {
+        const next = await request<FeatureState>('features', { op: 'state' }, controller.signal);
+        if (!controller.signal.aborted && version === generation.current) {
           setState(next);
           setReady(true);
           setReadError('');
         }
       } catch (e) {
-        if (!disposed && version === generation.current) setReadError((e as Error).message);
+        if (!controller.signal.aborted && version === generation.current)
+          setReadError((e as Error).message);
       } finally {
         reading = false;
       }
     };
     void read();
-    const onFocus = () => void read();
-    const onVisibility = () => {
-      if (!document.hidden) void read();
-    };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibility);
+    // The host acknowledges placement after the save response, often without a focus change.
+    const timer = placementPending ? window.setInterval(read, 1000) : undefined;
+    window.addEventListener('focus', read);
+    document.addEventListener('visibilitychange', read);
     return () => {
-      disposed = true;
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(timer);
+      controller.abort();
+      window.removeEventListener('focus', read);
+      document.removeEventListener('visibilitychange', read);
     };
-  }, [live, active]);
+  }, [live, active, placementPending]);
   const primary = state.mainPlacement || 'sidebar';
   useEffect(() => onPlacement(primary), [primary, onPlacement]);
   // Other pages can show the last snapshot while placement controls wait for a fresh owner.
@@ -118,8 +120,7 @@ export function FeatureSettings({
     desktop: tr('桌面窗口'),
     edge: tr('贴边 / 刘海'),
   };
-  const moving =
-    !live || !ready || busy || !!state.pendingPlacement || state.features.some((e) => !!e.pending);
+  const moving = !live || !ready || busy || placementPending;
   function placementFor(id: string) {
     const entry = state.features.find((item) => item.id === id);
     if (entry) return entry.pending?.placement || entry.placement;
@@ -184,9 +185,6 @@ export function FeatureSettings({
               <h2>{tr('主界面')}</h2>
               {manager}
             </div>
-            <p className="settings-help mb-3" hidden={simple}>
-              {tr('左侧预览会跟着位置和布局一起变，方便确认胶囊／工作台外观。')}
-            </p>
             <div className={simple ? undefined : 'settings-surface-rows settings-main-layout-rows'}>
               <div className="settings-surface-item">
                 <div

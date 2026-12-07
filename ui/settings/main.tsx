@@ -189,8 +189,7 @@ function App() {
   const [selectedAppearance, selectAppearance] = useState<string | null>(null);
   const appearancePlacement = selectedAppearance || features?.mainPlacement || 'sidebar';
   const workspacePreview = page === 'surfaces' || page === 'appearance';
-  // Pages that show a linked preview share the short/narrow collapse chrome.
-  const previewable =
+  const hasSettingsPreview =
     workspacePreview ||
     [
       'outline',
@@ -201,9 +200,12 @@ function App() {
       'bots',
       'agent-delegation',
       'task-progress',
-      'prompt-enhancement',
-      'git-history',
     ].includes(page);
+  // Only pages that pair a linked preview with a settings form collapse on short/narrow screens;
+  // preview-only pages (outline, prompt-enhancement, git-history, task-progress) stay visible.
+  const previewable =
+    workspacePreview ||
+    ['next', 'prompts', 'board', 'model-control', 'bots', 'agent-delegation'].includes(page);
   const [previewCollapsed, setPreviewCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
     return window.innerHeight <= 700 || window.innerWidth <= 640;
@@ -255,15 +257,21 @@ function App() {
   const kept = (id: SettingsPage) => visitedPages.has(id);
   const [featureQuery, setFeatureQuery] = useState('');
   const query = featureQuery.trim().toLocaleLowerCase();
+  const featureAliases: Partial<Record<FeaturePage, string>> = {
+    'model-control': '模型快切 Deck 思考深度 思考等级 quick switch reasoning',
+    'agent-delegation': 'Grok Bot',
+    sites: 'Obsidian 笔记 网站 notes',
+    board: '待办 提醒事项 todo reminders',
+    terminology: '词库 glossary',
+    prompts: '快捷指令',
+  };
   const groups = settingsFeatureGroups.map((group) => {
     const matchesQuery = (...labels: string[]) =>
       [group.title, ...labels].some((label) => label.toLocaleLowerCase().includes(query));
     const switches = group.switches ?? [];
     const matches = [
-      ...group.pages.filter((id) =>
-        matchesQuery(pageTitles[id], id === 'agent-delegation' ? 'Grok Bot' : ''),
-      ),
-      ...switches.filter(({ title }) => matchesQuery(title)).map(({ id }) => id),
+      ...group.pages.filter((id) => matchesQuery(pageTitles[id], featureAliases[id] || '')),
+      ...switches.filter(({ title }) => matchesQuery(title, tr('对话操作'))).map(({ id }) => id),
     ];
     return { ...group, switches, matches };
   });
@@ -275,11 +283,14 @@ function App() {
         (surfacesVisible &&
           !!features?.features.some((entry) => entry.id === 'task-progress' && entry.open))),
   );
-  // 2s poll only on the board page; features overview warms once for the board switch.
-  const tasks = useTasks(live && page === 'board');
-  useEffect(() => {
-    if (live && common) void tasks.reload();
-  }, [live, common, tasks.reload]);
+  // Poll only on the board page; read once (and on focus) while the features overview is open.
+  const tasks = useTasks(
+    live && page === 'board',
+    undefined,
+    undefined,
+    undefined,
+    live && (page === 'board' || common),
+  );
   useEffect(() => {
     setNotice((current) => (current.failed ? current : { text: '', failed: false }));
   }, [page]);
@@ -522,10 +533,15 @@ function App() {
           >
             {page !== 'features' && page !== 'backup' && (
               <div
+                id="settings-preview-shell"
                 className="settings-preview-shell"
-                aria-hidden={previewable && previewCollapsed ? true : undefined}
-                inert={previewable && previewCollapsed ? true : undefined}
+                hidden={!hasSettingsPreview}
+                aria-hidden={
+                  !hasSettingsPreview || (previewable && previewCollapsed) ? true : undefined
+                }
+                inert={!hasSettingsPreview || (previewable && previewCollapsed) ? true : undefined}
                 data-workspace-preview={workspacePreview ? '' : undefined}
+                data-settings-search-ignore
               >
                 <Suspense fallback={null}>
                   <SettingsPreview
@@ -553,12 +569,13 @@ function App() {
                   type="button"
                   className="settings-preview-toggle"
                   aria-expanded={!previewCollapsed}
+                  aria-controls="settings-preview-shell"
                   onClick={() => {
                     blinkBrandEyes();
                     setPreviewCollapsed((value) => !value);
                   }}
                 >
-                  <Icon name={previewCollapsed ? 'chevron-right' : 'chevron-down'} />
+                  <Icon name="chevron-down" />
                   {previewCollapsed
                     ? workspacePreview
                       ? tr('显示工作台预览')
@@ -573,22 +590,19 @@ function App() {
               <section
                 data-settings-page="prompt-enhancement"
                 hidden={page !== 'prompt-enhancement'}
-                inert={previewable && previewCollapsed ? true : undefined}
-                aria-hidden={previewable && previewCollapsed ? true : undefined}
-                data-preview-collapsed={previewable && previewCollapsed ? 'true' : undefined}
                 className="settings-local-preview preview-prompt"
                 aria-label={pageTitles['prompt-enhancement']}
+                data-settings-search-ignore
               >
                 <PromptPreview active={page === 'prompt-enhancement'} />
               </section>
             )}
-            {kept('git-history') && page === 'git-history' && (
+            {kept('git-history') && (
               <section
                 className="settings-local-preview"
                 data-settings-page="git-history"
-                inert={previewable && previewCollapsed ? true : undefined}
-                aria-hidden={previewable && previewCollapsed ? true : undefined}
-                data-preview-collapsed={previewable && previewCollapsed ? 'true' : undefined}
+                hidden={page !== 'git-history'}
+                data-settings-search-ignore
               >
                 <PreviewFrame title={pageTitles['git-history']}>
                   <Suspense fallback={null}>
@@ -612,185 +626,193 @@ function App() {
               )}
 
               {kept('features') && (
-              <section
-                hidden={!common}
-                data-settings-page="features"
-                className="settings-section settings-feature-overview"
-                aria-label={tr('功能开关')}
-              >
-                {groups.map((group) => (
-                  <section
-                    key={group.pages[0]}
-                    aria-label={group.title}
-                    className="settings-feature-group"
-                    hidden={!group.matches.length}
-                  >
-                    <h2>
-                      {group.title}
-                      <span className="feature-group-count">{group.matches.length}</span>
-                    </h2>
-                    <div className="settings-feature-list">
-                      {group.pages.map((id) => (
-                        <div key={id} hidden={!group.matches.includes(id)}>
-                          {featureSwitches[id]}
-                        </div>
-                      ))}
-                      {!!group.switches.length && (
-                        <SettingsDisclosure
-                          className="settings-disclosure settings-subsection"
-                          initiallyOpen={false}
-                          hidden={!group.switches.some(({ id }) => group.matches.includes(id))}
-                        >
-                          <summary>
-                            <span>
-                              <span className="settings-disclosure-title">{tr('对话操作')}</span>
-                              <span className="settings-disclosure-summary">
-                                {tr('带回原主聊天与独立聊天')}
-                              </span>
-                            </span>
-                            <Icon name="chevron-right" />
-                          </summary>
-                          <div className="settings-disclosure-content settings-feature-list">
-                            {group.switches.map(({ field, id, title }) => (
-                              <div key={id} hidden={!group.matches.includes(id)}>
-                                <FeatureSwitch
-                                  controlId={id}
-                                  name={title}
-                                  checked={editor.form?.[field] ?? true}
-                                  disabled={!live || !editor.form}
-                                  onChange={(value) => editor.change(field, value)}
-                                />
-                              </div>
-                            ))}
+                <section
+                  hidden={!common}
+                  data-settings-page="features"
+                  className="settings-section settings-feature-overview"
+                  aria-label={tr('功能开关')}
+                >
+                  {groups.map((group) => (
+                    <section
+                      key={group.pages[0]}
+                      aria-label={group.title}
+                      className="settings-feature-group"
+                      hidden={!group.matches.length}
+                    >
+                      <h2>
+                        {group.title}
+                        <span className="feature-group-count">{group.matches.length}</span>
+                      </h2>
+                      <div className="settings-feature-list">
+                        {group.pages.map((id) => (
+                          <div key={id} hidden={!group.matches.includes(id)}>
+                            {featureSwitches[id]}
                           </div>
-                        </SettingsDisclosure>
-                      )}
-                    </div>
-                  </section>
-                ))}
-                {groups.every((group) => !group.matches.length) && (
-                  <p className="feature-no-results" role="status">
-                    {tr('没有匹配的功能')}
-                  </p>
-                )}
-              </section>
+                        ))}
+                        {!!group.switches.length && (
+                          <SettingsDisclosure
+                            id="settings-side-chat-actions"
+                            className="settings-disclosure settings-subsection"
+                            initiallyOpen={false}
+                            forceOpen={
+                              query && group.switches.some(({ id }) => group.matches.includes(id))
+                                ? true
+                                : undefined
+                            }
+                            hidden={!group.switches.some(({ id }) => group.matches.includes(id))}
+                          >
+                            <summary>
+                              <span>
+                                <span className="settings-disclosure-title">{tr('对话操作')}</span>
+                                <span className="settings-disclosure-summary">
+                                  {tr('带回原主聊天与独立聊天')}
+                                </span>
+                              </span>
+                              <Icon name="chevron-right" />
+                            </summary>
+                            <div className="settings-disclosure-content settings-feature-list">
+                              {group.switches.map(({ field, id, title }) => (
+                                <div key={id} hidden={!group.matches.includes(id)}>
+                                  <FeatureSwitch
+                                    controlId={id}
+                                    name={title}
+                                    checked={editor.form?.[field] ?? true}
+                                    disabled={!live || !editor.form}
+                                    onChange={(value) => editor.change(field, value)}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </SettingsDisclosure>
+                        )}
+                      </div>
+                    </section>
+                  ))}
+                  {groups.every((group) => !group.matches.length) && (
+                    <p className="feature-no-results" role="status">
+                      {tr('没有匹配的功能')}
+                    </p>
+                  )}
+                </section>
               )}
               {(kept('agent-delegation') || page === 'agent-delegation') && (
-              <div hidden={page !== 'agent-delegation'}>
-                <Suspense fallback={null}>
-                <AgentSkillSettings
-                  skill={agentSkill}
-                  live={live}
-                  active={page === 'agent-delegation'}
-                >
-                  <FeatureSwitch
-                    name="Grok Bot"
-                    featurePage="bots"
-                    checked={editor.form?.grokbotEnabled ?? false}
-                    disabled={!live || !editor.form}
-                    onChange={(value) => editor.change('grokbotEnabled', value)}
-                    showDetailIcon
-                  />
-                </AgentSkillSettings>
-                </Suspense>
-              </div>
+                <div hidden={page !== 'agent-delegation'}>
+                  <Suspense fallback={null}>
+                    <AgentSkillSettings
+                      skill={agentSkill}
+                      live={live}
+                      active={page === 'agent-delegation'}
+                    >
+                      <FeatureSwitch
+                        name="Grok Bot"
+                        featurePage="bots"
+                        checked={editor.form?.grokbotEnabled ?? false}
+                        disabled={!live || !editor.form}
+                        onChange={(value) => editor.change('grokbotEnabled', value)}
+                        showDetailIcon
+                      />
+                    </AgentSkillSettings>
+                  </Suspense>
+                </div>
               )}
               {kept('chat-archive') && (
-              <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
-                <Suspense fallback={null}>
-                  <ChatArchiveSettings
-                    enabled={
-                      editor.saved?.chatArchiveEnabled !== false &&
-                      editor.form?.chatArchiveEnabled !== false
-                    }
-                    disabled={!connected || !editor.saved || page !== 'chat-archive'}
-                    targetId={view?.connection.targetId ?? null}
-                    notify={notify}
-                  />
-                </Suspense>
-              </div>
+                <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
+                  <Suspense fallback={null}>
+                    <ChatArchiveSettings
+                      enabled={
+                        editor.saved?.chatArchiveEnabled !== false &&
+                        editor.form?.chatArchiveEnabled !== false
+                      }
+                      disabled={!connected || !editor.saved || page !== 'chat-archive'}
+                      targetId={view?.connection.targetId ?? null}
+                      notify={notify}
+                    />
+                  </Suspense>
+                </div>
               )}
               {(kept('model-control') || common) && (
-              <div data-settings-page="model-control" hidden={page !== 'model-control'}>
-                <Suspense fallback={null}>
-                  <ModelControlSettings
-                    live={live}
-                    active={common || page === 'model-control'}
-                    detailed={page === 'model-control'}
-                    switchOnly={common}
-                    enablementTarget={modelEnablement}
-                    onSnapshot={setModel}
-                  />
-                </Suspense>
-              </div>
+                <div data-settings-page="model-control" hidden={page !== 'model-control'}>
+                  <Suspense fallback={null}>
+                    <ModelControlSettings
+                      live={live}
+                      active={common || page === 'model-control'}
+                      detailed={page === 'model-control'}
+                      switchOnly={common}
+                      enablementTarget={modelEnablement}
+                      onSnapshot={setModel}
+                    />
+                  </Suspense>
+                </div>
               )}
               {(kept('bots') || page === 'agent-delegation') && (
-              <>
-              <div
-                id="settings-grokbot"
-                data-settings-page="bots"
-                hidden={page !== 'bots'}
-                className="settings-actions"
-              >
-                <Suspense fallback={null}>
-                  <BotSetupSettings hidden={page !== 'bots'} live={live} />
-                </Suspense>
-              </div>
-              <Suspense fallback={null}>
-                <BotSettings
-                  active={page === 'bots'}
-                  previewActive={page === 'agent-delegation'}
-                  onSnapshot={setBots}
-                  live={live}
-                  editor={editor}
-                />
-              </Suspense>
-              </>
+                <>
+                  <div
+                    id="settings-grokbot"
+                    data-settings-page="bots"
+                    hidden={page !== 'bots'}
+                    className="settings-actions"
+                  >
+                    <Suspense fallback={null}>
+                      <BotSetupSettings hidden={page !== 'bots'} live={live} />
+                    </Suspense>
+                  </div>
+                  <Suspense fallback={null}>
+                    <BotSettings
+                      active={page === 'bots'}
+                      previewActive={page === 'agent-delegation'}
+                      onSnapshot={setBots}
+                      live={live}
+                      editor={editor}
+                    />
+                  </Suspense>
+                </>
               )}
               {(kept('sites') || !!siteEnablement) && (
-              <Suspense fallback={null}>
-                <WebLibrarySettings
-                  live={live}
-                  active={page === 'sites'}
-                  previewActive={false}
-                  onSnapshot={setSites}
-                  enablementTarget={siteEnablement}
-                />
-              </Suspense>
+                <Suspense fallback={null}>
+                  <WebLibrarySettings
+                    live={live}
+                    active={page === 'sites'}
+                    previewActive={false}
+                    overviewActive={common}
+                    onSnapshot={setSites}
+                    enablementTarget={siteEnablement}
+                  />
+                </Suspense>
               )}
               {(kept('surfaces') || kept('appearance')) && (
-              <section
-                data-settings-page="surfaces"
-                hidden={!surfacesVisible}
-                className="settings-section settings-common-surface"
-              >
-                <Suspense fallback={null}>
-                  <SurfaceSettings
-                    live={live}
-                    active={surfacesVisible}
-                    desktopSupported={editor.saved?.popoutSupported === true}
-                    gitEnabled={editor.saved?.gitHistoryEnabled !== false}
-                    progressEnabled={editor.saved?.taskProgressEnabled === true}
-                    appearance={view?.panelPreferences}
-                    page={page === 'appearance' ? 'appearance' : 'surfaces'}
-                    appearancePlacement={appearancePlacement}
-                    onFeatures={setFeatures}
-                    onSnapshot={setSurfaces}
-                  />
-                </Suspense>
-              </section>
+                <section
+                  data-settings-page="surfaces"
+                  hidden={!surfacesVisible}
+                  className="settings-section settings-common-surface"
+                >
+                  <Suspense fallback={null}>
+                    <SurfaceSettings
+                      live={live}
+                      active={surfacesVisible}
+                      desktopSupported={editor.saved?.popoutSupported === true}
+                      gitEnabled={editor.saved?.gitHistoryEnabled !== false}
+                      progressEnabled={editor.saved?.taskProgressEnabled === true}
+                      appearance={view?.panelPreferences}
+                      page={page === 'appearance' ? 'appearance' : 'surfaces'}
+                      appearancePlacement={appearancePlacement}
+                      onFeatures={setFeatures}
+                      onSnapshot={setSurfaces}
+                    />
+                  </Suspense>
+                </section>
               )}
               {(kept('terminology') || common) && (
-              <div data-settings-page="terminology" hidden={page !== 'terminology'}>
-                <Suspense fallback={null}>
-                  <TerminologySettings
-                    live={live}
-                    active={page === 'terminology'}
-                    detailsVisible={page === 'terminology'}
-                    enablementTarget={termEnablement}
-                  />
-                </Suspense>
-              </div>
+                <div data-settings-page="terminology" hidden={page !== 'terminology'}>
+                  <Suspense fallback={null}>
+                    <TerminologySettings
+                      live={live}
+                      active={page === 'terminology'}
+                      detailsVisible={page === 'terminology'}
+                      overviewActive={common}
+                      enablementTarget={termEnablement}
+                    />
+                  </Suspense>
+                </div>
               )}
               <SettingsForm
                 editor={editor}
@@ -798,43 +820,43 @@ function App() {
                 active={['model', 'next', 'prompts', 'features', 'connection'].includes(page)}
               >
                 {kept('next') && (
-                <div hidden={page !== 'next'}>
-                  <NextSettings editor={editor} appearance={view?.panelPreferences} />
-                </div>
+                  <div hidden={page !== 'next'}>
+                    <NextSettings editor={editor} appearance={view?.panelPreferences} />
+                  </div>
                 )}
                 {kept('prompts') && (
-                <div hidden={page !== 'prompts'}>
-                  <QuickPromptSettings editor={editor} appearance={view?.panelPreferences} />
-                </div>
+                  <div hidden={page !== 'prompts'}>
+                    <QuickPromptSettings editor={editor} appearance={view?.panelPreferences} />
+                  </div>
                 )}
                 {kept('model') && (
-                <div data-settings-page="model" hidden={page !== 'model'}>
-                  <ModelSettings editor={editor} />
-                </div>
+                  <div data-settings-page="model" hidden={page !== 'model'}>
+                    <ModelSettings editor={editor} />
+                  </div>
                 )}
                 {kept('connection') && (
-                <div data-settings-page="connection" hidden={page !== 'connection'}>
-                  <ConnectionSettings
-                    editor={editor}
-                    view={view}
-                    live={live}
-                    active={page === 'connection'}
-                    notify={notify}
-                  />
-                </div>
+                  <div data-settings-page="connection" hidden={page !== 'connection'}>
+                    <ConnectionSettings
+                      editor={editor}
+                      view={view}
+                      live={live}
+                      active={page === 'connection'}
+                      notify={notify}
+                    />
+                  </div>
                 )}
               </SettingsForm>
               {kept('board') && (
-              <div data-settings-page="board" hidden={page !== 'board'}>
-                <Suspense fallback={null}>
-                  <TaskSettings tasks={tasks} />
-                </Suspense>
-              </div>
+                <div data-settings-page="board" hidden={page !== 'board'}>
+                  <Suspense fallback={null}>
+                    <TaskSettings tasks={tasks} />
+                  </Suspense>
+                </div>
               )}
               {kept('general') && (
-              <div data-settings-page="general" hidden={page !== 'general'}>
-                <GeneralSettings live={live} view={view} editor={editor} />
-              </div>
+                <div data-settings-page="general" hidden={page !== 'general'}>
+                  <GeneralSettings live={live} view={view} editor={editor} />
+                </div>
               )}
               {/* Slot stays mounted so an injected Dev widget can enable the nav entry. */}
               <section

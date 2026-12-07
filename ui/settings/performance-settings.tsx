@@ -19,8 +19,8 @@ type State = {
   sample: PerformanceSample | null;
   connectionError?: string;
 };
-async function readState(path: string, body?: unknown): Promise<State> {
-  const value = await request<State>(path, body);
+async function readState(path: string, body?: unknown, signal?: AbortSignal): Promise<State> {
+  const value = await request<State>(path, body, signal);
   if (
     typeof value?.preferences?.integrationEnabled !== 'boolean' ||
     typeof value.preferences.monitoringEnabled !== 'boolean' ||
@@ -41,30 +41,37 @@ export function usePerformanceSettings(live: boolean, active: boolean) {
   const sampling = monitoring;
   useEffect(() => {
     if (!live || !active) return;
-    let stopped = false,
-      reading = false;
+    let reading = false;
+    const controller = new AbortController();
     const load = async () => {
-      if (stopped || reading || writing.current || document.hidden) return;
+      if (controller.signal.aborted || reading || writing.current || document.hidden) return;
       reading = true;
       const version = ++generation.current;
       try {
-        const next = await readState(`performance${sampling ? '?sample=1' : ''}`);
-        if (!stopped && version === generation.current) {
+        const next = await readState(
+          `performance${sampling ? '?sample=1' : ''}`,
+          undefined,
+          controller.signal,
+        );
+        if (!controller.signal.aborted && version === generation.current) {
           setState(next);
           setMessage('');
         }
       } catch (error) {
-        if (!stopped && version === generation.current) setMessage(String(error));
+        if (!controller.signal.aborted && version === generation.current) setMessage(String(error));
       } finally {
         reading = false;
       }
     };
     void load();
-    const timer = setInterval(() => void load(), 5000);
+    // Only poll periodically while performance monitoring is actively enabled.
+    const timer = sampling ? setInterval(() => void load(), 5000) : undefined;
+    window.addEventListener('focus', load);
     document.addEventListener('visibilitychange', load);
     return () => {
-      stopped = true;
+      controller.abort();
       clearInterval(timer);
+      window.removeEventListener('focus', load);
       document.removeEventListener('visibilitychange', load);
     };
   }, [active, live, sampling]);

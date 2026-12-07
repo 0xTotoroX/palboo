@@ -335,10 +335,7 @@ html[data-settings-input='keyboard'] .settings-action-label-value {
 .settings-disclosure > summary .buddy-icon {
   transition: transform 200ms var(--settings-disclosure-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
-.settings-disclosure > summary:active {
-  transform: translateY(0.5px);
-}
-.settings-preview-shell {
+.settings-preview-shell:not([hidden]) {
   display: grid;
   grid-template-rows: 1fr;
   opacity: 1;
@@ -355,7 +352,7 @@ html[data-settings-input='keyboard'] .settings-action-label-value {
   min-height: 0;
   overflow: hidden;
 }
-.settings-body[data-preview-layout='collapsed'] .settings-preview-shell {
+.settings-body[data-preview-layout='collapsed'] .settings-preview-shell:not([hidden]) {
   grid-template-rows: 0fr;
   opacity: 0;
   transform: translateY(4px) scale(0.992);
@@ -385,32 +382,8 @@ html[data-settings-input='keyboard'] .settings-action-label-value {
     transform: none;
   }
 }
-.settings-app [data-slot='switch-thumb'] {
-  transition:
-    transform 180ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    background-color 160ms ease;
-}
 .settings-page-title {
   transition: opacity 160ms ease;
-}
-html[data-settings-input='keyboard'] .settings-disclosure > summary .buddy-icon,
-html[data-settings-input='keyboard'] .settings-preview-shell,
-html[data-settings-input='keyboard'] .settings-preview-toggle .buddy-icon,
-html[data-settings-input='keyboard'] .settings-nav-subpages:not([hidden]),
-html[data-settings-input='keyboard'] .settings-app [data-slot='switch-thumb'] {
-  transition: none;
-  animation: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings-disclosure > summary .buddy-icon,
-  .settings-preview-shell,
-  .settings-preview-toggle .buddy-icon,
-  .settings-app [data-slot='switch-thumb'] {
-    transition: none !important;
-  }
-  .settings-nav-subpages:not([hidden]) {
-    animation: none !important;
-  }
 }
 
 /* 跟随主题读取宿主动效参数；键盘与本机无障碍偏好继续优先。 */
@@ -422,6 +395,78 @@ html[data-settings-style='chatgpt']:not([data-settings-input='keyboard'])
 }
 html[data-settings-style='chatgpt'] .settings-app button:active:not(:disabled) {
   transform: none;
+}
+
+/* Feature switch press: compress thumb, brighten track — no whole-control bounce. */
+.settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled) {
+  filter: brightness(1.08);
+  transition: filter 120ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.settings-app
+  .settings-feature-switch
+  [data-slot='switch']:active:not(:disabled)
+  [data-slot='switch-thumb'] {
+  scale: 0.88;
+  transition:
+    scale 120ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    translate 160ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color 160ms ease;
+}
+.settings-feedback[data-failed='true'],
+.settings-feedback:not([hidden]) {
+  animation: settings-feedback 200ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.settings-save-pulse {
+  animation: settings-save-pulse 420ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+@keyframes settings-save-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 0%, transparent);
+  }
+  35% {
+    box-shadow: 0 0 0 3px
+      color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 12%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 0%, transparent);
+  }
+}
+
+/* Menu-bar / brand eyes: press then blink (blink itself stays in WAAPI). */
+.settings-brand:active .settings-wordmark [data-brand-eyes] {
+  transform: scale(0.96);
+  transform-origin: center;
+  transition: transform 90ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+/* Keyboard and reduced-motion overrides always win over component motion rules above. */
+html[data-settings-input='keyboard'] .settings-disclosure > summary .buddy-icon,
+html[data-settings-input='keyboard'] .settings-preview-shell,
+html[data-settings-input='keyboard'] .settings-preview-toggle .buddy-icon,
+html[data-settings-input='keyboard'] .settings-nav-subpages:not([hidden]),
+html[data-settings-input='keyboard'] .settings-feedback,
+html[data-settings-input='keyboard'] .settings-save-pulse {
+  animation: none !important;
+  transition: none !important;
+}
+html[data-settings-input='keyboard']
+  .settings-app
+  .settings-feature-switch
+  [data-slot='switch']:active:not(:disabled) {
+  transition: none !important;
+  filter: none !important;
+}
+html[data-settings-input='keyboard']
+  .settings-app
+  .settings-feature-switch
+  [data-slot='switch']:active:not(:disabled)
+  [data-slot='switch-thumb'] {
+  transition: none !important;
+  scale: none !important;
+}
+html[data-settings-input='keyboard'] .settings-brand:active .settings-wordmark [data-brand-eyes] {
+  transition: none !important;
+  transform: none !important;
 }
 html[data-settings-reduced-motion='true'] {
   &,
@@ -440,93 +485,31 @@ html[data-settings-reduced-motion='true'] {
     clip-path: none;
     opacity: 0.2;
   }
-}
-
-/* Feature switch press: compress thumb, brighten track — no whole-control bounce. */
-.settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled) {
-  filter: brightness(1.08);
-  transition: filter 120ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
-}
-.settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled) [data-slot='switch-thumb'] {
-  scale: 0.88;
-  transition:
-    scale 120ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    transform 180ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    background-color 160ms ease;
-}
-.settings-feedback[data-failed='true'],
-.settings-feedback:not([hidden]) {
-  animation: settings-feedback 200ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
-}
-.settings-save-pulse {
-  animation: settings-save-pulse 420ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
-}
-@keyframes settings-save-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 0%, transparent); }
-  35% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 12%, transparent); }
-  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--buddy-accent, var(--buddy-text)) 0%, transparent); }
-}
-.settings-save-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 0;
-  margin-inline-end: 0;
-  opacity: 0;
-  overflow: hidden;
-  color: var(--buddy-accent, var(--buddy-text));
-  font-size: 0.85em;
-  line-height: 1;
-  pointer-events: none;
-  transition:
-    width 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    opacity 180ms ease,
-    margin 220ms ease;
-}
-.settings-save-check[data-show='true'] {
-  width: 1em;
-  margin-inline-end: 6px;
-  opacity: 1;
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled),
-  .settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled) [data-slot='switch-thumb'],
-  .settings-feedback[data-failed='true'],
-  .settings-feedback:not([hidden]),
-  .settings-save-pulse,
-  .settings-save-check {
-    animation: none !important;
-    transition: none !important;
+  .settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled) {
     filter: none !important;
   }
-}
-
-/* Preview shell reveal: short and interruptible; hidden attribute still wins. */
-/* Expand/collapse uses grid-template-rows above; keyboard/reduced-motion stay instant. */
-html[data-settings-input='keyboard'] .settings-preview-shell,
-html[data-settings-reduced-motion='true'] .settings-preview-shell {
-  transition: none !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings-preview-shell {
-    transition: none !important;
+  .settings-app
+    .settings-feature-switch
+    [data-slot='switch']:active:not(:disabled)
+    [data-slot='switch-thumb'] {
+    scale: none !important;
   }
-}
-
-/* Menu-bar / brand eyes: press then blink (blink itself stays in WAAPI). */
-.settings-brand:active .settings-wordmark [data-brand-eyes] {
-  transform: scale(0.96);
-  transform-origin: center;
-  transition: transform 90ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
-}
-html[data-settings-input='keyboard'] .settings-brand:active .settings-wordmark [data-brand-eyes] {
-  transform: none !important;
-  transition: none !important;
-}
-@media (prefers-reduced-motion: reduce) {
   .settings-brand:active .settings-wordmark [data-brand-eyes] {
     transform: none !important;
-    transition: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-app .settings-feature-switch [data-slot='switch']:active:not(:disabled) {
+    filter: none !important;
+  }
+  .settings-app
+    .settings-feature-switch
+    [data-slot='switch']:active:not(:disabled)
+    [data-slot='switch-thumb'] {
+    scale: none !important;
+  }
+  .settings-brand:active .settings-wordmark [data-brand-eyes] {
+    transform: none !important;
   }
 }
 

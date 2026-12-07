@@ -117,32 +117,25 @@ export function bindMotionInterrupt({
   return cancel;
 }
 
+const savePulseTimers = new WeakMap<HTMLElement, number>();
 
-/** Soft field-anchored success: inline check + gentle ring; feedback chip stays separate. */
+/** Soft field-anchored success: gentle non-layout-shifting ring; feedback chip stays separate. */
 export function pulseSaveSuccess(node: Element | null | undefined) {
-  if (!(node instanceof HTMLElement) || prefersInstantMotion()) return;
+  if (!(node instanceof HTMLElement) || !node.isConnected || prefersInstantMotion()) return;
   const host =
     node.closest<HTMLElement>(
       '.settings-field, .settings-row, .settings-entry, [data-settings-feedback-anchor]',
     ) || node;
+  const previous = savePulseTimers.get(host);
+  if (previous !== undefined) window.clearTimeout(previous);
   host.classList.remove('settings-save-pulse');
   void host.offsetWidth;
   host.classList.add('settings-save-pulse');
-  let check = host.querySelector<HTMLElement>(':scope > .settings-save-check');
-  if (!check) {
-    check = document.createElement('span');
-    check.className = 'settings-save-check';
-    check.setAttribute('aria-hidden', 'true');
-    check.textContent = '✓';
-    const row = host.querySelector('.settings-row-label, label');
-    if (row?.parentElement === host) host.insertBefore(check, row.nextSibling);
-    else host.prepend(check);
-  }
-  check.dataset.show = 'true';
-  window.setTimeout(() => {
-    check.dataset.show = 'false';
+  const timer = window.setTimeout(() => {
     host.classList.remove('settings-save-pulse');
-  }, 900);
+    if (savePulseTimers.get(host) === timer) savePulseTimers.delete(host);
+  }, 450);
+  savePulseTimers.set(host, timer);
 }
 
 export function useSettingsMotion(identity: string) {
@@ -185,12 +178,15 @@ export function useSettingsMotion(identity: string) {
     ];
     const animations: Animation[] = [];
     const title = element.querySelector<HTMLElement>('.settings-page-title');
-    if (title) animations.push(title.animate(frames, { duration: Math.min(duration, 260), easing }));
+    if (title)
+      animations.push(title.animate(frames, { duration: Math.min(duration, 260), easing }));
     const groups = [
       ...element.querySelectorAll<HTMLElement>(
-        '.settings-body > .settings-form-column > :not([hidden]), .settings-body > .settings-section:not([hidden]), .settings-feature-overview .settings-feature-group',
+        '.settings-feature-overview:not([hidden]) .settings-feature-group:not([hidden]), .settings-body > .settings-form-column > :not([hidden]):not(form), .settings-body > .settings-form-column > form > :not([hidden]), .settings-body > .settings-section:not([hidden])',
       ),
-    ].slice(0, 2);
+    ]
+      .filter((node) => !node.closest('[hidden]') && node.getBoundingClientRect().height > 0)
+      .slice(0, 2);
     groups.forEach((node, index) => {
       animations.push(
         node.animate(frames, {
@@ -202,8 +198,7 @@ export function useSettingsMotion(identity: string) {
       );
     });
     // Fallback when a page has no title/groups yet (empty keep-alive shell).
-    if (!animations.length)
-      animations.push(element.animate(frames, { duration, easing }));
+    if (!animations.length) animations.push(element.animate(frames, { duration, easing }));
     return bindMotionInterrupt({ animations, media: reduce, keyboard: true });
   }, [identity]);
   return ref;

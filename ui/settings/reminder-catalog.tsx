@@ -134,7 +134,7 @@ function ListEditor({
     </div>
   );
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" data-settings-search-ignore>
       {row('List', list.id, list.title)}
       <div className="space-y-1 ps-5">
         {list.sections?.map((s) => row('Section', s.id, s.title))}

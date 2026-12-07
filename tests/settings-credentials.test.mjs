@@ -213,7 +213,13 @@ test('advanced model fields track provider changes and preserve the environment-
   const mode = page.getByRole('button', { name: '切换模式' });
   for (const provider of ['api', 'codex']) {
     for (const storedApiKey of [false, true]) {
-      const settings = { ...fixtureSettings, provider, storedApiKey, apiKeyEnv: 'FIXTURE_ENV' };
+      const settings = {
+        ...fixtureSettings,
+        provider,
+        storedApiKey,
+        apiKeyEnv: 'FIXTURE_ENV',
+        environmentOverrides: ['PALBOO_MODEL'],
+      };
       const label = JSON.stringify({ provider, storedApiKey });
       await page.goto('http://credentials.test/');
       await page.evaluate((initial) => {
@@ -223,6 +229,11 @@ test('advanced model fields track provider changes and preserve the environment-
       await advanced.waitFor();
       assert.equal(await page.locator('#model').isVisible(), true, label);
       assert.equal(await page.locator('#base-url').isVisible(), provider === 'api', label);
+      assert.equal(
+        await page.getByText(/当前进程环境变量优先.*PALBOO_MODEL/).isVisible(),
+        true,
+        label,
+      );
       assert.equal(await env.isVisible(), false, label);
       assert.equal(await remove.isVisible(), false, label);
       assert.equal(
@@ -261,6 +272,11 @@ test('advanced model fields track provider changes and preserve the environment-
       await advanced.click();
       assert.equal(await env.inputValue(), draft, label);
       assert.deepEqual(requests, [], label);
+      if (!storedApiKey) {
+        await back.click();
+        await page.locator('#api-key').fill('fixture-draft');
+        await page.getByText(/当前使用后台环境变量中的密钥/).waitFor({ timeout: 3000 });
+      }
     }
   }
 });

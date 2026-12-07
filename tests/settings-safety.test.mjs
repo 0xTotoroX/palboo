@@ -382,6 +382,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       // The display switch saves only its preference, even with an unfinished phrase.
       await page.evaluate((value) => window.loadSettings(value), settings);
       const phraseContent = page.getByRole('textbox', { name: '常用提示词 1 内容', exact: true });
+      await page.locator('#quick-prompt-display > summary').click();
       await phraseContent.fill('');
       const revision = settings.configurationRevision;
       await Promise.all([

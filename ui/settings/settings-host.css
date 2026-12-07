@@ -674,6 +674,14 @@ html[data-settings-style='chatgpt'] {
   outline: 2px solid color-mix(in srgb, var(--buddy-text) 55%, transparent);
   outline-offset: 2px;
 }
+html[data-settings-input='keyboard'] .model-level-chip,
+html[data-settings-reduced-motion='true'] .model-level-chip {
+  transition: none;
+}
+html[data-settings-input='keyboard'] .model-level-chip:hover:not(:disabled),
+html[data-settings-reduced-motion='true'] .model-level-chip:hover:not(:disabled) {
+  transform: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .model-level-chip {
     transition: none;

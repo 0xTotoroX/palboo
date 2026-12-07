@@ -14,72 +14,308 @@ type Entry = {
   category: SettingsPage;
   context: string;
   keywords: string;
+  directKeywords: string;
+  isPage?: boolean;
 };
 const normalize = (text: string) => text.toLocaleLowerCase().replace(/\s+/g, ' ').trim();
-const aliases: Record<string, string> = {
-  get 'model-organization'() {
-    return tr('模型 厂家 分类 分组 常用 手动 自动');
-  },
-  get 'settings-grokbot'() {
-    return tr('Grok Bot BDK 机器人 名单 同步');
-  },
-  get 'settings-prompt-enhancement'() {
-    return tr('prompt 优化 改写 增强 开关');
-  },
-  get 'api-key'() {
-    return tr('API key 密钥');
-  },
-  get 'base-url'() {
-    return tr('URL API 地址 接口');
-  },
-  get 'host-restart-policy'() {
-    return tr('启动 重启 强制 询问');
-  },
-  get 'settings-app-update'() {
-    return tr('检查更新 版本 更新应用');
-  },
-  get 'settings-performance'() {
-    return tr('高级连接选项 排查连接问题 性能监测 调试端口 卡顿');
-  },
-  get 'connection-pause'() {
-    return tr('连接到 Codex 暂停 恢复连接');
-  },
-  get 'settings-launcher'() {
-    return tr('眼睛 菜单栏 小组件 菜单栏眼睛');
-  },
-  get 'launcher-title'() {
-    return tr('眼睛 菜单栏 小组件');
-  },
-  get 'settings-surfaces-more'() {
-    return tr('眼睛 菜单栏 小组件 更多窗口选项');
-  },
+const pageOrder = new Map<SettingsPage, number>(
+  pageGroups.flatMap((group) => group.pages).map((page, index) => [page, index]),
+);
+// Search both languages regardless of the interface language. These aliases are never displayed.
+const pageAliases: Partial<Record<SettingsPage, string>> = {
+  'model-control': '模型快切 快切 模型列表 deck model deck quick switch model switcher',
+  surfaces:
+    '主界面 布局 预设 位置 侧栏 页面浮层 桌面窗口 贴边 刘海 菜单栏眼睛 小组件 layout placement preset sidebar overlay desktop edge notch',
+  appearance:
+    '材质 主题 哑光 磨砂 液态 纯黑 字体 字号 material theme matte frosted liquid glass clear font size typography',
+  features: '总开关 启用 停用 对话操作 features switches toggles',
+  outline: '大纲 目录 outline toc',
+  next: '下一步 建议 方向 stepwise jev suggestions directions',
+  prompts: '提示词 快捷指令 常用语 quick prompts phrases',
+  'prompt-enhancement': 'prompt 优化 改写 增强 开关 prompt enhance rewrite',
+  terminology: '术语 词库 高亮 terminology glossary dictionary',
+  sites: '阅读 笔记 网页 网站 文件夹 obsidian notes web reader vault folder',
+  board: '待办 清单 看板 提醒事项 tasks todo checklist board reminders',
+  'task-progress': '进度 任务进度 task progress',
+  'agent-delegation':
+    'Antigravity palboo Skill Grok Bot 派活 委派 插件 钩子 delegation plugin hook',
+  bots: 'Grok Bot BDK 机器人 名单 同步 接入 bot roster sync',
+  'chat-archive': '归档 历史 清理 archive history cleanup',
+  'git-history': 'Git 提交 分支 工作树 commit branch worktree diff',
+  general: '语言 启动 启停反馈 运行模式 开发模式 更新 language startup lifecycle mode update',
+  connection:
+    '连接 断开 暂停 重开 调试端口 性能监测 connection disconnect pause restart cdp port performance',
+  model: 'API 密钥 地址 协议 模型名称 高级设置 model service provider api key url protocol',
+  backup: '备份 恢复 导出 导入 加密 icloud backup restore export import encrypt',
+};
+// Direct aliases bound only to an element's own ID (never propagated to unrelated descendants).
+const directAliases: Record<string, string> = {
+  'model-levels':
+    '思考深度 思考等级 思考档 推理深度 推理等级 推理 快切 reasoning depth level effort thinking',
+  'model-organization':
+    '整理模型列表 模型分组 模型列表 厂家 分类 分组 排序 常用 手动 自动 organize model list group manufacturer',
+  'settings-grokbot': 'Grok Bot BDK 机器人 名单 同步 接入',
+  'settings-bot-setup': 'Grok Bot BDK 接入 安装 登录 连接 setup connect',
+  'settings-prompt-enhancement': 'prompt 优化 改写 增强 开关',
+  'api-key': 'API key secret token 密钥',
+  'base-url': 'URL API base url endpoint 地址 接口',
+  'settings-limits':
+    '高级设置 协议 环境变量 超时 最大输入 输出 advanced protocol env timeout limits',
+  'host-restart-policy': '启动 重启 强制 询问 自动重开 restart force ask',
+  'settings-app-update': '检查更新 版本 更新应用 check update version',
+  'connection-diagnostics':
+    '高级连接选项 自动重开 强制重开 排查连接问题 advanced connection restart',
+  'connection-troubleshooting':
+    '排查连接问题 调试端口 窗口 性能监测 卡顿 troubleshoot debug port performance lag',
+  'settings-performance': '性能监测 CPU 内存 卡顿 排查 performance monitor cpu memory lag',
+  'connection-pause': '连接到 Codex 暂停 恢复连接 pause resume connection',
+  'cdp-endpoint': 'CDP 9229 调试端口 端口 地址 debug port endpoint',
+  'settings-launcher': '眼睛 菜单栏 小组件 菜单栏眼睛 单击 双击 右键 menu bar eyes launcher click',
+  'launcher-title': '眼睛 菜单栏 小组件 菜单栏眼睛 menu bar eyes launcher',
+  'settings-surfaces-more':
+    '更多窗口选项 启用位置 窗口大小 置顶 菜单栏眼睛 小组件 more window options menu bar eyes',
+  'feature-placements': '各功能位置 固定 取消固定 贴边 刘海 feature placements pin edge notch',
+  'layout-presets': '布局预设 管理布局预设 预设 layout presets',
+  'edge-position': '贴边 刘海 屏幕 边缘 位置 保持展开 edge notch screen position keep open',
+  'settings-fonts': '字体 字号 字体族 比例 缩放 font size typography scale',
+  'settings-library': '词库管理 导入 导出 新增词条 重置词库 glossary management import export',
+  'board-reminders-sync': 'Apple 提醒事项 苹果提醒 同步 授权 列表 分区 apple reminders sync',
+  'backup-icloud': 'iCloud 云盘 自动备份 icloud drive automatic backup',
+  'settings-lifecycle-more':
+    '启停反馈 启动与退出提示 菜单栏 自动弹出 lifecycle startup quit notice',
+  'app-mode': '运行模式 正式模式 开发模式 源码目录 Node.js run mode release development',
+  'interface-language': '语言 界面语言 简体中文 跟随系统 language english',
+  'startup-mode': '启动状态 启动 沿用上次 默认收起 默认打开 startup restore open closed',
 };
 function pageEntries(): Entry[] {
   return pageGroups
     .flatMap((group) => group.pages)
     .filter((category) => category !== 'dev' || document.getElementById('buddy-dev-sources'))
-    .map((category) => ({
-      id: '',
-      label: pageTitles[category],
+    .map((category) => {
+      const label = pageTitles[category];
+      const direct = normalize(`${label} ${pageAliases[category] || ''}`);
+      return {
+        id: '',
+        label,
+        category,
+        context: '',
+        keywords: direct,
+        directKeywords: direct,
+        isPage: true,
+      };
+    });
+}
+function staticCatalogEntries(): Entry[] {
+  const item = (
+    category: SettingsPage,
+    id: string,
+    label: string,
+    context = '',
+    extra = '',
+  ): Entry => {
+    const alias = directAliases[id] || '';
+    const direct = normalize(`${label} ${alias} ${extra}`);
+    return {
+      id,
+      label,
       category,
-      context: '',
+      context,
+      directKeywords: direct,
+      keywords: normalize(`${direct} ${context} ${pageTitles[category]}`),
+    };
+  };
+  return [
+    // Model switcher (async catalog & keep-alive)
+    item('model-control', 'model-levels', tr('快切里显示的思考档'), pageTitles['model-control']),
+    item('model-control', 'model-organization', tr('整理模型列表'), pageTitles['model-control']),
+    // Surfaces & layout
+    item(
+      'surfaces',
+      'main-placement',
+      tr('主界面位置'),
+      tr('主界面'),
+      '侧栏 页面浮层 桌面窗口 sidebar overlay desktop window',
+    ),
+    item(
+      'surfaces',
+      'main-layout',
+      tr('主界面布局'),
+      tr('主界面'),
+      '标签组 上下分栏 左右分栏 自动分栏 tabs vertical horizontal automatic split',
+    ),
+    item('surfaces', 'layout-presets', tr('管理布局预设'), tr('主界面')),
+    item('surfaces', 'feature-placements', tr('各功能位置'), pageTitles.surfaces),
+    item('surfaces', 'settings-surfaces-more', tr('更多窗口选项'), pageTitles.surfaces),
+    item(
+      'surfaces',
+      'sidebar-new-chat',
+      tr('在新聊天中启用 Palboo'),
+      tr('在哪里启用'),
+      tr('新聊天'),
+    ),
+    item('surfaces', 'sidebar-dots', tr('在 Dots 中启用 Palboo'), tr('在哪里启用'), 'Dots'),
+    item(
+      'surfaces',
+      'dock-width',
+      tr('侧栏宽度'),
+      tr('尺寸与窗口'),
+      '宽度 尺寸 width size' + ' sidebar width',
+    ),
+    item(
+      'surfaces',
+      'window-pinning',
+      tr('桌面窗口置顶'),
+      tr('尺寸与窗口'),
+      '置顶 总在最前 always on top' + ' always on top',
+    ),
+    item('surfaces', 'settings-launcher', tr('菜单栏眼睛'), tr('更多窗口选项')),
+    item('surfaces', 'edge-position', tr('贴边 / 刘海位置'), pageTitles.surfaces),
+    // Appearance & fonts
+    item(
+      'appearance',
+      'theme-sidebar',
+      tr('各形式外观'),
+      pageTitles.appearance,
+      `${'材质 哑光 磨砂 液态 纯黑 material matte frosted liquid black'} clear regular material`,
+    ),
+    item('appearance', 'settings-fonts', tr('字体'), pageTitles.appearance),
+    // Feature switches (side-chat actions inside collapsed disclosure)
+    item(
+      'features',
+      'settings-side-chat-handoff-enabled',
+      tr('带回原主聊天'),
+      tr('对话操作'),
+      `${'侧聊 带回 对话操作 side chat return'} side chat handoff`,
+    ),
+    item(
+      'features',
+      'settings-side-chat-independent-enabled',
+      tr('创建独立聊天'),
+      tr('对话操作'),
+      `${'侧聊 独立聊天 对话操作 standalone conversation'} side chat independent`,
+    ),
+    // Next suggestions & quick prompts
+    item(
+      'next',
+      'generation-mode',
+      tr('生成方式'),
+      tr('建议生成'),
+      '自动生成 手动刷新 auto generate manual refresh',
+    ),
+    item(
+      'next',
+      'direction-source',
+      tr('方向来源'),
+      tr('建议生成'),
+      `${'自动探索 我来选择 智能挑选 automatic manual smart selection'} Jev`,
+    ),
+    item(
+      'next',
+      'settings-direction-library',
+      tr('方向库'),
+      tr('建议生成'),
+      `${'内置方向 我的方向 built-in my directions'} direction library`,
+    ),
+    item(
+      'prompts',
+      'quick-prompt-display',
+      tr('显示与操作'),
+      pageTitles.prompts,
+      '仅显示名称 指令执行模式 label only click behavior',
+    ),
+    item('prompts', 'settings-quick-prompts', tr('提示词列表'), pageTitles.prompts),
+    // Terminology
+    item(
+      'terminology',
+      'term-behavior',
+      tr('识别与操作'),
+      pageTitles.terminology,
+      '允许点击分析聊天术语 联网补充 点击术语时跳转到上下文 click analysis web lookup context',
+    ),
+    item(
+      'terminology',
+      'term-appearance',
+      tr('卡片外观'),
+      pageTitles.terminology,
+      '术语卡片 背景材质 颜色 card background color',
+    ),
+    item('terminology', 'settings-library', tr('词库管理'), pageTitles.terminology),
+    // Tasks & Bots & Archive
+    item(
+      'board',
+      'board-groups',
+      tr('清单分组'),
+      pageTitles.board,
+      '任务分组 分类 task group category',
+    ),
+    item('board', 'board-reminders-sync', tr('Apple 提醒事项同步'), pageTitles.board),
+    {
+      id: '',
+      label: pageTitles.bots,
+      category: 'bots',
+      context: pageTitles['agent-delegation'],
+      directKeywords: normalize(`Grok Bot BDK ${directAliases['settings-grokbot']}`),
       keywords: normalize(
-        category === 'agent-delegation'
-          ? `${pageTitles[category]} Antigravity palboo Skill ${tr('派活')}`
-          : category === 'surfaces'
-            ? `${pageTitles[category]} ${tr('眼睛 菜单栏 小组件 菜单栏眼睛 更多窗口选项')}`
-            : pageTitles[category],
+        `Grok Bot BDK ${pageTitles['agent-delegation']} ${directAliases['settings-grokbot']}`,
       ),
-    }));
+      isPage: true,
+    },
+    item('bots', 'settings-bot-setup', tr('接入 Grok Bot'), pageTitles.bots),
+    item(
+      'chat-archive',
+      'chat-archive-filters',
+      tr('筛选与保护'),
+      pageTitles['chat-archive'],
+      '时间 保留条数 归档保护 time retain protection',
+    ),
+    // System: General, Connection, Model Service, Backup
+    item('general', 'interface-language', tr('语言'), tr('语言与启动')),
+    item('general', 'startup-mode', tr('Palboo 启动时'), tr('语言与启动')),
+    item('general', 'settings-lifecycle-more', tr('启停反馈'), pageTitles.general),
+    item('general', 'app-mode', tr('运行模式'), pageTitles.general),
+    item('general', 'settings-app-update', tr('应用更新'), pageTitles.general),
+    item('connection', 'connection-pause', tr('持续暂停'), tr('桌面连接')),
+    item('connection', 'connection-diagnostics', tr('高级连接选项'), pageTitles.connection),
+    item(
+      'connection',
+      'host-restart-policy',
+      tr('ChatGPT 已打开却无法自动连接时'),
+      tr('高级连接选项'),
+    ),
+    item('connection', 'connection-troubleshooting', tr('排查连接问题'), tr('高级连接选项')),
+    item('connection', 'cdp-endpoint', tr('本机调试端口'), tr('排查连接问题')),
+    item('connection', 'settings-performance', tr('性能监测'), tr('排查连接问题')),
+    item('model', 'provider', tr('模型来源'), pageTitles.model, `Codex API ${tr('指定 API')}`),
+    item('model', 'model', tr('模型名称'), pageTitles.model, 'model id'),
+    item('model', 'base-url', tr('API 地址'), pageTitles.model),
+    item('model', 'api-key', tr('API 密钥'), pageTitles.model),
+    item('model', 'settings-limits', tr('上下文与连接细节'), pageTitles.model),
+    item(
+      'backup',
+      'backup-export',
+      tr('备份到文件'),
+      pageTitles.backup,
+      '导出 加密 密钥 任务数据 export encrypt key task data',
+    ),
+    item('backup', 'backup-icloud', tr('iCloud 云盘'), pageTitles.backup),
+    item(
+      'backup',
+      'backup-restore',
+      tr('从文件恢复'),
+      pageTitles.backup,
+      '导入 恢复 备份文件 import restore backup file',
+    ),
+  ];
 }
 function indexSettings(): Entry[] {
   const content = document.querySelector('.settings-content');
   if (!content) return [];
   const seen = new Set<string>();
-  const aliasWords = new Map(Object.entries(aliases));
   const sections = new Map<HTMLElement, string>();
   const fields = Array.from(
-    content.querySelectorAll('label,h2,summary,button[aria-label]'),
+    content.querySelectorAll(
+      'label,h2,summary,button[role="switch"][aria-label],button.settings-detail-trigger[aria-label],button[id][aria-label]',
+    ),
   ).flatMap((node, i) => {
     if (
       node.matches('[data-settings-detail-back]') ||
@@ -89,16 +325,31 @@ function indexSettings(): Entry[] {
     const category = node.closest<HTMLElement>('[data-settings-page]')?.dataset
       .settingsPage as SettingsPage;
     if (!category || !(category in pageTitles)) return [];
-    const label = (node.getAttribute('aria-label') || node.textContent || '').trim();
+    const disclosureTitle =
+      node.tagName === 'SUMMARY'
+        ? node.querySelector('.settings-disclosure-title')?.textContent?.trim()
+        : '';
+    const disclosureSummary =
+      node.tagName === 'SUMMARY'
+        ? node.querySelector('.settings-disclosure-summary')?.textContent?.trim() || ''
+        : '';
+    const label = (
+      disclosureTitle ||
+      node.getAttribute('aria-label') ||
+      node.textContent ||
+      ''
+    ).trim();
     if (!label || label.length > 90) return [];
     const target =
       node instanceof HTMLLabelElement
         ? (node.htmlFor && document.getElementById(node.htmlFor)) ||
           node.querySelector<HTMLElement>('input,button,select') ||
           node
-        : node.matches('.settings-detail-trigger')
-          ? node.closest<HTMLElement>('[data-settings-detail][id]') || node
-          : node;
+        : node.tagName === 'SUMMARY'
+          ? node.closest<HTMLElement>('details[id]') || node
+          : node.matches('.settings-detail-trigger')
+            ? node.closest<HTMLElement>('[data-settings-detail][id]') || node
+            : node;
     if (!(target instanceof HTMLElement)) return [];
     if (!target.id) {
       let candidate = `buddy-settings-search-${i}`;
@@ -110,60 +361,75 @@ function indexSettings(): Entry[] {
     seen.add(id);
     const section = node.closest('section');
     if (section && !sections.has(section))
-      sections.set(section, section.querySelector('h2')?.textContent?.trim() || '');
+      sections.set(
+        section,
+        section
+          .querySelector(':scope > h2:not([data-settings-search-ignore])')
+          ?.firstChild?.textContent?.trim() || '',
+      );
     const context = (section && sections.get(section)) || '';
-    const parentKeys = new Set<string>();
-    for (let parent: Element | null = node; parent; parent = parent.parentElement) {
-      const words = aliasWords.get(parent.id);
-      if (words) parentKeys.add(words);
-      if (parent === content) break;
+    const ownKeys = new Set<string>();
+    const targetWords = directAliases[id];
+    if (targetWords) ownKeys.add(targetWords);
+    // Only inherit an alias from an immediate single-field wrapper (e.g. #settings-prompt-enhancement),
+    // never from multi-field containers like #settings-surfaces-more or #model-organization.
+    const wrapper = node.parentElement;
+    if (
+      wrapper &&
+      wrapper !== content &&
+      wrapper.id &&
+      !wrapper.matches(
+        'details, .settings-disclosure-content, .settings-section, [data-settings-detail]',
+      )
+    ) {
+      const wrapperWords = directAliases[wrapper.id];
+      if (wrapperWords) ownKeys.add(wrapperWords);
     }
-    const targetWords = aliasWords.get(id);
-    if (targetWords) parentKeys.add(targetWords);
+    const direct = normalize(`${label} ${disclosureSummary} ${[...ownKeys].join(' ')}`);
     return [
       {
         id,
         label,
         category,
         context,
-        keywords: normalize(
-          `${label} ${context} ${pageTitles[category]} ${[...parentKeys].join(' ')}`,
-        ),
+        directKeywords: direct,
+        keywords: normalize(`${direct} ${context} ${pageTitles[category]}`),
       },
     ];
   });
-  const details: Entry[] = [
-    {
-      id: '',
-      label: pageTitles.bots,
-      category: 'bots',
-      context: pageTitles['agent-delegation'],
-      keywords: normalize(
-        `Grok Bot BDK ${pageTitles['agent-delegation']} ${aliases['settings-grokbot']}`,
-      ),
-    },
-    {
-      id: 'settings-library',
-      label: tr('词库管理'),
-      category: 'terminology',
-      context: tr('术语释义'),
-      keywords: tr('词库管理 导入 导出'),
-    },
-    {
-      id: 'model-organization',
-      label: tr('模型分组'),
-      category: 'model-control',
-      context: tr('模型切换'),
-      keywords: tr('模型分组 厂家 分类'),
-    },
-  ];
-  const labels = new Set<string>();
-  return [...fields, ...pageEntries(), ...details].filter((entry) => {
-    const key = `${entry.category}:${entry.label}`;
-    if (labels.has(key)) return false;
-    labels.add(key);
-    return true;
-  });
+  const merged = new Map<string, Entry>();
+  const byId = new Map<string, Entry>();
+  const addEntry = (entry: Entry) => {
+    const labelKey = `${entry.category}:${normalize(entry.label)}`;
+    const idKey = entry.id ? `${entry.category}#${entry.id}` : '';
+    const existing = (idKey && byId.get(idKey)) || merged.get(labelKey);
+    if (existing) {
+      existing.directKeywords = normalize(`${existing.directKeywords} ${entry.directKeywords}`);
+      existing.keywords = normalize(`${existing.keywords} ${entry.keywords}`);
+      if (!existing.id && entry.id) {
+        existing.id = entry.id;
+        byId.set(`${existing.category}#${existing.id}`, existing);
+      }
+      if (entry.isPage) existing.isPage = true;
+      return;
+    }
+    const copy = { ...entry };
+    merged.set(labelKey, copy);
+    if (idKey) byId.set(idKey, copy);
+  };
+  for (const entry of pageEntries()) addEntry(entry);
+  for (const entry of fields) addEntry(entry);
+  for (const entry of staticCatalogEntries()) addEntry(entry);
+  return [...merged.values()];
+}
+function matchRank(entry: Entry, normalized: string, terms: string[]) {
+  const label = normalize(entry.label);
+  const pageBias = entry.isPage ? 0 : 1;
+  if (label === normalized) return pageBias;
+  if (label.startsWith(normalized)) return 2 + pageBias;
+  if (label.includes(normalized)) return 4 + pageBias;
+  if (terms.every((term) => entry.directKeywords.includes(term))) return 6 + pageBias;
+  return 8 + pageBias;
 }
 function searchEntries(entries: Entry[], query: string) {
   const normalized = normalize(query);
@@ -171,11 +437,11 @@ function searchEntries(entries: Entry[], query: string) {
   const terms = normalized.split(' ').filter(Boolean);
   return entries
     .filter((entry) => terms.every((term) => entry.keywords.includes(term)))
-    .sort(
-      (a, b) =>
-        Number(!normalize(a.label).includes(normalized)) -
-        Number(!normalize(b.label).includes(normalized)),
-    )
+    .sort((a, b) => {
+      const rankDiff = matchRank(a, normalized, terms) - matchRank(b, normalized, terms);
+      if (rankDiff !== 0) return rankDiff;
+      return (pageOrder.get(a.category) ?? 99) - (pageOrder.get(b.category) ?? 99);
+    })
     .slice(0, 8);
 }
 export function SettingsSearch({

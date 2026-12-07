@@ -492,38 +492,40 @@ test(
           ['对话与模型', '阅读与理解', '任务与协作', '历史记录'],
         );
         assert.equal(await directory.locator('.settings-nav-subpages a:visible').count(), 0);
-        const conversation = directory.locator('.settings-nav-disclosure', { hasText: '对话与模型' });
+        const conversation = directory.locator('.settings-nav-disclosure', {
+          hasText: '对话与模型',
+        });
         const reading = directory.locator('.settings-nav-disclosure', { hasText: '阅读与理解' });
         const work = directory.locator('.settings-nav-disclosure', { hasText: '任务与协作' });
         const history = directory.locator('.settings-nav-disclosure', { hasText: '历史记录' });
         await conversation.click();
         assert.deepEqual(
-          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map((name) =>
-            name.trim(),
+          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map(
+            (name) => name.trim(),
           ),
           ['常用提示词', '提示词优化', '下一步建议', '模型切换'],
         );
         await reading.click();
         assert.equal(await conversation.getAttribute('aria-expanded'), 'false');
         assert.deepEqual(
-          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map((name) =>
-            name.trim(),
+          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map(
+            (name) => name.trim(),
           ),
           ['回答大纲', '术语释义', '阅读与网页'],
         );
         await work.click();
         assert.equal(await reading.getAttribute('aria-expanded'), 'false');
         assert.deepEqual(
-          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map((name) =>
-            name.trim(),
+          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map(
+            (name) => name.trim(),
           ),
           ['任务清单', '长任务进度', 'Agent 委派'],
         );
         await history.click();
         assert.equal(await work.getAttribute('aria-expanded'), 'false');
         assert.deepEqual(
-          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map((name) =>
-            name.trim(),
+          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map(
+            (name) => name.trim(),
           ),
           ['聊天归档', 'Git'],
         );
@@ -597,7 +599,9 @@ test(
         await landing.goto(origin + '/#settings-surfaces');
         await landing.getByRole('button', { name: '侧栏', exact: true }).waitFor();
         assert.equal(await landing.locator('.settings-preview:visible').count(), 0);
-        const shortFirst = await landing.getByRole('button', { name: '侧栏', exact: true }).boundingBox();
+        const shortFirst = await landing
+          .getByRole('button', { name: '侧栏', exact: true })
+          .boundingBox();
         assert.ok(
           shortFirst.y >= 0 && shortFirst.y + shortFirst.height <= 568,
           'collapsed preview keeps the first control reachable on 320×568',
@@ -956,16 +960,25 @@ test(
           return href;
         }),
       ]);
-      assert.deepEqual(sidebarFeatureGroups, featureGroups, 'sidebar groups match Feature switches');
+      assert.deepEqual(
+        sidebarFeatureGroups,
+        featureGroups,
+        'sidebar groups match Feature switches',
+      );
       for (const name of featureNames)
         assert.equal(
-          await page.locator(`.settings-nav-group[aria-label="功能"] a`).filter({ hasText: name }).count(),
+          await page
+            .locator(`.settings-nav-group[aria-label="功能"] a`)
+            .filter({ hasText: name })
+            .count(),
           1,
           `${name} stays on the sidebar under its Feature switches group`,
         );
       await featureLinks.getByText('长任务进度', { exact: true }).click();
       assert.equal(
-        await page.locator('.settings-nav-group[aria-label="功能"] a[aria-current="page"]').getAttribute('href'),
+        await page
+          .locator('.settings-nav-group[aria-label="功能"] a[aria-current="page"]')
+          .getAttribute('href'),
         '#settings-task-progress',
       );
       assert.equal(
@@ -1008,17 +1021,13 @@ test(
         const outlineScene = page.locator('[data-preview-scene=outline][data-active=true]');
         await outlineScene.locator('[data-preview-turn=historical]').waitFor();
         await outlineScene.locator('[data-preview-turn=latest]').waitFor();
-        const historicalOutline = outlineScene.locator(
-          '[data-preview-outline-reply=historical]',
-        );
+        const historicalOutline = outlineScene.locator('[data-preview-outline-reply=historical]');
         const latestOutline = outlineScene.locator('[data-preview-outline-reply=latest]');
         assert.equal(await historicalOutline.getAttribute('aria-pressed'), 'false');
         assert.equal(await latestOutline.getAttribute('aria-pressed'), 'true');
         await historicalOutline.click();
         await page.waitForFunction(() => {
-          const root = document.querySelector(
-            '[data-preview-scene=outline][data-active=true]',
-          );
+          const root = document.querySelector('[data-preview-scene=outline][data-active=true]');
           return (
             root
               ?.querySelector('[data-preview-outline-reply=historical]')
@@ -1036,9 +1045,7 @@ test(
         );
         await outlineScene.getByRole('button', { name: '跟随最新回答', exact: true }).click();
         await page.waitForFunction(() => {
-          const root = document.querySelector(
-            '[data-preview-scene=outline][data-active=true]',
-          );
+          const root = document.querySelector('[data-preview-scene=outline][data-active=true]');
           return (
             root
               ?.querySelector('[data-preview-outline-reply=latest]')
@@ -1055,9 +1062,7 @@ test(
         await outlineScene.getByRole('button', { name: '跟随最新回答', exact: true }).waitFor();
         await latestOutline.click();
         await page.waitForFunction(() => {
-          const root = document.querySelector(
-            '[data-preview-scene=outline][data-active=true]',
-          );
+          const root = document.querySelector('[data-preview-scene=outline][data-active=true]');
           return (
             root
               ?.querySelector('[data-preview-outline-reply=latest]')
@@ -1272,7 +1277,9 @@ test(
         heading,
       );
       assert.equal(
-        await outlineScene.locator('[data-preview-turn=historical] [data-preview-outline-reply]').count(),
+        await outlineScene
+          .locator('[data-preview-turn=historical] [data-preview-outline-reply]')
+          .count(),
         1,
         'historical reply keeps its outline action in the host-like bar',
       );
@@ -1415,7 +1422,7 @@ test(
           assert.equal(await page.locator('.settings-preview').count(), 0);
           assert.equal(await page.getByRole('switch').count(), overviewSwitchCount);
           assert.equal(
-            await page.getByRole('button', { name: '模型分组', exact: true }).isVisible(),
+            await page.getByRole('button', { name: '整理模型列表', exact: true }).isVisible(),
             false,
           );
         }
@@ -1582,7 +1589,9 @@ test(
       await page.getByRole('searchbox', { name: '搜索术语', exact: true }).fill('Fixture');
       await page.setViewportSize({ width: 1360, height: 900 });
       await page.getByLabel('只看收藏', { exact: true }).check();
-      await termSettings.getByText('没有找到匹配的术语。试试别的关键词。', { exact: true }).waitFor();
+      await termSettings
+        .getByText('没有找到匹配的术语。试试别的关键词。', { exact: true })
+        .waitFor();
       await page.getByLabel('只看收藏', { exact: true }).uncheck();
       await page.getByRole('button', { name: '词库管理', exact: true }).click();
       await page.getByLabel('术语名称', { exact: true }).fill('未保存的术语');
@@ -2385,7 +2394,8 @@ test(
             if (id === 'terminology') {
               for (const id of ['#term-behavior', '#term-appearance']) {
                 const details = page.locator(id);
-                if (!(await details.evaluate((n) => n.open))) await details.locator('summary').click();
+                if (!(await details.evaluate((n) => n.open)))
+                  await details.locator('summary').click();
               }
               const geometry = await page.locator('#settings-terminology').evaluate((root) => {
                 const rect = (selector) => root.querySelector(selector).getBoundingClientRect();
@@ -3003,6 +3013,7 @@ test(
       await page.locator('#interface-language').selectOption('zh-CN');
       await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
       await page.getByRole('link', { name: /^Palboo (设置|开发版)$/ }).waitFor();
+      await verifyModelSearch(browser, origin);
       await verifyMenuEyeBlink(browser, origin);
       assert.deepEqual(errors, []);
     } catch (error) {
@@ -3020,6 +3031,74 @@ test(
     }
   },
 );
+
+async function verifyModelSearch(browser, origin) {
+  const page = await browser.newPage({
+    viewport: { width: 420, height: 640 },
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(5000);
+  try {
+    await page.route('**/api/model-control/state', async (route) => {
+      const response = await route.fetch();
+      const state = await response.json();
+      state.preferences.groups = [{ id: 'private', name: 'private-group-name' }];
+      state.preferences.modelOverrides = { fixture: { groupId: 'private' } };
+      state.snapshot.models = [
+        {
+          id: 'fixture',
+          label: 'Fixture',
+          reasoning: ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+          fast: false,
+        },
+      ];
+      await route.fulfill({ json: state });
+    });
+    await page.goto(origin + '/#token=fixture');
+    await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
+    const levels = page.locator('#model-levels');
+    assert.equal(await levels.count(), 0);
+    const filter = page.getByRole('searchbox', { name: '查找功能' });
+    await filter.fill('Deck');
+    await page.getByRole('switch', { name: '启用模型切换', exact: true }).waitFor();
+    await filter.fill('带回');
+    await page.locator('#settings-side-chat-actions[open]').waitFor();
+    await filter.fill('');
+    const trigger = page.getByRole('button', { name: '搜索设置', exact: true });
+    const search = page.getByRole('searchbox', { name: '搜索设置' });
+    const results = page.locator('#settings-search-results button');
+    await trigger.click();
+    for (const query of ['模型快切', 'Deck', '思考等级', '思考深度']) {
+      await search.fill(query);
+      assert.equal(await results.count(), 1, query);
+    }
+    await search.press('Enter');
+    await levels.locator('.model-level-chip:focus').waitFor();
+    assert.equal(await levels.locator('.model-level-chip').count(), 7);
+    assert.equal(await page.locator('#settings-preview-shell').evaluate((n) => n.inert), true);
+    const gap = await page
+      .locator('.settings-preview-toggle-row')
+      .evaluate(
+        (row) => row.getBoundingClientRect().top - row.parentElement.getBoundingClientRect().top,
+      );
+    assert.ok(Math.abs(gap) < 1, 'a collapsed preview leaves no empty grid row');
+    await levels.locator('summary').click();
+    assert.equal(await levels.evaluate((node) => node.open), false);
+    await page
+      .locator('#model-organization h2')
+      .filter({ hasText: 'private-group-name' })
+      .waitFor({ state: 'attached' });
+    await trigger.click();
+    await search.fill('private-group-name');
+    assert.equal(await results.count(), 0);
+    await search.fill('思考等级');
+    assert.equal(await results.count(), 1);
+    await search.press('Enter');
+    await levels.locator('.model-level-chip:focus').waitFor();
+  } finally {
+    await page.close();
+  }
+}
 
 async function verifyMenuEyeBlink(browser, origin) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 860 } });

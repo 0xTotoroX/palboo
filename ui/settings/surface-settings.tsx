@@ -94,29 +94,37 @@ export function SurfaceSettings({
   }, []);
   useEffect(() => {
     if (!live || !active) return;
-    let disposed = false;
-    const load = async () => {
-      if (writing.current) return;
+    let reading = false;
+    const controller = new AbortController();
+    const load = async (initial = false) => {
+      if (controller.signal.aborted || reading || writing.current || (!initial && document.hidden))
+        return;
+      reading = true;
       const current = ++generation.current;
       try {
         const [value, screens] = await Promise.all([
-          request<SurfaceState>('surfaces', { op: 'state' }),
-          request<Displays>('surfaces/displays'),
+          request<SurfaceState>('surfaces', { op: 'state' }, controller.signal),
+          request<Displays>('surfaces/displays', undefined, controller.signal),
         ]);
-        if (!disposed && current === generation.current) {
+        if (!controller.signal.aborted && current === generation.current) {
           setState(value);
           setDisplays(screens);
           setPosition(value.preferences.edge.position * 100);
         }
       } catch (error) {
-        if (!disposed) setMessage(String(error));
+        if (!controller.signal.aborted && current === generation.current) setMessage(String(error));
+      } finally {
+        reading = false;
       }
     };
-    void load();
-    window.addEventListener('focus', load);
+    const refresh = () => void load(false);
+    void load(true);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      disposed = true;
-      window.removeEventListener('focus', load);
+      controller.abort();
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
   }, [live, active]);
   async function save(patch: object) {
@@ -243,11 +251,7 @@ export function SurfaceSettings({
         </div>
       </section>
       <div hidden={simple}>
-        <PanelSettings
-          value={appearance}
-          page={page}
-          outsideAvailable={desktopSupported}
-        />
+        <PanelSettings value={appearance} page={page} outsideAvailable={desktopSupported} />
       </div>
       <SettingsDisclosure
         id="edge-position"

@@ -99,11 +99,13 @@ export function TerminologySettings({
   live = true,
   active,
   detailsVisible = true,
+  overviewActive,
   enablementTarget,
 }: {
   live?: boolean;
   active: boolean;
   detailsVisible?: boolean;
+  overviewActive?: boolean;
   enablementTarget?: HTMLElement | null;
 }) {
   useLocale();
@@ -150,26 +152,43 @@ export function TerminologySettings({
     else if (rect.top + visibleHeight > bounds.bottom)
       list.scrollTop += rect.top + visibleHeight - bounds.bottom;
   }, [active, expandedTerm]);
-  const load = () =>
-    request<Library>('terminology')
+  const load = (signal?: AbortSignal) =>
+    request<Library>('terminology', undefined, signal)
       .then((library) => {
+        if (signal?.aborted) return;
         setData(library);
         setReadFailed(false);
       })
-      .catch(() => setReadFailed(true));
+      .catch(() => {
+        if (!signal?.aborted) setReadFailed(true);
+      });
+  const readingActive = active || (overviewActive ?? !!enablementTarget);
   useEffect(() => {
-    // Details page or overview enablement portal may read once; pending imports keep the short poll.
-    if (!live || (!active && !enablementTarget)) return;
-    void load();
-  }, [active, live, enablementTarget]);
+    // Details page or visible overview switch reads once; leaving aborts any in-flight read.
+    if (!live || !readingActive) return;
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [active, live, readingActive]);
   const hasPending = data?.imports?.jobs.some((job) => job.status === 'prepared');
   useEffect(() => {
-    if (!active || !hasPending) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible' && !busy) void load();
+    if (!live || !active || !hasPending || busy) return;
+    const controller = new AbortController();
+    let pending = false;
+    const timer = setInterval(async () => {
+      if (document.hidden || pending) return;
+      pending = true;
+      try {
+        await load(controller.signal);
+      } finally {
+        pending = false;
+      }
     }, 3000);
-    return () => clearInterval(timer);
-  }, [active, hasPending, busy]);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [live, active, hasPending, busy]);
   async function command(payload: { action: string; [key: string]: unknown }) {
     feedback.capture();
     setBusy(true);
@@ -289,11 +308,17 @@ export function TerminologySettings({
             <summary>
               <span>
                 <span className="settings-disclosure-title">{tr('识别与操作')}</span>
-                <span className="settings-disclosure-summary">{tr('分析、联网补充与点击跳转')}</span>
+                <span className="settings-disclosure-summary">
+                  {tr('分析、联网补充与点击跳转')}
+                </span>
               </span>
               <Icon name="chevron-right" />
             </summary>
-            <div className="settings-disclosure-content term-behavior" role="group" aria-label={tr('识别与操作')}>
+            <div
+              className="settings-disclosure-content term-behavior"
+              role="group"
+              aria-label={tr('识别与操作')}
+            >
               <Toggle
                 label={tr('允许点击分析聊天术语')}
                 checked={prefs.semantic}
@@ -330,69 +355,71 @@ export function TerminologySettings({
           >
             <summary>
               <span>
-                <span className="settings-disclosure-title" id="term-appearance-title">{tr('卡片外观')}</span>
+                <span className="settings-disclosure-title" id="term-appearance-title">
+                  {tr('卡片外观')}
+                </span>
                 <span className="settings-disclosure-summary">{tr('背景材质与颜色')}</span>
               </span>
               <Icon name="chevron-right" />
             </summary>
             <div className="settings-disclosure-content">
-            <Field id="term-material" label={tr('背景材质')}>
-              <NativeSelect
-                id="term-material"
-                controlWidth="short"
-                aria-label={tr('术语卡片背景')}
-                disabled={busy}
-                value={prefs.cardMaterial || (prefs.cardStyle === 'frost' ? 'frosted' : 'matte')}
-                action={
-                  prefs.cardMaterial === 'native-glass' && (
-                    <LiquidVariantToggle
-                      id="term-liquid-variant"
-                      label={tr('术语卡片液态变体')}
-                      disabled={busy}
-                      value={prefs.cardLiquidVariant}
-                      onChange={(cardLiquidVariant) =>
-                        void command({
-                          action: 'settings',
-                          revision: prefs.revision,
-                          cardLiquidVariant,
-                        })
-                      }
-                    />
-                  )
-                }
-                onChange={(e) =>
-                  void command({
-                    action: 'settings',
-                    revision: prefs.revision,
-                    cardMaterial: e.target.value,
-                  })
-                }
-              >
-                <option value="matte">{tr('哑光')}</option>
-                <option value="frosted">{tr('磨砂')}</option>
-                <option value="native-glass">{tr('液态')}</option>
-                <option value="black">{tr('纯黑')}</option>
-                <option value="custom">{tr('自定义')}</option>
-              </NativeSelect>
-            </Field>
-            <SettingsCollapse open={prefs.cardMaterial === 'custom'} unmountOnExit>
-              <Field id="term-custom-color" label={tr('背景颜色')}>
-                <Input
-                  id="term-custom-color"
-                  type="color"
-                  aria-label={tr('术语卡片自定义颜色')}
+              <Field id="term-material" label={tr('背景材质')}>
+                <NativeSelect
+                  id="term-material"
+                  controlWidth="short"
+                  aria-label={tr('术语卡片背景')}
                   disabled={busy}
-                  value={prefs.cardCustomColor || '#33333a'}
+                  value={prefs.cardMaterial || (prefs.cardStyle === 'frost' ? 'frosted' : 'matte')}
+                  action={
+                    prefs.cardMaterial === 'native-glass' && (
+                      <LiquidVariantToggle
+                        id="term-liquid-variant"
+                        label={tr('术语卡片液态变体')}
+                        disabled={busy}
+                        value={prefs.cardLiquidVariant}
+                        onChange={(cardLiquidVariant) =>
+                          void command({
+                            action: 'settings',
+                            revision: prefs.revision,
+                            cardLiquidVariant,
+                          })
+                        }
+                      />
+                    )
+                  }
                   onChange={(e) =>
                     void command({
                       action: 'settings',
                       revision: prefs.revision,
-                      cardCustomColor: e.target.value,
+                      cardMaterial: e.target.value,
                     })
                   }
-                />
+                >
+                  <option value="matte">{tr('哑光')}</option>
+                  <option value="frosted">{tr('磨砂')}</option>
+                  <option value="native-glass">{tr('液态')}</option>
+                  <option value="black">{tr('纯黑')}</option>
+                  <option value="custom">{tr('自定义')}</option>
+                </NativeSelect>
               </Field>
-            </SettingsCollapse>
+              <SettingsCollapse open={prefs.cardMaterial === 'custom'} unmountOnExit>
+                <Field id="term-custom-color" label={tr('背景颜色')}>
+                  <Input
+                    id="term-custom-color"
+                    type="color"
+                    aria-label={tr('术语卡片自定义颜色')}
+                    disabled={busy}
+                    value={prefs.cardCustomColor || '#33333a'}
+                    onChange={(e) =>
+                      void command({
+                        action: 'settings',
+                        revision: prefs.revision,
+                        cardCustomColor: e.target.value,
+                      })
+                    }
+                  />
+                </Field>
+              </SettingsCollapse>
             </div>
           </SettingsDisclosure>
           <section className="term-section" aria-labelledby="term-library-title">
@@ -546,7 +573,11 @@ export function TerminologySettings({
                     </div>
                   </div>
                   {!!data.imports?.jobs.length && (
-                    <section className="term-import-jobs" aria-label={tr('术语处理记录')}>
+                    <section
+                      className="term-import-jobs"
+                      aria-label={tr('术语处理记录')}
+                      data-settings-search-ignore
+                    >
                       {data.imports.jobs.map((job) => (
                         <div className="term-import-job" key={job.id}>
                           <div>
@@ -601,7 +632,7 @@ export function TerminologySettings({
                 {tr('只看收藏')}
               </label>
             </div>
-            <div className="term-results" ref={resultsRoot}>
+            <div className="term-results" ref={resultsRoot} data-settings-search-ignore>
               {!favoritesOnly &&
                 !masteredOnly &&
                 pendingJobs.map((job) => (

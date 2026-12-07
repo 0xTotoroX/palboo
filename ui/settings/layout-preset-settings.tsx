@@ -186,7 +186,7 @@ export function LayoutPresetSettings({
               </Button>
             </div>
             {presets.length ? (
-              <ul className="layout-preset-list">
+              <ul className="layout-preset-list" data-settings-search-ignore>
                 {presets.map((preset) => {
                   const current = preset.id === active?.id;
                   return (

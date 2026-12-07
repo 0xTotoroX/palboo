@@ -76,12 +76,14 @@ export function WebLibrarySettings({
   live,
   active,
   previewActive = false,
+  overviewActive,
   onSnapshot,
   enablementTarget,
 }: {
   live: boolean;
   active: boolean;
   previewActive?: boolean;
+  overviewActive?: boolean;
   onSnapshot?: (state: WebLibrary | null) => void;
   enablementTarget: HTMLElement | null;
 }) {
@@ -144,8 +146,9 @@ export function WebLibrarySettings({
       }
     } else show();
   }
+  const readingActive = active || previewActive || (overviewActive ?? !!enablementTarget);
   useEffect(() => {
-    if (!live || (!active && !previewActive && !enablementTarget)) return;
+    if (!live || !readingActive) return;
     const controller = new AbortController();
     void request<WebLibrary>('web-library', undefined, controller.signal)
       .then((value) => {
@@ -156,7 +159,7 @@ export function WebLibrarySettings({
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [live, active, previewActive, enablementTarget]);
+  }, [live, active, readingActive]);
   async function save(patch: Partial<WebLibrary>, revision?: number) {
     if (!state || flight.current) return false;
     flight.current = true;

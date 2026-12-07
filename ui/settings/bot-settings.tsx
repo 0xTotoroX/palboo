@@ -78,41 +78,42 @@ export function BotSettings({
     onSnapshot?.(error ? { ...catalog, bots: catalog?.bots ?? [], stale: true, error } : catalog);
   }, [catalog, error, onSnapshot]);
   const auto = editor.form?.grokbotAutoSync ?? true;
-  async function load(refresh = false, quiet = false) {
+  async function load(refresh = false, quiet = false, signal?: AbortSignal) {
     const id = ++sequence.current;
     if (!quiet) {
       setBusy(true);
       setError('');
     }
     try {
-      const value = await request<BotCatalog>('features', { op: 'bots-catalog', refresh });
-      if (id === sequence.current) {
+      const value = await request<BotCatalog>('features', { op: 'bots-catalog', refresh }, signal);
+      if (!signal?.aborted && id === sequence.current) {
         setCatalog((previous) =>
           JSON.stringify(previous) === JSON.stringify(value) ? previous : value,
         );
         setError('');
       }
     } catch (e) {
-      if (id === sequence.current) setError((e as Error).message);
+      if (!signal?.aborted && id === sequence.current) setError((e as Error).message);
     } finally {
       if (id === sequence.current) setBusy(false);
     }
   }
   useEffect(() => {
     if ((!active && !previewActive) || !live) return;
-    let stopped = false,
-      reading = false;
+    let reading = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
     const automatic =
       editor.saved?.grokbotEnabled === true && (editor.saved?.grokbotAutoSync ?? true);
     const read = async (initial = false) => {
-      if (stopped || reading || (!initial && document.hidden)) return;
+      if (controller.signal.aborted || reading || (!initial && document.hidden)) return;
       reading = true;
       try {
-        await load(false, !initial);
+        await load(false, !initial, controller.signal);
       } finally {
         reading = false;
-        if (!stopped && automatic && !document.hidden) timer = setTimeout(() => void read(), 2000);
+        if (!controller.signal.aborted && automatic && !document.hidden)
+          timer = setTimeout(() => void read(), 2000);
       }
     };
     const visible = () => {
@@ -122,8 +123,8 @@ export function BotSettings({
     void read(true);
     document.addEventListener('visibilitychange', visible);
     return () => {
-      stopped = true;
       clearTimeout(timer);
+      controller.abort();
       sequence.current++;
       document.removeEventListener('visibilitychange', visible);
     };
@@ -216,7 +217,7 @@ export function BotSettings({
             {tr(status)}
           </p>
         )}
-        <div className="bot-settings-profiles">
+        <div className="bot-settings-profiles" data-settings-search-ignore>
           {groups.map((group) => (
             <section
               key={group.id}

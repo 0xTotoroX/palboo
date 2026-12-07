@@ -36,12 +36,17 @@ function preferenceMessage(error: unknown) {
 
 async function readModelState(
   switchOnly: boolean,
+  signal?: AbortSignal,
 ): Promise<{ enabled: boolean; catalog?: ModelState }> {
   if (switchOnly) {
-    const { preferences } = await request<SwitchState>('model-control/state?scope=switch');
+    const { preferences } = await request<SwitchState>(
+      'model-control/state?scope=switch',
+      undefined,
+      signal,
+    );
     return { enabled: preferences.enabled };
   }
-  const catalog = await request<ModelState>('model-control/state');
+  const catalog = await request<ModelState>('model-control/state', undefined, signal);
   return { enabled: catalog.preferences.enabled, catalog };
 }
 export function ModelControlSettings({
@@ -71,21 +76,22 @@ export function ModelControlSettings({
   useEffect(() => onSnapshot?.(state), [state, onSnapshot]);
   useEffect(() => {
     if (!live || !active) return;
-    let disposed = false;
     let reading = false;
+    const controller = new AbortController();
     const load = async (initial = false) => {
-      if (writing.current || reading || (!initial && document.hidden)) return;
+      if (controller.signal.aborted || writing.current || reading || (!initial && document.hidden))
+        return;
       reading = true;
       const version = ++generation.current;
       try {
-        const value = await readModelState(switchOnly);
-        if (!disposed && version === generation.current) {
+        const value = await readModelState(switchOnly, controller.signal);
+        if (!controller.signal.aborted && version === generation.current) {
           setEnabled(value.enabled);
           if (value.catalog) setState(value.catalog);
           setMessage((current) => (current?.phase === 'read' ? null : current));
         }
       } catch {
-        if (!disposed && version === generation.current)
+        if (!controller.signal.aborted && version === generation.current)
           setMessage((current) => current ?? { text: '请重新打开模型切换设置。', phase: 'read' });
       } finally {
         reading = false;
@@ -97,7 +103,7 @@ export function ModelControlSettings({
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
-      disposed = true;
+      controller.abort();
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
@@ -191,15 +197,10 @@ export function ModelControlSettings({
         />
       )}
       <div hidden={!detailed}>
-        {detailed && enabled && (
-          <p className="settings-help mb-4">
-            {tr('入口在贴边／刘海。左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。')}
-          </p>
-        )}
         {detailed && enabled === false && (
           <p className="settings-help mb-4">{tr('开启后，可在贴边／刘海快速切换模型和思考档。')}</p>
         )}
-        {detailed && enabled && !levels.length && !state?.snapshot?.models?.length && (
+        {detailed && enabled && state && !levels.length && !state.snapshot?.models?.length && (
           <p className="settings-help mb-4" role="status">
             {tr('尚未读到可用模型。确认 ChatGPT 已连接后，打开「整理模型列表」再刷新。')}
           </p>
@@ -217,13 +218,18 @@ export function ModelControlSettings({
                   {tr('快切里显示的思考档')}
                 </span>
                 <span className="settings-disclosure-summary">
-                  {tr('已显示 {{count}} / {{total}}', { count: shown.length, total: levels.length })}
+                  {tr('已显示 {{count}} / {{total}}', {
+                    count: shown.length,
+                    total: levels.length,
+                  })}
                 </span>
               </span>
               <Icon name="chevron-right" />
             </summary>
             <div className="settings-disclosure-content">
-              <p className="settings-help mb-3">{tr('至少保留一档。隐藏的档位不会出现在快速切换矩阵里。')}</p>
+              <p className="settings-help mb-3">
+                {tr('至少保留一档。隐藏的档位不会出现在快速切换矩阵里。')}
+              </p>
               <div className="mb-2 flex justify-end">
                 <Button
                   type="button"
@@ -235,7 +241,13 @@ export function ModelControlSettings({
                   {tr('恢复全部')}
                 </Button>
               </div>
-              <div className="model-level-chip-row" role="group" aria-labelledby="model-levels-title">
+              <div
+                className="model-level-chip-row"
+                role="group"
+                aria-labelledby="model-levels-title"
+                data-settings-focus-target
+                data-settings-search-ignore
+              >
                 {levels.map((level) => {
                   const active = shown.includes(level);
                   const only = shown.length === 1 && active;

@@ -200,8 +200,9 @@ test(
       assert.equal(iconBox.height, 18);
       assert.equal(await view.locator('.model-row:visible').count(), 1);
       assert.equal(await view.locator('[data-model-group]').count(), 0);
-      const levels = settings.getByRole('region', { name: '显示的思考等级' });
-      const high = levels.getByLabel('High', { exact: true });
+      await settings.locator('#model-levels > summary').click();
+      const levels = settings.locator('#model-levels');
+      const high = levels.getByRole('button', { name: 'High', exact: true });
       const restore = levels.getByRole('button', { name: '恢复全部' });
       const columnsWidth = () =>
         view
@@ -210,13 +211,16 @@ test(
             parseFloat(getComputedStyle(node).getPropertyValue('--reasoning-min-width')),
           );
       const originalWidth = await columnsWidth();
-      assert.equal(await high.isChecked(), true);
+      assert.equal(await high.getAttribute('aria-pressed'), 'true');
       await high.click();
-      await levels.getByRole('checkbox', { name: 'High', checked: false }).waitFor();
+      await levels.getByRole('button', { name: 'High', exact: true, pressed: false }).waitFor();
       await page.evaluate((data) => window.render(data), state);
       await view.locator('.model-current-level').waitFor();
       assert.deepEqual(state.preferences.hiddenReasoningLevels, ['high']);
-      assert.equal(await levels.getByLabel('Low', { exact: true }).isDisabled(), true);
+      assert.equal(
+        await levels.getByRole('button', { name: 'Low', exact: true }).isDisabled(),
+        true,
+      );
       assert.equal(await view.locator('[data-reasoning="high"]').count(), 0);
       assert.match(await view.locator('.model-current-level').textContent(), /High/);
       assert.ok((await columnsWidth()) < originalWidth);
@@ -228,7 +232,7 @@ test(
         originalPresets[0].selection,
       );
       await restore.click();
-      await levels.getByRole('checkbox', { name: 'High', checked: true }).waitFor();
+      await levels.getByRole('button', { name: 'High', exact: true, pressed: true }).waitFor();
       assert.deepEqual(state.preferences.hiddenReasoningLevels, []);
       await page.evaluate((data) => window.render(data), state);
       await view.locator('[data-reasoning="high"][aria-pressed="true"]').waitFor();
@@ -250,7 +254,7 @@ test(
       await view.getByRole('button', { name: '所有模型', exact: true }).click();
       await view.locator('[data-model-tile="route-b/claude-test"]').click();
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await settings.getByRole('button', { name: '模型分组', exact: true }).click();
+      await settings.getByRole('button', { name: '整理模型列表', exact: true }).click();
       assert.equal(await settings.getByLabel('批量指定厂家').isVisible(), false);
       const writesBeforeSearch = writes;
       await settings.getByRole('searchbox', { name: '搜索模型' }).fill('route-b/');
@@ -425,7 +429,7 @@ test(
       state.snapshot.models = state.snapshot.models.filter((m) => m.id !== 'custom');
       state.preferences.modelOverrides.custom = { manufacturer: '保留厂家' };
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await settings.getByRole('button', { name: '模型分组', exact: true }).click();
+      await settings.getByRole('button', { name: '整理模型列表', exact: true }).click();
       await settings
         .getByRole('region', { name: '分组：保留厂家' })
         .getByText('手动 · 暂不可用')
@@ -1392,8 +1396,8 @@ test(
       for (const [, href] of html.matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"/g))
         await page.addStyleTag({ content: readFileSync(`target/web${href}`, 'utf8') });
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
-      await page.getByRole('button', { name: '模型分组', exact: true }).click();
-      const drawer = page.getByRole('region', { name: '模型分组', exact: true });
+      await page.getByRole('button', { name: '整理模型列表', exact: true }).click();
+      const drawer = page.getByRole('region', { name: '整理模型列表', exact: true });
       await drawer.getByRole('button', { name: '全选当前列表' }).click();
       for (const width of [360, 740, 1360])
         for (const base of [16, 32]) {
@@ -1479,7 +1483,7 @@ test(
       await drawer.waitFor({ state: 'hidden' });
       assert.equal(
         await page
-          .getByRole('button', { name: '模型分组', exact: true })
+          .getByRole('button', { name: '整理模型列表', exact: true })
           .evaluate((e) => e === document.activeElement),
         true,
       );

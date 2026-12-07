@@ -136,10 +136,10 @@ export function BackupSettings({
   }, []);
   useEffect(() => {
     if (!active || !live) return;
-    let canceled = false;
-    void request<Status>('backup', { op: 'status' })
+    const controller = new AbortController();
+    void request<Status>('backup', { op: 'status' }, controller.signal)
       .then((next) => {
-        if (canceled) return;
+        if (controller.signal.aborted) return;
         setStatus(next);
         const defaults = next.sections.filter((item) => item.default).map((item) => item.id);
         setRestoreSelection((current) => current ?? defaults);
@@ -151,10 +151,10 @@ export function BackupSettings({
         setSource(validTarget);
       })
       .catch((e) => {
-        if (!canceled) setError(e.message);
+        if (!controller.signal.aborted) setError(e.message);
       });
     return () => {
-      canceled = true;
+      controller.abort();
     };
   }, [active, live]);
   const cloud = status?.icloud;
@@ -400,39 +400,39 @@ export function BackupSettings({
               <Icon name="chevron-right" />
             </summary>
             <div className="settings-disclosure-content">
-          <Toggle
-            label={tr('包含任务与术语数据')}
-            checked={data}
-            disabled={blocked}
-            onChange={setData}
-          />
-          <Toggle
-            label={tr('包含 API 密钥')}
-            checked={secrets}
-            disabled={blocked}
-            onChange={setSecrets}
-          />
-          <SettingsCollapse open={!secrets} unmountOnExit>
-            <Toggle
-              label={tr('加密备份')}
-              checked={encrypt}
-              disabled={blocked}
-              onChange={setEncrypt}
-            />
-          </SettingsCollapse>
-          <SettingsCollapse open={passwordVisible}>
-            <Field id="backup-password" label={tr('备份密码')}>
-              <Input
-                id="backup-password"
-                type="password"
-                autoComplete="new-password"
-                placeholder={tr('密码至少 10 个字符')}
-                value={password}
-                disabled={blocked || !passwordVisible}
-                onChange={(event) => setPassword(event.target.value)}
+              <Toggle
+                label={tr('包含任务与术语数据')}
+                checked={data}
+                disabled={blocked}
+                onChange={setData}
               />
-            </Field>
-          </SettingsCollapse>
+              <Toggle
+                label={tr('包含 API 密钥')}
+                checked={secrets}
+                disabled={blocked}
+                onChange={setSecrets}
+              />
+              <SettingsCollapse open={!secrets} unmountOnExit>
+                <Toggle
+                  label={tr('加密备份')}
+                  checked={encrypt}
+                  disabled={blocked}
+                  onChange={setEncrypt}
+                />
+              </SettingsCollapse>
+              <SettingsCollapse open={passwordVisible}>
+                <Field id="backup-password" label={tr('备份密码')}>
+                  <Input
+                    id="backup-password"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder={tr('密码至少 10 个字符')}
+                    value={password}
+                    disabled={blocked || !passwordVisible}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                </Field>
+              </SettingsCollapse>
             </div>
           </SettingsDisclosure>
           <div className="settings-actions">
@@ -453,8 +453,12 @@ export function BackupSettings({
       >
         <summary>
           <span>
-            <span className="settings-disclosure-title" id="backup-icloud-title">{local('iCloud 云盘', 'iCloud Drive')}</span>
-            <span className="settings-disclosure-summary">{local('自动备份设置偏好', 'Automatic preference backups')}</span>
+            <span className="settings-disclosure-title" id="backup-icloud-title">
+              {local('iCloud 云盘', 'iCloud Drive')}
+            </span>
+            <span className="settings-disclosure-summary">
+              {local('自动备份设置偏好', 'Automatic preference backups')}
+            </span>
           </span>
           <Icon name="chevron-right" />
         </summary>

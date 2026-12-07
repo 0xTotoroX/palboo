@@ -80,6 +80,7 @@ test('settings default to no jump and card clicks use the saved toggle and curre
       window.initial = state;
     }, state);
     await page.addScriptTag({ content: js });
+    await page.locator('#term-behavior > summary').click();
     const toggle = page.getByRole('switch', { name: '点击术语时跳转到上下文' });
     await toggle.waitFor();
     assert.equal(await toggle.isChecked(), false);
