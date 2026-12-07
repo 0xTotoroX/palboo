@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 版本化外观偏好与认证 API。
- * [OUTPUT]: 下一步的显示/点击设置，及按布局/外观页面分组显示的分窗口字体、侧栏页面开关、整数宽度和置顶设置，草稿持续挂载。
+ * [OUTPUT]: 下一步的显示/点击设置，及窗口字体、侧栏整数宽度和置顶设置，草稿持续挂载。
  * [POS]: 保留有效旧字段的设置适配；不再编辑旧两功能布局、主题或窗口归属。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
 import { DOCK_MIN_WIDTH } from '../surfaces/embedded/width.js';
@@ -42,8 +42,6 @@ export function PanelSettings({
   }, [value]);
   if (!prefs) return null;
   const { ui } = prefs;
-  const showNewChat = advanced || ui.sidebarNewChat === true;
-  const showDots = advanced || ui.sidebarDots === true;
   const showPinning = advanced || (outsideAvailable && desktopActive);
   async function update(body: object) {
     if (!prefs || busy) return;
@@ -212,7 +210,7 @@ export function PanelSettings({
             id="settings-surfaces-more"
             className="settings-disclosure settings-subsection"
             data-settings-page="overview"
-            hidden={page === 'appearance' || !(showNewChat || showDots || showPinning)}
+            hidden={page === 'appearance' || !showPinning}
             data-settings-advanced-only
             initiallyOpen={false}
           >
@@ -220,47 +218,12 @@ export function PanelSettings({
               <span>
                 <span className="settings-disclosure-title">{tr('更多窗口选项')}</span>
                 <span className="settings-disclosure-summary">
-                  {advanced && tr('启用位置、窗口大小、置顶与菜单栏眼睛')}
+                  {advanced && tr('窗口大小、置顶与菜单栏眼睛')}
                 </span>
               </span>
               <Icon name="chevron-right" />
             </summary>
             <div className="settings-disclosure-content">
-              <section
-                className="settings-section settings-surface-group"
-                id="settings-sidebar-pages"
-                data-settings-page="overview"
-                hidden={!showNewChat && !showDots}
-                data-settings-advanced-only
-              >
-                <h2>{tr('在哪里启用')}</h2>
-                <div className="settings-surface-rows">
-                  <div
-                    id="sidebar-new-chat"
-                    className="settings-surface-item"
-                    hidden={!showNewChat}
-                    data-settings-advanced-only
-                  >
-                    <Toggle
-                      label={tr('在新聊天中启用 Palboo')}
-                      checked={ui.sidebarNewChat === true}
-                      onChange={(v) => change('sidebarNewChat', v)}
-                    />
-                  </div>
-                  <div
-                    id="sidebar-dots"
-                    className="settings-surface-item"
-                    hidden={!showDots}
-                    data-settings-advanced-only
-                  >
-                    <Toggle
-                      label={tr('在 Dots 中启用 Palboo')}
-                      checked={ui.sidebarDots === true}
-                      onChange={(v) => change('sidebarDots', v)}
-                    />
-                  </div>
-                </div>
-              </section>
               <section
                 className="settings-section settings-surface-group"
                 id="settings-window"

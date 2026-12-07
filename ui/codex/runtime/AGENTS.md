@@ -84,7 +84,7 @@ lifecycle 的 220ms 防抖只接收当前聊天内容、宿主聊天结构和输
 
 大纲在回答身份变化时独立失效，即使新旧正文相同也重建当前目录；正文变化、停用与销毁清除定位上下文并作废旧刷新。虚拟卸载仅转为 unavailable 并保留目录，观察器覆盖最新与历史来源的纯移除事件；缺失期间不重复解析，回挂载后按节点/可用性变化重新核验。投影沿用 outlineStatus，不改变目录 token；仅来源上下文和原文均匹配才恢复条目及首尾导航，不影响建议生成配置。
 
-state 默认关闭 sidebarNewChat/sidebarDots；presentation 从外观偏好同步，旧快照缺省关闭，通知旧工作台和独立功能外壳重新计算停靠，不改变 dockOpen 意愿。
+新聊天和 Dots 与已有聊天共用工作台的开合意愿；presentation 同步几何与开合偏好，停靠仍由宿主识别判断。
 
 术语导入由 lifecycle 按只读 terminologyImportsPending 安装/回收主聊天发送衔接，settings-sync 沿既有设置通知更新；不受术语标注显示开关控制，不修改 Agent 或供应商配置。
 

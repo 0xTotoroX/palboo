@@ -327,7 +327,7 @@ function App() {
         <FeatureSwitch
           name={pageTitles.outline}
           featurePage="outline"
-          actions={placement('outline')}
+          actions={placement('outline', editor.saved?.answerOutlineEnabled !== true)}
           checked={editor.form?.answerOutlineEnabled ?? false}
           disabled={!live || !editor.form}
           onChange={(v) => editor.change('answerOutlineEnabled', v)}
@@ -340,7 +340,7 @@ function App() {
         <FeatureSwitch
           name={pageTitles.next}
           featurePage="next"
-          actions={placement('next')}
+          actions={placement('next', editor.saved?.enabled !== true)}
           checked={editor.form?.enabled ?? false}
           disabled={!live || !editor.form}
           onChange={(v) => editor.change('enabled', v)}
@@ -352,7 +352,7 @@ function App() {
         <FeatureSwitch
           name={pageTitles.prompts}
           featurePage="prompts"
-          actions={placement('prompts')}
+          actions={placement('prompts', editor.saved?.quickPromptsEnabled !== true)}
           checked={editor.form?.quickPromptsEnabled ?? false}
           disabled={!live || !editor.form}
           onChange={(v) => editor.change('quickPromptsEnabled', v)}

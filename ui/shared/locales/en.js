@@ -755,8 +755,6 @@ export default {
   '返回 Bot 列表': 'Back to Bots',
   暂无最近消息: 'No recent messages',
   启用范围: 'Where Palboo is enabled',
-  '在新聊天中启用 Palboo': 'Enable Palboo in new chats',
-  '在 Dots 中启用 Palboo': 'Enable Palboo in Dots',
   眼睛双击: 'Eyes double-click',
   眼睛右键: 'Eyes right-click',
   聊天与桌面之间切换: 'Switch between chat and desktop',
@@ -3121,8 +3119,7 @@ export default {
   打开聊天内工作台: 'Open chat workspace',
   打开桌面浮窗: 'Open desktop window',
   在聊天与桌面之间切换: 'Switch between chat and desktop',
-  在哪里启用: 'Where to enable',
-  '启用位置、窗口大小、置顶与菜单栏眼睛': 'Placement, window size, pin, and menu-bar eyes',
+  '窗口大小、置顶与菜单栏眼睛': 'Window size, pinning, and menu-bar eyes',
   侧栏宽度: 'Sidebar width',
   '左侧预览会跟着位置和布局一起变，方便确认胶囊／工作台外观。':
     'The preview on the left follows position and layout so you can check the capsule and workspace look.',

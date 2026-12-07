@@ -124,7 +124,11 @@ export function FeatureSwitch({
         <label htmlFor={id}>{name}</label>
       )}
       <div className="flex shrink-0 items-center gap-4">
-        {actions}
+        {actions && (
+          <div className="settings-feature-switch-actions" hidden={!checked}>
+            {actions}
+          </div>
+        )}
         <Switch
           id={id}
           aria-label={tr('启用{{name}}', { name: name })}

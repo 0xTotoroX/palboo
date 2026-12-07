@@ -20,8 +20,6 @@ function panelPreferences() {
     dockLayout: { ...shellState.dockLayout },
     popoutLayout: { ...shellState.popoutLayout },
     dockOpen: shellState.dockOpen,
-    sidebarNewChat: shellState.sidebarNewChat,
-    sidebarDots: shellState.sidebarDots,
     width: shellState.width,
     height: shellState.height,
     material: shellState.material,

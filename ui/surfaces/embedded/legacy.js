@@ -83,8 +83,6 @@ export function syncWorkbench() {
     width: shellState.dockWidth,
     open: shellState.dockOpen,
     detached: shellState.detached,
-    sidebarNewChat: shellState.sidebarNewChat,
-    sidebarDots: shellState.sidebarDots,
   });
   syncing = false;
 }

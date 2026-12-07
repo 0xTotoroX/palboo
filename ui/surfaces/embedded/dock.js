@@ -342,13 +342,6 @@ export function createDock(onChange, beforeMove = () => {}) {
       return;
     }
     if (
-      (found.kind === 'new-chat' && next.sidebarNewChat !== true) ||
-      (found.kind === 'dots' && next.sidebarDots !== true)
-    ) {
-      unavailable(false);
-      return;
-    }
-    if (
       host?.row !== found.row ||
       host?.content !== found.content ||
       host?.peer !== found.peer ||

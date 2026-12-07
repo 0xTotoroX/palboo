@@ -793,7 +793,7 @@ function revealReplyOutline() {
 }
 
 async function launcherAction(action, toggle = false) {
-  if (!hostPageAllowed(shellState) && action !== 'settings') return;
+  if (!hostPageAllowed() && action !== 'settings') return;
   if (!toggle) cancelFaceClick();
   if (action !== 'settings' && independentFeatures() && featureTransitioning()) return;
   if (action === 'toggle') {
@@ -1141,7 +1141,7 @@ function install() {
     receivePanelState,
     panelDisconnected,
     nativeGestureEnded,
-    hostPageAllowed: () => hostPageAllowed(shellState),
+    hostPageAllowed,
     desktopStatus: () =>
       measureWork('desktop-status', () => {
         if (runtimeState.runtimeActive && !shellState.root?.isConnected) scheduleScan(0);

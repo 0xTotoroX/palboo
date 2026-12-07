@@ -107,8 +107,6 @@ const advancedStaticIds = new Set([
   'main-layout',
   'layout-presets',
   'settings-surfaces-more',
-  'sidebar-new-chat',
-  'sidebar-dots',
   'dock-width',
   'window-pinning',
   'settings-launcher',
@@ -172,14 +170,6 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
     ),
     item('overview', 'layout-presets', tr('管理布局预设'), tr('主界面')),
     item('overview', 'settings-surfaces-more', tr('更多窗口选项'), tr('布局与位置')),
-    item(
-      'overview',
-      'sidebar-new-chat',
-      tr('在新聊天中启用 Palboo'),
-      tr('在哪里启用'),
-      tr('新聊天'),
-    ),
-    item('overview', 'sidebar-dots', tr('在 Dots 中启用 Palboo'), tr('在哪里启用'), 'Dots'),
     item(
       'overview',
       'dock-width',

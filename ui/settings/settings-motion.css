@@ -198,6 +198,20 @@ html[data-settings-input='keyboard'] .settings-app select::picker(select) {
 html[data-settings-input='keyboard'] .settings-app button:active {
   transform: none;
 }
+.settings-feature-switch-actions:not([hidden]) {
+  transition:
+    opacity 140ms var(--settings-disclosure-ease),
+    translate 140ms var(--settings-disclosure-ease);
+  opacity: 1;
+  translate: 0;
+  @starting-style {
+    opacity: 0;
+    translate: 4px 0;
+  }
+}
+html[data-settings-input='keyboard'] .settings-feature-switch-actions {
+  transition: none;
+}
 html[data-settings-input='keyboard'] .settings-feedback {
   animation: none;
 }

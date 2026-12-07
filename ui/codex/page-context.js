@@ -256,7 +256,7 @@ export function hostPageKind(foreground = foregroundSurface()) {
   return tabs.length === 1 ? contentKind(tabs[0]) : null;
 }
 
-export function hostPageAllowed(preferences) {
+export function hostPageAllowed() {
   const foreground = foregroundSurface();
   const kind = hostPageKind(foreground);
   // 外部目标由连接端排除；原生壳的设置对话框或浏览器面板也不能借用后台聊天。
@@ -270,8 +270,5 @@ export function hostPageAllowed(preferences) {
   )
     return false;
   // 旧宿主缺少布局标记时仍需经过工作台原有的撤销/清理路径。
-  return (
-    (kind !== 'new-chat' || preferences.sidebarNewChat === true) &&
-    (kind !== 'dots' || preferences.sidebarDots === true)
-  );
+  return true;
 }

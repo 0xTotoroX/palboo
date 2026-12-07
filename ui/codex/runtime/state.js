@@ -262,8 +262,6 @@ function createShellState(preferences) {
     dockLayout: normalizeWorkbenchLayout(null),
     popoutLayout: normalizeWorkbenchLayout(null),
     dockOpen: true,
-    sidebarNewChat: false,
-    sidebarDots: false,
     dockRect: null,
     dockStatus: '',
     workbenchSettings: false,

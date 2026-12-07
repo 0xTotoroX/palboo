@@ -393,8 +393,6 @@ export function syncFeatureDock() {
       enabled: entries.length > 0,
       open: entries.length > 0 && shellState.dockOpen,
       detached: false,
-      sidebarNewChat: shellState.sidebarNewChat,
-      sidebarDots: shellState.sidebarDots,
     });
   } finally {
     syncingDock = false;

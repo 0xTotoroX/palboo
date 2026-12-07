@@ -151,7 +151,7 @@ settings 的 grokbotEnabled 默认关闭，不影响 generationRevision。featur
 
 - `brand.rs`：Palboo 环境变量优先与旧名称回退；默认数据目录迁移持有迁移锁与旧服务锁，拒绝活动服务/独立目录冲突，原子移动并保留旧路径别名。显式 --data-dir 不触发自动迁移，业务文件原样保留。
 
-panel::Ui.sidebar_new_chat/sidebar_dots 默认 false，经 appearance 修订逐字段保存；宿主或旧窗口整份 Ui 回传保留 Web 设置值，不能清除这些开关。旧配置缺省关闭，普通聊天与生成设置不受影响。
+panel::Ui.sidebar_new_chat/sidebar_dots 按旧格式读写，仅用于版本兼容；完整 Ui 写回保留已存值。运行时在新聊天和 Dots 自动可用。
 
 settings 的 directionCatalogVersion 仅由后台维护并随常规保存持久化；config.load 在内存补齐新增系统方向，不在读取时改写配置。settings 回读 builtInDirections 与 directionLibraryLimit，前端不提交目录元数据。系统方向通过稳定内置 ID 识别，修改名称和说明仍保留其系统来源，其余 ID 属于用户自定义。
 
@@ -159,7 +159,7 @@ settings 的 directionCatalogVersion 仅由后台维护并随常规保存持久�
 
 - `i18n.rs`：只读系统首选语言并结合保存的 language，为原生提示和标题选择中英文。panel Preferences 默认 system，通过 appearance 修订校验与保存；只刷新显示，不改变模型或生成配置。features/surfaces 和宿主 syncPanelPreferences 投影共享语言；旧字符串 launcherAction 仍兼容。
 
-DesktopStatus.pageKind 接收共享宿主分类；host_page_allowed 仅在 new-chat 或 dots 读取对应的 sidebarNewChat/sidebarDots 开关。features.scopeAllowed 与 surfaces/window 投影临时范围，桌面 scope-visible IPC 和贴边 scope_hidden 只控制可见性，不终止窗口或写回开合偏好。appearance 新增 launcherDoubleAction/launcherContextAction，默认 toggle/settings，沿原修订校验保存并与 launcherAction 一同投影宿主；config CLI 暴露同一白名单。
+DesktopStatus.pageKind 接收共享宿主分类；features、panel 与 surfaces/window 保留 scopeAllowed 兼容投影，新聊天和 Dots 均为可用。窗口开合沿用原偏好。appearance 新增 launcherDoubleAction/launcherContextAction，默认 toggle/settings，沿原修订校验保存并与 launcherAction 一同投影宿主；config CLI 暴露同一白名单。
 
 - [app_mode.rs](app_mode.rs)：正式/开发模式私有记录、修订及跨安装/启动/切换互斥；临时 loopback 进度页在浏览器确认后交接，编译/启动失败回滚，保留两套业务数据；注册来源、完整 App 绑定与无活动 Dev 时的正式恢复；保留 Node.js 稳定符号链接并自动将失效 Homebrew Cellar 路径恢复到对应 `bin/node` 或 `opt/node@*/bin/node`；替换来源前核对旧监督进程、owner PID、控制器及当前/会话/关联 worktree 后台；活动或损坏记录拒绝覆盖及恢复正式模式。正式后台 HTTP 可用后仍等待 Codex connected（最多20秒），固定交接同时核对端点和窗口；成功才保存模式；回传已恢复共享主界面的归属和窗口 PID，避免前台再调用旧胶囊弹出。实际模式和保存偏好不一致时允许按当前修订纠正，失败提示不预先声称已恢复。 Homebrew 升级后按保存的 formula 核验 Node 的稳定链接，避免接到其他主版本。
 
