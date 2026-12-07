@@ -2735,15 +2735,18 @@ test(
           const layout = await page.evaluate(() => {
             const nav = document.querySelector('.settings-nav').getBoundingClientRect();
             const content = document.querySelector('.settings-content').getBoundingClientRect();
+            const header = document.querySelector('.settings-header').getBoundingClientRect();
             return {
               navRight: nav.right,
               navBottom: nav.bottom,
               contentLeft: content.left,
               contentTop: content.top,
+              headerGap: Math.abs(header.right - content.right),
               overflow: document.documentElement.scrollWidth > innerWidth,
             };
           });
           assert.equal(layout.overflow, false, `no horizontal overflow at ${width}px`);
+          assert.ok(layout.headerGap < 1, `header and form share the right edge at ${width}px`);
           if (width <= 640)
             assert.ok(layout.navBottom <= layout.contentTop, 'narrow navigation precedes content');
           else
@@ -3095,6 +3098,21 @@ async function verifyModelSearch(browser, origin) {
     assert.equal(await results.count(), 1);
     await search.press('Enter');
     await levels.locator('.model-level-chip:focus').waitFor();
+    const disclosure = levels.locator('summary');
+    await disclosure.hover();
+    assert.equal(
+      await disclosure.evaluate((node) => getComputedStyle(node).textDecorationLine),
+      'none',
+    );
+
+    const preview = page.locator('#settings-preview-shell');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole('button', { name: '显示联动预览', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('#settings-preview-shell').inert);
+    await page.setViewportSize({ width: 640, height: 700 });
+    await page.waitForFunction(() => document.querySelector('#settings-preview-shell').inert);
+    assert.equal(await preview.getAttribute('aria-hidden'), 'true');
+    assert.equal(await levels.evaluate((node) => node.open), true);
   } finally {
     await page.close();
   }
