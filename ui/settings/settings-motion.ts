@@ -172,7 +172,7 @@ export function useSettingsMotion(identity: string) {
       { opacity: 1, transform: 'none' },
     ];
     const animations: Animation[] = [];
-    const title = element.querySelector<HTMLElement>('.settings-page-title');
+    const title = element.querySelector<HTMLElement>('.settings-page-heading');
     if (title)
       animations.push(title.animate(frames, { duration: Math.min(duration, 260), easing }));
     const groups = [

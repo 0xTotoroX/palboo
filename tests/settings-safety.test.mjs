@@ -282,6 +282,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       await dialog.getByRole('alert').filter({ hasText: '合成提示词删除失败' }).waitFor();
       assert.deepEqual(settings.quickPrompts, prompts);
       await cancel();
+      await page.getByRole('button', { name: '常用提示词 1 名称', exact: true }).click();
       assert.equal(
         await page.getByRole('textbox', { name: '常用提示词 1 名称', exact: true }).inputValue(),
         prompts[0].label,
@@ -382,7 +383,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       // The display switch saves only its preference, even with an unfinished phrase.
       await page.evaluate((value) => window.loadSettings(value), settings);
       const phraseContent = page.getByRole('textbox', { name: '常用提示词 1 内容', exact: true });
-      await page.locator('#quick-prompt-display > summary').click();
+      assert.equal(await page.locator('#quick-prompt-display > summary').count(), 0);
       await phraseContent.fill('');
       const revision = settings.configurationRevision;
       await Promise.all([

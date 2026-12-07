@@ -385,16 +385,20 @@ function indexSettings(advanced: boolean): Entry[] {
       ''
     ).trim();
     if (!label || label.length > 90) return [];
+    // Keep a group's stable deep link before and after its editor mounts.
+    const group = node.closest<HTMLElement>('section[id]');
     const target =
-      node instanceof HTMLLabelElement
-        ? (node.htmlFor && document.getElementById(node.htmlFor)) ||
-          node.querySelector<HTMLElement>('input,button,select') ||
-          node
-        : node.tagName === 'SUMMARY'
-          ? node.closest<HTMLElement>('details[id]') || node
-          : node.matches('.settings-detail-trigger')
-            ? node.closest<HTMLElement>('[data-settings-detail][id]') || node
-            : node;
+      node.tagName === 'H2' && group?.querySelector(':scope > [data-settings-focus-target]')
+        ? group
+        : node instanceof HTMLLabelElement
+          ? (node.htmlFor && document.getElementById(node.htmlFor)) ||
+            node.querySelector<HTMLElement>('input,button,select') ||
+            node
+          : node.tagName === 'SUMMARY'
+            ? node.closest<HTMLElement>('details[id]') || node
+            : node.matches('.settings-detail-trigger')
+              ? node.closest<HTMLElement>('[data-settings-detail][id]') || node
+              : node;
     if (!(target instanceof HTMLElement)) return [];
     if (!target.id) {
       let candidate = `buddy-settings-search-${i}`;

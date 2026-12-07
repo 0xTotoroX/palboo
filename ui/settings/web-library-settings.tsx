@@ -229,7 +229,11 @@ export function WebLibrarySettings({
         className="web-library-settings"
       >
         {state && (Boolean(state.folders?.length) || state.sites.length > 0) && (
-          <PreviewSection id="sites-preview" expanded={preview.expanded} onToggle={preview.toggle}>
+          <PreviewSection
+            id="sites-preview"
+            expanded={preview.expanded}
+            onToggle={active ? preview.toggle : undefined}
+          >
             <div>
               <PreviewFrame title={titles.sites}>
                 <FeaturePreviewContent

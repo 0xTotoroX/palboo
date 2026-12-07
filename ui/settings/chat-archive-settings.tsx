@@ -31,7 +31,6 @@ import {
 } from './chat-archive-sessions';
 import { Field } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
-import { SettingsDisclosure } from './settings-disclosure';
 
 const archiveConfirm = {
   all: '归档所有范围内的 {{count}} 个聊天？',
@@ -435,6 +434,9 @@ function ArchiveSessionForm({
       )}
       {inventory && (
         <div
+          id="chat-archive-filters"
+          role="group"
+          aria-label={tr('筛选与保护')}
           className="settings-control-group"
           data-settings-navigation
           onChange={(event) => event.stopPropagation()}
@@ -490,19 +492,6 @@ function ArchiveSessionForm({
               </NativeSelect>
             </Field>
           )}
-          <SettingsDisclosure
-            id="chat-archive-filters"
-            className="settings-disclosure settings-subsection"
-            initiallyOpen={false}
-          >
-            <summary>
-              <span>
-                <span className="settings-disclosure-title">{tr('筛选与保护')}</span>
-                <span className="settings-disclosure-summary">{tr('时间、保留条数与归档保护')}</span>
-              </span>
-              <Icon name="chevron-right" />
-            </summary>
-            <div className="settings-disclosure-content">
           <Field id="chat-archive-time" label={tr('时间条件')}>
             <NativeSelect
               id="chat-archive-time"
@@ -595,8 +584,6 @@ function ArchiveSessionForm({
               </Field>
             </>
           )}
-            </div>
-          </SettingsDisclosure>
         </div>
       )}
       {!disabled && inventory?.total === 0 && (

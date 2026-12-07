@@ -1,13 +1,14 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有基础控件、动作反馈和设置保存队列。
- * [OUTPUT]: 共用按页开合的预览、设置行、功能开关、集中操作反馈及跨页无效字段定位；说明在编辑时出现，保存队列不变。
+ * [OUTPUT]: 页名旁的预览操作与按页开合的预览、设置行、功能开关、集中操作反馈及跨页无效字段定位；说明在编辑时出现，保存队列不变。
  * [POS]: 设置页组合组件，不持有业务数据或新增保存服务。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
 import {
   createContext,
   useContext,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useEffect,
@@ -56,27 +57,49 @@ export function PreviewSection({
   onToggle?: () => void;
   children: ReactNode;
 }) {
+  // Feature previews can be nested in live editors. Keep one control beside the visible title.
+  const section = useRef<HTMLElement>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>();
+  const interactive = !!onToggle;
+  useLayoutEffect(() => {
+    const layout = section.current?.closest('.settings-layout');
+    if (!interactive) return;
+    if (!layout) {
+      setSlot(null);
+      return;
+    }
+    const compact = matchMedia('(max-width: 640px)');
+    const place = () => {
+      const heading = compact.matches ? '.settings-nav-heading' : '.settings-page-heading';
+      setSlot(layout.querySelector<HTMLElement>(heading + ' > .settings-preview-slot'));
+    };
+    place();
+    compact.addEventListener('change', place);
+    return () => compact.removeEventListener('change', place);
+  }, [interactive]);
   const action = workspace
     ? tr(expanded ? '收起工作台预览' : '显示工作台预览')
     : tr(expanded ? '收起联动预览' : '显示联动预览');
+  const toggle = onToggle && (
+    <IconButton
+      className="settings-preview-title"
+      aria-label={action}
+      aria-expanded={expanded}
+      aria-controls={id}
+      title={action}
+      onClick={onToggle}
+    >
+      <Icon name={expanded ? 'eye' : 'eye-off'} />
+    </IconButton>
+  );
   return (
     <section
+      ref={section}
       className={workspace ? 'settings-overview-preview' : 'settings-feature-preview'}
       data-settings-search-ignore
     >
-      {onToggle && (
-        <div className="settings-preview-title">
-          <IconButton
-            aria-label={action}
-            aria-expanded={expanded}
-            aria-controls={id}
-            title={action}
-            onClick={onToggle}
-          >
-            <Icon name={expanded ? 'eye' : 'eye-off'} />
-          </IconButton>
-        </div>
-      )}
+      {/* Reserve no inline space during mount, so restoring scroll position stays exact. */}
+      {toggle && slot !== undefined && (slot ? createPortal(toggle, slot) : toggle)}
       <div
         id={id}
         className="settings-preview-shell"

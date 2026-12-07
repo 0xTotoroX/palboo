@@ -6,7 +6,6 @@ import { tr } from '../shared/i18n.js';
  * [POS]: 详细设置的功能区，不访问主聊天内容。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { SettingsDetail } from './settings-detail';
-import { SettingsDisclosure } from './settings-disclosure';
 import { SettingsCollapse, useRevealTransition } from './settings-collapse';
 import { PreviewFrame } from './preview-frame';
 import {
@@ -26,6 +25,7 @@ import { request, uploadTerminology } from './api';
 import { FeatureChatPreview } from './feature-chat-preview';
 import { NativeSelect } from './components/ui/native-select';
 import { LiquidVariantToggle } from './liquid-variant-toggle';
+import { Card, ControlGroup } from './components/ui/card';
 import { Button, IconButton } from './components/ui/button';
 import { Input, inputStyles } from './components/ui/input';
 import { Switch } from './components/ui/switch';
@@ -298,7 +298,7 @@ export function TerminologySettings({
           <PreviewSection
             id="terminology-preview"
             expanded={preview.expanded}
-            onToggle={preview.toggle}
+            onToggle={active && detailsVisible ? preview.toggle : undefined}
           >
             <div className="settings-local-preview">
               <PreviewFrame title={tr('术语卡片预览')} className="preview-chat-frame">
@@ -317,25 +317,9 @@ export function TerminologySettings({
               </PreviewFrame>
             </div>
           </PreviewSection>
-          <SettingsDisclosure
-            id="term-behavior"
-            className="settings-disclosure settings-subsection"
-            initiallyOpen={false}
-          >
-            <summary>
-              <span>
-                <span className="settings-disclosure-title">{tr('识别与操作')}</span>
-                <span className="settings-disclosure-summary">
-                  {tr('分析、联网补充与点击跳转')}
-                </span>
-              </span>
-              <Icon name="chevron-right" />
-            </summary>
-            <div
-              className="settings-disclosure-content term-behavior"
-              role="group"
-              aria-label={tr('识别与操作')}
-            >
+          <Card id="term-behavior">
+            <h2>{tr('识别与操作')}</h2>
+            <ControlGroup className="term-behavior" data-settings-focus-target>
               <Toggle
                 label={tr('允许点击分析聊天术语')}
                 checked={prefs.semantic}
@@ -363,23 +347,11 @@ export function TerminologySettings({
                   }
                 />
               </div>
-            </div>
-          </SettingsDisclosure>
-          <SettingsDisclosure
-            id="term-appearance"
-            className="settings-disclosure settings-subsection term-section"
-            initiallyOpen={false}
-          >
-            <summary>
-              <span>
-                <span className="settings-disclosure-title" id="term-appearance-title">
-                  {tr('卡片外观')}
-                </span>
-                <span className="settings-disclosure-summary">{tr('背景材质与颜色')}</span>
-              </span>
-              <Icon name="chevron-right" />
-            </summary>
-            <div className="settings-disclosure-content">
+            </ControlGroup>
+          </Card>
+          <Card id="term-appearance">
+            <h2 id="term-appearance-title">{tr('卡片外观')}</h2>
+            <ControlGroup data-settings-focus-target>
               <Field id="term-material" label={tr('背景材质')}>
                 <NativeSelect
                   id="term-material"
@@ -437,9 +409,9 @@ export function TerminologySettings({
                   />
                 </Field>
               </SettingsCollapse>
-            </div>
-          </SettingsDisclosure>
-          <section className="term-section" aria-labelledby="term-library-title">
+            </ControlGroup>
+          </Card>
+          <section aria-labelledby="term-library-title">
             <div className="term-library-heading">
               <h2 id="term-library-title">{tr('术语库')}</h2>
               <span className="term-library-count">

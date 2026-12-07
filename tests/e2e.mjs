@@ -156,7 +156,7 @@ async function checkSettingsHandoff(desktop, context, base, token, api) {
       expectedReads,
       'each settings refresh should force one host typography read',
     );
-    await expectRenderedSize(tab, 'main > h1.settings-page-title', 24);
+    await expectRenderedSize(tab, '.settings-page-heading > h1.settings-page-title', 24);
     await expectRenderedSize(tab, '.settings-nav-children a[aria-current="page"]', 14);
   };
   const open = (data) =>

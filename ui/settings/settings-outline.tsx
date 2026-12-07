@@ -396,7 +396,10 @@ export function useSettingsPage(ready: boolean) {
       for (let parent: HTMLElement | null = node; parent; parent = parent.parentElement)
         if (parent instanceof HTMLDetailsElement) parent.open = true;
       let focusEl = node;
-      if (node instanceof HTMLDetailsElement) {
+      if (
+        node instanceof HTMLDetailsElement ||
+        node.querySelector(':scope > [data-settings-focus-target]')
+      ) {
         const interactive =
           'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]';
         focusEl =
@@ -705,24 +708,27 @@ export function SettingsOutline({
         if (event.relatedTarget || event.target.getClientRects().length) focusedLink.current = null;
       }}
     >
-      <h1 className="settings-nav-heading" role={detailOpen ? 'presentation' : undefined}>
-        <button
-          ref={trigger}
-          type="button"
-          className="settings-nav-trigger"
-          aria-expanded={open}
-          aria-controls={menuId}
-          onClick={() => setOpen(!open)}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault();
-              setOpen(true);
-            }
-          }}
-        >
-          <span className="settings-nav-current">{pageTitles[page]}</span>
-        </button>
-      </h1>
+      <div className="settings-nav-heading">
+        <h1 role={detailOpen ? 'presentation' : undefined}>
+          <button
+            ref={trigger}
+            type="button"
+            className="settings-nav-trigger"
+            aria-expanded={open}
+            aria-controls={menuId}
+            onClick={() => setOpen(!open)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                setOpen(true);
+              }
+            }}
+          >
+            <span className="settings-nav-current">{pageTitles[page]}</span>
+          </button>
+        </h1>
+        <span className="settings-preview-slot" hidden={open || detailOpen} />
+      </div>
       <svg className="settings-nav-folder" aria-hidden="true" focusable="false">
         <path ref={folderPath} vectorEffect="non-scaling-stroke" />
       </svg>
