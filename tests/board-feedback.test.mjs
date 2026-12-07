@@ -17,6 +17,8 @@ import { createRoot } from 'react-dom/client';
 import { Board } from './ui/features/board/app';
 import { useTasks } from './ui/features/board/api';
 import { TaskSettings } from './ui/settings/task-settings';
+import { setLocale } from './ui/shared/i18n.js';
+window.setLocale = setLocale;
 const task = {
   id: 'a', fields: { title:'合成旧任务', notes:'原备注', due:null, priority:0, column:'todo', completed:false },
   archived:false, deleteRequested:false, remote:null, remoteMissing:false, conflict:null,
@@ -39,6 +41,13 @@ window.enableDelete = () => {
 };
 window.propagateCatalog = () => {
   other.title = '已经更名';
+  state.store.revision++;
+  window.dispatchEvent(new Event('focus'));
+};
+window.changeCatalog = (mode) => {
+  state.store.bindings.allLists = false;
+  main.writable = mode !== 'readonly';
+  state.store.appleLists = mode === 'empty' ? [] : [main,other];
   state.store.revision++;
   window.dispatchEvent(new Event('focus'));
 };
@@ -88,17 +97,29 @@ const request = async (path, data) => {
   }
   if (data.op === 'refreshHierarchy') {
     if (window.mode === 'failed-read') throw Error('connector internals');
-    return { accounts:[] };
+    return { accounts:[{ listIds:['base','other'], groups:[{id:'group',name:'项目'}] }] };
   }
   if (data.op === 'editHierarchy' && window.mode === 'unknown')
     throw Error('未收到目录操作回执，请先刷新目录');
   if (data.op === 'editHierarchy' && window.mode === 'ack')
     return { id:'other', presentationError:'private APFS path' };
+  if (data.op === 'editHierarchy' && window.mode === 'ok') {
+    const list = state.store.appleLists.find(list => list.id === data.listId);
+    if (data.action === 'createList')
+      state.store.appleLists.push({...main, id:'NEW',title:data.title,sections:[]});
+    if (data.action === 'createSection') list.sections.push({id:'sec',title:data.title});
+    if (data.action === 'renameSection')
+      list.sections.find(section => section.id === data.sectionId).title = data.title;
+    if (data.action === 'deleteSection')
+      list.sections = list.sections.filter(section => section.id !== data.sectionId);
+    state.store.revision++;
+    return {id:data.action === 'createList' ? 'NEW' : 'sec'};
+  }
   throw Error('Unexpected call');
 };
 function Settings() {
   const tasks = useTasks(false, request);
-  return <div className="settings-app"><TaskSettings tasks={tasks}/></div>;
+  return <div className="settings-app"><main className="settings-content"><div data-settings-page="board"><TaskSettings tasks={tasks}/></div></main></div>;
 }
 const root = createRoot(document.querySelector('#root'));
 if (window.showSettings) root.render(<Settings/>);
@@ -176,13 +197,116 @@ test('the saved local edit stays visible while Apple sync and passive read recov
   assert.equal(await page.evaluate(() => writes.length), 1);
 });
 
+async function openCatalog(page) {
+  await page.getByRole('button', { name: '管理 Apple 列表与分区' }).click();
+  const catalog = page.locator('#reminders-catalog-detail');
+  await catalog.getByRole('button', { name: '刷新目录', disabled: false }).waitFor();
+  return catalog;
+}
+
+test('Apple catalog reads on entry and retains separate drafts across list changes and back navigation', async (t) => {
+  const page = await visit(t, true);
+  const trigger = page.getByRole('button', { name: '管理 Apple 列表与分区' });
+  await trigger.waitFor();
+  assert.equal(await page.locator('#board-reminders-sync details').count(), 0);
+  assert.deepEqual(await page.evaluate(() => writes), []);
+  const catalog = await openCatalog(page);
+  const list = catalog.getByRole('combobox', { name: '选择管理的列表' });
+  assert.equal(await catalog.getByRole('button', { name: /删除/ }).count(), 0);
+  await catalog.getByRole('button', { name: '重命名「合成原列表」' }).click();
+  assert.equal(await catalog.getByRole('button', { name: /删除/ }).count(), 0);
+  await catalog.getByRole('textbox', { name: '列表名称' }).fill('原列表改名草稿');
+  await list.selectOption('other');
+  await catalog.getByRole('button', { name: '新建分区' }).click();
+  const section = catalog.getByRole('textbox', { name: '分区名称' });
+  await section.fill('分区草稿');
+  await section.press('Escape');
+  await trigger.waitFor();
+  assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
+  await openCatalog(page);
+  assert.equal(await list.inputValue(), 'other');
+  assert.equal(await section.inputValue(), '分区草稿');
+  await list.selectOption('base');
+  assert.equal(
+    await catalog.getByRole('textbox', { name: '列表名称' }).inputValue(),
+    '原列表改名草稿',
+  );
+  assert.deepEqual(await page.evaluate(() => writes.map((item) => item.op)), [
+    'refreshHierarchy',
+    'refreshHierarchy',
+  ]);
+});
+
+test('single-list scope, read-only lists and an empty catalog keep only available actions', async (t) => {
+  const page = await visit(t, true);
+  const catalog = await openCatalog(page);
+  await page.evaluate(() => window.changeCatalog('single'));
+  await catalog.getByRole('combobox').waitFor({ state: 'detached' });
+  assert.equal(await catalog.getByRole('button', { name: '新建列表' }).count(), 0);
+  await catalog.getByRole('button', { name: '新建分区' }).waitFor();
+  await page.evaluate(() => window.changeCatalog('readonly'));
+  await catalog.getByText('只读', { exact: true }).waitFor();
+  assert.equal(await catalog.getByRole('button', { name: /重命名|新建|删除/ }).count(), 0);
+  await page.evaluate(() => {
+    window.setLocale('en');
+    window.changeCatalog('empty');
+  });
+  await catalog.getByText('No Reminders lists found.').waitFor();
+  await catalog.getByRole('button', { name: 'Refresh directory' }).click();
+  assert.deepEqual(await page.evaluate(() => writes.map((item) => item.op)), [
+    'refreshHierarchy',
+    'refreshHierarchy',
+  ]);
+});
+
+test('Apple list creation uses the selected group, and section edits keep the original identity', async (t) => {
+  const page = await visit(t, true);
+  const catalog = await openCatalog(page);
+  await page.evaluate(() => (window.mode = 'ok'));
+  await catalog.getByRole('button', { name: '新建列表' }).click();
+  await catalog.getByRole('textbox', { name: '列表名称' }).fill('合成新列表');
+  await catalog.getByRole('combobox', { name: '所属群组' }).selectOption('group');
+  await catalog.getByRole('button', { name: '保存', exact: true }).click();
+  await catalog.getByRole('button', { name: '重命名「合成新列表」' }).waitFor();
+  await catalog.getByRole('button', { name: '新建分区' }).click();
+  const section = catalog.getByRole('textbox', { name: '分区名称' });
+  await section.fill('本周');
+  await section.press('Enter');
+  await catalog.getByRole('button', { name: '重命名「本周」' }).click();
+  await section.fill('下周');
+  await section.press('Enter');
+  await catalog.getByRole('button', { name: '重命名「下周」' }).click();
+  const remove = catalog.getByRole('button', { name: '删除「下周」' });
+  await remove.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  assert.equal(await section.inputValue(), '下周');
+  await remove.click();
+  await dialog.getByRole('button', { name: '确认删除' }).click();
+  await catalog.getByRole('button', { name: '新建分区' }).waitFor();
+  const edits = await page.evaluate(() => writes.filter((item) => item.op === 'editHierarchy'));
+  assert.equal(edits[0].targetGroupId, 'group');
+  assert.ok(edits[0].requestId && edits[1].requestId);
+  assert.deepEqual(
+    edits.map(({ action, listId, sectionId, expectedTitle, title }) => [
+      action,
+      listId,
+      sectionId,
+      expectedTitle,
+      title,
+    ]),
+    [
+      ['createList', 'base', undefined, undefined, '合成新列表'],
+      ['createSection', 'NEW', undefined, undefined, '本周'],
+      ['renameSection', 'NEW', 'sec', '本周', '下周'],
+      ['deleteSection', 'NEW', 'sec', '下周', undefined],
+    ],
+  );
+});
+
 test('Apple catalog keeps drafts on failed refresh and only offers review after an unknown deletion', async (t) => {
   const page = await visit(t, true);
-  assert.equal(await page.locator('#board-reminders-sync > summary').count(), 0);
-  const catalog = page
-    .locator('#board-reminders-sync details')
-    .filter({ hasText: '管理 Apple 列表与分区' });
-  await catalog.locator('summary').click();
+  const catalog = await openCatalog(page);
   const list = page.getByRole('combobox', { name: '选择管理的列表' });
   await list.selectOption('other');
   await catalog.getByRole('button', { name: '重命名「合成备用列表」' }).click();
@@ -197,7 +321,6 @@ test('Apple catalog keeps drafts on failed refresh and only offers review after 
   assert.equal(await list.inputValue(), 'other');
   assert.equal(await draft.inputValue(), '保留目录草稿');
   assert.equal(await page.getByText(/connector internals/).count(), 0);
-  await catalog.getByRole('button', { name: '取消', exact: true }).click();
   await catalog.getByRole('button', { name: '删除「合成备用列表」' }).click();
   const confirmDelete = catalog.getByRole('button', { name: '确认删除' });
   await page.evaluate(() => (window.mode = 'unknown'));
@@ -205,10 +328,17 @@ test('Apple catalog keeps drafts on failed refresh and only offers review after 
   const unknown = 'Apple 操作结果未确认，请先在 Apple 提醒事项中核对。';
   await page.getByText(unknown, { exact: false }).waitFor();
   assert.equal(await page.getByRole('alert').count(), 1);
-  assert.equal(await confirmDelete.isDisabled(), true);
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal(
+    await catalog.getByRole('button', { name: '删除「合成备用列表」' }).isDisabled(),
+    true,
+  );
+  await catalog.getByRole('button', { name: '返回设置' }).click();
+  await page.getByText(unknown, { exact: false }).waitFor();
   await page.getByRole('button', { name: '已核对，关闭提示' }).click();
   await page.getByText(unknown, { exact: false }).waitFor({ state: 'detached' });
-  await confirmDelete.waitFor({ state: 'detached' });
+  await openCatalog(page);
+  assert.equal(await draft.inputValue(), '保留目录草稿');
   assert.equal(
     await page.evaluate(() => writes.filter((item) => item.op === 'editHierarchy').length),
     1,
@@ -217,11 +347,7 @@ test('Apple catalog keeps drafts on failed refresh and only offers review after 
 
 test('an Apple receipt with failed catalog readback closes the editor without losing the last list', async (t) => {
   const page = await visit(t, true);
-  assert.equal(await page.locator('#board-reminders-sync > summary').count(), 0);
-  const catalog = page
-    .locator('#board-reminders-sync details')
-    .filter({ hasText: '管理 Apple 列表与分区' });
-  await catalog.locator('summary').click();
+  const catalog = await openCatalog(page);
   const list = page.getByRole('combobox', { name: '选择管理的列表' });
   await list.selectOption('other');
   await catalog.getByRole('button', { name: '重命名「合成备用列表」' }).click();

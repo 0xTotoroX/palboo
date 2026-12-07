@@ -168,7 +168,7 @@ test(
                 base * 0.875,
                 `${key} scales at ${width}/${base}/${theme}`,
               );
-            assert.equal(geometry.heading, base * 0.8125);
+            assert.equal(geometry.heading, base);
             assert.ok(
               geometry.short <= geometry.cells[0].height + geometry.cells[1].height + 40 &&
                 geometry.long > geometry.short + 20,

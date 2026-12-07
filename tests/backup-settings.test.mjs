@@ -167,7 +167,8 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   await restore.getByRole('button', { name: '预览恢复' }).waitFor({ state: 'hidden' });
   await page.evaluate(() => window.setBackupAdvanced(true));
   const exportForm = page.getByRole('region', { name: '本地备份', exact: true });
-  await page.locator('#backup-export-options > summary').click();
+  await page.locator('#backup-export-options').waitFor();
+  assert.equal(await exportForm.locator('summary').count(), 0);
   assert.equal(await exportForm.getByLabel('备份密码').isVisible(), false);
   await exportForm.getByRole('switch', { name: '包含 API 密钥', exact: true }).click();
   const exportButton = exportForm.getByRole('button', { name: '导出备份', exact: true });

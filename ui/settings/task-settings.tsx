@@ -8,6 +8,7 @@ import { ReminderCatalog } from './reminder-catalog';
 import { useSettingsListMotion } from './settings-list-motion';
 import { useState } from 'react';
 import { Button, IconButton } from './components/ui/button';
+import { ControlGroup } from './components/ui/card';
 import { Input } from './components/ui/input';
 import { Switch } from './components/ui/switch';
 import { NativeSelect } from './components/ui/native-select';
@@ -26,7 +27,6 @@ import {
   columns as defaultColumns,
   type Calendar,
 } from '../features/board/api';
-const remindersSettingsVisible = true;
 export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) {
   useLocale();
   const listRef = useSettingsListMotion();
@@ -75,12 +75,8 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
     (!!state?.store.inflight && !!currentId) ||
     (!!hasLinks && !!currentId && !needsRepair);
   return (
-    <section
-      id="settings-tasks"
-      className="settings-section space-y-5"
-      onPointerDownCapture={feedback.track}
-    >
-      <section id="board-groups" hidden={allLists}>
+    <section id="settings-tasks" className="settings-section" onPointerDownCapture={feedback.track}>
+      <section id="board-groups" className="settings-section" hidden={allLists}>
         <h2>{tr('清单分组')}</h2>
         <div
           ref={listRef}
@@ -190,13 +186,9 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
           </form>
         </div>
       </section>
-      {remindersSettingsVisible && (
-        <section id="board-reminders-sync" className="settings-section space-y-5">
-          <div
-            className="flex items-center justify-between gap-4"
-            data-settings-feedback-anchor
-            data-settings-focus-target
-          >
+      <section id="board-reminders-sync" className="settings-section space-y-3">
+        <ControlGroup>
+          <div className="settings-row" data-settings-feedback-anchor data-settings-focus-target>
             <label htmlFor="reminders-enabled" className="settings-row-label">
               {tr('Apple 提醒事项同步')}
             </label>
@@ -213,7 +205,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               }}
             />
           </div>
-          <div className="flex items-center justify-between gap-4" data-settings-feedback-anchor>
+          <div className="settings-row" data-settings-feedback-anchor>
             <label htmlFor="reminders-all-lists" className="settings-row-label">
               {tr('全部提醒事项列表')}
             </label>
@@ -227,8 +219,77 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               }}
             />
           </div>
+          {calendars.length > 0 && (
+            <div className="settings-row" data-settings-feedback-anchor>
+              <div className="min-w-0 flex-1 space-y-3">
+                <label className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="settings-row-label">
+                    {tr(allLists ? '默认列表' : '同步列表')}
+                  </span>
+                  <NativeSelect
+                    aria-label={tr(allLists ? '默认列表' : '同步列表')}
+                    disabled={busy || locked}
+                    value={selectedList}
+                    onChange={(e) => {
+                      setSelectedId(e.target.value);
+                      setConfirmed(false);
+                    }}
+                  >
+                    <option value="">{tr('选择提醒事项列表')}</option>
+                    {selectedList && !canBind && (
+                      <option value={selectedList} disabled>
+                        {tr('所选列表暂不可用')}
+                      </option>
+                    )}
+                    {calendars
+                      .filter((c) => c.writable)
+                      .map((list) => (
+                        <option key={list.id} value={list.id}>
+                          {list.sourceTitle} / {list.title}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </label>
+                {!locked && (
+                  <>
+                    <label className="settings-row-label flex items-start gap-2">
+                      <input
+                        type="checkbox"
+                        checked={confirmed}
+                        onChange={(e) => setConfirmed(e.target.checked)}
+                      />
+                      {tr(
+                        allLists
+                          ? '我确认使用这个 iCloud 列表作为默认列表。'
+                          : '我确认使用这个 iCloud 列表。开启同步后会导入其中的待办。',
+                      )}
+                    </label>
+                    <div className="settings-actions">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={writeDisabled || !confirmed || !canBind}
+                        onClick={() => {
+                          void save({
+                            op: needsRepair ? 'repairBindings' : 'bindings',
+                            bindings: { ...state?.store.bindings, calendarId: selectedList },
+                            iCloudConfirmed: true,
+                            confirmRepair: needsRepair,
+                          }).then((result) => {
+                            if (result) setConfirmed(false);
+                          });
+                        }}
+                      >
+                        {needsRepair ? tr('保存替代列表') : tr('保存列表')}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
           {state?.store.syncEnabled && (
-            <div className="flex items-center justify-between gap-4" data-settings-feedback-anchor>
+            <div className="settings-row" data-settings-feedback-anchor>
               <label className="settings-row-label" htmlFor="prune-empty-sections">
                 {tr('自动删除 Apple 的空分区')}
               </label>
@@ -243,7 +304,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
             </div>
           )}
           {state?.store.syncEnabled && allLists && (
-            <div className="flex items-center justify-between gap-4" data-settings-feedback-anchor>
+            <div className="settings-row" data-settings-feedback-anchor>
               <label className="settings-row-label" htmlFor="prune-empty-lists">
                 {tr('自动删除连续五分钟为空的 Apple 列表与群组')}
               </label>
@@ -257,108 +318,47 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               />
             </div>
           )}
-          <ReminderCatalog tasks={tasks} />
-          <div className="flex flex-wrap gap-2" data-settings-feedback-anchor>
+        </ControlGroup>
+        <ReminderCatalog tasks={tasks} />
+        <div className="settings-actions" data-settings-feedback-anchor>
+          <a
+            href="https://github.com/0xTotoroX/reminders-connector/releases"
+            target="_blank"
+            rel="noreferrer"
+            className="settings-description me-auto underline"
+          >
+            {tr('连接器下载与更新')}
+          </a>
+          <div className="settings-actions">
             <Button
               variant="outline"
-              size="sm"
+              type="button"
               disabled={busy}
               onClick={() => void load('authorize')}
             >
               {tr('授权并选择列表')}
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
+            <IconButton
+              aria-label={tr('刷新列表')}
+              title={tr('刷新列表')}
               disabled={busy}
               onClick={() => void load('calendars')}
             >
-              {tr('刷新列表')}
-            </Button>
-            <a
-              href="https://github.com/0xTotoroX/reminders-connector/releases"
-              target="_blank"
-              rel="noreferrer"
-              className="settings-description self-center underline"
-            >
-              {tr('连接器下载与更新')}
-            </a>
+              <Icon name="refresh" />
+            </IconButton>
           </div>
-          {setupReminder && !issue && !notice && (
-            <p className="settings-description" role="status">
-              {tr(connectReminder)}
-            </p>
-          )}
-          {!allLists && !currentId && hasLinks && (
-            <p className="settings-description text-muted-foreground">
-              {tr('请在 Apple 提醒事项中将原任务移入一个列表，再在这里选择该列表。')}
-            </p>
-          )}
-          {calendars.length > 0 && (
-            <div className="space-y-3" data-settings-feedback-anchor>
-              <label className="flex items-center justify-between gap-4">
-                <span className="settings-row-label">{tr(allLists ? '默认列表' : '同步列表')}</span>
-                <NativeSelect
-                  aria-label={tr(allLists ? '默认列表' : '同步列表')}
-                  disabled={busy || locked}
-                  value={selectedList}
-                  onChange={(e) => {
-                    setSelectedId(e.target.value);
-                    setConfirmed(false);
-                  }}
-                >
-                  <option value="">{tr('选择提醒事项列表')}</option>
-                  {selectedList && !canBind && (
-                    <option value={selectedList} disabled>
-                      {tr('所选列表暂不可用')}
-                    </option>
-                  )}
-                  {calendars
-                    .filter((c) => c.writable)
-                    .map((list) => (
-                      <option key={list.id} value={list.id}>
-                        {list.sourceTitle} / {list.title}
-                      </option>
-                    ))}
-                </NativeSelect>
-              </label>
-              {!locked && (
-                <>
-                  <label className="settings-row-label flex items-start gap-2">
-                    <input
-                      type="checkbox"
-                      checked={confirmed}
-                      onChange={(e) => setConfirmed(e.target.checked)}
-                    />
-                    {tr(
-                      allLists
-                        ? '我确认使用这个 iCloud 列表作为默认列表。'
-                        : '我确认使用这个 iCloud 列表。开启同步后会导入其中的待办。',
-                    )}
-                  </label>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={writeDisabled || !confirmed || !canBind}
-                    onClick={() => {
-                      void save({
-                        op: needsRepair ? 'repairBindings' : 'bindings',
-                        bindings: { ...state?.store.bindings, calendarId: selectedList },
-                        iCloudConfirmed: true,
-                        confirmRepair: needsRepair,
-                      }).then((result) => {
-                        if (result) setConfirmed(false);
-                      });
-                    }}
-                  >
-                    {needsRepair ? tr('保存替代列表') : tr('保存列表')}
-                  </Button>
-                </>
-              )}
-            </div>
-          )}
-        </section>
-      )}
+        </div>
+        {setupReminder && !issue && !notice && (
+          <p className="settings-description" role="status">
+            {tr(connectReminder)}
+          </p>
+        )}
+        {!allLists && !currentId && hasLinks && (
+          <p className="settings-description text-muted-foreground">
+            {tr('请在 Apple 提醒事项中将原任务移入一个列表，再在这里选择该列表。')}
+          </p>
+        )}
+      </section>
       {!notice && (issue || !state) && (
         <p role={readError ? 'alert' : 'status'} className="settings-description">
           {tr(issue || '正在读取任务设置…')}

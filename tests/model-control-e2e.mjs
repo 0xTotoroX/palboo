@@ -705,7 +705,6 @@ integration: try {
   const beforeModel = (await api('state')).preferences;
   const chosen = { sidebar: 'black', overlay: 'frosted', desktop: 'matte', edge: 'native-glass' };
   await openSettingsPage(settingsPage, 'overview');
-  await settingsPage.locator('#settings-surface-materials > summary').click();
   for (const [placement, label] of Object.entries({
     sidebar: '侧栏',
     overlay: '页面浮层',
@@ -742,7 +741,6 @@ integration: try {
   );
   await settingsPage.reload();
   await openSettingsPage(settingsPage, 'overview');
-  await settingsPage.locator('#settings-surface-materials > summary').click();
   for (const [placement, label] of Object.entries({
     sidebar: '侧栏',
     overlay: '页面浮层',

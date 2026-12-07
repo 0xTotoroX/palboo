@@ -44,7 +44,7 @@ html:root {
   --settings-tooltip-padding-inline: 8px;
   --settings-text-size: 0.875rem;
   --settings-page-title-size: 1.5rem;
-  --settings-section-title-size: var(--settings-caption-size);
+  --settings-section-title-size: 1rem;
   --settings-subsection-title-size: var(--settings-text-size);
   --settings-caption-size: 0.8125rem;
   --settings-number-width: 6rem;

@@ -1,8 +1,8 @@
 /* [INPUT]: Appearance and startup preferences, app mode and update APIs.
- * [OUTPUT]: General preferences and the shared inline disclosure for optional system sections.
+ * [OUTPUT]: General preferences with inline startup and lifecycle settings.
  * [POS]: System settings presentation; reuses the existing independent save and update flows.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
-import { useRef, useState, type ComponentProps } from 'react';
+import { useRef, useState } from 'react';
 import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
 import { AppModeSettings } from './app-mode-settings';
@@ -10,32 +10,10 @@ import { Card } from './components/ui/card';
 import { LanguageSettings } from './language-settings';
 import { StartupSettings } from './startup-settings';
 import { LifecyclePreviewSettings } from './lifecycle-preview';
-import { SettingsDisclosure } from './settings-disclosure';
-import { Icon } from '../shared/icons/react';
 import { request, type View } from './api';
 import type { AppearanceSettings } from '../shared/contracts';
 import { Feedback, Toggle } from './settings-controls';
 import type { SettingsEditor } from './use-settings-form';
-
-export function SystemSettingsGroup({
-  title,
-  children,
-  ...props
-}: Omit<ComponentProps<'details'>, 'open'> & { title: string }) {
-  return (
-    <SettingsDisclosure
-      {...props}
-      className="settings-disclosure settings-subsection settings-system-disclosure"
-      data-settings-page="general"
-    >
-      <summary data-settings-navigation>
-        <span className="settings-disclosure-title">{title}</span>
-        <Icon name="chevron-right" />
-      </summary>
-      <div className="settings-disclosure-content">{children}</div>
-    </SettingsDisclosure>
-  );
-}
 
 export function GeneralSettings({
   live,
@@ -101,21 +79,10 @@ export function GeneralSettings({
           />
         )}
       </Card>
-      <SettingsDisclosure
-        hidden={!advanced}
-        data-settings-advanced-only
-        id="settings-lifecycle-more"
-        className="settings-disclosure settings-subsection"
-        initiallyOpen={false}
-      >
-        <summary>
-          <span className="settings-disclosure-title">{tr('启停反馈')}</span>
-          <Icon name="chevron-right" />
-        </summary>
-        <div className="settings-disclosure-content">
-          {advanced && <LifecyclePreviewSettings value={prefs} live={live} />}
-        </div>
-      </SettingsDisclosure>
+      <Card id="settings-lifecycle-more" hidden={!advanced} data-settings-advanced-only>
+        <h2>{tr('启停反馈')}</h2>
+        {advanced && <LifecyclePreviewSettings value={prefs} live={live} />}
+      </Card>
     </div>
   );
 }

@@ -289,11 +289,8 @@ html:root .settings-nav {
   display: grid;
   gap: var(--settings-group-gap);
 }
-.settings-system-group + form > .settings-system-group:not([hidden]) {
+.settings-system-group:not([hidden]) + form > #settings-model:not([hidden]) {
   margin-block: var(--settings-group-gap);
-}
-.settings-general .settings-subsection {
-  margin: 0;
 }
 .settings-general .settings-control-group > .settings-section {
   margin: 0;
@@ -429,7 +426,7 @@ html:root .settings-nav {
   ) {
     font-family: var(--settings-nav-family, inherit);
     font-size: var(--settings-section-title-size);
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1.5;
   }
   :is(
@@ -453,30 +450,6 @@ html:root .settings-nav {
 }
 .settings-section h2 {
   margin: 0 0 var(--settings-heading-gap);
-}
-.settings-content
-  :is(h2, .settings-disclosure-title):not(
-    :where(
-      .preview-frame *,
-      .layout-demo *,
-      dialog *,
-      .settings-detail-content *,
-      .settings-disclosure-content *,
-      .settings-connection-title *,
-      .settings-detail-subtitle
-    )
-  ) {
-  &::before,
-  &::after {
-    color: var(--buddy-muted);
-    font-weight: 400;
-  }
-  &::before {
-    content: '「' / '';
-  }
-  &::after {
-    content: '」' / '';
-  }
 }
 .settings-control-group.settings-command-group {
   --settings-control-width: var(--settings-command-width);

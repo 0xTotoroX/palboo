@@ -12,8 +12,6 @@ import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { Field, Feedback, Toggle } from './settings-controls';
 import { SettingsCollapse } from './settings-collapse';
-import { SettingsDisclosure } from './settings-disclosure';
-import { Icon } from '../shared/icons/react';
 import { SettingsDetail, showSettingsDetail, closeSettingsDetails } from './settings-detail';
 
 type Target = { id: string; label: string; path: string; version: string | null; current: boolean };
@@ -388,12 +386,12 @@ export function BackupSettings({
   return (
     <Card
       id="settings-backup"
-      aria-labelledby="settings-backup-title"
-      data-settings-page="general"
+      aria-label={tr('备份与恢复')}
+      data-settings-page={advanced ? 'backup' : 'general'}
       tabIndex={-1}
       hidden={!active}
     >
-      <h2 id="settings-backup-title">{tr('备份与恢复')}</h2>
+      {!advanced && <h2 id="settings-backup-title">{tr('备份与恢复')}</h2>}
       <Feedback text={error} failed />
       {!error &&
         (dirty ? (
@@ -445,56 +443,41 @@ export function BackupSettings({
               </div>
             </div>
           </div>
-          <SettingsDisclosure
-            id="backup-export-options"
-            hidden={!advanced}
-            data-settings-advanced-only
-            className="settings-disclosure"
-            initiallyOpen={false}
-          >
-            <summary>
-              <span>
-                <span className="settings-disclosure-title">{tr('备份内容选项')}</span>
-                <span className="settings-disclosure-summary">{tr('任务数据、密钥与加密')}</span>
-              </span>
-              <Icon name="chevron-right" />
-            </summary>
-            <div className="settings-disclosure-content">
+          <div id="backup-export-options" hidden={!advanced} data-settings-advanced-only>
+            <Toggle
+              label={tr('包含任务与术语数据')}
+              checked={data}
+              disabled={blocked}
+              onChange={setData}
+            />
+            <Toggle
+              label={tr('包含 API 密钥')}
+              checked={secrets}
+              disabled={blocked}
+              onChange={setSecrets}
+            />
+            <SettingsCollapse open={!secrets} unmountOnExit>
               <Toggle
-                label={tr('包含任务与术语数据')}
-                checked={data}
+                label={tr('加密备份')}
+                checked={encrypt}
                 disabled={blocked}
-                onChange={setData}
+                onChange={setEncrypt}
               />
-              <Toggle
-                label={tr('包含 API 密钥')}
-                checked={secrets}
-                disabled={blocked}
-                onChange={setSecrets}
-              />
-              <SettingsCollapse open={!secrets} unmountOnExit>
-                <Toggle
-                  label={tr('加密备份')}
-                  checked={encrypt}
-                  disabled={blocked}
-                  onChange={setEncrypt}
+            </SettingsCollapse>
+            <SettingsCollapse open={passwordVisible}>
+              <Field id="backup-password" label={tr('备份密码')}>
+                <Input
+                  id="backup-password"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={tr('密码至少 10 个字符')}
+                  value={password}
+                  disabled={blocked || !passwordVisible}
+                  onChange={(event) => setPassword(event.target.value)}
                 />
-              </SettingsCollapse>
-              <SettingsCollapse open={passwordVisible}>
-                <Field id="backup-password" label={tr('备份密码')}>
-                  <Input
-                    id="backup-password"
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder={tr('密码至少 10 个字符')}
-                    value={password}
-                    disabled={blocked || !passwordVisible}
-                    onChange={(event) => setPassword(event.target.value)}
-                  />
-                </Field>
-              </SettingsCollapse>
-            </div>
-          </SettingsDisclosure>
+              </Field>
+            </SettingsCollapse>
+          </div>
         </Card>
         <Card
           id="backup-restore"
@@ -603,7 +586,7 @@ export function BackupSettings({
       </ControlGroup>
       {advanced && multipleTargets && (
         <Card id="backup-copy" aria-labelledby="backup-copy-title" tabIndex={-1}>
-          <h3 id="backup-copy-title">{tr('在本机环境间复制')}</h3>
+          <h2 id="backup-copy-title">{tr('在本机环境间复制')}</h2>
           <div className="settings-control-group">
             <Field id="backup-source" label={tr('复制来源')}>
               <NativeSelect

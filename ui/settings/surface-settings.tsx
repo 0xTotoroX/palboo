@@ -7,8 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFeedbackTarget } from './settings-feedback';
 import { Feedback, Field, Toggle } from './settings-controls';
 import { useRevealTransition } from './settings-collapse';
-import { SettingsDisclosure } from './settings-disclosure';
-import { Icon } from '../shared/icons/react';
+import { Card, ControlGroup } from './components/ui/card';
 import { request } from './api';
 import { NativeSelect } from './components/ui/native-select';
 import { LiquidVariantToggle } from './liquid-variant-toggle';
@@ -204,17 +203,9 @@ export function SurfaceSettings({
       onPointerDownCapture={feedback.track}
     >
       {renderLayout(advanced ? undefined : edgeRow)}
-      <SettingsDisclosure
-        id="settings-surface-materials"
-        className="settings-disclosure settings-subsection"
-        hidden={!advanced}
-        data-settings-advanced-only
-      >
-        <summary>
-          <span className="settings-disclosure-title">{tr('窗口材质')}</span>
-          <Icon name="chevron-right" />
-        </summary>
-        <div className="settings-disclosure-content settings-control-group">
+      <Card id="settings-surface-materials" hidden={!advanced} data-settings-advanced-only>
+        <h2>{tr('窗口材质')}</h2>
+        <ControlGroup data-settings-focus-target>
           {onAppearancePlacement && (
             <Field id="appearance-placement" label={tr('材质位置')}>
               <NativeSelect
@@ -279,24 +270,22 @@ export function SurfaceSettings({
               );
             })}
           </div>
-        </div>
-      </SettingsDisclosure>
+        </ControlGroup>
+      </Card>
       <PanelSettings
         value={appearance}
         outsideAvailable={desktopSupported}
         desktopActive={primary === 'desktop' || appearance?.detached === true}
         advanced={advanced}
       />
-      <SettingsDisclosure
+      <Card
         id={advanced ? 'edge-position' : undefined}
-        className="settings-disclosure settings-section settings-surface-group"
+        className="settings-surface-group"
         hidden={!advanced || !showEdge}
+        data-settings-advanced-only={!advanced || undefined}
       >
-        <summary>
-          <span className="settings-disclosure-title">{tr('贴边 / 刘海位置')}</span>
-          <Icon name="chevron-right" />
-        </summary>
-        <div className="settings-disclosure-content settings-surface-rows">
+        <h2>{tr('贴边 / 刘海位置')}</h2>
+        <div className="settings-surface-rows" data-settings-focus-target>
           <div className="settings-surface-item" hidden={!advanced} data-settings-advanced-only>
             <label className="settings-field text-sm">
               <span className="whitespace-nowrap">{tr('屏幕')}</span>
@@ -353,7 +342,7 @@ export function SurfaceSettings({
             />
           </div>
         </div>
-      </SettingsDisclosure>
+      </Card>
       <Feedback
         text={message || state?.error}
         failed={!!(message || state?.error)}

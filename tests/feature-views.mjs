@@ -948,11 +948,23 @@ try {
       .evaluate((node) => getComputedStyle(node).getPropertyValue('--csw-surface-opaque').trim()),
     '#000',
   );
+  const desktopGlass = page.locator('#root .csw-popover > .csw-glass');
+  assert.deepEqual(
+    await desktopGlass.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return [style.backgroundColor, style.backgroundImage, style.backdropFilter];
+    }),
+    ['rgb(0, 0, 0)', 'none', 'none'],
+  );
   surfaceTheme = 'matte';
   await page.waitForFunction(
     () =>
       getComputedStyle(document.querySelector('#root')).getPropertyValue('--csw-text').trim() ===
       'rgb(30, 35, 40)',
+  );
+  assert.equal(
+    await desktopGlass.evaluate((node) => getComputedStyle(node).backgroundColor),
+    'rgb(245, 239, 230)',
   );
   const operation = (message, op) =>
     message.url().endsWith('/api/features') && message.postDataJSON()?.op === op;
