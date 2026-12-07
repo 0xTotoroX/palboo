@@ -68,7 +68,7 @@
   color: inherit;
   font: inherit;
   line-height: 1.6;
-  resize: vertical;
+  resize: none;
 }
 .preview-prompt textarea:focus-visible {
   outline: 1px solid var(--buddy-focus);
@@ -240,7 +240,7 @@
   min-height: 54px;
   max-height: 150px;
   padding: 2px;
-  resize: vertical;
+  resize: none;
   border: 0;
   border-radius: 0;
   outline: 0;
@@ -339,4 +339,29 @@
     min-height: 832px;
     grid-template-rows: 516px minmax(280px, 1fr);
   }
+}
+
+.feature-archive-example {
+  width: min(100%, 520px);
+  margin-inline: auto;
+}
+.feature-archive-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.feature-archive-controls h3 {
+  margin: 0;
+  font-size: 1em;
+  font-weight: 600;
+}
+.feature-archive-controls .settings-native-select {
+  width: min(100%, 220px);
+}
+
+.preview-git-history {
+  height: clamp(16rem, 40vh, 22rem);
+  min-width: 0;
 }

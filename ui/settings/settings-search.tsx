@@ -46,8 +46,9 @@ const pageAliases: Partial<Record<SettingsPage, string>> = {
   bots: 'Grok Bot BDK 机器人 名单 同步 接入 bot roster sync',
   'chat-archive': '归档 历史 清理 archive history cleanup',
   'git-history': 'Git 提交 分支 工作树 commit branch worktree diff',
+  lifecycle: '启动与退出提示 菜单栏 自动弹出 提示方式 提示材质 lifecycle startup quit notice',
   general:
-    '语言 高级设置 启动 启停反馈 运行模式 开发模式 更新 版本 language advanced startup lifecycle mode update version',
+    '语言 高级设置 启动 运行模式 开发模式 更新 版本 language advanced startup mode update version',
 };
 // Direct aliases bound only to an element's own ID (never propagated to unrelated descendants).
 const directAliases: Record<string, string> = {
@@ -82,8 +83,6 @@ const directAliases: Record<string, string> = {
   'board-reminders-sync': 'Apple 提醒事项 苹果提醒 同步 授权 列表 分区 apple reminders sync',
   'backup-icloud': 'iCloud 云盘 自动备份 icloud drive automatic backup',
   'backup-export-options': '备份内容选项 加密 密钥 任务数据 export encrypt key task data',
-  'settings-lifecycle-more':
-    '启停反馈 启动与退出提示 菜单栏 自动弹出 lifecycle startup quit notice',
   'app-mode': '运行模式 正式模式 开发模式 源码目录 Node.js run mode release development',
   'interface-language': '语言 界面语言 简体中文 跟随系统 language english',
   'settings-advanced': '高级设置 高级模式 advanced settings mode',
@@ -119,7 +118,8 @@ const advancedStaticIds = new Set([
   'settings-fonts',
   'interface-language',
   'startup-mode',
-  'settings-lifecycle-more',
+  'lifecycle-display',
+  'lifecycle-material',
   'app-mode',
   'settings-connection',
   'connection-pause',
@@ -303,7 +303,8 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
     item('general', 'interface-language', tr('语言'), pageTitles.general),
     item('general', 'settings-advanced', tr('高级设置'), pageTitles.general),
     item('general', 'startup-mode', tr('Palboo 启动时'), tr('启动')),
-    item('general', 'settings-lifecycle-more', tr('启停反馈'), pageTitles.general),
+    item('lifecycle', 'lifecycle-display', tr('提示方式'), pageTitles.lifecycle),
+    item('lifecycle', 'lifecycle-material', tr('提示材质'), pageTitles.lifecycle),
     item('general', 'app-mode', tr('运行模式'), pageTitles.general),
     item(
       'general',

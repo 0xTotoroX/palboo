@@ -1,3 +1,5 @@
+import { ArchiveExample } from './archive-example';
+import { activeProgressRun } from '../features/task-progress/state';
 import { GitHistoryPreview } from './git-history-preview';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
@@ -54,6 +56,18 @@ const pageScene: Partial<Record<SettingsPage, Scene>> = {
 function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: PreviewProps) {
   useLocale();
   const activeScene = pageScene[page] ?? 'next';
+  const examples: Partial<Record<Scene, boolean>> = {
+    model: !model?.snapshot?.models.length,
+    board: !!tasks && !tasks.store.tasks.length,
+    prompts: !form?.quickPrompts.length,
+    bots:
+      !bots?.bots.some((bot) => !bot.hidden && bot.available !== false) &&
+      !(
+        page !== 'bots' &&
+        bots?.localEnabled &&
+        bots.localAgents?.some((agent) => agent.available)
+      ),
+  };
   // Keep only the current scene plus the previous one so returns keep a draft
   // without mounting the whole overview catalog at once. Update during render so
   // the incoming scene exists before usePreviewTransition measures it.
@@ -70,10 +84,11 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
     <Frame
       title={tr('功能如何呈现')}
       className="preview-chat-frame"
-      status={dirty ? tr('包含未保存的编辑') : undefined}
+      status={examples[activeScene] ? tr('示例内容') : dirty ? tr('包含未保存的编辑') : undefined}
     >
       <div className="preview-scenes" data-single-scene={mountedScenes.length < 2} ref={transition}>
         {mountedScenes.map((scene) => {
+          const mode = examples[scene] ? 'example' : 'current';
           return (
             <div
               key={scene}
@@ -85,7 +100,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
             >
               <div className="preview-demo preview-product">
                 {scene === 'model' ? (
-                  <ModelPreview model={model} mode="current" active={activeScene === scene} />
+                  <ModelPreview model={model} mode={mode} active={activeScene === scene} />
                 ) : (
                   <FeatureChatPreview
                     id={scene}
@@ -94,7 +109,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
                     tasks={tasks}
                     bots={bots}
                     delegation={page !== 'bots'}
-                    mode="current"
+                    mode={mode}
                     active={activeScene === scene}
                   />
                 )}
@@ -154,7 +169,6 @@ export function SettingsPreview(props: PreviewProps) {
     [
       'general',
       'connection',
-      'chat-archive',
       'git-history',
       'backup',
       'model',
@@ -163,15 +177,24 @@ export function SettingsPreview(props: PreviewProps) {
     ].includes(props.page)
   )
     return null;
-  if (props.page === 'task-progress')
+  if (props.page === 'chat-archive')
+    return (
+      <div>
+        <Frame title={tr('预览归档')} status={tr('示例内容')}>
+          <ArchiveExample />
+        </Frame>
+      </div>
+    );
+  if (props.page === 'task-progress') {
+    const example = !!progress?.state && !progress.state.runs.some(activeProgressRun);
     return (
       <section className="settings-local-preview" data-settings-page="task-progress">
         {progress?.error && <p role="alert">{progress.error}</p>}
         {(!progress?.error || progress.state) && (
-          <Frame title={titles['task-progress']}>
+          <Frame title={titles['task-progress']} status={example ? tr('示例内容') : undefined}>
             <FeaturePreviewContent
               id="task-progress"
-              mode="current"
+              mode={example ? 'example' : 'current'}
               form={form}
               view={view}
               tasks={null}
@@ -184,6 +207,7 @@ export function SettingsPreview(props: PreviewProps) {
         </p>
       </section>
     );
+  }
   const workspace = props.page === 'overview';
   return (
     <aside

@@ -198,8 +198,7 @@ test('advanced model fields track provider changes and preserve the environment-
     }
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
   });
-  const advanced = page.getByRole('button', { name: '上下文与连接细节', exact: true });
-  const back = page.getByRole('button', { name: '返回设置', exact: true });
+  const advanced = page.getByRole('heading', { name: '上下文与连接细节', exact: true });
   const remove = page.getByRole('button', { name: '删除已保存的密钥', exact: true });
   const env = page.locator('#api-key-env');
   const generation = page.locator('#timeout');
@@ -227,7 +226,7 @@ test('advanced model fields track provider changes and preserve the environment-
         true,
         label,
       );
-      assert.equal(await env.isVisible(), false, label);
+      assert.equal(await env.isVisible(), provider === 'api', label);
       assert.equal(await remove.isVisible(), provider === 'api' && storedApiKey, label);
       assert.equal(
         await page.locator('input#api-key').isVisible(),
@@ -244,7 +243,7 @@ test('advanced model fields track provider changes and preserve the environment-
       assert.equal(await advanced.isVisible(), false, label);
       assert.equal(await page.locator('#provider').isVisible(), true, label);
       await mode.click();
-      await advanced.click();
+      await advanced.waitFor();
       for (const next of [provider, provider === 'api' ? 'codex' : 'api', 'api']) {
         settings.provider = next;
         settings.configurationRevision++;
@@ -260,13 +259,12 @@ test('advanced model fields track provider changes and preserve the environment-
       assert.equal(await env.inputValue(), 'FIXTURE_ENV', label);
       const draft = 'DRAFT_' + provider + Number(storedApiKey);
       await env.fill(draft);
-      await back.click();
+      await mode.click();
       assert.equal(await env.isVisible(), false, label);
-      await advanced.click();
+      await mode.click();
       assert.equal(await env.inputValue(), draft, label);
       assert.deepEqual(requests, [], label);
       if (!storedApiKey) {
-        await back.click();
         await page.locator('#api-key').fill('fixture-draft');
         await page.getByText(/当前使用后台环境变量中的密钥/).waitFor({ timeout: 3000 });
       }

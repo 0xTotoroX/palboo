@@ -203,7 +203,6 @@ test(
       assert.equal(await policy.inputValue(), 'force');
       await openSettingsPage(page, 'model');
       await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
-      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       const context = page.getByLabel('输入上下文', { exact: true });
       await context.selectOption('latest');
       await until(() => settings.maxInputChars === 0);
@@ -223,13 +222,11 @@ test(
       await input.fill('9000');
       await page.locator('label[for="context-scope"]').click();
       await until(() => pending.length === 1);
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
       await page
         .getByRole('navigation', { name: '设置分类' })
         .getByRole('link', { name: '总览', exact: true })
         .click();
       await openSettingsPage(page, 'model');
-      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       assert.equal(await input.inputValue(), '9000');
       await input.fill('10000');
       pending.shift()();
@@ -280,7 +277,6 @@ test(
         .waitFor();
       assert.equal(await input.inputValue(), '14000');
       assert.equal(settings.maxInputChars, 13000);
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
       assert.equal(
         await page.getByRole('button', { name: '保存设置', exact: true }).isDisabled(),
         true,
@@ -295,10 +291,8 @@ test(
       assert.equal(await input.inputValue(), '13000');
       await page.reload();
       await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
-      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       await input.waitFor();
       assert.equal(await input.inputValue(), '13000');
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
       await openSettingsPage(page, 'prompts');
       const quick = page.getByLabel('常用提示词 1 内容', { exact: true });
       await quick.fill('请继续推进整体目标');

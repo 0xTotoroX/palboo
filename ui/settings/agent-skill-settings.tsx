@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 /* [INPUT]: Authenticated local Codex plugin and delegation policy.
- * [OUTPUT]: Installation, updates and an independent delegation switch.
+ * [OUTPUT]: Installation, updates and independent adapter switches.
  * [POS]: Read on entry/focus and explicit retry. No polling or layout registration. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { request } from './api';
@@ -72,6 +72,7 @@ type Status = {
   installed: boolean;
   enabled: boolean;
   revision: string;
+  agents: { id: string; name: string; enabled: boolean; available: boolean }[];
   plugin: {
     version: string | null;
     enabled: boolean;
@@ -87,7 +88,9 @@ export function useAgentSkill(active: boolean) {
   const pending = useRef(false);
   const readAbort = useRef<AbortController | null>(null);
   const load = useCallback(
-    async (change?: { enabled: boolean; expectedRevision: string } | 'install') => {
+    async (
+      change?: { agentId: string; enabled: boolean; expectedRevision: string } | 'install',
+    ) => {
       if (pending.current) return;
       pending.current = true;
       const controller = !change ? new AbortController() : null;
@@ -145,8 +148,9 @@ export function useAgentSkill(active: boolean) {
     install: () => {
       if (active) void load('install');
     },
-    change: (enabled: boolean) => {
-      if (active && status?.installed) void load({ enabled, expectedRevision: status.revision });
+    change: (agentId: string, enabled: boolean) => {
+      if (active && status?.installed)
+        void load({ agentId, enabled, expectedRevision: status.revision });
     },
   };
 }
@@ -163,37 +167,30 @@ export function AgentSkillSettings({
   useLocale();
   const { status, busy, error, refresh } = skill;
   const plugin = status?.plugin;
-  const installation = !live
-    ? tr('未连接')
-    : plugin?.version
-      ? `${plugin.version} · ${tr(plugin.enabled ? '已启用' : '已停用')}`
-      : status
-        ? tr('未安装')
-        : '';
   return (
     <section
       className="settings-section settings-control-group"
       data-settings-page="agent-delegation"
     >
-      <div className="settings-row" role="status" aria-busy={busy}>
-        <span>{tr('Palboo 插件')}</span>
-        <span>{installation}</span>
-      </div>
-      {live && plugin && (!plugin.enabled || plugin.updateAvailable) && (
+      {live && plugin && (!plugin.version || !plugin.enabled || plugin.updateAvailable) && (
         <div className="settings-row">
+          <span>{tr('Palboo 插件')}</span>
           <Button variant="outline" size="sm" disabled={busy} onClick={skill.install}>
             {tr(!plugin.version ? '安装插件' : !plugin.enabled ? '启用插件' : '更新插件')}
           </Button>
         </div>
       )}
-      {live && status?.installed && (
-        <Toggle
-          label={tr('本机 Agent 委派')}
-          checked={status.enabled}
-          disabled={busy}
-          onChange={skill.change}
-        />
-      )}
+      {live &&
+        status?.installed &&
+        status.agents?.map((agent) => (
+          <Toggle
+            key={agent.id}
+            label={agent.name}
+            checked={agent.enabled}
+            disabled={busy}
+            onChange={(value) => skill.change(agent.id, value)}
+          />
+        ))}
       {children}
       {live && error && (
         <div className="settings-row">

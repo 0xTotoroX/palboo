@@ -26,6 +26,10 @@ def submit(root, args, *, model=None, effort=None):
     if parent and not parent.get("session"):
         raise ValueError("The previous turn has no resumable session.")
     agent = parent["agent"] if parent else args.agent
+    # A follow resolves its adapter from the original job, never from user input.
+    policy = json.loads(os.environ.pop("PALBOO_LOCAL_AGENT_POLICY", "true"))
+    if policy is not True and not (isinstance(policy, dict) and policy.get(agent) is True):
+        raise ValueError(f"{agent}: Agent 委派已停用。")
     cwd = parent["cwd"] if parent else str(Path.cwd().resolve())
     conversation = parent["conversation"] if parent else job_id
     options = {}

@@ -1,11 +1,9 @@
-import { Feedback } from './settings-controls';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 模型状态、带修订校验的保存与刷新操作、共用候选与列表排序控件。
- * [OUTPUT]: 可搜索/分类的模型分组、固定搜索、按选择出现的底部批量操作与拖动排序；删除和恢复分类统一确认并校验修订。
+ * [OUTPUT]: 模型切换页内可搜索/分类的模型分组、固定搜索、按选择出现的底部批量操作与拖动排序；删除和恢复分类统一确认并校验修订。
  * [POS]: 只管理模型展示偏好，不切换模型或修改预设。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
-import { SettingsDetail } from './settings-detail';
 import { SettingsCollapse } from './settings-collapse';
 import { useSettingsListMotion } from './settings-list-motion';
 import { useState } from 'react';
@@ -36,13 +34,11 @@ export function ModelOrganization({
   busy,
   save,
   refresh,
-  feedback,
 }: {
   state: ModelState;
   busy: boolean;
   save: (patch: Partial<ModelPreferences>) => Promise<boolean>;
   refresh: () => Promise<boolean>;
-  feedback?: string;
 }) {
   useLocale();
   const listRef = useSettingsListMotion();
@@ -119,163 +115,69 @@ export function ModelOrganization({
     return ok;
   }
   return (
-    <SettingsDetail
+    <section
       id="model-organization"
-      title={tr('整理模型列表')}
-      toolbar={
-        <>
-          <div className="settings-catalog-tools" data-settings-feedback-anchor>
-            <Input
-              type="search"
-              aria-label={tr('搜索模型')}
-              placeholder={tr('搜索模型或厂家')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <NativeSelect
-              aria-label={tr('筛选模型分组')}
-              value={categoryId}
-              onChange={(e) => setCategory(e.target.value)}
-            >
-              <option value="all">{tr('全部分组')}</option>
-              {groups.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.name}
-                </option>
-              ))}
-            </NativeSelect>
-            <IconButton
-              variant="outline"
-              aria-label={tr('刷新可用模型')}
-              disabled={busy || !prefs.enabled}
-              onClick={async () => {
-                setRefreshState('pending');
-                try {
-                  setRefreshState((await refresh()) ? 'success' : 'idle');
-                } catch {
-                  setRefreshState('idle');
-                }
-              }}
-              aria-busy={refreshState === 'pending'}
-            >
-              <ActionIcon name="refresh" state={refreshState} />
-            </IconButton>
-          </div>
-          <div className="settings-catalog-selection" data-settings-navigation>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy || !visibleModels.length}
-              onClick={() =>
-                setSelected([...new Set([...selected, ...visibleModels.map((m) => m.id)])])
-              }
-            >
-              {tr('全选当前列表')}
-            </Button>
-          </div>
-        </>
-      }
-      footer={
-        <>
-          <SettingsCollapse open={selected.length > 0}>
-            <fieldset
-              disabled={busy || !selected.length}
-              className="settings-catalog-bulk"
-              aria-label={tr('批量调整')}
-              data-settings-feedback-anchor
-            >
-              <div className="settings-catalog-selection" data-settings-navigation>
-                <span role="status" className="mr-auto">
-                  {tr('已选 {{count}} 项', { count: selected.length })}
-                </span>
-                <Button type="button" variant="ghost" onClick={() => setSelected([])}>
-                  {tr('取消选择')}
-                </Button>
-              </div>
-              <div className="settings-catalog-bulk-controls">
-                <NativeSelect
-                  aria-label={tr('批量操作')}
-                  value={bulkMode}
-                  onChange={(e) => setBulkMode(e.target.value)}
-                >
-                  <option value="group">{tr('移动分组')}</option>
-                  <option value="maker">{tr('指定厂家')}</option>
-                  <option value="reset">{tr('恢复自动分类')}</option>
-                </NativeSelect>
-                <div hidden={bulkMode !== 'maker'} className="settings-catalog-bulk-value">
-                  <SuggestionInput
-                    aria-label={tr('批量指定厂家')}
-                    options={manufacturerNames.map(manufacturerLabel)}
-                    placeholder={tr('选择或填写厂家')}
-                    maxLength={60}
-                    value={manufacturerLabel(maker)}
-                    onValueChange={(name) => setMaker(manufacturerValue(name))}
-                  />
-                  <IconButton
-                    variant="outline"
-                    aria-label={tr('指定厂家')}
-                    disabled={blocked || !maker.trim()}
-                    onClick={() =>
-                      void updateSelected((value) => ({ ...value, manufacturer: maker.trim() }))
-                    }
-                  >
-                    <Icon name="check" />
-                  </IconButton>
-                </div>
-                <div hidden={bulkMode !== 'group'} className="settings-catalog-bulk-value">
-                  <NativeSelect
-                    aria-label={tr('批量移动分组')}
-                    value={destination}
-                    onChange={(e) => setDestination(e.target.value)}
-                  >
-                    <option value="">{tr('按厂家归类')}</option>
-                    {(prefs.groups || []).map((group) => (
-                      <option key={group.id} value={group.id}>
-                        {group.name}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                  <IconButton
-                    variant="outline"
-                    aria-label={tr('移动模型')}
-                    disabled={
-                      blocked || (!!destination && !prefs.groups?.some((g) => g.id === destination))
-                    }
-                    onClick={() =>
-                      void updateSelected((value) => {
-                        delete value.groupId;
-                        return destination ? { ...value, groupId: destination } : value;
-                      })
-                    }
-                  >
-                    <Icon name="check" />
-                  </IconButton>
-                </div>
-                <div hidden={bulkMode !== 'reset'} className="settings-actions">
-                  <ConfirmationButton
-                    type="button"
-                    variant="outline"
-                    disabled={blocked}
-                    revision={state.revision}
-                    title={tr('恢复 {{value1}} 个模型的自动分类？', { value1: selected.length })}
-                    description={tr('会移除所选模型的手动厂家与分组归属，保留常用、预设和排序。')}
-                    confirmLabel={tr('确认恢复')}
-                    onConfirm={() => updateSelected(() => ({}))}
-                  >
-                    {tr('恢复自动分类')}
-                  </ConfirmationButton>
-                </div>
-              </div>
-            </fieldset>
-          </SettingsCollapse>
-          {feedback && <Feedback text={feedback} failed />}
-        </>
-      }
+      className="settings-section"
+      aria-labelledby="model-organization-title"
     >
+      <div className="settings-section-heading">
+        <h2 id="model-organization-title">{tr('整理模型列表')}</h2>
+        <div className="settings-catalog-selection" data-settings-navigation>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy || !visibleModels.length}
+            onClick={() =>
+              setSelected([...new Set([...selected, ...visibleModels.map((m) => m.id)])])
+            }
+          >
+            {tr('全选当前列表')}
+          </Button>
+        </div>
+      </div>
+      <div className="settings-detail-toolbar" data-settings-focus-target>
+        <div className="settings-catalog-tools" data-settings-feedback-anchor>
+          <Input
+            type="search"
+            aria-label={tr('搜索模型')}
+            placeholder={tr('搜索模型或厂家')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <NativeSelect
+            aria-label={tr('筛选模型分组')}
+            value={categoryId}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            <option value="all">{tr('全部分组')}</option>
+            {groups.map((group) => (
+              <option key={group.id} value={group.id}>
+                {group.name}
+              </option>
+            ))}
+          </NativeSelect>
+          <IconButton
+            variant="outline"
+            aria-label={tr('刷新可用模型')}
+            disabled={busy || !prefs.enabled}
+            onClick={async () => {
+              setRefreshState('pending');
+              try {
+                setRefreshState((await refresh()) ? 'success' : 'idle');
+              } catch {
+                setRefreshState('idle');
+              }
+            }}
+            aria-busy={refreshState === 'pending'}
+          >
+            <ActionIcon name="refresh" state={refreshState} />
+          </IconButton>
+        </div>
+      </div>
       <div
         ref={listRef}
         data-settings-list="model-groups"
-        className="space-y-5"
+        className="settings-detail-content space-y-5"
         data-settings-search-ignore
       >
         <form
@@ -339,9 +241,7 @@ export function ModelOrganization({
                     aria-label={tr('排序分组 {{value1}}', { value1: group.name })}
                     className="model-organization-heading"
                   >
-                    <h2 className="settings-detail-subtitle mr-auto">
-                      {group.name} · {group.models.length}
-                    </h2>
+                    <h3 className="settings-detail-subtitle mr-auto">{group.name}</h3>
                   </div>
                   {custom && (
                     <form
@@ -511,6 +411,99 @@ export function ModelOrganization({
           }
         </SettingsSortableList>
       </div>
-    </SettingsDetail>
+      <div className="settings-detail-footer">
+        <SettingsCollapse open={selected.length > 0}>
+          <fieldset
+            disabled={busy || !selected.length}
+            className="settings-catalog-bulk"
+            aria-label={tr('批量调整')}
+            data-settings-feedback-anchor
+          >
+            <div className="settings-catalog-selection" data-settings-navigation>
+              <span role="status" className="mr-auto">
+                {tr('已选 {{count}} 项', { count: selected.length })}
+              </span>
+              <Button type="button" variant="ghost" onClick={() => setSelected([])}>
+                {tr('取消选择')}
+              </Button>
+            </div>
+            <div className="settings-catalog-bulk-controls">
+              <NativeSelect
+                aria-label={tr('批量操作')}
+                value={bulkMode}
+                onChange={(e) => setBulkMode(e.target.value)}
+              >
+                <option value="group">{tr('移动分组')}</option>
+                <option value="maker">{tr('指定厂家')}</option>
+                <option value="reset">{tr('恢复自动分类')}</option>
+              </NativeSelect>
+              <div hidden={bulkMode !== 'maker'} className="settings-catalog-bulk-value">
+                <SuggestionInput
+                  aria-label={tr('批量指定厂家')}
+                  options={manufacturerNames.map(manufacturerLabel)}
+                  placeholder={tr('选择或填写厂家')}
+                  maxLength={60}
+                  value={manufacturerLabel(maker)}
+                  onValueChange={(name) => setMaker(manufacturerValue(name))}
+                />
+                <IconButton
+                  variant="outline"
+                  aria-label={tr('指定厂家')}
+                  disabled={blocked || !maker.trim()}
+                  onClick={() =>
+                    void updateSelected((value) => ({ ...value, manufacturer: maker.trim() }))
+                  }
+                >
+                  <Icon name="check" />
+                </IconButton>
+              </div>
+              <div hidden={bulkMode !== 'group'} className="settings-catalog-bulk-value">
+                <NativeSelect
+                  aria-label={tr('批量移动分组')}
+                  value={destination}
+                  onChange={(e) => setDestination(e.target.value)}
+                >
+                  <option value="">{tr('按厂家归类')}</option>
+                  {(prefs.groups || []).map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <IconButton
+                  variant="outline"
+                  aria-label={tr('移动模型')}
+                  disabled={
+                    blocked || (!!destination && !prefs.groups?.some((g) => g.id === destination))
+                  }
+                  onClick={() =>
+                    void updateSelected((value) => {
+                      delete value.groupId;
+                      return destination ? { ...value, groupId: destination } : value;
+                    })
+                  }
+                >
+                  <Icon name="check" />
+                </IconButton>
+              </div>
+              <div hidden={bulkMode !== 'reset'} className="settings-actions">
+                <ConfirmationButton
+                  type="button"
+                  variant="outline"
+                  disabled={blocked}
+                  revision={state.revision}
+                  title={tr('恢复 {{value1}} 个模型的自动分类？', { value1: selected.length })}
+                  description={tr('会移除所选模型的手动厂家与分组归属，保留常用、预设和排序。')}
+                  confirmLabel={tr('确认恢复')}
+                  onConfirm={() => updateSelected(() => ({}))}
+                >
+                  {tr('恢复自动分类')}
+                </ConfirmationButton>
+              </div>
+            </div>
+          </fieldset>
+        </SettingsCollapse>
+      </div>
+    </section>
   );
 }

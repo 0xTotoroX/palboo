@@ -488,7 +488,7 @@ export function mountGitHistory(container, snapshot = null, options = {}) {
       selected = button.dataset.commit;
       savedAnchor = readAnchor(selected);
       compared = null;
-      showPage(true);
+      showPage(event.isTrusted || !!shadow.activeElement);
     } else if (button.dataset.compare) {
       if (!selected && !compared) savedAnchor = readAnchor();
       savedDirectoryTop = directory.scrollTop;

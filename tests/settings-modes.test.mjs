@@ -459,7 +459,6 @@ test(
       assert.deepEqual(await type('#app-update-title'), ['14px', '400', '21px']);
       for (const selector of [
         '#connection-title',
-        '#settings-lifecycle-more > h2',
         ...(advanced ? [] : ['#settings-model > h2', '#settings-backup > h2']),
       ]) {
         assert.deepEqual(await type(selector), ['16px', '600', '24px'], selector);
@@ -843,6 +842,7 @@ test(
       const directoryNames = [
         '总览',
         ...featureNames,
+        '启停反馈',
         '通用',
         'Codex 连接',
         '模型服务',
@@ -881,7 +881,9 @@ test(
         assert.equal(hierarchy.find((row) => row.active).weight, '500');
         assert.equal(hierarchy[1].weight, '400');
         assert.equal(hierarchy.at(-1).weight, '400');
-        for (const index of [1, 13]) assert.ok(hierarchy[index].gap > hierarchy[2].gap);
+        for (const index of [1, directoryNames.indexOf('通用')]) {
+          assert.ok(hierarchy[index].gap > hierarchy[2].gap);
+        }
         await directory.getByRole('link', { name: '提示词优化', exact: true }).press('Enter');
         await page.locator('.settings-app[data-settings-category="prompt-enhancement"]').waitFor();
         assert.equal(await directory.locator('[aria-current="page"]').textContent(), '提示词优化');
@@ -1004,22 +1006,21 @@ test(
           .count(),
         0,
       );
-      const lifecyclePreview = lifecycle.getByRole('region', { name: '启停反馈', exact: true });
-      await lifecyclePreview.waitFor();
       await expectGeneralTypography(true);
-      assert.equal(
-        await lifecycle.getByRole('heading', { name: '启停反馈', exact: true }).count(),
-        1,
-      );
-      await lifecyclePreview.locator('.lifecycle-notice').first().scrollIntoViewIfNeeded();
-      const noticeBox = await lifecyclePreview.locator('.lifecycle-notice').first().boundingBox();
-      assert.ok(noticeBox.y >= 0 && noticeBox.y + noticeBox.height < 740);
+      assert.equal(await lifecycle.isVisible(), false);
+      await category('lifecycle');
+      await lifecycle.locator('#lifecycle-display').waitFor();
+      assert.equal(await lifecycle.getByRole('heading', { name: '启停反馈' }).count(), 0);
+      assert.equal(await lifecycle.getByText(/下方为演示预览/).count(), 0);
+      await page.getByRole('button', { name: '显示联动预览', exact: true }).click();
+      await lifecycle.getByRole('button', { name: '播放启动', exact: true }).waitFor();
+      await category('general');
       const updateButton = page.getByRole('button', { name: '检查更新', exact: true });
       await updateButton.scrollIntoViewIfNeeded();
       const updateBox = await updateButton.boundingBox();
       assert.ok(
         updateBox.y >= 0 && updateBox.y + updateBox.height < 740,
-        'update remains reachable below the lifecycle preview',
+        'update remains reachable in General',
       );
       assert.equal(await page.locator('#app-mode').isVisible(), true);
       await category('connection');
@@ -1369,6 +1370,7 @@ test(
           assert.ok(href, `missing sidebar href for ${name}`);
           return href;
         }),
+        '#settings-lifecycle',
       ]);
       await featureLinks.getByText('长任务进度', { exact: true }).click();
       assert.equal(
@@ -1398,7 +1400,8 @@ test(
       await secondRun.getByRole('button', { name: '暂缓计划' }).waitFor();
       progressProject = null;
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await progress.getByText('打开项目中的 Codex 聊天以查看进度。', { exact: true }).waitFor();
+      await progress.getByText('作品集方案', { exact: true }).waitFor();
+      await page.getByText('示例内容', { exact: true }).first().waitFor();
       assert.equal(await secondRun.count(), 0);
       assert.equal(await run.count(), 0);
       progressProject = 'project-a';
@@ -1628,7 +1631,11 @@ test(
       const librarySettings = page.locator('#settings-sites');
       const libraryPreview = librarySettings.locator('.preview-frame');
       await librarySettings.getByRole('button', { name: '添加文件夹', exact: true }).waitFor();
-      assert.equal(await libraryPreview.count(), 0, 'an empty library opens directly on setup');
+      await libraryPreview.waitFor({ state: 'attached' });
+      assert.equal(
+        await librarySettings.locator('#sites-preview').evaluate((node) => node.offsetHeight),
+        0,
+      );
       await category('overview');
       webLibrary.sites.push({ id: 'example', name: '示例网站', url: 'https://example.test' });
       await category('sites');
@@ -2052,14 +2059,12 @@ test(
         await page.getByRole('button', { name: '保存设置', exact: true }).click();
       await page.locator('.settings-save[data-save-state="saved"]').waitFor({ state: 'attached' });
       const limits = page.locator('#settings-limits');
-      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
+      await limits.getByRole('heading', { name: '上下文与连接细节' }).waitFor();
       await page.getByLabel('输入字符上限', { exact: true }).fill('18000');
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
       await roundTrip();
-      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
-      assert.equal(await limits.locator('.settings-detail').isVisible(), true);
+      await limits.getByRole('heading', { name: '上下文与连接细节' }).waitFor();
+      assert.equal(await limits.locator('.settings-detail').count(), 0);
       assert.equal(await page.getByLabel('输入字符上限', { exact: true }).inputValue(), '18000');
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
       const before = writes.length;
       await roundTrip();
       assert.equal(
@@ -2277,21 +2282,13 @@ test(
       await page.goto(origin + '/#settings-limits/timeout');
       await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
       await page.getByLabel('请求超时（秒）', { exact: true }).waitFor();
-      assert.equal(await limits.locator('.settings-detail').isVisible(), true);
+      assert.equal(await limits.locator('.settings-detail').count(), 0);
       assert.equal(settings.directionSource, fixtureSettings.directionSource);
       assert.equal(appearance.ui.fontSizes.outline, 17);
       assert.equal(tasks.store.syncEnabled, false);
 
-      const backFromLimits = page.getByRole('button', { name: '返回设置', exact: true });
-      assert.ok(
-        await backFromLimits.evaluate((button) => {
-          button.scrollIntoView({ block: 'start', behavior: 'instant' });
-          const { x, y, width, height } = button.getBoundingClientRect();
-          return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-        }),
-        'compact sticky navigation leaves the scrolled detail control clickable',
-      );
-      await backFromLimits.click();
+      assert.equal(await page.locator('#timeout:focus').count(), 1);
+      assert.equal(await page.locator('#settings-model .settings-detail-trigger').count(), 0);
       // Previews consume existing saved snapshots; rejected saves never look successful.
       await page.setViewportSize({ width: 1360, height: 900 });
       await page.clock.install();
@@ -2994,18 +2991,23 @@ test(
       );
       const beforeMotion = writes.length;
       await openModel();
-      const drawer = limits.getByRole('region', { name: '上下文与连接细节', exact: true });
-      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
-      await drawer.waitFor();
-      assert.equal(await page.getByRole('heading', { level: 1, name: '通用' }).count(), 0);
+      await limits.waitFor();
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
-      const bounds = await drawer.boundingBox();
+      const bounds = await limits.boundingBox();
       const main = await page.getByRole('main').boundingBox();
       assert.ok(Math.abs(bounds.x - main.x) < 2);
       assert.ok(Math.abs(bounds.width - main.width) < 2);
-      assert.equal(await drawer.evaluate((n) => n.getAnimations().length), 0);
-      await page.keyboard.press('Escape');
-      await drawer.waitFor({ state: 'hidden' });
+      const groupGap = await limits.evaluate(
+        (node) =>
+          node.getBoundingClientRect().top -
+          node.parentElement.querySelector('.settings-model-editor').getBoundingClientRect().bottom,
+      );
+      assert.equal(
+        groupGap,
+        await limits.evaluate((node) =>
+          parseFloat(getComputedStyle(node).getPropertyValue('--settings-group-gap')),
+        ),
+      );
       const nav = page.getByRole('link', { name: '总览', exact: true });
       await nav.press('Enter');
       assert.equal(
@@ -3014,10 +3016,9 @@ test(
         'keyboard navigation has no entry animation',
       );
       await openModel();
-      await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
+      await limits.getByRole('heading', { name: '上下文与连接细节' }).waitFor();
       await emulateMedia(page, { reducedMotion: 'reduce' });
-      assert.equal(await drawer.evaluate((n) => n.getAnimations().length), 0);
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
+      assert.equal(await limits.evaluate((n) => n.getAnimations().length), 0);
       assert.equal(writes.length, beforeMotion, 'detail navigation never saves configuration');
       await category('general');
       const sourceBundle = await build({
@@ -3537,7 +3538,7 @@ async function verifyModelSearch(browser, origin) {
     );
     assert.equal(await levels.locator('summary').count(), 0);
     await page
-      .locator('#model-organization h2')
+      .locator('#model-organization h3')
       .filter({ hasText: 'private-group-name' })
       .waitFor({ state: 'attached' });
     await trigger.click();

@@ -1,3 +1,4 @@
+import { usePreviewDemo, settingsDemos } from './use-preview-demo';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有基础控件、动作反馈和设置保存队列。
@@ -45,6 +46,7 @@ export function usePreviewExpansion(page: SettingsPage) {
 }
 
 export function PreviewSection({
+  demo,
   id,
   workspace = false,
   expanded,
@@ -52,6 +54,7 @@ export function PreviewSection({
   children,
 }: {
   id: string;
+  demo?: SettingsPage;
   workspace?: boolean;
   expanded: boolean;
   onToggle?: () => void;
@@ -59,6 +62,7 @@ export function PreviewSection({
 }) {
   // Feature previews can be nested in live editors. Keep one control beside the visible title.
   const section = useRef<HTMLElement>(null);
+  usePreviewDemo(section, demo && settingsDemos[demo], expanded);
   const [slot, setSlot] = useState<HTMLElement | null>();
   const interactive = !!onToggle;
   useLayoutEffect(() => {
@@ -210,7 +214,6 @@ export function FeatureSwitch({
   name,
   featurePage,
   icon,
-  showDetailIcon,
   checked,
   disabled,
   onChange,
@@ -221,7 +224,6 @@ export function FeatureSwitch({
   name: string;
   featurePage?: FeaturePage;
   icon?: string;
-  showDetailIcon?: boolean;
   actions?: ReactNode;
   portalTarget?: HTMLElement | null;
   checked: boolean;
@@ -249,7 +251,6 @@ export function FeatureSwitch({
             <Icon name={overviewIcons[featurePage]} className="feature-glyph" />
           )}
           <span>{name}</span>
-          {showDetailIcon && <Icon name="chevron-right" />}
         </a>
       ) : (
         <label className={icon ? 'settings-feature-label' : undefined} htmlFor={id}>

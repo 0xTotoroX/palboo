@@ -16,7 +16,6 @@ import {
 } from '../features/board/api';
 import type { BotState } from '../features/bots/view';
 import type { ReplyLoader } from '../features/bots/messages';
-import type { ArchiveSession } from '../settings/chat-archive-sessions';
 
 const pages = {
   outline: {
@@ -97,8 +96,7 @@ const pages = {
       return titles['git-history'];
     },
     icon: 'feature-git',
-    description:
-      '在「布局与位置 → 各功能位置」固定 Git 面板，即可查看当前聊天对应仓库的提交历史、变更文件和工作树差异。',
+    description: '选择一次提交，查看变更文件和增删行数，也可以对比两个工作树。',
   },
   'agent-delegation': {
     id: 'agent-delegation',
@@ -114,32 +112,10 @@ const pages = {
       return titles['task-progress'];
     },
     icon: 'feature-progress',
-    description: '查看当前项目正在执行的任务清单和完成步数。',
+    description: '跟踪项目进度，调整或暂缓下一步。',
   },
 } as const;
 export const featurePages = featurePageOrder.map((id) => pages[id]);
-
-export function archiveExample(): ArchiveSession[] {
-  const rows = [
-    ['cloud', '整理移动端交互细节', 18],
-    ['local', '核对作品集导航', 14],
-    ['cloud', '比较项目卡片的布局', 9],
-    ['chatgpt', '作品集', 8],
-    ['chatgpt-work', '核对作品集导航', 7],
-  ] as const;
-  return rows.map(([source, title, day], index) => ({
-    id: `example-session-${index + 1}`,
-    cli: source === 'local' || source === 'cloud' ? 'codex' : source,
-    source,
-    title: tr(title),
-    project: 'portfolio',
-    projectLabel: tr('作品集'),
-    created: Date.UTC(2026, 5, day, 12),
-    updated: Date.UTC(2026, 5, day, 12),
-    active: false,
-    scheduled: false,
-  }));
-}
 
 export function modelExample(): ModelState {
   return {

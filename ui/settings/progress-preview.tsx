@@ -1,7 +1,9 @@
 /* [INPUT]: Authenticated progress snapshot from the local service.
  * [OUTPUT]: A live settings preview whose edits exist only in the current preview.
  * [POS]: Settings owns HTTP access. The workbench uses its owner-checked feature transport. */
-import { useLayoutEffect, useState } from 'react';
+import { useLocale } from '../shared/use-locale';
+import { tr } from '../shared/i18n.js';
+import { useLayoutEffect, useState, useMemo } from 'react';
 import { request } from './api';
 import { ProgressOutline } from '../features/task-progress/view';
 import type { ProgressState } from '../features/task-progress/state';
@@ -64,7 +66,59 @@ export function useProgressPreview(active: boolean) {
   return { state: active ? state : null, error };
 }
 
-export function ProgressPreview({ state }: { state: ScopedProgress | null }) {
+function exampleProgress(): ProgressState {
+  return {
+    revision: 1,
+    runs: [
+      {
+        runId: 'portfolio',
+        threadId: 'preview',
+        goal: tr('作品集方案'),
+        summary: '',
+        completed: false,
+        archived: false,
+        modules: [
+          {
+            id: 'navigation',
+            title: tr('核对作品集导航'),
+            status: 'done',
+            owner: '',
+            step: '',
+            changes: [],
+          },
+          {
+            id: 'layout',
+            title: tr('比较项目卡片的布局'),
+            status: 'running',
+            owner: '',
+            step: tr('核对移动端卡片间距'),
+            changes: [],
+          },
+          {
+            id: 'review',
+            title: tr('检查移动端'),
+            status: 'blocked',
+            owner: '',
+            step: tr('等待窄屏截图'),
+            changes: [{ reason: tr('导航在窄屏换行'), step: tr('先检查导航换行位置') }],
+            next: { title: tr('整理移动端交互细节'), deferred: false, edited: false },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export function ProgressPreview({
+  state,
+  example = false,
+}: {
+  state: ScopedProgress | null;
+  example?: boolean;
+}) {
+  const locale = useLocale();
+  const demo = useMemo(() => (example ? exampleProgress() : null), [example, locale]);
+  if (demo) return <Preview key="portfolio-example" state={demo} />;
   return <Preview key={state?.scope ?? ''} state={state} />;
 }
 

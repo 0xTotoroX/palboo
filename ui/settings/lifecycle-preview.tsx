@@ -1,6 +1,6 @@
 /* [INPUT]: Saved, revision-checked lifecycle preview choices and local playback actions.
  * [OUTPUT]: Isolated startup/shutdown rehearsal, centered notification and the selected energy-meter animation.
- * [POS]: General settings for real App notifications; rehearsal actions never start or stop applications.
+ * [POS]: Advanced feature page for App notifications; rehearsal actions never start or stop applications.
  * [PROTOCOL]: Update ui/settings/AGENTS.md when responsibilities change. */
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../shared/icons/react';
@@ -9,10 +9,10 @@ import { useLocale } from '../shared/use-locale';
 import type { AppearanceSettings, LifecyclePreviewPreferences } from '../shared/contracts';
 import { request } from './api';
 import { reducedMotion } from './settings-motion';
-import { Field, Feedback } from './settings-controls';
+import { Field, Feedback, PreviewSection, usePreviewExpansion } from './settings-controls';
 import { NativeSelect } from './components/ui/native-select';
 import { Button } from './components/ui/button';
-import { Card } from './components/ui/card';
+import { Card, ControlGroup } from './components/ui/card';
 
 const defaults: LifecyclePreviewPreferences = {
   display: 'popup',
@@ -65,11 +65,14 @@ export function LifecycleBar({ value, animate = false }: { value: number; animat
 export function LifecyclePreviewSettings({
   value,
   live,
+  active = true,
 }: {
+  active?: boolean;
   value?: AppearanceSettings;
   live: boolean;
 }) {
   useLocale();
+  const preview = usePreviewExpansion('lifecycle');
   const [prefs, setPrefs] = useState(value);
   const [draft, setDraft] = useState(value?.lifecyclePreview || defaults);
   const [busy, setBusy] = useState(false);
@@ -82,7 +85,6 @@ export function LifecyclePreviewSettings({
   const [elapsed, setElapsed] = useState(0);
   const timings = useRef<number[]>([0.6, 0.8]);
   const [run, setRun] = useState(0);
-  const scene = useRef<HTMLDivElement>(null);
   const saving = useRef(false);
   useEffect(() => {
     if (!saving.current && value && (!prefs || value.revision > prefs.revision)) {
@@ -163,14 +165,8 @@ export function LifecyclePreviewSettings({
     };
   }, [run, running, flow]);
   useEffect(() => {
-    const node = scene.current?.closest('[data-settings-page]');
-    if (!node) return;
-    const observer = new MutationObserver(() => {
-      if (node.hasAttribute('hidden')) setRunning(false);
-    });
-    observer.observe(node, { attributes: true, attributeFilter: ['hidden'] });
-    return () => observer.disconnect();
-  }, []);
+    if (!active || !preview.expanded) setRunning(false);
+  }, [active, preview.expanded]);
   const disabled = !live || !prefs || busy;
   return (
     <Card
@@ -180,126 +176,133 @@ export function LifecyclePreviewSettings({
       data-settings-navigation
       onChange={(event) => event.stopPropagation()}
     >
-      <p className="lifecycle-notice">
-        {tr('下方为演示预览，不会执行真实启停；保存的选择会用于实际启动和退出。')}
-      </p>
-      <div className="lifecycle-scene" ref={scene}>
-        <div className="lifecycle-menubar">
-          <span>Palboo</span>
-          {draft.display !== 'hidden' && (
-            <button
-              type="button"
-              aria-label={tr('展开或收起提示')}
-              title={title}
-              onClick={() => setShown((v) => !v)}
-            >
-              <Eyes />
-            </button>
-          )}
-        </div>
-        {shown && draft.display !== 'hidden' && (
-          <div
-            className="lifecycle-notification"
-            data-material={draft.material}
-            data-failed={failed}
-          >
-            <header>
-              <Eyes />
-              <strong>{title}</strong>
-              <button
-                type="button"
-                aria-label={tr('收起提示')}
-                onClick={() => setShown(false)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') setShown(false);
-                }}
-              >
-                <Icon name="close" />
-              </button>
-            </header>
-            <ol aria-live="polite">
-              {steps.slice(0, Math.min(step + 1, steps.length)).map((text, i) => (
-                <li key={`${flow}-${i}`} data-done={i < step}>
-                  <span className="lifecycle-mark" aria-hidden="true">
-                    <Icon name={i < step ? 'check' : failed ? 'warning' : 'next'} />
-                  </span>
-                  <span className="lifecycle-step-label">
-                    {tr(failed && i === step ? '兼容服务仍在退出' : text)}
-                  </span>
-                  <time>
-                    {i < step
-                      ? `${(timings.current[i] ?? 0.8).toFixed(1)}s`
-                      : failed
-                        ? tr('等待中')
-                        : `${Math.max(0, elapsed - timings.current.reduce((sum, n) => sum + n, 0)).toFixed(1)}s`}
-                  </time>
-                </li>
-              ))}
-            </ol>
-            <div
-              role="progressbar"
-              aria-label={tr('已完成步骤')}
-              aria-valuemin={0}
-              aria-valuemax={steps.length}
-              aria-valuenow={step}
-            >
-              <LifecycleBar value={step / steps.length} animate={running && !failed} />
+      <PreviewSection
+        id="lifecycle-demo"
+        expanded={preview.expanded}
+        onToggle={active ? preview.toggle : undefined}
+      >
+        <div>
+          <div className="lifecycle-scene">
+            <div className="lifecycle-menubar">
+              <span>Palboo</span>
+              {draft.display !== 'hidden' && (
+                <button
+                  type="button"
+                  aria-label={tr('展开或收起提示')}
+                  title={title}
+                  onClick={() => setShown((v) => !v)}
+                >
+                  <Eyes />
+                </button>
+              )}
             </div>
-            <footer>
-              {tr('{{completed}} / {{total}} 步', { completed: step, total: steps.length })}
-            </footer>
+            {shown && draft.display !== 'hidden' && (
+              <div
+                className="lifecycle-notification"
+                data-material={draft.material}
+                data-failed={failed}
+              >
+                <header>
+                  <Eyes />
+                  <strong>{title}</strong>
+                  <button
+                    type="button"
+                    aria-label={tr('收起提示')}
+                    onClick={() => setShown(false)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') setShown(false);
+                    }}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </header>
+                <ol aria-live="polite">
+                  {steps.slice(0, Math.min(step + 1, steps.length)).map((text, i) => (
+                    <li key={`${flow}-${i}`} data-done={i < step}>
+                      <span className="lifecycle-mark" aria-hidden="true">
+                        <Icon name={i < step ? 'check' : failed ? 'warning' : 'next'} />
+                      </span>
+                      <span className="lifecycle-step-label">
+                        {tr(failed && i === step ? '兼容服务仍在退出' : text)}
+                      </span>
+                      <time>
+                        {i < step
+                          ? `${(timings.current[i] ?? 0.8).toFixed(1)}s`
+                          : failed
+                            ? tr('等待中')
+                            : `${Math.max(0, elapsed - timings.current.reduce((sum, n) => sum + n, 0)).toFixed(1)}s`}
+                      </time>
+                    </li>
+                  ))}
+                </ol>
+                <div
+                  role="progressbar"
+                  aria-label={tr('已完成步骤')}
+                  aria-valuemin={0}
+                  aria-valuemax={steps.length}
+                  aria-valuenow={step}
+                >
+                  <LifecycleBar value={step / steps.length} animate={running && !failed} />
+                </div>
+                <footer>
+                  {tr('{{completed}} / {{total}} 步', { completed: step, total: steps.length })}
+                </footer>
+              </div>
+            )}
+            {(!shown || draft.display === 'hidden') && (
+              <p className="lifecycle-quiet" role="status">
+                {draft.display === 'hidden' ? tr('不显示启停提示') : title}
+              </p>
+            )}
           </div>
-        )}
-        {(!shown || draft.display === 'hidden') && (
-          <p className="lifecycle-quiet" role="status">
-            {draft.display === 'hidden' ? tr('不显示启停提示') : title}
-          </p>
-        )}
-      </div>
-      <div className="settings-actions lifecycle-actions">
-        <Button type="button" variant="outline" onClick={() => play('start')}>
-          {tr('播放启动')}
-        </Button>
-        <Button type="button" variant="outline" onClick={() => play('exit')}>
-          {tr('播放退出')}
-        </Button>
-        <Button type="button" variant="ghost" onClick={() => play('exit', true)}>
-          {tr('模拟卡住')}
-        </Button>
-      </div>
-      <Field id="lifecycle-display" label={tr('提示方式')}>
-        <NativeSelect
-          id="lifecycle-display"
-          controlWidth="medium"
-          disabled={disabled}
-          value={draft.display}
-          onChange={(e) => {
-            const display = e.target.value as typeof draft.display;
-            setShown(display === 'popup');
-            void save({ ...draft, display });
-          }}
-        >
-          <option value="popup">{tr('自动弹出')}</option>
-          <option value="menu">{tr('仅菜单栏，不弹窗')}</option>
-          <option value="hidden">{tr('不显示')}</option>
-        </NativeSelect>
-      </Field>
-      <Field id="lifecycle-material" label={tr('提示材质')}>
-        <NativeSelect
-          id="lifecycle-material"
-          controlWidth="medium"
-          disabled={disabled}
-          value={draft.material}
-          onChange={(e) =>
-            void save({ ...draft, material: e.target.value as typeof draft.material })
-          }
-        >
-          <option value="auto">{tr('自动')}</option>
-          <option value="glass">{tr('液态')}</option>
-          <option value="frosted">{tr('磨砂')}</option>
-          <option value="matte">{tr('哑光')}</option>
-        </NativeSelect>
-      </Field>
+          <div className="settings-actions lifecycle-actions">
+            <Button type="button" variant="outline" onClick={() => play('start')}>
+              {tr('播放启动')}
+            </Button>
+            <Button type="button" variant="outline" onClick={() => play('exit')}>
+              {tr('播放退出')}
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => play('exit', true)}>
+              {tr('模拟卡住')}
+            </Button>
+          </div>
+        </div>
+      </PreviewSection>
+      <ControlGroup>
+        <Field id="lifecycle-display" label={tr('提示方式')}>
+          <NativeSelect
+            id="lifecycle-display"
+            controlWidth="medium"
+            disabled={disabled}
+            value={draft.display}
+            onChange={(e) => {
+              const display = e.target.value as typeof draft.display;
+              setShown(display === 'popup');
+              void save({ ...draft, display });
+            }}
+          >
+            <option value="popup">{tr('自动弹出')}</option>
+            <option value="menu">{tr('仅菜单栏，不弹窗')}</option>
+            <option value="hidden">{tr('不显示')}</option>
+          </NativeSelect>
+        </Field>
+        <Field id="lifecycle-material" label={tr('提示材质')}>
+          <NativeSelect
+            id="lifecycle-material"
+            controlWidth="medium"
+            disabled={disabled}
+            value={draft.material}
+            onChange={(e) =>
+              void save({ ...draft, material: e.target.value as typeof draft.material })
+            }
+          >
+            <option value="auto">{tr('自动')}</option>
+            <option value="glass">{tr('液态')}</option>
+            <option value="frosted">{tr('磨砂')}</option>
+            <option value="matte">{tr('哑光')}</option>
+          </NativeSelect>
+        </Field>
+      </ControlGroup>
       <p className="lifecycle-notice">
         {tr('网页材质为近似预览。原生预览在旧系统使用磨砂；减少透明度时使用哑光。')}
       </p>

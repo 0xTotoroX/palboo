@@ -602,19 +602,6 @@
     gap: 4px 8px;
   }
 }
-.settings-app #model-organization {
-  display: flex;
-  justify-content: flex-end;
-  margin-block: 12px 0;
-}
-.settings-app #model-organization > .settings-detail-trigger {
-  width: auto;
-  margin-left: auto;
-  min-height: var(--settings-control-height);
-  padding: 0 8px;
-  gap: 8px;
-  background: transparent;
-}
 /* Show only the active branch of the mounted form. No reparenting or duplicated inputs. */
 :where(.settings-content, .settings-app > main):has([data-settings-detail-open])
   > :not(:has([data-settings-detail-open])):not([data-settings-detail-open]),
@@ -669,13 +656,13 @@
   ) {
   display: none;
 }
-#model-organization-detail:not([hidden]) {
+#model-organization {
   display: flex;
   flex-direction: column;
-  max-height: max(440px, calc(100dvh - 9rem));
+  max-height: max(540px, calc(100dvh - 96px));
 }
-#model-organization-detail > .settings-detail-content {
-  min-height: 120px;
+#model-organization > .settings-detail-content {
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -1100,6 +1087,10 @@
 }
 .settings-control-group .settings-backup-sections {
   margin-block: 12px;
+}
+.settings-control-group > .settings-backup-sections + .settings-actions {
+  padding-block: var(--settings-row-padding);
+  border-top: 1px solid var(--settings-group-border);
 }
 .settings-backup-sections label {
   display: flex;

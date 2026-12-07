@@ -296,6 +296,7 @@ export function TerminologySettings({
       ) : (
         <>
           <PreviewSection
+            demo={active ? 'terminology' : undefined}
             id="terminology-preview"
             expanded={preview.expanded}
             onToggle={active && detailsVisible ? preview.toggle : undefined}

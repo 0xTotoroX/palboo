@@ -9,7 +9,6 @@ import { AppModeSettings } from './app-mode-settings';
 import { Card } from './components/ui/card';
 import { LanguageSettings } from './language-settings';
 import { StartupSettings } from './startup-settings';
-import { LifecyclePreviewSettings } from './lifecycle-preview';
 import { request, type View } from './api';
 import type { AppearanceSettings } from '../shared/contracts';
 import { Feedback, Toggle } from './settings-controls';
@@ -78,10 +77,6 @@ export function GeneralSettings({
             outsideAvailable={editor.saved?.popoutSupported === true}
           />
         )}
-      </Card>
-      <Card id="settings-lifecycle-more" hidden={!advanced} data-settings-advanced-only>
-        <h2>{tr('启停反馈')}</h2>
-        {advanced && <LifecyclePreviewSettings value={prefs} live={live} />}
       </Card>
     </div>
   );

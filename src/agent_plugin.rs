@@ -285,7 +285,8 @@ async fn install(explicit: bool) -> Result<()> {
     if !migration.is_file() {
         let legacy = legacy_skills(&home, &codex);
         // Freeze the previous delegation choice before disabling its standalone entry.
-        crate::agent_skill::save_policy(&codex, crate::agent_skill::policy(&home, &codex)?)?;
+        let policy = crate::agent_skill::local_policy(&home, &codex)?;
+        crate::agent_skill::save_policy(&codex, policy)?;
         for path in &legacy {
             let reply = rpc
                 .request("skills/config/write", json!({"path":path,"enabled":false}))
