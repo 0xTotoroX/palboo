@@ -273,7 +273,9 @@ function rawComposerText(target) {
 
 function composerDraftText(target) {
   const text = rawComposerText(target);
-  return /[^\s\u200b]/.test(text) ? text : '';
+  // Word joiners, bidi marks, and other invisible formatting can occupy an empty paragraph.
+  // Keep them verbatim when they accompany draft text.
+  return /[^\s\p{Default_Ignorable_Code_Point}]/u.test(text) ? text : '';
 }
 
 export {
