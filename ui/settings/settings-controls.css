@@ -185,6 +185,10 @@
   width: 100%;
   min-width: 0;
 }
+.settings-field > div > .settings-suggestion-input[data-dropdown='true'] {
+  width: min(100%, var(--settings-control-width));
+  margin-inline-start: auto;
+}
 .settings-suggestion-input[data-dropdown='true'] input {
   padding-right: 43px;
 }

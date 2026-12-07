@@ -276,7 +276,7 @@ export function ModelSettings({
               <Field id="provider" label={tr('模型来源')}>
                 <NativeSelect
                   id="provider"
-                  controlWidth="short"
+                  controlWidth="medium"
                   value={form.provider}
                   onChange={(e) => change('provider', e.target.value as 'codex' | 'api')}
                 >
