@@ -521,14 +521,16 @@ html:root .settings-nav {
 .settings-help {
   margin: 8px 0 0;
 }
-.settings-overview-preview h2 {
+.settings-overview-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+.settings-overview-preview-title h2 {
   margin: 0;
   font-size: var(--buddy-type-size, 16px);
   font-weight: 600;
-}
-.settings-overview-preview .settings-preview-toggle {
-  color: inherit;
-  font-size: inherit;
 }
 .settings-feature-overview {
   --feature-row-control-gap: clamp(8px, 2vw, 16px);
