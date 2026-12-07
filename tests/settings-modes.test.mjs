@@ -21,6 +21,7 @@ test(
       rejectNext = false,
       rejectFeature = false,
       rejectSurface = false;
+    let delegationEnabled = true;
     const writes = [];
     const archiveReads = [];
     const webLibrary = {
@@ -205,6 +206,9 @@ test(
         } else if (path === '/api/chat-archive') {
           archiveReads.push(body.op);
           value = { total: 1, groups: [{ cli: 'codex', count: 1 }], projects: [] };
+        } else if (path === '/api/agent-delegation/master') {
+          if (body) delegationEnabled = body.enabled;
+          value = { enabled: delegationEnabled };
         } else if (path === '/api/settings') {
           if (body) {
             if (rejectNext) {
@@ -435,7 +439,7 @@ test(
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
     const category = (id) => openSettingsPage(page, id);
     const roundTrip = async () => {
       const current = await page.locator('.settings-app').getAttribute('data-settings-category');
@@ -574,14 +578,19 @@ test(
           .count(),
         1,
       );
-      assert.equal(
-        await rows
-          .locator('#placement-bots')
-          .locator('xpath=ancestor::div[contains(@class, "settings-row")]')
-          .getByRole('switch')
-          .count(),
-        0,
-      );
+      const delegation = rows.getByRole('switch', { name: '启用Agent 委派', exact: true });
+      const delegationPlacement = rows.locator('#placement-bots');
+      await delegation.waitFor();
+      const savedDelegationPlacement = await delegationPlacement.inputValue();
+      const beforeDelegation = settings.grokbotEnabled;
+      await delegation.click();
+      await delegationPlacement.waitFor({ state: 'hidden' });
+      assert.equal(delegationEnabled, false);
+      assert.equal(settings.grokbotEnabled, beforeDelegation);
+      await delegation.click();
+      await delegationPlacement.waitFor();
+      assert.equal(delegationEnabled, true);
+      assert.equal(await delegationPlacement.inputValue(), savedDelegationPlacement);
       const nextPlacement = rows.locator('#placement-next');
       const nextSwitch = rows.getByRole('switch', { name: '启用下一步建议', exact: true });
       const savedNextPlacement = await nextPlacement.inputValue();
@@ -603,7 +612,7 @@ test(
       await nextPlacement.waitFor();
       assert.equal(await nextPlacement.inputValue(), savedNextPlacement);
       const placementBox = await nextPlacement.boundingBox();
-      assert.ok(placementBox && placementBox.width <= 136, 'placement menu uses compact width');
+      assert.ok(placementBox && placementBox.width <= 104, 'placement menu uses compact width');
       assert.equal(
         await rows.locator('#placement-model option[value="edge"]').textContent(),
         '贴边',
@@ -660,13 +669,8 @@ test(
         );
         await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/sidebar-dots'));
         await ordinaryLinks.locator('#settings-surfaces:focus').waitFor();
-        await ordinaryLinks.getByRole('searchbox', { name: '查找功能' }).fill('历史记录');
         await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/placement-next'));
         await ordinaryLinks.locator('#placement-next:focus').waitFor();
-        assert.equal(
-          await ordinaryLinks.getByRole('searchbox', { name: '查找功能' }).inputValue(),
-          '',
-        );
         await ordinaryLinks.evaluate(
           () => (location.hash = '#settings-surfaces/placement-task-progress'),
         );
@@ -724,6 +728,8 @@ test(
           ['/api/appearance', false],
           ['/api/surfaces', { edge: 'left' }],
           ['/api/surfaces', { edge: 'right' }],
+          ['/api/agent-delegation/master', false],
+          ['/api/agent-delegation/master', true],
           ['/api/settings', false],
           ['/api/settings', true],
           ['/api/appearance', true],
@@ -798,7 +804,7 @@ test(
       const sidebarFeatureGroups = featureGroups;
       const sidebarFeatureNames = Object.values(sidebarFeatureGroups).flat();
       const sideChatSwitchNames = ['启用带回原主聊天', '启用创建独立聊天'];
-      const overviewSwitchCount = featureNames.length - 1 + sideChatSwitchNames.length;
+      const overviewSwitchCount = featureNames.length + sideChatSwitchNames.length;
       assert.deepEqual(groups.find((group) => group.title === '功能').pages, sidebarFeatureNames);
       assert.deepEqual(groups.find((group) => group.title === '系统').pages, [
         '通用',
@@ -1166,15 +1172,17 @@ test(
       assert.equal(await page.locator('.settings-mode').count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
       const conversationFeatures = page.getByRole('region', { name: '对话与模型', exact: true });
-      const sideChatDisclosure = conversationFeatures.locator('details.settings-disclosure');
-      assert.equal(await sideChatDisclosure.count(), 1);
-      assert.equal(await sideChatDisclosure.evaluate((n) => n.open), false);
+      assert.equal(await conversationFeatures.locator('details').count(), 0);
       assert.equal(
-        await page.locator('#settings-features').getByRole('switch').count(),
-        overviewSwitchCount - sideChatSwitchNames.length,
-        'side-chat switches stay collapsed by default',
+        await page
+          .locator('#settings-surfaces, #settings-features')
+          .getByRole('heading', {
+            level: 2,
+            name: /^(布局与位置|主界面|功能与位置)$/,
+          })
+          .count(),
+        0,
       );
-      await sideChatDisclosure.locator('summary').click();
       assert.equal(
         await page.locator('#settings-features').getByRole('switch').count(),
         overviewSwitchCount,
@@ -1193,23 +1201,6 @@ test(
           members,
         );
       }
-      const directory = page.locator('.settings-feature-overview');
-      const filter = page.getByRole('searchbox', { name: '查找功能', exact: true });
-      assert.equal(
-        await filter.getAttribute('placeholder'),
-        `查找 ${featureNames.length + sideChatSwitchNames.length} 项功能`,
-      );
-      await filter.fill('gIT');
-      assert.deepEqual(await directory.getByRole('link').allInnerTexts(), ['Git']);
-      assert.equal(await directory.getByRole('switch').count(), 1);
-      await filter.fill('Grok Bot');
-      assert.deepEqual(await directory.getByRole('link').allInnerTexts(), ['Agent 委派']);
-      assert.equal(await directory.getByRole('switch').count(), 0);
-      await filter.fill('不存在的功能');
-      await directory.getByText('没有匹配的功能', { exact: true }).waitFor();
-      await filter.press('Escape');
-      assert.equal(await directory.getByRole('link').count(), featureNames.length);
-      assert.equal(writes.length, 0, 'filtering never saves settings');
       const featureLinks = page.locator('.settings-feature-list .settings-feature-link');
       assert.deepEqual(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
@@ -2418,7 +2409,7 @@ test(
             if (id === 'overview') {
               assert.equal(
                 await page.locator('#settings-features').getByRole('switch').count(),
-                overviewSwitchCount - sideChatSwitchNames.length,
+                overviewSwitchCount,
               );
               const order = await page.locator('.settings-body').evaluate((node) => {
                 const preview = node.querySelector('.settings-overview-preview');
@@ -3330,12 +3321,8 @@ async function verifyModelSearch(browser, origin) {
     await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
     const levels = page.locator('#model-levels');
     assert.equal(await levels.count(), 0);
-    const filter = page.getByRole('searchbox', { name: '查找功能' });
-    await filter.fill('Deck');
     await page.getByRole('switch', { name: '启用模型切换', exact: true }).waitFor();
-    await filter.fill('带回');
-    await page.locator('#settings-side-chat-actions[open]').waitFor();
-    await filter.fill('');
+    await page.locator('#settings-side-chat-handoff-enabled').waitFor();
     const trigger = page.getByRole('button', { name: '搜索设置', exact: true });
     const search = page.getByRole('searchbox', { name: '搜索设置' });
     const results = page.locator('#settings-search-results button');
@@ -3390,7 +3377,7 @@ async function verifyModelSearch(browser, origin) {
 async function verifyMenuEyeBlink(browser, origin) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 860 } });
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
 
   try {
     await page.addInitScript(() => {

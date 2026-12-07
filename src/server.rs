@@ -24,7 +24,7 @@ use axum::{
 use fs2::FileExt;
 use futures_util::StreamExt;
 use rust_embed::RustEmbed;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio_stream::wrappers::WatchStream;
@@ -269,6 +269,10 @@ fn router(service: Service) -> Router {
         )
         .route("/chat-archive", post(chat_archive))
         .route("/agent-delegation", get(agent_skill).post(save_agent_skill))
+        .route(
+            "/agent-delegation/master",
+            get(agent_delegation_master).post(save_agent_delegation_master),
+        )
         .route("/agent-delegation/plugin", post(install_agent_plugin))
         .route("/git/history", post(chat_git_history))
         .route("/surfaces", post(surfaces))
@@ -1601,6 +1605,27 @@ async fn save_agent_skill(
     Json(update): Json<crate::agent_skill::Update>,
 ) -> Result<Json<crate::agent_skill::Status>, ApiError> {
     Ok(Json(crate::agent_skill::save(update).await?))
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentDelegationMaster {
+    enabled: bool,
+}
+
+async fn agent_delegation_master() -> Result<Json<AgentDelegationMaster>, ApiError> {
+    Ok(Json(AgentDelegationMaster {
+        enabled: crate::agent_skill::master_enabled()?,
+    }))
+}
+
+async fn save_agent_delegation_master(
+    State(service): State<Service>,
+    Json(update): Json<AgentDelegationMaster>,
+) -> Result<Json<AgentDelegationMaster>, ApiError> {
+    crate::agent_skill::save_master(update.enabled)?;
+    service.app.refresh_local_availability(true).await;
+    agent_delegation_master().await
 }
 
 async fn chat_archive(

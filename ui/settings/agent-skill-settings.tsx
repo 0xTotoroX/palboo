@@ -9,6 +9,65 @@ import { Feedback, Toggle } from './settings-controls';
 import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
 
+export function useAgentDelegationMaster(active: boolean) {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const anchor = useRef<HTMLDivElement>(null);
+  const saving = useRef(false);
+  const readVersion = useRef(0);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      if (document.hidden || saving.current) return;
+      const version = ++readVersion.current;
+      void request<{ enabled: boolean }>('agent-delegation/master', undefined, controller.signal)
+        .then((status) => {
+          if (controller.signal.aborted || version !== readVersion.current) return;
+          setEnabled(status.enabled);
+          setError('');
+        })
+        .catch(() => {
+          if (controller.signal.aborted || version !== readVersion.current) return;
+          setEnabled(null);
+          setError('无法读取委派状态。');
+        });
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', refresh);
+    };
+  }, [active]);
+
+  const change = async (next: boolean) => {
+    if (!active || enabled === null || saving.current) return;
+    saving.current = true;
+    readVersion.current++;
+    setBusy(true);
+    setError('');
+    try {
+      const status = await request<{ enabled: boolean }>('agent-delegation/master', {
+        enabled: next,
+      });
+      setEnabled(status.enabled);
+    } catch {
+      setError('无法确认变更是否已保存。');
+      const current = await request<{ enabled: boolean }>('agent-delegation/master').catch(
+        () => null,
+      );
+      setEnabled(current?.enabled ?? null);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  };
+  return { enabled, busy, error, anchor, change };
+}
+
 type Status = {
   installed: boolean;
   enabled: boolean;

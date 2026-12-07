@@ -1,7 +1,7 @@
 import { hostPageKind, hostPageAllowed } from '../page-context.js';
 import { tr } from '../../shared/i18n.js';
 import { measureWork, samplePerformance, stopPerformance } from '../../shared/performance.js';
-import { bridgeCall } from './state.js';
+import { bridgeCall, grokbotEnabled } from './state.js';
 import { localWork } from '../local-work.js';
 import { gitChatTarget } from '../git-chat-target.js';
 import { installNextDrop } from '../next-drop.js';
@@ -842,14 +842,11 @@ function syncTools() {
       tasksEnabled: () => isCurrentInstance() && runtimeState.settings?.taskBoardEnabled === true,
       finishDesktopDrop: (input) => bridgeCall('/features', input),
     });
-  if (
-    runtimeState.settings?.grokbotEnabled === true ||
-    runtimeState.settings?.agentDelegationEnabled === true
-  ) {
+  if (grokbotEnabled() || runtimeState.settings?.agentDelegationEnabled === true) {
     if (!window.__palbooBots)
       installBots({
         isEnabled: isCurrentInstance,
-        botEnabled: () => runtimeState.settings?.grokbotEnabled === true,
+        botEnabled: grokbotEnabled,
         localEnabled: () => runtimeState.settings?.agentDelegationEnabled === true,
       });
     else window.__palbooBots.syncAccess();

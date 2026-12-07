@@ -210,8 +210,7 @@ impl Features {
         {
             self.entries.insert("prompts".into(), Entry::restored(pref));
         }
-        if !options.grokbot_enabled
-            && !self.local_access.local()
+        if !self.delegation_available(options.grokbot_enabled)
             && let Some(bots) = self.entries.get_mut("bots")
         {
             bots.pref.open = false;
@@ -227,6 +226,10 @@ impl Features {
             git.pref.open = false;
         }
     }
+    pub(crate) fn delegation_available(&self, grokbot: bool) -> bool {
+        self.local_access.master_enabled() && (grokbot || self.local_access.local())
+    }
+
     fn save(&mut self, paths: &Paths) -> Result<()> {
         let prefs: BTreeMap<_, _> = self
             .entries
@@ -509,9 +512,11 @@ impl App {
         })
     }
     pub async fn set_feature_enabled(&self, id: &str, enabled: bool) -> Result<()> {
-        if id == "bots" && local_agents::Access::read().local() {
-            // A catalog toggle alone does not change the shared panel's availability.
-            return Ok(());
+        if id == "bots" {
+            let access = local_agents::Access::read();
+            if !access.master_enabled() || access.local() {
+                return Ok(());
+            }
         }
         if id == GIT_HISTORY && !self.feature_managed(id).await {
             return Ok(());
@@ -549,8 +554,9 @@ impl App {
     pub async fn main_features_managed(&self) -> bool {
         self.features.lock().await.main_managed()
     }
-    pub(crate) async fn local_delegation_enabled(&self) -> bool {
-        self.features.lock().await.local_access.local()
+    pub(crate) async fn delegation_switches(&self) -> (bool, bool) {
+        let access = self.features.lock().await.local_access;
+        (access.master_enabled(), access.local())
     }
     pub async fn feature_managed(&self, id: &str) -> bool {
         self.features.lock().await.entries.contains_key(id)
@@ -585,18 +591,20 @@ impl App {
         }
         if op == "bots-catalog" {
             let options = self.model.read().await.options.clone();
-            let mut catalog = if options.grokbot_enabled {
+            let access = local_agents::Access::read();
+            let bot_enabled = access.master_enabled() && options.grokbot_enabled;
+            let mut catalog = if bot_enabled {
                 bots::catalog(input["refresh"] == true, options.grokbot_auto_sync).await
             } else {
                 json!({"version":1,"bots":[],"stale":false})
             };
-            let local_enabled = local_agents::Access::read().local();
+            let local_enabled = access.local();
             let targets = self
                 .local_targets(local_enabled, input["refresh"] == true)
                 .await?;
             catalog["localAgents"] = json!(targets);
             catalog["localEnabled"] = json!(local_enabled);
-            catalog["botEnabled"] = json!(options.grokbot_enabled);
+            catalog["botEnabled"] = json!(bot_enabled);
             return Ok(catalog);
         }
         if op == "edge-tabs" {
@@ -832,11 +840,12 @@ impl App {
                 ensure!(enabled, "请先在设置页开启该功能");
             }
             if id == "bots" {
+                let access = local_agents::Access::read();
+                ensure!(access.master_enabled(), "Agent 委派已停用");
                 ensure!(
-                    self.model.read().await.options.grokbot_enabled || {
-                        let access = local_agents::Access::read();
-                        access.local() || access.setup().is_some()
-                    },
+                    self.model.read().await.options.grokbot_enabled
+                        || access.local()
+                        || access.setup().is_some(),
                     "请先开启 Agent 委派或 Grok Bot"
                 );
             }
@@ -1237,7 +1246,7 @@ impl App {
             ("board", board),
             (TASK_PROGRESS, progress),
             ("terms", terminology),
-            ("bots", bots || f.local_access.local()),
+            ("bots", f.delegation_available(bots)),
             ("sites", self.web_library.enabled()),
         ]
         .into_iter()
@@ -1277,52 +1286,65 @@ impl App {
         }
         Ok(())
     }
-    async fn refresh_local_availability(&self) {
+    pub(crate) async fn refresh_local_availability(&self, force: bool) {
+        let _refresh = self.delegation_refresh.lock().await;
         let mut f = self.features.lock().await;
-        if f.local_checked.elapsed() < Duration::from_secs(3) {
+        if !force && f.local_checked.elapsed() < Duration::from_secs(3) {
             return;
         }
         f.local_checked = Instant::now();
         let revision = local_agents::AccessRevision::read();
-        if f.local_revision == revision {
+        if !force && f.local_revision == revision {
             return;
         }
         f.local_revision = revision;
         let previous = f.local_access;
-        f.local_access = local_agents::Access::read();
-        let enabled = f.local_access.local();
-        if enabled == previous.local() {
+        let access = local_agents::Access::read();
+        f.local_access = access;
+        let enabled = access.local();
+        let master = access.master_enabled();
+        let master_changed = master != previous.master_enabled();
+        if !master_changed && enabled == previous.local() {
             return;
         }
         let plugin_unavailable = matches!(
-            f.local_access,
+            access,
             local_agents::Access::Missing | local_agents::Access::Disabled
         );
         let already_open = f
             .entries
             .get("bots")
-            .is_some_and(|e| e.pref.open || e.pending.is_some());
+            .is_some_and(|e| (e.pref.open && e.closing.is_none()) || e.pending.is_some());
         drop(f);
-        if !(self.model.read().await.options.grokbot_enabled
-            || plugin_unavailable
-            || (enabled && already_open))
-        {
-            let result = if enabled {
+
+        let bot_enabled = self.model.read().await.options.grokbot_enabled;
+        let result = if !master {
+            bots::stop().await;
+            self.close_feature("bots").await
+        } else if master_changed || (!bot_enabled && !plugin_unavailable) {
+            if (enabled || bot_enabled) && !already_open {
                 self.feature_request(json!({"op":"reveal","id":"bots"}))
                     .await
                     .map(|_| ())
-            } else {
+            } else if !enabled && !bot_enabled {
                 self.close_feature("bots").await
-            };
-            if let Err(error) = result {
-                tracing::warn!(%error, "无法更新 Agent 委派面板");
+            } else {
+                Ok(())
             }
+        } else {
+            Ok(())
+        };
+        if let Err(error) = result {
+            tracing::warn!(%error, "无法更新 Agent 委派面板");
         }
-        self.sync_desktop_settings(&json!({"agentDelegationEnabled":enabled}))
-            .await;
+        self.sync_desktop_settings(&json!({
+            "agentDelegationEnabled": enabled,
+            "agentDelegationMasterEnabled": master,
+        }))
+        .await;
     }
     pub async fn supervise_features(&self) {
-        self.refresh_local_availability().await;
+        self.refresh_local_availability(false).await;
         let Some(_operation) = self.feature_operation.try_supervise() else {
             return;
         };
@@ -1370,8 +1392,10 @@ impl App {
             .entries
             .get("bots")
             .is_some_and(|e| e.pref.open && e.closing.is_none());
+        let delegation_enabled = f.local_access.master_enabled();
         drop(f);
         if !bots_open
+            || !delegation_enabled
             || !self.model.read().await.options.grokbot_enabled
             || self.desktop_client().await.is_none()
         {

@@ -87,6 +87,22 @@ test('packaged plugin supplies no hooks and the task entry forwards only scoped 
   assert.deepEqual(replies[1].tools[1]._meta.ui.visibility, ['app']);
   assert.equal(replies[1].tools[1].annotations.readOnlyHint, true);
   assert.equal(replies[2].isError, true);
+  mkdirSync(join(env.CODEX_HOME, 'palboo'));
+  writeFileSync(join(env.CODEX_HOME, 'palboo/delegation-master.json'), 'false');
+  const paused = JSON.parse(
+    output(
+      run('/usr/bin/python3', ['-I', join(plugin, 'scripts/grokbot.py')], {
+        input:
+          rpc('tools/call', {
+            name: 'call_tool',
+            arguments: { toolName: 'grokbot__ask', input: { agent: 'Fixture', message: 'Test' } },
+          }) + '\n',
+      }),
+    ),
+  ).result;
+  assert.equal(paused.isError, true);
+  assert.match(paused.content[0].text, /delegation is paused/);
+
   assert.ok(!('hooks' in manifest));
   assert.ok(!readdirSync(plugin).includes('hooks'));
   env.PALBOO_BIN = join(dir, 'synthetic cli');

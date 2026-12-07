@@ -80,6 +80,7 @@ export function FeatureSwitch({
   controlId,
   name,
   featurePage,
+  icon,
   showDetailIcon,
   checked,
   disabled,
@@ -90,6 +91,7 @@ export function FeatureSwitch({
   controlId?: string;
   name: string;
   featurePage?: FeaturePage;
+  icon?: string;
   showDetailIcon?: boolean;
   actions?: ReactNode;
   portalTarget?: HTMLElement | null;
@@ -121,7 +123,10 @@ export function FeatureSwitch({
           {showDetailIcon && <Icon name="chevron-right" />}
         </a>
       ) : (
-        <label htmlFor={id}>{name}</label>
+        <label className={icon ? 'settings-feature-label' : undefined} htmlFor={id}>
+          {icon && <Icon name={icon} className="feature-glyph" />}
+          <span>{name}</span>
+        </label>
       )}
       <div className="flex shrink-0 items-center gap-4">
         {actions && (

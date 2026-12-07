@@ -243,9 +243,11 @@ export function FeatureSettings({
         change={change}
         renderControls={({ selector, manager }) => (
           <>
-            <div className="settings-section-heading settings-main-layout-heading">
-              <h2>{tr('主界面')}</h2>
-              <div data-settings-search-ignore={!advanced || undefined}>{manager}</div>
+            <div
+              className="settings-main-layout-actions"
+              data-settings-search-ignore={!advanced || undefined}
+            >
+              {manager}
             </div>
             <div className="settings-surface-rows settings-main-layout-rows">
               <div className="settings-surface-item">

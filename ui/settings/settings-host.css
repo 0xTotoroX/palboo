@@ -289,8 +289,7 @@ html[data-settings-style] {
   .settings-section h2 {
     margin-bottom: calc(var(--settings-space) * 3);
   }
-  .settings-section .bot-settings-heading h2,
-  .settings-section .settings-main-layout-heading h2 {
+  .settings-section .bot-settings-heading h2 {
     margin-bottom: 0;
   }
   .settings-form-column > .settings-section:not([hidden]) ~ .settings-section:not([hidden]),

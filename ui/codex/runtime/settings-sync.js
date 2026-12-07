@@ -78,6 +78,7 @@ async function syncSettings(patch = {}) {
     typeof normalizedPatch.promptEnhancementEnabled === 'boolean' ||
     typeof normalizedPatch.grokbotEnabled === 'boolean' ||
     typeof normalizedPatch.agentDelegationEnabled === 'boolean' ||
+    typeof normalizedPatch.agentDelegationMasterEnabled === 'boolean' ||
     typeof normalizedPatch.terminologyEnabled === 'boolean' ||
     typeof normalizedPatch.terminologyImportsPending === 'boolean' ||
     Object.prototype.hasOwnProperty.call(normalizedPatch, 'generationMode');
@@ -209,6 +210,7 @@ async function loadSettings() {
     const nextSettings = {
       ...payload.settings,
       agentDelegationEnabled: payload.agentDelegationEnabled === true,
+      agentDelegationMasterEnabled: payload.agentDelegationMasterEnabled !== false,
       ...runtimeState.pendingSettingsPatch,
     };
     if (!Object.prototype.hasOwnProperty.call(nextSettings, 'generationMode')) {

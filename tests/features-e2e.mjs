@@ -700,6 +700,27 @@ try {
     const e = await entry('bots');
     return e?.open && !e.pending;
   }, 'Bot feature ready');
+  assert.equal((await api('agent-delegation/master')).enabled, true);
+  await api('agent-delegation/master', { enabled: false });
+  const paused = await api('features', { op: 'bots-catalog' });
+  assert.deepEqual(
+    { local: paused.localEnabled, bot: paused.botEnabled, targets: paused.localAgents },
+    { local: false, bot: false, targets: [] },
+  );
+  assert.equal((await api('settings')).grokbotEnabled, true);
+  assert.equal((await api('agent-delegation')).enabled, false);
+  await assert.rejects(api('features', { op: 'reveal', id: 'bots' }));
+  await wait(
+    () => page.evaluate(() => !window.__palbooBots),
+    'master pause removes the Bot bridge while preserving the independent setting',
+  );
+  await api('agent-delegation/master', { enabled: true });
+  await wait(async () => {
+    const e = await entry('bots');
+    return e?.open && !e.pending && (await page.evaluate(() => !!window.__palbooBots));
+  }, 'saved Bot availability resumes');
+  assert.equal((await api('agent-delegation')).enabled, false);
+  record('delegation master gates real catalog, reveal and host bridge and restores child choices');
   const botEntry = await entry('bots');
   const botRead = () => api('features', { op: 'read', id: 'bots', owner: botEntry.owner });
   const botView = await botRead();

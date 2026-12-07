@@ -32,6 +32,7 @@ impl AccessRevision {
         let files = [
             codex.join("config.toml"),
             codex.join("palboo/delegation.json"),
+            agent_skill::master_path(&codex),
             codex.join(PLUGIN_CACHE),
             codex.join(SKILL),
             home.join(".agents").join(SKILL),
@@ -51,6 +52,7 @@ impl AccessRevision {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Access {
+    Paused,
     Missing,
     Disabled,
     Legacy { local: bool },
@@ -63,6 +65,10 @@ impl Access {
         agent_plugin::homes()
             .and_then(|(home, codex)| access(&home, &codex))
             .unwrap_or(Self::Unreadable)
+    }
+
+    pub(super) fn master_enabled(self) -> bool {
+        !matches!(self, Self::Paused | Self::Unreadable)
     }
 
     pub(super) fn local(self) -> bool {
@@ -82,6 +88,9 @@ impl Access {
 }
 
 fn access(home: &Path, codex: &Path) -> Result<Access> {
+    if !agent_skill::master_enabled_at(codex)? {
+        return Ok(Access::Paused);
+    }
     let skill = Path::new(SKILL);
     let cfg = agent_plugin::config(codex)?;
     let registered = cfg
@@ -199,6 +208,7 @@ impl App {
             self.features.lock().await.local_access
         };
         ensure!(access != Access::Unreadable, "无法读取 Codex 配置");
+        ensure!(access.master_enabled(), "Agent 委派已停用");
         let local_enabled = access.local();
         if matches!(access, Access::Missing | Access::Disabled) || !(local_enabled || bot_enabled) {
             let setup = access.setup().context("Agent 委派与 Grok Bot 均已关闭")?;
@@ -324,6 +334,25 @@ impl App {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn delegation_master_restores_the_existing_local_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let codex = home.join(".codex");
+        let legacy = codex.join(SKILL);
+        fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        fs::write(legacy, "fixture").unwrap();
+        for local in [true, false] {
+            agent_skill::save_policy(&codex, local).unwrap();
+            assert_eq!(access(home, &codex).unwrap(), Access::Legacy { local });
+            fs::write(agent_skill::master_path(&codex), "false").unwrap();
+            assert_eq!(access(home, &codex).unwrap(), Access::Paused);
+            assert_eq!(agent_skill::policy(home, &codex).unwrap(), local);
+            fs::write(agent_skill::master_path(&codex), "true").unwrap();
+            assert_eq!(access(home, &codex).unwrap(), Access::Legacy { local });
+        }
+    }
 
     #[test]
     fn delegation_requires_an_enabled_installation_and_policy() {

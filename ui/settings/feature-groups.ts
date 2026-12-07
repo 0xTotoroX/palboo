@@ -7,6 +7,7 @@ const sideChatSwitches = [
   {
     field: 'sideChatHandoffEnabled',
     id: 'settings-side-chat-handoff-enabled',
+    icon: 'side-chat-handoff',
     get title() {
       return tr('带回原主聊天');
     },
@@ -14,6 +15,7 @@ const sideChatSwitches = [
   {
     field: 'sideChatIndependentEnabled',
     id: 'settings-side-chat-independent-enabled',
+    icon: 'side-chat-independent',
     get title() {
       return tr('创建独立聊天');
     },
@@ -74,8 +76,3 @@ export const overviewIcons = {
   'chat-archive': 'history',
   'git-history': featureIcons['git-history'],
 } satisfies Record<Exclude<FeaturePage, 'bots'>, string>;
-
-export const featureCount = settingsFeatureGroups.reduce(
-  (total, group) => total + group.pages.length + (group.switches?.length ?? 0),
-  0,
-);

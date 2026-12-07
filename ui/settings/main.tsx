@@ -1,5 +1,5 @@
 import type { FeaturePage } from '../shared/feature-order';
-import { featureCount, overviewIcons, settingsFeatureGroups } from './feature-groups';
+import { settingsFeatureGroups } from './feature-groups';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有设置表单、认证 API、共用设置控件及 PALBOO 矢量字标。
@@ -38,12 +38,11 @@ import { QuickPromptSettings } from './quick-prompt-settings';
 import { ModelSettings } from './model-settings';
 import { useTasks } from '../features/board/api';
 import { ConnectionSettings } from './connection-settings';
-import { useAgentSkill } from './agent-skill-settings';
+import { useAgentDelegationMaster, useAgentSkill } from './agent-skill-settings';
 import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
 import { FeaturePlacement, FeatureSettings, useFeaturePlacementSettings } from './feature-settings';
 import type { FeatureId } from '../shared/features';
-import { SettingsDisclosure } from './settings-disclosure';
 import { useProgressPreview } from './progress-preview';
 import { PreviewFrame } from './preview-frame';
 import { PromptPreview } from './prompt-preview';
@@ -264,34 +263,7 @@ function App() {
     });
   }, [page]);
   const kept = (id: SettingsPage) => visitedPages.has(id);
-  const [featureQuery, setFeatureQuery] = useState('');
-  useEffect(() => {
-    const clearFeatureFilter = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest('#settings-features'))
-        setFeatureQuery('');
-    };
-    document.addEventListener('buddy-settings-detail-reveal', clearFeatureFilter);
-    return () => document.removeEventListener('buddy-settings-detail-reveal', clearFeatureFilter);
-  }, []);
-  const query = featureQuery.trim().toLocaleLowerCase();
-  const featureAliases: Partial<Record<FeaturePage, string>> = {
-    'model-control': '模型快切 Deck 思考深度 思考等级 quick switch reasoning',
-    'agent-delegation': 'Grok Bot',
-    sites: 'Obsidian 笔记 网站 notes',
-    board: '待办 提醒事项 todo reminders',
-    terminology: '词库 glossary',
-    prompts: '快捷指令',
-  };
-  const groups = settingsFeatureGroups.map((group) => {
-    const matchesQuery = (...labels: string[]) =>
-      [group.title, ...labels].some((label) => label.toLocaleLowerCase().includes(query));
-    const switches = group.switches ?? [];
-    const matches = [
-      ...group.pages.filter((id) => matchesQuery(pageTitles[id], featureAliases[id] || '')),
-      ...switches.filter(({ title }) => matchesQuery(title, tr('对话操作'))).map(({ id }) => id),
-    ];
-    return { ...group, switches, matches };
-  });
+  const agentMaster = useAgentDelegationMaster(live && common);
   const agentSkill = useAgentSkill(live && page === 'agent-delegation');
   const progress = useProgressPreview(
     live &&
@@ -409,18 +381,17 @@ function App() {
     ),
     sites: <div ref={setSiteEnablement} />,
     'agent-delegation': (
-      <div className="settings-row settings-feature-config-only">
-        <a
-          className="settings-feature-link settings-directory-link"
-          data-settings-navigation
-          href="#settings-agent-delegation"
-          aria-description={tr('仅配置，无总开关')}
-        >
-          <Icon name={overviewIcons['agent-delegation']} className="feature-glyph" />
-          <span>{pageTitles['agent-delegation']}</span>
-          <Icon name="chevron-right" />
-        </a>
-        {placement('bots')}
+      <div ref={agentMaster.anchor}>
+        <FeatureSwitch
+          controlId="settings-agent-delegation-enabled"
+          name={pageTitles['agent-delegation']}
+          featurePage="agent-delegation"
+          actions={placement('bots', agentMaster.busy)}
+          checked={agentMaster.enabled ?? true}
+          disabled={!live || agentMaster.enabled === null || agentMaster.busy}
+          onChange={agentMaster.change}
+        />
+        <Feedback text={agentMaster.error} failed target={agentMaster.anchor.current} />
       </div>
     ),
     'chat-archive': (
@@ -510,14 +481,7 @@ function App() {
           </a>
           <div className="settings-header-actions">
             <div className="settings-header-tools">
-              <SettingsSearch
-                advanced={advanced}
-                navigate={(target, hash) => {
-                  if (target === 'overview' && hash.startsWith('#settings-overview/'))
-                    setFeatureQuery('');
-                  navigate(target, hash);
-                }}
-              />
+              <SettingsSearch advanced={advanced} navigate={navigate} />
               <SettingsTheme
                 advanced={advanced}
                 codexTheme={view?.panelTheme}
@@ -654,9 +618,8 @@ function App() {
                   data-settings-page="overview"
                   hidden={!common}
                   className="settings-section"
-                  aria-labelledby="overview-layout-heading"
+                  aria-label={tr('布局与位置')}
                 >
-                  <h2 id="overview-layout-heading">{tr('布局与位置')}</h2>
                   <Suspense fallback={renderLayout()}>
                     <SurfaceSettings
                       advanced={advanced}
@@ -680,91 +643,43 @@ function App() {
                   id="settings-features"
                   data-settings-page="overview"
                   className="settings-section settings-overview-features"
-                  aria-labelledby="overview-features-heading"
+                  aria-label={tr('功能与位置')}
                 >
-                  <div className="settings-section-heading settings-overview-heading">
-                    <h2 id="overview-features-heading">{tr('功能与位置')}</h2>
-                    <label className="feature-filter">
-                      <Icon name="search" />
-                      <input
-                        type="search"
-                        aria-label={tr('查找功能')}
-                        value={featureQuery}
-                        placeholder={tr('查找 {{count}} 项功能', { count: featureCount })}
-                        onChange={(event) => setFeatureQuery(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Escape' && featureQuery) {
-                            event.preventDefault();
-                            setFeatureQuery('');
-                          }
-                        }}
-                      />
-                    </label>
-                  </div>
                   <div className="settings-feature-overview" id="feature-placements">
-                    {groups.map((group) => (
+                    {settingsFeatureGroups.map((group) => (
                       <section
                         key={group.pages[0]}
                         aria-label={group.title}
                         className="settings-feature-group"
-                        hidden={!group.matches.length}
                       >
                         <h3>
                           {group.title}
-                          <span className="feature-group-count">{group.matches.length}</span>
+                          <span className="feature-group-count">
+                            {group.pages.length + (group.switches?.length ?? 0)}
+                          </span>
                         </h3>
                         <div className="settings-feature-list">
                           {group.pages.map((id) => (
-                            <div key={id} hidden={!group.matches.includes(id)}>
-                              {featureSwitches[id]}
-                            </div>
+                            <div key={id}>{featureSwitches[id]}</div>
                           ))}
-                          {!!group.switches.length && (
-                            <SettingsDisclosure
-                              id="settings-side-chat-actions"
-                              className="settings-disclosure settings-subsection"
-                              initiallyOpen={false}
-                              forceOpen={
-                                query && group.switches.some(({ id }) => group.matches.includes(id))
-                                  ? true
-                                  : undefined
-                              }
-                              hidden={!group.switches.some(({ id }) => group.matches.includes(id))}
-                            >
-                              <summary>
-                                <span>
-                                  <span className="settings-disclosure-title">
-                                    {tr('对话操作')}
-                                  </span>
-                                  <span className="settings-disclosure-summary">
-                                    {tr('带回原主聊天与独立聊天')}
-                                  </span>
-                                </span>
-                                <Icon name="chevron-right" />
-                              </summary>
-                              <div className="settings-disclosure-content settings-feature-list">
-                                {group.switches.map(({ field, id, title }) => (
-                                  <div key={id} hidden={!group.matches.includes(id)}>
-                                    <FeatureSwitch
-                                      controlId={id}
-                                      name={title}
-                                      checked={editor.form?.[field] ?? true}
-                                      disabled={!live || !editor.form}
-                                      onChange={(value) => editor.change(field, value)}
-                                    />
-                                  </div>
-                                ))}
-                              </div>
-                            </SettingsDisclosure>
+                          {group.switches && (
+                            <div id="settings-side-chat-actions">
+                              {group.switches.map(({ field, id, title, icon }) => (
+                                <FeatureSwitch
+                                  key={id}
+                                  controlId={id}
+                                  name={title}
+                                  icon={icon}
+                                  checked={editor.form?.[field] ?? true}
+                                  disabled={!live || !editor.form}
+                                  onChange={(value) => editor.change(field, value)}
+                                />
+                              ))}
+                            </div>
                           )}
                         </div>
                       </section>
                     ))}
-                    {groups.every((group) => !group.matches.length) && (
-                      <p className="feature-no-results" role="status">
-                        {tr('没有匹配的功能')}
-                      </p>
-                    )}
                   </div>
                 </section>
               )}

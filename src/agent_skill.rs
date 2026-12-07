@@ -74,10 +74,33 @@ pub(super) fn save_policy(codex: &Path, enabled: bool) -> Result<()> {
     crate::config::write_private(&path, &serde_json::to_vec(&enabled)?)
 }
 
+pub(super) fn master_path(codex: &Path) -> PathBuf {
+    codex.join("palboo/delegation-master.json")
+}
+
+pub(super) fn master_enabled_at(codex: &Path) -> Result<bool> {
+    match std::fs::read(master_path(codex)) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(crate) fn master_enabled() -> Result<bool> {
+    let (_, codex) = agent_plugin::homes()?;
+    master_enabled_at(&codex)
+}
+
+pub(crate) fn save_master(enabled: bool) -> Result<()> {
+    let (_, codex) = agent_plugin::homes()?;
+    let _lock = agent_plugin::lock(&codex)?;
+    crate::config::write_private(&master_path(&codex), &serde_json::to_vec(&enabled)?)
+}
+
 pub(crate) fn ensure_enabled() -> Result<()> {
     let (home, codex) = agent_plugin::homes()?;
     ensure!(
-        policy(&home, &codex)?,
+        master_enabled_at(&codex)? && policy(&home, &codex)?,
         "Agent 委派已停用。可在 Palboo 功能开关重新启用。"
     );
     Ok(())

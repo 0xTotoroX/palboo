@@ -16,6 +16,7 @@ import { createDock, dockWidthLimit } from './dock.js';
 import {
   bridgeCall,
   contextState,
+  grokbotEnabled,
   outlineState,
   shellState,
   stepwiseState,
@@ -142,14 +143,13 @@ export async function reopenMainFeatures() {
     'task-progress': 'taskProgressEnabled',
     model: 'modelControlEnabled',
     terms: 'terminologyEnabled',
-    bots: 'grokbotEnabled',
     sites: 'webLibraryEnabled',
     'git-history': 'gitHistoryEnabled',
   };
-  const closed = entries.filter(
-    (entry) =>
-      runtimeState.settings?.[switches[entry.id]] === true ||
-      (entry.id === 'bots' && runtimeState.settings?.agentDelegationEnabled === true),
+  const closed = entries.filter((entry) =>
+    entry.id === 'bots'
+      ? grokbotEnabled() || runtimeState.settings?.agentDelegationEnabled === true
+      : runtimeState.settings?.[switches[entry.id]] === true,
   );
   if (!closed.length) return false;
   const generation = epoch;

@@ -352,10 +352,14 @@ function outlineEnabled(settings = runtimeState.settings) {
   return settings?.answerOutlineEnabled === true;
 }
 
+export function grokbotEnabled(settings = runtimeState.settings) {
+  return settings?.agentDelegationMasterEnabled !== false && settings?.grokbotEnabled === true;
+}
+
 function runtimeEnabled(settings = runtimeState.settings) {
   return (
     IS_POPOUT ||
-    settings?.grokbotEnabled === true ||
+    grokbotEnabled(settings) ||
     settings?.agentDelegationEnabled === true ||
     settings?.terminologyEnabled === true ||
     settings?.modelControlEnabled === true ||

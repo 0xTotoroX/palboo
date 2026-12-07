@@ -16,7 +16,7 @@ ChatGPT 真正退出后，已关联的 Palboo 正式／开发后台与窗口一�
 
 启停反馈复用统一 App 的 accessory 入口与共享原生提示，不新增 Dock 身份。先用本机缓存的宿主配色，连接后同步；完成状态以真实阶段及关联进程退出为准，热更不报退出。展示与预览细则统一见 DESIGN_SYSTEM.md。
 
-外部 Agent 委派由 [Palboo CLI](src/agent_runtime/AGENTS.md) 与 Palboo 插件的聚合 `palboo` Skill 提供。Codex 保持原生启动与工具连接。每个派活请求绑定来源聊天与供应商会话，权限、追问、取消及结果通过 CLI 处理。旧委派记录按原路径只读访问。设置的「Agent 委派」管理本机 Codex 插件安装与更新，单独保存委派开关，停用时 CLI 拦截新派活和续问。
+外部 Agent 委派由 [Palboo CLI](src/agent_runtime/AGENTS.md) 与 Palboo 插件的聚合 `palboo` Skill 提供。Codex 保持原生启动与工具连接。每个派活请求绑定来源聊天与供应商会话，权限、追问、取消及结果通过 CLI 处理。旧委派记录按原路径只读访问。设置的「Agent 委派」管理本机 Codex 插件安装与更新，保留本机 Agent 与 Grok Bot 的独立开关。总览另有委派总开关，停用后 CLI 拦截新派活和续问，Palboo 的 Grok Bot MCP 拦截新咨询。
 
 [Palboo 插件中的长任务进度](plugins/task-progress/AGENTS.md)按当前 Codex 项目展示各聊天已建立原生 Codex 目标（/goal）的活动任务。暂停保留记录，恢复接续，目标完成或清除后清除本机进度。主聊天报告与用户调整均不进入待办及 Apple 提醒事项同步。插件按需调用本机 CLI；当前主聊天报告关键进度，执行已报告的下一步前按 run 和模块回读用户的编辑或暂缓。
 
