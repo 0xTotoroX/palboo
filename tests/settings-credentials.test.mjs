@@ -24,7 +24,7 @@ function App(){const[simple,setSimple]=useState(false);const editor=useSettingsF
 useEffect(()=>{editor.load({...fixtureSettings,storedApiKey:true,...window.initialSettings});window.receiveSettings=editor.load},[]);
 return <div className="settings-app"><SettingsForm editor={editor} notify={()=>{}} active>
 <button type="button" data-settings-navigation onClick={()=>setSimple(!simple)}>切换模式</button>
-<ModelSettings editor={editor} simple={simple}/></SettingsForm></div>}
+<ModelSettings editor={editor} advanced={!simple}/></SettingsForm></div>}
 createRoot(document.getElementById('root')).render(<App/>);`,
     },
     bundle: true,
@@ -79,13 +79,12 @@ test(
       await page.addScriptTag({ content: script });
       const replace = page.getByRole('button', { name: '更换密钥', exact: true });
       const key = page.locator('input#api-key');
-      const advanced = page.getByRole('button', { name: '上下文与连接细节', exact: true });
       const remove = page.getByRole('button', { name: '删除已保存的密钥', exact: true });
       const dialog = page.getByRole('dialog', { name: '删除已保存的 API 密钥？' });
       await page.getByText('密钥已配置', { exact: true }).waitFor();
       assert.equal(await key.count(), 0, 'saved key is never returned or put in a dummy input');
       assert.equal(await page.getByRole('button', { name: /显示.*密钥/ }).count(), 0);
-      assert.equal(await remove.isVisible(), false);
+      assert.equal(await remove.isVisible(), true);
       assert.equal(writes.length, 0);
       await replace.click();
       assert.equal(await key.inputValue(), '');
@@ -115,7 +114,6 @@ test(
         'reveal disappears after successful save',
       );
 
-      await advanced.click();
       const before = writes.length;
       await remove.click();
       await dialog.waitFor();
@@ -135,11 +133,9 @@ test(
       assert.equal(writes.length, before);
 
       // Deleting a saved key must not save an unrelated unfinished form draft.
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
       const model = page.getByRole('combobox', { name: '模型名称', exact: true });
       await model.fill('unsaved-model');
       await model.press('Escape');
-      await advanced.click();
       await remove.click();
       fail = true;
       await dialog.getByRole('button', { name: '确认删除', exact: true }).click();
@@ -151,7 +147,6 @@ test(
       });
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
       fail = false;
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
       await model.focus();
       const nextSave = page.waitForResponse((r) => r.url().endsWith('/api/settings'));
       await page.getByLabel('API 地址', { exact: true }).click();
@@ -164,7 +159,6 @@ test(
       assert.equal(storedKey, 'fixture-replacement');
       assert.equal(settings.model, 'unsaved-model');
 
-      await advanced.click();
       await remove.click();
       settings = { ...settings, configurationRevision: settings.configurationRevision + 1 };
       await page.evaluate((settings) => window.receiveSettings(settings), settings);
@@ -181,7 +175,6 @@ test(
       const beforeDelete = settings.configurationRevision;
       await dialog.getByRole('button', { name: '确认删除', exact: true }).click();
       await dialog.waitFor({ state: 'hidden' });
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
       await key.waitFor();
       assert.equal(storedKey, '');
       assert.deepEqual(writes.at(-1), { clearApiKey: true, expectedRevision: beforeDelete });
@@ -235,7 +228,7 @@ test('advanced model fields track provider changes and preserve the environment-
         label,
       );
       assert.equal(await env.isVisible(), false, label);
-      assert.equal(await remove.isVisible(), false, label);
+      assert.equal(await remove.isVisible(), provider === 'api' && storedApiKey, label);
       assert.equal(
         await page.locator('input#api-key').isVisible(),
         provider === 'api' && !storedApiKey,
@@ -262,7 +255,7 @@ test('advanced model fields track provider changes and preserve the environment-
         );
         assert.equal(await generation.isVisible(), true, label);
         assert.equal(await env.isVisible(), next === 'api', label);
-        assert.equal(await remove.isVisible(), next === 'api' && storedApiKey, label);
+        assert.equal(await remove.count(), next === 'api' && storedApiKey ? 1 : 0, label);
       }
       assert.equal(await env.inputValue(), 'FIXTURE_ENV', label);
       const draft = 'DRAFT_' + provider + Number(storedApiKey);

@@ -54,7 +54,7 @@ fn snapshot(previous: &Value, view: &crate::state::View, data: &Path) -> Option<
     let prefs = &view.panel_preferences;
     Some(
         json!({"schemaVersion":1,"dataDirectory":data,"revision":prefs.revision,
-        "language":prefs.language,"lifecyclePreview":prefs.lifecycle_preview,"settingsAppearance":appearance}),
+        "language":prefs.language,"settingsAdvanced":prefs.advanced(),"lifecyclePreview":prefs.effective_lifecycle(),"settingsAppearance":appearance}),
     )
 }
 

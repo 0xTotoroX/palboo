@@ -21,11 +21,13 @@ export function PanelSettings({
   section = 'surfaces',
   page,
   outsideAvailable = false,
+  advanced = true,
 }: {
   value?: AppearanceSettings;
   section?: 'next' | 'surfaces';
   page?: 'surfaces' | 'appearance';
   outsideAvailable?: boolean;
+  advanced?: boolean;
 }) {
   useLocale();
   const feedback = useFeedbackTarget();
@@ -183,7 +185,8 @@ export function PanelSettings({
             className="settings-disclosure settings-subsection"
             id="settings-fonts"
             data-settings-page="appearance"
-            hidden={page === 'surfaces'}
+            hidden={!advanced || page === 'surfaces'}
+            data-settings-advanced-only
             initiallyOpen={false}
           >
             <summary>

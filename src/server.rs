@@ -532,6 +532,7 @@ async fn performance_update(
 fn public_view(view: crate::state::View) -> Value {
     json!({"settingsUrl":crate::assets::settings_url(),"systemLanguage":crate::i18n::system_locale(),"version":view.version,"connection":view.connection,"model":view.model,"updatedAt":view.updated_at,
         "desktop":view.desktop,"configurationRevision":view.configuration_revision,
+        "settingsAdvanced":view.panel_preferences.advanced(),"effectiveLifecyclePreview":view.panel_preferences.effective_lifecycle(),
         "panelPreferences":view.panel_preferences,"panelTheme":view.panel_theme,"panelFontBase":view.panel_font_base,"panelTypography":view.panel_typography,"settingsAppearance":view.settings_appearance})
 }
 

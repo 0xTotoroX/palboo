@@ -83,6 +83,7 @@ test(
             desktop: { hasAnswer: false, headings: 0 },
             model: { label: 'fixture' },
             panelPreferences: {
+              settingsAdvanced: true,
               revision: 1,
               webRevision: 1,
               detached: false,
@@ -194,8 +195,7 @@ test(
       // Connection policy saves through the confirmation action; the sticky save chip may be
       // absent while the connection page keeps focus away from the shared form chrome.
       const saveChip = await page.locator('[data-save-state]').count();
-      if (saveChip)
-      assert.equal(saves[0].hostRestartPolicy, 'force');
+      if (saveChip) assert.equal(saves[0].hostRestartPolicy, 'force');
       await page.reload();
       await openSettingsPage(page, 'connection');
       await page.locator('#connection-diagnostics > summary').click();
@@ -412,9 +412,7 @@ test(
       await page.getByLabel('Jev API 密钥', { exact: true }).fill('fixture-judge-secret');
       await page.getByRole('heading', { name: '建议生成', exact: true }).click();
       await until(() => saves.at(-1).jevApiKey === 'fixture-judge-secret');
-      await page.waitForFunction(
-        () => document.querySelector('#jev-key')?.value === '',
-      );
+      await page.waitForFunction(() => document.querySelector('#jev-key')?.value === '');
       await addCustomDirection();
       await closeLibrary();
       await source.selectOption('auto');

@@ -165,7 +165,7 @@ function targetPage(field: string): SettingsPage | undefined {
     return 'surfaces';
   if (/^quick-prompt/.test(field)) return 'prompts';
   if (
-    /^app-mode(?:-|$)|^app-update-|^startup-|^interface-language$|^settings-lifecycle-more$/.test(
+    /^app-mode(?:-|$)|^app-update-|^startup-|^interface-language$|^settings-(?:advanced|lifecycle-more)$/.test(
       field,
     )
   )
@@ -370,7 +370,7 @@ export function useSettingsPage(ready: boolean) {
     if (!target) return;
     const focusTarget = () => {
       let node = document.getElementById(target);
-      if (!node) return false;
+      if (!node || node.closest('[data-settings-advanced-only][hidden]')) return false;
       const owner = node.closest<HTMLElement>('[data-settings-page]')?.dataset.settingsPage;
       if (owner && owner in pageTitles && owner !== page) {
         navigate(owner as SettingsPage, `#settings-${owner}/${encodeURIComponent(target)}`);

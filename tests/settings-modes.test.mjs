@@ -72,6 +72,7 @@ test(
     let appearance = {
       revision: 1,
       webRevision: 1,
+      settingsAdvanced: true,
       detached: false,
       alwaysOnTop: true,
       launcherAction: 'inside',
@@ -482,6 +483,54 @@ test(
       });
       await page.goto(origin + '/#token=fixture');
       await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
+      await category('general');
+      const advancedSettings = page.getByRole('switch', { name: '高级设置', exact: true });
+      await advancedSettings.click();
+      await page.locator('.settings-app[data-settings-advanced="false"]').waitFor();
+      assert.equal(await page.locator('#startup-mode').isVisible(), false);
+      assert.equal(await page.locator('#settings-lifecycle-more').isVisible(), false);
+      assert.equal(await page.locator('#settings-app-update').isVisible(), true);
+      assert.equal(
+        await page.locator('#app-mode').isVisible(),
+        true,
+        'Dev can still exit to release',
+      );
+      assert.equal(await page.locator('#app-mode-source').isVisible(), false);
+      await category('model');
+      await page.getByLabel('API 协议', { exact: true }).waitFor();
+      assert.equal(await page.locator('#settings-limits').isVisible(), false);
+      await category('backup');
+      await page.locator('#backup-restore').waitFor();
+      assert.equal(await page.locator('#backup-export-options').isVisible(), false);
+      await category('connection');
+      assert.equal(await page.locator('#connection-diagnostics').isVisible(), false);
+      publishTheme(panelTheme, 'unresponsive');
+      await page.locator('#settings-connection #connect-codex-manual').waitFor();
+      await page.locator('#cdp-endpoint').waitFor();
+      publishTheme(panelTheme, 'connected');
+      await category('appearance');
+      await page.getByText('通透液态（Clear）', { exact: true }).waitFor();
+      assert.equal(await page.getByLabel('材质位置', { exact: true }).isVisible(), false);
+      assert.equal(await page.locator('.settings-theme-trigger').count(), 0);
+      await category('surfaces');
+      assert.equal(
+        await page.getByRole('button', { name: '页面浮层', exact: true }).isVisible(),
+        true,
+      );
+      assert.equal(await page.locator('#feature-placements > summary').isVisible(), true);
+      await category('general');
+      await advancedSettings.click();
+      await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
+      assert.equal(await page.locator('#startup-mode').isVisible(), true);
+      assert.deepEqual(
+        writes.map(({ path, body }) => [path, body.settingsAdvanced]),
+        [
+          ['/api/appearance', false],
+          ['/api/appearance', true],
+        ],
+      );
+      writes.length = 0;
+      await category('features');
       {
         await page.locator('.settings-nav-trigger').click();
         const directory = page.locator('.settings-nav');
@@ -1349,7 +1398,11 @@ test(
         await page.getByRole('button', { name: '测试连接', exact: true }).isVisible(),
         true,
       );
-      assert.equal(await page.locator('#protocol').isVisible(), false);
+      assert.equal(
+        await page.locator('#protocol').isVisible(),
+        true,
+        'custom API can select its protocol in either mode',
+      );
       await category('features');
       await page.goBack();
       await page.waitForFunction(
@@ -2502,6 +2555,7 @@ test(
               path: `target/reports/settings-menu-${colorScheme}-${width}.png`,
             });
           await page.keyboard.press('Escape');
+          await page.locator('#main-layout:open').waitFor({ state: 'detached' });
           assert.equal(
             await page.evaluate(
               () =>

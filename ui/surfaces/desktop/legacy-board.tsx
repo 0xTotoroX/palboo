@@ -17,10 +17,11 @@ import '../../shared/select-picker.css';
 function DesktopBoard() {
   const { view } = useCompanion(false);
   const locale = useLocale();
+  const ordinary = view?.settingsAdvanced === false;
   const preferences = surfaceTypography(
     'desktop',
-    view?.panelPreferences.surfaceTypography,
-    view?.panelPreferences.typography,
+    ordinary ? undefined : view?.panelPreferences.surfaceTypography,
+    ordinary ? undefined : view?.panelPreferences.typography,
   );
   const typography = useTypography(view?.panelTypography, preferences);
   useHostFonts(resolveTypography(typography, preferences).fontFamily);

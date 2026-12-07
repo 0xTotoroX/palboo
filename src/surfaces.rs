@@ -33,6 +33,38 @@ impl Default for Theme {
         }
     }
 }
+impl Theme {
+    fn ordinary(placement: &str) -> Self {
+        match placement {
+            "sidebar" => Self {
+                theme: "native-glass".into(),
+                liquid_variant: "clear".into(),
+            },
+            "edge" => Self {
+                theme: "black".into(),
+                ..Self::default()
+            },
+            _ => Self::default(),
+        }
+    }
+}
+
+pub(crate) fn has_custom_materials(paths: &Paths) -> bool {
+    let Some(prefs) = std::fs::read(paths.root.join("surfaces.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Preferences>(&bytes).ok())
+        .filter(|prefs| prefs.validate().is_ok())
+    else {
+        return false;
+    };
+    PLACEMENTS.into_iter().any(|placement| {
+        let theme = &prefs.themes[placement];
+        theme != &Theme::ordinary(placement)
+            && !(matches!(placement, "overlay" | "desktop")
+                && theme.theme == "frosted"
+                && theme.liquid_variant == "regular")
+    })
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Edge {
@@ -214,8 +246,8 @@ impl Surfaces {
             last_start: None,
         }
     }
-    fn state(&self) -> Value {
-        json!({"revision":self.revision,"preferences":self.preferences,"error":self.error})
+    fn state(&self, advanced: bool) -> Value {
+        json!({"revision":self.revision,"preferences":self.preferences,"effectiveThemes":self.themes(advanced),"error":self.error})
     }
     pub fn theme(&self, placement: &str) -> Theme {
         self.preferences
@@ -223,6 +255,19 @@ impl Surfaces {
             .get(placement)
             .cloned()
             .unwrap_or_default()
+    }
+    fn effective_theme(&self, placement: &str, advanced: bool) -> Theme {
+        if advanced {
+            self.theme(placement)
+        } else {
+            Theme::ordinary(placement)
+        }
+    }
+    pub(crate) fn themes(&self, advanced: bool) -> BTreeMap<String, Theme> {
+        PLACEMENTS
+            .into_iter()
+            .map(|p| (p.into(), self.effective_theme(p, advanced)))
+            .collect()
     }
     pub fn stop(&mut self) {
         self.lease.clear();
@@ -287,12 +332,17 @@ impl App {
         Ok(json!({"edgeTabs":s.preferences.edge_tabs,"edgeTabsRevision":s.revision}))
     }
     pub async fn surface_appearance(&self, placement: &str) -> Value {
-        let theme = self.surfaces.lock().await.theme(placement);
         let view = self.view();
         let prefs = self.appearance().await;
-        let typography = prefs.typography_for(placement);
+        let advanced = prefs.advanced();
+        let theme = self
+            .surfaces
+            .lock()
+            .await
+            .effective_theme(placement, advanced);
+        let typography = prefs.effective_typography(placement);
         let ui = prefs.ui;
-        json!({"language":prefs.language,"systemLanguage":crate::i18n::system_locale(),"theme":view.panel_theme,"fontSize":view.panel_font_base,"typography":view.panel_typography,"typographyPreferences":typography,"fontSizes":ui.font_sizes,"legacyFontSize":(ui.font_offset != 0.).then_some(view.panel_font_base + ui.font_offset),"colors":view.panel_colors,"surface":theme})
+        json!({"language":prefs.language,"systemLanguage":crate::i18n::system_locale(),"theme":view.panel_theme,"fontSize":view.panel_font_base,"typography":view.panel_typography,"typographyPreferences":typography,"fontSizes":advanced.then_some(ui.font_sizes),"legacyFontSize":(advanced && ui.font_offset != 0.).then_some(view.panel_font_base + ui.font_offset),"colors":view.panel_colors,"surface":theme})
     }
     pub async fn surface_request(&self, input: Value) -> Result<Value> {
         let op = input["op"].as_str().unwrap_or("state");
@@ -312,19 +362,18 @@ impl App {
             };
             let s = self.surfaces.lock().await;
             let mut preferences = serde_json::to_value(&s.preferences.edge)?;
-            preferences.as_object_mut().unwrap().extend(
-                serde_json::to_value(s.theme("edge"))?
-                    .as_object()
-                    .unwrap()
-                    .clone(),
-            );
+            preferences
+                .as_object_mut()
+                .unwrap()
+                .extend(appearance["surface"].as_object().unwrap().clone());
             return Ok(
                 json!({"scopeAllowed":scope_allowed,"valid":active && !s.lease.is_empty() && input["lease"]==s.lease,"preferences":preferences,"hostBounds":host_bounds,"reveal":s.reveal,"pid":s.child.as_ref().map(|c|c.id()),"appearance":{"hostTheme":{"theme":appearance["theme"],"colors":appearance["colors"]},"fontOffset":appearance["fontSize"].as_f64().unwrap_or(13.)-13.}}),
             );
         }
+        let advanced = self.appearance().await.advanced();
         let mut s = self.surfaces.lock().await;
         if op == "state" {
-            return Ok(s.state());
+            return Ok(s.state(advanced));
         }
         ensure!(op == "save", "未知呈现设置操作");
         ensure!(s.error.is_none(), "{}", s.error.as_deref().unwrap_or(""));
@@ -362,13 +411,85 @@ impl App {
         )?;
         s.preferences = next;
         s.revision += 1;
-        Ok(s.state())
+        Ok(s.state(advanced))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn ordinary_defaults_leave_legacy_materials_and_fonts_available_in_advanced_mode() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = Paths::new(Some(temp.path().into())).unwrap();
+        let app = App::new(paths.clone(), Default::default(), None, false);
+        let before = app.surface_request(json!({"op":"state"})).await.unwrap();
+        assert!(!app.appearance().await.advanced());
+        assert_eq!(
+            before["effectiveThemes"]["sidebar"],
+            json!({"theme":"native-glass","liquidVariant":"clear"})
+        );
+        assert_eq!(before["effectiveThemes"]["overlay"]["theme"], "matte");
+        assert_eq!(before["effectiveThemes"]["desktop"]["theme"], "matte");
+        assert_eq!(before["effectiveThemes"]["edge"]["theme"], "black");
+        assert_eq!(
+            app.appearance().await.effective_lifecycle().material,
+            "frosted"
+        );
+
+        app.surface_request(json!({"op":"save","revision":before["revision"],"placement":"desktop","theme":{"theme":"native-glass"}})).await.unwrap();
+        let old = app
+            .save_appearance(json!({"expectedRevision":app.appearance().await.revision,
+            "startup":{"mode":"closed"},"lifecyclePreview":{"display":"menu"},
+            "surfaceTypography":{"desktop":{"mode":"custom","customSize":22}}}))
+            .await
+            .unwrap();
+        assert!(old.advanced());
+        assert_eq!(
+            app.surface_appearance("desktop").await["surface"]["theme"],
+            "native-glass"
+        );
+
+        let ordinary = app
+            .save_appearance(json!({"expectedRevision":old.revision,"settingsAdvanced":false}))
+            .await
+            .unwrap();
+        assert_eq!(ordinary.startup, old.startup);
+        assert_eq!(ordinary.lifecycle_preview, old.lifecycle_preview);
+        assert_eq!(ordinary.surface_typography, old.surface_typography);
+        assert_eq!(ordinary.effective_lifecycle().display, "popup");
+        assert_eq!(
+            app.surface_appearance("desktop").await["typographyPreferences"]["mode"],
+            "follow"
+        );
+        let restarted = App::new(paths, Default::default(), None, false);
+        assert!(
+            restarted.appearance().await.ui.open,
+            "ordinary startup restores the saved open state"
+        );
+        assert_eq!(
+            restarted.surface_appearance("desktop").await["surface"]["theme"],
+            "matte"
+        );
+        restarted
+            .save_appearance(json!({"expectedRevision":ordinary.revision,"settingsAdvanced":true}))
+            .await
+            .unwrap();
+        assert_eq!(
+            restarted.appearance().await.effective_lifecycle().display,
+            "menu"
+        );
+        assert_eq!(
+            restarted.surface_appearance("desktop").await["typographyPreferences"]["customSize"]
+                .as_f64(),
+            Some(22.)
+        );
+        assert_eq!(
+            restarted.surface_appearance("desktop").await["surface"]["theme"],
+            "native-glass"
+        );
+    }
     #[tokio::test]
     async fn edge_tabs_preserve_preferences_reject_conflicts_and_restore_on_restart() {
         let temp = tempfile::tempdir().unwrap();
@@ -444,6 +565,7 @@ mod tests {
         .unwrap();
         let app = App::new(paths.clone(), Default::default(), None, false);
         let state = app.surface_request(json!({"op":"state"})).await.unwrap();
+        assert!(app.appearance().await.advanced());
         assert_eq!(state["preferences"]["edge"]["screen"], "saved-screen");
         assert_eq!(state["preferences"]["themes"]["edge"]["theme"], "frosted");
         let features = app.feature_state().await;

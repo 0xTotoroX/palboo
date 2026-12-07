@@ -169,6 +169,8 @@ pub struct Position {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings_advanced: Option<bool>,
     pub startup: StartupPreferences,
     pub lifecycle_preview: LifecyclePreviewPreferences,
     pub typography: TypographyPreferences,
@@ -316,6 +318,7 @@ impl TypographyPreferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            settings_advanced: None,
             startup: StartupPreferences::default(),
             lifecycle_preview: LifecyclePreviewPreferences::default(),
             revision: 0,
@@ -339,6 +342,43 @@ impl Default for Preferences {
     }
 }
 impl Preferences {
+    pub(crate) fn advanced(&self) -> bool {
+        self.settings_advanced.unwrap_or_else(|| {
+            let default_ui = Ui::default();
+            self.startup != StartupPreferences::default()
+                || self.lifecycle_preview != LifecyclePreviewPreferences::default()
+                || self.typography != TypographyPreferences::default()
+                || self.surface_typography.iter().any(|(surface, prefs)| {
+                    surface != "settings" && *prefs != TypographyPreferences::default()
+                })
+                || matches!(self.settings_theme.as_deref(), Some("light" | "dark"))
+                || self.settings_style.as_deref() == Some("chatgpt")
+                || self.ui.material != default_ui.material
+                || self.ui.liquid_variant != default_ui.liquid_variant
+                || self.ui.font_offset != 0.
+                || !self.ui.font_sizes.is_empty()
+        })
+    }
+
+    pub(crate) fn effective_lifecycle(&self) -> LifecyclePreviewPreferences {
+        if self.advanced() {
+            self.lifecycle_preview.clone()
+        } else {
+            LifecyclePreviewPreferences {
+                material: "frosted".into(),
+                ..Default::default()
+            }
+        }
+    }
+
+    pub(crate) fn effective_typography(&self, surface: &str) -> TypographyPreferences {
+        if self.advanced() {
+            self.typography_for(surface)
+        } else {
+            TypographyPreferences::default()
+        }
+    }
+
     pub fn typography_for(&self, surface: &str) -> TypographyPreferences {
         self.surface_typography
             .get(surface)
@@ -352,7 +392,7 @@ impl Preferences {
             })
     }
     pub fn read(paths: &Paths) -> Self {
-        std::fs::read(paths.root.join("panel.json"))
+        let mut prefs = std::fs::read(paths.root.join("panel.json"))
             .ok()
             .and_then(|bytes| {
                 let mut value: Value = serde_json::from_slice(&bytes).ok()?;
@@ -372,7 +412,11 @@ impl Preferences {
                 prefs
             })
             .filter(|prefs| prefs.ui.validate().is_ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if prefs.settings_advanced.is_none() && crate::surfaces::has_custom_materials(paths) {
+            prefs.settings_advanced = Some(true);
+        }
+        prefs
     }
     fn save(&self, paths: &Paths) -> Result<()> {
         write_private(
@@ -902,6 +946,9 @@ impl App {
             bail!("外观已在其他窗口更新，请重试");
         }
         let mut next = panel.prefs.clone();
+        if let Some(value) = input.get("settingsAdvanced") {
+            next.settings_advanced = Some(value.as_bool().context("高级设置选项无效")?);
+        }
         if let Some(mut value) = input.get("lifecyclePreview").cloned() {
             discard_legacy_notice_position(&mut value);
             next.lifecycle_preview = serde_json::from_value(value)?;

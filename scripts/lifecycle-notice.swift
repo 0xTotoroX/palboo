@@ -276,6 +276,7 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         snapshot.addItems(withTitles: ["查看：启动过程", "查看：启动完成", "查看：退出过程", "查看：退出完成", "查看：退出异常"])
         snapshot.frame = NSRect(x: 24, y: 128, width: 232, height: 28); snapshot.target = self; snapshot.action = #selector(selectSnapshot); c.addSubview(snapshot)
         material.addItems(withTitles: ["材质：自动", "材质：液态玻璃", "材质：磨砂回退", "材质：哑光回退"])
+        if live { material.selectItem(at: 2) }
         material.frame = NSRect(x: 278, y: 128, width: 268, height: 28); material.target = self; material.action = #selector(changeSavedChoice); c.addSubview(material)
         theme.frame = NSRect(x: 24, y: 172, width: 283, height: 28); theme.selectedSegment = 0; theme.target = self; theme.action = #selector(changeAppearance); c.addSubview(theme)
         motion.frame = NSRect(x: 333, y: 174, width: 200, height: 24); motion.target = self; motion.action = #selector(changeAppearance); c.addSubview(motion)
@@ -605,7 +606,10 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if !saving, error == nil, (response as? HTTPURLResponse)?.statusCode == 200, let data,
                    let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
                     acceptHostAppearance(root["settingsAppearance"] as? [String: Any])
-                    if let prefs = root["panelPreferences"] as? [String: Any] { acceptPreferences(prefs) }
+                    if var prefs = root["panelPreferences"] as? [String: Any] {
+                        if let effective = root["effectiveLifecyclePreview"] { prefs["lifecyclePreview"] = effective }
+                        acceptPreferences(prefs)
+                    }
                 }
             }
         }.resume()
@@ -653,8 +657,13 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !steps.isEmpty && (before != palette || previousMotion != hostReducedMotion) { makeSurface() }
     }
     func acceptPreferences(_ root: [String: Any]) {
-        guard !saving, let rev = root["revision"] as? Int, rev > revision,
-              let prefs = root["lifecyclePreview"] as? [String: Any] else { return }
+        guard !saving, let rev = root["revision"] as? Int, rev >= revision,
+              var prefs = root["lifecyclePreview"] as? [String: Any] else { return }
+        // Upgrade the old default cache before the backend has published the effective mode.
+        if live, root["settingsAdvanced"] == nil, prefs["display"] as? String == "popup",
+           prefs["material"] as? String == "auto", prefs["progress"] as? String == "energy" {
+            prefs["material"] = "frosted"
+        }
         revision = rev
         let language = root["language"] as? String ?? "system"
         let english = language == "en" || (language == "system" && Locale.preferredLanguages.first?.hasPrefix("en") == true)

@@ -682,6 +682,10 @@ integration: try {
     );
   }
 
+  await openSettingsPage(settingsPage, 'general');
+  const advanced = settingsPage.getByRole('switch', { name: '高级设置', exact: true });
+  if (!(await advanced.isChecked())) await advanced.click();
+  await settingsPage.locator('.settings-app[data-settings-advanced="true"]').waitFor();
   await settingsPage
     .getByRole('navigation', { name: '设置分类' })
     .getByRole('link', { name: '布局与位置', exact: true })

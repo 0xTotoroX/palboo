@@ -48,6 +48,7 @@ import { PromptPreview } from './prompt-preview';
 import { useBrandEyeBlink, useSettingsMotion } from './settings-motion';
 import { SettingsTheme } from './settings-theme';
 import type { FeatureState } from '../shared/features';
+import type { AppearanceSettings } from '../shared/contracts';
 import type { SurfaceState } from './surface-settings';
 import type { ModelState } from '../features/model/catalog';
 import type { WebLibrary } from '../shared/web-library';
@@ -157,6 +158,12 @@ function editable(value: Settings): EditableSettings {
 function App() {
   const locale = useLocale();
   const { view, live, error } = useCompanion();
+  const [savedMode, setSavedMode] = useState<AppearanceSettings>();
+  const appearance = view?.panelPreferences;
+  const advanced =
+    (savedMode && savedMode.revision >= (appearance?.revision ?? 0)
+      ? savedMode.settingsAdvanced
+      : (view?.settingsAdvanced ?? appearance?.settingsAdvanced)) === true;
   useEffect(() => {
     if (view?.panelPreferences)
       setLocale(view.panelPreferences.language || 'zh-CN', view.systemLanguage);
@@ -407,7 +414,7 @@ function App() {
     ),
   } satisfies Record<Exclude<FeaturePage, 'bots'>, React.ReactNode>;
   const content = (
-    <div className="settings-app" data-settings-category={page}>
+    <div className="settings-app" data-settings-category={page} data-settings-advanced={advanced}>
       <header className="settings-header">
         <div className="settings-topline">
           <a
@@ -427,6 +434,7 @@ function App() {
           <div className="settings-header-actions">
             <div className="settings-header-tools">
               <SettingsSearch
+                advanced={advanced}
                 navigate={(target, hash) => {
                   if (target === 'features' && hash.startsWith('#settings-features/'))
                     setFeatureQuery('');
@@ -434,6 +442,7 @@ function App() {
                 }}
               />
               <SettingsTheme
+                advanced={advanced}
                 codexTheme={view?.panelTheme}
                 hostAppearance={view?.settingsAppearance}
                 appearance={view?.panelPreferences}
@@ -616,6 +625,7 @@ function App() {
               {kept('backup') && (
                 <Suspense fallback={null}>
                   <BackupSettings
+                    advanced={advanced}
                     active={page === 'backup'}
                     live={live}
                     dirty={editor.dirty || editor.saving || editor.remoteChanged}
@@ -785,6 +795,7 @@ function App() {
                 >
                   <Suspense fallback={null}>
                     <SurfaceSettings
+                      advanced={advanced}
                       live={live}
                       active={surfacesVisible}
                       desktopSupported={editor.saved?.popoutSupported === true}
@@ -830,12 +841,13 @@ function App() {
                 )}
                 {kept('model') && (
                   <div data-settings-page="model" hidden={page !== 'model'}>
-                    <ModelSettings editor={editor} />
+                    <ModelSettings editor={editor} advanced={advanced} />
                   </div>
                 )}
                 {kept('connection') && (
                   <div data-settings-page="connection" hidden={page !== 'connection'}>
                     <ConnectionSettings
+                      advanced={advanced}
                       editor={editor}
                       view={view}
                       live={live}
@@ -854,7 +866,13 @@ function App() {
               )}
               {kept('general') && (
                 <div data-settings-page="general" hidden={page !== 'general'}>
-                  <GeneralSettings live={live} view={view} editor={editor} />
+                  <GeneralSettings
+                    live={live}
+                    view={view}
+                    editor={editor}
+                    advanced={advanced}
+                    onMode={setSavedMode}
+                  />
                 </div>
               )}
               {/* Slot stays mounted so an injected Dev widget can enable the nav entry. */}
@@ -863,7 +881,7 @@ function App() {
                 hidden={page !== 'dev' || !dev}
                 className="settings-section"
               >
-                <div id="settings-dev-content" />
+                <div id="settings-dev-content" data-settings-advanced={advanced} />
               </section>
             </div>
           </div>

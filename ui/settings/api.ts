@@ -23,6 +23,7 @@ export interface View {
   updatedAt: number;
   configurationRevision: number;
   systemLanguage?: 'zh-CN' | 'en';
+  settingsAdvanced?: boolean;
   panelPreferences: AppearanceSettings;
   panelTheme: string | null;
   settingsAppearance?: import('../shared/contracts').HostSettingsAppearance | null;

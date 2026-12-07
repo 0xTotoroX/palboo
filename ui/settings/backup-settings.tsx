@@ -67,10 +67,12 @@ function toBase64(bytes: Uint8Array) {
   return btoa(text);
 }
 export function BackupSettings({
+  advanced = true,
   active,
   live,
   dirty,
 }: {
+  advanced?: boolean;
   active: boolean;
   live: boolean;
   dirty: boolean;
@@ -113,12 +115,19 @@ export function BackupSettings({
   const [copyTarget, setCopyTarget] = useState('current');
   const [restoreSelection, setRestoreSelection] = useState<string[] | null>(null);
   const [copySelection, setCopySelection] = useState<string[] | null>(null);
-  const restoreSections = restoreSelection || [];
+  const restoreSections = advanced
+    ? restoreSelection || []
+    : (status?.sections || []).filter(({ default: included }) => included).map(({ id }) => id);
   const copySections = copySelection || [];
   const reviewOpener = useRef('backup-preview-restore');
   const targets = status?.targets || [];
   const multipleTargets = targets.length > 1;
   const [preview, setPreview] = useState<Preview | null>(null);
+  const previewMode = useRef(advanced);
+  previewMode.current = advanced;
+  useEffect(() => {
+    setPreview(null);
+  }, [advanced]);
   useEffect(() => {
     if (!active) {
       if (preview) setPreview(null);
@@ -237,9 +246,9 @@ export function BackupSettings({
   async function exportFile() {
     const result = await request<{ data: string; filename: string }>('backup', {
       op: 'export',
-      includeData: data,
-      includeSecrets: secrets,
-      password: encrypt || secrets ? password : '',
+      includeData: advanced && data,
+      includeSecrets: advanced && secrets,
+      password: advanced && (encrypt || secrets) ? password : '',
     });
     const blob = new Blob([Uint8Array.from(atob(result.data), (c) => c.charCodeAt(0))], {
       type: 'application/octet-stream',
@@ -268,11 +277,12 @@ export function BackupSettings({
       data: encoded,
       password: copy || !encryptedFile ? undefined : importPassword,
       source: copy ? source : undefined,
-      target: multipleTargets ? (copy ? copyTarget : restoreTarget) : 'current',
+      target: advanced && multipleTargets ? (copy ? copyTarget : restoreTarget) : 'current',
       sections: selected,
       includeData: selected.includes('data'),
       includeSecrets: selected.includes('secrets'),
     });
+    if (previewMode.current !== advanced) return;
     reviewOpener.current = copy ? 'backup-preview-copy' : 'backup-preview-restore';
     setPreview(next);
     setImportPassword('');
@@ -323,7 +333,7 @@ export function BackupSettings({
     setMessage(tr('配置已应用；目标下次启动时生效。'));
     setStatus(await request<Status>('backup', { op: 'status' }));
   }
-  const passwordVisible = encrypt || secrets;
+  const passwordVisible = advanced && (encrypt || secrets);
   const scopeFields = (selected: string[], setSelection: typeof setRestoreSelection) => (
     <div className="settings-backup-sections" role="group" aria-label={tr('恢复范围')}>
       {status?.sections.map((item) => (
@@ -389,6 +399,8 @@ export function BackupSettings({
         <div className="settings-control-group">
           <SettingsDisclosure
             id="backup-export-options"
+            hidden={!advanced}
+            data-settings-advanced-only
             className="settings-disclosure settings-subsection"
             initiallyOpen={false}
           >
@@ -446,6 +458,12 @@ export function BackupSettings({
           </div>
         </div>
       </Card>
+      {cloud?.error && (
+        <p role="alert" className="settings-error">
+          {cloudErrors[cloud.error] ||
+            local('无法完成自动备份。', 'Automatic backup could not finish.')}
+        </p>
+      )}
       <SettingsDisclosure
         id="backup-icloud"
         className="settings-disclosure settings-subsection"
@@ -487,12 +505,6 @@ export function BackupSettings({
               <dd className="break-all select-text">{cloud.lastFile || cloud.folder}</dd>
             </dl>
           )}
-          {cloud?.error && (
-            <p role="alert">
-              {cloudErrors[cloud.error] ||
-                local('无法完成自动备份。', 'Automatic backup could not finish.')}
-            </p>
-          )}
         </div>
       </SettingsDisclosure>
       <Card id="backup-restore" aria-labelledby="backup-restore-title" tabIndex={-1}>
@@ -516,7 +528,7 @@ export function BackupSettings({
             />
           </Field>
           <SettingsCollapse open={!!file} unmountOnExit>
-            {targetField('backup-target', restoreTarget, setRestoreTarget)}
+            {advanced && targetField('backup-target', restoreTarget, setRestoreTarget)}
             <SettingsCollapse open={encryptedFile} unmountOnExit>
               <Field id="backup-import-password" label={tr('备份密码')}>
                 <Input
@@ -532,7 +544,7 @@ export function BackupSettings({
                 />
               </Field>
             </SettingsCollapse>
-            {scopeFields(restoreSections, setRestoreSelection)}
+            {advanced && scopeFields(restoreSections, setRestoreSelection)}
             <div className="settings-actions">
               <Button
                 id="backup-preview-restore"
@@ -550,7 +562,7 @@ export function BackupSettings({
           </SettingsCollapse>
         </div>
       </Card>
-      {multipleTargets && (
+      {advanced && multipleTargets && (
         <Card id="backup-copy" aria-labelledby="backup-copy-title" tabIndex={-1}>
           <h2 id="backup-copy-title">{tr('在本机环境间复制')}</h2>
           <div className="settings-control-group">

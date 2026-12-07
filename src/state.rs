@@ -117,6 +117,8 @@ impl App {
             .with_jev_key(paths.load_named_key("jevApiKey").ok().flatten());
         let tasks = crate::tasks::Service::load(&paths);
         let model_control = crate::model_control::Control::load(&paths);
+        // Make legacy surface migrations visible to the settings-mode inference.
+        let mut surfaces = crate::surfaces::Surfaces::load(&paths);
         let mut panel = crate::panel::Panel::load(&paths, allow_fixture);
         // Only explicit synthetic acceptance opts out of AppKit. Native checks still
         // exercise the real feature and edge windows, alongside the legacy panel fixture.
@@ -126,7 +128,7 @@ impl App {
         features.headless_fixture = headless_fixture;
         features.restore_configured_features(&model.options);
         let web_library = crate::web_library::Library::load(&paths);
-        if panel.prefs.startup.mode != "restore" {
+        if panel.prefs.advanced() && panel.prefs.startup.mode != "restore" {
             let terms = crate::terminology::library(&paths.root).is_ok_and(|v| !v.is_empty());
             features.apply_startup(
                 &mut panel,
@@ -181,7 +183,6 @@ impl App {
             panel_typography: Value::Null,
             settings_appearance: Value::Null,
         });
-        let mut surfaces = crate::surfaces::Surfaces::load(&paths);
         surfaces.headless_fixture = headless_fixture;
         Arc::new(Self {
             web_library,

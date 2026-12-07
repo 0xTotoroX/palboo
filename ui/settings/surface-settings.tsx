@@ -35,10 +35,12 @@ type Edge = { edge: string; screen: string; position: number; keepOpen: boolean 
 export type SurfaceState = {
   revision: number;
   preferences: { themes: Record<string, SurfaceTheme>; edge: Edge };
+  effectiveThemes?: Record<string, SurfaceTheme>;
   error?: string;
 };
 type Displays = { screens: { id: string; label: string }[]; nativeGlassAvailable: boolean };
 export function SurfaceSettings({
+  advanced = true,
   live,
   active = true,
   desktopSupported,
@@ -52,6 +54,7 @@ export function SurfaceSettings({
   onFeatures,
   onSnapshot,
 }: {
+  advanced?: boolean;
   simple?: boolean;
   page?: 'surfaces' | 'appearance';
   appearancePlacement?: string;
@@ -128,7 +131,7 @@ export function SurfaceSettings({
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [live, active]);
+  }, [live, active, advanced]);
   async function save(patch: object) {
     if (!state || writing.current) return;
     feedback.capture();
@@ -200,7 +203,8 @@ export function SurfaceSettings({
       <section
         className="settings-section"
         data-settings-page="appearance"
-        hidden={!simple && page === 'surfaces'}
+        hidden={!advanced || (!simple && page === 'surfaces')}
+        data-settings-advanced-only
       >
         <h2 hidden={simple}>{tr('各形式外观')}</h2>
         <div className={simple ? 'space-y-3' : 'settings-control-group'}>
@@ -270,8 +274,41 @@ export function SurfaceSettings({
           </div>
         </div>
       </section>
+      {!advanced && page === 'appearance' && (
+        <section
+          className="settings-section settings-surface-group"
+          data-settings-page="appearance"
+        >
+          <h2>{tr('各形式外观')}</h2>
+          <dl className="settings-control-group">
+            {Object.entries(labels).map(([placement, label]) => (
+              <div key={placement} className="settings-field">
+                <dt>{label}</dt>
+                <dd>
+                  {tr(
+                    placement === 'sidebar'
+                      ? '通透液态（Clear）'
+                      : placement === 'edge'
+                        ? '纯黑'
+                        : '哑光',
+                  )}
+                </dd>
+              </div>
+            ))}
+            <div className="settings-field">
+              <dt>{tr('窗口字体')}</dt>
+              <dd>{tr('跟随 ChatGPT')}</dd>
+            </div>
+          </dl>
+        </section>
+      )}
       <div hidden={simple}>
-        <PanelSettings value={appearance} page={page} outsideAvailable={desktopSupported} />
+        <PanelSettings
+          value={appearance}
+          page={page}
+          outsideAvailable={desktopSupported}
+          advanced={advanced}
+        />
       </div>
       <SettingsDisclosure
         id="edge-position"
