@@ -24,6 +24,7 @@ import { usePreviewTransition } from './settings-motion';
 
 type PreviewProps = {
   page: SettingsPage;
+  advanced: boolean;
   form: EditableSettings | null;
   dirty: boolean;
   features: FeatureState | null;
@@ -223,6 +224,7 @@ export function SettingsPreview(props: PreviewProps) {
           live={props.live}
           sceneZoom={1}
           appearance={props.page === 'appearance'}
+          previewMaterials={!props.advanced && props.page === 'surfaces'}
           appearancePlacement={props.appearancePlacement}
           onAppearancePlacement={props.onAppearancePlacement}
           typography={props.view?.panelTypography}
