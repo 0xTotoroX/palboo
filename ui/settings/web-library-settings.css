@@ -4,14 +4,14 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 .web-library-settings {
   display: grid;
-  gap: 32px;
+  gap: calc(var(--settings-space, 4px) * 4);
   min-width: 0;
-  max-width: 720px;
+  width: 100%;
 }
 .web-library-settings[hidden] {
   display: none;
 }
-.web-library-settings > .settings-section {
+.settings-app .settings-form-column .web-library-settings > .settings-section:not([hidden]) {
   margin: 0;
   padding: 0;
   border: 0;
@@ -22,9 +22,9 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 0;
 }
-.web-library-settings .web-library-heading > h2 {
+.settings-app .web-library-settings .web-library-heading > h2 {
   margin: 0;
 }
 .web-library-heading > :last-child:not(h2) {
@@ -75,6 +75,9 @@
   border-radius: var(--settings-control-radius);
   padding: 8px 10px;
   resize: vertical;
+}
+.web-library-list:empty {
+  display: none;
 }
 .web-library-list {
   display: grid;

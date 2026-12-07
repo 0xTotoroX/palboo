@@ -9,7 +9,14 @@ import { SettingsDetail } from './settings-detail';
 import { SettingsDisclosure } from './settings-disclosure';
 import { SettingsCollapse, useRevealTransition } from './settings-collapse';
 import { PreviewFrame } from './preview-frame';
-import { Field, Toggle, FeatureSwitch, Feedback } from './settings-controls';
+import {
+  PreviewSection,
+  usePreviewExpansion,
+  Field,
+  Toggle,
+  FeatureSwitch,
+  Feedback,
+} from './settings-controls';
 import { pageTitles } from './settings-outline';
 import { useFeedbackTarget } from './settings-feedback';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -111,6 +118,7 @@ export function TerminologySettings({
   enablementActions?: import('react').ReactNode;
 }) {
   useLocale();
+  const preview = usePreviewExpansion('terminology');
   const feedback = useFeedbackTarget();
   const [data, setData] = useState<Library | null>(null),
     [error, setError] = useState(''),
@@ -287,22 +295,28 @@ export function TerminologySettings({
         !readFailed && !error && <p>{tr('正在读取术语库…')}</p>
       ) : (
         <>
-          <div className="settings-local-preview" aria-label={tr('联动预览')}>
-            <PreviewFrame title={tr('术语卡片预览')} className="preview-chat-frame">
-              <FeatureChatPreview
-                id="terms"
-                form={null}
-                view={null}
-                tasks={null}
-                mode="example"
-                active={active && detailsVisible}
-                termPreferences={prefs}
-                example={{
-                  terms: [sample, ...sampleTerms().filter((term) => term.id !== sample.id)],
-                }}
-              />
-            </PreviewFrame>
-          </div>
+          <PreviewSection
+            id="terminology-preview"
+            expanded={preview.expanded}
+            onToggle={preview.toggle}
+          >
+            <div className="settings-local-preview">
+              <PreviewFrame title={tr('术语卡片预览')} className="preview-chat-frame">
+                <FeatureChatPreview
+                  id="terms"
+                  form={null}
+                  view={null}
+                  tasks={null}
+                  mode="example"
+                  active={active && detailsVisible && preview.expanded}
+                  termPreferences={prefs}
+                  example={{
+                    terms: [sample, ...sampleTerms().filter((term) => term.id !== sample.id)],
+                  }}
+                />
+              </PreviewFrame>
+            </div>
+          </PreviewSection>
           <SettingsDisclosure
             id="term-behavior"
             className="settings-disclosure settings-subsection"

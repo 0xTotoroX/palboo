@@ -1,8 +1,8 @@
-import { settingsFeatureSidebarPages } from './feature-groups';
+import { settingsFeatureGroups, settingsFeatureSidebarPages } from './feature-groups';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: URL anchors/authenticated entry queries, saved page preference (legacy mode ignored), shared icons and the Dev source widget.
- * [OUTPUT]: One flat page list shared by the sidebar and compact folder, plus keyboard navigation, legacy/search/invalid-field routing and reading restoration.
+ * [OUTPUT]: Direct links with visual group spacing shared by the sidebar and compact folder, plus keyboard navigation, legacy/search/invalid-field routing and reading restoration.
  * [POS]: Presentation state only; never changes backend configuration or remounts forms.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -89,7 +89,9 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
 ];
 export const pageGroup = (page: SettingsPage) =>
   pageGroups.find((group) => group.pages.includes(page === 'bots' ? 'agent-delegation' : page))!;
-const directoryPages = pageGroups.flatMap((group) => group.pages);
+const groupStarts = new Set<SettingsPage>(
+  settingsFeatureGroups.slice(1).map((group) => group.pages[0]),
+);
 const aliases: Record<string, SettingsPage> = {
   'settings-backup': 'general',
   'settings-connection': 'general',
@@ -680,6 +682,8 @@ export function SettingsOutline({
     <a
       key={id}
       href={`#settings-${id}`}
+      data-nav-anchor={id === 'overview' || id === 'general' || undefined}
+      data-group-start={groupStarts.has(id) || undefined}
       aria-current={activePage === id ? 'page' : undefined}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -749,7 +753,14 @@ export function SettingsOutline({
         }}
       >
         <span ref={indicator} className="settings-nav-indicator" aria-hidden="true" hidden />
-        <div className="settings-nav-children">{directoryPages.map(renderLink)}</div>
+        <div className="settings-nav-children">
+          {renderLink('overview')}
+          <span className="settings-nav-label" aria-hidden="true">
+            {tr('功能')}
+          </span>
+          {settingsFeatureSidebarPages.map(renderLink)}
+          {renderLink('general')}
+        </div>
       </div>
     </nav>
   );

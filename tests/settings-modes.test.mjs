@@ -847,6 +847,19 @@ test(
         await page.setViewportSize({ width: 827, height: 914 });
         await links.first().waitFor();
         assert.deepEqual(await links.allTextContents(), directoryNames);
+        const hierarchy = await links.evaluateAll((items) =>
+          items.map((link, index) => ({
+            weight: getComputedStyle(link).fontWeight,
+            gap: index
+              ? link.getBoundingClientRect().top - items[index - 1].getBoundingClientRect().bottom
+              : 0,
+            active: link.hasAttribute('aria-current'),
+          })),
+        );
+        assert.equal(hierarchy.find((row) => row.active).weight, '600');
+        assert.equal(hierarchy[1].weight, '400');
+        assert.equal(hierarchy.at(-1).weight, '500');
+        for (const index of [5, 8, 11, 13]) assert.ok(hierarchy[index].gap > hierarchy[2].gap);
         await directory.getByRole('link', { name: '提示词优化', exact: true }).press('Enter');
         await page.locator('.settings-app[data-settings-category="prompt-enhancement"]').waitFor();
         assert.equal(await directory.locator('[aria-current="page"]').textContent(), '提示词优化');
@@ -1582,6 +1595,12 @@ test(
       await category('overview');
       webLibrary.sites.push({ id: 'example', name: '示例网站', url: 'https://example.test' });
       await category('sites');
+      await libraryPreview.waitFor({ state: 'attached' });
+      assert.equal(
+        await librarySettings.locator('#sites-preview').evaluate((node) => node.offsetHeight),
+        0,
+      );
+      await librarySettings.getByRole('button', { name: '显示联动预览' }).click();
       await libraryPreview.getByRole('button', { name: '示例网站', exact: true }).waitFor();
       assert.equal(
         await libraryPreview
@@ -1831,6 +1850,7 @@ test(
       await page.getByRole('button', { name: '已掌握：合成术语', exact: true }).waitFor();
       assert.deepEqual(terminology.preferences.mastered, []);
       const termSettings = page.locator('#settings-terminology');
+      await termSettings.getByRole('button', { name: '显示联动预览' }).click();
       const termSwitch = page.getByRole('switch', {
         name: '允许点击分析聊天术语',
         exact: true,
@@ -1912,6 +1932,7 @@ test(
         true,
       );
       await page.setViewportSize({ width: 390, height: 900 });
+      await termSettings.getByRole('button', { name: '显示联动预览' }).click();
       await page.getByRole('searchbox', { name: '搜索术语', exact: true }).fill('');
       const lastTerm = termSettings.getByRole('button', { name: '阅读词条 12', exact: true });
       await lastTerm.scrollIntoViewIfNeeded();
@@ -2538,6 +2559,20 @@ test(
                 });
               continue;
             }
+            // Reveal opt-in previews before interacting with their contents.
+            const showPreview = page.getByRole('button', {
+              name: /显示(工作台|联动)预览/,
+              exact: true,
+            });
+            if (id === 'terminology')
+              await page.locator('#terminology-preview').waitFor({ state: 'attached' });
+            if (await showPreview.count()) {
+              await showPreview.click();
+              await page
+                .locator('.settings-preview:visible, .settings-local-preview:visible')
+                .first()
+                .waitFor();
+            }
             if (id === 'terminology') {
               await page.getByLabel('搜索术语', { exact: true }).waitFor();
               await page
@@ -2560,18 +2595,6 @@ test(
                 cardColors.paper,
                 'matte term card follows the active theme',
               );
-            }
-            // Short/narrow viewports collapse linked previews; reveal before measuring chrome.
-            const showPreview = page.getByRole('button', {
-              name: /显示(工作台|联动)预览/,
-              exact: true,
-            });
-            if (await showPreview.count()) {
-              await showPreview.click();
-              await page
-                .locator('.settings-preview:visible, .settings-local-preview:visible')
-                .first()
-                .waitFor();
             }
             const prompt = id === 'prompt-enhancement';
             if (prompt) assert.equal(await page.locator('.preview-frame:visible').count(), 0);
@@ -2839,6 +2862,8 @@ test(
         JSON.stringify(previewGeometry, null, 2),
       );
       const botWrites = writes.length;
+      const showBotPreview = page.getByRole('button', { name: '显示联动预览' });
+      if (await showBotPreview.count()) await showBotPreview.click();
       await preview
         .locator('[data-settings-feature=bots]')
         .getByRole('button', { name: '代码审查', exact: true })
@@ -3047,8 +3072,9 @@ test(
       await category('general');
       const headerWrites = writes.filter((w) => w.path !== '/api/appearance').length;
       await page.locator('.settings-theme-trigger').click();
-      await page.keyboard.press('End');
-      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Home');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
       assert.equal(await themeButton('深色').evaluate((n) => n === document.activeElement), true);
       await page.keyboard.press('Escape');
       assert.equal(
@@ -3466,7 +3492,7 @@ async function verifyModelSearch(browser, origin) {
     assert.equal(await levels.locator('.model-level-chip').count(), 7);
     assert.equal(await page.locator('#settings-preview-shell').evaluate((n) => n.inert), true);
     const gap = await page
-      .locator('.settings-preview-title')
+      .locator('.settings-preview-title:visible')
       .evaluate(
         (row) => row.getBoundingClientRect().top - row.parentElement.getBoundingClientRect().top,
       );

@@ -373,7 +373,8 @@ try {
       return {
         overflow: document.documentElement.scrollWidth > innerWidth,
         previewFirst:
-          box('#settings-sites .preview-frame').bottom <= box('.reader-configuration').top,
+          box('#settings-sites .settings-feature-preview').bottom <=
+          box('.reader-configuration').top,
         aligned: Math.abs(box('.reader-folder-list').left - box('.reader-configuration').left) < 1,
       };
     });
@@ -494,6 +495,7 @@ try {
   settings.on('request', (r) => {
     if (r.url().endsWith('/api/web-library/open')) calls.push(r.url());
   });
+  await settings.getByRole('button', { name: '显示联动预览' }).click();
   await settings
     .locator('[data-settings-feature="sites"] button')
     .filter({ hasText: '中文笔记' })

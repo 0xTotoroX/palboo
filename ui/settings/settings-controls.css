@@ -253,7 +253,7 @@
 }
 .settings-entry-list > [data-settings-list-item='add'] {
   margin-top: 10px;
-  justify-self: start;
+  justify-self: end;
 }
 .settings-entry {
   min-width: 0;
@@ -599,6 +599,8 @@
   }
 }
 .settings-app #model-organization {
+  display: flex;
+  justify-content: flex-end;
   margin-block: 12px 0;
 }
 .settings-app #model-organization > .settings-detail-trigger {

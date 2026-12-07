@@ -179,7 +179,9 @@ export function SettingsPreview(props: PreviewProps) {
             />
           </Frame>
         )}
-        <a href="#settings-overview/placement-task-progress">{tr('各功能位置')}</a>
+        <p className="settings-preview-location">
+          <a href="#settings-overview/placement-task-progress">{tr('各功能位置')}</a>
+        </p>
       </section>
     );
   const workspace = props.page === 'overview';
