@@ -482,9 +482,12 @@ function App() {
               {pageTitles['agent-delegation']}
             </a>
           )}
-          <h1 className="settings-page-title" ref={pageHeading} tabIndex={-1}>
-            {pageTitles[page]}
-          </h1>
+          <div className="settings-page-heading">
+            <h1 className="settings-page-title" ref={pageHeading} tabIndex={-1}>
+              {pageTitles[page]}
+            </h1>
+            <span className="settings-preview-slot" />
+          </div>
           {!advanced && advancedLink && (
             <p className="settings-help">
               <a href="#settings-general/settings-advanced" data-settings-navigation>

@@ -451,7 +451,9 @@ test(
           return [fontSize, fontWeight, lineHeight];
         });
       assert.deepEqual(
-        await type(':is(main > h1.settings-page-title, .settings-nav-heading button):visible'),
+        await type(
+          ':is(.settings-page-heading > h1.settings-page-title, .settings-nav-trigger):visible',
+        ),
         ['24px', '600', '32px'],
       );
       assert.deepEqual(await type('#app-update-title'), ['14px', '400', '21px']);
@@ -718,9 +720,12 @@ test(
       const previewButton = await showOrdinaryPreview.boundingBox();
       assert.ok(previewButton.y < layoutBox.y && layoutBox.y < featureBox.y);
       const previewTitle = await page
-        .locator('main > h1:visible, .settings-nav-heading button:visible')
+        .locator('.settings-page-heading > h1:visible, .settings-nav-trigger:visible')
         .boundingBox();
-      assert.ok(previewTitle.x + previewTitle.width / 2 < previewButton.x);
+      assert.ok(
+        Math.abs(previewButton.x - previewTitle.x - previewTitle.width) < 1,
+        'preview action follows the compact directory trigger',
+      );
       assert.ok(
         Math.abs(
           previewTitle.y + previewTitle.height / 2 - previewButton.y - previewButton.height / 2,
@@ -902,7 +907,7 @@ test(
         const layout = await landing.locator('.settings-layout').boundingBox();
         const body = await landing.locator('.settings-content').boundingBox();
         const headingSize = await landing
-          .locator('main > h1')
+          .locator('.settings-page-heading > h1')
           .evaluate((node) => getComputedStyle(node).fontSize);
         await landing.getByRole('link', { name: '总览', exact: true }).click();
         for (const [locator, previous] of [
@@ -914,10 +919,19 @@ test(
           assert.equal(current.width, previous.width);
         }
         assert.equal(
-          await landing.locator('main > h1').evaluate((node) => getComputedStyle(node).fontSize),
+          await landing
+            .locator('.settings-page-heading > h1')
+            .evaluate((node) => getComputedStyle(node).fontSize),
           headingSize,
         );
         await landing.getByRole('link', { name: '总览', exact: true }).click();
+        const pageName = await landing.locator('.settings-page-heading > h1').boundingBox();
+        const eye = await landing.locator('.settings-preview-title:visible').boundingBox();
+        assert.ok(
+          Math.abs(eye.x - pageName.x - pageName.width - 8) < 1,
+          'eye follows the page name by 8px',
+        );
+        assert.ok(Math.abs(eye.y + eye.height / 2 - pageName.y - pageName.height / 2) < 1);
         await landing.getByRole('button', { name: '显示工作台预览', exact: true }).click();
         await landing.locator('.settings-preview').waitFor();
         await landing.evaluate(() => document.fonts.ready);
@@ -1623,7 +1637,7 @@ test(
         await librarySettings.locator('#sites-preview').evaluate((node) => node.offsetHeight),
         0,
       );
-      await librarySettings.getByRole('button', { name: '显示联动预览' }).click();
+      await page.getByRole('button', { name: '显示联动预览' }).click();
       await libraryPreview.getByRole('button', { name: '示例网站', exact: true }).waitFor();
       assert.equal(
         await libraryPreview
@@ -1867,15 +1881,14 @@ test(
       await page.getByRole('button', { name: '返回设置', exact: true }).click();
       await page.getByLabel('搜索术语', { exact: true }).waitFor();
       const termBehavior = page.locator('#term-behavior');
-      assert.equal(await termBehavior.evaluate((n) => n.open), false);
-      await termBehavior.locator('summary').click();
+      assert.equal(await termBehavior.locator('summary').count(), 0);
       assert.equal(await page.getByText('允许点击分析聊天术语', { exact: true }).isVisible(), true);
       await page.getByRole('button', { name: '已掌握：合成术语', exact: true }).click();
       await page.getByRole('button', { name: '恢复提示：合成术语', exact: true }).click();
       await page.getByRole('button', { name: '已掌握：合成术语', exact: true }).waitFor();
       assert.deepEqual(terminology.preferences.mastered, []);
       const termSettings = page.locator('#settings-terminology');
-      await termSettings.getByRole('button', { name: '显示联动预览' }).click();
+      await page.getByRole('button', { name: '显示联动预览' }).click();
       const termSwitch = page.getByRole('switch', {
         name: '允许点击分析聊天术语',
         exact: true,
@@ -1896,8 +1909,7 @@ test(
             .getAttribute('aria-checked') === 'false',
       );
       const termAppearance = page.locator('#term-appearance');
-      assert.equal(await termAppearance.evaluate((n) => n.open), false);
-      await termAppearance.locator('summary').click();
+      assert.equal(await termAppearance.locator('summary').count(), 0);
       await page.getByLabel('术语卡片背景', { exact: true }).selectOption('native-glass');
       const termClear = page.getByRole('button', { name: '术语卡片液态变体', exact: true });
       await termClear.click();
@@ -1957,7 +1969,7 @@ test(
         true,
       );
       await page.setViewportSize({ width: 390, height: 900 });
-      await termSettings.getByRole('button', { name: '显示联动预览' }).click();
+      await page.getByRole('button', { name: '显示联动预览' }).click();
       await page.getByRole('searchbox', { name: '搜索术语', exact: true }).fill('');
       const lastTerm = termSettings.getByRole('button', { name: '阅读词条 12', exact: true });
       await lastTerm.scrollIntoViewIfNeeded();
@@ -2650,7 +2662,7 @@ test(
               const controls = document
                 .querySelector(
                   document.querySelector('.settings-app').dataset.settingsCategory === 'terminology'
-                    ? '#settings-terminology .settings-row'
+                    ? '#term-behavior .settings-control-group'
                     : document.querySelector('.settings-app').dataset.settingsCategory ===
                         'overview'
                       ? '#settings-features'
@@ -2788,11 +2800,6 @@ test(
               `${colorScheme} ${width} ${id} fits`,
             );
             if (id === 'terminology') {
-              for (const id of ['#term-behavior', '#term-appearance']) {
-                const details = page.locator(id);
-                if (!(await details.evaluate((n) => n.open)))
-                  await details.locator('summary').click();
-              }
               const geometry = await page.locator('#settings-terminology').evaluate((root) => {
                 const rect = (selector) => root.querySelector(selector).getBoundingClientRect();
                 return {
@@ -3519,14 +3526,17 @@ async function verifyModelSearch(browser, origin) {
     await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     const eye = await page.locator('.settings-preview-title:visible').boundingBox();
     const title = await page
-      .locator('main > h1:visible, .settings-nav-heading button:visible')
+      .locator('.settings-page-heading > h1:visible, .settings-nav-trigger:visible')
       .boundingBox();
     assert.ok(
       Math.abs(eye.y + eye.height / 2 - title.y - title.height / 2) < 1,
       'the preview eye aligns with the page title',
     );
-    await levels.locator('summary').click();
-    assert.equal(await levels.evaluate((node) => node.open), false);
+    assert.ok(
+      Math.abs(eye.x - title.x - title.width) < 1,
+      'preview follows the compact directory trigger',
+    );
+    assert.equal(await levels.locator('summary').count(), 0);
     await page
       .locator('#model-organization h2')
       .filter({ hasText: 'private-group-name' })
@@ -3538,13 +3548,6 @@ async function verifyModelSearch(browser, origin) {
     assert.equal(await results.count(), 1);
     await search.press('Enter');
     await levels.locator('.model-level-chip:focus').waitFor();
-    const disclosure = levels.locator('summary');
-    await disclosure.hover();
-    assert.equal(
-      await disclosure.evaluate((node) => getComputedStyle(node).textDecorationLine),
-      'none',
-    );
-
     const preview = page.locator('#settings-preview-shell');
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByRole('button', { name: '显示联动预览', exact: true }).click();
@@ -3552,7 +3555,7 @@ async function verifyModelSearch(browser, origin) {
     await page.setViewportSize({ width: 640, height: 700 });
     await page.waitForFunction(() => document.querySelector('#settings-preview-shell').inert);
     assert.equal(await preview.getAttribute('aria-hidden'), 'true');
-    assert.equal(await levels.evaluate((node) => node.open), true);
+    assert.equal(await levels.locator('.model-level-chip').first().isVisible(), true);
   } finally {
     await page.close();
   }

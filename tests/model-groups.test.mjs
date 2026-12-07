@@ -200,7 +200,7 @@ test(
       assert.equal(iconBox.height, 18);
       assert.equal(await view.locator('.model-row:visible').count(), 1);
       assert.equal(await view.locator('[data-model-group]').count(), 0);
-      await settings.locator('#model-levels > summary').click();
+      assert.equal(await settings.locator('#model-levels > summary').count(), 0);
       const levels = settings.locator('#model-levels');
       const high = levels.getByRole('button', { name: 'High', exact: true });
       const restore = levels.getByRole('button', { name: '恢复全部' });

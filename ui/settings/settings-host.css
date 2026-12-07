@@ -4,7 +4,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 html[data-settings-style] {
   .settings-page-title {
-    margin: 0 0 var(--settings-intro-gap);
+    margin: 0;
     color: var(--buddy-text);
   }
   .settings-page-intro {

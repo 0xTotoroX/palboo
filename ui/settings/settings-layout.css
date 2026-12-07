@@ -572,17 +572,30 @@ html:root .settings-nav {
 .settings-preview-shell[aria-hidden='true'] > .settings-local-preview {
   margin-bottom: 0;
 }
-.settings-preview-title {
-  position: absolute;
-  inset: var(--settings-header-gap) 0 auto auto;
+/* The page name and its preview action move together, including during page transitions. */
+.settings-page-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: var(--settings-intro-gap);
+}
+.settings-preview-slot:empty {
+  display: none;
+}
+.settings-preview-slot:not([hidden], :empty) {
+  display: flex;
+  flex: none;
 }
 @media (width <= 640px) {
-  .settings-preview-title {
-    top: -38px;
-    z-index: 9;
+  .settings-nav-heading > h1 {
+    font: inherit;
+    margin: 0;
   }
-  .settings-nav[data-open='true'] ~ main .settings-preview-title {
-    visibility: hidden;
+  .settings-nav-heading .settings-preview-slot {
+    position: absolute;
+    inset-inline-start: 100%;
+    top: 50%;
+    translate: 0 -50%;
   }
 }
 .settings-feature-overview {
@@ -906,7 +919,7 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
   html:root .settings-nav {
     margin-top: var(--settings-header-gap);
   }
-  .settings-content > .settings-page-title {
+  .settings-page-heading {
     display: none;
   }
   .settings-nav-heading {

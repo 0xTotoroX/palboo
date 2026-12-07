@@ -400,15 +400,14 @@ createRoot(document.getElementById('root')!).render(<App />);
     // Unified outline task settings mount #board-groups and #reminders-enabled directly.
     assert.equal(await page.locator('#task-display-mode,#board-view-mode').count(), 0);
     assert.equal(await page.locator('#board-groups').isVisible(), true);
-    // Reminders stay behind one closed disclosure; mount presence is enough here.
-    assert.equal(await page.locator('#reminders-enabled').count(), 1);
+    assert.equal(await page.locator('#reminders-enabled').isVisible(), true);
     await page.locator('[data-settings-feature=board] [data-view-mode=list]').waitFor();
     await page.getByLabel('新分组名称', { exact: true }).fill('草稿分组');
     assert.equal(await page.getByLabel('新分组名称', { exact: true }).inputValue(), '草稿分组');
 
     // Archive time filter disclosure + archive session detail mouse vs Enter.
     await page.evaluate(() => (window.animLog = []));
-    await page.locator('#chat-archive-filters > summary').click();
+    assert.equal(await page.locator('#chat-archive-filters > summary').count(), 0);
     await page.getByLabel('时间条件', { exact: true }).waitFor();
     await page.getByLabel('时间条件', { exact: true }).selectOption('range');
     const dateField = page.getByLabel('起始日期', { exact: true });

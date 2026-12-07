@@ -23,13 +23,6 @@
   border-radius: 0;
   box-shadow: none;
 }
-#settings-terminology .term-section {
-  margin-top: 24px;
-  padding-top: 24px;
-}
-#settings-terminology .term-section > .settings-field:last-child {
-  margin-bottom: 0;
-}
 #settings-terminology .term-library-heading {
   display: flex;
   flex-wrap: wrap;

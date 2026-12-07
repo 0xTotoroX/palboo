@@ -318,7 +318,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       await page.getByRole('button', { name: 'English', exact: true }).click();
       await page.getByRole('button', { name: 'board', exact: true }).click();
       await page.getByText('Checklist groups', { exact: true }).waitFor();
-      await page.locator('#board-reminders-sync > summary').click();
+      assert.equal(await page.locator('#board-reminders-sync > summary').count(), 0);
       await page.getByLabel('Apple Reminders sync', { exact: true }).waitFor();
       await page
         .getByRole('button', { name: 'Authorize and choose a list', exact: true })

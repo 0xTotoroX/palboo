@@ -6,8 +6,7 @@ import { tr } from '../shared/i18n.js';
 import { useEffect, useRef, useState } from 'react';
 import { pageTitles } from './settings-outline';
 import { FeatureSwitch, Feedback } from './settings-controls';
-import { SettingsDisclosure } from './settings-disclosure';
-import { Icon } from '../shared/icons/react';
+import { Card } from './components/ui/card';
 import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
 import { ModelOrganization } from './model-organization';
@@ -209,73 +208,53 @@ export function ModelControlSettings({
           </p>
         )}
         {levels.length > 0 && (
-          <SettingsDisclosure
-            id="model-levels"
-            className="settings-disclosure settings-subsection mb-5"
-            initiallyOpen={false}
-            data-settings-feedback-anchor
-          >
-            <summary>
-              <span>
-                <span className="settings-disclosure-title" id="model-levels-title">
-                  {tr('快切里显示的思考档')}
-                </span>
-                <span className="settings-disclosure-summary">
-                  {tr('已显示 {{count}} / {{total}}', {
-                    count: shown.length,
-                    total: levels.length,
-                  })}
-                </span>
-              </span>
-              <Icon name="chevron-right" />
-            </summary>
-            <div className="settings-disclosure-content">
-              <p className="settings-help mb-3">
-                {tr('至少保留一档。隐藏的档位不会出现在快速切换矩阵里。')}
-              </p>
-              <div className="mb-2 flex justify-end">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy || !live || !hidden.length}
-                  onClick={() => void operate({ hiddenReasoningLevels: [] })}
-                >
-                  {tr('恢复全部')}
-                </Button>
-              </div>
-              <div
-                className="model-level-chip-row"
-                role="group"
-                aria-labelledby="model-levels-title"
-                data-settings-focus-target
-                data-settings-search-ignore
+          <Card id="model-levels" data-settings-feedback-anchor>
+            <div className="settings-section-heading">
+              <h2 id="model-levels-title">{tr('快切里显示的思考档')}</h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy || !live || !hidden.length}
+                onClick={() => void operate({ hiddenReasoningLevels: [] })}
               >
-                {levels.map((level) => {
-                  const active = shown.includes(level);
-                  const only = shown.length === 1 && active;
-                  return (
-                    <button
-                      key={level}
-                      type="button"
-                      className="model-level-chip"
-                      aria-pressed={active}
-                      disabled={busy || !live || only}
-                      onClick={() =>
-                        void operate({
-                          hiddenReasoningLevels: active
-                            ? [...hidden, level]
-                            : hidden.filter((item) => item !== level),
-                        })
-                      }
-                    >
-                      {modelLabel(level)}
-                    </button>
-                  );
-                })}
-              </div>
+                {tr('恢复全部')}
+              </Button>
             </div>
-          </SettingsDisclosure>
+            <p className="settings-help mb-3">
+              {tr('至少保留一档。隐藏的档位不会出现在快速切换矩阵里。')}
+            </p>
+            <div
+              className="model-level-chip-row"
+              role="group"
+              aria-labelledby="model-levels-title"
+              data-settings-focus-target
+              data-settings-search-ignore
+            >
+              {levels.map((level) => {
+                const active = shown.includes(level);
+                const only = shown.length === 1 && active;
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    className="model-level-chip"
+                    aria-pressed={active}
+                    disabled={busy || !live || only}
+                    onClick={() =>
+                      void operate({
+                        hiddenReasoningLevels: active
+                          ? [...hidden, level]
+                          : hidden.filter((item) => item !== level),
+                      })
+                    }
+                  >
+                    {modelLabel(level)}
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
         )}
         {state?.snapshot?.models && (
           <ModelOrganization

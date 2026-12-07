@@ -600,12 +600,7 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   assert.equal(await archive.isEnabled(), false);
   await scope.selectOption('all');
   await page.getByRole('combobox', { name: 'Projects', exact: true }).selectOption('palboo');
-  const archiveFilters = page.locator('#chat-archive-filters');
-  const openFilters = async () => {
-    if (!(await archiveFilters.evaluate((details) => details.open)))
-      await archiveFilters.locator('summary').click();
-  };
-  await openFilters();
+  assert.equal(await page.locator('#chat-archive-filters > summary').count(), 0);
   await page.getByRole('combobox', { name: 'Time filter' }).selectOption('range');
   assert.equal(await archive.isEnabled(), false);
   await page.getByRole('combobox', { name: 'Date field' }).selectOption('created');
@@ -661,7 +656,6 @@ createRoot(document.querySelector('main')).render(<React.StrictMode><ChatArchive
   assert.match(await sessions.getByRole('listitem').first().innerText(), /ChatGPT Work/);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('combobox', { name: 'Archive scope' }).selectOption('all');
-  await openFilters();
   await page.getByRole('combobox', { name: 'Archive protection' }).selectOption('pinned');
   await archive.click();
   await dialog.getByRole('heading', { name: 'Archive 4 chats across all scopes?' }).waitFor();
