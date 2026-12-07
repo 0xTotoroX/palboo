@@ -49,6 +49,14 @@ function ExtraSample({ title }: { title: string }) {
 }
 
 type Sample = { id: string; title: string };
+
+function extraNote(number: number): Sample {
+  return {
+    id: `demo-${number}`,
+    title: number === 1 ? tr('笔记') : `${tr('笔记')} ${number}`,
+  };
+}
+
 export type LayoutDemoStop = {
   placement: string;
   arrangement?: 'vertical' | 'horizontal' | 'tabs';
@@ -166,7 +174,7 @@ function WorkspaceSample({
             ? [tr('完善窗口交接'), tr('检查多屏边界'), tr('补充验证场景')]
             : entry.id === 'board'
               ? [tr('待办 · 窗口交接'), tr('进行中 · 样式核对'), tr('完成 · 边界验证')]
-              : [tr('示例内容'), tr('跟随空间自动排列'), tr('保留内容与阅读位置')]);
+              : [tr('跟随空间自动排列'), tr('保留内容与阅读位置')]);
       const list = item.node.querySelector('ol')!;
       labels.forEach((text, index) => {
         const li = list.children[index] || document.createElement('li');
@@ -363,13 +371,9 @@ export function LayoutPreview({
     ready = !!features && !!surfaces;
   function arrange(axis: string) {
     // Show two readable panes even if the saved placement has only one feature.
-    const additions = Array.from({ length: Math.max(0, 2 - samples.length) }, (_, index) => ({
-      id: `demo-${extra.length + index + 1}`,
-      title:
-        extra.length + index
-          ? tr('示例功能 {{value1}}', { value1: extra.length + index + 1 })
-          : tr('笔记'),
-    }));
+    const additions = Array.from({ length: Math.max(0, 2 - samples.length) }, (_, index) =>
+      extraNote(extra.length + index + 1),
+    );
     const entries = [...samples, ...additions];
     if (additions.length) setExtra([...extra, ...additions]);
     setDemoLayout(sampleArrangement(entries, axis));
@@ -494,10 +498,7 @@ export function LayoutPreview({
               aria-label={tr('添加示例功能')}
               className="layout-demo-reset"
               onClick={() => {
-                const item = {
-                  id: `demo-${extra.length + 1}`,
-                  title: extra.length ? tr('示例功能 ') + (extra.length + 1) : tr('笔记'),
-                };
+                const item = extraNote(extra.length + 1);
                 setExtra([...extra, item]);
                 setDemoLayout({
                   axis: 'vertical',

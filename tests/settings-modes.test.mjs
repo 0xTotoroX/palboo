@@ -1076,6 +1076,8 @@ test(
         .getByRole('combobox', { name: '聊天来源', exact: true })
         .waitFor();
       assert.deepEqual(archiveReads, ['list']);
+      await page.locator('.feature-archive-example').waitFor();
+      assert.equal(await page.locator('#settings-preview-shell .preview-status').count(), 0);
       assert.equal(
         await page.getByRole('button', { name: '预览归档', exact: true }).isEnabled(),
         false,
@@ -1430,7 +1432,7 @@ test(
       progressProject = null;
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await progress.getByText('作品集方案', { exact: true }).waitFor();
-      await page.getByText('示例内容', { exact: true }).first().waitFor();
+      assert.equal(await progress.locator('.preview-status').count(), 0);
       assert.equal(await secondRun.count(), 0);
       assert.equal(await run.count(), 0);
       progressProject = 'project-a';
@@ -1678,6 +1680,7 @@ test(
       const libraryPreview = librarySettings.locator('.preview-frame');
       await librarySettings.getByRole('button', { name: '添加文件夹', exact: true }).waitFor();
       await libraryPreview.waitFor();
+      assert.equal(await librarySettings.locator('.preview-status').count(), 0);
       await page.getByRole('button', { name: '收起联动预览' }).click();
       await category('overview');
       webLibrary.sites.push({ id: 'example', name: '示例网站', url: 'https://example.test' });
@@ -2673,6 +2676,7 @@ test(
               );
             }
             const prompt = id === 'prompt-enhancement';
+            assert.equal(await page.getByText(/^(示例内容|Example content)$/).count(), 0);
             if (prompt) assert.equal(await page.locator('.preview-frame:visible').count(), 0);
             const boundary = page.locator(
               prompt ? '.preview-prompt .preview-composer' : '.preview-frame:visible',

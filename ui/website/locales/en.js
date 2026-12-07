@@ -577,7 +577,6 @@ export default {
   用证据收尾: 'Finish with evidence',
   '截图说明实际界面，文字解释为什么这样做。没有验证的结果先留空，个人贡献写到具体动作。':
     'Screenshots show the interface; words explain the reasoning. Leave unverified results out and describe your contribution in concrete actions.',
-  仅保存在演示中: 'Saved in this demo only',
   示例页签: 'Example tabs',
   没有匹配的笔记: 'No matching notes',
 };
