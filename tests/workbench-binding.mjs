@@ -724,7 +724,13 @@ export function chatBindingCases({
         await row.waitFor();
         const prompt = (await snapshot(page)).prompts[0].prompt;
 
-        for (const markup of ['<p><br></p>', '<p>\u200b<br></p>', '<p><br></p><p><br></p>']) {
+        for (const markup of [
+          '<p><br></p>',
+          '<p>\u200b<br></p>',
+          '<p><br></p><p><br></p>',
+          `<p>${'\u2060'.repeat(40)}</p>`,
+          '<p>\u200d\u200e\u2066\u2069</p>',
+        ]) {
           await composer.evaluate((editor, markup) => {
             editor.innerHTML = markup;
           }, markup);
@@ -735,7 +741,29 @@ export function chatBindingCases({
             prompt,
           );
           assert.equal(await composer.innerText(), prompt, JSON.stringify(markup));
+          assert.equal(
+            await composer.evaluate((editor) => {
+              const selection = getSelection();
+              if (!selection?.isCollapsed || !editor.contains(selection.anchorNode)) return false;
+              const caret = document.createRange();
+              caret.selectNodeContents(editor);
+              caret.setEnd(selection.anchorNode, selection.anchorOffset);
+              return caret.toString();
+            }),
+            prompt,
+            'the caret is after the inserted suggestion',
+          );
         }
+        const draft = '保留 👩‍💻 草稿';
+        await composer.fill(draft);
+        await row.click();
+        await page.waitForFunction(
+          ({ draft, prompt }) => {
+            const editor = document.querySelector('#composer-form .ProseMirror');
+            return editor.textContent === draft + prompt;
+          },
+          { draft, prompt },
+        );
         assert.equal(await page.evaluate(() => window.submitCount || 0), 0);
       },
     ],
