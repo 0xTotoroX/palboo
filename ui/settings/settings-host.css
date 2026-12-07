@@ -64,17 +64,6 @@ html[data-settings-style] {
   .settings-content {
     line-height: inherit;
   }
-  .settings-app
-    :is(.settings-section, .settings-subsection, .settings-detail-content)
-    :is(h2, h3):not(
-      :where(.preview-frame *, .layout-demo *, .term-preview *, .performance-dashboard *, dialog *)
-    ) {
-    font-family: var(--settings-nav-family, inherit);
-    font-size: var(--settings-nav-size, var(--settings-text-size));
-    font-weight: var(--settings-nav-weight, 600);
-    line-height: var(--settings-nav-line-height, 1.625);
-    letter-spacing: var(--settings-nav-tracking, normal);
-  }
   .settings-app .settings-detail-content h2.settings-detail-subtitle {
     margin-block: 0;
   }
