@@ -174,7 +174,7 @@ DesktopStatus.pageKind 接收共享宿主分类；features、panel 与 surfaces/
 
 设置页可选配色：cdp::desktop_status 读取无正文 settingsAppearance，state::View 保留末次有效快照，server 的认证 state/SSE 对设置页投影；panel::Preferences.settings_style（chatgpt/palboo，缺省时设置页采用 Palboo 配色）与 settings_theme 独立，appearance 修订保存不改布局或业务配置。
 
-- `settings_navigation.rs`：设置目的地白名单及宿主内打开协调。认证 `/api/settings/open`、桌面/贴边设置及 CLI 启动入口均经当前连接的宿主调用公开 `openSettings`；点击设置时 `settings_navigation/tabs.rs` 记录打开前的候选页，待当前聊天的带标识设置页收到认证状态，再在同一宿主浏览器上下文回收原设置页和未保存编辑。并发交接只接受当前请求，网站入口独立，空闲无巡检。预设目的地保持 token 并追加 `open=layout-presets`，失败不调用系统浏览器。`i18n::system_locale` 统一投影只读 `systemLanguage` 到设置 HTTP/SSE、宿主及各功能承载，不保存新偏好。
+- `settings_navigation.rs`：设置目的地白名单及宿主内打开协调。认证 `/api/settings/open`、桌面/贴边设置及 CLI 启动入口均经当前连接的宿主调用公开 `openSettings`；点击设置时 `settings_navigation/tabs.rs` 记录打开前的候选页，为核验过的宿主设置页设置当前文档与标签会话的内置标识，待当前聊天的带标识设置页收到认证状态，再在同一宿主浏览器上下文回收原设置页和未保存编辑。并发交接只接受当前请求，网站入口独立，空闲无巡检。预设目的地保持 token 并追加 `open=layout-presets`，失败不调用系统浏览器。`i18n::system_locale` 统一投影只读 `systemLanguage` 到设置 HTTP/SSE、宿主及各功能承载，不保存新偏好。
 
 panel_window::WindowPath 以0=聊天来源、1=桌面终点定义唯一空间路径；WindowTransition 仅管理方向和时间。正式空间移动和Dev网格形变共用路径，取消收回/打断弹出从最后实际呈现的参数反向，不另建弧线。收回完成保留路径直到确认或失败恢复；初次网格不可用且来源小于原生最小尺寸时使用短淡入，不让系统夹紧造成突跳。同一窗口加载新页面的 show 重新确认 presented，并清理旧页面的返回、延迟返回和形变状态；普通桌面终点从保存的返回起点或活动路径恢复，不采用收回途中的临时尺寸。
 

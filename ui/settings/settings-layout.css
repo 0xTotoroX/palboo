@@ -1,5 +1,5 @@
 @import './components/ui/metrics.css';
-/* [INPUT]: Host settings semantics, shared typography and light/dark mode.
+/* [INPUT]: Settings viewport scale, host semantics, shared typography and light/dark mode.
  * [OUTPUT]: Neutral startup fallback, grouped navigation and shared typography for the page, detail and compact folder titles.
  * [POS]: Does not alter the workspace or host theme tokens.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
@@ -41,6 +41,14 @@ html:root {
   --settings-switch-thumb: var(--buddy-page);
   --settings-glass-highlight: #ffffff65;
   --settings-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+html:root body {
+  --settings-scale: var(--settings-wide-scale, 1);
+  --settings-viewport-height: calc(100dvh / var(--settings-scale));
+  zoom: var(--settings-scale);
+}
+html:root[data-settings-embedded] body {
+  --settings-scale: 1;
 }
 html:root[data-settings-theme='dark'] {
   --settings-accent-text: var(--buddy-accent);
@@ -101,7 +109,7 @@ html:root :is(.settings-theme, .settings-choice, .preview-selector) button[aria-
   --settings-content-width: 768px;
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  min-height: var(--settings-viewport-height);
   width: 100%;
   max-width: calc(
     var(--settings-content-width) + var(--settings-sidebar-width) + var(--settings-sidebar-gap) +
@@ -807,9 +815,18 @@ html:root .settings-nav {
   }
   html:root .settings-nav {
     min-width: 0;
-    max-height: calc(100dvh - var(--settings-sticky-offset, 100px) - 24px);
+    max-height: calc(var(--settings-viewport-height) - var(--settings-sticky-offset, 100px) - 24px);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+@media (width > 1120px) {
+  /* Before the header sticks, the navigation also sits below both page insets. */
+  html:root:not([data-settings-embedded]) .settings-nav {
+    max-height: calc(
+      var(--settings-viewport-height) - var(--settings-top-inset) - var(--settings-header-gap) -
+        var(--settings-sticky-offset, 100px) - 6px
+    );
   }
 }
 @media (max-width: 600px) {
@@ -989,7 +1006,7 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
     left: 50%;
     translate: -50% 0;
     width: min(360px, 100%);
-    max-height: calc(100dvh - var(--settings-sticky-offset, 100px) - 80px);
+    max-height: calc(var(--settings-viewport-height) - var(--settings-sticky-offset, 100px) - 80px);
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 16px;
@@ -1036,10 +1053,10 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
 }
 .settings-search-dialog {
   position: fixed;
-  inset: min(16vh, 120px) 0 auto;
+  inset: min(calc(var(--settings-viewport-height) * 0.16), 120px) 0 auto;
   margin-inline: auto;
   width: min(560px, calc(100vw - 32px));
-  max-height: min(620px, 75dvh);
+  max-height: min(620px, calc(var(--settings-viewport-height) * 0.75));
   padding: 12px;
   overflow: auto;
   color: var(--buddy-text);

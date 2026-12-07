@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 独立 Chromium 及其已绑定的调试端口、合成 fixture、release/debug 程序与模型 stub。
+ * [INPUT]: 独立 Chromium、设置页宿主标识、已绑定的调试端口、合成 fixture、release/debug 程序与模型 stub。
  * [OUTPUT]: target/reports/e2e 下的 CDP、设置与侧栏／正文排版刷新与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告；设置页 reload 失败时保留驱动侧阶段记录，导航挂载失败另核对三条应答。
  * [POS]: 端到端测试入口，委托 popout-checks 验证窗口协议；--native-popout 以真实 Wry 窗口验收大纲定位与往返，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -217,6 +217,14 @@ async function checkSettingsHandoff(desktop, context, base, token, api) {
   const closed = old.waitForEvent('close');
   assert.equal((await open({ completed: latest, tabKey: latest })).status, 'ok');
   await closed;
+  assert.equal(
+    await next.evaluate(() => document.documentElement.dataset.settingsEmbedded),
+    'true',
+  );
+  assert.equal(
+    await next.evaluate(() => sessionStorage.getItem('palboo-settings-embedded')),
+    'true',
+  );
   await selectSettingsCategory(next, 'git-history');
   await next.locator('[data-settings-page="git-history"] .preview-git-history').waitFor();
   assert.equal(await next.locator('.settings-preview-location').count(), 0);
@@ -350,8 +358,8 @@ async function checkSettingsNavigation(page, context, base, runtime) {
         .evaluateAll((links) => links.map((link) => link.hash));
       assert.deepEqual(
         featurePages,
-        switches.map(({ page }) => page),
-        'sidebar and Feature switches expose the same feature pages in the same order',
+        [...switches.map(({ page }) => page), '#settings-lifecycle'],
+        'advanced navigation appends lifecycle feedback after the switchable features',
       );
     }
     assert.equal(
@@ -366,18 +374,18 @@ async function checkSettingsNavigation(page, context, base, runtime) {
     );
     for (const [id, name] of Object.entries({
       overview: '总览',
+      lifecycle: '启停反馈',
       ...systemPages,
       'agent-delegation': 'Agent 委派',
     })) {
       await selectSettingsCategory(page, id);
       await page.getByRole('main', { name, exact: true }).waitFor();
-      if (id === 'general') {
-        for (const selector of [
-          '#startup-mode',
-          '#settings-lifecycle-preview',
-          '#settings-app-update',
-        ])
+      if (id === 'lifecycle') {
+        await page.locator('#settings-lifecycle-preview').waitFor();
+      } else if (id === 'general') {
+        for (const selector of ['#startup-mode', '#settings-app-update'])
           await page.locator(selector).waitFor();
+        assert.equal(await page.locator('#settings-lifecycle-preview').isVisible(), false);
         assert.equal(await page.locator('#settings-model').isVisible(), false);
       } else if (id in systemPages) {
         await page.locator(`#settings-${id}`).waitFor();
@@ -909,14 +917,10 @@ try {
       await page.evaluate(() => (location.hash = '#settings-next/max-output'));
       await limit.waitFor();
     };
-    const closeLimits = async () => {
-      await page.getByRole('button', { name: '返回设置', exact: true }).click();
-      await limit.waitFor({ state: 'hidden' });
-    };
     await openLimit();
     await limit.fill('1');
-    await closeLimits();
     await nav.getByRole('link', { name: '总览', exact: true }).click();
+    await limit.waitFor({ state: 'hidden' });
     await page.getByRole('switch', { name: '启用回答大纲', exact: true }).click();
     await waitFor(
       async () => !(await settings()).answerOutlineEnabled,
@@ -930,8 +934,8 @@ try {
     );
     await limit.fill(String((await settings()).maxOutputTokens));
     await limit.blur();
-    await closeLimits();
     await nav.getByRole('link', { name: '总览', exact: true }).click();
+    await limit.waitFor({ state: 'hidden' });
     await page.getByRole('switch', { name: '启用回答大纲', exact: true }).click();
     await waitFor(async () => (await settings()).answerOutlineEnabled, 'outline did not restore');
     await waitFor(async () => {

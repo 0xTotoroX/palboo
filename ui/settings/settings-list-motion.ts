@@ -2,6 +2,7 @@
  * [OUTPUT]: Presentation-only row keys and interruptible themed list reflow (200ms in the original theme); no persistence.
  * [POS]: Settings lists reuse their DOM, layout and existing save handlers. FLIP only on list identity/length/row keys; rows set data-list-motion so CSS transitions do not fight WAAPI.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
+import { settingsRect } from './settings-scale';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { motionTiming, reducedMotion } from './settings-motion';
 
@@ -66,9 +67,9 @@ function scanListKeys(root: HTMLElement | null) {
   const nodes = [...root.querySelectorAll<HTMLElement>('[data-settings-list]')];
   if (root.hasAttribute('data-settings-list')) nodes.unshift(root);
   for (const list of nodes) {
-    const keys = [
-      ...list.querySelectorAll<HTMLElement>(':scope > [data-settings-list-item]'),
-    ].map((node) => node.dataset.settingsListItem!);
+    const keys = [...list.querySelectorAll<HTMLElement>(':scope > [data-settings-list-item]')].map(
+      (node) => node.dataset.settingsListItem!,
+    );
     lists.set(list.dataset.settingsList!, keys);
   }
   return lists;
@@ -95,10 +96,10 @@ export function useSettingsListMotion<T extends HTMLElement = HTMLDivElement>() 
     const nodes = [...root.querySelectorAll<HTMLElement>('[data-settings-list]')];
     if (root.hasAttribute('data-settings-list')) nodes.unshift(root);
     for (const list of nodes) {
-      const origin = list.getBoundingClientRect();
+      const origin = settingsRect(list);
       const rows = new Map<string, Row>();
       list.querySelectorAll<HTMLElement>(':scope > [data-settings-list-item]').forEach((node) => {
-        const box = node.getBoundingClientRect();
+        const box = settingsRect(node);
         const transform = active.current.has(node)
           ? new DOMMatrixReadOnly(getComputedStyle(node).transform)
           : new DOMMatrixReadOnly();

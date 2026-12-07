@@ -1,5 +1,5 @@
 /* [INPUT]: Built settings page, synthetic authenticated services and isolated Chromium.
- * [OUTPUT]: Shared drafts/DOM, compact folder navigation above save feedback, content-sized previews and failure evidence for Git preview unpin.
+ * [OUTPUT]: External and embedded sizing, shared drafts/DOM, compact navigation, previews and failure evidence for Git preview unpin.
  * [POS]: No real user data, model requests or host restarts.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { openSettingsPage } from './settings-navigation.mjs';
@@ -534,8 +534,10 @@ test(
       );
     };
     try {
+      await verifySettingsScale(browser, origin);
       await context.addInitScript(() => {
         localStorage.setItem('buddy-settings-mode', 'simple');
+        sessionStorage.setItem('palboo-settings-embedded', 'true');
       });
       await page.goto(origin + '/#token=fixture');
       await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
@@ -3527,6 +3529,59 @@ test(
     }
   },
 );
+
+async function verifySettingsScale(browser, origin) {
+  const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 2 });
+  page.setDefaultTimeout(5000);
+  try {
+    await page.goto(origin + '/?settings-tab=shared#token=fixture');
+    const preview = page.locator('.settings-overview-preview');
+    await preview.locator('.settings-segment-indicator:visible').first().waitFor();
+    for (const [width, height, scale] of [
+      [990, 914, 1],
+      [1280, 900, 1.1],
+      [1440, 900, 1.2],
+      [2340, 1230, 1.5],
+      [1920, 750, 1.25],
+      [1120, 900, 1],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(
+        (expected) => Math.abs(document.body.currentCSSZoom - expected) < 0.001,
+        scale,
+      );
+      const geometry = await preview.evaluate((node) => {
+        const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const group = node.querySelector('[data-settings-segmented]');
+        const button = group.querySelector('[aria-pressed=true]').getBoundingClientRect();
+        const indicator = group
+          .querySelector('.settings-segment-indicator')
+          .getBoundingClientRect();
+        return {
+          width: rect('.settings-app').width,
+          tool: rect('.settings-search-trigger').width,
+          bottom: rect('.settings-nav').bottom,
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          indicatorError: Math.max(
+            Math.abs(button.x - indicator.x),
+            Math.abs(button.width - indicator.width),
+          ),
+        };
+      });
+      assert.equal(geometry.overflow, 0);
+      assert.ok(geometry.bottom <= height, JSON.stringify(geometry));
+      assert.ok(Math.abs(geometry.width - Math.min(width, 1064 * scale)) < 1);
+      assert.ok(Math.abs(geometry.tool - 34 * scale) < 1);
+      assert.ok(geometry.indicatorError < 1);
+    }
+    await page.evaluate(() => sessionStorage.setItem('palboo-settings-embedded', 'true'));
+    await page.setViewportSize({ width: 2340, height: 1230 });
+    await page.reload();
+    assert.equal((await page.locator('.settings-app').boundingBox()).width, 1064);
+  } finally {
+    await page.close();
+  }
+}
 
 async function verifyModelSearch(browser, origin) {
   const page = await browser.newPage({

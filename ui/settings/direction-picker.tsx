@@ -1,3 +1,4 @@
+import { settingsRect } from './settings-scale';
 import { SegmentedGroup } from './components/ui/segmented-group';
 import { directionCopy } from './direction-copy';
 import { useLocale } from '../shared/use-locale';
@@ -55,12 +56,13 @@ export function DirectionPicker({
     if (restoreFocus) trigger.current?.focus({ preventScroll: true });
   }
   function position() {
-    const rect = trigger.current!.getBoundingClientRect();
-    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+    const rect = settingsRect(trigger.current!);
+    const viewportHeight = window.innerHeight / (trigger.current!.currentCSSZoom || 1);
+    if (rect.bottom < 0 || rect.top > viewportHeight) {
       close();
       return;
     }
-    const below = window.innerHeight - rect.bottom;
+    const below = viewportHeight - rect.bottom;
     const above = below < 320 && rect.top > below;
     const height = Math.max(0, (above ? rect.top : below) - 12);
     setPlacement((current) =>
@@ -87,8 +89,8 @@ export function DirectionPicker({
     const container = list.current;
     const option = container?.children[activeIndex] as HTMLElement | undefined;
     if (!expanded || !container || !option) return;
-    const row = option.getBoundingClientRect();
-    const viewport = container.getBoundingClientRect();
+    const row = settingsRect(option);
+    const viewport = settingsRect(container);
     if (row.top < viewport.top) container.scrollTop -= viewport.top - row.top;
     else if (row.bottom > viewport.bottom) container.scrollTop += row.bottom - viewport.bottom;
   }, [expanded, activeIndex]);

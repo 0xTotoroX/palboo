@@ -1,5 +1,5 @@
 // [INPUT]: Explicit settings opens from the connected host and its local browser targets.
-// [OUTPUT]: A verified replacement before previous tabs close, or a fresh appearance for an already selected settings tab.
+// [OUTPUT]: Mark verified in-host settings pages for native sizing and hand off the selected tab.
 // [POS]: On-demand tab handoff. The host selects the destination, never an arbitrary target ID.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -40,6 +40,9 @@ fn local_settings(target: &Target) -> Option<Url> {
 const INSPECT: &str = r#"(expected => {
     const root = document.querySelector('#root > .settings-app[data-settings-category]');
     if (location.origin !== expected || location.pathname !== '/' || !root?.querySelector('nav.settings-nav') || !root.querySelector('a[href="https://palboo.0xtotoro.com/"]')) return null;
+    // The same URL can be opened externally. Only this host's browser targets get the marker.
+    document.documentElement.dataset.settingsEmbedded = 'true';
+    try { sessionStorage.setItem('palboo-settings-embedded', 'true'); } catch {}
     const ready = document.documentElement.dataset.palbooSettingsReady;
     return { ready: ready === 'true', legacy: ready === undefined, visible: !document.hidden,
         dev: Array.from(document.scripts).some(s => s.src === location.origin + '/__buddy_dev.js'),

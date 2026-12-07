@@ -47,6 +47,7 @@
 - [dev-sources.js](dev-sources.js)：Dev 监督进程注入的来源、资源确认及 worktree 切换；来源以单选目录列表常驻显示，分支与路径各出现一次，不显示提交/资源哈希；切换按钮靠右并显示加载动画与阶段状态，刷新后核验实际来源和资源再确认成功；临时目标在发送请求前写入当前标签页，Vite 提前重载不会把旧文档取消请求误判为交接失败；重载后重新核对实际来源与资源，服务明确拒绝时清除目标，减少动态效果关闭动画，失败保留原因。新版嵌入高级模式的系统 → 开发来源页，旧 worktree 继续使用顶部独立入口，不进入正式页面。
 - [api.ts](api.ts)：认证请求、错误和 SSE 状态订阅，共用 ../shared/contracts.ts；本轮首个有效快照到达才恢复在线，并提供设置标签交接的就绪标记。返回可见标签或恢复页面时，通过认证状态接口请求重读宿主外观，由同一 SSE 更新界面。普通入口根据认证状态跳转 Dev 统一页。
 - [styles.css](styles.css)：Tailwind v4、语义主题映射、搜索和保留的旧总览样式；只扫描本目录，不注入宿主。
+- [settings-scale.ts](settings-scale.ts)：读取当前标签的宿主标识，按可用宽高计算外置页比例，将页面坐标换算为控件布局尺寸。内置页固定原比例，规则见 DESIGN.md 第 4 节。
 - [settings-layout.css](settings-layout.css)：导入[组件尺寸](components/ui/metrics.css)，管理首帧回退、导航、表单与响应式布局。排版、尺寸和断点见根 DESIGN.md 第 4–6 节。
 - [settings-controls.css](settings-controls.css)：按钮、输入框、选择器、开关的尺寸、焦点与禁用态；包含方向库目录/单条编辑层级的主题和控件样式；NativeSelect、SuggestionInput、数字框与菜单按根 DESIGN.md 第 5 节核对宽度；原生菜单、自由输入候选、方向选择面板与主题菜单共享 settings-menu-surface，明暗主题分别取值；材质控件右对齐，选择液态后在同一选择框内显示Clear星星，主题色实心为Clear、中性色空心为Regular；不另加变体下拉或强调底块，保留至少28px命中区域；原生菜单和分段选中表面分别由 components/ui/native-select.css 与 segmented-group.css 共用，支持 base-select 时定制菜单和选项，原生键盘、点击、取消、禁用及 change 事件不变，不支持时保留系统菜单。自由输入候选和搜索弹层沿用同一菜单样式。Dev 来源因 Shadow DOM 隔离，在 dev-sources.js 内以同一语义变量适配，不依赖新版源码文件。
 - [settings-preview.tsx](settings-preview.tsx)：设置预览入口；独立功能页首次只挂载当前场景，访问过的场景在同一预览内保留草稿与阅读位置；任务、模型和Bot使用当前本地快照，总览的工作台复用共有渲染器及已有标题操作槽，分栏正文限定在承载高度内滚动并保持透明，不再重复铺设底色。下一步、大纲和术语使用合成内容体现表现偏好，不读取真实聊天或调用模型。模型服务状态由模型页本身展示；整体界面预览保持16:9并占完整正文宽度；布局页单屏靠近取景，移向副屏时沿原摄像几何让出双屏空间。网站入口从WebLibrarySettings同一只读快照传入，不重复请求或打开真实页面。

@@ -2,6 +2,7 @@
  * [OUTPUT]: Interruptible height+fade+micro-lift disclosure, synchronized height transitions and subtle view reveals.
  * [POS]: Settings/shared presentation only; preserves drafts, live child updates, DOM identity, focus safety and instant keyboard/reduced-motion fallbacks.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
+import { settingsRect } from './settings-scale';
 import {
   useEffect,
   useLayoutEffect,
@@ -121,10 +122,10 @@ export function SettingsCollapse({
     }
 
     const liveHeight = active.current
-      ? outer.getBoundingClientRect().height
+      ? settingsRect(outer).height
       : open
         ? 0
-        : outer.getBoundingClientRect().height;
+        : settingsRect(outer).height;
     const liveOpacity = active.current
       ? Number.parseFloat(getComputedStyle(inner).opacity)
       : open
@@ -139,7 +140,7 @@ export function SettingsCollapse({
     stopActive();
 
     const easing = disclosureEasing(outer);
-    const naturalHeight = inner.getBoundingClientRect().height;
+    const naturalHeight = settingsRect(inner).height;
 
     if (open) {
       setRendered(true);
@@ -293,7 +294,7 @@ export function useHeightTransition<T extends HTMLElement = HTMLDivElement>(
         lastHeight.current = null;
         return;
       }
-      const height = node.getBoundingClientRect().height;
+      const height = settingsRect(node).height;
       lastHeight.current = height > 0.5 ? height : null;
     };
     sync();
@@ -321,11 +322,11 @@ export function useHeightTransition<T extends HTMLElement = HTMLDivElement>(
     if (!node || !enabled || !ready || node.closest('[hidden]')) {
       stop();
       lastHeight.current =
-        node && !node.closest('[hidden]') ? node.getBoundingClientRect().height || null : null;
+        node && !node.closest('[hidden]') ? settingsRect(node).height || null : null;
       return;
     }
 
-    const currentHeight = node.getBoundingClientRect().height;
+    const currentHeight = settingsRect(node).height;
     if (hydrated || prevKey === triggerKey) {
       if (!active.current) lastHeight.current = currentHeight > 0.5 ? currentHeight : null;
       return;
@@ -335,7 +336,7 @@ export function useHeightTransition<T extends HTMLElement = HTMLDivElement>(
     // use the latest settled height kept up to date by the observer above.
     const fromHeight = active.current ? currentHeight : lastHeight.current;
     stop();
-    const toHeight = node.getBoundingClientRect().height;
+    const toHeight = settingsRect(node).height;
     lastHeight.current = toHeight > 0.5 ? toHeight : null;
 
     const media = matchMedia('(prefers-reduced-motion: reduce)');
@@ -356,7 +357,7 @@ export function useHeightTransition<T extends HTMLElement = HTMLDivElement>(
     });
     const settleHeight = () => {
       node.style.removeProperty('overflow');
-      const settled = node.getBoundingClientRect().height;
+      const settled = settingsRect(node).height;
       lastHeight.current = settled > 0.5 ? settled : null;
     };
     const cancel = bindMotionInterrupt({
