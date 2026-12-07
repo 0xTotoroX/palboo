@@ -376,7 +376,7 @@ html[data-settings-style] {
   .settings-save {
     gap: calc(var(--settings-space) * 2);
   }
-  .settings-app :is(.settings-theme-trigger, .settings-search-trigger, .settings-github-link) {
+  .settings-app :is(.settings-theme-trigger, .settings-search-trigger, .settings-header-link) {
     border-radius: var(--settings-toolbar-radius);
     corner-shape: var(--settings-corner-shape);
   }

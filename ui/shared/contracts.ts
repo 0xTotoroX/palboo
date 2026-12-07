@@ -7,6 +7,7 @@
 export interface HostSettingsAppearance {
   // 可选角色变量允许旧宿主回退；不携带页面正文或官方组件实现。
   theme: 'light' | 'dark';
+  language?: 'en' | 'zh-CN';
   palettes?: Partial<Record<'light' | 'dark', Omit<HostSettingsAppearance, 'palettes'>>>;
   reducedMotion?: boolean;
   geometry?: Partial<

@@ -246,11 +246,7 @@ test('missing manifests, source-only releases, development and read-only install
   f.behavior.check = { ...base, checked: true, hasUpdate: false, release };
   await f.check();
   await f.page.locator('#settings-feedback-center').getByText('当前无需更新。').waitFor();
-  assert.equal(await f.card.getByRole('link', { name: '更新说明', exact: true }).count(), 0);
-  assert.equal(
-    await f.card.getByRole('link', { name: 'Palboo 宣传页', exact: true }).getAttribute('href'),
-    'https://palboo.0xtotoro.com/',
-  );
+  assert.equal(await f.card.getByRole('link').count(), 0);
 });
 
 test('startup updates fit a narrow layout in both languages with keyboard access', async (t) => {

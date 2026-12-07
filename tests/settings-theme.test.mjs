@@ -204,8 +204,8 @@ import {useSettingsMotion} from './ui/settings/settings-motion';
 function MotionProbe({identity}) { const ref = useSettingsMotion(identity); return <div ref={ref} id="motion-probe">动效</div>; }
 window.readHost=readSettingsAppearance;
 window.mount=createRoot(document.getElementById('root'));
-window.render=(host,appearance)=>window.mount.render(<div className="settings-app">
-<SettingsTheme codexTheme={host?.theme} hostAppearance={host} appearance={appearance} />
+window.render=(host,appearance,advanced)=>window.mount.render(<div className="settings-app">
+<SettingsTheme advanced={advanced} codexTheme={host?.theme} hostAppearance={host} appearance={appearance} />
 <SettingsSearch/>
 <MotionProbe identity={host?.theme}/>
 <nav className="settings-nav" aria-label="测试分类"><section className="settings-nav-group"><h2>界面</h2><div className="settings-nav-children"><a href="#sample" aria-current="page">外观与字体</a><a href="#other">启动与连接</a></div></section></nav>
@@ -356,8 +356,12 @@ window.render=(host,appearance)=>window.mount.render(<div className="settings-ap
         },
         { dark, size },
       );
-    const render = (host) =>
-      page.evaluate(({ host, pref }) => window.render(host, pref), { host, pref });
+    const render = (host, advanced = true) =>
+      page.evaluate(({ host, pref, advanced }) => window.render(host, pref, advanced), {
+        host,
+        pref,
+        advanced,
+      });
     const color = (selector) =>
       page.locator(selector).evaluate((n) => getComputedStyle(n).backgroundColor);
     const waitColor = (expected) =>
@@ -615,6 +619,21 @@ window.render=(host,appearance)=>window.mount.render(<div className="settings-ap
     assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'palboo');
     assert.deepEqual(await geometry(), fixedGeometry);
     assert.equal(await page.locator('#settings-accent-source').count(), 0);
+    const advancedThemeWrites = writes.length;
+    await render(dark, false);
+    await waitColor('rgb(16, 16, 16)');
+    assert.equal(await page.locator('.settings-theme-trigger').count(), 0);
+    assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'chatgpt');
+    assert.equal(
+      await page.locator('html').evaluate((node) => node.style.getPropertyValue('--buddy-accent')),
+      '#a67df2',
+    );
+    await render(null, false);
+    await waitColor('rgb(16, 16, 16)');
+    await render(dark);
+    await waitColor('rgb(255, 255, 255)');
+    assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'palboo');
+    assert.equal(writes.length, advancedThemeWrites);
     await choose('采用 ChatGPT 配色');
     reject = true;
     await choose('深色');

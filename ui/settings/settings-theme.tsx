@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Authenticated host colors, shared icons and revision-checked theme preferences.
- * [OUTPUT]: Theme menu with independent light/dark and optional ChatGPT palette choices.
+ * [OUTPUT]: Automatic ChatGPT colors in ordinary mode and independent theme options in advanced mode.
  * [POS]: Settings-only preference; revision-checked Palboo persistence, never writes Codex appearance.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -100,7 +100,7 @@ export function SettingsTheme({
         ? codexTheme
         : lastCodexTheme.current || systemTheme
       : effectivePreference;
-  useHostAppearance(hostAppearance, theme, advanced ? palette : 'palboo');
+  useHostAppearance(hostAppearance, theme, advanced ? palette : 'chatgpt');
   useSettingsTooltip(true);
 
   useLayoutEffect(() => {

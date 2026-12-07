@@ -258,15 +258,6 @@ html[data-settings-style] :is(button, input, select, textarea):disabled {
 .settings-theme-menu button:not([aria-pressed='true']) .settings-theme-check {
   visibility: hidden;
 }
-.settings-general-website {
-  margin: calc(var(--settings-space, 4px) * 3) 0 0;
-  font-size: 0.875rem;
-  color: var(--buddy-muted);
-}
-.settings-general-website a {
-  text-decoration: none;
-}
-.settings-general-website a:hover,
 .settings-connection-status a:hover {
   color: var(--buddy-text);
 }
@@ -1146,7 +1137,7 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
 /* Equal header actions; labels remain in tooltips and accessible names. */
 .settings-search-trigger,
 .settings-theme .settings-theme-trigger,
-.settings-github-link {
+.settings-header-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1320,13 +1311,12 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
   align-items: center;
   gap: 8px;
 }
-.settings-github-link:hover,
+.settings-header-link:hover,
 .settings-search-trigger:hover {
   color: var(--buddy-text);
   background: var(--buddy-hover);
 }
-.settings-github-link:focus-visible,
-.settings-general-website a:focus-visible,
+.settings-header-link:focus-visible,
 .settings-connection-status a:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
