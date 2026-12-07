@@ -49,7 +49,7 @@ window.enableTaskDrop = (rich = false) => {
   window.remount();
 };
 window.enableAgentDrop = () => {
-  const composer = document.querySelector('textarea');
+  const composer = document.querySelector('form [aria-label="聊天输入框"]');
   const catalog = installBots({
     localEnabled: () => true,
     botEnabled: () => false,
@@ -1619,8 +1619,13 @@ test('dragging a local Agent icon routes through the same guarded draft operatio
   assert.equal(await page.evaluate(() => sent.length), 0);
   const grok = page.getByRole('button', { name: 'Grok', exact: true });
   assert.ok(await grok.locator('[data-icon="agent-grok"]').isVisible());
+  await editor.fill('请处理这件事');
+  await editor.evaluate((node) => node.setSelectionRange(1, 1));
   await grok.click();
-  assert.equal(await editor.inputValue(), '「Antigravity」\n「Grok」');
+  assert.equal(await editor.inputValue(), '请「Grok」处理这件事');
+  assert.equal(await editor.evaluate((node) => node.selectionStart), '请「Grok」'.length);
+  await grok.click();
+  assert.equal(await editor.inputValue(), '请「Grok」处理这件事');
   await editor.fill('');
   await page.evaluate(() => {
     window.token = 'new-chat';
@@ -1628,6 +1633,36 @@ test('dragging a local Agent icon routes through the same guarded draft operatio
   await icon.dragTo(editor);
   assert.equal(await editor.inputValue(), '');
   assert.equal(await page.getByRole('button', { name: /Custom/ }).getAttribute('draggable'), null);
+});
+
+test('clicking an Agent keeps the rich draft, attachment and original caret', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    enableTaskDrop(true);
+    enableAgentDrop();
+  });
+  const editor = page.getByRole('textbox', { name: '聊天输入框' });
+  await editor.evaluate((node) => {
+    node.innerHTML =
+      '<p><strong>复核这个布局</strong><span contenteditable="false" data-attachment>附件</span></p><p>第二行</p>';
+    window.sourceAttachment = node.querySelector('[data-attachment]');
+    node.focus();
+    // Inserting at the end of a text selection keeps the selected draft.
+    getSelection().setBaseAndExtent(
+      node.querySelector('strong').firstChild,
+      0,
+      node.querySelector('strong').firstChild,
+      2,
+    );
+  });
+  const grok = page.getByRole('button', { name: 'Grok', exact: true });
+  await grok.click();
+  await grok.click();
+  assert.equal(await editor.locator('strong').textContent(), '复核「Grok」这个布局');
+  assert.equal(await editor.locator('p').last().textContent(), '第二行');
+  assert.ok(await editor.evaluate((node) => node.contains(window.sourceAttachment)));
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('role')), 'textbox');
+  assert.equal(await page.evaluate(() => sent.length), 0);
 });
 
 test('group picker uses the opaque host menu and supports cancel, keyboard selection and outside dismissal', async (t) => {

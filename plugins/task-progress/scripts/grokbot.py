@@ -71,8 +71,8 @@ def mention_targets(catalog):
         yield "bot", name, "palboo://bot/" + hashlib.sha256(identity).hexdigest()
 
 
-def delegation_spans(prompt):
-    marker = re.compile(r"^ {0,3}「([^「」]+)」(.*)$")
+def delegation_spans(prompt, names):
+    marker = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|「([^「」]+)」")
     adjacent_marker = re.compile(r"^(?:(?:和|与|及|、|&|and)\s*)?「[^「」]+」")
     fence_line = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
     spans = []
@@ -91,14 +91,20 @@ def delegation_spans(prompt):
             if active is not None:
                 active[2] = number
             continue
-        match = marker.match(line)
-        if match:
-            task = match[2].strip().strip("\u200b").strip()
-            name = None if adjacent_marker.match(task) else match[1]
-            span = [name, number, number]
+        content = line.lstrip(" \u200b")
+        candidates = [] if line.startswith(("    ", "\t")) or content.startswith(">") else [
+            match for match in marker.finditer(content)
+            if match[2] is not None and (match.start() == 0 or match[2] in names)
+        ]
+        if candidates:
+            first = candidates[0]
+            before = content[:first.start()].replace("\u200b", "").strip()
+            after = content[first.end():].replace("\u200b", "").strip()
+            ambiguous = len(candidates) > 1 or (not before and adjacent_marker.match(after))
+            span = [None if ambiguous else first[2], number, number]
             spans.append(span)
-            active = span if not task else None
-        elif not line.replace("\u200b", "").strip():
+            active = span if not before and not after else None
+        elif not content.strip():
             active = None
         elif active is not None:
             active[2] = number
@@ -108,11 +114,13 @@ def delegation_spans(prompt):
 def delegation_context(prompt):
     if not isinstance(prompt, str) or "「" not in prompt:
         return None
-    spans = delegation_spans(prompt)
+    catalog = mention_catalog()
+    names = {row.get("name") for key in ("localAgents", "bots") for row in catalog.get(key, [])}
+    spans = delegation_spans(prompt, names)
     if not spans:
         return None
 
-    targets = list(mention_targets(mention_catalog()))
+    targets = list(mention_targets(catalog))
     routes = []
     for name, first, last in spans:
         location = f"第 {first} 行" if last == first else f"第 {first}–{last} 行"
@@ -125,12 +133,13 @@ def delegation_context(prompt):
         kind = "本机 Agent（palboo agent）" if kinds[0] == "local" else "Grok Bot（palboo_grokbot.call_tool，先 grokbot__list 再 grokbot__ask）"
         routes.append(f"{location}：{label}，{kind}。")
 
-    return ("Palboo 委派范围按用户原文的显式换行从 1 开始编号，空行计数：\n"
+    return ("Palboo 点名候选范围按用户原文的显式换行从 1 开始编号，空行计数：\n"
             + "\n".join(routes)
-            + "\n先按范围拆分任务。向每个对象只传其已匹配范围内的任务，去掉行首标记。"
-            "其他行的任务由当前 Codex 聊天执行。范围外的正文、其他对象的任务和本机附件禁止转交。"
+            + "\n先确认用户确实在委派，再按范围拆分任务。向每个对象只传范围内明确交给它的任务，去掉该处点名标记。"
+            "范围外的任务由当前 Codex 聊天执行。范围外的正文、其他对象的任务和本机附件禁止转交。"
             "读取 palboo 技能的对应说明并核对回执。空任务先询问，不向前绑定。"
-            "引用示例、讨论、明确指定本机执行或拒绝委派的内容，按用户原意处理。")
+            "引用示例、讨论、明确指定本机执行或拒绝委派的内容按用户原意处理。"
+            "查看进度、停止及追问已有调用时，沿用对应操作和会话。")
 
 
 def prompt_submit():
@@ -218,7 +227,7 @@ def reply(message):
         versions = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
         version = params.get("protocolVersion")
         result = {"protocolVersion": version if version in versions else versions[0],
-                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.3"},
+                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.4"},
                   "capabilities": {"tools": {}, "resources": {},
                                    "extensions": {"openai/mentions": {"searchTool": MENTIONS["name"]}}}}
     elif method == "tools/list":

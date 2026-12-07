@@ -174,6 +174,11 @@ test('submit hook supplies only verified delegation context and never echoes the
   const x = /第 1 行："X".*grokbot__ask/;
   assert.match(scope('「X」本机收藏的 PRIVATE 有哪些\n我们 cubox 里呢')[0], x);
   assert.equal(scope('「X」本机收藏的 PRIVATE 有哪些\n我们 cubox 里呢').length, 1);
+  const suffix = scope('整理 PRIVATE「X」\n主聊天做第二件事');
+  assert.equal(suffix.length, 1);
+  assert.match(suffix[0], x);
+  assert.match(scope('请「X」整理 PRIVATE')[0], x);
+  assert.match(submit('讨论「X」怎么用'), /先确认用户确实在委派/);
   assert.match(scope('PRIVATE\n「Antigravity」')[0], /第 2 行："Antigravity".*palboo agent/);
   assert.match(submit('PRIVATE\n「Antigravity」'), /空任务先询问，不向前绑定/);
   const multi = scope('「X」\r\nPRIVATE\r\n排序\r\n\u200b \r\n我来查文件夹');
@@ -189,11 +194,18 @@ test('submit hook supplies only verified delegation context and never echoes the
   assert.equal(split.length, 2);
   assert.match(split[0], /第 1–2 行："X"/);
   assert.match(split[1], /第 3 行："Antigravity"/);
+  const inlineSplit = scope('「X」\nPRIVATE\n复核 PRIVATE「Antigravity」\n本机查 Cubox');
+  assert.equal(inlineSplit.length, 2);
+  assert.match(inlineSplit[0], /第 1–2 行："X"/);
+  assert.match(inlineSplit[1], /第 3 行："Antigravity"/);
   assert.match(scope('「X」和「Antigravity」PRIVATE')[0], /第 1 行：目标不可用或有歧义/);
+  assert.match(scope('请「X」整理，复核交给「Antigravity」')[0], /第 1 行：目标不可用或有歧义/);
   assert.match(scope('「X」\nPRIVATE\n「x」查其他内容')[1], /第 3 行：目标不可用或有歧义/);
   for (const prompt of [
     '普通对话',
-    '讨论「X」怎么用',
+    '讨论 `「X」` 怎么用',
+    '讨论 ``示例 `「X」` `` 怎么用',
+    '普通的「引用」',
     '~~~\n「X」PRIVATE\n~~~',
     '    「X」PRIVATE',
     '\t「X」PRIVATE',
@@ -206,6 +218,7 @@ test('submit hook supplies only verified delegation context and never echoes the
   catalog.localEnabled = false;
   assert.match(scope('「X」查书签\n「Antigravity」PRIVATE')[0], x);
   assert.match(scope('「X」查书签\n「Antigravity」PRIVATE')[1], /第 2 行：目标不可用/);
+  assert.match(scope('「X」\n查书签\n复核「Antigravity」')[1], /第 3 行：目标不可用/);
   catalog.stale = true;
   assert.match(scope('「X」PRIVATE')[0], /第 1 行：目标不可用/);
 });
