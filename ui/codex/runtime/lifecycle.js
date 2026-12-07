@@ -1117,7 +1117,12 @@ function install() {
         if (sample) settingsAppearance = sample;
         settingsRevision = revision;
       }
-      return settingsAppearance;
+      if (!settingsAppearance) return settingsAppearance;
+      const language = document.documentElement.lang.split('-')[0].toLowerCase();
+      return {
+        ...settingsAppearance,
+        language: language === 'zh' ? 'zh-CN' : language === 'en' ? 'en' : undefined,
+      };
     },
     syncTypography: (value) => window.__palbooTypography?.configure(value),
     typography: (force = false) => {

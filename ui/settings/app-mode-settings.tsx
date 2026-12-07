@@ -48,10 +48,15 @@ export function AppModeSettings({
   const draftEdited = useRef(false);
   draftEdited.current = edited;
   const changed = edited || (!!state && mode !== state.preferredMode);
-  const showMode =
-    advanced || state?.mode === 'development' || state?.preferredMode === 'development';
   const blocked =
-    !live || !ready || !state || busy || editor.dirty || editor.saving || editor.remoteChanged;
+    !advanced ||
+    !live ||
+    !ready ||
+    !state ||
+    busy ||
+    editor.dirty ||
+    editor.saving ||
+    editor.remoteChanged;
   useEffect(() => {
     setReady(false);
     if (!live) return;
@@ -110,7 +115,7 @@ export function AppModeSettings({
       <Card
         id="settings-app-mode"
         data-settings-navigation
-        hidden={!showMode}
+        hidden={!advanced}
         data-settings-advanced-only
       >
         <h2>{tr('运行模式')}</h2>
@@ -127,9 +132,7 @@ export function AppModeSettings({
             }}
           >
             <option value="release">{tr('正式模式')}</option>
-            <option value="development" disabled={!advanced}>
-              {tr('开发模式')}
-            </option>
+            <option value="development">{tr('开发模式')}</option>
           </NativeSelect>
         </Field>
         <SettingsCollapse
@@ -162,7 +165,7 @@ export function AppModeSettings({
         </SettingsCollapse>
         {actions}
       </Card>
-      <AppUpdateSettings live={live} editor={editor} modeEditing={busy || (showMode && edited)} />
+      <AppUpdateSettings live={live} editor={editor} modeEditing={busy || (advanced && edited)} />
     </>
   );
 }

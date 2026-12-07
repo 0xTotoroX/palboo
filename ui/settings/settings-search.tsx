@@ -113,6 +113,7 @@ const advancedStaticIds = new Set([
   'window-pinning',
   'settings-launcher',
   'settings-fonts',
+  'interface-language',
   'startup-mode',
   'settings-lifecycle-more',
   'app-mode',

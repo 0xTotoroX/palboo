@@ -170,7 +170,11 @@ function App() {
       view?.settingsAdvanced ??
       appearance?.settingsAdvanced) === true;
   const systemPreferences = localPreferences ?? appearance;
-  const language = systemPreferences && (systemPreferences.language || 'zh-CN');
+  const language =
+    systemPreferences &&
+    (advanced
+      ? systemPreferences.language || 'zh-CN'
+      : view?.settingsAppearance?.language || 'system');
   useEffect(() => {
     if (language) setLocale(language, view?.systemLanguage);
   }, [language, view?.systemLanguage]);
@@ -494,7 +498,18 @@ function App() {
                 notify={notify}
               />
               <a
-                className="settings-github-link"
+                className="settings-header-link"
+                href="https://palboo.0xtotoro.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                title={tr('Palboo 宣传页')}
+                aria-label={tr('Palboo 宣传页')}
+                data-settings-navigation
+              >
+                <Icon name="website" />
+              </a>
+              <a
+                className="settings-header-link"
                 href="https://github.com/0xTotoroX/palboo"
                 target="_blank"
                 rel="noopener noreferrer"

@@ -35,6 +35,7 @@ test(
     let progressProject = 'project-a';
     const previewGeometry = [];
     let panelTheme = null;
+    let hostLanguage = 'zh-CN';
     let connectionStatus = 'connected';
     const streams = new Set();
     const terminology = {
@@ -74,6 +75,7 @@ test(
       revision: 1,
       webRevision: 1,
       settingsAdvanced: true,
+      language: 'zh-CN',
       detached: false,
       alwaysOnTop: true,
       launcherAction: 'inside',
@@ -148,6 +150,7 @@ test(
       panelPreferences: appearance,
       panelTheme,
       panelFontBase: 13,
+      settingsAppearance: { theme: panelTheme || 'light', language: hostLanguage },
     });
     const publishTheme = (theme, status = 'connected') => {
       panelTheme = theme;
@@ -516,12 +519,23 @@ test(
       assert.equal(await page.locator('#startup-mode').isVisible(), false);
       assert.equal(await page.locator('#settings-lifecycle-more').isVisible(), false);
       assert.equal(await page.locator('#settings-app-update').isVisible(), true);
-      assert.equal(
-        await page.locator('#app-mode').isVisible(),
-        true,
-        'Dev can still exit to release',
-      );
+      assert.equal(await language.isVisible(), false);
+      assert.equal(await page.locator('#app-mode').isVisible(), false);
       assert.equal(await page.locator('#app-mode-source').isVisible(), false);
+      assert.equal(await page.locator('.settings-header-tools > a').count(), 2);
+      hostLanguage = 'en';
+      publishTheme(panelTheme);
+      await page.waitForFunction(() => document.documentElement.lang === 'en');
+      assert.equal(
+        appearance.language,
+        'zh-CN',
+        'host language does not write the saved preference',
+      );
+      hostLanguage = 'zh-CN';
+      publishTheme(panelTheme);
+      await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
+      await page.evaluate(() => (location.hash = '#settings-general/interface-language'));
+      await page.getByRole('link', { name: '此选项在高级设置中', exact: true }).waitFor();
       await category('model');
       await page.getByLabel('API 协议', { exact: true }).waitFor();
       assert.equal(await page.locator('#settings-limits').isVisible(), false);
@@ -2393,7 +2407,7 @@ test(
               header: node.getBoundingClientRect().toJSON(),
               tools: [
                 ...node.querySelectorAll(
-                  '.settings-search-trigger,.settings-theme-trigger,.settings-github-link',
+                  '.settings-search-trigger,.settings-theme-trigger,.settings-header-link',
                 ),
               ].map((entry) => entry.getBoundingClientRect().toJSON()),
             };
@@ -2413,7 +2427,7 @@ test(
                 header.search.right <= header.actions.right,
             );
           }
-          assert.equal(header.tools.length, 3);
+          assert.equal(header.tools.length, 4);
           for (const [index, tool] of header.tools.entries()) {
             assert.ok(tool.width >= 28 && tool.height >= 28);
             assert.ok(
@@ -3283,7 +3297,7 @@ test(
       );
       assert.equal(
         await page
-          .locator('#settings-app-update')
+          .locator('.settings-header-tools')
           .getByRole('link', { name: 'Palboo 宣传页' })
           .getAttribute('href'),
         'https://palboo.0xtotoro.com/',

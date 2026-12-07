@@ -148,11 +148,6 @@ export function AppUpdateSettings({
           )}
         </div>
       )}
-      <p className="settings-general-website">
-        <a href="https://palboo.0xtotoro.com/" target="_blank" rel="noopener noreferrer">
-          {tr('Palboo 宣传页')}
-        </a>
-      </p>
     </Card>
   );
 }
