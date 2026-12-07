@@ -1513,6 +1513,14 @@ mod tests {
             "runId":run,"threadId":uuid::Uuid::new_v4().to_string(),"goal":"Inspect samples","module":"check",
             "title":"Check","step":"Read","next":"Inspect two","status":"running"
         }});
+        let goal_database = _dir.path().join("goals_1.sqlite");
+        crate::tasks::goal::test_goal(
+            &goal_database,
+            report["report"]["threadId"].as_str().unwrap(),
+            &run,
+            "active",
+        );
+        app.tasks.progress.use_test_goals(goal_database);
         app.tasks.progress.command(report.clone()).await.unwrap();
         let settings = app
             .save_settings(serde_json::from_value(json!({"taskProgressEnabled":true})).unwrap())

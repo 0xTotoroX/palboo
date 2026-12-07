@@ -214,10 +214,7 @@ async fn main() -> Result<()> {
             agent_plugin::Action::Update => agent_plugin::manage(false).await?,
             agent_plugin::Action::Status => {}
         }
-        println!(
-            "{}",
-            serde_json::to_string(&agent_skill::read(true).await?)?
-        );
+        println!("{}", serde_json::to_string(&agent_skill::read().await?)?);
         return Ok(());
     }
     if let Some(Commands::Agent { args }) = cli.command {

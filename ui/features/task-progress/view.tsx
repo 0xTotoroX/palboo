@@ -23,6 +23,13 @@ function currentModule(modules: ProgressModule[]) {
   return 0;
 }
 
+const goalLabels = {
+  paused: '已暂停',
+  blocked: '受阻',
+  usage_limited: '已达目标限额',
+  budget_limited: '已达目标限额',
+} as const;
+
 export function ProgressOutline({
   state,
   locked,
@@ -78,11 +85,14 @@ export function ProgressOutline({
         const current = run.modules[index];
         const done = run.modules.filter((module) => module.status === 'done').length;
         const total = run.modules.length;
+        const goalStatus =
+          run.goalStatus && run.goalStatus !== 'active' && goalLabels[run.goalStatus];
         const bodyId = prefix + run.runId;
         const countLabel = tr('已完成 {{done}} / {{total}} 步', { done, total });
         const heading = (
           <>
             <strong>{run.goal}</strong>
+            {goalStatus && <span className="progress-count">{tr(goalStatus)}</span>}
             {total > 0 && (
               <span className="progress-count" title={countLabel}>
                 <span aria-hidden="true">

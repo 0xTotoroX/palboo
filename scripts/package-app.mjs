@@ -60,7 +60,6 @@ export function copyAgentMarketplace(market) {
       'skills/palboo/references/grok-bot.md',
       'skills/palboo/references/progress.md',
       'scripts/grokbot.py',
-      'hooks/hooks.json',
       'scripts/task.sh',
     ].map((file) => join('plugins/task-progress', file)),
   ];

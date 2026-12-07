@@ -754,11 +754,7 @@ function App() {
               {(kept('agent-delegation') || page === 'agent-delegation') && (
                 <div hidden={page !== 'agent-delegation'}>
                   <Suspense fallback={null}>
-                    <AgentSkillSettings
-                      skill={agentSkill}
-                      live={live}
-                      active={page === 'agent-delegation'}
-                    >
+                    <AgentSkillSettings skill={agentSkill} live={live}>
                       <FeatureSwitch
                         name="Grok Bot"
                         featurePage="bots"

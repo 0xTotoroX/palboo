@@ -170,12 +170,16 @@ fn verify_install(receipt: &Value, version: &Version) -> Result<()> {
     );
     for file in [
         "skills/palboo/SKILL.md",
-        "hooks/hooks.json",
         ".mcp.json",
         "scripts/grokbot.py",
+        "scripts/task.sh",
     ] {
         ensure!(root.join(file).is_file(), "插件安装不完整：{file}");
     }
+    ensure!(
+        !root.join("hooks/hooks.json").try_exists()?,
+        "安装后仍存在旧版 Palboo 钩子"
+    );
     Ok(())
 }
 

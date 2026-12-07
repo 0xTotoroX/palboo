@@ -849,21 +849,8 @@ export default {
   '插件自带 palboo Skill，随 Palboo 更新。安装后可在新聊天中使用。':
     'The bundled palboo skill updates with Palboo. Start a new chat to use it after installation.',
   '本机 Agent 委派': 'Local agent delegation',
-  长任务进度钩子: 'Task progress hook',
-  待审阅: 'Needs review',
-  '已更改，需重新审阅': 'Changed, review required',
-  已信任: 'Trusted',
-  由策略信任: 'Trusted by policy',
-  未发现进度钩子: 'Progress hook not registered',
-  无法读取钩子状态: 'Hook status unavailable',
-  无法确认钩子状态: 'Hook status unconfirmed',
-  '在 Codex 的 Hooks 中审阅 Palboo 的 PostToolUse，再选「信任」。终端版用 /hooks。':
-    'Review Palboo’s PostToolUse in Codex Hooks, then select Trust. In the terminal, use /hooks.',
   '无法确认变更是否已保存。': 'Could not confirm whether the change was saved.',
   '无法读取插件状态。': 'Could not read the plugin status.',
-  '打开 Codex 设置': 'Open Codex settings',
-  '在 Hooks 的插件列表展开 Palboo，核对 PostToolUse 后选择「信任」。终端版在 /hooks 进入 PostToolUse，选中 Palboo 的 /bin/echo 后按 t。':
-    'In Hooks, expand Palboo, review PostToolUse and choose Trust. In the CLI, open /hooks, enter PostToolUse, select Palboo’s /bin/echo and press t.',
   '在 Codex 聊天里说「让 Antigravity 检查这次改动」。':
     'In a Codex chat, ask “Have Antigravity review this change.”',
   '本机 Codex Skill 设置响应超时': 'The local Codex skill settings timed out.',
@@ -3051,6 +3038,7 @@ export default {
   '仅本机访问。编辑 Markdown 后自动保存到原文件，表格仅供预览。':
     'Local access only. Markdown edits save automatically to the original file; spreadsheets are preview only.',
   'Codex 连接': 'Codex connection',
+  已达目标限额: 'Goal limit reached',
   已暂停: 'Paused',
   '正在连接…': 'Connecting…',
   持续暂停: 'Pause integration',

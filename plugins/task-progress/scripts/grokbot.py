@@ -1,10 +1,9 @@
-"""Palboo's local delegation hint and Grok Bot stdio MCP."""
+"""Palboo delegation target discovery and Grok Bot stdio MCP."""
 import http.client
 import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -69,98 +68,6 @@ def mention_targets(catalog):
             continue
         identity = json.dumps([catalog["account"], bot_id], ensure_ascii=False).encode()
         yield "bot", name, "palboo://bot/" + hashlib.sha256(identity).hexdigest()
-
-
-def delegation_spans(prompt, names):
-    ordered_names = sorted((name for name in names if name), key=lambda name: (-len(name), name))
-    known_names = "|".join(map(re.escape, ordered_names)) or r"(?!)"
-    marker = re.compile(
-        r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|「(?P<legacy>[^「」]+)」"
-        rf"|(?<![A-Za-z0-9_.%+/@-])@(?:(?P<name>{known_names})(?![\w@/-]|\.[^\W_])"
-        r"|(?P<unknown>[^\W_][\w.-]*))"
-    )
-    adjacent_marker = re.compile(r"^(?:(?:和|与|及|、|&|and)\s*)?「[^「」]+」")
-    fence_line = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-    spans = []
-    active = None
-    fence = None
-    for number, line in enumerate(re.split(r"\r\n?|\n", prompt), 1):
-        block = fence_line.match(line)
-        if fence:
-            if active is not None:
-                active[2] = number
-            if block and block[1].startswith(fence) and not block[2].strip():
-                fence = None
-            continue
-        if block and (block[1][0] == "~" or "`" not in block[2]):
-            fence = block[1]
-            if active is not None:
-                active[2] = number
-            continue
-        content = line.lstrip(" \u200b")
-        candidates = [] if line.startswith(("    ", "\t")) or content.startswith(">") else [
-            match for match in marker.finditer(content)
-            if match["name"] or match["unknown"]
-            or (match["legacy"] and (match.start() == 0 or match["legacy"] in names))
-        ]
-        if candidates:
-            first = candidates[0]
-            before = content[:first.start()].replace("\u200b", "").strip()
-            after = content[first.end():].replace("\u200b", "").strip()
-            ambiguous = len(candidates) > 1 or (not before and adjacent_marker.match(after))
-            span = [None if ambiguous else first["name"] or first["legacy"], number, number]
-            spans.append(span)
-            active = span if not before and not after else None
-        elif not content.strip():
-            active = None
-        elif active is not None:
-            active[2] = number
-    return spans
-
-
-def delegation_context(prompt):
-    if not isinstance(prompt, str) or ("@" not in prompt and "「" not in prompt):
-        return None
-    catalog = mention_catalog()
-    names = {row.get("name") for key in ("localAgents", "bots") for row in catalog.get(key, [])}
-    spans = delegation_spans(prompt, names)
-    if not spans:
-        return None
-
-    targets = list(mention_targets(catalog))
-    routes = []
-    for name, first, last in spans:
-        location = f"第 {first} 行" if last == first else f"第 {first}–{last} 行"
-        kinds = [kind for kind, label, _ in targets if label == name]
-        if len(kinds) != 1:
-            routes.append(f"{location}：目标不可用或有歧义，先确认，保留在原聊天。")
-            continue
-        # 只提供行号和已核对的名称，不把正文提升为开发者指令。
-        label = json.dumps(name, ensure_ascii=False)
-        kind = "本机 Agent（palboo agent）" if kinds[0] == "local" else "Grok Bot（palboo_grokbot.call_tool，先 grokbot__list 再 grokbot__ask）"
-        routes.append(f"{location}：{label}，{kind}。")
-
-    return ("Palboo 点名候选范围按用户原文的显式换行从 1 开始编号，空行计数：\n"
-            + "\n".join(routes)
-            + "\n先确认用户确实在委派，再按范围拆分任务。向每个对象只传范围内明确交给它的任务，去掉该处点名标记。"
-            "范围外的任务由当前 Codex 聊天执行。范围外的正文、其他对象的任务和本机附件禁止转交。"
-            "读取 palboo 技能的对应说明并核对回执。空任务先询问，不向前绑定。"
-            "引用示例、讨论、明确指定本机执行或拒绝委派的内容按用户原意处理。"
-            "查看进度、停止及追问已有调用时，沿用对应操作和会话。")
-
-
-def prompt_submit():
-    try:
-        event = json.load(sys.stdin.buffer)
-        if event.get("hook_event_name") != "UserPromptSubmit":
-            return
-        context = delegation_context(event.get("prompt"))
-        if context:
-            print(json.dumps({"hookSpecificOutput": {
-                "hookEventName": "UserPromptSubmit", "additionalContext": context,
-            }}, ensure_ascii=False))
-    except (ValueError, TypeError, AttributeError):
-        return
 
 
 def search_mentions(query):
@@ -234,7 +141,7 @@ def reply(message):
         versions = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
         version = params.get("protocolVersion")
         result = {"protocolVersion": version if version in versions else versions[0],
-                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.5"},
+                  "serverInfo": {"name": "palboo-grokbot", "version": "0.5.0"},
                   "capabilities": {"tools": {}, "resources": {},
                                    "extensions": {"openai/mentions": {"searchTool": MENTIONS["name"]}}}}
     elif method == "tools/list":
@@ -269,9 +176,6 @@ def reply(message):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--prompt-submit"]:
-        prompt_submit()
-        sys.exit(0)
     for line in sys.stdin.buffer:
         try:
             request = json.loads(line)

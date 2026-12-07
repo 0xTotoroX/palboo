@@ -16,13 +16,14 @@ export type ProgressRun = {
   summary: string;
   completed: boolean;
   archived: boolean;
+  goalStatus?: 'active' | 'paused' | 'blocked' | 'usage_limited' | 'budget_limited';
   modules: ProgressModule[];
 };
 export function activeProgressRun(run: ProgressRun) {
   return (
     !run.completed &&
     !run.archived &&
-    (!run.modules.length || run.modules.some((m) => m.status !== 'done'))
+    (Boolean(run.goalStatus) || !run.modules.length || run.modules.some((m) => m.status !== 'done'))
   );
 }
 

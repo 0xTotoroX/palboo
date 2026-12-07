@@ -5,6 +5,7 @@
 mod apple_lists;
 mod catalog;
 mod cleanup;
+pub(crate) mod goal;
 mod hierarchy;
 pub mod model;
 pub mod progress;

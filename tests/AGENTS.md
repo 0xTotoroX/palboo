@@ -1,8 +1,8 @@
 # tests/ — 自动测试与验收
 
-- `task-progress.test.mjs` 核验随包市场、唯一聚合 Skill、Grok Bot MCP 握手和工具、发送时的点名匹配与正文隔离、进度钩子及 CLI 入参；指定本机 Codex 和 Palboo 程序时，在独立目录安装、查询技能与钩子，验证同一任务跨命令更新、回读用户暂缓与编辑、拒绝其他聊天读取及单任务同步的离线边界。
+- `task-progress.test.mjs` 核验随包市场、唯一聚合 Skill、Grok Bot MCP 握手和工具、委派目录、原生目标进度及 CLI 入参；指定本机 Codex 和 Palboo 程序时，在独立目录安装、查询技能与钩子，验证同一任务跨命令更新、回读用户暂缓与编辑、拒绝其他聊天读取及单任务同步的离线边界。
 - `delegation-first-use.test.mjs` 从实际工作台菜单进入委派，验证内嵌只打开认证详情、贴边安装失败后可重试、拒绝旧归属与旧安装状态、保留草稿和零发送。指定 `PALBOO_TEST_CODEX` 与 `PALBOO_TEST_APP` 可运行包内程序；也可指定 `PALBOO_TEST_PROGRESS_BIN=target/debug/palboo`，使用随包市场及隔离 Grok 目录复验单独开关与插件重新启用。
-- `agent-skill-settings.test.mjs` 在隔离浏览器检查进度钩子的按需读取、原生审阅指引及刷新；上面的插件升级用例通过实际 Codex 核对唯一聚合技能、旧委派偏好和未审阅状态。
+- `agent-skill-settings.test.mjs` 在隔离浏览器检查委派设置只读取插件状态；插件升级用例通过实际 Codex 核对唯一聚合技能、旧委派偏好和两条旧钩子消失。
 
 - `settings-disclosure-motion.test.mjs`：隔离验证 `SettingsCollapse` 展开/收起、快速反向接续、`keepMounted` 收起期间持续接收新数据与草稿保留、`unmountOnExit` 卸载清理、`ready` 异步初载零动效、`useHeightTransition` 同模式撑高（80→160→60）无回跳、看板/清单与顶部预览同步高度、归档详情鼠标/Enter 分流。`settings-modes.test.mjs` 用真实设置壳层验证点击左侧菜单（含重复点击与窄屏目录）单次轻眨 PALBOO 字标双眼（不排队、不闪字母、Enter/减少动效/初载/历史/分类标题零触发）。官网专项位于 `website.mjs`，覆盖窄屏键盘收起和桌面归档展开后的滚动导航。
 - `model-speed-menu.test.mjs`：共享模型速度菜单在 Light DOM / Shadow DOM 与浅深主题下的禁用态外观与光标、键盘导航与焦点恢复、闪电随页面滚动移位时收起，以及表头固定、菜单内滚动或无关容器滚动时保持；另验 inert/hidden/失活/目录切换/卸载后的顶层清理与 Escape 放行。
@@ -13,7 +13,7 @@
 
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
-- [progress-project-e2e.mjs](progress-project-e2e.mjs) 通过隔离 Chromium、真实服务及 CLI 验收项目切换、同项目跨聊天、过期指引和完成清除。覆盖侧栏与设置预览接口，临时目录独立于日常数据。
+- [progress-project-e2e.mjs](progress-project-e2e.mjs) 通过隔离 Chromium、真实服务及 CLI 验收无目标拒报、原生目标暂停与恢复、同项目跨聊天、过期指引和结束清除。覆盖侧栏与设置预览接口，临时目录独立于日常数据。
 
 - [chat-git-route.mjs](chat-git-route.mjs) 在隔离 Chromium、临时 Git 仓库和真实后台上验证 HTTP/CDP、宿主与聊天身份、切换期间的迟到结果及分页上限。它调用 [pinned-git-workbench.mjs](pinned-git-workbench.mjs)，从设置固定 Git 后检查提交详情、跨承载及浮层重排后的实际滚动位置、命名分栏预设和取消固定。重新加载后推进浏览器时钟，真实后台回读并展示新提交。构建后运行 `node tests/chat-git-route.mjs`。
 

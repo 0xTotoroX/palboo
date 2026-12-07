@@ -209,6 +209,7 @@ pub(super) fn apply(store: &mut Store, report: Report) -> Result<String> {
                 goal: report.goal.trim().into(),
                 completed: false,
                 archived: false,
+                goal_bound: true,
                 summary: String::new(),
             });
             store.runs.last_mut().unwrap()
@@ -271,6 +272,7 @@ pub(super) fn apply(store: &mut Store, report: Report) -> Result<String> {
     );
     run.summary = progress.summary(&progress.modules[idx], report.finish);
     run.completed = report.finish;
+    run.goal_bound = true;
     Ok(id)
 }
 
