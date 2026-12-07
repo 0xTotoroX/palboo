@@ -45,6 +45,7 @@ import {
 } from './runtime/state.js';
 import {
   composerDraftText,
+  composerHasInlineContent,
   composerRootForContext,
   rawComposerText,
   scheduleComposerSubmit,
@@ -489,24 +490,23 @@ function fillComposer(prompt, submit = false, options = {}) {
   }
 
   if (!matches()) return false;
+  const textControl = target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement;
+  const hasInlineContent = !textControl && composerHasInlineContent(target);
   // 建议只填入时忽略编辑器占位。保留常用语、发送校验及内联附件的草稿边界。
-  const keepBlankDraft =
-    options.quick ||
-    submit ||
-    target.querySelector('[contenteditable="false"],[data-attachment],[data-file-id],img');
+  const keepBlankDraft = options.quick || submit || hasInlineContent;
   const existing = keepBlankDraft ? rawComposerText(target) : composerDraftText(target);
-  let append = false;
+  let append = hasInlineContent;
   if (existing.length) {
     // 草稿无论是否与建议相同都不发送；相同内容不重复追加。
-    submit = false;
     if (normalizeText(existing) === normalizeText(prompt)) return true;
     if (!matches()) return false;
     // 只补齐一处换行；保留用户已有的末尾换行，不人为插入空段。
     prompt = `${/[\r\n]$/.test(existing) ? '' : '\n'}${prompt}`;
     append = true;
   }
+  if (append) submit = false;
   target.focus();
-  if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
+  if (textControl) {
     setNativeValue(target, append ? existing + prompt : prompt);
     target.dispatchEvent(
       new InputEvent('input', { bubbles: true, inputType: 'insertText', data: prompt }),

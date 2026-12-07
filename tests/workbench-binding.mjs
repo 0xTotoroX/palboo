@@ -730,6 +730,7 @@ export function chatBindingCases({
           '<p><br></p><p><br></p>',
           `<p>${'\u2060'.repeat(40)}</p>`,
           '<p>\u200d\u200e\u2066\u2069</p>',
+          `<p data-empty-paragraph><span class="ProseMirror-widget" data-cumberbatch inert aria-hidden="true" contenteditable="false"><span>宿主空输入框占位提示</span></span><img class="ProseMirror-separator" alt=""><br class="ProseMirror-trailingBreak"></p>`,
         ]) {
           await composer.evaluate((editor, markup) => {
             editor.innerHTML = markup;
@@ -764,6 +765,21 @@ export function chatBindingCases({
           },
           { draft, prompt },
         );
+        await composer.evaluate((editor) => {
+          editor.innerHTML = '<p><img data-file-id="synthetic-file" alt=""><br></p>';
+        });
+        const result = await page.evaluate(() => {
+          const panel = window.__companionFloatingPanel;
+          return panel.panelCommand({
+            ...panel.exportPanelState(),
+            kind: 'fill',
+            index: 0,
+            submit: true,
+          });
+        });
+        assert.equal(result.ok, true, result.message);
+        assert.equal(await composer.locator('[data-file-id="synthetic-file"]').count(), 1);
+        assert.equal(await composer.textContent(), prompt);
         assert.equal(await page.evaluate(() => window.submitCount || 0), 0);
       },
     ],

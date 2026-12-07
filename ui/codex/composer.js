@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 宿主输入框、已校验上下文与显式写入意图。
- * [OUTPUT]: 输入框定位、保留多行/空行的草稿读取与写入、在原草稿未被接管时重试发送。
+ * [OUTPUT]: 输入框定位、跳过宿主装饰的草稿读取与写入、内联内容识别、在原草稿未被接管时重试发送。
  * [POS]: 宿主写入边界，不生成建议或调用大纲。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -20,6 +20,17 @@ import {
 } from './context.js';
 import { normalizeText } from './runtime/state.js';
 import { pushDiagnostic, rectSummary } from './runtime/diagnostics.js';
+
+// The host renders an inert prompt hint and a separator inside an otherwise empty paragraph.
+const COMPOSER_DECORATION_SELECTOR =
+  '.ProseMirror-widget[data-cumberbatch][inert][aria-hidden="true"],img.ProseMirror-separator';
+
+function composerHasInlineContent(target) {
+  const candidates = target.querySelectorAll(
+    '[contenteditable="false"],[data-attachment],[data-file-id],img',
+  );
+  return Array.from(candidates).some((node) => !node.closest(COMPOSER_DECORATION_SELECTOR));
+}
 
 function composerRootForContext(snapshot) {
   if (snapshot?.paneKey) return rootForContext(snapshot.paneKey, snapshot.sessionId);
@@ -246,6 +257,7 @@ function rawComposerText(target) {
   const read = (node, trailingBreak = null) => {
     if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || '';
     if (!(node instanceof Element)) return '';
+    if (node.matches(COMPOSER_DECORATION_SELECTOR)) return '';
     if (node.tagName === 'BR') return node === trailingBreak ? '' : '\n';
     // 编辑器在末尾放置 BR 作为空行的光标占位；只忽略这个节点，不裁剪原始文本换行。
     if (node === target || block(node)) {
@@ -280,6 +292,7 @@ function composerDraftText(target) {
 
 export {
   composerDraftText,
+  composerHasInlineContent,
   composerRootForContext,
   rawComposerText,
   scheduleComposerSubmit,
