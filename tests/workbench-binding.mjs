@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台合成宿主、既有布局/投影测试辅助。
- * [OUTPUT]: 悬停动效终态、跟随/锁定、切换扫描次数、已完成回答的大纲显示与建议等待、草稿过滤及宿主操作栏重挂载、建议缓存恢复与失效、失联恢复、迟到结果、误写保护、相邻输入区的光标归属、跨标签和嵌套消息区的身份隔离与冷启动行为回归。
+ * [OUTPUT]: 悬停动效终态、跟随/锁定、切换扫描次数、已完成回答的大纲显示与建议等待、草稿过滤及宿主操作栏重挂载、建议首行填入与草稿保留、缓存恢复与失效、失联恢复、迟到结果、误写保护、相邻输入区的光标归属、跨标签和嵌套消息区的身份隔离与冷启动行为回归。
  * [POS]: workbench.mjs 的关联场景；不调用真实模型。
  * [PROTOCOL]: 变更时检查 tests/AGENTS.md。
  */
@@ -709,6 +709,36 @@ export function chatBindingCases({
       },
       { virtualClock: true },
     ]),
+    [
+      'next single click fills from the first line of an empty composer',
+      async (page) => {
+        await mode(page, true);
+        await page.evaluate(() => {
+          const panel = window.__companionFloatingPanel;
+          panel.syncPanelPreferences({ ...panel.panelPreferences(), promptClickMode: 'fill' });
+        });
+        await defer(page);
+        await complete(page, 0, '单击测试');
+        const row = page.locator('.csw-row[data-index="0"]');
+        const composer = page.locator('#composer-form .ProseMirror');
+        await row.waitFor();
+        const prompt = (await snapshot(page)).prompts[0].prompt;
+
+        for (const markup of ['<p><br></p>', '<p>\u200b<br></p>', '<p><br></p><p><br></p>']) {
+          await composer.evaluate((editor, markup) => {
+            editor.innerHTML = markup;
+          }, markup);
+          await row.click();
+          await page.waitForFunction(
+            (prompt) =>
+              document.querySelector('#composer-form .ProseMirror').textContent.includes(prompt),
+            prompt,
+          );
+          assert.equal(await composer.innerText(), prompt, JSON.stringify(markup));
+        }
+        assert.equal(await page.evaluate(() => window.submitCount || 0), 0);
+      },
+    ],
     [
       'next drag copies once, preserves drafts and rejects stale or invalid drops',
       async (page) => {
