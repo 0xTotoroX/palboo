@@ -524,6 +524,11 @@ html:root .settings-nav {
 .settings-overview-heading {
   flex-wrap: wrap;
 }
+.settings-overview-preview h2 {
+  margin: 0;
+  font-size: var(--buddy-type-size, 16px);
+  font-weight: 600;
+}
 .settings-overview-preview .settings-preview-toggle {
   color: inherit;
   font-size: inherit;
