@@ -224,7 +224,7 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
       const result = await page.evaluate(
         ({ entry, saved }) => {
           window.openFixtureRoute('/' + entry, saved);
-          const nav = document.querySelector('.settings-nav-group[aria-label="功能"]');
+          const nav = document.querySelector('.settings-nav-children');
           return {
             page: document.querySelector('main').dataset.current,
             remembered: sessionStorage.getItem('buddy-settings-page'),
@@ -238,7 +238,7 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
       const label = JSON.stringify({ entry, saved });
       assert.equal(result.page, target ?? (saved === 'appearance' ? 'overview' : saved), label);
       assert.equal(result.remembered, result.page, label);
-      assert.deepEqual(result.destinations, expectedPages, label);
+      assert.deepEqual(result.destinations, ['overview', ...expectedPages, 'general'], label);
     }
   }
 });

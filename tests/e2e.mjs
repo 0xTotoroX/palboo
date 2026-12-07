@@ -1587,10 +1587,7 @@ try {
     await checkSettingsNavigation(page, context, base, runtime);
     await checkSideChatSwitches(page, desktop, settings, api);
     await selectSettingsCategory(page, 'general');
-    const modelDisclosure = page.locator('#settings-model');
-    await modelDisclosure.waitFor();
-    if (!(await modelDisclosure.evaluate((node) => node.open)))
-      await modelDisclosure.locator('summary').click();
+    await page.locator('#settings-model > h2').waitFor();
     await page.getByText('密钥已配置', { exact: true }).waitFor();
     await page.getByRole('button', { name: '更换密钥', exact: true }).click();
     assert.equal(await page.getByLabel('API 密钥', { exact: true }).inputValue(), '');
@@ -1603,8 +1600,6 @@ try {
     assert.equal(JSON.parse(readFileSync(join(dataDir, 'config.json'))).unrelatedOption.keep, true);
     assert.equal(statSync(join(dataDir, 'secrets.json')).mode & 0o777, 0o600);
     await selectSettingsCategory(page, 'general');
-    if (!(await modelDisclosure.evaluate((node) => node.open)))
-      await modelDisclosure.locator('summary').click();
     await page.getByRole('button', { name: '选择模型', exact: true }).click();
     await waitFor(
       async () =>

@@ -51,7 +51,6 @@ export function useHostAppearance(
     const accentFill = (amount: number) => `color-mix(in srgb, ${accent} ${amount}%, ${paper})`;
     const hostValues: Record<string, string> = {
       '--settings-nav-selected': colors.navSelected || colors.ghostHover || mix(8),
-      '--settings-nav-group-color': colors.tertiary || colors.muted || mix(55),
       '--settings-group-border': colors.groupBorder || colors.border || mix(8),
       '--settings-tooltip-background': colors.tooltip || ink,
       '--settings-tooltip-text': colors.tooltipText || paper,

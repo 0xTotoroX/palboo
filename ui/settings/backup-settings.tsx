@@ -15,7 +15,6 @@ import { SettingsCollapse } from './settings-collapse';
 import { SettingsDisclosure } from './settings-disclosure';
 import { Icon } from '../shared/icons/react';
 import { SettingsDetail, showSettingsDetail, closeSettingsDetails } from './settings-detail';
-import { SystemSettingsGroup } from './general-settings';
 
 type Target = { id: string; label: string; path: string; version: string | null; current: boolean };
 type CloudStatus = {
@@ -81,7 +80,6 @@ export function BackupSettings({
   const locale = useLocale();
   const local = (zh: string, en: string) => (locale === 'en' ? en : zh);
   const [status, setStatus] = useState<Status | null>(null);
-  const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -146,7 +144,7 @@ export function BackupSettings({
     };
   }, []);
   useEffect(() => {
-    if (!active || !expanded || !live) return;
+    if (!active || !live) return;
     const controller = new AbortController();
     void request<Status>('backup', { op: 'status' }, controller.signal)
       .then((next) => {
@@ -167,11 +165,11 @@ export function BackupSettings({
     return () => {
       controller.abort();
     };
-  }, [active, expanded, live]);
+  }, [active, live]);
   const cloud = status?.icloud;
   const pendingCloud = cloud?.enabled && !cloud.lastSuccess && !cloud.error;
   useEffect(() => {
-    if (!active || !expanded || !live || !cloud?.enabled) return;
+    if (!active || !live || !cloud?.enabled) return;
     let canceled = false;
     let timer: number;
     async function refresh() {
@@ -193,7 +191,7 @@ export function BackupSettings({
       canceled = true;
       window.clearTimeout(timer);
     };
-  }, [active, expanded, live, cloud?.enabled, pendingCloud]);
+  }, [active, live, cloud?.enabled, pendingCloud]);
   async function configureCloud(enabled: boolean) {
     try {
       const next = await request<CloudStatus>('backup', {
@@ -386,14 +384,14 @@ export function BackupSettings({
       setPreview(value);
     });
   return (
-    <SystemSettingsGroup
+    <Card
       id="settings-backup"
-      title={tr('备份与恢复')}
+      aria-labelledby="settings-backup-title"
+      data-settings-page="general"
+      tabIndex={-1}
       hidden={!active}
-      onToggle={(event) => {
-        if (event.currentTarget === event.target) setExpanded(event.currentTarget.open);
-      }}
     >
+      <h2 id="settings-backup-title">{tr('备份与恢复')}</h2>
       <Feedback text={error} failed />
       {!error &&
         (dirty ? (
@@ -686,6 +684,6 @@ export function BackupSettings({
           </>
         )}
       </SettingsDetail>
-    </SystemSettingsGroup>
+    </Card>
   );
 }

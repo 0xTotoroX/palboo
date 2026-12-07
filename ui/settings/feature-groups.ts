@@ -59,9 +59,6 @@ export const settingsFeatureGroups = [
  * Switch-only rows (side-chat handoff / independent chat) do not invent pages. */
 export const settingsFeatureSidebarPages = settingsFeatureGroups.flatMap((group) => group.pages);
 
-export const isFeatureSidebarPage = (page: string) =>
-  (settingsFeatureSidebarPages as readonly string[]).includes(page);
-
 export const overviewIcons = {
   prompts: featureIcons.prompts,
   'prompt-enhancement': 'prompt-improve',

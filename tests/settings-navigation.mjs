@@ -15,11 +15,6 @@ export async function openSettingsPage(page, id) {
     const trigger = page.locator('.settings-nav-trigger');
     if ((await trigger.isVisible()) && (await trigger.getAttribute('aria-expanded')) === 'false')
       await trigger.click();
-    const branch = page
-      .locator('.settings-nav-feature-group')
-      .filter({ has: page.locator('a[href="#settings-' + id + '"]') })
-      .getByRole('button', { expanded: false });
-    if (await branch.count()) await branch.click();
     await link.click();
     return;
   }

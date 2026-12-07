@@ -200,10 +200,7 @@ test(
       await policy.waitFor();
       assert.equal(await policy.inputValue(), 'force');
       await openSettingsPage(page, 'general');
-      const modelDisclosure = page.locator('#settings-model');
-      await modelDisclosure.waitFor();
-      if (!(await modelDisclosure.evaluate((node) => node.open)))
-        await modelDisclosure.locator('summary').click();
+      await page.locator('#settings-model > h2').waitFor();
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       const context = page.getByLabel('输入上下文', { exact: true });
       await context.selectOption('latest');
@@ -230,8 +227,6 @@ test(
         .getByRole('link', { name: '总览', exact: true })
         .click();
       await openSettingsPage(page, 'general');
-      if (!(await modelDisclosure.evaluate((node) => node.open)))
-        await modelDisclosure.locator('summary').click();
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       assert.equal(await input.inputValue(), '9000');
       await input.fill('10000');
@@ -297,7 +292,7 @@ test(
       await reloadDialog.waitFor({ state: 'hidden' });
       assert.equal(await input.inputValue(), '13000');
       await page.reload();
-      await modelDisclosure.locator('summary').click();
+      await page.locator('#settings-model > h2').waitFor();
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       await input.waitFor();
       assert.equal(await input.inputValue(), '13000');
