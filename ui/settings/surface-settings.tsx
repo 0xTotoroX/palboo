@@ -3,7 +3,7 @@ import { tr } from '../shared/i18n.js';
 /* [INPUT]: Independent surface preferences and display inventory. [OUTPUT]: 布局、菜单栏眼睛与宿主样式的外观分组，保留单份控件、草稿和共用预览快照。
  * [POS]: Presentation settings, no feature enable/disable or business state.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFeedbackTarget } from './settings-feedback';
 import { Feedback, Field, Toggle } from './settings-controls';
 import { useRevealTransition } from './settings-collapse';
@@ -49,6 +49,7 @@ export function SurfaceSettings({
   appearancePlacement,
   onAppearancePlacement,
   onSnapshot,
+  renderLayout,
 }: {
   advanced?: boolean;
   appearancePlacement?: string;
@@ -60,6 +61,7 @@ export function SurfaceSettings({
   featureState: FeatureState | null;
   appearance?: AppearanceSettings;
   onSnapshot?: (state: SurfaceState | null) => void;
+  renderLayout: (edgeRow?: ReactNode) => ReactNode;
 }) {
   useLocale();
   const [state, setState] = useState<SurfaceState | null>(null),
@@ -74,12 +76,17 @@ export function SurfaceSettings({
   useEffect(() => {
     const fromHash = () => {
       const hash = location.hash;
-      if (/edge-position|edge-keep-open|edge-screen|edge-/.test(hash)) setEdgeRevealed(true);
+      if (/(?:^#|\/)edge-(?:position|side|screen|offset|keep-open)$/.test(hash))
+        setEdgeRevealed(true);
     };
     fromHash();
     const onReveal = (event: Event) => {
       const target = event.target;
-      if (target instanceof Element && target.closest('#edge-position')) setEdgeRevealed(true);
+      if (
+        target instanceof Element &&
+        target.closest('#edge-position, #edge-screen, #edge-offset, #edge-keep-open')
+      )
+        setEdgeRevealed(true);
     };
     window.addEventListener('hashchange', fromHash);
     document.addEventListener('buddy-settings-detail-reveal', onReveal);
@@ -165,6 +172,28 @@ export function SurfaceSettings({
   const showEdge = usesEdge || edgeRevealed;
   const feedback = useFeedbackTarget();
   const appearanceReveal = useRevealTransition(appearancePlacement || 'all', { enabled: advanced });
+  const edgeRow = (
+    <div
+      id={advanced ? undefined : 'edge-position'}
+      className="settings-surface-item"
+      hidden={!showEdge}
+    >
+      <Field id="edge-side" label={advanced ? tr('边缘') : tr('贴边边缘')}>
+        <NativeSelect
+          controlWidth="short"
+          id="edge-side"
+          aria-label={tr('贴边边缘')}
+          disabled={disabled}
+          value={edge?.edge || 'right'}
+          onChange={(event) => void save({ edge: { edge: event.target.value } })}
+        >
+          <option value="right">{tr('右侧')}</option>
+          <option value="left">{tr('左侧')}</option>
+          <option value="top">{tr('顶部 / 刘海')}</option>
+        </NativeSelect>
+      </Field>
+    </div>
+  );
   return (
     <section
       tabIndex={-1}
@@ -174,6 +203,7 @@ export function SurfaceSettings({
       onChangeCapture={feedback.track}
       onPointerDownCapture={feedback.track}
     >
+      {renderLayout(advanced ? undefined : edgeRow)}
       <SettingsDisclosure
         id="settings-surface-materials"
         className="settings-disclosure settings-subsection"
@@ -258,9 +288,9 @@ export function SurfaceSettings({
         advanced={advanced}
       />
       <SettingsDisclosure
-        id="edge-position"
+        id={advanced ? 'edge-position' : undefined}
         className="settings-disclosure settings-section settings-surface-group"
-        hidden={!showEdge}
+        hidden={!advanced || !showEdge}
       >
         <summary>
           <span className="settings-disclosure-title">{tr('贴边 / 刘海位置')}</span>
@@ -292,23 +322,7 @@ export function SurfaceSettings({
               </NativeSelect>
             </label>
           </div>
-          <div className="settings-surface-item">
-            <label className="settings-field text-sm">
-              <span className="whitespace-nowrap">{tr('边缘')}</span>
-              <NativeSelect
-                controlWidth="short"
-                id="edge-side"
-                aria-label={tr('贴边边缘')}
-                disabled={disabled}
-                value={edge?.edge || 'right'}
-                onChange={(event) => void save({ edge: { edge: event.target.value } })}
-              >
-                <option value="right">{tr('右侧')}</option>
-                <option value="left">{tr('左侧')}</option>
-                <option value="top">{tr('顶部 / 刘海')}</option>
-              </NativeSelect>
-            </label>
-          </div>
+          {advanced && edgeRow}
           <div className="settings-surface-item" hidden={!advanced} data-settings-advanced-only>
             <label className="settings-field text-sm">
               <span className="whitespace-nowrap">

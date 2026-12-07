@@ -435,61 +435,60 @@ function App() {
       </div>
     ),
   } satisfies Record<Exclude<FeaturePage, 'bots'>, React.ReactNode>;
-  const linkedPreview = (
-    <>
-      {hasSettingsPreview && (
-        <div
-          id="settings-preview-shell"
-          className="settings-preview-shell"
-          aria-hidden={previewable && previewCollapsed ? true : undefined}
-          inert={previewable && previewCollapsed ? true : undefined}
-          data-workspace-preview={workspacePreview ? '' : undefined}
-          data-settings-search-ignore
-        >
-          <Suspense fallback={null}>
-            <SettingsPreview
-              page={page}
-              advanced={advanced}
-              form={editor.form}
-              dirty={editor.dirty}
-              features={features}
-              surfaces={surfaces}
-              model={model}
-              bots={bots}
-              sites={sites}
-              progress={progress}
-              tasks={tasks.state}
-              view={view}
-              live={live}
-            />
-          </Suspense>
-        </div>
-      )}
-      {previewable && (
-        <div className="settings-preview-toggle-row">
-          <button
-            type="button"
-            className="settings-preview-toggle"
-            aria-expanded={!previewCollapsed}
-            aria-controls="settings-preview-shell"
-            onClick={() => {
-              blinkBrandEyes();
-              if (workspacePreview) setWorkspaceExpanded((current) => !current);
-              else setFeaturePreviewCollapsed((value) => !value);
-            }}
-          >
-            <Icon name="chevron-down" />
-            {previewCollapsed
-              ? workspacePreview
-                ? tr('显示工作台预览')
-                : tr('显示联动预览')
-              : workspacePreview
-                ? tr('收起工作台预览')
-                : tr('收起联动预览')}
-          </button>
-        </div>
-      )}
-    </>
+  const linkedPreview = hasSettingsPreview && (
+    <div
+      id="settings-preview-shell"
+      className="settings-preview-shell"
+      aria-hidden={previewable && previewCollapsed ? true : undefined}
+      inert={previewable && previewCollapsed ? true : undefined}
+      data-workspace-preview={workspacePreview ? '' : undefined}
+      data-settings-search-ignore
+    >
+      <Suspense fallback={null}>
+        <SettingsPreview
+          page={page}
+          advanced={advanced}
+          form={editor.form}
+          dirty={editor.dirty}
+          features={features}
+          surfaces={surfaces}
+          model={model}
+          bots={bots}
+          sites={sites}
+          progress={progress}
+          tasks={tasks.state}
+          view={view}
+          live={live}
+        />
+      </Suspense>
+    </div>
+  );
+  const workspacePreviewAction = previewCollapsed ? tr('显示工作台预览') : tr('收起工作台预览');
+  const previewToggle = (
+    <button
+      type="button"
+      className="settings-preview-toggle"
+      aria-label={workspacePreview ? workspacePreviewAction : undefined}
+      aria-expanded={!previewCollapsed}
+      aria-controls="settings-preview-shell"
+      onClick={() => {
+        blinkBrandEyes();
+        if (workspacePreview) setWorkspaceExpanded((current) => !current);
+        else setFeaturePreviewCollapsed((value) => !value);
+      }}
+    >
+      <Icon name="chevron-down" />
+      {workspacePreview ? tr('工作台预览') : tr(previewCollapsed ? '显示联动预览' : '收起联动预览')}
+    </button>
+  );
+  const renderLayout = (edgeRow?: React.ReactNode) => (
+    <FeatureSettings
+      advanced={advanced}
+      desktopSupported={desktopSupported}
+      progressEnabled={editor.saved?.taskProgressEnabled === true}
+      settings={layoutSettings}
+      edgeRow={edgeRow}
+    />
   );
   const content = (
     <div className="settings-app" data-settings-category={page} data-settings-advanced={advanced}>
@@ -599,6 +598,9 @@ function App() {
             data-preview-layout={previewable && previewCollapsed ? 'collapsed' : undefined}
           >
             {!common && linkedPreview}
+            {!common && previewable && (
+              <div className="settings-preview-toggle-row">{previewToggle}</div>
+            )}
             {kept('prompt-enhancement') && (
               <section
                 data-settings-page="prompt-enhancement"
@@ -644,17 +646,25 @@ function App() {
                   id="settings-surfaces"
                   data-settings-page="overview"
                   hidden={!common}
-                  className="settings-section settings-common-surface"
+                  className="settings-section"
                   aria-labelledby="overview-layout-heading"
                 >
                   <h2 id="overview-layout-heading">{tr('布局与位置')}</h2>
-                  <FeatureSettings
-                    advanced={advanced}
-                    desktopSupported={desktopSupported}
-                    progressEnabled={editor.saved?.taskProgressEnabled === true}
-                    settings={layoutSettings}
-                  />
-                  {common && linkedPreview}
+                  <Suspense fallback={renderLayout()}>
+                    <SurfaceSettings
+                      advanced={advanced}
+                      live={live}
+                      active={common}
+                      desktopSupported={desktopSupported}
+                      primary={layoutSettings.primary}
+                      featureState={features}
+                      appearance={view?.panelPreferences}
+                      appearancePlacement={appearancePlacement}
+                      onAppearancePlacement={selectAppearance}
+                      onSnapshot={setSurfaces}
+                      renderLayout={renderLayout}
+                    />
+                  </Suspense>
                 </section>
               )}
               {(kept('overview') || common) && (
@@ -751,6 +761,15 @@ function App() {
                   </div>
                 </section>
               )}
+              {common && (
+                <section
+                  className="settings-section settings-overview-preview"
+                  data-settings-search-ignore
+                >
+                  <h2>{previewToggle}</h2>
+                  {linkedPreview}
+                </section>
+              )}
               {(kept('agent-delegation') || page === 'agent-delegation') && (
                 <div hidden={page !== 'agent-delegation'}>
                   <Suspense fallback={null}>
@@ -836,24 +855,6 @@ function App() {
                     enablementActions={common ? placement('sites') : undefined}
                   />
                 </Suspense>
-              )}
-              {(kept('overview') || common) && (
-                <section data-settings-page="overview" hidden={!common}>
-                  <Suspense fallback={null}>
-                    <SurfaceSettings
-                      advanced={advanced}
-                      live={live}
-                      active={common}
-                      desktopSupported={desktopSupported}
-                      primary={layoutSettings.primary}
-                      featureState={features}
-                      appearance={view?.panelPreferences}
-                      appearancePlacement={appearancePlacement}
-                      onAppearancePlacement={selectAppearance}
-                      onSnapshot={setSurfaces}
-                    />
-                  </Suspense>
-                </section>
               )}
               {(kept('terminology') || common) && (
                 <div data-settings-page="terminology" hidden={page !== 'terminology'}>

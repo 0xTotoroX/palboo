@@ -534,10 +534,21 @@ test(
       assert.equal(await page.locator('#main-layout').isVisible(), false);
       assert.equal(await page.locator('#current-layout-preset').isVisible(), true);
       assert.equal(await page.locator('#settings-surfaces-more').isVisible(), false);
-      const edgeSettings = page.locator('#edge-position');
-      await edgeSettings.locator('summary').click();
+      const edgeSettings = page.locator('#settings-surfaces #edge-position');
+      await edgeSettings.waitFor();
+      assert.equal(await edgeSettings.locator('summary').count(), 0);
       assert.equal(await edgeSettings.getByRole('combobox').count(), 1);
       const edgeSide = edgeSettings.getByLabel('贴边边缘', { exact: true });
+      assert.ok(
+        await edgeSide.evaluate((node) =>
+          Boolean(
+            document.getElementById('current-layout-preset').compareDocumentPosition(node) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+        ),
+        'ordinary edge placement follows the layout preset',
+      );
+      assert.equal(await edgeSide.locator('option[value="top"]').textContent(), '顶部 / 刘海');
       await edgeSide.selectOption('left');
       await page.waitForFunction(() => !document.getElementById('edge-side').disabled);
       assert.deepEqual(surfaces.preferences.edge, {
@@ -593,6 +604,10 @@ test(
       assert.equal(await nextPlacement.inputValue(), savedNextPlacement);
       const placementBox = await nextPlacement.boundingBox();
       assert.ok(placementBox && placementBox.width <= 136, 'placement menu uses compact width');
+      assert.equal(
+        await rows.locator('#placement-model option[value="edge"]').textContent(),
+        '贴边',
+      );
       assert.equal(await rows.locator('#placement-task-progress').isVisible(), false);
       if (process.env.PALBOO_TEST_SCREENSHOTS === '1') {
         await mkdir('target/reports', { recursive: true });
@@ -602,16 +617,29 @@ test(
           fullPage: true,
         });
       }
-      const controlsOrder = await page.evaluate(() => ({
-        layout: document.getElementById('settings-surfaces').getBoundingClientRect().top,
-        features: document.getElementById('settings-features').getBoundingClientRect().top,
-      }));
-      assert.ok(controlsOrder.layout < controlsOrder.features);
+      const showOrdinaryPreview = page.getByRole('button', {
+        name: '显示工作台预览',
+        exact: true,
+      });
+      const layoutBox = await page.locator('#settings-surfaces').boundingBox();
+      const featureBox = await page.locator('#settings-features').boundingBox();
+      const previewButton = await showOrdinaryPreview.boundingBox();
+      assert.ok(layoutBox.y < featureBox.y && featureBox.y < previewButton.y);
+      assert.equal((await showOrdinaryPreview.innerText()).trim(), '工作台预览');
       const ordinaryLinks = await context.newPage();
       try {
+        await ordinaryLinks.route('**/api/features', async (route) => {
+          const response = await route.fetch();
+          const snapshot = await response.json();
+          for (const entry of snapshot.features || []) {
+            if (entry.placement === 'edge') entry.placement = snapshot.mainPlacement;
+          }
+          await route.fulfill({ response, json: snapshot });
+        });
         await ordinaryLinks.goto(origin + '/?open=layout-presets');
         await ordinaryLinks.getByRole('region', { name: '布局预设', exact: true }).waitFor();
         await ordinaryLinks.getByRole('button', { name: '返回设置', exact: true }).click();
+        assert.equal(await ordinaryLinks.locator('#edge-position').isVisible(), false);
         assert.equal(
           await ordinaryLinks.getByRole('button', { name: '管理布局预设', exact: true }).count(),
           0,
@@ -624,6 +652,12 @@ test(
         await ordinaryLinks
           .getByRole('link', { name: '此选项在高级设置中', exact: true })
           .waitFor();
+        await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/edge-side'));
+        await ordinaryLinks.locator('#edge-side:focus').waitFor();
+        await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/edge-position'));
+        await ordinaryLinks.waitForFunction(() =>
+          document.activeElement?.closest('#settings-surfaces #edge-position'),
+        );
         await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/sidebar-dots'));
         await ordinaryLinks.locator('#settings-surfaces:focus').waitFor();
         await ordinaryLinks.getByRole('searchbox', { name: '查找功能' }).fill('历史记录');
@@ -642,16 +676,17 @@ test(
       } finally {
         await ordinaryLinks.close();
       }
-      const showOrdinaryPreview = page.getByRole('button', {
-        name: '显示工作台预览',
-        exact: true,
-      });
       if (await showOrdinaryPreview.count()) await showOrdinaryPreview.click();
       const ordinaryPreview = page.locator('[data-preview-kind="workspace"]');
       const materials = ordinaryPreview.getByRole('group', { name: '演示材质', exact: true });
       await ordinaryPreview
         .locator('[data-preview-workspace][data-material="native-glass"][data-variant="clear"]')
         .waitFor();
+      const openToggle = await page
+        .getByRole('button', { name: '收起工作台预览', exact: true })
+        .boundingBox();
+      const previewBox = await ordinaryPreview.boundingBox();
+      assert.ok(openToggle.y < previewBox.y, 'overview preview expands below its toggle');
       await materials.getByRole('button', { name: '磨砂', exact: true }).click();
       await ordinaryPreview.locator('[data-preview-workspace][data-material="frosted"]').waitFor();
       assert.equal(
@@ -1926,7 +1961,7 @@ test(
       await page.locator('#settings-surfaces-more').evaluate((node) => {
         if (node instanceof HTMLDetailsElement) node.open = true;
       });
-      const edgeOptions = page.locator('#edge-position');
+      const edgeOptions = page.locator('#settings-surfaces #edge-position');
       if (!(await edgeOptions.evaluate((node) => node.open)))
         await edgeOptions.locator('summary').click();
       for (const label of ['侧栏宽度', '回答大纲默认位置', '贴边屏幕'])
@@ -2489,34 +2524,22 @@ test(
               };
             });
             const format = id === 'overview' ? 'interface' : 'feature';
-            const sideBySide =
-              format === 'interface' &&
-              (await page.locator('.settings-body[data-preview-layout="side"]').count()) > 0;
-            const stacked = previewOrder.bottom <= previewOrder.controls.top + 1;
-            const beside =
-              previewOrder.left + previewOrder.width <= previewOrder.controls.left + 2 ||
-              previewOrder.controls.left + previewOrder.controls.width <= previewOrder.left + 2;
             assert.ok(
-              stacked || (sideBySide && beside),
-              `${id}: preview stays above or beside settings (${JSON.stringify(previewOrder)})`,
+              id === 'overview'
+                ? previewOrder.controls.bottom <= previewOrder.top + 1
+                : previewOrder.bottom <= previewOrder.controls.top + 1,
+              `${id}: preview follows the expected page order (${JSON.stringify(previewOrder)})`,
             );
             const leftGap = previewOrder.left - previewOrder.controls.left;
             const rightGap = previewOrder.controls.right - previewOrder.left - previewOrder.width;
-            if (stacked) {
-              assert.ok(
-                format === 'interface' ? Math.abs(leftGap - rightGap) < 1 : Math.abs(leftGap) < 1,
-                `${id}: ${format === 'interface' ? 'equal preview side margins' : 'preview and controls align'}`,
-              );
-              assert.ok(
-                Math.abs(
-                  previewOrder.width -
-                    (format === 'interface'
-                      ? previewOrder.controls.width
-                      : previewOrder.controls.width),
-                ) < 1,
-                `${id}: shared preview width`,
-              );
-            }
+            assert.ok(
+              format === 'interface' ? Math.abs(leftGap - rightGap) < 1 : Math.abs(leftGap) < 1,
+              `${id}: ${format === 'interface' ? 'equal preview side margins' : 'preview and controls align'}`,
+            );
+            assert.ok(
+              Math.abs(previewOrder.width - previewOrder.controls.width) < 1,
+              `${id}: shared preview width`,
+            );
             assert.equal(
               stage.format,
               prompt ? undefined : format,

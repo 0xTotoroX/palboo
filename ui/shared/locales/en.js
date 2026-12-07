@@ -1127,6 +1127,7 @@ export default {
   侧栏: 'Sidebar',
   页面浮层: 'Page overlay',
   桌面窗口: 'Desktop window',
+  贴边: 'Edge',
   '贴边 / 刘海': 'Edge / notch',
   主界面: 'Main workspace',
   主界面位置: 'Workspace position',
