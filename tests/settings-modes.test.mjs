@@ -634,7 +634,9 @@ test(
       const featureBox = await page.locator('#settings-features').boundingBox();
       const previewButton = await showOrdinaryPreview.boundingBox();
       assert.ok(previewButton.y < layoutBox.y && layoutBox.y < featureBox.y);
-      assert.equal((await showOrdinaryPreview.innerText()).trim(), '工作台预览');
+      const previewTitle = await page.getByRole('heading', { name: '工作台预览' }).boundingBox();
+      assert.ok(previewTitle.x + previewTitle.width < previewButton.x);
+      assert.equal(await showOrdinaryPreview.locator('svg[data-icon="eye-off"]').count(), 1);
       const ordinaryLinks = await context.newPage();
       try {
         await ordinaryLinks.route('**/api/features', async (route) => {
@@ -686,9 +688,9 @@ test(
       await ordinaryPreview
         .locator('[data-preview-workspace][data-material="native-glass"][data-variant="clear"]')
         .waitFor();
-      const openToggle = await page
-        .getByRole('button', { name: '收起工作台预览', exact: true })
-        .boundingBox();
+      const hideOrdinaryPreview = page.getByRole('button', { name: '收起工作台预览', exact: true });
+      const openToggle = await hideOrdinaryPreview.boundingBox();
+      assert.equal(await hideOrdinaryPreview.locator('svg[data-icon="eye"]').count(), 1);
       const previewBox = await ordinaryPreview.boundingBox();
       assert.ok(openToggle.y < previewBox.y, 'overview preview expands below its toggle');
       await materials.getByRole('button', { name: '磨砂', exact: true }).click();

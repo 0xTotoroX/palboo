@@ -25,6 +25,7 @@ import './layout-preview.css';
 import './lifecycle-preview.css';
 import { PalbooWordmark } from '../shared/brand';
 import { useCompanion, type Settings, type EditableSettings } from './api';
+import { IconButton } from './components/ui/button';
 import { useSettingsForm } from './use-settings-form';
 import {
   SettingsOutline,
@@ -435,21 +436,19 @@ function App() {
     </div>
   );
   const workspacePreviewAction = previewCollapsed ? tr('显示工作台预览') : tr('收起工作台预览');
-  const previewToggle = (
+  const featurePreviewToggle = (
     <button
       type="button"
       className="settings-preview-toggle"
-      aria-label={workspacePreview ? workspacePreviewAction : undefined}
       aria-expanded={!previewCollapsed}
       aria-controls="settings-preview-shell"
       onClick={() => {
         blinkBrandEyes();
-        if (workspacePreview) setWorkspaceExpanded((current) => !current);
-        else setFeaturePreviewCollapsed((value) => !value);
+        setFeaturePreviewCollapsed((value) => !value);
       }}
     >
       <Icon name="chevron-down" />
-      {workspacePreview ? tr('工作台预览') : tr(previewCollapsed ? '显示联动预览' : '收起联动预览')}
+      {tr(previewCollapsed ? '显示联动预览' : '收起联动预览')}
     </button>
   );
   const renderLayout = (edgeRow?: React.ReactNode) => (
@@ -563,14 +562,28 @@ function App() {
           >
             {common ? (
               <section className="settings-overview-preview" data-settings-search-ignore>
-                <h2>{previewToggle}</h2>
+                <div className="settings-overview-preview-title">
+                  <h2>{tr('工作台预览')}</h2>
+                  <IconButton
+                    aria-label={workspacePreviewAction}
+                    aria-expanded={!previewCollapsed}
+                    aria-controls="settings-preview-shell"
+                    title={workspacePreviewAction}
+                    onClick={() => {
+                      blinkBrandEyes();
+                      setWorkspaceExpanded((current) => !current);
+                    }}
+                  >
+                    <Icon name={previewCollapsed ? 'eye-off' : 'eye'} />
+                  </IconButton>
+                </div>
                 {linkedPreview}
               </section>
             ) : (
               linkedPreview
             )}
             {!common && previewable && (
-              <div className="settings-preview-toggle-row">{previewToggle}</div>
+              <div className="settings-preview-toggle-row">{featurePreviewToggle}</div>
             )}
             {kept('prompt-enhancement') && (
               <section
