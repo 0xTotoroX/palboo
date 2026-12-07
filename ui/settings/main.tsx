@@ -206,23 +206,20 @@ function App() {
   const previewable =
     workspacePreview ||
     ['next', 'prompts', 'board', 'model-control', 'bots', 'agent-delegation'].includes(page);
+  const compactPreviewQuery = '(max-height: 700px), (max-width: 640px)';
   const [previewCollapsed, setPreviewCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return window.innerHeight <= 700 || window.innerWidth <= 640;
+    return window.matchMedia(compactPreviewQuery).matches;
   });
   useEffect(() => {
     if (!previewable) return;
-    const isShort = () => window.innerHeight <= 700 || window.innerWidth <= 640;
-    // Entering a preview page, or crossing into a short viewport, starts collapsed.
-    let wasShort = isShort();
-    setPreviewCollapsed(wasShort);
-    const onResize = () => {
-      const short = isShort();
-      if (short && !wasShort) setPreviewCollapsed(true);
-      wasShort = short;
+    const compact = window.matchMedia(compactPreviewQuery);
+    setPreviewCollapsed(compact.matches);
+    const collapsePreview = (event: MediaQueryListEvent) => {
+      if (event.matches) setPreviewCollapsed(true);
     };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    compact.addEventListener('change', collapsePreview);
+    return () => compact.removeEventListener('change', collapsePreview);
   }, [previewable, page]);
   useEffect(() => {
     const reveal = (event: Event) => {

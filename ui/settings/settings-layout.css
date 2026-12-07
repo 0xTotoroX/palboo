@@ -101,6 +101,7 @@ html:root :is(.settings-theme, .settings-choice, .preview-selector) button[aria-
   font-weight: 600;
 }
 .settings-app {
+  --settings-content-width: 760px;
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
@@ -292,7 +293,7 @@ html:root .settings-nav {
 .settings-content {
   min-width: 0;
   width: 100%;
-  max-width: 760px;
+  max-width: var(--settings-content-width);
   padding-top: 30px;
 }
 
@@ -467,11 +468,6 @@ html:root .settings-nav {
   color: inherit;
   text-decoration: none;
 }
-.settings-feature-link:hover,
-.settings-disclosure > summary:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .settings-disclosure > summary .buddy-icon {
   flex: none;
   width: 14px;
@@ -482,6 +478,7 @@ html:root .settings-nav {
   justify-content: space-between;
   list-style: none;
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
 .settings-disclosure > summary::-webkit-details-marker {
   display: none;
@@ -858,7 +855,7 @@ html:root .settings-nav {
   color: var(--buddy-muted);
 }
 /* Short but wide: leave room so the fixed save/feedback chip does not cover the last controls. */
-@media (min-width: 641px) and (max-height: 700px) {
+@media (width > 640px) and (max-height: 700px) {
   .settings-form-column {
     padding-bottom: calc(24px + 5.5rem);
   }
@@ -868,10 +865,19 @@ html:root .settings-nav {
 }
 
 /* Keep a sidebar through medium widths; only compact screens use the disclosure. */
-@media (min-width: 641px) {
+@media (width > 640px) {
   .settings-app {
+    --settings-page-gutter: 36px;
+    --settings-sidebar-width: 180px;
+    --settings-sidebar-gap: 36px;
+    max-width: calc(
+      var(--settings-content-width) + var(--settings-sidebar-width) + var(--settings-sidebar-gap) +
+        2 * var(--settings-page-gutter)
+    );
+    padding: 28px var(--settings-page-gutter) 24px;
+  }
+  .settings-app[data-settings-category='features'] {
     max-width: 1440px;
-    padding: 28px 36px 24px;
   }
   .settings-topline {
     min-height: 76px;
@@ -879,8 +885,8 @@ html:root .settings-nav {
   }
   .settings-layout {
     display: grid;
-    grid-template-columns: 180px minmax(0, 1fr);
-    gap: 36px;
+    grid-template-columns: var(--settings-sidebar-width) minmax(0, 1fr);
+    gap: var(--settings-sidebar-gap);
     align-content: start;
     align-items: start;
   }
@@ -901,13 +907,11 @@ html:root .settings-nav {
     font-size: 0.8125em;
   }
 }
-@media (min-width: 641px) and (max-width: 1190px) {
+@media (640px < width <= 1190px) {
   .settings-app {
-    padding-inline: 24px;
-  }
-  .settings-layout {
-    grid-template-columns: 156px minmax(0, 1fr);
-    gap: 26px;
+    --settings-page-gutter: 24px;
+    --settings-sidebar-width: 156px;
+    --settings-sidebar-gap: 26px;
   }
   html:root .settings-nav {
     padding-right: 12px;
@@ -957,10 +961,10 @@ html:root .settings-nav {
   }
 }
 
-@media (min-width: 641px) and (max-width: 900px) {
-  .settings-layout {
-    grid-template-columns: 128px minmax(0, 1fr);
-    gap: 20px;
+@media (640px < width <= 900px) {
+  .settings-app {
+    --settings-sidebar-width: 128px;
+    --settings-sidebar-gap: 20px;
   }
   html:root .settings-nav {
     padding-right: 0;
@@ -1042,7 +1046,7 @@ html:root .settings-app :is(.settings-nav, .settings-category-links) {
 html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-scrollbar {
   display: none;
 }
-@media (min-width: 641px) {
+@media (width > 640px) {
   html:root .settings-nav {
     max-height: calc(100dvh - var(--settings-sticky-offset, 100px) - 24px);
     overflow-y: auto;
