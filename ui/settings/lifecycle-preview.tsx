@@ -175,10 +175,11 @@ export function LifecyclePreviewSettings({
   return (
     <Card
       id="settings-lifecycle-preview"
+      aria-label={tr('启停反馈')}
+      tabIndex={-1}
       data-settings-navigation
       onChange={(event) => event.stopPropagation()}
     >
-      <h2>{tr('启停反馈')}</h2>
       <p className="lifecycle-notice">
         {tr('下方为演示预览，不会执行真实启停；保存的选择会用于实际启动和退出。')}
       </p>

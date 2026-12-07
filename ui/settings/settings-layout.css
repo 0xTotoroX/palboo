@@ -391,10 +391,10 @@ html:root .settings-nav {
 
 .settings-general {
   display: grid;
-  gap: calc(var(--settings-space, 4px) * 7);
+  gap: calc(var(--settings-space, 4px) * 5);
 }
 .settings-system-group + form > .settings-system-group:not([hidden]) {
-  margin-block-start: calc(var(--settings-space, 4px) * 7);
+  margin-block-start: calc(var(--settings-space, 4px) * 5);
 }
 .settings-system-disclosure > .settings-disclosure-content > .settings-section > h3 {
   margin: 0 0 calc(var(--settings-space, 4px) * 3);
@@ -421,19 +421,30 @@ html:root .settings-nav {
 .settings-app input.settings-general-value {
   display: block;
 }
-.settings-version-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.settings-section-heading.settings-update-row {
+  margin: 0;
   gap: calc(var(--settings-space, 4px) * 2);
   flex-wrap: wrap;
 }
-.settings-version-line output {
+.settings-update-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(var(--settings-space, 4px) * 2) calc(var(--settings-space, 4px) * 3);
+}
+.settings-app .settings-section .settings-update-title > h2 {
+  margin: 0;
+}
+#app-update-version {
+  color: var(--buddy-muted);
   font-variant-numeric: tabular-nums;
+}
+.settings-update-action {
+  margin-inline-start: auto;
 }
 .settings-content
   :is(
-    .settings-version-line output,
+    .settings-update-title output,
     .settings-connection-title > [role='status'],
     .settings-disclosure-summary
   ) {
@@ -927,10 +938,6 @@ html:root .settings-nav {
   .settings-field > label,
   .settings-field > span:first-child {
     min-height: 0;
-  }
-  .settings-app .settings-general-value.settings-version-line {
-    width: 100%;
-    margin-inline-start: 0;
   }
 }
 

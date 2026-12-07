@@ -260,7 +260,19 @@ test('startup updates fit a narrow layout in both languages with keyboard access
       exact: true,
     });
     await button.waitFor();
-    await f.page.setViewportSize({ width: 320, height: 700 });
+    for (const width of [827, 320]) {
+      await f.page.setViewportSize({ width, height: 700 });
+      const centers = await f.card.locator('.settings-update-row').evaluate((row) =>
+        [...row.querySelectorAll('h2,output,button')].map((element) => {
+          const box = element.getBoundingClientRect();
+          return Math.round(box.top + box.height / 2);
+        }),
+      );
+      assert.equal(centers[0], centers[1], 'the installed version stays with the heading');
+      if (width === 827) assert.equal(centers[0], centers[2], 'the action shares the desktop row');
+      else
+        assert.ok(centers[2] >= centers[0], 'the action wraps below the heading on narrow screens');
+    }
     await button.focus();
     assert.equal(await button.evaluate((element) => element === document.activeElement), true);
     const geometry = await f.card.evaluate((card) => ({

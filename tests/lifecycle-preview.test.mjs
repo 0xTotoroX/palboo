@@ -289,7 +289,10 @@ test(
             await page.locator('.lifecycle-notification li').count(),
           );
         }
-    assert.equal(await page.locator('h2').textContent(), 'Startup and exit feedback');
+    assert.equal(
+      await page.getByRole('region', { name: 'Startup and exit feedback', exact: true }).count(),
+      1,
+    );
     assert.equal(errors.length, 0, errors.join('\n'));
     for (const { lifecyclePreview } of writes)
       assert.deepEqual(Object.keys(lifecyclePreview).sort(), ['display', 'material', 'progress']);
