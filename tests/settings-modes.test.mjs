@@ -1198,6 +1198,41 @@ test(
       );
       assert.equal(await page.evaluate(() => document.activeElement.id), 'settings-quick-prompts');
       assert.equal(await page.getByRole('link', { name: '常用提示词', exact: true }).count(), 0);
+      const promptRows = page.locator('#settings-quick-prompts .settings-prompt-entry');
+      const firstPrompt = promptRows.first();
+      const promptBody = firstPrompt.getByRole('textbox', { name: '常用提示词 1 内容' });
+      const promptName = firstPrompt.getByRole('textbox', { name: '常用提示词 1 名称' });
+      const editPromptName = firstPrompt.getByRole('button', { name: '常用提示词 1 名称' });
+      const addPrompt = page.getByRole('button', { name: '添加提示词', exact: true });
+      assert.equal(await promptBody.inputValue(), fixtureSettings.quickPrompts[0].prompt);
+      assert.equal(await firstPrompt.locator('.settings-prompt-label-tag').count(), 0);
+      assert.equal(await promptName.count(), 0);
+      for (const width of [360, 827]) {
+        await page.setViewportSize({ width, height: 914 });
+        const { bodyBox, rowBox, editBox } = await firstPrompt.evaluate((row) => ({
+          bodyBox: row.querySelector('textarea').getBoundingClientRect().toJSON(),
+          rowBox: row.getBoundingClientRect().toJSON(),
+          editBox: row.querySelector('button[aria-expanded]').getBoundingClientRect().toJSON(),
+        }));
+        const addBox = await addPrompt.boundingBox();
+        assert.equal(bodyBox.height, 38);
+        assert.ok(rowBox.height <= 51);
+        assert.deepEqual([editBox.width, editBox.height], [28, 28]);
+        assert.deepEqual([addBox.width, addBox.height], [32, 32]);
+        assert.ok(editBox.left > bodyBox.right, `prompt controls sit to the right at ${width}px`);
+      }
+      await editPromptName.press('Enter');
+      assert.equal(await promptName.inputValue(), fixtureSettings.quickPrompts[0].label);
+      assert.equal(await promptName.evaluate((node) => node === document.activeElement), true);
+      await promptName.press('Escape');
+      assert.equal(await promptName.count(), 0);
+      assert.equal(await editPromptName.evaluate((node) => node === document.activeElement), true);
+      assert.equal(writes.length, 0, 'opening and closing a saved name does not write');
+      const originalPromptBody = await promptBody.inputValue();
+      await promptBody.fill('第一行\n第二行\n第三行');
+      assert.ok((await promptBody.boundingBox()).height > 38);
+      await promptBody.fill(originalPromptBody);
+      await page.setViewportSize({ width: 360, height: 600 });
       await page.goto(origin + `/#settings-next/direction-${firstId}-instruction`);
       await instruction.waitFor({ state: 'visible' });
       assert.equal(await instruction.evaluate((node) => node === document.activeElement), true);
@@ -2446,7 +2481,7 @@ test(
           }
           assert.equal(header.tools.length, 4);
           for (const [index, tool] of header.tools.entries()) {
-            assert.ok(tool.width >= 28 && tool.height >= 28);
+            assert.deepEqual([tool.width, tool.height], [34, 34]);
             assert.ok(
               Math.abs(
                 tool.y + tool.height / 2 - (header.tools[0].y + header.tools[0].height / 2),
@@ -3379,6 +3414,25 @@ test(
       await language.selectOption('zh-CN');
       await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
       await page.getByRole('link', { name: /^Palboo (设置|开发版)$/ }).waitFor();
+      await category('prompts');
+      await editPromptName.click();
+      await promptName.fill('我的短名称');
+      const savedPromptName = page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/settings') && response.request().method() === 'POST',
+      );
+      await promptName.press('Enter');
+      assert.equal((await savedPromptName).ok(), true);
+      assert.equal(settings.quickPrompts[0].label, '我的短名称');
+      assert.equal(settings.quickPrompts[0].prompt, originalPromptBody);
+      assert.equal(
+        await firstPrompt.locator('.settings-prompt-label-tag').textContent(),
+        '我的短名称',
+      );
+      await firstPrompt.getByRole('button', { name: '删除常用提示词 1' }).click();
+      const promptDelete = page.getByRole('dialog', { name: /删除提示词/ });
+      await promptDelete.getByRole('button', { name: '取消', exact: true }).click();
+      assert.equal(await promptBody.inputValue(), originalPromptBody);
       await verifyModelSearch(browser, origin);
       await verifyMenuEyeBlink(browser, origin);
       assert.deepEqual(errors, []);

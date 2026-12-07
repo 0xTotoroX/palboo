@@ -273,6 +273,7 @@ function runtimeFixture(draft = '') {
     'stepwiseEnabled',
     'quickPromptsEnabled',
     'outlineEnabled',
+    'grokbotEnabled',
     'runtimeEnabled',
   ]);
   load(context, 'ui/codex/context.js', ['bindingSourceReady', 'contextSnapshot', 'contextMatches']);

@@ -38,6 +38,12 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.settings-app [data-slot='button']:where([data-size='icon']) {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+}
 .settings-app
   :is(
     [data-slot='input'],
@@ -195,7 +201,8 @@
 .settings-app .settings-suggestion-trigger {
   position: absolute;
   right: 4px;
-  top: 3px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 .settings-suggestion-status {
   padding: 8px 10px;
@@ -239,74 +246,96 @@
   }
 }
 
-/* A name and its instruction form one editable surface. */
+/* Flat compact list for quick prompts; content edits inline without per-item card chrome. */
 .settings-entry-list {
   display: grid;
-  gap: 10px;
+  gap: 0;
+}
+.settings-entry-list > [data-settings-list-item='add'] {
+  margin-top: 10px;
+  justify-self: start;
 }
 .settings-entry {
   min-width: 0;
-  padding: 8px 12px 12px;
-  border: 1px solid var(--settings-control-border);
-  border-radius: 10px;
-  background: var(--buddy-input);
-}
-.settings-entry:focus-within {
-  border-color: var(--buddy-focus);
-}
-.settings-entry-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.settings-app .settings-entry .settings-entry-name {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 0;
-  border-color: transparent;
-  background: transparent;
-  font-weight: 600;
-  box-shadow: none;
-}
-.settings-app .settings-entry .settings-entry-content {
-  display: block;
-  width: 100%;
-  min-height: 2.8em;
-  max-height: 18em;
-  field-sizing: content;
-  resize: vertical;
-  border: 1px solid transparent;
-  background: transparent;
-  padding: 2px 0;
-  font: inherit;
-  font-size: var(--settings-text-size);
-  line-height: 1.55;
 }
 .settings-prompt-entry {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: 8px 12px;
-  padding: 12px;
+  gap: 8px;
+  padding: 6px 0;
+}
+.settings-prompt-entry + .settings-prompt-entry {
+  border-top: 1px solid var(--buddy-border);
+}
+.settings-prompt-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 .settings-app .settings-prompt-entry .settings-entry-content {
-  grid-column: 1;
-  grid-row: 1;
-  min-height: 3.1em;
-  padding: 0;
+  display: block;
+  width: 100%;
+  min-height: var(--settings-control-height);
+  max-height: 12em;
+  overflow-y: auto;
+  field-sizing: content;
+  resize: none;
+  border: 1px solid transparent;
+  border-radius: var(--settings-control-radius);
+  background: transparent;
+  padding: 7px 10px;
   margin: 0;
+  font: inherit;
+  font-size: var(--settings-text-size);
+  line-height: var(--settings-body-line-height, 1.5);
+}
+@supports not (field-sizing: content) {
+  .settings-app .settings-prompt-entry .settings-entry-content {
+    resize: vertical;
+  }
+}
+@media (hover: hover) {
+  .settings-app .settings-prompt-entry .settings-entry-content:hover:not(:disabled):not(:focus) {
+    background: var(--settings-ghost-hover, var(--settings-control-hover));
+    border-color: var(--settings-input-hover-border, var(--settings-control-border));
+  }
+}
+.settings-app .settings-prompt-entry .settings-entry-content:focus {
+  background: var(--buddy-input);
+  border-color: var(--settings-input-focus-border, var(--buddy-focus));
 }
 .settings-app .settings-prompt-entry .settings-entry-name {
-  grid-column: 1;
-  grid-row: 2;
+  width: min(100%, var(--settings-control-width));
+  max-width: 100%;
   font-weight: 400;
+}
+.settings-app .settings-prompt-label-tag {
+  max-width: 100%;
+  margin-inline-start: 10px;
+  color: var(--buddy-muted);
+  font-size: 0.875em;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.settings-prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-top: 5px;
+}
+.settings-app .settings-prompt-actions > button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
   color: var(--buddy-muted);
 }
-.settings-prompt-entry > button {
-  width: 28px;
-  grid-column: 2;
-  grid-row: 1;
+.settings-app .settings-prompt-actions > button[aria-expanded='true'] {
+  color: var(--buddy-text);
+  background: var(--settings-ghost-hover, var(--settings-control-hover));
 }
 
 /* Native dialog provides focus containment and Escape; colors follow the settings theme. */

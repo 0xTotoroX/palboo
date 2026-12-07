@@ -219,7 +219,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
 <Button id="action">保存</Button><Button disabled id="disabled">不可用</Button>
 <Button id="outline" variant="outline">检查连接</Button>
 <div className="settings-choice"><button id="selected-choice" aria-pressed="true">当前布局</button><button aria-pressed="false">另一布局</button></div>
-<div className="settings-entry" id="compound"><Input className="settings-entry-name" aria-label="组合名称" defaultValue="我的名称"/><textarea className="settings-entry-content" aria-label="组合正文" defaultValue="草稿正文"/></div>
+<div className="settings-entry settings-prompt-entry" id="compound"><div className="settings-prompt-main"><textarea className="settings-entry-content" aria-label="组合正文" defaultValue="草稿正文" rows={1}/></div></div>
 <Input id="invalid" aria-label="无效输入" aria-invalid="true" defaultValue="example"/>
 <input id="slider" type="range" aria-label="位置" defaultValue="50"/>
 <Switch aria-label="功能开关" checked onCheckedChange={()=>{}}/>
@@ -513,17 +513,20 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
       await page.locator('#outline').evaluate((n) => getComputedStyle(n).borderColor),
       outlineBorder,
     );
-    await page.getByRole('textbox', { name: '组合正文' }).fill('保留组合草稿');
+    const promptContent = page.getByRole('textbox', { name: '组合正文' });
     assert.equal(
       await page.locator('#compound').evaluate((n) => getComputedStyle(n).borderColor),
-      'rgb(102, 102, 102)',
+      'rgb(31, 35, 40)',
     );
     assert.equal(await color('.settings-entry-content'), 'rgba(0, 0, 0, 0)');
     assert.equal(
-      await page
-        .locator('.settings-entry-content')
-        .evaluate((n) => getComputedStyle(n).borderColor),
+      await promptContent.evaluate((n) => getComputedStyle(n).borderColor),
       'rgba(0, 0, 0, 0)',
+    );
+    await promptContent.fill('保留组合草稿');
+    assert.equal(
+      await promptContent.evaluate((n) => getComputedStyle(n).borderColor),
+      'rgb(102, 102, 102)',
     );
     await page.locator('#invalid').focus();
     assert.equal(
