@@ -14,7 +14,7 @@ features.rs 在监督时按旧面板的侧栏／浮层位置与开合接续尚�
 
 terms 使用同一主窗口与功能owner，业务读取/操作转 terminology，locate 与显式 analyze 沿用 owner 与交接互斥校验。analyze 将点击时的聊天身份交给宿主 startAnalysis，立即返回受理状态，原语义请求通道处理进度与结果；监督循环仅在缺少 terms 登记时读取私有词库，已有登记保留其开合状态。
 
-bots 使用现有主界面与 owner，Agent 委派与 grokbotEnabled 共用 bots 身份，任一开启即可使用；已有设置可恢复缺失成员但不重开已关闭条目。元数据读取和填入由 local_agents.rs::bot_view 委托当前 CDP 的 __palbooBots，连接变化拒绝投影；咨询动作保持主聊天输入，latest-reply 为独立只读动作，不要求 composer。
+bots 使用现有主界面与 owner，本机委派与 grokbotEnabled 共用 bots 身份；总开关闭合时同时暂停两者，开启时按各自配置恢复；已有设置可恢复缺失成员但不重开已关闭条目。元数据读取和填入由 local_agents.rs::bot_view 委托当前 CDP 的 __palbooBots，连接变化拒绝投影；咨询动作保持主聊天输入，latest-reply 为独立只读动作，不要求 composer。
 
 - `composer_drag.rs` 将已认证的桌面待办和委派拖动交给当前 Codex 保存。释放时只接受当前宿主绑定，重新核对功能 owner 和交接状态。委派沿相同目录检查，填入前再核对拖动开始时的编辑器身份。
 

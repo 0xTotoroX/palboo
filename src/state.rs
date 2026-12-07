@@ -74,6 +74,7 @@ pub struct App {
     pub(crate) chat_outline: Mutex<crate::chat_outline::Connections>,
     pub(crate) chat_archive_access: std::sync::Mutex<crate::chat_archive::Access>,
     pub(crate) features: Mutex<crate::features::Features>,
+    pub(crate) delegation_refresh: Mutex<()>,
     pub(crate) feature_operation: crate::features::FeatureOperation,
     pub(crate) settings_opening: Mutex<Option<crate::settings_navigation::Opening>>,
     settings_appearance_requested: watch::Sender<bool>,
@@ -130,13 +131,14 @@ impl App {
         let web_library = crate::web_library::Library::load(&paths);
         if panel.prefs.advanced() && panel.prefs.startup.mode != "restore" {
             let terms = crate::terminology::library(&paths.root).is_ok_and(|v| !v.is_empty());
+            let delegation_available = features.delegation_available(model.options.grokbot_enabled);
             features.apply_startup(
                 &mut panel,
                 &[
                     ("outline", model.options.answer_outline_enabled),
                     ("next", model.options.enabled),
                     ("prompts", model.options.quick_prompts_enabled),
-                    ("bots", model.options.grokbot_enabled),
+                    ("bots", delegation_available),
                     (
                         crate::features::GIT_HISTORY,
                         model.options.git_history_enabled,
@@ -192,6 +194,7 @@ impl App {
             chat_archive_access: std::sync::Mutex::new(crate::chat_archive::Access::new(
                 config.stepwise.chat_archive_enabled,
             )),
+            delegation_refresh: Default::default(),
             feature_operation: Default::default(),
             settings_opening: Mutex::new(None),
             settings_appearance_requested: watch::channel(false).0,

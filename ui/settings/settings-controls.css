@@ -445,12 +445,17 @@
   background: transparent;
   color: var(--settings-accent-text);
 }
-.settings-main-layout-heading .settings-detail-entry[data-compact] > .settings-detail-trigger {
+.settings-main-layout-actions:has(.settings-detail-trigger:not([hidden])) {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: 8px;
+}
+.settings-main-layout-actions .settings-detail-entry[data-compact] > .settings-detail-trigger {
   min-height: 28px;
   padding-inline: 0;
   color: var(--buddy-muted);
 }
-.settings-main-layout-heading
+.settings-main-layout-actions
   .settings-detail-entry[data-compact]
   > .settings-detail-trigger:hover {
   color: var(--buddy-text);

@@ -850,6 +850,7 @@ export default {
     'The bundled palboo skill updates with Palboo. Start a new chat to use it after installation.',
   '本机 Agent 委派': 'Local agent delegation',
   '无法确认变更是否已保存。': 'Could not confirm whether the change was saved.',
+  '无法读取委派状态。': 'Could not read delegation status.',
   '无法读取插件状态。': 'Could not read the plugin status.',
   '在 Codex 聊天里说「让 Antigravity 检查这次改动」。':
     'In a Codex chat, ask “Have Antigravity review this change.”',

@@ -108,6 +108,16 @@ def provider(action, data):
         connection.close()
 
 
+def require_delegation_enabled():
+    codex = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        enabled = json.loads((codex / "palboo" / "delegation-master.json").read_bytes())
+    except FileNotFoundError:
+        return
+    if enabled is not True:
+        raise ValueError("Agent delegation is paused in Palboo Settings")
+
+
 def execute(arguments):
     action, data = arguments.get("toolName"), arguments.get("input")
     if action not in ACTIONS or not isinstance(data, dict):
@@ -118,8 +128,10 @@ def execute(arguments):
     }
     if data.keys() - fields[action]:
         raise ValueError("Unexpected input fields")
-    if action == "grokbot__ask" and not (isinstance(data.get("message"), str) and data["message"].strip()):
-        raise ValueError("Expected a message")
+    if action == "grokbot__ask":
+        if not (isinstance(data.get("message"), str) and data["message"].strip()):
+            raise ValueError("Expected a message")
+        require_delegation_enabled()
     roster = provider(ACTIONS[0], {})
     if action == ACTIONS[0]:
         return roster
@@ -131,6 +143,8 @@ def execute(arguments):
             or catalog.get("callUnavailable") or not isinstance(name, str) or not name.strip()
             or len(matches) != 1 or matches[0].get("available") is not True):
         raise ValueError("Verify the current account and an available, uniquely named Bot")
+    if action == "grokbot__ask":
+        require_delegation_enabled()
     return provider(action, data)
 
 
@@ -141,7 +155,7 @@ def reply(message):
         versions = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
         version = params.get("protocolVersion")
         result = {"protocolVersion": version if version in versions else versions[0],
-                  "serverInfo": {"name": "palboo-grokbot", "version": "0.5.0"},
+                  "serverInfo": {"name": "palboo-grokbot", "version": "0.5.1"},
                   "capabilities": {"tools": {}, "resources": {},
                                    "extensions": {"openai/mentions": {"searchTool": MENTIONS["name"]}}}}
     elif method == "tools/list":

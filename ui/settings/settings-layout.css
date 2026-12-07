@@ -521,9 +521,6 @@ html:root .settings-nav {
 .settings-help {
   margin: 8px 0 0;
 }
-.settings-overview-heading {
-  flex-wrap: wrap;
-}
 .settings-overview-preview h2 {
   margin: 0;
   font-size: var(--buddy-type-size, 16px);
@@ -532,35 +529,6 @@ html:root .settings-nav {
 .settings-overview-preview .settings-preview-toggle {
   color: inherit;
   font-size: inherit;
-}
-.feature-filter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: min(13.5rem, 100%);
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: var(--settings-toolbar-radius, 12px);
-  background: var(--buddy-subtle);
-  color: var(--buddy-muted);
-  --buddy-action-icon-size: 16px;
-}
-.settings-app .feature-filter input[type='search'] {
-  width: 100%;
-  min-width: 0;
-  padding: 4px 0;
-  margin: 0;
-  color: var(--buddy-text);
-  background: transparent;
-  font: inherit;
-  font-size: var(--settings-text-size, 0.9rem);
-  border: 0;
-  box-shadow: none;
-  outline: 0;
-}
-.feature-filter:focus-within {
-  outline: 2px solid var(--buddy-accent);
-  outline-offset: 2px;
 }
 .settings-feature-overview {
   --feature-row-control-gap: clamp(8px, 2vw, 16px);
@@ -599,7 +567,12 @@ html:root .settings-nav {
   align-items: center;
   gap: 8px;
 }
-.settings-feature-overview .settings-feature-link {
+.settings-feature-overview .settings-feature-label {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.settings-feature-overview :is(.settings-feature-link, .settings-feature-label) {
   min-width: 0;
   gap: 9px;
   overflow-wrap: anywhere;
@@ -612,13 +585,19 @@ html:root .settings-nav {
 }
 .settings-feature-placement {
   flex: none;
-  inline-size: clamp(112px, 23vw, 136px);
+  inline-size: clamp(92px, 18vw, 104px);
 }
 .settings-feature-placement .settings-native-select[data-control-width='compact'] {
   inline-size: 100%;
 }
 .settings-feature-placement select[data-slot='native-select'] {
-  padding-inline: 8px 28px;
+  padding-inline: 8px 24px;
+}
+.settings-feature-placement:lang(en):has(option:checked[value='overlay']) {
+  inline-size: 116px;
+}
+.settings-feature-placement:lang(en):has(option:checked[value='desktop']) {
+  inline-size: 132px;
 }
 @supports (appearance: base-select) {
   .settings-feature-placement {
@@ -627,20 +606,6 @@ html:root .settings-nav {
     --picker-option-height: 30px;
     --picker-option-padding: 5px 8px;
   }
-}
-.settings-feature-config-only > .settings-feature-placement {
-  margin-inline-end: calc(var(--settings-switch-width, 36px) + var(--feature-row-control-gap));
-}
-.settings-directory-link {
-  width: 100%;
-}
-.settings-directory-link > .buddy-icon:last-child {
-  margin-inline-start: auto;
-  color: var(--buddy-muted);
-}
-.feature-no-results {
-  grid-column: 1 / -1;
-  color: var(--buddy-muted);
 }
 .settings-parent-link {
   display: inline-flex;
@@ -1363,15 +1328,4 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
 }
 .settings-footer {
   align-items: center;
-}
-
-/* Agent 委派等：总览仅配置入口，无总开关。 */
-.settings-feature-config-only .settings-feature-link {
-  color: var(--buddy-muted);
-}
-.settings-feature-config-only .feature-glyph {
-  color: var(--buddy-muted);
-}
-.settings-feature-config-only .settings-directory-link > .buddy-icon:last-child {
-  margin-inline-start: 0;
 }

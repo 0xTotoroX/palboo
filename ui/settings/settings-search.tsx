@@ -195,19 +195,19 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
       `${'材质 哑光 磨砂 液态 纯黑 material matte frosted liquid black'} clear regular material`,
     ),
     item('overview', 'settings-fonts', tr('窗口字体'), pageTitles.overview),
-    // Feature switches (side-chat actions inside collapsed disclosure)
+    // Side-chat switches in the Overview feature list
     item(
       'overview',
       'settings-side-chat-handoff-enabled',
       tr('带回原主聊天'),
-      tr('对话操作'),
+      tr('对话与模型'),
       `${'侧聊 带回 对话操作 side chat return'} side chat handoff`,
     ),
     item(
       'overview',
       'settings-side-chat-independent-enabled',
       tr('创建独立聊天'),
-      tr('对话操作'),
+      tr('对话与模型'),
       `${'侧聊 独立聊天 对话操作 standalone conversation'} side chat independent`,
     ),
     // Next suggestions & quick prompts

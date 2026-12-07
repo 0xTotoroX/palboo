@@ -79,7 +79,7 @@ DMG 包含完整 App，日常使用无需终端指令、Node.js 或 Rust。可�
 
 ## Agent 委派
 
-首次打开工作台的**Agent 委派**时，如果缺少插件，面板会显示安装入口。也可从设置的**功能 → Agent 委派 → 安装插件**进入。插件内只有一份 `palboo` Skill，同时提供 Grok Bot MCP 和目标进度。Palboo 启动时检查已启用的插件，有新版就更新。安装后新开一个 Codex 聊天即可使用。功能页按**对话与模型、阅读与理解、任务与协作、历史记录**分组。在**任务与协作 → Agent 委派**中分别启停本机 Agent 和 Grok Bot。命令行入口为 `palboo plugin install`、`palboo plugin update` 和 `palboo plugin status`。
+首次打开工作台的**Agent 委派**时，如果缺少插件，面板会显示安装入口。也可从设置的**功能 → Agent 委派 → 安装插件**进入。插件内只有一份 `palboo` Skill，同时提供 Grok Bot MCP 和目标进度。Palboo 启动时检查已启用的插件，有新版就更新。安装后新开一个 Codex 聊天即可使用。功能页按**对话与模型、阅读与理解、任务与协作、历史记录**分组。在**总览**使用**Agent 委派**总开关，暂停本机 Agent 和 Grok Bot 的新请求。两者各自的开关仍在**任务与协作 → Agent 委派**，设置会保留。命令行入口为 `palboo plugin install`、`palboo plugin update` 和 `palboo plugin status`。
 
 可以输入 `@Antigravity 检查这次改动`，也可以点选对象，在光标处插入 `@名称`。桌面浮窗支持将待办或委派对象拖到 Codex 草稿。同一行只有一个委派对象时，任务可以写在名字前、后或两侧，范围只到这一行。名称独占一行时，范围延伸到接下来的内容，遇空行或下一处点名结束。给不同对象派活时分行写。范围外的任务由当前聊天处理。
 
