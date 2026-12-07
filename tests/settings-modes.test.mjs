@@ -809,9 +809,15 @@ test(
       await category('overview');
       const more = page.locator('#settings-surfaces-more');
       assert.equal(await more.evaluate((n) => n.open), false);
+      const disclosureArrow = more.locator('summary > .buddy-icon');
+      assert.equal(await disclosureArrow.evaluate((n) => getComputedStyle(n).transform), 'none');
       await more.locator('summary').click();
       const eyes = page.locator('#settings-launcher');
       await eyes.getByRole('heading', { name: '菜单栏眼睛', exact: true }).waitFor();
+      assert.equal(
+        await disclosureArrow.evaluate((n) => new DOMMatrix(getComputedStyle(n).transform).b),
+        1,
+      );
       const eyeNode = await page.locator('#launcher-double-action').elementHandle();
       assert.equal(await eyes.locator('select:visible').count(), 3);
       await more.locator('summary').click();
