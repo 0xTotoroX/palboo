@@ -314,6 +314,42 @@ test('board group save failures use the central region and retain the draft for 
   }
 });
 
+test('task settings show the required Reminders Connector version in both languages', async () => {
+  const { outputFiles } = await build({
+    stdin: {
+      loader: 'jsx',
+      resolveDir: process.cwd(),
+      contents: `
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {TaskSettings} from './ui/settings/task-settings';
+import {setLocale} from './ui/shared/i18n.js';
+const state = {
+  status: '已核对待办；请升级提醒事项连接器至 1.1.0 或更新版本以自动清理空群组',
+  store: {columns: [], tasks: [], bindings: {allLists: true}, syncEnabled: true},
+};
+window.setLocale = setLocale;
+createRoot(document.getElementById('root')).render(<TaskSettings tasks={{state}} />);`,
+    },
+    bundle: true,
+    write: false,
+    jsx: 'automatic',
+  });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 750 } });
+    await page.setContent('<div id="root"></div>');
+    await page.addScriptTag({ content: outputFiles[0].text });
+    const status = page.locator('#settings-tasks').getByRole('status');
+    await status.filter({ hasText: '1.1.0 或更新版本以自动清理空群组' }).waitFor();
+    await page.evaluate(() => window.setLocale('en'));
+    await status.filter({ hasText: 'Reminders Connector to 1.1.0 or later' }).waitFor();
+    assert.equal(await status.count(), 1);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('global form actions survive navigation and field errors follow their visible owner', async () => {
   const { outputFiles } = await build({
     stdin: {

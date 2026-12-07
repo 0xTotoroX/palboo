@@ -244,7 +244,7 @@ test(
     await set({ op: 'syncScope', allLists: true });
     const first = await until(() => named('Apple origin'));
     assert.equal((await read()).checkedDelete, false);
-    await assert.rejects(async () => cli(...(await deleteArgs(first))), /build 9/);
+    await assert.rejects(async () => cli(...(await deleteArgs(first))), /两端删除.*1\.0\.0/);
     assert.equal(deletions, 0);
     assert.equal((await read()).store.inflight, null);
     await cli('tasks', 'add', '--title', 'Palboo origin', '--json');
@@ -343,7 +343,7 @@ test(
       title: 'Projects',
     };
     assert.equal((await read()).groupEditable, false);
-    await assert.rejects(() => set(renameGroup), /build 12/);
+    await assert.rejects(() => set(renameGroup), /重命名 Apple 群组.*1\.0\.0/);
     build = 12;
     await set({ op: 'refreshHierarchy' });
     assert.equal((await read()).groupEditable, true);
@@ -367,5 +367,15 @@ test(
       /默认写入列表/,
     );
     assert.equal(hierarchyWrites.length, writes);
+
+    await set({ op: 'modules', pruneEmptyLists: true });
+    await sync();
+    await until(async () => /1\.1\.0.*空群组/.test((await read()).status));
+    build = 14;
+    await sync();
+    await until(async () => {
+      const { status } = await read();
+      return /^已(?:核对|与 Apple 提醒事项核对)/.test(status) && !status.includes('1.1.0');
+    });
   },
 );

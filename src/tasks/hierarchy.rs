@@ -28,6 +28,8 @@ pub struct Hierarchy {
     pub groups: BTreeMap<String, Group>,
     /// All groups of each account, including those without a list to use as an anchor.
     pub accounts: Vec<CatalogAccount>,
+    /// Present only after a complete native read of groups and their children.
+    pub empty_group_ids: Option<BTreeSet<String>>,
     /// 包含每个可见列表，即使列表或分区没有事项。分区沿用连接器顺序。
     pub sections: BTreeMap<String, Vec<Section>>,
     /// 键与 EKReminder.calendarItemIdentifier 相同；值是所属列表内的连接器分区 ID。
@@ -48,6 +50,10 @@ pub struct CatalogAccount {
 }
 
 impl CatalogAccount {
+    pub(super) fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
     pub(super) fn group_for_list(&self, list_id: &str, group_id: &str) -> Option<&Group> {
         if !self
             .list_ids
@@ -59,6 +65,14 @@ impl CatalogAccount {
         self.groups
             .iter()
             .find(|group| group.id.eq_ignore_ascii_case(group_id))
+    }
+}
+
+impl Hierarchy {
+    pub(super) fn remove_groups(&mut self, removed: &BTreeSet<String>) {
+        for account in &mut self.accounts {
+            account.groups.retain(|group| !removed.contains(&group.id));
+        }
     }
 }
 
@@ -323,23 +337,29 @@ pub async fn request(payload: Value) -> Result<Value> {
     let (client, address, runtime, health) = connection?;
     ensure!(
         health.connector_build >= 6,
-        "请升级提醒事项连接器（构建号 6 或更高）"
+        "请升级提醒事项连接器至 1.0.0 或更新版本"
     );
     ensure!(health.reminders_authorized, "提醒事项连接器尚未获授权");
     if operation == Some("write") && payload["intent"]["action"] == "deleteBoth" {
         ensure!(
             health.connector_build >= 9,
-            "两端删除需要提醒事项连接器构建号 9 或更高"
+            "两端删除需要升级提醒事项连接器至 1.0.0 或更新版本"
         );
     }
-    if operation == Some("editHierarchy") {
+    if operation == Some("pruneEmptyGroup") {
+        ensure!(
+            health.connector_build >= 14,
+            "清理 Apple 空群组需要升级提醒事项连接器至 1.1.0 或更新版本"
+        );
+    }
+    if matches!(operation, Some("editHierarchy" | "pruneEmptyGroup")) {
         ensure!(
             payload["action"] != "renameGroup" || health.connector_build >= 12,
-            "重命名 Apple 群组需要提醒事项连接器 build 12 或更高"
+            "重命名 Apple 群组需要升级提醒事项连接器至 1.0.0 或更新版本"
         );
         ensure!(
             health.connector_build >= 11,
-            "管理 Apple 列表与分区需要提醒事项连接器 build 11 或更高"
+            "管理 Apple 列表与分区需要升级提醒事项连接器至 1.0.0 或更新版本"
         );
         let response = client
             .post(format!("http://{address}/api/reminders/sync"))
@@ -389,6 +409,7 @@ pub async fn request(payload: Value) -> Result<Value> {
     if operation == Some("snapshot") {
         result["hierarchyEditable"] = json!(health.connector_build >= 11);
         result["groupEditable"] = json!(health.connector_build >= 12);
+        result["verifiedGroupCleanup"] = json!(health.connector_build >= 14);
         result["verifiedMaintenance"] = json!(health.connector_build >= 10);
         result
             .as_object_mut()
@@ -409,6 +430,7 @@ struct Tree {
     schema_version: u32,
     #[serde(default = "v2_fresh_default")]
     section_membership_fresh: bool,
+    empty_group_ids: Option<BTreeSet<String>>,
     accounts: Vec<Account>,
 }
 
@@ -460,6 +482,7 @@ impl Tree {
         ensure!(self.schema_version == 2, "不支持的提醒事项树版本");
         let mut result = Hierarchy {
             fresh: self.section_membership_fresh,
+            empty_group_ids: self.empty_group_ids,
             ..Default::default()
         };
         let mut seen_items = BTreeSet::new();

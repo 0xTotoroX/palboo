@@ -48,6 +48,7 @@ pub struct Inner {
     group_editable: bool,
     empty_sections: cleanup::Sections,
     empty_lists: cleanup::EmptyLists,
+    empty_groups: cleanup::EmptyGroups,
     pub window: Option<Child>,
     pub lease: String,
     pub reveal: u64,
@@ -197,6 +198,7 @@ impl Service {
                 group_editable: false,
                 empty_sections: Default::default(),
                 empty_lists: Default::default(),
+                empty_groups: Default::default(),
                 window: None,
                 lease: String::new(),
                 reveal: 0,
@@ -464,6 +466,7 @@ impl Service {
                 next.bindings.all_lists = all;
                 if all != inner.store.bindings.all_lists {
                     inner.empty_lists = Default::default();
+                    inner.empty_groups = Default::default();
                 }
             }
             "modules" => {
@@ -474,10 +477,12 @@ impl Service {
                 if let Some(enabled) = command["pruneEmptyLists"].as_bool() {
                     next.prune_empty_lists = enabled;
                     inner.empty_lists = Default::default();
+                    inner.empty_groups = Default::default();
                 }
                 if command["syncEnabled"] == false {
                     inner.empty_sections.clear();
                     inner.empty_lists = Default::default();
+                    inner.empty_groups = Default::default();
                 }
                 if let Some(enabled) = command["boardEnabled"].as_bool() {
                     next.board_enabled = enabled;
@@ -834,7 +839,7 @@ impl Service {
         let status = hierarchy::request(json!({"op":"status"})).await?;
         ensure!(
             status["checkedDelete"] == true,
-            "两端删除需要提醒事项连接器构建号 9 或更高"
+            "两端删除需要升级提醒事项连接器至 1.0.0 或更新版本"
         );
         ensure!(self.desired.load(Ordering::SeqCst), "同步已暂停");
         let mut next = inner.store.clone();
@@ -889,14 +894,13 @@ impl Service {
                             let fresh = hierarchy
                                 .take()
                                 .filter(|(generation, _)| *generation == inner.catalog_generation);
-                            service
-                                .sync(&mut inner, fresh.as_ref().map(|(_, tree)| tree))
-                                .await
+                            service.sync(&mut inner, fresh.map(|(_, tree)| tree)).await
                         } else {
                             Ok(())
                         };
                     if let Err(error) = result {
                         inner.empty_lists = Default::default();
+                        inner.empty_groups = Default::default();
                         inner.status = error.to_string();
                         inner.checked_delete = false;
                     }
@@ -923,7 +927,7 @@ impl Service {
     async fn sync(
         &self,
         inner: &mut Inner,
-        hierarchy: Option<&Result<hierarchy::Hierarchy>>,
+        mut hierarchy: Option<Result<hierarchy::Hierarchy>>,
     ) -> Result<()> {
         inner.status = "正在核对提醒事项…".into();
         let data =
@@ -931,6 +935,7 @@ impl Service {
         inner.hierarchy_editable = data["hierarchyEditable"] == true;
         inner.group_editable = data["groupEditable"] == true;
         let maintenance = data["verifiedMaintenance"] == true;
+        let group_maintenance = data["verifiedGroupCleanup"] == true;
         inner.checked_delete = data["checkedDelete"] == true;
         let mut snapshot: Snapshot = serde_json::from_value(data)?;
         inner.store.bindings.validate_scope(&snapshot.calendars)?;
@@ -947,9 +952,28 @@ impl Service {
         } else {
             inner.empty_lists = Default::default();
         }
+        if group_maintenance
+            && inner.store.prune_empty_lists
+            && inner.store.bindings.all_lists
+            && inner.store.inflight.is_none()
+        {
+            match hierarchy.as_mut() {
+                Some(Ok(tree)) => {
+                    let (removed, error) = inner.empty_groups.prune(tree, &self.desired).await;
+                    if removed {
+                        inner.catalog_generation += 1;
+                    }
+                    maintenance_error = error.or(maintenance_error);
+                }
+                Some(Err(_)) => inner.empty_groups = Default::default(),
+                None => {}
+            }
+        } else {
+            inner.empty_groups = Default::default();
+        }
         let mut next = inner.store.clone();
         next.exclude_isolated(&mut snapshot);
-        apple_lists::project(&mut next, &snapshot, hierarchy);
+        apple_lists::project(&mut next, &snapshot, hierarchy.as_ref());
         recover_inflight(&mut next, &snapshot);
         reconcile(&mut next, &snapshot);
         if maintenance {
@@ -957,7 +981,7 @@ impl Service {
                 maintenance_error = Some(error);
             }
             if next.prune_empty_sections && self.desired.load(Ordering::SeqCst) {
-                match hierarchy {
+                match hierarchy.as_ref() {
                     Some(Ok(tree)) => {
                         if let Err(error) = cleanup::prune_sections(
                             &next,
@@ -1025,9 +1049,14 @@ impl Service {
         inner.status = if let Some(error) = maintenance_error {
             format!("已核对待办；清理暂未完成：{error}")
         } else if inner.store.prune_empty_lists && !inner.hierarchy_editable {
-            "已核对待办；自动清理列表需要提醒事项连接器 build 11".into()
+            "已核对待办；请升级提醒事项连接器至 1.0.0 或更新版本以自动清理列表".into()
         } else if inner.store.prune_empty_sections && !maintenance {
-            "已核对待办；自动清理分区需要提醒事项连接器 build 10".into()
+            "已核对待办；请升级提醒事项连接器至 1.0.0 或更新版本以自动清理分区".into()
+        } else if inner.store.prune_empty_lists
+            && inner.store.bindings.all_lists
+            && !group_maintenance
+        {
+            "已核对待办；请升级提醒事项连接器至 1.1.0 或更新版本以自动清理空群组".into()
         } else if unavailable_targets > 0 {
             format!(
                 "已核对；{unavailable_targets} 项的新建目标列表不存在或不可写，{conflicts} 项需要处理同步冲突"

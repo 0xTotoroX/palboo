@@ -77,6 +77,7 @@ export function syncSettingsNotice(state: TaskState) {
   if (!store.syncEnabled || store.inflight || !status) return '';
   if (status.includes('新建目标列表不存在或不可写'))
     return '有待办的 Apple 列表不可用，请在清单中核对。';
+  if (status.startsWith('已核对待办；请升级提醒事项连接器至 ')) return status;
   if (connectorNeedsUpdate(status)) return updateConnector;
   return Object.hasOwn(knownTaskErrors, status) ? knownTaskErrors[status] : '';
 }
@@ -94,7 +95,7 @@ export function inflightSyncNotice(state: TaskState) {
 }
 
 function connectorNeedsUpdate(message: string) {
-  return message.includes('连接器') && /build|构建号|请升级/.test(message);
+  return message.includes('连接器') && /build|构建号|升级提醒事项连接器/.test(message);
 }
 
 export function taskCommandFailure(

@@ -1,5 +1,5 @@
 // [INPUT]: Scoped snapshots, confirmed Apple tombstones and fresh list hierarchy.
-// [OUTPUT]: Mirror confirmed deletions and retire consistently empty Apple lists and sections.
+// [OUTPUT]: Mirror confirmed deletions and retire consistently empty Apple lists, groups and sections.
 use super::{hierarchy, model::*, promote_children};
 use anyhow::{Context, Result};
 use serde_json::json;
@@ -9,10 +9,43 @@ use std::time::{Duration, Instant};
 const EMPTY_GRACE: Duration = Duration::from_secs(300);
 
 #[derive(Default)]
-pub(super) struct EmptyLists {
+struct EmptySince {
     since: BTreeMap<String, Instant>,
     last_read: Option<Instant>,
 }
+
+impl EmptySince {
+    fn observe<'a, T>(
+        &mut self,
+        candidates: impl Iterator<Item = (&'a str, &'a T)>,
+        now: Instant,
+    ) -> Vec<&'a T> {
+        // Sleep and disconnected intervals do not establish continuous emptiness.
+        if self
+            .last_read
+            .replace(now)
+            .is_some_and(|last| now - last > Duration::from_secs(60))
+        {
+            self.since.clear();
+        }
+        let mut observed = BTreeMap::new();
+        let mut ready = Vec::new();
+        for (id, candidate) in candidates {
+            let since = self.since.get(id).copied().unwrap_or(now);
+            if now - since >= EMPTY_GRACE {
+                // A failed final check starts a new grace period.
+                ready.push(candidate);
+            } else {
+                observed.insert(id.to_owned(), since);
+            }
+        }
+        self.since = observed;
+        ready
+    }
+}
+
+#[derive(Default)]
+pub(super) struct EmptyLists(EmptySince);
 
 impl EmptyLists {
     pub(super) async fn prune(
@@ -56,23 +89,15 @@ impl EmptyLists {
         snapshot: &'a Snapshot,
         now: Instant,
     ) -> Vec<&'a Calendar> {
-        // Long gaps (sleep, disconnected connector) cannot establish continuous emptiness.
-        if self
-            .last_read
-            .replace(now)
-            .is_some_and(|last| now - last > Duration::from_secs(60))
-        {
-            self.since.clear();
-        }
         if store.inflight.is_some() || !store.bindings.all_lists {
-            self.since.clear();
+            *self = Self::default();
             return Vec::new();
         }
         // Use the full Apple snapshot, including completed and isolated reminders.
         let mut occupied = HashSet::new();
         for reminder in &snapshot.reminders {
             let Some(id) = reminder.calendar_id.as_deref() else {
-                self.since.clear();
+                *self = Self::default();
                 return Vec::new();
             };
             occupied.insert(id);
@@ -86,25 +111,72 @@ impl EmptyLists {
                     .and_then(|c| c.remote.calendar_id.as_deref()),
             );
         }
-        let mut observed = BTreeMap::new();
-        let mut ready = Vec::new();
-        for list in &snapshot.calendars {
-            if !list.writable
-                || list.id == store.bindings.calendar_id
-                || occupied.contains(list.id.as_str())
-            {
-                continue;
+        self.0.observe(
+            snapshot.calendars.iter().filter_map(|list| {
+                (list.writable
+                    && list.id != store.bindings.calendar_id
+                    && !occupied.contains(list.id.as_str()))
+                .then_some((list.id.as_str(), list))
+            }),
+            now,
+        )
+    }
+}
+
+#[derive(Default)]
+pub(super) struct EmptyGroups(EmptySince);
+
+impl EmptyGroups {
+    fn observe<'a>(
+        &mut self,
+        tree: &'a hierarchy::Hierarchy,
+        now: Instant,
+    ) -> Vec<&'a hierarchy::Group> {
+        let Some(empty) = &tree.empty_group_ids else {
+            *self = Self::default();
+            return Vec::new();
+        };
+        self.0.observe(
+            tree.accounts
+                .iter()
+                .flat_map(|account| account.groups())
+                .filter_map(|group| {
+                    (empty.contains(&group.id) && !group.name.trim().is_empty())
+                        .then_some((group.id.as_str(), group))
+                }),
+            now,
+        )
+    }
+
+    pub(super) async fn prune(
+        &mut self,
+        tree: &mut hierarchy::Hierarchy,
+        enabled: &std::sync::atomic::AtomicBool,
+    ) -> (bool, Option<anyhow::Error>) {
+        let mut error_out = None;
+        let mut removed = BTreeSet::new();
+        for group in self.observe(tree, Instant::now()) {
+            if !enabled.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
             }
-            let since = self.since.get(&list.id).copied().unwrap_or(now);
-            if now - since >= EMPTY_GRACE {
-                // A failed final check (including a concurrently added item) starts a new grace period.
-                ready.push(list);
-            } else {
-                observed.insert(list.id.clone(), since);
+            let result = hierarchy::request(json!({
+                "op": "pruneEmptyGroup", "groupId": group.id, "expectedTitle": group.name
+            }))
+            .await;
+            match result {
+                Ok(receipt)
+                    if receipt["id"]
+                        .as_str()
+                        .is_some_and(|id| id.eq_ignore_ascii_case(&group.id)) =>
+                {
+                    removed.insert(group.id.clone());
+                }
+                Ok(_) => error_out = Some(anyhow::anyhow!("删除空群组的回执与原群组不符")),
+                Err(error) => error_out = Some(error),
             }
         }
-        self.since = observed;
-        ready
+        tree.remove_groups(&removed);
+        (!removed.is_empty(), error_out)
     }
 }
 
@@ -223,6 +295,40 @@ pub(super) async fn prune_sections(
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn empty_group_cleanup_requires_continuous_fresh_inventory() {
+        let mut tree = hierarchy::Hierarchy {
+            accounts: serde_json::from_value(json!([{
+                "listIds": [], "groups":[{"id":"empty","name":"日常"},{"id":"occupied","name":"Project"}]
+            }])).unwrap(),
+            empty_group_ids: Some(BTreeSet::from(["empty".to_owned()])),
+            ..Default::default()
+        };
+        let mut clock = EmptyGroups::default();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        for seconds in (0..300).step_by(30) {
+            assert!(clock.observe(&tree, at(seconds)).is_empty());
+        }
+        let snapshot = tree.empty_group_ids.take();
+        assert!(clock.observe(&tree, at(300)).is_empty());
+        tree.empty_group_ids = snapshot;
+        for seconds in (330..630).step_by(30) {
+            assert!(clock.observe(&tree, at(seconds)).is_empty());
+        }
+        let ready = clock.observe(&tree, at(630));
+        assert_eq!(
+            ready
+                .iter()
+                .map(|group| group.id.as_str())
+                .collect::<Vec<_>>(),
+            ["empty"]
+        );
+        tree.remove_groups(&BTreeSet::from(["empty".to_owned()]));
+        assert_eq!(tree.accounts[0].groups()[0].id, "occupied");
+        assert_eq!(tree.accounts[0].groups().len(), 1);
+    }
 
     #[test]
     fn new_section_has_time_to_be_filled_and_a_vacated_section_gets_a_second_read() {
