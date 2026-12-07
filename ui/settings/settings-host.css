@@ -376,18 +376,11 @@ html[data-settings-style] {
   .settings-save {
     gap: calc(var(--settings-space) * 2);
   }
-  .settings-app
-    :is(
-      .settings-theme-trigger,
-      .settings-search-trigger,
-      .settings-system-trigger,
-      .settings-github-link
-    ) {
+  .settings-app :is(.settings-theme-trigger, .settings-search-trigger, .settings-github-link) {
     border-radius: var(--settings-toolbar-radius);
     corner-shape: var(--settings-corner-shape);
   }
   .settings-theme-menu,
-  .settings-system-menu,
   .settings-suggestion-list,
   .direction-picker-panel {
     border-radius: var(--settings-popup-radius);

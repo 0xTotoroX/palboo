@@ -501,19 +501,14 @@ test(
       await page.goto(origin + '/#token=fixture');
       await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
       await category('general');
-      const systemTrigger = page.locator('.settings-system-trigger');
-      const systemMenu = page.locator('#settings-system-menu');
       const language = page.locator('#interface-language');
       const advancedSettings = page.getByRole('switch', { name: '高级设置', exact: true });
       assert.equal(
-        await page.locator('main #interface-language, main #settings-advanced').count(),
+        await page.locator('.settings-system-trigger, #settings-system-menu').count(),
         0,
       );
-      await systemTrigger.press('Enter');
-      await language.and(page.locator(':focus')).waitFor();
-      await page.keyboard.press('Escape');
-      assert.equal(await systemMenu.isVisible(), false);
-      assert.equal(await systemTrigger.evaluate((node) => node === document.activeElement), true);
+      assert.equal(await language.isVisible(), true);
+      assert.equal(await advancedSettings.isVisible(), true);
       await page.evaluate(() => (location.hash = '#settings-general/settings-advanced'));
       await page.locator('#settings-advanced:focus').waitFor();
       await advancedSettings.click();
@@ -687,9 +682,8 @@ test(
         await ordinaryLinks.locator('#settings-advanced:focus').waitFor();
         assert.equal(
           await ordinaryLinks.locator('.settings-app').getAttribute('data-settings-category'),
-          'overview',
+          'general',
         );
-        await ordinaryLinks.keyboard.press('Escape');
         await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/edge-screen'));
         await ordinaryLinks
           .getByRole('link', { name: '此选项在高级设置中', exact: true })
@@ -739,7 +733,6 @@ test(
         .locator('[data-preview-workspace][data-material="native-glass"][data-variant="clear"]')
         .waitFor();
       await category('general');
-      await systemTrigger.click();
       await advancedSettings.click();
       await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
       assert.equal(await page.locator('#startup-mode').isVisible(), true);
@@ -2400,7 +2393,7 @@ test(
               header: node.getBoundingClientRect().toJSON(),
               tools: [
                 ...node.querySelectorAll(
-                  '.settings-search-trigger,.settings-theme-trigger,.settings-system-trigger,.settings-github-link',
+                  '.settings-search-trigger,.settings-theme-trigger,.settings-github-link',
                 ),
               ].map((entry) => entry.getBoundingClientRect().toJSON()),
             };
@@ -2420,28 +2413,20 @@ test(
                 header.search.right <= header.actions.right,
             );
           }
-          assert.equal(header.tools.length, 4);
+          assert.equal(header.tools.length, 3);
           for (const [index, tool] of header.tools.entries()) {
             assert.ok(tool.width >= 28 && tool.height >= 28);
             assert.ok(
               Math.abs(
                 tool.y + tool.height / 2 - (header.tools[0].y + header.tools[0].height / 2),
               ) < 1,
-              'all four header icons share one center line',
+              'all header icons share one center line',
             );
             if (index)
               assert.ok(tool.x >= header.tools[index - 1].right, 'header actions never overlap');
           }
           assert.ok(header.search.width <= 100, 'compact search remains a button at every width');
           assert.ok(header.actions.right <= header.header.right + 1, 'header controls fit');
-          await systemTrigger.click();
-          const systemBox = await systemMenu.boundingBox();
-          assert.ok(systemBox.x >= 0 && systemBox.x + systemBox.width <= width);
-          assert.equal(
-            await systemMenu.getByRole('link', { name: 'Palboo 宣传页' }).getAttribute('href'),
-            'https://palboo.0xtotoro.com/',
-          );
-          await page.keyboard.press('Escape');
           publishTheme(colorScheme, 'unresponsive');
           await page
             .locator('.settings-connection-status')
@@ -3294,7 +3279,14 @@ test(
       await page.locator('#interface-language:focus').waitFor();
       assert.equal(
         await page.locator('.settings-app').getAttribute('data-settings-category'),
-        'overview',
+        'general',
+      );
+      assert.equal(
+        await page
+          .locator('#settings-app-update')
+          .getByRole('link', { name: 'Palboo 宣传页' })
+          .getAttribute('href'),
+        'https://palboo.0xtotoro.com/',
       );
       await language.selectOption('en');
       await page.waitForFunction(() => document.documentElement.lang === 'en');

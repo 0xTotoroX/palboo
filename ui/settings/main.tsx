@@ -42,7 +42,6 @@ import { ConnectionSettings } from './connection-settings';
 import { useAgentDelegationMaster, useAgentSkill } from './agent-skill-settings';
 import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
-import { SettingsSystem } from './settings-system';
 import { FeaturePlacement, FeatureSettings, useFeaturePlacementSettings } from './feature-settings';
 import type { FeatureId } from '../shared/features';
 import { useProgressPreview } from './progress-preview';
@@ -486,20 +485,12 @@ function App() {
           </a>
           <div className="settings-header-actions">
             <div className="settings-header-tools">
-              <SettingsSearch advanced={advanced} page={page} navigate={navigate} />
+              <SettingsSearch advanced={advanced} navigate={navigate} />
               <SettingsTheme
                 advanced={advanced}
                 codexTheme={view?.panelTheme}
                 hostAppearance={view?.settingsAppearance}
                 appearance={view?.panelPreferences}
-                notify={notify}
-              />
-              <SettingsSystem
-                live={live}
-                appearance={systemPreferences}
-                advanced={advanced}
-                version={view?.version}
-                onSaved={setSavedSystemPreferences}
                 notify={notify}
               />
               <a
@@ -553,7 +544,7 @@ function App() {
           </h1>
           {!advanced && advancedLink && (
             <p className="settings-help">
-              <a href={`#settings-${page}/settings-advanced`} data-settings-navigation>
+              <a href="#settings-general/settings-advanced" data-settings-navigation>
                 {tr('此选项在高级设置中')}
               </a>
             </p>
@@ -846,7 +837,14 @@ function App() {
               )}
               {kept('general') && (
                 <div data-settings-page="general" hidden={page !== 'general'}>
-                  <GeneralSettings live={live} view={view} editor={editor} advanced={advanced} />
+                  <GeneralSettings
+                    live={live}
+                    view={view}
+                    appearance={systemPreferences}
+                    editor={editor}
+                    advanced={advanced}
+                    onAppearanceSaved={setSavedSystemPreferences}
+                  />
                 </div>
               )}
               {/* Slot stays mounted so an injected Dev widget can enable the nav entry. */}

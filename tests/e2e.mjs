@@ -796,7 +796,6 @@ try {
     record('设置页首次打开、原地重开与返回时按需读取侧栏和正文排版，保留当前子页和草稿');
     page.on('pageerror', (error) => errors.push(`settings: ${error.message}`));
     await selectSettingsCategory(page, 'general');
-    await page.locator('.settings-system-trigger').click();
     const mode = page.getByRole('switch', { name: '高级设置', exact: true });
     await mode.waitFor();
     assert.equal(await mode.isChecked(), false);
@@ -810,7 +809,6 @@ try {
     assert.equal(effective.edge.theme, 'black');
     await mode.click();
     await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
-    await page.keyboard.press('Escape');
     await page.locator('#startup-mode').waitFor();
     record('普通模式使用统一窗口和启停样式，高级设置开关通过原生后台保存');
     await checkSettingsNavigation(page, context, base, runtime);
@@ -1585,11 +1583,9 @@ try {
       'undefined',
     );
     await selectSettingsCategory(page, 'general');
-    await page.locator('.settings-system-trigger').click();
     const advanced = page.getByRole('switch', { name: '高级设置', exact: true });
     if (!(await advanced.isChecked())) await advanced.click();
     await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
-    await page.keyboard.press('Escape');
     await checkSettingsNavigation(page, context, base, runtime);
     await checkSideChatSwitches(page, desktop, settings, api);
     await page.getByRole('link', { name: '模型服务', exact: true }).click();
