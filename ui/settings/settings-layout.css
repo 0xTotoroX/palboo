@@ -428,6 +428,26 @@ html:root .settings-nav {
     font-size: var(--settings-section-title-size);
     font-weight: 600;
     line-height: 1.5;
+
+    &:not(
+      :where(
+        h3,
+        .settings-detail-content *,
+        .settings-disclosure-content *,
+        .settings-detail-subtitle
+      )
+    ) {
+      &::before,
+      &::after {
+        color: var(--buddy-muted);
+      }
+      &::before {
+        content: '「' / '';
+      }
+      &::after {
+        content: '」' / '';
+      }
+    }
   }
   :is(
     h3,
