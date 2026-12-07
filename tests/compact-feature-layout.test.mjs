@@ -1,5 +1,5 @@
 /* [INPUT]: Actual feature mounts, shared shell styles and synthetic state.
- * [OUTPUT]: Compact header filters, readable preset reasoning and a visible model footer across short/narrow panes.
+ * [OUTPUT]: Compact header controls, readable preset reasoning and scrollable model content across short/narrow panes.
  * [POS]: Isolated Chromium; no host, model calls or persisted settings.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -108,15 +108,16 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
       await filters.nth(2).focus();
       await page.keyboard.press('Enter');
       assert.deepEqual(await terms.locator('.term-brick').allTextContents(), ['Viewport']);
+      const buttons = model.locator('header .model-preset-actions button');
+      assert.equal(await buttons.count(), 3);
       const toolbar = () =>
         model.evaluate((n) => {
           const s = n.querySelector('.feature-mount').shadowRoot,
-            b = s.querySelector('.feature-body').getBoundingClientRect(),
-            actions = s.querySelector('.model-preset-actions').getBoundingClientRect();
+            header = n.querySelector('header').getBoundingClientRect(),
+            actions = n.querySelector('.model-preset-actions').getBoundingClientRect();
           return {
             top: actions.top,
-            bottom: actions.bottom,
-            inside: actions.top >= b.top && actions.bottom <= b.bottom,
+            inside: actions.top >= header.top && actions.bottom <= header.bottom,
             bodyWidth: s.querySelector('.feature-body').clientWidth,
             scrollWidth: s.querySelector('.feature-body').scrollWidth,
           };
@@ -124,9 +125,31 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
       const before = await toolbar();
       assert.equal(before.inside, true, JSON.stringify({ width, height, before }));
       assert.ok(before.scrollWidth <= before.bodyWidth + 1);
-      await model.locator('.model-favorites').evaluate((n) => {
-        n.scrollTop = n.scrollHeight;
-      });
+      for (const selector of ['.model-collections', '.model-favorites']) {
+        const scroll = model.locator(selector);
+        const overflow = await scroll.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return {
+            canScroll: node.scrollHeight > node.clientHeight,
+            scrollbar: style.scrollbarWidth,
+            overflow: style.overflowY,
+          };
+        });
+        assert.equal(overflow.scrollbar, 'none');
+        assert.equal(overflow.overflow, 'auto');
+        if (width === 240 && height === 280) {
+          assert.equal(overflow.canScroll, true, selector);
+          await scroll.hover();
+          await page.mouse.wheel(0, 70);
+          await page.waitForFunction(
+            (selector) =>
+              document
+                .querySelector('[data-test=model] .feature-mount')
+                .shadowRoot.querySelector(selector).scrollTop > 0,
+            selector,
+          );
+        }
+      }
       const after = await toolbar();
       assert.ok(
         Math.abs(before.top - after.top) < 1,

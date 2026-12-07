@@ -270,6 +270,7 @@ export async function buildDevPanel(root, output) {
         .map(node => node.getBoundingClientRect()).find(rect => rect.width && rect.height);
         const modelHost = [...document.querySelectorAll('.csw-feature-content > div,.edge-view')].find(node => node.shadowRoot?.querySelector('.feature-model'));
         const model = modelHost?.shadowRoot.querySelector('.feature-model');
+        const modelHeader = modelHost?.closest('.csw-workbench-pane,#edge-panel')?.querySelector('header');
         const favorites = model?.querySelector('.model-favorites');
         const rows = [...(model?.querySelectorAll('.model-row') || [])];
         const presets = model?.querySelector('.model-presets');
@@ -282,7 +283,7 @@ export async function buildDevPanel(root, output) {
             [rows.length,favorites.scrollHeight,favorites.clientHeight,rows.at(-1)?.getBoundingClientRect().bottom || 0],
             rect(favorites),
             rect(model.querySelector('.model-column-resize')),
-            rect(model.querySelector('.model-preset-actions')),
+            rect(modelHeader?.querySelector('.model-preset-actions:not([hidden])')),
             [presets.children.length,new Set([...presets.children].map(node => node.offsetTop)).size,presets.scrollWidth,presets.clientWidth],
             rect(presets)
           ] : [],
