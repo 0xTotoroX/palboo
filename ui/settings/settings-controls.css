@@ -114,6 +114,26 @@
   transition: translate 160ms var(--settings-ease);
 }
 
+#reminders-catalog .settings-section-heading {
+  padding-inline-end: calc(var(--settings-group-inset) + 1px);
+  row-gap: var(--settings-heading-gap);
+}
+#reminders-catalog .settings-section-heading .settings-native-select {
+  width: var(--settings-control-width);
+}
+#settings-tasks select[data-slot='native-select'] {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#settings-tasks select[data-slot='native-select']::picker(select) {
+  width: max-content;
+  min-width: anchor-size(width);
+  max-width: min(360px, calc(100vw - 24px));
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* Rows inherit a stable width from the group, independent of the current selection. */
 .settings-app .settings-native-select {
   min-width: 0;

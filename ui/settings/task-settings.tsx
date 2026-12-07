@@ -4,14 +4,13 @@ import { tr } from '../shared/i18n.js';
  * [OUTPUT]: Checklist group management, Apple Reminders sync controls for ordinary reminders.
  * [POS]: Task settings do not modify model-control or workbench preferences.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
-import { ReminderCatalog } from './reminder-catalog';
+import { ReminderCatalog, ReminderListSelect } from './reminder-catalog';
 import { useSettingsListMotion } from './settings-list-motion';
 import { useState } from 'react';
 import { Button, IconButton } from './components/ui/button';
 import { ControlGroup } from './components/ui/card';
 import { Input } from './components/ui/input';
 import { Switch } from './components/ui/switch';
-import { NativeSelect } from './components/ui/native-select';
 import { Icon } from '../shared/icons/react';
 import { TaskSettingsFeedback } from './task-settings-feedback';
 import {
@@ -27,7 +26,13 @@ import {
   columns as defaultColumns,
   type Calendar,
 } from '../features/board/api';
-export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) {
+export function TaskSettings({
+  tasks,
+  active = true,
+}: {
+  tasks: ReturnType<typeof useTasks>;
+  active?: boolean;
+}) {
   useLocale();
   const listRef = useSettingsListMotion();
   const feedback = useFeedbackTarget();
@@ -226,7 +231,8 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
                   <span className="settings-row-label">
                     {tr(allLists ? '默认列表' : '同步列表')}
                   </span>
-                  <NativeSelect
+                  <ReminderListSelect
+                    lists={calendars.filter((c) => c.writable)}
                     aria-label={tr(allLists ? '默认列表' : '同步列表')}
                     disabled={busy || locked}
                     value={selectedList}
@@ -241,14 +247,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
                         {tr('所选列表暂不可用')}
                       </option>
                     )}
-                    {calendars
-                      .filter((c) => c.writable)
-                      .map((list) => (
-                        <option key={list.id} value={list.id}>
-                          {list.sourceTitle} / {list.title}
-                        </option>
-                      ))}
-                  </NativeSelect>
+                  </ReminderListSelect>
                 </label>
                 {!locked && (
                   <>
@@ -319,7 +318,6 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
             </div>
           )}
         </ControlGroup>
-        <ReminderCatalog tasks={tasks} />
         <div className="settings-actions" data-settings-feedback-anchor>
           <a
             href="https://github.com/0xTotoroX/reminders-connector/releases"
@@ -364,6 +362,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
           {tr(issue || '正在读取任务设置…')}
         </p>
       )}
+      <ReminderCatalog tasks={tasks} active={active} />
       <TaskSettingsFeedback
         notice={ownNotice}
         target={feedback.target}

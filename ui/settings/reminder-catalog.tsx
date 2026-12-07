@@ -1,20 +1,15 @@
 /* [INPUT]: Current Apple lists and sections, scoped revision-checked task commands.
- * [OUTPUT]: On-demand list and section management with per-list drafts in task settings. */
-import { useLayoutEffect, useRef, useState } from 'react';
+ * [OUTPUT]: Inline list and section management with per-list drafts in task settings. */
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { tr } from '../shared/i18n.js';
 import { Icon } from '../shared/icons/react';
 import { useTasks, type Calendar } from '../features/board/api';
-import {
-  inflightSyncNotice,
-  syncSettingsNotice,
-  updateConnector,
-} from '../features/board/feedback';
+import { updateConnector } from '../features/board/feedback';
 import { Button, IconButton } from './components/ui/button';
-import { ControlGroup } from './components/ui/card';
+import { Card, ControlGroup } from './components/ui/card';
 import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { ConfirmationButton } from './settings-confirmation';
-import { SettingsDetail } from './settings-detail';
 import { TaskSettingsFeedback } from './task-settings-feedback';
 import { useFeedbackTarget } from './settings-feedback';
 
@@ -31,6 +26,47 @@ type Edit = {
   requestId: string;
   targetGroup: string;
 };
+
+function listPath(list: Calendar) {
+  return [list.sourceTitle, list.group].filter(Boolean).join(' / ');
+}
+
+export function ReminderListSelect({
+  lists,
+  children,
+  ...props
+}: ComponentProps<typeof NativeSelect> & { lists: Calendar[] }) {
+  const groups = new Map<string, Calendar[]>();
+  for (const list of lists) {
+    const path = listPath(list);
+    const group = groups.get(path);
+    if (group) group.push(list);
+    else groups.set(path, [list]);
+  }
+  const current = lists.find((list) => list.id === props.value);
+  return (
+    <NativeSelect
+      {...props}
+      title={current && [listPath(current), current.title].filter(Boolean).join(' / ')}
+    >
+      {children}
+      {Array.from(groups, ([path, items]) => {
+        const options = items.map((list) => (
+          <option key={list.id} value={list.id}>
+            {list.title}
+          </option>
+        ));
+        return path ? (
+          <optgroup key={path} label={path}>
+            {options}
+          </optgroup>
+        ) : (
+          options
+        );
+      })}
+    </NativeSelect>
+  );
+}
 
 function ListEditor({
   list,
@@ -246,14 +282,12 @@ function ListEditor({
   );
 }
 
-export function ReminderCatalog({ tasks }: { tasks: Tasks }) {
+export function ReminderCatalog({ tasks, active }: { tasks: Tasks; active: boolean }) {
   const { state, busy, command, notice, review } = tasks;
   const feedback = useFeedbackTarget();
   const [accounts, setAccounts] = useState<CatalogAccount[] | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Edit | null>>({});
   const [selected, setSelected] = useState('');
-  const [open, setOpen] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
   const enabled = !!state?.store.syncEnabled;
   async function refresh(passive = false) {
     if (!passive) feedback.capture();
@@ -264,24 +298,14 @@ export function ReminderCatalog({ tasks }: { tasks: Tasks }) {
     if (response?.accounts) setAccounts(response.accounts);
   }
 
-  // 点击、搜索定位和浏览器前进都以同一个二级页的实际打开状态为准。
-  useLayoutEffect(() => {
-    const entry = container.current?.querySelector('[data-settings-detail]');
-    if (!entry) return;
-    const sync = () => setOpen(entry.hasAttribute('data-settings-detail-open'));
-    const observer = new MutationObserver(sync);
-    observer.observe(entry, { attributes: true, attributeFilter: ['data-settings-detail-open'] });
-    sync();
-    return () => observer.disconnect();
-  }, [enabled]);
   const refreshed = useRef(false);
-  useLayoutEffect(() => {
-    if (!open || !enabled) refreshed.current = false;
+  useEffect(() => {
+    if (!active || !enabled) refreshed.current = false;
     else if (!busy && !refreshed.current) {
       refreshed.current = true;
       void refresh(true);
     }
-  }, [open, enabled, busy]);
+  }, [active, enabled, busy]);
 
   if (!enabled || !state) return null;
   const { appleLists = [], appleCatalogAccounts, bindings } = state.store;
@@ -289,86 +313,71 @@ export function ReminderCatalog({ tasks }: { tasks: Tasks }) {
   const needsUpdate =
     state.hierarchyEditable === false &&
     (state.status === '已与 Apple 提醒事项核对' || state.status?.startsWith('已核对'));
-  const status =
-    inflightSyncNotice(state) || syncSettingsNotice(state) || (needsUpdate ? updateConnector : '');
   const lists = appleLists.filter((l) => bindings.allLists || l.id === bindings.calendarId);
   const list =
     lists.find((l) => l.id === selected) ??
     lists.find((l) => l.id === bindings.calendarId) ??
     lists[0];
-  const message = (
-    <TaskSettingsFeedback
-      notice={catalogNotice}
-      target={feedback.target}
-      busy={busy}
-      review={review}
-    />
-  );
   return (
-    <div ref={container} className="grid min-w-0 gap-2" onPointerDownCapture={feedback.track}>
-      <SettingsDetail id="reminders-catalog" compact title={tr('管理 Apple 列表与分区')}>
-        {open && (
-          <div data-settings-search-ignore className="space-y-3">
-            <div
-              className="flex flex-wrap items-center justify-between gap-2"
-              data-settings-feedback-anchor
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="settings-row-label">{tr('清单目录')}</span>
-                <IconButton
-                  aria-label={tr('刷新目录')}
-                  title={tr('刷新目录')}
-                  disabled={busy}
-                  onClick={() => void refresh()}
-                >
-                  <Icon name="refresh" />
-                </IconButton>
-              </div>
-              {lists.length > 1 && (
-                <NativeSelect
-                  value={list?.id ?? ''}
-                  aria-label={tr('选择管理的列表')}
-                  disabled={busy}
-                  onChange={(e) => setSelected(e.target.value)}
-                >
-                  {lists.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {[l.sourceTitle, l.group, l.title].filter(Boolean).join(' / ')}
-                    </option>
-                  ))}
-                </NativeSelect>
-              )}
-              {lists.length === 1 && (
-                <span className="settings-description wrap-anywhere">
-                  {[list.sourceTitle, list.group].filter(Boolean).join(' / ')}
-                </span>
-              )}
-            </div>
-            {message}
-            {!notice && (status || (!list && !busy)) && (
-              <p className="settings-description" role="status">
-                {tr(status || '提醒事项没有列表')}
-              </p>
-            )}
-            {list && (
-              <ListEditor
-                groups={
-                  (appleCatalogAccounts ?? accounts)?.find((a) => a.listIds.includes(list.id))
-                    ?.groups ?? []
-                }
-                key={list.id}
-                list={list}
-                tasks={tasks}
-                capture={feedback.capture}
-                edit={drafts[list.id] ?? null}
-                setEdit={(edit) => setDrafts((current) => ({ ...current, [list.id]: edit }))}
-                onCreated={setSelected}
-              />
-            )}
-          </div>
+    <Card
+      id="reminders-catalog"
+      aria-labelledby="reminders-catalog-title"
+      tabIndex={-1}
+      onPointerDownCapture={feedback.track}
+    >
+      <div className="settings-section-heading flex-wrap" data-settings-feedback-anchor>
+        <h2 id="reminders-catalog-title">{tr('管理 Apple 列表与分区')}</h2>
+        <div className="ms-auto flex min-w-0 items-center gap-2" data-settings-search-ignore>
+          <IconButton
+            aria-label={tr('刷新目录')}
+            title={tr('刷新目录')}
+            disabled={busy}
+            onClick={() => void refresh()}
+          >
+            <Icon name="refresh" />
+          </IconButton>
+          {lists.length > 1 && (
+            <ReminderListSelect
+              lists={lists}
+              value={list?.id ?? ''}
+              aria-label={tr('选择管理的列表')}
+              disabled={busy}
+              onChange={(e) => setSelected(e.target.value)}
+            />
+          )}
+          {lists.length === 1 && (
+            <span className="settings-description wrap-anywhere">{listPath(list)}</span>
+          )}
+        </div>
+      </div>
+      <div data-settings-search-ignore className="space-y-3">
+        <TaskSettingsFeedback
+          notice={catalogNotice}
+          target={feedback.target}
+          busy={busy}
+          review={review}
+        />
+        {!notice && (needsUpdate || (!list && !busy)) && (
+          <p className="settings-description" role="status">
+            {tr(needsUpdate ? updateConnector : '提醒事项没有列表')}
+          </p>
         )}
-      </SettingsDetail>
-      {!open && catalogNotice?.review && message}
-    </div>
+        {list && (
+          <ListEditor
+            groups={
+              (appleCatalogAccounts ?? accounts)?.find((a) => a.listIds.includes(list.id))
+                ?.groups ?? []
+            }
+            key={list.id}
+            list={list}
+            tasks={tasks}
+            capture={feedback.capture}
+            edit={drafts[list.id] ?? null}
+            setEdit={(edit) => setDrafts((current) => ({ ...current, [list.id]: edit }))}
+            onCreated={setSelected}
+          />
+        )}
+      </div>
+    </Card>
   );
 }
