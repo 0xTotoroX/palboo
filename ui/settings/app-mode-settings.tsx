@@ -112,14 +112,14 @@ export function AppModeSettings({
   );
   return (
     <>
+      <AppUpdateSettings live={live} editor={editor} modeEditing={busy || (advanced && edited)} />
       <Card
         id="settings-app-mode"
         data-settings-navigation
         hidden={!advanced}
         data-settings-advanced-only
       >
-        <h2>{tr('运行模式')}</h2>
-        <Field id="app-mode" label={tr('启动时使用')}>
+        <Field id="app-mode" label={tr('运行模式')}>
           <NativeSelect
             id="app-mode"
             controlWidth="medium"
@@ -165,7 +165,6 @@ export function AppModeSettings({
         </SettingsCollapse>
         {actions}
       </Card>
-      <AppUpdateSettings live={live} editor={editor} modeEditing={busy || (advanced && edited)} />
     </>
   );
 }

@@ -66,7 +66,6 @@ export function PreviewSection({
     >
       {onToggle && (
         <div className="settings-preview-title">
-          <h2>{tr(workspace ? '工作台预览' : '联动预览')}</h2>
           <IconButton
             aria-label={action}
             aria-expanded={expanded}

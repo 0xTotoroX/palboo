@@ -31,7 +31,13 @@ import{useSettingsForm}from'./ui/settings/use-settings-form';
 import{useSettingsMotion}from'./ui/settings/settings-motion';
 import{fixtureSettings}from'./tests/fixtures.mjs';
 function App(){const [notice,setNotice]=useState('');const editor=useSettingsForm(false,undefined,({configurationRevision,generationRevision,...v})=>v,setNotice);useEffect(()=>editor.load(fixtureSettings),[]);const ref=useSettingsMotion('test');
-return <div className="settings-app" ref={ref}><div style={{width:430}}><SettingsPreview page="features" form={editor.form} dirty={editor.dirty} tasks={null} model={null} view={null} live={true}/></div>
+const [page,setPage]=useState('next');
+const scenes={outline:'回答大纲',board:'任务清单','model-control':'模型切换','agent-delegation':'Agent 委派',next:'下一步建议'};
+return <div className="settings-app" ref={ref}>
+<div role="group" aria-label="功能预览">
+{Object.entries(scenes).map(([id,name])=><button key={id} onClick={()=>setPage(id)}>{name}</button>)}
+</div>
+<div style={{width:430}}><SettingsPreview page={page} form={editor.form} dirty={editor.dirty} tasks={null} model={null} view={null} live={true}/></div>
 <SettingsForm editor={editor} notify={setNotice} active><ModelSettings editor={editor} simple={false}/></SettingsForm><div role="alert">{notice===editor.saveError?'':notice}</div>
 <ModelOrganization state={{preferences:{enabled:true,pinned:[],presets:[],groups:[]},snapshot:{models:[]}}} busy={false} save={async()=>true} refresh={async()=>{const r=await fetch('/refresh');return r.ok}}/>
 </div>};createRoot(document.getElementById('root')).render(<App/>);`,
@@ -115,9 +121,7 @@ return <div className="settings-app" ref={ref}><div style={{width:430}}><Setting
 
       const tabs = page.getByRole('group', { name: '功能预览' });
       await preview.getByRole('button', { name: /拆解第一版/ }).click();
-      await preview
-        .locator('.preview-scene:not([inert]) .preview-composer textarea')
-        .waitFor();
+      await preview.locator('.preview-scene:not([inert]) .preview-composer textarea').waitFor();
       const rect = await preview.boundingBox();
       // Record the real WAAPI animation when it starts. Under parallel browser load,
       // the click acknowledgement can arrive after a 200ms animation has finished.

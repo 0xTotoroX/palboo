@@ -37,7 +37,7 @@ window.changes=[];window.requests=[];window.fetch=(...args)=>{window.requests.pu
 function App(){const [material,setMaterial]=useState('black');const [model,setModel]=useState('');return <div className="settings-app"><main className="settings-content"><div className="settings-form-column">
 <Field label="背景材质" id="material"><NativeSelect id="material" controlWidth="short" value={material} onChange={e=>{setMaterial(e.target.value);window.changes.push(e.target.value)}}><option value="matte">哑光</option><option value="frosted">磨砂</option><option value="glass">液态</option><option value="black">纯黑</option><option value="custom">自定义</option></NativeSelect></Field>
 <Field label="方向来源" id="direction"><NativeSelect id="direction" controlWidth="short" defaultValue="smart"><option value="auto">自动探索</option><option value="smart">智能挑选（实验）</option></NativeSelect></Field>
-<Field label="执行方式" id="mode"><NativeSelect id="mode" controlWidth="medium" defaultValue="hybrid"><option value="fill">仅填入</option><option value="hybrid">单击填入 · 双击发送</option></NativeSelect></Field>
+<Field label="执行方式" id="mode"><NativeSelect id="mode" controlWidth="command" defaultValue="hybrid"><option value="fill">仅填入</option><option value="hybrid">单击填入 · 双击发送</option></NativeSelect></Field>
 <Field label="显示器" id="screen"><NativeSelect id="screen" defaultValue="display"><option value="auto">自动选择</option><option value="display">外接显示器 · Studio Display (2560 × 1440)</option></NativeSelect></Field>
 <Field label="服务地址" id="address"><Input id="address" defaultValue="https://example.test/v1"/></Field>
 <Field label="模型" id="model"><SuggestionInput id="model" value={model} onValueChange={setModel} options={['GPT example with a long model name','Claude example']} dropdown={{label:'选择模型',onOpen:()=>{}}}/></Field>
@@ -80,6 +80,7 @@ function App(){const [material,setMaterial]=useState('black');const [model,setMo
           ({ base, theme }) => {
             document.documentElement.style.fontSize = base + 'px';
             document.documentElement.style.setProperty('--buddy-type-size', base + 'px');
+            document.documentElement.dataset.settingsStyle = 'chatgpt';
             document.documentElement.dataset.settingsTheme = theme;
           },
           { base, theme },
@@ -119,8 +120,9 @@ function App(){const [material,setMaterial]=useState('black');const [model,setMo
             Math.abs(geometry[name].right - geometry.toggle.right) < 1,
             JSON.stringify(geometry),
           );
-        assert.equal(geometry.short.width, geometry.medium.width);
-        assert.equal(geometry.medium.width, geometry.full.width);
+        assert.equal(geometry.short.width, geometry.full.width);
+        assert.ok(geometry.medium.width >= geometry.short.width);
+        if (base === 16) assert.equal(geometry.medium.width, width <= 370 ? 168 : 176);
         assert.ok(geometry.input.width >= geometry.full.width);
         assert.ok(geometry.variant.width < geometry.short.width, JSON.stringify(geometry));
         assert.ok(
@@ -159,11 +161,12 @@ function App(){const [material,setMaterial]=useState('black');const [model,setMo
           });
           placements[menu.placement]++;
           assert.ok(
-            Math.abs(menu.width - menu.control) < 1,
+            Math.abs(menu.width - Math.max(112, menu.control)) < 1,
             JSON.stringify({ width, base, id, menu }),
           );
           assert.ok(
-            menu.optionLeft >= menu.controlLeft && menu.optionRight <= menu.controlRight + 1,
+            menu.optionLeft >= menu.controlRight - menu.width - 1 &&
+              menu.optionRight <= menu.controlRight + 1,
             JSON.stringify(menu),
           );
           assert.equal(menu.color, theme === 'light' ? 'rgb(244, 244, 246)' : 'rgb(33, 33, 36)');

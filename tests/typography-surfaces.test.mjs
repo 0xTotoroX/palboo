@@ -36,9 +36,9 @@ const raw={...fallbackTypography,source:'body',fontFamily:'serif',fontSize:18,li
 const host={theme:'light',typography:{...fallbackTypography,fontSize:16,source:'interface'},colors:{page:'#ffffff',text:'#1f2328'},geometry:{navFontSize:'15px',navLineHeight:'20px',headingSize:'16px'}};
 window.saved={};window.fail=false;window.calls=[];window.language=setLocale;
 window.tracker=createTypographyTracker(()=>document.querySelector('#chat'),()=>document.querySelector('#composer'));
-function App(){const [fonts,setFonts]=useState({});const [theme,setTheme]=useState('chatgpt');window.styleSource=setTheme;
-const appearance={revision:0,ui:{},surfaceTypography:fonts,typography:defaultTypography,settingsStyle:theme};
-return <div className="settings-app"><SettingsTheme codexTheme="light" hostAppearance={host} appearance={appearance}/>
+function App(){const [fonts,setFonts]=useState({});const [theme,setTheme]=useState('light');window.setTheme=setTheme;
+const appearance={revision:0,ui:{},surfaceTypography:fonts,typography:defaultTypography};
+return <div className="settings-app"><SettingsTheme codexTheme={theme} hostAppearance={host} appearance={appearance}/>
 <nav className="settings-nav"><div className="settings-nav-children"><a className="settings-nav-link" href="#settings-appearance"><span>外观与字体</span></a></div></nav>
 <main className="settings-content"><section id="fonts" className="settings-form-column"><SurfaceTypographySettings value={fonts} legacy={defaultTypography} save={async(surface,value)=>{window.calls.push({surface,value});if(window.fail)return false;window.saved={...window.saved,[surface]:value};setFonts(window.saved);return true;}}/></section>
 <div id="views">{['sidebar','overlay','desktop','edge'].map(placement=><div id={'view-'+placement} key={placement}><FeatureView entry={{id:'terms',owner:placement,open:true,pending:null,view:{},size:[400,500],reveal:0,placement}} owner={placement} request={async()=>({appearance:{typography:raw,typographyPreferences:surfaceTypography(placement,fonts,defaultTypography)},entries:[],preferences:{favorites:[],mastered:[]},involved:[]})} onState={()=>{}}/></div>)}</div></main></div>}
@@ -139,7 +139,7 @@ createRoot(document.querySelector('#root')).render(<App/>);`,
       assert.equal(await page.locator('#typography-surface option[value=settings]').count(), 0);
       assert.equal(
         await page.locator('.settings-app').evaluate((e) => getComputedStyle(e).fontSize),
-        '16px',
+        '14px',
       );
       assert.deepEqual(await rendered(), values);
       // Switching windows is navigation and must neither save nor discard an invalid draft.
@@ -167,15 +167,15 @@ createRoot(document.querySelector('#root')).render(<App/>);`,
           getComputedStyle(document.querySelector('#view-sidebar .feature-view')).fontSize ===
           '14px',
       );
-      for (const theme of ['palboo', 'chatgpt']) {
-        await page.evaluate((theme) => window.styleSource(theme), theme);
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate((theme) => window.setTheme(theme), theme);
         await page.waitForFunction(
-          (theme) => document.documentElement.dataset.settingsStyle === theme,
+          (theme) => document.documentElement.dataset.settingsTheme === theme,
           theme,
         );
         assert.equal(
           await page.locator('.settings-app').evaluate((e) => getComputedStyle(e).fontSize),
-          '16px',
+          '14px',
         );
         for (const width of [390, 740, 1200]) {
           await page.setViewportSize({ width, height: 900 });
@@ -217,7 +217,7 @@ import {GitHistoryPreview} from './ui/settings/git-history-preview';
 import {PreviewFrame} from './ui/settings/preview-frame';
 import {ArchiveSessions} from './ui/settings/chat-archive-sessions';
 const root = createRoot(document.querySelector('#root'));
-const editor = {form:fixtureSettings, saved:fixtureSettings, apiKey:'', change() {}};
+const editor = {form:fixtureSettings, saved:{...fixtureSettings, environmentOverrides:['PALBOO_MODEL']}, apiKey:'', change() {}};
 window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSync(() => root.render(
   <div className="settings-app">
     <SettingsTheme codexTheme={theme} appearance={{revision:1, surfaceTypography:{settings:preferences}}}
@@ -302,7 +302,7 @@ window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSyn
   const link = page
     .getByRole('link', { name: '回答大纲', exact: true })
     .and(page.locator('.settings-feature-link'));
-  const help = page.locator('.settings-current-model-card .settings-help');
+  const help = page.locator('#model-edit .settings-description');
   const git = page.locator('.preview-frame .commit .subject').first();
   const date = page.locator('.archive-session-date');
   const detail = page.locator('[data-settings-detail-heading]');

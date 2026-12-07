@@ -144,7 +144,10 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     await page.waitForFunction(() =>
       [...document.querySelectorAll('fieldset')].every((f) => !f.disabled),
     );
-    await page.getByLabel('内容显示', { exact: true }).selectOption('true');
+    await page
+      .getByLabel('内容显示', { exact: true })
+      .getByRole('button', { name: '仅标题' })
+      .click();
     await page.getByLabel('指令执行模式', { exact: true }).selectOption('hybrid');
     assert.equal(await page.getByText('已有草稿时只追加。', { exact: true }).count(), 0);
     await page.waitForFunction(() =>

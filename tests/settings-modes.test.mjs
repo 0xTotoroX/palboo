@@ -452,18 +452,18 @@ test(
         });
       assert.deepEqual(
         await type(':is(main > h1.settings-page-title, .settings-nav-heading button):visible'),
-        ['24px', '600', '30px'],
+        ['24px', '600', '32px'],
       );
+      assert.deepEqual(await type('#app-update-title'), ['14px', '400', '21px']);
       for (const selector of [
-        '#app-update-title',
         '#connection-title',
         '#settings-model > h2',
         '#settings-backup > h2',
       ]) {
-        assert.deepEqual(await type(selector), ['16px', '600', '24px'], selector);
+        assert.deepEqual(await type(selector), ['13px', '500', '19.5px'], selector);
       }
       for (const selector of ['#app-update-version', '#connection-title + [role="status"]']) {
-        assert.deepEqual(await type(selector), ['14px', '400', '21px'], selector);
+        assert.deepEqual(await type(selector), ['13px', '400', '21.45px'], selector);
       }
     };
     const openModel = async () => {
@@ -578,7 +578,8 @@ test(
       assert.equal(await page.locator('#settings-limits').isVisible(), false);
       await page.evaluate(() => (location.hash = '#settings-backup'));
       await page.locator('#settings-backup:focus').waitFor();
-      await page.locator('#backup-restore').waitFor();
+      await page.locator('#backup-file').waitFor();
+      assert.equal(await page.locator('#backup-restore').isVisible(), false);
       assert.equal(await page.locator('#backup-export-options').isVisible(), false);
       await page.evaluate(() => (location.hash = '#settings-connection'));
       await page.getByRole('link', { name: '此选项在高级设置中', exact: true }).waitFor();
@@ -707,6 +708,7 @@ test(
           fullPage: true,
         });
       }
+      await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
       const showOrdinaryPreview = page.getByRole('button', {
         name: '显示工作台预览',
         exact: true,
@@ -715,8 +717,15 @@ test(
       const featureBox = await page.locator('#settings-features').boundingBox();
       const previewButton = await showOrdinaryPreview.boundingBox();
       assert.ok(previewButton.y < layoutBox.y && layoutBox.y < featureBox.y);
-      const previewTitle = await page.getByRole('heading', { name: '工作台预览' }).boundingBox();
-      assert.ok(previewTitle.x + previewTitle.width < previewButton.x);
+      const previewTitle = await page
+        .locator('main > h1:visible, .settings-nav-heading button:visible')
+        .boundingBox();
+      assert.ok(previewTitle.x + previewTitle.width / 2 < previewButton.x);
+      assert.ok(
+        Math.abs(
+          previewTitle.y + previewTitle.height / 2 - previewButton.y - previewButton.height / 2,
+        ) < 1,
+      );
       assert.equal(await showOrdinaryPreview.locator('svg[data-icon="eye-off"]').count(), 1);
       const ordinaryLinks = await context.newPage();
       try {
@@ -856,10 +865,15 @@ test(
             active: link.hasAttribute('aria-current'),
           })),
         );
-        assert.equal(hierarchy.find((row) => row.active).weight, '600');
+        assert.deepEqual(await directory.locator('.settings-nav-label').allTextContents(), [
+          '界面',
+          '功能',
+          '系统',
+        ]);
+        assert.equal(hierarchy.find((row) => row.active).weight, '500');
         assert.equal(hierarchy[1].weight, '400');
-        assert.equal(hierarchy.at(-1).weight, '500');
-        for (const index of [5, 8, 11, 13]) assert.ok(hierarchy[index].gap > hierarchy[2].gap);
+        assert.equal(hierarchy.at(-1).weight, '400');
+        for (const index of [1, 13]) assert.ok(hierarchy[index].gap > hierarchy[2].gap);
         await directory.getByRole('link', { name: '提示词优化', exact: true }).press('Enter');
         await page.locator('.settings-app[data-settings-category="prompt-enhancement"]').waitFor();
         assert.equal(await directory.locator('[aria-current="page"]').textContent(), '提示词优化');
@@ -986,6 +1000,17 @@ test(
       );
       assert.equal(await page.locator('#app-mode').isVisible(), true);
       await category('general');
+      assert.equal(
+        await page.locator('#settings-connection .settings-connection-row').evaluate((node) => {
+          const centers = [...node.children].map((child) => {
+            const rect = child.getBoundingClientRect();
+            return rect.y + rect.height / 2;
+          });
+          return Math.abs(centers[0] - centers[1]) <= 1;
+        }),
+        true,
+        'connection heading and actions align in desktop mode',
+      );
       await page.getByRole('button', { name: '持续暂停', exact: true }).waitFor();
       assert.equal(await page.locator('#connection-diagnostics').isVisible(), true);
       assert.equal(await page.locator('#connection-diagnostics details').count(), 0);
@@ -1049,17 +1074,17 @@ test(
           pageSize: parseFloat(style('.settings-page-title').fontSize),
           rootSize: parseFloat(style('html').fontSize),
           sectionLine: style('#settings-fonts').borderTopWidth,
-          fieldLines: [...document.querySelectorAll('#settings-fonts .settings-field')].map(
-            (n) => getComputedStyle(n).borderTopWidth,
-          ),
+          fieldLines: [
+            ...document.querySelectorAll('#settings-fonts .settings-field ~ .settings-field'),
+          ].map((n) => getComputedStyle(n).borderTopWidth),
           frame: style('#settings-fonts .settings-control-group').borderTopWidth,
         };
       });
       assert.equal(hierarchy.pageWeight, '600');
-      assert.equal(hierarchy.sectionWeight, '600');
+      assert.equal(hierarchy.sectionWeight, '500');
       assert.equal(hierarchy.pageSize, hierarchy.rootSize * 1.5);
       assert.equal(hierarchy.sectionLine, '0px');
-      assert.ok(hierarchy.fieldLines.every((n) => n === '0px'));
+      assert.ok(hierarchy.fieldLines.length > 0 && hierarchy.fieldLines.every((n) => n === '1px'));
       assert.equal(hierarchy.frame, '1px');
       await page.evaluate(() => {
         location.hash = 'settings-appearance/launcher-double-action';
@@ -1309,9 +1334,7 @@ test(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
         featureNames,
       );
-      const featureMenu = page.locator(
-        '.settings-nav-children a:not(:first-child):not(:last-child)',
-      );
+      const featureMenu = page.locator('.settings-nav-children a:not([data-nav-anchor])');
       const destinations = (links) => links.evaluateAll((nodes) => nodes.map((node) => node.hash));
       assert.deepEqual(await destinations(featureMenu), [
         ...featureNames.map((name) => {
@@ -1682,6 +1705,7 @@ test(
       await openModel();
       await page.locator('#settings-model > h2').waitFor();
       assert.equal(await page.locator('#model').isVisible(), true);
+      assert.equal(await page.locator('.settings-current-model').count(), 0);
       assert.equal(
         await page.getByRole('button', { name: '测试连接', exact: true }).isVisible(),
         true,
@@ -1706,6 +1730,7 @@ test(
         );
         const testButton = await page.locator('.settings-connection-test').boundingBox();
         assert.ok(Math.abs(testButton.height - source.height) <= 1);
+        assert.ok(testButton.y >= fields.at(-1).y + fields.at(-1).height);
       }
       await page.setViewportSize(modelViewport);
       await category('overview');
@@ -2049,7 +2074,7 @@ test(
       );
       rejectNext = true;
       await model.fill('失败后保留模型');
-      await page.locator('.settings-current-model').click();
+      await page.locator('label[for="provider"]').click();
       await page.locator('.settings-feedback').filter({ hasText: '合成保存失败' }).waitFor();
       await roundTrip();
       assert.equal(await model.inputValue(), '失败后保留模型');
@@ -2397,12 +2422,12 @@ test(
       );
       assert.equal(writes.length, demoWrites, 'sample interactions do not write or send');
       await page.getByRole('link', { name: '通用', exact: true }).click();
-      const savedModel = await page.locator('.settings-current-model').textContent();
+      const writesBeforeModelEdit = writes.length;
       await model.fill('新的预览模型草稿');
       assert.equal(
-        await page.locator('.settings-current-model').textContent(),
-        savedModel,
-        'summary identifies the saved connection',
+        writes.length,
+        writesBeforeModelEdit,
+        'typing alone keeps the model draft local',
       );
       const draftWrites = writes.length;
       await category('general');
@@ -2419,9 +2444,7 @@ test(
       assert.equal(await model.inputValue(), '新的预览模型草稿');
       assert.equal(await preview.count(), 0);
       assert.equal(
-        (await page.locator('.settings-current-model').textContent()).includes(
-          'fixture-unsaved-key',
-        ),
+        (await page.locator('#model-edit').textContent()).includes('fixture-unsaved-key'),
         false,
       );
 
@@ -2540,7 +2563,7 @@ test(
                 };
               });
               assert.ok(
-                order.preview < order.controls,
+                order.preview <= order.controls,
                 'workspace preview sits before the controls',
               );
               if (order.collapsed) {
@@ -3284,7 +3307,9 @@ test(
           const centerX = label.left + label.width / 2 - svg.left;
           const centerY = label.top + label.height / 2 - svg.top;
           const bounds = path.getBBox();
-          const tabEdge = 2 * centerX - bounds.x;
+          const tabEdge =
+            path.closest('nav').querySelector('.settings-nav-trigger').getBoundingClientRect()
+              .right - svg.left;
           const shoulder = 2 * centerY - bounds.y;
           const overMenu = svg.width - 25;
           return [
@@ -3306,8 +3331,8 @@ test(
             [width - 25, 48],
           ].map(([x, y]) => path.isPointInFill(new DOMPoint(x, y)));
         }),
-        [true, false, true],
-        'the label and menu share a surface with an open right shoulder',
+        [false, false, true],
+        'the centered label has two open shoulders',
       );
       assert.equal(await menu.evaluate((n) => n.inert), false);
       await menuTrigger.click();
@@ -3491,12 +3516,15 @@ async function verifyModelSearch(browser, origin) {
     await levels.locator('.model-level-chip:focus').waitFor();
     assert.equal(await levels.locator('.model-level-chip').count(), 7);
     assert.equal(await page.locator('#settings-preview-shell').evaluate((n) => n.inert), true);
-    const gap = await page
-      .locator('.settings-preview-title:visible')
-      .evaluate(
-        (row) => row.getBoundingClientRect().top - row.parentElement.getBoundingClientRect().top,
-      );
-    assert.ok(Math.abs(gap) < 1, 'a collapsed preview leaves no empty grid row');
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    const eye = await page.locator('.settings-preview-title:visible').boundingBox();
+    const title = await page
+      .locator('main > h1:visible, .settings-nav-heading button:visible')
+      .boundingBox();
+    assert.ok(
+      Math.abs(eye.y + eye.height / 2 - title.y - title.height / 2) < 1,
+      'the preview eye aligns with the page title',
+    );
     await levels.locator('summary').click();
     assert.equal(await levels.evaluate((node) => node.open), false);
     await page

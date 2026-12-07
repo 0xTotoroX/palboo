@@ -9,3 +9,8 @@ import { cn } from '@/utils';
 export function Card({ className, ...props }: React.ComponentProps<'section'>) {
   return <section data-slot="card" className={cn('settings-section', className)} {...props} />;
 }
+
+// A single frame around related rows, independent of the section heading.
+export function ControlGroup({ className, ...props }: React.ComponentProps<'div'>) {
+  return <div className={cn('settings-control-group', className)} {...props} />;
+}

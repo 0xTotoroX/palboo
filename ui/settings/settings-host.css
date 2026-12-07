@@ -4,16 +4,13 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 html[data-settings-style] {
   .settings-page-title {
-    margin: 0 0 calc(var(--settings-space) * 6);
+    margin: 0 0 var(--settings-intro-gap);
     color: var(--buddy-text);
   }
   .settings-page-intro {
     max-width: 62ch;
     margin: 0 0 calc(var(--settings-space) * 6);
     color: var(--buddy-muted);
-  }
-  .settings-model-editor {
-    margin-top: calc(var(--settings-space) * 4);
   }
   .settings-nav .settings-nav-children a {
     min-height: 32px;
@@ -24,21 +21,34 @@ html[data-settings-style] {
     }
   }
   .settings-surface-rows,
-  .settings-control-group {
-    padding: calc(var(--settings-space) * 1) calc(var(--settings-space) * 4);
+  .settings-control-group,
+  .settings-feature-list {
+    padding-inline: var(--settings-group-inset);
     border: 1px solid var(--settings-group-border);
     border-radius: var(--settings-group-radius);
     corner-shape: var(--settings-corner-shape);
   }
-  .settings-control-group .settings-field {
-    margin-bottom: 0;
-    padding-block: calc(var(--settings-space) * 3);
+  .settings-control-group :is(.settings-field, .settings-row, .settings-model-actions),
+  .settings-surface-rows > .settings-surface-item {
+    margin: 0;
+    padding-block: var(--settings-row-padding);
+    min-height: calc(32px + 2 * var(--settings-row-padding));
+    align-items: center;
   }
-  .settings-model-editor.settings-control-group .settings-field {
-    padding-block: calc(var(--settings-space) * 2);
-  }
-  :where([data-settings-page='general']) .settings-control-group .settings-actions {
-    padding-block: calc(var(--settings-space) * 3);
+  .settings-control-group
+    :is(.settings-row, .settings-field, .settings-model-actions)
+    ~ :is(
+      .settings-row,
+      .settings-field,
+      .settings-model-actions,
+      .settings-collapse:not([data-settings-collapse='closed'])
+    ),
+  .settings-control-group > .settings-backup-entry ~ .settings-backup-entry,
+  .settings-surface-rows > .settings-surface-item:not([hidden]) ~ .settings-surface-item,
+  .settings-feature-list > * + *,
+  #settings-side-chat-actions > * + *,
+  .settings-control-group > .settings-model-actions {
+    border-top: 1px solid var(--settings-group-border);
   }
   .settings-control-group .settings-credential-delete {
     padding-top: 0;
@@ -55,9 +65,6 @@ html[data-settings-style] {
   }
   .settings-surface-rows {
     gap: 0;
-  }
-  .settings-surface-rows > .settings-surface-item {
-    padding-block: calc(var(--settings-space) * 3);
   }
   .settings-main-layout-rows .settings-field,
   .settings-main-layout-rows .settings-choice {
@@ -113,9 +120,9 @@ html[data-settings-style] {
       .settings-feedback
     ) {
     font-family: var(--settings-body-family, inherit);
-    font-size: var(--settings-text-size);
-    font-weight: var(--settings-body-weight, inherit);
-    line-height: var(--settings-body-line-height, 1.5);
+    font-size: var(--settings-caption-size);
+    font-weight: 400;
+    line-height: 1.65;
     letter-spacing: var(--settings-body-tracking, normal);
   }
   .settings-app .settings-nav .settings-nav-children a {
@@ -124,22 +131,18 @@ html[data-settings-style] {
     font-weight: 400;
     line-height: var(--settings-nav-line-height, 1.4286);
     letter-spacing: var(--settings-nav-tracking, normal);
-    color: var(--buddy-muted);
+    color: var(--buddy-text);
     border-radius: var(--settings-nav-radius);
     corner-shape: var(--settings-corner-shape);
-  }
-  .settings-app .settings-nav .settings-nav-children a[data-nav-anchor] {
-    font-weight: 500;
-    color: var(--buddy-text);
   }
   .settings-app .settings-nav .settings-nav-children a:hover {
     background: var(--settings-ghost-hover);
     color: var(--buddy-text);
   }
   .settings-app .settings-nav .settings-nav-children a[aria-current='page'] {
-    color: var(--buddy-text);
+    color: var(--settings-accent-text);
     background: var(--settings-nav-selected);
-    font-weight: 600;
+    font-weight: 500;
   }
   /* 当前项使用宿主导航底色，不叠加装饰线。 */
   .settings-app .settings-nav .settings-nav-children a[aria-current='page']::before {
@@ -196,7 +199,8 @@ html[data-settings-style] {
       textarea:not(:where(.preview-composer textarea))
     ):focus-visible {
     border-color: var(--settings-input-focus-border);
-    outline: none;
+    outline: 2px solid var(--buddy-focus);
+    outline-offset: 2px;
   }
   @media (hover: hover) {
     .settings-app
@@ -234,13 +238,16 @@ html[data-settings-style] {
   }
   .settings-app [data-slot='native-select'],
   .settings-app .settings-suggestion-input[data-dropdown='true'] input {
-    padding-inline-end: calc(var(--settings-control-padding) + 18px + var(--settings-space) * 2);
+    padding-inline-end: 32px;
+  }
+  .settings-native-select > .buddy-icon {
+    right: 8px;
   }
   .settings-app [data-slot='button'] {
     border-radius: var(--settings-button-radius);
     gap: var(--settings-button-gap);
     padding: calc(var(--settings-space) * 1.25) var(--settings-control-padding);
-    font-weight: inherit;
+    font-weight: 500;
   }
   .settings-app [data-slot='button'][data-variant='default']:enabled {
     color: var(--settings-button-text);
@@ -286,50 +293,40 @@ html[data-settings-style] {
   }
   .settings-field {
     margin-bottom: calc(var(--settings-space) * 4);
-    column-gap: calc(var(--settings-space) * 4);
+    column-gap: clamp(8px, 2vw, 16px);
     row-gap: calc(var(--settings-space) * 2);
   }
   .settings-row {
     gap: calc(var(--settings-space) * 4);
-    padding-block: calc(var(--settings-space) * 3);
-  }
-  .settings-section {
-    margin-bottom: calc(var(--settings-space) * 6);
-  }
-  .settings-section h2 {
-    margin-bottom: calc(var(--settings-space) * 3);
-  }
-  .settings-section :is(.bot-settings-heading, .direction-section-heading) h2 {
-    margin-bottom: 0;
-  }
-  .settings-section .direction-section-heading {
-    margin-bottom: calc(var(--settings-space) * 3);
-  }
-  .settings-form-column > .settings-section:not([hidden]) ~ .settings-section:not([hidden]),
-  .settings-form-column
-    [data-settings-page]
-    > .settings-section:not([hidden])
-    ~ .settings-section:not([hidden]),
-  .settings-surface-group {
-    padding-top: calc(var(--settings-space) * 6);
+    padding-block: var(--settings-row-padding);
   }
   .settings-choice {
-    gap: calc(var(--settings-space) * 2);
-    margin-bottom: calc(var(--settings-space) * 4);
+    justify-self: end;
+    width: fit-content;
+    max-width: 100%;
+    gap: 0;
+    padding: 3px;
+    margin: 0;
+    background: var(--buddy-subtle);
+    border-radius: var(--settings-control-radius);
+    --settings-segmented: var(--buddy-page);
   }
   .settings-choice button {
-    border-radius: var(--settings-toolbar-radius);
-    min-height: var(--settings-control-height);
-    padding: calc(var(--settings-space) * 1.25) var(--settings-control-padding);
+    border-radius: 7px;
+    min-height: calc(var(--settings-control-height) - 6px);
+    padding: 4px 10px;
+    @media (width <= 640px) {
+      padding-inline: 5px;
+    }
+    font-size: var(--settings-text-size);
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
   }
   .settings-choice-field .settings-choice {
-    justify-content: flex-end;
-    margin-bottom: 0;
+    width: min(100%, var(--settings-control-width));
   }
   .settings-choice-field .settings-choice button {
-    flex: 0 1 auto;
-    overflow-wrap: anywhere;
-    font-size: var(--settings-text-size);
+    padding-inline: 5px;
   }
   .settings-app
     :is(.settings-choice, .settings-section-tabs, .direction-library-nav, .preview-selector)
@@ -436,9 +433,6 @@ html[data-settings-style] {
   .settings-search-dialog .settings-search-input:focus-within {
     outline-color: var(--settings-input-focus-border);
   }
-  .settings-theme-divider {
-    margin: var(--settings-menu-padding);
-  }
   .settings-app
     :is(input, select, textarea:not(:where(.preview-composer textarea)))[aria-invalid='true']:not(
       :disabled
@@ -500,6 +494,10 @@ html[data-settings-style] {
   }
   @supports (appearance: base-select) {
     .settings-app select[data-slot='native-select']::picker(select) {
+      margin-block: var(--settings-picker-gap);
+      min-width: var(--settings-picker-min-width);
+      max-height: min(var(--settings-picker-max-height), 60vh);
+      inset-inline: auto anchor(right);
       border-radius: var(--settings-popup-radius);
       padding: var(--settings-menu-padding);
       corner-shape: var(--settings-corner-shape);
@@ -518,7 +516,7 @@ html[data-settings-style] {
       corner-shape: var(--settings-corner-shape);
     }
     .settings-app select[data-slot='native-select'] option:checked {
-      background: transparent;
+      background: var(--buddy-subtle);
       color: var(--buddy-text);
       font-weight: inherit;
     }
@@ -550,12 +548,12 @@ html[data-settings-style] .settings-app input[type='range'] {
   }
   &::-webkit-slider-thumb {
     appearance: none;
-    width: 20px;
-    height: 20px;
-    margin-top: -9px;
+    width: 16px;
+    height: 16px;
+    margin-top: -7px;
     border: 0;
     border-radius: 9999px;
-    background: currentColor;
+    background: var(--buddy-accent);
     box-shadow: 0 1px 2px #0002;
   }
   &::-moz-range-track {
@@ -565,11 +563,11 @@ html[data-settings-style] .settings-app input[type='range'] {
     background: var(--settings-slider-track);
   }
   &::-moz-range-thumb {
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
     border: 0;
     border-radius: 9999px;
-    background: currentColor;
+    background: var(--buddy-accent);
     box-shadow: 0 1px 2px #0002;
   }
 
@@ -646,7 +644,7 @@ html[data-settings-style] {
   gap: 8px;
 }
 .model-level-chip {
-  min-height: 32px;
+  min-height: 30px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--buddy-text) 18%, transparent);

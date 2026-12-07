@@ -245,6 +245,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
     let pref = {
       revision: 1,
       settingsTheme: 'codex',
+      settingsStyle: 'palboo',
       ui: { dockWidth: 360 },
       typography: { mode: 'custom', customSize: 24, scale: 150, source: 'body' },
     };
@@ -266,6 +267,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
       return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
     });
     await page.goto('http://fixture.test');
+    await page.evaluate(() => localStorage.setItem('palboo-settings-palette', 'palboo'));
     await page.addStyleTag({ content: css });
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     const hostPage = await browser.newPage();
@@ -398,14 +400,12 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
     const fixedGeometry = await geometry();
     assert.equal(fixedGeometry.reservedPadding, '43px');
     assert.equal(fixedGeometry.iconPadding, '0px');
-    assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'palboo');
-    assert.notEqual(
-      await page.locator('#clear-star').evaluate((n) => getComputedStyle(n).color),
-      'rgb(166, 125, 242)',
+    await page.locator('.settings-theme-trigger').click();
+    assert.deepEqual(
+      (await page.locator('.settings-theme-menu button').allTextContents()).map((s) => s.trim()),
+      ['自动', '浅色', '深色'],
     );
-    await choose('采用 ChatGPT 配色');
-    assert.equal(pref.settingsStyle, 'chatgpt');
-    assert.deepEqual(await geometry(), fixedGeometry);
+    await page.keyboard.press('Escape');
     assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'chatgpt');
     assert.equal(
       await page.locator('#clear-star').evaluate((n) => getComputedStyle(n).color),
@@ -430,13 +430,13 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
       await page
         .locator('.settings-nav-children a[aria-current]')
         .evaluate((n) => getComputedStyle(n).color),
-      'rgb(31, 35, 40)',
+      'rgb(120, 73, 209)',
     );
     assert.equal(
       await page
         .locator('#section-heading')
         .evaluate((n) => getComputedStyle(n, '::after').content),
-      'none',
+      '"」" / ""',
     );
     const hostNavigation = await navigationStyle();
     for (const width of [360, 640, 641, 900]) {
@@ -478,7 +478,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
       '10px',
       'dropdown uses toolbar radius independently of text inputs and action buttons',
     );
-    assert.equal(await color('#selected-choice'), 'rgb(232, 232, 232)');
+    assert.equal(await color('#selected-choice'), 'rgb(255, 255, 255)');
     const selectedBefore = await color('#selected-choice');
     await page.locator('#selected-choice').hover();
     assert.equal(await color('#selected-choice'), 'rgb(216, 216, 216)');
@@ -575,7 +575,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
       { inline: true, modal: false },
     );
     await page.keyboard.press('Escape');
-    assert.equal(writes.length, 1);
+    assert.equal(writes.length, 0);
     const dark = await sample(true, 22);
     await render(dark);
     await waitColor('rgb(16, 16, 16)');
@@ -583,8 +583,8 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
       await page
         .locator('.settings-nav-children a[aria-current]')
         .evaluate((n) => getComputedStyle(n).color),
-      'rgb(237, 237, 237)',
-      'dark navigation follows host foreground rather than the accent role',
+      'rgb(120, 73, 209)',
+      'dark navigation uses the host text accent',
     );
     await render(null);
     await waitColor('rgb(16, 16, 16)');
@@ -595,10 +595,8 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
     assert.equal(await page.locator('#draft').evaluate((n) => n === window.draftNode), true);
     assert.equal(await page.locator('#draft').inputValue(), '未保存的新草稿');
     assert.equal(await page.getByRole('button', { name: 'Palboo 原有', exact: true }).count(), 0);
-    await choose('采用 ChatGPT 配色');
-    assert.equal(pref.settingsStyle, 'palboo');
     await render(light);
-    assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'palboo');
+    assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'chatgpt');
     assert.deepEqual(await geometry(), fixedGeometry);
     assert.equal(await page.locator('#settings-accent-source').count(), 0);
     const advancedThemeWrites = writes.length;
@@ -614,9 +612,8 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
     await waitColor('rgb(16, 16, 16)');
     await render(dark);
     await waitColor('rgb(255, 255, 255)');
-    assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'palboo');
+    assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'chatgpt');
     assert.equal(writes.length, advancedThemeWrites);
-    await choose('采用 ChatGPT 配色');
     reject = true;
     await choose('深色');
     await waitColor('rgb(255, 255, 255)');
@@ -712,13 +709,9 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
         .evaluate((n) => parseFloat(getComputedStyle(n).transitionDuration) <= 0.00001),
       'local accessibility preference still wins',
     );
-    assert.ok(
-      writes.every((w) =>
-        Object.keys(w).every((k) =>
-          ['expectedRevision', 'settingsTheme', 'settingsStyle'].includes(k),
-        ),
-      ),
-    );
+    for (const write of writes) {
+      assert.deepEqual(Object.keys(write).sort(), ['expectedRevision', 'settingsTheme']);
+    }
     // Existing native title content follows host tooltip tokens on detail pages.
     await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
     await page.getByRole('button', { name: '提示测试', exact: true }).focus();

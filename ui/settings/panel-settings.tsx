@@ -171,7 +171,7 @@ export function PanelSettings({
           <Field id="suggestion-click" label={tr('指令执行模式')}>
             <NativeSelect
               id="suggestion-click"
-              controlWidth="medium"
+              controlWidth="command"
               value={ui.promptClickMode}
               onChange={(e) => change('promptClickMode', e.target.value)}
             >
