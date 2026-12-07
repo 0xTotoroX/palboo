@@ -263,7 +263,7 @@ GitHub CI 在每次 main 推送及 PR 中完成检查，并在同一台 Mac 上�
 
 前端检查可在配有 Chromium 与 Cargo 的 Linux 环境运行，但不含原生验收，不代表 App 支持 Linux。构建和打包不会发布或更新已安装 App。
 
-代码组织见[项目地图](AGENTS.md#架构地图l1)，界面约定见[设计系统](DESIGN_SYSTEM.md)。请保持两版 README 同步。反馈问题时附版本、系统和复现步骤，不附凭据或私人对话。
+代码组织见[项目地图](AGENTS.md#架构地图l1)，界面约定见[设计系统](DESIGN.md)。请保持两版 README 同步。反馈问题时附版本、系统和复现步骤，不附凭据或私人对话。
 
 </details>
 

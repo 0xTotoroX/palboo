@@ -1,7 +1,7 @@
 /* [INPUT]: Website stories, local demo state and shared settings device surfaces.
  * [OUTPUT]: Scroll-linked composition, readable chapters and responsive static alternatives.
  * [POS]: Website-only styling; no global product or settings overrides.
- * [PROTOCOL]: Keep website/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep website/AGENTS.md and DESIGN.md in sync. */
 @import '../settings/components/ui/native-select.css';
 @import '../shared/select-picker.css';
 @import '../settings/components/ui/segmented-group.css';

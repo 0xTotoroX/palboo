@@ -3,7 +3,7 @@ import { tr } from '../shared/i18n.js';
 /* [INPUT]: Shared settings preview, material progress and synthetic feature registration.
  * [OUTPUT]: One persistent workspace with local layout/font and material controls.
  * [POS]: Website composition only; previews save to memory, never to product settings.
- * [PROTOCOL]: Keep website/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep website/AGENTS.md and DESIGN.md in sync. */
 import { useEffect, useMemo, useState, type CSSProperties, type Ref } from 'react';
 import {
   defaultTypography,

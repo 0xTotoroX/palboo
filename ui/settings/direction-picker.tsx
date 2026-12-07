@@ -5,7 +5,7 @@ import { tr } from '../shared/i18n.js';
 /* [INPUT]: Direction catalog, built-in identities, selected IDs and the existing selection callback.
  * [OUTPUT]: Searchable, categorized local picker that follows its trigger while scrolling; selection only adds an existing direction.
  * [POS]: Stepwise selection presentation, independent of library editing and persistence.
- * [PROTOCOL]: Keep settings/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep settings/AGENTS.md and DESIGN.md in sync. */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { EditableSettings } from '../shared/contracts';
 import { Icon } from '../shared/icons/react';

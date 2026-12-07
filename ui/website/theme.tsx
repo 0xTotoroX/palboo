@@ -1,7 +1,7 @@
 /* [INPUT]: Website-only light/dark preference.
  * [OUTPUT]: One-click theme toggle; colors update without remounting demos.
  * [POS]: Local website utility; never reads or changes App or host preferences.
- * [PROTOCOL]: Keep website/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep website/AGENTS.md and DESIGN.md in sync. */
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';

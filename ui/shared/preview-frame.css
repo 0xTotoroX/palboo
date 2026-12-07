@@ -1,7 +1,7 @@
 /* [INPUT]: PreviewFrame markup and consumer-supplied semantic colors.
  * [OUTPUT]: Single-layer, content-sized feature previews and 16:9 interface frames.
  * [POS]: Settings and public website share frame geometry; real feature styles stay isolated.
- * [PROTOCOL]: Keep shared/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep shared/AGENTS.md and DESIGN.md in sync. */
 .preview-frame {
   --preview-feature-height: auto;
   --preview-feature-max-height: 440px;

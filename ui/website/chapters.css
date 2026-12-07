@@ -1,7 +1,7 @@
 /* [INPUT]: Compact install band and opening/material headings.
  * [OUTPUT]: Shared footer actions and neutral secondary headings.
  * [POS]: Website closing band; feature framing lives in feature-showcase.css.
- * [PROTOCOL]: Keep website/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep website/AGENTS.md and DESIGN.md in sync. */
 .display-soft,
 .material-story h2 span {
   color: var(--site-muted);
