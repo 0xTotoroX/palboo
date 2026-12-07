@@ -1743,8 +1743,8 @@ export default {
   '删除「{{value1}}」': 'Delete “{{value1}}”',
   '从 Apple 和 Palboo 删除「{{value1}}」？': 'Delete “{{value1}}” from Apple and Palboo?',
   刷新目录: 'Refresh directory',
-  '管理 Apple 列表与分区需要提醒事项连接器 build 11 或更高':
-    'Editing Apple lists and sections requires Reminders Connector build 11 or later.',
+  '管理 Apple 列表与分区需要升级提醒事项连接器至 1.0.0 或更新版本':
+    'Update Reminders Connector to 1.0.0 or later to edit Apple lists and sections.',
   '默认写入列表正在使用，不能删除': 'The default list is in use and cannot be deleted.',
   '名称已变化，请刷新目录': 'The name changed. Refresh the directory.',
   'Apple 已保存，请刷新目录查看': 'Saved in Apple Reminders. Refresh the directory to see it.',
@@ -1777,9 +1777,14 @@ export default {
     'No response was received for this change. Refresh the directory.',
   '未确认目录身份，请先刷新目录': 'The item identity could not be verified. Refresh the directory.',
   '自动删除 Apple 的空分区': 'Automatically delete empty Apple sections',
-  '自动删除已空置五分钟的 Apple 列表': 'Delete Apple lists after five minutes empty',
-  '已核对待办；自动清理列表需要提醒事项连接器 build 11':
-    'Tasks checked. Automatic list cleanup requires Reminders Connector build 11.',
+  '自动删除连续五分钟为空的 Apple 列表与群组':
+    'Delete Apple lists and groups after five minutes empty',
+  '已核对待办；请升级提醒事项连接器至 1.0.0 或更新版本以自动清理列表':
+    'Tasks checked. Update Reminders Connector to 1.0.0 or later to clean up empty lists automatically.',
+  '已核对待办；请升级提醒事项连接器至 1.0.0 或更新版本以自动清理分区':
+    'Tasks checked. Update Reminders Connector to 1.0.0 or later to clean up empty sections automatically.',
+  '已核对待办；请升级提醒事项连接器至 1.1.0 或更新版本以自动清理空群组':
+    'Tasks checked. Update Reminders Connector to 1.1.0 or later to clean up empty groups automatically.',
   原列表暂缺的任务: 'Tasks from unavailable lists',
   删除两端: 'Delete from both',
   '同时删除 Palboo 和 Apple 提醒事项中的这条任务？':

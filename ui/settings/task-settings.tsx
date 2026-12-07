@@ -260,7 +260,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
                 data-settings-feedback-anchor
               >
                 <label className="settings-row-label" htmlFor="prune-empty-lists">
-                  {tr('自动删除已空置五分钟的 Apple 列表')}
+                  {tr('自动删除连续五分钟为空的 Apple 列表与群组')}
                 </label>
                 <Switch
                   id="prune-empty-lists"
