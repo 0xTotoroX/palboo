@@ -820,6 +820,32 @@ test(
         );
         await history.click();
         await page.keyboard.press('Escape');
+
+        const compactViewport = page.viewportSize();
+        await page.setViewportSize({ width: 827, height: 914 });
+        assert.equal(await directory.locator('.settings-nav-disclosure svg').count(), 0);
+        await conversation.hover();
+        await conversation.and(page.locator('[aria-expanded="true"]')).waitFor();
+        const prompts = directory.getByRole('link', { name: '常用提示词', exact: true });
+        await prompts.hover();
+        assert.equal(await conversation.getAttribute('aria-expanded'), 'true');
+        await reading.hover();
+        await reading.and(page.locator('[aria-expanded="true"]')).waitFor();
+        assert.equal(await conversation.getAttribute('aria-expanded'), 'false');
+        assert.equal(
+          await page.locator('.settings-app').getAttribute('data-settings-category'),
+          'overview',
+        );
+        await reading.press('Enter');
+        assert.equal(await reading.getAttribute('aria-expanded'), 'false');
+        await work.press('Space');
+        assert.equal(await work.getAttribute('aria-expanded'), 'true');
+        await conversation.hover();
+        await directory.getByRole('link', { name: '提示词优化', exact: true }).click();
+        await page.locator('.settings-app[data-settings-category="prompt-enhancement"]').waitFor();
+        assert.equal(await conversation.getAttribute('aria-expanded'), 'true');
+        await category('overview');
+        await page.setViewportSize(compactViewport);
       }
       const groups = await page.locator('.settings-nav-group').evaluateAll((nodes) =>
         nodes.map((node) => ({

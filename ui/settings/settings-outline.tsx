@@ -2,7 +2,7 @@ import { isFeatureSidebarPage, settingsFeatureGroups } from './feature-groups';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: URL anchors/authenticated entry queries, saved page preference (legacy mode ignored), shared icons and the Dev source widget.
- * [OUTPUT]: Shared sidebar and compact page heading that opens the folder, with keyboard navigation, legacy/search/invalid-field routing and reading restoration.
+ * [OUTPUT]: Shared sidebar with hoverable groups and a compact click-open folder, plus keyboard navigation, legacy/search/invalid-field routing and reading restoration.
  * [POS]: Presentation state only; never changes backend configuration or remounts forms.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -496,6 +496,12 @@ export function SettingsOutline({
   )?.pages[0];
   const [directory, setDirectory] = useState({ page, expanded: currentGroup });
   if (directory.page !== page) setDirectory({ page, expanded: currentGroup });
+  const groupHover = useRef<number | undefined>(undefined);
+  function cancelGroupHover() {
+    window.clearTimeout(groupHover.current);
+    groupHover.current = undefined;
+  }
+  useEffect(() => cancelGroupHover, [page]);
   const [open, setOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const menuId = useId();
@@ -714,6 +720,7 @@ export function SettingsOutline({
       className="settings-nav"
       data-open={open}
       data-settings-navigation
+      onKeyDownCapture={cancelGroupHover}
       onFocusCapture={(event) => (focusedLink.current = event.target)}
       onBlurCapture={(event) => {
         if (event.relatedTarget || event.target.getClientRects().length) focusedLink.current = null;
@@ -785,12 +792,34 @@ export function SettingsOutline({
                           aria-expanded={expanded}
                           aria-controls={listId}
                           data-current-branch={currentGroup === key && !expanded ? '' : undefined}
-                          onClick={() =>
-                            setDirectory({ page, expanded: expanded ? undefined : key })
-                          }
+                          onPointerMove={(event) => {
+                            if (
+                              event.pointerType !== 'mouse' ||
+                              event.buttons ||
+                              expanded ||
+                              groupHover.current !== undefined ||
+                              !matchMedia('(width > 640px)').matches
+                            )
+                              return;
+                            // Wait through pass-through movement. Layout shifts alone don't reopen a group.
+                            groupHover.current = window.setTimeout(() => {
+                              groupHover.current = undefined;
+                              if (
+                                matchMedia('(width > 640px)').matches &&
+                                !links.current?.querySelector(
+                                  '.settings-nav-subpages :focus-visible',
+                                )
+                              )
+                                setDirectory({ page, expanded: key });
+                            }, 150);
+                          }}
+                          onPointerLeave={cancelGroupHover}
+                          onClick={() => {
+                            cancelGroupHover();
+                            setDirectory({ page, expanded: expanded ? undefined : key });
+                          }}
                         >
                           {group.title}
-                          <Icon name={expanded ? 'chevron-down' : 'chevron-right'} />
                         </button>
                         <div id={listId} className="settings-nav-subpages" hidden={!expanded}>
                           {sidebarPages.map(renderLink)}
