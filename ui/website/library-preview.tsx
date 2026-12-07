@@ -101,7 +101,7 @@ export function LocalLibraryPreview() {
   };
   const editor: NoteEditorState = {
     text: draft,
-    status: tr('仅保存在演示中'),
+    status: '',
     failure: '',
     conflict: false,
     change: setDraft,

@@ -247,7 +247,7 @@ export function WebLibrarySettings({
             onToggle={active ? preview.toggle : undefined}
           >
             <div>
-              <PreviewFrame title={titles.sites} status={empty ? tr('示例内容') : undefined}>
+              <PreviewFrame title={titles.sites}>
                 <FeaturePreviewContent
                   id="sites"
                   sites={previewLibrary}

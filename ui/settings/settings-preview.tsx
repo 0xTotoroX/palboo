@@ -84,7 +84,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
     <Frame
       title={tr('功能如何呈现')}
       className="preview-chat-frame"
-      status={examples[activeScene] ? tr('示例内容') : dirty ? tr('包含未保存的编辑') : undefined}
+      status={dirty && !examples[activeScene] ? tr('包含未保存的编辑') : undefined}
     >
       <div className="preview-scenes" data-single-scene={mountedScenes.length < 2} ref={transition}>
         {mountedScenes.map((scene) => {
@@ -180,7 +180,7 @@ export function SettingsPreview(props: PreviewProps) {
   if (props.page === 'chat-archive')
     return (
       <div>
-        <Frame title={tr('预览归档')} status={tr('示例内容')}>
+        <Frame title={tr('预览归档')}>
           <ArchiveExample />
         </Frame>
       </div>
@@ -191,7 +191,7 @@ export function SettingsPreview(props: PreviewProps) {
       <section className="settings-local-preview" data-settings-page="task-progress">
         {progress?.error && <p role="alert">{progress.error}</p>}
         {(!progress?.error || progress.state) && (
-          <Frame title={titles['task-progress']} status={example ? tr('示例内容') : undefined}>
+          <Frame title={titles['task-progress']}>
             <FeaturePreviewContent
               id="task-progress"
               mode={example ? 'example' : 'current'}
