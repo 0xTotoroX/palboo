@@ -196,14 +196,18 @@ function WorkspaceSample({
       {renderFeature &&
         (() => {
           const focused = new Set(
-            layoutGroups(layout).map((group) => group.active).filter(Boolean),
+            layoutGroups(layout)
+              .map((group) => group.active)
+              .filter(Boolean),
           );
           return slots.map(({ id, title, node, mount }) =>
             createPortal(
-              focused.has(id)
-                ? (renderFeature(id, mount.headerActions) ??
+              focused.has(id) ? (
+                (renderFeature(id, mount.headerActions) ??
                   (id.startsWith('demo-') ? <ExtraSample title={title} /> : null))
-                : <ExtraSample title={title} />,
+              ) : (
+                <ExtraSample title={title} />
+              ),
               node,
               id,
             ),
@@ -315,7 +319,7 @@ export function LayoutPreview({
     [features, location, source, samples],
   );
   const layout = demoLayout || saved,
-    theme = surfaces?.preferences.themes[location];
+    theme = (surfaces?.effectiveThemes || surfaces?.preferences.themes)?.[location];
   const previousThemes = useRef(surfaces?.preferences.themes);
   useEffect(() => {
     const themes = surfaces?.preferences.themes;

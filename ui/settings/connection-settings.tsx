@@ -19,12 +19,14 @@ import { request, type View } from './api';
 import type { SettingsEditor } from './use-settings-form';
 
 export function ConnectionSettings({
+  advanced = true,
   editor,
   view,
   live,
   active = true,
   notify,
 }: {
+  advanced?: boolean;
   editor: SettingsEditor;
   view: View | null;
   live: boolean;
@@ -41,6 +43,7 @@ export function ConnectionSettings({
     [targetId, setTargetId] = useState(''),
     [connectionEdited, setConnectionEdited] = useState(false),
     [busy, setBusy] = useState('');
+  const [retryFailed, setRetryFailed] = useState(false);
   const performance = usePerformanceSettings(live, active);
   const paused = performance.state?.preferences.integrationEnabled === false;
   const connection = view?.connection;
@@ -48,6 +51,12 @@ export function ConnectionSettings({
   const unresponsive = connection?.status === 'unresponsive';
   const connecting = connection?.status === 'connecting';
   const attached = connected || unresponsive;
+  const showRecovery =
+    live && !paused && (retryFailed || unresponsive || (attached && connectionEdited));
+  const showRestartPolicy =
+    advanced || form?.hostRestartPolicy === 'force' || editor.saved?.hostRestartPolicy === 'force';
+  const showPerformance = advanced || performance.monitoring;
+  const showDiagnostics = advanced || showRecovery || showRestartPolicy || showPerformance;
   const blocked = !live || !!busy || performance.busy || connecting;
   const needsLaunch =
     live &&
@@ -73,6 +82,7 @@ export function ConnectionSettings({
     } catch {
       if (name === 'disconnect')
         throw Error(tr('无法确认是否已断开。关闭此窗口后，查看桌面连接状态。'));
+      if (name === 'connect') setRetryFailed(true);
       notify(
         tr(
           name === 'connect'
@@ -96,6 +106,7 @@ export function ConnectionSettings({
         void run('connect', async () => {
           await request('connect', { endpoint, targetId: targetId || null });
           setConnectionEdited(false);
+          setRetryFailed(false);
         }).catch(() => {})
       }
     >
@@ -163,6 +174,7 @@ export function ConnectionSettings({
             </Button>
           )}
           {pauseButton}
+          {live && !connected && !paused && !needsLaunch && connectButton}
           {attached && !paused && (
             <ConfirmationButton
               id="disconnect-codex"
@@ -190,7 +202,7 @@ export function ConnectionSettings({
             {tr(
               unresponsive
                 ? '切回 ChatGPT，再试「重新连接」。'
-                : '确认 ChatGPT 已打开。仍无法连接时，可在「高级连接选项」中排查。',
+                : '确认 ChatGPT 已打开，再试「连接 Codex」。',
             )}
           </p>
         )}
@@ -204,6 +216,11 @@ export function ConnectionSettings({
         id="connection-diagnostics"
         className="settings-disclosure settings-subsection"
         initiallyOpen={false}
+        hidden={!showDiagnostics}
+        data-settings-advanced-only
+        forceOpen={
+          showRecovery || (!advanced && (showRestartPolicy || showPerformance)) || undefined
+        }
       >
         <summary>
           <span>
@@ -214,7 +231,7 @@ export function ConnectionSettings({
         </summary>
         <div className="settings-disclosure-content space-y-5">
           <div className="settings-control-group">
-            {form && (
+            {form && showRestartPolicy && (
               <Field id="host-restart-policy" label={tr('ChatGPT 已打开却无法自动连接时')}>
                 <NativeSelect
                   id="host-restart-policy"
@@ -238,7 +255,9 @@ export function ConnectionSettings({
                   }}
                 >
                   <option value="ask">{tr('询问后正常重开')}</option>
-                  <option value="force">{tr('直接强制重开')}</option>
+                  <option value="force" disabled={!advanced}>
+                    {tr('直接强制重开')}
+                  </option>
                 </NativeSelect>
               </Field>
             )}
@@ -247,6 +266,9 @@ export function ConnectionSettings({
             id="connection-troubleshooting"
             className="settings-disclosure settings-subsection"
             initiallyOpen={false}
+            hidden={!advanced && !showRecovery && !showPerformance}
+            data-settings-advanced-only
+            forceOpen={showRecovery || (!advanced && showPerformance) || undefined}
           >
             <summary>
               <span>
@@ -256,7 +278,11 @@ export function ConnectionSettings({
               <Icon name="chevron-right" />
             </summary>
             <div className="settings-disclosure-content space-y-5">
-              <div className="settings-control-group">
+              <div
+                className="settings-control-group"
+                hidden={!advanced && !showRecovery}
+                data-settings-advanced-only
+              >
                 <div
                   data-settings-navigation
                   onChange={(event) => event.stopPropagation()}
@@ -303,10 +329,12 @@ export function ConnectionSettings({
                       </NativeSelect>
                     </Field>
                   )}
-                  {!paused && <div className="settings-actions">{connectButton}</div>}
+                  {!paused && (connected || needsLaunch) && (
+                    <div className="settings-actions">{connectButton}</div>
+                  )}
                 </div>
               </div>
-              <PerformanceSettings performance={performance} active={active} />
+              {showPerformance && <PerformanceSettings performance={performance} active={active} />}
             </div>
           </SettingsDisclosure>
         </div>

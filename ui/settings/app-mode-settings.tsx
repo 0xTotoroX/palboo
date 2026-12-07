@@ -25,7 +25,15 @@ type ModeState = {
   node: string | null;
   releaseAvailable: boolean;
 };
-export function AppModeSettings({ live, editor }: { live: boolean; editor: SettingsEditor }) {
+export function AppModeSettings({
+  live,
+  editor,
+  advanced = true,
+}: {
+  live: boolean;
+  editor: SettingsEditor;
+  advanced?: boolean;
+}) {
   useLocale();
   const [state, setState] = useState<ModeState | null>(null);
   const [mode, setMode] = useState<Mode>('release');
@@ -40,6 +48,8 @@ export function AppModeSettings({ live, editor }: { live: boolean; editor: Setti
   const draftEdited = useRef(false);
   draftEdited.current = edited;
   const changed = edited || (!!state && mode !== state.preferredMode);
+  const showMode =
+    advanced || state?.mode === 'development' || state?.preferredMode === 'development';
   const blocked =
     !live || !ready || !state || busy || editor.dirty || editor.saving || editor.remoteChanged;
   useEffect(() => {
@@ -97,7 +107,12 @@ export function AppModeSettings({ live, editor }: { live: boolean; editor: Setti
   );
   return (
     <>
-      <Card id="settings-app-mode" data-settings-navigation>
+      <Card
+        id="settings-app-mode"
+        data-settings-navigation
+        hidden={!showMode}
+        data-settings-advanced-only
+      >
         <h2>{tr('运行模式')}</h2>
         <Field id="app-mode" label={tr('启动时使用')}>
           <NativeSelect
@@ -112,10 +127,16 @@ export function AppModeSettings({ live, editor }: { live: boolean; editor: Setti
             }}
           >
             <option value="release">{tr('正式模式')}</option>
-            <option value="development">{tr('开发模式')}</option>
+            <option value="development" disabled={!advanced}>
+              {tr('开发模式')}
+            </option>
           </NativeSelect>
         </Field>
-        <SettingsCollapse id="settings-app-development" open={mode === 'development'} ready={ready}>
+        <SettingsCollapse
+          id="settings-app-development"
+          open={advanced && mode === 'development'}
+          ready={ready}
+        >
           <Field id="app-mode-source" label={tr('源码目录')}>
             <Input
               id="app-mode-source"
@@ -141,7 +162,7 @@ export function AppModeSettings({ live, editor }: { live: boolean; editor: Setti
         </SettingsCollapse>
         {actions}
       </Card>
-      <AppUpdateSettings live={live} editor={editor} modeEditing={busy || edited} />
+      <AppUpdateSettings live={live} editor={editor} modeEditing={busy || (showMode && edited)} />
     </>
   );
 }

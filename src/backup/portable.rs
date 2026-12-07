@@ -89,11 +89,11 @@ pub(super) fn project(file: &str, v: &Value) -> Result<Value> {
         "panel.json" => {
             let mut out = fields(
                 v,
-                "alwaysOnTop",
+                "alwaysOnTop settingsAdvanced",
                 &[
                     ("language", "system en zh-CN"),
                     ("settingsTheme", "codex auto light dark"),
-                    ("settingsStyle", "auto light dark"),
+                    ("settingsStyle", "chatgpt palboo"),
                 ],
             );
             out["startup"] = fields(

@@ -129,9 +129,18 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   await page.locator('#backup-icloud > summary').click();
   const cloudSwitch = page.locator('#backup-icloud [role=switch]');
   await cloudSwitch.click();
-  const cloudAlert = page.locator('#backup-icloud [role=alert]');
+  const cloudAlert = page
+    .getByRole('alert')
+    .filter({ hasText: /目录不可用|iCloud Drive is unavailable/ });
   await cloudAlert.waitFor();
   assert.match(await cloudAlert.innerText(), /目录不可用/);
+  await page.locator('#backup-icloud > summary').click();
+  assert.equal(
+    await cloudAlert.isVisible(),
+    true,
+    'cloud errors are visible with the disclosure closed',
+  );
+  await page.locator('#backup-icloud > summary').click();
   await page.evaluate(() => window.locale('en'));
   assert.match(await cloudAlert.innerText(), /iCloud Drive is unavailable/);
   assert.equal(await cloudSwitch.getAttribute('aria-label'), 'Back up settings automatically');

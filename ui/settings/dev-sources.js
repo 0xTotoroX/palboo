@@ -62,6 +62,8 @@ button[data-busy="true"]::before{content:"";width:14px;height:14px;box-sizing:bo
 :host-context([data-settings-style]) button:enabled:hover{background:var(--settings-button-hover)}
 :host-context([data-settings-style]) button:disabled{opacity:1;background:var(--settings-disabled-background);color:var(--settings-disabled-text)}
 :host-context([data-settings-reduced-motion="true"]) *, :host-context([data-settings-reduced-motion="true"]) *::before{animation:none!important;transition:none!important}
+:host-context(#settings-dev-content[data-settings-advanced="false"]) :is(.source-row:not([data-active="true"]), input, button){display:none}
+:host-context(#settings-dev-content[data-settings-advanced="false"]) .source-row{grid-template-columns:minmax(0,1fr) auto;cursor:default}
 </style><form class="source-content">
 <fieldset class="source-list" aria-label="${tr('开发来源')}"><p data-loading>${tr('正在读取工作目录…')}</p></fieldset>
 <div class="source-actions"><p data-state role="status" aria-live="polite"></p><button type="submit" disabled>${tr('切换来源')}</button></div>
@@ -220,7 +222,13 @@ list.addEventListener('change', (event) => {
 });
 view.querySelector('form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (pending || serverBusy || chosen === active) return;
+  if (
+    pending ||
+    serverBusy ||
+    chosen === active ||
+    host.closest('#settings-dev-content[data-settings-advanced="false"]')
+  )
+    return;
   const target = chosen;
   requestEpoch += 1;
   pending = true;

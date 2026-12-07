@@ -441,6 +441,7 @@ export interface LifecyclePreviewPreferences {
   progress: 'line' | 'segments' | 'pixels' | 'energy';
 }
 export interface AppearanceSettings {
+  settingsAdvanced?: boolean | null;
   lifecyclePreview?: LifecyclePreviewPreferences;
   startup?: { mode: 'restore' | 'closed' | 'open'; location: 'inside' | 'outside' };
   language?: 'system' | 'zh-CN' | 'en';

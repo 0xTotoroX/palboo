@@ -105,7 +105,21 @@ function pageEntries(): Entry[] {
       };
     });
 }
-function staticCatalogEntries(): Entry[] {
+const advancedStaticIds = new Set([
+  'theme-sidebar',
+  'settings-fonts',
+  'startup-mode',
+  'settings-lifecycle-more',
+  'app-mode',
+  'connection-diagnostics',
+  'host-restart-policy',
+  'connection-troubleshooting',
+  'cdp-endpoint',
+  'settings-performance',
+  'settings-limits',
+]);
+
+function staticCatalogEntries(advanced: boolean): Entry[] {
   const item = (
     category: SettingsPage,
     id: string,
@@ -124,7 +138,7 @@ function staticCatalogEntries(): Entry[] {
       keywords: normalize(`${direct} ${context} ${pageTitles[category]}`),
     };
   };
-  return [
+  const entries: Entry[] = [
     // Model switcher (async catalog & keep-alive)
     item('model-control', 'model-levels', tr('快切里显示的思考档'), pageTitles['model-control']),
     item('model-control', 'model-organization', tr('整理模型列表'), pageTitles['model-control']),
@@ -270,6 +284,7 @@ function staticCatalogEntries(): Entry[] {
     ),
     // System: General, Connection, Model Service, Backup
     item('general', 'interface-language', tr('语言'), tr('语言与启动')),
+    item('general', 'settings-advanced', tr('高级设置'), pageTitles.general),
     item('general', 'startup-mode', tr('Palboo 启动时'), tr('语言与启动')),
     item('general', 'settings-lifecycle-more', tr('启停反馈'), pageTitles.general),
     item('general', 'app-mode', tr('运行模式'), pageTitles.general),
@@ -295,7 +310,7 @@ function staticCatalogEntries(): Entry[] {
       'backup-export',
       tr('备份到文件'),
       pageTitles.backup,
-      '导出 加密 密钥 任务数据 export encrypt key task data',
+      advanced ? '导出 加密 密钥 任务数据 export encrypt key task data' : '导出 export',
     ),
     item('backup', 'backup-icloud', tr('iCloud 云盘'), pageTitles.backup),
     item(
@@ -306,8 +321,9 @@ function staticCatalogEntries(): Entry[] {
       '导入 恢复 备份文件 import restore backup file',
     ),
   ];
+  return entries.filter((entry) => advanced || !advancedStaticIds.has(entry.id));
 }
-function indexSettings(): Entry[] {
+function indexSettings(advanced: boolean): Entry[] {
   const content = document.querySelector('.settings-content');
   if (!content) return [];
   const seen = new Set<string>();
@@ -319,7 +335,7 @@ function indexSettings(): Entry[] {
   ).flatMap((node, i) => {
     if (
       node.matches('[data-settings-detail-back]') ||
-      node.closest('[data-settings-search-ignore]')
+      node.closest('[data-settings-search-ignore], [data-settings-advanced-only][hidden]')
     )
       return [];
     const category = node.closest<HTMLElement>('[data-settings-page]')?.dataset
@@ -419,7 +435,7 @@ function indexSettings(): Entry[] {
   };
   for (const entry of pageEntries()) addEntry(entry);
   for (const entry of fields) addEntry(entry);
-  for (const entry of staticCatalogEntries()) addEntry(entry);
+  for (const entry of staticCatalogEntries(advanced)) addEntry(entry);
   return [...merged.values()];
 }
 function matchRank(entry: Entry, normalized: string, terms: string[]) {
@@ -446,8 +462,10 @@ function searchEntries(entries: Entry[], query: string) {
 }
 export function SettingsSearch({
   navigate,
+  advanced = true,
 }: {
   navigate: (page: SettingsPage, hash: string) => void;
+  advanced?: boolean;
 }) {
   const locale = useLocale();
   const [query, setQuery] = useState('');
@@ -481,13 +499,19 @@ export function SettingsSearch({
   const resultsRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (!open) return;
-    const refresh = () => setEntries(indexSettings());
+    const refresh = () => setEntries(indexSettings(advanced));
     refresh();
     const content = document.querySelector('.settings-content');
     const observer = new MutationObserver(refresh);
-    if (content) observer.observe(content, { childList: true, characterData: true, subtree: true });
+    if (content)
+      observer.observe(content, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+        attributeFilter: ['hidden'],
+      });
     return () => observer.disconnect();
-  }, [open, locale]);
+  }, [open, locale, advanced]);
   const results = query.trim() ? searchEntries(entries, query) : pageEntries();
   function select(entry: Entry) {
     close();

@@ -44,11 +44,13 @@ function readPalette(): Palette {
 }
 
 export function SettingsTheme({
+  advanced = true,
   codexTheme,
   hostAppearance,
   appearance,
   notify,
 }: {
+  advanced?: boolean;
   codexTheme?: string | null;
   hostAppearance?: HostSettingsAppearance | null;
   appearance?: AppearanceSettings;
@@ -91,20 +93,24 @@ export function SettingsTheme({
     matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
   );
   const lastCodexTheme = useRef<Theme | null>(null);
+  const effectivePreference = advanced ? preference : 'codex';
   const theme =
-    preference === 'codex'
+    effectivePreference === 'codex'
       ? isTheme(codexTheme)
         ? codexTheme
         : lastCodexTheme.current || systemTheme
-      : preference;
-  useHostAppearance(hostAppearance, theme, palette);
+      : effectivePreference;
+  useHostAppearance(hostAppearance, theme, advanced ? palette : 'palboo');
   useSettingsTooltip(true);
 
   useLayoutEffect(() => {
     if (isTheme(codexTheme)) lastCodexTheme.current = codexTheme;
     document.documentElement.dataset.settingsTheme = theme;
-    document.documentElement.dataset.settingsThemeMode = preference;
-  }, [codexTheme, preference, theme]);
+    document.documentElement.dataset.settingsThemeMode = effectivePreference;
+  }, [codexTheme, effectivePreference, theme]);
+  useEffect(() => {
+    if (!advanced) setOpen(false);
+  }, [advanced]);
 
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
@@ -165,6 +171,7 @@ export function SettingsTheme({
   const label = tr(options.find(([value]) => value === preference)![1]);
   const symbol = (value: Preference) =>
     value === 'codex' ? 'theme-auto' : value === 'light' ? 'sun' : 'moon';
+  if (!advanced) return null;
   return (
     <div
       className="settings-theme"

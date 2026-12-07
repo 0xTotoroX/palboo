@@ -48,6 +48,7 @@ impl Scope {
             ],
             Self::Appearance => &[
                 "expectedRevision",
+                "settingsAdvanced",
                 "startup",
                 "lifecyclePreview",
                 "typography",

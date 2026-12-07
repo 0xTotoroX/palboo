@@ -808,6 +808,22 @@ try {
     page = await checkSettingsHandoff(desktop, context, base, runtime.token, api);
     record('设置页首次打开、原地重开与返回时按需读取侧栏和正文排版，保留当前子页和草稿');
     page.on('pageerror', (error) => errors.push(`settings: ${error.message}`));
+    await selectSettingsCategory(page, 'general');
+    const mode = page.getByRole('switch', { name: '高级设置', exact: true });
+    await mode.waitFor();
+    assert.equal(await mode.isChecked(), false);
+    const ordinaryAppearance = (await api('state')).body;
+    assert.equal(ordinaryAppearance.effectiveLifecyclePreview.material, 'frosted');
+    assert.equal(ordinaryAppearance.effectiveLifecyclePreview.display, 'popup');
+    const effective = (await api('surfaces', { op: 'state' })).body.effectiveThemes;
+    assert.deepEqual(effective.sidebar, { theme: 'native-glass', liquidVariant: 'clear' });
+    assert.equal(effective.overlay.theme, 'matte');
+    assert.equal(effective.desktop.theme, 'matte');
+    assert.equal(effective.edge.theme, 'black');
+    await mode.click();
+    await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
+    await page.locator('#startup-mode').waitFor();
+    record('普通模式使用统一窗口和启停样式，高级设置开关通过原生后台保存');
     await checkSettingsNavigation(page, context, base, runtime);
     await checkSideChatSwitches(page, desktop, settings, api);
     const nav = page.getByRole('navigation', { name: '设置分类' });
@@ -1579,6 +1595,10 @@ try {
       await desktop.evaluate(() => typeof window.__companionFloatingPanel.setThemeMode),
       'undefined',
     );
+    await selectSettingsCategory(page, 'general');
+    const advanced = page.getByRole('switch', { name: '高级设置', exact: true });
+    if (!(await advanced.isChecked())) await advanced.click();
+    await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
     await checkSettingsNavigation(page, context, base, runtime);
     await checkSideChatSwitches(page, desktop, settings, api);
     await page.getByRole('link', { name: '模型服务', exact: true }).click();
