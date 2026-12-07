@@ -756,7 +756,7 @@ try {
       action: 'followup',
     },
   });
-  assert.equal(await composer.innerText(), '保留我的原草稿\n追问「通用」：');
+  assert.equal(await composer.innerText(), '保留我的原草稿\n追问@通用：');
   assert.equal(await page.evaluate(() => window.submitCount), sends);
   record(
     'existing Bot replies allow guarded follow-up without an in-memory call or automatic send',
@@ -776,7 +776,7 @@ try {
       action: 'ask',
     },
   });
-  assert.equal(await composer.innerText(), '保「通用」留我的原草稿');
+  assert.equal(await composer.innerText(), '保@通用 留我的原草稿');
   assert.equal(await page.evaluate(() => window.submitCount), sends);
   await assert.rejects(
     api('features', {
@@ -917,7 +917,7 @@ try {
   );
   assert.equal(await composer.innerText(), beforeFollowup);
   await followup.click();
-  const followupPrompt = '追问「通用」，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：';
+  const followupPrompt = '追问@通用，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：';
   await wait(async () => (await composer.innerText()).endsWith(followupPrompt), 'follow-up draft');
   assert.equal(await composer.innerText(), `${beforeFollowup}\n${followupPrompt}`);
   assert.equal(await composer.evaluate((node) => document.activeElement === node), true);

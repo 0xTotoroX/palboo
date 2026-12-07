@@ -1,11 +1,13 @@
-/* [INPUT]: 原生推荐拖放、当前投影、唯一聊天输入框与受校验 panelCommand。
- * [OUTPUT]: 输入框落点反馈、释放后追加；错误来源或过期推荐不会写入或发送。
+/* [INPUT]: 工作台拖放、本机桌面拖动桥、当前投影与唯一聊天输入框。
+ * [OUTPUT]: 经聊天及来源复核的落点反馈与草稿写入。
  * [POS]: Codex 宿主拖放适配，停用/销毁清理全部监听和临时轮廓。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import {
   COMPOSER_DRAG_TYPE,
   activeComposerDrag,
   connectComposerDrag,
+  desktopDragTicket,
+  hasDesktopDragType,
   takeComposerDrag,
 } from '../shared/composer-drag';
 import { NEXT_DRAG_TYPE } from '../shared/next-drag.js';
@@ -27,8 +29,42 @@ export function installNextDrop({
   command,
   readComposer = () => null,
   tasksEnabled = () => false,
+  finishDesktopDrop = async (_input) => null,
 }) {
   const disconnect = connectComposerDrag(readComposer);
+  let desktopDrag = null;
+  let desktopExpiry = 0;
+  const matches = (target) => {
+    const next = readComposer();
+    return (
+      !composerActionBusy() && next?.token === target.token && next.composer === target.composer
+    );
+  };
+  const clearDesktop = () => {
+    window.clearTimeout(desktopExpiry);
+    desktopDrag = null;
+  };
+  const desktopBridge = {
+    prepare({ id, owner, ticket, value }) {
+      const target = readComposer();
+      if (!target || !matches(target) || ('task' in value && !tasksEnabled())) return false;
+      clearDesktop();
+      desktopDrag = { id, owner, ticket, target, value };
+      desktopExpiry = window.setTimeout(clearDesktop, 120000);
+      return true;
+    },
+    end(ticket) {
+      if (desktopDrag?.ticket !== ticket) return;
+      // WebKit and Chromium deliver dragend/drop on separate event loops.
+      window.clearTimeout(desktopExpiry);
+      desktopExpiry = window.setTimeout(clearDesktop, 500);
+    },
+    matches(token) {
+      const target = readComposer();
+      return target?.token === token && matches(target);
+    },
+  };
+  window.__palbooDesktopDrag = desktopBridge;
   let ring,
     animation,
     timer = 0;
@@ -94,7 +130,16 @@ export function installNextDrop({
   };
   const over = (event) => {
     const type = dropType(event);
-    if (!type) return;
+    if (!type) {
+      if (!desktopDrag || !hasDesktopDragType(event.dataTransfer)) return;
+      const target = desktopTarget(event);
+      if (target) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        show(target);
+      } else clear();
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     const target = targetAt(event, type);
@@ -142,16 +187,7 @@ export function installNextDrop({
     if (textInput) composer.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
   }
-  const drop = (event) => {
-    const type = dropType(event);
-    if (!type) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const target = targetAt(event, type);
-    if (!target || !acceptDrop(event, type)) {
-      clear();
-      return;
-    }
+  function inserted(target) {
     show(target);
     ring.dataset.buddyNextDrop = 'inserted';
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -166,6 +202,47 @@ export function installNextDrop({
       );
       animation.onfinish = clear;
     }
+  }
+  function desktopTarget(event) {
+    const drag = desktopDrag;
+    if (!drag || !matches(drag.target) || ('task' in drag.value && !tasksEnabled())) return null;
+    return hitComposer(event, drag.target.composer) ? drag.target.composer : null;
+  }
+  async function acceptDesktopDrop(event, ticket) {
+    const drag = desktopDrag;
+    if (!event.isTrusted || drag?.ticket !== ticket) return;
+    const target = desktopTarget(event);
+    clearDesktop();
+    clear();
+    if (!target) return;
+    const { id, owner, value } = drag;
+    try {
+      const result = await finishDesktopDrop({
+        op: 'drag-drop',
+        id,
+        owner,
+        token: drag.target.token,
+        ...(id === 'bots' && { data: value.agent }),
+      });
+      if (!result?.ok || !matches(drag.target)) return;
+      if ('agent' in value || appendTask(value.task, drag.target)) inserted(target);
+    } catch {
+      clear();
+    }
+  }
+  const drop = (event) => {
+    const type = dropType(event);
+    const ticket = !type && desktopDragTicket(event.dataTransfer);
+    if (!type && !ticket) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (ticket) {
+      void acceptDesktopDrop(event, ticket);
+      return;
+    }
+    const target = targetAt(event, type);
+    if (target && acceptDrop(event, type)) inserted(target);
+    else clear();
   };
   const leave = (event) => {
     if (!event.relatedTarget) clear();
@@ -174,7 +251,10 @@ export function installNextDrop({
     if (ring?.dataset.buddyNextDrop !== 'inserted') clear();
   };
   const key = (event) => {
-    if (event.key === 'Escape') clear();
+    if (event.key === 'Escape') {
+      clearDesktop();
+      clear();
+    }
   };
   /** @type {Array<[string, EventListener]>} */
   const listeners = [
@@ -189,6 +269,8 @@ export function installNextDrop({
   window.addEventListener('blur', clear);
   return () => {
     disconnect();
+    clearDesktop();
+    if (window.__palbooDesktopDrag === desktopBridge) delete window.__palbooDesktopDrag;
     clear();
     for (const [name, handler] of listeners) window.removeEventListener(name, handler, true);
     window.removeEventListener('blur', clear);

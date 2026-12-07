@@ -23,6 +23,7 @@ use std::process::Command;
 
 pub(crate) mod bot_setup;
 mod bots;
+mod composer_drag;
 mod local_agents;
 pub async fn pause_bot_sync() {
     bots::pause_sync().await;
@@ -644,6 +645,9 @@ impl App {
         let id = input["id"].as_str().context("缺少功能")?;
         ensure!(IDS.contains(&id), "未知功能");
         let owner = input["owner"].as_str().unwrap_or("");
+        if matches!(op, "drag-prepare" | "drag-end" | "drag-drop") {
+            return self.composer_drag(op, id, owner, &input, sender).await;
+        }
         if op == "unpin" {
             ensure!(id == GIT_HISTORY, "该操作不属于此功能");
             let _operation = self.feature_operation.lock().await;

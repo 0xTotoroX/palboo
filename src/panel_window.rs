@@ -711,6 +711,8 @@ pub fn run_surface(
         .with_url(url)
         .with_transparent(true)
         .with_focused(false)
+        // A click or drag must reach the workbench even when Codex is the key window.
+        .with_accept_first_mouse(feature.is_some())
         .with_navigation_handler(move |url| {
             url == allowed || url.starts_with(&format!("{allowed}#"))
         })

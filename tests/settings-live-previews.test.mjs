@@ -223,7 +223,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
         await preview
           .locator('.preview-scene[data-active=true] .preview-composer textarea')
           .inputValue(),
-        /追问「当前审查助手」：$/,
+        /追问@当前审查助手：$/,
       );
       await page.getByRole('button', { name: '同步配置', exact: true }).click();
       await bots.getByRole('button', { name: '已同步助手', exact: true }).waitFor();

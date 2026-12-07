@@ -840,6 +840,7 @@ function syncTools() {
       command: panelCommand,
       readComposer: () => (isCurrentInstance() ? quickInputTarget() : null),
       tasksEnabled: () => isCurrentInstance() && runtimeState.settings?.taskBoardEnabled === true,
+      finishDesktopDrop: (input) => bridgeCall('/features', input),
     });
   if (
     runtimeState.settings?.grokbotEnabled === true ||

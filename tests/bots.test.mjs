@@ -153,11 +153,7 @@ test('Bot view uses the sole main composer, preserves drafts, rejects stale targ
     await page.addScriptTag({ content: result.outputFiles[0].text });
     await page.getByRole('button', { name: '通用', exact: true }).click();
     const draft = await page.locator('textarea').inputValue();
-    assert.ok(
-      draft.startsWith('原草稿里提过「通用」\n\n保留空行\n'),
-      JSON.stringify({ draft, last: await page.evaluate(() => window.last) }),
-    );
-    assert.equal(draft, '原草稿里提过「通用」\n\n保留空行\n「通用」');
+    assert.equal(draft, '原草稿里提过「通用」\n\n保留空行@通用 ');
     assert.equal(await page.locator('#view textarea,#view input').count(), 0);
     assert.equal(await page.evaluate(() => window.submits), 0);
     await page.getByRole('button', { name: '通用', exact: true }).click();
@@ -168,7 +164,7 @@ test('Bot view uses the sole main composer, preserves drafts, rejects stale targ
       window.render();
     });
     await page.getByRole('button', { name: 'Antigravity', exact: true }).click();
-    assert.equal(await page.locator('textarea').inputValue(), `${draft}\n「Antigravity」`);
+    assert.equal(await page.locator('textarea').inputValue(), `${draft}@Antigravity `);
     await page.evaluate(() => window.setLocale('zh-CN'));
     const stale = await page.evaluate(() => ({
       ...window.api.read().target,
@@ -501,7 +497,7 @@ test('saved sidebar groups reorder without losing calls, hide stale actions and 
     assert.equal(rejected.ok, false);
     await page.getByRole('button', { name: '通用', exact: true }).hover();
     await page.getByRole('button', { name: '查看进度', exact: true }).click();
-    assert.equal(await page.locator('textarea').inputValue(), '保留草稿\n查看「通用」的进度。');
+    assert.equal(await page.locator('textarea').inputValue(), '保留草稿\n查看@通用 的进度。');
     assert.equal(await page.locator('#view input,#view textarea').count(), 0);
     // Settings consume the same saved order and never reintroduce hidden profiles.
     await page.evaluate(() => window.showSettings());

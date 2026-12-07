@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
-const prompt = '追问「通用」，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：';
+const prompt = '追问@通用，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：';
 const blocked = '此调用暂时无法追问，请先在主聊天确认状态。';
 let browser, bundle;
 before(async () => {
@@ -133,28 +133,25 @@ test('selecting a delegation target starts on the first line of a blank rich dra
     await page.evaluate((markup) => (window.editor().innerHTML = markup), markup);
     const target = page.getByRole('button', { name, exact: true });
     await target.click();
-    const expected = `「${name}」`;
-    assert.equal(await page.evaluate(() => window.draft()), expected);
-    assert.equal(await page.locator('[data-composer]').innerText(), expected);
+    const expected = `@${name}`;
+    assert.equal((await page.evaluate(() => window.draft())).trimEnd(), expected);
+    assert.equal((await page.locator('[data-composer]').innerText()).trimEnd(), expected);
     await target.click();
-    assert.equal(await page.evaluate(() => window.draft()), expected);
+    assert.equal((await page.evaluate(() => window.draft())).trimEnd(), expected);
   }
   assert.equal(await page.evaluate(() => window.submits), 0);
 });
 
-test('delegation uses one visible line break and repairs a lone target with a leftover blank line', async (t) => {
+test('delegation appends at the end when there is no saved caret and avoids duplicates', async (t) => {
   const page = await setup(t, true);
   const editor = page.locator('[data-composer]');
   const target = page.getByRole('button', { name: 'Antigravity', exact: true });
   await editor.evaluate((node) => (node.innerHTML = '<p>原草稿</p>'));
   await target.click();
-  assert.equal(await editor.innerText(), '原草稿\n「Antigravity」');
+  assert.equal((await editor.innerText()).trimEnd(), '原草稿@Antigravity');
   await target.click();
-  assert.equal(await page.evaluate(() => window.draft()), '原草稿\n「Antigravity」');
+  assert.equal((await page.evaluate(() => window.draft())).trimEnd(), '原草稿@Antigravity');
 
-  await editor.evaluate((node) => (node.innerHTML = '<p><br></p><p>「Antigravity」</p>'));
-  await target.click();
-  assert.equal(await editor.innerText(), '「Antigravity」');
   assert.equal(await page.evaluate(() => window.submits), 0);
 });
 
@@ -242,7 +239,7 @@ test('recent replies keep follow-up available after a host reload without claimi
   const followup = row.getByRole('button', { name: '追问', exact: true });
   await followup.waitFor();
   await followup.click();
-  assert.equal(await page.evaluate(() => window.draft()), before + '追问「通用」：');
+  assert.equal(await page.evaluate(() => window.draft()), before + '追问@通用：');
   assert.equal(await page.evaluate(() => document.activeElement === window.editor()), true);
   assert.equal(await page.evaluate(() => window.submits), 0);
   assert.equal(await page.evaluate(() => window.calls[0].data.key), undefined);

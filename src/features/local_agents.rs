@@ -176,6 +176,14 @@ impl App {
         catalog.read(force).await
     }
     pub(super) async fn bot_view(&self, action: Option<Value>) -> Result<Value> {
+        self.bot_view_for_target(action, None).await
+    }
+
+    pub(super) async fn bot_view_for_target(
+        &self,
+        action: Option<Value>,
+        composer_token: Option<&str>,
+    ) -> Result<Value> {
         let kind = action.as_ref().and_then(|a| a["action"].as_str());
         let local = kind == Some("select-local");
         let (bot_enabled, auto_sync) = {
@@ -266,6 +274,8 @@ impl App {
                     r#"(() => {{
                     const bridge = window.__palbooBots;
                     if (!bridge) return null;
+                    const token = {composer_token};
+                    if (token !== null && !window.__palbooDesktopDrag?.matches(token)) return null;
                     bridge.setLocalAgents({targets});
                     const catalog = {catalog};
                     if (catalog) bridge.setCatalog(catalog);
@@ -274,7 +284,8 @@ impl App {
                 }})()"#,
                     targets = serde_json::to_string(&targets)?,
                     catalog = json!(catalog),
-                    input = json!(input)
+                    input = json!(input),
+                    composer_token = json!(composer_token)
                 ))
                 .await?;
             if input.is_some() {

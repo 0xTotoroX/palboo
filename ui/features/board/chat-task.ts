@@ -2,16 +2,21 @@
  * [OUTPUT]: Ordered task instructions with notes and linked subtasks.
  * [POS]: Formatted only when a user starts dragging. */
 import { tr } from '../../shared/i18n.js';
-import { composerDrag } from '../../shared/composer-drag';
+import type { composerDrag } from '../../shared/composer-drag';
 import { taskGroup, type Task } from './api';
 
 export function activeTask(task: Task) {
   return taskGroup(task) !== 'done' && !task.remoteMissing && !task.conflict;
 }
 
-export function dragTasks(title: string, tasks: Task[] | (() => Task[]), enabled: boolean) {
+export function dragTasks(
+  bindDrag: typeof composerDrag,
+  title: string,
+  tasks: Task[] | (() => Task[]),
+  enabled: boolean,
+) {
   if (!enabled) return {};
-  return composerDrag(() => {
+  return bindDrag(() => {
     const active = (typeof tasks === 'function' ? tasks() : tasks).filter(activeTask);
     if (!active.length) return null;
     const children = new Map<string, Task[]>();

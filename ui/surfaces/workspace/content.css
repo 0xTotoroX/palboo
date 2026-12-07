@@ -253,3 +253,9 @@ input:focus-visible {
   ):not([role='separator'], .model-column-resize) {
   cursor: default;
 }
+/* Desktop WebKit would otherwise start text selection from a draggable task title. */
+:host([data-placement='desktop']) [data-composer-drag] {
+  -webkit-user-drag: element;
+  -webkit-user-select: none;
+  user-select: none;
+}

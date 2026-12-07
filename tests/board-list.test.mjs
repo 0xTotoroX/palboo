@@ -25,6 +25,15 @@ import{mountFeature}from'./ui/surfaces/workspace/mount';
 import{setLocale}from'./ui/shared/i18n';import{iconSvg}from'./ui/shared/icons';
 import { installNextDrop } from './ui/codex/next-drop';
 import { rawComposerText } from './ui/codex/composer';
+import { DesktopComposerDrag } from './ui/shared/composer-drag';
+window.desktopDragRequests=[];
+const desktopDrag = async (input) => {
+  desktopDragRequests.push(input);
+  const bridge = window.__palbooDesktopDrag;
+  if(input.op === 'drag-prepare') {
+    if(!bridge.prepare(input)) throw Error('Missing composer');
+  } else if(input.op === 'drag-end') bridge.end(input.ticket);
+};
 window.enableTaskDrop = (rich = false) => {
   runtimeState.diagnostics = [];
   const form = document.createElement('form');
@@ -43,7 +52,16 @@ window.enableTaskDrop = (rich = false) => {
   });
   window.token = 'chat-a';
   installNextDrop({read: () => null, command: () => null, tasksEnabled: () => true,
-    readComposer: () => ({composer, token: window.token})});
+    readComposer: () => ({composer, token: window.token}),
+    finishDesktopDrop: async input => {
+      desktopDragRequests.push(input);
+      window.beforeDesktopDrop?.();
+      if(input.id === 'bots') {
+        if(!window.__palbooDesktopDrag.matches(input.token)) return {ok:false};
+        return window.__palbooBots.fill(input.data);
+      }
+      return {ok:input.owner===entry.owner};
+    }});
   state.store.tasks.push(task('child','补查来源','todo',false,false,'a'));
   state.store.tasks.push(task('peer','校验交付','todo'));
   window.remount();
@@ -62,7 +80,12 @@ window.enableAgentDrop = () => {
   ]);
   const root = document.createElement('div');
   document.body.append(root);
-  createRoot(root).render(<BotsView state={{snapshot:catalog.read()}} disabled={false} action={catalog.fill}/>);
+  const view = <BotsView state={{snapshot:catalog.read()}} disabled={false} action={catalog.fill}/>;
+  createRoot(root).render(window.placement === 'desktop'
+    ? <DesktopComposerDrag.Provider value={data=>desktopDrag({
+        id:'bots',owner:'fixture-agent',op:data.value?'drag-prepare':'drag-end',...data,
+      })}>{view}</DesktopComposerDrag.Provider>
+    : view);
 };
 const task=(id,title,column='todo',completed=false,archived=false,parentId=null)=>({id,fields:{title,column,completed,notes:'notes-'+id,priority:3,due:{year:2026,month:12,day:1,hour:9,minute:30,timeZone:'Asia/Shanghai'},parentId},archived,remote:null,remoteMissing:false,conflict:null,deleteRequested:false});
 window.state={status:'ready',store:{revision:1,displayMode:'list',viewMode:'expanded',boardEnabled:true,syncEnabled:false,bindings:{calendarId:''},columns:[{id:'todo',title:'待办'},{id:'doing',title:'进行中'},{id:'custom',title:'自定义分组'},{id:'done',title:'完成'}],collapsedColumns:[],collapsedTasks:[],tasks:[task('a','整理本周笔记'),task('b','确认 Palboo 更新'),task('c','回复设计反馈'),task('d','合成完成记录','todo',true),task('e','历史归档记录','todo',false,true)],inflight:null},appearance:{theme:'dark',colors:{text:'#eee',muted:'#aaa',accent:'#a67df2','surface-opaque':'#000'}}};
@@ -87,7 +110,7 @@ async function command(data){window.writes.push(structuredClone(data));if(window
  else if(data.op==='create'){const nextFields=structuredClone(data.fields);state.store.tasks.push({...task('new-'+state.store.revision,'new'),fields:nextFields});}
  else if(data.op==='remove'){state.store.tasks=state.store.tasks.filter(t=>t.id!==data.id);state.store.tasks.forEach(c=>{if(c.fields.parentId===data.id)c.fields.parentId=null;});}
  else throw Error('Unexpected task command');state.store.revision++;return snapshot();}
-window.boardReads=0;const request=async data=>{if(data.op==='read'){boardReads++;if(window.holdBoardRead)await new Promise(r=>window.releaseBoardRead=r);return snapshot();}if(data.op==='action')return command(data.data);if(data.op==='save')entry.view=structuredClone(data.view);return {};};
+window.boardReads=0;const request=async data=>{if(data.op==='read'){boardReads++;if(window.holdBoardRead)await new Promise(r=>window.releaseBoardRead=r);return snapshot();}if(data.op==='action')return command(data.data);if(data.op==='save')entry.view=structuredClone(data.view);if(data.op.startsWith('drag-'))return desktopDrag(data);return {};};
 document.querySelector('nav button').innerHTML=iconSvg('feature-board');let mounted;window.measure=()=>mounted.measure();window.remount=nextView=>{mounted?.dispose();if(nextView)entry.view=structuredClone(nextView);document.querySelector('.csw-feature-content').innerHTML='<div id="mount" style="height:100%"></div>';mounted=mountFeature(document.getElementById('mount'),entry,'fixture',window.placement||'sidebar',request,()=>{});document.getElementById('actions').replaceChildren(mounted.headerActions);};
 window.language=language=>{state.appearance.language=language;setLocale(language);window.dispatchEvent(new Event('focus'));};window.remount();
 `,
@@ -1615,17 +1638,17 @@ test('dragging a local Agent icon routes through the same guarded draft operatio
     .getByRole('button', { name: 'Antigravity', exact: true })
     .locator('[data-icon="agent-antigravity"]');
   await icon.dragTo(editor);
-  assert.equal(await editor.inputValue(), '「Antigravity」');
+  assert.equal(await editor.inputValue(), '@Antigravity ');
   assert.equal(await page.evaluate(() => sent.length), 0);
   const grok = page.getByRole('button', { name: 'Grok', exact: true });
   assert.ok(await grok.locator('[data-icon="agent-grok"]').isVisible());
   await editor.fill('请处理这件事');
   await editor.evaluate((node) => node.setSelectionRange(1, 1));
   await grok.click();
-  assert.equal(await editor.inputValue(), '请「Grok」处理这件事');
-  assert.equal(await editor.evaluate((node) => node.selectionStart), '请「Grok」'.length);
+  assert.equal(await editor.inputValue(), '请@Grok 处理这件事');
+  assert.equal(await editor.evaluate((node) => node.selectionStart), '请@Grok '.length);
   await grok.click();
-  assert.equal(await editor.inputValue(), '请「Grok」处理这件事');
+  assert.equal(await editor.inputValue(), '请@Grok 处理这件事');
   await editor.fill('');
   await page.evaluate(() => {
     window.token = 'new-chat';
@@ -1633,6 +1656,55 @@ test('dragging a local Agent icon routes through the same guarded draft operatio
   await icon.dragTo(editor);
   assert.equal(await editor.inputValue(), '');
   assert.equal(await page.getByRole('button', { name: /Custom/ }).getAttribute('draggable'), null);
+});
+
+test('desktop task and Agent drops use the authenticated path and recheck the original composer', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    window.placement = 'desktop';
+    window.desktopClipboard = [];
+    window.addEventListener(
+      'drop',
+      (event) => {
+        desktopClipboard.push(
+          [...event.dataTransfer.types].map((type) => [type, event.dataTransfer.getData(type)]),
+        );
+      },
+      true,
+    );
+    enableTaskDrop();
+    enableAgentDrop();
+  });
+  const editor = page.getByRole('textbox', { name: '聊天输入框' });
+  const child = page.getByRole('button', { name: '补查来源', exact: true });
+  const agent = page.getByRole('button', { name: 'Antigravity', exact: true });
+  await editor.fill('保留原草稿');
+  await child.dragTo(editor);
+  assert.match(await editor.inputValue(), /^保留原草稿\n\n.*补查来源/s);
+  await editor.fill('');
+  await agent.dragTo(editor);
+  assert.equal(await editor.inputValue(), '@Antigravity ');
+  const { requests, formats } = await page.evaluate(() => ({
+    requests: desktopDragRequests,
+    formats: desktopClipboard,
+  }));
+  assert.deepEqual(
+    requests.filter(({ op }) => op === 'drag-drop').map(({ id }) => id),
+    ['board', 'bots'],
+  );
+  for (const drag of formats) {
+    assert.equal(drag.length, 1);
+    assert.equal(drag[0][0], 'text/html');
+    assert.match(drag[0][1], /data-palboo-composer="[\da-f-]{36}"/);
+    assert.doesNotMatch(drag[0][1], /补查来源|Antigravity/);
+  }
+  await editor.fill('');
+  await page.evaluate(() => {
+    window.beforeDesktopDrop = () => (window.token = 'chat-after-drop');
+  });
+  await child.dragTo(editor);
+  assert.equal(await editor.inputValue(), '');
+  assert.deepEqual(await page.evaluate(() => [sent, writes]), [[], []]);
 });
 
 test('clicking an Agent keeps the rich draft, attachment and original caret', async (t) => {
@@ -1658,7 +1730,7 @@ test('clicking an Agent keeps the rich draft, attachment and original caret', as
   const grok = page.getByRole('button', { name: 'Grok', exact: true });
   await grok.click();
   await grok.click();
-  assert.equal(await editor.locator('strong').textContent(), '复核「Grok」这个布局');
+  assert.equal(await editor.locator('strong').textContent(), '复核@Grok 这个布局');
   assert.equal(await editor.locator('p').last().textContent(), '第二行');
   assert.ok(await editor.evaluate((node) => node.contains(window.sourceAttachment)));
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('role')), 'textbox');

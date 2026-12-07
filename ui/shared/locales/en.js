@@ -589,8 +589,8 @@ export default {
   最近: 'Recents',
   项目之外: 'Outside projects',
   个人作品集: 'Portfolio',
-  '追问「{{agent}}」，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：':
-    "Follow up with “{{agent}}”, continuing this chat's previous call to that Bot and its context without starting a new session:",
+  '追问{{mention}}，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：':
+    "Follow up with {{mention}}, continuing this chat's previous call to that Bot and its context without starting a new session:",
   '此调用暂时无法追问，请先在主聊天确认状态。':
     'This call cannot be followed up yet. Check its status in the main chat.',
   聊天输入框: 'Message input',
@@ -2405,9 +2405,9 @@ export default {
   '原文已清晰，未作修改。': 'The original is already clear. No changes made.',
   '输入已变化，优化已取消。': 'The input changed. Refinement canceled.',
   '草稿或聊天已变化，优化已取消。': 'The draft or chat changed. Refinement canceled.',
-  '停止「{{agent}}」在本聊天中的任务。': "Stop [{{agent}}]'s task in this chat.",
-  '查看「{{agent}}」的进度。': "Check [{{agent}}]'s progress.",
-  '追问「{{agent}}」：': 'Follow up with [{{agent}}]: ',
+  '停止{{mention}} 在本聊天中的任务。': "Stop {{mention}}'s task in this chat.",
+  '查看{{mention}} 的进度。': "Check {{mention}}'s progress.",
+  '追问{{mention}}：': 'Follow up with {{mention}}: ',
   '未找到原文，请刷新术语。': 'Source not found. Refresh terminology.',
   '已选 {{count}} 项': '{{count}} selected',
   '最多 {{count}} 条': 'Up to {{count}}',

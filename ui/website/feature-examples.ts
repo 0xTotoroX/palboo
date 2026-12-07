@@ -616,16 +616,16 @@ export const readPortfolioReply: ReplyLoader = async ({ botId, agent, revision }
 };
 
 export function portfolioBotAction(data: Record<string, unknown>) {
-  const name = String(data.agent);
+  const mention = `@${String(data.agent)}`;
   return data.action === 'check'
-    ? tr('查看「{{name}}」的进度。', { name })
+    ? tr('查看{{mention}} 的进度。', { mention })
     : data.action === 'followup'
-      ? tr('追问「{{agent}}」，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：', {
-          agent: name,
+      ? tr('追问{{mention}}，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：', {
+          mention,
         })
       : data.action === 'stop'
-        ? tr('停止「{{name}}」在本聊天中的任务。', { name })
-        : tr('请问「{{name}}」：帮我检查作品集方案。', { name });
+        ? tr('停止{{mention}} 在本聊天中的任务。', { mention })
+        : tr('请问{{mention}}：帮我检查作品集方案。', { mention });
 }
 
 export const portfolioPrompt = () => ({

@@ -72,7 +72,13 @@ def mention_targets(catalog):
 
 
 def delegation_spans(prompt, names):
-    marker = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|「([^「」]+)」")
+    ordered_names = sorted((name for name in names if name), key=lambda name: (-len(name), name))
+    known_names = "|".join(map(re.escape, ordered_names)) or r"(?!)"
+    marker = re.compile(
+        r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|「(?P<legacy>[^「」]+)」"
+        rf"|(?<![A-Za-z0-9_.%+/@-])@(?:(?P<name>{known_names})(?![\w@/-]|\.[^\W_])"
+        r"|(?P<unknown>[^\W_][\w.-]*))"
+    )
     adjacent_marker = re.compile(r"^(?:(?:和|与|及|、|&|and)\s*)?「[^「」]+」")
     fence_line = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
     spans = []
@@ -94,14 +100,15 @@ def delegation_spans(prompt, names):
         content = line.lstrip(" \u200b")
         candidates = [] if line.startswith(("    ", "\t")) or content.startswith(">") else [
             match for match in marker.finditer(content)
-            if match[2] is not None and (match.start() == 0 or match[2] in names)
+            if match["name"] or match["unknown"]
+            or (match["legacy"] and (match.start() == 0 or match["legacy"] in names))
         ]
         if candidates:
             first = candidates[0]
             before = content[:first.start()].replace("\u200b", "").strip()
             after = content[first.end():].replace("\u200b", "").strip()
             ambiguous = len(candidates) > 1 or (not before and adjacent_marker.match(after))
-            span = [None if ambiguous else first[2], number, number]
+            span = [None if ambiguous else first["name"] or first["legacy"], number, number]
             spans.append(span)
             active = span if not before and not after else None
         elif not content.strip():
@@ -112,7 +119,7 @@ def delegation_spans(prompt, names):
 
 
 def delegation_context(prompt):
-    if not isinstance(prompt, str) or "「" not in prompt:
+    if not isinstance(prompt, str) or ("@" not in prompt and "「" not in prompt):
         return None
     catalog = mention_catalog()
     names = {row.get("name") for key in ("localAgents", "bots") for row in catalog.get(key, [])}
@@ -227,7 +234,7 @@ def reply(message):
         versions = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
         version = params.get("protocolVersion")
         result = {"protocolVersion": version if version in versions else versions[0],
-                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.4"},
+                  "serverInfo": {"name": "palboo-grokbot", "version": "0.4.5"},
                   "capabilities": {"tools": {}, "resources": {},
                                    "extensions": {"openai/mentions": {"searchTool": MENTIONS["name"]}}}}
     elif method == "tools/list":
