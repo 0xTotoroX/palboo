@@ -6,6 +6,7 @@ import { tr } from '../../../shared/i18n.js';
  * [PROTOCOL]: Keep components/ui/AGENTS.md in sync. */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { Input } from './input';
+import { Icon } from '../../../shared/icons/react';
 import { IconButton } from './button';
 import { ActionIcon } from './action-feedback';
 
@@ -196,10 +197,12 @@ export function SuggestionInput({
             id={`${id}-${position}`}
             role="option"
             aria-selected={position === index}
+            data-current={option === value || undefined}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => choose(option)}
           >
             {option}
+            {option === value && <Icon name="check" />}
           </li>
         ))}
       </ul>

@@ -133,7 +133,10 @@ test(
                   .querySelector('[aria-label=桌面窗口置顶]')
                   .getBoundingClientRect().right,
                 numberWidth: document.querySelector('#dock-width').getBoundingClientRect().width,
-                numberFont: size('#dock-width'),
+                selectAvailable: document
+                  .querySelector('#direction-source')
+                  .closest('.settings-native-select')
+                  .parentElement.getBoundingClientRect().width,
                 numberAvailable: document
                   .querySelector('#dock-width')
                   .parentElement.getBoundingClientRect().width,
@@ -165,7 +168,7 @@ test(
                 base * 0.875,
                 `${key} scales at ${width}/${base}/${theme}`,
               );
-            assert.equal(geometry.heading, base);
+            assert.equal(geometry.heading, base * 0.8125);
             assert.ok(
               geometry.short <= geometry.cells[0].height + geometry.cells[1].height + 40 &&
                 geometry.long > geometry.short + 20,
@@ -188,17 +191,14 @@ test(
               Math.abs(geometry.numberRight - geometry.switchRight) < 1,
               'numeric fields share the switch right edge',
             );
-            const controlWidth = Math.min(
-              geometry.numberAvailable,
-              Math.max(208, geometry.numberFont * 11 + 40),
-            );
+            const controlWidth = Math.min(geometry.numberAvailable, base * 6);
             assert.ok(
               Math.abs(geometry.numberWidth - controlWidth) < 1,
               'numeric fields follow the shared control width and fit their container',
             );
             assert.ok(
-              Math.abs(geometry.numberWidth - geometry.selectWidth) < 1,
-              'numeric fields and standalone selectors share the same width',
+              Math.abs(geometry.selectWidth - Math.min(geometry.selectAvailable, base * 10)) < 1,
+              'regular selectors use the shared width within their column',
             );
           }
       assert.equal(writes.length, 0, 'inspection does not save');

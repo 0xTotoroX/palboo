@@ -28,12 +28,13 @@ function drawFolder(
   const { titleWidth, titleHeight, width, menuTop, height } = size;
   const spread = easeOut((progress - 0.025) / 0.595);
   const unfold = easeOut((progress - 0.24) / 0.76);
-  const left = 0;
+  const tabStart = (width - titleWidth) / 2;
+  const left = blend(tabStart, 0, spread);
   const top = 2;
   const titleBottom = titleHeight - top;
   const bottom = blend(titleBottom, menuTop + height, unfold);
   const shoulder = blend(titleHeight / 2, titleBottom, spread * spread * (3 - 2 * spread));
-  const tabEdge = titleWidth;
+  const tabEdge = tabStart + titleWidth;
   const right = blend(tabEdge, width, spread);
   const crown = Math.min(11, (shoulder - top) / 2);
   const notch = Math.min(13 * spread, (right - tabEdge) / 2, shoulder - top - crown);
@@ -44,7 +45,7 @@ function drawFolder(
   path.setAttribute(
     'd',
     [
-      `M ${left + crown} ${top} H ${tabEdge - crown}`,
+      `M ${tabStart + crown} ${top} H ${tabEdge - crown}`,
       arc(crown, 1, tabEdge, top + crown),
       `V ${shoulder - notch}`,
       arc(notch, 0, tabEdge + notch, shoulder),
@@ -54,8 +55,12 @@ function drawFolder(
       arc(base, 1, right - base, bottom),
       `H ${left + base}`,
       arc(base, 1, left, bottom - base),
+      `V ${shoulder + rim}`,
+      arc(rim, 1, left + rim, shoulder),
+      `H ${tabStart - notch}`,
+      arc(notch, 0, tabStart, shoulder - notch),
       `V ${top + crown}`,
-      arc(crown, 1, left + crown, top),
+      arc(crown, 1, tabStart + crown, top),
       'Z',
     ].join(' '),
   );
@@ -63,7 +68,7 @@ function drawFolder(
   const bottomCut = Math.min(height, Math.max(0, menuTop + height - bottom));
   menu.style.setProperty(
     '--settings-folder-clip',
-    `inset(0 ${width - right}px ${bottomCut}px 0 round 0 0 ${base}px ${base}px)`,
+    `inset(0 ${width - right}px ${bottomCut}px ${left}px round 0 0 ${base}px ${base}px)`,
   );
 }
 
@@ -90,7 +95,7 @@ export function useSettingsNavFolder(
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const target = open ? 1 : 0;
-    const duration = open ? 280 : 200;
+    const duration = open ? 240 : 190;
     let frame = 0;
     let previous = performance.now();
     let geometry: FolderGeometry | undefined;

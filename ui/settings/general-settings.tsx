@@ -78,7 +78,7 @@ export function GeneralSettings({
   }
   return (
     <div className="settings-general">
-      <Card id="settings-general-preferences">
+      <Card id="settings-general-preferences" className="settings-control-group">
         <Toggle
           id="settings-advanced"
           label={tr('高级设置')}
@@ -87,12 +87,12 @@ export function GeneralSettings({
           onChange={(value) => void setMode(value)}
         />
         <Feedback text={error} failed={!!error} />
+        <AppModeSettings live={live} editor={editor} advanced={advanced} />
         <div hidden={!advanced} data-settings-advanced-only>
           <LanguageSettings live={live && advanced} value={prefs} onSaved={onAppearanceSaved} />
         </div>
       </Card>
       <Card id="settings-startup" hidden={!advanced} data-settings-advanced-only>
-        <h2>{tr('启动')}</h2>
         {advanced && (
           <StartupSettings
             value={prefs}
@@ -116,7 +116,6 @@ export function GeneralSettings({
           {advanced && <LifecyclePreviewSettings value={prefs} live={live} />}
         </div>
       </SettingsDisclosure>
-      <AppModeSettings live={live} editor={editor} advanced={advanced} />
     </div>
   );
 }

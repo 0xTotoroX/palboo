@@ -107,7 +107,9 @@ export function AppUpdateSettings({
     <Card tabIndex={-1} id="settings-app-update" aria-labelledby="app-update-title">
       <div className="settings-section-heading settings-update-row">
         <div className="settings-update-title">
-          <h2 id="app-update-title">{tr('应用更新')}</h2>
+          <span className="settings-row-label" id="app-update-title">
+            {tr('应用更新')}
+          </span>
           <output id="app-update-version" tabIndex={-1} aria-label={tr('当前版本')} aria-live="off">
             {state ? `v${state.currentVersion}` : '—'}
           </output>

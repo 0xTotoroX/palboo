@@ -171,7 +171,10 @@ export function AgentSkillSettings({
         ? tr('未安装')
         : '';
   return (
-    <section className="settings-section" data-settings-page="agent-delegation">
+    <section
+      className="settings-section settings-control-group"
+      data-settings-page="agent-delegation"
+    >
       <div className="settings-row" role="status" aria-busy={busy}>
         <span>{tr('Palboo 插件')}</span>
         <span>{installation}</span>

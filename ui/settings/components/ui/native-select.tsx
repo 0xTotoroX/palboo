@@ -14,7 +14,7 @@ export function NativeSelect({
   action,
   ...props
 }: React.ComponentProps<'select'> & {
-  controlWidth?: 'compact' | 'short' | 'medium' | 'full';
+  controlWidth?: 'compact' | 'short' | 'medium' | 'command' | 'full';
   action?: React.ReactNode;
 }) {
   return (

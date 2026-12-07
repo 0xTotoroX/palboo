@@ -1,7 +1,7 @@
 # ui/settings/ — React 配置网页
 
 - `lifecycle-preview.tsx/css`：“通用”的启停反馈设置与演示预览；只写 appearance.lifecyclePreview，串行修订保护、冲突保留草稿，已选定的能量槽进度、材质及无弹窗模式；网页提示固定在示意菜单栏下方的可用区域中央；本地计时播放，隐藏页面/卸载停止，预览按钮不执行真实启停；保存项由原生 App 启停共用。
-- `backup-settings.tsx`：管理本地备份、iCloud 开关和文件恢复，布局见根 DESIGN.md 第 6 节。多环境时另列复制表单；加密由导出选择或文件签名决定；恢复、复制各自保留范围和目标，统一预览确认并复用原保护与撤销。
+- `backup-settings.tsx`：在同一操作行管理本地导出与选文件恢复，另列 iCloud 开关，布局见根 DESIGN.md 第 6 节。普通模式显示 iCloud 目录名，选文件后呈现文件名与恢复字段；多环境时另列高级复制表单。加密由导出选择或文件签名决定；恢复、复制各自保留范围和目标，统一预览确认并复用原保护与撤销。
 
 > L2 | 父级：[AGENTS.md](../../AGENTS.md)
 
@@ -18,12 +18,12 @@
 - [main.tsx](main.tsx)：统一的单个页面标题、共享功能开关及分组表单与预览；按已访问页 keep-alive 挂载。总览和有配置的功能页默认收起预览，标题右侧眼睛控制显隐，切页保留开合状态；进入高度 ≤700px 或宽度 ≤640px 的视口时收起联动预览，随后仍可手动打开。预览壳使用 220ms 过渡（见根 DESIGN.md 第9节）；窄屏使用同一组导航，版本位于页面末尾。
 - [settings-overview.tsx](settings-overview.tsx)：按承载与功能组织只读总览；显示已保存的功能归属、承载主题与布局、生成配置、看板分组计数及当前/常用模型和预设，字号只显示一位小数，属性链接定位对应设置控件并展开折叠项；分类可见时读取现有 API，不直接修改配置或打开功能。
 - [settings-nav-folder.ts](settings-nav-folder.ts) 以标题按钮的实际边界居中页名，绘制带内凹圆角的表面并同步裁切双列内容。展开时目录覆盖保存提示，所有链接都可点。反向开合从当前位置接续，收起或切回宽屏后释放绘制与尺寸监听。
-- [settings-outline.tsx](settings-outline.tsx)：单份页面目录在侧栏/窄屏展开菜单间复用、桌面指针切页的瞬时滑块指示器（静止归还 `a[aria-current="page"]` 背景，键盘/窄屏/减少动效即时）、`onMenuSelect` 菜单项点击回调（含重复点击当前项与移动端目录，供字标双眼轻眨）、焦点与键盘操作、浏览器历史、旧锚点按字段分流、阅读位置保存及 Dev 来源挂载；支持分类/属性锚点，等待异步表单就绪后展开并聚焦目标；重新挂载前保留外部注入的 Dev 节点，避免热更新丢失来源入口。
+- [settings-outline.tsx](settings-outline.tsx)：单份页面目录按界面、功能、系统分组，在侧栏/窄屏展开菜单间复用、桌面指针切页的瞬时滑块指示器（静止归还 `a[aria-current="page"]` 背景，键盘/窄屏/减少动效即时）、`onMenuSelect` 菜单项点击回调（含重复点击当前项与移动端目录，供字标双眼轻眨）、焦点与键盘操作、浏览器历史、旧锚点按字段分流、阅读位置保存及 Dev 来源挂载；支持分类/属性锚点，等待异步表单就绪后展开并聚焦目标；重新挂载前保留外部注入的 Dev 节点，避免热更新丢失来源入口。
 - [settings-disclosure.tsx](settings-disclosure.tsx)：保留的原生details展示兼容组件，当前常规配置已改为直接显示；支持强制展开与用户折叠状态接续；在布局阶段暂存/还原DOM开合，不用异步toggle事件覆盖用户状态，不卸载子内容。
 - [settings-controls.tsx](settings-controls.tsx)：共用预览区与按页记录的展开状态、设置行、短选项分段、功能开关、反馈及自动/手动保存表单；只有输入控件失焦触发自动保存，操作按钮与导航失焦不重交旧快照；常规保存由控件反馈，失败或冲突保留草稿和恢复操作；二级页继续使用已有底部操作区，手动保存沿用原表单及队列，在途新编辑不误报成功。
 - `settings-feedback.tsx`：同一个右下角固定反馈区，随打开的模态层移动并避开底部操作；隐藏来源页不显示，成功提示按首次出现计时、普通重绘不续期，错误与可操作状态持续可达；不移动字段、改变表单归属或持有保存服务。
 - [next-settings.tsx](next-settings.tsx)：下一步依次显示操作设置与生成/方向；内容显示和生成方式使用可聚焦、可搜索的分段字段，沿用原保存队列；常用提示词由 quick-prompt-settings.tsx 独立管理；正文在前、短名称选填，长内容自然增高，删除操作靠右；仅页面外层隐藏原节点保留草稿；共享模型配置移入model-settings，不复制表单。
-- [model-settings.tsx](model-settings.tsx)：系统中的唯一共享模型服务/凭据表单，直接显示模型来源、名称及 API 地址与密钥；指定 API 后紧邻密钥显示删除操作，测试连接与已保存模型同行并随窄屏换行，高级模式在「上下文与连接细节」编辑环境变量名及上下文、限额与超时；局部模型列表、密钥显示与草稿保留，调用共用SettingsEditor。模型候选使用共用 SuggestionInput，箭头/方向键主动读取已保存连接的列表，展开显示全部候选、输入过滤；读取失败或空列表仍可手填。未保存连接不读旧候选，修订号及请求序号隔离迟到结果；展开不提交草稿，保留原失焦保存。连接测试的保存中/等待耗时/成功/失败结果直接显示在按钮下方，不依赖页顶通知；保存失败不测试旧配置，编辑或修订变化清除旧结果，在途编辑或修订变化后，无论旧测试成功、未生成还是失败，均提示重新测试。
+- [model-settings.tsx](model-settings.tsx)：系统中的唯一共享模型服务/凭据表单，直接显示模型来源、名称及 API 地址与密钥；指定 API 后紧邻密钥显示删除操作，测试连接位于可编辑字段之后并右对齐，高级模式在「上下文与连接细节」编辑环境变量名及上下文、限额与超时；局部模型列表、密钥显示与草稿保留，调用共用SettingsEditor。模型候选使用共用 SuggestionInput，箭头/方向键主动读取已保存连接的列表，展开显示全部候选、输入过滤；读取失败或空列表仍可手填。未保存连接不读旧候选，修订号及请求序号隔离迟到结果；展开不提交草稿，保留原失焦保存。连接测试的保存中/等待耗时/成功/失败结果直接显示在按钮下方，不依赖页顶通知；保存失败不测试旧配置，编辑或修订变化清除旧结果，在途编辑或修订变化后，无论旧测试成功、未生成还是失败，均提示重新测试。
 - [model-credentials.tsx](model-credentials.tsx)：已存 API 密钥显示配置状态与更换入口，不回读原值；新草稿非空才提供眼睛，取消保留旧密钥。API 密钥删除随指定 API 显示，原生 dialog 默认聚焦取消，确认后走独立清除补丁；失败保留状态，确认修订过期时拒绝删除。
 - [direction-settings.tsx](direction-settings.tsx)：主页面统一展示生成时机、方向来源和有序名称列表；整行原生拖动排序显示插入线，落点确认才保存，取消或未改变顺序不写入，保留 Alt+上下方向键及移动后的焦点，行内只显示移除按钮；方向库为标题右侧的轻入口，选择方向使用独立小面板，Jev 同意及凭据只在智能模式下直接显示，仍共用模型保存队列。
 - [direction-picker.tsx](direction-picker.tsx)：排除已选项的小型分类选择面板，优先可选自定义方向，搜索跨内置和自定义名称/说明；点选只追加已有 ID，编辑留在方向库。支持键盘选择、Esc 返回、外点/移出焦点关闭、上下避让与内部滚动；页面滚动时重新计算避让，入口离开视口后关闭，避免点击入口后的滚动事件误关面板；导航和搜索不触发表单保存。
@@ -47,7 +47,7 @@
 - [dev-sources.js](dev-sources.js)：Dev 监督进程注入的来源、资源确认及 worktree 切换；来源以单选目录列表常驻显示，分支与路径各出现一次，不显示提交/资源哈希；切换按钮靠右并显示加载动画与阶段状态，刷新后核验实际来源和资源再确认成功；临时目标在发送请求前写入当前标签页，Vite 提前重载不会把旧文档取消请求误判为交接失败；重载后重新核对实际来源与资源，服务明确拒绝时清除目标，减少动态效果关闭动画，失败保留原因。新版嵌入通用页的高级设置，旧 worktree 继续使用顶部独立入口，不进入正式页面。
 - [api.ts](api.ts)：认证请求、错误和 SSE 状态订阅，共用 ../shared/contracts.ts；本轮首个有效快照到达才恢复在线，并提供设置标签交接的就绪标记。返回可见标签或恢复页面时，通过认证状态接口请求重读宿主外观，由同一 SSE 更新界面。普通入口根据认证状态跳转 Dev 统一页。
 - [styles.css](styles.css)：Tailwind v4、语义主题映射、搜索和保留的旧总览样式；只扫描本目录，不注入宿主。
-- [settings-layout.css](settings-layout.css)：管理首帧回退、导航、表单与响应式布局。排版、尺寸和断点见根 DESIGN.md 第 4–6 节。
+- [settings-layout.css](settings-layout.css)：导入[组件尺寸](components/ui/metrics.css)，管理首帧回退、导航、表单与响应式布局。排版、尺寸和断点见根 DESIGN.md 第 4–6 节。
 - [settings-controls.css](settings-controls.css)：按钮、输入框、选择器、开关的尺寸、焦点与禁用态；包含方向库目录/单条编辑层级的主题和控件样式；NativeSelect、SuggestionInput、数字框与菜单按根 DESIGN.md 第 5 节核对宽度；原生菜单、自由输入候选、方向选择面板与主题菜单共享 settings-menu-surface，明暗主题分别取值；材质控件右对齐，选择液态后在同一选择框内显示Clear星星，主题色实心为Clear、中性色空心为Regular；不另加变体下拉或强调底块，保留至少28px命中区域；原生菜单和分段选中表面分别由 components/ui/native-select.css 与 segmented-group.css 共用，支持 base-select 时定制菜单和选项，原生键盘、点击、取消、禁用及 change 事件不变，不支持时保留系统菜单。自由输入候选和搜索弹层沿用同一菜单样式。Dev 来源因 Shadow DOM 隔离，在 dev-sources.js 内以同一语义变量适配，不依赖新版源码文件。
 - [settings-preview.tsx](settings-preview.tsx)：设置预览入口；独立功能页首次只挂载当前场景，访问过的场景在同一预览内保留草稿与阅读位置；任务、模型和Bot使用当前本地快照，总览的工作台复用共有渲染器及已有标题操作槽，分栏正文限定在承载高度内滚动并保持透明，不再重复铺设底色。下一步、大纲和术语使用合成内容体现表现偏好，不读取真实聊天或调用模型。模型服务状态由模型页本身展示；整体界面预览默认折叠，展开后保持16:9并占完整正文宽度；布局页单屏靠近取景，移向副屏时沿原摄像几何让出双屏空间。网站入口从WebLibrarySettings同一只读快照传入，不重复请求或打开真实页面。
 - `feature-preview.tsx`：Shadow DOM内复用实际ProjectedContent、Board、BotsView、TerminologyView。current模式复制任务内容、分组、折叠状态与Bot目录/分组/顺序/头像/隐藏状态及最近回复；没有数据就显示加载、空态或错误，不以示例冒充。Bot运行状态不由名单推测；已有回复可显示追问入口，仅填入预览草稿，不伪造当前聊天调用。example模式及术语样本默认使用shared/demo-state；可选example只在示例模式替换投影、任务适配器、术语、Bot及回复／动作和大纲定位回调，current模式忽略它。active默认为true，隐藏预览时释放正文术语标注引擎并收回浮卡。所有点击只改内存，任务预览禁用轮询；嵌入布局预览时保留真实窄栏适配并使用外层标题操作槽，避免双标题和重复内边距。
@@ -70,8 +70,8 @@
 - [settings-motion.ts](settings-motion.ts)：共享 240ms 展开／190ms 收起／220ms 切换节奏、减少动效与共享的键盘/指针输入方式（`../shared/use-input-modality.ts`）、统一 WAAPI 中断清理（`bindMotionInterrupt（仅导航类按键中断，打字不取消）`）、顶栏 ResizeObserver、分类切换 4px 入场（跳过首屏）、功能预览、服务字段与左上角 PALBOO 字标双眼轻眨（`useBrandEyeBlink`，仅作用于已有 `[data-brand-eyes]`，单次可取消不排队，键盘／减少动效／初载／URL 历史不触发）。
 - `settings-collapse.tsx`：共享可中断高度＋淡入＋3px 微位移展开组件（`SettingsCollapse`）、同步高度容器钩子（`useHeightTransition`，借由可见区 ResizeObserver 持续跟踪稳定高度，避免异步撑高或缩窗后跳帧）及同位切换微淡入（`useRevealTransition`）；支持 `keepMounted`（收起期间仍接收新 props 并保留表单草稿，落位后 `hidden`）与 `unmountOnExit`（退出期 `inert`/`aria-hidden`，结束卸载），`ready` 门控避免异步初载误播，卸载及键盘/减少动效即时清理。
 - [settings-motion.css](settings-motion.css)：普通设置菜单即时开合；模型候选入场约220ms，opacity＋translateY(-4px)＋scale(0.96)，无 blur；选中确认160ms，关闭即时；定义 `--settings-disclosure-ease` 与字标双眼 `transform-box: fill-box` 中心轴；控件不添加无依据的按压缩放。保留可中断关闭、焦点恢复及减少动态效果；普通确认/搜索弹窗不附加整窗缩放或淡入淡出，仅内容高度过渡；设置二级页直接切换，保留原确认和搜索交互。
-- [settings-theme.tsx](settings-theme.tsx)：普通模式自动跟随 ChatGPT 明暗与配色；高级模式在页头选择自动／浅色／深色和是否采用 ChatGPT 配色。高级偏好分别以 settingsTheme/settingsStyle 的修订补丁保存，复用焦点恢复及失败反馈。
-- [use-host-appearance.ts](use-host-appearance.ts)：按选择映射语义颜色并保留末次浅深配色，缺失模式回退中性色。宿主和系统减少动效偏好共同生效。
+- [settings-theme.tsx](settings-theme.tsx)：两种模式统一使用 ChatGPT 配色。普通模式自动跟随明暗，高级模式在页头选择自动／浅色／深色。仅以 settingsTheme 的修订补丁保存明暗偏好，复用焦点恢复及失败反馈。
+- [use-host-appearance.ts](use-host-appearance.ts)：映射宿主语义颜色并保留末次浅深配色，缺失模式回退中性色。宿主和系统减少动效偏好共同生效。
 - [use-host-fonts.ts](use-host-fonts.ts)：将宿主所选具体字形别名映射到 local() FontFace；使用 OpenAI Sans/Serif 时经认证 /host-fonts 按需读取本机 App 包内字节。异步加载失败保留回退链、晚到加载不注册，换字体/来源或销毁时中止请求并回收；不安装、不联网下载、不随包分发字体。
 - [use-settings-tooltip.ts](use-settings-tooltip.ts)：替换既有 title 提示，悬停等待150ms、连续提示300ms内跳过等待；支持键盘、Esc、二级页和原生title恢复，不添加文案。
 - [settings-host.css](settings-host.css)：共用设置控件、分组、菜单、提示与焦点状态；尺寸和排版使用 Palboo 固定值，颜色按语义变量切换。
@@ -94,7 +94,7 @@
 
 - `launcher-settings.tsx`：放在布局「更多窗口选项」披露内，显示菜单栏眼睛的单击、双击与右键动作（内/外/设置），保存 appearance.launcherAction 并保留修订冲突校验；不支持桌面浮窗时禁用外选项，切换默认值本身不移动工作台。
 
-所有动作图标通过shared/icons/react读取同一公开SVG目录及18px共享变量。普通图标按钮复用components/ui/button的IconButton，确认操作继续由ConfirmationButton处理；原提交类型、焦点和保存通道不变。设置页内控件高度、圆角及开关几何统一由settings-controls.css管理，基础组件保留独立挂载所需的默认样式。页面间距见根 DESIGN.md 第 4 节。
+所有动作图标通过shared/icons/react读取同一公开SVG目录及18px共享变量。普通图标按钮复用components/ui/button的IconButton，确认操作继续由ConfirmationButton处理；原提交类型、焦点和保存通道不变。设置页内控件高度、圆角及开关几何统一由components/ui/metrics.css定义，基础组件保留独立挂载所需的默认样式。页面间距见根 DESIGN.md 第 4 节。
 
 大纲、下一步、常用提示词、术语释义、任务看板、模型切换、Grok Bot、阅读与网页、提示词优化各有独立预览子页，导航沿用 feature-groups.ts 的总览功能顺序，深链接跟随当前子页；Grok Bot 通过委派详情、搜索或原深链接进入；旧 settings-prompts 与 settings-quick-prompts 均定位到常用提示词页。旧锚点可进入对应详细分类并展开目标，任务清单页按同步范围展示相应设置。原 settings-overview 组件和专属样式随组件一起保留，常规设置页不加载。
 
@@ -198,7 +198,7 @@ main.tsx 从认证 state/SSE 的 systemLanguage 解析“跟随系统”，与�
 
 主界面位置、主界面布局和当前预设在同一外框内各占一行，布局与预设的下拉框等宽右对齐；当前预设选择直接应用，包含顶部／左侧内置预设和已保存的命名预设；管理入口置于“主界面”标题右侧，复用 SettingsDetail 紧凑触发器，不占用字段列。管理二级页支持通用/侧栏推荐/浮层推荐/桌面推荐；名称与标记草稿共用原修订，冲突/失败保留，取消接收远端。预设为共享目录，各形式布局独立；当前预设按实际布局匹配。
 
-use-host-appearance 分别使用宿主 primary/navSelected/segmented/switchOn 等语义颜色，普通导航和分段文字使用正文色；开关、链接、Clear 星星与焦点按各自角色使用强调色，正文不加装饰。旧自定义强调色不参与显示。主界面标题与预设管理入口保持中轴对齐，入口使用中性弱化文字；窄屏字段沿用标签在上、控件在下。Bot 资料标题行去除通用标题下边距，使标题与刷新按钮保持中轴对齐。
+use-host-appearance 分别使用宿主 primary/navSelected/segmented/switchOn 等语义颜色，导航分组用主题色方点，选中导航文字用强调色，分段文字用正文色；开关、链接、Clear 星星与焦点按各自角色使用强调色，正文不加装饰。旧自定义强调色不参与显示。主界面标题与预设管理入口保持中轴对齐，入口使用中性弱化文字；窄屏字段沿用标签在上、控件在下。Bot 资料标题行去除通用标题下边距，使标题与刷新按钮保持中轴对齐。
 
 模型设置首读不受标签页可见性影响，后续轮询只在可见页面串行读取；焦点/可见性变化复用同一读取入口，慢响应不被周期性请求作废。写入继续使用原串行队列与完成后回读。
 

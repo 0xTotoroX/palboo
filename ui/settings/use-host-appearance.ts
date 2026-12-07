@@ -1,4 +1,4 @@
-/* [INPUT]: 无正文宿主外观快照、明暗模式和可选配色来源。
+/* [INPUT]: 无正文宿主外观快照、明暗模式和使用场景。
  * [OUTPUT]: 语义配色、减少动效偏好及阅读器的原生选项菜单样式。
  * [POS]: 设置与独立阅读器共用双色快照，不更改功能布局、业务字体偏好或宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
@@ -8,7 +8,7 @@ import type { HostSettingsAppearance } from '../shared/contracts';
 export function useHostAppearance(
   snapshot: HostSettingsAppearance | null | undefined,
   theme: 'light' | 'dark',
-  settingsPalette?: 'palboo' | 'chatgpt',
+  surface: 'settings' | 'reader' = 'reader',
 ) {
   const palettes = useRef<Partial<Record<'light' | 'dark', HostSettingsAppearance>>>({});
   const last = useRef<HostSettingsAppearance | null>(null);
@@ -20,10 +20,9 @@ export function useHostAppearance(
     last.current = snapshot;
     palettes.current[snapshot.theme] = snapshot;
   }
-  const palette = settingsPalette === 'palboo' ? undefined : palettes.current[theme];
-  const readerRadius = settingsPalette
-    ? undefined
-    : (palette?.geometry ?? last.current?.geometry)?.controlRadius;
+  const palette = palettes.current[theme];
+  const readerRadius =
+    surface === 'reader' ? (palette?.geometry ?? last.current?.geometry)?.controlRadius : undefined;
   const reducedMotion = last.current?.reducedMotion === true;
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -36,7 +35,7 @@ export function useHostAppearance(
   }, [reducedMotion]);
   useLayoutEffect(() => {
     const root = document.documentElement;
-    root.dataset.settingsStyle = settingsPalette ?? 'chatgpt';
+    root.dataset.settingsStyle = 'chatgpt';
     const colors = Object.fromEntries(
       Object.entries(palette?.colors || {}).filter(
         ([, color]) => typeof color === 'string' && CSS.supports('color', color),
@@ -46,7 +45,8 @@ export function useHostAppearance(
     const paper = colors.page || (theme === 'dark' ? '#000000' : '#ffffff');
     const ink = colors.text || (theme === 'dark' ? '#ececec' : '#1f2328');
     const mix = (amount: number) => `color-mix(in srgb, ${ink} ${amount}%, ${paper})`;
-    const accent = colors.accent || ink;
+    const accent =
+      colors.accent || (surface === 'settings' ? 'var(--settings-fallback-accent)' : ink);
     const accentText = colors.accentText || accent;
     const accentFill = (amount: number) => `color-mix(in srgb, ${accent} ${amount}%, ${paper})`;
     const hostValues: Record<string, string> = {
@@ -107,8 +107,7 @@ export function useHostAppearance(
       '--notice-border': colors.border || mix(14),
       '--notice-foreground': ink,
     };
-    // The reader uses host-styled native pickers and has no settings palette preference.
-    if (!settingsPalette) {
+    if (surface === 'reader') {
       const shadow = palette?.geometry?.menuShadow;
       const defaultShadow = theme === 'dark' ? '0 8px 24px #0006' : '0 8px 24px #0002';
       hostValues['--picker-radius'] =
@@ -120,5 +119,5 @@ export function useHostAppearance(
     return () => {
       for (const key of Object.keys(hostValues)) root.style.removeProperty(key);
     };
-  }, [palette, theme, settingsPalette, readerRadius]);
+  }, [palette, theme, surface, readerRadius]);
 }

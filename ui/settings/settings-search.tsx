@@ -333,7 +333,7 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
     item('general', 'backup-icloud', tr('iCloud 云盘'), tr('备份与恢复')),
     item(
       'general',
-      'backup-restore',
+      'backup-file',
       tr('从文件恢复'),
       tr('备份与恢复'),
       '导入 恢复 备份文件 import restore backup file',

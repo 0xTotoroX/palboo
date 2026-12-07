@@ -62,7 +62,7 @@ export function QuickPromptSettings({
           </span>
           <Icon name="chevron-right" />
         </summary>
-        <div className="settings-disclosure-content">
+        <div className="settings-disclosure-content settings-control-group">
           <Toggle
             id="quick-prompt-label-only"
             label={tr('仅显示名称')}
@@ -72,7 +72,7 @@ export function QuickPromptSettings({
           <Field id="quick-prompt-click" label={tr('指令执行模式')}>
             <NativeSelect
               id="quick-prompt-click"
-              controlWidth="medium"
+              controlWidth="command"
               value={form.quickPromptClickMode ?? appearance?.ui.promptClickMode ?? 'fill'}
               onChange={(e) =>
                 change('quickPromptClickMode', e.target.value as 'fill' | 'direct' | 'hybrid')

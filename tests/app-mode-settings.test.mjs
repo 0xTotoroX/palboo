@@ -77,7 +77,7 @@ test('release settings can select development, retain edits on failure and hand 
     await page.goto(`http://127.0.0.1:${server.address().port}/#token=synthetic`);
     await page.locator('#app-mode').waitFor();
     assert.equal(await page.locator('#app-mode').isVisible(), true);
-    const select = page.getByLabel('启动时使用', { exact: true });
+    const select = page.getByLabel('运行模式', { exact: true });
     const mode = page.locator('#settings-app-mode');
     const source = page.getByLabel('源码目录', { exact: true });
     await source.waitFor({ state: 'hidden' });
@@ -100,7 +100,7 @@ test('release settings can select development, retain edits on failure and hand 
     });
     await page.evaluate(() => window.connection(false));
     await page.locator('#app-mode:disabled').waitFor();
-    assert.equal(await page.getByLabel('启动时使用', { exact: true }).isDisabled(), true);
+    assert.equal(await page.getByLabel('运行模式', { exact: true }).isDisabled(), true);
     assert.equal(
       await page.getByRole('button', { name: '切换模式', exact: true }).isDisabled(),
       true,
@@ -110,7 +110,7 @@ test('release settings can select development, retain edits on failure and hand 
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
     assert.equal(
-      await page.getByLabel('启动时使用', { exact: true }).isDisabled(),
+      await page.getByLabel('运行模式', { exact: true }).isDisabled(),
       true,
       'reconnection waits for a fresh mode read',
     );

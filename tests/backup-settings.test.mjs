@@ -1,5 +1,5 @@
 /* [INPUT]: Actual backup page, compiled settings styles and isolated API fixtures.
- * [OUTPUT]: Explicit preview/apply, encryption choices, dirty protection and bilingual layout.
+ * [OUTPUT]: Ordinary-mode rows, progressive restore, preview/apply, encryption and bilingual layout.
  * [POS]: Browser regression; no real backups, host data or external service access.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -32,13 +32,15 @@ const script = build({
       function App() {
         const [dirty, setDirty] = React.useState(false);
         const [active, setActive] = React.useState(true);
+        const [advanced, setAdvanced] = React.useState(false);
         const [repaints, render] = React.useState(0);
         window.dirty = setDirty;
         window.setBackupActive = setActive;
+        window.setBackupAdvanced = setAdvanced;
         window.repaint = () => render(v => v + 1);
         return <div className="settings-app" data-repaints={repaints}>
           <main className="settings-content"><div className="settings-form-column">
-            <h1>Backup fixture</h1><BackupSettings active={active} live dirty={dirty}/>
+            <h1>Backup fixture</h1><BackupSettings advanced={advanced} active={active} live dirty={dirty}/>
           </div></main>
         </div>;
       }
@@ -117,45 +119,61 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
     await page.addStyleTag({ content: await readFile(`target/web${href}`, 'utf8') });
   await page.addScriptTag({ content: await script });
   await page.locator('#settings-backup > h2').waitFor();
-  const backup = page.getByRole('region', { name: '备份到文件', exact: true });
+  const backup = page.getByRole('region', { name: '本地备份', exact: true });
   const restore = page.getByRole('region', { name: '从文件恢复', exact: true });
   const copy = page.getByRole('region', { name: '在本机环境间复制', exact: true });
   await backup.waitFor();
-  await restore.waitFor();
-  await page.waitForFunction(() => document.querySelector('#backup-restore'));
+  assert.equal(await restore.isVisible(), false);
   assert.equal(await copy.count(), 0, 'one environment has no copy action');
-  assert.equal(await page.getByLabel('备份文件').isVisible(), true);
+  const fileInput = backup.getByLabel('选择文件', { exact: true });
+  assert.equal(await fileInput.isVisible(), true);
+  const download = await backup.getByRole('button', { name: '导出备份' }).boundingBox();
+  const upload = await fileInput.boundingBox();
+  assert.equal(download.y, upload.y);
+  assert.equal(download.height, upload.height);
+  assert.equal(upload.x - download.x - download.width, 8);
+  assert.equal(await backup.locator('.settings-control-group').count(), 0);
+  assert.equal(await backup.locator('h3').count(), 0);
+  assert.equal(await page.locator('#backup-export-options').isVisible(), false);
+  assert.equal(await restore.locator('.settings-control-group').count(), 0);
+  assert.equal(await restore.getByRole('button', { name: '预览恢复' }).count(), 0);
   assert.equal(await page.getByRole('dialog').count(), 0, 'ordinary actions are inline');
   assert.equal(await page.locator('#settings-feedback-center').count(), 0);
-  await page.locator('#backup-icloud > summary').click();
-  const cloudSwitch = page.locator('#backup-icloud [role=switch]');
+  const cloudSwitch = page.getByRole('switch', { name: 'iCloud 自动备份' });
+  assert.equal(await cloudSwitch.isVisible(), true);
+  assert.equal(await cloudSwitch.evaluate((node) => Boolean(node.closest('details'))), false);
   await cloudSwitch.click();
   const cloudAlert = page
     .getByRole('alert')
     .filter({ hasText: /目录不可用|iCloud Drive is unavailable/ });
   await cloudAlert.waitFor();
   assert.match(await cloudAlert.innerText(), /目录不可用/);
-  await page.locator('#backup-icloud > summary').click();
-  assert.equal(
-    await cloudAlert.isVisible(),
-    true,
-    'cloud errors are visible with the disclosure closed',
-  );
-  await page.locator('#backup-icloud > summary').click();
+  const location = page.locator('.settings-backup-cloud-status dd').last();
+  assert.equal(await location.textContent(), 'iCloud 云盘 / Palboo Backups');
   await page.evaluate(() => window.locale('en'));
   assert.match(await cloudAlert.innerText(), /iCloud Drive is unavailable/);
-  assert.equal(await cloudSwitch.getAttribute('aria-label'), 'Back up settings automatically');
-  await cloudSwitch.click();
+  await page.getByRole('switch', { name: 'iCloud automatic backup' }).click();
   await cloudAlert.waitFor({ state: 'hidden' });
   await page.evaluate(() => window.locale('zh-CN'));
-  const exportForm = page.getByRole('region', { name: '备份到文件', exact: true });
+  await fileInput.setInputFiles({
+    name: 'ordinary.palboo',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  await restore.getByRole('button', { name: '预览恢复' }).waitFor();
+  assert.equal(await restore.getByText('ordinary.palboo', { exact: true }).isVisible(), true);
+  assert.equal(await restore.getByRole('group', { name: '恢复范围' }).count(), 0);
+  await fileInput.setInputFiles([]);
+  await restore.getByRole('button', { name: '预览恢复' }).waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.setBackupAdvanced(true));
+  const exportForm = page.getByRole('region', { name: '本地备份', exact: true });
   await page.locator('#backup-export-options > summary').click();
   assert.equal(await exportForm.getByLabel('备份密码').isVisible(), false);
   await exportForm.getByRole('switch', { name: '包含 API 密钥', exact: true }).click();
   const exportButton = exportForm.getByRole('button', { name: '导出备份', exact: true });
   assert.equal(await exportButton.isDisabled(), true);
   await exportForm.getByLabel('备份密码', { exact: true }).fill('synthetic backup password');
-  const before = await restore.boundingBox();
+  const before = await fileInput.boundingBox();
   const feedback = page.getByRole('status').filter({ hasText: '备份已生成' });
   await pausePageClock(page);
   let repaint;
@@ -166,7 +184,7 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
     assert.equal(exported.includeData, false);
     await feedback.waitFor();
     assert.deepEqual(
-      await restore.boundingBox(),
+      await fileInput.boundingBox(),
       before,
       'fixed feedback must not move the actions',
     );
@@ -193,7 +211,7 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
 
   let restoreForm = page.getByRole('region', { name: '从文件恢复', exact: true });
   assert.equal(await restoreForm.getByRole('group', { name: '恢复范围' }).count(), 0);
-  await restoreForm.getByLabel('备份文件').setInputFiles({
+  await fileInput.setInputFiles({
     name: 'renamed.palboo',
     mimeType: 'application/octet-stream',
     buffer: Buffer.from('age-encryption.org/v1\n'),
@@ -236,7 +254,7 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   );
 
   restoreForm = page.getByRole('region', { name: '从文件恢复', exact: true });
-  await restoreForm.getByLabel('备份文件', { exact: true }).setInputFiles({
+  await fileInput.setInputFiles({
     name: 'synthetic.palboo',
     mimeType: 'application/json',
     buffer: Buffer.from('{}'),
@@ -256,7 +274,7 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   await page.evaluate(() => window.dirty(true));
   await page.getByRole('status').filter({ hasText: '请先保存或还原当前设置' }).waitFor();
   assert.equal(await cloudSwitch.isDisabled(), true);
-  assert.equal(await restoreForm.getByLabel('备份文件').isDisabled(), true);
+  assert.equal(await fileInput.isDisabled(), true);
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.dirty(false));
   await mkdir('target/reports/local-backup', { recursive: true });

@@ -136,23 +136,62 @@ export function ConnectionSettings({
         hidden={!advanced}
         data-settings-advanced-only
       >
-        <div className="settings-section-heading">
-          <h2 id="connection-title">{tr('Codex 连接')}</h2>
-          <span role="status" className="text-sm text-muted-foreground">
-            {tr(
-              !live
-                ? '本地服务未连接'
-                : paused
-                  ? '已暂停'
-                  : unresponsive
-                    ? '页面暂未响应'
-                    : connected
-                      ? '已连接'
-                      : connecting
-                        ? '正在连接…'
-                        : '未连接',
+        <div className="settings-connection-row">
+          <div className="settings-connection-title">
+            <h2 id="connection-title">{tr('Codex 连接')}</h2>
+            <span role="status" className="text-sm text-muted-foreground">
+              {tr(
+                !live
+                  ? '本地服务未连接'
+                  : paused
+                    ? '已暂停'
+                    : unresponsive
+                      ? '页面暂未响应'
+                      : connected
+                        ? '已连接'
+                        : connecting
+                          ? '正在连接…'
+                          : '未连接',
+              )}
+            </span>
+          </div>
+          <div className="settings-actions" data-settings-navigation>
+            {attached && !paused && (
+              <ConfirmationButton
+                id="disconnect-codex"
+                type="button"
+                variant="ghost"
+                disabled={blocked}
+                title={tr('断开本次 Codex 连接？')}
+                description={tr('Palboo 将停止跟随当前聊天并收回桌面浮窗，启动偏好不会改变。')}
+                confirmLabel={tr('确认断开')}
+                onConfirm={() =>
+                  run('disconnect', async () => {
+                    await request('disconnect', {});
+                  })
+                }
+              >
+                {tr('断开本次')}
+              </ConfirmationButton>
             )}
-          </span>
+            {pauseButton}
+            {needsLaunch && (
+              <Button
+                id="copy-codex-launch"
+                type="button"
+                disabled={blocked}
+                onClick={() =>
+                  void run('copy', async () => {
+                    await navigator.clipboard.writeText('palboo launch --restart-running');
+                    notify(tr('已复制启动命令'));
+                  }).catch(() => {})
+                }
+              >
+                {tr(import.meta.env?.DEV ? '复制启动命令' : '准备启动命令')}
+              </Button>
+            )}
+            {live && !connected && !paused && !needsLaunch && connectButton}
+          </div>
         </div>
         {paused && <p className="settings-help">{tr('重启后仍保持暂停。')}</p>}
         {needsLaunch && (
@@ -160,47 +199,10 @@ export function ConnectionSettings({
             {tr(
               import.meta.env?.DEV
                 ? '首次接入：等待任务结束并完整退出 ChatGPT，再在终端运行启动命令。'
-                : '首次接入：请先完整退出 ChatGPT，再按下方按钮准备连接。',
+                : '首次接入：请先完整退出 ChatGPT，再选择「准备启动命令」。',
             )}
           </p>
         )}
-        <div className="settings-actions mt-4" data-settings-navigation>
-          {attached && !paused && (
-            <ConfirmationButton
-              id="disconnect-codex"
-              type="button"
-              variant="ghost"
-              disabled={blocked}
-              title={tr('断开本次 Codex 连接？')}
-              description={tr('Palboo 将停止跟随当前聊天并收回桌面浮窗，启动偏好不会改变。')}
-              confirmLabel={tr('确认断开')}
-              onConfirm={() =>
-                run('disconnect', async () => {
-                  await request('disconnect', {});
-                })
-              }
-            >
-              {tr('断开本次')}
-            </ConfirmationButton>
-          )}
-          {pauseButton}
-          {needsLaunch && (
-            <Button
-              id="copy-codex-launch"
-              type="button"
-              disabled={blocked}
-              onClick={() =>
-                void run('copy', async () => {
-                  await navigator.clipboard.writeText('palboo launch --restart-running');
-                  notify(tr('已复制启动命令'));
-                }).catch(() => {})
-              }
-            >
-              {tr(import.meta.env?.DEV ? '复制启动命令' : '准备启动命令')}
-            </Button>
-          )}
-          {live && !connected && !paused && !needsLaunch && connectButton}
-        </div>
         {live && !paused && !connected && !connecting && !needsLaunch && connection?.message && (
           <p className="settings-help">
             {tr(

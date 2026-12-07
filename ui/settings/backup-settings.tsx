@@ -1,5 +1,5 @@
 /* [INPUT]: Authenticated local backup API, current settings draft state and native file input.
- * [OUTPUT]: 页内备份与恢复表单、按环境显示的复制表单；各自保留范围和目标，单独确认差异。
+ * [OUTPUT]: 页内备份操作、iCloud 状态、紧凑文件选择与按文件展开的恢复表单。
  * [POS]: Settings-only transfer controls; manual restore and optional daily iCloud Drive exports.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState } from 'react';
@@ -7,7 +7,7 @@ import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
 import { request } from './api';
 import { Button } from './components/ui/button';
-import { Card } from './components/ui/card';
+import { Card, ControlGroup } from './components/ui/card';
 import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { Field, Feedback, Toggle } from './settings-controls';
@@ -22,7 +22,6 @@ type CloudStatus = {
   revision?: number;
   folder?: string;
   lastSuccess?: number | null;
-  lastFile?: string | null;
   error?: string | null;
 };
 type Status = {
@@ -167,6 +166,9 @@ export function BackupSettings({
     };
   }, [active, live]);
   const cloud = status?.icloud;
+  const cloudFolder = cloud?.folder;
+  const cloudFolderName = cloudFolder?.split('/').filter(Boolean).at(-1);
+  const chooseFile = local('选择文件', 'Choose file');
   const pendingCloud = cloud?.enabled && !cloud.lastSuccess && !cloud.error;
   useEffect(() => {
     if (!active || !live || !cloud?.enabled) return;
@@ -401,9 +403,48 @@ export function BackupSettings({
         ) : (
           <Feedback text={message} />
         ))}
-      <Card id="backup-export" aria-labelledby="backup-export-title">
-        <h3 id="backup-export-title">{tr('备份到文件')}</h3>
-        <div className="settings-control-group">
+      <ControlGroup>
+        <Card
+          id="backup-export"
+          className="settings-backup-entry"
+          aria-labelledby="backup-export-title"
+        >
+          <div className="settings-row">
+            <span className="settings-row-label" id="backup-export-title">
+              {local('本地备份', 'Local backup')}
+            </span>
+            <div className="settings-actions">
+              <Button
+                type="button"
+                variant="outline"
+                aria-label={tr('导出备份')}
+                disabled={blocked || (passwordVisible && password.length < 10)}
+                onClick={() => void run('export', exportFile)}
+              >
+                {busy === 'export' ? tr('正在导出…') : local('导出', 'Export')}
+              </Button>
+              <div className="settings-backup-file-button">
+                <input
+                  id="backup-file"
+                  type="file"
+                  aria-label={chooseFile}
+                  accept=".palboo,.age"
+                  disabled={blocked}
+                  onChange={(event) => {
+                    const next = event.target.files?.[0] || null;
+                    setFile(next);
+                    setReadingFile(!!next);
+                    setEncryptedFile(false);
+                    setImportPassword('');
+                    invalidate();
+                  }}
+                />
+                <Button asChild variant="outline">
+                  <span aria-hidden="true">{local('恢复', 'Restore')}</span>
+                </Button>
+              </div>
+            </div>
+          </div>
           <SettingsDisclosure
             id="backup-export-options"
             hidden={!advanced}
@@ -454,86 +495,14 @@ export function BackupSettings({
               </SettingsCollapse>
             </div>
           </SettingsDisclosure>
-          <div className="settings-actions">
-            <Button
-              type="button"
-              disabled={blocked || (passwordVisible && password.length < 10)}
-              onClick={() => void run('export', exportFile)}
-            >
-              {tr(busy === 'export' ? '正在导出…' : '导出备份')}
-            </Button>
-          </div>
-        </div>
-      </Card>
-      {cloud?.error && (
-        <p role="alert" className="settings-error">
-          {cloudErrors[cloud.error] ||
-            local('无法完成自动备份。', 'Automatic backup could not finish.')}
-        </p>
-      )}
-      <SettingsDisclosure
-        id="backup-icloud"
-        className="settings-disclosure settings-subsection"
-        initiallyOpen={false}
-      >
-        <summary>
-          <span>
-            <span className="settings-disclosure-title" id="backup-icloud-title">
-              {local('iCloud 云盘', 'iCloud Drive')}
-            </span>
-            <span className="settings-disclosure-summary">
-              {local('自动备份设置偏好', 'Automatic preference backups')}
-            </span>
-          </span>
-          <Icon name="chevron-right" />
-        </summary>
-        <div className="settings-disclosure-content settings-control-group">
-          <Toggle
-            label={local('自动备份设置', 'Back up settings automatically')}
-            checked={cloud?.enabled === true}
-            disabled={blocked || cloud?.revision === undefined}
-            onChange={(value) => void run('icloud', () => configureCloud(value))}
-          />
-          <p className="settings-description">
-            {local(
-              '开启时首次备份，以后每天最多保存一次有变化的设置。仅包含开关、布局等偏好，排除个人内容、网址和密钥。',
-              'Saves preferences such as switches and layouts on first use, then at most once a day when they change. Personal content, URLs and keys are excluded.',
-            )}
-          </p>
-          {(cloud?.enabled || cloud?.lastSuccess) && (
-            <dl>
-              <dt>{local('上次成功备份', 'Last successful backup')}</dt>
-              <dd>
-                {cloud.lastSuccess
-                  ? new Date(cloud.lastSuccess * 1000).toLocaleString(locale)
-                  : local('尚无成功备份', 'No successful backup yet')}
-              </dd>
-              <dt>{local('保存位置', 'Location')}</dt>
-              <dd className="break-all select-text">{cloud.lastFile || cloud.folder}</dd>
-            </dl>
-          )}
-        </div>
-      </SettingsDisclosure>
-      <Card id="backup-restore" aria-labelledby="backup-restore-title" tabIndex={-1}>
-        <h3 id="backup-restore-title">{tr('从文件恢复')}</h3>
-        <div className="settings-control-group">
-          <Field id="backup-file" label={tr('备份文件')}>
-            <Input
-              className="h-auto py-2 file:mr-3 file:border-0 file:bg-transparent file:text-foreground"
-              id="backup-file"
-              type="file"
-              accept=".palboo,.age"
-              disabled={blocked}
-              onChange={(event) => {
-                const next = event.target.files?.[0] || null;
-                setFile(next);
-                setReadingFile(!!next);
-                setEncryptedFile(false);
-                setImportPassword('');
-                invalidate();
-              }}
-            />
-          </Field>
+        </Card>
+        <Card
+          id="backup-restore"
+          hidden={!file && !status?.canUndo}
+          className="settings-backup-entry"
+          aria-label={tr('从文件恢复')}
+          tabIndex={-1}
+        >
           <SettingsCollapse open={!!file} unmountOnExit>
             {advanced && targetField('backup-target', restoreTarget, setRestoreTarget)}
             <SettingsCollapse open={encryptedFile} unmountOnExit>
@@ -555,6 +524,11 @@ export function BackupSettings({
           </SettingsCollapse>
           {(!!file || status?.canUndo) && (
             <div className="settings-actions">
+              {file && (
+                <span className="settings-backup-file-name" title={file.name} dir="auto">
+                  {file.name}
+                </span>
+              )}
               {status?.canUndo && (
                 <Button
                   id="backup-undo"
@@ -568,6 +542,7 @@ export function BackupSettings({
               {file && (
                 <Button
                   id="backup-preview-restore"
+                  variant="outline"
                   disabled={
                     blocked ||
                     readingFile ||
@@ -581,8 +556,51 @@ export function BackupSettings({
               )}
             </div>
           )}
+        </Card>
+        <div className="settings-backup-entry">
+          <Toggle
+            id="backup-icloud"
+            label={local('iCloud 自动备份', 'iCloud automatic backup')}
+            checked={cloud?.enabled === true}
+            disabled={blocked || cloud?.revision === undefined}
+            onChange={(value) => void run('icloud', () => configureCloud(value))}
+          />
+          {cloud?.error && (
+            <p role="alert" className="settings-error">
+              {cloudErrors[cloud.error] ||
+                local('无法完成自动备份。', 'Automatic backup could not finish.')}
+            </p>
+          )}
+          {advanced && cloud?.enabled && (
+            <p className="settings-description">
+              {local(
+                '开启时首次备份，以后每天最多保存一次有变化的设置。仅包含开关、布局等偏好，排除个人内容、网址和密钥。',
+                'Saves preferences such as switches and layouts on first use, then at most once a day when they change. Personal content, URLs and keys are excluded.',
+              )}
+            </p>
+          )}
+          {(cloud?.enabled || cloud?.lastSuccess) && (
+            <dl className="settings-backup-cloud-status">
+              <dt>{local('上次成功备份', 'Last successful backup')}</dt>
+              <dd>
+                {cloud.lastSuccess
+                  ? new Date(cloud.lastSuccess * 1000).toLocaleString(locale)
+                  : local('尚无成功备份', 'No successful backup yet')}
+              </dd>
+              {cloudFolder && (
+                <>
+                  <dt>{local('保存位置', 'Location')}</dt>
+                  <dd className="select-text">
+                    {advanced
+                      ? cloudFolder
+                      : [tr('iCloud 云盘'), cloudFolderName].filter(Boolean).join(' / ')}
+                  </dd>
+                </>
+              )}
+            </dl>
+          )}
         </div>
-      </Card>
+      </ControlGroup>
       {advanced && multipleTargets && (
         <Card id="backup-copy" aria-labelledby="backup-copy-title" tabIndex={-1}>
           <h3 id="backup-copy-title">{tr('在本机环境间复制')}</h3>

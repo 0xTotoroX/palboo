@@ -403,6 +403,7 @@ export default {
     'Local folders and device settings will be restored, including access to the selected reading folders.',
   '已保存；下次启动 Palboo 时生效。': 'Saved. Takes effect the next time Palboo starts.',
   布局与预设: 'Layouts & presets',
+  连接检测: 'Connection check',
   常用语格式无效: 'Invalid quick prompt format',
   应用配置: 'Apply settings',
   '开发版 · {{name}}': 'Development · {{name}}',
@@ -1647,7 +1648,6 @@ export default {
   '设置页主题：{{label}}': 'Settings theme: {{label}}',
   '自动跟随 Codex': 'Follow Codex',
   设置页主题: 'Settings theme',
-  '采用 ChatGPT 配色': 'Use ChatGPT colors',
   窗口字体: 'Workspace fonts',
   材质位置: 'Surface',
   呈现形式设置: 'Surface settings',
@@ -3080,8 +3080,8 @@ export default {
   '端口、窗口与性能监测': 'Port, window, and performance monitoring',
   'ChatGPT 已打开却无法自动连接时': 'When ChatGPT is open but cannot connect automatically',
   准备启动命令: 'Prepare launch command',
-  '首次接入：请先完整退出 ChatGPT，再按下方按钮准备连接。':
-    'First setup: fully quit ChatGPT, then use the button below to prepare the connection.',
+  '首次接入：请先完整退出 ChatGPT，再选择「准备启动命令」。':
+    'First setup: fully quit ChatGPT, then select “Prepare launch command”.',
   '确认 ChatGPT 已打开。仍无法连接时，可在「高级连接选项」中排查。':
     'Make sure ChatGPT is open. If it still will not connect, check Advanced connection options.',
   '入口在贴边／刘海。左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。':

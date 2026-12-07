@@ -25,7 +25,7 @@
 
 仅放真正跨模块使用的契约与资源；不承担功能呈现、窗口管理或业务保存。
 
-AppearanceSettings.settingsStyle 控制设置页的可选 ChatGPT 配色。settingsAccent 留存兼容。HostSettingsAppearance 另有页面标题、分组圆角/边框和中性导航选中角色；Typography 可携带字形特性、可变轴、样式/伸缩与光学尺寸，缺省保持兼容。
+AppearanceSettings.settingsStyle 和 settingsAccent 仅用于旧配置兼容。HostSettingsAppearance 另有页面标题、分组圆角/边框和中性导航选中角色；Typography 可携带字形特性、可变轴、样式/伸缩与光学尺寸，缺省保持兼容。
 
 contracts 的 __buddyNativeChrome 标识原生标题栏能力；__buddyWindowControls 的 minimized/fullscreen 只用于临时几何保护，不写业务配置。
 
@@ -87,7 +87,7 @@ EditableSettings.quickPromptsEnabled/quickPromptClickMode/quickPromptLabelOnly �
 
 `features.ts` 的 FeatureLayout.visible 是可选的主界面显示组合，缺省保留全部已打开功能；可选 tabPosition 为 left 时将合并后的标签置于左侧，缺省为顶部。分栏中的 LayoutGroup 也可用该字段保存本组方向，整组布局继续兼容原顶层字段。LayoutPreset 与 layoutPresetsRevision 描述命名布局和并发版本，独立于模型预设及业务配置。
 
-contracts.ts 的 HostSettingsAppearance 仅传递宿主界面语义色、字体、可选中英文界面语言、可选 geometry 尺寸/状态表现变量、reducedMotion 及可选双色 palettes；可选导航/标题字号行高、toolbarRadius、菜单尺寸和 inputBorder/segmented/ghost/slider 颜色按控件角色补充，旧快照保持回退，不含正文；AppearanceSettings.settingsStyle 为 chatgpt/palboo/null，缺省采用 Palboo 配色，独立于 settingsTheme 明暗选择。
+contracts.ts 的 HostSettingsAppearance 仅传递宿主界面语义色、字体、可选中英文界面语言、可选 geometry 尺寸/状态表现变量、reducedMotion 及可选双色 palettes；可选导航/标题字号行高、toolbarRadius、菜单尺寸和 inputBorder/segmented/ghost/slider 颜色按控件角色补充，旧快照保持回退，不含正文；AppearanceSettings.settingsStyle 为 chatgpt/palboo/null，仅用于兼容，设置页统一采用 ChatGPT 配色，settingsTheme 控制明暗。
 
 typography 增加 SurfaceTypography（五类窗口）及快照 sources；surfaceTypography 保留旧全局偏好继承，fontFamily 空值跟随，指定本机字体后以宿主字体链回退。contracts/FeatureState 传递独立字体设置与贴边头部有效偏好，不改变业务布局。
 

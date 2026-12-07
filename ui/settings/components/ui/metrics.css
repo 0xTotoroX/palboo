@@ -1,0 +1,97 @@
+/* [INPUT]: Settings viewport in CSS pixels and user font scaling.
+ * [OUTPUT]: Shared control metrics and page spacing for the settings document.
+ * [POS]: Imported only by settings-layout.css.
+ * [PROTOCOL]: See DESIGN.md sections 4–6 and components/ui/AGENTS.md. */
+html:root {
+  --settings-space: 4px;
+  --settings-control-radius: 0.625rem;
+  --settings-button-radius: 0.625rem;
+  --settings-toolbar-radius: 0.625rem;
+  --settings-popup-radius: 0.75rem;
+  --settings-item-radius: 0.5rem;
+  --settings-dialog-radius: 0.75rem;
+  --settings-control-height: max(38px, calc(var(--settings-text-size) * 1.5 + 12px));
+  --settings-control-padding: 12px;
+  --settings-button-gap: 4px;
+  --settings-menu-padding: 0.25rem;
+  --settings-item-padding: 0.3125rem 0.5rem;
+  --settings-item-height: 2.25rem;
+  --settings-switch-width: 32px;
+  --settings-switch-height: 19px;
+  --settings-switch-size: 13px;
+  --settings-switch-offset: 3px;
+  --settings-switch-shadow: 0 1px 2px #0003;
+  --settings-corner-shape: round;
+  --settings-menu-blur: none;
+  --settings-dialog-shadow: 0 16px 48px #0003;
+  --settings-picker-gap: 5px;
+  --settings-picker-min-width: 112px;
+  --settings-picker-max-height: 260px;
+  --settings-menu-gap: 0.375rem;
+  --settings-nav-radius: 0.5rem;
+  --settings-nav-weight: 400;
+  --settings-nav-size: 0.875rem;
+  --settings-group-radius: 0.75rem;
+  --settings-control-duration: 150ms;
+  --settings-control-ease: ease;
+  --settings-menu-enter: 0ms;
+  --settings-menu-exit: 0ms;
+  --settings-exit-ease: ease-in;
+  --settings-tooltip-radius: 0.5rem;
+  --settings-tooltip-shape: round;
+  --settings-tooltip-shadow: 0 8px 18px #0003;
+  --settings-tooltip-padding-block: 5px;
+  --settings-tooltip-padding-inline: 8px;
+  --settings-text-size: 0.875rem;
+  --settings-page-title-size: 1.5rem;
+  --settings-section-title-size: var(--settings-caption-size);
+  --settings-subsection-title-size: var(--settings-text-size);
+  --settings-caption-size: 0.8125rem;
+  --settings-number-width: 6rem;
+  --settings-select-compact: 6.5rem;
+  --settings-control-width: 10rem;
+  --settings-command-width: 11rem;
+  --settings-group-inset: 16px;
+  --settings-page-gutter: 40px;
+  --settings-sidebar-width: 168px;
+  --settings-sidebar-gap: 48px;
+  --settings-top-inset: 32px;
+  --settings-header-gap: 36px;
+  --settings-intro-gap: 32px;
+  --settings-group-gap: 36px;
+  --settings-heading-gap: 12px;
+  --settings-row-padding: 12px;
+  @media (width <= 1100px) {
+    --settings-page-gutter: 32px;
+    --settings-sidebar-gap: 36px;
+    --settings-top-inset: 24px;
+    --settings-header-gap: 30px;
+    --settings-intro-gap: 28px;
+    --settings-group-gap: 32px;
+    --settings-heading-gap: 10px;
+    --settings-row-padding: 11px;
+  }
+  @media (width <= 900px) {
+    --settings-page-gutter: 24px;
+    --settings-sidebar-width: 128px;
+    --settings-sidebar-gap: 24px;
+    --settings-top-inset: 20px;
+    --settings-header-gap: 24px;
+    --settings-intro-gap: 24px;
+    --settings-group-gap: 28px;
+    --settings-row-padding: 10px;
+  }
+  @media (width <= 640px) {
+    --settings-page-gutter: 16px;
+    --settings-top-inset: 16px;
+    --settings-header-gap: 16px;
+    --settings-group-inset: 12px;
+    --settings-intro-gap: 22px;
+    --settings-group-gap: 24px;
+    --settings-heading-gap: 8px;
+    --settings-row-padding: 9px;
+  }
+  @media (width <= 370px) {
+    --settings-command-width: 10.5rem;
+  }
+}

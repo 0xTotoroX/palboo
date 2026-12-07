@@ -173,9 +173,9 @@ test('drafts and edited modes block installation; failures keep the release and 
     assert.equal(await install.isDisabled(), true);
   }
   await f.page.evaluate(() => window.flags({ dirty: false, saving: false, remoteChanged: false }));
-  await f.page.getByLabel('启动时使用', { exact: true }).selectOption('development');
+  await f.page.getByLabel('运行模式', { exact: true }).selectOption('development');
   assert.equal(await install.isDisabled(), true);
-  await f.page.getByLabel('启动时使用', { exact: true }).selectOption('release');
+  await f.page.getByLabel('运行模式', { exact: true }).selectOption('release');
   await install.click();
   await f.page.locator('#settings-feedback-center').getByRole('alert').waitFor();
   assert.deepEqual(f.writes.at(-1).body, {
@@ -263,7 +263,7 @@ test('startup updates fit a narrow layout in both languages with keyboard access
     for (const width of [827, 320]) {
       await f.page.setViewportSize({ width, height: 700 });
       const centers = await f.card.locator('.settings-update-row').evaluate((row) =>
-        [...row.querySelectorAll('h2,output,button')].map((element) => {
+        [...row.querySelectorAll('#app-update-title,output,button')].map((element) => {
           const box = element.getBoundingClientRect();
           return Math.round(box.top + box.height / 2);
         }),
