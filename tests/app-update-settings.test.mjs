@@ -14,7 +14,7 @@ const script = build({
   stdin: {
     contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {ConnectionSettings} from './ui/settings/connection-settings';import {GeneralSettings} from './ui/settings/general-settings';import {setLocale} from './ui/shared/i18n.js';import {fixtureSettings} from './tests/fixtures.mjs';
     const view={connection:{status:'connected',message:'已连接桌面 Codex',endpoint:'http://127.0.0.1:9229',targetId:'fixture',targets:[]}};
-    window.locale=setLocale;function App(){const[flags,change]=React.useState({dirty:false,saving:false,remoteChanged:false});const[live,setLive]=React.useState(true);window.connection=setLive;window.flags=change;return <div className="settings-app"><main className="settings-content"><div className="settings-form-column"><ConnectionSettings live={live} view={view} notify={()=>{}} editor={{...flags,form:fixtureSettings,saved:fixtureSettings,change:()=>{}}}/><GeneralSettings live={live} view={view} editor={{...flags,form:fixtureSettings,saved:fixtureSettings,change:()=>{}}}/></div></main></div>}createRoot(document.getElementById('root')).render(<App/>);`,
+    window.locale=setLocale;function App(){const[flags,change]=React.useState({dirty:false,saving:false,remoteChanged:false});const[live,setLive]=React.useState(true);window.connection=setLive;window.flags=change;return <div className="settings-app"><main className="settings-content"><div className="settings-form-column"><ConnectionSettings live={live} view={view} notify={()=>{}} editor={{...flags,form:fixtureSettings,saved:fixtureSettings,change:()=>{}}}/><GeneralSettings live={live} view={view} advanced onAppearanceSaved={()=>{}} editor={{...flags,form:fixtureSettings,saved:fixtureSettings,change:()=>{}}}/></div></main></div>}createRoot(document.getElementById('root')).render(<App/>);`,
     resolveDir: process.cwd(),
     loader: 'tsx',
   },
@@ -246,7 +246,11 @@ test('missing manifests, source-only releases, development and read-only install
   f.behavior.check = { ...base, checked: true, hasUpdate: false, release };
   await f.check();
   await f.page.locator('#settings-feedback-center').getByText('当前无需更新。').waitFor();
-  assert.equal(await f.card.getByRole('link').count(), 0);
+  assert.equal(await f.card.getByRole('link', { name: '更新说明', exact: true }).count(), 0);
+  assert.equal(
+    await f.card.getByRole('link', { name: 'Palboo 宣传页', exact: true }).getAttribute('href'),
+    'https://palboo.0xtotoro.com/',
+  );
 });
 
 test('startup updates fit a narrow layout in both languages with keyboard access', async (t) => {

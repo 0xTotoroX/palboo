@@ -200,8 +200,7 @@ html:root :is(.settings-theme, .settings-choice, .preview-selector) button[aria-
   display: flex;
   margin: 0;
 }
-.settings-theme,
-.settings-system {
+.settings-theme {
   position: relative;
   flex-shrink: 0;
 }
@@ -213,8 +212,7 @@ html:root :is(.settings-theme, .settings-choice, .preview-selector) button[aria-
   background: var(--buddy-subtle);
   color: var(--buddy-text);
 }
-.settings-theme-menu,
-.settings-system-menu {
+.settings-theme-menu {
   position: absolute;
   z-index: 20;
   top: calc(100% + 8px);
@@ -260,41 +258,15 @@ html[data-settings-style] :is(button, input, select, textarea):disabled {
 .settings-theme-menu button:not([aria-pressed='true']) .settings-theme-check {
   visibility: hidden;
 }
-.settings-system-menu {
-  width: min(240px, calc(100vw - 74px));
-  min-width: 0;
-  padding: 10px 12px;
+.settings-general-website {
+  margin: calc(var(--settings-space, 4px) * 3) 0 0;
   font-size: 0.875rem;
-  overflow-wrap: anywhere;
-}
-.settings-system-row,
-.settings-system-menu > .settings-row,
-.settings-system-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 42px;
-}
-.settings-system-menu .settings-native-select {
-  width: auto;
-  max-width: 70%;
-}
-.settings-system-menu [data-slot='native-select'] {
-  font-size: inherit;
-}
-.settings-system-footer {
-  min-height: 34px;
-  border-top: 1px solid var(--buddy-border);
-  margin-top: 6px;
-  padding-top: 4px;
   color: var(--buddy-muted);
-  font-size: 0.8125rem;
 }
-.settings-system-footer a {
+.settings-general-website a {
   text-decoration: none;
 }
-.settings-system-footer a:hover,
+.settings-general-website a:hover,
 .settings-connection-status a:hover {
   color: var(--buddy-text);
 }
@@ -1174,7 +1146,6 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
 /* Equal header actions; labels remain in tooltips and accessible names. */
 .settings-search-trigger,
 .settings-theme .settings-theme-trigger,
-.settings-system-trigger,
 .settings-github-link {
   display: inline-flex;
   align-items: center;
@@ -1350,15 +1321,12 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
   gap: 8px;
 }
 .settings-github-link:hover,
-.settings-system-trigger:hover,
-.settings-system-trigger[aria-expanded='true'],
 .settings-search-trigger:hover {
   color: var(--buddy-text);
   background: var(--buddy-hover);
 }
 .settings-github-link:focus-visible,
-.settings-system-trigger:focus-visible,
-.settings-system-footer a:focus-visible,
+.settings-general-website a:focus-visible,
 .settings-connection-status a:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;

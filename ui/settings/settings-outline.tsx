@@ -160,7 +160,11 @@ function targetPage(field: string): SettingsPage | undefined {
   )
     return 'overview';
   if (/^quick-prompt/.test(field)) return 'prompts';
-  if (/^app-mode(?:-|$)|^app-update-|^startup-|^settings-lifecycle-more$/.test(field))
+  if (
+    /^(interface-language|settings-advanced)$|^app-mode(?:-|$)|^app-update-|^startup-|^settings-lifecycle-more$/.test(
+      field,
+    )
+  )
     return 'general';
   if (
     /^(cdp-endpoint|target|host-restart-policy|performance-monitoring|connection-diagnostics|connection-troubleshooting|connection-pause)$/.test(
@@ -235,9 +239,6 @@ function fromHash() {
   return page ? { page } : null;
 }
 let revealedField = 0;
-export function isSystemSetting(id: string) {
-  return id === 'interface-language' || id === 'settings-advanced';
-}
 export function revealSettingsField(target: HTMLElement) {
   revealSettingsDetail(target);
   if (!target.id) target.id = `buddy-settings-invalid-${++revealedField}`;
@@ -368,7 +369,7 @@ export function useSettingsPage(ready: boolean) {
     )
       ? 'settings-surfaces'
       : requested;
-    if (!target || (!ready && !isSystemSetting(target))) return;
+    if (!target || !ready) return;
     const focusTarget = () => {
       let node = document.getElementById(target);
       if (!node) return false;
