@@ -39,30 +39,33 @@ input{width:18px;height:18px;margin:0;accent-color:var(--buddy-text,CanvasText)}
 .source-badges{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;font-size:12px}
 .source-badge{white-space:nowrap;border-radius:4px;padding:4px 8px;background:var(--buddy-input,Canvas);color:var(--buddy-text,CanvasText)}
 .source-dirty{color:var(--buddy-muted,GrayText)}
-.source-actions{display:flex;align-items:center;justify-content:flex-end;gap:24px;margin-top:24px}
-[data-state]{flex:1;margin:0;overflow-wrap:anywhere;color:var(--buddy-muted,GrayText)}
-[data-state][data-error="true"]{color:var(--buddy-error,#b42318)}
+.source-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:12px 16px;margin-top:16px}
+[data-state]{flex:1 1 200px;min-width:0;margin:0;overflow-wrap:anywhere;color:var(--buddy-muted,GrayText)}
+[data-state]:empty{display:none}
+[data-state][data-error="true"]{color:var(--error-foreground,var(--buddy-error,#b42318))}
 [data-state][data-complete="true"]{color:inherit;animation:source-confirm .24s ease-out}
-button{display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;gap:8px;min-width:132px;min-height:42px;padding:10px 20px;border:0;border-radius:var(--settings-control-radius,4px);font:inherit;font-weight:600;cursor:pointer;background:var(--buddy-text,CanvasText);color:var(--buddy-page,Canvas);transition:opacity .16s}
-button:disabled{opacity:.35;cursor:default}button:focus-visible{outline:2px solid var(--buddy-focus,Highlight);outline-offset:3px}
+button{display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;gap:var(--settings-button-gap,6px);min-height:var(--settings-control-height,38px);padding:calc(var(--settings-space,4px) * 1.25) var(--settings-control-padding,12px);border:1px solid transparent;border-radius:var(--settings-button-radius,var(--settings-control-radius,4px));font:inherit;font-size:var(--settings-text-size,.875rem);line-height:var(--settings-body-line-height,1.5);font-weight:500;white-space:normal;overflow-wrap:anywhere;cursor:pointer;background:var(--buddy-text,CanvasText);color:var(--buddy-page,Canvas);transition:opacity .16s}
+button:disabled{opacity:.35;cursor:default}button:focus-visible{outline:2px solid var(--buddy-focus,Highlight);outline-offset:2px}
 button[data-busy="true"]{opacity:1;cursor:progress}
 button[data-busy="true"]::before{content:"";width:14px;height:14px;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:source-spin .8s linear infinite}
 @media(hover:hover){.source-row:hover:not(:has(:disabled)){border-color:var(--buddy-text,CanvasText)}}
 @keyframes source-spin{to{transform:rotate(360deg)}}
 @keyframes source-confirm{from{opacity:.35}to{opacity:1}}
 @media(max-width:850px){:host{padding:0 23px!important}}
-@media(max-width:650px){:host{padding:0 18px!important}.source-row{padding:18px;gap:14px;grid-template-columns:18px minmax(0,1fr)}.source-name{font-size:20px}.source-badges{grid-column:2;justify-content:flex-start}.source-badges:empty{display:none}.source-actions{flex-wrap:wrap;gap:16px}[data-state]:not(:empty){flex-basis:100%}}
+@media(max-width:650px){:host{padding:0 18px!important}.source-row{padding:18px;gap:14px;grid-template-columns:18px minmax(0,1fr)}.source-name{font-size:20px}.source-badges{grid-column:2;justify-content:flex-start}.source-badges:empty{display:none}.source-actions{gap:12px}[data-state]:not(:empty){flex-basis:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 :host-context([data-settings-style]){font:inherit}
 :host-context([data-settings-style]) .source-row{border-radius:var(--settings-control-radius);corner-shape:var(--settings-corner-shape);transition-duration:var(--settings-control-duration);transition-timing-function:var(--settings-control-ease)}
 :host-context([data-settings-style]) .source-name{font-size:1.25em;font-weight:var(--settings-heading-weight);letter-spacing:var(--settings-heading-tracking)}
 :host-context([data-settings-style]) .source-path{font-size:.875em}
 :host-context([data-settings-style]) .source-badges{font-size:.75em}
-:host-context([data-settings-style]) button{border-radius:var(--settings-button-radius);corner-shape:var(--settings-corner-shape);font-weight:var(--settings-button-weight);background:var(--settings-button-background);color:var(--settings-button-text)}
+:host-context([data-settings-style]) button{border-radius:var(--settings-button-radius);corner-shape:var(--settings-corner-shape);font-weight:var(--settings-button-weight,inherit);background:var(--settings-button-background);color:var(--settings-button-text)}
 :host-context([data-settings-style]) button:enabled:hover{background:var(--settings-button-hover)}
+:host-context([data-settings-style]) button:enabled:active{background:var(--settings-button-active)}
 :host-context([data-settings-style]) button:disabled{opacity:1;background:var(--settings-disabled-background);color:var(--settings-disabled-text)}
 :host-context([data-settings-reduced-motion="true"]) *, :host-context([data-settings-reduced-motion="true"]) *::before{animation:none!important;transition:none!important}
 :host-context(#settings-dev-content[data-settings-advanced="false"]) :is(.source-row:not([data-active="true"]), input, button){display:none}
+:host-context(#settings-dev-content[data-settings-advanced="false"]) .source-actions:not(:has([data-state]:not(:empty))){display:none}
 :host-context(#settings-dev-content[data-settings-advanced="false"]) .source-row{grid-template-columns:minmax(0,1fr) auto;cursor:default}
 </style><form class="source-content">
 <fieldset class="source-list" aria-label="${tr('开发来源')}"><p data-loading>${tr('正在读取工作目录…')}</p></fieldset>

@@ -401,7 +401,7 @@ export function BackupSettings({
             id="backup-export-options"
             hidden={!advanced}
             data-settings-advanced-only
-            className="settings-disclosure settings-subsection"
+            className="settings-disclosure"
             initiallyOpen={false}
           >
             <summary>
@@ -545,21 +545,35 @@ export function BackupSettings({
               </Field>
             </SettingsCollapse>
             {advanced && scopeFields(restoreSections, setRestoreSelection)}
-            <div className="settings-actions">
-              <Button
-                id="backup-preview-restore"
-                disabled={
-                  blocked ||
-                  readingFile ||
-                  !restoreSections.length ||
-                  (encryptedFile && !importPassword)
-                }
-                onClick={() => void run('preview', () => inspect())}
-              >
-                {tr('预览恢复')}
-              </Button>
-            </div>
           </SettingsCollapse>
+          {(!!file || status?.canUndo) && (
+            <div className="settings-actions">
+              {status?.canUndo && (
+                <Button
+                  id="backup-undo"
+                  variant="ghost"
+                  disabled={blocked}
+                  onClick={() => undo('backup-undo', 'current')}
+                >
+                  {tr('撤销上次恢复')}
+                </Button>
+              )}
+              {file && (
+                <Button
+                  id="backup-preview-restore"
+                  disabled={
+                    blocked ||
+                    readingFile ||
+                    !restoreSections.length ||
+                    (encryptedFile && !importPassword)
+                  }
+                  onClick={() => void run('preview', () => inspect())}
+                >
+                  {tr('预览恢复')}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </Card>
       {advanced && multipleTargets && (
@@ -606,18 +620,6 @@ export function BackupSettings({
             </div>
           </div>
         </Card>
-      )}
-      {status?.canUndo && (
-        <div className="settings-actions">
-          <Button
-            id="backup-undo"
-            variant="ghost"
-            disabled={blocked}
-            onClick={() => undo('backup-undo', 'current')}
-          >
-            {tr('撤销上次恢复')}
-          </Button>
-        </div>
       )}
       <SettingsDetail
         id="backup-review"

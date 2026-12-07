@@ -98,7 +98,7 @@ export function AppModeSettings({
       {error && <Notice failed>{tr(error)}</Notice>}
       <SettingsCollapse open={changed || busy} ready={ready} unmountOnExit>
         <div className="settings-actions">
-          <Button type="button" variant="outline" onClick={() => void apply()} disabled={blocked}>
+          <Button type="button" onClick={() => void apply()} disabled={blocked}>
             {tr(busy ? '正在准备…' : '切换模式')}
           </Button>
         </div>

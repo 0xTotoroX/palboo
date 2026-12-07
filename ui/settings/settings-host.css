@@ -30,6 +30,28 @@ html[data-settings-style] {
     margin-bottom: 0;
     padding-block: calc(var(--settings-space) * 3);
   }
+  :where(
+      [data-settings-page='connection'],
+      [data-settings-page='model'],
+      [data-settings-page='backup']
+    )
+    .settings-control-group
+    .settings-actions {
+    padding-block: calc(var(--settings-space) * 3);
+  }
+  .settings-control-group .settings-credential-delete {
+    padding-top: 0;
+  }
+  .settings-control-group #settings-performance {
+    margin: 0;
+    padding-top: 0;
+  }
+  .settings-control-group #settings-performance .performance-dashboard {
+    margin-bottom: calc(var(--settings-space) * 3);
+  }
+  .settings-general .settings-actions {
+    margin-top: calc(var(--settings-space) * 3);
+  }
   .settings-surface-rows {
     gap: 0;
   }

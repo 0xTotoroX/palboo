@@ -179,7 +179,6 @@ test(
       });
       await page.goto(`http://127.0.0.1:${server.address().port}/#token=fixture`);
       await openSettingsPage(page, 'connection');
-      await page.locator('#connection-diagnostics > summary').click();
       const policy = page.getByLabel('ChatGPT 已打开却无法自动连接时');
       await policy.waitFor();
       assert.equal(await policy.inputValue(), 'ask');
@@ -198,7 +197,6 @@ test(
       if (saveChip) assert.equal(saves[0].hostRestartPolicy, 'force');
       await page.reload();
       await openSettingsPage(page, 'connection');
-      await page.locator('#connection-diagnostics > summary').click();
       await policy.waitFor();
       assert.equal(await policy.inputValue(), 'force');
       await openSettingsPage(page, 'model');

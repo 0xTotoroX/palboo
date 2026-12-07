@@ -521,9 +521,22 @@ test(
       assert.equal(await page.locator('#backup-export-options').isVisible(), false);
       await category('connection');
       assert.equal(await page.locator('#connection-diagnostics').isVisible(), false);
+      assert.equal(
+        await page.locator('#settings-connection').getByRole('link', { name: '聊天归档' }).count(),
+        0,
+      );
       publishTheme(panelTheme, 'unresponsive');
       await page.locator('#settings-connection #connect-codex-manual').waitFor();
-      await page.locator('#cdp-endpoint').waitFor();
+      assert.equal(
+        await page.locator('#connection-diagnostics').isVisible(),
+        false,
+        'ordinary mode keeps diagnostics hidden even when unresponsive',
+      );
+      assert.equal(await page.locator('#cdp-endpoint').isVisible(), false);
+      await page.evaluate(() => {
+        location.hash = '#settings-performance';
+      });
+      await page.getByRole('link', { name: '此选项在高级设置中', exact: true }).waitFor();
       publishTheme(panelTheme, 'connected');
       await category('overview');
       assert.equal(await page.locator('#settings-surface-materials').isVisible(), false);
@@ -937,10 +950,15 @@ test(
       assert.equal(await page.locator('#app-mode').isVisible(), true);
       await category('connection');
       await page.getByRole('button', { name: '持续暂停', exact: true }).waitFor();
-      assert.equal(await page.locator('#connection-diagnostics').evaluate((n) => n.open), false);
-      assert.equal(await page.locator('#cdp-endpoint').isVisible(), false);
+      assert.equal(await page.locator('#connection-diagnostics').isVisible(), true);
+      assert.equal(await page.locator('#connection-diagnostics details').count(), 0);
+      assert.equal(await page.locator('#cdp-endpoint').isVisible(), true);
+      assert.equal(
+        await page.locator('#settings-connection').getByRole('link', { name: '聊天归档' }).count(),
+        0,
+      );
       assert.deepEqual(archiveReads, [], 'the archive page is not read in the background');
-      await page.locator('#settings-connection').getByRole('link', { name: '聊天归档' }).click();
+      await category('chat-archive');
       await page.getByRole('combobox', { name: '聊天来源', exact: true }).waitFor();
       assert.deepEqual(archiveReads, ['list']);
       assert.equal(
@@ -951,10 +969,8 @@ test(
         location.hash = 'settings-performance';
       });
       await page.getByRole('switch', { name: '性能监测' }).waitFor();
-      assert.equal(await page.locator('#connection-diagnostics > summary').count(), 1);
-      assert.equal(await page.locator('#connection-diagnostics').evaluate((n) => n.open), true);
+      assert.equal(await page.locator('#connection-diagnostics').isVisible(), true);
       assert.equal(await page.getByLabel('本机调试端口', { exact: true }).isVisible(), true);
-      assert.equal(await page.locator('#connection-troubleshooting').evaluate((n) => n.open), true);
       await category('backup');
       const restore = page.getByLabel('备份文件', { exact: true });
       await restore.waitFor();
@@ -3226,7 +3242,7 @@ test(
       assert.equal(appearance.language, 'en');
       await mkdir('target/reports/localization', { recursive: true });
       const viewReports = [];
-      for (const width of [390, 742, 1280]) {
+      for (const width of [390, 742, 809, 1280]) {
         await page.setViewportSize({ width, height: 920 });
         for (const id of [
           'overview',
@@ -3238,6 +3254,7 @@ test(
           'model',
           'connection',
           'general',
+          'backup',
         ]) {
           await category(id);
           await page.evaluate(() => scrollTo(0, 0));

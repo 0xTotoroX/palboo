@@ -176,62 +176,66 @@ export function ModelSettings({
     <>
       <Card tabIndex={-1} id="settings-model" aria-labelledby="model-title">
         <h2 id="model-title">{tr('当前模型')}</h2>
-        <p className="settings-current-model">
-          {saved.model || tr(saved.provider === 'codex' ? '沿用当前模型' : '尚未配置模型')}
-          <span>{tr(saved.provider === 'codex' ? '现有 Codex 登录' : '指定 API')}</span>
-        </p>
-        <p className="settings-help">{tr('用于下一步建议和提示词优化等功能。')}</p>
-        <div className="settings-actions mt-4">
-          {!saved.available && (
-            <p className="settings-error mr-auto">{saved.reason || tr('等待配置')}</p>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!!busy || remoteChanged}
-            onClick={() => void test()}
-            className="settings-connection-test"
-            data-connection-state={
-              busy
-                ? 'pending'
-                : testFeedback?.success
-                  ? 'success'
-                  : testFeedback?.failed
-                    ? 'error'
-                    : 'idle'
-            }
-            aria-busy={!!busy}
-            aria-describedby={busy || testFeedback?.text ? 'model-test-feedback' : undefined}
-          >
-            <ActionIcon
-              name="connection"
-              retainSuccess
-              state={busy ? 'pending' : testFeedback?.success ? 'success' : 'idle'}
-            />
-            <ActionLabel
-              labels={[
-                tr('正在保存…'),
-                tr('正在测试…'),
-                tr('保存并测试'),
-                tr('测试连接'),
-                tr('连接成功'),
-                tr('重新测试'),
-              ]}
-              text={
-                busy === 'saving'
-                  ? tr('正在保存…')
-                  : busy
-                    ? tr('正在测试…')
-                    : dirty
-                      ? tr('保存并测试')
-                      : testFeedback?.success
-                        ? tr('连接成功')
-                        : testFeedback?.failed
-                          ? tr('重新测试')
-                          : tr('测试连接')
+        <div className="settings-model-summary">
+          <div className="min-w-0 flex-1">
+            <p className="settings-current-model">
+              {saved.model || tr(saved.provider === 'codex' ? '沿用当前模型' : '尚未配置模型')}
+              <span>{tr(saved.provider === 'codex' ? '现有 Codex 登录' : '指定 API')}</span>
+            </p>
+            <p className="settings-help">{tr('用于下一步建议和提示词优化等功能。')}</p>
+            {!saved.available && (
+              <p className="settings-error settings-help">{saved.reason || tr('等待配置')}</p>
+            )}
+          </div>
+          <div className="settings-actions">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!!busy || remoteChanged}
+              onClick={() => void test()}
+              className="settings-connection-test"
+              data-connection-state={
+                busy
+                  ? 'pending'
+                  : testFeedback?.success
+                    ? 'success'
+                    : testFeedback?.failed
+                      ? 'error'
+                      : 'idle'
               }
-            />
-          </Button>
+              aria-busy={!!busy}
+              aria-describedby={busy || testFeedback?.text ? 'model-test-feedback' : undefined}
+            >
+              <ActionIcon
+                name="connection"
+                retainSuccess
+                state={busy ? 'pending' : testFeedback?.success ? 'success' : 'idle'}
+              />
+              <ActionLabel
+                labels={[
+                  tr('正在保存…'),
+                  tr('正在测试…'),
+                  tr('保存并测试'),
+                  tr('测试连接'),
+                  tr('连接成功'),
+                  tr('重新测试'),
+                ]}
+                text={
+                  busy === 'saving'
+                    ? tr('正在保存…')
+                    : busy
+                      ? tr('正在测试…')
+                      : dirty
+                        ? tr('保存并测试')
+                        : testFeedback?.success
+                          ? tr('连接成功')
+                          : testFeedback?.failed
+                            ? tr('重新测试')
+                            : tr('测试连接')
+                }
+              />
+            </Button>
+          </div>
         </div>
         {(busy || testFeedback?.text) && (
           <NearbyFeedback>
@@ -292,6 +296,7 @@ export function ModelSettings({
                   />
                 </Field>
                 <ModelApiKey editor={editor} busy={!!busy} />
+                <DeleteModelApiKey editor={editor} busy={!!busy} />
                 <Field id="protocol" label={tr('API 协议')}>
                   <NativeSelect
                     id="protocol"
@@ -307,7 +312,6 @@ export function ModelSettings({
                     <option value="auto">{tr('自动识别')}</option>
                   </NativeSelect>
                 </Field>
-                <DeleteModelApiKey editor={editor} busy={!!busy} />
               </SettingsCollapse>
               <Field id="model" label={tr('模型名称')}>
                 <SuggestionInput

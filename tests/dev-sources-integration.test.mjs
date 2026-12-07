@@ -738,7 +738,8 @@ test('source confirmation survives reload before or after the switch reply and r
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   for (const phase of ['reply', 'early-reload', 'rejected']) {
-    const page = await browser.newPage();
+    const width = phase === 'early-reload' ? 390 : 809;
+    const page = await browser.newPage({ viewport: { width, height: 914 } });
     try {
       await page.route('**/*', (route) => {
         const path = new URL(route.request().url()).pathname;
@@ -774,6 +775,9 @@ test('source confirmation survives reload before or after the switch reply and r
       const host = page.locator('#buddy-dev-sources');
       await host.locator('input[value="B"]').check();
       const button = host.locator('button[type="submit"]');
+      const action = await button.boundingBox();
+      const form = await host.locator('form').boundingBox();
+      assert.ok(action.x >= form.x && action.x + action.width <= form.x + form.width);
       if (phase === 'reply') {
         await Promise.all([page.waitForEvent('domcontentloaded'), button.click()]);
       } else {

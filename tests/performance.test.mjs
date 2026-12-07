@@ -246,7 +246,7 @@ test('performance settings sample only while visible and preserve confirmed togg
       loader: 'jsx',
       contents: `
 import React,{useState}from'react';import{createRoot}from'react-dom/client';import{ConnectionSettings}from'./ui/settings/connection-settings';
-function App(){const[active,setActive]=useState(true);window.setActive=setActive;return <ConnectionSettings live active={active} view={{connection:{status:'connected',endpoint:'9229',targets:[]}}} editor={{form:null}} notify={()=>{}}/>};createRoot(document.getElementById('root')).render(<App/>);`,
+function App(){const[active,setActive]=useState(true);const[advanced,setAdvanced]=useState(true);window.setActive=setActive;window.setAdvanced=setAdvanced;return <ConnectionSettings live active={active} advanced={advanced} view={{connection:{status:'connected',endpoint:'9229',targets:[]}}} editor={{form:null}} notify={()=>{}}/>};createRoot(document.getElementById('root')).render(<App/>);`,
     },
     bundle: true,
     write: false,
@@ -311,8 +311,7 @@ function App(){const[active,setActive]=useState(true);window.setActive=setActive
     const monitor = page.getByRole('switch', { name: '性能监测' }),
       integration = page.getByRole('button', { name: '持续暂停' });
     await integration.waitFor();
-    await page.locator('#connection-diagnostics > summary').click();
-    await page.locator('#connection-troubleshooting > summary').click();
+    assert.equal(await page.locator('#connection-diagnostics details').count(), 0);
     assert.equal(await monitor.isVisible(), true);
     await page.waitForFunction(() => !document.querySelector('[role=switch]').disabled);
     await page.clock.runFor(10000);
@@ -381,12 +380,27 @@ function App(){const[active,setActive]=useState(true);window.setActive=setActive
       '0s',
     );
     const sampling = samples;
+    await page.evaluate(() => window.setAdvanced(false));
+    await page.waitForTimeout(10);
+    assert.equal(await page.locator('#connection-diagnostics').isVisible(), false);
+    assert.equal(state.preferences.monitoringEnabled, true);
+    await page.clock.runFor(15000);
+    assert.equal(samples, sampling, 'ordinary mode hides diagnostics and stops sampling');
+    await page.evaluate(() => window.setAdvanced(true));
+    await page.locator('#connection-diagnostics').waitFor({ state: 'visible' });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#performance-monitoring').getAttribute('aria-checked') === 'true',
+    );
+    await page.clock.runFor(5100);
+    assert.ok(samples > sampling, 're-enabling advanced mode resumes sampling');
     await page.evaluate(() => window.setActive(false));
     await page.waitForTimeout(10);
     const count = requests;
+    const beforeInactive = samples;
     await page.clock.runFor(15000);
     assert.equal(requests, count);
-    assert.equal(samples, sampling, 'inactive connection page never samples');
+    assert.equal(samples, beforeInactive, 'inactive connection page never samples');
     await page.evaluate(() => window.setActive(true));
     await page.waitForTimeout(10);
     reject = true;

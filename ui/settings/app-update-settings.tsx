@@ -131,19 +131,15 @@ export function AppUpdateSettings({
       {available?.asset && dirty && <Notice>{tr('请先保存或还原当前设置，再更新。')}</Notice>}
       {error && <Notice failed>{tr(error)}</Notice>}
       {available && (
-        <div className="settings-actions flex-wrap">
-          <a
-            href={available.url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-sm underline-offset-4 hover:underline"
-          >
-            {tr('更新说明')}
-          </a>
+        <div className="settings-actions">
+          <Button asChild variant="ghost">
+            <a href={available.url} target="_blank" rel="noreferrer">
+              {tr('更新说明')}
+            </a>
+          </Button>
           {available.asset && (
             <Button
               type="button"
-              variant="outline"
               disabled={!live || !!busy || dirty || !state?.canInstall}
               onClick={() => void install()}
             >
