@@ -34,16 +34,21 @@ impl Default for Theme {
     }
 }
 impl Theme {
-    fn ordinary(placement: &str) -> Self {
+    fn black() -> Self {
+        Self {
+            theme: "black".into(),
+            ..Self::default()
+        }
+    }
+
+    // 旧配置按当时的默认值判断是否有自定义，不能用普通模式的显示值判断。
+    fn legacy_default(placement: &str) -> Self {
         match placement {
             "sidebar" => Self {
                 theme: "native-glass".into(),
                 liquid_variant: "clear".into(),
             },
-            "edge" => Self {
-                theme: "black".into(),
-                ..Self::default()
-            },
+            "edge" => Self::black(),
             _ => Self::default(),
         }
     }
@@ -59,7 +64,7 @@ pub(crate) fn has_custom_materials(paths: &Paths) -> bool {
     };
     PLACEMENTS.into_iter().any(|placement| {
         let theme = &prefs.themes[placement];
-        theme != &Theme::ordinary(placement)
+        theme != &Theme::legacy_default(placement)
             && !(matches!(placement, "overlay" | "desktop")
                 && theme.theme == "frosted"
                 && theme.liquid_variant == "regular")
@@ -192,13 +197,8 @@ impl Surfaces {
                         },
                     );
                 }
-                p.themes.insert(
-                    "sidebar".into(),
-                    Theme {
-                        theme: "native-glass".into(),
-                        liquid_variant: "clear".into(),
-                    },
-                );
+                p.themes
+                    .insert("sidebar".into(), Theme::legacy_default("sidebar"));
                 // Import visual preferences once; the old model file remains untouched.
                 if let Ok(bytes) = std::fs::read(paths.root.join("model-control.json"))
                     && let Ok(old) = serde_json::from_slice::<Value>(&bytes)
@@ -260,7 +260,7 @@ impl Surfaces {
         if advanced {
             self.theme(placement)
         } else {
-            Theme::ordinary(placement)
+            Theme::black()
         }
     }
     pub(crate) fn themes(&self, advanced: bool) -> BTreeMap<String, Theme> {
@@ -425,19 +425,20 @@ mod tests {
         let app = App::new(paths.clone(), Default::default(), None, false);
         let before = app.surface_request(json!({"op":"state"})).await.unwrap();
         assert!(!app.appearance().await.advanced());
-        assert_eq!(
-            before["effectiveThemes"]["sidebar"],
-            json!({"theme":"native-glass","liquidVariant":"clear"})
-        );
-        assert_eq!(before["effectiveThemes"]["overlay"]["theme"], "matte");
-        assert_eq!(before["effectiveThemes"]["desktop"]["theme"], "matte");
-        assert_eq!(before["effectiveThemes"]["edge"]["theme"], "black");
+        let black = json!({"theme":"black","liquidVariant":"regular"});
+        for placement in PLACEMENTS {
+            assert_eq!(before["effectiveThemes"][placement], black, "{placement}");
+        }
         assert_eq!(
             app.appearance().await.effective_lifecycle().material,
             "frosted"
         );
 
-        app.surface_request(json!({"op":"save","revision":before["revision"],"placement":"desktop","theme":{"theme":"native-glass"}})).await.unwrap();
+        let custom = app
+            .surface_request(json!({"op":"save","revision":before["revision"],
+                "placement":"desktop","theme":{"theme":"native-glass","liquidVariant":"clear"}}))
+            .await
+            .unwrap();
         let old = app
             .save_appearance(json!({"expectedRevision":app.appearance().await.revision,
             "startup":{"mode":"closed"},"lifecyclePreview":{"display":"menu"},
@@ -458,6 +459,23 @@ mod tests {
         assert_eq!(ordinary.lifecycle_preview, old.lifecycle_preview);
         assert_eq!(ordinary.surface_typography, old.surface_typography);
         assert_eq!(ordinary.effective_lifecycle().display, "popup");
+        let state = app.surface_request(json!({"op":"state"})).await.unwrap();
+        assert_eq!(
+            state["preferences"]["themes"],
+            custom["preferences"]["themes"]
+        );
+        assert_eq!(state["effectiveThemes"], before["effectiveThemes"]);
+        assert_eq!(
+            app.feature_state().await["appearance"]["themes"],
+            state["effectiveThemes"]
+        );
+        for placement in PLACEMENTS {
+            assert_eq!(
+                app.surface_appearance(placement).await["surface"],
+                black,
+                "{placement}"
+            );
+        }
         assert_eq!(
             app.surface_appearance("desktop").await["typographyPreferences"]["mode"],
             "follow"
@@ -468,8 +486,8 @@ mod tests {
             "ordinary startup restores the saved open state"
         );
         assert_eq!(
-            restarted.surface_appearance("desktop").await["surface"]["theme"],
-            "matte"
+            restarted.surface_appearance("desktop").await["surface"],
+            black
         );
         restarted
             .save_appearance(json!({"expectedRevision":ordinary.revision,"settingsAdvanced":true}))
@@ -485,8 +503,12 @@ mod tests {
             Some(22.)
         );
         assert_eq!(
-            restarted.surface_appearance("desktop").await["surface"]["theme"],
-            "native-glass"
+            restarted.feature_state().await["appearance"]["themes"],
+            custom["preferences"]["themes"]
+        );
+        assert_eq!(
+            restarted.surface_appearance("desktop").await["surface"],
+            custom["preferences"]["themes"]["desktop"]
         );
     }
     #[tokio::test]

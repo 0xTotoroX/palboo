@@ -11,7 +11,7 @@ import { SurfaceTypographySettings } from './typography-settings';
 import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { ChoiceField, Field, Toggle, Feedback } from './settings-controls';
-import { SettingsDisclosure } from './settings-disclosure';
+import { Card, ControlGroup } from './components/ui/card';
 import { LauncherSettings } from './launcher-settings';
 import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
@@ -150,7 +150,8 @@ export function PanelSettings({
   };
   return (
     <fieldset
-      className="min-w-0 border-0 p-0"
+      className={section === 'next' ? 'min-w-0 border-0 p-0' : 'settings-section border-0 p-0'}
+      hidden={section === 'surfaces' && !showPinning && !error}
       disabled={busy}
       onBlurCapture={feedback.track}
       onChangeCapture={feedback.track}
@@ -183,19 +184,14 @@ export function PanelSettings({
         </>
       ) : (
         <>
-          <SettingsDisclosure
-            className="settings-disclosure settings-subsection"
+          <Card
             id="settings-fonts"
             data-settings-page="overview"
             hidden={!advanced || page === 'surfaces'}
             data-settings-advanced-only
-            initiallyOpen={false}
           >
-            <summary>
-              <span className="settings-disclosure-title">{tr('窗口字体')}</span>
-              <Icon name="chevron-right" />
-            </summary>
-            <div className="settings-disclosure-content settings-control-group">
+            <h2>{tr('窗口字体')}</h2>
+            <ControlGroup data-settings-focus-target>
               <SurfaceTypographySettings
                 value={prefs.surfaceTypography}
                 legacy={prefs.typography}
@@ -203,68 +199,46 @@ export function PanelSettings({
                   update({ surfaceTypography: { [surface]: typography } })
                 }
               />
-            </div>
-          </SettingsDisclosure>
-          <SettingsDisclosure
-            id="settings-surfaces-more"
-            className="settings-disclosure settings-subsection"
+            </ControlGroup>
+          </Card>
+          <Card
+            id="settings-window"
+            className="settings-surface-group"
             data-settings-page="overview"
             hidden={page === 'appearance' || !showPinning}
             data-settings-advanced-only
-            initiallyOpen={false}
           >
-            <summary>
-              <span>
-                <span className="settings-disclosure-title">{tr('更多窗口选项')}</span>
-                <span className="settings-disclosure-summary">
-                  {advanced && tr('窗口大小、置顶与菜单栏眼睛')}
-                </span>
-              </span>
-              <Icon name="chevron-right" />
-            </summary>
-            <div className="settings-disclosure-content">
-              <section
-                className="settings-section settings-surface-group"
-                id="settings-window"
-                data-settings-page="overview"
-                hidden={!showPinning}
+            <h2>{tr('窗口')}</h2>
+            <div id="settings-surfaces-more" className="settings-surface-rows">
+              <div
+                className="settings-surface-item"
+                hidden={!advanced}
                 data-settings-advanced-only
+                data-settings-focus-target={advanced || undefined}
               >
-                <h2>{tr('尺寸与窗口')}</h2>
-                <div className="settings-surface-rows">
-                  <div
-                    className="settings-surface-item"
-                    hidden={!advanced}
-                    data-settings-advanced-only
-                  >
-                    {number(
-                      'dock-width',
-                      tr('侧栏宽度'),
-                      Math.round(ui.dockWidth),
-                      DOCK_MIN_WIDTH,
-                      Infinity,
-                      (n) => change('dockWidth', n),
-                    )}
-                  </div>
-                  <div
-                    id="window-pinning"
-                    className="settings-surface-item"
-                    hidden={!showPinning}
-                    data-settings-advanced-only
-                  >
-                    <Toggle
-                      label={tr('桌面窗口置顶')}
-                      checked={prefs.alwaysOnTop}
-                      onChange={(v) => void update({ alwaysOnTop: v })}
-                    />
-                  </div>
-                </div>
-              </section>
-              <div hidden={!advanced} data-settings-advanced-only>
-                <LauncherSettings value={prefs} outsideAvailable={outsideAvailable} />
+                {number(
+                  'dock-width',
+                  tr('侧栏宽度'),
+                  Math.round(ui.dockWidth),
+                  DOCK_MIN_WIDTH,
+                  Infinity,
+                  (n) => change('dockWidth', n),
+                )}
+              </div>
+              <div id="window-pinning" className="settings-surface-item" data-settings-focus-target>
+                <Toggle
+                  label={tr('桌面窗口置顶')}
+                  checked={prefs.alwaysOnTop}
+                  onChange={(v) => void update({ alwaysOnTop: v })}
+                />
               </div>
             </div>
-          </SettingsDisclosure>
+          </Card>
+          <LauncherSettings
+            value={prefs}
+            outsideAvailable={outsideAvailable}
+            hidden={!advanced || page === 'appearance'}
+          />
         </>
       )}
       <Feedback text={error} failed={!!error} target={feedback.target} />

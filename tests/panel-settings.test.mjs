@@ -82,7 +82,12 @@ test('workbench settings save only their own preference fields', { timeout: 7500
       window.notices = [];
       window.renderSettings(value);
     }, prefs);
-    await page.locator('#settings-surfaces-more summary').click();
+    const windowOptions = page.locator('#settings-window');
+    const launcher = page.locator('#settings-launcher');
+    const fonts = page.locator('#settings-fonts');
+    assert.equal(await page.locator('details').count(), 0);
+    assert.equal(await windowOptions.locator('h2').textContent(), '窗口');
+    assert.equal(await launcher.locator('h2').textContent(), '菜单栏眼睛');
     for (const [label, key, fallback, next] of [
       ['单击', 'launcherAction', 'inside', 'outside'],
       ['双击', 'launcherDoubleAction', 'toggle', 'settings'],
@@ -95,9 +100,7 @@ test('workbench settings save only their own preference fields', { timeout: 7500
       assert.deepEqual(Object.keys(saves.at(-1)).sort(), ['expectedRevision', key].sort());
       assert.equal(saves.at(-1)[key], next);
     }
-    await page.locator('#settings-fonts').waitFor({ state: 'visible' });
-    await page.locator('#settings-fonts > summary').click();
-    await page.locator('#typography-surface').selectOption('sidebar');
+    await fonts.locator('#typography-surface').selectOption('sidebar');
     const mode = page.locator('#typography-sidebar-mode');
     const source = page.locator('#typography-sidebar-source');
     const scale = page.locator('#typography-sidebar-scale');
@@ -203,7 +206,6 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     assert.equal(prefs.ui.dockWidth, 640);
 
     const beforeModeChange = saves.length;
-    const windowOptions = page.locator('#settings-surfaces-more');
     const updateOptions = (advanced, desktopActive) =>
       page.evaluate(
         ({ value, advanced, desktopActive }) =>
@@ -218,13 +220,23 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     const pinning = page.getByRole('switch', { name: '桌面窗口置顶' });
     assert.equal(await newChat.count(), 0);
     assert.equal(await dots.count(), 0);
+    assert.equal(await windowOptions.isVisible(), false);
+    assert.equal(await fonts.isVisible(), false);
+    assert.equal(await launcher.isVisible(), false);
     assert.equal(await pinning.isVisible(), false);
     assert.equal(await width.isVisible(), false);
     await updateOptions(false, true);
     await windowOptions.waitFor();
+    assert.equal(await fonts.isVisible(), false);
+    assert.equal(await launcher.isVisible(), false);
+    assert.equal(await pinning.isVisible(), true);
     assert.equal(await pinning.isChecked(), true);
     assert.equal(await width.isVisible(), false);
     await updateOptions(true, false);
+    assert.equal(await fonts.isVisible(), true);
+    assert.equal(await launcher.isVisible(), true);
+    assert.equal(await pinning.isVisible(), true);
+    assert.equal(await width.isVisible(), true);
     assert.equal(await width.inputValue(), '640');
     assert.equal(saves.length, beforeModeChange, 'advanced visibility does not write preferences');
   } finally {

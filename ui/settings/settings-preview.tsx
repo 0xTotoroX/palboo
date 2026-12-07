@@ -198,7 +198,7 @@ export function SettingsPreview(props: PreviewProps) {
           surfaces={props.surfaces}
           live={props.live}
           sceneZoom={1}
-          previewMaterials={!props.advanced}
+          advanced={props.advanced}
           typography={props.view?.panelTypography}
           typographyPreferences={props.view?.panelPreferences.typography}
           surfaceTypography={props.view?.panelPreferences.surfaceTypography}

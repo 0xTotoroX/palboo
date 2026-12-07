@@ -432,11 +432,16 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
         .evaluate((n) => getComputedStyle(n).color),
       'rgb(120, 73, 209)',
     );
-    assert.equal(
+    assert.deepEqual(
       await page
         .locator('#section-heading')
-        .evaluate((n) => getComputedStyle(n, '::after').content),
-      '"」" / ""',
+        .evaluate((n) => [
+          getComputedStyle(n).fontSize,
+          getComputedStyle(n).fontWeight,
+          getComputedStyle(n, '::before').content,
+          getComputedStyle(n, '::after').content,
+        ]),
+      ['16px', '600', 'none', 'none'],
     );
     const hostNavigation = await navigationStyle();
     for (const width of [360, 640, 641, 900]) {

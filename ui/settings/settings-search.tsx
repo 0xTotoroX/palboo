@@ -5,7 +5,14 @@ import { tr } from '../shared/i18n.js';
  * [POS]: Presentation only; never indexes input values, credentials or chat content.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState, useId } from 'react';
-import { pageTitles, pageGroups, pageGroup, type SettingsPage } from './settings-outline';
+import {
+  pageTitles,
+  pageGroups,
+  pageGroup,
+  targetPage,
+  visiblePage,
+  type SettingsPage,
+} from './settings-outline';
 import { Icon } from '../shared/icons/react';
 
 type Entry = {
@@ -66,8 +73,7 @@ const directAliases: Record<string, string> = {
   'cdp-endpoint': 'CDP 9229 调试端口 端口 地址 debug port endpoint',
   'settings-launcher': '眼睛 菜单栏 小组件 菜单栏眼睛 单击 双击 右键 menu bar eyes launcher click',
   'launcher-title': '眼睛 菜单栏 小组件 菜单栏眼睛 menu bar eyes launcher',
-  'settings-surfaces-more':
-    '更多窗口选项 启用位置 窗口大小 置顶 菜单栏眼睛 小组件 more window options menu bar eyes',
+  'settings-window': '更多窗口选项 窗口大小 置顶 more window options',
   'feature-placements': '各功能位置 固定 取消固定 贴边 刘海 feature placements pin edge notch',
   'layout-presets': '布局预设 管理布局预设 预设 layout presets',
   'edge-position': '贴边 刘海 屏幕 边缘 位置 保持展开 edge notch screen position keep open',
@@ -75,6 +81,7 @@ const directAliases: Record<string, string> = {
   'settings-library': '词库管理 导入 导出 新增词条 重置词库 glossary management import export',
   'board-reminders-sync': 'Apple 提醒事项 苹果提醒 同步 授权 列表 分区 apple reminders sync',
   'backup-icloud': 'iCloud 云盘 自动备份 icloud drive automatic backup',
+  'backup-export-options': '备份内容选项 加密 密钥 任务数据 export encrypt key task data',
   'settings-lifecycle-more':
     '启停反馈 启动与退出提示 菜单栏 自动弹出 lifecycle startup quit notice',
   'app-mode': '运行模式 正式模式 开发模式 源码目录 Node.js run mode release development',
@@ -82,9 +89,11 @@ const directAliases: Record<string, string> = {
   'settings-advanced': '高级设置 高级模式 advanced settings mode',
   'startup-mode': '启动状态 启动 沿用上次 默认收起 默认打开 startup restore open closed',
 };
-function pageEntries(): Entry[] {
+function pageEntries(advanced: boolean): Entry[] {
+  const dev = !!document.getElementById('buddy-dev-sources');
   return pageGroups
     .flatMap((group) => group.pages)
+    .filter((id) => visiblePage(id, advanced, dev) === id)
     .map((category) => {
       const label = pageTitles[category];
       const direct = normalize(`${label} ${pageAliases[category] || ''}`);
@@ -103,7 +112,7 @@ const advancedStaticIds = new Set([
   'settings-surface-materials',
   'main-layout',
   'layout-presets',
-  'settings-surfaces-more',
+  'settings-window',
   'dock-width',
   'window-pinning',
   'settings-launcher',
@@ -120,6 +129,7 @@ const advancedStaticIds = new Set([
   'cdp-endpoint',
   'settings-performance',
   'settings-limits',
+  'backup-export-options',
   'settings-dev',
 ]);
 
@@ -131,6 +141,10 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
     context = '',
     extra = '',
   ): Entry => {
+    if (advanced && category === 'general') {
+      category = targetPage(id) ?? category;
+      if (category !== 'general' && context === pageTitles.general) context = '';
+    }
     const alias = directAliases[id] || '';
     const direct = normalize(`${label} ${alias} ${extra}`);
     return {
@@ -170,22 +184,22 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
       '标签组 上下分栏 左右分栏 自动分栏 tabs vertical horizontal automatic split',
     ),
     item('overview', 'layout-presets', tr('管理布局预设'), tr('主界面')),
-    item('overview', 'settings-surfaces-more', tr('更多窗口选项'), tr('布局与位置')),
+    item('overview', 'settings-window', tr('窗口'), pageTitles.overview),
     item(
       'overview',
       'dock-width',
       tr('侧栏宽度'),
-      tr('尺寸与窗口'),
+      tr('窗口'),
       '宽度 尺寸 width size' + ' sidebar width',
     ),
     item(
       'overview',
       'window-pinning',
       tr('桌面窗口置顶'),
-      tr('尺寸与窗口'),
+      tr('窗口'),
       '置顶 总在最前 always on top' + ' always on top',
     ),
-    item('overview', 'settings-launcher', tr('菜单栏眼睛'), tr('更多窗口选项')),
+    item('overview', 'settings-launcher', tr('菜单栏眼睛'), pageTitles.overview),
     item('overview', 'edge-position', tr('贴边 / 刘海位置'), tr('布局与位置')),
     // Appearance & fonts
     item(
@@ -323,13 +337,8 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
     item('general', 'api-key', tr('API 密钥'), tr('模型服务')),
     item('general', 'settings-limits', tr('上下文与连接细节'), tr('模型服务')),
     item('general', 'settings-backup', tr('备份与恢复'), pageTitles.general, 'backup restore'),
-    item(
-      'general',
-      'backup-export',
-      tr('备份到文件'),
-      tr('备份与恢复'),
-      advanced ? '导出 加密 密钥 任务数据 export encrypt key task data' : '导出 export',
-    ),
+    item('general', 'backup-export', tr('备份到文件'), tr('备份与恢复'), '导出 export'),
+    item('general', 'backup-export-options', tr('备份内容选项'), tr('备份与恢复')),
     item('general', 'backup-icloud', tr('iCloud 云盘'), tr('备份与恢复')),
     item(
       'general',
@@ -466,7 +475,7 @@ function indexSettings(advanced: boolean): Entry[] {
     merged.set(labelKey, copy);
     if (idKey) byId.set(idKey, copy);
   };
-  for (const entry of pageEntries()) addEntry(entry);
+  for (const entry of pageEntries(advanced)) addEntry(entry);
   for (const entry of fields) addEntry(entry);
   for (const entry of staticCatalogEntries(advanced)) addEntry(entry);
   return [...merged.values()];
@@ -545,7 +554,7 @@ export function SettingsSearch({
       });
     return () => observer.disconnect();
   }, [open, locale, advanced]);
-  const results = query.trim() ? searchEntries(entries, query) : pageEntries();
+  const results = query.trim() ? searchEntries(entries, query) : pageEntries(advanced);
   function select(entry: Entry) {
     close();
     navigate(

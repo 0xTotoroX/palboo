@@ -218,7 +218,11 @@ async function checkSettingsHandoff(desktop, context, base, token, api) {
   assert.equal((await open({ completed: latest, tabKey: latest })).status, 'ok');
   await closed;
   await selectSettingsCategory(next, 'git-history');
-  await expectRenderedSize(next, '[data-settings-page="git-history"] .settings-help', 14);
+  await expectRenderedSize(
+    next,
+    '[data-settings-page="git-history"] .settings-preview-location',
+    14,
+  );
   await selectSettingsCategory(next, 'prompt-enhancement');
   const draft = next.getByLabel('提示词优化演示', { exact: true });
   const draftText = '保留输入中的草稿';
@@ -308,6 +312,8 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   const recordWrite = (req) => {
     if (req.method() !== 'POST') return;
     const path = new URL(req.url()).pathname;
+    if (path === '/api/backup' && ['status', 'icloudStatus'].includes(req.postDataJSON().op))
+      return;
     const command = ['/api/features', '/api/surfaces'].includes(path) ? req.postDataJSON() : null;
     if (command?.op === 'state') return;
     if (path === '/api/features' && command?.op === 'bots-catalog' && command.refresh === false)
@@ -321,6 +327,13 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   });
   assert.equal(schema.status, 0, schema.stderr);
   const layoutIds = JSON.parse(schema.stdout).choices['move.id'].sort();
+  const systemPages = {
+    general: '通用',
+    connection: 'Codex 连接',
+    model: '模型服务',
+    backup: '备份与恢复',
+  };
+  if (await page.locator('#buddy-dev-sources').count()) systemPages.dev = '开发来源';
   for (const width of [1280, 780, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await selectSettingsCategory(page, 'overview');
@@ -348,18 +361,32 @@ async function checkSettingsNavigation(page, context, base, runtime) {
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
     );
-    for (const id of ['overview', 'general', 'agent-delegation']) {
-      await selectSettingsCategory(page, id);
+    assert.deepEqual(
       await page
-        .getByRole('main', {
-          name: {
-            overview: '总览',
-            general: '通用',
-            'agent-delegation': 'Agent 委派',
-          }[id],
-          exact: true,
-        })
-        .waitFor();
+        .locator('nav.settings-nav section[aria-label="系统"] a')
+        .evaluateAll((links) => links.map((link) => link.hash)),
+      Object.keys(systemPages).map((id) => `#settings-${id}`),
+    );
+    for (const [id, name] of Object.entries({
+      overview: '总览',
+      ...systemPages,
+      'agent-delegation': 'Agent 委派',
+    })) {
+      await selectSettingsCategory(page, id);
+      await page.getByRole('main', { name, exact: true }).waitFor();
+      if (id === 'general') {
+        for (const selector of [
+          '#startup-mode',
+          '#settings-lifecycle-preview',
+          '#settings-app-update',
+        ])
+          await page.locator(selector).waitFor();
+        assert.equal(await page.locator('#settings-model').isVisible(), false);
+      } else if (id in systemPages) {
+        await page.locator(`#settings-${id}`).waitFor();
+        await page.getByRole('heading', { name, level: 1, exact: true }).waitFor();
+        if (id === 'model') assert.equal(await page.locator('#settings-model > h2').count(), 0);
+      }
       if (id === 'overview' && switches) {
         const rows = await page.locator('#feature-placements select').evaluateAll((selects) =>
           selects.map((select) => ({
@@ -419,7 +446,6 @@ async function checkSettingsNavigation(page, context, base, runtime) {
 async function checkSideChatSwitches(page, desktop, settings, api) {
   await selectSettingsCategory(page, 'overview');
   const actions = page.locator('#settings-side-chat-actions');
-  if (!(await actions.evaluate((node) => node.open))) await actions.locator('summary').click();
   const entries = [
     ['sideChatHandoffEnabled', '带回原主聊天', 'parent'],
     ['sideChatIndependentEnabled', '创建独立聊天', 'independent'],
@@ -448,12 +474,8 @@ async function checkSideChatSwitches(page, desktop, settings, api) {
   try {
     for (const [field, name, mode] of entries) {
       const [otherField, , otherMode] = entries.find(([key]) => key !== field);
-      const control = page.getByRole('switch', { name: `启用${name}`, exact: true });
-      const filter = page.getByRole('searchbox', { name: '查找功能' });
-      await filter.fill(name);
+      const control = actions.getByRole('switch', { name: `启用${name}`, exact: true });
       await control.waitFor({ state: 'visible' });
-      assert.equal(await page.locator('.settings-feature-switch:visible').count(), 1);
-      await filter.clear();
       await action(mode).waitFor();
       assert.equal(await control.isChecked(), true);
       assert.equal(before[field], true);
@@ -479,7 +501,6 @@ async function checkSideChatSwitches(page, desktop, settings, api) {
   } finally {
     await fixture.evaluate((node) => node.remove());
   }
-  await page.getByRole('searchbox', { name: '查找功能' }).fill('Git');
   await page.getByRole('button', { name: '搜索设置' }).click();
   const search = page.getByRole('searchbox', { name: '搜索设置' });
   await search.fill('创建独立聊天');
@@ -800,15 +821,21 @@ try {
     const ordinaryAppearance = (await api('state')).body;
     assert.equal(ordinaryAppearance.effectiveLifecyclePreview.material, 'frosted');
     assert.equal(ordinaryAppearance.effectiveLifecyclePreview.display, 'popup');
-    const effective = (await api('surfaces', { op: 'state' })).body.effectiveThemes;
-    assert.deepEqual(effective.sidebar, { theme: 'native-glass', liquidVariant: 'clear' });
-    assert.equal(effective.overlay.theme, 'matte');
-    assert.equal(effective.desktop.theme, 'matte');
-    assert.equal(effective.edge.theme, 'black');
+    const surfaces = (await api('surfaces', { op: 'state' })).body;
+    for (const placement of ['sidebar', 'overlay', 'desktop', 'edge']) {
+      assert.deepEqual(surfaces.effectiveThemes[placement], {
+        theme: 'black',
+        liquidVariant: 'regular',
+      });
+    }
     await mode.click();
     await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
     await page.locator('#startup-mode').waitFor();
-    record('普通模式使用统一窗口和启停样式，高级设置开关通过原生后台保存');
+    assert.deepEqual(
+      (await api('surfaces', { op: 'state' })).body.effectiveThemes,
+      surfaces.preferences.themes,
+    );
+    record('普通模式四种窗口均为纯黑，启停提示保持磨砂，打开高级设置恢复各窗口材质');
     await checkSettingsNavigation(page, context, base, runtime);
     await checkSideChatSwitches(page, desktop, settings, api);
     const nav = page.getByRole('navigation', { name: '设置分类' });
@@ -941,6 +968,8 @@ try {
     );
     for (const [href, target] of [
       ['#settings-fonts', 'typography-surface'],
+      ['#settings-appearance', 'appearance-placement'],
+      ['#settings-launcher', 'launcher-click-action'],
       ['#settings-surfaces/main-layout', 'main-layout'],
       ['#settings-surfaces/theme-edge', 'theme-edge'],
       ['#settings-surfaces/edge-keep-open', 'edge-keep-open'],
@@ -1586,8 +1615,8 @@ try {
     await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
     await checkSettingsNavigation(page, context, base, runtime);
     await checkSideChatSwitches(page, desktop, settings, api);
-    await selectSettingsCategory(page, 'general');
-    await page.locator('#settings-model > h2').waitFor();
+    await selectSettingsCategory(page, 'model');
+    await page.getByRole('heading', { name: '模型服务', level: 1, exact: true }).waitFor();
     await page.getByText('密钥已配置', { exact: true }).waitFor();
     await page.getByRole('button', { name: '更换密钥', exact: true }).click();
     assert.equal(await page.getByLabel('API 密钥', { exact: true }).inputValue(), '');
@@ -1599,7 +1628,7 @@ try {
     assert.equal(JSON.parse(readFileSync(join(dataDir, 'secrets.json'))).apiKey, 'fixture-key');
     assert.equal(JSON.parse(readFileSync(join(dataDir, 'config.json'))).unrelatedOption.keep, true);
     assert.equal(statSync(join(dataDir, 'secrets.json')).mode & 0o777, 0o600);
-    await selectSettingsCategory(page, 'general');
+    await selectSettingsCategory(page, 'model');
     await page.getByRole('button', { name: '选择模型', exact: true }).click();
     await waitFor(
       async () =>
@@ -1613,9 +1642,6 @@ try {
     const appearanceBefore = (await api('appearance')).body;
     // Themes belong to surfaces; legacy panel appearance remains compatible but is not edited here.
     await page.getByRole('link', { name: '总览', exact: true }).click();
-    const materialOptions = page.locator('#settings-surface-materials');
-    if (!(await materialOptions.evaluate((node) => node.open)))
-      await materialOptions.locator('summary').click();
     await page.getByLabel('材质位置', { exact: true }).selectOption('sidebar');
     const surfaceBefore = (await api('surfaces', { op: 'state' })).body;
     const theme = page.getByLabel('侧栏主题', { exact: true });
@@ -1656,7 +1682,10 @@ try {
       async () => (await panelState()).clickMode === 'hybrid',
       'Web click mode did not reach embedded panel',
     );
-    await page.getByLabel('内容显示', { exact: true }).selectOption('true');
+    await page
+      .getByLabel('内容显示', { exact: true })
+      .getByRole('button', { name: '仅标题' })
+      .click();
     await waitFor(
       async () =>
         (await desktop.evaluate(() => window.__companionFloatingPanel.panelPreferences()))
@@ -1669,8 +1698,6 @@ try {
     });
     assert.notEqual(staleAppearance.status, 200);
     await page.getByRole('link', { name: '总览', exact: true }).click();
-    const fonts = page.locator('#settings-fonts');
-    if (!(await fonts.evaluate((node) => node.open))) await fonts.locator('summary').click();
     await page.locator('#typography-surface').selectOption('overlay');
     await page.locator('#typography-overlay-mode').selectOption('custom');
     await page.locator('#typography-overlay-size').fill('18');

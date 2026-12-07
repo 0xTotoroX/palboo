@@ -2,19 +2,22 @@ import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Existing appearance preferences and revision-checked settings API.
  * [OUTPUT]: Persisted single-click, double-click and context-menu actions for the eyes launcher.
- * [POS]: 布局与位置中的菜单栏入口（眼睛）动作；保留外观配置存储，不改变导航或窗口位置。
+ * [POS]: 总览的菜单栏眼睛分组，按高级设置显隐，保留外观配置存储。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useState } from 'react';
 import { request } from './api';
 import { Field, Feedback } from './settings-controls';
+import { Card, ControlGroup } from './components/ui/card';
 import { NativeSelect } from './components/ui/native-select';
 import type { AppearanceSettings } from '../shared/contracts';
 export function LauncherSettings({
   value,
   outsideAvailable,
+  hidden,
 }: {
   value?: AppearanceSettings;
   outsideAvailable: boolean;
+  hidden?: boolean;
 }) {
   useLocale();
   const [prefs, setPrefs] = useState(value);
@@ -45,10 +48,15 @@ export function LauncherSettings({
     }
   }
   return (
-    <section id="settings-launcher" className="settings-section" aria-labelledby="launcher-title">
+    <Card
+      id="settings-launcher"
+      aria-labelledby="launcher-title"
+      hidden={hidden}
+      data-settings-advanced-only
+    >
       <h2 id="launcher-title">{tr('菜单栏眼睛')}</h2>
       <p className="settings-help mb-3">{tr('控制菜单栏那双眼睛的单击、双击和右键会打开哪里。')}</p>
-      <div className="settings-control-group">
+      <ControlGroup data-settings-focus-target>
         {(
           [
             ['launcherAction', 'launcher-click-action', '单击', 'inside'],
@@ -78,8 +86,8 @@ export function LauncherSettings({
             </NativeSelect>
           </Field>
         ))}
-      </div>
+      </ControlGroup>
       <Feedback text={error} failed />
-    </section>
+    </Card>
   );
 }

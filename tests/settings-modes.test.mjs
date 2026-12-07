@@ -327,12 +327,12 @@ test(
             ? surfaces
             : {
                 ...surfaces,
-                effectiveThemes: {
-                  sidebar: { theme: 'native-glass', liquidVariant: 'clear' },
-                  overlay: { theme: 'matte', liquidVariant: 'regular' },
-                  desktop: { theme: 'matte', liquidVariant: 'regular' },
-                  edge: { theme: 'black', liquidVariant: 'regular' },
-                },
+                effectiveThemes: Object.fromEntries(
+                  ['sidebar', 'overlay', 'desktop', 'edge'].map((placement) => [
+                    placement,
+                    { theme: 'black', liquidVariant: 'regular' },
+                  ]),
+                ),
               };
         } else if (path === '/api/surfaces/displays')
           value = { screens: [], nativeGlassAvailable: true };
@@ -444,7 +444,7 @@ test(
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
     const category = (id) => openSettingsPage(page, id);
-    const expectGeneralTypography = async () => {
+    const expectGeneralTypography = async (advanced) => {
       const type = (selector) =>
         page.locator(selector).evaluate((node) => {
           const { fontSize, fontWeight, lineHeight } = getComputedStyle(node);
@@ -459,17 +459,17 @@ test(
       assert.deepEqual(await type('#app-update-title'), ['14px', '400', '21px']);
       for (const selector of [
         '#connection-title',
-        '#settings-model > h2',
-        '#settings-backup > h2',
+        '#settings-lifecycle-more > h2',
+        ...(advanced ? [] : ['#settings-model > h2', '#settings-backup > h2']),
       ]) {
-        assert.deepEqual(await type(selector), ['13px', '500', '19.5px'], selector);
+        assert.deepEqual(await type(selector), ['16px', '600', '24px'], selector);
       }
       for (const selector of ['#app-update-version', '#connection-title + [role="status"]']) {
         assert.deepEqual(await type(selector), ['13px', '400', '21.45px'], selector);
       }
     };
     const openModel = async () => {
-      await category('general');
+      await category('model');
       await page.locator('#settings-model #model').waitFor();
     };
     const roundTrip = async () => {
@@ -567,7 +567,10 @@ test(
       await category('general');
       await page.locator('#settings-backup #backup-file').waitFor();
       await page.locator('#settings-model #model').waitFor();
-      await expectGeneralTypography();
+      await expectGeneralTypography(false);
+      assert.deepEqual(await page.locator('.settings-nav-group:last-child a').allTextContents(), [
+        '通用',
+      ]);
       assert.equal(
         await page.locator('#settings-model > summary, #settings-backup > summary').count(),
         0,
@@ -783,28 +786,25 @@ test(
       if (await showOrdinaryPreview.count()) await showOrdinaryPreview.click();
       const ordinaryPreview = page.locator('[data-preview-kind="workspace"]');
       const materials = ordinaryPreview.getByRole('group', { name: '演示材质', exact: true });
-      await ordinaryPreview
-        .locator('[data-preview-workspace][data-material="native-glass"][data-variant="clear"]')
-        .waitFor();
+      const blackWorkspace = ordinaryPreview.locator(
+        '[data-preview-workspace][data-material="black"]',
+      );
+      await blackWorkspace.waitFor();
+      assert.equal(await materials.count(), 0);
       const hideOrdinaryPreview = page.getByRole('button', { name: '收起工作台预览', exact: true });
       const openToggle = await hideOrdinaryPreview.boundingBox();
       assert.equal(await hideOrdinaryPreview.locator('svg[data-icon="eye"]').count(), 1);
       const previewBox = await ordinaryPreview.boundingBox();
       assert.ok(openToggle.y < previewBox.y, 'overview preview expands below its toggle');
-      await materials.getByRole('button', { name: '磨砂', exact: true }).click();
-      await ordinaryPreview.locator('[data-preview-workspace][data-material="frosted"]').waitFor();
+      for (const name of ['演示页面浮层', '演示侧栏', '重置预览']) {
+        await ordinaryPreview.getByRole('button', { name, exact: true }).click();
+        await blackWorkspace.waitFor();
+        assert.equal(await materials.count(), 0);
+      }
       assert.equal(
         await page.locator('#main-placement button[aria-pressed="true"]').textContent(),
         '侧栏',
       );
-      await ordinaryPreview.getByRole('button', { name: '演示页面浮层', exact: true }).click();
-      await ordinaryPreview.locator('[data-preview-workspace][data-material="matte"]').waitFor();
-      await ordinaryPreview.getByRole('button', { name: '演示侧栏', exact: true }).click();
-      await ordinaryPreview.locator('[data-preview-workspace][data-material="frosted"]').waitFor();
-      await ordinaryPreview.getByRole('button', { name: '重置预览', exact: true }).click();
-      await ordinaryPreview
-        .locator('[data-preview-workspace][data-material="native-glass"][data-variant="clear"]')
-        .waitFor();
       await category('general');
       await advancedSettings.click();
       await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
@@ -816,12 +816,8 @@ test(
         location.hash = '#settings-appearance/theme-edge';
       });
       await page.getByLabel('贴边 / 刘海主题', { exact: true }).waitFor();
-      assert.equal(
-        await page.locator('#settings-surface-materials').evaluate((node) => node.open),
-        true,
-      );
+      assert.equal(await page.locator('#settings-surface-materials > summary').count(), 0);
       await page.getByLabel('材质位置', { exact: true }).selectOption('sidebar');
-      await page.locator('#settings-surface-materials > summary').click();
       assert.deepEqual(
         writes.map(({ path, body }) => [path, body.settingsAdvanced ?? body.edge ?? body.enabled]),
         [
@@ -844,7 +840,14 @@ test(
         历史记录: ['聊天归档', 'Git'],
       };
       const featureNames = Object.values(featureGroups).flat();
-      const directoryNames = ['总览', ...featureNames, '通用'];
+      const directoryNames = [
+        '总览',
+        ...featureNames,
+        '通用',
+        'Codex 连接',
+        '模型服务',
+        '备份与恢复',
+      ];
       {
         await page.locator('.settings-nav-trigger').click();
         const directory = page.locator('.settings-nav-children');
@@ -981,7 +984,7 @@ test(
         .locator('#settings-feedback-center')
         .getByRole('link', { name: 'Codex 连接', exact: true })
         .click();
-      await page.locator('.settings-app[data-settings-category="general"]').waitFor();
+      await page.locator('.settings-app[data-settings-category="connection"]').waitFor();
       await page.locator('#connect-codex-manual').waitFor();
       await page.locator('#settings-connection:focus').waitFor();
       await expectTheme('dark'); // A missing host theme retains the last valid snapshot.
@@ -992,17 +995,23 @@ test(
       assert.equal(writes.length, 0, 'theme subscription never writes business preferences');
       await page.setViewportSize({ width: 620, height: 740 });
       await category('general');
-      // Lifecycle feedback stays collapsed until opened below startup.
       const lifecycle = page.locator('#settings-lifecycle-more');
-      assert.equal(await lifecycle.evaluate((n) => n.open), false);
-      await lifecycle.locator('summary').click();
-      const lifecyclePreview = lifecycle.getByRole('region', { name: '启停反馈', exact: true });
-      await lifecyclePreview.waitFor();
-      await expectGeneralTypography();
+      assert.equal(await lifecycle.locator('summary').count(), 0);
       assert.equal(
-        await lifecycle.getByRole('heading', { name: '启停反馈', exact: true }).count(),
+        await page
+          .locator('#settings-model, #settings-backup, #settings-connection')
+          .filter({ visible: true })
+          .count(),
         0,
       );
+      const lifecyclePreview = lifecycle.getByRole('region', { name: '启停反馈', exact: true });
+      await lifecyclePreview.waitFor();
+      await expectGeneralTypography(true);
+      assert.equal(
+        await lifecycle.getByRole('heading', { name: '启停反馈', exact: true }).count(),
+        1,
+      );
+      await lifecyclePreview.locator('.lifecycle-notice').first().scrollIntoViewIfNeeded();
       const noticeBox = await lifecyclePreview.locator('.lifecycle-notice').first().boundingBox();
       assert.ok(noticeBox.y >= 0 && noticeBox.y + noticeBox.height < 740);
       const updateButton = page.getByRole('button', { name: '检查更新', exact: true });
@@ -1013,7 +1022,7 @@ test(
         'update remains reachable below the lifecycle preview',
       );
       assert.equal(await page.locator('#app-mode').isVisible(), true);
-      await category('general');
+      await category('connection');
       assert.equal(
         await page.locator('#settings-connection .settings-connection-row').evaluate((node) => {
           const centers = [...node.children].map((child) => {
@@ -1061,30 +1070,21 @@ test(
       await page.setViewportSize({ width: 420, height: 800 });
       assert.equal(writes.length, 0, 'the compact System and legacy routes never write');
       await category('overview');
-      const more = page.locator('#settings-surfaces-more');
-      assert.equal(await more.evaluate((n) => n.open), false);
-      const disclosureArrow = more.locator('summary > .buddy-icon');
-      assert.equal(await disclosureArrow.evaluate((n) => getComputedStyle(n).transform), 'none');
-      await more.locator('summary').click();
+      assert.equal(
+        await page.locator('#settings-surfaces summary, #settings-fonts summary').count(),
+        0,
+      );
       const eyes = page.locator('#settings-launcher');
       await eyes.getByRole('heading', { name: '菜单栏眼睛', exact: true }).waitFor();
-      assert.equal(
-        await disclosureArrow.evaluate((n) => new DOMMatrix(getComputedStyle(n).transform).b),
-        1,
-      );
       const eyeNode = await page.locator('#launcher-double-action').elementHandle();
       assert.equal(await eyes.locator('select:visible').count(), 3);
-      await more.locator('summary').click();
-      assert.equal(await eyes.isVisible(), false);
-      assert.equal(await page.locator('#typography-surface').isVisible(), false);
-      await page.locator('#settings-fonts > summary').click();
       await page.locator('#typography-surface').waitFor();
       assert.equal(await page.locator('#typography-surface option[value=settings]').count(), 0);
       const hierarchy = await page.evaluate(() => {
         const style = (selector) => getComputedStyle(document.querySelector(selector));
         return {
           pageWeight: style('.settings-page-title').fontWeight,
-          sectionWeight: style('#settings-fonts .settings-disclosure-title').fontWeight,
+          sectionWeight: style('#settings-fonts > h2').fontWeight,
           pageSize: parseFloat(style('.settings-page-title').fontSize),
           rootSize: parseFloat(style('html').fontSize),
           sectionLine: style('#settings-fonts').borderTopWidth,
@@ -1095,7 +1095,7 @@ test(
         };
       });
       assert.equal(hierarchy.pageWeight, '600');
-      assert.equal(hierarchy.sectionWeight, '500');
+      assert.equal(hierarchy.sectionWeight, '600');
       assert.equal(hierarchy.pageSize, hierarchy.rootSize * 1.5);
       assert.equal(hierarchy.sectionLine, '0px');
       assert.ok(hierarchy.fieldLines.length > 0 && hierarchy.fieldLines.every((n) => n === '1px'));
@@ -1348,7 +1348,7 @@ test(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
         featureNames,
       );
-      const featureMenu = page.locator('.settings-nav-children a:not([data-nav-anchor])');
+      const featureMenu = page.locator('.settings-nav-group[aria-label="功能"] a');
       const destinations = (links) => links.evaluateAll((nodes) => nodes.map((node) => node.hash));
       assert.deepEqual(await destinations(featureMenu), [
         ...featureNames.map((name) => {
@@ -1717,7 +1717,8 @@ test(
       assert.equal(terminology.preferences.enabled, true);
       writes.length = 0;
       await openModel();
-      await page.locator('#settings-model > h2').waitFor();
+      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
+      assert.equal(await page.locator('#settings-model > h2').count(), 0);
       assert.equal(await page.locator('#model').isVisible(), true);
       assert.equal(await page.locator('.settings-current-model').count(), 0);
       assert.equal(
@@ -1750,7 +1751,7 @@ test(
       await category('overview');
       await page.goBack();
       await page.waitForFunction(
-        () => document.querySelector('.settings-app').dataset.settingsCategory === 'general',
+        () => document.querySelector('.settings-app').dataset.settingsCategory === 'model',
       );
       assert.equal(await page.getByLabel('模型名称', { exact: true }).isVisible(), true);
       assert.equal(writes.length, 0);
@@ -1787,6 +1788,8 @@ test(
       );
       writes.length = 0; // Theme-only saves never submit the focused model/key draft.
       await category('general');
+      assert.equal(await model.isVisible(), false);
+      await category('model');
       assert.equal(await model.inputValue(), '未保存模型草稿');
       assert.equal(await key.inputValue(), 'fixture-unsaved-key');
       assert.equal(await model.evaluate((n, original) => n === original, modelNode), true);
@@ -2042,7 +2045,7 @@ test(
       await roundTrip();
       assert.equal(await group.inputValue(), '未保存分组');
       assert.equal(await group.isVisible(), true);
-      await category('general');
+      await category('model');
       // 前面的普通失焦允许保存；先完成它，再单独验证模式切换不保存新的限额草稿。
       await page.locator('.settings-save[data-save-state="saving"]').waitFor({ state: 'detached' });
       if (await page.locator('.settings-save[data-save-state="dirty"]').count())
@@ -2071,15 +2074,15 @@ test(
         ),
       );
       // Compact typography lets this page fit a tall window; constrain height to test restoration.
-      await page.setViewportSize({ width: 1360, height: 600 });
+      await page.setViewportSize({ width: 1360, height: 340 });
       await page.evaluate(() => scrollTo({ top: 160, behavior: 'instant' }));
       const scroll = await page.evaluate(() => scrollY);
       assert.ok(scroll > 100);
       // Do not let the automation scroll the sidebar into view before clicking.
       await page.locator('.settings-nav a[href="#settings-overview"]').evaluate((n) => n.click());
       await page.getByRole('main', { name: '总览', exact: true }).waitFor();
-      await page.locator('.settings-nav a[href="#settings-general"]').evaluate((n) => n.click());
-      await page.getByRole('main', { name: '通用', exact: true }).waitFor();
+      await page.locator('.settings-nav a[href="#settings-model"]').evaluate((n) => n.click());
+      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
       assert.ok(
         Math.abs((await page.evaluate(() => scrollY)) - scroll) < 3,
         `detail reading position restored: before=${scroll}, after=${await page.evaluate(() => scrollY)}`,
@@ -2099,17 +2102,13 @@ test(
         true,
         'main placement stays directly visible',
       );
-      await page.locator('#settings-surfaces-more').evaluate((node) => {
-        if (node instanceof HTMLDetailsElement) node.open = true;
-      });
       const edgeOptions = page.locator('#settings-surfaces #edge-position');
-      if (!(await edgeOptions.evaluate((node) => node.open)))
-        await edgeOptions.locator('summary').click();
+      assert.equal(await edgeOptions.locator('summary').count(), 0);
       for (const label of ['侧栏宽度', '回答大纲默认位置', '贴边屏幕'])
         assert.equal(
           await page.getByLabel(label, { exact: true }).isVisible(),
           true,
-          `${label} is reachable after expanding advanced layout groups`,
+          `${label} is directly available in advanced settings`,
         );
       assert.equal(await edgeOptions.getByLabel('贴边屏幕').inputValue(), 'codex');
       assert.equal(await edgeOptions.getByRole('slider').inputValue(), '64');
@@ -2146,7 +2145,6 @@ test(
       assert.equal(appearance.typography.customSize, 17);
       assert.equal(appearance.ui.fontSizes.outline, 17);
       assert.equal(writes.length, beforeFont, 'page navigation keeps unsaved font input');
-      await page.locator('#settings-surface-materials > summary').click();
       const theme = page.locator('#theme-sidebar');
       assert.equal(await theme.locator('summary').count(), 0);
       await roundTrip();
@@ -2191,9 +2189,6 @@ test(
       const surfaceTheme = await page.evaluate(
         () => document.documentElement.dataset.settingsTheme,
       );
-      await page.locator('#settings-surfaces-more').evaluate((node) => {
-        if (node instanceof HTMLDetailsElement) node.open = true;
-      });
       await page.getByLabel('侧栏宽度', { exact: true }).waitFor();
       await page.evaluate(() => {
         window.surfaceWidthInput = document.getElementById('dock-width');
@@ -2280,7 +2275,7 @@ test(
       }
       assert.equal(writes.length, count, 'legacy mode and hashes never reset configuration');
       await page.goto(origin + '/#settings-limits/timeout');
-      await page.getByRole('main', { name: '通用', exact: true }).waitFor();
+      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
       await page.getByLabel('请求超时（秒）', { exact: true }).waitFor();
       assert.equal(await limits.locator('.settings-detail').isVisible(), true);
       assert.equal(settings.directionSource, fixtureSettings.directionSource);
@@ -2309,8 +2304,6 @@ test(
         'frosted',
       );
       rejectSurface = true;
-      if (!(await page.locator('#settings-surface-materials').evaluate((details) => details.open)))
-        await page.locator('#settings-surface-materials > summary').click();
       await page.getByLabel('侧栏主题', { exact: true }).selectOption('black');
       await page.getByText('合成材质保存失败', { exact: false }).waitFor();
       assert.equal(
@@ -2433,7 +2426,7 @@ test(
         '请把作品集第一版拆解成两天内可完成的具体步骤。',
       );
       assert.equal(writes.length, demoWrites, 'sample interactions do not write or send');
-      await page.getByRole('link', { name: '通用', exact: true }).click();
+      await category('model');
       const writesBeforeModelEdit = writes.length;
       await model.fill('新的预览模型草稿');
       assert.equal(
@@ -2452,7 +2445,7 @@ test(
         draftWrites,
         'mode selection never saves an unrelated model draft',
       );
-      await category('general');
+      await category('model');
       assert.equal(await model.inputValue(), '新的预览模型草稿');
       assert.equal(await preview.count(), 0);
       assert.equal(
@@ -2549,6 +2542,9 @@ test(
             'prompts',
             'terminology',
             'general',
+            'connection',
+            'model',
+            'backup',
           ]) {
             await category(id);
             assert.equal(
@@ -2582,15 +2578,20 @@ test(
                 assert.ok(order.body < 1, 'collapsed preview reserves no room for its body');
               }
             }
-            if (id === 'general') {
+            if (['general', 'connection', 'model', 'backup'].includes(id)) {
               assert.equal(await page.locator('.settings-preview').count(), 0);
-              await page.getByRole('heading', { name: 'Codex 连接', exact: true }).waitFor();
-              for (const id of ['settings-model', 'settings-backup']) {
-                await page.locator('#' + id + ' > h2').waitFor();
+              const fields = {
+                general: '#settings-advanced',
+                connection: '#connection-title',
+                model: '#model',
+                backup: '#backup-export-options',
+              };
+              for (const [owner, selector] of Object.entries(fields)) {
+                assert.equal(await page.locator(selector).isVisible(), owner === id, selector);
               }
               if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
                 await page.screenshot({
-                  path: `target/reports/settings-general-${colorScheme}-${width}.png`,
+                  path: `target/reports/settings-${id}-${colorScheme}-${width}.png`,
                 });
               continue;
             }
@@ -2919,8 +2920,6 @@ test(
         'appearance preview scales saved typography to 65% without changing the preference',
       );
       await preview.getByRole('button', { name: '演示页面浮层', exact: true }).click();
-      if (!(await page.locator('#settings-surface-materials').evaluate((details) => details.open)))
-        await page.locator('#settings-surface-materials > summary').click();
       await page.getByLabel('材质位置', { exact: true }).selectOption('overlay');
       assert.equal(await page.getByLabel('侧栏主题', { exact: true }).isVisible(), false);
       await page.getByLabel('页面浮层主题', { exact: true }).selectOption('native-glass');
@@ -3037,10 +3036,10 @@ test(
       assert.equal(await sourceWidget.isVisible(), false);
       await advancedMode.click();
       await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
-      // The old link targets the advanced section without creating a second page.
-      assert.equal(await page.locator('.settings-nav a[href="#settings-dev"]').count(), 0);
+      assert.equal(await page.locator('.settings-nav a[href="#settings-dev"]').count(), 1);
       await page.evaluate(() => (location.hash = '#settings-general/settings-dev'));
-      await page.locator('#settings-dev[open]').waitFor();
+      await page.locator('#settings-dev:visible').waitFor();
+      await page.getByRole('main', { name: '开发来源', exact: true }).waitFor();
       await sourceWidget.getByText('main', { exact: true }).waitFor();
       assert.doesNotMatch(
         await sourceWidget.locator('.source-content').innerText(),
@@ -3144,7 +3143,7 @@ test(
           );
           assert.deepEqual(
             links.map((link) => link.label),
-            directoryNames,
+            [...directoryNames, '开发来源'],
             'the development sidebar keeps every destination at each width',
           );
           assert.ok(links.filter((n) => n.visible).every((n) => n.width >= n.content));

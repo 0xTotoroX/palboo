@@ -3,7 +3,7 @@ import { settingsFeatureGroups } from './feature-groups';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有设置表单、认证 API、共用设置控件及 PALBOO 矢量字标。
- * [OUTPUT]: 设置页使用单个可见页名，窄屏标题即目录入口；分组表单保留草稿、保存与错误反馈。
+ * [OUTPUT]: 普通模式通用页与高级系统分页面共用表单，窄屏标题即目录入口；分组表单保留草稿、保存与错误反馈。
  * [POS]: 设置展示层，不执行后台业务或读取聊天正文。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
 import { setLocale, getLocale } from '../shared/i18n.js';
@@ -48,7 +48,7 @@ import { ModelSettings } from './model-settings';
 import { useTasks } from '../features/board/api';
 import { ConnectionSettings } from './connection-settings';
 import { useAgentDelegationMaster, useAgentSkill } from './agent-skill-settings';
-import { GeneralSettings, SystemSettingsGroup } from './general-settings';
+import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
 import { FeaturePlacement, FeatureSettings, useFeaturePlacementSettings } from './feature-settings';
 import type { FeatureId } from '../shared/features';
@@ -193,7 +193,7 @@ function App() {
   const [notice, setNotice] = useState({ text: '', failed: false });
   const notify = (text: string, failed = false) => setNotice({ text, failed });
   const editor = useSettingsForm(live, view?.configurationRevision, editable, notify);
-  const { page, dev, navigate, advancedLink } = useSettingsPage(!!editor.form);
+  const { page, dev, navigate, advancedLink } = useSettingsPage(!!editor.form, advanced);
   const pageHeading = useRef<HTMLHeadingElement>(null);
   const requestedFeature = useRef<typeof page | null>(null);
   const openFeature = (feature: typeof page) => {
@@ -261,6 +261,8 @@ function App() {
     });
   }, [page]);
   const kept = (id: SettingsPage) => visitedPages.has(id);
+  const modelPage = advanced ? 'model' : 'general';
+  const backupPage = advanced ? 'backup' : 'general';
   const agentMaster = useAgentDelegationMaster(live && common);
   const agentSkill = useAgentSkill(live && page === 'agent-delegation');
   const progress = useProgressPreview(
@@ -470,7 +472,13 @@ function App() {
         </div>
       </header>
       <div className="settings-layout">
-        <SettingsOutline page={page} navigate={navigate} onMenuSelect={blinkBrandEyes} />
+        <SettingsOutline
+          page={page}
+          advanced={advanced}
+          dev={dev}
+          navigate={navigate}
+          onMenuSelect={blinkBrandEyes}
+        />
         <main className="settings-content min-w-0" aria-label={pageTitles[page]} ref={contentRef}>
           {page === 'bots' && (
             <a
@@ -757,7 +765,9 @@ function App() {
               <SettingsForm
                 editor={editor}
                 notify={notify}
-                active={['general', 'next', 'prompts', 'overview'].includes(page)}
+                active={['general', 'model', 'connection', 'next', 'prompts', 'overview'].includes(
+                  page,
+                )}
               >
                 {kept('next') && (
                   <div hidden={page !== 'next'}>
@@ -769,25 +779,29 @@ function App() {
                     <QuickPromptSettings editor={editor} appearance={view?.panelPreferences} />
                   </div>
                 )}
-                {kept('general') && (
-                  <div
-                    className="settings-system-group"
-                    data-settings-page="general"
-                    hidden={page !== 'general'}
-                  >
+                {(kept('connection') || kept('general')) && (
+                  <div data-settings-page="connection" hidden={page !== 'connection'}>
                     <ConnectionSettings
                       advanced={advanced}
                       editor={editor}
                       view={view}
                       live={live}
-                      active={advanced && page === 'general'}
+                      active={page === 'connection'}
                       notify={notify}
                     />
-                    <Card id="settings-model" aria-labelledby="settings-model-title" tabIndex={-1}>
-                      <h2 id="settings-model-title">{tr('模型服务')}</h2>
-                      <ModelSettings editor={editor} advanced={advanced} />
-                    </Card>
                   </div>
+                )}
+                {(kept('model') || kept('general')) && (
+                  <Card
+                    id="settings-model"
+                    data-settings-page={modelPage}
+                    hidden={page !== modelPage}
+                    aria-label={pageTitles.model}
+                    tabIndex={-1}
+                  >
+                    {!advanced && <h2 id="settings-model-title">{pageTitles.model}</h2>}
+                    <ModelSettings editor={editor} advanced={advanced} />
+                  </Card>
                 )}
               </SettingsForm>
               {kept('board') && (
@@ -797,25 +811,27 @@ function App() {
                   </Suspense>
                 </div>
               )}
-              {kept('general') && (
+              {(kept('general') || kept('backup')) && (
                 <Suspense fallback={null}>
                   <BackupSettings
                     advanced={advanced}
-                    active={page === 'general'}
+                    active={page === backupPage}
                     live={live}
                     dirty={editor.dirty || editor.saving || editor.remoteChanged}
                   />
                 </Suspense>
               )}
               {/* Keep the injected widget in the same slot through navigation and mode changes. */}
-              <SystemSettingsGroup
+              <section
                 id="settings-dev"
-                title={tr('开发来源')}
+                data-settings-page="dev"
+                aria-label={pageTitles.dev}
+                tabIndex={-1}
                 data-settings-advanced-only
-                hidden={page !== 'general' || !dev || !advanced}
+                hidden={page !== 'dev'}
               >
                 <div id="settings-dev-content" data-settings-advanced={advanced} />
-              </SystemSettingsGroup>
+              </section>
             </div>
           </div>
         </main>

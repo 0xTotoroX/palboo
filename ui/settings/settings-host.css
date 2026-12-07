@@ -43,6 +43,7 @@ html[data-settings-style] {
       .settings-model-actions,
       .settings-collapse:not([data-settings-collapse='closed'])
     ),
+  #backup-export-options,
   .settings-control-group > .settings-backup-entry ~ .settings-backup-entry,
   .settings-surface-rows > .settings-surface-item:not([hidden]) ~ .settings-surface-item,
   .settings-feature-list > * + *,

@@ -138,7 +138,7 @@ export function ConnectionSettings({
       >
         <div className="settings-connection-row">
           <div className="settings-connection-title">
-            <h2 id="connection-title">{tr('Codex 连接')}</h2>
+            <h2 id="connection-title">{tr('连接状态')}</h2>
             <span role="status" className="text-sm text-muted-foreground">
               {tr(
                 !live

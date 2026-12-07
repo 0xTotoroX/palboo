@@ -178,7 +178,8 @@ test(
         errors.push(error.message);
       });
       await page.goto(`http://127.0.0.1:${server.address().port}/#token=fixture`);
-      await openSettingsPage(page, 'general');
+      await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
+      await openSettingsPage(page, 'connection');
       const policy = page.getByLabel('ChatGPT 已打开却无法自动连接时');
       await policy.waitFor();
       assert.equal(await policy.inputValue(), 'ask');
@@ -196,11 +197,12 @@ test(
       const saveChip = await page.locator('[data-save-state]').count();
       if (saveChip) assert.equal(saves[0].hostRestartPolicy, 'force');
       await page.reload();
-      await openSettingsPage(page, 'general');
+      await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
+      await openSettingsPage(page, 'connection');
       await policy.waitFor();
       assert.equal(await policy.inputValue(), 'force');
-      await openSettingsPage(page, 'general');
-      await page.locator('#settings-model > h2').waitFor();
+      await openSettingsPage(page, 'model');
+      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       const context = page.getByLabel('输入上下文', { exact: true });
       await context.selectOption('latest');
@@ -226,7 +228,7 @@ test(
         .getByRole('navigation', { name: '设置分类' })
         .getByRole('link', { name: '总览', exact: true })
         .click();
-      await openSettingsPage(page, 'general');
+      await openSettingsPage(page, 'model');
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       assert.equal(await input.inputValue(), '9000');
       await input.fill('10000');
@@ -292,7 +294,7 @@ test(
       await reloadDialog.waitFor({ state: 'hidden' });
       assert.equal(await input.inputValue(), '13000');
       await page.reload();
-      await page.locator('#settings-model > h2').waitFor();
+      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       await input.waitFor();
       assert.equal(await input.inputValue(), '13000');
@@ -300,10 +302,7 @@ test(
       await openSettingsPage(page, 'prompts');
       const quick = page.getByLabel('常用提示词 1 内容', { exact: true });
       await quick.fill('请继续推进整体目标');
-      // Blur onto the preview padding; preview buttons intentionally preserve unsaved drafts.
-      await page
-        .getByRole('region', { name: '功能如何呈现', exact: true })
-        .click({ position: { x: 4, y: 4 } });
+      await page.locator('#quick-prompt-display > h2').click();
       await until(() => settings.quickPrompts[0].prompt === '请继续推进整体目标');
       await page.reload();
       await quick.waitFor();

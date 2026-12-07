@@ -2,7 +2,7 @@ import { settingsFeatureSidebarPages } from './feature-groups';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: URL anchors/authenticated entry queries, saved page preference (legacy mode ignored), shared icons and the Dev source widget.
- * [OUTPUT]: Three named groups of direct links shared by the sidebar and compact folder, plus keyboard navigation, legacy/search/invalid-field routing and reading restoration.
+ * [OUTPUT]: Mode-aware system pages and three named groups of direct links shared by the sidebar and compact folder, plus keyboard navigation, legacy/search/invalid-field routing and reading restoration.
  * [POS]: Presentation state only; never changes backend configuration or remounts forms.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -24,6 +24,18 @@ import {
 export const pageTitles = {
   get general() {
     return tr('通用');
+  },
+  get connection() {
+    return tr('Codex 连接');
+  },
+  get model() {
+    return tr('模型服务');
+  },
+  get backup() {
+    return tr('备份与恢复');
+  },
+  get dev() {
+    return tr('开发来源');
   },
   get overview() {
     return tr('总览');
@@ -84,14 +96,20 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
     get title() {
       return tr('系统');
     },
-    pages: ['general'],
+    pages: ['general', 'connection', 'model', 'backup', 'dev'],
   },
 ];
+// Ordinary mode keeps the public system fields together in General.
+export function visiblePage(page: SettingsPage, advanced: boolean, dev: boolean): SettingsPage {
+  if (page === 'dev' && !dev) return 'general';
+  if (!advanced && ['connection', 'model', 'backup', 'dev'].includes(page)) return 'general';
+  return page;
+}
 export const pageGroup = (page: SettingsPage) =>
   pageGroups.find((group) => group.pages.includes(page === 'bots' ? 'agent-delegation' : page))!;
 const aliases: Record<string, SettingsPage> = {
-  'settings-backup': 'general',
-  'settings-connection': 'general',
+  'settings-backup': 'backup',
+  'settings-connection': 'connection',
   'settings-simple': 'overview',
   'settings-features': 'overview',
   'settings-surfaces': 'overview',
@@ -115,8 +133,8 @@ const aliases: Record<string, SettingsPage> = {
   'settings-terminology': 'terminology',
   'settings-library': 'terminology',
   'settings-jev-advanced': 'next',
-  'settings-model': 'general',
-  'settings-limits': 'general',
+  'settings-model': 'model',
+  'settings-limits': 'model',
   'settings-capsule': 'overview',
   'settings-fonts': 'overview',
   'settings-launcher': 'overview',
@@ -125,19 +143,19 @@ const aliases: Record<string, SettingsPage> = {
   'settings-app-mode': 'general',
   'settings-app-update': 'general',
   'settings-app-development': 'general',
-  'settings-performance': 'general',
+  'settings-performance': 'connection',
   'chat-archive': 'chat-archive',
   'settings-git-history': 'git-history',
-  'settings-dev': 'general',
+  'settings-dev': 'dev',
 };
-function targetPage(field: string): SettingsPage | undefined {
+export function targetPage(field: string): SettingsPage | undefined {
   if (aliases[field]) return aliases[field];
   if (
     /^(provider|protocol|base-url|api-key(?:-env)?|model|max-input|max-output|context-scope|timeout)$/.test(
       field,
     )
   )
-    return 'general';
+    return 'model';
   if (/^(font-|theme-|appearance-placement$)/.test(field)) return 'overview';
   if (/^launcher-(click|double|context)-action$/.test(field)) return 'overview';
   if (field === 'model-levels') return 'model-control';
@@ -159,7 +177,7 @@ function targetPage(field: string): SettingsPage | undefined {
       field,
     )
   )
-    return 'general';
+    return 'connection';
   if (/^(board-groups|board-reminders-sync|reminders-)/.test(field)) return 'board';
   if (
     /^(term-behavior|term-appearance|term-material|term-custom-color|terms-jump-on-click)$/.test(
@@ -167,7 +185,7 @@ function targetPage(field: string): SettingsPage | undefined {
     )
   )
     return 'terminology';
-  if (/^backup-/.test(field)) return 'general';
+  if (/^backup-/.test(field)) return 'backup';
   if (/^chat-archive-/.test(field)) return 'chat-archive';
   if (/^settings-side-chat-/.test(field)) return 'overview';
   if (/^settings-bot-setup$/.test(field)) return 'bots';
@@ -249,13 +267,15 @@ function reportInvalidField(target: HTMLElement) {
   )
     target.reportValidity();
 }
-export function useSettingsPage(ready: boolean) {
+export function useSettingsPage(ready: boolean, advanced = false) {
   const [selection, setSelection] = useState(() => ({
     ...(fromHash() || { page: savedPage() }),
     hash: settingsHash(),
   }));
-  const { page, hash } = selection;
+  const { hash } = selection;
   const [dev, setDev] = useState(false);
+  const page = visiblePage(selection.page, advanced, dev);
+  const mode = useRef({ advanced, dev });
   const [advancedLink, setAdvancedLink] = useState('');
   const positions = useRef(new Map<string, number>());
   const current = useRef(selection);
@@ -267,9 +287,13 @@ export function useSettingsPage(ready: boolean) {
       setSelection(current.current);
       return;
     }
+    const previousPage = visiblePage(previous.page, mode.current.advanced, mode.current.dev);
     if (!document.querySelector('[data-settings-detail-open]'))
-      positions.current.set(previous.page, window.scrollY);
-    closeSettingsDetails({ focus: next.page === previous.page, navigate: false });
+      positions.current.set(previousPage, window.scrollY);
+    closeSettingsDetails({
+      focus: visiblePage(next.page, mode.current.advanced, mode.current.dev) === previousPage,
+      navigate: false,
+    });
     current.current = { page: next.page, hash };
     setSelection(current.current);
   }
@@ -329,6 +353,9 @@ export function useSettingsPage(ready: boolean) {
     };
   }, []);
   useLayoutEffect(() => {
+    mode.current = { advanced, dev };
+  }, [advanced, dev]);
+  useLayoutEffect(() => {
     current.current = selection;
     // An existing tab is reusable for this deep link only while it still shows delegation.
     const url = new URL(location.href);
@@ -353,7 +380,8 @@ export function useSettingsPage(ready: boolean) {
     const requested =
       field ||
       legacyTargets[section] ||
-      (aliases[section] === page && !(section.replace(/^settings-/, '') in pageTitles)
+      (aliases[section] === selection.page &&
+      (selection.page !== page || !(section.replace(/^settings-/, '') in pageTitles))
         ? section
         : '');
     const target = ['settings-sidebar-pages', 'sidebar-new-chat', 'sidebar-dots'].includes(
@@ -436,7 +464,7 @@ export function useSettingsPage(ready: boolean) {
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, [selection, ready]);
+  }, [selection, ready, page, advanced]);
   useLayoutEffect(() => {
     let attachedHost: HTMLElement | null = null;
     const attach = () => {
@@ -474,10 +502,14 @@ function revealDirectoryLink(menu: HTMLElement, link: HTMLElement) {
 
 export function SettingsOutline({
   page,
+  advanced = false,
+  dev = false,
   navigate,
   onMenuSelect,
 }: {
   page: SettingsPage;
+  advanced?: boolean;
+  dev?: boolean;
   navigate: (page: SettingsPage, hash: string) => void;
   onMenuSelect?: () => void;
 }) {
@@ -762,7 +794,7 @@ export function SettingsOutline({
               <span aria-hidden="true" className="settings-nav-label">
                 {title}
               </span>
-              {pages.map(renderLink)}
+              {pages.filter((id) => visiblePage(id, advanced, dev) === id).map(renderLink)}
             </section>
           ))}
         </div>

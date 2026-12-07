@@ -415,11 +415,10 @@ test(
       await outlineSwitch.waitFor();
       await until(() => outlineSwitch.isEnabled(), 'initial settings controls become usable');
       assert.equal(await outlineSwitch.isEnabled(), true, 'settings controls must be usable');
-      await navigation.getByRole('link', { name: '通用', exact: true }).click();
+      await navigation.getByRole('link', { name: '开发来源', exact: true }).click();
       const sourcesGroup = page.locator('#settings-dev');
       await sourcesGroup.waitFor();
-      if (!(await sourcesGroup.evaluate((node) => node.open)))
-        await sourcesGroup.locator('summary').click();
+      assert.equal(await sourcesGroup.locator('summary').count(), 0);
       await page
         .locator('.source-row[data-active="true"]')
         .filter({ hasText: 'Stepwise' })
@@ -651,9 +650,8 @@ test(
         200,
         'current page automatically includes its source identity',
       );
-      await navigation.getByRole('link', { name: '通用', exact: true }).click();
-      if (!(await sourcesGroup.evaluate((node) => node.open)))
-        await sourcesGroup.locator('summary').click();
+      await navigation.getByRole('link', { name: '开发来源', exact: true }).click();
+      assert.equal(await sourcesGroup.locator('summary').count(), 0);
       mkdirSync(join(project, 'target/reports'), { recursive: true });
       await page.screenshot({ path: join(project, 'target/reports/dev-source-selector.png') });
       stage = 'check missing and expired credentials';
