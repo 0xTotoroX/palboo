@@ -23,8 +23,8 @@ const task = {
   id: 'a', fields: { title:'合成旧任务', notes:'原备注', due:null, priority:0, column:'todo', completed:false },
   archived:false, deleteRequested:false, remote:null, remoteMissing:false, conflict:null,
 };
-const main = { id:'base', title:'合成原列表', sourceTitle:'iCloud', writable:true, sections:[] };
-const other = { id:'other', title:'合成备用列表', sourceTitle:'iCloud', writable:true, sections:[] };
+const main = { id:'base', title:'合成原列表', sourceTitle:'iCloud', group:'Project', writable:true, sections:[] };
+const other = { id:'other', title:'合成备用列表', sourceTitle:'iCloud', group:'Personal', writable:true, sections:[] };
 const state = { status:'已与 Apple 提醒事项核对', hierarchyEditable:true,
   store: {revision:1, boardEnabled:true, syncEnabled:true, bindings:{calendarId:'base',allLists:true},
     tasks:[task], appleLists:[main,other], inflight:null } };
@@ -39,8 +39,8 @@ window.enableDelete = () => {
   state.checkedDelete = true;
   window.recovered();
 };
-window.propagateCatalog = () => {
-  other.title = '已经更名';
+window.propagateCatalog = (title = '已经更名') => {
+  other.title = title;
   state.store.revision++;
   window.dispatchEvent(new Event('focus'));
 };
@@ -118,8 +118,10 @@ const request = async (path, data) => {
   throw Error('Unexpected call');
 };
 function Settings() {
+  const [active, setActive] = React.useState(true);
+  window.setBoardActive = setActive;
   const tasks = useTasks(false, request);
-  return <div className="settings-app"><main className="settings-content"><div data-settings-page="board"><TaskSettings tasks={tasks}/></div></main></div>;
+  return <div className="settings-app"><main className="settings-content"><div data-settings-page="board" hidden={!active}><TaskSettings active={active} tasks={tasks}/></div></main></div>;
 }
 const root = createRoot(document.querySelector('#root'));
 if (window.showSettings) root.render(<Settings/>);
@@ -197,21 +199,31 @@ test('the saved local edit stays visible while Apple sync and passive read recov
   assert.equal(await page.evaluate(() => writes.length), 1);
 });
 
-async function openCatalog(page) {
-  await page.getByRole('button', { name: '管理 Apple 列表与分区' }).click();
-  const catalog = page.locator('#reminders-catalog-detail');
+async function inlineCatalog(page) {
+  const catalog = page.locator('#reminders-catalog');
   await catalog.getByRole('button', { name: '刷新目录', disabled: false }).waitFor();
   return catalog;
 }
 
-test('Apple catalog reads on entry and retains separate drafts across list changes and back navigation', async (t) => {
+test('Apple catalog is inline and retains separate drafts across list changes and page visits', async (t) => {
   const page = await visit(t, true);
-  const trigger = page.getByRole('button', { name: '管理 Apple 列表与分区' });
-  await trigger.waitFor();
-  assert.equal(await page.locator('#board-reminders-sync details').count(), 0);
-  assert.deepEqual(await page.evaluate(() => writes), []);
-  const catalog = await openCatalog(page);
+  const catalog = await inlineCatalog(page);
+  await page.getByRole('heading', { name: '管理 Apple 列表与分区' }).waitFor();
+  assert.equal(
+    await page.locator('#settings-tasks [data-settings-detail], #settings-tasks details').count(),
+    0,
+  );
+  assert.equal(await page.getByRole('button', { name: '返回设置' }).count(), 0);
+  assert.deepEqual(await page.evaluate(() => writes.map((item) => item.op)), ['refreshHierarchy']);
   const list = catalog.getByRole('combobox', { name: '选择管理的列表' });
+  for (const select of [list, page.getByRole('combobox', { name: '默认列表' })]) {
+    assert.equal(await select.locator('option:checked').textContent(), '合成原列表');
+    assert.equal(await select.getAttribute('title'), 'iCloud / Project / 合成原列表');
+    assert.deepEqual(
+      await select.locator('optgroup').evaluateAll((groups) => groups.map((g) => g.label)),
+      ['iCloud / Project', 'iCloud / Personal'],
+    );
+  }
   assert.equal(await catalog.getByRole('button', { name: /删除/ }).count(), 0);
   await catalog.getByRole('button', { name: '重命名「合成原列表」' }).click();
   assert.equal(await catalog.getByRole('button', { name: /删除/ }).count(), 0);
@@ -220,10 +232,10 @@ test('Apple catalog reads on entry and retains separate drafts across list chang
   await catalog.getByRole('button', { name: '新建分区' }).click();
   const section = catalog.getByRole('textbox', { name: '分区名称' });
   await section.fill('分区草稿');
-  await section.press('Escape');
-  await trigger.waitFor();
-  assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
-  await openCatalog(page);
+  await page.evaluate(() => window.setBoardActive(false));
+  await catalog.waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.setBoardActive(true));
+  await inlineCatalog(page);
   assert.equal(await list.inputValue(), 'other');
   assert.equal(await section.inputValue(), '分区草稿');
   await list.selectOption('base');
@@ -237,9 +249,33 @@ test('Apple catalog reads on entry and retains separate drafts across list chang
   ]);
 });
 
+test('long Apple list names stay on one line while the picker keeps the full name', async (t) => {
+  const page = await visit(t, true);
+  for (const path of [
+    'ui/settings/components/ui/metrics.css',
+    'ui/settings/components/ui/native-select.css',
+    'ui/shared/select-picker.css',
+    'ui/settings/settings-controls.css',
+  ]) {
+    await page.addStyleTag({ content: readFileSync(path, 'utf8') });
+  }
+  const catalog = await inlineCatalog(page);
+  const list = catalog.getByRole('combobox', { name: '选择管理的列表' });
+  const before = await list.boundingBox();
+  const title = 'Palboo 项目跨设备体验核对与设计规范更新';
+  await page.evaluate((title) => window.propagateCatalog(title), title);
+  await list.getByRole('option', { name: title }).waitFor({ state: 'attached' });
+  await list.selectOption('other');
+  assert.equal(await list.getAttribute('title'), 'iCloud / Personal / ' + title);
+  const after = await list.boundingBox();
+  assert.equal(after.height, before.height);
+  assert.equal(after.width, before.width);
+  assert.equal(await list.evaluate((el) => getComputedStyle(el).whiteSpace), 'nowrap');
+});
+
 test('single-list scope, read-only lists and an empty catalog keep only available actions', async (t) => {
   const page = await visit(t, true);
-  const catalog = await openCatalog(page);
+  const catalog = await inlineCatalog(page);
   await page.evaluate(() => window.changeCatalog('single'));
   await catalog.getByRole('combobox').waitFor({ state: 'detached' });
   assert.equal(await catalog.getByRole('button', { name: '新建列表' }).count(), 0);
@@ -261,7 +297,7 @@ test('single-list scope, read-only lists and an empty catalog keep only availabl
 
 test('Apple list creation uses the selected group, and section edits keep the original identity', async (t) => {
   const page = await visit(t, true);
-  const catalog = await openCatalog(page);
+  const catalog = await inlineCatalog(page);
   await page.evaluate(() => (window.mode = 'ok'));
   await catalog.getByRole('button', { name: '新建列表' }).click();
   await catalog.getByRole('textbox', { name: '列表名称' }).fill('合成新列表');
@@ -306,7 +342,7 @@ test('Apple list creation uses the selected group, and section edits keep the or
 
 test('Apple catalog keeps drafts on failed refresh and only offers review after an unknown deletion', async (t) => {
   const page = await visit(t, true);
-  const catalog = await openCatalog(page);
+  const catalog = await inlineCatalog(page);
   const list = page.getByRole('combobox', { name: '选择管理的列表' });
   await list.selectOption('other');
   await catalog.getByRole('button', { name: '重命名「合成备用列表」' }).click();
@@ -333,11 +369,13 @@ test('Apple catalog keeps drafts on failed refresh and only offers review after 
     await catalog.getByRole('button', { name: '删除「合成备用列表」' }).isDisabled(),
     true,
   );
-  await catalog.getByRole('button', { name: '返回设置' }).click();
+  await page.evaluate(() => window.setBoardActive(false));
+  await catalog.waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.setBoardActive(true));
   await page.getByText(unknown, { exact: false }).waitFor();
   await page.getByRole('button', { name: '已核对，关闭提示' }).click();
   await page.getByText(unknown, { exact: false }).waitFor({ state: 'detached' });
-  await openCatalog(page);
+  await inlineCatalog(page);
   assert.equal(await draft.inputValue(), '保留目录草稿');
   assert.equal(
     await page.evaluate(() => writes.filter((item) => item.op === 'editHierarchy').length),
@@ -347,7 +385,7 @@ test('Apple catalog keeps drafts on failed refresh and only offers review after 
 
 test('an Apple receipt with failed catalog readback closes the editor without losing the last list', async (t) => {
   const page = await visit(t, true);
-  const catalog = await openCatalog(page);
+  const catalog = await inlineCatalog(page);
   const list = page.getByRole('combobox', { name: '选择管理的列表' });
   await list.selectOption('other');
   await catalog.getByRole('button', { name: '重命名「合成备用列表」' }).click();
@@ -501,6 +539,9 @@ test('a saved sync switch uses its checked state without an extra notice', async
   assert.equal(await page.locator('#settings-tasks [role="status"]').count(), 0);
   assert.deepEqual(
     await page.evaluate(() => writes.map(({ op, syncEnabled }) => [op, syncEnabled])),
-    [['modules', false]],
+    [
+      ['refreshHierarchy', undefined],
+      ['modules', false],
+    ],
   );
 });

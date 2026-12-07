@@ -832,7 +832,7 @@ function App() {
               {kept('board') && (
                 <div data-settings-page="board" hidden={page !== 'board'}>
                   <Suspense fallback={null}>
-                    <TaskSettings tasks={tasks} />
+                    <TaskSettings tasks={tasks} active={live && page === 'board'} />
                   </Suspense>
                 </div>
               )}
