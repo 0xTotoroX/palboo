@@ -1667,6 +1667,23 @@ test(
         true,
         'custom API can select its protocol in either mode',
       );
+      const modelViewport = page.viewportSize();
+      for (const width of [360, 982]) {
+        await page.setViewportSize({ width, height: modelViewport.height });
+        const fields = await Promise.all(
+          ['#provider', '#protocol', '#model'].map((id) => page.locator(id).boundingBox()),
+        );
+        const [source, ...otherFields] = fields;
+        assert.ok(otherFields.every((field) => Math.abs(field.width - source.width) <= 1));
+        assert.ok(
+          otherFields.every(
+            (field) => Math.abs(field.x + field.width - source.x - source.width) <= 1,
+          ),
+        );
+        const testButton = await page.locator('.settings-connection-test').boundingBox();
+        assert.ok(Math.abs(testButton.height - source.height) <= 1);
+      }
+      await page.setViewportSize(modelViewport);
       await category('overview');
       await page.goBack();
       await page.waitForFunction(
