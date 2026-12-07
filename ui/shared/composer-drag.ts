@@ -1,10 +1,28 @@
 /* [INPUT]: Drag handles in the mounted workbench and the host's current composer.
- * [OUTPUT]: An in-page drag session. DataTransfer contains only a one-use identity.
+ * [OUTPUT]: An in-page or desktop drag session. DataTransfer contains only a one-use identity.
  * [POS]: Shared by the checklist, delegation panel and Codex drop receiver. */
-import type { DragEvent } from 'react';
+import { createContext, useContext, type DragEvent } from 'react';
 
 export const COMPOSER_DRAG_TYPE = 'application/x-palboo-composer';
 export type ComposerDrag = { task: string } | { agent: Record<string, unknown> };
+export type DesktopDragRequest = {
+  ticket: string;
+  value?: ComposerDrag;
+};
+export const DesktopComposerDrag = createContext<
+  ((data: DesktopDragRequest) => Promise<unknown>) | null
+>(null);
+const htmlType = 'text/html';
+const finishDesktop = new WeakMap<HTMLButtonElement, () => void>();
+
+export function desktopDragTicket(transfer: DataTransfer | null) {
+  return transfer?.getData(htmlType).match(/data-palboo-composer="([\da-f-]{36})"/)?.[1];
+}
+
+export function hasDesktopDragType(transfer: DataTransfer | null) {
+  return transfer?.types.includes(htmlType) === true;
+}
+
 type Target = { token: string; composer: HTMLElement };
 let resolveTarget: (() => Target | null) | undefined;
 let active: { id: string; target: Target; source: HTMLButtonElement; value: ComposerDrag } | null =
@@ -41,26 +59,46 @@ export function takeComposerDrag(event: globalThis.DragEvent) {
     : null;
 }
 
-export function composerDrag(grab?: () => ComposerDrag | null) {
-  if (!grab || !resolveTarget) return {};
+export function useComposerDrag(): typeof composerDrag {
+  const desktop = useContext(DesktopComposerDrag);
+  return (grab) => composerDrag(grab, desktop);
+}
+
+export function composerDrag(
+  grab?: () => ComposerDrag | null,
+  desktop?: React.ContextType<typeof DesktopComposerDrag>,
+) {
+  if (!grab || (!resolveTarget && !desktop)) return {};
   return {
     draggable: true,
     'data-composer-drag': '',
     onDragStart(event: DragEvent<HTMLButtonElement>) {
-      const target = resolveTarget?.();
-      const value = target && event.isTrusted && grab();
-      if (!target || !value || !event.dataTransfer) {
+      const target = desktop ? null : resolveTarget?.();
+      const value = (target || desktop) && event.isTrusted && grab();
+      if (!value || !event.dataTransfer) {
         event.preventDefault();
         return;
       }
-      const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
-      active = { id, target, source: event.currentTarget, value };
+      const id = crypto.randomUUID();
       event.stopPropagation();
       event.dataTransfer.effectAllowed = 'copy';
-      event.dataTransfer.setData(COMPOSER_DRAG_TYPE, id);
+      if (target) {
+        active = { id, target, source: event.currentTarget, value };
+        event.dataTransfer.setData(COMPOSER_DRAG_TYPE, id);
+      } else if (desktop) {
+        // WebKit and Chromium use different macOS pasteboard types for custom MIME data.
+        event.dataTransfer.setData(htmlType, `<span data-palboo-composer="${id}">&#8203;</span>`);
+        const prepared = desktop({ ticket: id, value });
+        void prepared.catch(() => {});
+        finishDesktop.set(event.currentTarget, () => {
+          void prepared.then(() => desktop({ ticket: id })).catch(() => {});
+        });
+      }
     },
     onDragEnd(event: DragEvent<HTMLButtonElement>) {
       if (active?.source === event.currentTarget) active = null;
+      finishDesktop.get(event.currentTarget)?.();
+      finishDesktop.delete(event.currentTarget);
     },
   };
 }

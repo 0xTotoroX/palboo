@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom';
 import { Icon } from '../../shared/icons/react';
 import { FloatingFeedback } from '../../shared/floating-feedback';
 import { BotAvatar, type BotBadge } from './avatar';
-import { composerDrag } from '../../shared/composer-drag';
+import { useComposerDrag } from '../../shared/composer-drag';
 import { botGroups, type BotSidebar } from '../../shared/bot-catalog';
 export type BotState = {
   pluginSetup?: 'install' | 'enable' | null;
@@ -147,6 +147,7 @@ export function BotsView({
   openDisabled?: boolean;
 }) {
   useLocale();
+  const bindDrag = useComposerDrag();
   const [settingUp, setSettingUp] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -317,7 +318,7 @@ export function BotsView({
                 key={agent.id}
                 className="palboo-bot-select palboo-local-agent"
                 disabled={unavailable}
-                {...composerDrag(unavailable ? undefined : () => ({ agent: selection }))}
+                {...bindDrag(unavailable ? undefined : () => ({ agent: selection }))}
                 title={
                   !agent.available
                     ? tr('未找到本机命令')
@@ -449,9 +450,7 @@ export function BotsView({
                       aria-describedby={label ? descriptionId : undefined}
                       title={!label && !unavailable ? tr('填入当前聊天的草稿') : undefined}
                       disabled={unavailable}
-                      {...composerDrag(
-                        unavailable ? undefined : () => ({ agent: selection('ask') }),
-                      )}
+                      {...bindDrag(unavailable ? undefined : () => ({ agent: selection('ask') }))}
                       onClick={() => action(selection('ask'))}
                     >
                       <span

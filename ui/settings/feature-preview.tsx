@@ -248,7 +248,7 @@ function BotPreview({
       action={(data) => {
         if (data.action === 'select-local') {
           const agent = state.snapshot?.localAgents?.find((entry) => entry.id === data.agentId);
-          if (agent) onInsert(`「${agent.name}」`);
+          if (agent) onInsert(`@${agent.name}`);
           return;
         }
         if (example?.botAction) {
@@ -267,14 +267,14 @@ function BotPreview({
           onInsert(
             tr(
               data.key
-                ? '追问「{{agent}}」，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：'
-                : '追问「{{agent}}」：',
-              { agent: String(data.agent) },
+                ? '追问{{mention}}，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：'
+                : '追问{{mention}}：',
+              { mention: `@${String(data.agent)}` },
             ),
           );
           return;
         }
-        onInsert(`「${String(data.agent)}」`);
+        onInsert(`@${String(data.agent)}`);
       }}
     />
   );

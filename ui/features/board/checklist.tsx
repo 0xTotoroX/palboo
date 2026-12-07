@@ -17,6 +17,7 @@ import { listSections, type BoardList } from './apple-lists';
 import { EditableTitle } from './editable-title';
 import { Recovery } from './recovery';
 import { activeTask, dragTasks } from './chat-task';
+import { useComposerDrag } from '../../shared/composer-drag';
 
 type Command = (data: Record<string, unknown>) => Promise<unknown>;
 export type AddTarget = { column: string; parentId?: string | null; calendarId?: string };
@@ -73,6 +74,7 @@ export function Checklist({
   focusFallback: () => void;
   setSettling: (busy: boolean) => void;
 }) {
+  const bindDrag = useComposerDrag();
   const [collapsedSections, setCollapsedSections] = useState<string[]>([]);
   const [collapsedResults, setCollapsedResults] = useState<string[]>([]);
   useEffect(() => {
@@ -450,6 +452,7 @@ export function Checklist({
                 type="button"
                 className="task-list-title"
                 {...dragTasks(
+                  bindDrag,
                   task.fields.title,
                   () => [
                     task,
@@ -574,6 +577,7 @@ export function Checklist({
               type="button"
               className="task-group-toggle"
               {...dragTasks(
+                bindDrag,
                 section.title,
                 fullSections?.find(({ id }) => id === section.id)?.tasks ?? section.tasks,
                 canDrag && section.tasks.some(activeTask),

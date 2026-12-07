@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { FeatureView } from './feature-session';
 import type { GitSession } from '../../features/git-history/feature';
 import type { Entry, Request } from '../../shared/features';
+import { DesktopComposerDrag, type DesktopDragRequest } from '../../shared/composer-drag';
 import styles from './content.css?inline';
 import pickerStyles from '../../shared/select-picker.css?inline';
 import contentStyles from '../../features/content.css?inline';
@@ -90,6 +91,11 @@ export function mountFeature(
   const flush = () => prepareReload?.() ?? Promise.resolve(false);
   reloaders.set(element, flush);
   let stopped = false;
+  const desktopDrag =
+    placement === 'desktop' && ['board', 'bots'].includes(initial.id)
+      ? (data: DesktopDragRequest) =>
+          request({ op: data.value ? 'drag-prepare' : 'drag-end', id: initial.id, owner, ...data })
+      : null;
   let ready = initial.pending?.owner !== owner;
   let readying = false;
   async function confirmReady() {
@@ -110,7 +116,7 @@ export function mountFeature(
   }
   function render(entry: Entry) {
     root.render(
-      <>
+      <DesktopComposerDrag.Provider value={desktopDrag}>
         <FeatureView
           gitSession={gitSession}
           headerActions={headerActions}
@@ -126,7 +132,7 @@ export function mountFeature(
           request={request}
           onState={onState}
         />
-      </>,
+      </DesktopComposerDrag.Provider>,
     );
   }
   render(initial);

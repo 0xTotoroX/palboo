@@ -62,7 +62,7 @@ Dev 后台夹具与真实监督进程一样，在清理完成后最后释放 own
 
 [fixture-debug-port.mjs](fixture-debug-port.mjs) 供 e2e、features-e2e 和 model-control-e2e 从各自 Chromium 的临时配置目录读取已绑定的回环调试端口。三者的后台各用独立的启动器目录。普通 features-e2e 显式选择无头 panel 夹具，保留旧模型的贴边位置和打开状态，核对贴边与桌面均无窗口进程；只有显式 --native 运行真实贴边和桌面可见性验收。复制按钮和读回共用 navigator.clipboard；锁定的 Headless Shell 使用浏览器进程内剪贴板。自选 PALBOO_CHROME_BIN 时，[fixture-clipboard.mjs](fixture-clipboard.mjs) 使用此页独立的内存剪贴板；单独传 --browser-clipboard 会向自选浏览器授权真实剪贴板，可能覆盖系统的复制内容。报告记录所用路径。
 
-集中维护契约、端到端、生命周期与原生验收，以及测试辅助和合成数据。Node 测试检查模块边界与审计器，许可集成测试读取 Cargo 元数据和已安装 npm 依赖；HTML fixture 供独立浏览器验收。需要二进制的测试通过 scripts/verify.mjs 准备与源码匹配的产物；完整 verify 的常规端到端与生命周期共用待打包的 release 程序；features-e2e 依赖仅 debug 开放的 Bot URL/缓存隔离夹具，显式准备 debug 程序。设置整页的功能与预览遍历只在窄/宽屏及双主题执行，页头仍单独覆盖中间断点；组件测试保留弹出方向、普通/减少动效和键盘行为。运行数据仅写临时目录或 `target/reports/`。
+集中维护契约、端到端、生命周期与原生验收，以及测试辅助和合成数据。`board-list.test.mjs` 覆盖桌面拖动请求、一次性标记、聊天切换保护与待办不提交；`task-progress.test.mjs` 覆盖 @ 点名分行、旧草稿和邮件／引用边界。Node 测试检查模块边界与审计器，许可集成测试读取 Cargo 元数据和已安装 npm 依赖；HTML fixture 供独立浏览器验收。需要二进制的测试通过 scripts/verify.mjs 准备与源码匹配的产物；完整 verify 的常规端到端与生命周期共用待打包的 release 程序；features-e2e 依赖仅 debug 开放的 Bot URL/缓存隔离夹具，显式准备 debug 程序。设置整页的功能与预览遍历只在窄/宽屏及双主题执行，页头仍单独覆盖中间断点；组件测试保留弹出方向、普通/减少动效和键盘行为。运行数据仅写临时目录或 `target/reports/`。
 
 设置页的独立打包夹具须保留 `?inline` 样式文本，供真实功能预览的 Shadow DOM 使用；常用语编辑按正文在上、选填名称在下验收，覆盖窄屏、字号与明暗主题。布局动画采样从实际 pointerdown 开始，避免自动滚动或等待控件耗尽采样帧；滚动可达性允许 CSS 整数滚动偏移与小数几何之间最多1px差异。全部功能关闭的工作台夹具须显式关闭独立常用语，不能把关闭下一步等同于关闭常用语。 模型预设的无障碍名称含已保存的思考等级与 Fast，设置／网站／功能窗口的测试按矩阵和预设区域分别定位，不能用重名按钮或旧名称代替；异步分组保存后的动效等待实际记录出现，不把 click 返回视作 React 已完成渲染。 模型来源切换保留正常自动保存，动画只检查不额外写入；常用语演示点击后等待草稿实际更新，不以固定350ms代替结果确认。
 

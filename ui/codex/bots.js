@@ -36,8 +36,9 @@ export function installBots({
   document.addEventListener(
     'blur',
     (event) => {
-      if (event.target === target?.composer && event.target.isContentEditable)
-        savedCaret = editableCaret(event.target);
+      const editor = event.target;
+      if (editor !== target?.composer) return;
+      savedCaret = editor.isContentEditable ? editableCaret(editor) : editor.selectionEnd;
     },
     { capture: true, signal: caretListener.signal },
   );
@@ -88,7 +89,7 @@ export function installBots({
       const agent = agents.find((row) => row.id === input.agentId && row.available);
       if (!localEnabled() || !agent || (input.agent !== undefined && input.agent !== agent.name))
         return { ok: false, message: tr('Bot 操作无效。') };
-      return fillDraft(next.composer, input, `「${agent.name}」`);
+      return fillDraft(next.composer, input, `@${agent.name}`);
     }
     if (!botEnabled()) return { ok: false, message: tr('Bot 操作无效。') };
     if (catalog.callUnavailable === true)
@@ -133,18 +134,19 @@ export function installBots({
       };
     if (input.action === 'stop' && !['calling', 'running'].includes(state.current.status))
       return { ok: false, message: tr('此调用当前没有可停止的任务。') };
+    const mention = `@${input.agent}`;
     const prompt =
       input.action === 'stop'
-        ? tr('停止「{{agent}}」在本聊天中的任务。', { agent: input.agent })
+        ? tr('停止{{mention}} 在本聊天中的任务。', { mention })
         : input.action === 'check'
-          ? tr('查看「{{agent}}」的进度。', { agent: input.agent })
+          ? tr('查看{{mention}} 的进度。', { mention })
           : input.action === 'followup'
             ? replyFollowup
-              ? tr('追问「{{agent}}」：', { agent: input.agent })
-              : tr('追问「{{agent}}」，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：', {
-                  agent: input.agent,
+              ? tr('追问{{mention}}：', { mention })
+              : tr('追问{{mention}}，沿用本聊天中对该 Bot 的上一次调用和上下文，不要新建会话：', {
+                  mention,
                 })
-            : `「${input.agent}」`;
+            : mention;
     return fillDraft(next.composer, input, prompt);
   }
   function fillDraft(editor, input, prompt) {
@@ -156,7 +158,10 @@ export function installBots({
     const targetOnly = input.action === 'select-local' || input.action === 'ask';
     // A workbench button can take focus before its action reaches the host.
     const caret = targetOnly && !textInput ? editableCaret(editor) || savedCaret : null;
-    const offset = textInput ? (editor.selectionEnd ?? editor.value.length) : 0;
+    const offset = textInput
+      ? ((document.activeElement === editor ? editor.selectionEnd : savedCaret) ??
+        editor.value.length)
+      : 0;
     editor.focus();
     // Focusing the host can change its active chat or replace the editor.
     if (current()?.composer !== editor || input.token !== token || input.threadId !== target?.id)
@@ -198,11 +203,28 @@ export function installBots({
     return { ok: true };
   }
   function insertMention(editor, textInput, offset, caret, prompt) {
+    const needsSpace = /[A-Za-z0-9_.%+/@-]$/;
+    const mentionAt = (before, after) => {
+      const preceding = before.replace(/[ \t\u00a0]+$/, '');
+      if (preceding.endsWith(prompt) && !needsSpace.test(preceding.slice(0, -prompt.length)))
+        return '';
+      return `${needsSpace.test(before) ? ' ' : ''}${prompt}${/^\s/.test(after) ? '' : ' '}`;
+    };
+    let addition;
     if (textInput) {
       const before = editor.value.slice(0, offset);
-      if (before.endsWith(prompt)) return { ok: true };
-      setNativeValue(editor, before + prompt + editor.value.slice(offset));
-      editor.setSelectionRange(offset + prompt.length, offset + prompt.length);
+      const after = editor.value.slice(offset);
+      addition = mentionAt(before, after);
+      if (!addition) return { ok: true };
+      setNativeValue(editor, before + addition + after);
+      const end = offset + addition.length + (after.startsWith(' ') ? 1 : 0);
+      editor.setSelectionRange(end, end);
+    } else if (
+      !composerDraftText(editor) &&
+      !editor.querySelector('[contenteditable="false"],[data-attachment],[data-file-id],img')
+    ) {
+      addition = `${prompt} `;
+      setEditableText(editor, addition);
     } else {
       if (!caret || !editor.contains(caret.startContainer)) {
         caret = document.createRange();
@@ -214,18 +236,23 @@ export function installBots({
         node.nodeType === Node.TEXT_NODE
           ? node.textContent.slice(0, position)
           : node.childNodes[position - 1]?.textContent;
+      const after =
+        node.nodeType === Node.TEXT_NODE
+          ? node.textContent.slice(position)
+          : node.childNodes[position]?.textContent;
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(caret);
-      if (before?.endsWith(prompt)) return { ok: true };
-      if (!document.execCommand('insertText', false, prompt)) {
-        const inserted = document.createTextNode(prompt);
+      addition = mentionAt(before || '', after || '');
+      if (!addition) return { ok: true };
+      if (!document.execCommand('insertText', false, addition)) {
+        const inserted = document.createTextNode(addition);
         caret.insertNode(inserted);
-        selection.collapse(inserted, prompt.length);
+        selection.collapse(inserted, addition.length);
       }
     }
     editor.dispatchEvent(
-      new InputEvent('input', { bubbles: true, inputType: 'insertText', data: prompt }),
+      new InputEvent('input', { bubbles: true, inputType: 'insertText', data: addition }),
     );
     if (textInput) editor.dispatchEvent(new Event('change', { bubbles: true }));
     return { ok: true };

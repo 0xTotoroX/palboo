@@ -55,7 +55,7 @@ features.ts 增加 terms、默认14px字号与术语筛选/选择阅读状态，
 AppearanceSettings 增加可选 settingsTheme（codex/light/dark/null），只控制设置页，旧后台缺省兼容浏览器偏好；功能显示名调整不改变 FeatureId。
 
 - `select-picker.css` 为标记的下拉框共用原生选择菜单皮肤，读取承载的表面、文字与边界颜色。较早浏览器沿用原生选择行为。
-- `composer-drag.ts` 保存同一宿主页面中的一次性拖放、原编辑器身份和源按钮。DataTransfer 仅携带随机编号，真实释放后消费，正文留在页面内存。
+- `composer-drag.ts` 保存内嵌拖放、原编辑器身份和源按钮，为桌面功能提供受认证的拖放适配。内嵌使用自定义 MIME，跨窗口使用标准 HTML 携带一次性编号；任务文字和委派资料经本机连接暂存。
 - `next-drag.js`：推荐复制拖放的 MIME 与纯身份载荷（实例、视图、聊天、建议版本、条目索引）；不包含正文、不持久化。
 
 Reading.quickPromptDraft/quickPromptEditing/quickPromptSaved保存快捷指令编辑与确认结果，quickPromptExpanded按条目身份保存临时全文开合，供窗口交接和内容重绘保留草稿；不写业务配置，提交仍带原configurationRevision。

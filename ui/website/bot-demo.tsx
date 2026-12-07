@@ -168,15 +168,15 @@ export function BotDemo({
             state={state}
             disabled={false}
             action={(data) => {
-              const name = String(data.agent);
+              const mention = `@${String(data.agent)}`;
               const text =
                 data.action === 'check'
-                  ? tr('查看「{{name}}」的进度。', { name })
+                  ? tr('查看{{mention}} 的进度。', { mention })
                   : data.action === 'followup'
-                    ? tr('追问「{{name}}」：', { name })
+                    ? tr('追问{{mention}}：', { mention })
                     : data.action === 'stop'
-                      ? tr('停止「{{name}}」在本聊天中的任务。', { name })
-                      : tr('请问「{{name}}」：帮我检查作品集方案。', { name });
+                      ? tr('停止{{mention}} 在本聊天中的任务。', { mention })
+                      : tr('请问{{mention}}：帮我检查作品集方案。', { mention });
               onInsert(text);
             }}
           />

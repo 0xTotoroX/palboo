@@ -124,9 +124,6 @@ export default {
     'Bring the right Bot into your current chat. Avatars and badges show its status; hover to check progress, follow up, or stop. Open recent messages when you need them.',
   '先整理三个代表作品，再检查手机上的阅读与加载。':
     'Organize three representative projects, then check reading and loading on a phone.',
-  '查看「{{name}}」的进度。': 'Check the progress of “{{name}}”.',
-  '追问「{{name}}」：': 'Follow up with “{{name}}”: ',
-  '停止「{{name}}」在本聊天中的任务。': 'Stop “{{name}}” in this chat.',
   页面与布局: 'Pages and layout',
 
   '不透明的纯黑底色，内容保持清晰。': 'Solid black with bright, readable content.',
@@ -203,7 +200,7 @@ export default {
   工程主管: 'Engineering lead',
   资料助手: 'Research assistant',
   随口一问: 'Quick question',
-  '请问「{{name}}」：帮我检查作品集方案。': 'Ask “{{name}}”: Help me review my portfolio plan.',
+  '请问{{mention}}：帮我检查作品集方案。': 'Ask {{mention}}: Help me review my portfolio plan.',
   响应式布局: 'Responsive layout',
   '让页面随屏幕宽度调整排列。例如电脑上并排展示作品，手机上改为纵向阅读。':
     'A layout that adapts to screen width. For example, projects sit side by side on a desktop and stack vertically on a phone.',

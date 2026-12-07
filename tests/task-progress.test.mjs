@@ -172,6 +172,19 @@ test('submit hook supplies only verified delegation context and never echoes the
       .split('\n')
       .filter((line) => line.startsWith('第 '));
   const x = /第 1 行："X".*grokbot__ask/;
+  assert.match(scope('@X 整理 PRIVATE\n主聊天做第二件事')[0], x);
+  assert.deepEqual(scope('先请@Antigravity 复核 PRIVATE\n再请 @X'), [
+    '第 1 行："Antigravity"，本机 Agent（palboo agent）。',
+    '第 2 行："X"，Grok Bot（palboo_grokbot.call_tool，先 grokbot__list 再 grokbot__ask）。',
+  ]);
+  assert.match(scope('整理 PRIVATE @X')[0], x);
+  catalog.bots.push({ id: 'multi', name: 'X 资讯', available: true });
+  assert.match(scope('@X 资讯\nPRIVATE\n\n主聊天处理')[0], /第 1–2 行："X 资讯"/);
+  assert.match(scope('@X\nPRIVATE\n@Unavailable 另一件事')[1], /第 3 行：目标不可用/);
+  assert.match(scope('@X 和 @Antigravity PRIVATE')[0], /目标不可用或有歧义/);
+  assert.match(scope('@Xtreme 不是 X')[0], /目标不可用/);
+  assert.equal(submit('邮箱 x@X.example 和链接 https://example.org/@X'), '');
+  assert.equal(submit('这是 `@X` 示例\n~~~\n@Antigravity PRIVATE\n~~~\n> @X PRIVATE'), '');
   assert.match(scope('「X」本机收藏的 PRIVATE 有哪些\n我们 cubox 里呢')[0], x);
   assert.equal(scope('「X」本机收藏的 PRIVATE 有哪些\n我们 cubox 里呢').length, 1);
   const suffix = scope('整理 PRIVATE「X」\n主聊天做第二件事');

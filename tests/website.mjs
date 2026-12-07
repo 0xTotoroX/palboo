@@ -850,7 +850,14 @@ test('shared menu controls preserve the tour and the tablet clips the same live 
       .locator('.layout-demo-window')
       .getByRole('button', { name: '拆解第一版', exact: true })
       .click();
-    assert.ok((await page.locator('.layout-demo-window textarea').inputValue()).includes('作品集'));
+    assert.ok(
+      (
+        await page
+          .locator('.layout-demo-window')
+          .getByRole('textbox', { name: '下一步建议示例草稿' })
+          .inputValue()
+      ).includes('作品集'),
+    );
     assert.equal(
       await workspace.evaluate((el) => el === document.querySelector('.layout-demo-window')),
       true,

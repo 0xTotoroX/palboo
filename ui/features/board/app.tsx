@@ -35,6 +35,7 @@ import {
   type TaskNotice,
 } from './feedback';
 import { activeTask, dragTasks } from './chat-task';
+import { useComposerDrag } from '../../shared/composer-drag';
 import {
   ListGroups,
   allGroups,
@@ -98,6 +99,7 @@ export function Board({
   view?: BoardView;
 }) {
   useLocale();
+  const bindDrag = useComposerDrag();
   const {
     state,
     readError,
@@ -687,6 +689,7 @@ export function Board({
                   bindings={bindings}
                   groups={groups}
                   drag={dragTasks(
+                    bindDrag,
                     groups.find(({ key }) => key === selection)?.title || '',
                     visibleLists.flatMap((list) => list.tasks),
                     canDrag &&
@@ -724,7 +727,7 @@ export function Board({
               const tasks = visibleLists
                 .filter((list) => listGroup(list).key === key)
                 .flatMap((list) => list.tasks);
-              return dragTasks(heading, tasks, canDrag && tasks.some(activeTask));
+              return dragTasks(bindDrag, heading, tasks, canDrag && tasks.some(activeTask));
             }}
             selection={selection}
             choices={groups}
@@ -803,6 +806,7 @@ export function Board({
                             className="board-list-name"
                             {...bindings}
                             {...dragTasks(
+                              bindDrag,
                               list.title,
                               list.tasks,
                               canDrag && list.tasks.some(activeTask),
