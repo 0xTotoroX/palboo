@@ -54,7 +54,9 @@ html:root {
   --settings-tooltip-padding-block: 5px;
   --settings-tooltip-padding-inline: 8px;
   --settings-text-size: calc(var(--buddy-type-size, 16px) * 0.875);
-  --settings-title-size: calc(var(--buddy-type-size, 16px) * 1.125);
+  --settings-page-title-size: 1.5rem;
+  --settings-section-title-size: var(--buddy-type-size, 16px);
+  --settings-subsection-title-size: var(--settings-text-size);
   --settings-menu-shadow: 0 8px 28px #18181b14;
   --settings-menu-surface: #f4f4f6;
   --switch-track: #d7d7dd;
@@ -379,14 +381,9 @@ html:root .settings-nav {
   width: 14px;
   height: 14px;
 }
-.settings-disclosure-title {
-  font-weight: 600;
-}
 .settings-disclosure-summary {
   margin-inline-start: 8px;
   color: var(--buddy-muted);
-  font-weight: 400;
-  font-size: 0.925em;
 }
 .settings-form-column {
   min-width: 0;
@@ -434,19 +431,43 @@ html:root .settings-nav {
 .settings-version-line output {
   font-variant-numeric: tabular-nums;
 }
+.settings-content
+  :is(
+    .settings-version-line output,
+    .settings-connection-title > [role='status'],
+    .settings-disclosure-summary
+  ) {
+  font-size: var(--settings-text-size);
+  font-weight: 400;
+  line-height: var(--settings-body-line-height, 1.5);
+}
+
+.settings-content {
+  :is(h2, h3, .settings-disclosure-title):not(
+    :where(.preview-frame *, .layout-demo *, .term-preview *, .performance-dashboard *, dialog *)
+  ) {
+    font-family: var(--settings-nav-family, inherit);
+    font-size: var(--settings-section-title-size);
+    font-weight: 600;
+    line-height: 1.5;
+  }
+  :is(
+    h3,
+    .settings-disclosure-content
+      :is(h2, .settings-disclosure-title):not(:where(.settings-detail-content *))
+  ):not(
+    :where(.preview-frame *, .layout-demo *, .term-preview *, .performance-dashboard *, dialog *)
+  ) {
+    font-size: var(--settings-subsection-title-size);
+  }
+}
 
 .settings-section {
   min-width: 0;
   margin-bottom: 24px;
 }
 .settings-section h2 {
-  font-size: var(--buddy-type-size, 16px);
-  font-weight: 600;
   margin: 0 0 20px;
-}
-.settings-section h3 {
-  font-size: var(--settings-text-size);
-  font-weight: 550;
 }
 .settings-form-column > .settings-section:not([hidden]) ~ .settings-section:not([hidden]),
 .settings-form-column
@@ -541,8 +562,6 @@ html:root .settings-nav {
 }
 .settings-overview-preview-title h2 {
   margin: 0;
-  font-size: var(--buddy-type-size, 16px);
-  font-weight: 600;
 }
 .settings-feature-overview {
   --feature-row-control-gap: clamp(8px, 2vw, 16px);
@@ -551,19 +570,16 @@ html:root .settings-nav {
   gap: 30px;
   align-items: start;
 }
-.settings-app .settings-feature-overview .settings-feature-group > h3 {
+.settings-feature-group > h2 {
   display: flex;
   align-items: baseline;
   gap: 8px;
   margin: 0 0 10px;
-  font-family: var(--settings-nav-family, inherit);
-  font-weight: 600;
-  font-size: calc(var(--settings-nav-size, 1rem) * 1.18);
   color: var(--buddy-text);
 }
 .feature-group-count {
   color: var(--buddy-muted);
-  font-size: 0.75em;
+  font-size: var(--settings-text-size);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -932,9 +948,9 @@ html:root .settings-nav {
 .settings-page-title,
 .settings-nav-heading {
   font-family: var(--settings-nav-family, inherit);
-  font-size: 1.5rem;
-  font-weight: var(--settings-nav-weight, 500);
-  line-height: var(--settings-nav-line-height, 1.2);
+  font-size: var(--settings-page-title-size);
+  font-weight: 600;
+  line-height: 1.25;
   letter-spacing: var(--settings-nav-tracking, -0.02em);
 }
 .settings-nav-heading,
@@ -1287,8 +1303,6 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
 }
 .bot-settings-group > h3 {
   margin: 0 0 8px;
-  font-size: inherit;
-  font-weight: 600;
   overflow-wrap: anywhere;
 }
 

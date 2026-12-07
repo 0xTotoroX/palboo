@@ -666,12 +666,12 @@ function App() {
                         aria-label={group.title}
                         className="settings-feature-group"
                       >
-                        <h3>
+                        <h2>
                           {group.title}
                           <span className="feature-group-count">
                             {group.pages.length + (group.switches?.length ?? 0)}
                           </span>
-                        </h3>
+                        </h2>
                         <div className="settings-feature-list">
                           {group.pages.map((id) => (
                             <div key={id}>{featureSwitches[id]}</div>

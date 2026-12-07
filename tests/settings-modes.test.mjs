@@ -444,6 +444,32 @@ test(
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
     const category = (id) => openSettingsPage(page, id);
+    const expectGeneralTypography = async () => {
+      const type = (selector) =>
+        page.locator(selector).evaluate((node) => {
+          const { fontSize, fontWeight, lineHeight } = getComputedStyle(node);
+          return [fontSize, fontWeight, lineHeight];
+        });
+      assert.deepEqual(
+        await type(':is(main > h1.settings-page-title, .settings-nav-heading button):visible'),
+        ['24px', '600', '30px'],
+      );
+      for (const selector of [
+        '#app-update-title',
+        '#connection-title',
+        '#settings-model > summary .settings-disclosure-title',
+        '#settings-backup > summary .settings-disclosure-title',
+      ]) {
+        assert.deepEqual(await type(selector), ['16px', '600', '24px'], selector);
+      }
+      for (const selector of [
+        'label[for="app-update-version"]',
+        '#app-update-version',
+        '.settings-connection-title [role="status"]',
+      ]) {
+        assert.deepEqual(await type(selector), ['14px', '400', '21px'], selector);
+      }
+    };
     const openModel = async () => {
       await category('general');
       const group = page.locator('#settings-model');
@@ -546,6 +572,7 @@ test(
       const modelDisclosure = page.locator('#settings-model');
       const backupDisclosure = page.locator('#settings-backup');
       await backupDisclosure.waitFor();
+      await expectGeneralTypography();
       assert.equal(await modelDisclosure.evaluate((node) => node.open), false);
       assert.equal(await backupDisclosure.evaluate((node) => node.open), false);
       assert.equal(await page.locator('#settings-connection').isVisible(), true);
@@ -1003,6 +1030,8 @@ test(
       await lifecycle.locator('summary').click();
       const noticeHeading = page.getByRole('heading', { name: '启停反馈', exact: true });
       await noticeHeading.waitFor();
+      await expectGeneralTypography();
+      assert.equal(await noticeHeading.evaluate((node) => getComputedStyle(node).fontSize), '14px');
       const noticeBox = await noticeHeading.boundingBox();
       assert.ok(noticeBox.y >= 0 && noticeBox.y + noticeBox.height < 740);
       const updateButton = page.getByRole('button', { name: '检查更新', exact: true });

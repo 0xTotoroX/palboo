@@ -56,7 +56,7 @@ button[data-busy="true"]::before{content:"";width:14px;height:14px;box-sizing:bo
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 :host-context([data-settings-style]){font:inherit}
 :host-context([data-settings-style]) .source-row{border-radius:var(--settings-control-radius);corner-shape:var(--settings-corner-shape);transition-duration:var(--settings-control-duration);transition-timing-function:var(--settings-control-ease)}
-:host-context([data-settings-style]) .source-name{font-size:1.25em;font-weight:var(--settings-heading-weight);letter-spacing:var(--settings-heading-tracking)}
+:host-context([data-settings-style]) .source-name{font-size:var(--settings-subsection-title-size,.875rem);font-weight:600;line-height:1.5;letter-spacing:normal}
 :host-context([data-settings-style]) .source-path{font-size:.875em}
 :host-context([data-settings-style]) .source-badges{font-size:.75em}
 :host-context([data-settings-style]) button{border-radius:var(--settings-button-radius);corner-shape:var(--settings-corner-shape);font-weight:var(--settings-button-weight,inherit);background:var(--settings-button-background);color:var(--settings-button-text)}
