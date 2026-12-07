@@ -19,7 +19,7 @@ import {mountFeature} from './ui/surfaces/workspace/mount';
 import {setLocale} from './ui/shared/i18n';
 import {iconSvg} from './ui/shared/icons';
 let mounts=[];
-window.show=async(width,height,language,font=16,theme='dark')=>{
+window.show=async(width,height,language,font=16,theme='dark',presetNames)=>{
  mounts.forEach(m=>m.dispose());mounts=[];document.querySelector('main').replaceChildren();setLocale(language);
  for(const id of ['terms','model']){
   const pane=document.createElement('section');pane.className='csw-workbench-pane';pane.dataset.test=id;pane.style.cssText='display:flex;flex-direction:column;width:'+width+'px;height:'+height+'px';
@@ -30,6 +30,14 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
   pane.innerHTML='<header class="csw-feature-pane-head"><nav class="csw-workbench-tabs" data-icon-tabs><button aria-label="'+id+'">'+iconSvg('feature-'+id)+'</button></nav><div class="csw-feature-header-actions"></div></header><div class="csw-feature-content"><div class="feature-mount" style="height:100%"></div></div>';document.querySelector('main').append(pane);
   const selection={model:'model-0',reasoning:'high',speed:'standard'};
   const state=id==='terms'?{entries:[{id:'a',name:'布局',english:'Layout',definition:'合成词义',category:[]},{id:'b',name:'Viewport',english:'Viewport',definition:'合成词义',category:[]}],preferences:{enabled:true,semantic:true,favorites:['b'],mastered:['a']},involved:['a','b'],context:'synthetic',phase:'ready',message:''}:{revision:1,preferences:{enabled:true,pinned:Array.from({length:8},(_,i)=>'model-'+i),presets:Array.from({length:5},(_,i)=>({id:'p'+i,agent:'codex',name:i===0?'用于复杂任务的长预设名称 VeryLongModelPresetNameWithoutSpaces':'Preset '+i,selection:{...selection,reasoning:['high','ultra','low','medium','xhigh'][i],speed:i===0?'fast':'standard'}}))},snapshot:{target:{id:'synthetic'},revision:'one',status:'ready',current:selection,models:Array.from({length:8},(_,i)=>({id:'model-'+i,label:'Model '+i,reasoning:['low','medium','high','xhigh','max','ultra'],fast:true}))}};
+  if (id==='model' && presetNames) {
+    state.preferences.presets = presetNames.map(([name, reasoning, speed], index) => ({
+      id: 'compact-' + index,
+      agent: 'codex',
+      name,
+      selection: {model: 'model-' + index, reasoning, speed},
+    }));
+  }
   state.appearance={theme,fontSizes:{terms:font,model:font},...(theme==='black'?{surface:{theme:'black'}}:{})};
   const m=mountFeature(pane.querySelector('.feature-mount'),{id,owner:'test',open:true,placement:'sidebar',view:{},size:[width,height],reveal:1,pending:null},'test','sidebar',async()=>state,()=>{});mounts.push(m);pane.querySelector('.csw-feature-header-actions').append(m.headerActions);
  }
@@ -211,6 +219,35 @@ window.show=async(width,height,language,font=16,theme='dark')=>{
         presets: presetGeometry,
       });
     }
+    const densePresets = [
+      ['GPT-6.2-Sol', 'xhigh', 'ultrafast'],
+      ['GPT-6.2-Astra', 'xhigh', 'standard'],
+      ['GPT-6.2-Astra', 'xhigh', 'fast'],
+      ['GPT-6.2-Sol', 'xhigh', 'standard'],
+      ['DeepSeek-V4.1-Flash · WorkBuddy', 'max', 'standard'],
+    ];
+    await page.evaluate(
+      (presets) => window.show(505, 420, 'zh-CN', 20.8, 'black', presets),
+      densePresets,
+    );
+    const chips = page.locator('[data-test=model] .model-preset-choice');
+    await chips.first().waitFor();
+    const packed = await chips.evaluateAll((buttons) =>
+      buttons.map((button) => ({
+        label: button.getAttribute('aria-label'),
+        top: button.getBoundingClientRect().top,
+        height: button.getBoundingClientRect().height,
+        fits: button.scrollWidth <= button.clientWidth + 1,
+      })),
+    );
+    assert.equal(packed.length, densePresets.length);
+    assert.equal(new Set(packed.map((chip) => chip.top)).size, 2, JSON.stringify(packed));
+    assert.ok(
+      packed.every(
+        (chip, index) =>
+          chip.label.startsWith(densePresets[index][0] + ' · ') && chip.height >= 28 && chip.fits,
+      ),
+    );
     assert.deepEqual(errors, []);
     mkdirSync('target/reports/compact-feature-layout', { recursive: true });
     writeFileSync(
