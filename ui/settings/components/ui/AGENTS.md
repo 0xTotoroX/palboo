@@ -19,7 +19,7 @@
 
 设置页中的输入、选择和按钮文字读取共享表单字号变量，与标签一同缩放；基础组件的独立挂载默认字号保留。
 
-设置页由 settings-layout.css 提供控件尺寸变量，settings-host.css 和 settings-controls.css 将其应用到共享控件。开关轨道、滑块及端点统一尺寸，透明命中区域保留可操作高度；输入箭头和图标空间不被统一内边距覆盖。Button 的 data-size 明确标识图标按钮，包含状态层的图标也不受文字按钮内边距影响。
+设置页由 settings-layout.css 提供控件尺寸变量，settings-host.css 和 settings-controls.css 将其应用到共享控件。开关轨道、滑块及端点统一尺寸，透明命中区域保留可操作高度；输入箭头和图标保留独立空间。Button 的 data-size 区分文字按钮与 32px 方形图标按钮，紧凑行内操作使用 28px 方形命中区。
 
 - `native-select.css`：NativeSelect结构与箭头定位，菜单选项由 shared/select-picker.css 提供；箭头只在此处用独立 translate 进行一次垂直居中，不在组件叠加 Tailwind 位移；居中与展开 rotate 分开合成，验收收起、向下展开、向上弹出及再次关闭的实际图形中心；设置与网站入口直接导入，不带Tailwind Preflight或宿主采样，设置页统一使用 Palboo 控件几何。
 - `segmented-group.css`：设置与网站共用的分段选中表面，颜色由所属文档语义变量提供。

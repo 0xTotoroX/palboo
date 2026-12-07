@@ -601,10 +601,10 @@ html:root .settings-nav {
 .settings-feature-placement select[data-slot='native-select'] {
   padding-inline: 8px 24px;
 }
-.settings-feature-placement:lang(en):has(option:checked[value='overlay']) {
+.settings-feature-placement:lang(en):has(option[value='overlay']) {
   inline-size: 116px;
 }
-.settings-feature-placement:lang(en):has(option:checked[value='desktop']) {
+.settings-feature-placement:lang(en):has(option[value='desktop']) {
   inline-size: 132px;
 }
 @supports (appearance: base-select) {

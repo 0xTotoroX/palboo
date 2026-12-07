@@ -155,6 +155,7 @@ export function ConfirmationButton({
       <Button
         {...props}
         type="button"
+        title={props.size === 'icon' ? props['aria-label'] : undefined}
         data-settings-navigation
         onClick={() => confirm({ title, description, confirmLabel, action: onConfirm })}
       />
