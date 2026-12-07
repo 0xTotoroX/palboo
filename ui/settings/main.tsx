@@ -26,7 +26,6 @@ import './lifecycle-preview.css';
 import { PalbooWordmark } from '../shared/brand';
 import { useCompanion, type Settings, type EditableSettings } from './api';
 import { Card } from './components/ui/card';
-import { IconButton } from './components/ui/button';
 import { useSettingsForm } from './use-settings-form';
 import {
   SettingsOutline,
@@ -36,6 +35,8 @@ import {
 } from './settings-outline';
 import {
   SettingsForm,
+  PreviewSection,
+  usePreviewExpansion,
   FeatureSwitch,
   FeatureDetailsContext,
   Feedback,
@@ -226,36 +227,9 @@ function App() {
       'agent-delegation',
       'task-progress',
     ].includes(page);
-  // Workspace and Next keep their opt-in previews across page visits.
-  // preview-only pages (outline, prompt-enhancement, git-history, task-progress) stay visible.
-  const previewable =
-    workspacePreview ||
-    ['next', 'prompts', 'board', 'model-control', 'bots', 'agent-delegation'].includes(page);
-  const compactPreviewQuery = '(max-height: 700px), (max-width: 640px)';
-  const [featurePreviewCollapsed, setFeaturePreviewCollapsed] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return window.matchMedia(compactPreviewQuery).matches;
-  });
-  const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
-  const [nextExpanded, setNextExpanded] = useState(false);
-  const previewCollapsed = workspacePreview
-    ? !workspaceExpanded
-    : page === 'next'
-      ? !nextExpanded
-      : featurePreviewCollapsed;
-  useEffect(() => {
-    const compact = window.matchMedia(compactPreviewQuery);
-    if (previewable && !workspacePreview && page !== 'next')
-      setFeaturePreviewCollapsed(compact.matches);
-    const collapsePreview = (event: MediaQueryListEvent) => {
-      if (!event.matches) return;
-      setFeaturePreviewCollapsed(true);
-      setWorkspaceExpanded(false);
-      setNextExpanded(false);
-    };
-    compact.addEventListener('change', collapsePreview);
-    return () => compact.removeEventListener('change', collapsePreview);
-  }, [previewable, page, workspacePreview]);
+  const previewable = hasSettingsPreview && page !== 'outline' && page !== 'task-progress';
+  const preview = usePreviewExpansion(page);
+  const previewCollapsed = previewable && !preview.expanded;
   useEffect(() => {
     const reveal = (event: Event) => {
       const row =
@@ -432,43 +406,6 @@ function App() {
       </div>
     ),
   } satisfies Record<Exclude<FeaturePage, 'bots'>, React.ReactNode>;
-  const linkedPreview = hasSettingsPreview && (
-    <div
-      id="settings-preview-shell"
-      className="settings-preview-shell"
-      aria-hidden={previewable && previewCollapsed ? true : undefined}
-      inert={previewable && previewCollapsed ? true : undefined}
-      data-workspace-preview={workspacePreview ? '' : undefined}
-      data-settings-search-ignore
-    >
-      <Suspense fallback={null}>
-        <SettingsPreview
-          page={page}
-          advanced={advanced}
-          form={editor.form}
-          dirty={editor.dirty}
-          features={features}
-          surfaces={surfaces}
-          model={model}
-          bots={bots}
-          sites={sites}
-          progress={progress}
-          tasks={tasks.state}
-          view={view}
-          live={live}
-        />
-      </Suspense>
-    </div>
-  );
-  const previewAction = workspacePreview
-    ? tr(previewCollapsed ? '显示工作台预览' : '收起工作台预览')
-    : tr(previewCollapsed ? '显示联动预览' : '收起联动预览');
-  const togglePreview = () => {
-    blinkBrandEyes();
-    if (workspacePreview) setWorkspaceExpanded((value) => !value);
-    else if (page === 'next') setNextExpanded((value) => !value);
-    else setFeaturePreviewCollapsed((value) => !value);
-  };
   const renderLayout = (edgeRow?: React.ReactNode) => (
     <FeatureSettings
       advanced={advanced}
@@ -569,31 +506,39 @@ function App() {
             text={notice.text === editor.saveError ? '' : notice.text}
             failed={notice.failed}
           />
-          <div
-            className="settings-body"
-            data-preview-layout={previewable && previewCollapsed ? 'collapsed' : undefined}
-          >
+          <div className="settings-body">
             {hasSettingsPreview && (
-              <section
-                className={common ? 'settings-overview-preview' : 'settings-feature-preview'}
-                data-settings-search-ignore
+              <PreviewSection
+                id="settings-preview-shell"
+                workspace={workspacePreview}
+                expanded={!previewCollapsed}
+                onToggle={
+                  previewable
+                    ? () => {
+                        blinkBrandEyes();
+                        preview.toggle();
+                      }
+                    : undefined
+                }
               >
-                {previewable && (
-                  <div className="settings-preview-title">
-                    <h2>{tr(common ? '工作台预览' : '联动预览')}</h2>
-                    <IconButton
-                      aria-label={previewAction}
-                      aria-expanded={!previewCollapsed}
-                      aria-controls="settings-preview-shell"
-                      title={previewAction}
-                      onClick={togglePreview}
-                    >
-                      <Icon name={previewCollapsed ? 'eye-off' : 'eye'} />
-                    </IconButton>
-                  </div>
-                )}
-                {linkedPreview}
-              </section>
+                <Suspense fallback={null}>
+                  <SettingsPreview
+                    page={page}
+                    advanced={advanced}
+                    form={editor.form}
+                    dirty={editor.dirty}
+                    features={features}
+                    surfaces={surfaces}
+                    model={model}
+                    bots={bots}
+                    sites={sites}
+                    progress={progress}
+                    tasks={tasks.state}
+                    view={view}
+                    live={live}
+                  />
+                </Suspense>
+              </PreviewSection>
             )}
             {kept('prompt-enhancement') && (
               <section
@@ -618,7 +563,7 @@ function App() {
                     <GitHistoryPreview />
                   </Suspense>
                 </PreviewFrame>
-                <p className="settings-help">
+                <p className="settings-preview-location">
                   <a href="#settings-overview/placement-git-history">{tr('设置 Git 的位置')}</a>
                 </p>
               </section>

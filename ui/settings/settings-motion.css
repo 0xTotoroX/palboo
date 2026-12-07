@@ -365,7 +365,7 @@ html[data-settings-input='keyboard'] .settings-action-label-value {
   min-height: 0;
   overflow: hidden;
 }
-.settings-body[data-preview-layout='collapsed'] .settings-preview-shell:not([hidden]) {
+.settings-preview-shell[aria-hidden='true']:not([hidden]) {
   grid-template-rows: 0fr;
   opacity: 0;
   transform: translateY(4px) scale(0.992);

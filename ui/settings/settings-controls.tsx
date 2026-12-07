@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有基础控件、动作反馈和设置保存队列。
- * [OUTPUT]: 统一设置行、功能开关、集中操作反馈及跨页无效字段定位；说明在编辑时出现，保存队列不变。
+ * [OUTPUT]: 共用按页开合的预览、设置行、功能开关、集中操作反馈及跨页无效字段定位；说明在编辑时出现，保存队列不变。
  * [POS]: 设置页组合组件，不持有业务数据或新增保存服务。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
 import {
@@ -16,7 +16,7 @@ import {
 import { createPortal } from 'react-dom';
 import { revealSettingsField, type SettingsPage } from './settings-outline';
 import { ConfirmationButton } from './settings-confirmation';
-import { Button } from './components/ui/button';
+import { Button, IconButton } from './components/ui/button';
 import { ActionIcon, type ActionState } from './components/ui/action-feedback';
 import type { FeaturePage } from '../shared/feature-order';
 import { overviewIcons } from './feature-groups';
@@ -26,6 +26,72 @@ import { SegmentedGroup } from './components/ui/segmented-group';
 import { request, type Settings } from './api';
 import type { SettingsEditor } from './use-settings-form';
 import { NearbyFeedback } from './settings-feedback';
+
+export function usePreviewExpansion(page: SettingsPage) {
+  const [expanded, setExpanded] = useState<Partial<Record<SettingsPage, boolean>>>({});
+  useEffect(() => {
+    const compact = window.matchMedia('(max-height: 700px), (max-width: 640px)');
+    const collapse = (event: MediaQueryListEvent) => {
+      if (event.matches) setExpanded({});
+    };
+    compact.addEventListener('change', collapse);
+    return () => compact.removeEventListener('change', collapse);
+  }, []);
+  return {
+    expanded: !!expanded[page],
+    toggle: () => setExpanded((current) => ({ ...current, [page]: !current[page] })),
+  };
+}
+
+export function PreviewSection({
+  id,
+  workspace = false,
+  expanded,
+  onToggle,
+  children,
+}: {
+  id: string;
+  workspace?: boolean;
+  expanded: boolean;
+  onToggle?: () => void;
+  children: ReactNode;
+}) {
+  const action = workspace
+    ? tr(expanded ? '收起工作台预览' : '显示工作台预览')
+    : tr(expanded ? '收起联动预览' : '显示联动预览');
+  return (
+    <section
+      className={workspace ? 'settings-overview-preview' : 'settings-feature-preview'}
+      data-settings-search-ignore
+    >
+      {onToggle && (
+        <div className="settings-preview-title">
+          <h2>{tr(workspace ? '工作台预览' : '联动预览')}</h2>
+          <IconButton
+            aria-label={action}
+            aria-expanded={expanded}
+            aria-controls={id}
+            title={action}
+            onClick={onToggle}
+          >
+            <Icon name={expanded ? 'eye' : 'eye-off'} />
+          </IconButton>
+        </div>
+      )}
+      <div
+        id={id}
+        className="settings-preview-shell"
+        aria-hidden={!expanded || undefined}
+        inert={!expanded || undefined}
+        data-workspace-preview={workspace ? '' : undefined}
+        data-settings-search-ignore
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
+
 export function Field({
   label,
   id,

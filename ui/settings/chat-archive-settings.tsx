@@ -411,7 +411,6 @@ function ArchiveSessionForm({
 
   return (
     <Card id="chat-archive">
-      <h2>{archiveSourceLabel(source)}</h2>
       <Field id="chat-archive-host" label={tr('归档范围')}>
         <NativeSelect
           id="chat-archive-host"
@@ -469,7 +468,7 @@ function ArchiveSessionForm({
               </NativeSelect>
             </Field>
           )}
-          {inventory.projects && (
+          {inventory.projects && (inventory.projects.length > 0 || projectMissing) && (
             <Field id="chat-archive-project" label={tr('项目')}>
               <NativeSelect
                 id="chat-archive-project"

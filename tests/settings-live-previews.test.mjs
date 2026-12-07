@@ -73,7 +73,7 @@ function App(){const[page,setPage]=useState('board');const[state,setTasks]=useSt
 window.readModelSource=()=>model;
 const command=async data=>{window.commands.push(data);setTasks(s=>{const cols=[...s.store.columns];let tasksList=[...s.store.tasks];if(data.op==='createColumn'&&data.title?.trim()){const idx=cols.findIndex(c=>c.id==='done');cols.splice(idx<0?cols.length:idx,0,{id:'custom-'+s.store.revision,title:data.title.trim()});}else if(data.op==='deleteColumn'){tasksList=tasksList.map(t=>t.fields.column===data.id?{...t,fields:{...t.fields,column:'todo'}}:t);const nextCols=cols.filter(c=>c.id!==data.id);return {...s,store:{...s.store,revision:s.store.revision+1,columns:nextCols,tasks:tasksList}};}else if(data.op==='modules'&&typeof data.syncEnabled==='boolean'){return {...s,store:{...s.store,revision:s.store.revision+1,syncEnabled:data.syncEnabled}};}return {...s,store:{...s.store,revision:s.store.revision+1,columns:cols,...(data.viewMode?{viewMode:data.viewMode}:{}),...(data.displayMode?{displayMode:data.displayMode}:{})}};});return {}};
 return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,margin:'auto',padding:24}}>
-<nav>{['board','model-control','bots','surfaces','appearance','next'].map(id=><button key={id} onClick={()=>setPage(id)}>{id}</button>)}<button onClick={()=>setDark(!dark)}>主题</button><button onClick={()=>setLocale('en')}>English</button></nav>
+<nav>{['board','model-control','bots','overview','next'].map(id=><button key={id} onClick={()=>setPage(id)}>{id}</button>)}<button onClick={()=>setDark(!dark)}>主题</button><button onClick={()=>setLocale('en')}>English</button></nav>
 <SettingsPreview page={page} tasks={state} model={model} bots={bots} form={{enabled:false,maxItems:2,quickPrompts:[{label:'已保存',prompt:'已保存的指令'}],grokbotEnabled:true}} features={features} surfaces={{preferences:{themes:{},edge:{}}}} view={null} dirty={false} live/>
 {page==='board'&&<TaskSettings tasks={{state,error:'',busy:false,command}}/>}
 <button onClick={()=>{setTasks(s=>({...s,store:{...s.store,tasks:s.store.tasks.map((t,i)=>i? t:{...t,fields:{...t.fields,title:'已同步任务'}})}}));setModel(m=>({...m,preferences:{...m.preferences,pinned:['model-1'],presets:[]}}));setBots(b=>({...b,bots:b.bots.map(t=>t.id==='a'?{...t,name:'已同步助手'}:t)}));}}>同步配置</button>
@@ -264,26 +264,24 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
         path: 'target/reports/settings-live-previews/board.png',
         fullPage: true,
       });
-      for (const section of ['surfaces', 'appearance']) {
-        await page.getByRole('button', { name: section, exact: true }).click();
-        const workspace = preview.locator('[data-preview-workspace]');
-        await workspace.getByRole('tab', { name: '任务清单', exact: true }).click();
-        await workspace.getByText('已同步任务', { exact: true }).waitFor();
-        await workspace.getByRole('tab', { name: '模型切换', exact: true }).click();
-        await workspace.locator('.model-row:visible').waitFor();
-        assert.equal(
-          await workspace.locator('.csw-feature-pane-head:visible').count(),
-          1,
-          'one shared header',
-        );
-        await workspace.getByRole('tab', { name: 'Agent 委派', exact: true }).click();
-        await workspace.getByRole('button', { name: '已同步助手', exact: true }).waitFor();
-        assert.equal(
-          await workspace.locator('[data-settings-feature=bots] .csw-feature-pane-head').count(),
-          0,
-          'no nested header',
-        );
-      }
+      await page.getByRole('button', { name: 'overview', exact: true }).click();
+      const workspace = preview.locator('[data-preview-workspace]');
+      await workspace.getByRole('tab', { name: '任务清单', exact: true }).click();
+      await workspace.getByText('已同步任务', { exact: true }).waitFor();
+      await workspace.getByRole('tab', { name: '模型切换', exact: true }).click();
+      await workspace.locator('.model-row:visible').waitFor();
+      assert.equal(
+        await workspace.locator('.csw-feature-pane-head:visible').count(),
+        1,
+        'one shared header',
+      );
+      await workspace.getByRole('tab', { name: 'Agent 委派', exact: true }).click();
+      await workspace.getByRole('button', { name: '已同步助手', exact: true }).waitFor();
+      assert.equal(
+        await workspace.locator('[data-settings-feature=bots] .csw-feature-pane-head').count(),
+        0,
+        'no nested header',
+      );
       await page.screenshot({
         path: 'target/reports/settings-live-previews/appearance.png',
         fullPage: true,
@@ -314,7 +312,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       assert.equal(bounds.background, 'rgba(0, 0, 0, 0)', 'workspace material stays visible');
       await longBots.getByRole('button', { name: '预览助手 11', exact: true }).click();
       assert.match(
-        await preview.locator('.preview-composer textarea:visible').inputValue(),
+        await workspace.locator('.preview-composer textarea:visible').inputValue(),
         /预览助手 11/,
       );
       await page.getByRole('button', { name: 'English', exact: true }).click();

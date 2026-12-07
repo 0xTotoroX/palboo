@@ -16,8 +16,12 @@ html[data-settings-style] {
     margin-top: calc(var(--settings-space) * 4);
   }
   .settings-nav .settings-nav-children a {
-    min-height: calc(var(--settings-space) * 9);
-    padding: calc(var(--settings-space) * 1.5) calc(var(--settings-space) * 3);
+    min-height: 32px;
+    padding: 6px var(--settings-nav-inset, 12px);
+    overflow-wrap: anywhere;
+    @media (width <= 640px) {
+      min-height: 40px;
+    }
   }
   .settings-surface-rows,
   .settings-control-group {
@@ -117,14 +121,16 @@ html[data-settings-style] {
   .settings-app .settings-nav .settings-nav-children a {
     font-family: var(--settings-nav-family, inherit);
     font-size: var(--settings-nav-size, 0.875rem);
-    font-weight: var(--settings-nav-weight, 400);
+    font-weight: 400;
     line-height: var(--settings-nav-line-height, 1.4286);
     letter-spacing: var(--settings-nav-tracking, normal);
-    color: var(--buddy-text);
-  }
-  .settings-app .settings-nav .settings-nav-children a {
+    color: var(--buddy-muted);
     border-radius: var(--settings-nav-radius);
     corner-shape: var(--settings-corner-shape);
+  }
+  .settings-app .settings-nav .settings-nav-children a[data-nav-anchor] {
+    font-weight: 500;
+    color: var(--buddy-text);
   }
   .settings-app .settings-nav .settings-nav-children a:hover {
     background: var(--settings-ghost-hover);
@@ -133,7 +139,7 @@ html[data-settings-style] {
   .settings-app .settings-nav .settings-nav-children a[aria-current='page'] {
     color: var(--buddy-text);
     background: var(--settings-nav-selected);
-    font-weight: var(--settings-nav-weight, 400);
+    font-weight: 600;
   }
   /* 当前项使用宿主导航底色，不叠加装饰线。 */
   .settings-app .settings-nav .settings-nav-children a[aria-current='page']::before {

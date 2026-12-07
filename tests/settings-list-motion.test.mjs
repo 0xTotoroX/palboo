@@ -274,6 +274,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
         ),
       );
       assert.equal(writes, beforeAdd, 'adding an empty row does not introduce a save');
+      await page.getByRole('button', { name: '常用提示词 3 名称', exact: true }).click();
       await page.getByRole('textbox', { name: '常用提示词 3 名称', exact: true }).fill('新提示');
       await page.getByRole('textbox', { name: '常用提示词 3 内容', exact: true }).fill('新内容');
       // Existing IDs cover direction reorder/removal without remounting controls.

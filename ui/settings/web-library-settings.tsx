@@ -4,7 +4,13 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState } from 'react';
 import { request } from './api';
-import { Field, FeatureSwitch, Feedback } from './settings-controls';
+import {
+  PreviewSection,
+  usePreviewExpansion,
+  Field,
+  FeatureSwitch,
+  Feedback,
+} from './settings-controls';
 import { Button, IconButton } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { ReaderFolderSettings } from './reader-folder-settings';
@@ -90,6 +96,7 @@ export function WebLibrarySettings({
   enablementActions?: import('react').ReactNode;
 }) {
   useLocale();
+  const preview = usePreviewExpansion('sites');
   const [state, setState] = useState<WebLibrary | null>(null);
   useEffect(() => onSnapshot?.(state), [state, onSnapshot]);
   const [site, setSite] = useState<Site>(emptySite);
@@ -222,16 +229,21 @@ export function WebLibrarySettings({
         className="web-library-settings"
       >
         {state && (Boolean(state.folders?.length) || state.sites.length > 0) && (
-          <PreviewFrame title={titles.sites}>
-            <FeaturePreviewContent
-              id="sites"
-              sites={state}
-              mode="current"
-              form={null}
-              view={null}
-              tasks={null}
-            />
-          </PreviewFrame>
+          <PreviewSection id="sites-preview" expanded={preview.expanded} onToggle={preview.toggle}>
+            <div>
+              <PreviewFrame title={titles.sites}>
+                <FeaturePreviewContent
+                  id="sites"
+                  sites={state}
+                  mode="current"
+                  active={active && preview.expanded}
+                  form={null}
+                  view={null}
+                  tasks={null}
+                />
+              </PreviewFrame>
+            </div>
+          </PreviewSection>
         )}
         <ReaderFolderSettings
           state={state}

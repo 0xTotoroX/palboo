@@ -522,13 +522,16 @@ html:root .settings-nav {
 .settings-help {
   margin: 8px 0 0;
 }
+.settings-preview-shell[aria-hidden='true'] > .settings-local-preview {
+  margin-bottom: 0;
+}
 .settings-preview-title {
   display: flex;
   align-items: center;
   gap: 6px;
   min-height: 36px;
 }
-.settings-preview-title h2 {
+.settings-app .settings-preview-title h2 {
   margin: 0;
 }
 .settings-feature-overview {
@@ -901,9 +904,27 @@ html[data-settings-style]
   display: grid;
   gap: 2px;
 }
-.settings-nav-children > :first-child + a,
+.settings-nav-label {
+  grid-column: 1 / -1;
+  margin-block: 14px 4px;
+  padding-inline: var(--settings-nav-inset, 12px);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--buddy-muted);
+}
 .settings-nav-children > a:last-child {
-  margin-block-start: 8px;
+  margin-block-start: 16px;
+}
+@media (width > 640px) {
+  .settings-nav-children > a[data-group-start] {
+    margin-block-start: 8px;
+  }
+}
+@media (640px < width <= 900px) {
+  .settings-nav-children {
+    --settings-nav-inset: 8px;
+  }
 }
 .settings-nav .settings-nav-children a {
   position: relative;
@@ -1024,12 +1045,10 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 2px 8px;
+    --settings-nav-inset: 10px;
   }
   .settings-nav-children > :is(a:first-child, a:last-child) {
     grid-column: 1 / -1;
-  }
-  .settings-nav-children > a:nth-child(3) {
-    margin-block-start: 8px;
   }
   .settings-nav .settings-nav-children a {
     min-height: 40px;
