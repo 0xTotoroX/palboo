@@ -313,7 +313,17 @@ test(
               },
             };
           }
-          value = surfaces;
+          value = appearance.settingsAdvanced
+            ? surfaces
+            : {
+                ...surfaces,
+                effectiveThemes: {
+                  sidebar: { theme: 'native-glass', liquidVariant: 'clear' },
+                  overlay: { theme: 'matte', liquidVariant: 'regular' },
+                  desktop: { theme: 'matte', liquidVariant: 'regular' },
+                  edge: { theme: 'black', liquidVariant: 'regular' },
+                },
+              };
         } else if (path === '/api/surfaces/displays')
           value = { screens: [], nativeGlassAvailable: true };
         else if (path === '/api/appearance') {
@@ -518,10 +528,37 @@ test(
         true,
       );
       assert.equal(await page.locator('#feature-placements > summary').isVisible(), true);
+      const showOrdinaryPreview = page.getByRole('button', {
+        name: '显示工作台预览',
+        exact: true,
+      });
+      if (await showOrdinaryPreview.count()) await showOrdinaryPreview.click();
+      const ordinaryPreview = page.locator('[data-preview-kind="workspace"]');
+      const materials = ordinaryPreview.getByRole('group', { name: '演示材质', exact: true });
+      await ordinaryPreview
+        .locator('[data-preview-workspace][data-material="native-glass"][data-variant="clear"]')
+        .waitFor();
+      await materials.getByRole('button', { name: '磨砂', exact: true }).click();
+      await ordinaryPreview.locator('[data-preview-workspace][data-material="frosted"]').waitFor();
+      assert.equal(
+        await page.locator('#main-placement button[aria-pressed="true"]').textContent(),
+        '侧栏',
+      );
+      await ordinaryPreview.getByRole('button', { name: '演示页面浮层', exact: true }).click();
+      await ordinaryPreview.locator('[data-preview-workspace][data-material="matte"]').waitFor();
+      await ordinaryPreview.getByRole('button', { name: '演示侧栏', exact: true }).click();
+      await ordinaryPreview.locator('[data-preview-workspace][data-material="frosted"]').waitFor();
+      await ordinaryPreview.getByRole('button', { name: '重置预览', exact: true }).click();
+      await ordinaryPreview
+        .locator('[data-preview-workspace][data-material="native-glass"][data-variant="clear"]')
+        .waitFor();
       await category('general');
       await advancedSettings.click();
       await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
       assert.equal(await page.locator('#startup-mode').isVisible(), true);
+      await category('surfaces');
+      assert.equal(await materials.count(), 0);
+      await page.getByRole('button', { name: '收起工作台预览', exact: true }).click();
       assert.deepEqual(
         writes.map(({ path, body }) => [path, body.settingsAdvanced]),
         [

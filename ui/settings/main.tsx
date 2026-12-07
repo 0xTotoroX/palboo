@@ -551,6 +551,7 @@ function App() {
                 <Suspense fallback={null}>
                   <SettingsPreview
                     page={page}
+                    advanced={advanced}
                     form={editor.form}
                     dirty={editor.dirty}
                     features={features}

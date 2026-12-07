@@ -26,6 +26,7 @@ import {
 } from '../shared/typography';
 import { titles, type FeatureLayout, type FeatureState } from '../shared/features';
 import type { SurfaceState } from './surface-settings';
+import type { SurfaceTheme } from '../surfaces/theme/appearance';
 import { installFeatureLayout, resolveFeatureLayout } from '../surfaces/workspace/layout';
 import { layoutGroups } from '../surfaces/workspace/layout-tree.js';
 import { LayoutPreviewScene, demoFrames } from './layout-preview-scene';
@@ -59,6 +60,14 @@ type PreviewControls = {
   setPlacement: (placement: string) => void;
   reset: () => void;
 };
+const materialPresets = [
+  { label: '哑光', theme: 'matte', liquidVariant: 'regular' },
+  { label: '磨砂', theme: 'frosted', liquidVariant: 'regular' },
+  { label: '液态', theme: 'native-glass', liquidVariant: 'regular' },
+  { label: '液态 Clear', theme: 'native-glass', liquidVariant: 'clear' },
+  { label: '纯黑', theme: 'black', liquidVariant: 'regular' },
+] as const satisfies ReadonlyArray<SurfaceTheme & { label: string }>;
+
 function sampleArrangement(entries: Sample[], axis: string, active?: string): FeatureLayout {
   const groups =
     axis === 'tabs'
@@ -221,6 +230,7 @@ export function LayoutPreview({
   surfaces,
   live,
   appearance = false,
+  previewMaterials = false,
   typography,
   typographyPreferences,
   surfaceTypography,
@@ -244,6 +254,7 @@ export function LayoutPreview({
   surfaces: SurfaceState | null;
   live: boolean;
   appearance?: boolean;
+  previewMaterials?: boolean;
   typography?: Typography | null;
   typographyPreferences?: TypographyPreferences;
   surfaceTypography?: SurfaceTypography;
@@ -267,6 +278,7 @@ export function LayoutPreview({
   const [mode, setMode] = useState<string | null>(null),
     [extra, setExtra] = useState<Sample[]>([]),
     [demoLayout, setDemoLayout] = useState<FeatureLayout | null>(null);
+  const [demoMaterials, setDemoMaterials] = useState<Partial<Record<string, SurfaceTheme>>>({});
   const [editing, setEditing] = useState(false);
   const source = features?.mainPlacement || 'sidebar',
     location = (appearance && appearancePlacement) || mode || source;
@@ -318,8 +330,15 @@ export function LayoutPreview({
       ),
     [features, location, source, samples],
   );
-  const layout = demoLayout || saved,
-    theme = (surfaces?.effectiveThemes || surfaces?.preferences.themes)?.[location];
+  const layout = demoLayout || saved;
+  const savedTheme = (surfaces?.effectiveThemes || surfaces?.preferences.themes)?.[location];
+  const theme = (previewMaterials ? demoMaterials[location] : undefined) || savedTheme;
+  const material = theme?.theme || 'matte';
+  const selectedMaterial = materialPresets.find(
+    (preset) =>
+      preset.theme === material &&
+      (material !== 'native-glass' || preset.liquidVariant === (theme?.liquidVariant || 'regular')),
+  );
   const previousThemes = useRef(surfaces?.preferences.themes);
   useEffect(() => {
     const themes = surfaces?.preferences.themes;
@@ -372,7 +391,7 @@ export function LayoutPreview({
       entries={samples}
       layout={layout}
       placement={location}
-      material={theme?.theme || 'matte'}
+      material={material}
       variant={theme?.liquidVariant}
       onLayout={setDemoLayout}
       textStyle={typographyStyle(
@@ -394,6 +413,7 @@ export function LayoutPreview({
     if (appearance) onAppearancePlacement?.(source);
     setExtra([]);
     setDemoLayout(null);
+    setDemoMaterials({});
     onReset?.();
   };
   const placementControls = (
@@ -482,6 +502,27 @@ export function LayoutPreview({
         !renderControls && (
           <div className="layout-demo-toolbar" data-settings-navigation hidden={appearance}>
             {arrangementControls}
+            {previewMaterials && (
+              <SegmentedGroup
+                value={selectedMaterial?.label || ''}
+                className="preview-selector"
+                role="group"
+                aria-label={tr('演示材质')}
+              >
+                {materialPresets.map((preset) => (
+                  <button
+                    type="button"
+                    key={preset.label}
+                    aria-pressed={selectedMaterial === preset}
+                    onClick={() =>
+                      setDemoMaterials((previous) => ({ ...previous, [location]: preset }))
+                    }
+                  >
+                    {tr(preset.label)}
+                  </button>
+                ))}
+              </SegmentedGroup>
+            )}
             <button
               type="button"
               className="layout-demo-reset"

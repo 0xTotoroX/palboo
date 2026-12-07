@@ -1204,6 +1204,7 @@ export default {
   移到副屏: 'Move to second display',
   重置预览: 'Reset preview',
   演示排列: 'Preview arrangement',
+  演示材质: 'Preview material',
   上下: 'Stacked',
   左右: 'Side by side',
   标签: 'Tabs',
