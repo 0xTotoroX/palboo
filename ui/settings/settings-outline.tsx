@@ -29,8 +29,8 @@ export const pageTitles = {
   get general() {
     return tr('通用');
   },
-  get features() {
-    return tr('功能开关');
+  get overview() {
+    return tr('总览');
   },
   get outline() {
     return titles.outline;
@@ -72,12 +72,6 @@ export const pageTitles = {
   get model() {
     return tr('模型服务');
   },
-  get surfaces() {
-    return tr('布局与位置');
-  },
-  get appearance() {
-    return tr('外观与字体');
-  },
   get connection() {
     return tr('Codex 连接');
   },
@@ -91,13 +85,13 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
     get title() {
       return tr('界面');
     },
-    pages: ['surfaces', 'appearance'],
+    pages: ['overview'],
   },
   {
     get title() {
       return tr('功能');
     },
-    pages: ['features', ...settingsFeatureGroups.flatMap((group) => group.pages)],
+    pages: settingsFeatureGroups.flatMap((group) => group.pages),
   },
   {
     get title() {
@@ -110,8 +104,10 @@ export const pageGroup = (page: SettingsPage) =>
   pageGroups.find((group) => group.pages.includes(page === 'bots' ? 'agent-delegation' : page))!;
 const aliases: Record<string, SettingsPage> = {
   'settings-backup': 'backup',
-  'settings-simple': 'features',
-  'settings-overview': 'features',
+  'settings-simple': 'overview',
+  'settings-features': 'overview',
+  'settings-surfaces': 'overview',
+  'settings-appearance': 'overview',
   'settings-outline': 'outline',
   'settings-prompt-enhancement': 'prompt-enhancement',
   'settings-token-meter': 'model-control',
@@ -133,9 +129,9 @@ const aliases: Record<string, SettingsPage> = {
   'settings-jev-advanced': 'next',
   'settings-model': 'model',
   'settings-limits': 'model',
-  'settings-capsule': 'surfaces',
-  'settings-fonts': 'appearance',
-  'settings-launcher': 'surfaces',
+  'settings-capsule': 'overview',
+  'settings-fonts': 'overview',
+  'settings-launcher': 'overview',
   'settings-startup': 'general',
   'settings-lifecycle-preview': 'general',
   'settings-app-mode': 'general',
@@ -154,15 +150,15 @@ function targetPage(field: string): SettingsPage | undefined {
     )
   )
     return 'model';
-  if (/^(font-|theme-)/.test(field)) return 'appearance';
-  if (/^launcher-(click|double|context)-action$/.test(field)) return 'surfaces';
+  if (/^(font-|theme-|appearance-placement$)/.test(field)) return 'overview';
+  if (/^launcher-(click|double|context)-action$/.test(field)) return 'overview';
   if (field === 'model-levels') return 'model-control';
   if (
     /^(edge-|placement-|main-|dock-width|sidebar-|window-pinning|settings-window|settings-sidebar|settings-surfaces-more|feature-placements|layout-presets)/.test(
       field,
     )
   )
-    return 'surfaces';
+    return 'overview';
   if (/^quick-prompt/.test(field)) return 'prompts';
   if (
     /^app-mode(?:-|$)|^app-update-|^startup-|^interface-language$|^settings-(?:advanced|lifecycle-more)$/.test(
@@ -185,12 +181,13 @@ function targetPage(field: string): SettingsPage | undefined {
     return 'terminology';
   if (/^backup-/.test(field)) return 'backup';
   if (/^chat-archive-/.test(field)) return 'chat-archive';
-  if (/^settings-side-chat-/.test(field)) return 'features';
+  if (/^settings-side-chat-/.test(field)) return 'overview';
   if (/^settings-bot-setup$/.test(field)) return 'bots';
   if (/^(generation-mode|direction-|jev-|suggestion-)/.test(field)) return 'next';
   return undefined;
 }
 const legacyTargets: Record<string, string> = {
+  'settings-appearance': 'settings-surface-materials',
   'settings-prompts': 'settings-quick-prompts',
   'settings-board': 'settings-tasks',
   'settings-dev': 'settings-dev-content',
@@ -211,7 +208,7 @@ function savedPage(): SettingsPage {
   const value =
     storage('sessionStorage', 'buddy-settings-page') ||
     storage('sessionStorage', 'buddy-settings-detail-page');
-  return value in pageTitles ? (value as SettingsPage) : aliases['settings-' + value] || 'features';
+  return value in pageTitles ? (value as SettingsPage) : aliases['settings-' + value] || 'overview';
 }
 function settingsHash() {
   if (location.hash.startsWith('#settings-')) return location.hash;
@@ -221,7 +218,7 @@ function settingsHash() {
     case 'agent-delegation':
       return '#settings-agent-delegation';
     case 'layout-presets':
-      return '#settings-surfaces/layout-presets';
+      return '#settings-overview/layout-presets';
     default:
       return location.hash;
   }
@@ -749,10 +746,8 @@ export function SettingsOutline({
           >
             <h2>{item.title}</h2>
             <div className="settings-nav-children">
-              {item.pages[0] === 'features' ? (
-                <>
-                  {renderLink('features')}
-                  {settingsFeatureGroups.map((group) => {
+              {item.pages.some(isFeatureSidebarPage)
+                ? settingsFeatureGroups.map((group) => {
                     const sidebarPages = group.pages.filter(isFeatureSidebarPage);
                     if (!sidebarPages.length) return null;
                     const key = group.pages[0];
@@ -778,11 +773,8 @@ export function SettingsOutline({
                         </div>
                       </div>
                     );
-                  })}
-                </>
-              ) : (
-                item.pages.filter((id) => id !== 'dev' || dev || page === 'dev').map(renderLink)
-              )}
+                  })
+                : item.pages.filter((id) => id !== 'dev' || dev || page === 'dev').map(renderLink)}
             </div>
           </section>
         ))}

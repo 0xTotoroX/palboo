@@ -323,7 +323,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   const layoutIds = JSON.parse(schema.stdout).choices['move.id'].sort();
   for (const width of [1280, 780, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await selectSettingsCategory(page, 'features');
+    await selectSettingsCategory(page, 'overview');
     await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
     let switches;
     if (width === 1280) {
@@ -337,9 +337,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
         );
       const featurePages = await page
         .locator('nav.settings-nav section[aria-label="功能"] a')
-        .evaluateAll((links) =>
-          links.map((link) => link.hash).filter((hash) => hash !== '#settings-features'),
-        );
+        .evaluateAll((links) => links.map((link) => link.hash));
       assert.deepEqual(
         featurePages,
         switches.map(({ page }) => page),
@@ -350,21 +348,13 @@ async function checkSettingsNavigation(page, context, base, runtime) {
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
     );
-    for (const id of [
-      'features',
-      'model',
-      'surfaces',
-      'connection',
-      'general',
-      'agent-delegation',
-    ]) {
+    for (const id of ['overview', 'model', 'connection', 'general', 'agent-delegation']) {
       await selectSettingsCategory(page, id);
       await page
         .getByRole('main', {
           name: {
-            features: '功能开关',
+            overview: '总览',
             model: '模型服务',
-            surfaces: '布局与位置',
             connection: 'Codex 连接',
             general: '通用',
             'agent-delegation': 'Agent 委派',
@@ -372,7 +362,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
           exact: true,
         })
         .waitFor();
-      if (id === 'surfaces' && switches) {
+      if (id === 'overview' && switches) {
         await page.locator('#feature-placements').evaluate((node) => {
           if (node instanceof HTMLDetailsElement) node.open = true;
         });
@@ -412,7 +402,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   await page.getByText('清单分组', { exact: true }).click();
   const group = page.getByLabel('分组名称：待办', { exact: true });
   await group.fill('尚未保存的分组名称');
-  await selectSettingsCategory(page, 'features');
+  await selectSettingsCategory(page, 'overview');
   await selectSettingsCategory(page, 'board');
   assert.equal(await group.inputValue(), '尚未保存的分组名称');
   await page.evaluate(() => (location.hash = 'settings-limits'));
@@ -424,7 +414,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
     await route.fulfill({ response, json: { ...(await response.json()), popoutSupported: false } });
   });
   await gated.goto(`${base}/#token=${runtime.token}`);
-  await selectSettingsCategory(gated, 'surfaces');
+  await selectSettingsCategory(gated, 'overview');
   await gated.locator('#main-placement button').last().waitFor();
   assert.equal(await gated.locator('#main-placement button').last().isDisabled(), true);
   await gated.close();
@@ -432,7 +422,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
 }
 
 async function checkSideChatSwitches(page, desktop, settings, api) {
-  await selectSettingsCategory(page, 'features');
+  await selectSettingsCategory(page, 'overview');
   const actions = page.locator('#settings-side-chat-actions');
   if (!(await actions.evaluate((node) => node.open))) await actions.locator('summary').click();
   const entries = [
@@ -842,7 +832,7 @@ try {
       ['board', '任务清单'],
       ['model', '模型切换'],
     ]) {
-      await nav.getByRole('link', { name: '功能开关', exact: true }).click();
+      await nav.getByRole('link', { name: '总览', exact: true }).click();
       const control = page.getByRole('switch', { name: `启用${name}`, exact: true });
       await waitFor(() => control.isEnabled(), `${name} switch unavailable`);
       if (!(await featureFlags())[id]) {
@@ -908,7 +898,7 @@ try {
     await openLimit();
     await limit.fill('1');
     await closeLimits();
-    await nav.getByRole('link', { name: '功能开关', exact: true }).click();
+    await nav.getByRole('link', { name: '总览', exact: true }).click();
     await page.getByRole('switch', { name: '启用回答大纲', exact: true }).click();
     await waitFor(
       async () => !(await settings()).answerOutlineEnabled,
@@ -923,7 +913,7 @@ try {
     await limit.fill(String((await settings()).maxOutputTokens));
     await limit.blur();
     await closeLimits();
-    await nav.getByRole('link', { name: '功能开关', exact: true }).click();
+    await nav.getByRole('link', { name: '总览', exact: true }).click();
     await page.getByRole('switch', { name: '启用回答大纲', exact: true }).click();
     await waitFor(async () => (await settings()).answerOutlineEnabled, 'outline did not restore');
     await waitFor(async () => {
@@ -933,7 +923,7 @@ try {
       );
     }, 'outline reopen did not settle');
     record('四功能独立启停、原位置恢复、看板数据与同步保留、开关不提交无效草稿');
-    await page.getByRole('link', { name: '布局与位置', exact: true }).click();
+    await page.getByRole('link', { name: '总览', exact: true }).click();
     const before = (await api('features', { op: 'state' })).body;
     for (const axis of ['vertical', 'horizontal', 'tabs']) {
       await page.getByLabel('主界面布局', { exact: true }).selectOption(axis);
@@ -968,7 +958,7 @@ try {
     }
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.setViewportSize({ width: 390, height: 900 });
-    await selectSettingsCategory(page, 'surfaces');
+    await selectSettingsCategory(page, 'overview');
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
@@ -1626,7 +1616,10 @@ try {
     record('网页保存、模型列表、连接测试、密钥保留与私有权限');
     const appearanceBefore = (await api('appearance')).body;
     // Themes belong to surfaces; legacy panel appearance remains compatible but is not edited here.
-    await page.getByRole('link', { name: '外观与字体', exact: true }).click();
+    await page.getByRole('link', { name: '总览', exact: true }).click();
+    const materialOptions = page.locator('#settings-surface-materials');
+    if (!(await materialOptions.evaluate((node) => node.open)))
+      await materialOptions.locator('summary').click();
     await page.getByLabel('材质位置', { exact: true }).selectOption('sidebar');
     const surfaceBefore = (await api('surfaces', { op: 'state' })).body;
     const theme = page.getByLabel('侧栏主题', { exact: true });
@@ -1679,7 +1672,7 @@ try {
       ui: { material: 'frosted' },
     });
     assert.notEqual(staleAppearance.status, 200);
-    await page.getByRole('link', { name: '外观与字体', exact: true }).click();
+    await page.getByRole('link', { name: '总览', exact: true }).click();
     const fonts = page.locator('#settings-fonts');
     if (!(await fonts.evaluate((node) => node.open))) await fonts.locator('summary').click();
     await page.locator('#typography-surface').selectOption('overlay');

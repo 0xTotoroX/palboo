@@ -225,7 +225,7 @@ test(
       await page.getByRole('button', { name: '返回设置', exact: true }).click();
       await page
         .getByRole('navigation', { name: '设置分类' })
-        .getByRole('link', { name: '功能开关', exact: true })
+        .getByRole('link', { name: '总览', exact: true })
         .click();
       await openSettingsPage(page, 'model');
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();

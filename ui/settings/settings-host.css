@@ -30,10 +30,6 @@ html[data-settings-style] {
     margin-bottom: 0;
     padding-block: calc(var(--settings-space) * 3);
   }
-  .settings-app[data-settings-category='appearance']
-    .settings-field:not(.settings-control-group .settings-field) {
-    padding-inline: calc(var(--settings-space) * 4 + 1px);
-  }
   .settings-surface-rows {
     gap: 0;
   }

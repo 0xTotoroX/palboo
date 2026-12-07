@@ -184,7 +184,7 @@ export function PanelSettings({
           <SettingsDisclosure
             className="settings-disclosure settings-subsection"
             id="settings-fonts"
-            data-settings-page="appearance"
+            data-settings-page="overview"
             hidden={!advanced || page === 'surfaces'}
             data-settings-advanced-only
             initiallyOpen={false}
@@ -206,7 +206,7 @@ export function PanelSettings({
           <SettingsDisclosure
             id="settings-surfaces-more"
             className="settings-disclosure settings-subsection"
-            data-settings-page="surfaces"
+            data-settings-page="overview"
             hidden={page === 'appearance'}
             initiallyOpen={false}
           >
@@ -223,7 +223,7 @@ export function PanelSettings({
               <section
                 className="settings-section settings-surface-group"
                 id="settings-sidebar-pages"
-                data-settings-page="surfaces"
+                data-settings-page="overview"
               >
                 <h2>{tr('在哪里启用')}</h2>
                 <div className="settings-surface-rows">
@@ -246,7 +246,7 @@ export function PanelSettings({
               <section
                 className="settings-section settings-surface-group"
                 id="settings-window"
-                data-settings-page="surfaces"
+                data-settings-page="overview"
               >
                 <h2>{tr('尺寸与窗口')}</h2>
                 <div className="settings-surface-rows">

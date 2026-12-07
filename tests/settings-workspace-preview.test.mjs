@@ -27,9 +27,9 @@ import{setLocale}from'./ui/shared/i18n.js';
 const features={mainPlacement:'sidebar',features:['outline','sites'].map(id=>({id,open:true,placement:'sidebar'})),layouts:{sidebar:{axis:'auto',groups:[{ids:['outline','sites'],active:'sites',weight:1}]}}};
 const surfaces={preferences:{themes:{},edge:{}}};
 window.requests=[];window.fetch=async(path,options)=>{window.requests.push({path,method:options.method});if(path!=='/api/web-library'||options.method!=='GET')throw Error('Unexpected preview write');return new Response(JSON.stringify({revision:1,enabled:true,vault:'/synthetic/vault',attachments:[],sites:[{id:'docs',name:'参考文档',url:'https://example.com/docs'},...Array.from({length:6},(_,i)=>({id:'site-'+i,name:'资料 '+i,url:'https://example.com/'+i}))]}),{headers:{'Content-Type':'application/json'}})};
-function App(){const[sites,setSites]=useState(null);const[page,setPage]=useState('surfaces');const[dark,setDark]=useState(false);return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,margin:'auto',padding:24}}>
-<nav><button onClick={()=>setPage('surfaces')}>布局页</button><button onClick={()=>setPage('appearance')}>外观页</button><button onClick={()=>setDark(!dark)}>主题</button><button onClick={()=>setLocale('en')}>English</button></nav>
-<SettingsPreview page={page} sites={sites} form={null} view={null} tasks={null} model={null} bots={null} features={features} surfaces={surfaces} dirty={false} live/>
+function App(){const[sites,setSites]=useState(null);const[dark,setDark]=useState(false);return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,margin:'auto',padding:24}}>
+<nav><button onClick={()=>setDark(!dark)}>主题</button><button onClick={()=>setLocale('en')}>English</button></nav>
+<SettingsPreview page="overview" advanced={false} sites={sites} form={null} view={null} tasks={null} model={null} bots={null} features={features} surfaces={surfaces} dirty={false} live/>
 <WebLibrarySettings live active={false} previewActive onSnapshot={setSites} enablementTarget={null}/>
 </div>};createRoot(document.getElementById('root')).render(<App/>);`,
         },
@@ -139,13 +139,14 @@ function App(){const[sites,setSites]=useState(null);const[page,setPage]=useState
       await preview.getByRole('tab', { name: '笔记', exact: true }).click();
       assert.equal(await note.inputValue(), '临时笔记不能丢失');
       await preview.getByRole('button', { name: '重置预览', exact: true }).click();
-      await page.getByRole('button', { name: '外观页', exact: true }).click();
+      const materials = preview.getByRole('group', { name: '演示材质', exact: true });
+      await materials.getByRole('button', { name: '液态 Clear', exact: true }).click();
+      await preview.locator('[data-preview-workspace][data-variant="clear"]').waitFor();
       await sites.getByRole('button', { name: '参考文档', exact: true }).waitFor();
       await sites.getByRole('button', { name: '参考文档', exact: true }).click();
       await page.getByRole('button', { name: '主题', exact: true }).click();
-      await page.screenshot({ path: `${dir}/settings-appearance.png` });
+      await page.screenshot({ path: `${dir}/settings-preview-material.png` });
       await page.getByRole('button', { name: 'English', exact: true }).click();
-      await page.getByRole('button', { name: '布局页', exact: true }).click();
       for (const width of [390, 760, 1080]) {
         await page.setViewportSize({ width, height: 1000 });
         assert.equal(

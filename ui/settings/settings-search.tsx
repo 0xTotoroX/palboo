@@ -24,11 +24,8 @@ const pageOrder = new Map<SettingsPage, number>(
 // Search both languages regardless of the interface language. These aliases are never displayed.
 const pageAliases: Partial<Record<SettingsPage, string>> = {
   'model-control': '模型快切 快切 模型列表 deck model deck quick switch model switcher',
-  surfaces:
-    '主界面 布局 预设 位置 侧栏 页面浮层 桌面窗口 贴边 刘海 菜单栏眼睛 小组件 layout placement preset sidebar overlay desktop edge notch',
-  appearance:
-    '材质 主题 哑光 磨砂 液态 纯黑 字体 字号 material theme matte frosted liquid glass clear font size typography',
-  features: '总开关 启用 停用 对话操作 features switches toggles',
+  overview:
+    '布局与位置 功能开关 外观与字体 主界面 预设 侧栏 页面浮层 桌面窗口 贴边 刘海 菜单栏眼睛 总开关 启用 停用 layout placement features switches appearance typography',
   outline: '大纲 目录 outline toc',
   next: '下一步 建议 方向 stepwise jev suggestions directions',
   prompts: '提示词 快捷指令 常用语 quick prompts phrases',
@@ -106,7 +103,7 @@ function pageEntries(): Entry[] {
     });
 }
 const advancedStaticIds = new Set([
-  'theme-sidebar',
+  'settings-surface-materials',
   'settings-fonts',
   'startup-mode',
   'settings-lifecycle-more',
@@ -142,67 +139,69 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
     // Model switcher (async catalog & keep-alive)
     item('model-control', 'model-levels', tr('快切里显示的思考档'), pageTitles['model-control']),
     item('model-control', 'model-organization', tr('整理模型列表'), pageTitles['model-control']),
-    // Surfaces & layout
+    // Overview sections
+    item('overview', 'settings-features', tr('功能开关'), pageTitles.overview),
+    item('overview', 'settings-surfaces', tr('布局与位置'), pageTitles.overview),
     item(
-      'surfaces',
+      'overview',
       'main-placement',
       tr('主界面位置'),
       tr('主界面'),
       '侧栏 页面浮层 桌面窗口 sidebar overlay desktop window',
     ),
     item(
-      'surfaces',
+      'overview',
       'main-layout',
       tr('主界面布局'),
       tr('主界面'),
       '标签组 上下分栏 左右分栏 自动分栏 tabs vertical horizontal automatic split',
     ),
-    item('surfaces', 'layout-presets', tr('管理布局预设'), tr('主界面')),
-    item('surfaces', 'feature-placements', tr('各功能位置'), pageTitles.surfaces),
-    item('surfaces', 'settings-surfaces-more', tr('更多窗口选项'), pageTitles.surfaces),
+    item('overview', 'layout-presets', tr('管理布局预设'), tr('主界面')),
+    item('overview', 'feature-placements', tr('各功能位置'), tr('布局与位置')),
+    item('overview', 'settings-surfaces-more', tr('更多窗口选项'), tr('布局与位置')),
     item(
-      'surfaces',
+      'overview',
       'sidebar-new-chat',
       tr('在新聊天中启用 Palboo'),
       tr('在哪里启用'),
       tr('新聊天'),
     ),
-    item('surfaces', 'sidebar-dots', tr('在 Dots 中启用 Palboo'), tr('在哪里启用'), 'Dots'),
+    item('overview', 'sidebar-dots', tr('在 Dots 中启用 Palboo'), tr('在哪里启用'), 'Dots'),
     item(
-      'surfaces',
+      'overview',
       'dock-width',
       tr('侧栏宽度'),
       tr('尺寸与窗口'),
       '宽度 尺寸 width size' + ' sidebar width',
     ),
     item(
-      'surfaces',
+      'overview',
       'window-pinning',
       tr('桌面窗口置顶'),
       tr('尺寸与窗口'),
       '置顶 总在最前 always on top' + ' always on top',
     ),
-    item('surfaces', 'settings-launcher', tr('菜单栏眼睛'), tr('更多窗口选项')),
-    item('surfaces', 'edge-position', tr('贴边 / 刘海位置'), pageTitles.surfaces),
+    item('overview', 'settings-launcher', tr('菜单栏眼睛'), tr('更多窗口选项')),
+    item('overview', 'edge-position', tr('贴边 / 刘海位置'), tr('布局与位置')),
     // Appearance & fonts
     item(
-      'appearance',
-      'theme-sidebar',
-      tr('各形式外观'),
-      pageTitles.appearance,
+      'overview',
+      'settings-surface-materials',
+      tr('窗口材质'),
+      pageTitles.overview,
       `${'材质 哑光 磨砂 液态 纯黑 material matte frosted liquid black'} clear regular material`,
     ),
-    item('appearance', 'settings-fonts', tr('窗口字体'), pageTitles.appearance),
+    item('overview', 'settings-fonts', tr('窗口字体'), pageTitles.overview),
     // Feature switches (side-chat actions inside collapsed disclosure)
     item(
-      'features',
+      'overview',
       'settings-side-chat-handoff-enabled',
       tr('带回原主聊天'),
       tr('对话操作'),
       `${'侧聊 带回 对话操作 side chat return'} side chat handoff`,
     ),
     item(
-      'features',
+      'overview',
       'settings-side-chat-independent-enabled',
       tr('创建独立聊天'),
       tr('对话操作'),

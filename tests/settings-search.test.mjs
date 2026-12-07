@@ -13,7 +13,7 @@ const script = (
       resolveDir: process.cwd(),
       contents: `
 import React,{useState}from'react';import{createRoot}from'react-dom/client';import{SettingsSearch}from'./ui/settings/settings-search';import{useSettingsPage}from'./ui/settings/settings-outline';
-function App(){const{page,navigate}=useSettingsPage(true);const[draft,setDraft]=useState('未保存的草稿');return <><SettingsSearch navigate={navigate}/><output id="mode">{page}</output><main className="settings-content"><section data-settings-page="features" hidden={page!=='features'}><div id="settings-prompt-enhancement"><label htmlFor="prompt">启用提示词优化</label><input id="prompt" type="checkbox"/></div></section><section data-settings-page="surfaces" hidden={page!=='surfaces'}><details id="settings-surfaces-more"><summary>更多窗口选项</summary><section id="settings-launcher"><h2 id="launcher-title">菜单栏眼睛</h2><label htmlFor="launcher-click-action">单击</label><select id="launcher-click-action"><option>打开设置</option></select></section></details><details id="appearance"><summary>内容字号</summary><label htmlFor="font:field">大纲字号</label><input id="font:field" value={draft} onChange={e=>setDraft(e.target.value)}/></details></section><section data-settings-page="model" hidden={page!=='model'}><label htmlFor="key">API 密钥</label><input id="key" type="password" defaultValue="private-value-must-not-be-indexed"/></section><section data-settings-page="connection" id="settings-connection" hidden={page!=='connection'}><h2>性能监测</h2><label htmlFor="host">启用 性能监测</label><input id="host" type="checkbox"/></section></main></>};createRoot(document.getElementById('root')).render(<App/>);
+function App(){const{page,navigate}=useSettingsPage(true);const[draft,setDraft]=useState('未保存的草稿');return <><SettingsSearch navigate={navigate}/><output id="mode">{page}</output><main className="settings-content"><section data-settings-page="overview" hidden={page!=='overview'}><div id="settings-prompt-enhancement"><label htmlFor="prompt">启用提示词优化</label><input id="prompt" type="checkbox"/></div></section><section data-settings-page="overview" hidden={page!=='overview'}><details id="settings-surfaces-more"><summary>更多窗口选项</summary><section id="settings-launcher"><h2 id="launcher-title">菜单栏眼睛</h2><label htmlFor="launcher-click-action">单击</label><select id="launcher-click-action"><option>打开设置</option></select></section></details><details id="appearance"><summary>内容字号</summary><label htmlFor="font:field">大纲字号</label><input id="font:field" value={draft} onChange={e=>setDraft(e.target.value)}/></details></section><section data-settings-page="model" hidden={page!=='model'}><label htmlFor="key">API 密钥</label><input id="key" type="password" defaultValue="private-value-must-not-be-indexed"/></section><section data-settings-page="connection" id="settings-connection" hidden={page!=='connection'}><h2>性能监测</h2><label htmlFor="host">启用 性能监测</label><input id="host" type="checkbox"/></section></main></>};createRoot(document.getElementById('root')).render(<App/>);
 `,
     },
     bundle: true,
@@ -33,13 +33,13 @@ test('settings search reaches hidden categories without remounting or indexing p
       await page.getByRole('button', { name: '搜索设置', exact: true }).click();
     await search.fill('优化');
     await page.getByRole('button', { name: /启用提示词优化/ }).click();
-    assert.equal(await page.locator('#mode').textContent(), 'features');
+    assert.equal(await page.locator('#mode').textContent(), 'overview');
     if (!(await search.isVisible()))
       await page.getByRole('button', { name: '搜索设置', exact: true }).click();
     await search.fill('大纲字号');
     await search.press('Enter');
     await page.locator('#font\\:field').waitFor();
-    assert.equal(await page.locator('#mode').textContent(), 'surfaces');
+    assert.equal(await page.locator('#mode').textContent(), 'overview');
     assert.equal(await page.locator('#appearance').getAttribute('open'), '');
     assert.equal(await page.locator('#font\\:field').inputValue(), '未保存的草稿');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'font:field');
@@ -66,8 +66,11 @@ test('settings search reaches hidden categories without remounting or indexing p
     if (!(await search.isVisible()))
       await page.getByRole('button', { name: '搜索设置', exact: true }).click();
     await search.fill('眼睛');
-    await page.getByRole('button', { name: /菜单栏眼睛/ }).first().click();
-    assert.equal(await page.locator('#mode').textContent(), 'surfaces');
+    await page
+      .getByRole('button', { name: /菜单栏眼睛/ })
+      .first()
+      .click();
+    assert.equal(await page.locator('#mode').textContent(), 'overview');
     if (!(await search.isVisible()))
       await page.getByRole('button', { name: '搜索设置', exact: true }).click();
     await search.fill('小组件');
@@ -75,8 +78,11 @@ test('settings search reaches hidden categories without remounting or indexing p
       (await page.locator('#settings-search-results button').count()) > 0,
       '小组件 alias reaches menu-bar eyes',
     );
-    await page.getByRole('button', { name: /菜单栏眼睛|更多窗口选项/ }).first().click();
-    assert.equal(await page.locator('#mode').textContent(), 'surfaces');
+    await page
+      .getByRole('button', { name: /菜单栏眼睛|更多窗口选项/ })
+      .first()
+      .click();
+    assert.equal(await page.locator('#mode').textContent(), 'overview');
     if (!(await search.isVisible()))
       await page.getByRole('button', { name: '搜索设置', exact: true }).click();
     await search.fill('菜单栏');

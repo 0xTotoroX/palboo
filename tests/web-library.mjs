@@ -420,7 +420,7 @@ try {
     expectedRevision: saved.revision,
     attachments: [join(vault, '其他')],
   });
-  await settings.locator('.settings-nav a[href="#settings-features"]').click();
+  await settings.locator('.settings-nav a[href="#settings-overview"]').click();
   await openSettingsPage(settings, 'sites');
   await settings.getByRole('button', { name: '编辑文件夹', exact: true }).click();
   await settings.getByRole('button', { name: '重新读取已保存目录', exact: true }).waitFor();
@@ -446,7 +446,7 @@ try {
     .click();
   const current = await api('web-library');
   await api('web-library', { expectedRevision: current.revision, attachments: [] });
-  await settings.locator('.settings-nav a[href="#settings-features"]').click();
+  await settings.locator('.settings-nav a[href="#settings-overview"]').click();
   await openSettingsPage(settings, 'sites');
   await settings.getByRole('button', { name: '编辑中文笔记', exact: true }).click();
   await wait(

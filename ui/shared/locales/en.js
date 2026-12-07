@@ -1493,6 +1493,8 @@ export default {
   极高: 'Extreme',
   已停用: 'Disabled',
   当前配置总览: 'Current configuration',
+  总览: 'Overview',
+  窗口材质: 'Window materials',
   承载与功能: 'Surfaces & features',
   主题: 'Theme',
   布局: 'Layout',
