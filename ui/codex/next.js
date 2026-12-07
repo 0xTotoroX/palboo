@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 本地或页面问答、事件取消与模型阶段复核、独立生成版本、模型桥接与宿主写入接口。
- * [OUTPUT]: 独立常用语填入、空行草稿保留、建议生成、按聊天/回答/完整用户问题保留的有限内存缓存与普通/快捷词只补齐必要换行并直接追加草稿且不发送；来源失联时禁止生成和填入；空聊天快捷词使用唯一官方编辑器临时身份，编辑器位于正文内时复核该正文的归属。
+ * [OUTPUT]: 独立常用语填入、建议生成、按聊天/回答/完整用户问题保留的有限内存缓存；建议填入从空编辑器首行开始，有草稿时只补齐必要换行并追加且不发送；来源失联时禁止生成和填入；空聊天快捷词使用唯一官方编辑器临时身份，编辑器位于正文内时复核该正文的归属。
  * [POS]: 下一步与常用语的 Codex 业务协调；不依赖大纲，通过通知请求外壳反馈。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -44,6 +44,7 @@ import {
   stepwiseState,
 } from './runtime/state.js';
 import {
+  composerDraftText,
   composerRootForContext,
   rawComposerText,
   scheduleComposerSubmit,
@@ -488,7 +489,12 @@ function fillComposer(prompt, submit = false, options = {}) {
   }
 
   if (!matches()) return false;
-  const existing = rawComposerText(target);
+  // 建议只填入时忽略编辑器占位。保留常用语、发送校验及内联附件的草稿边界。
+  const keepBlankDraft =
+    options.quick ||
+    submit ||
+    target.querySelector('[contenteditable="false"],[data-attachment],[data-file-id],img');
+  const existing = keepBlankDraft ? rawComposerText(target) : composerDraftText(target);
   let append = false;
   if (existing.length) {
     // 草稿无论是否与建议相同都不发送；相同内容不重复追加。
