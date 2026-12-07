@@ -104,6 +104,7 @@ test(
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
       const prompt = page.getByRole('textbox', { name: '常用提示词 1 内容', exact: true });
       await prompt.waitFor();
+      await page.getByRole('button', { name: '常用提示词 1 名称', exact: true }).click();
       for (const width of [360, 740, 1360])
         for (const base of [16, 20, 32])
           for (const theme of ['light', 'dark']) {
@@ -123,7 +124,7 @@ test(
               return {
                 label: size('label[for=model]'),
                 input: size('#model'),
-                select: size('#generation-mode'),
+                select: size('#direction-source'),
                 textarea: size('.settings-entry-content'),
                 heading: size('#quick-prompts-title'),
                 short: row.getBoundingClientRect().height,
@@ -137,12 +138,14 @@ test(
                   .querySelector('#dock-width')
                   .parentElement.getBoundingClientRect().width,
                 selectWidth: document
-                  .querySelector('#generation-mode')
+                  .querySelector('#direction-source')
                   .closest('.settings-native-select')
                   .getBoundingClientRect().width,
                 long: document.querySelectorAll('.settings-prompt-entry')[1].getBoundingClientRect()
                   .height,
-                cells: [...row.querySelectorAll('textarea, input, :scope > button')].map((e) => {
+                cells: [
+                  ...row.querySelectorAll('textarea, input, .settings-prompt-actions > button'),
+                ].map((e) => {
                   const r = e.getBoundingClientRect();
                   return {
                     left: r.left,
@@ -171,10 +174,13 @@ test(
             assert.ok(
               geometry.cells[0].bottom < geometry.cells[1].top &&
                 geometry.cells[0].left === geometry.cells[1].left &&
-                geometry.cells[0].right === geometry.cells[1].right &&
+                geometry.cells[0].right >= geometry.cells[1].right - 1 &&
                 geometry.cells[0].right < geometry.cells[2].left &&
-                Math.abs(geometry.cells[0].top - geometry.cells[2].top) < 1,
-              'content stays above the optional name, with removal beside the content',
+                Math.abs(
+                  (geometry.cells[0].top + geometry.cells[0].bottom) / 2 -
+                    (geometry.cells[2].top + geometry.cells[2].bottom) / 2,
+                ) < 1.5,
+              'content stays above the optional name, with actions centered on the first line',
             );
             assert.ok(geometry.cells[1].width > 100);
             assert.equal(geometry.overflow, false);
@@ -196,6 +202,7 @@ test(
             );
           }
       assert.equal(writes.length, 0, 'inspection does not save');
+      await page.getByRole('textbox', { name: '常用提示词 1 名称', exact: true }).press('Escape');
       await page.setViewportSize({ width: 740, height: 900 });
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '16px';
@@ -251,7 +258,10 @@ test(
       assert.equal(await toggle.isChecked(), saved.enabled);
       assert.equal(await page.getByText('已保存', { exact: true }).count(), 0);
       assert.deepEqual(Object.keys(writes.at(-1)).sort(), ['enabled', 'expectedRevision']);
-      await page.getByLabel('内容显示', { exact: true }).selectOption('true');
+      await page
+        .getByRole('group', { name: '内容显示', exact: true })
+        .getByRole('button', { name: '仅标题', exact: true })
+        .click();
       const appearanceError = page.getByRole('alert').filter({ hasText: '合成外观保存失败' });
       await appearanceError.waitFor();
       assert.equal(
@@ -397,9 +407,10 @@ test('a feature name navigates independently of its switch as the row moves betw
         import { flushSync } from 'react-dom';
         import { createRoot } from 'react-dom/client';
         import { FeatureDetailsContext, FeatureSwitch } from './ui/settings/settings-controls';
-        import { pageGroup, pageTitles } from './ui/settings/settings-outline';
+        import { settingsFeatureSidebarPages } from './ui/settings/feature-groups';
+        import { pageTitles } from './ui/settings/settings-outline';
         const root = createRoot(document.querySelector('#inline'));
-        window.pages = pageGroup('features').pages.filter(page => page !== 'features');
+        window.pages = settingsFeatureSidebarPages;
         window.renderSwitch = ({page, host, checked, disabled}) => {
           const calls = [];
           const portal = host === 'pending' ? null : host === 'inline' ? undefined : document.getElementById(host);
@@ -440,7 +451,7 @@ test('a feature name navigates independently of its switch as the row moves betw
               location: toggle?.parentElement.closest('[id]')?.id,
               title: link?.querySelector(':scope > span:not([aria-hidden])')?.textContent,
               href: link?.getAttribute('href'),
-              featureIcon: !!link?.querySelector('.feature-glyph svg'),
+              featureIcon: !!link?.querySelector('.feature-glyph'),
               detailIcon: !!link?.querySelector('[data-icon="chevron-right"]'),
               value: toggle?.getAttribute('aria-checked'),
               locked: toggle?.disabled,

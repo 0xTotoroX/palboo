@@ -1296,7 +1296,6 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
   margin: 0;
 }
 .settings-app .bot-settings-setup .settings-detail-trigger {
-  min-height: 28px;
   width: auto;
   padding: 2px 0;
   gap: 4px;

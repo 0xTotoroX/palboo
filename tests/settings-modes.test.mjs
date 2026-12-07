@@ -1257,33 +1257,44 @@ test(
       );
       await library.getByRole('button', { name: '返回设置', exact: true }).click();
       await page.setViewportSize({ width: 1360, height: 900 });
-      const generation = page.getByLabel('生成方式', { exact: true });
-      await generation.click();
-      await page.locator('#generation-mode:open').waitFor();
+      const directionSourceControl = page.getByLabel('方向来源', { exact: true });
+      const initialSource = await directionSourceControl.inputValue();
+      await directionSourceControl.click();
+      await page.locator('#direction-source:open').waitFor();
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Escape');
-      assert.equal(await generation.inputValue(), 'manual', 'Escape cancels the pending choice');
+      assert.equal(
+        await directionSourceControl.inputValue(),
+        initialSource,
+        'Escape cancels the pending choice',
+      );
       assert.equal(writes.length, 0, 'opening and dismissing a menu never saves');
-      await generation.press('Space');
-      await page.locator('#generation-mode:open').waitFor();
-      await page.keyboard.press('End');
+      await page.evaluate(() => (location.hash = '#settings-next/generation-mode'));
+      await page.locator('#generation-mode:focus').waitFor();
+      const generation = page.getByRole('group', { name: '生成方式', exact: true });
+      const automatic = generation.getByRole('button', { name: '自动生成', exact: true });
+      const manual = generation.getByRole('button', { name: '手动刷新', exact: true });
+      assert.equal(await manual.getAttribute('aria-pressed'), 'true');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      assert.equal(await automatic.evaluate((control) => control === document.activeElement), true);
       const menuSave = page.waitForResponse(
         (response) =>
           response.url().endsWith('/api/settings') && response.request().method() === 'POST',
       );
       await page.keyboard.press('Enter');
       await (await menuSave).finished();
+      assert.equal(await automatic.getAttribute('aria-pressed'), 'true');
       assert.equal(
         settings.generationMode,
         'auto',
         'keyboard selection uses the original save queue',
       );
-      await generation.click();
       const restoreSave = page.waitForResponse(
         (response) =>
           response.url().endsWith('/api/settings') && response.request().method() === 'POST',
       );
-      await page.getByRole('option', { name: '手动刷新', exact: true }).click();
+      await manual.click();
       await (await restoreSave).finished();
       assert.equal(settings.generationMode, 'manual', 'pointer selection uses the same queue');
       writes.length = 0;

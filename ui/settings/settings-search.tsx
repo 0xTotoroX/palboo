@@ -351,7 +351,7 @@ function indexSettings(advanced: boolean): Entry[] {
   const sections = new Map<HTMLElement, string>();
   const fields = Array.from(
     content.querySelectorAll(
-      'label,h2,summary,button[role="switch"][aria-label],button.settings-detail-trigger[aria-label],button[id][aria-label]',
+      'label,h2,summary,button[role="switch"][aria-label],button.settings-detail-trigger[aria-label],button[id][aria-label],.settings-choice-field [role="group"][id][aria-label]',
     ),
   ).flatMap((node, i) => {
     if (

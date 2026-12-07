@@ -10,7 +10,7 @@ import { Icon } from '../shared/icons/react';
 import { SurfaceTypographySettings } from './typography-settings';
 import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
-import { Field, Toggle, Feedback } from './settings-controls';
+import { ChoiceField, Field, Toggle, Feedback } from './settings-controls';
 import { SettingsDisclosure } from './settings-disclosure';
 import { LauncherSettings } from './launcher-settings';
 import { useFeedbackTarget } from './settings-feedback';
@@ -158,17 +158,16 @@ export function PanelSettings({
     >
       {section === 'next' ? (
         <>
-          <Field id="suggestion-labels" label={tr('内容显示')}>
-            <NativeSelect
-              id="suggestion-labels"
-              controlWidth="short"
-              value={String(ui.labelOnly)}
-              onChange={(e) => change('labelOnly', e.target.value === 'true')}
-            >
-              <option value="false">{tr('标题 + 摘要')}</option>
-              <option value="true">{tr('仅标题')}</option>
-            </NativeSelect>
-          </Field>
+          <ChoiceField
+            id="suggestion-labels"
+            label={tr('内容显示')}
+            value={ui.labelOnly ? 'title' : 'summary'}
+            options={[
+              ['summary', tr('标题 + 摘要')],
+              ['title', tr('仅标题')],
+            ]}
+            onValueChange={(value) => change('labelOnly', value === 'title')}
+          />
           <Field id="suggestion-click" label={tr('指令执行模式')}>
             <NativeSelect
               id="suggestion-click"
