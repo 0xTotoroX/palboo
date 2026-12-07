@@ -375,7 +375,7 @@ export function useSettingsPage(ready: boolean) {
       let node = document.getElementById(target);
       if (!node) return false;
       if (node.closest('[data-settings-advanced-only][hidden]')) {
-        if (page === 'overview' && node.closest('.settings-app[data-settings-advanced="false"]')) {
+        if (node.closest('.settings-app[data-settings-advanced="false"]')) {
           setAdvancedLink(hash);
           return true;
         }

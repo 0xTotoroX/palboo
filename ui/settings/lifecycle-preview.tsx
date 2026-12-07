@@ -179,7 +179,9 @@ export function LifecyclePreviewSettings({
       onChange={(event) => event.stopPropagation()}
     >
       <h2>{tr('启停反馈')}</h2>
-      <p className="lifecycle-notice">{tr('下方为演示预览，不会执行真实启停；保存的选择会用于实际启动和退出。')}</p>
+      <p className="lifecycle-notice">
+        {tr('下方为演示预览，不会执行真实启停；保存的选择会用于实际启动和退出。')}
+      </p>
       <div className="lifecycle-scene" ref={scene}>
         <div className="lifecycle-menubar">
           <span>Palboo</span>
@@ -253,7 +255,7 @@ export function LifecyclePreviewSettings({
           </p>
         )}
       </div>
-      <div className="lifecycle-actions">
+      <div className="settings-actions lifecycle-actions">
         <Button type="button" variant="outline" onClick={() => play('start')}>
           {tr('播放启动')}
         </Button>
@@ -302,14 +304,16 @@ export function LifecyclePreviewSettings({
       </p>
       <Feedback text={error} failed />
       {error && (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={disabled}
-          onClick={() => void save(draft)}
-        >
-          {tr('重试保存')}
-        </Button>
+        <div className="settings-actions">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => void save(draft)}
+          >
+            {tr('重试保存')}
+          </Button>
+        </div>
       )}
     </Card>
   );

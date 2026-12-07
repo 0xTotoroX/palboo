@@ -914,6 +914,10 @@ html:root .settings-nav {
   .settings-field > span:first-child {
     min-height: 0;
   }
+  .settings-app .settings-general-value.settings-version-line {
+    width: 100%;
+    margin-inline-start: 0;
+  }
 }
 
 @media (640px < width <= 900px) {

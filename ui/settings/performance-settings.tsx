@@ -29,7 +29,7 @@ async function readState(path: string, body?: unknown, signal?: AbortSignal): Pr
     throw Error(tr('当前后台尚未提供性能设置，请重新打开 Palboo 后再试。'));
   return value;
 }
-export function usePerformanceSettings(live: boolean, active: boolean) {
+export function usePerformanceSettings(live: boolean, active: boolean, allowSampling = true) {
   useLocale();
   const [state, setState] = useState<State | null>(null);
   const [message, setMessage] = useState('');
@@ -38,7 +38,7 @@ export function usePerformanceSettings(live: boolean, active: boolean) {
   const writing = useRef(false),
     generation = useRef(0);
   const monitoring = state?.preferences.monitoringEnabled === true;
-  const sampling = monitoring;
+  const sampling = monitoring && allowSampling;
   useEffect(() => {
     if (!live || !active) return;
     let reading = false;
@@ -115,12 +115,15 @@ export function usePerformanceSettings(live: boolean, active: boolean) {
 export function PerformanceSettings({
   performance,
   active,
+  enabled = true,
 }: {
   performance: ReturnType<typeof usePerformanceSettings>;
   active: boolean;
+  enabled?: boolean;
 }) {
   useLocale();
   const { state, monitoring, message, disabled, save } = performance;
+  const showMonitor = enabled && monitoring;
   return (
     <section id="settings-performance" className="settings-section" aria-label={tr('性能监测')}>
       <div className="performance-controls">
@@ -132,10 +135,10 @@ export function PerformanceSettings({
           onChange={(monitoringEnabled) => void save({ monitoringEnabled })}
         />
       </div>
-      <SettingsCollapse open={monitoring} ready={!!state} unmountOnExit>
+      <SettingsCollapse open={showMonitor} ready={!!state} unmountOnExit>
         <PerformanceMonitor
-          sample={active && monitoring && !message ? (state?.sample ?? null) : null}
-          enabled
+          sample={active && showMonitor && !message ? (state?.sample ?? null) : null}
+          enabled={showMonitor}
           active={active}
           connected={state?.connectionStatus === 'connected'}
           failed={!!message}

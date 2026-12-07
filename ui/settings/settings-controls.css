@@ -944,6 +944,47 @@
   justify-content: flex-end;
   gap: 12px;
 }
+:where(
+    [data-settings-page='general'],
+    [data-settings-page='connection'],
+    [data-settings-page='model'],
+    [data-settings-page='backup']
+  )
+  .settings-actions {
+  row-gap: 8px;
+}
+.settings-model-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+.settings-model-summary > :first-child {
+  flex: 1 1 220px;
+}
+.settings-model-summary > .settings-actions {
+  flex: none;
+  margin-inline-start: auto;
+}
+.settings-credential-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: var(--settings-control-height);
+}
+.settings-credential-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.settings-credential-delete {
+  padding-top: 0;
+}
 
 /* 所有操作反馈共用固定区域，不插入表单行，也不改变字段几何。 */
 #settings-feedback-center {
@@ -1013,11 +1054,18 @@
   }
 }
 
+.settings-control-group > #backup-export-options {
+  margin: 0;
+  padding-block: 4px;
+}
 .settings-backup-sections {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 12px 24px;
   margin-block: 24px;
+}
+.settings-control-group .settings-backup-sections {
+  margin-block: 12px;
 }
 .settings-backup-sections label {
   display: flex;

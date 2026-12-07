@@ -48,7 +48,11 @@ export function ModelApiKey({ editor, busy, kind = 'api' }: KeyProps) {
       }
     >
       {!showInput ? (
-        <div className="flex min-h-[38px] items-center justify-between gap-3">
+        <div
+          className={
+            jev ? 'flex min-h-[38px] items-center justify-between gap-3' : 'settings-credential-row'
+          }
+        >
           <span role="status">{tr('密钥已配置')}</span>
           <Button
             id={id}
@@ -63,8 +67,10 @@ export function ModelApiKey({ editor, busy, kind = 'api' }: KeyProps) {
           </Button>
         </div>
       ) : (
-        <div className="flex items-center gap-2">
-          <div className="relative flex min-w-0 flex-1 items-center">
+        <div className={jev ? 'flex items-center gap-2' : 'settings-credential-edit'}>
+          <div
+            className={`relative flex min-w-0 items-center ${jev ? 'flex-1' : 'flex-[1_1_180px]'}`}
+          >
             <Input
               ref={input}
               id={id}
@@ -120,9 +126,9 @@ export function DeleteModelApiKey({ editor, busy, kind = 'api' }: KeyProps) {
   const draft = jev ? editor.jevApiKey : editor.apiKey;
   const revision = editor.saved?.configurationRevision;
   if (!stored || revision === undefined) return null;
-  return (
+  const control = (
     <ConfirmationButton
-      variant="outline"
+      variant={jev ? 'outline' : 'ghost'}
       disabled={busy || editor.saving || editor.remoteChanged}
       confirmDisabled={!!draft}
       revision={revision}
@@ -139,5 +145,10 @@ export function DeleteModelApiKey({ editor, busy, kind = 'api' }: KeyProps) {
     >
       {jev ? tr('删除已保存的 Jev 密钥') : tr('删除已保存的密钥')}
     </ConfirmationButton>
+  );
+  return jev ? (
+    control
+  ) : (
+    <div className="settings-actions settings-credential-delete">{control}</div>
   );
 }

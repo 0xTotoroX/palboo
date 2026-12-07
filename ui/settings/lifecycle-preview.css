@@ -131,10 +131,6 @@
   color: var(--buddy-danger, #b86c16);
 }
 .lifecycle-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
   margin: 14px 0 20px;
 }
 .lifecycle-quiet {
