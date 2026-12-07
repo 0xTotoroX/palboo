@@ -15,7 +15,7 @@
 - `performance-monitor.tsx` / `performance-monitor.css`：性能页监视窗跟随现有设置深浅主题，去除重复状态、采样机制和装饰性小字；必要指标口径放在标题悬停提示，显示后台 CPU 环形仪表、CPU/物理内存 SVG 走势、已测工作条与整页长任务轨迹；容器窄于480px时上下排列。只消费页面样本，不新增请求、定时器或动画循环；监测关闭时清空历史并移除仪表，不铺空图表或重复开关已表达的停用文案；开启后的等待、失败与断线保留真实状态，减少动态效果关闭数值过渡。
 - `performance-history.ts`：性能样本与纯数值历史，最多60点且不超过5分钟；重复/过期样本不追加，后台进程变化重置，缺测与时间间断分段绘制；关闭监测清空，不持久化。
 
-- [main.tsx](main.tsx)：跟随宿主的单个页面标题、共享功能开关及分组表单与预览；品牌和四个页头图标保持。按已访问页 keep-alive 挂载。带联动预览的页面共用「显示／收起工作台预览」（`data-preview-layout`），视口高度 ≤700px 或宽度 ≤640px 时强制收起以免挡住首控，预览壳入场 220ms（见根 DESIGN_SYSTEM.md 第9节）；窄屏使用同一组导航，版本位于页面末尾。
+- [main.tsx](main.tsx)：统一的单个页面标题、共享功能开关及分组表单与预览；按已访问页 keep-alive 挂载。布局与外观页的工作台预览默认收起并分别保留开合状态；进入高度 ≤700px 或宽度 ≤640px 的视口时收起联动预览，随后仍可手动打开。预览壳使用 220ms 过渡（见根 DESIGN_SYSTEM.md 第9节）；窄屏使用同一组导航，版本位于页面末尾。
 - [settings-overview.tsx](settings-overview.tsx)：按承载与功能组织只读总览；显示已保存的功能归属、承载主题与布局、生成配置、看板分组计数及当前/常用模型和预设，字号只显示一位小数，属性链接定位对应设置控件并展开折叠项；分类可见时读取现有 API，不直接修改配置或打开功能。
 - [settings-nav-folder.ts](settings-nav-folder.ts) 以标题按钮的实际边界居中页名，绘制带内凹圆角的表面并同步裁切双列内容。展开时目录覆盖保存提示，所有链接都可点。反向开合从当前位置接续，收起或切回宽屏后释放绘制与尺寸监听。
 - [settings-outline.tsx](settings-outline.tsx)：单份分组目录在侧栏/窄屏展开菜单间复用、桌面指针切页的瞬时滑块指示器（静止归还 `a[aria-current="page"]` 背景，键盘/窄屏/减少动效即时）、`onMenuSelect` 菜单项点击回调（含重复点击当前项与移动端目录，供字标双眼轻眨）、焦点与键盘操作、浏览器历史、旧锚点按字段分流、阅读位置保存及 Dev 来源挂载；支持分类/属性锚点，等待异步表单就绪后展开并聚焦目标；重新挂载前保留外部注入的 Dev 节点，避免热更新丢失来源入口。
@@ -49,7 +49,7 @@
 - [styles.css](styles.css)：Tailwind v4、语义主题映射、搜索和保留的旧总览样式；只扫描本目录，不注入宿主。
 - [settings-layout.css](settings-layout.css)：中性首帧回退、共用导航与表单布局；实际颜色/几何由宿主变量覆盖。640px以下为单行分类入口，641–900px侧栏128px，宽屏180px；内容最大760px。独立选择框与数字框等宽右对齐，外观页未分组字段与分组内字段保持对齐，预览顺序不变；正文标题不增加装饰；界面/功能/系统分类文字右下侧保留4px宿主强调色点。
 - [settings-controls.css](settings-controls.css)：按钮、输入框、选择器、开关的统一高度、微圆角、中性焦点与禁用态；包含方向库目录/单条编辑层级的主题和控件样式；设置页的独立 NativeSelect 与数字框共用等宽控件列，组合控件内部保留紧凑尺寸；菜单与选择框等宽，原生菜单、自由输入候选、方向选择面板与主题菜单共享 settings-menu-surface，明暗主题分别取值；材质控件右对齐，选择液态后在同一选择框内显示Clear星星，主题色实心为Clear、中性色空心为Regular；不另加变体下拉或强调底块，保留至少28px命中区域；原生菜单和分段选中表面分别由 components/ui/native-select.css 与 segmented-group.css 共用，支持 base-select 时定制菜单和选项，原生键盘、点击、取消、禁用及 change 事件不变，不支持时保留系统菜单。自由输入候选和搜索弹层沿用同一菜单样式。Dev 来源因 Shadow DOM 隔离，在 dev-sources.js 内以同一语义变量适配，不依赖新版源码文件。
-- [settings-preview.tsx](settings-preview.tsx)：设置预览入口；独立功能页首次只挂载当前场景，访问过的场景在同一预览内保留草稿与阅读位置；任务、模型和Bot使用当前本地快照，布局与外观页复用同一渲染器及已有标题操作槽，分栏正文限定在承载高度内滚动并保持透明，不再重复铺设底色。下一步、大纲和术语使用合成内容体现表现偏好，不读取真实聊天或调用模型。模型服务状态由模型页本身展示；整体界面预览保持16:9并限制为520px宽；布局页单屏靠近取景，移向副屏时沿原摄像几何让出双屏空间。网站入口从WebLibrarySettings同一只读快照传入，不重复请求或打开真实页面。
+- [settings-preview.tsx](settings-preview.tsx)：设置预览入口；独立功能页首次只挂载当前场景，访问过的场景在同一预览内保留草稿与阅读位置；任务、模型和Bot使用当前本地快照，布局与外观页复用同一渲染器及已有标题操作槽，分栏正文限定在承载高度内滚动并保持透明，不再重复铺设底色。下一步、大纲和术语使用合成内容体现表现偏好，不读取真实聊天或调用模型。模型服务状态由模型页本身展示；整体界面预览默认折叠，展开后保持16:9并占完整正文宽度；布局页单屏靠近取景，移向副屏时沿原摄像几何让出双屏空间。网站入口从WebLibrarySettings同一只读快照传入，不重复请求或打开真实页面。
 - `feature-preview.tsx`：Shadow DOM内复用实际ProjectedContent、Board、BotsView、TerminologyView。current模式复制任务内容、分组、折叠状态与Bot目录/分组/顺序/头像/隐藏状态及最近回复；没有数据就显示加载、空态或错误，不以示例冒充。Bot运行状态不由名单推测；已有回复可显示追问入口，仅填入预览草稿，不伪造当前聊天调用。example模式及术语样本默认使用shared/demo-state；可选example只在示例模式替换投影、任务适配器、术语、Bot及回复／动作和大纲定位回调，current模式忽略它。active默认为true，隐藏预览时释放正文术语标注引擎并收回浮卡。所有点击只改内存，任务预览禁用轮询；嵌入布局预览时保留真实窄栏适配并使用外层标题操作槽，避免双标题和重复内边距。
 - `feature-chat-preview.tsx` / `preview-conversation.tsx`：设置与官网共用左侧聊天正文、右侧真实功能的预览结构；段落与编号列表、阅读位置和输入草稿各自保留，窄屏纵向排列并增加回答空间，编号不受表单reset影响；设置页大纲预览（current）展示历史与最新两轮已完成回答，并在复制／朗读旁提供共享目录图标入口，点历史回答可展开该轮大纲，点大纲条目仍定位本地正文；官网 example 模式保持单轮演示；术语复用真实高亮与悬停释义。
 - `preview-composer.tsx`：共享可编辑消息输入框、发送箭头及本地消息回显，支持 Ctrl/Cmd+Enter；设置表单样式不覆盖其内部背景、字号和圆形发送按钮；不会向宿主或模型提交。
@@ -62,19 +62,19 @@
 - `layout-preview-scene.tsx` / `layout-preview-scene.css`：原设备/副屏 SVG 及限定场景作用域的表面样式，供设置与介绍页共用，宿主名可由使用方提供；按 placement 区分侧栏让位与浮层/桌面/贴边的完整聊天宽度，缺省保留旧几何行为；可选 zoom 接续介绍页的滚动放大，entryRef 提供原双眼落点，focusWorkspace 在窄屏聚焦内容并直接完成窗口位置变化；materialProgress 将同一 foreignObject 工作台从设备位置接续到品牌背景中央，先淡出宿主再显现背景，不重挂载输入节点；缺省不启用材质衔接，设置页仍沿原布局与外观场景显示。display=studio启用16:9屏幕及可收起支架，工作台仍为同一节点；宿主输入区通过foreignObject复用PreviewComposer，草稿和发送回显仅留在本地，隐藏场景不接受输入。宿主左栏复用preview-host；副屏按Apple iPad Pro 13英寸281.6×215.5mm机身及4:3显示比例修正，圆角由官网正面图估算，屏幕与实时内容共用半径，HTML视口负责裁切以保留SVG foreignObject中的命中行为。
 - `studio-display.tsx`：网站可选的Three.js显示器适配器；按需加载，接收standProgress，真实预览仍在同一SVG中；加载及WebGL失效时显示同模型的shell/stand WebP，设置页缺省不启用。
 - `studio-display-model.ts` / `studio-display-renderer.ts`：按[Apple官网](https://www.apple.com/studio-display/specs/)623×362×31mm屏体、478mm整机高与168mm底座深度建模；等宽支架、后倾板、圆形走线孔与底座弯折由官网照片估算。命名部件、独立支架、按需正交渲染及GPU释放；不分发Apple照片、壁纸或标识，也不作为制造级CAD。`studio-display-shell.webp` / `studio-display-stand.webp`从本模型渲染，作为无WebGL回退。
-- `layout-preview.css`：设置交互示例与材质样本样式，导入共享设备表面。正面16:10 ChatGPT示意与小副屏、四边窄框；副屏在移入时显现，窗口填满其屏幕。全部预览统一位于对应页面表单顶部；布局与外观的界面预览外框统一16:9、最大520px并在正文内居中，外观页保留原有倾斜 Palboo 字标背景；设置的布局/外观预览正文按已解析字号的65%显示，不改保存偏好或网站字号，保存材质成功后跟随对应位置，空位置也保留示例内容；贴边预览跟随保存的边与相对位置，材质为近似效果。
+- `layout-preview.css`：设置交互示例与材质样本样式，导入共享设备表面。正面16:10 ChatGPT示意与小副屏、四边窄框；副屏在移入时显现，窗口填满其屏幕。全部预览统一位于对应页面表单顶部；布局与外观的界面预览外框统一16:9并占完整正文宽度，外观页保留原有倾斜 Palboo 字标背景；设置的布局/外观预览正文按已解析字号的65%显示，不改保存偏好或网站字号，保存材质成功后跟随对应位置，空位置也保留示例内容；贴边预览跟随保存的边与相对位置，材质为近似效果。
 - `preview-frame.tsx`：设置和介绍页共用单层哑光内容框与可访问名称，支持标准语义属性透传，几何样式来自 `../shared/preview-frame.css`，不叠加玻璃折射、透明染色或额外观察器。整体界面预览仍沿原样式；必要状态在框外，不读取或保存配置。
 - `liquid-variant-toggle.tsx`：材质选择框内的共享Clear星星按钮，中性色空心/主题色实心对应Regular/Clear，保留键盘、禁用与按下状态，复用各调用方保存及修订流程。
 - [settings-preview.css](settings-preview.css)：聊天功能和模型使用页面可用宽度的单层内容框；聊天预览正文与右侧功能分别滚动，输入框固定在左侧底部，窄屏改为上下；其他摘要最大480px、高度自适应，长内容内部滚动。真实模型沿用组件样式与底栏，独立示例可使用名称下方强度选项。整体场景为16:9，材质效果为近似预览。
-- [settings-list-motion.ts](settings-list-motion.ts)：配置列表增删/排序补位和新项4px淡入，共用宿主公共进入时长（缺失时200ms）及减少动效判断；仅在列表 identity／长度／行 key 变化时做 FLIP 测量；普通字段逐字编辑不调用 getBoundingClientRect，也不再每帧 JSON.stringify；提示词没有持久ID时使用仅在界面保留的身份，兼容重复内容、后台整表回读与删除确认；不改变布局、保存时机或数据结构。
+- [settings-list-motion.ts](settings-list-motion.ts)：配置列表增删/排序补位和新项4px淡入，使用200ms进入时长及共用的减少动效判断；仅在列表 identity／长度／行 key 变化时做 FLIP 测量；普通字段逐字编辑不调用 getBoundingClientRect，也不再每帧 JSON.stringify；提示词没有持久ID时使用仅在界面保留的身份，兼容重复内容、后台整表回读与删除确认；不改变布局、保存时机或数据结构。
 - [settings-motion.ts](settings-motion.ts)：共享 240ms 展开／190ms 收起／220ms 切换节奏、减少动效与共享的键盘/指针输入方式（`../shared/use-input-modality.ts`）、统一 WAAPI 中断清理（`bindMotionInterrupt（仅导航类按键中断，打字不取消）`）、顶栏 ResizeObserver、分类切换 4px 入场（跳过首屏）、功能预览、服务字段与左上角 PALBOO 字标双眼轻眨（`useBrandEyeBlink`，仅作用于已有 `[data-brand-eyes]`，单次可取消不排队，键盘／减少动效／初载／URL 历史与分类标题不触发）。
 - `settings-collapse.tsx`：共享可中断高度＋淡入＋3px 微位移展开组件（`SettingsCollapse`）、同步高度容器钩子（`useHeightTransition`，借由可见区 ResizeObserver 持续跟踪稳定高度，避免异步撑高或缩窗后跳帧）及同位切换微淡入（`useRevealTransition`）；支持 `keepMounted`（收起期间仍接收新 props 并保留表单草稿，落位后 `hidden`）与 `unmountOnExit`（退出期 `inert`/`aria-hidden`，结束卸载），`ready` 门控避免异步初载误播，卸载及键盘/减少动效即时清理。
 - [settings-motion.css](settings-motion.css)：普通设置菜单即时开合；模型候选入场约220ms，opacity＋translateY(-4px)＋scale(0.96)，无 blur；选中确认160ms，关闭即时；定义 `--settings-disclosure-ease` 与字标双眼 `transform-box: fill-box` 中心轴；控件不添加无依据的按压缩放。保留可中断关闭、焦点恢复及减少动态效果；普通确认/搜索弹窗不附加整窗缩放或淡入淡出，仅内容高度过渡；设置二级页直接切换，保留原确认和搜索交互。
-- [settings-theme.tsx](settings-theme.tsx)：页头仅提供自动／浅色／深色，统一跟随 ChatGPT.app；只保存 settingsTheme 及修订。忽略旧 settingsStyle/settingsAccent，保留错误反馈、草稿、键盘及关闭焦点；独立窗口字体偏好仍有效。
-- [use-host-appearance.ts](use-host-appearance.ts)：认证 SSE 外观快照映射语义颜色、控件几何、分组边框与动效。设置排版经 use-typography.ts 读聊天界面的两类样式。浅深分别缓存，缺失模式回退中性黑白；宿主减少动态效果与系统共同生效，不新增轮询或写宿主偏好。
+- [settings-theme.tsx](settings-theme.tsx)：页头保留自动／浅色／深色和可选 ChatGPT 配色。分别以 settingsTheme/settingsStyle 的修订补丁保存，复用焦点恢复及失败反馈。
+- [use-host-appearance.ts](use-host-appearance.ts)：按选择映射语义颜色并保留末次浅深配色，缺失模式回退中性色。宿主和系统减少动效偏好共同生效。
 - [use-host-fonts.ts](use-host-fonts.ts)：将宿主所选具体字形别名映射到 local() FontFace；使用 OpenAI Sans/Serif 时经认证 /host-fonts 按需读取本机 App 包内字节。异步加载失败保留回退链、晚到加载不注册，换字体/来源或销毁时中止请求并回收；不安装、不联网下载、不随包分发字体。
 - [use-settings-tooltip.ts](use-settings-tooltip.ts)：替换既有 title 提示，悬停等待150ms、连续提示300ms内跳过等待；支持键盘、Esc、二级页和原生title恢复，不添加文案。
-- [settings-host.css](settings-host.css)：设置页唯一宿主皮肤；同步导航强调色选中背景、分组圆角细边框、控件/菜单/提示/滚动条、组合输入与各交互状态。宽屏页名、窄屏文件夹、二级页与导航跟随会话标题。行标签、说明与正文跟随聊天正文。各自应用设置页的独立字体与缩放。设置分组保留宿主圆角外框与内边距；仅真实列表（网站、词库、恢复差异等）保留细横向分隔线，普通表单行、组间及二级页工具区使用留白；输入控件边界保留；预览选择器使用中性分段状态，不以强调色替代普通选择。品牌与业务功能保留。
+- [settings-host.css](settings-host.css)：共用设置控件、分组、菜单、提示与焦点状态；尺寸和排版使用 Palboo 固定值，颜色按语义变量切换。
 - [index.html](index.html)：设置网页入口，图标复用 ../icon.png。
 - [board.html](board.html)：旧独立看板 HTML 入口，仍挂载 ../surfaces/desktop/legacy-board.tsx 及共用看板内容。
 - [feature.html](feature.html)：桌面和贴边通用 HTML 入口。
@@ -113,7 +113,7 @@ settings-search.tsx在页头提供本地设置搜索：打开时合并内置页�
 
 术语设置去掉重复的“打开”动作，保留收藏筛选；移除阅读批注候选，旧 note 偏好读取为 plain。
 
-`typography-settings.tsx` 是字体唯一设置入口，按 settings/sidebar/overlay/desktop/edge 分别选择本机字体族、跟随来源、75–150%比例或10–32px固定字号，默认跟随 ChatGPT。各表单持续挂载、ID独立，切换窗口不提交草稿，失败保留输入；复用 PanelSettings 外观 revision，以 surfaceTypography 单键补丁保存。缺省业务窗口继承旧 typography，设置页跟随主题使用宿主界面读数，旧排版偏好保留兼容，显式编辑后按窗口覆盖。`use-typography.ts` 更新自有文档字体/rem基准并返回实际采用的末次有效快照，字形加载沿用同一来源；导航、菜单、标题和提示的宿主像素读数换算为相对基准，设置字号能统一缩放，主题来源不重置独立偏好。layout-preview 按演示承载选择相同偏好，旧 fontSizes 不删除。
+`typography-settings.tsx` 在「窗口字体」内编辑侧栏、浮层、桌面和贴边字体。各表单持续挂载，切换窗口保留草稿，按 surfaceTypography 单键和 appearance 修订保存。旧设置页字体锚点指向「窗口字体」，业务字体和预览消费既有偏好。
 
 术语设置提供“点击术语时跳转到上下文”开关，默认关闭；通过原 terminology settings/revision 通道持久保存 jumpOnClick，失败保留原值。
 
@@ -130,7 +130,7 @@ settings-search.tsx在页头提供本地设置搜索：打开时合并内置页�
 - `model-credentials.tsx` 共用 API/Jev 已配置/更换/取消控件，空输入隐藏眼睛。正式与开发模式均提示环境变量的优先级；密钥删除仅由带修订校验的独立补丁执行。`use-settings-form.ts` 的方向/提示词删除也只在成功后更新对应草稿，失败不留待自动保存的删除标记，不连带提交其他配置或新密钥。
 - 模型的高级连接与生成限制合并为一个“高级设置”；保留原字段/锚点。连接端口直接显示，Dev 仍只读。Jev 常用配置直接显示、删除藏在高级设置；词库导入说明同编号覆盖，批次失败显示已完成数量，不假报全部成功。
 
-模型来源切换时仅对现有相关字段做4px同步淡入，时长读取宿主公共进入参数，不加包装层、延迟或重置输入；首次载入、打字和普通回读不重播。列表与字段沿用settings-ease；键盘和减少动态效果即时完成并取消在途动画。列表覆盖常用提示词、方向位置/库、清单分组及模型分组/组内模型，删除仍按既有确认与保存结果生效。
+模型来源切换时仅对现有相关字段做4px同步淡入，使用180ms进入时长，不加包装层、延迟或重置输入；首次载入、打字和普通回读不重播。列表与字段沿用settings-ease；键盘和减少动态效果即时完成并取消在途动画。列表覆盖常用提示词、方向位置/库、清单分组及模型分组/组内模型，删除仍按既有确认与保存结果生效。
 
 确认弹窗内控件自身失焦不触发自动保存（含处理中禁用和删除后卸载），普通输入的失焦/选择保存与串行队列保持原样，避免删除成功后旧快照被再次提交。
 
@@ -204,7 +204,7 @@ use-host-appearance 分别使用宿主 primary/navSelected/segmented/switchOn �
 
 侧栏列出与功能开关相同的全部功能详情页；提示词优化预览与其他预览同在 settings-body 的首部，保持独立挂载和本地草稿。布局／外观预览可收起，宽屏可与表单并排。
 
-use-host-fonts 是 shared/host-fonts 的 React 文档适配器，settings/api 提供认证 HostFontSource，供设置与独立窗口入口共用；有效字体族未变时不重复加载，销毁回收自有字形。字体与字号表单、外观修订和保存范围不变。
+use-host-fonts 是 shared/host-fonts 的 React 文档适配器，settings/api 提供认证 HostFontSource，供独立窗口入口共用；有效字体族未变时不重复加载，销毁回收自有字形。字体与字号表单、外观修订和保存范围不变。
 
 - `web-library-settings.tsx` / `web-library-settings.css`：阅读与网页功能开关、列表增删改/搜索/排序及独立修订；有已保存文件夹或网站时在配置之前显示功能预览，空库直接提供添加入口。预览复用真实 SitesView，仅在内存操作；onSnapshot 与 previewActive 向布局/外观共享一次读取结果。配置先显示文件夹列表，再显示网站列表，细节表单复用保留草稿的共用二级页。网站草稿绑定原网站列表快照与修订，远端变更保留草稿并拒绝覆盖，允许重新载入或取消；仅文件夹/开关变更可沿用未变化的网站快照。
 - `reader-folder-settings.tsx`：多个笔记文件夹的添加/命名/编辑/移除与独立打开；检测到的 Obsidian 名单和系统选择器只填草稿，保存完整 folders 数组并校验原修订；关闭/切页/错误保留草稿，切换编辑对象前确认丢弃。附件授权属于各自文件夹，移除入口不删除原文件；旧单目录配置继续可读写。

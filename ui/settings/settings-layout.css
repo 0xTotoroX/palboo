@@ -17,8 +17,42 @@ html:root {
   --buddy-focus: #85858f;
   --buddy-subtle: #f1f1f2;
   --buddy-radius-small: 4px;
-  --settings-control-radius: var(--buddy-radius-small);
+  --settings-space: 4px;
+  --settings-control-radius: 0.625rem;
+  --settings-button-radius: 0.625rem;
+  --settings-toolbar-radius: 0.625rem;
+  --settings-popup-radius: 0.75rem;
+  --settings-item-radius: 0.5rem;
+  --settings-dialog-radius: 0.75rem;
   --settings-control-height: max(38px, calc(var(--settings-text-size) * 1.65 + 12px));
+  --settings-control-padding: 12px;
+  --settings-button-gap: 4px;
+  --settings-menu-padding: 0.25rem;
+  --settings-item-padding: 0.3125rem 0.5rem;
+  --settings-item-height: 2.25rem;
+  --settings-switch-width: 32px;
+  --settings-switch-height: 19px;
+  --settings-switch-size: 13px;
+  --settings-switch-offset: 3px;
+  --settings-switch-shadow: 0 1px 2px #0003;
+  --settings-corner-shape: round;
+  --settings-menu-blur: none;
+  --settings-dialog-shadow: 0 16px 48px #0003;
+  --settings-menu-gap: 0.375rem;
+  --settings-nav-radius: 0.5rem;
+  --settings-nav-weight: 600;
+  --settings-nav-size: 0.875rem;
+  --settings-group-radius: 0.75rem;
+  --settings-control-duration: 150ms;
+  --settings-control-ease: ease;
+  --settings-menu-enter: 0ms;
+  --settings-menu-exit: 0ms;
+  --settings-exit-ease: ease-in;
+  --settings-tooltip-radius: 0.5rem;
+  --settings-tooltip-shape: round;
+  --settings-tooltip-shadow: 0 8px 18px #0003;
+  --settings-tooltip-padding-block: 5px;
+  --settings-tooltip-padding-inline: 8px;
   --settings-text-size: calc(var(--buddy-type-size, 16px) * 0.875);
   --settings-title-size: calc(var(--buddy-type-size, 16px) * 1.125);
   --settings-menu-shadow: 0 8px 28px #18181b14;
@@ -215,11 +249,11 @@ html:root :is(.settings-theme, .settings-choice, .preview-selector) button[aria-
   border-top: 1px solid var(--buddy-border);
   margin: 5px;
 }
-html[data-settings-style='chatgpt'] [data-slot='button'][data-variant='default']:enabled:hover {
+html[data-settings-style] [data-slot='button'][data-variant='default']:enabled:hover {
   background: var(--settings-button-hover);
   filter: none;
 }
-html[data-settings-style='chatgpt'] :is(button, input, select, textarea):disabled {
+html[data-settings-style] :is(button, input, select, textarea):disabled {
   opacity: 0.45;
 }
 .settings-theme-menu button:not([aria-pressed='true']) .settings-theme-check {
@@ -304,9 +338,6 @@ html:root .settings-nav {
   gap: var(--settings-row-gap);
   align-items: start;
 }
-.settings-body[data-preview-layout='side'] {
-  gap: 16px 24px;
-}
 .settings-preview-shell {
   min-width: 0;
 }
@@ -350,19 +381,6 @@ html:root .settings-nav {
   color: var(--buddy-muted);
   font-weight: 400;
   font-size: 0.925em;
-}
-@media (min-width: 1100px) {
-  .settings-body[data-preview-layout='side'] {
-    grid-template-columns: minmax(260px, 0.95fr) minmax(0, 1.05fr);
-    grid-template-rows: auto auto;
-  }
-  .settings-body[data-preview-layout='side'] > .settings-preview-shell {
-    grid-column: 1;
-    grid-row: 1 / span 8;
-  }
-  .settings-body[data-preview-layout='side'] > :not(.settings-preview-shell) {
-    grid-column: 2;
-  }
 }
 .settings-form-column {
   min-width: 0;
@@ -505,7 +523,6 @@ html:root .settings-nav {
 }
 /* Keep the directory aligned to the available content area in both settings hosts. */
 .settings-app[data-settings-category='features'] .settings-content {
-  max-width: none;
   container: feature-directory / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -518,9 +535,6 @@ html:root .settings-nav {
 .settings-app[data-settings-category='features'] .settings-content > .settings-page-title {
   grid-area: 1 / 1;
   margin: 0;
-  font-size: calc(var(--settings-nav-size, 1rem) * 2);
-  font-weight: 600;
-  line-height: 1.2;
 }
 .settings-app[data-settings-category='features'] .settings-content > .feature-filter {
   grid-area: 1 / 2;
@@ -564,11 +578,6 @@ html:root .settings-nav {
 @container feature-directory (min-width: 30rem) {
   .settings-feature-overview:not([hidden]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container feature-directory (min-width: 61rem) {
-  .settings-feature-overview:not([hidden]) {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 @media (max-width: 640px) {
@@ -876,9 +885,6 @@ html:root .settings-nav {
     );
     padding: 28px var(--settings-page-gutter) 24px;
   }
-  .settings-app[data-settings-category='features'] {
-    max-width: 1440px;
-  }
   .settings-topline {
     min-height: 76px;
     gap: 24px;
@@ -975,7 +981,7 @@ html:root .settings-nav {
 .settings-page-title,
 .settings-nav-heading {
   font-family: var(--settings-nav-family, inherit);
-  font-size: var(--settings-nav-size, 1.5rem);
+  font-size: 1.5rem;
   font-weight: var(--settings-nav-weight, 500);
   line-height: var(--settings-nav-line-height, 1.2);
   letter-spacing: var(--settings-nav-tracking, -0.02em);
@@ -1006,7 +1012,7 @@ html:root .settings-nav {
   z-index: 1;
 }
 .settings-category-links[data-nav-gliding='true'] .settings-nav-children a[aria-current='page'],
-html[data-settings-style='chatgpt']
+html[data-settings-style]
   .settings-app
   .settings-category-links[data-nav-gliding='true']
   .settings-nav-children

@@ -38,7 +38,7 @@ window.saved={};window.fail=false;window.calls=[];window.language=setLocale;
 window.tracker=createTypographyTracker(()=>document.querySelector('#chat'),()=>document.querySelector('#composer'));
 function App(){const [fonts,setFonts]=useState({});const [theme,setTheme]=useState('chatgpt');window.styleSource=setTheme;
 const appearance={revision:0,ui:{},surfaceTypography:fonts,typography:defaultTypography,settingsStyle:theme};
-return <div className="settings-app"><SettingsTheme codexTheme="light" hostAppearance={host} typography={raw} appearance={appearance}/>
+return <div className="settings-app"><SettingsTheme codexTheme="light" hostAppearance={host} appearance={appearance}/>
 <nav className="settings-nav"><div className="settings-nav-children"><a className="settings-nav-link" href="#settings-appearance"><span>外观与字体</span></a></div></nav>
 <main className="settings-content"><section id="fonts" className="settings-form-column"><SurfaceTypographySettings value={fonts} legacy={defaultTypography} save={async(surface,value)=>{window.calls.push({surface,value});if(window.fail)return false;window.saved={...window.saved,[surface]:value};setFonts(window.saved);return true;}}/></section>
 <div id="views">{['sidebar','overlay','desktop','edge'].map(placement=><div id={'view-'+placement} key={placement}><FeatureView entry={{id:'terms',owner:placement,open:true,pending:null,view:{},size:[400,500],reveal:0,placement}} owner={placement} request={async()=>({appearance:{typography:raw,typographyPreferences:surfaceTypography(placement,fonts,defaultTypography)},entries:[],preferences:{favorites:[],mastered:[]},involved:[]})} onState={()=>{}}/></div>)}</div></main></div>}
@@ -136,29 +136,12 @@ createRoot(document.querySelector('#root')).render(<App/>);`,
         ['21px', '22px', '23px', '24px'],
       );
       assert.ok(Object.values(values).every((v) => v.family.includes('monospace')));
-      await choose('settings');
-      await page.locator('#typography-settings-mode').selectOption('custom');
-      await page.locator('#typography-settings-size').fill('24');
-      await page.locator('#typography-settings-size').press('Enter');
-      await page.waitForFunction(
-        () => getComputedStyle(document.querySelector('.settings-app')).fontSize === '24px',
-      );
+      assert.equal(await page.locator('#typography-surface option[value=settings]').count(), 0);
       assert.equal(
-        await page.locator('.settings-nav-link').evaluate((e) => getComputedStyle(e).fontSize),
-        '24px',
+        await page.locator('.settings-app').evaluate((e) => getComputedStyle(e).fontSize),
+        '16px',
       );
       assert.deepEqual(await rendered(), values);
-      await page.locator('#typography-settings-family').selectOption('ui-monospace,monospace');
-      await page.waitForFunction(() =>
-        getComputedStyle(document.querySelector('.settings-nav-link')).fontFamily.includes(
-          'monospace',
-        ),
-      );
-      assert.ok(
-        await page
-          .locator('#typography-settings-mode')
-          .evaluate((e) => getComputedStyle(e).fontFamily.includes('monospace')),
-      );
       // Switching windows is navigation and must neither save nor discard an invalid draft.
       await choose('sidebar');
       await page.locator('#typography-sidebar-size').fill('99');
@@ -187,39 +170,25 @@ createRoot(document.querySelector('#root')).render(<App/>);`,
       for (const theme of ['palboo', 'chatgpt']) {
         await page.evaluate((theme) => window.styleSource(theme), theme);
         await page.waitForFunction(
-          (theme) => document.documentElement.dataset.settingsStyle === 'chatgpt',
+          (theme) => document.documentElement.dataset.settingsStyle === theme,
           theme,
         );
         assert.equal(
           await page.locator('.settings-app').evaluate((e) => getComputedStyle(e).fontSize),
-          '24px',
+          '16px',
         );
         for (const width of [390, 740, 1200]) {
           await page.setViewportSize({ width, height: 900 });
-          await choose('settings');
           assert.equal(
             await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
             false,
           );
         }
       }
-      await choose('settings');
-      await page.locator('#typography-settings-mode').selectOption('follow');
-      await page.waitForFunction(
-        () => getComputedStyle(document.querySelector('.settings-app')).fontSize === '18px',
-      );
-      await page.evaluate(() => window.styleSource('palboo'));
-      await page.waitForFunction(
-        () => document.documentElement.dataset.settingsStyle === 'chatgpt',
-      );
-      assert.equal(
-        await page.locator('html').evaluate((e) => getComputedStyle(e).fontSize),
-        '16px',
-      );
       await page.evaluate(() => window.language('en'));
       assert.equal(
         await page.locator('#typography-surface option:checked').textContent(),
-        'Settings',
+        'Chat sidebar',
       );
       assert.deepEqual(errors, []);
     } finally {
@@ -228,7 +197,7 @@ createRoot(document.querySelector('#root')).render(<App/>);`,
   },
 );
 
-test('settings use the conversation list for titles and chat for body across viewports', async (t) => {
+test('settings keep their own typography across host snapshots and viewports', async (t) => {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(),
@@ -252,9 +221,8 @@ const editor = {form:fixtureSettings, saved:fixtureSettings, apiKey:'', change()
 window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSync(() => root.render(
   <div className="settings-app">
     <SettingsTheme codexTheme={theme} appearance={{revision:1, surfaceTypography:{settings:preferences}}}
-      typography={snapshot}
       hostAppearance={{theme, colors:{}, geometry:{pageTitleSize:'36px',navFontSize:'32px',rowLabelSize:'28px'},
-        typography:{...fallbackTypography, source:'interface', fontFamily:'fantasy', fontSize:22}}} />
+        typography:snapshot || {...fallbackTypography, source:'interface', fontFamily:'fantasy', fontSize:22}}} />
     <div className="settings-layout">
       <SettingsOutline page="prompts" navigate={() => {}} />
       <main className="settings-content">
@@ -328,13 +296,6 @@ window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSyn
   }
   const initial = sources(roles);
   const next = sources(changed);
-  const expected = ([family, size, weight, line, tracking], scale = 1, preferred = family) => [
-    preferred,
-    size * scale + 'px',
-    String(weight),
-    line * scale + 'px',
-    tracking * scale + 'px',
-  ];
   const group = page.locator('#quick-prompts-title');
   const toggle = page.getByText('仅显示名称', { exact: true });
   const field = page.getByText('指令执行模式', { exact: true });
@@ -355,48 +316,29 @@ window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSyn
   for (const width of [900, 641, 640, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const title = page.locator(width > 640 ? '.settings-content > h1' : '.settings-nav-current');
-    for (const [snapshot, metrics] of [
-      [initial, roles],
-      [next, changed],
+    await render(null);
+    assert.ok(await title.isVisible());
+    const controls = [title, group, toggle, field, link, help, button];
+    const ownTypography = await Promise.all(controls.map(read));
+    assert.match(ownTypography[0][0], /system-ui/);
+    for (const [sample, preference, medium] of [
+      [initial, undefined, 'light'],
+      [next, { mode: 'custom', customSize: 24, fontFamily: 'ui-monospace' }, 'dark'],
     ]) {
-      await render(snapshot);
-      assert.ok(await title.isVisible());
-      for (const node of [title, group])
-        assert.deepEqual(await read(node), expected(metrics.session));
-      for (const node of [toggle, field, link, help])
-        assert.deepEqual(
-          await read(node),
-          expected(metrics.body),
-          await node.evaluate((e) => e.className),
-        );
-      assert.equal((await read(button))[1], metrics.body[1] + 'px');
+      await render(sample, preference, medium);
+      assert.deepEqual(await Promise.all(controls.map(read)), ownTypography, width + 'px');
       assert.equal(
-        await page.locator('html').evaluate((node) => getComputedStyle(node).fontSize),
-        '16px',
+        await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+        false,
       );
     }
     await button.click();
     assert.ok(await detail.isVisible());
-    assert.deepEqual(await read(detail), expected(changed.session));
-    assert.deepEqual(await read(subheading), expected(changed.session));
+    const detailTypography = await Promise.all([read(detail), read(subheading)]);
+    await render(initial);
+    assert.deepEqual(await Promise.all([read(detail), read(subheading)]), detailTypography);
     await page.locator('[data-settings-detail-back]').click();
   }
-  await render(null, undefined, 'dark');
-  assert.deepEqual(await read(page.locator('.settings-nav-current')), expected(changed.session));
-  assert.deepEqual(await read(field), expected(changed.body));
-  await render(initial, { mode: 'follow', scale: 125, fontFamily: 'ui-monospace' });
-  assert.deepEqual(
-    await read(page.locator('.settings-nav-current')),
-    expected(roles.session, 1.25, 'ui-monospace'),
-  );
-  assert.deepEqual(await read(field), expected(roles.body, 1.25, 'ui-monospace'));
-  await render(next, { mode: 'custom', customSize: 24, fontFamily: 'ui-monospace' });
-  assert.deepEqual((await read(page.locator('.settings-nav-current'))).slice(0, 3), [
-    'ui-monospace',
-    '24px',
-    '540',
-  ]);
-  assert.deepEqual(await read(field), expected(changed.body, 1.5, 'ui-monospace'));
   assert.ok(await git.isVisible());
   assert.deepEqual(errors, []);
 });

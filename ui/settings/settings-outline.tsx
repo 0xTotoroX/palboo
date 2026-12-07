@@ -360,6 +360,7 @@ export function useSettingsPage(ready: boolean) {
     } catch {
       /* Preserve malformed legacy fragments. */
     }
+    if (field?.startsWith('typography-settings-')) field = 'settings-fonts';
     const target =
       field ||
       legacyTargets[section] ||

@@ -170,7 +170,7 @@ DesktopStatus.pageKind 接收共享宿主分类；host_page_allowed 仅在 new-c
 
 - `window_process.rs`：panel/features 共用的桌面进程句柄；经已登记完整 App 的 `--open-window`/LaunchServices 进入当前模式程序，在 AppKit 登记后回执真实 PID，以 kqueue 追踪退出并按应用实例回收。未安装 App 的源码窗口保持 accessory；旧入口缺少能力时明确要求更新，不回退 exec Dock 身份。
 
-设置外观跟随：cdp::desktop_status 读取无正文 settingsAppearance，state::View 保留末次有效快照，server 的认证 state/SSE 对设置页投影；panel::Preferences.settings_style（chatgpt/palboo，可空默认跟随）与 settings_theme 独立，appearance 修订保存不改布局或业务配置。
+设置页可选配色：cdp::desktop_status 读取无正文 settingsAppearance，state::View 保留末次有效快照，server 的认证 state/SSE 对设置页投影；panel::Preferences.settings_style（chatgpt/palboo，缺省时设置页采用 Palboo 配色）与 settings_theme 独立，appearance 修订保存不改布局或业务配置。
 
 - `settings_navigation.rs`：设置目的地白名单及宿主内打开协调。认证 `/api/settings/open`、桌面/贴边设置及 CLI 启动入口均经当前连接的宿主调用公开 `openSettings`；点击设置时 `settings_navigation/tabs.rs` 记录打开前的候选页，待当前聊天的带标识设置页收到认证状态，再在同一宿主浏览器上下文回收原设置页和未保存编辑。并发交接只接受当前请求，网站入口独立，空闲无巡检。预设目的地保持 token 并追加 `open=layout-presets`，失败不调用系统浏览器。`i18n::system_locale` 统一投影只读 `systemLanguage` 到设置 HTTP/SSE、宿主及各功能承载，不保存新偏好。
 

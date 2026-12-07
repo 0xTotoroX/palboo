@@ -16,7 +16,7 @@ appearance.lifecyclePreview 支持提示偏好局部补丁，沿用 appearance �
 
 settings schema 包含 quickPromptsEnabled 与 quickPromptClickMode；常用语列表、开关、模式沿原设置修订保存，不改变模型服务配置。
 
-appearance schema 保留 settingsStyle（chatgpt/palboo）兼容旧配置，当前设置只读跟随宿主；settingsTheme（codex/light/dark）继续控制明暗。
+appearance schema 的 settingsStyle（chatgpt/palboo）控制设置页是否采用宿主配色；settingsTheme（codex/light/dark）独立控制明暗。
 
 settingsAccent.source（chatgpt/palboo/custom）与 color（#RRGGBB）仅作旧配置兼容，当前界面不消费；主按钮、开关与选中状态取宿主强调色。
 

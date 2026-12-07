@@ -27,15 +27,10 @@ export function disclosureEasing(element?: Element | null) {
   );
 }
 
-export function motionTiming(element: Element, fallback: number) {
+export function motionTiming(element: Element, duration: number) {
   const style = getComputedStyle(element);
-  const value =
-    document.documentElement.dataset.settingsStyle === 'chatgpt'
-      ? style.getPropertyValue('--settings-content-enter').trim()
-      : '';
-  const duration = value ? parseFloat(value) * (value.endsWith('ms') ? 1 : 1000) : fallback;
   return {
-    duration: Number.isFinite(duration) ? duration : fallback,
+    duration,
     easing: style.getPropertyValue('--settings-ease').trim() || 'cubic-bezier(.2,.7,.2,1)',
   };
 }

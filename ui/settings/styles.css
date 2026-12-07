@@ -43,12 +43,7 @@
     );
   }
   :root {
-    font-family:
-      Inter,
-      -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      sans-serif;
+    font-family: system-ui, sans-serif;
     color: var(--buddy-text);
     background: var(--buddy-page);
     font-synthesis: none;

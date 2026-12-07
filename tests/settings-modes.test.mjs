@@ -575,6 +575,30 @@ test(
           firstControl.y >= 0 && firstControl.y + firstControl.height <= 900,
           'first layout control stays on-screen without scrolling past a tall preview',
         );
+        assert.equal(
+          await landing.locator('#settings-preview-shell').evaluate((node) => node.inert),
+          true,
+        );
+        const layout = await landing.locator('.settings-layout').boundingBox();
+        const body = await landing.locator('.settings-content').boundingBox();
+        const headingSize = await landing
+          .locator('main > h1')
+          .evaluate((node) => getComputedStyle(node).fontSize);
+        await landing.getByRole('link', { name: '功能开关', exact: true }).click();
+        for (const [locator, previous] of [
+          ['.settings-layout', layout],
+          ['.settings-content', body],
+        ]) {
+          const current = await landing.locator(locator).boundingBox();
+          assert.equal(current.x, previous.x);
+          assert.equal(current.width, previous.width);
+        }
+        assert.equal(
+          await landing.locator('main > h1').evaluate((node) => getComputedStyle(node).fontSize),
+          headingSize,
+        );
+        await landing.getByRole('link', { name: '布局与位置', exact: true }).click();
+        await landing.getByRole('button', { name: '显示工作台预览', exact: true }).click();
         await landing.locator('.settings-preview').waitFor();
         await landing.evaluate(() => document.fonts.ready);
         await landing.evaluate(
@@ -702,13 +726,15 @@ test(
       assert.equal(await eyes.locator('select:visible').count(), 3);
       await category('appearance');
       assert.equal(await eyes.isVisible(), false);
-      assert.equal(await page.locator('#typography-surface').isVisible(), true);
-      assert.equal(await page.locator('#settings-fonts summary').count(), 0);
+      assert.equal(await page.locator('#typography-surface').isVisible(), false);
+      await page.locator('#settings-fonts > summary').click();
+      await page.locator('#typography-surface').waitFor();
+      assert.equal(await page.locator('#typography-surface option[value=settings]').count(), 0);
       const hierarchy = await page.evaluate(() => {
         const style = (selector) => getComputedStyle(document.querySelector(selector));
         return {
           pageWeight: style('.settings-page-title').fontWeight,
-          sectionWeight: style('#settings-fonts h2').fontWeight,
+          sectionWeight: style('#settings-fonts .settings-disclosure-title').fontWeight,
           pageSize: parseFloat(style('.settings-page-title').fontSize),
           rootSize: parseFloat(style('html').fontSize),
           sectionLine: style('#settings-fonts').borderTopWidth,
@@ -718,7 +744,7 @@ test(
           frame: style('#settings-fonts .settings-control-group').borderTopWidth,
         };
       });
-      assert.equal(hierarchy.pageWeight, '500');
+      assert.equal(hierarchy.pageWeight, '600');
       assert.equal(hierarchy.sectionWeight, '600');
       assert.equal(hierarchy.pageSize, hierarchy.rootSize * 1.5);
       assert.equal(hierarchy.sectionLine, '0px');
@@ -1122,6 +1148,8 @@ test(
       assert.equal(pin.git?.placement, 'sidebar');
       assert.equal(pin.git.owner, 'git-owner');
       const placementPreview = page.locator('.layout-demo');
+      const revealWorkspace = page.getByRole('button', { name: '显示工作台预览', exact: true });
+      if (await revealWorkspace.isVisible()) await revealWorkspace.click();
       const gitTab = placementPreview.locator('[data-pane-tab="git-history"]');
       await gitTab.waitFor();
       await gitTab.click();
@@ -1886,6 +1914,7 @@ test(
       await page.clock.install();
       await page.getByRole('link', { name: '布局与位置', exact: true }).click();
       const preview = page.getByRole('complementary', { name: '工作台预览' });
+      if (await revealWorkspace.isVisible()) await revealWorkspace.click();
       await preview.locator('[data-ready="true"]').waitFor();
       assert.equal(
         await preview.locator('[data-preview-workspace]').getAttribute('data-material'),
@@ -1893,6 +1922,7 @@ test(
       );
       rejectSurface = true;
       await category('appearance');
+      if (await revealWorkspace.isVisible()) await revealWorkspace.click();
       await page.getByLabel('侧栏主题', { exact: true }).selectOption('black');
       await page.getByText('合成材质保存失败', { exact: false }).waitFor();
       assert.equal(
@@ -2279,7 +2309,7 @@ test(
                 Math.abs(
                   previewOrder.width -
                     (format === 'interface'
-                      ? Math.min(previewOrder.controls.width, 520)
+                      ? previewOrder.controls.width
                       : previewOrder.controls.width),
                 ) < 1,
                 `${id}: shared preview width`,
@@ -2501,6 +2531,7 @@ test(
       );
       assert.equal(writes.length, botWrites, 'Bot preview never calls a Bot or saves settings');
       await category('appearance');
+      if (await revealWorkspace.isVisible()) await revealWorkspace.click();
       await preview.getByRole('region', { name: '外观效果', exact: true }).waitFor();
       await preview.getByRole('button', { name: '重置预览', exact: true }).click();
       const sampleStyle = await preview
@@ -2556,6 +2587,7 @@ test(
         'cross-tab theme choices only save the appearance preference',
       );
       await emulateMedia(page, { colorScheme: 'light', reducedMotion: 'no-preference' });
+      if (await revealWorkspace.isVisible()) await revealWorkspace.click();
       const desktopPlacement = page.getByRole('button', { name: '桌面窗口', exact: true });
       await desktopPlacement.evaluate((button) => {
         // Start at the gesture, after Playwright has scrolled/waited for the target.
@@ -2683,6 +2715,7 @@ test(
       const headerWrites = writes.filter((w) => w.path !== '/api/appearance').length;
       await page.locator('.settings-theme-trigger').click();
       await page.keyboard.press('End');
+      await page.keyboard.press('ArrowUp');
       assert.equal(await themeButton('深色').evaluate((n) => n === document.activeElement), true);
       await page.keyboard.press('Escape');
       assert.equal(

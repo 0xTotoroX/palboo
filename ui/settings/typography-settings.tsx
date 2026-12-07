@@ -209,7 +209,8 @@ export function SurfaceTypographySettings({
   save: (surface: TypographySurface, preferences: TypographyPreferences) => Promise<unknown>;
 }) {
   useLocale();
-  const [selected, setSelected] = useState<TypographySurface>('settings');
+  const [selected, setSelected] = useState<TypographySurface>('sidebar');
+  const surfaces = typographySurfaces.filter((surface) => surface !== 'settings');
   const surfacePanelRef = useRevealTransition(selected);
   const labels = {
     settings: '设置页',
@@ -228,7 +229,7 @@ export function SurfaceTypographySettings({
             value={selected}
             onChange={(event) => setSelected(event.target.value as TypographySurface)}
           >
-            {typographySurfaces.map((surface) => (
+            {surfaces.map((surface) => (
               <option key={surface} value={surface}>
                 {tr(labels[surface])}
               </option>
@@ -237,7 +238,7 @@ export function SurfaceTypographySettings({
         </div>
       </Field>
       <div ref={surfacePanelRef}>
-        {typographySurfaces.map((surface) => (
+        {surfaces.map((surface) => (
           <div
             key={surface}
             hidden={surface !== selected}
