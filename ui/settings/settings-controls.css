@@ -324,7 +324,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding-top: 5px;
+  padding-top: max(0px, calc((var(--settings-control-height) - 28px) / 2));
 }
 .settings-app .settings-prompt-actions > button {
   width: 28px;
@@ -484,7 +484,6 @@
   margin-block-end: 8px;
 }
 .settings-main-layout-actions .settings-detail-entry[data-compact] > .settings-detail-trigger {
-  min-height: 28px;
   padding-inline: 0;
   color: var(--buddy-muted);
 }
@@ -680,7 +679,6 @@
 }
 .settings-app .direction-section-heading .settings-detail-trigger {
   width: auto;
-  min-height: 28px;
   padding: 0;
   gap: 6px;
   background: transparent;

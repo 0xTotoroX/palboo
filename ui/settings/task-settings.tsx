@@ -114,6 +114,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
               }}
             >
               <Input
+                className="min-w-0"
                 aria-label={tr('分组名称：{{value1}}', { value1: columnTitle(column) })}
                 maxLength={40}
                 disabled={busy || !state}
@@ -171,6 +172,7 @@ export function TaskSettings({ tasks }: { tasks: ReturnType<typeof useTasks> }) 
             }}
           >
             <Input
+              className="min-w-0"
               aria-label={tr('新分组名称')}
               placeholder={tr('新分组名称')}
               maxLength={40}

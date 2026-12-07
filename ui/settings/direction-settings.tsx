@@ -14,7 +14,7 @@ import { SettingsCollapse } from './settings-collapse';
 import { SettingsSortableList } from './settings-sortable-list';
 import { Icon } from '../shared/icons/react';
 import { Card } from './components/ui/card';
-import { Field } from './settings-controls';
+import { ChoiceField, Field } from './settings-controls';
 import { Input } from './components/ui/input';
 import { IconButton } from './components/ui/button';
 import { NativeSelect } from './components/ui/native-select';
@@ -49,17 +49,21 @@ export function DirectionSettings({ editor }: { editor: SettingsEditor }) {
           <h2 id="direction-title">{tr('建议生成')}</h2>
           <DirectionLibrary editor={editor} />
         </div>
-        <Field id="generation-mode" label={tr('生成方式')}>
-          <NativeSelect
-            id="generation-mode"
-            controlWidth="short"
-            value={form.generationMode}
-            onChange={(event) => change('generationMode', event.target.value as 'auto' | 'manual')}
-          >
-            <option value="manual">{tr('手动刷新')}</option>
-            <option value="auto">{tr('自动生成')}</option>
-          </NativeSelect>
-        </Field>
+        <ChoiceField
+          id="generation-mode"
+          label={tr('生成方式')}
+          value={form.generationMode}
+          options={[
+            ['manual', tr('手动刷新')],
+            ['auto', tr('自动生成')],
+          ]}
+          onValueChange={(value, button) => {
+            setInteracted(true);
+            editor.trackFeedback(button);
+            change('generationMode', value);
+            schedule(button.form ?? undefined);
+          }}
+        />
         <Field id="direction-source" label={tr('方向来源')}>
           <NativeSelect
             id="direction-source"

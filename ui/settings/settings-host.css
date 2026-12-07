@@ -56,6 +56,10 @@ html[data-settings-style] {
   .settings-main-layout-rows .settings-choice {
     margin-bottom: 0;
   }
+  .settings-field:has(> div > .settings-native-select:only-child),
+  .settings-choice-field {
+    align-items: center;
+  }
 
   .settings-content {
     line-height: inherit;
@@ -324,6 +328,15 @@ html[data-settings-style] {
     border-radius: var(--settings-toolbar-radius);
     min-height: var(--settings-control-height);
     padding: calc(var(--settings-space) * 1.25) var(--settings-control-padding);
+  }
+  .settings-choice-field .settings-choice {
+    justify-content: flex-end;
+    margin-bottom: 0;
+  }
+  .settings-choice-field .settings-choice button {
+    flex: 0 1 auto;
+    overflow-wrap: anywhere;
+    font-size: var(--settings-text-size);
   }
   .settings-app
     :is(.settings-choice, .settings-section-tabs, .direction-library-nav, .preview-selector)

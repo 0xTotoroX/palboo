@@ -22,6 +22,7 @@ import type { FeaturePage } from '../shared/feature-order';
 import { overviewIcons } from './feature-groups';
 import { Icon } from '../shared/icons/react';
 import { Switch } from './components/ui/switch';
+import { SegmentedGroup } from './components/ui/segmented-group';
 import { request, type Settings } from './api';
 import type { SettingsEditor } from './use-settings-form';
 import { NearbyFeedback } from './settings-feedback';
@@ -45,6 +46,46 @@ export function Field({
         {children}
         {hint && edited > 0 && <Feedback key={edited} text={hint} />}
       </div>
+    </div>
+  );
+}
+export function ChoiceField<T extends string>({
+  id,
+  label,
+  value,
+  options,
+  onValueChange,
+}: {
+  id: string;
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onValueChange: (value: T, button: HTMLButtonElement) => void;
+}) {
+  return (
+    <div className="settings-field settings-choice-field">
+      <span aria-hidden="true">{label}</span>
+      <SegmentedGroup
+        id={id}
+        value={value}
+        className="settings-choice"
+        role="group"
+        aria-label={label}
+        tabIndex={-1}
+      >
+        {options.map(([option, name]) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={value === option}
+            onClick={(event) => {
+              if (value !== option) onValueChange(option, event.currentTarget);
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </SegmentedGroup>
     </div>
   );
 }
