@@ -1,8 +1,8 @@
 /* [INPUT]: Existing connection, restart and performance preferences with authenticated APIs.
- * [OUTPUT]: 连接状态、常用连接操作与高级模式统一的诊断和性能监测分组；隐藏时停止采样。
+ * [OUTPUT]: 通用中的连接状态、操作与高级诊断；性能监测进入视口后才采样。
  * [POS]: Keeps temporary disconnect separate from persisted integration pause; no configuration or API changes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 import { ConfirmationButton, useConfirmation } from './settings-confirmation';
@@ -40,7 +40,20 @@ export function ConnectionSettings({
     [targetId, setTargetId] = useState(''),
     [connectionEdited, setConnectionEdited] = useState(false),
     [busy, setBusy] = useState('');
-  const performance = usePerformanceSettings(live, active, advanced);
+  const monitor = useRef<HTMLElement>(null);
+  const [monitorVisible, setMonitorVisible] = useState(false);
+  const samplingVisible = active && advanced && monitorVisible;
+  const performance = usePerformanceSettings(live, active, samplingVisible);
+  useEffect(() => {
+    const section = monitor.current;
+    if (!active || !advanced || !section) return;
+    const observer = new IntersectionObserver(([entry]) => setMonitorVisible(entry.isIntersecting));
+    observer.observe(section);
+    return () => {
+      observer.disconnect();
+      setMonitorVisible(false);
+    };
+  }, [active, advanced]);
   const paused = performance.state?.preferences.integrationEnabled === false;
   const connection = view?.connection;
   const connected = connection?.status === 'connected';
@@ -118,7 +131,7 @@ export function ConnectionSettings({
       {confirmation}
       <Card id="settings-connection" aria-labelledby="connection-title" tabIndex={-1}>
         <div className="settings-section-heading">
-          <h2 id="connection-title">{tr('桌面连接')}</h2>
+          <h2 id="connection-title">{tr('Codex 连接')}</h2>
           <span role="status" className="text-sm text-muted-foreground">
             {tr(
               !live
@@ -289,7 +302,8 @@ export function ConnectionSettings({
           </div>
           <PerformanceSettings
             performance={performance}
-            active={active && advanced}
+            sectionRef={monitor}
+            active={samplingVisible}
             enabled={advanced}
           />
         </div>

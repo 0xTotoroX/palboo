@@ -396,6 +396,12 @@ html:root .settings-nav {
   display: grid;
   gap: calc(var(--settings-space, 4px) * 7);
 }
+.settings-system-group + form > .settings-system-group:not([hidden]) {
+  margin-block-start: calc(var(--settings-space, 4px) * 7);
+}
+.settings-system-disclosure > .settings-disclosure-content > .settings-section > h3 {
+  margin: 0 0 calc(var(--settings-space, 4px) * 3);
+}
 .settings-app .settings-general > .settings-section {
   margin: 0;
   padding: 0;
@@ -1130,7 +1136,7 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
 }
 
 /* Keep the last controls clear of the fixed save and feedback area. */
-.settings-app:not([data-settings-category='general']) {
+.settings-app {
   padding-bottom: 6rem;
 }
 

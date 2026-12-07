@@ -78,6 +78,7 @@ if (['cargo', 'npm'].includes(basename(process.argv[1]))) {
     panelFontBase: 13,
     panelTheme: null,
     panelPreferences: {
+      settingsAdvanced: true,
       revision: 1,
       webRevision: 1,
       detached: false,

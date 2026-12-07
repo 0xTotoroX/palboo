@@ -40,7 +40,7 @@ import { ModelSettings } from './model-settings';
 import { useTasks } from '../features/board/api';
 import { ConnectionSettings } from './connection-settings';
 import { useAgentDelegationMaster, useAgentSkill } from './agent-skill-settings';
-import { GeneralSettings } from './general-settings';
+import { GeneralSettings, SystemSettingsGroup } from './general-settings';
 import { SettingsSearch } from './settings-search';
 import { FeaturePlacement, FeatureSettings, useFeaturePlacementSettings } from './feature-settings';
 import type { FeatureId } from '../shared/features';
@@ -520,29 +520,27 @@ function App() {
                 <Icon name="github" />
               </a>
             </div>
-            {page !== 'connection' && (
-              <span
-                className="settings-connection-status"
-                data-connected={connected}
-                role="status"
-                aria-label={connected ? tr('已连接') : undefined}
-              >
-                {!connected && (
-                  <a href="#settings-connection" data-settings-navigation>
-                    {!live
-                      ? tr('未连接')
-                      : view?.connection.status === 'unresponsive'
-                        ? tr('页面暂未响应')
-                        : tr('等待连接')}
-                  </a>
-                )}
-              </span>
-            )}
+            <span
+              className="settings-connection-status"
+              data-connected={connected}
+              role="status"
+              aria-label={connected ? tr('已连接') : undefined}
+            >
+              {!connected && (
+                <a href="#settings-general/settings-connection" data-settings-navigation>
+                  {!live
+                    ? tr('未连接')
+                    : view?.connection.status === 'unresponsive'
+                      ? tr('页面暂未响应')
+                      : tr('等待连接')}
+                </a>
+              )}
+            </span>
           </div>
         </div>
       </header>
       <div className="settings-layout">
-        <SettingsOutline page={page} dev={dev} navigate={navigate} onMenuSelect={blinkBrandEyes} />
+        <SettingsOutline page={page} navigate={navigate} onMenuSelect={blinkBrandEyes} />
         <main className="settings-content min-w-0" aria-label={pageTitles[page]} ref={contentRef}>
           {page === 'bots' && (
             <a
@@ -628,17 +626,6 @@ function App() {
               </section>
             )}
             <div className="settings-form-column">
-              {kept('backup') && (
-                <Suspense fallback={null}>
-                  <BackupSettings
-                    advanced={advanced}
-                    active={page === 'backup'}
-                    live={live}
-                    dirty={editor.dirty || editor.saving || editor.remoteChanged}
-                  />
-                </Suspense>
-              )}
-
               {(kept('overview') || common) && (
                 <section
                   id="settings-surfaces"
@@ -810,10 +797,26 @@ function App() {
                   </Suspense>
                 </div>
               )}
+              {kept('general') && (
+                <div
+                  className="settings-system-group"
+                  data-settings-page="general"
+                  hidden={page !== 'general'}
+                >
+                  <GeneralSettings
+                    live={live}
+                    view={view}
+                    appearance={systemPreferences}
+                    editor={editor}
+                    advanced={advanced}
+                    onAppearanceSaved={setSavedSystemPreferences}
+                  />
+                </div>
+              )}
               <SettingsForm
                 editor={editor}
                 notify={notify}
-                active={['model', 'next', 'prompts', 'overview', 'connection'].includes(page)}
+                active={['general', 'next', 'prompts', 'overview'].includes(page)}
               >
                 {kept('next') && (
                   <div hidden={page !== 'next'}>
@@ -825,21 +828,23 @@ function App() {
                     <QuickPromptSettings editor={editor} appearance={view?.panelPreferences} />
                   </div>
                 )}
-                {kept('model') && (
-                  <div data-settings-page="model" hidden={page !== 'model'}>
-                    <ModelSettings editor={editor} advanced={advanced} />
-                  </div>
-                )}
-                {kept('connection') && (
-                  <div data-settings-page="connection" hidden={page !== 'connection'}>
+                {kept('general') && (
+                  <div
+                    className="settings-system-group"
+                    data-settings-page="general"
+                    hidden={page !== 'general'}
+                  >
                     <ConnectionSettings
                       advanced={advanced}
                       editor={editor}
                       view={view}
                       live={live}
-                      active={page === 'connection'}
+                      active={page === 'general'}
                       notify={notify}
                     />
+                    <SystemSettingsGroup id="settings-model" title={tr('模型服务')}>
+                      <ModelSettings editor={editor} advanced={advanced} />
+                    </SystemSettingsGroup>
                   </div>
                 )}
               </SettingsForm>
@@ -851,25 +856,24 @@ function App() {
                 </div>
               )}
               {kept('general') && (
-                <div data-settings-page="general" hidden={page !== 'general'}>
-                  <GeneralSettings
-                    live={live}
-                    view={view}
-                    appearance={systemPreferences}
-                    editor={editor}
+                <Suspense fallback={null}>
+                  <BackupSettings
                     advanced={advanced}
-                    onAppearanceSaved={setSavedSystemPreferences}
+                    active={page === 'general'}
+                    live={live}
+                    dirty={editor.dirty || editor.saving || editor.remoteChanged}
                   />
-                </div>
+                </Suspense>
               )}
-              {/* Slot stays mounted so an injected Dev widget can enable the nav entry. */}
-              <section
-                data-settings-page="dev"
-                hidden={page !== 'dev' || !dev}
-                className="settings-section"
+              {/* Keep the injected widget in the same slot through navigation and mode changes. */}
+              <SystemSettingsGroup
+                id="settings-dev"
+                title={tr('开发来源')}
+                data-settings-advanced-only
+                hidden={page !== 'general' || !dev || !advanced}
               >
                 <div id="settings-dev-content" data-settings-advanced={advanced} />
-              </section>
+              </SystemSettingsGroup>
             </div>
           </div>
         </main>

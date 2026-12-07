@@ -238,6 +238,9 @@ view.querySelector('form').addEventListener('submit', async (event) => {
   switchError = switchTarget = '';
   // Vite can reload before the POST response arrives. Persist the intent first;
   // completion still requires the target to be active with verified resources.
+  if (host.closest('details#settings-dev')) {
+    history.replaceState(history.state, '', '#settings-general/settings-dev');
+  }
   try {
     sessionStorage.setItem(switchKey, target);
   } catch {}

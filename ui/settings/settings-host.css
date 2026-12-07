@@ -30,13 +30,7 @@ html[data-settings-style] {
     margin-bottom: 0;
     padding-block: calc(var(--settings-space) * 3);
   }
-  :where(
-      [data-settings-page='connection'],
-      [data-settings-page='model'],
-      [data-settings-page='backup']
-    )
-    .settings-control-group
-    .settings-actions {
+  :where([data-settings-page='general']) .settings-control-group .settings-actions {
     padding-block: calc(var(--settings-space) * 3);
   }
   .settings-control-group .settings-credential-delete {

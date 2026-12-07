@@ -415,7 +415,11 @@ test(
       await outlineSwitch.waitFor();
       await until(() => outlineSwitch.isEnabled(), 'initial settings controls become usable');
       assert.equal(await outlineSwitch.isEnabled(), true, 'settings controls must be usable');
-      await navigation.getByRole('link', { name: '开发来源', exact: true }).click();
+      await navigation.getByRole('link', { name: '通用', exact: true }).click();
+      const sourcesGroup = page.locator('#settings-dev');
+      await sourcesGroup.waitFor();
+      if (!(await sourcesGroup.evaluate((node) => node.open)))
+        await sourcesGroup.locator('summary').click();
       await page
         .locator('.source-row[data-active="true"]')
         .filter({ hasText: 'Stepwise' })
@@ -647,23 +651,27 @@ test(
         200,
         'current page automatically includes its source identity',
       );
-      await navigation.getByRole('link', { name: '开发来源', exact: true }).click();
+      await navigation.getByRole('link', { name: '通用', exact: true }).click();
+      if (!(await sourcesGroup.evaluate((node) => node.open)))
+        await sourcesGroup.locator('summary').click();
       mkdirSync(join(project, 'target/reports'), { recursive: true });
       await page.screenshot({ path: join(project, 'target/reports/dev-source-selector.png') });
       stage = 'check missing and expired credentials';
       const unauthenticated = await browser.newPage();
       await unauthenticated.goto(`${session.url}/#settings-dev`);
-      await unauthenticated.locator('#buddy-dev-sources [data-state][data-error="true"]').waitFor();
+      await unauthenticated
+        .locator('#buddy-dev-sources [data-state][data-error="true"]')
+        .waitFor({ state: 'attached' });
+      assert.equal(await unauthenticated.locator('#settings-dev').isVisible(), false);
       await unauthenticated.getByRole('alert').filter({ hasText: '尚未连接 Palboo' }).waitFor();
       assert.equal(await unauthenticated.getByText('等待本地服务…', { exact: true }).count(), 0);
       await unauthenticated.close();
       const expired = await browser.newPage();
       await expired.goto(`${session.url}/#token=expired`);
       await expired
-        .getByRole('navigation', { name: '设置分类' })
-        .getByRole('link', { name: '开发来源', exact: true })
-        .click();
-      await expired.locator('#buddy-dev-sources [data-state][data-error="true"]').waitFor();
+        .locator('#buddy-dev-sources [data-state][data-error="true"]')
+        .waitFor({ state: 'attached' });
+      assert.equal(await expired.locator('#settings-dev').isVisible(), false);
       await expired.getByRole('alert').filter({ hasText: '尚未连接 Palboo' }).waitFor();
       await expired.close();
       const events = readFileSync(join(base, 'events.jsonl'), 'utf8')

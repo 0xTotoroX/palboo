@@ -4,7 +4,7 @@ import { tr } from '../shared/i18n.js';
  * [OUTPUT]: 共用的连接暂停与诊断偏好、按需采样和实时仪表。
  * [POS]: Codex 连接的诊断内容；宿主指标与 Palboo 自身耗时明确区分。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { request } from './api';
 import { Toggle } from './settings-controls';
 import { useFeedbackTarget } from './settings-feedback';
@@ -114,10 +114,12 @@ export function usePerformanceSettings(live: boolean, active: boolean, allowSamp
 
 export function PerformanceSettings({
   performance,
+  sectionRef,
   active,
   enabled = true,
 }: {
   performance: ReturnType<typeof usePerformanceSettings>;
+  sectionRef?: Ref<HTMLElement>;
   active: boolean;
   enabled?: boolean;
 }) {
@@ -125,7 +127,12 @@ export function PerformanceSettings({
   const { state, monitoring, message, disabled, save } = performance;
   const showMonitor = enabled && monitoring;
   return (
-    <section id="settings-performance" className="settings-section" aria-label={tr('性能监测')}>
+    <section
+      ref={sectionRef}
+      id="settings-performance"
+      className="settings-section"
+      aria-label={tr('性能监测')}
+    >
       <div className="performance-controls">
         <Toggle
           id="performance-monitoring"

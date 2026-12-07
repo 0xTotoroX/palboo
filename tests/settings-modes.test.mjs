@@ -444,9 +444,15 @@ test(
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
     const category = (id) => openSettingsPage(page, id);
+    const openModel = async () => {
+      await category('general');
+      const group = page.locator('#settings-model');
+      await group.waitFor();
+      if (!(await group.evaluate((node) => node.open))) await group.locator('summary').click();
+    };
     const roundTrip = async () => {
       const current = await page.locator('.settings-app').getAttribute('data-settings-category');
-      await category(current === 'overview' ? 'model' : 'overview');
+      await category(current === 'overview' ? 'general' : 'overview');
       await category(current);
     };
     const themeButton = (name) =>
@@ -536,13 +542,24 @@ test(
       await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
       await page.evaluate(() => (location.hash = '#settings-general/interface-language'));
       await page.getByRole('link', { name: '此选项在高级设置中', exact: true }).waitFor();
-      await category('model');
+      await category('general');
+      const modelDisclosure = page.locator('#settings-model');
+      const backupDisclosure = page.locator('#settings-backup');
+      await backupDisclosure.waitFor();
+      assert.equal(await modelDisclosure.evaluate((node) => node.open), false);
+      assert.equal(await backupDisclosure.evaluate((node) => node.open), false);
+      assert.equal(await page.locator('#settings-connection').isVisible(), true);
+      assert.equal(await page.locator('#settings-dev').isVisible(), false);
+      await page.evaluate(() => (location.hash = '#settings-model'));
+      await page.locator('#settings-model[open]').waitFor();
       await page.getByLabel('API 协议', { exact: true }).waitFor();
       assert.equal(await page.locator('#settings-limits').isVisible(), false);
-      await category('backup');
+      await page.evaluate(() => (location.hash = '#settings-backup'));
+      await page.locator('#settings-backup[open]').waitFor();
       await page.locator('#backup-restore').waitFor();
       assert.equal(await page.locator('#backup-export-options').isVisible(), false);
-      await category('connection');
+      await page.evaluate(() => (location.hash = '#settings-connection'));
+      await page.locator('#settings-connection:focus').waitFor();
       assert.equal(await page.locator('#connection-diagnostics').isVisible(), false);
       assert.equal(
         await page.locator('#settings-connection').getByRole('link', { name: '聊天归档' }).count(),
@@ -873,12 +890,7 @@ test(
       const sideChatSwitchNames = ['启用带回原主聊天', '启用创建独立聊天'];
       const overviewSwitchCount = featureNames.length + sideChatSwitchNames.length;
       assert.deepEqual(groups.find((group) => group.title === '功能').pages, sidebarFeatureNames);
-      assert.deepEqual(groups.find((group) => group.title === '系统').pages, [
-        '通用',
-        'Codex 连接',
-        '模型服务',
-        '备份与恢复',
-      ]);
+      assert.deepEqual(groups.find((group) => group.title === '系统').pages, ['通用']);
       // 冷打开页面级链接包含预览；随后切页仍保留阅读位置，字段链接仍直接定位。
       const landing = await context.newPage();
       try {
@@ -976,7 +988,7 @@ test(
         .locator('.settings-connection-status')
         .getByRole('link', { name: '页面暂未响应', exact: true })
         .click();
-      await page.locator('.settings-app[data-settings-category="connection"]').waitFor();
+      await page.locator('.settings-app[data-settings-category="general"]').waitFor();
       await expectTheme('dark'); // A missing host theme retains the last valid snapshot.
       publishTheme('light');
       await expectTheme('light');
@@ -1001,7 +1013,7 @@ test(
         'update remains reachable below the lifecycle preview',
       );
       assert.equal(await page.locator('#app-mode').isVisible(), true);
-      await category('connection');
+      await category('general');
       await page.getByRole('button', { name: '持续暂停', exact: true }).waitFor();
       assert.equal(await page.locator('#connection-diagnostics').isVisible(), true);
       assert.equal(await page.locator('#connection-diagnostics details').count(), 0);
@@ -1024,15 +1036,16 @@ test(
       await page.getByRole('switch', { name: '性能监测' }).waitFor();
       assert.equal(await page.locator('#connection-diagnostics').isVisible(), true);
       assert.equal(await page.getByLabel('本机调试端口', { exact: true }).isVisible(), true);
-      await category('backup');
-      const restore = page.getByLabel('备份文件', { exact: true });
+      await page.evaluate(() => (location.hash = '#settings-backup/backup-file'));
+      await page.locator('#backup-file:focus').waitFor();
+      const restore = page.locator('#backup-file');
       await restore.waitFor();
       const restoreBox = await restore.boundingBox();
       assert.ok(
         restoreBox.y >= 0 && restoreBox.y + restoreBox.height < 740,
         'restore starts on the first screen',
       );
-      assert.equal(await page.getByLabel('备份文件').isVisible(), true);
+      assert.equal(await restore.isVisible(), true);
       assert.equal(await page.getByRole('region', { name: '在本机环境间复制' }).count(), 0);
       await page.setViewportSize({ width: 420, height: 800 });
       assert.equal(writes.length, 0, 'the compact System and legacy routes never write');
@@ -1690,8 +1703,8 @@ test(
       );
       assert.equal(terminology.preferences.enabled, true);
       writes.length = 0;
-      await category('model');
-      await page.getByRole('heading', { name: '当前模型', exact: true }).waitFor();
+      await openModel();
+      await page.locator('#settings-model > summary').waitFor();
       assert.equal(await page.locator('#model').isVisible(), true);
       assert.equal(
         await page.getByRole('button', { name: '测试连接', exact: true }).isVisible(),
@@ -1722,7 +1735,7 @@ test(
       await category('overview');
       await page.goBack();
       await page.waitForFunction(
-        () => document.querySelector('.settings-app').dataset.settingsCategory === 'model',
+        () => document.querySelector('.settings-app').dataset.settingsCategory === 'general',
       );
       assert.equal(await page.getByLabel('模型名称', { exact: true }).isVisible(), true);
       assert.equal(writes.length, 0);
@@ -1758,7 +1771,7 @@ test(
         ),
       );
       writes.length = 0; // Theme-only saves never submit the focused model/key draft.
-      await category('model');
+      await category('general');
       assert.equal(await model.inputValue(), '未保存模型草稿');
       assert.equal(await key.inputValue(), 'fixture-unsaved-key');
       assert.equal(await model.evaluate((n, original) => n === original, modelNode), true);
@@ -1791,7 +1804,7 @@ test(
         true,
         'save feedback does not cover the last menu destination',
       );
-      await page.getByRole('link', { name: '模型服务', exact: true }).click();
+      await page.getByRole('link', { name: '通用', exact: true }).click();
       assert.equal(await key.inputValue(), 'fixture-unsaved-key');
       assert.equal(writes.length, 0);
       await page.setViewportSize(previousViewport);
@@ -1804,7 +1817,6 @@ test(
         'board',
         'model-control',
         'overview',
-        'connection',
       ]) {
         await category(id);
         assert.equal(await model.isVisible(), false, `${id} does not include model configuration`);
@@ -2015,7 +2027,7 @@ test(
       await roundTrip();
       assert.equal(await group.inputValue(), '未保存分组');
       assert.equal(await group.isVisible(), true);
-      await category('model');
+      await category('general');
       // 前面的普通失焦允许保存；先完成它，再单独验证模式切换不保存新的限额草稿。
       await page.locator('.settings-save[data-save-state="saving"]').waitFor({ state: 'detached' });
       if (await page.locator('.settings-save[data-save-state="dirty"]').count())
@@ -2051,15 +2063,15 @@ test(
       // Do not let the automation scroll the sidebar into view before clicking.
       await page.locator('.settings-nav a[href="#settings-overview"]').evaluate((n) => n.click());
       await page.getByRole('main', { name: '总览', exact: true }).waitFor();
-      await page.locator('.settings-nav a[href="#settings-model"]').evaluate((n) => n.click());
-      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
+      await page.locator('.settings-nav a[href="#settings-general"]').evaluate((n) => n.click());
+      await page.getByRole('main', { name: '通用', exact: true }).waitFor();
       assert.ok(
         Math.abs((await page.evaluate(() => scrollY)) - scroll) < 3,
         `detail reading position restored: before=${scroll}, after=${await page.evaluate(() => scrollY)}`,
       );
       rejectNext = true;
       await model.fill('失败后保留模型');
-      await page.getByRole('heading', { name: '当前模型', exact: true }).click();
+      await page.locator('.settings-current-model').click();
       await page.locator('.settings-feedback').filter({ hasText: '合成保存失败' }).waitFor();
       await roundTrip();
       assert.equal(await model.inputValue(), '失败后保留模型');
@@ -2253,7 +2265,7 @@ test(
       }
       assert.equal(writes.length, count, 'legacy mode and hashes never reset configuration');
       await page.goto(origin + '/#settings-limits/timeout');
-      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
+      await page.getByRole('main', { name: '通用', exact: true }).waitFor();
       await page.getByLabel('请求超时（秒）', { exact: true }).waitFor();
       assert.equal(await limits.locator('.settings-detail').isVisible(), true);
       assert.equal(settings.directionSource, fixtureSettings.directionSource);
@@ -2398,7 +2410,7 @@ test(
         '请把作品集第一版拆解成两天内可完成的具体步骤。',
       );
       assert.equal(writes.length, demoWrites, 'sample interactions do not write or send');
-      await page.getByRole('link', { name: '模型服务', exact: true }).click();
+      await page.getByRole('link', { name: '通用', exact: true }).click();
       const savedModel = await page.locator('.settings-current-model').textContent();
       await model.fill('新的预览模型草稿');
       assert.equal(
@@ -2417,7 +2429,7 @@ test(
         draftWrites,
         'mode selection never saves an unrelated model draft',
       );
-      await category('model');
+      await category('general');
       assert.equal(await model.inputValue(), '新的预览模型草稿');
       assert.equal(await preview.count(), 0);
       assert.equal(
@@ -2518,8 +2530,6 @@ test(
             'bots',
             'prompts',
             'terminology',
-            'model',
-            'connection',
             'general',
           ]) {
             await category(id);
@@ -2554,13 +2564,15 @@ test(
                 assert.ok(order.body < 1, 'collapsed preview reserves no room for its body');
               }
             }
-            if (['connection', 'model', 'general'].includes(id)) {
+            if (id === 'general') {
               assert.equal(await page.locator('.settings-preview').count(), 0);
-              const heading = { connection: '桌面连接', model: '当前模型', general: '启动' }[id];
-              await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+              await page.getByRole('heading', { name: 'Codex 连接', exact: true }).waitFor();
+              for (const id of ['settings-model', 'settings-backup']) {
+                await page.locator('#' + id + ' > summary').waitFor();
+              }
               if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
                 await page.screenshot({
-                  path: `target/reports/settings-connection-${colorScheme}-${width}.png`,
+                  path: `target/reports/settings-general-${colorScheme}-${width}.png`,
                 });
               continue;
             }
@@ -2965,11 +2977,11 @@ test(
         `placement changes animate only the illustration: ${JSON.stringify(await page.evaluate(() => window.placementFrames))}`,
       );
       const beforeMotion = writes.length;
-      await page.getByRole('link', { name: '模型服务', exact: true }).click();
+      await openModel();
       const drawer = limits.getByRole('region', { name: '上下文与连接细节', exact: true });
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       await drawer.waitFor();
-      assert.equal(await page.getByRole('heading', { level: 1, name: '模型服务' }).count(), 0);
+      assert.equal(await page.getByRole('heading', { level: 1, name: '通用' }).count(), 0);
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
       const bounds = await drawer.boundingBox();
       const main = await page.getByRole('main').boundingBox();
@@ -2985,13 +2997,13 @@ test(
         0,
         'keyboard navigation has no entry animation',
       );
-      await page.getByRole('link', { name: '模型服务', exact: true }).click();
+      await openModel();
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       await emulateMedia(page, { reducedMotion: 'reduce' });
       assert.equal(await drawer.evaluate((n) => n.getAnimations().length), 0);
       await page.getByRole('button', { name: '返回设置', exact: true }).click();
       assert.equal(writes.length, beforeMotion, 'detail navigation never saves configuration');
-      await category('connection');
+      await category('general');
       const sourceBundle = await build({
         entryPoints: ['ui/settings/dev-sources.js'],
         bundle: true,
@@ -2999,10 +3011,19 @@ test(
         write: false,
       });
       await page.addScriptTag({ content: sourceBundle.outputFiles[0].text });
-      // Injected widget enables the Dev nav entry after the keep-alive slot attaches it.
-      await page.locator('.settings-nav a[href="#settings-dev"]').waitFor();
-      await category('dev');
       const sourceWidget = page.locator('#buddy-dev-sources');
+      const advancedMode = page.locator('#settings-advanced');
+      await advancedMode.click();
+      await page.locator('.settings-app[data-settings-advanced="false"]').waitFor();
+      await page.evaluate(() => (location.hash = '#settings-dev'));
+      await page.getByRole('link', { name: '此选项在高级设置中', exact: true }).waitFor();
+      assert.equal(await sourceWidget.isVisible(), false);
+      await advancedMode.click();
+      await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
+      // The old link targets the advanced section without creating a second page.
+      assert.equal(await page.locator('.settings-nav a[href="#settings-dev"]').count(), 0);
+      await page.evaluate(() => (location.hash = '#settings-general/settings-dev'));
+      await page.locator('#settings-dev[open]').waitFor();
       await sourceWidget.getByText('main', { exact: true }).waitFor();
       assert.doesNotMatch(
         await sourceWidget.locator('.source-content').innerText(),
@@ -3061,7 +3082,7 @@ test(
       await chooseTheme('浅色', restrictedPage);
       await restrictedPage.locator('html[data-settings-theme="light"]').waitFor();
       await restricted.close();
-      await category('model');
+      await category('general');
       const headerWrites = writes.filter((w) => w.path !== '/api/appearance').length;
       await page.locator('.settings-theme-trigger').click();
       await page.keyboard.press('End');
@@ -3106,7 +3127,7 @@ test(
           );
           assert.deepEqual(
             links.map((link) => link.label),
-            [...groups.flatMap((group) => group.pages), '开发来源'],
+            groups.flatMap((group) => group.pages),
             'the development sidebar keeps every destination at each width',
           );
           assert.ok(links.filter((n) => n.visible).every((n) => n.width >= n.content));
@@ -3140,13 +3161,13 @@ test(
             assert.ok((await page.locator('.settings-nav').boundingBox()).height <= 45);
             assert.equal(
               await page
-                .getByRole('heading', { level: 1, name: '模型服务' })
+                .getByRole('heading', { level: 1, name: '通用' })
                 .getByRole('button')
                 .count(),
               1,
               'the visible page heading opens the directory',
             );
-            assert.equal(await trigger.textContent(), '模型服务');
+            assert.equal(await trigger.textContent(), '通用');
             assert.equal(await trigger.locator('svg').count(), 0);
             await trigger.click();
             assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
@@ -3180,7 +3201,7 @@ test(
             await page.getByRole('main', { name: '总览', exact: true }).waitFor();
             assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
             assert.equal(await trigger.textContent(), '总览');
-            await category('model');
+            await category('general');
             await trigger.press('ArrowDown');
             await page.keyboard.press('Escape');
             assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
@@ -3369,10 +3390,7 @@ test(
           'board',
           'model-control',
           'bots',
-          'model',
-          'connection',
           'general',
-          'backup',
         ]) {
           await category(id);
           await page.evaluate(() => scrollTo(0, 0));

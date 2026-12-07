@@ -302,7 +302,7 @@ window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSyn
   const link = page
     .getByRole('link', { name: '回答大纲', exact: true })
     .and(page.locator('.settings-feature-link'));
-  const help = page.locator('#settings-model .settings-help');
+  const help = page.locator('.settings-current-model-card .settings-help');
   const git = page.locator('.preview-frame .commit .subject').first();
   const date = page.locator('.archive-session-date');
   const detail = page.locator('[data-settings-detail-heading]');
