@@ -94,6 +94,7 @@ test('workbench settings save only their own preference fields', { timeout: 7500
       assert.equal(saves.at(-1)[key], next);
     }
     await page.locator('#settings-fonts').waitFor({ state: 'visible' });
+    await page.locator('#settings-fonts > summary').click();
     await page.locator('#typography-surface').selectOption('sidebar');
     const mode = page.locator('#typography-sidebar-mode');
     const source = page.locator('#typography-sidebar-source');

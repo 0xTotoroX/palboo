@@ -1,23 +1,23 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
-/* [INPUT]: Authenticated host appearance, shared icons, typography and revision-checked theme preferences.
- * [OUTPUT]: Icon-only theme entry, host-only animated menu, local font-face loading and host-styled existing tooltips.
+/* [INPUT]: Authenticated host colors, shared icons and revision-checked theme preferences.
+ * [OUTPUT]: Theme menu with independent light/dark and optional ChatGPT palette choices.
  * [POS]: Settings-only preference; revision-checked Palboo persistence, never writes Codex appearance.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../shared/icons/react';
 import type { AppearanceSettings, HostSettingsAppearance } from '../shared/contracts';
-import { surfaceTypography, type Typography } from '../shared/typography';
-import { useSettingsTypography } from './use-typography';
 import { useHostAppearance } from './use-host-appearance';
-import { useHostFonts } from './use-host-fonts';
 import { useSettingsTooltip } from './use-settings-tooltip';
 import { request } from './api';
 import { migrateBrowserBrandStorage } from '../shared/brand-storage.js';
 
 type Theme = 'light' | 'dark';
 type Preference = Theme | 'codex';
+type Palette = 'palboo' | 'chatgpt';
+type Preferences = Pick<AppearanceSettings, 'settingsTheme' | 'settingsStyle'>;
 const storageKey = 'palboo-settings-theme';
+const paletteKey = 'palboo-settings-palette';
 const options = [
   ['codex', '自动'],
   ['light', '浅色'],
@@ -35,16 +35,22 @@ function readPreference(): Preference {
   }
 }
 
+function readPalette(): Palette {
+  try {
+    return localStorage.getItem(paletteKey) === 'chatgpt' ? 'chatgpt' : 'palboo';
+  } catch {
+    return 'palboo';
+  }
+}
+
 export function SettingsTheme({
   codexTheme,
   hostAppearance,
-  typography,
   appearance,
   notify,
 }: {
   codexTheme?: string | null;
   hostAppearance?: HostSettingsAppearance | null;
-  typography?: Typography | null;
   appearance?: AppearanceSettings;
   notify?: (message: string, failed?: boolean) => void;
 }) {
@@ -70,14 +76,17 @@ export function SettingsTheme({
     return () => document.removeEventListener('pointerdown', outside);
   }, [open]);
   const [preference, setPreference] = useState<Preference>(readPreference);
+  const [palette, setPalette] = useState<Palette>(readPalette);
   useEffect(() => {
-    const value = appearance?.settingsTheme;
-    if (value && appearance.revision >= acceptedRevision.current) {
+    if (appearance && appearance.revision >= acceptedRevision.current) {
       persisted.current = true;
       acceptedRevision.current = appearance.revision;
-      remember(value);
+      remember({
+        settingsTheme: appearance.settingsTheme,
+        settingsStyle: appearance.settingsStyle ?? 'palboo',
+      });
     }
-  }, [appearance?.settingsTheme, appearance?.revision]);
+  }, [appearance?.settingsTheme, appearance?.settingsStyle, appearance?.revision]);
   const [systemTheme, setSystemTheme] = useState<Theme>(() =>
     matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
   );
@@ -88,10 +97,7 @@ export function SettingsTheme({
         ? codexTheme
         : lastCodexTheme.current || systemTheme
       : preference;
-  const fontPreferences = surfaceTypography('settings', appearance?.surfaceTypography);
-  const fontFamilies = useSettingsTypography(typography, fontPreferences);
-  useHostAppearance(hostAppearance, theme);
-  useHostFonts(fontFamilies);
+  useHostAppearance(hostAppearance, theme, palette);
   useSettingsTooltip(true);
 
   useLayoutEffect(() => {
@@ -104,6 +110,7 @@ export function SettingsTheme({
     const media = matchMedia('(prefers-color-scheme: dark)');
     const syncSystem = () => setSystemTheme(media.matches ? 'dark' : 'light');
     const syncStorage = (event: StorageEvent) => {
+      if (event.key === paletteKey || event.key === null) setPalette(readPalette());
       if (event.key !== storageKey && event.key !== null) return;
       if (persisted.current && !['codex', 'light', 'dark'].includes(event.newValue || '')) return;
       setPreference(readPreference());
@@ -117,30 +124,36 @@ export function SettingsTheme({
     };
   }, [!!appearance]);
 
-  function remember(next: Preference) {
-    setPreference(next);
+  function remember(next: Preferences) {
+    if (next.settingsTheme) setPreference(next.settingsTheme);
+    if (next.settingsStyle) setPalette(next.settingsStyle);
     try {
-      localStorage.setItem(storageKey, next);
+      if (next.settingsTheme) localStorage.setItem(storageKey, next.settingsTheme);
+      if (next.settingsStyle) localStorage.setItem(paletteKey, next.settingsStyle);
     } catch {
       // Keep the current tab usable when browser storage is unavailable.
     }
   }
 
   async function select(next: Preference) {
-    if (pending.current) return;
     if (next === preference && persisted.current) return;
-    if (!appearance) return remember(next);
+    await save({ settingsTheme: next });
+  }
+
+  async function save(change: Preferences) {
+    if (pending.current) return;
+    if (!appearance) return remember(change);
     pending.current = true;
     setSaving(true);
     try {
       const latest = await request<AppearanceSettings>('appearance');
       const saved = await request<AppearanceSettings>('appearance', {
         expectedRevision: latest.revision,
-        settingsTheme: next,
+        ...change,
       });
       persisted.current = true;
       acceptedRevision.current = saved.revision;
-      remember(saved.settingsTheme || preference);
+      remember(saved);
     } catch (error) {
       notify?.(error instanceof Error ? error.message : tr('主题保存失败，请重试。'), true);
     } finally {
@@ -174,7 +187,7 @@ export function SettingsTheme({
         type="button"
         className="settings-theme-trigger"
         aria-label={tr('设置页主题：{{label}}', { label: label })}
-        title={`${tr('跟随 ChatGPT')} · ${label}`}
+        title={tr('设置页主题：{{label}}', { label })}
         disabled={saving}
         aria-expanded={open}
         aria-controls={menuId}
@@ -223,6 +236,21 @@ export function SettingsTheme({
             <Icon name="check" className="settings-theme-check" />
           </button>
         ))}
+        <div className="settings-theme-divider" aria-hidden="true" />
+        <button
+          type="button"
+          aria-pressed={palette === 'chatgpt'}
+          disabled={saving}
+          onClick={() => {
+            void save({ settingsStyle: palette === 'chatgpt' ? 'palboo' : 'chatgpt' });
+            setOpen(false);
+            trigger.current?.focus();
+          }}
+        >
+          <Icon name="theme-auto" />
+          <span>{tr('采用 ChatGPT 配色')}</span>
+          <Icon name="check" className="settings-theme-check" />
+        </button>
       </div>
     </div>
   );

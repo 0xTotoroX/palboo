@@ -5,7 +5,6 @@
 html:root {
   --settings-menu-enter: 0ms;
   --settings-menu-exit: 0ms;
-  --settings-content-enter: 200ms;
   --settings-disclosure-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --settings-exit-ease: var(--settings-ease);
 }
@@ -387,13 +386,13 @@ html[data-settings-input='keyboard'] .settings-action-label-value {
 }
 
 /* 跟随主题读取宿主动效参数；键盘与本机无障碍偏好继续优先。 */
-html[data-settings-style='chatgpt']:not([data-settings-input='keyboard'])
+html[data-settings-style]:not([data-settings-input='keyboard'])
   .settings-app
   :is(button, a, input, select, textarea, .settings-search-input, [data-slot='switch-thumb']) {
   transition-duration: var(--settings-control-duration);
   transition-timing-function: var(--settings-control-ease);
 }
-html[data-settings-style='chatgpt'] .settings-app button:active:not(:disabled) {
+html[data-settings-style] .settings-app button:active:not(:disabled) {
   transform: none;
 }
 

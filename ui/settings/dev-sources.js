@@ -53,14 +53,14 @@ button[data-busy="true"]::before{content:"";width:14px;height:14px;box-sizing:bo
 @media(max-width:850px){:host{padding:0 23px!important}}
 @media(max-width:650px){:host{padding:0 18px!important}.source-row{padding:18px;gap:14px;grid-template-columns:18px minmax(0,1fr)}.source-name{font-size:20px}.source-badges{grid-column:2;justify-content:flex-start}.source-badges:empty{display:none}.source-actions{flex-wrap:wrap;gap:16px}[data-state]:not(:empty){flex-basis:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
-:host-context([data-settings-style="chatgpt"]){font:inherit}
-:host-context([data-settings-style="chatgpt"]) .source-row{border-radius:var(--settings-control-radius);corner-shape:var(--settings-corner-shape);transition-duration:var(--settings-control-duration);transition-timing-function:var(--settings-control-ease)}
-:host-context([data-settings-style="chatgpt"]) .source-name{font-size:1.25em;font-weight:var(--settings-heading-weight);letter-spacing:var(--settings-heading-tracking)}
-:host-context([data-settings-style="chatgpt"]) .source-path{font-size:.875em}
-:host-context([data-settings-style="chatgpt"]) .source-badges{font-size:.75em}
-:host-context([data-settings-style="chatgpt"]) button{border-radius:var(--settings-button-radius);corner-shape:var(--settings-corner-shape);font-weight:var(--settings-button-weight);background:var(--settings-button-background);color:var(--settings-button-text)}
-:host-context([data-settings-style="chatgpt"]) button:enabled:hover{background:var(--settings-button-hover)}
-:host-context([data-settings-style="chatgpt"]) button:disabled{opacity:1;background:var(--settings-disabled-background);color:var(--settings-disabled-text)}
+:host-context([data-settings-style]){font:inherit}
+:host-context([data-settings-style]) .source-row{border-radius:var(--settings-control-radius);corner-shape:var(--settings-corner-shape);transition-duration:var(--settings-control-duration);transition-timing-function:var(--settings-control-ease)}
+:host-context([data-settings-style]) .source-name{font-size:1.25em;font-weight:var(--settings-heading-weight);letter-spacing:var(--settings-heading-tracking)}
+:host-context([data-settings-style]) .source-path{font-size:.875em}
+:host-context([data-settings-style]) .source-badges{font-size:.75em}
+:host-context([data-settings-style]) button{border-radius:var(--settings-button-radius);corner-shape:var(--settings-corner-shape);font-weight:var(--settings-button-weight);background:var(--settings-button-background);color:var(--settings-button-text)}
+:host-context([data-settings-style]) button:enabled:hover{background:var(--settings-button-hover)}
+:host-context([data-settings-style]) button:disabled{opacity:1;background:var(--settings-disabled-background);color:var(--settings-disabled-text)}
 :host-context([data-settings-reduced-motion="true"]) *, :host-context([data-settings-reduced-motion="true"]) *::before{animation:none!important;transition:none!important}
 </style><form class="source-content">
 <fieldset class="source-list" aria-label="${tr('开发来源')}"><p data-loading>${tr('正在读取工作目录…')}</p></fieldset>

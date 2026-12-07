@@ -178,7 +178,7 @@ function staticCatalogEntries(): Entry[] {
       pageTitles.appearance,
       `${'材质 哑光 磨砂 液态 纯黑 material matte frosted liquid black'} clear regular material`,
     ),
-    item('appearance', 'settings-fonts', tr('字体'), pageTitles.appearance),
+    item('appearance', 'settings-fonts', tr('窗口字体'), pageTitles.appearance),
     // Feature switches (side-chat actions inside collapsed disclosure)
     item(
       'features',

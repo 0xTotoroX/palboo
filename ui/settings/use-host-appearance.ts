@@ -1,6 +1,6 @@
-/* [INPUT]: 无正文宿主外观快照及明暗模式。
- * [OUTPUT]: 宿主颜色、控件几何及动效。双色缓存保留末次读数。
- * [POS]: 只影响设置文档，不更改功能布局、业务字体偏好或宿主。
+/* [INPUT]: 无正文宿主外观快照、明暗模式和可选配色来源。
+ * [OUTPUT]: 语义配色、减少动效偏好及阅读器的原生选项菜单样式。
+ * [POS]: 设置与独立阅读器共用双色快照，不更改功能布局、业务字体偏好或宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useLayoutEffect, useRef } from 'react';
 import type { HostSettingsAppearance } from '../shared/contracts';
@@ -8,6 +8,7 @@ import type { HostSettingsAppearance } from '../shared/contracts';
 export function useHostAppearance(
   snapshot: HostSettingsAppearance | null | undefined,
   theme: 'light' | 'dark',
+  settingsPalette?: 'palboo' | 'chatgpt',
 ) {
   const palettes = useRef<Partial<Record<'light' | 'dark', HostSettingsAppearance>>>({});
   const last = useRef<HostSettingsAppearance | null>(null);
@@ -19,8 +20,10 @@ export function useHostAppearance(
     last.current = snapshot;
     palettes.current[snapshot.theme] = snapshot;
   }
-  const palette = palettes.current[theme];
-  const geometry = palette?.geometry ?? last.current?.geometry;
+  const palette = settingsPalette === 'palboo' ? undefined : palettes.current[theme];
+  const readerRadius = settingsPalette
+    ? undefined
+    : (palette?.geometry ?? last.current?.geometry)?.controlRadius;
   const reducedMotion = last.current?.reducedMotion === true;
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -33,7 +36,7 @@ export function useHostAppearance(
   }, [reducedMotion]);
   useLayoutEffect(() => {
     const root = document.documentElement;
-    root.dataset.settingsStyle = 'chatgpt';
+    root.dataset.settingsStyle = settingsPalette ?? 'chatgpt';
     const colors = Object.fromEntries(
       Object.entries(palette?.colors || {}).filter(
         ([, color]) => typeof color === 'string' && CSS.supports('color', color),
@@ -46,63 +49,10 @@ export function useHostAppearance(
     const accent = colors.accent || ink;
     const accentText = colors.accentText || accent;
     const accentFill = (amount: number) => `color-mix(in srgb, ${accent} ${amount}%, ${paper})`;
-    const metric = (
-      key: keyof NonNullable<HostSettingsAppearance['geometry']>,
-      property: string,
-      fallback: string,
-      modeSpecific = false,
-    ) => {
-      const value = modeSpecific ? palette?.geometry?.[key] : geometry?.[key];
-      return value && CSS.supports(property, value) ? value : fallback;
-    };
     const hostValues: Record<string, string> = {
-      '--settings-space': metric('space', 'gap', '0.25rem'),
-      '--settings-control-radius': metric('controlRadius', 'border-radius', '0.625rem'),
-      '--settings-button-radius': metric('buttonRadius', 'border-radius', '0.75rem'),
-      '--settings-toolbar-radius': metric('toolbarRadius', 'border-radius', '9999px'),
-      '--settings-popup-radius': metric('menuRadius', 'border-radius', '1rem'),
-      '--settings-item-radius': metric('menuItemRadius', 'border-radius', '0.75rem'),
-      '--settings-dialog-radius': metric('dialogRadius', 'border-radius', '0.75rem'),
-      '--settings-control-height': `max(${metric('controlHeight', 'height', '2.25rem')}, calc(var(--settings-text-size) * 1.5 + 12px))`,
-      '--settings-control-padding': metric('controlPadding', 'padding', '0.75rem'),
-      '--settings-button-gap': metric('buttonGap', 'gap', '4px'),
-      '--settings-menu-padding': metric('menuPadding', 'padding', '0.25rem'),
-      '--settings-item-padding': metric('menuItemPadding', 'padding', '0.3125rem 0.5rem'),
-      '--settings-item-height': metric('menuItemHeight', 'min-height', '2.25rem'),
-      '--settings-switch-width': metric('switchWidth', 'width', '32px'),
-      '--settings-switch-height': metric('switchHeight', 'height', '19px'),
-      '--settings-switch-size': metric('switchThumbSize', 'width', '13px'),
-      '--settings-switch-offset': metric('switchOffset', 'padding', '3px'),
-      '--settings-switch-shadow': metric('switchShadow', 'box-shadow', '0 1px 2px #0003'),
-      '--settings-corner-shape': metric('cornerShape', 'corner-shape', 'round'),
-      '--settings-menu-shadow': metric(
-        'menuShadow',
-        'box-shadow',
-        theme === 'dark' ? '0 8px 24px #0006' : '0 8px 24px #0002',
-        true,
-      ),
-      '--settings-menu-blur': metric('menuBlur', 'backdrop-filter', 'none', true),
-      '--settings-dialog-shadow': metric('dialogShadow', 'box-shadow', '0 16px 48px #0003', true),
-      '--settings-menu-gap': metric('menuGap', 'gap', '0.375rem'),
-      '--settings-nav-radius': metric('navRadius', 'border-radius', '0.5rem'),
       '--settings-nav-selected': colors.navSelected || colors.ghostHover || mix(8),
       '--settings-nav-group-color': colors.tertiary || colors.muted || mix(55),
-      '--settings-group-radius': metric('groupRadius', 'border-radius', '1rem'),
       '--settings-group-border': colors.groupBorder || colors.border || mix(8),
-      '--settings-control-duration': metric('transitionDuration', 'transition-duration', '150ms'),
-      '--settings-control-ease': metric('transitionEase', 'transition-timing-function', 'ease'),
-      // The installed desktop settings menu has no entry/exit motion; shared
-      // moderate/basic durations belong to content and control transitions.
-      '--settings-menu-enter': '0ms',
-      '--settings-menu-exit': '0ms',
-      '--settings-content-enter': metric('enterDuration', 'transition-duration', '200ms'),
-      '--settings-ease': metric('enterEase', 'transition-timing-function', 'ease-out'),
-      '--settings-exit-ease': metric('exitEase', 'transition-timing-function', 'ease-in'),
-      '--settings-tooltip-radius': metric('tooltipRadius', 'border-radius', '0.75rem'),
-      '--settings-tooltip-shape': metric('tooltipShape', 'corner-shape', 'round'),
-      '--settings-tooltip-shadow': metric('tooltipShadow', 'box-shadow', '0 8px 18px #0003', true),
-      '--settings-tooltip-padding-block': metric('tooltipPaddingBlock', 'padding', '5px'),
-      '--settings-tooltip-padding-inline': metric('tooltipPaddingInline', 'padding', '12px'),
       '--settings-tooltip-background': colors.tooltip || ink,
       '--settings-tooltip-text': colors.tooltipText || paper,
       '--settings-tooltip-border': colors.tooltipBorder || 'transparent',
@@ -158,10 +108,18 @@ export function useHostAppearance(
       '--notice-border': colors.border || mix(14),
       '--notice-foreground': ink,
     };
-    const values = hostValues;
-    for (const [key, value] of Object.entries(values)) root.style.setProperty(key, value);
+    // The reader uses host-styled native pickers and has no settings palette preference.
+    if (!settingsPalette) {
+      const shadow = palette?.geometry?.menuShadow;
+      const defaultShadow = theme === 'dark' ? '0 8px 24px #0006' : '0 8px 24px #0002';
+      hostValues['--picker-radius'] =
+        readerRadius && CSS.supports('border-radius', readerRadius) ? readerRadius : '0.625rem';
+      hostValues['--picker-shadow'] =
+        shadow && CSS.supports('box-shadow', shadow) ? shadow : defaultShadow;
+    }
+    for (const [key, value] of Object.entries(hostValues)) root.style.setProperty(key, value);
     return () => {
-      for (const key of Object.keys(values)) root.style.removeProperty(key);
+      for (const key of Object.keys(hostValues)) root.style.removeProperty(key);
     };
-  }, [palette, theme, geometry]);
+  }, [palette, theme, settingsPalette, readerRadius]);
 }

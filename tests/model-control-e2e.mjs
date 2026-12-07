@@ -688,16 +688,7 @@ integration: try {
     .click();
   const section = settingsPage.locator('#settings-surfaces');
   const themeControl = async (placement, label) => {
-    const demoName = {
-      sidebar: '演示侧栏',
-      overlay: '演示页面浮层',
-      desktop: '演示桌面窗口',
-      edge: '贴边 / 刘海',
-    }[placement];
-    await settingsPage
-      .getByRole('group', { name: '演示位置', exact: true })
-      .getByRole('button', { name: demoName, exact: true })
-      .click();
+    await settingsPage.getByLabel('材质位置', { exact: true }).selectOption(placement);
     await section.locator(`#theme-${placement}`).waitFor();
     return settingsPage.getByLabel(`${label}主题`, { exact: true });
   };

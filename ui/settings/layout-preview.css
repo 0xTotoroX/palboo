@@ -7,7 +7,7 @@
 .settings-preview[data-preview-kind='workspace'] {
   --layout-preview-text-scale: 0.65;
   width: 100%;
-  max-width: 520px;
+  max-width: 100%;
   margin-inline: auto;
 }
 .layout-demo {

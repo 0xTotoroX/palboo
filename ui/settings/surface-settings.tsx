@@ -5,7 +5,7 @@ import { tr } from '../shared/i18n.js';
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useEffect, useRef, useState } from 'react';
 import { useFeedbackTarget } from './settings-feedback';
-import { Feedback, Toggle } from './settings-controls';
+import { Feedback, Field, Toggle } from './settings-controls';
 import { useRevealTransition } from './settings-collapse';
 import { SettingsDisclosure } from './settings-disclosure';
 import { Icon } from '../shared/icons/react';
@@ -48,12 +48,14 @@ export function SurfaceSettings({
   simple = false,
   page,
   appearancePlacement,
+  onAppearancePlacement,
   onFeatures,
   onSnapshot,
 }: {
   simple?: boolean;
   page?: 'surfaces' | 'appearance';
   appearancePlacement?: string;
+  onAppearancePlacement?: (placement: string) => void;
   live: boolean;
   active?: boolean;
   desktopSupported: boolean;
@@ -201,53 +203,71 @@ export function SurfaceSettings({
         hidden={!simple && page === 'surfaces'}
       >
         <h2 hidden={simple}>{tr('各形式外观')}</h2>
-        <div ref={appearanceReveal} className={simple ? 'space-y-3' : 'settings-control-group'}>
-          {Object.entries(labels).map(([placement, label]) => {
-            const theme = state?.preferences.themes[placement] || {
-              theme: 'matte',
-              liquidVariant: 'regular',
-            };
-            return (
-              <div
-                key={placement}
-                id={`theme-${placement}`}
-                data-appearance-placement={placement}
-                hidden={placement !== (simple ? primary : appearancePlacement || placement)}
+        <div className={simple ? 'space-y-3' : 'settings-control-group'}>
+          {!simple && onAppearancePlacement && (
+            <Field id="appearance-placement" label={tr('材质位置')}>
+              <NativeSelect
+                id="appearance-placement"
+                controlWidth="short"
+                value={appearancePlacement || primary}
+                onChange={(event) => onAppearancePlacement(event.target.value)}
               >
-                <div className="settings-field">
-                  <span className="text-sm">{simple ? tr('主界面材质') : label}</span>
-                  <div className="settings-control-pair">
-                    <NativeSelect
-                      controlWidth="short"
-                      aria-label={tr('{{label}}主题', { label: label })}
-                      disabled={disabled}
-                      value={theme.theme}
-                      action={
-                        theme.theme === 'native-glass' && (
-                          <LiquidVariantToggle
-                            label={tr('{{label}}液态变体', { label })}
-                            disabled={disabled}
-                            value={theme.liquidVariant}
-                            onChange={(liquidVariant) =>
-                              void save({ placement, theme: { ...theme, liquidVariant } })
-                            }
-                          />
-                        )
-                      }
-                      onChange={(event) =>
-                        void save({ placement, theme: { ...theme, theme: event.target.value } })
-                      }
-                    >
-                      <option value="black">{tr('纯黑')}</option>
-                      <option value="matte">{tr('哑光')}</option>
-                      <option value="frosted">{tr('磨砂')}</option>
-                      <option value="native-glass">{tr('液态')}</option>
-                    </NativeSelect>
+                {Object.entries(labels).map(([placement, label]) => (
+                  <option key={placement} value={placement}>
+                    {label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
+          <div ref={appearanceReveal}>
+            {Object.entries(labels).map(([placement, label]) => {
+              const theme = state?.preferences.themes[placement] || {
+                theme: 'matte',
+                liquidVariant: 'regular',
+              };
+              return (
+                <div
+                  key={placement}
+                  id={`theme-${placement}`}
+                  data-appearance-placement={placement}
+                  hidden={placement !== (simple ? primary : appearancePlacement || placement)}
+                >
+                  <div className="settings-field">
+                    <span className="text-sm">{simple ? tr('主界面材质') : label}</span>
+                    <div className="settings-control-pair">
+                      <NativeSelect
+                        controlWidth="short"
+                        aria-label={tr('{{label}}主题', { label: label })}
+                        disabled={disabled}
+                        value={theme.theme}
+                        action={
+                          theme.theme === 'native-glass' && (
+                            <LiquidVariantToggle
+                              label={tr('{{label}}液态变体', { label })}
+                              disabled={disabled}
+                              value={theme.liquidVariant}
+                              onChange={(liquidVariant) =>
+                                void save({ placement, theme: { ...theme, liquidVariant } })
+                              }
+                            />
+                          )
+                        }
+                        onChange={(event) =>
+                          void save({ placement, theme: { ...theme, theme: event.target.value } })
+                        }
+                      >
+                        <option value="black">{tr('纯黑')}</option>
+                        <option value="matte">{tr('哑光')}</option>
+                        <option value="frosted">{tr('磨砂')}</option>
+                        <option value="native-glass">{tr('液态')}</option>
+                      </NativeSelect>
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </section>
       <div hidden={simple}>

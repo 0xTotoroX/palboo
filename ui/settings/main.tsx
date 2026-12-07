@@ -207,20 +207,26 @@ function App() {
     workspacePreview ||
     ['next', 'prompts', 'board', 'model-control', 'bots', 'agent-delegation'].includes(page);
   const compactPreviewQuery = '(max-height: 700px), (max-width: 640px)';
-  const [previewCollapsed, setPreviewCollapsed] = useState(() => {
+  const [featurePreviewCollapsed, setFeaturePreviewCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia(compactPreviewQuery).matches;
   });
+  const [workspacePreviews, setWorkspacePreviews] = useState({
+    surfaces: false,
+    appearance: false,
+  });
+  const previewCollapsed = workspacePreview ? !workspacePreviews[page] : featurePreviewCollapsed;
   useEffect(() => {
-    if (!previewable) return;
     const compact = window.matchMedia(compactPreviewQuery);
-    setPreviewCollapsed(compact.matches);
+    if (previewable && !workspacePreview) setFeaturePreviewCollapsed(compact.matches);
     const collapsePreview = (event: MediaQueryListEvent) => {
-      if (event.matches) setPreviewCollapsed(true);
+      if (!event.matches) return;
+      setFeaturePreviewCollapsed(true);
+      setWorkspacePreviews({ surfaces: false, appearance: false });
     };
     compact.addEventListener('change', collapsePreview);
     return () => compact.removeEventListener('change', collapsePreview);
-  }, [previewable, page]);
+  }, [previewable, page, workspacePreview]);
   useEffect(() => {
     const reveal = (event: Event) => {
       const row =
@@ -430,7 +436,6 @@ function App() {
               <SettingsTheme
                 codexTheme={view?.panelTheme}
                 hostAppearance={view?.settingsAppearance}
-                typography={view?.panelTypography}
                 appearance={view?.panelPreferences}
                 notify={notify}
               />
@@ -520,13 +525,7 @@ function App() {
           />
           <div
             className="settings-body"
-            data-preview-layout={
-              workspacePreview && !previewCollapsed
-                ? 'side'
-                : previewable && previewCollapsed
-                  ? 'collapsed'
-                  : undefined
-            }
+            data-preview-layout={previewable && previewCollapsed ? 'collapsed' : undefined}
           >
             {page !== 'features' && page !== 'backup' && (
               <div
@@ -569,7 +568,9 @@ function App() {
                   aria-controls="settings-preview-shell"
                   onClick={() => {
                     blinkBrandEyes();
-                    setPreviewCollapsed((value) => !value);
+                    if (workspacePreview)
+                      setWorkspacePreviews((current) => ({ ...current, [page]: !current[page] }));
+                    else setFeaturePreviewCollapsed((value) => !value);
                   }}
                 >
                   <Icon name="chevron-down" />
@@ -792,6 +793,7 @@ function App() {
                       appearance={view?.panelPreferences}
                       page={page === 'appearance' ? 'appearance' : 'surfaces'}
                       appearancePlacement={appearancePlacement}
+                      onAppearancePlacement={selectAppearance}
                       onFeatures={setFeatures}
                       onSnapshot={setSurfaces}
                     />

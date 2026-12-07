@@ -156,9 +156,8 @@ async function checkSettingsHandoff(desktop, context, base, token, api) {
       expectedReads,
       'each settings refresh should force one host typography read',
     );
-    const menuSize = session ?? body;
-    await expectRenderedSize(tab, 'main > h1.settings-page-title', menuSize);
-    await expectRenderedSize(tab, '.settings-nav-children a[aria-current="page"]', menuSize);
+    await expectRenderedSize(tab, 'main > h1.settings-page-title', 24);
+    await expectRenderedSize(tab, '.settings-nav-children a[aria-current="page"]', 14);
   };
   const open = (data) =>
     desktop.evaluate(
@@ -185,7 +184,7 @@ async function checkSettingsHandoff(desktop, context, base, token, api) {
   // Direct authenticated entry also works before the sidebar or settings palette is available.
   const { tab: old, requests: directRequests } = await visibleSettings();
   await expectSample(old, initialTypography);
-  await expectRenderedSize(old, '#settings-outline-enabled .settings-feature-link', 17);
+  await expectRenderedSize(old, '#settings-outline-enabled .settings-feature-link', 14);
   assert.deepEqual(directRequests, ['GET /api/events']);
   const { opening: first } = await begin();
   await old.locator('.settings-brand').click();
@@ -209,7 +208,7 @@ async function checkSettingsHandoff(desktop, context, base, token, api) {
   const nextTypography = await setHostTypography(18, 21);
   const { tab: next, requests } = await visibleSettings(latest);
   await expectSample(next, nextTypography);
-  await expectRenderedSize(next, '#settings-outline-enabled .settings-feature-link', 21);
+  await expectRenderedSize(next, '#settings-outline-enabled .settings-feature-link', 14);
   assert.deepEqual(
     requests,
     ['GET /api/events'],
@@ -219,7 +218,7 @@ async function checkSettingsHandoff(desktop, context, base, token, api) {
   assert.equal((await open({ completed: latest, tabKey: latest })).status, 'ok');
   await closed;
   await selectSettingsCategory(next, 'git-history');
-  await expectRenderedSize(next, '[data-settings-page="git-history"] .settings-help', 21);
+  await expectRenderedSize(next, '[data-settings-page="git-history"] .settings-help', 14);
   await selectSettingsCategory(next, 'prompt-enhancement');
   const draft = next.getByLabel('提示词优化演示', { exact: true });
   const draftText = '保留输入中的草稿';
@@ -326,6 +325,27 @@ async function checkSettingsNavigation(page, context, base, runtime) {
     await page.setViewportSize({ width, height: 900 });
     await selectSettingsCategory(page, 'features');
     await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
+    let switches;
+    if (width === 1280) {
+      // Read the complete directory before leaving the page that owns the lazy switches.
+      for (const href of ['#settings-model-control', '#settings-terminology'])
+        await page.locator(`.settings-feature-list a[href="${href}"]`).waitFor();
+      switches = await page
+        .locator('.settings-feature-list .settings-feature-link')
+        .evaluateAll((links) =>
+          links.map((link) => ({ page: link.hash, title: link.textContent.trim() })),
+        );
+      const featurePages = await page
+        .locator('nav.settings-nav section[aria-label="功能"] a')
+        .evaluateAll((links) =>
+          links.map((link) => link.hash).filter((hash) => hash !== '#settings-features'),
+        );
+      assert.deepEqual(
+        featurePages,
+        switches.map(({ page }) => page),
+        'sidebar and Feature switches expose the same feature pages in the same order',
+      );
+    }
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
@@ -352,7 +372,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
           exact: true,
         })
         .waitFor();
-      if (id === 'surfaces' && width === 1280) {
+      if (id === 'surfaces' && switches) {
         await page.locator('#feature-placements').evaluate((node) => {
           if (node instanceof HTMLDetailsElement) node.open = true;
         });
@@ -362,35 +382,6 @@ async function checkSettingsNavigation(page, context, base, runtime) {
             title: select.labels[0].textContent.trim(),
           })),
         );
-        const switches = await page
-          .locator('.settings-feature-list .settings-feature-link')
-          .evaluateAll((links) =>
-            links.map((link) => ({ page: link.hash, title: link.textContent.trim() })),
-          );
-        const featurePages = await page
-          .locator('nav.settings-nav section[aria-label="功能"] a')
-          .evaluateAll((links) =>
-            links.map((link) => link.hash).filter((hash) => hash !== '#settings-features'),
-          );
-        assert.deepEqual(
-          featurePages,
-          [
-            '#settings-prompts',
-            '#settings-next',
-            '#settings-model-control',
-            '#settings-terminology',
-            '#settings-sites',
-            '#settings-board',
-            '#settings-agent-delegation',
-            '#settings-chat-archive',
-          ],
-          'sidebar keeps only feature pages that have independent forms',
-        );
-        for (const hash of featurePages)
-          assert.ok(
-            switches.some((item) => item.page === hash),
-            `${hash} remains reachable from Feature switches`,
-          );
         // Composer and archive actions have no workbench placement.
         const toolPages = new Set(['#settings-prompt-enhancement', '#settings-chat-archive']);
         assert.deepEqual(
@@ -442,6 +433,8 @@ async function checkSettingsNavigation(page, context, base, runtime) {
 
 async function checkSideChatSwitches(page, desktop, settings, api) {
   await selectSettingsCategory(page, 'features');
+  const actions = page.locator('#settings-side-chat-actions');
+  if (!(await actions.evaluate((node) => node.open))) await actions.locator('summary').click();
   const entries = [
     ['sideChatHandoffEnabled', '带回原主聊天', 'parent'],
     ['sideChatIndependentEnabled', '创建独立聊天', 'independent'],
@@ -946,7 +939,7 @@ try {
       membership(before.features),
     );
     for (const [href, target] of [
-      ['#settings-fonts', 'settings-fonts'],
+      ['#settings-fonts', 'typography-surface'],
       ['#settings-surfaces/main-layout', 'main-layout'],
       ['#settings-surfaces/theme-edge', 'theme-edge'],
       ['#settings-surfaces/edge-keep-open', 'edge-keep-open'],
@@ -966,7 +959,7 @@ try {
     );
     await page.screenshot({ path: join(output, 'settings-detail-dark.png'), fullPage: true });
     assert.deepEqual(errors, []);
-    record('双模式草稿保留、旧深链接；真实 Rust 服务布局保存与深色设置页面');
+    record('跨页草稿保留、旧深链接；真实 Rust 服务布局保存与深色设置页面');
     writeFileSync(
       join(output, 'e2e-report.json'),
       JSON.stringify({ artifact, scope: 'settings', reports, pageErrors: errors }, null, 2),
@@ -1614,7 +1607,7 @@ try {
     const appearanceBefore = (await api('appearance')).body;
     // Themes belong to surfaces; legacy panel appearance remains compatible but is not edited here.
     await page.getByRole('link', { name: '外观与字体', exact: true }).click();
-    await page.getByRole('button', { name: '演示侧栏', exact: true }).click();
+    await page.getByLabel('材质位置', { exact: true }).selectOption('sidebar');
     const surfaceBefore = (await api('surfaces', { op: 'state' })).body;
     const theme = page.getByLabel('侧栏主题', { exact: true });
     await theme.selectOption('native-glass');
@@ -1667,6 +1660,8 @@ try {
     });
     assert.notEqual(staleAppearance.status, 200);
     await page.getByRole('link', { name: '外观与字体', exact: true }).click();
+    const fonts = page.locator('#settings-fonts');
+    if (!(await fonts.evaluate((node) => node.open))) await fonts.locator('summary').click();
     await page.locator('#typography-surface').selectOption('overlay');
     await page.locator('#typography-overlay-mode').selectOption('custom');
     await page.locator('#typography-overlay-size').fill('18');

@@ -179,7 +179,7 @@ test('host settings typography follows the loaded role in both palettes, includi
   }
 });
 
-test('settings use only host appearance while preserving modes and drafts', async () => {
+test('settings keep fixed geometry and preserve drafts across palette changes', async () => {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(),
@@ -204,11 +204,8 @@ import {useSettingsMotion} from './ui/settings/settings-motion';
 function MotionProbe({identity}) { const ref = useSettingsMotion(identity); return <div ref={ref} id="motion-probe">动效</div>; }
 window.readHost=readSettingsAppearance;
 window.mount=createRoot(document.getElementById('root'));
-const body = { source:'body', fontFamily:'Georgia, serif', fontSize:14, fontWeight:'430', lineHeight:21, letterSpacing:'normal', zoom:1.5, fontFeatureSettings:'"liga" 0', fontVariationSettings:'"wght" 430' };
-const session = { source:'session', fontFamily:'Georgia, serif', fontSize:17, fontWeight:'430', lineHeight:24, letterSpacing:'normal', zoom:1.5 };
-window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="settings-app">
-<SettingsTheme codexTheme={host?.theme} hostAppearance={host} appearance={appearance}
-  typography={{...body,sources:{body:fontFamily ? {...body,fontFamily} : body,session}}} />
+window.render=(host,appearance)=>window.mount.render(<div className="settings-app">
+<SettingsTheme codexTheme={host?.theme} hostAppearance={host} appearance={appearance} />
 <SettingsSearch/>
 <MotionProbe identity={host?.theme}/>
 <nav className="settings-nav" aria-label="测试分类"><section className="settings-nav-group"><h2>界面</h2><div className="settings-nav-children"><a href="#sample" aria-current="page">外观与字体</a><a href="#other">启动与连接</a></div></section></nav>
@@ -305,7 +302,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
             '--spacing': '.25rem',
             '--control-radius-md': 'calc(.5rem * 1.25)',
             '--radius-button-action': 'calc(.625rem * 1.25)',
-            '--radius-button-toolbar': '9999px',
+            '--radius-button-toolbar': '10px',
             '--menu-radius': 'calc(1rem * 1.25)',
             '--menu-item-radius': 'calc(.75rem * 1.25)',
             '--control-size-lg': '2.25rem',
@@ -359,12 +356,8 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
         },
         { dark, size },
       );
-    const render = (host, fontFamily) =>
-      page.evaluate(({ host, pref, fontFamily }) => window.render(host, pref, fontFamily), {
-        host,
-        pref,
-        fontFamily,
-      });
+    const render = (host) =>
+      page.evaluate(({ host, pref }) => window.render(host, pref), { host, pref });
     const color = (selector) =>
       page.locator(selector).evaluate((n) => getComputedStyle(n).backgroundColor);
     const waitColor = (expected) =>
@@ -392,19 +385,23 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
           menuRadius: style('.settings-theme-menu').borderRadius,
         };
       });
-    assert.deepEqual(await geometry(), {
-      radius: '10px',
-      buttonRadius: '12.5px',
-      height: '36px',
-      fieldMargin: '16px',
-      switchWidth: '32px',
-      switchHeight: '19px',
-      thumbSize: '13px',
-      thumbOffset: '16px',
-      reservedPadding: '43px',
-      iconPadding: '0px',
-      menuRadius: '20px',
-    });
+    const choose = async (name) => {
+      const trigger = page.locator('.settings-theme-trigger');
+      if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+      await page.locator('.settings-theme-menu').getByRole('button', { name, exact: true }).click();
+      await page.waitForFunction(() => !document.querySelector('.settings-theme-trigger').disabled);
+    };
+    const fixedGeometry = await geometry();
+    assert.equal(fixedGeometry.reservedPadding, '43px');
+    assert.equal(fixedGeometry.iconPadding, '0px');
+    assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'palboo');
+    assert.notEqual(
+      await page.locator('#clear-star').evaluate((n) => getComputedStyle(n).color),
+      'rgb(166, 125, 242)',
+    );
+    await choose('采用 ChatGPT 配色');
+    assert.equal(pref.settingsStyle, 'chatgpt');
+    assert.deepEqual(await geometry(), fixedGeometry);
     assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'chatgpt');
     assert.equal(
       await page.locator('#clear-star').evaluate((n) => getComputedStyle(n).color),
@@ -422,13 +419,8 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
           marker: getComputedStyle(n, '::before').content,
         };
       });
-    assert.deepEqual(await navigationStyle(), {
-      size: '17px',
-      weight: '430',
-      line: '24px',
-      font: 'Georgia, serif',
-      marker: 'none',
-    });
+    assert.match((await navigationStyle()).font, /system-ui/);
+    assert.equal((await navigationStyle()).marker, 'none');
     assert.equal(await color('.settings-nav-children a[aria-current]'), 'rgb(238, 238, 238)');
     assert.equal(
       await page
@@ -438,7 +430,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
     );
     assert.equal(
       await page.locator('.settings-nav-group h2').evaluate((n) => getComputedStyle(n).fontSize),
-      '17px',
+      '14px',
     );
     const groupDot = await page.locator('.settings-nav-group h2').evaluate((n) => {
       const dot = getComputedStyle(n, '::after');
@@ -466,10 +458,10 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
     const hostNavigation = await navigationStyle();
     for (const width of [360, 640, 641, 900]) {
       await page.setViewportSize({ width, height: 720 });
-      assert.deepEqual(await navigationStyle(), hostNavigation, width + 'px host navigation');
+      assert.deepEqual(await navigationStyle(), hostNavigation, width + 'px stable navigation');
       assert.equal(
         await page.locator('#select').evaluate((n) => getComputedStyle(n).borderRadius),
-        '9999px',
+        '10px',
         width + 'px toolbar select radius',
       );
     }
@@ -480,15 +472,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
     );
     assert.match(
       await page.locator('#draft').evaluate((n) => getComputedStyle(n).fontFamily),
-      /Georgia/,
-    );
-    assert.equal(
-      await page.locator('html').evaluate((n) => getComputedStyle(n).fontFeatureSettings),
-      '"liga" 0',
-    );
-    assert.equal(
-      await page.locator('html').evaluate((n) => getComputedStyle(n).fontVariationSettings),
-      '"wght" 430',
+      /system-ui/,
     );
     await page.locator('#draft').fill('未保存的新草稿');
     await page.locator('#draft').evaluate((n) => (window.draftNode = n));
@@ -508,7 +492,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
     assert.equal(await color('#action'), 'rgb(51, 51, 51)');
     assert.equal(
       await page.locator('#select').evaluate((n) => getComputedStyle(n).borderRadius),
-      '9999px',
+      '10px',
       'dropdown uses toolbar radius independently of text inputs and action buttons',
     );
     assert.equal(await color('#selected-choice'), 'rgb(232, 232, 232)');
@@ -558,8 +542,8 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
       checkedBackground: getComputedStyle(n.querySelector('[aria-pressed=true]')).backgroundColor,
     }));
     assert.deepEqual(menuStyles, {
-      padding: '10px',
-      itemPadding: '6px 10px',
+      padding: '4px',
+      itemPadding: '5px 8px',
       checkedBackground: 'rgba(0, 0, 0, 0)',
     });
     await page.locator('.settings-theme-trigger').click();
@@ -567,11 +551,11 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
       supported: CSS.supports('corner-shape', 'superellipse(1.5)'),
       value: getComputedStyle(n).cornerShape,
     }));
-    if (corners.supported) assert.equal(corners.value, 'superellipse(1.5)');
+    if (corners.supported) assert.equal(corners.value, 'superellipse(1)');
     await page.getByRole('button', { name: '搜索设置', exact: true }).click();
     assert.equal(
       await page.locator('.settings-search-dialog').evaluate((n) => getComputedStyle(n).boxShadow),
-      'rgba(0, 0, 0, 0.2) 0px 12px 32px 0px',
+      'rgba(0, 0, 0, 0.2) 0px 16px 48px 0px',
     );
     await page.keyboard.press('Escape');
     await page.locator('.direction-picker-trigger').click();
@@ -579,7 +563,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
       await page
         .locator('.direction-picker-panel')
         .evaluate((n) => getComputedStyle(n).borderRadius),
-      '20px',
+      '12px',
     );
     const searchGeometry = await page.locator('.direction-picker-search').evaluate((n) => {
       const input = n.querySelector('input'),
@@ -605,7 +589,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
       { inline: true, modal: false },
     );
     await page.keyboard.press('Escape');
-    assert.equal(writes.length, 0);
+    assert.equal(writes.length, 1);
     const dark = await sample(true, 22);
     await render(dark);
     await waitColor('rgb(16, 16, 16)');
@@ -618,12 +602,6 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
     );
     await render(null);
     await waitColor('rgb(16, 16, 16)');
-    const choose = async (name) => {
-      const trigger = page.locator('.settings-theme-trigger');
-      if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
-      await page.locator('.settings-theme-menu').getByRole('button', { name, exact: true }).click();
-      await page.waitForFunction(() => !document.querySelector('.settings-theme-trigger').disabled);
-    };
     await choose('浅色');
     await waitColor('rgb(255, 255, 255)');
     await render(dark);
@@ -631,15 +609,13 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
     assert.equal(await page.locator('#draft').evaluate((n) => n === window.draftNode), true);
     assert.equal(await page.locator('#draft').inputValue(), '未保存的新草稿');
     assert.equal(await page.getByRole('button', { name: 'Palboo 原有', exact: true }).count(), 0);
-    pref = {
-      ...pref,
-      settingsStyle: 'palboo',
-      settingsAccent: { source: 'custom', color: '#ff5a00' },
-    };
+    await choose('采用 ChatGPT 配色');
+    assert.equal(pref.settingsStyle, 'palboo');
     await render(light);
-    await waitColor('rgb(255, 255, 255)');
-    assert.equal((await geometry()).radius, '10px', 'legacy style no longer overrides the host');
+    assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'palboo');
+    assert.deepEqual(await geometry(), fixedGeometry);
     assert.equal(await page.locator('#settings-accent-source').count(), 0);
+    await choose('采用 ChatGPT 配色');
     reject = true;
     await choose('深色');
     await waitColor('rgb(255, 255, 255)');
@@ -649,11 +625,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
     light = await sample(false, 32);
     await render(light);
     await waitColor('rgb(255, 255, 255)');
-    assert.equal(
-      (await geometry()).radius,
-      '10px',
-      'native settings text size leaves control geometry stable',
-    );
+    assert.deepEqual(await geometry(), fixedGeometry, 'host text size leaves controls unchanged');
     assert.equal(
       await page.locator('#draft').evaluate((n) => getComputedStyle(n).fontSize),
       '14px',
@@ -730,7 +702,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
       await page
         .locator('#action')
         .evaluate((n) => getComputedStyle(n).transitionDuration.split(',')[0].trim()),
-      '0.12s',
+      '0.15s',
     );
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.ok(
@@ -741,7 +713,9 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
     );
     assert.ok(
       writes.every((w) =>
-        Object.keys(w).every((k) => ['expectedRevision', 'settingsTheme'].includes(k)),
+        Object.keys(w).every((k) =>
+          ['expectedRevision', 'settingsTheme', 'settingsStyle'].includes(k),
+        ),
       ),
     );
     // Existing native title content follows host tooltip tokens on detail pages.
@@ -762,7 +736,7 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
     );
     assert.equal(
       await page.getByRole('tooltip').evaluate((n) => getComputedStyle(n).borderRadius),
-      '13px',
+      '8px',
     );
     await page.keyboard.press('Escape');
     assert.equal(await page.getByRole('tooltip').count(), 0);
@@ -827,54 +801,17 @@ window.render=(host,appearance,fontFamily)=>window.mount.render(<div className="
     await render(updatedPair);
     await waitColor('rgb(32, 34, 36)');
 
-    // Use an available test-machine font to verify the alias resolves to a real local face.
-    const localFont = await page.evaluate(async () => {
-      for (const name of ['ArialMT', 'Arial', 'DejaVu Sans', 'Liberation Sans']) {
-        try {
-          await new FontFace('font-availability-probe', `local(${JSON.stringify(name)})`).load();
-          return name;
-        } catch {}
-      }
-      return null;
-    });
-    assert.ok(localFont, 'test browser supplies a standard local font');
-    const alias = `Codex selected ${localFont}`;
-    const fontHost = {
+    const alternateTypeface = {
       ...pair.result,
       palettes: undefined,
-      typography: { ...pair.result.typography, fontFamily: `"${alias}", monospace` },
+      typography: { ...pair.result.typography, fontFamily: '"Codex preview font", monospace' },
     };
-    await choose('自动');
-    await render(fontHost, fontHost.typography.fontFamily);
-    await page.waitForFunction(
-      (name) =>
-        [...document.fonts].some(
-          (f) => f.family.replace(/^"|"$/g, '') === name && f.status === 'loaded',
-        ),
-      alias,
+    await render(alternateTypeface);
+    assert.match(
+      await page.locator('#draft').evaluate((n) => getComputedStyle(n).fontFamily),
+      /system-ui/,
     );
-    const fontWidths = await page.evaluate(
-      async ({ name, alias }) => {
-        const reference = new FontFace('font-reference', `local(${JSON.stringify(name)})`);
-        await reference.load();
-        document.fonts.add(reference);
-        const context = document.createElement('canvas').getContext('2d');
-        const width = (family) => {
-          context.font = `16px "${family}"`;
-          return context.measureText('Hello Palboo 123').width;
-        };
-        const widths = [width(alias), width('font-reference')];
-        document.fonts.delete(reference);
-        return widths;
-      },
-      { name: localFont, alias },
-    );
-    assert.equal(fontWidths[0], fontWidths[1]);
-    await render(pair.result);
-    await page.waitForFunction(
-      (name) => ![...document.fonts].some((f) => f.family.replace(/^"|"$/g, '') === name),
-      alias,
-    );
+    assert.deepEqual(await geometry(), fixedGeometry);
     await hostPage.evaluate(() => document.querySelector('[data-codex-app-themes]').remove());
     assert.equal(
       await hostPage.evaluate(() => {

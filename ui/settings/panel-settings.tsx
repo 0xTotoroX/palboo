@@ -179,14 +179,18 @@ export function PanelSettings({
         </>
       ) : (
         <>
-          <section
-            className="settings-section settings-surface-group"
+          <SettingsDisclosure
+            className="settings-disclosure settings-subsection"
             id="settings-fonts"
             data-settings-page="appearance"
             hidden={page === 'surfaces'}
+            initiallyOpen={false}
           >
-            <h2>{tr('字体')}</h2>
-            <div className="settings-control-group">
+            <summary>
+              <span className="settings-disclosure-title">{tr('窗口字体')}</span>
+              <Icon name="chevron-right" />
+            </summary>
+            <div className="settings-disclosure-content settings-control-group">
               <SurfaceTypographySettings
                 value={prefs.surfaceTypography}
                 legacy={prefs.typography}
@@ -195,7 +199,7 @@ export function PanelSettings({
                 }
               />
             </div>
-          </section>
+          </SettingsDisclosure>
           <SettingsDisclosure
             id="settings-surfaces-more"
             className="settings-disclosure settings-subsection"
@@ -206,7 +210,9 @@ export function PanelSettings({
             <summary>
               <span>
                 <span className="settings-disclosure-title">{tr('更多窗口选项')}</span>
-                <span className="settings-disclosure-summary">{tr('启用位置、窗口大小、置顶与菜单栏眼睛')}</span>
+                <span className="settings-disclosure-summary">
+                  {tr('启用位置、窗口大小、置顶与菜单栏眼睛')}
+                </span>
               </span>
               <Icon name="chevron-right" />
             </summary>
