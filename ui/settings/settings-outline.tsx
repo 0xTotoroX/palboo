@@ -1,12 +1,11 @@
-import { isFeatureSidebarPage, settingsFeatureGroups } from './feature-groups';
+import { settingsFeatureSidebarPages } from './feature-groups';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: URL anchors/authenticated entry queries, saved page preference (legacy mode ignored), shared icons and the Dev source widget.
- * [OUTPUT]: Shared sidebar with hoverable groups and a compact click-open folder, plus keyboard navigation, legacy/search/invalid-field routing and reading restoration.
+ * [OUTPUT]: One flat page list shared by the sidebar and compact folder, plus keyboard navigation, legacy/search/invalid-field routing and reading restoration.
  * [POS]: Presentation state only; never changes backend configuration or remounts forms.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Icon } from '../shared/icons/react';
 import { titles, toolTitles } from '../shared/features';
 import { useSettingsNavFolder } from './settings-nav-folder';
 import {
@@ -79,7 +78,7 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
     get title() {
       return tr('功能');
     },
-    pages: settingsFeatureGroups.flatMap((group) => group.pages),
+    pages: settingsFeatureSidebarPages,
   },
   {
     get title() {
@@ -90,6 +89,7 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
 ];
 export const pageGroup = (page: SettingsPage) =>
   pageGroups.find((group) => group.pages.includes(page === 'bots' ? 'agent-delegation' : page))!;
+const directoryPages = pageGroups.flatMap((group) => group.pages);
 const aliases: Record<string, SettingsPage> = {
   'settings-backup': 'general',
   'settings-connection': 'general',
@@ -462,8 +462,7 @@ export function useSettingsPage(ready: boolean) {
   return { page, dev, navigate, advancedLink: advancedLink === hash && !!hash };
 }
 
-function focusDirectoryLink(menu: HTMLElement, link: HTMLElement) {
-  link.focus({ preventScroll: true });
+function revealDirectoryLink(menu: HTMLElement, link: HTMLElement) {
   const row = link.getBoundingClientRect();
   const bounds = menu.getBoundingClientRect();
   if (row.top < bounds.top) menu.scrollTop += row.top - bounds.top;
@@ -480,19 +479,7 @@ export function SettingsOutline({
   onMenuSelect?: () => void;
 }) {
   useLocale();
-  const group = pageGroup(page);
   const activePage = page === 'bots' ? 'agent-delegation' : page;
-  const currentGroup = settingsFeatureGroups.find((group) =>
-    group.pages.some((id) => id === activePage),
-  )?.pages[0];
-  const [directory, setDirectory] = useState({ page, expanded: currentGroup });
-  if (directory.page !== page) setDirectory({ page, expanded: currentGroup });
-  const groupHover = useRef<number | undefined>(undefined);
-  function cancelGroupHover() {
-    window.clearTimeout(groupHover.current);
-    groupHover.current = undefined;
-  }
-  useEffect(() => cancelGroupHover, [page]);
   const [open, setOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const menuId = useId();
@@ -563,15 +550,14 @@ export function SettingsOutline({
     };
 
     const narrow = matchMedia('(max-width: 640px)');
-    const current = container.querySelector<HTMLElement>(
-      '[data-current-branch], [aria-current="page"]',
-    );
+    const current = container.querySelector<HTMLElement>('[aria-current="page"]');
     if (!current || narrow.matches || !container.getClientRects().length) {
       finishGlide();
       indicatorBox.current = null;
       return;
     }
 
+    if (root.current) revealDirectoryLink(root.current, current);
     const from = indicatorActive.current ? readLinkBox(pill) : indicatorBox.current;
     finishGlide();
     const to = readLinkBox(current);
@@ -628,15 +614,17 @@ export function SettingsOutline({
       },
     });
     indicatorActive.current = { cancel, animation };
-  }, [page, directory.expanded]);
+  }, [page]);
   useLayoutEffect(() => {
     // The closing folder finishes drawing after its links stop accepting input.
     const menu = links.current;
     if (menu) {
       menu.inert = !open && matchMedia('(max-width: 640px)').matches;
-      const current =
-        open && menu.querySelector<HTMLElement>('[data-current-branch], [aria-current="page"]');
-      if (current) focusDirectoryLink(menu, current);
+      const current = open && menu.querySelector<HTMLElement>('[aria-current="page"]');
+      if (current) {
+        current.focus({ preventScroll: true });
+        revealDirectoryLink(menu, current);
+      }
     }
   }, [open]);
   useEffect(() => setOpen(false), [page]);
@@ -653,11 +641,11 @@ export function SettingsOutline({
       if (root.current?.contains(document.activeElement) || hiddenFocus) {
         const target = narrow.matches
           ? trigger.current
-          : links.current?.querySelector<HTMLElement>(
-              '[data-current-branch], [aria-current="page"]',
-            );
+          : links.current?.querySelector<HTMLElement>('[aria-current="page"]');
         target?.focus({ preventScroll: true });
       }
+      const current = links.current?.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!narrow.matches && root.current && current) revealDirectoryLink(root.current, current);
       setOpen(false);
     };
     narrow.addEventListener('change', resize);
@@ -711,7 +699,6 @@ export function SettingsOutline({
       className="settings-nav"
       data-open={open}
       data-settings-navigation
-      onKeyDownCapture={cancelGroupHover}
       onFocusCapture={(event) => (focusedLink.current = event.target)}
       onBlurCapture={(event) => {
         if (event.relatedTarget || event.target.getClientRects().length) focusedLink.current = null;
@@ -746,7 +733,7 @@ export function SettingsOutline({
           if (!open || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault();
           const items = Array.from(
-            event.currentTarget.querySelectorAll<HTMLElement>('a, button'),
+            event.currentTarget.querySelectorAll<HTMLAnchorElement>('a'),
           ).filter((item) => item.getClientRects().length);
           const index = items.indexOf(document.activeElement as HTMLAnchorElement);
           const next =
@@ -755,73 +742,14 @@ export function SettingsOutline({
               : event.key === 'End'
                 ? items.length - 1
                 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-          if (items[next]) focusDirectoryLink(event.currentTarget, items[next]);
+          if (items[next]) {
+            items[next].focus({ preventScroll: true });
+            revealDirectoryLink(event.currentTarget, items[next]);
+          }
         }}
       >
         <span ref={indicator} className="settings-nav-indicator" aria-hidden="true" hidden />
-        {pageGroups.map((item) => (
-          <section
-            key={item.title}
-            className="settings-nav-group"
-            data-active={item === group}
-            aria-label={item.title}
-          >
-            <h2>{item.title}</h2>
-            <div className="settings-nav-children">
-              {item.pages.some(isFeatureSidebarPage)
-                ? settingsFeatureGroups.map((group) => {
-                    const sidebarPages = group.pages.filter(isFeatureSidebarPage);
-                    if (!sidebarPages.length) return null;
-                    const key = group.pages[0];
-                    const expanded = directory.expanded === key;
-                    const listId = `${menuId}-${key}`;
-                    return (
-                      <div className="settings-nav-feature-group" key={key}>
-                        <button
-                          type="button"
-                          className="settings-nav-disclosure"
-                          aria-expanded={expanded}
-                          aria-controls={listId}
-                          data-current-branch={currentGroup === key && !expanded ? '' : undefined}
-                          onPointerMove={(event) => {
-                            if (
-                              event.pointerType !== 'mouse' ||
-                              event.buttons ||
-                              expanded ||
-                              groupHover.current !== undefined ||
-                              !matchMedia('(width > 640px)').matches
-                            )
-                              return;
-                            // Wait through pass-through movement. Layout shifts alone don't reopen a group.
-                            groupHover.current = window.setTimeout(() => {
-                              groupHover.current = undefined;
-                              if (
-                                matchMedia('(width > 640px)').matches &&
-                                !links.current?.querySelector(
-                                  '.settings-nav-subpages :focus-visible',
-                                )
-                              )
-                                setDirectory({ page, expanded: key });
-                            }, 150);
-                          }}
-                          onPointerLeave={cancelGroupHover}
-                          onClick={() => {
-                            cancelGroupHover();
-                            setDirectory({ page, expanded: expanded ? undefined : key });
-                          }}
-                        >
-                          {group.title}
-                        </button>
-                        <div id={listId} className="settings-nav-subpages" hidden={!expanded}>
-                          {sidebarPages.map(renderLink)}
-                        </div>
-                      </div>
-                    );
-                  })
-                : item.pages.map(renderLink)}
-            </div>
-          </section>
-        ))}
+        <div className="settings-nav-children">{directoryPages.map(renderLink)}</div>
       </div>
     </nav>
   );

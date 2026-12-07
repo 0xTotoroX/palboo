@@ -373,28 +373,6 @@ html[data-settings-input='keyboard'] .settings-action-label-value {
   padding-block: 0;
   pointer-events: none;
 }
-.settings-preview-toggle .buddy-icon {
-  transition: transform 180ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
-}
-.settings-preview-toggle[aria-expanded='true'] .buddy-icon {
-  transform: rotate(0deg);
-}
-.settings-preview-toggle[aria-expanded='false'] .buddy-icon {
-  transform: rotate(-90deg);
-}
-.settings-nav-subpages:not([hidden]) {
-  animation: settings-nav-subpages-enter 200ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1));
-}
-@keyframes settings-nav-subpages-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-3px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 .settings-page-title {
   transition: opacity 160ms ease;
 }
@@ -455,8 +433,6 @@ html[data-settings-style] .settings-app button:active:not(:disabled) {
 /* Keyboard and reduced-motion overrides always win over component motion rules above. */
 html[data-settings-input='keyboard'] .settings-disclosure > summary .buddy-icon,
 html[data-settings-input='keyboard'] .settings-preview-shell,
-html[data-settings-input='keyboard'] .settings-preview-toggle .buddy-icon,
-html[data-settings-input='keyboard'] .settings-nav-subpages:not([hidden]),
 html[data-settings-input='keyboard'] .settings-feedback,
 html[data-settings-input='keyboard'] .settings-save-pulse {
   animation: none !important;

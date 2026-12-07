@@ -108,7 +108,7 @@ function FeedbackRegion({
       center.append(slot);
     }
     reconcileFeedback();
-    const actionable = !!content?.querySelector('button');
+    const actionable = !!content?.querySelector('button, a[href]');
     slot.dataset.actionable = String(actionable);
     const timer =
       slot.dataset.failed === 'true' || actionable

@@ -25,6 +25,7 @@ import './layout-preview.css';
 import './lifecycle-preview.css';
 import { PalbooWordmark } from '../shared/brand';
 import { useCompanion, type Settings, type EditableSettings } from './api';
+import { Card } from './components/ui/card';
 import { IconButton } from './components/ui/button';
 import { useSettingsForm } from './use-settings-form';
 import {
@@ -33,7 +34,13 @@ import {
   pageTitles,
   type SettingsPage,
 } from './settings-outline';
-import { SettingsForm, FeatureSwitch, FeatureDetailsContext, Feedback } from './settings-controls';
+import {
+  SettingsForm,
+  FeatureSwitch,
+  FeatureDetailsContext,
+  Feedback,
+  Notice,
+} from './settings-controls';
 import { NextSettings } from './next-settings';
 import { QuickPromptSettings } from './quick-prompt-settings';
 import { ModelSettings } from './model-settings';
@@ -219,7 +226,7 @@ function App() {
       'agent-delegation',
       'task-progress',
     ].includes(page);
-  // Only pages that pair a linked preview with a settings form collapse on short/narrow screens;
+  // Workspace and Next keep their opt-in previews across page visits.
   // preview-only pages (outline, prompt-enhancement, git-history, task-progress) stay visible.
   const previewable =
     workspacePreview ||
@@ -230,14 +237,21 @@ function App() {
     return window.matchMedia(compactPreviewQuery).matches;
   });
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
-  const previewCollapsed = workspacePreview ? !workspaceExpanded : featurePreviewCollapsed;
+  const [nextExpanded, setNextExpanded] = useState(false);
+  const previewCollapsed = workspacePreview
+    ? !workspaceExpanded
+    : page === 'next'
+      ? !nextExpanded
+      : featurePreviewCollapsed;
   useEffect(() => {
     const compact = window.matchMedia(compactPreviewQuery);
-    if (previewable && !workspacePreview) setFeaturePreviewCollapsed(compact.matches);
+    if (previewable && !workspacePreview && page !== 'next')
+      setFeaturePreviewCollapsed(compact.matches);
     const collapsePreview = (event: MediaQueryListEvent) => {
       if (!event.matches) return;
       setFeaturePreviewCollapsed(true);
       setWorkspaceExpanded(false);
+      setNextExpanded(false);
     };
     compact.addEventListener('change', collapsePreview);
     return () => compact.removeEventListener('change', collapsePreview);
@@ -294,6 +308,8 @@ function App() {
     setNotice((current) => (current.failed ? current : { text: '', failed: false }));
   }, [page]);
   const connected = live && view?.connection.status === 'connected';
+  const connectionIssue =
+    live && !error && view && !connected && view.connection.status !== 'connecting';
   const desktopSupported = editor.saved?.popoutSupported === true;
   const placement = (id: FeatureId, disabled?: boolean) => (
     <FeaturePlacement
@@ -444,22 +460,15 @@ function App() {
       </Suspense>
     </div>
   );
-  const workspacePreviewAction = previewCollapsed ? tr('显示工作台预览') : tr('收起工作台预览');
-  const featurePreviewToggle = (
-    <button
-      type="button"
-      className="settings-preview-toggle"
-      aria-expanded={!previewCollapsed}
-      aria-controls="settings-preview-shell"
-      onClick={() => {
-        blinkBrandEyes();
-        setFeaturePreviewCollapsed((value) => !value);
-      }}
-    >
-      <Icon name="chevron-down" />
-      {tr(previewCollapsed ? '显示联动预览' : '收起联动预览')}
-    </button>
-  );
+  const previewAction = workspacePreview
+    ? tr(previewCollapsed ? '显示工作台预览' : '收起工作台预览')
+    : tr(previewCollapsed ? '显示联动预览' : '收起联动预览');
+  const togglePreview = () => {
+    blinkBrandEyes();
+    if (workspacePreview) setWorkspaceExpanded((value) => !value);
+    else if (page === 'next') setNextExpanded((value) => !value);
+    else setFeaturePreviewCollapsed((value) => !value);
+  };
   const renderLayout = (edgeRow?: React.ReactNode) => (
     <FeatureSettings
       advanced={advanced}
@@ -520,22 +529,6 @@ function App() {
                 <Icon name="github" />
               </a>
             </div>
-            <span
-              className="settings-connection-status"
-              data-connected={connected}
-              role="status"
-              aria-label={connected ? tr('已连接') : undefined}
-            >
-              {!connected && (
-                <a href="#settings-general/settings-connection" data-settings-navigation>
-                  {!live
-                    ? tr('未连接')
-                    : view?.connection.status === 'unresponsive'
-                      ? tr('页面暂未响应')
-                      : tr('等待连接')}
-                </a>
-              )}
-            </span>
           </div>
         </div>
       </header>
@@ -563,6 +556,14 @@ function App() {
             </p>
           )}
           <Feedback text={error} failed />
+          {connectionIssue && (
+            <Notice failed>
+              <a href="#settings-general/settings-connection" data-settings-navigation>
+                {tr('Codex 连接')}
+              </a>{' '}
+              {tr(view.connection.status === 'unresponsive' ? '页面暂未响应' : '未连接')}
+            </Notice>
+          )}
           {!editor.form && !error && <p role="status">{tr('正在读取设置…')}</p>}
           <Feedback
             text={notice.text === editor.saveError ? '' : notice.text}
@@ -572,30 +573,27 @@ function App() {
             className="settings-body"
             data-preview-layout={previewable && previewCollapsed ? 'collapsed' : undefined}
           >
-            {common ? (
-              <section className="settings-overview-preview" data-settings-search-ignore>
-                <div className="settings-overview-preview-title">
-                  <h2>{tr('工作台预览')}</h2>
-                  <IconButton
-                    aria-label={workspacePreviewAction}
-                    aria-expanded={!previewCollapsed}
-                    aria-controls="settings-preview-shell"
-                    title={workspacePreviewAction}
-                    onClick={() => {
-                      blinkBrandEyes();
-                      setWorkspaceExpanded((current) => !current);
-                    }}
-                  >
-                    <Icon name={previewCollapsed ? 'eye-off' : 'eye'} />
-                  </IconButton>
-                </div>
+            {hasSettingsPreview && (
+              <section
+                className={common ? 'settings-overview-preview' : 'settings-feature-preview'}
+                data-settings-search-ignore
+              >
+                {previewable && (
+                  <div className="settings-preview-title">
+                    <h2>{tr(common ? '工作台预览' : '联动预览')}</h2>
+                    <IconButton
+                      aria-label={previewAction}
+                      aria-expanded={!previewCollapsed}
+                      aria-controls="settings-preview-shell"
+                      title={previewAction}
+                      onClick={togglePreview}
+                    >
+                      <Icon name={previewCollapsed ? 'eye-off' : 'eye'} />
+                    </IconButton>
+                  </div>
+                )}
                 {linkedPreview}
               </section>
-            ) : (
-              linkedPreview
-            )}
-            {!common && previewable && (
-              <div className="settings-preview-toggle-row">{featurePreviewToggle}</div>
             )}
             {kept('prompt-enhancement') && (
               <section
@@ -666,12 +664,7 @@ function App() {
                         aria-label={group.title}
                         className="settings-feature-group"
                       >
-                        <h2>
-                          {group.title}
-                          <span className="feature-group-count">
-                            {group.pages.length + (group.switches?.length ?? 0)}
-                          </span>
-                        </h2>
+                        <h2>{group.title}</h2>
                         <div className="settings-feature-list">
                           {group.pages.map((id) => (
                             <div key={id}>{featureSwitches[id]}</div>
@@ -839,12 +832,13 @@ function App() {
                       editor={editor}
                       view={view}
                       live={live}
-                      active={page === 'general'}
+                      active={advanced && page === 'general'}
                       notify={notify}
                     />
-                    <SystemSettingsGroup id="settings-model" title={tr('模型服务')}>
+                    <Card id="settings-model" aria-labelledby="settings-model-title" tabIndex={-1}>
+                      <h2 id="settings-model-title">{tr('模型服务')}</h2>
                       <ModelSettings editor={editor} advanced={advanced} />
-                    </SystemSettingsGroup>
+                    </Card>
                   </div>
                 )}
               </SettingsForm>

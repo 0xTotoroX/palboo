@@ -135,14 +135,6 @@ html[data-settings-style] {
     background: var(--settings-nav-selected);
     font-weight: var(--settings-nav-weight, 400);
   }
-  .settings-app .settings-nav-group h2 {
-    font-size: var(--settings-nav-size, 0.875rem);
-    font-family: var(--settings-nav-family, inherit);
-    font-weight: var(--settings-nav-weight, 500);
-    letter-spacing: var(--settings-nav-tracking, normal);
-    line-height: var(--settings-nav-line-height, 1.4286);
-    color: var(--settings-nav-group-color);
-  }
   /* 当前项使用宿主导航底色，不叠加装饰线。 */
   .settings-app .settings-nav .settings-nav-children a[aria-current='page']::before {
     content: none;
@@ -301,8 +293,11 @@ html[data-settings-style] {
   .settings-section h2 {
     margin-bottom: calc(var(--settings-space) * 3);
   }
-  .settings-section .bot-settings-heading h2 {
+  .settings-section :is(.bot-settings-heading, .direction-section-heading) h2 {
     margin-bottom: 0;
+  }
+  .settings-section .direction-section-heading {
+    margin-bottom: calc(var(--settings-space) * 3);
   }
   .settings-form-column > .settings-section:not([hidden]) ~ .settings-section:not([hidden]),
   .settings-form-column

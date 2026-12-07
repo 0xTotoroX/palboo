@@ -112,6 +112,8 @@ const advancedStaticIds = new Set([
   'startup-mode',
   'settings-lifecycle-more',
   'app-mode',
+  'settings-connection',
+  'connection-pause',
   'connection-diagnostics',
   'host-restart-policy',
   'connection-troubleshooting',

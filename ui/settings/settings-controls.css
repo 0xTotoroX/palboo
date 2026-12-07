@@ -694,6 +694,16 @@
 .direction-slots {
   min-width: 0;
 }
+@media (width > 640px) {
+  .direction-slots {
+    justify-self: end;
+    width: min(100%, var(--settings-control-width));
+  }
+  .direction-slots .direction-picker-panel {
+    inset-inline: auto 0;
+    width: min(360px, 60vw);
+  }
+}
 .direction-slot {
   position: relative;
   display: flex;

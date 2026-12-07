@@ -116,7 +116,7 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   for (const [, href] of html.matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"/g))
     await page.addStyleTag({ content: await readFile(`target/web${href}`, 'utf8') });
   await page.addScriptTag({ content: await script });
-  await page.locator('#settings-backup > summary').click();
+  await page.locator('#settings-backup > h2').waitFor();
   const backup = page.getByRole('region', { name: '备份到文件', exact: true });
   const restore = page.getByRole('region', { name: '从文件恢复', exact: true });
   const copy = page.getByRole('region', { name: '在本机环境间复制', exact: true });

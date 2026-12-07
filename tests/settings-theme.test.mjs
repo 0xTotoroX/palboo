@@ -208,7 +208,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
 <SettingsTheme advanced={advanced} codexTheme={host?.theme} hostAppearance={host} appearance={appearance} />
 <SettingsSearch/>
 <MotionProbe identity={host?.theme}/>
-<nav className="settings-nav" aria-label="测试分类"><section className="settings-nav-group"><h2>界面</h2><div className="settings-nav-children"><a href="#sample" aria-current="page">外观与字体</a><a href="#other">启动与连接</a></div></section></nav>
+<nav className="settings-nav" aria-label="测试分类"><div className="settings-nav-children"><a href="#sample" aria-current="page">外观与字体</a><a href="#other">启动与连接</a></div></nav>
 <main className="settings-content"><div className="settings-form-column">
 <section className="settings-section"><h2 id="section-heading">显示与操作</h2></section>
 <Field label="服务地址" id="draft"><Input id="draft" defaultValue="保留草稿"/></Field>
@@ -431,27 +431,6 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
         .locator('.settings-nav-children a[aria-current]')
         .evaluate((n) => getComputedStyle(n).color),
       'rgb(31, 35, 40)',
-    );
-    assert.equal(
-      await page.locator('.settings-nav-group h2').evaluate((n) => getComputedStyle(n).fontSize),
-      '14px',
-    );
-    const groupDot = await page.locator('.settings-nav-group h2').evaluate((n) => {
-      const dot = getComputedStyle(n, '::after');
-      return { content: dot.content, width: dot.width, color: dot.backgroundColor };
-    });
-    assert.equal(groupDot.content, '\"\"');
-    assert.equal(groupDot.width, '4px', 'only category headings keep the requested small accent');
-    assert.equal(
-      groupDot.color,
-      await page.locator('.settings-nav-group h2').evaluate((n) => {
-        const probe = document.createElement('span');
-        probe.style.color = 'var(--buddy-accent)';
-        n.append(probe);
-        const color = getComputedStyle(probe).color;
-        probe.remove();
-        return color;
-      }),
     );
     assert.equal(
       await page

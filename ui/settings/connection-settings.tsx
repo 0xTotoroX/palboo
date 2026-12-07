@@ -1,5 +1,5 @@
 /* [INPUT]: Existing connection, restart and performance preferences with authenticated APIs.
- * [OUTPUT]: 通用中的连接状态、操作与高级诊断；性能监测进入视口后才采样。
+ * [OUTPUT]: 通用高级设置中的连接状态、操作与诊断；性能监测进入视口后才采样。
  * [POS]: Keeps temporary disconnect separate from persisted integration pause; no configuration or API changes.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useState, useEffect, useRef } from 'react';
@@ -129,7 +129,13 @@ export function ConnectionSettings({
   return (
     <>
       {confirmation}
-      <Card id="settings-connection" aria-labelledby="connection-title" tabIndex={-1}>
+      <Card
+        id="settings-connection"
+        aria-labelledby="connection-title"
+        tabIndex={-1}
+        hidden={!advanced}
+        data-settings-advanced-only
+      >
         <div className="settings-section-heading">
           <h2 id="connection-title">{tr('Codex 连接')}</h2>
           <span role="status" className="text-sm text-muted-foreground">

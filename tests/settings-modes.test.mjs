@@ -14,7 +14,7 @@ import { fixtureSettings } from './fixtures.mjs';
 import { build } from 'esbuild';
 
 test(
-  'unified settings retain grouped pages, legacy links, drafts, detail pages and reading without navigation writes',
+  'unified settings retain flat navigation, legacy links, drafts, detail pages and reading without navigation writes',
   { timeout: 300000 },
   async (testContext) => {
     let settings = structuredClone(fixtureSettings),
@@ -457,23 +457,18 @@ test(
       for (const selector of [
         '#app-update-title',
         '#connection-title',
-        '#settings-model > summary .settings-disclosure-title',
-        '#settings-backup > summary .settings-disclosure-title',
+        '#settings-model > h2',
+        '#settings-backup > h2',
       ]) {
         assert.deepEqual(await type(selector), ['16px', '600', '24px'], selector);
       }
-      for (const selector of [
-        '#app-update-version',
-        '.settings-connection-title [role="status"]',
-      ]) {
+      for (const selector of ['#app-update-version', '#connection-title + [role="status"]']) {
         assert.deepEqual(await type(selector), ['14px', '400', '21px'], selector);
       }
     };
     const openModel = async () => {
       await category('general');
-      const group = page.locator('#settings-model');
-      await group.waitFor();
-      if (!(await group.evaluate((node) => node.open))) await group.locator('summary').click();
+      await page.locator('#settings-model #model').waitFor();
     };
     const roundTrip = async () => {
       const current = await page.locator('.settings-app').getAttribute('data-settings-category');
@@ -568,31 +563,38 @@ test(
       await page.evaluate(() => (location.hash = '#settings-general/interface-language'));
       await page.getByRole('link', { name: '此选项在高级设置中', exact: true }).waitFor();
       await category('general');
-      const modelDisclosure = page.locator('#settings-model');
-      const backupDisclosure = page.locator('#settings-backup');
-      await backupDisclosure.waitFor();
+      await page.locator('#settings-backup #backup-file').waitFor();
+      await page.locator('#settings-model #model').waitFor();
       await expectGeneralTypography();
-      assert.equal(await modelDisclosure.evaluate((node) => node.open), false);
-      assert.equal(await backupDisclosure.evaluate((node) => node.open), false);
-      assert.equal(await page.locator('#settings-connection').isVisible(), true);
+      assert.equal(
+        await page.locator('#settings-model > summary, #settings-backup > summary').count(),
+        0,
+      );
+      assert.equal(await page.locator('#settings-connection').isVisible(), false);
       assert.equal(await page.locator('#settings-dev').isVisible(), false);
       await page.evaluate(() => (location.hash = '#settings-model'));
-      await page.locator('#settings-model[open]').waitFor();
+      await page.locator('#settings-model:focus').waitFor();
       await page.getByLabel('API 协议', { exact: true }).waitFor();
       assert.equal(await page.locator('#settings-limits').isVisible(), false);
       await page.evaluate(() => (location.hash = '#settings-backup'));
-      await page.locator('#settings-backup[open]').waitFor();
+      await page.locator('#settings-backup:focus').waitFor();
       await page.locator('#backup-restore').waitFor();
       assert.equal(await page.locator('#backup-export-options').isVisible(), false);
       await page.evaluate(() => (location.hash = '#settings-connection'));
-      await page.locator('#settings-connection:focus').waitFor();
+      await page.getByRole('link', { name: '此选项在高级设置中', exact: true }).waitFor();
       assert.equal(await page.locator('#connection-diagnostics').isVisible(), false);
       assert.equal(
         await page.locator('#settings-connection').getByRole('link', { name: '聊天归档' }).count(),
         0,
       );
       publishTheme(panelTheme, 'unresponsive');
-      await page.locator('#settings-connection #connect-codex-manual').waitFor();
+      const connectionAlert = page
+        .locator('#settings-feedback-center [role="alert"]')
+        .filter({ hasText: '页面暂未响应' });
+      await connectionAlert.waitFor();
+      assert.equal(await page.locator('#settings-connection').isVisible(), false);
+      await connectionAlert.locator('../..').getByRole('button', { name: '关闭提示' }).click();
+      await connectionAlert.waitFor({ state: 'hidden' });
       assert.equal(
         await page.locator('#connection-diagnostics').isVisible(),
         false,
@@ -821,89 +823,6 @@ test(
       );
       writes.length = 0;
       await category('overview');
-      {
-        await page.locator('.settings-nav-trigger').click();
-        const directory = page.locator('.settings-nav');
-        assert.deepEqual(
-          (await directory.locator('.settings-nav-disclosure').allTextContents()).map((name) =>
-            name.trim(),
-          ),
-          ['对话与模型', '阅读与理解', '任务与协作', '历史记录'],
-        );
-        assert.equal(await directory.locator('.settings-nav-subpages a:visible').count(), 0);
-        const conversation = directory.locator('.settings-nav-disclosure', {
-          hasText: '对话与模型',
-        });
-        const reading = directory.locator('.settings-nav-disclosure', { hasText: '阅读与理解' });
-        const work = directory.locator('.settings-nav-disclosure', { hasText: '任务与协作' });
-        const history = directory.locator('.settings-nav-disclosure', { hasText: '历史记录' });
-        await conversation.click();
-        assert.deepEqual(
-          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map(
-            (name) => name.trim(),
-          ),
-          ['常用提示词', '提示词优化', '下一步建议', '模型切换'],
-        );
-        await reading.click();
-        assert.equal(await conversation.getAttribute('aria-expanded'), 'false');
-        assert.deepEqual(
-          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map(
-            (name) => name.trim(),
-          ),
-          ['回答大纲', '术语释义', '阅读与网页'],
-        );
-        await work.click();
-        assert.equal(await reading.getAttribute('aria-expanded'), 'false');
-        assert.deepEqual(
-          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map(
-            (name) => name.trim(),
-          ),
-          ['任务清单', '长任务进度', 'Agent 委派'],
-        );
-        await history.click();
-        assert.equal(await work.getAttribute('aria-expanded'), 'false');
-        assert.deepEqual(
-          (await directory.locator('.settings-nav-subpages a:visible').allTextContents()).map(
-            (name) => name.trim(),
-          ),
-          ['聊天归档', 'Git'],
-        );
-        await history.click();
-        await page.keyboard.press('Escape');
-
-        const compactViewport = page.viewportSize();
-        await page.setViewportSize({ width: 827, height: 914 });
-        assert.equal(await directory.locator('.settings-nav-disclosure svg').count(), 0);
-        await conversation.hover();
-        await conversation.and(page.locator('[aria-expanded="true"]')).waitFor();
-        const prompts = directory.getByRole('link', { name: '常用提示词', exact: true });
-        await prompts.hover();
-        assert.equal(await conversation.getAttribute('aria-expanded'), 'true');
-        await reading.hover();
-        await reading.and(page.locator('[aria-expanded="true"]')).waitFor();
-        assert.equal(await conversation.getAttribute('aria-expanded'), 'false');
-        assert.equal(
-          await page.locator('.settings-app').getAttribute('data-settings-category'),
-          'overview',
-        );
-        await reading.press('Enter');
-        assert.equal(await reading.getAttribute('aria-expanded'), 'false');
-        await work.press('Space');
-        assert.equal(await work.getAttribute('aria-expanded'), 'true');
-        await conversation.hover();
-        await directory.getByRole('link', { name: '提示词优化', exact: true }).click();
-        await page.locator('.settings-app[data-settings-category="prompt-enhancement"]').waitFor();
-        assert.equal(await conversation.getAttribute('aria-expanded'), 'true');
-        await category('overview');
-        await page.setViewportSize(compactViewport);
-      }
-      const groups = await page.locator('.settings-nav-group').evaluateAll((nodes) =>
-        nodes.map((node) => ({
-          title: node.querySelector('h2').textContent,
-          pages: [...node.querySelectorAll('a')].map((link) => link.textContent),
-        })),
-      );
-      assert.deepEqual(groups.find((group) => group.title === '界面').pages, ['总览']);
       const featureGroups = {
         对话与模型: ['常用提示词', '提示词优化', '下一步建议', '模型切换'],
         阅读与理解: ['回答大纲', '术语释义', '阅读与网页'],
@@ -911,12 +830,31 @@ test(
         历史记录: ['聊天归档', 'Git'],
       };
       const featureNames = Object.values(featureGroups).flat();
-      const sidebarFeatureGroups = featureGroups;
-      const sidebarFeatureNames = Object.values(sidebarFeatureGroups).flat();
+      const directoryNames = ['总览', ...featureNames, '通用'];
+      {
+        await page.locator('.settings-nav-trigger').click();
+        const directory = page.locator('.settings-nav-children');
+        const links = directory.locator('a:visible');
+        assert.deepEqual(await links.allTextContents(), directoryNames);
+        assert.equal(await directory.locator('button, h2').count(), 0);
+        const left = await links.nth(1).boundingBox();
+        const right = await links.nth(2).boundingBox();
+        assert.equal(left.y, right.y);
+        assert.ok(left.x + left.width <= right.x);
+        await page.keyboard.press('Escape');
+
+        const compactViewport = page.viewportSize();
+        await page.setViewportSize({ width: 827, height: 914 });
+        await links.first().waitFor();
+        assert.deepEqual(await links.allTextContents(), directoryNames);
+        await directory.getByRole('link', { name: '提示词优化', exact: true }).press('Enter');
+        await page.locator('.settings-app[data-settings-category="prompt-enhancement"]').waitFor();
+        assert.equal(await directory.locator('[aria-current="page"]').textContent(), '提示词优化');
+        await category('overview');
+        await page.setViewportSize(compactViewport);
+      }
       const sideChatSwitchNames = ['启用带回原主聊天', '启用创建独立聊天'];
       const overviewSwitchCount = featureNames.length + sideChatSwitchNames.length;
-      assert.deepEqual(groups.find((group) => group.title === '功能').pages, sidebarFeatureNames);
-      assert.deepEqual(groups.find((group) => group.title === '系统').pages, ['通用']);
       // 冷打开页面级链接包含预览；随后切页仍保留阅读位置，字段链接仍直接定位。
       const landing = await context.newPage();
       try {
@@ -991,18 +929,6 @@ test(
       } finally {
         await landing.close();
       }
-      assert.deepEqual(await page.locator('.settings-nav-group > h2').allTextContents(), [
-        '界面',
-        '功能',
-        '系统',
-      ]);
-      assert.equal(
-        await page
-          .locator('.settings-nav-group[aria-label="界面"] a[href="#settings-overview"]')
-          .count(),
-        1,
-      );
-
       assert.equal(await themeButton('自动').getAttribute('aria-pressed'), 'true');
       await expectTheme('dark'); // Before Codex is known, the browser supplies the fallback.
       await emulateMedia(page, { colorScheme: 'light' });
@@ -1011,10 +937,12 @@ test(
       await expectTheme('dark'); // The host wins even when the browser prefers light.
       publishTheme(null, 'unresponsive');
       await page
-        .locator('.settings-connection-status')
-        .getByRole('link', { name: '页面暂未响应', exact: true })
+        .locator('#settings-feedback-center')
+        .getByRole('link', { name: 'Codex 连接', exact: true })
         .click();
       await page.locator('.settings-app[data-settings-category="general"]').waitFor();
+      await page.locator('#connect-codex-manual').waitFor();
+      await page.locator('#settings-connection:focus').waitFor();
       await expectTheme('dark'); // A missing host theme retains the last valid snapshot.
       publishTheme('light');
       await expectTheme('light');
@@ -1030,7 +958,10 @@ test(
       const lifecyclePreview = lifecycle.getByRole('region', { name: '启停反馈', exact: true });
       await lifecyclePreview.waitFor();
       await expectGeneralTypography();
-      assert.equal(await lifecycle.getByRole('heading', { name: '启停反馈', exact: true }).count(), 0);
+      assert.equal(
+        await lifecycle.getByRole('heading', { name: '启停反馈', exact: true }).count(),
+        0,
+      );
       const noticeBox = await lifecyclePreview.locator('.lifecycle-notice').first().boundingBox();
       assert.ok(noticeBox.y >= 0 && noticeBox.y + noticeBox.height < 740);
       const updateButton = page.getByRole('button', { name: '检查更新', exact: true });
@@ -1354,6 +1285,7 @@ test(
         const rows = page
           .locator('.settings-feature-overview')
           .getByRole('region', { name, exact: true });
+        assert.equal(await rows.locator('h2').textContent(), name);
         assert.deepEqual(
           (await rows.getByRole('link').allTextContents()).map((name) => name.trim()),
           members,
@@ -1364,10 +1296,12 @@ test(
         (await featureLinks.allTextContents()).map((name) => name.trim()),
         featureNames,
       );
-      const featureMenu = page.locator('.settings-nav-group[aria-label="功能"] a');
+      const featureMenu = page.locator(
+        '.settings-nav-children a:not(:first-child):not(:last-child)',
+      );
       const destinations = (links) => links.evaluateAll((nodes) => nodes.map((node) => node.hash));
       assert.deepEqual(await destinations(featureMenu), [
-        ...sidebarFeatureNames.map((name) => {
+        ...featureNames.map((name) => {
           const href = {
             常用提示词: '#settings-prompts',
             提示词优化: '#settings-prompt-enhancement',
@@ -1386,30 +1320,14 @@ test(
           return href;
         }),
       ]);
-      assert.deepEqual(
-        sidebarFeatureGroups,
-        featureGroups,
-        'sidebar groups match Feature switches',
-      );
-      for (const name of featureNames)
-        assert.equal(
-          await page
-            .locator(`.settings-nav-group[aria-label="功能"] a`)
-            .filter({ hasText: name })
-            .count(),
-          1,
-          `${name} stays on the sidebar under its Feature switches group`,
-        );
       await featureLinks.getByText('长任务进度', { exact: true }).click();
       assert.equal(
-        await page
-          .locator('.settings-nav-group[aria-label="功能"] a[aria-current="page"]')
-          .getAttribute('href'),
+        await page.locator('.settings-nav-children a[aria-current="page"]').getAttribute('href'),
         '#settings-task-progress',
       );
       assert.equal(
         await page
-          .locator('.settings-nav-group[aria-label="界面"] a[href="#settings-overview"]')
+          .locator('.settings-nav-children a[href="#settings-overview"]')
           .getAttribute('aria-current'),
         null,
       );
@@ -1743,7 +1661,7 @@ test(
       assert.equal(terminology.preferences.enabled, true);
       writes.length = 0;
       await openModel();
-      await page.locator('#settings-model > summary').waitFor();
+      await page.locator('#settings-model > h2').waitFor();
       assert.equal(await page.locator('#model').isVisible(), true);
       assert.equal(
         await page.getByRole('button', { name: '测试连接', exact: true }).isVisible(),
@@ -2440,10 +2358,18 @@ test(
 
       await category('next');
       const demoWrites = writes.length;
+      const previewToggle = page.getByRole('button', { name: '显示联动预览', exact: true });
+      await previewToggle.waitFor();
+      assert.equal(await page.locator('#settings-preview-shell').evaluate((n) => n.inert), true);
+      await previewToggle.click();
+      const hidePreview = page.getByRole('button', { name: '收起联动预览', exact: true });
+      assert.ok((await hidePreview.boundingBox()).y < (await preview.boundingBox()).y);
       await preview.getByRole('button', { name: /拆解第一版/ }).click();
       await page.waitForFunction(
         () => document.querySelector('[data-preview-scene=next] .preview-composer textarea')?.value,
       );
+      await category('outline');
+      await category('next');
       assert.equal(
         await preview.locator('.preview-composer textarea:visible').inputValue(),
         '请把作品集第一版拆解成两天内可完成的具体步骤。',
@@ -2545,17 +2471,14 @@ test(
           assert.ok(header.search.width <= 100, 'compact search remains a button at every width');
           assert.ok(header.actions.right <= header.header.right + 1, 'header controls fit');
           publishTheme(colorScheme, 'unresponsive');
-          await page
-            .locator('.settings-connection-status')
-            .getByText('页面暂未响应', { exact: true })
-            .waitFor();
+          await connectionAlert.waitFor();
           assert.equal(
             await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
             false,
-            'connection status text fits the narrow header',
+            'connection notice fits the viewport',
           );
           publishTheme(colorScheme);
-          await page.getByRole('status', { name: '已连接', exact: true }).waitFor();
+          await connectionAlert.waitFor({ state: 'hidden' });
 
           // Header breakpoints are checked above; exercise every page at both layout extremes.
           if (width !== 360 && width !== 1360) continue;
@@ -2607,7 +2530,7 @@ test(
               assert.equal(await page.locator('.settings-preview').count(), 0);
               await page.getByRole('heading', { name: 'Codex 连接', exact: true }).waitFor();
               for (const id of ['settings-model', 'settings-backup']) {
-                await page.locator('#' + id + ' > summary').waitFor();
+                await page.locator('#' + id + ' > h2').waitFor();
               }
               if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
                 await page.screenshot({
@@ -3161,19 +3084,15 @@ test(
               width: n.clientWidth,
               content: n.scrollWidth,
               visible: !!n.getBoundingClientRect().height,
-              subpage: !!n.closest('.settings-nav-subpages'),
             })),
           );
           assert.deepEqual(
             links.map((link) => link.label),
-            groups.flatMap((group) => group.pages),
+            directoryNames,
             'the development sidebar keeps every destination at each width',
           );
           assert.ok(links.filter((n) => n.visible).every((n) => n.width >= n.content));
-          assert.equal(
-            links.filter((n) => n.visible).length,
-            width <= 640 ? 0 : links.filter((n) => !n.subpage).length,
-          );
+          assert.equal(links.filter((n) => n.visible).length, width <= 640 ? 0 : links.length);
           assert.equal(await page.locator('.settings-nav summary').count(), 0);
           const layout = await page.evaluate(() => {
             const nav = document.querySelector('.settings-nav').getBoundingClientRect();
@@ -3212,15 +3131,12 @@ test(
             assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
             assert.equal(
               await page.locator('.settings-category-links a:visible').count(),
-              links.filter((link) => !link.subpage).length,
+              links.length,
             );
-            assert.equal(await page.locator('.settings-nav-group h2:visible').count(), 3);
+            assert.equal(await page.locator('.settings-category-links h2').count(), 0);
             const popup = await page.locator('.settings-category-links').boundingBox();
             assert.ok(popup.x >= 0 && popup.x + popup.width <= width);
-            assert.ok(
-              popup.y > 0 && popup.y + popup.height <= 850,
-              'grouped menu fits the viewport',
-            );
+            assert.ok(popup.y > 0 && popup.y + popup.height <= 850, 'flat menu fits the viewport');
             assert.equal(
               await page
                 .locator('.settings-nav a[aria-current="page"]')
@@ -3550,7 +3466,7 @@ async function verifyModelSearch(browser, origin) {
     assert.equal(await levels.locator('.model-level-chip').count(), 7);
     assert.equal(await page.locator('#settings-preview-shell').evaluate((n) => n.inert), true);
     const gap = await page
-      .locator('.settings-preview-toggle-row')
+      .locator('.settings-preview-title')
       .evaluate(
         (row) => row.getBoundingClientRect().top - row.parentElement.getBoundingClientRect().top,
       );
@@ -3617,14 +3533,6 @@ async function verifyMenuEyeBlink(browser, origin) {
 
     // Initial load never blinks.
     assert.equal(await page.evaluate(() => window.brandBlinks.length), 0, 'no initial load blink');
-
-    // Click category heading -> no blink.
-    await page.locator('.settings-nav-group h2').first().click();
-    assert.equal(
-      await page.evaluate(() => window.brandBlinks.length),
-      0,
-      'category title does not blink',
-    );
 
     // URL hash navigation & history.back -> no blink.
     await page.evaluate(() => {
