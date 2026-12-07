@@ -1,8 +1,8 @@
 /* [INPUT]: Appearance and startup preferences, app mode and update APIs.
- * [OUTPUT]: Language and global advanced settings, startup, saved lifecycle preview, run mode and App update groups.
+ * [OUTPUT]: General preferences and the shared inline disclosure for optional system sections.
  * [POS]: System settings presentation; reuses the existing independent save and update flows.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
-import { useRef, useState } from 'react';
+import { useRef, useState, type ComponentProps } from 'react';
 import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
 import { AppModeSettings } from './app-mode-settings';
@@ -16,6 +16,26 @@ import { request, type View } from './api';
 import type { AppearanceSettings } from '../shared/contracts';
 import { Feedback, Toggle } from './settings-controls';
 import type { SettingsEditor } from './use-settings-form';
+
+export function SystemSettingsGroup({
+  title,
+  children,
+  ...props
+}: Omit<ComponentProps<'details'>, 'open'> & { title: string }) {
+  return (
+    <SettingsDisclosure
+      {...props}
+      className="settings-disclosure settings-subsection settings-system-disclosure"
+      data-settings-page="general"
+    >
+      <summary data-settings-navigation>
+        <span className="settings-disclosure-title">{title}</span>
+        <Icon name="chevron-right" />
+      </summary>
+      <div className="settings-disclosure-content">{children}</div>
+    </SettingsDisclosure>
+  );
+}
 
 export function GeneralSettings({
   live,

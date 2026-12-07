@@ -105,7 +105,7 @@ test('Git and Notes & Web retain their IDs and public names across locale change
   ]) {
     setLocale(preference, system);
     assert.equal(pageTitles.bots, 'Grok Bot');
-    assert.equal(pageTitles.model, english ? 'Model service' : '模型服务');
+    assert.equal(pageTitles.general, english ? 'General' : '通用');
     for (const { id, settingsId = id, zh, en } of features) {
       const expected = english ? en : zh;
       assert.equal(titles[id], expected, id);

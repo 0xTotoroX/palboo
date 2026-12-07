@@ -22,7 +22,7 @@ import{SettingsSearch}from'./ui/settings/settings-search';
 import{ConfirmationButton}from'./ui/settings/settings-confirmation';
 function App(){const{page,navigate}=useSettingsPage(true);const[draft,setDraft]=useState('原始内容');window.counts??={blur:0,submit:0,delete:0};
 const editor={dirty:false,saving:false,remoteChanged:false,form:{},schedule:()=>window.counts.blur++,save:()=>{window.counts.submit++;return Promise.resolve(null)}};
-return <div className="settings-app"><SettingsSearch navigate={navigate}/><button data-settings-navigation onClick={()=>navigate('overview','#settings-overview')}>功能</button><button data-settings-navigation onClick={()=>navigate('model','#settings-model')}>系统</button><main className="settings-content"><SettingsForm editor={editor} notify={()=>{}} active><section data-settings-page="model" hidden={page!=='model'}><SettingsDetail id="settings-limits" title="上下文与连接细节"><label htmlFor="timeout">超时草稿</label><input id="timeout" required value={draft} onChange={e=>setDraft(e.target.value)}/><button type="button">普通操作</button><ConfirmationButton title="删除测试内容？" confirmLabel="确认删除" description="合成测试" onConfirm={async()=>{window.counts.delete++;return true}}>删除测试</ConfirmationButton><div style={{height:1200}}>滚动测试区域</div></SettingsDetail></section><section data-settings-page="overview" hidden={page!=='overview'}><SettingsDetail id="library" title="词库管理"><label htmlFor="term">术语草稿</label><input id="term" defaultValue="词条"/></SettingsDetail></section><button type="submit">提交测试</button></SettingsForm></main></div>}
+return <div className="settings-app"><SettingsSearch navigate={navigate}/><button data-settings-navigation onClick={()=>navigate('overview','#settings-overview')}>功能</button><button data-settings-navigation onClick={()=>navigate('general','#settings-general')}>系统</button><main className="settings-content"><SettingsForm editor={editor} notify={()=>{}} active><section data-settings-page="general" hidden={page!=='general'}><SettingsDetail id="settings-limits" title="上下文与连接细节"><label htmlFor="timeout">超时草稿</label><input id="timeout" required value={draft} onChange={e=>setDraft(e.target.value)}/><button type="button">普通操作</button><ConfirmationButton title="删除测试内容？" confirmLabel="确认删除" description="合成测试" onConfirm={async()=>{window.counts.delete++;return true}}>删除测试</ConfirmationButton><div style={{height:1200}}>滚动测试区域</div></SettingsDetail></section><section data-settings-page="overview" hidden={page!=='overview'}><SettingsDetail id="library" title="词库管理"><label htmlFor="term">术语草稿</label><input id="term" defaultValue="词条"/></SettingsDetail></section><button type="submit">提交测试</button></SettingsForm></main></div>}
 const root=createRoot(document.getElementById('root'));
 root.render(<App/>);
 function Directory(){
@@ -69,7 +69,7 @@ test('detail navigation keeps one native form, drafts, history, focus and readin
     const counts = () => page.evaluate(() => window.counts);
     await open.click();
     await detail.waitFor();
-    assert.equal(new URL(page.url()).hash, '#settings-model/settings-limits');
+    assert.equal(new URL(page.url()).hash, '#settings-general/settings-limits');
     assert.equal(await open.isVisible(), false);
     assert.equal(await page.locator('dialog[open]').count(), 0);
     await input.fill('未完成的输入');
@@ -196,15 +196,15 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
     'git-history',
   ];
   const cases = [
-    ['#settings-model/timeout', 'model'],
-    ['#settings-model/%74imeout', 'model'],
-    ['#settings-features/api-key-env', 'model'],
+    ['#settings-model/timeout', 'general'],
+    ['#settings-model/%74imeout', 'general'],
+    ['#settings-features/api-key-env', 'general'],
     ['#settings-model/quick-prompt-label', 'prompts'],
     ['#settings-app-mode', 'general'],
     ['#settings-app-update', 'general'],
     ['#settings-app-development', 'general'],
     ['#settings-features/app-mode-release', 'general'],
-    ['#settings-performance', 'connection'],
+    ['#settings-performance', 'general'],
     ['#settings-grokbot', 'bots'],
     ['#settings-bots', 'bots'],
     ['#settings-simple', 'overview'],
@@ -214,7 +214,7 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
     ['#settings-overview', 'overview'],
     ['?open=sites', 'sites'],
     ['?open=layout-presets', 'overview'],
-    ['?open=sites#settings-backup', 'backup'],
+    ['?open=sites#settings-backup', 'general'],
     ['?open=layout-presets#settings-fonts', 'overview'],
     ['#unknown', null],
     ['', null],
@@ -317,7 +317,7 @@ test('manual submit reveals invalid hidden detail fields without discarding thei
     await page.getByRole('button', { name: '功能', exact: true }).click();
     await page.getByRole('button', { name: '提交测试', exact: true }).click();
     await page.getByRole('region', { name: '上下文与连接细节', exact: true }).waitFor();
-    assert.equal(new URL(page.url()).hash, '#settings-model/timeout');
+    assert.equal(new URL(page.url()).hash, '#settings-general/timeout');
     assert.equal(await page.getByLabel('超时草稿').inputValue(), '');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'timeout');
     assert.equal(await page.evaluate(() => window.counts.submit), 0);

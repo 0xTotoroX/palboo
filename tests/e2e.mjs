@@ -348,14 +348,12 @@ async function checkSettingsNavigation(page, context, base, runtime) {
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
     );
-    for (const id of ['overview', 'model', 'connection', 'general', 'agent-delegation']) {
+    for (const id of ['overview', 'general', 'agent-delegation']) {
       await selectSettingsCategory(page, id);
       await page
         .getByRole('main', {
           name: {
             overview: '总览',
-            model: '模型服务',
-            connection: 'Codex 连接',
             general: '通用',
             'agent-delegation': 'Agent 委派',
           }[id],
@@ -1588,7 +1586,11 @@ try {
     await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
     await checkSettingsNavigation(page, context, base, runtime);
     await checkSideChatSwitches(page, desktop, settings, api);
-    await page.getByRole('link', { name: '模型服务', exact: true }).click();
+    await selectSettingsCategory(page, 'general');
+    const modelDisclosure = page.locator('#settings-model');
+    await modelDisclosure.waitFor();
+    if (!(await modelDisclosure.evaluate((node) => node.open)))
+      await modelDisclosure.locator('summary').click();
     await page.getByText('密钥已配置', { exact: true }).waitFor();
     await page.getByRole('button', { name: '更换密钥', exact: true }).click();
     assert.equal(await page.getByLabel('API 密钥', { exact: true }).inputValue(), '');
@@ -1600,7 +1602,9 @@ try {
     assert.equal(JSON.parse(readFileSync(join(dataDir, 'secrets.json'))).apiKey, 'fixture-key');
     assert.equal(JSON.parse(readFileSync(join(dataDir, 'config.json'))).unrelatedOption.keep, true);
     assert.equal(statSync(join(dataDir, 'secrets.json')).mode & 0o777, 0o600);
-    await selectSettingsCategory(page, 'model');
+    await selectSettingsCategory(page, 'general');
+    if (!(await modelDisclosure.evaluate((node) => node.open)))
+      await modelDisclosure.locator('summary').click();
     await page.getByRole('button', { name: '选择模型', exact: true }).click();
     await waitFor(
       async () =>

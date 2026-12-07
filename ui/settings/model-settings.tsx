@@ -174,8 +174,7 @@ export function ModelSettings({
   if (!form || !saved) return null;
   return (
     <>
-      <Card tabIndex={-1} id="settings-model" aria-labelledby="model-title">
-        <h2 id="model-title">{tr('当前模型')}</h2>
+      <Card aria-label={tr('当前模型')} className="settings-current-model-card">
         <div className="settings-model-summary">
           <div className="min-w-0 flex-1">
             <p className="settings-current-model">

@@ -41,10 +41,6 @@ const pageAliases: Partial<Record<SettingsPage, string>> = {
   'git-history': 'Git 提交 分支 工作树 commit branch worktree diff',
   general:
     '语言 高级设置 启动 启停反馈 运行模式 开发模式 更新 版本 language advanced startup lifecycle mode update version',
-  connection:
-    '连接 断开 暂停 重开 调试端口 性能监测 connection disconnect pause restart cdp port performance',
-  model: 'API 密钥 地址 协议 模型名称 高级设置 model service provider api key url protocol',
-  backup: '备份 恢复 导出 导入 加密 icloud backup restore export import encrypt',
 };
 // Direct aliases bound only to an element's own ID (never propagated to unrelated descendants).
 const directAliases: Record<string, string> = {
@@ -89,7 +85,6 @@ const directAliases: Record<string, string> = {
 function pageEntries(): Entry[] {
   return pageGroups
     .flatMap((group) => group.pages)
-    .filter((category) => category !== 'dev' || document.getElementById('buddy-dev-sources'))
     .map((category) => {
       const label = pageTitles[category];
       const direct = normalize(`${label} ${pageAliases[category] || ''}`);
@@ -123,6 +118,7 @@ const advancedStaticIds = new Set([
   'cdp-endpoint',
   'settings-performance',
   'settings-limits',
+  'settings-dev',
 ]);
 
 function staticCatalogEntries(advanced: boolean): Entry[] {
@@ -287,45 +283,65 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
       pageTitles['chat-archive'],
       '时间 保留条数 归档保护 time retain protection',
     ),
-    // System: General, Connection, Model Service, Backup
+    // System groups are indexed even before General is mounted.
     item('general', 'interface-language', tr('语言'), pageTitles.general),
     item('general', 'settings-advanced', tr('高级设置'), pageTitles.general),
     item('general', 'startup-mode', tr('Palboo 启动时'), tr('启动')),
     item('general', 'settings-lifecycle-more', tr('启停反馈'), pageTitles.general),
     item('general', 'app-mode', tr('运行模式'), pageTitles.general),
     item('general', 'settings-app-update', tr('应用更新'), pageTitles.general),
-    item('connection', 'connection-pause', tr('持续暂停'), tr('桌面连接')),
-    item('connection', 'connection-diagnostics', tr('高级连接选项'), pageTitles.connection),
     item(
-      'connection',
+      'general',
+      'settings-connection',
+      tr('Codex 连接'),
+      pageTitles.general,
+      '桌面连接 connection',
+    ),
+    item('general', 'connection-pause', tr('持续暂停'), tr('Codex 连接')),
+    item('general', 'connection-diagnostics', tr('高级连接选项'), tr('Codex 连接')),
+    item(
+      'general',
       'host-restart-policy',
       tr('ChatGPT 已打开却无法自动连接时'),
       tr('高级连接选项'),
     ),
-    item('connection', 'connection-troubleshooting', tr('排查连接问题'), tr('高级连接选项')),
-    item('connection', 'cdp-endpoint', tr('本机调试端口'), tr('排查连接问题')),
-    item('connection', 'settings-performance', tr('性能监测'), tr('排查连接问题')),
-    item('model', 'provider', tr('模型来源'), pageTitles.model, `Codex API ${tr('指定 API')}`),
-    item('model', 'model', tr('模型名称'), pageTitles.model, 'model id'),
-    item('model', 'base-url', tr('API 地址'), pageTitles.model),
-    item('model', 'api-key', tr('API 密钥'), pageTitles.model),
-    item('model', 'settings-limits', tr('上下文与连接细节'), pageTitles.model),
+    item('general', 'connection-troubleshooting', tr('排查连接问题'), tr('高级连接选项')),
+    item('general', 'cdp-endpoint', tr('本机调试端口'), tr('排查连接问题')),
+    item('general', 'settings-performance', tr('性能监测'), tr('排查连接问题')),
+    item('general', 'settings-model', tr('模型服务'), pageTitles.general, 'model service'),
+    item('general', 'provider', tr('模型来源'), tr('模型服务'), `Codex API ${tr('指定 API')}`),
+    item('general', 'model', tr('模型名称'), tr('模型服务'), 'model id'),
+    item('general', 'base-url', tr('API 地址'), tr('模型服务')),
+    item('general', 'api-key', tr('API 密钥'), tr('模型服务')),
+    item('general', 'settings-limits', tr('上下文与连接细节'), tr('模型服务')),
+    item('general', 'settings-backup', tr('备份与恢复'), pageTitles.general, 'backup restore'),
     item(
-      'backup',
+      'general',
       'backup-export',
       tr('备份到文件'),
-      pageTitles.backup,
+      tr('备份与恢复'),
       advanced ? '导出 加密 密钥 任务数据 export encrypt key task data' : '导出 export',
     ),
-    item('backup', 'backup-icloud', tr('iCloud 云盘'), pageTitles.backup),
+    item('general', 'backup-icloud', tr('iCloud 云盘'), tr('备份与恢复')),
     item(
-      'backup',
+      'general',
       'backup-restore',
       tr('从文件恢复'),
-      pageTitles.backup,
+      tr('备份与恢复'),
       '导入 恢复 备份文件 import restore backup file',
     ),
   ];
+  if (document.getElementById('buddy-dev-sources')) {
+    entries.push(
+      item(
+        'general',
+        'settings-dev',
+        tr('开发来源'),
+        pageTitles.general,
+        'development sources worktree',
+      ),
+    );
+  }
   return entries.filter((entry) => advanced || !advancedStaticIds.has(entry.id));
 }
 function indexSettings(advanced: boolean): Entry[] {

@@ -23,9 +23,6 @@ import {
   type SettingsDetailRoute,
 } from './settings-detail';
 export const pageTitles = {
-  get backup() {
-    return tr('备份与恢复');
-  },
   get general() {
     return tr('通用');
   },
@@ -69,15 +66,6 @@ export const pageTitles = {
   get 'model-control'() {
     return titles.model;
   },
-  get model() {
-    return tr('模型服务');
-  },
-  get connection() {
-    return tr('Codex 连接');
-  },
-  get dev() {
-    return tr('开发来源');
-  },
 };
 export type SettingsPage = keyof typeof pageTitles;
 export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
@@ -97,13 +85,14 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
     get title() {
       return tr('系统');
     },
-    pages: ['general', 'connection', 'model', 'backup', 'dev'],
+    pages: ['general'],
   },
 ];
 export const pageGroup = (page: SettingsPage) =>
   pageGroups.find((group) => group.pages.includes(page === 'bots' ? 'agent-delegation' : page))!;
 const aliases: Record<string, SettingsPage> = {
-  'settings-backup': 'backup',
+  'settings-backup': 'general',
+  'settings-connection': 'general',
   'settings-simple': 'overview',
   'settings-features': 'overview',
   'settings-surfaces': 'overview',
@@ -127,8 +116,8 @@ const aliases: Record<string, SettingsPage> = {
   'settings-terminology': 'terminology',
   'settings-library': 'terminology',
   'settings-jev-advanced': 'next',
-  'settings-model': 'model',
-  'settings-limits': 'model',
+  'settings-model': 'general',
+  'settings-limits': 'general',
   'settings-capsule': 'overview',
   'settings-fonts': 'overview',
   'settings-launcher': 'overview',
@@ -137,10 +126,10 @@ const aliases: Record<string, SettingsPage> = {
   'settings-app-mode': 'general',
   'settings-app-update': 'general',
   'settings-app-development': 'general',
-  'settings-performance': 'connection',
+  'settings-performance': 'general',
   'chat-archive': 'chat-archive',
   'settings-git-history': 'git-history',
-  'settings-dev': 'dev',
+  'settings-dev': 'general',
 };
 function targetPage(field: string): SettingsPage | undefined {
   if (aliases[field]) return aliases[field];
@@ -149,7 +138,7 @@ function targetPage(field: string): SettingsPage | undefined {
       field,
     )
   )
-    return 'model';
+    return 'general';
   if (/^(font-|theme-|appearance-placement$)/.test(field)) return 'overview';
   if (/^launcher-(click|double|context)-action$/.test(field)) return 'overview';
   if (field === 'model-levels') return 'model-control';
@@ -171,7 +160,7 @@ function targetPage(field: string): SettingsPage | undefined {
       field,
     )
   )
-    return 'connection';
+    return 'general';
   if (/^(board-groups|board-reminders-sync|reminders-)/.test(field)) return 'board';
   if (
     /^(term-behavior|term-appearance|term-material|term-custom-color|terms-jump-on-click)$/.test(
@@ -179,7 +168,7 @@ function targetPage(field: string): SettingsPage | undefined {
     )
   )
     return 'terminology';
-  if (/^backup-/.test(field)) return 'backup';
+  if (/^backup-/.test(field)) return 'general';
   if (/^chat-archive-/.test(field)) return 'chat-archive';
   if (/^settings-side-chat-/.test(field)) return 'overview';
   if (/^settings-bot-setup$/.test(field)) return 'bots';
@@ -190,7 +179,6 @@ const legacyTargets: Record<string, string> = {
   'settings-appearance': 'settings-surface-materials',
   'settings-prompts': 'settings-quick-prompts',
   'settings-board': 'settings-tasks',
-  'settings-dev': 'settings-dev-content',
 };
 const storage = (kind: 'localStorage' | 'sessionStorage', key: string) => {
   try {
@@ -287,6 +275,10 @@ export function useSettingsPage(ready: boolean) {
     setSelection(current.current);
   }
   function navigate(next: SettingsPage, hash: string) {
+    if (next === 'general' && current.current.page === next && hash === '#settings-general') {
+      positions.current.set(next, 0);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
     if (location.hash !== hash) history.pushState({ buddySettings: { page: next } }, '', hash);
     select({ page: next }, hash, true);
   }
@@ -480,12 +472,10 @@ function focusDirectoryLink(menu: HTMLElement, link: HTMLElement) {
 
 export function SettingsOutline({
   page,
-  dev = false,
   navigate,
   onMenuSelect,
 }: {
   page: SettingsPage;
-  dev?: boolean;
   navigate: (page: SettingsPage, hash: string) => void;
   onMenuSelect?: () => void;
 }) {
@@ -828,7 +818,7 @@ export function SettingsOutline({
                       </div>
                     );
                   })
-                : item.pages.filter((id) => id !== 'dev' || dev || page === 'dev').map(renderLink)}
+                : item.pages.map(renderLink)}
             </div>
           </section>
         ))}

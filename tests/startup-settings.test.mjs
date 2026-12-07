@@ -178,7 +178,7 @@ test(
         errors.push(error.message);
       });
       await page.goto(`http://127.0.0.1:${server.address().port}/#token=fixture`);
-      await openSettingsPage(page, 'connection');
+      await openSettingsPage(page, 'general');
       const policy = page.getByLabel('ChatGPT 已打开却无法自动连接时');
       await policy.waitFor();
       assert.equal(await policy.inputValue(), 'ask');
@@ -196,10 +196,14 @@ test(
       const saveChip = await page.locator('[data-save-state]').count();
       if (saveChip) assert.equal(saves[0].hostRestartPolicy, 'force');
       await page.reload();
-      await openSettingsPage(page, 'connection');
+      await openSettingsPage(page, 'general');
       await policy.waitFor();
       assert.equal(await policy.inputValue(), 'force');
-      await openSettingsPage(page, 'model');
+      await openSettingsPage(page, 'general');
+      const modelDisclosure = page.locator('#settings-model');
+      await modelDisclosure.waitFor();
+      if (!(await modelDisclosure.evaluate((node) => node.open)))
+        await modelDisclosure.locator('summary').click();
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       const context = page.getByLabel('输入上下文', { exact: true });
       await context.selectOption('latest');
@@ -225,7 +229,9 @@ test(
         .getByRole('navigation', { name: '设置分类' })
         .getByRole('link', { name: '总览', exact: true })
         .click();
-      await openSettingsPage(page, 'model');
+      await openSettingsPage(page, 'general');
+      if (!(await modelDisclosure.evaluate((node) => node.open)))
+        await modelDisclosure.locator('summary').click();
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       assert.equal(await input.inputValue(), '9000');
       await input.fill('10000');
@@ -291,6 +297,7 @@ test(
       await reloadDialog.waitFor({ state: 'hidden' });
       assert.equal(await input.inputValue(), '13000');
       await page.reload();
+      await modelDisclosure.locator('summary').click();
       await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
       await input.waitFor();
       assert.equal(await input.inputValue(), '13000');

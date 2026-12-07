@@ -15,6 +15,7 @@ import { SettingsCollapse } from './settings-collapse';
 import { SettingsDisclosure } from './settings-disclosure';
 import { Icon } from '../shared/icons/react';
 import { SettingsDetail, showSettingsDetail, closeSettingsDetails } from './settings-detail';
+import { SystemSettingsGroup } from './general-settings';
 
 type Target = { id: string; label: string; path: string; version: string | null; current: boolean };
 type CloudStatus = {
@@ -80,6 +81,7 @@ export function BackupSettings({
   const locale = useLocale();
   const local = (zh: string, en: string) => (locale === 'en' ? en : zh);
   const [status, setStatus] = useState<Status | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -144,7 +146,7 @@ export function BackupSettings({
     };
   }, []);
   useEffect(() => {
-    if (!active || !live) return;
+    if (!active || !expanded || !live) return;
     const controller = new AbortController();
     void request<Status>('backup', { op: 'status' }, controller.signal)
       .then((next) => {
@@ -165,11 +167,11 @@ export function BackupSettings({
     return () => {
       controller.abort();
     };
-  }, [active, live]);
+  }, [active, expanded, live]);
   const cloud = status?.icloud;
   const pendingCloud = cloud?.enabled && !cloud.lastSuccess && !cloud.error;
   useEffect(() => {
-    if (!active || !live || !cloud?.enabled) return;
+    if (!active || !expanded || !live || !cloud?.enabled) return;
     let canceled = false;
     let timer: number;
     async function refresh() {
@@ -191,7 +193,7 @@ export function BackupSettings({
       canceled = true;
       window.clearTimeout(timer);
     };
-  }, [active, live, cloud?.enabled, pendingCloud]);
+  }, [active, expanded, live, cloud?.enabled, pendingCloud]);
   async function configureCloud(enabled: boolean) {
     try {
       const next = await request<CloudStatus>('backup', {
@@ -384,7 +386,14 @@ export function BackupSettings({
       setPreview(value);
     });
   return (
-    <section hidden={!active} data-settings-page="backup" className="settings-section">
+    <SystemSettingsGroup
+      id="settings-backup"
+      title={tr('备份与恢复')}
+      hidden={!active}
+      onToggle={(event) => {
+        if (event.currentTarget === event.target) setExpanded(event.currentTarget.open);
+      }}
+    >
       <Feedback text={error} failed />
       {!error &&
         (dirty ? (
@@ -395,7 +404,7 @@ export function BackupSettings({
           <Feedback text={message} />
         ))}
       <Card id="backup-export" aria-labelledby="backup-export-title">
-        <h2 id="backup-export-title">{tr('备份到文件')}</h2>
+        <h3 id="backup-export-title">{tr('备份到文件')}</h3>
         <div className="settings-control-group">
           <SettingsDisclosure
             id="backup-export-options"
@@ -508,7 +517,7 @@ export function BackupSettings({
         </div>
       </SettingsDisclosure>
       <Card id="backup-restore" aria-labelledby="backup-restore-title" tabIndex={-1}>
-        <h2 id="backup-restore-title">{tr('从文件恢复')}</h2>
+        <h3 id="backup-restore-title">{tr('从文件恢复')}</h3>
         <div className="settings-control-group">
           <Field id="backup-file" label={tr('备份文件')}>
             <Input
@@ -578,7 +587,7 @@ export function BackupSettings({
       </Card>
       {advanced && multipleTargets && (
         <Card id="backup-copy" aria-labelledby="backup-copy-title" tabIndex={-1}>
-          <h2 id="backup-copy-title">{tr('在本机环境间复制')}</h2>
+          <h3 id="backup-copy-title">{tr('在本机环境间复制')}</h3>
           <div className="settings-control-group">
             <Field id="backup-source" label={tr('复制来源')}>
               <NativeSelect
@@ -677,6 +686,6 @@ export function BackupSettings({
           </>
         )}
       </SettingsDetail>
-    </section>
+    </SystemSettingsGroup>
   );
 }
