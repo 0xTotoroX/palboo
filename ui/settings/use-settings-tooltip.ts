@@ -2,6 +2,7 @@
  * [OUTPUT]: 消费宿主变量的悬停提示；键盘焦点即时显示，鼠标按下期间不抢占点击，支持 Esc、确认弹窗及原生 title 恢复。
  * [POS]: 仅替换已有提示的呈现，不添加文案、不改变控件或保存行为。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
+import { settingsRect } from './settings-scale';
 import { useEffect, useId } from 'react';
 
 export function useSettingsTooltip(enabled: boolean) {
@@ -41,10 +42,11 @@ export function useSettingsTooltip(enabled: boolean) {
     };
     const position = () => {
       if (!target?.isConnected || !target.getClientRects().length) return close();
-      const anchor = target.getBoundingClientRect(),
-        box = tip.getBoundingClientRect();
-      const below = anchor.bottom + box.height + 16 <= window.innerHeight;
-      tip.style.left = `${Math.max(8, Math.min(window.innerWidth - box.width - 8, anchor.x + (anchor.width - box.width) / 2))}px`;
+      const anchor = settingsRect(target),
+        box = settingsRect(tip);
+      const scale = tip.currentCSSZoom || 1;
+      const below = anchor.bottom + box.height + 16 <= window.innerHeight / scale;
+      tip.style.left = `${Math.max(8, Math.min(window.innerWidth / scale - box.width - 8, anchor.x + (anchor.width - box.width) / 2))}px`;
       tip.style.top = `${Math.max(8, below ? anchor.bottom + 8 : anchor.top - box.height - 8)}px`;
     };
     const show = () => {

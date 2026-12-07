@@ -11,6 +11,7 @@ import { useLocale } from '../shared/use-locale';
 import { StrictMode, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BotCatalog } from './bot-settings';
 import { createRoot } from 'react-dom/client';
+import { installSettingsScale } from './settings-scale';
 import '../shared/tokens.css';
 import './styles.css';
 import './settings-layout.css';
@@ -876,6 +877,8 @@ function App() {
   );
 }
 // A Vite dependency update can re-evaluate this entry without replacing its container.
+const releaseScale = installSettingsScale();
+import.meta.hot?.dispose(releaseScale);
 const root: ReturnType<typeof createRoot> =
   import.meta.hot?.data.root || createRoot(document.getElementById('root')!);
 if (import.meta.hot) import.meta.hot.data.root = root;

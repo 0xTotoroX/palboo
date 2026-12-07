@@ -2,6 +2,7 @@
  * [OUTPUT]: One shared selection surface, with the verified ChatGPT settings spring and interruptible geometry.
  * [POS]: Presentation only; original buttons retain their semantics, callbacks and focus.
  * [PROTOCOL]: Keep components/ui/AGENTS.md in sync. */
+import { settingsRect } from '../../settings-scale';
 import { useLayoutEffect, useRef, type ComponentProps } from 'react';
 import { reducedMotion } from '../../settings-motion';
 import { segmentedSpring } from '../../settings-spring';
@@ -35,9 +36,9 @@ export function SegmentedGroup({
         surface.hidden = true;
         return;
       }
-      const before = surface.getBoundingClientRect();
-      const box = selected.getBoundingClientRect(),
-        parent = node.getBoundingClientRect();
+      const before = settingsRect(surface);
+      const box = settingsRect(selected),
+        parent = settingsRect(node);
       cancel();
       surface.hidden = false;
       Object.assign(surface.style, {

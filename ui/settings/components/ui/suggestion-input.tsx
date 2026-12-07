@@ -52,7 +52,8 @@ export function SuggestionInput({
 
   function show() {
     const box = input.current?.getBoundingClientRect();
-    setAbove(!!box && innerHeight - box.bottom < 260 && box.top > innerHeight - box.bottom);
+    const menuHeight = 260 * (input.current?.currentCSSZoom || 1);
+    setAbove(!!box && innerHeight - box.bottom < menuHeight && box.top > innerHeight - box.bottom);
     setOpen(true);
   }
   function choose(option: string) {

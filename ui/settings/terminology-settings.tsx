@@ -1,3 +1,4 @@
+import { settingsRect } from './settings-scale';
 import { SegmentedGroup } from './components/ui/segmented-group';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
@@ -152,8 +153,8 @@ export function TerminologySettings({
     const row = list?.querySelector<HTMLElement>('.term-result:has([aria-expanded="true"])');
     if (!list || !row) return;
     // 只调整词库自身的阅读位置，让展开的开头可见，不把整页拉回顶部。
-    const bounds = list.getBoundingClientRect();
-    const rect = row.getBoundingClientRect();
+    const bounds = settingsRect(list);
+    const rect = settingsRect(row);
     const headerHeight = row.querySelector<HTMLElement>('.term-row')?.offsetHeight ?? rect.height;
     const detailHeight = row.querySelector<HTMLElement>('.term-result-detail')?.scrollHeight ?? 0;
     const expandedHeight = Math.max(rect.height, headerHeight + detailHeight);

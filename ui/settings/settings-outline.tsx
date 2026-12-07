@@ -1,3 +1,4 @@
+import { settingsRect } from './settings-scale';
 import { settingsFeatureSidebarPages } from './feature-groups';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
@@ -503,8 +504,8 @@ export function useSettingsPage(ready: boolean, advanced = false) {
 }
 
 function revealDirectoryLink(menu: HTMLElement, link: HTMLElement) {
-  const row = link.getBoundingClientRect();
-  const bounds = menu.getBoundingClientRect();
+  const row = settingsRect(link);
+  const bounds = settingsRect(menu);
   if (row.top < bounds.top) menu.scrollTop += row.top - bounds.top;
   else if (row.bottom > bounds.bottom) menu.scrollTop += row.bottom - bounds.bottom;
 }
@@ -582,8 +583,8 @@ export function SettingsOutline({
     };
 
     const readLinkBox = (target: HTMLElement) => {
-      const box = target.getBoundingClientRect();
-      const parent = container.getBoundingClientRect();
+      const box = settingsRect(target);
+      const parent = settingsRect(container);
       return {
         left: box.left - parent.left - container.clientLeft + container.scrollLeft,
         top: box.top - parent.top - container.clientTop + container.scrollTop,
