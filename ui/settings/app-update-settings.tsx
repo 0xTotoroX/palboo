@@ -9,7 +9,7 @@ import { tr } from '../shared/i18n.js';
 import { request } from './api';
 import { Card } from './components/ui/card';
 import { Button } from './components/ui/button';
-import { Field } from './settings-controls';
+import { ActionLabel } from './components/ui/action-feedback';
 import type { SettingsEditor } from './use-settings-form';
 
 type UpdateState = {
@@ -101,24 +101,30 @@ export function AppUpdateSettings({
     }
   }
   const available = state?.checked && state.hasUpdate ? state.release : undefined;
+  const checkLabel = tr('检查更新');
+  const checkingLabel = tr('正在检查…');
   return (
     <Card tabIndex={-1} id="settings-app-update" aria-labelledby="app-update-title">
-      <h2 id="app-update-title">{tr('应用更新')}</h2>
-      <Field id="app-update-version" label={tr('当前版本')}>
-        <div className="settings-general-value settings-version-line">
-          <output id="app-update-version" aria-live="off">
+      <div className="settings-section-heading settings-update-row">
+        <div className="settings-update-title">
+          <h2 id="app-update-title">{tr('应用更新')}</h2>
+          <output id="app-update-version" tabIndex={-1} aria-label={tr('当前版本')} aria-live="off">
             {state ? `v${state.currentVersion}` : '—'}
           </output>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!live || !!busy}
-            onClick={() => void check()}
-          >
-            {tr(busy === 'check' ? '正在检查…' : '检查更新')}
-          </Button>
         </div>
-      </Field>
+        <Button
+          className="settings-update-action"
+          type="button"
+          variant="outline"
+          disabled={!live || !!busy}
+          onClick={() => void check()}
+        >
+          <ActionLabel
+            labels={[checkLabel, checkingLabel]}
+            text={busy === 'check' ? checkingLabel : checkLabel}
+          />
+        </Button>
+      </div>
       {state?.checked && (
         <Notice>
           {available

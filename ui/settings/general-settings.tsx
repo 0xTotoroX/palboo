@@ -109,10 +109,7 @@ export function GeneralSettings({
         initiallyOpen={false}
       >
         <summary>
-          <span>
-            <span className="settings-disclosure-title">{tr('启停反馈')}</span>
-            <span className="settings-disclosure-summary">{tr('启动与退出提示方式')}</span>
-          </span>
+          <span className="settings-disclosure-title">{tr('启停反馈')}</span>
           <Icon name="chevron-right" />
         </summary>
         <div className="settings-disclosure-content">

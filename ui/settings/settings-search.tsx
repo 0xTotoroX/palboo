@@ -289,7 +289,13 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
     item('general', 'startup-mode', tr('Palboo 启动时'), tr('启动')),
     item('general', 'settings-lifecycle-more', tr('启停反馈'), pageTitles.general),
     item('general', 'app-mode', tr('运行模式'), pageTitles.general),
-    item('general', 'settings-app-update', tr('应用更新'), pageTitles.general),
+    item(
+      'general',
+      'settings-app-update',
+      tr('应用更新'),
+      pageTitles.general,
+      '当前版本 current version',
+    ),
     item(
       'general',
       'settings-connection',

@@ -30,6 +30,9 @@ html[data-settings-style] {
     margin-bottom: 0;
     padding-block: calc(var(--settings-space) * 3);
   }
+  .settings-model-editor.settings-control-group .settings-field {
+    padding-block: calc(var(--settings-space) * 2);
+  }
   :where([data-settings-page='general']) .settings-control-group .settings-actions {
     padding-block: calc(var(--settings-space) * 3);
   }

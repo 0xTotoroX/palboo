@@ -463,7 +463,6 @@ test(
         assert.deepEqual(await type(selector), ['16px', '600', '24px'], selector);
       }
       for (const selector of [
-        'label[for="app-update-version"]',
         '#app-update-version',
         '.settings-connection-title [role="status"]',
       ]) {
@@ -1028,11 +1027,11 @@ test(
       const lifecycle = page.locator('#settings-lifecycle-more');
       assert.equal(await lifecycle.evaluate((n) => n.open), false);
       await lifecycle.locator('summary').click();
-      const noticeHeading = page.getByRole('heading', { name: '启停反馈', exact: true });
-      await noticeHeading.waitFor();
+      const lifecyclePreview = lifecycle.getByRole('region', { name: '启停反馈', exact: true });
+      await lifecyclePreview.waitFor();
       await expectGeneralTypography();
-      assert.equal(await noticeHeading.evaluate((node) => getComputedStyle(node).fontSize), '14px');
-      const noticeBox = await noticeHeading.boundingBox();
+      assert.equal(await lifecycle.getByRole('heading', { name: '启停反馈', exact: true }).count(), 0);
+      const noticeBox = await lifecyclePreview.locator('.lifecycle-notice').first().boundingBox();
       assert.ok(noticeBox.y >= 0 && noticeBox.y + noticeBox.height < 740);
       const updateButton = page.getByRole('button', { name: '检查更新', exact: true });
       await updateButton.scrollIntoViewIfNeeded();
