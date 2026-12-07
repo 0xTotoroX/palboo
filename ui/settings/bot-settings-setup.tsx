@@ -43,10 +43,10 @@ export function BotSetupSettings({ hidden, live }: { hidden: boolean; live: bool
   const connectWarning = useId();
   const [state, setState] = useState<State>('checking');
   const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
-  async function run(action: Action) {
+  const lock = useRef<boolean | AbortSignal>(false);
+  async function run(action: Action, signal?: AbortSignal) {
     if (lock.current) return;
-    lock.current = true;
+    lock.current = signal ?? true;
     setBusy(true);
     setState(pending[action]);
     try {
@@ -54,17 +54,29 @@ export function BotSetupSettings({ hidden, live }: { hidden: boolean; live: bool
         state: State;
         source?: 'existing' | 'managed';
         count?: number;
-      }>('grokbot/setup', { action });
-      setState(Object.hasOwn(labels, result.state) ? result.state : 'setupFailed');
+      }>('grokbot/setup', { action }, signal);
+      if (!signal?.aborted)
+        setState(Object.hasOwn(labels, result.state) ? result.state : 'setupFailed');
     } catch {
-      setState('setupFailed');
+      if (!signal?.aborted) setState('setupFailed');
     } finally {
-      lock.current = false;
-      setBusy(false);
+      if (!signal?.aborted) {
+        lock.current = false;
+        setBusy(false);
+      }
     }
   }
   useEffect(() => {
-    if (!hidden && live) void run('status');
+    if (hidden || !live || lock.current) return;
+    const controller = new AbortController();
+    void run('status', controller.signal);
+    return () => {
+      controller.abort();
+      if (lock.current === controller.signal) {
+        lock.current = false;
+        setBusy(false);
+      }
+    };
   }, [hidden, live]);
   const signIn = [
     'loginRequired',

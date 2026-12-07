@@ -311,6 +311,8 @@ function App(){const[active,setActive]=useState(true);window.setActive=setActive
     const monitor = page.getByRole('switch', { name: '性能监测' }),
       integration = page.getByRole('button', { name: '持续暂停' });
     await integration.waitFor();
+    await page.locator('#connection-diagnostics > summary').click();
+    await page.locator('#connection-troubleshooting > summary').click();
     assert.equal(await monitor.isVisible(), true);
     await page.waitForFunction(() => !document.querySelector('[role=switch]').disabled);
     await page.clock.runFor(10000);

@@ -307,7 +307,7 @@ test(
       await page.getByRole('button', { name: '正在测试…' }).waitFor();
       assert.equal(await page.getByRole('button', { name: '正在测试…' }).isDisabled(), true);
       await page.clock.runFor(2200);
-      assert.match(await feedback.textContent(), /正在用固定示例请求模型.*已等待 2 秒/);
+      assert.match(await feedback.textContent(), /正在测试模型连接.*已等待 2 秒/);
       assert.equal(requests, 1, 'waiting does not repeat a paid generation call');
       release();
       hold = undefined;

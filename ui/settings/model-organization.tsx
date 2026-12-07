@@ -272,7 +272,12 @@ export function ModelOrganization({
         </>
       }
     >
-      <div ref={listRef} data-settings-list="model-groups" className="space-y-5">
+      <div
+        ref={listRef}
+        data-settings-list="model-groups"
+        className="space-y-5"
+        data-settings-search-ignore
+      >
         <form
           data-settings-feedback-anchor
           className="flex flex-wrap gap-2"
@@ -304,7 +309,9 @@ export function ModelOrganization({
           </IconButton>
         </form>
         {!models.length && (
-          <p className="text-muted-foreground">{tr('还没有可用模型。确认已连接 ChatGPT，再点右上角刷新。')}</p>
+          <p className="text-muted-foreground">
+            {tr('还没有可用模型。确认已连接 ChatGPT，再点右上角刷新。')}
+          </p>
         )}
         {term && !visibleGroups.length && (
           <p role="status" className="settings-feedback">

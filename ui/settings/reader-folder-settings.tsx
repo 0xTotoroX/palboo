@@ -225,7 +225,7 @@ export function ReaderFolderSettings({
           </Field>
         </SettingsDetail>
       </div>
-      <div className="web-library-list reader-folder-list">
+      <div className="web-library-list reader-folder-list" data-settings-search-ignore>
         {state?.folders?.map((folder) => (
           <div className="web-library-row" key={folder.id}>
             <Icon name="reader-folder" />

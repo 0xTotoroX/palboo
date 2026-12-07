@@ -297,9 +297,10 @@ html:root .settings-nav {
 }
 
 .settings-body {
+  --settings-row-gap: 20px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: var(--settings-row-gap);
   align-items: start;
 }
 .settings-body[data-preview-layout='side'] {
@@ -308,9 +309,15 @@ html:root .settings-nav {
 .settings-preview-shell {
   min-width: 0;
 }
+.settings-preview-shell[hidden] {
+  display: none;
+}
 .settings-preview-toggle-row {
   display: flex;
   justify-content: flex-start;
+}
+.settings-body[data-preview-layout='collapsed'] > .settings-preview-toggle-row {
+  margin-block-start: calc(-1 * var(--settings-row-gap));
 }
 .settings-preview-toggle {
   display: inline-flex;
@@ -1384,20 +1391,4 @@ html:root .settings-app :is(.settings-nav, .settings-category-links)::-webkit-sc
 }
 .settings-feature-config-only .settings-directory-link > .buddy-icon:last-child {
   margin-inline-start: 0;
-}
-.settings-local-preview[data-preview-collapsed='true'] {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  overflow: clip;
-  margin: 0;
-  padding: 0;
-  pointer-events: none;
-  transition:
-    grid-template-rows 220ms var(--settings-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    opacity 180ms ease;
-}
-.settings-local-preview[data-preview-collapsed='true'] > * {
-  min-height: 0;
-  overflow: hidden;
 }

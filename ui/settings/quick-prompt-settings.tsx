@@ -70,7 +70,12 @@ export function QuickPromptSettings({
       </SettingsDisclosure>
       <Card tabIndex={-1} id="settings-quick-prompts" aria-labelledby="quick-prompts-title">
         <h2 id="quick-prompts-title">{tr('提示词列表')}</h2>
-        <div ref={listRef} data-settings-list="quick-prompts" className="settings-entry-list">
+        <div
+          ref={listRef}
+          data-settings-list="quick-prompts"
+          className="settings-entry-list"
+          data-settings-search-ignore
+        >
           {form.quickPrompts.map((item, index) => (
             <div
               key={promptKeys[index]}

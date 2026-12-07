@@ -111,6 +111,8 @@ test('connection edits and reconnect do not save a retained model draft', async 
   await page.getByRole('button', { name: '连接页面', exact: true }).click();
   await page.clock.runFor(250);
   assert.deepEqual(writes, [], 'navigation retains the unsaved model');
+  await page.locator('#connection-diagnostics > summary').click();
+  await page.locator('#connection-troubleshooting > summary').click();
   await page.locator('#cdp-endpoint').fill('http://127.0.0.1:9333');
   await page.locator('#cdp-endpoint').press('Enter');
   await page.clock.runFor(250);

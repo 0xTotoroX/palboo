@@ -97,24 +97,32 @@ export function useAgentSkill(active: boolean) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const readAbort = useRef<AbortController | null>(null);
   const load = useCallback(
     async (change?: { enabled: boolean; expectedRevision: string } | 'install') => {
       if (pending.current) return;
       pending.current = true;
+      const controller = !change ? new AbortController() : null;
+      readAbort.current = controller;
       setBusy(true);
       setError('');
       try {
-        setStatus(
+        const next =
           change === 'install'
             ? await request<Status>('agent-delegation/plugin', {})
-            : await request<Status>('agent-delegation', change),
-        );
+            : await request<Status>('agent-delegation', change, controller?.signal);
+        if (!controller?.signal.aborted) setStatus(next);
       } catch {
-        if (!change) setStatus(null);
-        setError(change ? '无法确认变更是否已保存。' : '无法读取插件状态。');
+        if (!controller?.signal.aborted) {
+          if (!change) setStatus(null);
+          setError(change ? '无法确认变更是否已保存。' : '无法读取插件状态。');
+        }
       } finally {
-        pending.current = false;
-        setBusy(false);
+        if (!controller?.signal.aborted) {
+          readAbort.current = null;
+          pending.current = false;
+          setBusy(false);
+        }
       }
     },
     [],
@@ -130,6 +138,12 @@ export function useAgentSkill(active: boolean) {
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
+      if (readAbort.current) {
+        readAbort.current.abort();
+        readAbort.current = null;
+        pending.current = false;
+        setBusy(false);
+      }
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };

@@ -169,6 +169,7 @@ export function useTasks(
   request: TaskRequest = localRequest,
   suppliedState?: TaskState | null,
   initialReview?: TaskNotice,
+  active = true,
 ) {
   const managed = suppliedState !== undefined;
   const [state, setState] = useState<TaskState | null>(null);
@@ -207,7 +208,7 @@ export function useTasks(
     if (!writing.current) await readState();
   }, [readState]);
   useEffect(() => {
-    if (managed)
+    if (managed || !active)
       return () => {
         generation.current++;
       };
@@ -223,7 +224,7 @@ export function useTasks(
       window.removeEventListener('focus', reload);
       clearInterval(interval);
     };
-  }, [managed, poll, reload]);
+  }, [managed, active, poll, reload]);
 
   const recoveredDelete =
     commandNotice?.checkDelete && !!state && state.store.inflight?.action !== 'deleteBoth';

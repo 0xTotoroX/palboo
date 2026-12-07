@@ -622,7 +622,7 @@ integration: try {
   {
     await openSettingsPage(settingsPage, 'model-control');
     const modelSettings = settingsPage.locator('#settings-model-control');
-    await modelSettings.getByRole('button', { name: '模型分组', exact: true }).click();
+    await modelSettings.getByRole('button', { name: '整理模型列表', exact: true }).click();
     const preserved = (await api('state')).preferences;
     await modelSettings.getByLabel('新模型分组名称').fill('合成分组');
     await modelSettings.getByRole('button', { name: '新增分组', exact: true }).click();
@@ -647,7 +647,7 @@ integration: try {
       'model group persisted through settings',
     );
     await settingsPage.reload();
-    await modelSettings.getByRole('region', { name: '模型分组', exact: true }).waitFor();
+    await modelSettings.getByRole('region', { name: '整理模型列表', exact: true }).waitFor();
     await modelSettings
       .getByRole('region', { name: '分组：合成分组' })
       .locator('[data-model-id="alpha"]')
@@ -730,7 +730,11 @@ integration: try {
     async () => (await surfaceState()).preferences.themes.edge.liquidVariant === 'clear',
     'variant saves',
   );
-  await settingsPage.getByRole('link', { name: '布局与位置', exact: true }).click();
+  // Search reveals the edge controls even when the fixture has no features on that edge.
+  await settingsPage.getByRole('button', { name: '搜索设置', exact: true }).click();
+  const search = settingsPage.getByRole('searchbox', { name: '搜索设置' });
+  await search.fill('贴边 / 刘海位置');
+  await search.press('Enter');
   await settingsPage.getByLabel('贴边边缘', { exact: true }).selectOption('left');
   await waitFor(async () => (await surfaceState()).preferences.edge.edge === 'left', 'edge saves');
   const position = settingsPage.getByLabel('贴边位置', { exact: true });
@@ -772,8 +776,10 @@ integration: try {
     async () => (await request('features', { op: 'state' })).body.mainPlacement === 'overlay',
     'one main placement saved',
   );
+  await settingsPage.locator('#feature-placements > summary').click();
   for (const name of ['回答大纲', '任务清单', '下一步建议', '模型切换']) {
     const placement = settingsPage.getByLabel(`${name}默认位置`, { exact: true });
+    await waitFor(() => placement.isEnabled(), `${name} placement unlocked after handoff`);
     await placement.locator('option[value="overlay"]').waitFor({ state: 'attached' });
     assert.deepEqual(
       await waitFor(async () => {

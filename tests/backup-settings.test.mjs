@@ -126,6 +126,7 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   assert.equal(await page.getByLabel('备份文件').isVisible(), true);
   assert.equal(await page.getByRole('dialog').count(), 0, 'ordinary actions are inline');
   assert.equal(await page.locator('#settings-feedback-center').count(), 0);
+  await page.locator('#backup-icloud > summary').click();
   const cloudSwitch = page.locator('#backup-icloud [role=switch]');
   await cloudSwitch.click();
   const cloudAlert = page.locator('#backup-icloud [role=alert]');
@@ -138,6 +139,7 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   await cloudAlert.waitFor({ state: 'hidden' });
   await page.evaluate(() => window.locale('zh-CN'));
   const exportForm = page.getByRole('region', { name: '备份到文件', exact: true });
+  await page.locator('#backup-export-options > summary').click();
   assert.equal(await exportForm.getByLabel('备份密码').isVisible(), false);
   await exportForm.getByRole('switch', { name: '包含 API 密钥', exact: true }).click();
   const exportButton = exportForm.getByRole('button', { name: '导出备份', exact: true });

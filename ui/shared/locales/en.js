@@ -285,7 +285,8 @@ export default {
   工作台菜单: 'Workbench menu',
   返回工作台: 'Back to workbench',
   启停反馈: 'Startup and exit feedback',
-  '下方为演示预览，不会执行真实启停；保存的选择会用于实际启动和退出。': 'Demo preview only — it does not start or quit the app. Saved choices apply to real launch and exit.',
+  '下方为演示预览，不会执行真实启停；保存的选择会用于实际启动和退出。':
+    'Demo preview only — it does not start or quit the app. Saved choices apply to real launch and exit.',
   '当前后台尚未支持启停预览，请等待开发更新完成。':
     'This backend does not support the preview yet. Wait for the development update to finish.',
   启停反馈预览: 'Startup and exit preview',
@@ -2106,11 +2107,13 @@ export default {
   回答操作: 'Reply actions',
   '作品集第一版要写哪些部分？': 'Which parts should the first portfolio draft cover?',
   先写简介: 'Start with a short intro',
-  '用两三句话说明你的方向和近期作品。': 'Use two or three sentences to state your focus and recent work.',
+  '用两三句话说明你的方向和近期作品。':
+    'Use two or three sentences to state your focus and recent work.',
   '说明你关注的问题。': 'Name the problem you care about.',
   '点出三个代表项目。': 'Call out three representative projects.',
   列出项目贡献: 'List project contributions',
-  '每个项目写清背景、职责和结果。': 'For each project, state the background, your role, and the outcome.',
+  '每个项目写清背景、职责和结果。':
+    'For each project, state the background, your role, and the outcome.',
   '背景与问题各一段。': 'Give the background and problem one short paragraph each.',
   '贡献用可核实的事实。': 'Describe contributions with verifiable facts.',
   '所选回复未显示，请滚动到原文。': 'Scroll to the selected reply to show its outline.',
@@ -2285,12 +2288,13 @@ export default {
     'The source chat changed or could not be verified. Select it again.',
   用户接管官方菜单: 'You took control of the host menu',
   适配器已销毁: 'The adapter has stopped',
-  '独立的模型切换工具正在运行': 'A standalone model switcher is running',
+  独立的模型切换工具正在运行: 'A standalone model switcher is running',
   'Model Deck 正在运行': 'Model Deck is running',
   '目标聊天或 DOM 已变化': 'The target chat or interface changed',
   官方模型能力已变化: 'Available model capabilities changed',
   '目标身份或 DOM 已替换': 'The target identity or interface was replaced',
-  '独立的模型切换工具正在运行，请关闭后重试': 'A standalone model switcher is running. Close it and retry.',
+  '独立的模型切换工具正在运行，请关闭后重试':
+    'A standalone model switcher is running. Close it and retry.',
   'Model Deck 正在运行，请显式关闭后重试': 'Model Deck is running. Close it and retry.',
   '无法唯一确认聊天身份与输入框，请选择目标聊天':
     'The chat and input could not be uniquely identified. Select the target chat.',
@@ -3075,22 +3079,34 @@ export default {
   '端口、窗口与性能监测': 'Port, window, and performance monitoring',
   'ChatGPT 已打开却无法自动连接时': 'When ChatGPT is open but cannot connect automatically',
   准备启动命令: 'Prepare launch command',
-  '首次接入：请先完整退出 ChatGPT，再按下方按钮准备连接。': 'First setup: fully quit ChatGPT, then use the button below to prepare the connection.',
-  '确认 ChatGPT 已打开。仍无法连接时，可在「高级连接选项」中排查。': 'Make sure ChatGPT is open. If it still will not connect, check Advanced connection options.',
+  '首次接入：请先完整退出 ChatGPT，再按下方按钮准备连接。':
+    'First setup: fully quit ChatGPT, then use the button below to prepare the connection.',
+  '确认 ChatGPT 已打开。仍无法连接时，可在「高级连接选项」中排查。':
+    'Make sure ChatGPT is open. If it still will not connect, check Advanced connection options.',
   '入口在贴边／刘海。左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。':
     'The entry is on the edge / notch panel. The left preview can try models and reasoning levels; changes stay in the preview and do not affect real chats.',
-  '左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。': 'Try models and reasoning levels in the preview on the left. Changes stay in the preview and do not affect real chats.',
-  '开启后，可在贴边／刘海快速切换模型和思考档。': 'When enabled, you can quickly switch models and reasoning levels from the edge / notch panel.',
-  '尚未读到可用模型。确认 ChatGPT 已连接后，打开「整理模型列表」再刷新。': 'No models yet. After ChatGPT is connected, open Organize model list and refresh.',
+  '左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。':
+    'Try models and reasoning levels in the preview on the left. Changes stay in the preview and do not affect real chats.',
+  '开启后，可在贴边／刘海快速切换模型和思考档。':
+    'When enabled, you can quickly switch models and reasoning levels from the edge / notch panel.',
+  '尚未读到可用模型。确认 ChatGPT 已连接后，打开「整理模型列表」再刷新。':
+    'No models yet. After ChatGPT is connected, open Organize model list and refresh.',
+  更多窗口选项: 'More window options',
+  'iCloud 云盘': 'iCloud Drive',
+  筛选与保护: 'Filters and protection',
+  对话操作: 'Conversation actions',
   快切里显示的思考档: 'Reasoning levels in quick switch',
   '已显示 {{count}} / {{total}}': 'Showing {{count}} / {{total}}',
-  '至少保留一档。隐藏的档位不会出现在快速切换矩阵里。': 'Keep at least one level. Hidden levels do not appear in the quick-switch matrix.',
+  '至少保留一档。隐藏的档位不会出现在快速切换矩阵里。':
+    'Keep at least one level. Hidden levels do not appear in the quick-switch matrix.',
   整理模型列表: 'Organize model list',
-  '还没有可用模型。确认已连接 ChatGPT，再点右上角刷新。': 'No models available. Confirm ChatGPT is connected, then refresh from the top right.',
+  '还没有可用模型。确认已连接 ChatGPT，再点右上角刷新。':
+    'No models available. Confirm ChatGPT is connected, then refresh from the top right.',
   仅配置: 'Configure only',
   '仅配置，无总开关': 'Configuration only — no master switch',
   菜单栏眼睛: 'Menu bar eyes',
-  '控制菜单栏那双眼睛的单击、双击和右键会打开哪里。': 'Choose what the menu-bar eyes open on click, double-click, and right-click.',
+  '控制菜单栏那双眼睛的单击、双击和右键会打开哪里。':
+    'Choose what the menu-bar eyes open on click, double-click, and right-click.',
   单击: 'Click',
   双击: 'Double-click',
   右键: 'Right-click',
@@ -3100,19 +3116,20 @@ export default {
   在哪里启用: 'Where to enable',
   '启用位置、窗口大小、置顶与菜单栏眼睛': 'Placement, window size, pin, and menu-bar eyes',
   侧栏宽度: 'Sidebar width',
-  '左侧预览会跟着位置和布局一起变，方便确认胶囊／工作台外观。': 'The preview on the left follows position and layout so you can check the capsule and workspace look.',
+  '左侧预览会跟着位置和布局一起变，方便确认胶囊／工作台外观。':
+    'The preview on the left follows position and layout so you can check the capsule and workspace look.',
   上下文与连接细节: 'Context and connection details',
   '正在测试模型连接…': 'Testing model connection…',
-  '已通过安全存储配置密钥；如需更换可在下方填写。': 'A key is already stored securely. Enter a new one below only if you want to replace it.',
-  '删除后可能无法{{value1}}，需要重新填写密钥。': 'After deletion you may not be able to {{value1}} until you enter a key again.',
   '还没有可用的 Bot': 'No bots available yet',
   还没有简介: 'No description yet',
   '没有找到匹配的术语。试试别的关键词。': 'No matching terms. Try another keyword.',
-  '没有找到匹配的模型。试试别的关键词或厂家。': 'No matching models. Try another keyword or manufacturer.',
-  '高级连接选项 排查连接问题 性能监测 调试端口 卡顿': 'advanced connection troubleshoot performance port lag',
+  '没有找到匹配的模型。试试别的关键词或厂家。':
+    'No matching models. Try another keyword or manufacturer.',
+  '高级连接选项 排查连接问题 性能监测 调试端口 卡顿':
+    'advanced connection troubleshoot performance port lag',
   工作台预览: 'Workspace preview',
-  '显示工作台预览': 'Show workspace preview',
-  '收起工作台预览': 'Hide workspace preview',
-  '显示联动预览': 'Show linked preview',
-  '收起联动预览': 'Hide linked preview',
+  显示工作台预览: 'Show workspace preview',
+  收起工作台预览: 'Hide workspace preview',
+  显示联动预览: 'Show linked preview',
+  收起联动预览: 'Hide linked preview',
 };

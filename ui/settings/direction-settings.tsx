@@ -96,6 +96,7 @@ export function DirectionSettings({ editor }: { editor: SettingsEditor }) {
               aria-labelledby="selected-directions-label"
               data-settings-list="direction-slots"
               className="direction-slots"
+              data-settings-search-ignore
             >
               <SettingsSortableList ids={form.selectedDirections} onReorder={slots}>
                 {(rowProps) =>
