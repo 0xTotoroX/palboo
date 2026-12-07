@@ -1494,6 +1494,8 @@ export default {
   已停用: 'Disabled',
   当前配置总览: 'Current configuration',
   总览: 'Overview',
+  功能与位置: 'Features and placement',
+  此选项在高级设置中: 'Find this option in Advanced settings',
   窗口材质: 'Window materials',
   承载与功能: 'Surfaces & features',
   主题: 'Theme',

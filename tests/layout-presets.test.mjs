@@ -767,7 +767,7 @@ test('layout settings deep link, membership, conflicts and management preserve d
         loader: 'jsx',
         contents: `
 import React from 'react';import {createRoot} from 'react-dom/client';
-import {FeatureSettings} from './ui/settings/feature-settings';
+import {FeatureSettings,useFeaturePlacementSettings} from './ui/settings/feature-settings';
 import {useSettingsPage} from './ui/settings/settings-outline';
 import {setLocale} from './ui/shared/i18n.js';
 window.changeLocale=setLocale;setLocale('system','zh-CN');
@@ -791,7 +791,7 @@ window.fetch=async(url,options)=>{
  }else if(input.op==='main-preset-apply')server.layouts.desktop=structuredClone(server.layoutPresets.find(p=>p.id===input.id).layout);
  return new Response(JSON.stringify(error?{ok:false,code:'conflict',message:error}:server),{status:error?409:200});
 };
-function App(){const nav=useSettingsPage(true);return <div className="settings-app" data-settings-category={nav.page}><main data-settings-page="overview" hidden={nav.page!=='overview'}><FeatureSettings live desktopSupported onPlacement={()=>{}} /></main></div>}
+function App(){const nav=useSettingsPage(true); const settings=useFeaturePlacementSettings(true, nav.page==='overview');return <div className="settings-app" data-settings-category={nav.page}><main data-settings-page="overview" hidden={nav.page!=='overview'}><FeatureSettings desktopSupported progressEnabled={false} settings={settings} /></main></div>}
 createRoot(document.getElementById('root')).render(<App/>);
 `,
       },

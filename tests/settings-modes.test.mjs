@@ -527,7 +527,65 @@ test(
         await page.getByRole('button', { name: '页面浮层', exact: true }).isVisible(),
         true,
       );
-      assert.equal(await page.locator('#feature-placements > summary').isVisible(), true);
+      assert.equal(await page.locator('#feature-placements').isVisible(), true);
+      assert.equal(await page.locator('#main-layout').isVisible(), false);
+      assert.equal(await page.locator('#current-layout-preset').isVisible(), true);
+      assert.equal(await page.locator('#settings-surfaces-more').isVisible(), false);
+      const rows = page.locator('#feature-placements');
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll('#feature-placements select[id^="placement-"]').length === 10,
+      );
+      assert.equal(
+        await rows
+          .locator('#placement-model')
+          .locator('xpath=ancestor::div[contains(@class, "settings-row")]')
+          .getByRole('switch')
+          .count(),
+        1,
+      );
+      assert.equal(
+        await rows
+          .locator('#placement-bots')
+          .locator('xpath=ancestor::div[contains(@class, "settings-row")]')
+          .getByRole('switch')
+          .count(),
+        0,
+      );
+      const controlsOrder = await page.evaluate(() => ({
+        layout: document.getElementById('settings-surfaces').getBoundingClientRect().top,
+        features: document.getElementById('settings-features').getBoundingClientRect().top,
+      }));
+      assert.ok(controlsOrder.layout < controlsOrder.features);
+      const ordinaryLinks = await context.newPage();
+      try {
+        await ordinaryLinks.goto(origin + '/?open=layout-presets');
+        await ordinaryLinks.getByRole('region', { name: '布局预设', exact: true }).waitFor();
+        await ordinaryLinks.getByRole('button', { name: '返回设置', exact: true }).click();
+        assert.equal(
+          await ordinaryLinks.getByRole('button', { name: '管理布局预设', exact: true }).count(),
+          0,
+        );
+        await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/dock-width'));
+        await ordinaryLinks
+          .getByRole('link', { name: '此选项在高级设置中', exact: true })
+          .waitFor();
+        await ordinaryLinks.getByRole('searchbox', { name: '查找功能' }).fill('历史记录');
+        await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/placement-next'));
+        await ordinaryLinks.locator('#placement-next:focus').waitFor();
+        assert.equal(
+          await ordinaryLinks.getByRole('searchbox', { name: '查找功能' }).inputValue(),
+          '',
+        );
+        await ordinaryLinks.evaluate(
+          () => (location.hash = '#settings-surfaces/placement-task-progress'),
+        );
+        await ordinaryLinks.waitForFunction(
+          () => document.activeElement?.getAttribute('aria-label') === '启用长任务进度',
+        );
+      } finally {
+        await ordinaryLinks.close();
+      }
       const showOrdinaryPreview = page.getByRole('button', {
         name: '显示工作台预览',
         exact: true,
@@ -715,7 +773,7 @@ test(
         await landing.reload();
         await landing.getByRole('button', { name: '侧栏', exact: true }).waitFor();
         assert.equal(await landing.locator('.settings-preview:visible').count(), 0);
-        const shortFirst = await landing.locator('#overview-features-heading').boundingBox();
+        const shortFirst = await landing.locator('#main-placement').boundingBox();
         assert.ok(
           shortFirst.y >= 0 && shortFirst.y + shortFirst.height <= 568,
           JSON.stringify(shortFirst),
@@ -1805,12 +1863,12 @@ test(
         true,
         'main placement stays directly visible',
       );
-      await page.locator('#feature-placements').evaluate((node) => {
-        if (node instanceof HTMLDetailsElement) node.open = true;
-      });
       await page.locator('#settings-surfaces-more').evaluate((node) => {
         if (node instanceof HTMLDetailsElement) node.open = true;
       });
+      const edgeOptions = page.locator('#edge-position');
+      if (!(await edgeOptions.evaluate((node) => node.open)))
+        await edgeOptions.locator('summary').click();
       for (const label of ['侧栏宽度', '回答大纲默认位置', '贴边屏幕'])
         assert.equal(
           await page.getByLabel(label, { exact: true }).isVisible(),
@@ -1894,9 +1952,6 @@ test(
       const surfaceTheme = await page.evaluate(
         () => document.documentElement.dataset.settingsTheme,
       );
-      await page.locator('#feature-placements').evaluate((node) => {
-        if (node instanceof HTMLDetailsElement) node.open = true;
-      });
       await page.locator('#settings-surfaces-more').evaluate((node) => {
         if (node instanceof HTMLDetailsElement) node.open = true;
       });
@@ -1926,14 +1981,9 @@ test(
                 clipped: controls.some((e) => e.scrollHeight > e.clientHeight + 2),
                 aligned: controls.every((e) => {
                   const r = e.getBoundingClientRect();
-                  const field = e.closest('.settings-field');
-                  const l = field.querySelector('label').getBoundingClientRect();
-                  return (
-                    Math.abs(l.left - field.getBoundingClientRect().left) < 1 &&
-                    r.left >= l.left &&
-                    Math.abs(field.getBoundingClientRect().right - r.right) < 1 &&
-                    l.bottom <= r.top
-                  );
+                  const row = e.closest('.settings-row');
+                  const l = row.querySelector('.settings-feature-link').getBoundingClientRect();
+                  return r.left >= l.right - 1 && r.right <= row.getBoundingClientRect().right;
                 }),
                 retained:
                   document.getElementById('dock-width') === window.surfaceWidthInput &&
@@ -1960,11 +2010,7 @@ test(
               'width and pinning share the control edge without sharing a row',
             );
             assert.equal(new Set(layout.toggleRows).size, 2);
-            if (width === 360) assert.equal(layout.columns, 1);
-            if (width === 1360 && base === 17) {
-              assert.equal(layout.columns, 3);
-            }
-            if (width === 740 && base === 17) assert.equal(layout.columns, 2);
+            assert.equal(layout.columns, 1, 'all feature placement controls share one column');
           }
       await page.evaluate(
         ({ style, theme }) => {
@@ -2041,9 +2087,6 @@ test(
       await category('overview');
       const collapsePreview = page.getByRole('button', { name: '收起工作台预览', exact: true });
       if (await collapsePreview.count()) await collapsePreview.click();
-      await page.locator('#feature-placements').evaluate((node) => {
-        if (node instanceof HTMLDetailsElement) node.open = true;
-      });
       rejectFeature = true;
       const outlineBefore = await page.locator('#placement-outline').boundingBox();
       await page.locator('#placement-outline').selectOption('edge');
@@ -2053,12 +2096,7 @@ test(
         .filter({ hasText: '合成功能位置保存失败' })
         .waitFor();
       assert.equal(await page.locator('#placement-outline').inputValue(), 'sidebar');
-      assert.equal(
-        await page
-          .locator('#feature-placements .settings-feature-grid > .settings-feature-cell')
-          .count(),
-        10,
-      );
+      assert.equal(await page.locator('#feature-placements select[id^="placement-"]').count(), 10);
       const outlineAfter = await page.locator('#placement-outline').boundingBox();
       assert.ok(
         outlineBefore &&
@@ -2377,7 +2415,7 @@ test(
                     ? '#settings-terminology .settings-row'
                     : document.querySelector('.settings-app').dataset.settingsCategory ===
                         'overview'
-                      ? '#settings-surfaces > .settings-section'
+                      ? '#settings-features'
                       : '.settings-form-column',
                 )
                 .getBoundingClientRect();

@@ -101,12 +101,14 @@ export function TerminologySettings({
   detailsVisible = true,
   overviewActive,
   enablementTarget,
+  enablementActions,
 }: {
   live?: boolean;
   active: boolean;
   detailsVisible?: boolean;
   overviewActive?: boolean;
   enablementTarget?: HTMLElement | null;
+  enablementActions?: import('react').ReactNode;
 }) {
   useLocale();
   const feedback = useFeedbackTarget();
@@ -265,6 +267,7 @@ export function TerminologySettings({
         name={pageTitles.terminology}
         featurePage="terminology"
         portalTarget={enablementTarget}
+        actions={enablementTarget ? enablementActions : undefined}
         checked={prefs?.enabled ?? false}
         disabled={busy || !prefs}
         onChange={(enabled) =>

@@ -104,6 +104,14 @@ function pageEntries(): Entry[] {
 }
 const advancedStaticIds = new Set([
   'settings-surface-materials',
+  'main-layout',
+  'layout-presets',
+  'settings-surfaces-more',
+  'sidebar-new-chat',
+  'sidebar-dots',
+  'dock-width',
+  'window-pinning',
+  'settings-launcher',
   'settings-fonts',
   'startup-mode',
   'settings-lifecycle-more',
@@ -140,7 +148,13 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
     item('model-control', 'model-levels', tr('快切里显示的思考档'), pageTitles['model-control']),
     item('model-control', 'model-organization', tr('整理模型列表'), pageTitles['model-control']),
     // Overview sections
-    item('overview', 'settings-features', tr('功能开关'), pageTitles.overview),
+    item(
+      'overview',
+      'settings-features',
+      tr('功能与位置'),
+      pageTitles.overview,
+      '功能开关 各功能位置 固定 取消固定 feature switches feature placements',
+    ),
     item('overview', 'settings-surfaces', tr('布局与位置'), pageTitles.overview),
     item(
       'overview',
@@ -157,7 +171,6 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
       '标签组 上下分栏 左右分栏 自动分栏 tabs vertical horizontal automatic split',
     ),
     item('overview', 'layout-presets', tr('管理布局预设'), tr('主界面')),
-    item('overview', 'feature-placements', tr('各功能位置'), tr('布局与位置')),
     item('overview', 'settings-surfaces-more', tr('更多窗口选项'), tr('布局与位置')),
     item(
       'overview',

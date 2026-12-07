@@ -55,6 +55,7 @@ export function ModelControlSettings({
   detailed = true,
   switchOnly = false,
   enablementTarget,
+  enablementActions,
   onSnapshot,
 }: {
   live: boolean;
@@ -62,6 +63,7 @@ export function ModelControlSettings({
   detailed?: boolean;
   switchOnly?: boolean;
   enablementTarget?: HTMLElement | null;
+  enablementActions?: import('react').ReactNode;
   onSnapshot?: (state: ModelState | null) => void;
 }) {
   useLocale();
@@ -185,6 +187,7 @@ export function ModelControlSettings({
         name={pageTitles['model-control']}
         featurePage="model-control"
         portalTarget={enablementTarget}
+        actions={enablementTarget ? enablementActions : undefined}
         checked={enabled ?? false}
         disabled={!live || busy || enabled === null}
         onChange={(value) => void change(value)}

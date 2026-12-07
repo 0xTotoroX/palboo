@@ -16,8 +16,8 @@ test('workbench settings save only their own preference fields', { timeout: 7500
         import { createRoot } from 'react-dom/client';
         import { flushSync } from 'react-dom';
         import { PanelSettings } from './ui/settings/panel-settings';
-        const root = createRoot(document.getElementById('root')); window.renderSettings = (value) => flushSync(() => root.render(
-          <><PanelSettings value={value} outsideAvailable={true} /><PanelSettings value={value} section="next" /></>));`,
+        const root = createRoot(document.getElementById('root')); window.renderSettings = (value, advanced = true, desktopActive = true) => flushSync(() => root.render(
+          <><PanelSettings value={value} outsideAvailable={true} advanced={advanced} desktopActive={desktopActive} /><PanelSettings value={value} section="next" /></>));`,
       resolveDir: new URL('..', import.meta.url).pathname,
       loader: 'tsx',
     },
@@ -219,6 +219,32 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     await width.press('Tab');
     await page.getByRole('alert').waitFor();
     assert.equal(prefs.ui.dockWidth, 640);
+
+    const beforeModeChange = saves.length;
+    const windowOptions = page.locator('#settings-surfaces-more');
+    const updateOptions = (advanced, desktopActive) =>
+      page.evaluate(
+        ({ value, advanced, desktopActive }) =>
+          window.renderSettings(value, advanced, desktopActive),
+        {
+          value: prefs,
+          advanced,
+          desktopActive,
+        },
+      );
+    await updateOptions(false, false);
+    const pinning = page.getByRole('switch', { name: '桌面窗口置顶' });
+    assert.equal(await newChat.isVisible(), prefs.ui.sidebarNewChat === true);
+    assert.equal(await dots.isVisible(), prefs.ui.sidebarDots === true);
+    assert.equal(await pinning.isVisible(), false);
+    assert.equal(await width.isVisible(), false);
+    await updateOptions(false, true);
+    await windowOptions.waitFor();
+    assert.equal(await pinning.isChecked(), true);
+    assert.equal(await width.isVisible(), false);
+    await updateOptions(true, false);
+    assert.equal(await width.inputValue(), '640');
+    assert.equal(saves.length, beforeModeChange, 'advanced visibility does not write preferences');
   } finally {
     await browser.close();
   }

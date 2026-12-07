@@ -690,10 +690,9 @@ integration: try {
     .getByRole('navigation', { name: '设置分类' })
     .getByRole('link', { name: '总览', exact: true })
     .click();
-  const section = settingsPage.locator('#settings-surfaces');
   const themeControl = async (placement, label) => {
     await settingsPage.getByLabel('材质位置', { exact: true }).selectOption(placement);
-    await section.locator(`#theme-${placement}`).waitFor();
+    await settingsPage.locator(`#settings-surface-materials #theme-${placement}`).waitFor();
     return settingsPage.getByLabel(`${label}主题`, { exact: true });
   };
   const surfaceState = async () => (await request('surfaces', { op: 'state' })).body;
@@ -773,7 +772,6 @@ integration: try {
     async () => (await request('features', { op: 'state' })).body.mainPlacement === 'overlay',
     'one main placement saved',
   );
-  await settingsPage.locator('#feature-placements > summary').click();
   for (const name of ['回答大纲', '任务清单', '下一步建议', '模型切换']) {
     const placement = settingsPage.getByLabel(`${name}默认位置`, { exact: true });
     await waitFor(() => placement.isEnabled(), `${name} placement unlocked after handoff`);

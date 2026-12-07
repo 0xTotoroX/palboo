@@ -269,6 +269,7 @@ export function useSettingsPage(ready: boolean) {
   }));
   const { page, hash } = selection;
   const [dev, setDev] = useState(false);
+  const [advancedLink, setAdvancedLink] = useState('');
   const positions = useRef(new Map<string, number>());
   const current = useRef(selection);
   function select(next: { page: SettingsPage }, hash: string, forceFocus = false) {
@@ -367,7 +368,15 @@ export function useSettingsPage(ready: boolean) {
     if (!target) return;
     const focusTarget = () => {
       let node = document.getElementById(target);
-      if (!node || node.closest('[data-settings-advanced-only][hidden]')) return false;
+      if (!node) return false;
+      if (node.closest('[data-settings-advanced-only][hidden]')) {
+        if (page === 'overview' && node.closest('.settings-app[data-settings-advanced="false"]')) {
+          setAdvancedLink(hash);
+          return true;
+        }
+        return false;
+      }
+      setAdvancedLink((link) => (link === hash ? '' : link));
       const owner = node.closest<HTMLElement>('[data-settings-page]')?.dataset.settingsPage;
       if (owner && owner in pageTitles && owner !== page) {
         navigate(owner as SettingsPage, `#settings-${owner}/${encodeURIComponent(target)}`);
@@ -389,6 +398,14 @@ export function useSettingsPage(ready: boolean) {
           node.querySelector<HTMLElement>(':scope > summary') ||
           node;
       }
+      if (focusEl.matches('select[id^="placement-"]:disabled')) {
+        if (focusEl.closest('[aria-busy="true"]')) return false;
+        const row = focusEl.closest('.settings-row');
+        focusEl =
+          row?.querySelector<HTMLElement>('[role="switch"]:not(:disabled)') ||
+          row?.querySelector<HTMLElement>('.settings-feature-link') ||
+          focusEl;
+      }
       if (!focusEl.hasAttribute('tabindex') && !focusEl.matches('input,select,button,a,summary'))
         focusEl.tabIndex = -1;
       focusEl.focus({ preventScroll: true });
@@ -407,7 +424,7 @@ export function useSettingsPage(ready: boolean) {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['hidden'],
+      attributeFilter: ['hidden', 'disabled', 'aria-busy'],
     });
     queueMicrotask(attempt);
     const timer = setTimeout(() => observer.disconnect(), 5000);
@@ -442,7 +459,7 @@ export function useSettingsPage(ready: boolean) {
     };
   }, []);
 
-  return { page, dev, navigate };
+  return { page, dev, navigate, advancedLink: advancedLink === hash && !!hash };
 }
 
 function focusDirectoryLink(menu: HTMLElement, link: HTMLElement) {
