@@ -696,7 +696,7 @@ try {
   assert.equal(await localEditor.innerText(), '原草稿');
   await selectRequest(select);
   await selectRequest(select);
-  assert.equal(await localEditor.innerText(), '原草稿\n「fixture」');
+  assert.equal(await localEditor.innerText(), '原草稿「fixture」');
   writeFileSync(localAdapter, JSON.stringify({ command: ['/missing/fixture-agent'] }));
   await assert.rejects(selectRequest(select));
   rmSync(localAdapter);
@@ -762,6 +762,8 @@ try {
     'existing Bot replies allow guarded follow-up without an in-memory call or automatic send',
   );
   await composer.fill('保留我的原草稿');
+  await composer.press('Home');
+  await composer.press('ArrowRight');
   await api('features', {
     op: 'action',
     id: 'bots',
@@ -774,7 +776,7 @@ try {
       action: 'ask',
     },
   });
-  assert.equal(await composer.innerText(), '保留我的原草稿\n「通用」');
+  assert.equal(await composer.innerText(), '保「通用」留我的原草稿');
   assert.equal(await page.evaluate(() => window.submitCount), sends);
   await assert.rejects(
     api('features', {

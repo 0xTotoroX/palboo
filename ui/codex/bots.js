@@ -6,6 +6,14 @@ import { tr } from '../shared/i18n.js';
 import { createBotTracker } from './bots-state.js';
 import { composerDraftText, setEditableText, setNativeValue } from './composer.js';
 
+function editableCaret(editor) {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || !editor.contains(selection.getRangeAt(0).endContainer)) return null;
+  const caret = selection.getRangeAt(0).cloneRange();
+  caret.collapse(false);
+  return caret;
+}
+
 /** @param {{getTarget?:()=>any, isEnabled?:()=>boolean, botEnabled?:()=>boolean, localEnabled?:()=>boolean}} options */
 export function installBots({
   getTarget = () => window.__palbooModelControl?.inputTarget({ includeTrigger: false }),
@@ -22,20 +30,33 @@ export function installBots({
   const nonempty = (value) => typeof value === 'string' && value.trim().length > 0;
   let target = null,
     token = '',
+    savedCaret = null,
     disposed = false;
+  const caretListener = new AbortController();
+  document.addEventListener(
+    'blur',
+    (event) => {
+      if (event.target === target?.composer && event.target.isContentEditable)
+        savedCaret = editableCaret(event.target);
+    },
+    { capture: true, signal: caretListener.signal },
+  );
   function current() {
     const next = !disposed && isEnabled() ? getTarget() : null;
     if (!next?.id || !next.composer?.isConnected || !next.scope?.isConnected) {
       target = null;
       token = '';
+      savedCaret = null;
       return null;
     }
     if (
       target?.id !== next.id ||
       target?.composer !== next.composer ||
       target?.scope !== next.scope
-    )
+    ) {
       token = crypto.randomUUID();
+      savedCaret = null;
+    }
     target = next;
     return next;
   }
@@ -67,7 +88,7 @@ export function installBots({
       const agent = agents.find((row) => row.id === input.agentId && row.available);
       if (!localEnabled() || !agent || (input.agent !== undefined && input.agent !== agent.name))
         return { ok: false, message: tr('Bot 操作无效。') };
-      return append(next.composer, input, `「${agent.name}」`);
+      return fillDraft(next.composer, input, `「${agent.name}」`);
     }
     if (!botEnabled()) return { ok: false, message: tr('Bot 操作无效。') };
     if (catalog.callUnavailable === true)
@@ -124,45 +145,39 @@ export function installBots({
                   agent: input.agent,
                 })
             : `「${input.agent}」`;
-    return append(next.composer, input, prompt);
+    return fillDraft(next.composer, input, prompt);
   }
-  function append(editor, input, prompt) {
+  function fillDraft(editor, input, prompt) {
     if (editor.matches(':disabled,[readonly],[aria-disabled="true"]'))
       return { ok: false, message: tr('Codex 输入框暂时不可编辑。') };
     const textInput = editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement;
     if (!textInput && !editor.isContentEditable)
       return { ok: false, message: tr('无法确认可编辑的 Codex 输入框。') };
+    const targetOnly = input.action === 'select-local' || input.action === 'ask';
+    // A workbench button can take focus before its action reaches the host.
+    const caret = targetOnly && !textInput ? editableCaret(editor) || savedCaret : null;
+    const offset = textInput ? (editor.selectionEnd ?? editor.value.length) : 0;
     editor.focus();
     // Focusing the host can change its active chat or replace the editor.
     if (current()?.composer !== editor || input.token !== token || input.threadId !== target?.id)
       return { ok: false, message: tr('聊天或输入框已变化，请重新选择 Bot。') };
     if (input.action === 'select-local' ? !localEnabled() : !botEnabled())
       return { ok: false, message: tr('Bot 操作无效。') };
+    if (targetOnly) return insertMention(editor, textInput, offset, caret, prompt);
     const draft = composerDraftText(editor);
     const hasAttachment =
       !textInput &&
       Boolean(editor.querySelector('[contenteditable="false"],[data-attachment],img'));
-    const targetOnly = input.action === 'select-local' || input.action === 'ask';
-    const leftoverBlankBeforeTarget =
-      targetOnly &&
-      !hasAttachment &&
-      /^[\s\u200b]*[\r\n]/.test(draft) &&
-      draft.replace(/^[\s\u200b]+/, '') === prompt;
-    const existing = leftoverBlankBeforeTarget ? '' : draft;
-    // A name mentioned inside existing prose is not a previously selected target.
-    const alreadyInserted = targetOnly
-      ? existing.startsWith(prompt) || existing.includes(`\n${prompt}`)
-      : existing.includes(prompt);
-    if (!alreadyInserted) {
-      const addition = `${existing && !/[\r\n]$/.test(existing) ? '\n' : ''}${prompt}`;
+    if (!draft.includes(prompt)) {
+      const addition = `${draft && !/[\r\n]$/.test(draft) ? '\n' : ''}${prompt}`;
       if (textInput) {
-        setNativeValue(editor, existing + addition);
+        setNativeValue(editor, draft + addition);
         editor.dispatchEvent(
           new InputEvent('input', { bubbles: true, inputType: 'insertText', data: addition }),
         );
         editor.dispatchEvent(new Event('change', { bubbles: true }));
       } else {
-        setEditableText(editor, addition, Boolean(existing || hasAttachment), {
+        setEditableText(editor, addition, Boolean(draft || hasAttachment), {
           softLineBreak: true,
         });
         editor.dispatchEvent(
@@ -180,6 +195,39 @@ export function installBots({
       selection?.removeAllRanges();
       selection?.addRange(range);
     }
+    return { ok: true };
+  }
+  function insertMention(editor, textInput, offset, caret, prompt) {
+    if (textInput) {
+      const before = editor.value.slice(0, offset);
+      if (before.endsWith(prompt)) return { ok: true };
+      setNativeValue(editor, before + prompt + editor.value.slice(offset));
+      editor.setSelectionRange(offset + prompt.length, offset + prompt.length);
+    } else {
+      if (!caret || !editor.contains(caret.startContainer)) {
+        caret = document.createRange();
+        caret.selectNodeContents(editor);
+        caret.collapse(false);
+      }
+      const { startContainer: node, startOffset: position } = caret;
+      const before =
+        node.nodeType === Node.TEXT_NODE
+          ? node.textContent.slice(0, position)
+          : node.childNodes[position - 1]?.textContent;
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(caret);
+      if (before?.endsWith(prompt)) return { ok: true };
+      if (!document.execCommand('insertText', false, prompt)) {
+        const inserted = document.createTextNode(prompt);
+        caret.insertNode(inserted);
+        selection.collapse(inserted, prompt.length);
+      }
+    }
+    editor.dispatchEvent(
+      new InputEvent('input', { bubbles: true, inputType: 'insertText', data: prompt }),
+    );
+    if (textInput) editor.dispatchEvent(new Event('change', { bubbles: true }));
     return { ok: true };
   }
   const api = {
@@ -218,6 +266,8 @@ export function installBots({
     },
     destroy() {
       disposed = true;
+      caretListener.abort();
+      savedCaret = null;
       listener?.abort();
       agents = [];
       tracker.clear();
