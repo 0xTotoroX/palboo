@@ -441,7 +441,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
           getComputedStyle(n, '::before').content,
           getComputedStyle(n, '::after').content,
         ]),
-      ['16px', '600', 'none', 'none'],
+      ['16px', '600', '"「" / ""', '"」" / ""'],
     );
     const hostNavigation = await navigationStyle();
     for (const width of [360, 640, 641, 900]) {
