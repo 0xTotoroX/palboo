@@ -11,7 +11,7 @@ import { request } from './api';
 import { reducedMotion } from './settings-motion';
 import { Field, Feedback, PreviewSection, usePreviewExpansion } from './settings-controls';
 import { NativeSelect } from './components/ui/native-select';
-import { Button } from './components/ui/button';
+import { Button, IconButton } from './components/ui/button';
 import { Card, ControlGroup } from './components/ui/card';
 
 const defaults: LifecyclePreviewPreferences = {
@@ -303,20 +303,16 @@ export function LifecyclePreviewSettings({
           </NativeSelect>
         </Field>
       </ControlGroup>
-      <p className="lifecycle-notice">
-        {tr('网页材质为近似预览。原生预览在旧系统使用磨砂；减少透明度时使用哑光。')}
-      </p>
       <Feedback text={error} failed />
       {error && (
         <div className="settings-actions">
-          <Button
-            type="button"
-            variant="outline"
+          <IconButton
+            aria-label={tr('重试保存')}
             disabled={disabled}
             onClick={() => void save(draft)}
           >
-            {tr('重试保存')}
-          </Button>
+            <Icon name="refresh" />
+          </IconButton>
         </div>
       )}
     </Card>

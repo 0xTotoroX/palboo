@@ -2070,9 +2070,7 @@ test(
       await page.getByRole('searchbox', { name: '搜索术语', exact: true }).fill('Fixture');
       await page.setViewportSize({ width: 1360, height: 900 });
       await page.getByLabel('只看收藏', { exact: true }).check();
-      await termSettings
-        .getByText('没有找到匹配的术语。试试别的关键词。', { exact: true })
-        .waitFor();
+      await termSettings.getByText('没有匹配的术语', { exact: true }).waitFor();
       await page.getByLabel('只看收藏', { exact: true }).uncheck();
       await page.getByRole('button', { name: '词库管理', exact: true }).click();
       await page.getByLabel('术语名称', { exact: true }).fill('未保存的术语');

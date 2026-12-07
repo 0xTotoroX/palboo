@@ -275,6 +275,7 @@ export function WebLibrarySettings({
             <h2>{tr('自定义网站')}</h2>
             <SettingsDetail
               title={site.id ? tr('编辑网站') : tr('添加网站')}
+              triggerIcon={site.id ? 'pencil' : 'plus'}
               hidden={!active}
               compact
             >
@@ -346,20 +347,24 @@ export function WebLibrarySettings({
                       {tr('重新载入设置')}
                     </Button>
                   )}
-                  <Button
-                    type="button"
-                    variant="ghost"
+                  <IconButton
+                    aria-label={tr('取消')}
                     disabled={disabled}
                     onClick={() => {
                       closeSettingsDetails();
                       loadSite();
                     }}
                   >
-                    {tr('取消')}
-                  </Button>
-                  <Button type="submit" disabled={disabled || siteConflict}>
-                    {site.id ? tr('保存') : tr('添加网站')}
-                  </Button>
+                    <Icon name="close" />
+                  </IconButton>
+                  <IconButton
+                    type="submit"
+                    variant="outline"
+                    aria-label={site.id ? tr('保存') : tr('添加网站')}
+                    disabled={disabled || siteConflict}
+                  >
+                    <Icon name="check" />
+                  </IconButton>
                 </div>
               </form>
               <Feedback

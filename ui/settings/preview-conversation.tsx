@@ -73,25 +73,17 @@ export function PreviewConversation({
                 </section>
               ))}
               {onOutlineReply ? (
-                <div className="preview-reply-actions" role="toolbar" aria-label={tr('回答操作')}>
-                  <button type="button" className="preview-reply-action" tabIndex={-1}>
-                    {tr('复制')}
-                  </button>
-                  <button type="button" className="preview-reply-action" tabIndex={-1}>
-                    {tr('朗读')}
-                  </button>
-                  <button
-                    type="button"
-                    className="preview-reply-action preview-reply-outline"
-                    data-preview-outline-reply={turn.id}
-                    aria-label={tr('查看此回复的大纲')}
-                    title={tr('查看此回复的大纲')}
-                    aria-pressed={selectedOutlineTurnId === turn.id}
-                    onClick={() => onOutlineReply(turn.id)}
-                  >
-                    <Icon name="feature-outline" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="preview-reply-outline"
+                  data-preview-outline-reply={turn.id}
+                  aria-label={tr('查看此回复的大纲')}
+                  title={tr('查看此回复的大纲')}
+                  aria-pressed={selectedOutlineTurnId === turn.id}
+                  onClick={() => onOutlineReply(turn.id)}
+                >
+                  <Icon name="feature-outline" />
+                </button>
               ) : null}
             </div>
           ))}

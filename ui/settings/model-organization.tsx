@@ -122,18 +122,19 @@ export function ModelOrganization({
     >
       <div className="settings-section-heading">
         <h2 id="model-organization-title">{tr('整理模型列表')}</h2>
-        <div className="settings-catalog-selection" data-settings-navigation>
+        {visibleModels.length > 0 && (
           <Button
             type="button"
             variant="ghost"
-            disabled={busy || !visibleModels.length}
+            data-settings-navigation
+            disabled={busy}
             onClick={() =>
               setSelected([...new Set([...selected, ...visibleModels.map((m) => m.id)])])
             }
           >
             {tr('全选当前列表')}
           </Button>
-        </div>
+        )}
       </div>
       <div className="settings-detail-toolbar" data-settings-focus-target>
         <div className="settings-catalog-tools" data-settings-feedback-anchor>
@@ -210,14 +211,9 @@ export function ModelOrganization({
             <Icon name="plus" />
           </IconButton>
         </form>
-        {!models.length && (
-          <p className="text-muted-foreground">
-            {tr('还没有可用模型。确认已连接 ChatGPT，再点右上角刷新。')}
-          </p>
-        )}
-        {term && !visibleGroups.length && (
-          <p role="status" className="settings-feedback">
-            {tr('没有找到匹配的模型。试试别的关键词或厂家。')}
+        {(!models.length || (term && !visibleGroups.length)) && (
+          <p role="status" className="settings-empty">
+            {tr(!models.length ? '暂无可用模型' : '没有匹配的模型')}
           </p>
         )}
         <SettingsSortableList
@@ -423,9 +419,9 @@ export function ModelOrganization({
               <span role="status" className="mr-auto">
                 {tr('已选 {{count}} 项', { count: selected.length })}
               </span>
-              <Button type="button" variant="ghost" onClick={() => setSelected([])}>
-                {tr('取消选择')}
-              </Button>
+              <IconButton aria-label={tr('取消选择')} onClick={() => setSelected([])}>
+                <Icon name="close" />
+              </IconButton>
             </div>
             <div className="settings-catalog-bulk-controls">
               <NativeSelect

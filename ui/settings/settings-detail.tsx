@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Mounted settings content and requests to enter or return from a detail page.
- * [OUTPUT]: Full content-area detail with one return action, preserving native form ownership, focus and scroll.
+ * [OUTPUT]: Text or icon entry and a full content-area detail preserving form ownership, focus and scroll.
  * [POS]: Settings presentation only; the parent page owns navigation history and persistence.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -65,6 +65,7 @@ export function SettingsDetail({
   footer,
   hidden = false,
   triggerLabel,
+  triggerIcon,
   hideTrigger = false,
   onClose,
   compact = false,
@@ -76,6 +77,7 @@ export function SettingsDetail({
   footer?: ReactNode;
   hidden?: boolean;
   triggerLabel?: string;
+  triggerIcon?: 'plus' | 'pencil';
   hideTrigger?: boolean;
   onClose?: () => void;
   compact?: boolean;
@@ -84,6 +86,7 @@ export function SettingsDetail({
   const generated = useId();
   const entryId = id || `settings-detail-${generated}`;
   const panelId = `${entryId}-detail`;
+  const label = triggerLabel || title;
   const entry = useRef<HTMLElement>(null);
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -164,15 +167,23 @@ export function SettingsDetail({
         <Button
           ref={trigger}
           type="button"
-          variant="ghost"
+          variant={triggerIcon ? 'outline' : 'ghost'}
+          size={triggerIcon ? 'icon' : 'default'}
           className="settings-detail-trigger"
           data-settings-navigation
-          aria-label={triggerLabel || title}
+          aria-label={label}
+          title={triggerIcon ? label : undefined}
           aria-controls={panelId}
           onClick={() => entry.current && show(entry.current, true)}
         >
-          <span>{triggerLabel || title}</span>
-          <Icon name="chevron-right" />
+          {triggerIcon ? (
+            <Icon name={triggerIcon} />
+          ) : (
+            <>
+              <span>{label}</span>
+              <Icon name="chevron-right" />
+            </>
+          )}
         </Button>
       )}
       <section

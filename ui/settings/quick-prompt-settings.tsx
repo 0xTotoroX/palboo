@@ -167,7 +167,6 @@ export function QuickPromptSettings({
                     title={tr('删除提示词“{{value1}}”？', {
                       value1: quickPromptName(item) || tr('未命名'),
                     })}
-                    description={tr('会删除这条常用提示词的名称与内容，其他提示词保持不变。')}
                     confirmLabel={tr('确认删除')}
                     onConfirm={() =>
                       trackRemoval(index, () =>

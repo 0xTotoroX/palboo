@@ -200,9 +200,6 @@ export function ModelControlSettings({
         />
       )}
       <div hidden={!detailed}>
-        {detailed && enabled === false && (
-          <p className="settings-help mb-4">{tr('开启后，可在贴边／刘海快速切换模型和思考档。')}</p>
-        )}
         {levels.length > 0 && (
           <Card id="model-levels" data-settings-feedback-anchor>
             <div className="settings-section-heading">
@@ -215,9 +212,6 @@ export function ModelControlSettings({
                 <Icon name="refresh" />
               </IconButton>
             </div>
-            <p className="settings-help mb-3">
-              {tr('至少保留一档。隐藏的档位不会出现在快速切换矩阵里。')}
-            </p>
             <div
               className="model-level-chip-row"
               role="group"
@@ -234,6 +228,7 @@ export function ModelControlSettings({
                     type="button"
                     className="model-level-chip"
                     aria-pressed={active}
+                    title={only ? tr('至少保留一档') : undefined}
                     disabled={busy || !live || only}
                     onClick={() =>
                       void operate({
