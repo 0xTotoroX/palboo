@@ -502,7 +502,7 @@ html:root .settings-nav {
   display: none;
 }
 .settings-disclosure[open] > summary .buddy-icon {
-  transform: rotate(180deg);
+  transform: rotate(90deg);
 }
 .settings-disclosure-content {
   margin-top: 12px;
