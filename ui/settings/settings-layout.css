@@ -524,8 +524,9 @@ html:root .settings-nav {
 .settings-overview-heading {
   flex-wrap: wrap;
 }
-.settings-common-surface .settings-preview-toggle-row {
-  margin-block-end: calc(var(--settings-space) * 4);
+.settings-overview-preview .settings-preview-toggle {
+  color: inherit;
+  font-size: inherit;
 }
 .feature-filter {
   display: flex;

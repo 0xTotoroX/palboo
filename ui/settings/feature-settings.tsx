@@ -5,7 +5,7 @@ import { tr } from '../shared/i18n.js';
  * [OUTPUT]: 主界面位置/布局/预设的对齐行、标题右侧的预设管理，以及功能放置与只读预览快照。
  * [POS]: 设置页编排；写入 features，不再写旧两功能 dockLayout/popoutLayout。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { request } from './api';
 import { Field, Feedback } from './settings-controls';
 import { useFeedbackTarget } from './settings-feedback';
@@ -166,7 +166,7 @@ export function FeaturePlacement({
         {id === 'git-history' && <option value="menu">{tr('未固定')}</option>}
         <option value={primary}>{labels[primary as keyof typeof labels]}</option>
         <option value="edge" disabled={!desktopSupported}>
-          {tr('贴边 / 刘海')}
+          {tr('贴边')}
         </option>
       </NativeSelect>
     </div>
@@ -178,11 +178,13 @@ export function FeatureSettings({
   desktopSupported,
   progressEnabled,
   settings,
+  edgeRow,
 }: {
   advanced?: boolean;
   desktopSupported: boolean;
   progressEnabled: boolean;
   settings: PlacementSettings;
+  edgeRow?: ReactNode;
 }) {
   useLocale();
   const { state, primary, moving, ready, change, error, readError, feedback, placementFor } =
@@ -292,6 +294,7 @@ export function FeatureSettings({
                 </Field>
               </div>
               <div className="settings-surface-item">{selector}</div>
+              {edgeRow}
             </div>
           </>
         )}
