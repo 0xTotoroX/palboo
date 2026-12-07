@@ -64,6 +64,7 @@ impl Legacy {
                     let mut progress = old.clone();
                     progress.thread_id = super::progress::source_key(&progress.thread_id);
                     runs.runs.push(progress_store::Run {
+                        goal_bound: false,
                         progress,
                         goal: task.fields.title.clone(),
                         summary: task.fields.notes.clone(),

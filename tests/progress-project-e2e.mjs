@@ -90,6 +90,27 @@ function report(chat, id, goal, finish = false) {
     ...(finish ? ['--finish'] : ['--next', goal + '的下一项']),
   ]);
 }
+function setGoal(chat, id, state) {
+  const sql = state
+    ? 'INSERT OR REPLACE INTO thread_goals VALUES (?, ?, ?)'
+    : 'DELETE FROM thread_goals WHERE thread_id = ?';
+  const params = state ? [chat.id, id, state] : [chat.id];
+  execFileSync(
+    'python3',
+    [
+      '-c',
+      `
+import json, sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("CREATE TABLE IF NOT EXISTS thread_goals (thread_id TEXT PRIMARY KEY, goal_id TEXT, status TEXT)")
+    db.execute(sys.argv[2], json.load(sys.stdin))
+`,
+      join(codex, 'goals_1.sqlite'),
+      sql,
+    ],
+    { input: JSON.stringify(params), env },
+  );
+}
 function status(chat, id) {
   return output(cli(chat, ['progress-status', '--local-only', '--run-id', id]));
 }
@@ -252,6 +273,12 @@ with sqlite3.connect(sys.argv[1]) as db:
   const ordinaryBefore = (await read('tasks/state')).store;
   assert.equal(ordinaryBefore.syncEnabled, false);
   assert.equal(ordinaryBefore.bindings.calendarId, '');
+  const noGoal = report(a, runA, goalA);
+  assert.ifError(noGoal.error);
+  assert.notEqual(noGoal.status, 0);
+  assert.match(noGoal.stderr, /\/goal/);
+  setGoal(a, runA, 'active');
+  setGoal(b, runB, 'active');
   assert.equal(output(report(a, runA, goalA)).id, runA);
   assert.equal(output(report(b, runB, goalB)).id, runB);
   const panel = page.locator('[data-feature="task-progress"]');
@@ -299,6 +326,14 @@ with sqlite3.connect(sys.argv[1]) as db:
   await first.getByRole('button', { name: /核对/ }).click();
   await first.getByRole('button', { name: '暂缓计划' }).click();
   await first.getByRole('button', { name: '恢复计划' }).waitFor();
+  assert.ok(status(a, runA).modules[0].next.deferred);
+  setGoal(a, runA, 'paused');
+  assert.notEqual(report(a, runA, goalA).status, 0);
+  const paused = await read('progress/state');
+  assert.equal(paused.runs[0].goalStatus, 'paused');
+  await first.getByText('已暂停', { exact: true }).waitFor();
+  setGoal(a, runA, 'active');
+  assert.equal(output(report(a, runA, goalA)).id, runA);
   assert.ok(status(a, runA).modules[0].next.deferred);
   const beforeSwitch = await read('features', { op: 'read', id, owner });
   const fromB = await select(b, goalB, [runB]);
@@ -349,6 +384,10 @@ with sqlite3.connect(sys.argv[1]) as db:
   assert.notEqual(late.status, 0);
   assert.deepEqual(progressFile(), after);
   await select(b, goalB, [runB]);
+  setGoal(b, runB, null);
+  assert.notEqual(report(b, runB, goalB).status, 0);
+  await select(b, null, []);
+  assert.ok(!JSON.stringify(progressFile()).includes(goalB));
   // Close the workbench panel so its polling cannot consume the delayed metadata reply.
   await read('features', { op: 'close', id, owner });
   await panel.waitFor({ state: 'hidden' });

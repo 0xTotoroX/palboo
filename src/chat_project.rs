@@ -15,12 +15,25 @@ use std::{
 };
 use uuid::Uuid;
 
+pub(crate) fn codex_database(file: &str) -> Option<PathBuf> {
+    let (_, codex) = crate::agent_plugin::homes().ok()?;
+    let config = crate::agent_plugin::config(&codex).ok()?;
+    let home = config
+        .get("sqlite_home")
+        .and_then(toml::Value::as_str)
+        .filter(|path| !path.is_empty())
+        .map(|path| codex.join(path))
+        .or_else(|| {
+            std::env::var_os("CODEX_SQLITE_HOME")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from)
+        })
+        .unwrap_or(codex);
+    home.is_absolute().then(|| home.join(file))
+}
+
 fn database() -> Option<PathBuf> {
-    let home = std::env::var_os("CODEX_SQLITE_HOME")
-        .or_else(|| std::env::var_os("CODEX_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|p| p.join(".codex")))?;
-    home.is_absolute().then(|| home.join("state_5.sqlite"))
+    codex_database("state_5.sqlite")
 }
 
 #[derive(Clone, Deserialize)]
@@ -53,7 +66,7 @@ pub(crate) fn project_key(cwd: Option<&str>, project_id: Option<&str>) -> Option
 }
 
 // All interpolated query values are canonical UUIDs. SQLite never loads extensions or a user init file.
-fn query(db: &Path, sql: &str, json: bool) -> Option<Vec<u8>> {
+pub(crate) fn query(db: &Path, sql: &str, json: bool) -> Option<Vec<u8>> {
     if !db.is_file() {
         return None;
     }

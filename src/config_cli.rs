@@ -61,6 +61,13 @@ pub enum Command {
     Schema { scope: Option<Scope> },
     /// 读取配置和修订号；不回读密钥原文
     Get { scope: Option<Scope> },
+    /// 读取当前 Codex 聊天的目标编号和状态
+    ProgressGoal,
+    #[command(hide = true)]
+    Progress {
+        #[command(subcommand)]
+        command: crate::tasks_cli::Command,
+    },
     /// 在 ChatGPT 内打开已保存的网站；obsidian 表示本地阅读器
     OpenWebsite { id: String },
     /// 查询、预览或确认本地 Codex、云端 Codex、普通 ChatGPT 及 ChatGPT Work 对话归档（默认跟随 Palboo 运行模式）
@@ -633,6 +640,19 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
         Command::Schema { scope } => scope
             .map(schema)
             .unwrap_or_else(|| Value::Array(SCOPES.into_iter().map(schema).collect())),
+        Command::ProgressGoal => crate::tasks::goal::current()?,
+        Command::Progress { command } => {
+            ensure!(
+                matches!(
+                    command,
+                    crate::tasks_cli::Command::Progress { .. }
+                        | crate::tasks_cli::Command::ProgressStatus { .. }
+                ),
+                "此入口只处理目标进度"
+            );
+            let (paths, require_live) = crate::tasks_cli::resolve_paths(data_dir)?;
+            return crate::tasks_cli::run(&paths, command, true, require_live).await;
+        }
         command => {
             let paths = resolve_paths(data_dir)?;
             crate::i18n::set_language(&crate::panel::Preferences::read(&paths).language);

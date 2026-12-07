@@ -1,5 +1,5 @@
 /* [INPUT]: Packaged marketplace, optional local Codex and Palboo executables.
- * [OUTPUT]: Plugin discovery, plan hint, scoped reporting and next-step readback checks.
+ * [OUTPUT]: Plugin discovery, hook removal, native goal gating and next-step readback checks.
  * [POS]: Isolated distribution acceptance, outside any project and without a reminder list.
  * [PROTOCOL]: Keep tests/AGENTS.md and the progress plugin map in sync. */
 import test from 'node:test';
@@ -50,7 +50,7 @@ function output(result) {
   return result.stdout;
 }
 
-test('packaged plan hook ignores input and the task entry forwards only scoped commands', (t) => {
+test('packaged plugin supplies no hooks and the task entry forwards only scoped commands', (t) => {
   const { dir, env, market, plugin, run } = fixture(t);
   const listing = readJson(join(market, '.agents/plugins/marketplace.json'));
   assert.ok(listing.plugins.some((p) => p.source.path === './plugins/task-progress'));
@@ -87,33 +87,8 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
   assert.deepEqual(replies[1].tools[1]._meta.ui.visibility, ['app']);
   assert.equal(replies[1].tools[1].annotations.readOnlyHint, true);
   assert.equal(replies[2].isError, true);
-  const { hooks } = readJson(join(plugin, manifest.hooks));
-  assert.deepEqual(Object.keys(hooks).sort(), ['PostToolUse', 'UserPromptSubmit']);
-  const [
-    {
-      matcher,
-      hooks: [hint],
-    },
-  ] = hooks.PostToolUse;
-  const matches = new RegExp(matcher);
-  for (const name of [
-    'update_plan',
-    'create_goal',
-    'update_goal',
-    'mcp__codex_app__update_running_summary',
-  ]) {
-    assert.ok(matches.test(name), name);
-  }
-  for (const name of ['get_goal', 'Bash', 'PostToolUse', 'not_update_plan', 'update_goal_copy']) {
-    assert.ok(!matches.test(name), name);
-  }
-  const hookInput = join(dir, 'hook-input.json');
-  writeFileSync(hookInput, JSON.stringify({ input: 'PRIVATE FIXTURE TEXT' }));
-  const message = output(
-    run('/bin/sh', ['-c', 'exec /bin/sh -c "$1" < "$2"', 'hook', hint.command, hookInput]),
-  );
-  assert.match(JSON.parse(message).hookSpecificOutput.additionalContext, /short tasks/i);
-  assert.ok(!message.includes('PRIVATE'));
+  assert.ok(!('hooks' in manifest));
+  assert.ok(!readdirSync(plugin).includes('hooks'));
   env.PALBOO_BIN = join(dir, 'synthetic cli');
   writeFileSync(env.PALBOO_BIN, '#!/bin/sh\nprintf "%s\\n" "$CODEX_THREAD_ID" "$@"\n', {
     mode: 0o700,
@@ -130,110 +105,17 @@ test('packaged plan hook ignores input and the task entry forwards only scoped c
       output(invoke(...args))
         .trimEnd()
         .split('\n'),
-      [env.CODEX_THREAD_ID, 'tasks', ...args, '--local-only', '--active-only'],
+      [env.CODEX_THREAD_ID, 'config', 'progress', ...args, '--local-only', '--active-only'],
     );
   }
+  assert.deepEqual(output(invoke('progress-goal')).trim().split('\n'), [
+    env.CODEX_THREAD_ID,
+    'config',
+    'progress-goal',
+  ]);
   assert.notEqual(invoke('sync-progress').status, 0);
   assert.notEqual(invoke('sync').status, 0);
   assert.notEqual(invoke('list').status, 0);
-});
-
-test('submit hook supplies only verified delegation context and never echoes the draft', (t) => {
-  const { dir, env, plugin, run } = fixture(t);
-  const { hooks } = readJson(join(plugin, 'hooks/hooks.json'));
-  const [{ command }] = hooks.UserPromptSubmit[0].hooks;
-  env.PLUGIN_ROOT = plugin;
-  env.PALBOO_BIN = join(dir, 'fixture cli');
-  const catalog = {
-    botEnabled: true,
-    localEnabled: true,
-    account: 'private-account',
-    stale: false,
-    bots: [{ id: 'x', name: 'X', available: true }],
-    localAgents: [{ id: 'antigravity', name: 'Antigravity', available: true }],
-  };
-  writeFileSync(
-    env.PALBOO_BIN,
-    '#!/bin/sh\n[ "$*" = "config catalog bots" ] || exit 1\ncat "$PALBOO_BIN.json"\n',
-    { mode: 0o700 },
-  );
-  function submit(prompt) {
-    writeFileSync(env.PALBOO_BIN + '.json', JSON.stringify(catalog));
-    const input = JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt });
-    const result = output(run('/bin/sh', ['-c', command], { input }));
-    if (!result) return '';
-    const hook = JSON.parse(result).hookSpecificOutput;
-    assert.equal(hook.hookEventName, 'UserPromptSubmit');
-    assert.doesNotMatch(result, /private-account|PRIVATE/);
-    return hook.additionalContext;
-  }
-  const scope = (prompt) =>
-    submit(prompt)
-      .split('\n')
-      .filter((line) => line.startsWith('第 '));
-  const x = /第 1 行："X".*grokbot__ask/;
-  assert.match(scope('@X 整理 PRIVATE\n主聊天做第二件事')[0], x);
-  assert.deepEqual(scope('先请@Antigravity 复核 PRIVATE\n再请 @X'), [
-    '第 1 行："Antigravity"，本机 Agent（palboo agent）。',
-    '第 2 行："X"，Grok Bot（palboo_grokbot.call_tool，先 grokbot__list 再 grokbot__ask）。',
-  ]);
-  assert.match(scope('整理 PRIVATE @X')[0], x);
-  catalog.bots.push({ id: 'multi', name: 'X 资讯', available: true });
-  assert.match(scope('@X 资讯\nPRIVATE\n\n主聊天处理')[0], /第 1–2 行："X 资讯"/);
-  assert.match(scope('@X\nPRIVATE\n@Unavailable 另一件事')[1], /第 3 行：目标不可用/);
-  assert.match(scope('@X 和 @Antigravity PRIVATE')[0], /目标不可用或有歧义/);
-  assert.match(scope('@Xtreme 不是 X')[0], /目标不可用/);
-  assert.equal(submit('邮箱 x@X.example 和链接 https://example.org/@X'), '');
-  assert.equal(submit('这是 `@X` 示例\n~~~\n@Antigravity PRIVATE\n~~~\n> @X PRIVATE'), '');
-  assert.match(scope('「X」本机收藏的 PRIVATE 有哪些\n我们 cubox 里呢')[0], x);
-  assert.equal(scope('「X」本机收藏的 PRIVATE 有哪些\n我们 cubox 里呢').length, 1);
-  const suffix = scope('整理 PRIVATE「X」\n主聊天做第二件事');
-  assert.equal(suffix.length, 1);
-  assert.match(suffix[0], x);
-  assert.match(scope('请「X」整理 PRIVATE')[0], x);
-  assert.match(submit('讨论「X」怎么用'), /先确认用户确实在委派/);
-  assert.match(scope('PRIVATE\n「Antigravity」')[0], /第 2 行："Antigravity".*palboo agent/);
-  assert.match(submit('PRIVATE\n「Antigravity」'), /空任务先询问，不向前绑定/);
-  const multi = scope('「X」\r\nPRIVATE\r\n排序\r\n\u200b \r\n我来查文件夹');
-  assert.equal(multi.length, 1);
-  assert.match(multi[0], /第 1–3 行："X".*grokbot__ask/);
-  assert.match(
-    scope(
-      ['「X」', 'PRIVATE', '~~~text', '「Antigravity」', '', '~~~', '', '查本机'].join('\n'),
-    )[0],
-    /第 1–6 行："X"/,
-  );
-  const split = scope('「X」\nPRIVATE\n「Antigravity」review\n本机查 Cubox');
-  assert.equal(split.length, 2);
-  assert.match(split[0], /第 1–2 行："X"/);
-  assert.match(split[1], /第 3 行："Antigravity"/);
-  const inlineSplit = scope('「X」\nPRIVATE\n复核 PRIVATE「Antigravity」\n本机查 Cubox');
-  assert.equal(inlineSplit.length, 2);
-  assert.match(inlineSplit[0], /第 1–2 行："X"/);
-  assert.match(inlineSplit[1], /第 3 行："Antigravity"/);
-  assert.match(scope('「X」和「Antigravity」PRIVATE')[0], /第 1 行：目标不可用或有歧义/);
-  assert.match(scope('请「X」整理，复核交给「Antigravity」')[0], /第 1 行：目标不可用或有歧义/);
-  assert.match(scope('「X」\nPRIVATE\n「x」查其他内容')[1], /第 3 行：目标不可用或有歧义/);
-  for (const prompt of [
-    '普通对话',
-    '讨论 `「X」` 怎么用',
-    '讨论 ``示例 `「X」` `` 怎么用',
-    '普通的「引用」',
-    '~~~\n「X」PRIVATE\n~~~',
-    '    「X」PRIVATE',
-    '\t「X」PRIVATE',
-    '> 「X」PRIVATE',
-  ]) {
-    assert.equal(submit(prompt), '');
-  }
-  catalog.localAgents.push({ id: 'local-x', name: 'X', available: true });
-  assert.match(scope('「X」PRIVATE')[0], /有歧义/);
-  catalog.localEnabled = false;
-  assert.match(scope('「X」查书签\n「Antigravity」PRIVATE')[0], x);
-  assert.match(scope('「X」查书签\n「Antigravity」PRIVATE')[1], /第 2 行：目标不可用/);
-  assert.match(scope('「X」\n查书签\n复核「Antigravity」')[1], /第 3 行：目标不可用/);
-  catalog.stale = true;
-  assert.match(scope('「X」PRIVATE')[0], /第 1 行：目标不可用/);
 });
 
 test('composer mentions search only current, available delegation targets', (t) => {
@@ -321,18 +203,24 @@ async function withCodexServer(binary, cwd, env, inspect) {
 }
 
 test(
-  'installed Codex discovers the packaged skill and hook and its entry updates an isolated run',
+  'installed Codex discovers the hook-free plugin and its entry reports only a native goal',
   {
     skip: !codex || !palboo,
     timeout: 60000,
   },
   async (t) => {
-    const { cwd, env, market, run } = fixture(t);
+    const { dir, cwd, env, market, run } = fixture(t);
     const codexBin = resolve(codex);
     env.PALBOO_BIN = resolve(palboo);
+    const sqlite = join(dir, 'native goals');
+    mkdirSync(sqlite);
+    writeFileSync(
+      join(env.CODEX_HOME, 'config.toml'),
+      `sqlite_home = ${JSON.stringify(sqlite)}\n[features]\ngoals = true\n`,
+    );
     output(run(codexBin, ['plugin', 'marketplace', 'add', market]));
     const receipt = JSON.parse(output(run(codexBin, ['plugin', 'add', pluginId, '--json'])));
-    const script = await withCodexServer(codexBin, cwd, env, async (request) => {
+    const { script, threadId } = await withCodexServer(codexBin, cwd, env, async (request) => {
       const [entry] = (await request('skills/list', { cwds: [cwd], forceReload: true })).data;
       const skills = entry.skills.filter((s) => s.pluginId === pluginId);
       assert.equal(skills.length, 1);
@@ -340,7 +228,6 @@ test(
       assert.ok(skill.enabled);
       const { thread } = await request('thread/start', {
         cwd,
-        ephemeral: true,
         approvalPolicy: 'never',
         sandbox: 'read-only',
       });
@@ -353,16 +240,41 @@ test(
       assert.equal(skill.path, join(receipt.installedPath, 'skills/palboo/SKILL.md'));
       const [registered] = (await request('hooks/list', { cwds: [cwd] })).data;
       const hooks = registered.hooks.filter((h) => h.pluginId === pluginId);
-      const packaged = readJson(join(receipt.installedPath, 'hooks/hooks.json'));
-      assert.deepEqual(hooks.map((h) => [h.eventName, h.matcher ?? null, h.trustStatus]).sort(), [
-        ['postToolUse', packaged.hooks.PostToolUse[0].matcher, 'untrusted'],
-        ['userPromptSubmit', null, 'untrusted'],
+      assert.deepEqual(hooks, []);
+      const entryScript = resolve(dirname(skill.path), '../../scripts/task.sh');
+      env.CODEX_THREAD_ID = thread.id;
+      assert.equal(JSON.parse(output(run('/bin/sh', [entryScript, 'progress-goal']))), null);
+      const ordinary = run('/bin/sh', [
+        entryScript,
+        'progress',
+        '--run-id',
+        randomUUID(),
+        '--module',
+        'ordinary',
+        '--goal',
+        'Ordinary chat',
+        '--title',
+        'Ordinary',
+        '--status',
+        'running',
+        '--step',
+        'This must stay in chat',
       ]);
-      return resolve(dirname(skill.path), '../../scripts/task.sh');
+      assert.notEqual(ordinary.status, 0);
+      assert.match(ordinary.stderr, /\/goal/);
+      await request('thread/goal/set', {
+        threadId: thread.id,
+        objective: 'Verify samples',
+        status: 'active',
+      });
+      return { script: entryScript, threadId: thread.id };
     });
 
-    env.CODEX_THREAD_ID = randomUUID();
-    const id = randomUUID();
+    env.CODEX_THREAD_ID = threadId;
+    const { runId: id, status: goalStatus } = JSON.parse(
+      output(run('/bin/sh', [script, 'progress-goal'])),
+    );
+    assert.equal(goalStatus, 'active');
     const scope = ['--run-id', id];
     const call = (...args) => run('/bin/sh', [script, ...args]);
     const report = (...args) =>
@@ -485,9 +397,6 @@ test(
     const fresh = await api('agent-delegation/plugin', {});
     assert.equal(fresh.plugin.version, fresh.plugin.availableVersion);
     assert.equal(fresh.enabled, true);
-    const untrusted = { state: 'registered', trustStatus: 'untrusted', enabled: true };
-    assert.deepEqual(await api('agent-delegation/hook'), untrusted);
-    assert.deepEqual(manage('status').progressHook, untrusted);
     assert.ok(!('progressHook' in (await api('agent-delegation'))));
     const disabled = await api('agent-delegation', {
       enabled: false,
@@ -495,7 +404,6 @@ test(
     });
     assert.equal(disabled.enabled, false);
     assert.equal(disabled.plugin.enabled, true);
-    assert.deepEqual(await api('agent-delegation/hook'), untrusted);
     env.CODEX_THREAD_ID = randomUUID();
     const rejected = run(
       binary,
@@ -525,6 +433,19 @@ test(
       const manifestPath = join(oldPlugin, '.codex-plugin/plugin.json');
       const manifest = readJson(manifestPath);
       manifest.version = '0.3.0';
+      manifest.hooks = './hooks/hooks.json';
+      mkdirSync(join(oldPlugin, 'hooks'));
+      writeFileSync(
+        join(oldPlugin, 'hooks/hooks.json'),
+        JSON.stringify({
+          hooks: Object.fromEntries(
+            ['PostToolUse', 'UserPromptSubmit'].map((event) => [
+              event,
+              [{ hooks: [{ type: 'command', command: '/usr/bin/true' }] }],
+            ]),
+          ),
+        }),
+      );
       delete manifest.mcpServers;
       writeFileSync(manifestPath, JSON.stringify(manifest));
       output(run(env.PALBOO_CODEX_BIN, ['plugin', 'marketplace', 'add', oldMarket]));
@@ -552,6 +473,10 @@ test(
         ? ''
         : `\n[[skills.config]]\npath = ${JSON.stringify(legacy)}\nenabled = false\n`;
       writeFileSync(configPath, config + rule + '\n[features]\n');
+      await withCodexServer(env.PALBOO_CODEX_BIN, cwd, env, async (request) => {
+        const [entry] = (await request('hooks/list', { cwds: [cwd] })).data;
+        assert.equal(entry.hooks.filter((hook) => hook.pluginId === pluginId).length, 2);
+      });
       const upgraded = manage('update');
       assert.equal(upgraded.plugin.version, fresh.plugin.version);
       assert.equal(
@@ -559,13 +484,17 @@ test(
         legacyEnabled,
         'keep the previous standalone delegation choice',
       );
-      assert.deepEqual(upgraded.progressHook, untrusted);
       await withCodexServer(env.PALBOO_CODEX_BIN, cwd, env, async (request) => {
         const [entry] = (await request('skills/list', { cwds: [cwd], forceReload: true })).data;
         const owned = entry.skills.filter((s) => s.pluginId === pluginId);
         assert.equal(owned.length, 1);
         assert.ok(owned[0].enabled && owned[0].path.endsWith('/skills/palboo/SKILL.md'));
         assert.ok(!entry.skills.some((s) => !s.pluginId && s.name === 'palboo' && s.enabled));
+        const [registered] = (await request('hooks/list', { cwds: [cwd] })).data;
+        assert.deepEqual(
+          registered.hooks.filter((hook) => hook.pluginId === pluginId),
+          [],
+        );
       });
       const saved = readFileSync(configPath, 'utf8');
       assert.ok(saved.includes('Managed Palboo.app'));
@@ -583,7 +512,6 @@ test(
       const reenabled = manage('install');
       assert.equal(reenabled.plugin.enabled, true);
       assert.equal(reenabled.enabled, legacyEnabled);
-      assert.deepEqual(reenabled.progressHook, untrusted);
     }
   },
 );

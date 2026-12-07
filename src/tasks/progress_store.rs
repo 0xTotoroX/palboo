@@ -2,6 +2,7 @@
 // [OUTPUT]: Versioned run state and source-checked CLI receipts.
 // [POS]: Local storage independent of the task mutex and shared Reminders connector.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
+use super::goal::{Goal, Goals, Status};
 use super::progress::{self, Progress, Report};
 use crate::config::write_private;
 use anyhow::{Context, Result, ensure};
@@ -12,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tokio::sync::Mutex;
+use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,6 +24,8 @@ pub struct Run {
     pub summary: String,
     pub completed: bool,
     pub archived: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) goal_bound: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,10 +120,30 @@ impl Project<'_> {
                 .contains(&progress::source_key(&run.progress.thread_id)),
         }
     }
-    fn state(&self, store: &Store) -> Value {
-        let runs: Vec<_> = store.runs.iter().filter(|r| self.includes(r)).collect();
+    fn state(&self, store: &Store, goals: &BTreeMap<Uuid, Goal>) -> Value {
+        let runs: Vec<_> = store
+            .runs
+            .iter()
+            .filter(|r| self.includes(r))
+            .filter_map(|run| {
+                let goal = bound_goal(run, goals)?;
+                let mut projection = json!(run);
+                projection["goalStatus"] = json!(goal.status);
+                Some(projection)
+            })
+            .collect();
         json!({"revision":store.revision, "runs":runs})
     }
+}
+
+fn bound_goal<'a>(run: &Run, goals: &'a BTreeMap<Uuid, Goal>) -> Option<&'a Goal> {
+    if !run.goal_bound {
+        return None;
+    }
+    let goal = goals.get(&Uuid::parse_str(&run.progress.run_id).ok()?)?;
+    (goal.status != Status::Complete
+        && progress::belongs_to(&run.progress.thread_id, &goal.thread.to_string()))
+    .then_some(goal)
 }
 
 pub struct Service {
@@ -127,6 +151,9 @@ pub struct Service {
     // service.lock excludes other processes. This lock serializes live progress commands.
     lock: Mutex<()>,
     migration_error: Option<String>,
+    goals: Goals,
+    #[cfg(test)]
+    test_goals: std::sync::OnceLock<Goals>,
 }
 impl Service {
     pub(crate) fn new(root: &Path, migration_error: Option<String>) -> Self {
@@ -137,7 +164,22 @@ impl Service {
             path,
             lock: Mutex::new(()),
             migration_error,
+            goals: Goals::local(),
+            #[cfg(test)]
+            test_goals: std::sync::OnceLock::new(),
         }
+    }
+    #[cfg(test)]
+    pub(crate) fn use_test_goals(&self, database: PathBuf) {
+        assert!(self.test_goals.set(Goals::fixture(database)).is_ok());
+    }
+
+    fn goals(&self) -> &Goals {
+        #[cfg(test)]
+        if let Some(goals) = self.test_goals.get() {
+            return goals;
+        }
+        &self.goals
     }
     fn read(&self) -> Result<Store> {
         if let Some(error) = &self.migration_error {
@@ -170,11 +212,33 @@ impl Service {
         source_keys: &BTreeSet<String>,
     ) -> Result<Value> {
         let _guard = self.lock.lock().await;
+        let mut store = self.read()?;
+        let goals = self.reconcile_goals(&mut store)?;
         Ok(Project {
             key: project_key,
             sources: source_keys,
         }
-        .state(&self.read()?))
+        .state(&store, &goals))
+    }
+    fn reconcile_goals(&self, store: &mut Store) -> Result<BTreeMap<Uuid, Goal>> {
+        let ids = store
+            .runs
+            .iter()
+            .filter(|run| run.goal_bound)
+            .filter_map(|run| Uuid::parse_str(&run.progress.run_id).ok());
+        let Ok(goals) = self.goals().for_runs(ids) else {
+            // A locked or unavailable Codex database cannot establish that a goal was cleared.
+            return Ok(BTreeMap::new());
+        };
+        for run in &mut store.runs {
+            if run.goal_bound && bound_goal(run, &goals).is_none() {
+                run.completed = true;
+            }
+        }
+        if store.discard_history() {
+            store.save(&self.path)?;
+        }
+        Ok(goals)
     }
     pub async fn project_command(
         &self,
@@ -198,19 +262,22 @@ impl Service {
         };
         let _guard = self.lock.lock().await;
         let mut store = self.read()?;
+        let goals = self.reconcile_goals(&mut store)?;
         ensure!(
-            store.run(&run_id).is_some_and(|r| project.includes(r)),
+            store
+                .run(&run_id)
+                .is_some_and(|r| project.includes(r) && bound_goal(r, &goals).is_some()),
             "当前项目中没有该长任务"
         );
         ensure!(revision == store.revision, "进度已在别处更新，请刷新后再试");
         progress::guide(&mut store, &run_id, &module_id, &guidance, deferred)?;
         store.save(&self.path)?;
-        Ok(project.state(&store))
+        Ok(project.state(&store, &goals))
     }
     pub async fn command(&self, input: Value) -> Result<Value> {
         let command: Command = serde_json::from_value(input)?;
         if matches!(command, Command::Probe) {
-            return Ok(json!({"localProgress":true,"activeOnly":true}));
+            return Ok(json!({"localProgress":true,"activeOnly":true,"goalOnly":true}));
         }
         let _guard = self.lock.lock().await;
         let mut store = self.read()?;
@@ -227,6 +294,24 @@ impl Service {
                         json!({"id":id,"revision":store.revision,"completed":true,"modules":[]}),
                     );
                 }
+                ensure!(!store.removed_runs.contains(&id), "该长任务已由用户移除");
+                let thread =
+                    Uuid::parse_str(&report.thread_id).context("缺少有效的 Codex 聊天身份")?;
+                let goal = self
+                    .goals()
+                    .for_thread(thread)?
+                    .context("请先在当前 Codex 聊天设置 /goal")?;
+                ensure!(
+                    goal.id.to_string() == id,
+                    "Codex 目标已变化，请重新读取目标编号"
+                );
+                ensure!(
+                    goal.status == Status::Active
+                        || (report.finish
+                            && goal.status == Status::Complete
+                            && store.run(&id).is_some()),
+                    "当前 Codex 目标暂停或已结束"
+                );
                 let previous = store.run(&id).cloned();
                 let finish = report.finish;
                 progress::apply(&mut store, report)?;
@@ -245,6 +330,7 @@ impl Service {
                 )
             }
             Command::Status { run_id, thread_id } => {
+                let goals = self.reconcile_goals(&mut store)?;
                 if let Some(source) = store.finished_runs.get(&run_id) {
                     ensure!(
                         progress::belongs_to(source, &thread_id),
@@ -257,9 +343,12 @@ impl Service {
                     progress::belongs_to(&run.progress.thread_id, &thread_id),
                     "该长任务属于其他聊天"
                 );
-                Ok(
-                    json!({"id":run_id,"modules":run.progress.modules,"completed":run.completed,"archived":run.archived}),
-                )
+                let mut value = json!({"id":run_id,"modules":run.progress.modules,"completed":run.completed,"archived":run.archived});
+                if run.goal_bound {
+                    let goal = bound_goal(run, &goals).context("无法确认当前 Codex 目标")?;
+                    value["goalStatus"] = json!(goal.status);
+                }
+                Ok(value)
             }
             Command::SetGuidance { .. } => anyhow::bail!("请从已核验的项目修改进度"),
             Command::Probe => unreachable!(),
@@ -309,9 +398,12 @@ mod tests {
         let service = Service::new(root.path(), None);
         let id = Uuid::new_v4().to_string();
         let source = Uuid::new_v4().to_string();
+        let db = root.path().join("goals_1.sqlite");
+        super::super::goal::test_goal(&db, &source, &id, "active");
+        service.use_test_goals(db);
         assert_eq!(
             service.command(json!({"action":"probe"})).await.unwrap(),
-            json!({"localProgress":true,"activeOnly":true})
+            json!({"localProgress":true,"activeOnly":true,"goalOnly":true})
         );
         let first = report(&id, &source, None);
         let receipt = service.command(first.clone()).await.unwrap();
@@ -359,16 +451,25 @@ mod tests {
         let service = Service::new(root.path(), None);
         let a = format!("project:{}", "a".repeat(64));
         let b = format!("project:{}", "b".repeat(64));
-        let thread = Uuid::new_v4().to_string();
-        let sources = BTreeSet::from([progress::source_key(&thread)]);
         let ids = (0..4)
             .map(|_| Uuid::new_v4().to_string())
             .collect::<Vec<_>>();
-        for (id, key) in ids
-            .iter()
-            .zip([Some(a.as_str()), Some(b.as_str()), None, None])
+        let threads = (0..4)
+            .map(|_| Uuid::new_v4().to_string())
+            .collect::<Vec<_>>();
+        let sources = BTreeSet::from([
+            progress::source_key(&threads[2]),
+            progress::source_key(&threads[3]),
+        ]);
+        let database = root.path().join("goals_1.sqlite");
+        service.use_test_goals(database.clone());
+        for ((id, thread), key) in
+            ids.iter()
+                .zip(&threads)
+                .zip([Some(a.as_str()), Some(b.as_str()), None, None])
         {
-            service.command(report(id, &thread, key)).await.unwrap();
+            super::super::goal::test_goal(&database, thread, id, "active");
+            service.command(report(id, thread, key)).await.unwrap();
         }
         let path = root.path().join(FILE);
         let mut disk = Store::read(&path).unwrap();
@@ -409,15 +510,60 @@ mod tests {
         assert!(service.project_command(&a, &sources, guide).await.is_err());
         // A newer report can bind a previously unknown run. A known project stays fixed.
         service
-            .command(report(&ids[2], &thread, Some(&a)))
+            .command(report(&ids[2], &threads[2], Some(&a)))
             .await
             .unwrap();
         service
-            .command(report(&ids[2], &thread, Some(&b)))
+            .command(report(&ids[2], &threads[2], Some(&b)))
             .await
             .unwrap();
         assert!(
             run_ids(&service.project_state(&a, &BTreeSet::new()).await.unwrap()).contains(&ids[2])
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_current_goal_can_report_and_paused_goals_resume_the_same_run() {
+        let root = tempfile::tempdir().unwrap();
+        let db = root.path().join("goals_1.sqlite");
+        let service = Service::new(root.path(), None);
+        service.use_test_goals(db.clone());
+        let thread = Uuid::new_v4().to_string();
+        let id = Uuid::new_v4().to_string();
+        let input = report(&id, &thread, None);
+        assert!(service.command(input.clone()).await.is_err());
+        assert!(!root.path().join(FILE).exists());
+        super::super::goal::test_goal(&db, &thread, &id, "active");
+        service.command(input.clone()).await.unwrap();
+        let project = format!("project:{}", "a".repeat(64));
+        let sources = BTreeSet::from([progress::source_key(&thread)]);
+        super::super::goal::test_goal(&db, &thread, &id, "paused");
+        assert!(service.command(input.clone()).await.is_err());
+        assert_eq!(
+            service.project_state(&project, &sources).await.unwrap()["runs"][0]["goalStatus"],
+            "paused"
+        );
+        super::super::goal::test_goal(&db, &thread, &id, "active");
+        let resumed = service.command(input.clone()).await.unwrap();
+        assert_eq!(resumed["id"], id);
+        let replacement = Uuid::new_v4().to_string();
+        super::super::goal::test_goal(&db, &thread, &replacement, "active");
+        assert!(service.command(input.clone()).await.is_err());
+        assert_eq!(
+            service.project_state(&project, &sources).await.unwrap()["runs"],
+            json!([])
+        );
+        assert!(
+            !std::fs::read_to_string(root.path().join(FILE))
+                .unwrap()
+                .contains("-content")
+        );
+        assert_eq!(
+            service
+                .command(report(&replacement, &thread, None))
+                .await
+                .unwrap()["id"],
+            replacement
         );
     }
 }

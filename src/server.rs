@@ -269,7 +269,6 @@ fn router(service: Service) -> Router {
         )
         .route("/chat-archive", post(chat_archive))
         .route("/agent-delegation", get(agent_skill).post(save_agent_skill))
-        .route("/agent-delegation/hook", get(agent_progress_hook))
         .route("/agent-delegation/plugin", post(install_agent_plugin))
         .route("/git/history", post(chat_git_history))
         .route("/surfaces", post(surfaces))
@@ -1060,6 +1059,11 @@ mod tests {
         let thread = uuid::Uuid::new_v4().to_string();
         let report = json!({"action":"report","report":{"runId":run,"threadId":thread,"module":"review",
             "title":"核验","goal":"测试进度","step":"阅读","status":"running","next":"检查两项"}});
+        let goal_database = dir.path().join("goals_1.sqlite");
+        app.tasks.progress.use_test_goals(goal_database.clone());
+        let no_goal = request(cmd_path, "fixture", Some(report.clone())).await;
+        assert_eq!(no_goal.0, StatusCode::BAD_REQUEST);
+        crate::tasks::goal::test_goal(&goal_database, &thread, &run, "active");
         let (status, receipt) = request(cmd_path, "fixture", Some(report.clone())).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(receipt["id"], run);
@@ -1589,13 +1593,8 @@ async fn install_agent_plugin(
     agent_skill().await
 }
 
-async fn agent_progress_hook() -> Result<Json<crate::agent_plugin_rpc::ProgressHook>, ApiError> {
-    let (home, _) = crate::agent_plugin::homes()?;
-    Ok(Json(crate::agent_plugin_rpc::progress_hook(&home).await))
-}
-
 async fn agent_skill() -> Result<Json<crate::agent_skill::Status>, ApiError> {
-    Ok(Json(crate::agent_skill::read(false).await?))
+    Ok(Json(crate::agent_skill::read().await?))
 }
 
 async fn save_agent_skill(

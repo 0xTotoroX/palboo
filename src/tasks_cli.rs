@@ -176,7 +176,7 @@ pub fn resolve_paths(data_dir: Option<PathBuf>) -> Result<(Paths, bool)> {
 #[derive(Clone, Copy)]
 enum Domain {
     Tasks,
-    Progress { active_only: bool },
+    Progress { active_only: bool, writes: bool },
 }
 impl Domain {
     fn state_path(self) -> &'static str {
@@ -253,10 +253,22 @@ impl Backend {
                     Domain::Progress { .. } => state["localProgress"] == true,
                 }
             {
-                if matches!(domain, Domain::Progress { active_only: true }) {
+                if matches!(
+                    domain,
+                    Domain::Progress {
+                        active_only: true,
+                        ..
+                    }
+                ) {
                     anyhow::ensure!(
                         state["activeOnly"] == true,
                         "当前后台未确认完成后清除进度正文，请更新并重新打开 Palboo"
+                    );
+                }
+                if matches!(domain, Domain::Progress { writes: true, .. }) {
+                    anyhow::ensure!(
+                        state["goalOnly"] == true,
+                        "当前后台未确认按 Codex 目标校验进度，请更新并重新打开 Palboo"
                     );
                 }
                 return Ok(Self::Live(runtime, domain));
@@ -325,9 +337,14 @@ fn current_thread() -> Result<String> {
 
 async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<Value> {
     let domain = match command {
-        Command::Progress { active_only, .. } | Command::ProgressStatus { active_only, .. } => {
-            Domain::Progress { active_only }
-        }
+        Command::Progress { active_only, .. } => Domain::Progress {
+            active_only,
+            writes: true,
+        },
+        Command::ProgressStatus { active_only, .. } => Domain::Progress {
+            active_only,
+            writes: false,
+        },
         Command::SyncProgress { .. } => bail!(progress_store::SYNC_REMOVED),
         _ => Domain::Tasks,
     };
@@ -896,9 +913,16 @@ mod tests {
         }
         assert_eq!(*received.lock().await, vec![json!({"action":"probe"}); 2]);
         // A caller without the flag only requires the independent local progress protocol.
-        let compatible = Backend::connect(&paths, false, Domain::Progress { active_only: false })
-            .await
-            .unwrap();
+        let compatible = Backend::connect(
+            &paths,
+            false,
+            Domain::Progress {
+                active_only: false,
+                writes: false,
+            },
+        )
+        .await
+        .unwrap();
         compatible
             .command(json!({"action":"status","runId":run.to_string()}))
             .await
