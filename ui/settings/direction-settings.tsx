@@ -133,7 +133,7 @@ export function DirectionSettings({ editor }: { editor: SettingsEditor }) {
                             slots(form.selectedDirections.filter((_, i) => i !== index))
                           }
                         >
-                          <Icon name="trash" />
+                          <Icon name="minus" />
                         </IconButton>
                       </div>
                     ))

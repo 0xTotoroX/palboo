@@ -127,6 +127,7 @@ export function ReaderFolderSettings({
         <h2>{tr('本地笔记')}</h2>
         <SettingsDetail
           title={form.id ? tr('编辑文件夹') : tr('添加文件夹')}
+          triggerIcon={form.id ? 'pencil' : 'plus'}
           hidden={!active}
           compact
           footer={
@@ -142,22 +143,24 @@ export function ReaderFolderSettings({
                     {tr('重新读取已保存目录')}
                   </Button>
                 )}
-                <Button
-                  variant="ghost"
+                <IconButton
+                  aria-label={tr('取消')}
                   disabled={blocked}
                   onClick={() => {
                     closeSettingsDetails();
                     load();
                   }}
                 >
-                  {tr('取消')}
-                </Button>
-                <Button
+                  <Icon name="close" />
+                </IconButton>
+                <IconButton
+                  variant="outline"
+                  aria-label={tr('保存')}
                   disabled={blocked || !draft.current || !form.path.trim()}
                   onClick={() => void submit()}
                 >
-                  {tr('保存')}
-                </Button>
+                  <Icon name="check" />
+                </IconButton>
               </div>
             </>
           }
@@ -197,19 +200,23 @@ export function ReaderFolderSettings({
                 ))}
               </NativeSelect>
             )}
-            <Button variant="outline" disabled={blocked} onClick={() => void choose()}>
+            <Input
+              ref={pathField}
+              id="reader-vault"
+              value={form.path}
+              disabled={blocked}
+              placeholder={tr('选择文件夹，或粘贴完整路径')}
+              onChange={(event) => edit({ path: event.target.value })}
+            />
+            <IconButton
+              variant="outline"
+              aria-label={tr('选择文件夹')}
+              disabled={blocked}
+              onClick={() => void choose()}
+            >
               <Icon name="reader-folder" />
-              {tr('选择文件夹')}
-            </Button>
+            </IconButton>
           </div>
-          <Input
-            ref={pathField}
-            id="reader-vault"
-            value={form.path}
-            disabled={blocked}
-            placeholder={tr('选择文件夹，或粘贴完整路径')}
-            onChange={(event) => edit({ path: event.target.value })}
-          />
           <Field
             label={tr('额外附件目录')}
             id="reader-attachments"

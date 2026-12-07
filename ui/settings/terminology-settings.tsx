@@ -689,18 +689,17 @@ export function TerminologySettings({
                 </div>
               ))}
               {!results.length && (favoritesOnly || masteredOnly || !pendingJobs.length) && (
-                <p className="settings-empty">{tr('没有找到匹配的术语。试试别的关键词。')}</p>
+                <p className="settings-empty">{tr('没有匹配的术语')}</p>
               )}
             </div>
             {results.length > resultLimit && (
               <div className="settings-actions">
-                <Button
-                  type="button"
-                  variant="ghost"
+                <IconButton
+                  aria-label={tr('显示更多')}
                   onClick={() => setResultLimit((count) => count + 80)}
                 >
-                  {tr('显示更多')}
-                </Button>
+                  <Icon name="chevron-down" />
+                </IconButton>
               </div>
             )}
           </section>

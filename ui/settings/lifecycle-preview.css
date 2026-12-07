@@ -1,11 +1,6 @@
 /* [INPUT]: Host semantic theme, preview-only phase fraction.
  * [OUTPUT]: Selected energy-meter progress and a centered notification below the preview menu bar.
  * [POS]: General settings only; no production notification styles. */
-.lifecycle-notice {
-  color: var(--buddy-muted);
-  font-size: 0.85rem;
-  margin: 8px 0 16px;
-}
 .lifecycle-scene {
   position: relative;
   display: grid;

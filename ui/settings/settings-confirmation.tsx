@@ -142,7 +142,7 @@ export function ConfirmationButton({
   ...props
 }: Omit<ComponentProps<typeof Button>, 'onClick' | 'title'> & {
   title: string;
-  description: string;
+  description?: string;
   confirmLabel: string;
   onConfirm: Confirmation['action'];
   revision?: number | string;

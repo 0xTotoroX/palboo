@@ -477,7 +477,7 @@
 .settings-detail-entry {
   margin-block: 24px;
 }
-.settings-app .settings-detail-trigger {
+.settings-app .settings-detail-trigger:where(:not([data-size='icon'])) {
   width: 100%;
   justify-content: space-between;
   padding: 0 8px 0 0;
@@ -494,7 +494,9 @@
 .settings-detail-entry[data-compact] {
   margin: 0 0 0 auto;
 }
-.settings-app .settings-detail-entry[data-compact] > .settings-detail-trigger {
+.settings-app
+  .settings-detail-entry[data-compact]
+  > .settings-detail-trigger:where(:not([data-size='icon'])) {
   width: auto;
   min-height: var(--settings-control-height);
   padding: 0 8px;
@@ -764,6 +766,8 @@
 }
 .direction-picker {
   position: relative;
+  display: flex;
+  justify-content: flex-end;
   margin-top: 6px;
 }
 
@@ -831,11 +835,6 @@
   .settings-catalog-tools > input {
     grid-column: 1 / -1;
   }
-}
-.settings-app .direction-picker-trigger {
-  min-height: 32px;
-  padding: 4px 0;
-  justify-content: flex-start;
 }
 .direction-picker-panel {
   position: absolute;

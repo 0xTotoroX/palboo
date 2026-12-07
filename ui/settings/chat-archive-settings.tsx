@@ -644,7 +644,7 @@ function archiveReadMessage(error: unknown, phase: 'list' | 'preview') {
     ];
     if (unsupported.some((copy) => matchesArchiveError(error, copy)))
       return tr('当前无法读取此归档范围。请选择其他范围。');
-    return tr('暂时未读到聊天列表。请点「刷新」。');
+    return tr('未能读取聊天列表');
   }
   const invalidRule = '归档规则无效，请检查项目、日期和保留数量。';
   return tr(matchesArchiveError(error, invalidRule) ? invalidRule : archivePreviewNotice);

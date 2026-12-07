@@ -9,7 +9,7 @@ import { tr } from '../shared/i18n.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { EditableSettings } from '../shared/contracts';
 import { Icon } from '../shared/icons/react';
-import { Button } from './components/ui/button';
+import { Button, IconButton } from './components/ui/button';
 import { Input } from './components/ui/input';
 
 type Library = EditableSettings['directionLibrary'];
@@ -130,16 +130,16 @@ export function DirectionPicker({
         }
       }}
     >
-      <Button
+      <IconButton
         ref={trigger}
-        type="button"
-        variant="ghost"
         className="direction-picker-trigger"
+        variant="outline"
+        aria-label={tr('选择方向')}
         aria-haspopup="dialog"
         aria-expanded={expanded}
         aria-controls={`${id}-panel`}
         disabled={disabled}
-        title={selected.length >= 6 ? tr('最多选择 6 个方向') : undefined}
+        title={tr(selected.length >= 6 ? '最多选择 6 个方向' : '选择方向')}
         onClick={() => (expanded ? close() : show())}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown') {
@@ -149,8 +149,7 @@ export function DirectionPicker({
         }}
       >
         <Icon name="plus" />
-        {tr('选择方向')}
-      </Button>
+      </IconButton>
       <div
         id={`${id}-panel`}
         role="dialog"

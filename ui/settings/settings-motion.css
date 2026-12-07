@@ -131,7 +131,7 @@ body,
   transition: translate 160ms var(--settings-ease);
 }
 @media (hover: hover) and (pointer: fine) {
-  .settings-detail-trigger:hover > .buddy-icon {
+  .settings-detail-trigger:not([data-size='icon']):hover > .buddy-icon {
     translate: 2px 0;
   }
 }

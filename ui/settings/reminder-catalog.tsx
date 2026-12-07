@@ -196,12 +196,17 @@ function ListEditor({
             <Icon name="trash" />
           </ConfirmationButton>
         )}
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setEdit(null)}>
-          {tr('取消')}
-        </Button>
-        <Button type="submit" disabled={writeDisabled || !canSave}>
-          {tr('保存')}
-        </Button>
+        <IconButton aria-label={tr('取消')} disabled={busy} onClick={() => setEdit(null)}>
+          <Icon name="close" />
+        </IconButton>
+        <IconButton
+          type="submit"
+          variant="outline"
+          aria-label={tr('保存')}
+          disabled={writeDisabled || !canSave}
+        >
+          <Icon name="check" />
+        </IconButton>
       </div>
     </form>
   );

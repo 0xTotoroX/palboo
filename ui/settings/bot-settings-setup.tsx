@@ -4,7 +4,8 @@ import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 import { request } from './api';
 import { SettingsDetail } from './settings-detail';
-import { Button } from './components/ui/button';
+import { Button, IconButton } from './components/ui/button';
+import { Icon } from '../shared/icons/react';
 
 const labels = {
   checking: '',
@@ -117,14 +118,13 @@ export function BotSetupSettings({ hidden, live }: { hidden: boolean; live: bool
               {en ? 'Download Grok Bot' : '下载 Grok Bot'}
             </a>
           )}
-          <Button
-            type="button"
-            variant="ghost"
+          <IconButton
+            aria-label={en ? 'Check again' : '重新检查'}
             disabled={!live || busy}
             onClick={() => void run('status')}
           >
-            {en ? 'Check again' : '重新检查'}
-          </Button>
+            <Icon name="refresh" />
+          </IconButton>
           {['absent', 'upstreamUnavailable', 'upstreamIncompatible'].includes(state) && (
             <Button type="button" disabled={!live || busy} onClick={() => void run('install')}>
               {en ? 'Install official BDK' : '安装官方 BDK'}

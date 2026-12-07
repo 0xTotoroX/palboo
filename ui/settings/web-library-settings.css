@@ -35,13 +35,14 @@
   margin-bottom: 8px;
 }
 .reader-folder-choice {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
 }
 .reader-folder-choice > .settings-native-select {
-  flex: 1;
+  grid-column: 1 / -1;
   min-width: 0;
 }
 .web-library-settings #reader-vault-choice {
@@ -51,20 +52,6 @@
 }
 .web-library-settings #reader-vault-choice::picker(select) {
   max-width: min(640px, 90vw);
-}
-.reader-folder-choice > button {
-  flex: none;
-}
-@media (max-width: 520px) {
-  .reader-folder-choice {
-    flex-wrap: wrap;
-  }
-  .reader-folder-choice > .settings-native-select {
-    flex-basis: 100%;
-  }
-  .reader-folder-choice > button {
-    margin-left: auto;
-  }
 }
 .web-library-settings textarea {
   width: 100%;
@@ -135,7 +122,6 @@
 .reader-configuration .settings-detail-content > .reader-folder-label {
   margin-bottom: 8px;
 }
-.reader-configuration .settings-detail-content > .reader-folder-choice,
-.reader-configuration .settings-detail-content > #reader-vault {
+.reader-configuration .settings-detail-content > .reader-folder-choice {
   margin-top: 0;
 }

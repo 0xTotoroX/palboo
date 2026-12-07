@@ -323,8 +323,6 @@ export default {
   不显示: 'Hidden',
   提示材质: 'Notification material',
   跟随菜单栏: 'Below menu bar',
-  '网页材质为近似预览。原生预览在旧系统使用磨砂；减少透明度时使用哑光。':
-    'Web materials are approximations. The native preview uses frosted glass on older systems, or matte with Reduce Transparency.',
   预览设置已保存: 'Preview settings saved',
   启停预览选项无效: 'Invalid lifecycle preview options',
   任务数据版本不受支持: 'Unsupported task data version',
@@ -1368,8 +1366,6 @@ export default {
   '常用提示词 {{value1}} 内容': 'Quick prompt {{value1}} content',
   '删除常用提示词 {{value1}}': 'Delete quick prompt {{value1}}',
   '删除提示词“{{value1}}”？': 'Delete “{{value1}}”?',
-  '会删除这条常用提示词的名称与内容，其他提示词保持不变。':
-    "This deletes the quick prompt's name and content. Other prompts will be kept.",
   添加提示词: 'Add prompt',
   '{{label}}范围为 {{min}}–{{max}}': '{{label}} must be between {{min}} and {{max}}',
   '{{label}}不能小于 {{min}}': '{{label}} must be at least {{min}}',
@@ -1573,7 +1569,7 @@ export default {
     'Connect Codex to preview an archive. Check Codex Connection in Settings.',
   '当前无法读取此归档范围。请选择其他范围。':
     'This archive scope is unavailable. Choose another scope.',
-  '暂时未读到聊天列表。请点「刷新」。': 'Could not load the chat list. Select Refresh.',
+  未能读取聊天列表: 'Could not load the chat list',
   '未能生成归档预览。请检查筛选条件，再预览归档。':
     'Could not prepare the archive preview. Check the filters and preview again.',
   '在支持的聊天中，Codex 可按需将部分任务交给子 Agent。实际思考深度由模型配置决定。':
@@ -2105,8 +2101,6 @@ export default {
   查看此回复的大纲: 'View outline for this reply',
   跟随最新回答: 'Follow the latest reply',
   复制: 'Copy',
-  朗读: 'Read aloud',
-  回答操作: 'Reply actions',
   '作品集第一版要写哪些部分？': 'Which parts should the first portfolio draft cover?',
   先写简介: 'Start with a short intro',
   '用两三句话说明你的方向和近期作品。':
@@ -3090,8 +3084,6 @@ export default {
     'The entry is on the edge / notch panel. The left preview can try models and reasoning levels; changes stay in the preview and do not affect real chats.',
   '左侧预览可试点模型与思考档；改动只作用于预览，不会改真实聊天。':
     'Try models and reasoning levels in the preview on the left. Changes stay in the preview and do not affect real chats.',
-  '开启后，可在贴边／刘海快速切换模型和思考档。':
-    'When enabled, you can quickly switch models and reasoning levels from the edge / notch panel.',
   '尚未读到可用模型。确认 ChatGPT 已连接后，打开「整理模型列表」再刷新。':
     'No models yet. After ChatGPT is connected, open Organize model list and refresh.',
   更多窗口选项: 'More window options',
@@ -3100,11 +3092,8 @@ export default {
   对话操作: 'Conversation actions',
   快切里显示的思考档: 'Reasoning levels in quick switch',
   '已显示 {{count}} / {{total}}': 'Showing {{count}} / {{total}}',
-  '至少保留一档。隐藏的档位不会出现在快速切换矩阵里。':
-    'Keep at least one level. Hidden levels do not appear in the quick-switch matrix.',
+  至少保留一档: 'Keep at least one level',
   整理模型列表: 'Organize model list',
-  '还没有可用模型。确认已连接 ChatGPT，再点右上角刷新。':
-    'No models available. Confirm ChatGPT is connected, then refresh from the top right.',
   仅配置: 'Configure only',
   '仅配置，无总开关': 'Configuration only — no master switch',
   菜单栏眼睛: 'Menu bar eyes',
@@ -3124,9 +3113,6 @@ export default {
   '正在测试模型连接…': 'Testing model connection…',
   '还没有可用的 Bot': 'No bots available yet',
   还没有简介: 'No description yet',
-  '没有找到匹配的术语。试试别的关键词。': 'No matching terms. Try another keyword.',
-  '没有找到匹配的模型。试试别的关键词或厂家。':
-    'No matching models. Try another keyword or manufacturer.',
   '高级连接选项 排查连接问题 性能监测 调试端口 卡顿':
     'advanced connection troubleshoot performance port lag',
   工作台预览: 'Workspace preview',
