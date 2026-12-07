@@ -1,5 +1,5 @@
 // [INPUT]: App、Runtime、app_mode/app_update、本机认证令牌、target/web 与 ui/panel/popout 资源。
-// [OUTPUT]: 正式/开发后台跟随已关联宿主真实退出并清理自有兼容层；独立 Chat 大纲监督随后台启动/退出； serve、认证任务/宿主字体/当前聊天 Git 历史 API、HTTP/SSE API、设置页、看板和弹出页资源及禁止缓存的阅读器资源；含原生呈现确认的窗口协议及受鉴权的无正文开发状态与仅开发模式开放的工作台唤起接口。
+// [OUTPUT]: 正式/开发后台跟随已关联宿主真实退出并清理自有兼容层；独立 Chat 大纲监督随后台启动/退出； serve、认证任务/宿主字体/当前聊天 Git 历史/逐页预览偏好 API、HTTP/SSE API、设置页、看板和弹出页资源及禁止缓存的阅读器资源；含原生呈现确认的窗口协议及受鉴权的无正文开发状态与仅开发模式开放的工作台唤起接口。
 // [POS]: 浏览器监听 loopback；CLI 私有 Unix 套接字复用同一鉴权与关闭流程的服务入口，认证备份协调器在停止活动后重载App并保留监听地址；公开状态剔除聊天正文并携带设置界面外观快照；认证状态携带 Dev 设置地址供旧入口跳转；更新读取/检查/安装和模型控制、窗口租约共用鉴权；操作锁由对应服务管理。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -303,6 +303,7 @@ fn router(service: Service) -> Router {
         .route("/disconnect", post(disconnect))
         .route("/settings", get(settings).post(save_settings))
         .route("/settings/open", post(open_settings))
+        .route("/settings/preview", post(save_settings_preview))
         .route("/settings/test", post(test_settings))
         .route("/settings/models", get(list_models))
         .route("/panel/state", post(panel_state))
@@ -1492,6 +1493,23 @@ mod tests {
 async fn appearance(State(service): State<Service>) -> Json<crate::panel::Preferences> {
     Json(service.app.appearance().await)
 }
+#[derive(serde::Deserialize)]
+struct SettingsPreview {
+    page: String,
+    expanded: bool,
+}
+
+async fn save_settings_preview(
+    State(service): State<Service>,
+    Json(input): Json<SettingsPreview>,
+) -> Result<Json<Value>, ApiError> {
+    service
+        .app
+        .save_settings_preview(input.page, input.expanded)
+        .await?;
+    Ok(Json(json!({"ok":true})))
+}
+
 async fn save_appearance(
     State(service): State<Service>,
     Json(input): Json<Value>,

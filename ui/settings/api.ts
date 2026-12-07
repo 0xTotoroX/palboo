@@ -94,6 +94,7 @@ export async function request<T = { ok: boolean }>(
   const response = await fetch(`/api/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: headers(),
+    keepalive: path === 'settings/preview',
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   });

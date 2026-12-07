@@ -32,14 +32,6 @@
   border: 0;
   gap: 4px;
 }
-.layout-demo-reset {
-  padding: 6px 0;
-  border: 0;
-  background: transparent;
-  color: var(--buddy-muted);
-  font: inherit;
-  cursor: pointer;
-}
 .layout-demo-canvas {
   display: grid;
   place-items: center;
@@ -178,9 +170,6 @@
   }
   .layout-demo-toolbar .preview-selector button {
     padding: 6px;
-    font-size: 12px;
-  }
-  .layout-demo-reset {
     font-size: 12px;
   }
 }

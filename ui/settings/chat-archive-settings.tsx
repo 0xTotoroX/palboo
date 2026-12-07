@@ -16,7 +16,7 @@ import {
 import { tr } from '../shared/i18n.js';
 import { Icon } from '../shared/icons/react';
 import { request } from './api';
-import { Button } from './components/ui/button';
+import { Button, IconButton } from './components/ui/button';
 import { Card } from './components/ui/card';
 import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
@@ -592,15 +592,14 @@ function ArchiveSessionForm({
         </p>
       )}
       <div className="settings-actions" data-settings-navigation>
-        <Button
-          type="button"
-          variant="ghost"
+        <IconButton
+          aria-label={tr('刷新')}
           disabled={disabled || loading}
           aria-busy={listing}
           onClick={() => setRefresh((value) => value + 1)}
         >
-          {tr('刷新')}
-        </Button>
+          <Icon name="refresh" />
+        </IconButton>
         <Button
           type="button"
           variant="outline"

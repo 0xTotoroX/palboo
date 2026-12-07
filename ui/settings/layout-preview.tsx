@@ -1,3 +1,5 @@
+import { IconButton } from './components/ui/button';
+import { Icon } from '../shared/icons/react';
 import { SegmentedGroup } from './components/ui/segmented-group';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
@@ -478,9 +480,9 @@ export function LayoutPreview({
         !renderControls && (
           <div className="layout-demo-toolbar" data-settings-navigation>
             {placementControls}
-            <button type="button" className="layout-demo-reset" onClick={reset}>
-              {tr('重置预览')}
-            </button>
+            <IconButton className="layout-demo-reset" aria-label={tr('重置预览')} onClick={reset}>
+              <Icon name="refresh" />
+            </IconButton>
           </div>
         )
       }
@@ -488,8 +490,8 @@ export function LayoutPreview({
         !renderControls && (
           <div className="layout-demo-toolbar" data-settings-navigation hidden={appearance}>
             {arrangementControls}
-            <button
-              type="button"
+            <IconButton
+              aria-label={tr('添加示例功能')}
               className="layout-demo-reset"
               onClick={() => {
                 const item = {
@@ -507,8 +509,8 @@ export function LayoutPreview({
                 });
               }}
             >
-              {tr('＋ 添加示例功能')}
-            </button>
+              <Icon name="plus" />
+            </IconButton>
           </div>
         )
       }

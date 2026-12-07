@@ -75,6 +75,7 @@ test(
       revision: 1,
       webRevision: 1,
       settingsAdvanced: true,
+      hiddenSettingsPreviews: [],
       language: 'zh-CN',
       detached: false,
       alwaysOnTop: true,
@@ -176,6 +177,14 @@ test(
         let raw = '';
         for await (const chunk of req) raw += chunk;
         const body = raw ? JSON.parse(raw) : null;
+        if (path === '/api/settings/preview') {
+          const hidden = new Set(appearance.hiddenSettingsPreviews);
+          if (body.expanded) hidden.delete(body.page);
+          else hidden.add(body.page);
+          appearance.hiddenSettingsPreviews = [...hidden];
+          res.end(JSON.stringify({ ok: true }));
+          return;
+        }
         if (
           body &&
           !['state', 'status'].includes(body.op) &&
@@ -713,6 +722,7 @@ test(
         });
       }
       await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+      await page.getByRole('button', { name: '收起工作台预览', exact: true }).click();
       const showOrdinaryPreview = page.getByRole('button', {
         name: '显示工作台预览',
         exact: true,
@@ -962,6 +972,17 @@ test(
         await landing.goto(origin + '/#settings-overview');
         await landing.reload();
         await landing.getByRole('button', { name: '侧栏', exact: true }).waitFor();
+        await landing.locator('.settings-preview:visible').waitFor();
+        await Promise.all([
+          landing.waitForResponse(
+            (response) => response.url().endsWith('/api/settings/preview') && response.ok(),
+          ),
+          landing.getByRole('button', { name: '收起工作台预览', exact: true }).click(),
+        ]);
+        assert.deepEqual(appearance.hiddenSettingsPreviews, ['overview']);
+        await landing.evaluate(() => localStorage.removeItem('palboo.settings.preview.overview'));
+        await landing.reload();
+        await landing.getByRole('button', { name: '显示工作台预览', exact: true }).waitFor();
         assert.equal(await landing.locator('.settings-preview:visible').count(), 0);
         const shortFirst = await landing.locator('#main-placement').boundingBox();
         assert.ok(
@@ -1012,7 +1033,7 @@ test(
       await lifecycle.locator('#lifecycle-display').waitFor();
       assert.equal(await lifecycle.getByRole('heading', { name: '启停反馈' }).count(), 0);
       assert.equal(await lifecycle.getByText(/下方为演示预览/).count(), 0);
-      await page.getByRole('button', { name: '显示联动预览', exact: true }).click();
+      await page.getByRole('button', { name: '收起联动预览', exact: true }).waitFor();
       await lifecycle.getByRole('button', { name: '播放启动', exact: true }).waitFor();
       await category('general');
       const updateButton = page.getByRole('button', { name: '检查更新', exact: true });
@@ -1044,8 +1065,16 @@ test(
         0,
       );
       assert.deepEqual(archiveReads, [], 'the archive page is not read in the background');
-      await category('chat-archive');
-      await page.getByRole('combobox', { name: '聊天来源', exact: true }).waitFor();
+      await Promise.all([
+        page.waitForResponse(
+          (response) => response.url().endsWith('/api/chat-archive') && response.ok(),
+        ),
+        category('chat-archive'),
+      ]);
+      await page
+        .locator('.settings-form-column')
+        .getByRole('combobox', { name: '聊天来源', exact: true })
+        .waitFor();
       assert.deepEqual(archiveReads, ['list']);
       assert.equal(
         await page.getByRole('button', { name: '预览归档', exact: true }).isEnabled(),
@@ -1494,7 +1523,15 @@ test(
       await page.getByRole('heading', { name: '合并作品页', exact: true }).waitFor();
       const gitSettings = page.locator('[data-settings-page="git-history"]');
       assert.doesNotMatch(await gitSettings.innerText(), /工作台菜单/);
-      await gitSettings.getByRole('link', { name: '设置 Git 的位置', exact: true }).click();
+      assert.equal(await gitSettings.getByRole('link', { name: '设置 Git 的位置' }).count(), 0);
+      await page.getByRole('button', { name: '收起联动预览' }).click();
+      await category('prompt-enhancement');
+      await page.getByRole('button', { name: '收起联动预览' }).waitFor();
+      await category('git-history');
+      await page.getByRole('button', { name: '显示联动预览' }).click();
+      await page.evaluate(() => {
+        location.hash = '#settings-overview/placement-git-history';
+      });
       const gitPlacement = page.getByRole('combobox', { name: 'Git默认位置' });
       await gitPlacement.waitFor();
       const selectedPlacement = gitPlacement.locator('option:checked');
@@ -1603,7 +1640,13 @@ test(
       await toggleArchive(false);
       await archiveEntry.click();
       await page.getByRole('heading', { level: 1, name: '聊天归档', exact: true }).waitFor();
-      assert.equal(await page.getByRole('combobox', { name: '聊天来源', exact: true }).count(), 0);
+      assert.equal(
+        await page
+          .locator('.settings-form-column')
+          .getByRole('combobox', { name: '聊天来源', exact: true })
+          .count(),
+        0,
+      );
       assert.deepEqual(archiveReads, ['list']);
       await category('overview');
       await toggleArchive(true);
@@ -1615,7 +1658,10 @@ test(
       await archiveEntry.focus();
       await archiveEntry.press('Enter');
       await page.getByRole('heading', { level: 1, name: '聊天归档', exact: true }).waitFor();
-      await page.getByRole('combobox', { name: '聊天来源', exact: true }).waitFor();
+      await page
+        .locator('.settings-form-column')
+        .getByRole('combobox', { name: '聊天来源', exact: true })
+        .waitFor();
       await archiveReloaded;
       assert.deepEqual(archiveReads, ['list', 'list']);
       assert.equal(writes.length, 0, 'archive navigation does not change settings');
@@ -1631,11 +1677,8 @@ test(
       const librarySettings = page.locator('#settings-sites');
       const libraryPreview = librarySettings.locator('.preview-frame');
       await librarySettings.getByRole('button', { name: '添加文件夹', exact: true }).waitFor();
-      await libraryPreview.waitFor({ state: 'attached' });
-      assert.equal(
-        await librarySettings.locator('#sites-preview').evaluate((node) => node.offsetHeight),
-        0,
-      );
+      await libraryPreview.waitFor();
+      await page.getByRole('button', { name: '收起联动预览' }).click();
       await category('overview');
       webLibrary.sites.push({ id: 'example', name: '示例网站', url: 'https://example.test' });
       await category('sites');
@@ -1854,7 +1897,7 @@ test(
         if (id === 'overview') {
           assert.equal(
             await page.locator('#settings-preview-shell').evaluate((node) => node.inert),
-            true,
+            false,
           );
           assert.equal(
             await page.locator('#settings-features').getByRole('switch').count(),
@@ -1898,7 +1941,7 @@ test(
       await page.getByRole('button', { name: '已掌握：合成术语', exact: true }).waitFor();
       assert.deepEqual(terminology.preferences.mastered, []);
       const termSettings = page.locator('#settings-terminology');
-      await page.getByRole('button', { name: '显示联动预览' }).click();
+      await page.getByRole('button', { name: '收起联动预览' }).waitFor();
       const termSwitch = page.getByRole('switch', {
         name: '允许点击分析聊天术语',
         exact: true,
@@ -1979,7 +2022,7 @@ test(
         true,
       );
       await page.setViewportSize({ width: 390, height: 900 });
-      await page.getByRole('button', { name: '显示联动预览' }).click();
+      await page.getByRole('button', { name: '收起联动预览' }).waitFor();
       await page.getByRole('searchbox', { name: '搜索术语', exact: true }).fill('');
       const lastTerm = termSettings.getByRole('button', { name: '阅读词条 12', exact: true });
       await lastTerm.scrollIntoViewIfNeeded();
@@ -2406,6 +2449,7 @@ test(
 
       await category('next');
       const demoWrites = writes.length;
+      await page.getByRole('button', { name: '收起联动预览', exact: true }).click();
       const previewToggle = page.getByRole('button', { name: '显示联动预览', exact: true });
       await previewToggle.waitFor();
       assert.equal(await page.locator('#settings-preview-shell').evaluate((n) => n.inert), true);
@@ -2561,8 +2605,7 @@ test(
                 return {
                   preview: preview.getBoundingClientRect().bottom,
                   controls: controls.getBoundingClientRect().top,
-                  collapsed:
-                    preview.querySelector('button').getAttribute('aria-expanded') === 'false',
+                  collapsed: preview.querySelector('#settings-preview-shell').inert,
                   body: preview.querySelector('#settings-preview-shell').getBoundingClientRect()
                     .height,
                 };
@@ -2652,10 +2695,10 @@ test(
             if (stage.format === 'feature') assert.equal(stage.backdrop, 'none');
 
             const previewOrder = await page.evaluate(() => {
-              const sample = document
-                .querySelector(
-                  '.settings-preview:not([hidden]), .settings-local-preview:not([hidden])',
-                )
+              const sample = [
+                ...document.querySelectorAll('.settings-preview, .settings-local-preview'),
+              ]
+                .find((node) => node.checkVisibility())
                 ?.getBoundingClientRect();
               const controls = document
                 .querySelector(
@@ -3522,7 +3565,7 @@ async function verifyModelSearch(browser, origin) {
     await search.press('Enter');
     await levels.locator('.model-level-chip:focus').waitFor();
     assert.equal(await levels.locator('.model-level-chip').count(), 7);
-    assert.equal(await page.locator('#settings-preview-shell').evaluate((n) => n.inert), true);
+    assert.equal(await page.locator('#settings-preview-shell').evaluate((n) => n.inert), false);
     await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     const eye = await page.locator('.settings-preview-title:visible').boundingBox();
     const title = await page
@@ -3550,10 +3593,10 @@ async function verifyModelSearch(browser, origin) {
     await levels.locator('.model-level-chip:focus').waitFor();
     const preview = page.locator('#settings-preview-shell');
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.getByRole('button', { name: '显示联动预览', exact: true }).click();
-    await page.waitForFunction(() => !document.querySelector('#settings-preview-shell').inert);
+    assert.equal(await preview.evaluate((n) => n.inert), false);
     await page.setViewportSize({ width: 640, height: 700 });
-    await page.waitForFunction(() => document.querySelector('#settings-preview-shell').inert);
+    await page.getByRole('button', { name: '收起联动预览', exact: true }).click();
+    await page.setViewportSize({ width: 1280, height: 900 });
     assert.equal(await preview.getAttribute('aria-hidden'), 'true');
     assert.equal(await levels.locator('.model-level-chip').first().isVisible(), true);
   } finally {

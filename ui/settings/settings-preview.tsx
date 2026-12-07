@@ -202,9 +202,6 @@ export function SettingsPreview(props: PreviewProps) {
             />
           </Frame>
         )}
-        <p className="settings-preview-location">
-          <a href="#settings-overview/placement-task-progress">{tr('各功能位置')}</a>
-        </p>
       </section>
     );
   }

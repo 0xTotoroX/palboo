@@ -5,7 +5,7 @@ import { tr } from '../shared/i18n.js';
  * [POS]: Settings presentation only; the parent page owns navigation history and persistence.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Button } from './components/ui/button';
+import { Button, IconButton } from './components/ui/button';
 import { Icon } from '../shared/icons/react';
 
 const openEvent = 'buddy-settings-detail-open';
@@ -185,18 +185,16 @@ export function SettingsDetail({
         tabIndex={-1}
       >
         <header className="settings-detail-header" data-settings-navigation>
-          <Button
+          <IconButton
+            aria-label={tr('返回设置')}
             ref={back}
-            type="button"
-            variant="ghost"
             className="settings-detail-back"
             data-settings-detail-back
             data-settings-navigation
             onClick={() => close()}
           >
-            <Icon name="chevron-right" />
-            {tr('返回设置')}
-          </Button>
+            <Icon name="back" />
+          </IconButton>
           <h1
             ref={heading}
             id={`${panelId}-title`}

@@ -495,7 +495,7 @@ try {
   settings.on('request', (r) => {
     if (r.url().endsWith('/api/web-library/open')) calls.push(r.url());
   });
-  await settings.getByRole('button', { name: '显示联动预览' }).click();
+  await settings.getByRole('button', { name: '收起联动预览' }).waitFor();
   await settings
     .locator('[data-settings-feature="sites"] button')
     .filter({ hasText: '中文笔记' })

@@ -162,31 +162,27 @@ export function LayoutPresetSettings({
       >
         {editing ? (
           <div className="layout-preset-navigation">
-            <Button
+            <IconButton
+              aria-label={tr('返回')}
               ref={backButton}
-              variant="ghost"
-              size="sm"
               disabled={busy}
               onClick={() => setView(null)}
             >
               <Icon name="back" />
-              {tr('返回')}
-            </Button>
+            </IconButton>
             <h2 className="settings-detail-subtitle">{tr(chosen ? '编辑预设' : '保存新预设')}</h2>
           </div>
         ) : (
           <>
             <div className="layout-preset-list-actions">
-              <Button
+              <IconButton
+                aria-label={tr('保存新预设')}
                 ref={newButton}
-                variant="outline"
-                size="sm"
                 disabled={busy || !ids.length}
                 onClick={() => setView({ kind: 'new', group })}
               >
                 <Icon name="plus" />
-                {tr('保存新预设')}
-              </Button>
+              </IconButton>
             </div>
             {presets.length ? (
               <ul className="layout-preset-list" data-settings-search-ignore>

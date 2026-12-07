@@ -218,11 +218,8 @@ async function checkSettingsHandoff(desktop, context, base, token, api) {
   assert.equal((await open({ completed: latest, tabKey: latest })).status, 'ok');
   await closed;
   await selectSettingsCategory(next, 'git-history');
-  await expectRenderedSize(
-    next,
-    '[data-settings-page="git-history"] .settings-preview-location',
-    14,
-  );
+  await next.locator('[data-settings-page="git-history"] .preview-git-history').waitFor();
+  assert.equal(await next.locator('.settings-preview-location').count(), 0);
   await selectSettingsCategory(next, 'prompt-enhancement');
   const draft = next.getByLabel('提示词优化演示', { exact: true });
   const draftText = '保留输入中的草稿';

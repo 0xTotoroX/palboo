@@ -134,7 +134,7 @@ function App(){const[sites,setSites]=useState(null);const[dark,setDark]=useState
       assert.equal(await chatDraft.inputValue(), '保留预览草稿');
       await page.screenshot({ path: `${dir}/settings-tablet.png` });
       await preview.getByRole('button', { name: '演示侧栏', exact: true }).click();
-      await preview.getByRole('button', { name: '＋ 添加示例功能', exact: true }).click();
+      await preview.getByRole('button', { name: '添加示例功能', exact: true }).click();
       const note = preview.getByLabel('笔记示例草稿', { exact: true });
       await note.fill('临时笔记不能丢失');
       await preview.getByRole('button', { name: '标签', exact: true }).click();

@@ -15,7 +15,7 @@
 
 [PROTOCOL]: 变更时更新本文，然后检查父级 AGENTS.md。
 
-settings-layout.css 导入 metrics.css，settings-host.css 和 settings-controls.css 将变量应用到共享控件。Button 的 data-variant 区分操作层级，data-size 区分文字与图标。开关透明命中区保留可操作高度，箭头及附属按钮单独占位。基础组件保留独立挂载时的默认样式与原生行为。
+settings-layout.css 导入 metrics.css，settings-host.css 和 settings-controls.css 将变量应用到共享控件。Button 的 data-variant 区分操作层级，data-size 区分文字与图标。IconButton 使用 aria-label 作为默认提示，可用 title 指定更短的名称。开关透明命中区保留可操作高度，箭头及附属按钮单独占位。基础组件保留独立挂载时的默认样式与原生行为。
 
 - `native-select.css`：NativeSelect结构与箭头定位，菜单选项由 shared/select-picker.css 提供；箭头只在此处用独立 translate 进行一次垂直居中，不在组件叠加 Tailwind 位移；居中与展开 rotate 分开合成，验收收起、向下展开、向上弹出及再次关闭的实际图形中心；设置与网站入口直接导入，不带Tailwind Preflight或宿主采样，设置页统一使用 Palboo 控件几何。
 - `segmented-group.css`：设置与网站共用的分段选中表面，颜色由所属文档语义变量提供。

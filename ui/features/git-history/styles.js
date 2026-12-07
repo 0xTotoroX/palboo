@@ -55,7 +55,8 @@ button:hover:not([aria-disabled="true"]), .commit:focus { background: var(--tint
 .relation, .tree-compare { color: var(--muted-ink); }
 .tree-compare { flex: none; min-height: 28px; padding: 2px 6px; border-radius: 5px; }
 .icon, .back { display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; }
-.icon { margin-inline-start: auto; width: 28px; height: 28px; flex: none; }
+.icon, .back { width: 28px; height: 28px; flex: none; }
+.icon { margin-inline-start: auto; }
 .icon svg, .back svg { width: 18px; height: 18px; flex: none; }
 .scroll { min-width: 0; min-height: 0; flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; }
 .log, .detail { container-type: inline-size; }
@@ -81,9 +82,9 @@ button:hover:not([aria-disabled="true"]), .commit:focus { background: var(--tint
 .ref > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ref svg { width: 1em; height: 1em; flex: none; }
 .sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.more, .back { min-height: 28px; padding: 3px 6px; border-radius: 5px; }
+.more { min-height: 28px; padding: 3px 6px; border-radius: 5px; }
 .more { display: block; margin: 6px auto; }
-.back { gap: 4px; color: var(--muted-ink); }
+.back { color: var(--muted-ink); }
 
 /* The detail restores a pixel offset. Wrapping rows in a narrower pane must keep it. */
 .detail { padding: 2px 3px; overflow-wrap: anywhere; overflow-anchor: none; user-select: text; }

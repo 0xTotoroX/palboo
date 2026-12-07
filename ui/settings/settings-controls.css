@@ -649,13 +649,6 @@
 }
 .settings-app .settings-detail-back {
   margin: 0 0 calc(var(--settings-space, 4px) * 3);
-  padding-inline: 0 8px;
-  justify-content: flex-start;
-  min-height: 28px;
-  color: var(--buddy-muted);
-}
-.settings-detail-back > .buddy-icon {
-  scale: -1 1;
 }
 .settings-detail-content > * + * {
   margin-top: calc(var(--settings-space, 4px) * 6);
@@ -957,19 +950,11 @@
   background: var(--buddy-subtle);
 }
 .settings-app .direction-library-add {
-  width: 100%;
-  justify-content: flex-start;
-  min-height: 48px;
-  margin-top: 8px;
-  font-size: var(--settings-text-size);
+  display: flex;
+  margin: 8px 0 0 auto;
 }
 .settings-app .direction-library-back {
-  padding-inline: 0;
   margin-bottom: 20px;
-  font-size: var(--settings-text-size);
-}
-.direction-back-icon {
-  rotate: 180deg;
 }
 .direction-library [data-slot='input'] {
   font: inherit;

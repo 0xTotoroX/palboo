@@ -9,7 +9,7 @@ import { tr } from '../shared/i18n.js';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../shared/icons/react';
-import { Button } from './components/ui/button';
+import { Button, IconButton } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Field } from './settings-controls';
 import { ConfirmationButton } from './settings-confirmation';
@@ -146,9 +146,8 @@ export function DirectionLibrary({ editor }: { editor: SettingsEditor }) {
               );
             })}
             {group === 'custom' && (
-              <Button
-                type="button"
-                variant="ghost"
+              <IconButton
+                aria-label={tr('添加方向')}
                 className="direction-library-add"
                 data-settings-navigation
                 disabled={library.length >= saved!.directionLibraryLimit}
@@ -162,22 +161,19 @@ export function DirectionLibrary({ editor }: { editor: SettingsEditor }) {
                 }}
               >
                 <Icon name="plus" />
-                {tr('添加方向')}
-              </Button>
+              </IconButton>
             )}
           </div>
         </div>
         <div hidden={!active}>
-          <Button
-            type="button"
-            variant="ghost"
+          <IconButton
+            aria-label={tr('返回{{groupName}}', { groupName })}
             className="direction-library-back"
             data-settings-navigation
             onClick={back}
           >
-            <Icon name="chevron-right" className="direction-back-icon" />
-            {tr('返回{{groupName}}', { groupName: groupName })}
-          </Button>
+            <Icon name="back" />
+          </IconButton>
           {library.map((item, index) => {
             const original = originals.get(item.id);
             const displayName = directionCopy(item, saved!.builtInDirections);
@@ -223,9 +219,7 @@ export function DirectionLibrary({ editor }: { editor: SettingsEditor }) {
                 </Field>
                 <div className="settings-actions">
                   {modified && (
-                    <Button
-                      type="button"
-                      variant="ghost"
+                    <IconButton
                       aria-label={tr('恢复方向 {{value1}} 的默认内容', { value1: displayName })}
                       onClick={() => {
                         change(
@@ -240,8 +234,7 @@ export function DirectionLibrary({ editor }: { editor: SettingsEditor }) {
                       }}
                     >
                       <Icon name="refresh" />
-                      {tr('恢复默认')}
-                    </Button>
+                    </IconButton>
                   )}
                   <ConfirmationButton
                     type="button"
