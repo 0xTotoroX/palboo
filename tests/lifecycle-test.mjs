@@ -38,9 +38,10 @@ const binDir = join(scratch, 'bin');
 const dataDir = join(scratch, 'data');
 const appDir = join(scratch, 'Applications');
 const binary = join(binDir, 'palboo');
-// 所有测试子进程仅能发现临时程序，不能自动连接用户正在运行的 Codex。
+// 所有测试子进程使用临时程序和 Codex 配置，避免连接日常宿主或改写插件市场。
 const lifecycleEnv = {
   ...process.env,
+  CODEX_HOME: join(scratch, 'codex'),
   PALBOO_DESKTOP_BIN: binary,
   CARGO_HOME: process.env.CARGO_HOME || join(homedir(), '.cargo'),
   RUSTUP_HOME: process.env.RUSTUP_HOME || join(homedir(), '.rustup'),
