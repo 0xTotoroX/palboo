@@ -597,7 +597,14 @@ function App() {
             className="settings-body"
             data-preview-layout={previewable && previewCollapsed ? 'collapsed' : undefined}
           >
-            {!common && linkedPreview}
+            {common ? (
+              <section className="settings-overview-preview" data-settings-search-ignore>
+                <h2>{previewToggle}</h2>
+                {linkedPreview}
+              </section>
+            ) : (
+              linkedPreview
+            )}
             {!common && previewable && (
               <div className="settings-preview-toggle-row">{previewToggle}</div>
             )}
@@ -759,15 +766,6 @@ function App() {
                       </p>
                     )}
                   </div>
-                </section>
-              )}
-              {common && (
-                <section
-                  className="settings-section settings-overview-preview"
-                  data-settings-search-ignore
-                >
-                  <h2>{previewToggle}</h2>
-                  {linkedPreview}
                 </section>
               )}
               {(kept('agent-delegation') || page === 'agent-delegation') && (

@@ -624,7 +624,7 @@ test(
       const layoutBox = await page.locator('#settings-surfaces').boundingBox();
       const featureBox = await page.locator('#settings-features').boundingBox();
       const previewButton = await showOrdinaryPreview.boundingBox();
-      assert.ok(layoutBox.y < featureBox.y && featureBox.y < previewButton.y);
+      assert.ok(previewButton.y < layoutBox.y && layoutBox.y < featureBox.y);
       assert.equal((await showOrdinaryPreview.innerText()).trim(), '工作台预览');
       const ordinaryLinks = await context.newPage();
       try {
@@ -2420,14 +2420,25 @@ test(
                 await page.locator('#settings-features').getByRole('switch').count(),
                 overviewSwitchCount - sideChatSwitchNames.length,
               );
-              const top = await page.locator('.settings-body').evaluate((node) => ({
-                body: node.getBoundingClientRect().top,
-                controls: node.querySelector('.settings-form-column').getBoundingClientRect().top,
-              }));
+              const order = await page.locator('.settings-body').evaluate((node) => {
+                const preview = node.querySelector('.settings-overview-preview');
+                const controls = node.querySelector('.settings-form-column');
+                return {
+                  preview: preview.getBoundingClientRect().bottom,
+                  controls: controls.getBoundingClientRect().top,
+                  collapsed:
+                    preview.querySelector('button').getAttribute('aria-expanded') === 'false',
+                  body: preview.querySelector('#settings-preview-shell').getBoundingClientRect()
+                    .height,
+                };
+              });
               assert.ok(
-                Math.abs(top.body - top.controls) < 1,
-                'no empty preview space precedes the switches',
+                order.preview < order.controls,
+                'workspace preview sits before the controls',
               );
+              if (order.collapsed) {
+                assert.ok(order.body < 1, 'collapsed preview reserves no room for its body');
+              }
             }
             if (['connection', 'model', 'general'].includes(id)) {
               assert.equal(await page.locator('.settings-preview').count(), 0);
@@ -2525,9 +2536,7 @@ test(
             });
             const format = id === 'overview' ? 'interface' : 'feature';
             assert.ok(
-              id === 'overview'
-                ? previewOrder.controls.bottom <= previewOrder.top + 1
-                : previewOrder.bottom <= previewOrder.controls.top + 1,
+              previewOrder.bottom <= previewOrder.controls.top + 1,
               `${id}: preview follows the expected page order (${JSON.stringify(previewOrder)})`,
             );
             const leftGap = previewOrder.left - previewOrder.controls.left;
