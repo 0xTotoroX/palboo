@@ -501,7 +501,21 @@ test(
       await page.goto(origin + '/#token=fixture');
       await page.getByRole('switch', { name: '启用回答大纲', exact: true }).waitFor();
       await category('general');
+      const systemTrigger = page.locator('.settings-system-trigger');
+      const systemMenu = page.locator('#settings-system-menu');
+      const language = page.locator('#interface-language');
       const advancedSettings = page.getByRole('switch', { name: '高级设置', exact: true });
+      assert.equal(
+        await page.locator('main #interface-language, main #settings-advanced').count(),
+        0,
+      );
+      await systemTrigger.press('Enter');
+      await language.and(page.locator(':focus')).waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(await systemMenu.isVisible(), false);
+      assert.equal(await systemTrigger.evaluate((node) => node === document.activeElement), true);
+      await page.evaluate(() => (location.hash = '#settings-general/settings-advanced'));
+      await page.locator('#settings-advanced:focus').waitFor();
       await advancedSettings.click();
       await page.locator('.settings-app[data-settings-advanced="false"]').waitFor();
       assert.equal(await page.locator('#startup-mode').isVisible(), false);
@@ -669,9 +683,13 @@ test(
           0,
         );
         await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/dock-width'));
-        await ordinaryLinks
-          .getByRole('link', { name: '此选项在高级设置中', exact: true })
-          .waitFor();
+        await ordinaryLinks.getByRole('link', { name: '此选项在高级设置中', exact: true }).click();
+        await ordinaryLinks.locator('#settings-advanced:focus').waitFor();
+        assert.equal(
+          await ordinaryLinks.locator('.settings-app').getAttribute('data-settings-category'),
+          'overview',
+        );
+        await ordinaryLinks.keyboard.press('Escape');
         await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/edge-screen'));
         await ordinaryLinks
           .getByRole('link', { name: '此选项在高级设置中', exact: true })
@@ -721,6 +739,7 @@ test(
         .locator('[data-preview-workspace][data-material="native-glass"][data-variant="clear"]')
         .waitFor();
       await category('general');
+      await systemTrigger.click();
       await advancedSettings.click();
       await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
       assert.equal(await page.locator('#startup-mode').isVisible(), true);
@@ -922,8 +941,9 @@ test(
       publishTheme(null, 'unresponsive');
       await page
         .locator('.settings-connection-status')
-        .getByText('页面暂未响应', { exact: true })
-        .waitFor();
+        .getByRole('link', { name: '页面暂未响应', exact: true })
+        .click();
+      await page.locator('.settings-app[data-settings-category="connection"]').waitFor();
       await expectTheme('dark'); // A missing host theme retains the last valid snapshot.
       publishTheme('light');
       await expectTheme('light');
@@ -932,7 +952,7 @@ test(
       assert.equal(writes.length, 0, 'theme subscription never writes business preferences');
       await page.setViewportSize({ width: 620, height: 740 });
       await category('general');
-      // Lifecycle feedback stays collapsed until opened; language/startup remain first-screen.
+      // Lifecycle feedback stays collapsed until opened below startup.
       const lifecycle = page.locator('#settings-lifecycle-more');
       assert.equal(await lifecycle.evaluate((n) => n.open), false);
       await lifecycle.locator('summary').click();
@@ -2354,7 +2374,7 @@ test(
               header: node.getBoundingClientRect().toJSON(),
               tools: [
                 ...node.querySelectorAll(
-                  '.settings-search-trigger,.settings-theme-trigger,.settings-external-links a',
+                  '.settings-search-trigger,.settings-theme-trigger,.settings-system-trigger,.settings-github-link',
                 ),
               ].map((entry) => entry.getBoundingClientRect().toJSON()),
             };
@@ -2388,6 +2408,14 @@ test(
           }
           assert.ok(header.search.width <= 100, 'compact search remains a button at every width');
           assert.ok(header.actions.right <= header.header.right + 1, 'header controls fit');
+          await systemTrigger.click();
+          const systemBox = await systemMenu.boundingBox();
+          assert.ok(systemBox.x >= 0 && systemBox.x + systemBox.width <= width);
+          assert.equal(
+            await systemMenu.getByRole('link', { name: 'Palboo 宣传页' }).getAttribute('href'),
+            'https://palboo.0xtotoro.com/',
+          );
+          await page.keyboard.press('Escape');
           publishTheme(colorScheme, 'unresponsive');
           await page
             .locator('.settings-connection-status')
@@ -2451,9 +2479,7 @@ test(
             }
             if (['connection', 'model', 'general'].includes(id)) {
               assert.equal(await page.locator('.settings-preview').count(), 0);
-              const heading = { connection: '桌面连接', model: '当前模型', general: '语言与启动' }[
-                id
-              ];
+              const heading = { connection: '桌面连接', model: '当前模型', general: '启动' }[id];
               await page.getByRole('heading', { name: heading, exact: true }).waitFor();
               if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
                 await page.screenshot({
@@ -3235,8 +3261,16 @@ test(
       const userTerms = structuredClone(terminology);
       const userLayouts = structuredClone(features.layouts);
       const languageWrites = writes.length;
-      await category('general');
-      await page.locator('#interface-language').selectOption('en');
+      await category('overview');
+      await page.getByRole('button', { name: '搜索设置', exact: true }).click();
+      await page.getByRole('searchbox', { name: '搜索设置', exact: true }).fill('语言');
+      await page.locator('#settings-search-results').getByText('语言', { exact: true }).click();
+      await page.locator('#interface-language:focus').waitFor();
+      assert.equal(
+        await page.locator('.settings-app').getAttribute('data-settings-category'),
+        'overview',
+      );
+      await language.selectOption('en');
       await page.waitForFunction(() => document.documentElement.lang === 'en');
       await page.getByRole('link', { name: 'Palboo Settings', exact: true }).waitFor();
       assert.equal(appearance.language, 'en');
@@ -3291,8 +3325,9 @@ test(
       );
       await page.reload();
       await page.waitForFunction(() => document.documentElement.lang === 'en');
-      await category('general');
-      await page.locator('#interface-language').selectOption('zh-CN');
+      await page.evaluate(() => (location.hash = '#settings-general/interface-language'));
+      await page.locator('#interface-language:focus').waitFor();
+      await language.selectOption('zh-CN');
       await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
       await page.getByRole('link', { name: /^Palboo (设置|开发版)$/ }).waitFor();
       await verifyModelSearch(browser, origin);

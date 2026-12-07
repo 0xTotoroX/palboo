@@ -160,11 +160,7 @@ function targetPage(field: string): SettingsPage | undefined {
   )
     return 'overview';
   if (/^quick-prompt/.test(field)) return 'prompts';
-  if (
-    /^app-mode(?:-|$)|^app-update-|^startup-|^interface-language$|^settings-(?:advanced|lifecycle-more)$/.test(
-      field,
-    )
-  )
+  if (/^app-mode(?:-|$)|^app-update-|^startup-|^settings-lifecycle-more$/.test(field))
     return 'general';
   if (
     /^(cdp-endpoint|target|host-restart-policy|performance-monitoring|connection-diagnostics|connection-troubleshooting|connection-pause)$/.test(
@@ -239,6 +235,9 @@ function fromHash() {
   return page ? { page } : null;
 }
 let revealedField = 0;
+export function isSystemSetting(id: string) {
+  return id === 'interface-language' || id === 'settings-advanced';
+}
 export function revealSettingsField(target: HTMLElement) {
   revealSettingsDetail(target);
   if (!target.id) target.id = `buddy-settings-invalid-${++revealedField}`;
@@ -350,7 +349,6 @@ export function useSettingsPage(ready: boolean) {
     remember('sessionStorage', 'buddy-settings-page', page);
     if (!document.querySelector('[data-settings-detail-open]'))
       window.scrollTo({ top: positions.current.get(page) || 0, behavior: 'instant' });
-    if (!ready) return;
     const [section, encodedField] = hash.slice(1).split('/');
     let field = encodedField;
     try {
@@ -370,7 +368,7 @@ export function useSettingsPage(ready: boolean) {
     )
       ? 'settings-surfaces'
       : requested;
-    if (!target) return;
+    if (!target || (!ready && !isSystemSetting(target))) return;
     const focusTarget = () => {
       let node = document.getElementById(target);
       if (!node) return false;
@@ -417,7 +415,8 @@ export function useSettingsPage(ready: boolean) {
       if (!focusEl.hasAttribute('tabindex') && !focusEl.matches('input,select,button,a,summary'))
         focusEl.tabIndex = -1;
       focusEl.focus({ preventScroll: true });
-      if (!entryTarget) focusEl.scrollIntoView({ behavior: 'instant', block: 'center' });
+      if (!entryTarget && !focusEl.closest('.settings-header'))
+        focusEl.scrollIntoView({ behavior: 'instant', block: 'center' });
       reportInvalidField(focusEl);
       return true;
     };

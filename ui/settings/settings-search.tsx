@@ -5,7 +5,13 @@ import { tr } from '../shared/i18n.js';
  * [POS]: Presentation only; never indexes input values, credentials or chat content.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { useEffect, useRef, useState, useId } from 'react';
-import { pageTitles, pageGroups, pageGroup, type SettingsPage } from './settings-outline';
+import {
+  isSystemSetting,
+  pageTitles,
+  pageGroups,
+  pageGroup,
+  type SettingsPage,
+} from './settings-outline';
 import { Icon } from '../shared/icons/react';
 
 type Entry = {
@@ -39,7 +45,7 @@ const pageAliases: Partial<Record<SettingsPage, string>> = {
   bots: 'Grok Bot BDK 机器人 名单 同步 接入 bot roster sync',
   'chat-archive': '归档 历史 清理 archive history cleanup',
   'git-history': 'Git 提交 分支 工作树 commit branch worktree diff',
-  general: '语言 启动 启停反馈 运行模式 开发模式 更新 language startup lifecycle mode update',
+  general: '启动 启停反馈 运行模式 开发模式 更新 startup lifecycle mode update',
   connection:
     '连接 断开 暂停 重开 调试端口 性能监测 connection disconnect pause restart cdp port performance',
   model: 'API 密钥 地址 协议 模型名称 高级设置 model service provider api key url protocol',
@@ -285,9 +291,9 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
       '时间 保留条数 归档保护 time retain protection',
     ),
     // System: General, Connection, Model Service, Backup
-    item('general', 'interface-language', tr('语言'), tr('语言与启动')),
-    item('general', 'settings-advanced', tr('高级设置'), pageTitles.general),
-    item('general', 'startup-mode', tr('Palboo 启动时'), tr('语言与启动')),
+    item('general', 'interface-language', tr('语言'), tr('系统')),
+    item('general', 'settings-advanced', tr('高级设置'), tr('系统')),
+    item('general', 'startup-mode', tr('Palboo 启动时'), tr('启动')),
     item('general', 'settings-lifecycle-more', tr('启停反馈'), pageTitles.general),
     item('general', 'app-mode', tr('运行模式'), pageTitles.general),
     item('general', 'settings-app-update', tr('应用更新'), pageTitles.general),
@@ -464,9 +470,11 @@ function searchEntries(entries: Entry[], query: string) {
 }
 export function SettingsSearch({
   navigate,
+  page,
   advanced = true,
 }: {
   navigate: (page: SettingsPage, hash: string) => void;
+  page?: SettingsPage;
   advanced?: boolean;
 }) {
   const locale = useLocale();
@@ -517,9 +525,10 @@ export function SettingsSearch({
   const results = query.trim() ? searchEntries(entries, query) : pageEntries();
   function select(entry: Entry) {
     close();
+    const category = page && isSystemSetting(entry.id) ? page : entry.category;
     navigate(
-      entry.category,
-      `#settings-${entry.category}${entry.id ? '/' + encodeURIComponent(entry.id) : ''}`,
+      category,
+      `#settings-${category}${entry.id ? '/' + encodeURIComponent(entry.id) : ''}`,
     );
   }
   return (
@@ -623,11 +632,13 @@ export function SettingsSearch({
               <button type="button" onClick={() => select(entry)}>
                 <span>{entry.label}</span>
                 <small>
-                  {entry.label === pageTitles[entry.category]
-                    ? pageGroup(entry.category).title
-                    : [...new Set([pageTitles[entry.category], entry.context])]
-                        .filter((text) => text && text !== entry.label)
-                        .join(' · ')}
+                  {isSystemSetting(entry.id)
+                    ? entry.context
+                    : entry.label === pageTitles[entry.category]
+                      ? pageGroup(entry.category).title
+                      : [...new Set([pageTitles[entry.category], entry.context])]
+                          .filter((text) => text && text !== entry.label)
+                          .join(' · ')}
                 </small>
               </button>
             </li>

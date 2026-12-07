@@ -42,6 +42,7 @@ import { ConnectionSettings } from './connection-settings';
 import { useAgentDelegationMaster, useAgentSkill } from './agent-skill-settings';
 import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
+import { SettingsSystem } from './settings-system';
 import { FeaturePlacement, FeatureSettings, useFeaturePlacementSettings } from './feature-settings';
 import type { FeatureId } from '../shared/features';
 import { useProgressPreview } from './progress-preview';
@@ -159,16 +160,21 @@ function editable(value: Settings): EditableSettings {
 function App() {
   const locale = useLocale();
   const { view, live, error } = useCompanion();
-  const [savedMode, setSavedMode] = useState<AppearanceSettings>();
+  const [savedSystemPreferences, setSavedSystemPreferences] = useState<AppearanceSettings>();
   const appearance = view?.panelPreferences;
+  const localPreferences =
+    savedSystemPreferences && savedSystemPreferences.revision >= (appearance?.revision ?? 0)
+      ? savedSystemPreferences
+      : undefined;
   const advanced =
-    (savedMode && savedMode.revision >= (appearance?.revision ?? 0)
-      ? savedMode.settingsAdvanced
-      : (view?.settingsAdvanced ?? appearance?.settingsAdvanced)) === true;
+    (localPreferences?.settingsAdvanced ??
+      view?.settingsAdvanced ??
+      appearance?.settingsAdvanced) === true;
+  const systemPreferences = localPreferences ?? appearance;
+  const language = systemPreferences && (systemPreferences.language || 'zh-CN');
   useEffect(() => {
-    if (view?.panelPreferences)
-      setLocale(view.panelPreferences.language || 'zh-CN', view.systemLanguage);
-  }, [view?.panelPreferences.language, view?.systemLanguage]);
+    if (language) setLocale(language, view?.systemLanguage);
+  }, [language, view?.systemLanguage]);
   useEffect(() => {
     document.documentElement.lang = getLocale();
     document.title = locale === 'en' ? 'Palboo Settings' : tr('Palboo 设置');
@@ -480,7 +486,7 @@ function App() {
           </a>
           <div className="settings-header-actions">
             <div className="settings-header-tools">
-              <SettingsSearch advanced={advanced} navigate={navigate} />
+              <SettingsSearch advanced={advanced} page={page} navigate={navigate} />
               <SettingsTheme
                 advanced={advanced}
                 codexTheme={view?.panelTheme}
@@ -488,26 +494,25 @@ function App() {
                 appearance={view?.panelPreferences}
                 notify={notify}
               />
-              <nav className="settings-external-links" aria-label={tr('Palboo 链接')}>
-                <a
-                  href="https://palboo.0xtotoro.com/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={tr('Palboo 宣传页')}
-                  aria-label={tr('Palboo 宣传页')}
-                >
-                  <Icon name="website" />
-                </a>
-                <a
-                  href="https://github.com/0xTotoroX/palboo"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={tr('GitHub 仓库')}
-                  aria-label={tr('GitHub 仓库')}
-                >
-                  <Icon name="github" />
-                </a>
-              </nav>
+              <SettingsSystem
+                live={live}
+                appearance={systemPreferences}
+                advanced={advanced}
+                version={view?.version}
+                onSaved={setSavedSystemPreferences}
+                notify={notify}
+              />
+              <a
+                className="settings-github-link"
+                href="https://github.com/0xTotoroX/palboo"
+                target="_blank"
+                rel="noopener noreferrer"
+                title={tr('GitHub 仓库')}
+                aria-label={tr('GitHub 仓库')}
+                data-settings-navigation
+              >
+                <Icon name="github" />
+              </a>
             </div>
             {page !== 'connection' && (
               <span
@@ -516,12 +521,15 @@ function App() {
                 role="status"
                 aria-label={connected ? tr('已连接') : undefined}
               >
-                {!connected &&
-                  (!live
-                    ? tr('未连接')
-                    : view?.connection.status === 'unresponsive'
-                      ? tr('页面暂未响应')
-                      : tr('等待连接'))}
+                {!connected && (
+                  <a href="#settings-connection" data-settings-navigation>
+                    {!live
+                      ? tr('未连接')
+                      : view?.connection.status === 'unresponsive'
+                        ? tr('页面暂未响应')
+                        : tr('等待连接')}
+                  </a>
+                )}
               </span>
             )}
           </div>
@@ -545,7 +553,7 @@ function App() {
           </h1>
           {!advanced && advancedLink && (
             <p className="settings-help">
-              <a href="#settings-general/settings-advanced" data-settings-navigation>
+              <a href={`#settings-${page}/settings-advanced`} data-settings-navigation>
                 {tr('此选项在高级设置中')}
               </a>
             </p>
@@ -838,13 +846,7 @@ function App() {
               )}
               {kept('general') && (
                 <div data-settings-page="general" hidden={page !== 'general'}>
-                  <GeneralSettings
-                    live={live}
-                    view={view}
-                    editor={editor}
-                    advanced={advanced}
-                    onMode={setSavedMode}
-                  />
+                  <GeneralSettings live={live} view={view} editor={editor} advanced={advanced} />
                 </div>
               )}
               {/* Slot stays mounted so an injected Dev widget can enable the nav entry. */}
@@ -859,11 +861,6 @@ function App() {
           </div>
         </main>
       </div>
-      {page !== 'general' && (
-        <footer className="settings-footer">
-          <span>{live && view?.version ? `v${view.version}` : '—'}</span>
-        </footer>
-      )}
     </div>
   );
   return (
