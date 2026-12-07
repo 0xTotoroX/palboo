@@ -263,7 +263,7 @@ Publication resumes an owned draft after an interruption. For stable releases it
 
 Frontend checks can run on Linux with Chromium and Cargo, but exclude native verification and do not imply Linux App support. Building and packaging do not publish or update an installed App.
 
-See the [project map](AGENTS.md#架构地图l1) for code organization and the [design system](DESIGN_SYSTEM.md) for UI conventions. Keep both README editions in sync. Include the version, OS, and reproduction steps in issues; leave out credentials and private conversations.
+See the [project map](AGENTS.md#架构地图l1) for code organization and the [design system](DESIGN.md) for UI conventions. Keep both README editions in sync. Include the version, OS, and reproduction steps in issues; leave out credentials and private conversations.
 
 </details>
 

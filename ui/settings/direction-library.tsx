@@ -5,7 +5,7 @@ import { tr } from '../shared/i18n.js';
 /* [INPUT]: Shared direction drafts, built-in catalog and revision-aware save/delete queue.
  * [OUTPUT]: A detail page with categorized directory, single-item editing and retained navigation/drafts.
  * [POS]: Stepwise library presentation; never copies settings or creates a second save queue.
- * [PROTOCOL]: Keep settings/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep settings/AGENTS.md and DESIGN.md in sync. */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../shared/icons/react';

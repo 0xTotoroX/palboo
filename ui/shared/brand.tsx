@@ -1,7 +1,7 @@
 /* [INPUT]: Current text color and a caller-owned accessible brand label.
  * [OUTPUT]: Shared PALB lettering and the static PALBOO wordmark ending in eyes and blush.
  * [POS]: Static first-party brand artwork; no font downloads, animation or product state.
- * [PROTOCOL]: Keep shared/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep shared/AGENTS.md and DESIGN.md in sync. */
 export function PalbooLettering() {
   return (
     <g transform="translate(4 0) skewX(-6)">

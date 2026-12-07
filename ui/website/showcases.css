@@ -1,7 +1,7 @@
 /* [INPUT]: Real feature components inside website-only example frames.
  * [OUTPUT]: Quick-phrase chat scene, readable model catalogs, responsive Bot layouts and restrained state transitions.
  * [POS]: Presentation framing only; no replacement product controls.
- * [PROTOCOL]: Keep website/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep website/AGENTS.md and DESIGN.md in sync. */
 .model-showcase,
 .bot-showcase {
   min-width: 0;

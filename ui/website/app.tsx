@@ -1,7 +1,7 @@
 /* [INPUT]: Original opening, one settings-based feature showcase and shared brand controls.
  * [OUTPUT]: A compact scroll-linked feature journey with one installation destination.
  * [POS]: Independent website; all product examples and visitor edits stay in memory.
- * [PROTOCOL]: Keep website/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep website/AGENTS.md and DESIGN.md in sync. */
 import { SiteLanguage } from './language';
 import { SiteTheme } from './theme';
 import { useLocale } from '../shared/use-locale';

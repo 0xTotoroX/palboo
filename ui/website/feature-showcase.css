@@ -1,7 +1,7 @@
 /* [INPUT]: Persistent settings previews, one active tab and scroll direction.
  * [OUTPUT]: A quiet two-column feature stage with real product density.
  * [POS]: Website framing only; settings and product component styles stay shared.
- * [PROTOCOL]: Keep website/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep website/AGENTS.md and DESIGN.md in sync. */
 .feature-showcase {
   --buddy-surface: var(--site-surface);
   --buddy-text: var(--site-text);

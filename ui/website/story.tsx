@@ -4,7 +4,7 @@ import { tr } from '../shared/i18n.js';
 /* [INPUT]: Original brand poses, native section progress and the shared settings device/material scene.
  * [OUTPUT]: A complete monitor in the first viewport, then a reversible screen/placement/material tour.
  * [POS]: Website narrative composition; all examples describe one portfolio project.
- * [PROTOCOL]: Keep website/AGENTS.md and DESIGN_SYSTEM.md in sync. */
+ * [PROTOCOL]: Keep website/AGENTS.md and DESIGN.md in sync. */
 import {
   useCallback,
   useEffect,
