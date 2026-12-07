@@ -392,7 +392,10 @@ try {
     .getByRole('button', { name: '模型切换' })
     .click();
   const view = page.locator('[data-feature="model"]');
-  const picker = () => view.locator('[data-model-picker]');
+  const modelHeader = page.locator('#edge-panel > header, .csw-feature-pane-head').filter({
+    has: page.locator('.model-preset-actions'),
+  });
+  const picker = () => modelHeader.locator('[data-model-picker]');
   const tile = (id) => view.locator(`[data-model-tile="${id}"]`);
   const showOthers = async () => {
     if ((await picker().getAttribute('aria-expanded')) === 'false') await picker().click();
@@ -411,10 +414,10 @@ try {
   assert.equal(await view.locator('[data-refresh="model"]').count(), 0);
   assert.equal(await view.locator('hr, .model-section-divider, .model-group-label').count(), 0);
   assert.equal(await view.locator('.model-column-resize.model-fast').count(), 0);
-  assert.equal(await view.locator('.model-preset-actions [data-model-picker]').count(), 1);
+  assert.equal(await modelHeader.locator('.model-preset-actions [data-model-picker]').count(), 1);
   assert.equal(await view.locator('.model-quick-actions').count(), 0);
   assert.equal(await view.locator('.model-add-preset').count(), 0);
-  assert.equal(await view.locator('.model-preset-actions [data-icon="pencil"]').count(), 1);
+  assert.equal(await modelHeader.locator('.model-preset-actions [data-icon="pencil"]').count(), 1);
   await showOthers();
   assert.equal(await view.locator('.model-tile').count(), 2);
   assert.equal(await view.locator('.model-tile svg').count(), 0);
@@ -505,7 +508,10 @@ try {
   await refresh.waitFor();
   await closeOthers();
   assert.equal(await page.locator('#edge-panel > header [data-refresh="model"]').count(), 0);
-  assert.equal(await view.getByRole('button', { name: '添加预设', exact: true }).innerText(), '');
+  assert.equal(
+    await modelHeader.getByRole('button', { name: '添加预设', exact: true }).innerText(),
+    '',
+  );
   // The open panel holds its footprint until collapse, even after closing the picker.
   await page.keyboard.press('Escape');
   await page.waitForFunction(
@@ -519,7 +525,7 @@ try {
     'refresh lives beside picker close; independent Fast/divider controls and top edit/add/catalog actions',
   );
   const savedSelection = structuredClone(model.snapshot.current);
-  const presetButton = view.getByRole('button', { name: '添加预设', exact: true });
+  const presetButton = modelHeader.getByRole('button', { name: '添加预设', exact: true });
   const defaultName = model.snapshot.models.find((m) => m.id === savedSelection.model).label;
   const savedPreset = (name) =>
     view.locator('.model-presets').getByRole('button', {
@@ -542,7 +548,7 @@ try {
   await savedPreset(defaultName).waitFor();
   assert.deepEqual(model.preferences.presets[0].selection, savedSelection);
   assert.equal(await view.locator('.model-preset-editor').count(), 0);
-  await view.getByRole('button', { name: '编辑预设', exact: true }).click();
+  await modelHeader.getByRole('button', { name: '编辑预设', exact: true }).click();
   await savedPreset(defaultName).click();
   const editor = view.getByRole('form', { name: '重命名模型预设' });
   const nameInput = editor.getByRole('textbox', { name: '预设名称' });
@@ -574,11 +580,11 @@ try {
   await savedPreset('日常').waitFor();
   await editor.waitFor({ state: 'hidden' });
   assert.deepEqual(model.preferences.presets[0].selection, savedSelection);
-  await view.getByRole('button', { name: '编辑预设', exact: true }).click();
+  await modelHeader.getByRole('button', { name: '编辑预设', exact: true }).click();
   await savedPreset('日常').click();
   await savedPreset('日常').and(view.locator('[aria-pressed="true"]')).waitFor();
   assert.deepEqual(model.snapshot.current, savedSelection);
-  await view.getByRole('button', { name: '编辑预设', exact: true }).click();
+  await modelHeader.getByRole('button', { name: '编辑预设', exact: true }).click();
   assert.equal(await view.locator('.model-preset-delete').count(), 1);
   const applyBeforeRename = actions.filter((item) => item.action === 'apply').length;
   await savedPreset('日常').click();
@@ -598,7 +604,7 @@ try {
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
   assert.deepEqual(model.preferences.presets[0].selection, savedSelection);
-  await view.getByRole('button', { name: '编辑预设', exact: true }).click();
+  await modelHeader.getByRole('button', { name: '编辑预设', exact: true }).click();
   // Leaving edit mode removes the delete-button gutter (10px). Let its
   // ResizeObserver and queued native-size measurement finish before the drag baseline.
   await page.evaluate(
@@ -715,7 +721,7 @@ try {
     compactModelHeight,
   );
   await closeOthers();
-  await view.getByRole('button', { name: '编辑预设', exact: true }).click();
+  await modelHeader.getByRole('button', { name: '编辑预设', exact: true }).click();
   await view.getByLabel('删除预设 工作').click();
   await savedPreset('工作').waitFor({ state: 'detached' });
   record(
@@ -727,7 +733,7 @@ try {
     0,
     'no separate preset tools button',
   );
-  assert.equal(await view.getByRole('button', { name: '添加预设', exact: true }).count(), 1);
+  assert.equal(await modelHeader.getByRole('button', { name: '添加预设', exact: true }).count(), 1);
   await page.screenshot({ path: join(output, 'edge-model.png') });
   model.snapshot.models[0].reasoning = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
   model.snapshot.models.push({

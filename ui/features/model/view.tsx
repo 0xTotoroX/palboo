@@ -614,6 +614,42 @@ function CodexModelView({
       {icon('catalog')}
     </button>
   );
+  const presetControls = (
+    <div
+      className="model-preset-actions"
+      data-in-header={headerActions ? '' : undefined}
+      hidden={others}
+    >
+      <button
+        className="model-icon-button model-preset-edit"
+        aria-label={tr('编辑预设')}
+        title={tr('编辑预设')}
+        aria-pressed={tools}
+        style={
+          headerActions && tools
+            ? { background: 'color-mix(in srgb, currentColor 8%, transparent)' }
+            : undefined
+        }
+        disabled={busy || !scopedPresets.length}
+        onClick={() => {
+          setTools((reading.modelTools = !tools));
+          if (tools) setPresetDraft(null);
+        }}
+      >
+        {icon('pencil')}
+      </button>
+      <button
+        className="model-icon-button model-preset-add"
+        aria-label={tr('添加预设')}
+        title={tr('添加预设')}
+        disabled={busy || !allowed || !s.current}
+        onClick={addPreset}
+      >
+        {icon('bookmark')}
+      </button>
+      {allButton}
+    </div>
+  );
   const catalogControls = (
     <div className="model-picker-actions" ref={pickerActions} data-model-catalog-actions>
       {headerActions && (
@@ -678,6 +714,21 @@ function CodexModelView({
           onRefresh={busy || !prefs.enabled ? undefined : () => void action({}, 'refresh')}
         />
       )}
+      {headerActions &&
+        createPortal(
+          <>
+            <style>{`
+              .model-preset-actions[data-in-header] { display: flex; flex: none; }
+              .model-preset-actions[data-in-header][hidden] { display: none; }
+              .model-preset-actions[data-in-header] > button { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 7px; border: 0; background: transparent; }
+              .model-preset-actions[data-in-header] > button:enabled { cursor: pointer; }
+              .model-preset-actions[data-in-header] svg { display: block; width: 18px; height: 18px; }
+            `}</style>
+            {presetControls}
+            {others && catalogControls}
+          </>,
+          headerActions,
+        )}
       <div className="model-main" ref={main} data-view={others ? 'all' : 'favorites'}>
         <div className="model-home" ref={favorites} aria-hidden={others} inert={others}>
           <div className="model-toolbar">
@@ -748,31 +799,7 @@ function CodexModelView({
                 {presetDraft?.creating && presetEditor}
               </div>
             </section>
-            <div className="model-preset-actions">
-              <button
-                className="model-icon-button model-preset-edit"
-                aria-label={tr('编辑预设')}
-                title={tr('编辑预设')}
-                aria-pressed={tools}
-                disabled={busy || !scopedPresets.length}
-                onClick={() => {
-                  setTools((reading.modelTools = !tools));
-                  if (tools) setPresetDraft(null);
-                }}
-              >
-                {icon('pencil')}
-              </button>
-              <button
-                className="model-icon-button model-preset-add"
-                aria-label={tr('添加预设')}
-                title={tr('添加预设')}
-                disabled={busy || !allowed || !s.current}
-                onClick={addPreset}
-              >
-                {icon('bookmark')}
-              </button>
-              {allButton}
-            </div>
+            {!headerActions && presetControls}
           </div>
           <div
             className="model-scroll model-favorites"
@@ -922,7 +949,7 @@ function CodexModelView({
         </div>
         {others && (
           <div className="model-picker" ref={picker} role="region" aria-label={tr('所有模型')}>
-            {headerActions ? createPortal(catalogControls, headerActions) : catalogControls}
+            {!headerActions && catalogControls}
             <div className="model-other-list">
               {groups.map((group) => (
                 <section

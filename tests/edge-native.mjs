@@ -307,7 +307,9 @@ function probePage() {
             const divider = root?.querySelector('.model-section-divider');
             return {
               outline: handle ? getComputedStyle(handle).outlineStyle : null,
-              picker: root?.querySelector('[data-model-picker]')?.getAttribute('aria-expanded'),
+              picker: document
+                .querySelector('#edge-panel > header [data-model-picker]')
+                ?.getAttribute('aria-expanded'),
               groups: root?.querySelectorAll('[data-model-group]').length,
               rows: root?.querySelectorAll('.model-row').length,
               ultraTooltip: !!root?.querySelector('.model-ultra-tooltip:popover-open'),
@@ -1127,9 +1129,7 @@ try {
     await until(() => telemetry.availableFeatures.length === 1, 'restore one-feature fixture');
   }
   const favoriteHeight = telemetry.native.layoutHeight;
-  await command(
-    "document.querySelector('.edge-view').shadowRoot.querySelector('[data-model-picker]').click()",
-  );
+  await command("document.querySelector('#edge-panel > header [data-model-picker]').click()");
   await until(
     () => telemetry.modelView.picker === 'true' && telemetry.modelView.groups === 1,
     'native chooser opens',
@@ -1626,19 +1626,22 @@ try {
     const panel = document.querySelector('#edge-panel');
     const root = panel.querySelector('.edge-view:not([hidden])').shadowRoot;
     const list = root.querySelector('.model-favorites');
-    const actions = root.querySelector('.model-preset-actions').getBoundingClientRect();
+    const header = panel.querySelector('header');
+    const actions = header.querySelector('.model-preset-actions').getBoundingClientRect();
     list.scrollTop = list.scrollHeight;
     const last = root.querySelector('[data-model-row="dense-23"]').getBoundingClientRect();
     const viewport = list.getBoundingClientRect();
     const heading = root.querySelector('.model-matrix-head').getBoundingClientRect();
     return { scrollable: list.scrollTop > 0, lastVisible: last.top >= viewport.top - 1 && last.bottom <= viewport.bottom + 1,
-      actionsVisible: actions.height > 0 && actions.bottom <= viewport.top,
+      actionsVisible: actions.height > 0 && actions.bottom <= header.getBoundingClientRect().bottom,
+      scrollbarHidden: getComputedStyle(list).scrollbarWidth === 'none',
       headingVisible: Math.abs(heading.top - viewport.top) < 1 };
   })()`);
   assert.deepEqual(denseLayout, {
     scrollable: true,
     lastVisible: true,
     actionsVisible: true,
+    scrollbarHidden: true,
     headingVisible: true,
   });
   assert.ok(telemetry.native.layoutWidth <= telemetry.native.layoutWidthLimit);

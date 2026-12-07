@@ -786,14 +786,18 @@ test('six icon tabs remain reachable beside model headings and catalog controls 
     }, width - 40);
     for (const open of [false, true]) {
       if (open) await page.locator('[data-model-picker]').click();
-      const group = page.locator(open ? '[data-model-catalog-actions]' : '.model-preset-actions');
+      const group = page
+        .locator('#edge-panel > header')
+        .locator(open ? '[data-model-catalog-actions]' : '.model-preset-actions');
       await group.waitFor();
       const boxes = await group.evaluate((row) => {
         const bounds = row.getBoundingClientRect();
+        const nav = row.closest('header').querySelector('nav').getBoundingClientRect();
         const parent = row.parentElement.getBoundingClientRect();
         return {
           row: bounds.toJSON(),
           parent: parent.toJSON(),
+          nav: nav.toJSON(),
           buttons: [...row.querySelectorAll('button')].map((button) => {
             const r = button.getBoundingClientRect();
             const x = r.x + r.width / 2,
@@ -815,7 +819,8 @@ test('six icon tabs remain reachable beside model headings and catalog controls 
           }),
         };
       });
-      const { buttons, row, parent } = boxes;
+      const { buttons, row, parent, nav } = boxes;
+      assert.ok(row.left >= nav.right, 'model actions share the top bar with feature tabs');
       assert.equal(buttons.length, open ? 2 : 3);
       for (const [i, button] of buttons.entries()) {
         assert.ok(Math.abs(button.cy - (row.y + row.height / 2)) <= 1, `center ${width}/${open}`);

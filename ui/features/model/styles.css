@@ -1,5 +1,5 @@
 /* [INPUT]: Model matrix, all-model picker, wrapping presets and surface semantic colors.
- * [OUTPUT]: Compact scrollable matrix, a top row of wrapping presets and actions, speed controls and a separate catalog.
+ * [OUTPUT]: Compact scrollable matrix, wrapping presets, standalone actions, speed controls and a separate catalog.
  * [POS]: Shared model content styling; no outer window or material.
  * [PROTOCOL]: Keep model/AGENTS.md in sync. */
 .feature-model {
@@ -57,6 +57,10 @@
   overflow: auto;
   overscroll-behavior: contain;
   scroll-padding-top: 28px;
+}
+.model-collections,
+.model-favorites {
+  scrollbar-width: none;
 }
 .model-scroll .model-matrix-head {
   position: sticky;
@@ -342,6 +346,9 @@
   align-items: flex-start;
   gap: 2px 8px;
   margin-bottom: 4px;
+}
+.model-toolbar:not(:has(.model-preset-actions, .model-presets > *)) {
+  display: none;
 }
 .model-collections {
   flex: 1 1 min(140px, 100%);
