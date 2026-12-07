@@ -359,12 +359,17 @@ export function useSettingsPage(ready: boolean) {
       /* Preserve malformed legacy fragments. */
     }
     if (field?.startsWith('typography-settings-')) field = 'settings-fonts';
-    const target =
+    const requested =
       field ||
       legacyTargets[section] ||
       (aliases[section] === page && !(section.replace(/^settings-/, '') in pageTitles)
         ? section
         : '');
+    const target = ['settings-sidebar-pages', 'sidebar-new-chat', 'sidebar-dots'].includes(
+      requested,
+    )
+      ? 'settings-surfaces'
+      : requested;
     if (!target) return;
     const focusTarget = () => {
       let node = document.getElementById(target);
@@ -385,6 +390,17 @@ export function useSettingsPage(ready: boolean) {
       const entry = node.closest<HTMLElement>('[data-settings-detail]');
       const entryTarget = entry === node;
       node = showSettingsDetail(node, false);
+      if (node.matches('select[id^="placement-"]')) {
+        const collapsedAction = node.closest('.settings-feature-switch-actions[hidden]');
+        if (collapsedAction || node.matches(':disabled')) {
+          if (!collapsedAction && node.closest('[aria-busy="true"]')) return false;
+          const row = node.closest('.settings-row');
+          node =
+            row?.querySelector<HTMLElement>('[role="switch"]:not(:disabled)') ||
+            row?.querySelector<HTMLElement>('.settings-feature-link') ||
+            node;
+        }
+      }
       if (node.closest('[hidden]')) return false;
       for (let parent: HTMLElement | null = node; parent; parent = parent.parentElement)
         if (parent instanceof HTMLDetailsElement) parent.open = true;
@@ -397,14 +413,6 @@ export function useSettingsPage(ready: boolean) {
           node.querySelector<HTMLElement>(`.settings-disclosure-content :is(${interactive})`) ||
           node.querySelector<HTMLElement>(':scope > summary') ||
           node;
-      }
-      if (focusEl.matches('select[id^="placement-"]:disabled')) {
-        if (focusEl.closest('[aria-busy="true"]')) return false;
-        const row = focusEl.closest('.settings-row');
-        focusEl =
-          row?.querySelector<HTMLElement>('[role="switch"]:not(:disabled)') ||
-          row?.querySelector<HTMLElement>('.settings-feature-link') ||
-          focusEl;
       }
       if (!focusEl.hasAttribute('tabindex') && !focusEl.matches('input,select,button,a,summary'))
         focusEl.tabIndex = -1;

@@ -230,7 +230,7 @@ function refreshCurrentView() {
 
 function renderFloat(options = {}) {
   if (!isCurrentRuntime()) return;
-  if (!IS_POPOUT && !hostPageAllowed(shellState)) {
+  if (!IS_POPOUT && !hostPageAllowed()) {
     if (!independentFeatures()) {
       syncWorkbench();
       // If the dock has not unmounted yet, hiding its root would erase the visible scroll offset.

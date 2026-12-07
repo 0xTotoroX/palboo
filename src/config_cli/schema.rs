@@ -363,10 +363,10 @@ pub(super) fn schema(scope: Scope) -> Value {
                 "startup":"下次启动生效；mode 为 open 时使用 location，inside 沿用侧栏或浮层；只影响主界面，不改变贴边或业务开关",
                 "typography":"支持局部更新；scale 为 75–150%，customSize 为 10–32px",
                 "settingsAccent":"兼容旧配置；source/color不参与当前设置页样式，强调色只读跟随宿主并用于选中、开关与主要操作",
-                "ui":"下一步显示/操作：labelOnly、promptClickMode；侧栏宽度：dockWidth；Palboo启用范围：sidebarNewChat、sidebarDots",
-                "legacy":"ui.dockLayout/popoutLayout 为旧两功能布局；新布局使用 config set layout，分形式材质使用 surfaces"
+                "ui":"下一步显示/操作：labelOnly、promptClickMode；侧栏宽度：dockWidth",
+                "legacy":"ui.dockLayout/popoutLayout 为旧两功能布局；新布局使用 config set layout，分形式材质使用 surfaces。sidebarNewChat/sidebarDots 仅供旧版本兼容"
             },
-            "examples":[{"language":"en","ui":{"labelOnly":true,"promptClickMode":"hybrid"}},{"typography":{"scale":110}},{"ui":{"dockWidth":360,"sidebarNewChat":true,"sidebarDots":false}}],
+            "examples":[{"language":"en","ui":{"labelOnly":true,"promptClickMode":"hybrid"}},{"typography":{"scale":110}},{"ui":{"dockWidth":360}}],
         }),
         Scope::Surfaces => json!({
             "nestedFields":{"theme":keys(crate::surfaces::Theme::default()),"edge":keys(crate::surfaces::Edge::default())},

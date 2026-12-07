@@ -156,8 +156,6 @@ function applyWorkbenchPreferences(ui) {
   shellState.popoutLayout = normalizeWorkbenchLayout(ui.popoutLayout, shellState.splitRatio);
   shellState.splitRatio = shellState.dockLayout.verticalRatio;
   shellState.dockOpen = ui.dockOpen !== false;
-  shellState.sidebarNewChat = ui.sidebarNewChat === true;
-  shellState.sidebarDots = ui.sidebarDots === true;
 }
 
 function applyPanelPreferences(ui) {

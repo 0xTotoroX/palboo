@@ -102,7 +102,7 @@ test(
             { theme: 'frosted', liquidVariant: 'regular' },
           ]),
         ),
-        edge: { edge: 'right', screen: '', position: 0.5, keepOpen: false },
+        edge: { edge: 'right', screen: 'codex', position: 0.64, keepOpen: true },
       },
     };
     const features = {
@@ -309,7 +309,10 @@ test(
               revision: surfaces.revision + 1,
               preferences: {
                 ...surfaces.preferences,
-                themes: { ...surfaces.preferences.themes, [body.placement]: body.theme },
+                themes: body.theme
+                  ? { ...surfaces.preferences.themes, [body.placement]: body.theme }
+                  : surfaces.preferences.themes,
+                edge: { ...surfaces.preferences.edge, ...body.edge },
               },
             };
           }
@@ -531,6 +534,22 @@ test(
       assert.equal(await page.locator('#main-layout').isVisible(), false);
       assert.equal(await page.locator('#current-layout-preset').isVisible(), true);
       assert.equal(await page.locator('#settings-surfaces-more').isVisible(), false);
+      const edgeSettings = page.locator('#edge-position');
+      await edgeSettings.locator('summary').click();
+      assert.equal(await edgeSettings.getByRole('combobox').count(), 1);
+      const edgeSide = edgeSettings.getByLabel('贴边边缘', { exact: true });
+      await edgeSide.selectOption('left');
+      await page.waitForFunction(() => !document.getElementById('edge-side').disabled);
+      assert.deepEqual(surfaces.preferences.edge, {
+        edge: 'left',
+        screen: 'codex',
+        position: 0.64,
+        keepOpen: true,
+      });
+      await edgeSide.selectOption('right');
+      await page.waitForFunction(() => !document.getElementById('edge-side').disabled);
+      assert.equal(await edgeSettings.getByRole('slider').count(), 0);
+      assert.equal(await edgeSettings.getByRole('switch').count(), 0);
       const rows = page.locator('#feature-placements');
       await page.waitForFunction(
         () =>
@@ -552,6 +571,37 @@ test(
           .count(),
         0,
       );
+      const nextPlacement = rows.locator('#placement-next');
+      const nextSwitch = rows.getByRole('switch', { name: '启用下一步建议', exact: true });
+      const savedNextPlacement = await nextPlacement.inputValue();
+      assert.equal(await nextPlacement.isVisible(), true);
+      const setNextEnabled = async (enabled) => {
+        await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.url().endsWith('/api/settings') &&
+              response.request().postDataJSON()?.enabled === enabled &&
+              response.ok(),
+          ),
+          nextSwitch.click(),
+        ]);
+      };
+      await setNextEnabled(false);
+      assert.equal(await nextPlacement.isVisible(), false);
+      await setNextEnabled(true);
+      await nextPlacement.waitFor();
+      assert.equal(await nextPlacement.inputValue(), savedNextPlacement);
+      const placementBox = await nextPlacement.boundingBox();
+      assert.ok(placementBox && placementBox.width <= 136, 'placement menu uses compact width');
+      assert.equal(await rows.locator('#placement-task-progress').isVisible(), false);
+      if (process.env.PALBOO_TEST_SCREENSHOTS === '1') {
+        await mkdir('target/reports', { recursive: true });
+        await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+        await page.screenshot({
+          path: 'target/reports/settings-ordinary-compact-placements.png',
+          fullPage: true,
+        });
+      }
       const controlsOrder = await page.evaluate(() => ({
         layout: document.getElementById('settings-surfaces').getBoundingClientRect().top,
         features: document.getElementById('settings-features').getBoundingClientRect().top,
@@ -570,6 +620,12 @@ test(
         await ordinaryLinks
           .getByRole('link', { name: '此选项在高级设置中', exact: true })
           .waitFor();
+        await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/edge-screen'));
+        await ordinaryLinks
+          .getByRole('link', { name: '此选项在高级设置中', exact: true })
+          .waitFor();
+        await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/sidebar-dots'));
+        await ordinaryLinks.locator('#settings-surfaces:focus').waitFor();
         await ordinaryLinks.getByRole('searchbox', { name: '查找功能' }).fill('历史记录');
         await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/placement-next'));
         await ordinaryLinks.locator('#placement-next:focus').waitFor();
@@ -628,9 +684,13 @@ test(
       await page.getByLabel('材质位置', { exact: true }).selectOption('sidebar');
       await page.locator('#settings-surface-materials > summary').click();
       assert.deepEqual(
-        writes.map(({ path, body }) => [path, body.settingsAdvanced]),
+        writes.map(({ path, body }) => [path, body.settingsAdvanced ?? body.edge ?? body.enabled]),
         [
           ['/api/appearance', false],
+          ['/api/surfaces', { edge: 'left' }],
+          ['/api/surfaces', { edge: 'right' }],
+          ['/api/settings', false],
+          ['/api/settings', true],
           ['/api/appearance', true],
         ],
       );
@@ -1875,6 +1935,9 @@ test(
           true,
           `${label} is reachable after expanding advanced layout groups`,
         );
+      assert.equal(await edgeOptions.getByLabel('贴边屏幕').inputValue(), 'codex');
+      assert.equal(await edgeOptions.getByRole('slider').inputValue(), '64');
+      assert.ok(await edgeOptions.getByRole('switch', { name: '保持展开' }).isChecked());
       const dockWidth = page.getByLabel('侧栏宽度', { exact: true });
       assert.equal(await dockWidth.inputValue(), '689');
       const beforeWidth = writes.length;
@@ -1974,12 +2037,13 @@ test(
             );
             const layout = await page.evaluate(() => {
               const controls = [...document.querySelectorAll('#feature-placements select')];
-              const boxes = controls.map((e) => e.getBoundingClientRect());
+              const visible = controls.filter((e) => e.getClientRects().length);
+              const boxes = visible.map((e) => e.getBoundingClientRect());
               return {
                 columns: new Set(boxes.map((r) => Math.round(r.left))).size,
                 overflow: document.documentElement.scrollWidth > innerWidth,
-                clipped: controls.some((e) => e.scrollHeight > e.clientHeight + 2),
-                aligned: controls.every((e) => {
+                clipped: visible.some((e) => e.scrollHeight > e.clientHeight + 2),
+                aligned: visible.every((e) => {
                   const r = e.getBoundingClientRect();
                   const row = e.closest('.settings-row');
                   const l = row.querySelector('.settings-feature-link').getBoundingClientRect();
@@ -1988,9 +2052,6 @@ test(
                 retained:
                   document.getElementById('dock-width') === window.surfaceWidthInput &&
                   controls.every((e, i) => e === window.surfaceSelects[i]),
-                toggleRows: [
-                  ...document.querySelectorAll('#settings-sidebar-pages [role=switch]'),
-                ].map((e) => Math.round(e.getBoundingClientRect().top)),
                 widthRight: document.getElementById('dock-width').getBoundingClientRect().right,
                 pinRight: document
                   .querySelector('#window-pinning [role=switch]')
@@ -2009,7 +2070,6 @@ test(
               Math.abs(layout.widthRight - layout.pinRight) < 1,
               'width and pinning share the control edge without sharing a row',
             );
-            assert.equal(new Set(layout.toggleRows).size, 2);
             assert.equal(layout.columns, 1, 'all feature placement controls share one column');
           }
       await page.evaluate(
@@ -2670,7 +2730,7 @@ test(
           await preview
             .locator('.preview-scene[data-active=true] .preview-composer textarea')
             .inputValue()
-        ).includes('「代码审查」'),
+        ).includes('@代码审查'),
       );
       assert.equal(writes.length, botWrites, 'Bot preview never calls a Bot or saves settings');
       await category('overview');

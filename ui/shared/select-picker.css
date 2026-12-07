@@ -33,7 +33,7 @@
     border: 1px solid var(--picker-line, var(--buddy-border, GrayText));
     border-radius: var(--picker-radius, var(--settings-control-radius, 10px));
     box-shadow: var(--picker-shadow, var(--settings-menu-shadow, none));
-    padding: 4px;
+    padding: var(--picker-padding, 4px);
     margin-block: 5px;
     width: anchor-size(width);
     min-width: 0;
@@ -45,9 +45,9 @@
   select[data-slot='native-select'] option {
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-height: 36px;
-    padding: 8px 10px;
+    gap: var(--picker-option-gap, 12px);
+    min-height: var(--picker-option-height, 36px);
+    padding: var(--picker-option-padding, 8px 10px);
     border: 0;
     border-radius: 6px;
     color: var(--picker-text, var(--buddy-text, CanvasText));

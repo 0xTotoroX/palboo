@@ -151,7 +151,7 @@ export function FeaturePlacement({
       <NativeSelect
         id={`placement-${id}`}
         aria-label={tr('{{title}}默认位置', { title: titles[id] })}
-        controlWidth="short"
+        controlWidth="compact"
         disabled={moving || disabled}
         value={placementFor(id)}
         onChange={(event) => {

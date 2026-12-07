@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 实际 React PanelSettings 与隔离浏览器中的合成外观 API。
- * [OUTPUT]: 内容/容器及分形式字体、默认关闭的新聊天/Dots开关逐字段保存，保留旧字体/布局/材质/尺寸并核对数值范围。
+ * [OUTPUT]: 内容/容器及分形式字体逐字段保存，保留旧字体/布局/材质/尺寸并核对数值范围。
  * [POS]: Web 设置交互契约，不连接真实宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -48,6 +48,8 @@ test('workbench settings save only their own preference fields', { timeout: 7500
         dockWidth: 340.6875,
         splitRatio: 0.45,
         dockOpen: true,
+        sidebarNewChat: true,
+        sidebarDots: true,
         material: 'frosted',
         liquidVariant: 'regular',
         fontOffset: 10.130000000000003,
@@ -103,31 +105,8 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     assert.equal(await source.inputValue(), 'body');
     const newChat = page.getByRole('switch', { name: '在新聊天中启用 Palboo', exact: true });
     const dots = page.getByRole('switch', { name: '在 Dots 中启用 Palboo', exact: true });
-    assert.equal(await newChat.getAttribute('aria-checked'), 'false');
-    assert.equal(await dots.getAttribute('aria-checked'), 'false');
-    await newChat.click();
-    await page.waitForFunction(
-      () =>
-        document.querySelector('#sidebar-new-chat [role=switch]')?.getAttribute('aria-checked') ===
-        'true',
-    );
-    assert.deepEqual(saves.at(-1).ui, { sidebarNewChat: true });
-    assert.equal(await dots.getAttribute('aria-checked'), 'false');
-    await dots.click();
-    await page.waitForFunction(
-      () =>
-        document.querySelector('#sidebar-dots [role=switch]')?.getAttribute('aria-checked') ===
-        'true',
-    );
-    assert.deepEqual(saves.at(-1).ui, { sidebarDots: true });
-    await newChat.click();
-    await page.waitForFunction(
-      () =>
-        document.querySelector('#sidebar-new-chat [role=switch]')?.getAttribute('aria-checked') ===
-        'false',
-    );
-    assert.deepEqual(saves.at(-1).ui, { sidebarNewChat: false });
-    assert.equal(await dots.getAttribute('aria-checked'), 'true');
+    assert.equal(await newChat.count(), 0);
+    assert.equal(await dots.count(), 0);
     const width = page.getByLabel('侧栏宽度', { exact: true });
     assert.equal(await width.inputValue(), '341');
     assert.equal(prefs.ui.dockWidth, 340.6875, 'displaying a legacy width must not rewrite it');
@@ -234,8 +213,8 @@ test('workbench settings save only their own preference fields', { timeout: 7500
       );
     await updateOptions(false, false);
     const pinning = page.getByRole('switch', { name: '桌面窗口置顶' });
-    assert.equal(await newChat.isVisible(), prefs.ui.sidebarNewChat === true);
-    assert.equal(await dots.isVisible(), prefs.ui.sidebarDots === true);
+    assert.equal(await newChat.count(), 0);
+    assert.equal(await dots.count(), 0);
     assert.equal(await pinning.isVisible(), false);
     assert.equal(await width.isVisible(), false);
     await updateOptions(false, true);

@@ -606,7 +606,21 @@ html:root .settings-nav {
 }
 .settings-feature-placement {
   flex: none;
-  inline-size: clamp(136px, 24vw, 176px);
+  inline-size: clamp(112px, 23vw, 136px);
+}
+.settings-feature-placement .settings-native-select[data-control-width='compact'] {
+  inline-size: 100%;
+}
+.settings-feature-placement select[data-slot='native-select'] {
+  padding-inline: 8px 28px;
+}
+@supports (appearance: base-select) {
+  .settings-feature-placement {
+    --picker-padding: 3px;
+    --picker-option-gap: 6px;
+    --picker-option-height: 30px;
+    --picker-option-padding: 5px 8px;
+  }
 }
 .settings-feature-config-only > .settings-feature-placement {
   margin-inline-end: calc(var(--settings-switch-width, 36px) + var(--feature-row-control-gap));

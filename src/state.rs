@@ -530,7 +530,7 @@ impl App {
         let panel = self.panel.lock().await;
         Some((
             self.view().connection.endpoint?,
-            json!({"enabled":outline,"modelSwitching":model,"newChat":panel.prefs.ui.sidebar_new_chat,
+            json!({"enabled":outline,"modelSwitching":model,"newChat":true,
                    "language":panel.prefs.language,"systemLanguage":crate::i18n::system_locale()}),
         ))
     }
@@ -548,15 +548,6 @@ impl App {
             view.desktop = DesktopStatus::default();
             view.updated_at = now();
         });
-    }
-
-    pub async fn host_page_allowed(&self) -> bool {
-        let kind = self.views.borrow().desktop.page_kind.clone();
-        match kind.as_deref() {
-            Some("new-chat") => self.panel.lock().await.prefs.ui.sidebar_new_chat,
-            Some("dots") => self.panel.lock().await.prefs.ui.sidebar_dots,
-            _ => true,
-        }
     }
 
     pub async fn disconnect(&self) {

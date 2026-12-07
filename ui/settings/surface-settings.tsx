@@ -267,10 +267,11 @@ export function SurfaceSettings({
           <Icon name="chevron-right" />
         </summary>
         <div className="settings-disclosure-content settings-surface-rows">
-          <div className="settings-surface-item">
+          <div className="settings-surface-item" hidden={!advanced} data-settings-advanced-only>
             <label className="settings-field text-sm">
               <span className="whitespace-nowrap">{tr('屏幕')}</span>
               <NativeSelect
+                id="edge-screen"
                 aria-label={tr('贴边屏幕')}
                 disabled={disabled}
                 value={edge?.screen || ''}
@@ -296,6 +297,7 @@ export function SurfaceSettings({
               <span className="whitespace-nowrap">{tr('边缘')}</span>
               <NativeSelect
                 controlWidth="short"
+                id="edge-side"
                 aria-label={tr('贴边边缘')}
                 disabled={disabled}
                 value={edge?.edge || 'right'}
@@ -307,13 +309,14 @@ export function SurfaceSettings({
               </NativeSelect>
             </label>
           </div>
-          <div className="settings-surface-item">
+          <div className="settings-surface-item" hidden={!advanced} data-settings-advanced-only>
             <label className="settings-field text-sm">
               <span className="whitespace-nowrap">
                 {tr('位置 ')}
                 {Math.round(position)}%
               </span>
               <input
+                id="edge-offset"
                 aria-label={tr('贴边位置')}
                 type="range"
                 min="0"
@@ -326,7 +329,7 @@ export function SurfaceSettings({
               />
             </label>
           </div>
-          <div className="settings-surface-item">
+          <div className="settings-surface-item" hidden={!advanced} data-settings-advanced-only>
             <Toggle
               id="edge-keep-open"
               label={tr('保持展开')}

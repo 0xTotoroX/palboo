@@ -385,9 +385,8 @@ async function checkHostOwnership(page, layout) {
             const source = await mount(from, 3, 'editor', 'absent');
             const current = await mount(to, flags, marker, annotationPosition);
             const trace = JSON.stringify({ layout, from, to, flags, marker, annotationPosition });
-            const allowed = !empty || Boolean(flags & (to === 'dots' ? 2 : 1));
             const result = await page.evaluate(
-              async ({ source, current, empty, allowed, to }) => {
+              async ({ source, current, empty, to }) => {
                 const api = window.__companionFloatingPanel;
                 const f = window.workbenchFixture.ownership;
                 const stale = await api.panelCommand({
@@ -399,14 +398,6 @@ async function checkHostOwnership(page, layout) {
                 const generation = empty
                   ? await api.panelCommand({ ...current, kind: 'generate' })
                   : null;
-                const disabledWrite = allowed
-                  ? null
-                  : await api.panelCommand({
-                      ...current,
-                      kind: 'quick-fill',
-                      index: 0,
-                      submit: true,
-                    });
                 const slots = [...document.querySelectorAll('[data-palboo-dock]')];
                 const owner = document.querySelector('#fixture-marked-chat') || f.content;
                 const slot = slots[0];
@@ -426,7 +417,6 @@ async function checkHostOwnership(page, layout) {
                     editor.left >= bounds.left - 1 &&
                     editor.right <= slot.getBoundingClientRect().left + 1,
                   stale: stale.ok,
-                  disabledWrite: disabledWrite?.ok,
                   generation: generation?.ok,
                   drafts: Object.entries(f.forms).map(([key, form]) => [
                     key,
@@ -436,19 +426,18 @@ async function checkHostOwnership(page, layout) {
                   submits: window.submitCount,
                 };
               },
-              { source, current, empty, allowed, to },
+              { source, current, empty, to },
             );
             assert.deepEqual(
               result,
               {
                 kind: empty ? to : 'chat',
                 session: empty ? '' : to === 'work' ? 'fixture-thread-a' : 'app-chat',
-                slots: Number(allowed),
+                slots: 1,
                 sameRoot: true,
-                owner: allowed,
-                fits: allowed,
+                owner: true,
+                fits: true,
                 stale: false,
-                disabledWrite: allowed ? undefined : false,
                 generation: empty ? false : undefined,
                 drafts: kinds.map((kind) => [kind, 'draft-' + kind]),
                 annotation: 'annotation draft',
@@ -2052,26 +2041,24 @@ const cases = [
     async (page) => {
       await mode(page, true);
       let revision = 10;
-      const prefer = (kind, enabled) =>
-        page.evaluate(
-          ({ kind, enabled, revision }) => {
-            const api = window.__companionFloatingPanel;
-            api.syncPanelPreferences(
-              {
-                ...api.panelPreferences(),
-                sidebarNewChat: kind === 'new-chat' ? enabled : !enabled,
-                sidebarDots: kind === 'dots' ? enabled : !enabled,
-              },
-              revision,
-              false,
-            );
-          },
-          { kind, enabled, revision: ++revision },
-        );
       for (const kind of ['new-chat', 'dots']) {
-        for (const enabledBeforeMount of [false, true]) {
-          const label = JSON.stringify({ kind, enabledBeforeMount });
-          await prefer(kind, enabledBeforeMount);
+        for (const legacyEnabled of [false, true]) {
+          const label = JSON.stringify({ kind, legacyEnabled });
+          await page.evaluate(
+            ({ legacyEnabled, revision }) => {
+              const api = window.__companionFloatingPanel;
+              api.syncPanelPreferences(
+                {
+                  ...api.panelPreferences(),
+                  sidebarNewChat: legacyEnabled,
+                  sidebarDots: legacyEnabled,
+                },
+                revision,
+                false,
+              );
+            },
+            { legacyEnabled, revision: ++revision },
+          );
           const work = await page.evaluate(() => {
             document.querySelector('#composer-form .ProseMirror').textContent =
               'retained Work draft';
@@ -2088,10 +2075,6 @@ const cases = [
             [kind, ''],
             label,
           );
-          if (!enabledBeforeMount) {
-            assert.equal(await page.locator('[data-palboo-dock]').count(), 0, label);
-            await prefer(kind, true);
-          }
           await page.waitForSelector('#foreground-chat [data-palboo-dock][data-expanded="true"]');
           assert.equal(await page.locator('[data-palboo-dock]').count(), 1, label);
           const result = await page.evaluate(async (work) => {
@@ -2138,23 +2121,15 @@ const cases = [
     async (page) => {
       await mode(page, true);
       await openChatSurface(page);
-      const key = kind === 'dots' ? 'sidebarDots' : 'sidebarNewChat';
-      const other = kind === 'dots' ? 'sidebarNewChat' : 'sidebarDots';
-      await page.evaluate(
-        ({ kind, other }) => {
-          const api = window.__companionFloatingPanel;
-          const content = document.querySelector('#foreground-chat [data-palboo-chat-content]');
-          content.querySelector('.thread-scroll-container').remove();
-          if (kind === 'dots') content.classList.add('messaging-root', 'messaging-embedded');
-          content.querySelector('.ProseMirror').textContent = 'foreground draft';
-          api.syncPanelPreferences({ ...api.panelPreferences(), [other]: true }, 5, false);
-          api.scan();
-        },
-        { kind, other },
-      );
-      await page.waitForFunction(
-        () => document.querySelectorAll('[data-palboo-dock]').length === 0,
-      );
+      await page.evaluate((kind) => {
+        const api = window.__companionFloatingPanel;
+        const content = document.querySelector('#foreground-chat [data-palboo-chat-content]');
+        content.querySelector('.thread-scroll-container').remove();
+        if (kind === 'dots') content.classList.add('messaging-root', 'messaging-embedded');
+        content.querySelector('.ProseMirror').textContent = 'foreground draft';
+        api.scan();
+      }, kind);
+      await page.waitForSelector('#foreground-chat [data-palboo-dock][data-expanded="true"]');
       assert.equal(
         await page.evaluate(() => window.__companionFloatingPanel.desktopStatus().pageKind),
         kind,
@@ -2165,11 +2140,6 @@ const cases = [
         ),
         '',
       );
-      await page.evaluate((key) => {
-        const api = window.__companionFloatingPanel;
-        api.syncPanelPreferences({ ...api.panelPreferences(), [key]: true }, 6, false);
-      }, key);
-      await page.waitForSelector('#foreground-chat [data-palboo-dock][data-expanded="true"]');
       assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
       assert.equal(
         await page.locator('#foreground-composer .ProseMirror').innerText(),
@@ -2630,7 +2600,6 @@ const cases = [
       await mode(page, true);
       await page.evaluate(() => {
         const p = window.__companionFloatingPanel;
-        p.syncPanelPreferences({ ...p.panelPreferences(), sidebarNewChat: true }, 1, false);
         const content = document.querySelector('#fixture-host-content');
         content.setAttribute('data-app-shell-main-content-layout', 'default');
         content.querySelector('.thread-scroll-container').remove();
@@ -2678,10 +2647,11 @@ const cases = [
         const p = window.__companionFloatingPanel;
         p.syncPanelPreferences({ ...p.panelPreferences(), sidebarNewChat: false }, 2, false);
       });
-      await slot.waitFor({ state: 'detached' });
+      await settle(page);
+      assert.equal(await slot.count(), 1);
       assert.equal(
         await page.evaluate(() => window.__companionFloatingPanel.hostPageAllowed()),
-        false,
+        true,
       );
     },
     { advanceInitialOutline: true },
@@ -2720,7 +2690,7 @@ const cases = [
     },
   ],
   ...['new chat', 'Dots'].map((kind) => [
-    `sidebar opts into ${kind} independently with one official composer marker and no message list`,
+    `sidebar is available in ${kind} with one official composer marker and preserves the closed state`,
     async (page, baseline) => {
       await mode(page, true);
       const entry = page.getByRole('button', { name: 'Palboo', exact: true });
@@ -2750,35 +2720,6 @@ const cases = [
         window.__companionFloatingPanel.scan();
         window.__companionFloatingPanel.renderFloat();
       }, kind);
-      await page.waitForFunction(
-        () => window.__companionFloatingPanel.state.dockStatus === 'unsupported',
-      );
-      assert.equal(await page.locator(slotSelector).count(), 0, 'default is disabled');
-      await entry.press('Enter');
-      assert.equal(await page.locator(slotSelector).count(), 0, 'entry cannot bypass the setting');
-      const key = kind === 'new chat' ? 'sidebarNewChat' : 'sidebarDots';
-      const other = kind === 'new chat' ? 'sidebarDots' : 'sidebarNewChat';
-      await page.evaluate(
-        ({ saved, other }) => {
-          window.__companionFloatingPanel.syncPanelPreferences(
-            { ...saved, [other]: true },
-            1,
-            false,
-          );
-        },
-        { saved, other },
-      );
-      assert.equal(
-        await page.locator(slotSelector).count(),
-        0,
-        'other page setting cannot enable this page',
-      );
-      await page.evaluate(
-        ({ saved, key }) => {
-          window.__companionFloatingPanel.syncPanelPreferences({ ...saved, [key]: true }, 2, false);
-        },
-        { saved, key },
-      );
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',
       );
@@ -2839,33 +2780,21 @@ const cases = [
       const actual = await page.evaluate(() => window.__companionFloatingPanel.panelPreferences());
       assert.equal(actual.layoutMode, saved.layoutMode);
       assert.equal(actual.dockWidth, saved.dockWidth);
-      await page.evaluate((key) => {
+      await page.evaluate(() => {
         const api = window.__companionFloatingPanel;
-        api.syncPanelPreferences({ ...api.panelPreferences(), [key]: false }, 3, false);
-      }, key);
-      await page.waitForFunction(
-        () => window.__companionFloatingPanel.state.dockStatus === 'unsupported',
-      );
+        api.syncPanelPreferences(
+          { ...api.panelPreferences(), sidebarNewChat: false, sidebarDots: false },
+          3,
+          false,
+        );
+      });
+      await settle(page);
+      assert.equal(await page.locator(slotSelector).count(), 1);
       assert.equal(
-        await page.locator(slotSelector).count(),
-        0,
-        'disabling releases the existing slot',
+        await page.evaluate(() => window.__companionFloatingPanel.state.dockStatus),
+        'open',
+        'legacy flags do not close the workbench',
       );
-      near(
-        (await box(page, '#fixture-host-content')).width,
-        baseline.width,
-        'disabled restores host width',
-      );
-      assert.equal(
-        await page.evaluate(() => window.__companionFloatingPanel.state.dockOpen),
-        true,
-        'disabled preserves open intent',
-      );
-      await page.evaluate((key) => {
-        const api = window.__companionFloatingPanel;
-        api.syncPanelPreferences({ ...api.panelPreferences(), [key]: true }, 4, false);
-      }, key);
-      await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       await entry.press('Enter');
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',

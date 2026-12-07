@@ -67,6 +67,7 @@ pub struct Ui {
     pub dock_layout: Option<WorkbenchLayout>,
     pub popout_layout: Option<WorkbenchLayout>,
     pub dock_open: bool,
+    // Retained in stored preferences and the wire format for older versions.
     pub sidebar_new_chat: bool,
     pub sidebar_dots: bool,
     pub material: String,
@@ -104,7 +105,7 @@ impl Default for Ui {
     }
 }
 impl Ui {
-    // Full-UI clients preserve Web-only page switches and missing legacy feature fonts.
+    // Full-UI clients preserve legacy page preferences and missing feature fonts.
     fn preserve_web_preferences(&mut self, previous: &Self) {
         self.sidebar_new_chat = previous.sidebar_new_chat;
         self.sidebar_dots = previous.sidebar_dots;
@@ -751,7 +752,7 @@ impl App {
         };
         Ok(
             json!({"preferences":prefs,"systemLanguage":crate::i18n::system_locale(),"ready":ready,"presented":presented,"snapshot":snapshot,
-            "scopeAllowed":self.host_page_allowed().await,
+            "scopeAllowed":true,
             "connection":self.view().connection.status}),
         )
     }
