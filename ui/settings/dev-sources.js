@@ -1,7 +1,7 @@
 import { tr, getLocale, setLocale } from '../shared/i18n.js';
 /*
  * [INPUT]: 开发网关注入的脚本、同源认证 API 与共享外观变量。
- * [OUTPUT]: 跟随设置主题的 Dev 目录单选列表、右侧切换操作与跨重载资源回读确认；不显示提交或资源哈希。
+ * [OUTPUT]: 跟随设置主题的 Dev 目录单选列表、强调色切换动画与跨重载资源回读确认；不显示提交或资源哈希。
  * [POS]: 由开发监督进程提供，旧 worktree 无需合并此模块；不进入正式构建或聊天界面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -47,7 +47,7 @@ input{width:18px;height:18px;margin:0;accent-color:var(--buddy-text,CanvasText)}
 button{display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;gap:var(--settings-button-gap,6px);min-height:var(--settings-control-height,38px);padding:calc(var(--settings-space,4px) * 1.25) var(--settings-control-padding,12px);border:1px solid transparent;border-radius:var(--settings-button-radius,var(--settings-control-radius,4px));font:inherit;font-size:var(--settings-text-size,.875rem);line-height:var(--settings-body-line-height,1.5);font-weight:500;white-space:normal;overflow-wrap:anywhere;cursor:pointer;background:var(--buddy-text,CanvasText);color:var(--buddy-page,Canvas);transition:opacity .16s}
 button:disabled{opacity:.35;cursor:default}button:focus-visible{outline:2px solid var(--buddy-focus,Highlight);outline-offset:2px}
 button[data-busy="true"]{opacity:1;cursor:progress}
-button[data-busy="true"]::before{content:"";width:14px;height:14px;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:source-spin .8s linear infinite}
+button[data-busy="true"]::before{content:"";width:16px;height:16px;box-sizing:border-box;color:var(--buddy-accent,currentColor);border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:source-spin .8s linear infinite}
 @media(hover:hover){.source-row:hover:not(:has(:disabled)){border-color:var(--buddy-text,CanvasText)}}
 @keyframes source-spin{to{transform:rotate(360deg)}}
 @keyframes source-confirm{from{opacity:.35}to{opacity:1}}

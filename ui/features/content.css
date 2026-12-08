@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 大纲和建议 DOM、状态属性与共享变量。
- * [OUTPUT]: 无框建议列表、快捷词、大纲和居中内容状态；圆环跟随主题，定位操作紧随短目录。
+ * [OUTPUT]: 无框建议列表、快捷词、大纲和居中内容状态；圆环优先读取宿主强调色，定位操作紧随短目录。
  * [POS]: 功能内容样式，由 workspace/mount 与 shell/install-styles 共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -233,9 +233,16 @@
 }
 
 .csw-progress-ring {
+  --progress-accent: var(
+    --host-accent,
+    var(
+      --codex-theme-accent-color,
+      var(--app-color-text-accent, var(--csw-accent, var(--csw-text)))
+    )
+  );
   border: 2px solid color-mix(in srgb, var(--csw-text) 11%, transparent);
   border-radius: var(--buddy-radius-pill);
-  border-top-color: var(--csw-accent, var(--csw-text));
+  border-top-color: var(--progress-accent);
   flex: 0 0 auto;
   height: 18px;
   width: 18px;
@@ -632,7 +639,7 @@
   .csw-progress[data-kind='outline'] > .csw-progress-ring {
     animation: none;
     border-top-color: color-mix(in srgb, var(--csw-text) 11%, transparent);
-    color: var(--csw-accent, var(--csw-text));
+    color: var(--progress-accent);
     position: relative;
   }
 

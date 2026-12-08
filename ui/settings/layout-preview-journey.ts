@@ -1,5 +1,5 @@
 /* [INPUT]: Destination and geometry from the shared modeled device scene.
- * [OUTPUT]: Interruptible window handoff; reduced motion and hidden pages settle immediately.
+ * [OUTPUT]: Interruptible window handoff with synchronous target geometry on hidden pages.
  * [POS]: Pure preview motion shared by settings and the standalone website; no services.
  * [PROTOCOL]: Keep settings/AGENTS.md and website/AGENTS.md in sync. */
 import { useEffect, useRef, useState } from 'react';
@@ -91,5 +91,6 @@ export function useDemoJourney(location: string, target: DemoFrame, animate = tr
       document.removeEventListener('keydown', finish);
     };
   }, [location, target, animate]);
-  return frame;
+  // Background tabs suspend ResizeObserver, so panes must measure the destination on first render.
+  return document.hidden ? target : frame;
 }

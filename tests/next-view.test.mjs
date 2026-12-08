@@ -1,9 +1,10 @@
 /* [INPUT]: Real suggestion view with synthetic projections and commands.
- * [OUTPUT]: Waiting, empty success, failed regeneration, and read-only suggestions bound to their source.
+ * [OUTPUT]: Host-accented progress rings, empty success, failed regeneration, and read-only suggestions bound to their source.
  * [POS]: Isolated browser; no host or generation service. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
 test('regeneration preserves readable suggestions for the same answer only', async (t) => {
@@ -11,6 +12,14 @@ test('regeneration preserves readable suggestions for the same answer only', asy
     stdin: {
       resolveDir: process.cwd(),
       contents: `import {createNextView} from './ui/features/next/view.js';
+        import {outlineHtml} from './ui/features/outline/view.js';
+        import {surfaceStyle} from './ui/surfaces/theme/appearance';
+        window.applyAccent = (accent) => {
+          const colors = surfaceStyle({surface:{theme:'black'},colors:{accent}});
+          for(const key of ['--host-accent','--accent','--ink'])
+            document.body.style.setProperty(key,colors[key]);
+        };
+        window.pendingOutline = outlineHtml({outlineStatus:'pending',outlineItems:[]});
         import {setLocale} from './ui/shared/i18n.js';
         window.setLocale = setLocale;
         window.commands = [];
@@ -51,6 +60,28 @@ test('regeneration preserves readable suggestions for the same answer only', asy
   const loading = page.getByRole('status', { name: '正在生成建议' });
   await loading.locator('.csw-progress-ring').waitFor({ state: 'attached' });
   assert.equal((await loading.textContent()).trim(), '');
+  await page.addStyleTag({ content: await readFile('ui/features/content.css', 'utf8') });
+  await page.evaluate(() => {
+    document.body.style.setProperty('--csw-accent', 'var(--accent)');
+    document.body.style.setProperty('--csw-text', 'var(--ink)');
+    document.body.insertAdjacentHTML('beforeend', window.pendingOutline);
+  });
+  for (const accent of ['rgb(166, 125, 242)', 'rgb(26, 135, 220)']) {
+    await page.evaluate((color) => window.applyAccent(color), accent);
+    assert.equal(
+      await loading
+        .locator('.csw-progress-ring')
+        .evaluate((node) => getComputedStyle(node).borderTopColor),
+      accent,
+    );
+    assert.equal(
+      await page
+        .locator('.csw-outline-progress-arc path')
+        .evaluate((node) => getComputedStyle(node).stroke),
+      accent,
+    );
+  }
+  await page.evaluate(() => document.querySelector('.csw-progress[data-kind=outline]').remove());
   await page.evaluate(() => {
     render({
       scanBusy: false,

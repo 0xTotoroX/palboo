@@ -1,6 +1,6 @@
 import { tr, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared feature icons, live mounts with header actions, per-surface layout and authenticated save callback.
- * [OUTPUT]: Flat/nested layout interpretation, icon tabs, local split/merge, focus, persistent title folding and resizing with checked saves; views stay mounted.
+ * [OUTPUT]: Flat/nested layouts, rendered arrangement, icon tabs, split/merge, focus, title folding and resizing with checked saves.
  * [POS]: Presentation-only composition; reuses the workbench gestures and styles.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { featureIcons, titles } from '../../shared/features';
@@ -69,7 +69,15 @@ export function resolveFeatureLayout(saved, legacy, ids) {
       };
 }
 
-export function installFeatureLayout(root, { save, error, inlineMenu = false }) {
+export function installFeatureLayout(
+  root,
+  {
+    save,
+    error,
+    inlineMenu = false,
+    onArrangement = /** @type {((axis: string) => void) | null} */ (null),
+  },
+) {
   const panes = document.createElement('div');
   panes.className = 'csw-workbench-panes csw-feature-panes';
   root.append(panes);
@@ -683,6 +691,7 @@ export function installFeatureLayout(root, { save, error, inlineMenu = false }) 
     panes.dataset.tabPosition =
       merged && !outlineOnly ? groups[0].tabPosition || layout.tabPosition || 'top' : 'top';
     updateGrid(tree, panes, focused);
+    onArrangement?.(merged ? 'tabs' : panes.dataset.axis);
     positionMenu();
     for (const item of items) {
       if (item.node.hidden || item.node.parentNode === parking) continue;
