@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -65,6 +66,21 @@ class ConnectorReleaseTests(unittest.TestCase):
 
     def prepare(self, documents, **kwargs):
         return self.run_command(['resolver', str(self.lock), '--stage', str(self.stage)], documents, **kwargs)
+
+    def test_api_token_is_only_sent_to_latest_metadata_through_stdin(self):
+        token = 'test-github-token'
+        documents, _ = self.fixtures()
+        asset_url = next(url for url in documents if url.endswith('.zip'))
+        destination = self.directory / 'download'
+        with patch.dict(os.environ, {'GH_TOKEN': token}), patch.object(release.subprocess, 'run') as curl:
+            release.download(release.LATEST, destination, 1024)
+            release.download(asset_url, destination, 1024)
+        metadata_call, asset_call = curl.call_args_list
+        self.assertEqual(metadata_call.args[0][-3:], ['--header', '@-', release.LATEST])
+        self.assertNotIn(token, ' '.join(map(str, metadata_call.args[0])))
+        self.assertEqual(metadata_call.kwargs['input'], f'Authorization: Bearer {token}\n')
+        self.assertNotIn('@-', asset_call.args[0])
+        self.assertIsNone(asset_call.kwargs['input'])
 
     def test_new_stable_is_locked_with_the_bytes_that_were_verified(self):
         documents, lock = self.fixtures()
