@@ -172,7 +172,7 @@ DesktopStatus.pageKind 接收共享宿主分类；features、panel 与 surfaces/
 
 设置模式由 panel::Preferences.settings_advanced 逐环境保存，缺省读取非默认老偏好。模式只控制设置页展示。窗口、启停缓存、冷启动和设置预览共用同一份运行偏好。
 
-设置页可选配色：cdp::desktop_status 读取无正文 settingsAppearance，state::View 保留末次有效快照，server 的认证 state/SSE 对设置页投影；panel::Preferences.settings_style（chatgpt/palboo，缺省时设置页采用 Palboo 配色）与 settings_theme 独立，appearance 修订保存不改布局或业务配置。
+设置页统一采用 ChatGPT 配色。cdp::desktop_status 读取无正文 settingsAppearance，state::View 保留末次有效快照，server 的认证 state/SSE 对设置页投影；panel::Preferences.settings_style（chatgpt/palboo）仅保留兼容，settings_theme 控制明暗，appearance 修订保存不改布局或业务配置。
 
 - `settings_navigation.rs`：设置目的地白名单及宿主内打开协调。认证 `/api/settings/open`、桌面/贴边设置及 CLI 启动入口均经当前连接的宿主调用公开 `openSettings`；点击设置时 `settings_navigation/tabs.rs` 记录打开前的候选页，为核验过的宿主设置页设置当前文档与标签会话的内置标识，待当前聊天的带标识设置页收到认证状态，再在同一宿主浏览器上下文回收原设置页和未保存编辑。并发交接只接受当前请求，网站入口独立，空闲无巡检。预设目的地保持 token 并追加 `open=layout-presets`，失败不调用系统浏览器。`i18n::system_locale` 统一投影只读 `systemLanguage` 到设置 HTTP/SSE、宿主及各功能承载，不保存新偏好。
 
