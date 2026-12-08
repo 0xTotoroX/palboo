@@ -42,7 +42,9 @@ document.body.innerHTML = \`
     const motion = async () =>
       page.evaluate(() => {
         const busy = getComputedStyle(document.querySelector('.csw-runtime-dot'));
-        const spin = getComputedStyle(document.querySelector('.csw-command-icon[data-busy="true"] svg'));
+        const spin = getComputedStyle(
+          document.querySelector('.csw-command-icon[data-busy="true"] svg'),
+        );
         const glass = getComputedStyle(document.querySelector('.csw-glass'));
         return {
           busyAnimation: busy.animationName,

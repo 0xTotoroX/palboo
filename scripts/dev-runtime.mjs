@@ -35,7 +35,10 @@ export async function stopChild(child, { timeout = 10000 } = {}) {
 }
 function commandFailureMessage(program, code, signal, stdout, stderr) {
   const status = `${program} 失败 (${code ?? signal})`;
-  const output = [stderr, stdout].map((text) => text.trim()).filter(Boolean).join('\n');
+  const output = [stderr, stdout]
+    .map((text) => text.trim())
+    .filter(Boolean)
+    .join('\n');
   if (!output) return status;
   const lines = output
     .split(/\r?\n/)

@@ -147,7 +147,13 @@ function prepareSourceWeb(path, buildOptions) {
     path,
     () => {
       if (closing) throw new Error('开发会话正在退出，不再启动构建进程');
-      return command('npm', ['run', 'build:web'], { ...buildOptions, env: buildEnv }, children, true);
+      return command(
+        'npm',
+        ['run', 'build:web'],
+        { ...buildOptions, env: buildEnv },
+        children,
+        true,
+      );
     },
     webBuildStop.signal,
     buildEnv,
