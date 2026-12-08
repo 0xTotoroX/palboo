@@ -675,12 +675,16 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                 Command::Get { scope } => {
                     if let Some(scope) = scope {
                         let (path, body) = scope.read();
-                        runtime.request(path, body).await?
+                        let timeout =
+                            matches!(scope, Scope::Tasks).then_some(crate::tasks::CLI_TIMEOUT);
+                        runtime.request_with_timeout(path, body, timeout).await?
                     } else {
                         let mut all = json!({});
                         for scope in SCOPES {
                             let (path, body) = scope.read();
-                            let result = runtime.request(path, body).await;
+                            let timeout =
+                                matches!(scope, Scope::Tasks).then_some(crate::tasks::CLI_TIMEOUT);
+                            let result = runtime.request_with_timeout(path, body, timeout).await;
                             all[scope.name()] =
                                 if matches!(scope, Scope::Performance | Scope::IcloudBackup) {
                                     result.unwrap_or_else(
@@ -781,7 +785,10 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                         "请用 --dry-run 核对任务内容，并提交预览的 revision"
                     );
                     let (path, body) = scope.read();
-                    let before = runtime.request(path, body).await?;
+                    // The task state is serialized with Apple synchronization on the server.
+                    let timeout =
+                        matches!(scope, Scope::Tasks).then_some(crate::tasks::CLI_TIMEOUT);
+                    let before = runtime.request_with_timeout(path, body, timeout).await?;
                     let patch = prepare(scope, patch, &before)?;
                     let confirmation = dangerous(scope, &patch, &before);
                     if dry_run {
@@ -800,13 +807,11 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                                 _ => {}
                             }
                         }
-                        let timeout =
-                            matches!(scope, Scope::Tasks).then_some(crate::tasks::CLI_TIMEOUT);
                         let result = runtime
                             .request_with_timeout(scope.write(), Some(patch), timeout)
                             .await?;
                         let (path, body) = scope.read();
-                        json!({"saved":true,"scope":scope.name(),"result":result,"current":runtime.request(path,body).await?})
+                        json!({"saved":true,"scope":scope.name(),"result":result,"current":runtime.request_with_timeout(path,body,timeout).await?})
                     }
                 }
                 _ => unreachable!(),
