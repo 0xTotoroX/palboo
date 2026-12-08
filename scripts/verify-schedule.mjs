@@ -38,8 +38,8 @@ export function gateEnvironment(gate, budget, env) {
 // These names are stable report keys. Dependencies describe the files a command consumes.
 export function verificationPlan(native, { browserSlots } = verificationBudget()) {
   const gates = [];
-  const add = (id, command, args, needs = [], resource, slots = 0) =>
-    gates.push({ id, command, args, needs, resource, browserSlots: slots });
+  const add = (id, command, args, needs = [], resource, slots = 0, timeoutMs) =>
+    gates.push({ id, command, args, needs, resource, browserSlots: slots, timeoutMs });
   const node = (id, file, needs, resource, slots = 1) =>
     add(id, process.execPath, ['tests/' + file + '.mjs'], needs, resource, slots);
   const build = (profile, needs) =>
@@ -72,6 +72,8 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
     ['web'],
     undefined,
     Math.max(1, Math.min(4, browserSlots - 1)),
+    // GitHub's Apple Silicon runner executes this browser suite serially.
+    20 * 60_000,
   );
   // app-mode uses a copied debug CLI, isolated Node adapters and loopback HTTP.
   add('node-debug', process.execPath, ['scripts/test-node.mjs', '--debug-tests'], ['debug']);
@@ -210,8 +212,8 @@ export async function runPlan(
 
 // Each suite owns a process group. A timed-out npm/Node wrapper must not leave workers behind.
 export function runCommand(
-  { command, args },
-  { cwd, env, stdio = 'inherit', signal, timeoutMs = 15 * 60_000 },
+  { command, args, timeoutMs = 15 * 60_000 },
+  { cwd, env, stdio = 'inherit', signal },
 ) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();

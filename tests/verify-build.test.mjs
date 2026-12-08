@@ -848,6 +848,8 @@ test('browser admission limits nested suite fan-out and releases every reservati
       assert.deepEqual(byId.get('lifecycle').needs, ['release']);
       assert.equal(byId.get('lifecycle').resource, 'desktop');
       assert.ok(slots('node') >= 1 && slots('node') <= 4);
+      assert.equal(byId.get('node').timeoutMs, 20 * 60_000);
+      assert.ok(plan.every((gate) => gate.id === 'node' || gate.timeoutMs === undefined));
       for (const gate of plan) {
         const env = gateEnvironment(gate, budget, Object.freeze({ RUST_TEST_THREADS: '1' }));
         assert.equal(Number(env.CARGO_BUILD_JOBS), budget.compilerJobs);
