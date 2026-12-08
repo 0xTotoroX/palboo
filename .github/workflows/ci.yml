@@ -112,6 +112,8 @@ jobs:
       - name: Check embedded glass
         run: npm run test:glass
       - name: Package verified App
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: npm run package
       - name: Save App and build identity
         uses: actions/upload-artifact@v7

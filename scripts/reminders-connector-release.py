@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -50,15 +51,22 @@ def sha256(path):
 
 
 def download(url, destination, size_limit):
-    subprocess.run(
-        ['/usr/bin/curl', '-q', '--fail', '--silent', '--show-error', '--location',
-         '--proto', '=https', '--proto-redir', '=https', '--http1.1',
-         '--retry', '2', '--retry-all-errors',
-         '--connect-timeout', '15', '--max-time', '180', '--max-filesize', str(size_limit),
-         '--header', 'Cache-Control: no-cache', '--user-agent', 'RemindersConnectorRelease/1',
-         '--output', destination, url],
-        check=True,
-    )
+    command = [
+        '/usr/bin/curl', '-q', '--fail', '--silent', '--show-error', '--location',
+        '--proto', '=https', '--proto-redir', '=https', '--http1.1',
+        '--retry', '2', '--retry-all-errors',
+        '--connect-timeout', '15', '--max-time', '180', '--max-filesize', str(size_limit),
+        '--header', 'Cache-Control: no-cache', '--user-agent', 'RemindersConnectorRelease/1',
+        '--output', destination,
+    ]
+    auth_header = None
+    if url == LATEST and (token := os.environ.get('GH_TOKEN')):
+        if '\r' in token or '\n' in token:
+            raise ValueError('Invalid GitHub API token')
+        # Keep the token out of process arguments and failed-command diagnostics.
+        command.extend(['--header', '@-'])
+        auth_header = f'Authorization: Bearer {token}\n'
+    subprocess.run([*command, url], input=auth_header, text=True, check=True)
 
 
 def release_asset(release, name, limit):
