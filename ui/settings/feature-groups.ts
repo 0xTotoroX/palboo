@@ -46,7 +46,7 @@ export const settingsFeatureGroups = [
     get title() {
       return tr('历史记录');
     },
-    pages: ['chat-archive', 'git-history'],
+    pages: ['git-history', 'chat-archive'],
   },
 ] satisfies {
   readonly title: string;

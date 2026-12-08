@@ -839,7 +839,7 @@ test(
         对话与模型: ['常用提示词', '提示词优化', '下一步建议', '模型切换'],
         阅读与理解: ['回答大纲', '术语释义', '阅读与网页'],
         任务与协作: ['任务清单', '长任务进度', 'Agent 委派'],
-        历史记录: ['聊天归档', 'Git'],
+        历史记录: ['Git', '聊天归档'],
       };
       const featureNames = Object.values(featureGroups).flat();
       const directoryNames = [

@@ -157,6 +157,93 @@ test('chat switch while backend responds cannot open browser on the new chat', a
   assert.match(result.message, /聊天正在切换/);
 });
 
+for (const kind of ['new chat', 'Dots']) {
+  test(`launcher right-click opens settings from ${kind} before the first message`, async (t) => {
+    const page = await fixture(t);
+    await page.evaluate((kind) => {
+      const source = document.querySelector('[data-conversation-id]');
+      source.removeAttribute('data-conversation-id');
+      source.innerHTML =
+        kind === 'Dots'
+          ? '<div class="messaging-root messaging-embedded"><form data-codex-composer-root><div class="ProseMirror" contenteditable="true">Draft</div></form></div>'
+          : '<div data-codex-composer contenteditable="true">Draft</div>';
+      const editor = source.querySelector('[contenteditable]');
+      window.reply = async () => ({
+        status: 'ok',
+        target: 'web',
+        url: 'http://127.0.0.1:12345/',
+        opening: 'test-settings',
+      });
+      const controls = document.createElement('div');
+      controls.innerHTML =
+        kind === 'Dots'
+          ? '<button role="tab" aria-selected="true" aria-controls="panel" data-tab-id="blank">New tab</button><div role="tabpanel" id="panel" aria-label="New tab" data-tab-id="blank"><input role="combobox" data-browser-sidebar-address-input></div>'
+          : '<button>New tab</button><div id="panel"></div>';
+      document.body.append(controls);
+      const mountAddress = () => {
+        const input = controls.querySelector('input');
+        input.onkeydown = (event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          window.submitted = input.value;
+          input.blur();
+        };
+      };
+      if (kind === 'Dots') {
+        const search = controls.querySelector('input');
+        search.onkeydown = (event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          window.sourceEditor = editor.cloneNode(true);
+          editor.replaceWith(window.sourceEditor);
+          controls.innerHTML =
+            '<button role="tab" aria-selected="true" aria-controls="browser" data-tab-id="browser-tab">Browser</button><div role="tabpanel" id="browser" data-tab-id="browser-tab"><input data-browser-sidebar-address-input></div>';
+          controls.querySelector('input').value = search.value;
+          mountAddress();
+        };
+      } else
+        controls.querySelector('button').onclick = () => {
+          controls.querySelector('#panel').innerHTML = '<input data-browser-sidebar-address-input>';
+          mountAddress();
+        };
+      window.sourceEditor = editor;
+    }, kind);
+    const eye = page.getByRole('button', { name: 'Palboo', exact: true });
+    await eye.click({ button: 'right' });
+    await page.waitForFunction(() => window.requests.length === 2);
+    await page.waitForFunction(() => !runtimeState.settingsOpening);
+    assert.equal(
+      await page.evaluate(() => submitted),
+      'http://127.0.0.1:12345/?settings-tab=test-settings',
+    );
+    assert.deepEqual(await page.evaluate(() => requests[1].payload), {
+      completed: 'test-settings',
+      tabKey: 'test-settings',
+    });
+    assert.equal(
+      await page.evaluate(() => sourceEditor.isConnected && sourceEditor.textContent),
+      'Draft',
+    );
+    assert.equal(await page.locator('.settings-feedback').isVisible(), false);
+
+    await page.evaluate(() => {
+      window.reply = () => new Promise((resolve) => (window.complete = resolve));
+      window.submitted = '';
+      window.pending = openSettings();
+    });
+    await page.waitForFunction(() => window.requests.length === 3);
+    const switched = await page.evaluate((kind) => {
+      const source = kind === 'Dots' ? sourceEditor.closest('.messaging-embedded') : sourceEditor;
+      source.replaceWith(source.cloneNode(true));
+      window.complete({ status: 'ok', target: 'web', url: 'http://127.0.0.1:12345/' });
+      return window.pending;
+    }, kind);
+    assert.equal(switched.ok, false);
+    assert.match(switched.message, /聊天正在切换/);
+    assert.equal(await page.evaluate(() => submitted), '');
+  });
+}
+
 test('preset management carries the deep link through the host browser without an external window', async (t) => {
   const page = await fixture(t);
   await page.evaluate(() => {

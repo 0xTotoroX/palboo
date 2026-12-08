@@ -21,7 +21,7 @@ import {
   stepwiseEnabled,
   stepwiseGenerationMode,
 } from './state.js';
-import { openSettingsBrowser, openWebsiteBrowser } from '../plugin-tab.js';
+import { openSettingsBrowser, openWebsiteBrowser, settingsBrowserSource } from '../plugin-tab.js';
 import { mainChatSessionId } from '../context.js';
 import { emitSignal } from './signals.js';
 import { resetStepwiseFeature } from '../next.js';
@@ -308,7 +308,7 @@ function openSettings({ section, website } = {}) {
   if (settingsOpening) return settingsOpening.promise;
   const generation = runtimeState.runtimeGeneration;
   const operation = { controller: new AbortController(), promise: null };
-  const expectedSession = mainChatSessionId();
+  const expectedSource = website ? mainChatSessionId() : settingsBrowserSource();
   const current = () => settingsOpening === operation && isCurrentRuntime(generation);
   settingsOpening = operation;
   if (!website) {
@@ -332,7 +332,7 @@ function openSettings({ section, website } = {}) {
         throw Error(payload?.message || tr('当前后台尚未提供内置浏览器设置入口。'));
       const result = await (website ? openWebsiteBrowser : openSettingsBrowser)(payload.url, {
         signal: operation.controller.signal,
-        expectedSession,
+        expectedSource,
         tabKey: payload.opening,
         isCurrent: current,
       });
