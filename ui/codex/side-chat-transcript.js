@@ -8,6 +8,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { nativeScope, loadedRuntime } from './side-chat-native.js';
 import {
+  cloudReferenceField,
   cloudReferenceTarget,
   transcriptKey,
   registerCloudReference,
@@ -142,8 +143,8 @@ export function installSideTranscripts(getRuntime = loadedRuntime) {
         get(account.o8) === target.userId;
       if (!matches) {
         // Work 的草稿按聊天 ID 寻址；切换账号时立即移除仅属于旧账号的引用。
-        const field = runtime.c.Ow2S.exports.Qc;
-        const items = scope.get(field, target.id);
+        const field = cloudReferenceField(runtime);
+        const items = field && scope.get(field, target.id);
         if (items?.some((item) => item.id === referenceId(target.id)))
           scope.set(
             field,

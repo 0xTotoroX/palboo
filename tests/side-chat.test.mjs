@@ -355,6 +355,8 @@ test('native scope follows committed alternate and rejects detached ancestry', a
 
 const mainText = (page) =>
   page.evaluate(() => window.rawComposerText(document.querySelector('main .ProseMirror')));
+const parentCards = (page) =>
+  page.evaluate(() => window.cards.map(({ file }) => window.cardFiles[file.path]));
 const noMigration = async (page) => {
   assert.equal(
     (await actions(page)).some(([kind]) =>
@@ -367,7 +369,7 @@ const noMigration = async (page) => {
   assert.equal(await page.locator('[role=tabpanel]').count(), 1);
 };
 
-test('local handoff appends full paginated questions, answers and exact side draft to the original draft, never sends', async () => {
+test('local handoff puts full paginated questions, answers and exact side draft in one card, never sends', async () => {
   const pages = Array.from({ length: 3 }, (_, i) => ({
     data: [
       {
@@ -386,8 +388,8 @@ test('local handoff appends full paginated questions, answers and exact side dra
   try {
     await click(page);
     await settled(page);
-    const text = await mainText(page);
-    assert.ok(text.startsWith('parent draft\n\n'));
+    const [text] = await parentCards(page);
+    assert.equal(await mainText(page), 'parent draft');
     assert.ok(text.endsWith('  unsent\n\nkeep $1 & <text>\n'));
     for (let i = 0; i < 3; i++) {
       assert.ok(text.includes(`question ${i}`));
@@ -403,7 +405,7 @@ test('local handoff appends full paginated questions, answers and exact side dra
       parentId: 'parent',
       turnId: 'turn-1',
     });
-    // Reopen the retained side tab, even with later parent edits: do not insert the same block twice.
+    // Reopen the retained side tab after editing the parent draft.
     await page.evaluate(() => {
       document.querySelector('aside').hidden = false;
       document.querySelector('main .ProseMirror').append('\nmore parent draft');
@@ -413,12 +415,13 @@ test('local handoff appends full paginated questions, answers and exact side dra
     await click(page);
     await settled(page);
     assert.equal(await mainText(page), edited);
+    assert.deepEqual(await parentCards(page), [text]);
   } finally {
     await page.close();
   }
 });
 
-test('cloud current branch including long history returns to the same parent with its existing draft', async () => {
+test('cloud handoff adds one native quote to the original parent and preserves existing quotes and draft', async () => {
   const history = Array.from({ length: 90 }, (_, i) => ({
     role: i % 2 ? 'assistant' : 'user',
     content: [{ content_type: 'text', text: `message ${i} ${'long '.repeat(80)}` }],
@@ -430,10 +433,15 @@ test('cloud current branch including long history returns to the same parent wit
     draft: '\n  side blank lines\n\n',
   });
   try {
+    const userQuote = { id: 'existing-quote', text: 'existing user selection' };
+    await page.evaluate((quote) => window.quotes.set('parent', [quote]), userQuote);
     await click(page);
     await settled(page);
-    const text = await mainText(page);
-    assert.ok(text.startsWith('parent draft\n\n'));
+    const references = await page.evaluate(() => window.quotes.get('parent'));
+    const text = references[1].text;
+    assert.equal(references.length, 2);
+    assert.deepEqual(references[0], userQuote);
+    assert.equal(await mainText(page), 'parent draft');
     assert.ok(text.includes(history[0].content[0].text));
     assert.ok(text.includes(history.at(-1).content[0].text));
     assert.ok(text.endsWith('\n  side blank lines\n\n'));
@@ -442,6 +450,13 @@ test('cloud current branch including long history returns to the same parent wit
       ['hide', 'right'],
     ]);
     await noMigration(page);
+    await page.evaluate(() => {
+      document.querySelector('aside').hidden = false;
+      window.__palbooSideChat.refresh();
+    });
+    await click(page);
+    await settled(page);
+    assert.deepEqual(await page.evaluate(() => window.quotes.get('parent')), references);
   } finally {
     await page.close();
   }
@@ -453,7 +468,8 @@ test('full-width side panel reveals the same parent without closing its tab or l
     await page.evaluate(() => (document.querySelector('main').hidden = true));
     await click(page);
     await settled(page);
-    assert.ok((await mainText(page)).startsWith('parent draft\n\n'));
+    assert.equal(await mainText(page), 'parent draft');
+    assert.equal((await parentCards(page)).length, 1);
     assert.equal(await page.locator('main').isVisible(), true);
     assert.ok(
       await page.evaluate(() =>
@@ -461,6 +477,32 @@ test('full-width side panel reveals the same parent without closing its tab or l
       ),
     );
     await noMigration(page);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a Work account change during card preparation cannot attach the reference', async () => {
+  const page = await fixture({ cloud: true });
+  try {
+    await page.evaluate(() => {
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      crypto.subtle.digest = async (...args) => {
+        await new Promise((resolve) => (window.resumeDigest = resolve));
+        return digest(...args);
+      };
+    });
+    await click(page);
+    await page.waitForFunction(() => !!window.resumeDigest);
+    await page.evaluate(() => {
+      window.account = 'other-account';
+      window.resumeDigest();
+    });
+    await settled(page);
+    assert.equal(await mainText(page), 'parent draft');
+    assert.equal(await page.evaluate(() => window.quotes.size), 0);
+    assert.equal(await page.locator('aside').isVisible(), true);
+    assert.equal(await page.getByRole('button', { name: '复制交接文本' }).count(), 1);
   } finally {
     await page.close();
   }
@@ -550,11 +592,16 @@ test('latest parent edits are preserved; parent IME, streaming, rich text or wro
       }
       await settled(page);
       const text = await mainText(page);
-      if (change === 'draft') assert.ok(text.startsWith('newest parent draft\n\n上下文交接'));
-      else if (change === 'focus-source') {
+      if (change === 'draft') {
+        assert.equal(text, 'newest parent draft\n\n');
+        assert.equal((await parentCards(page)).length, 1);
+      } else if (change === 'focus-source') {
         assert.equal(await page.locator('aside .ProseMirror').textContent(), 'edit on focus');
         assert.equal(text, 'parent draft');
-      } else assert.equal(text, change === 'rich' ? 'referencedraft' : 'parent draft');
+      } else {
+        assert.equal(text, change === 'rich' ? 'referencedraft' : 'parent draft');
+        assert.equal((await parentCards(page)).length, change === 'rich' ? 1 : 0);
+      }
     } finally {
       await page.close();
     }
@@ -625,8 +672,8 @@ test('optimizer cancel/restore and handoff share an immediate lock; late optimiz
       window.release();
     });
     await settled(page);
-    assert.ok((await mainText(page)).includes('unsent'));
-    assert.ok(!(await mainText(page)).includes('late replacement'));
+    assert.match((await parentCards(page))[0], /unsent/);
+    assert.equal(await mainText(page), 'parent draft');
     assert.equal((await actions(page)).filter(([kind]) => kind === 'optimize').length, 1);
     assert.equal(await page.evaluate(() => window.composerActionBusy()), false);
   } finally {
@@ -695,11 +742,11 @@ test('restore stays in the composer while side-chat actions stay in the reply ro
 test('failed parent writes retain a copyable snapshot across reinjection without touching the side draft', async () => {
   const page = await fixture();
   try {
-    await page.evaluate(() =>
-      document.querySelector('main .ProseMirror').addEventListener('input', (e) => {
-        e.target.textContent = 'parent draft';
-      }),
-    );
+    await page.evaluate(() => {
+      window.hooks.attachCard = () => {
+        throw Error('attachment registration unconfirmed');
+      };
+    });
     await click(page);
     await settled(page);
     const recovery = await page.evaluate(() => window.__palbooSideChat.recovery());
@@ -707,6 +754,7 @@ test('failed parent writes retain a copyable snapshot across reinjection without
     const card = page.locator('body > .palboo-feedback-center > .palboo-feedback');
     await card.getByRole('alert').filter({ hasText: '核对原主聊天的草稿和附件' }).waitFor();
     assert.equal(await card.locator('.palboo-feedback-dismiss').count(), 0);
+    assert.equal(await card.getByRole('button', { name: '重试交接' }).count(), 0);
     await page.evaluate(() => {
       window.setup();
       Object.defineProperty(navigator, 'clipboard', {
@@ -742,6 +790,8 @@ test('cloud server/client aliases resolve the original parent, while reparented 
     const page = await fixture({ cloud: true });
     try {
       await page.evaluate((valid) => {
+        delete window.runtime.c.LVH0;
+        window.runtime.c.Ow2S = { exports: { Qc: 'quotes' } };
         window.tab.props.content.sideChat.parentConversationId = valid
           ? 'server-parent'
           : 'unrelated';
@@ -751,9 +801,12 @@ test('cloud server/client aliases resolve the original parent, while reparented 
       }, valid);
       await click(page);
       await settled(page);
-      if (valid) assert.ok((await mainText(page)).startsWith('parent draft\n\n上下文交接'));
-      else {
-        assert.equal(await mainText(page), 'parent draft');
+      assert.equal(await mainText(page), 'parent draft');
+      if (valid) {
+        const quotes = await page.evaluate(() => window.quotes.get('parent'));
+        assert.match(quotes[0].text, /first cloud answer/);
+      } else {
+        assert.equal(await page.evaluate(() => window.quotes.size), 0);
         assert.deepEqual(await actions(page), []);
       }
     } finally {

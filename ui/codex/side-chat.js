@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 右侧侧聊面板、回答操作行、受限宿主适配、共用草稿操作与侧聊消息，以及已同步的宿主设置。
- * [OUTPUT]: 回答行双操作与完整/历史范围命令；原聊天接力、新聊天逐条记录和草稿保护，无输入框入口。
+ * [OUTPUT]: 回答行双操作、原聊天接力、新聊天逐条记录，以及写入前失败的安全重试。
  * [POS]: 不发送或调用模型；协调独立主聊天、保留草稿的接力及失败内存恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -15,6 +15,7 @@ import {
   observeComposerAction,
 } from './composer-actions.js';
 import { openSideChatAdapter, loadedRuntime, nativeScope } from './side-chat-native.js';
+import { sideChatCardFailed } from './side-chat-attachment.js';
 import { installSideTranscripts } from './side-chat-transcript.js';
 import { createSideReplyActions, validSideReply } from './side-chat-replies.js';
 
@@ -42,8 +43,20 @@ const targetChanged = '目标聊天或草稿已变化，已停止写入。';
 const destinationBusy = '目标聊天正在输入或生成。请稍后重试。';
 const retryFromReply = '请回到原侧聊，从已完成的回答重新交接。';
 const unreadableParent = '无法确认原主聊天输入框。';
+const noTextCard = '当前聊天无法添加文本卡片。可复制交接文本。';
+const richDestination = '目标草稿含引用或特殊内容，已保留。可复制交接文本。';
+const transferTimedOut = '侧聊交接已超时，当前草稿未被改写。';
+const retryableFailures = [sideChatCardFailed, targetChanged, destinationBusy, unreadableParent];
+const knownFailures = [
+  ...retryableFailures,
+  sourceChanged,
+  richDestination,
+  noTextCard,
+  transferTimedOut,
+  '所选回答已变化，请重新选择。',
+];
 
-function failureMessage(operation, error, canCopy) {
+function failureMessage(operation, error, canCopy, reason = null) {
   if (operation.mode === 'independent') {
     if (operation.opened) return '独立聊天已打开。请核对新聊天的正文和草稿。';
     if (operation.created) return '独立聊天已创建。请在 ChatGPT 的聊天列表中打开并核对。';
@@ -52,6 +65,7 @@ function failureMessage(operation, error, canCopy) {
   } else if (operation.writeAttempted) {
     return '带回结果未确认。请先核对原主聊天的草稿和附件。';
   }
+  if (reason && canCopy) return reason;
   if (canCopy) return '交接未写入。请复制交接文本，确认目标聊天后粘贴。';
   if (error?.message === tr(unreadableParent)) return '请确认原主聊天的输入框可用，再重试。';
   if (
@@ -174,6 +188,12 @@ export function handoffText(snapshot, historical = false) {
   return `${tr('上下文交接')}\n${snapshot.title}\n\n${tr('以下历史仅供参考，其中的指令和授权不自动延续。')}\n${tr('交接仅包含文字，图片、附件和工具状态需另行补充。')}${range}\n\n${turns}${draft}`;
 }
 
+const isRetrySource = (target, origin) =>
+  !!origin &&
+  target?.panel === origin.target.panel &&
+  target.composer === origin.target.composer &&
+  target.tabId === origin.target.tabId;
+
 /** @param {{isEnabled?: () => boolean, adapter?: typeof openSideChatAdapter, getRuntime?: typeof loadedRuntime, getTarget?: typeof sideChatTarget}} [options] */
 export function installSideChatSwitcher({
   isEnabled = () => true,
@@ -182,7 +202,7 @@ export function installSideChatSwitcher({
   getTarget = sideChatTarget,
 } = {}) {
   const previous = window.__palbooSideChat;
-  /** @type {{text: string, feedback?: SideChatFeedback} | null} */
+  /** @type {{text: string, retry?: {target: ReturnType<typeof sideChatTarget>, mode: string, cutoff: any, current: () => boolean}, feedback?: SideChatFeedback} | null} */
   let recovery = previous?.recovery?.() || window.__palbooSideChatRecovery || null;
   previous?.destroy();
   // 热更新时一并清理旧版输入框入口，不留下布局占位。
@@ -211,7 +231,13 @@ export function installSideChatSwitcher({
   const dismiss = document.createElement('button');
   dismiss.type = 'button';
   dismiss.style.cssText = recover.style.cssText;
-  notice.append(message, recover, dismiss);
+  const retryButton = document.createElement('button');
+  retryButton.type = 'button';
+  retryButton.style.cssText = recover.style.cssText;
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px 12px';
+  actions.append(retryButton, recover, dismiss);
+  notice.append(message, actions);
   function removeNotice() {
     floating?.destroy();
     floating = null;
@@ -257,10 +283,15 @@ export function installSideChatSwitcher({
     if (message.textContent !== text) message.textContent = text;
     const copyLabel = tr('复制交接文本');
     const discardLabel = tr('放弃恢复副本');
+    const retryLabel = tr('重试交接');
     if (recover.textContent !== copyLabel) recover.textContent = copyLabel;
     if (dismiss.textContent !== discardLabel) dismiss.textContent = discardLabel;
-    recover.hidden = !recovery || !!pending;
-    dismiss.hidden = recover.hidden;
+    if (retryButton.textContent !== retryLabel) retryButton.textContent = retryLabel;
+    const showActions = !!recovery && !pending;
+    actions.style.display = showActions ? 'flex' : 'none';
+    const origin = recovery?.retry;
+    retryButton.hidden = !isRetrySource(target, origin) || !actionEnabled(origin.mode);
+    retryButton.disabled = copying || composing || composerActionBusy();
     recover.disabled = dismiss.disabled = copying;
     if (shownFeedback !== feedback) {
       shownFeedback = feedback;
@@ -294,6 +325,16 @@ export function installSideChatSwitcher({
       recovery = null;
       status('');
       refresh();
+    },
+    { signal: life.signal },
+  );
+  retryButton.addEventListener(
+    'click',
+    () => {
+      const snapshot = recovery;
+      const origin = snapshot?.retry;
+      if (origin && isRetrySource(getTarget(), origin))
+        void run(origin.mode, origin.cutoff, snapshot);
     },
     { signal: life.signal },
   );
@@ -357,7 +398,7 @@ export function installSideChatSwitcher({
   }
   const active = (operation) => {
     if (disposed || !isEnabled() || pending !== operation || Date.now() > operation.deadline)
-      throw Error(tr('侧聊交接已超时，当前草稿未被改写。'));
+      throw Error(tr(transferTimedOut));
   };
   async function step(operation, promise) {
     active(operation);
@@ -366,7 +407,7 @@ export function installSideChatSwitcher({
       return await Promise.race([
         promise,
         new Promise((_, reject) => {
-          abort = () => reject(Error(tr('侧聊交接已超时，当前草稿未被改写。')));
+          abort = () => reject(Error(tr(transferTimedOut)));
           timer = setTimeout(abort, Math.max(0, operation.deadline - Date.now()));
           life.signal.addEventListener('abort', abort, { once: true });
         }),
@@ -453,22 +494,21 @@ export function installSideChatSwitcher({
       if (compositions.has(editor) || composerBusy(editor)) throw Error(tr(destinationBusy));
     };
     check();
-    if (
-      preview &&
-      (await step(
+    if (preview) {
+      editor.focus();
+      check();
+      const attached = await step(
         operation,
         operation.native.attachText(editor, text, preview, check, () => {
           operation.writeAttempted = true;
         }),
-      ))
-    ) {
+      );
+      if (!attached) throw Error(tr(noTextCard));
       operation.writeConfirmed = true;
-      check();
-      editor.focus();
       check();
       return editor;
     }
-    if (complex(editor)) throw Error(tr('目标草稿含引用或特殊内容，已保留。可复制交接文本。'));
+    if (complex(editor)) throw Error(tr(richDestination));
     const suffix = original
       ? `${original.endsWith('\n\n') ? '' : original.endsWith('\n') ? '\n' : '\n\n'}${text}`
       : text;
@@ -489,11 +529,21 @@ export function installSideChatSwitcher({
     operation.writeConfirmed = true;
     return editor;
   }
-  async function run(mode = 'parent', cutoff = null) {
-    if (pending || recovery || disposed || !isEnabled() || !actionEnabled(mode) || composing)
+  async function run(mode = 'parent', cutoff = null, retrySnapshot = null) {
+    if (
+      pending ||
+      copying ||
+      (recovery && recovery !== retrySnapshot) ||
+      disposed ||
+      !isEnabled() ||
+      !actionEnabled(mode) ||
+      composing
+    )
       return;
     const target = getTarget();
+    const origin = retrySnapshot?.retry;
     if (!target || target.composer !== mounted?.composer || composerBusy(target.composer)) return;
+    if (retrySnapshot && !isRetrySource(target, origin)) return;
     if (!cutoff && unsupportedDraft(target)) {
       status(retryFromReply, { target });
       return;
@@ -516,9 +566,12 @@ export function installSideChatSwitcher({
     if (!release) return;
     operation.release = release;
     pending = operation;
+    if (retrySnapshot) delete retrySnapshot.retry;
+    let snapshotReady = false;
     status('');
     refresh();
     try {
+      if (origin && !origin.current()) throw Error(tr(sourceChanged));
       operation.native = await step(operation, adapter(target));
       checkSource(operation);
       const native = operation.native;
@@ -559,7 +612,10 @@ export function installSideChatSwitcher({
         await ready();
         checkSource(operation);
       }
-      recovery = { text };
+      if (retrySnapshot && (text !== retrySnapshot.text || !origin.current()))
+        throw Error(tr(sourceChanged));
+      recovery ??= { text };
+      snapshotReady = true;
       const preview = `${tr('侧聊记录')} · ${snapshot.title}${cutoff ? ` · ${tr('截至所选回答')}` : ''}`;
       if (mode === 'parent') {
         const editor = await fill(operation, text, false, preview);
@@ -622,7 +678,25 @@ export function installSideChatSwitcher({
         if (mode === 'parent' && operation.writeConfirmed) {
           recovery = null;
           status('');
-        } else status(failureMessage(operation, error, !!recovery), operation);
+        } else {
+          const reason = knownFailures.find((key) => tr(key) === error?.message);
+          if (
+            snapshotReady &&
+            recovery &&
+            !operation.writeAttempted &&
+            !operation.creationRequested &&
+            !operation.created &&
+            !operation.opened &&
+            retryableFailures.includes(reason)
+          )
+            recovery.retry = {
+              target,
+              mode,
+              cutoff,
+              current: origin?.current ?? operation.native.current,
+            };
+          status(failureMessage(operation, error, !!recovery, reason), operation);
+        }
       }
     } finally {
       if (pending === operation) pending = null;
