@@ -240,8 +240,9 @@ function drawing(doc, row, head) {
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('stroke-width', '1.3');
+  const passing = row.passing.filter(({ anchor }) => !anchor);
   const through = doc.createElementNS(svgNS, 'g');
-  if (row.passing.length) svg.append(through);
+  if (passing.length) svg.append(through);
   let mask;
   function edge(from, to, y1, y2, dotted) {
     const path = doc.createElementNS(svgNS, 'path');
@@ -253,7 +254,7 @@ function drawing(doc, row, head) {
     path.setAttribute('vector-effect', 'non-scaling-stroke');
     if (
       from !== to &&
-      row.passing.some(({ lane }) => lane > Math.min(from, to) && lane < Math.max(from, to))
+      passing.some(({ lane }) => lane > Math.min(from, to) && lane < Math.max(from, to))
     ) {
       // 仅擦除经过本行的直轨。透明材质与悬停底色会自然透出，共同端点也不会断开。
       if (!mask) {
@@ -269,8 +270,10 @@ function drawing(doc, row, head) {
     if (dotted) path.setAttribute('stroke-dasharray', '2.5 3');
     return path;
   }
-  for (const { lane, anchor } of row.passing) through.append(edge(lane, lane, 0, 40, anchor));
-  for (const { lane, anchor } of row.incoming) svg.append(edge(lane, row.lane, 0, 20, anchor));
+  for (const { lane } of passing) through.append(edge(lane, lane, 0, 40));
+  for (const { lane, anchor } of row.incoming) {
+    if (!anchor) svg.append(edge(lane, row.lane, 0, 20));
+  }
   for (const { lane, boundary } of row.outgoing) {
     svg.append(edge(row.lane, lane, 20, boundary ? 36 : 40, boundary));
   }
