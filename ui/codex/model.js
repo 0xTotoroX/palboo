@@ -684,7 +684,8 @@
   function checkLive() {
     if (!operation || operation.aborted) return;
     if (disposed) operation.aborted = tr('适配器已销毁');
-    else if (window.__codexPlusQuickModelPresets) operation.aborted = tr('独立的模型切换工具正在运行');
+    else if (window.__codexPlusQuickModelPresets)
+      operation.aborted = tr('独立的模型切换工具正在运行');
     else if (!sameTarget(operation.target, resolveTarget()))
       operation.aborted = tr('目标聊天或 DOM 已变化');
     else if (
