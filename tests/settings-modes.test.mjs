@@ -980,7 +980,9 @@ test(
         await landing.reload();
         await landing.getByRole('button', { name: '显示工作台预览', exact: true }).waitFor();
         assert.equal(await landing.locator('.settings-preview:visible').count(), 0);
-        const shortFirst = await landing.locator('#main-placement').boundingBox();
+        const narrowPlacement = landing.locator('#main-placement');
+        await narrowPlacement.waitFor();
+        const shortFirst = await narrowPlacement.boundingBox();
         assert.ok(
           shortFirst.y >= 0 && shortFirst.y + shortFirst.height <= 568,
           JSON.stringify(shortFirst),
