@@ -317,6 +317,27 @@ export function TaskSettings({
               />
             </div>
           )}
+          {state?.store.syncEnabled && allLists && state.store.pruneEmptyLists && (
+            <div className="settings-row" data-settings-feedback-anchor>
+              <div className="min-w-0">
+                <label className="settings-row-label" htmlFor="prune-completed-lists">
+                  {tr('也删除只有已完成事项的 Apple 列表')}
+                </label>
+                <p id="prune-completed-lists-description" className="settings-description">
+                  {tr('未完成事项连续五分钟为零时，已完成事项随列表删除。')}
+                </p>
+              </div>
+              <Switch
+                id="prune-completed-lists"
+                aria-describedby="prune-completed-lists-description"
+                checked={state.store.pruneCompletedLists ?? false}
+                disabled={writeDisabled}
+                onCheckedChange={(pruneCompletedLists) => {
+                  void save({ op: 'modules', pruneCompletedLists });
+                }}
+              />
+            </div>
+          )}
         </ControlGroup>
         <div className="settings-actions" data-settings-feedback-anchor>
           <a

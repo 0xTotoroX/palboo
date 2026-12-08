@@ -95,6 +95,7 @@ impl Scope {
                 "syncEnabled",
                 "pruneEmptySections",
                 "pruneEmptyLists",
+                "pruneCompletedLists",
                 "listId",
                 "sectionId",
                 "groupId",

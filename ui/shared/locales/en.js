@@ -1777,6 +1777,12 @@ export default {
   '自动删除 Apple 的空分区': 'Automatically delete empty Apple sections',
   '自动删除连续五分钟为空的 Apple 列表与群组':
     'Delete Apple lists and groups after five minutes empty',
+  '也删除只有已完成事项的 Apple 列表':
+    'Also delete Apple lists containing only completed reminders',
+  '未完成事项连续五分钟为零时，已完成事项随列表删除。':
+    'After five minutes without incomplete reminders, the list and its completed reminders are deleted.',
+  '已核对待办；请升级提醒事项连接器至 1.2.0 或更新版本以清理只有完成事项的列表':
+    'Tasks checked. Update Reminders Connector to 1.2.0 or later to delete lists containing only completed reminders.',
   '已核对待办；请升级提醒事项连接器至 1.0.0 或更新版本以自动清理列表':
     'Tasks checked. Update Reminders Connector to 1.0.0 or later to clean up empty lists automatically.',
   '已核对待办；请升级提醒事项连接器至 1.0.0 或更新版本以自动清理分区':

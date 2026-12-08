@@ -95,6 +95,8 @@ When **All lists** is selected in Apple Reminders sync settings, the checklist o
 
 With Reminders Connector 1.0.0 or later, open **Task list → Manage Apple lists and sections** to browse, create, rename, or delete them. Choose a group when creating a list, including an empty group. Edits in Apple appear under the same IDs in Palboo. Manual deletion requires an empty list or section. Completed reminders count as contents. In all-lists mode, enable automatic empty-list cleanup to remove writable lists from Apple and Palboo after five continuous minutes with zero reminders. The default destination and lists with pending local tasks are protected. With Reminders Connector 1.1.0 or later, the same setting also removes Apple groups after five continuous minutes without any lists or child groups.
 
+With Reminders Connector 1.2.0 or later, enable **Also delete Apple lists containing only completed reminders** to count only incomplete reminders during those five minutes. Completed reminders are deleted with the list.
+
 ## Codex long-task progress
 
 Open **Long Task Progress** in Palboo and set a Codex goal with `/goal`. The current chat uses the Palboo skill to report milestones for that goal. Pausing keeps its progress, and resuming continues the same record. Completed or cleared goals disappear from the panel.

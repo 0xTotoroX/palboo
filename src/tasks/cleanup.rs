@@ -50,21 +50,34 @@ pub(super) struct EmptyLists(EmptySince);
 impl EmptyLists {
     pub(super) async fn prune(
         &mut self,
-        store: &Store,
+        store: &mut Store,
         snapshot: &mut Snapshot,
+        allow_completed: bool,
         enabled: &std::sync::atomic::AtomicBool,
     ) -> Option<anyhow::Error> {
         let mut error_out = None;
         let mut removed = HashSet::new();
-        for list in self.observe(store, snapshot, Instant::now()) {
+        for list in self.observe(store, snapshot, allow_completed, Instant::now()) {
             if !enabled.load(std::sync::atomic::Ordering::SeqCst) {
                 break;
             }
-            let result = hierarchy::request(json!({
+            let mut request = json!({
                 "op": "editHierarchy", "action": "deleteList",
                 "listId": list.id, "expectedTitle": list.title
-            }))
-            .await;
+            });
+            if allow_completed {
+                let ids: Vec<_> = snapshot
+                    .reminders
+                    .iter()
+                    .filter(|reminder| reminder.calendar_id.as_deref() == Some(&list.id))
+                    .map(|reminder| reminder.id.as_str())
+                    .collect();
+                if !ids.is_empty() {
+                    request["action"] = json!("pruneList");
+                    request["expectedCompletedIds"] = json!(ids);
+                }
+            }
+            let result = hierarchy::request(request).await;
             match result {
                 Ok(receipt)
                     if receipt["id"]
@@ -80,6 +93,39 @@ impl EmptyLists {
         snapshot
             .calendars
             .retain(|list| !removed.contains(&list.id));
+        if !removed.is_empty() {
+            let confirmed: HashSet<_> = snapshot
+                .reminders
+                .iter()
+                .filter_map(|reminder| {
+                    let list = reminder.calendar_id.as_deref()?;
+                    removed
+                        .contains(list)
+                        .then_some((list, reminder.id.as_str()))
+                })
+                .collect();
+            let deleted_tasks = store
+                .tasks
+                .iter()
+                .filter_map(|task| {
+                    let remote = task.remote.as_ref()?;
+                    let key = (remote.calendar_id.as_deref()?, remote.id.as_str());
+                    (task.fields.completed
+                        && task.fields.synced_eq(&remote.fields)
+                        && !task.remote_missing
+                        && task.conflict.is_none()
+                        && confirmed.contains(&key))
+                    .then(|| task.id.clone())
+                })
+                .collect();
+            discard_tasks(store, deleted_tasks);
+            snapshot.reminders.retain(|reminder| {
+                reminder
+                    .calendar_id
+                    .as_ref()
+                    .is_none_or(|list| !removed.contains(list))
+            });
+        }
         error_out
     }
 
@@ -87,6 +133,7 @@ impl EmptyLists {
         &mut self,
         store: &Store,
         snapshot: &'a Snapshot,
+        allow_completed: bool,
         now: Instant,
     ) -> Vec<&'a Calendar> {
         if store.inflight.is_some() || !store.bindings.all_lists {
@@ -100,9 +147,23 @@ impl EmptyLists {
                 *self = Self::default();
                 return Vec::new();
             };
-            occupied.insert(id);
+            if !allow_completed || !reminder.fields.completed {
+                occupied.insert(id);
+            }
         }
-        for task in store.tasks.iter().filter(|t| !t.archived) {
+        for task in &store.tasks {
+            let pending = task.remote_missing
+                || task.conflict.is_some()
+                || task
+                    .remote
+                    .as_ref()
+                    .is_none_or(|remote| !task.fields.synced_eq(&remote.fields));
+            if task.archived && (task.remote.is_none() || !pending) {
+                continue;
+            }
+            if allow_completed && task.fields.completed && !pending {
+                continue;
+            }
             occupied.extend(task.fields.calendar_id.as_deref());
             occupied.extend(task.remote.as_ref().and_then(|r| r.calendar_id.as_deref()));
             occupied.extend(
@@ -211,14 +272,25 @@ pub(super) async fn mirror_deletions(store: &mut Store, snapshot: &Snapshot) -> 
     let response = hierarchy::request(json!({"op":"verifiedDeletions","pairs":pairs})).await?;
     let confirmed: HashSet<[String; 2]> =
         serde_json::from_value(response["pairs"].clone()).context("无法核实 Apple 删除记录")?;
-    for (id, pair) in candidates {
-        if confirmed.contains(&pair) {
-            store.tasks.retain(|task| task.id != id);
-            store.collapsed_tasks.retain(|entry| entry != &id);
-            promote_children(&mut store.tasks, &id);
-        }
-    }
+    discard_tasks(
+        store,
+        candidates
+            .into_iter()
+            .filter_map(|(id, pair)| confirmed.contains(&pair).then_some(id))
+            .collect(),
+    );
     Ok(())
+}
+
+fn discard_tasks(store: &mut Store, ids: HashSet<String>) {
+    if ids.is_empty() {
+        return;
+    }
+    store.tasks.retain(|task| !ids.contains(&task.id));
+    store.collapsed_tasks.retain(|id| !ids.contains(id));
+    for id in ids {
+        promote_children(&mut store.tasks, &id);
+    }
 }
 
 type SectionKey = (String, String);
@@ -295,6 +367,86 @@ pub(super) async fn prune_sections(
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn lists_with_only_completed_items_need_opt_in_and_five_uninterrupted_minutes() {
+        let calendar = |id: &str| Calendar {
+            id: id.into(),
+            title: id.into(),
+            source: "icloud".into(),
+            source_title: "iCloud".into(),
+            writable: id != "read-only",
+        };
+        let reminder = |list: &str, completed| Remote {
+            id: format!("reminder-{list}"),
+            calendar_id: Some(list.into()),
+            read_only: false,
+            external_id: None,
+            marker: None,
+            fields: Fields {
+                title: "Reminder".into(),
+                completed,
+                calendar_id: Some(list.into()),
+                ..Fields::default()
+            },
+            recurring: false,
+        };
+        let mut store = Store {
+            bindings: Bindings {
+                calendar_id: "default".into(),
+                all_lists: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut snapshot = Snapshot {
+            calendars: [
+                "done",
+                "reopened",
+                "pending",
+                "active",
+                "default",
+                "read-only",
+            ]
+            .into_iter()
+            .map(calendar)
+            .collect(),
+            reminders: vec![
+                reminder("done", true),
+                reminder("reopened", true),
+                reminder("pending", true),
+                reminder("active", false),
+            ],
+        };
+        reconcile(&mut store, &snapshot);
+        store
+            .tasks
+            .iter_mut()
+            .find(|task| task.fields.calendar_id.as_deref() == Some("pending"))
+            .unwrap()
+            .fields
+            .title = "Local edit awaiting sync".into();
+        let mut opted_in = EmptyLists::default();
+        let mut empty_only = EmptyLists::default();
+        let start = Instant::now();
+        for seconds in (0..=300).step_by(30) {
+            snapshot.reminders[1].fields.completed = seconds != 270;
+            let now = start + Duration::from_secs(seconds);
+            let ready = opted_in.observe(&store, &snapshot, true, now);
+            assert!(empty_only.observe(&store, &snapshot, false, now).is_empty());
+            if seconds < 300 {
+                assert!(ready.is_empty());
+            } else {
+                assert_eq!(
+                    ready
+                        .iter()
+                        .map(|list| list.id.as_str())
+                        .collect::<Vec<_>>(),
+                    ["done"]
+                );
+            }
+        }
+    }
 
     #[test]
     fn empty_group_cleanup_requires_continuous_fresh_inventory() {

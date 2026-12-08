@@ -483,6 +483,7 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
             ))
         || patch["pruneEmptySections"] == true
         || patch["pruneEmptyLists"] == true
+        || patch["pruneCompletedLists"] == true
         || (op == "syncScope" && patch["allLists"] == true)
         || ["import", "reset-library", "remove-import"]
             .contains(&patch["action"].as_str().unwrap_or(""))
