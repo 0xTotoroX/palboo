@@ -32,7 +32,7 @@ export function GithubLink({ variant = 'download' }: { variant?: GithubLinkVaria
       ) : (
         <>
           GitHub
-          <Icon name="feature-next" />
+          <Icon name="next" />
         </>
       )}
     </a>
