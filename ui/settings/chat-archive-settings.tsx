@@ -76,8 +76,9 @@ type ArchivePageProps = {
 
 export function ChatArchiveSettings({
   enabled = true,
+  onSourceChange,
   ...props
-}: ArchivePageProps & { enabled?: boolean }) {
+}: ArchivePageProps & { enabled?: boolean; onSourceChange?: (source: ArchiveSource) => void }) {
   // 草稿跨切页保留。正在宿主执行的请求也跨启停排队，避免重新开启时碰到忙锁。
   const pendingRequest = useRef<Promise<unknown> | null>(null);
   const [source, setSource] = useState<ArchiveSource>('local');
@@ -115,7 +116,10 @@ export function ChatArchiveSettings({
         }[source]
       }
       source={source}
-      setSource={setSource}
+      setSource={(next) => {
+        setSource(next);
+        onSourceChange?.(next);
+      }}
     />
   );
 }

@@ -1,4 +1,6 @@
 import { ArchiveExample } from './archive-example';
+import type { ArchiveSource } from './chat-archive-sessions';
+import type { TermData } from '../features/terminology';
 import { activeProgressRun } from '../features/task-progress/state';
 import { GitHistoryPreview } from './git-history-preview';
 import { useLocale } from '../shared/use-locale';
@@ -36,6 +38,8 @@ type PreviewProps = {
     error: string;
   };
   bots: BotCatalog | null;
+  archiveSource?: ArchiveSource;
+  termPreferences?: TermData['preferences'];
   sites?: WebLibrary | null;
   view: View | null;
   live: boolean;
@@ -55,18 +59,6 @@ const pageScene: Partial<Record<SettingsPage, Scene>> = {
 function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: PreviewProps) {
   useLocale();
   const activeScene = pageScene[page] ?? 'next';
-  const examples: Partial<Record<Scene, boolean>> = {
-    model: !model?.snapshot?.models.length,
-    board: !!tasks && !tasks.store.tasks.length,
-    prompts: !form?.quickPrompts.length,
-    bots:
-      !bots?.bots.some((bot) => !bot.hidden && bot.available !== false) &&
-      !(
-        page !== 'bots' &&
-        bots?.localEnabled &&
-        bots.localAgents?.some((agent) => agent.available)
-      ),
-  };
   // Keep only the current scene plus the previous one so returns keep a draft
   // without mounting the whole overview catalog at once. Update during render so
   // the incoming scene exists before usePreviewTransition measures it.
@@ -83,11 +75,12 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
     <Frame
       title={tr('功能如何呈现')}
       className="preview-chat-frame"
-      status={dirty && !examples[activeScene] ? tr('包含未保存的编辑') : undefined}
+      status={
+        dirty && ['prompts', 'next'].includes(activeScene) ? tr('包含未保存的编辑') : undefined
+      }
     >
       <div className="preview-scenes" data-single-scene={mountedScenes.length < 2} ref={transition}>
         {mountedScenes.map((scene) => {
-          const mode = examples[scene] ? 'example' : 'current';
           return (
             <div
               key={scene}
@@ -99,7 +92,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
             >
               <div className="preview-demo preview-product">
                 {scene === 'model' ? (
-                  <ModelPreview model={model} mode={mode} active={activeScene === scene} />
+                  <ModelPreview model={model} mode="current" active={activeScene === scene} />
                 ) : (
                   <FeatureChatPreview
                     id={scene}
@@ -108,7 +101,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
                     tasks={tasks}
                     bots={bots}
                     delegation={page !== 'bots'}
-                    mode={mode}
+                    mode="current"
                     active={activeScene === scene}
                   />
                 )}
@@ -123,7 +116,7 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
 
 export function SettingsPreview(props: PreviewProps) {
   useLocale();
-  const { form, view, tasks, bots, model, sites, progress } = props;
+  const { form, view, tasks, bots, model, sites, progress, termPreferences } = props;
   const renderFeature = useCallback(
     (id: string, headerActions: HTMLElement) =>
       id === 'model' ? (
@@ -158,11 +151,12 @@ export function SettingsPreview(props: PreviewProps) {
           bots={bots}
           progress={progress?.state}
           sites={sites}
+          termPreferences={termPreferences}
           mode="current"
           headerActions={headerActions}
         />
       ) : null,
-    [form, view, tasks, bots, model, sites, progress?.state],
+    [form, view, tasks, bots, model, sites, progress?.state, termPreferences],
   );
   if (
     [
@@ -180,7 +174,7 @@ export function SettingsPreview(props: PreviewProps) {
     return (
       <div>
         <Frame title={tr('预览归档')}>
-          <ArchiveExample />
+          <ArchiveExample source={props.archiveSource ?? 'local'} />
         </Frame>
       </div>
     );

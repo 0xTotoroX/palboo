@@ -5,7 +5,6 @@
 import type { ReactNode, Ref } from 'react';
 import { tr } from '../shared/i18n.js';
 import { Icon } from '../shared/icons/react';
-import { PreviewComposer } from './preview-composer';
 
 export type PreviewSection = {
   id: string;
@@ -27,8 +26,7 @@ export function PreviewConversation({
   selectedOutlineTurnId,
   onOutlineReply,
   answerRef,
-  draft,
-  onDraftChange,
+  composer,
   children,
 }: {
   question: string;
@@ -38,8 +36,7 @@ export function PreviewConversation({
   selectedOutlineTurnId?: string;
   onOutlineReply?: (turnId: string) => void;
   answerRef?: Ref<HTMLElement>;
-  draft: string;
-  onDraftChange: (value: string) => void;
+  composer: ReactNode;
   children: ReactNode;
 }) {
   const renderedTurns = turns ?? [{ id: 'latest', question, sections }];
@@ -88,7 +85,7 @@ export function PreviewConversation({
             </div>
           ))}
         </article>
-        <PreviewComposer value={draft} onValueChange={onDraftChange} />
+        {composer}
       </div>
       <aside className="preview-palboo" aria-label="Palboo">
         {children}

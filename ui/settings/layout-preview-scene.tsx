@@ -4,11 +4,11 @@ import { tr } from '../shared/i18n.js';
  * [OUTPUT]: Shared device/secondary display or a 16:9 desktop monitor; transitions preserve the workspace node.
  * [POS]: Shared live preview and optional local hardware model; no external requests or product commands.
  * [PROTOCOL]: Keep settings/AGENTS.md and website/AGENTS.md in sync. */
-import { useId, useState, type ReactNode, type Ref } from 'react';
+import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { PalbooWordmark } from '../shared/brand';
 import { previewQuestion, previewSections } from '../shared/preview-conversation';
 import { StudioDisplayFrame } from './studio-display';
-import { PreviewComposer } from './preview-composer';
+import { PreviewChatContext, usePreviewChat } from './preview-composer';
 import { PreviewHostNavigation, previewHostWidth } from './preview-host';
 export type DemoFrame = { x: number; y: number; w: number; h: number; secondary: number };
 export const demoFrames: Record<string, DemoFrame> = {
@@ -43,7 +43,16 @@ export function LayoutPreviewScene({
 }) {
   useLocale();
   const hostClip = useId();
-  const [draft, setDraft] = useState('');
+  const { insert, composer } = usePreviewChat();
+  const answer = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState('');
+  const jump = (id: string) => {
+    const root = answer.current;
+    const section = root?.querySelector<HTMLElement>(`[data-section="${CSS.escape(id)}"]`);
+    if (!root || !section) return;
+    setSelected(id);
+    root.scrollTo({ top: section.offsetTop - 12, behavior: 'instant' });
+  };
   const studio = display === 'studio';
   const screenHeight = studio ? 384 : 428;
   const trim = 428 - screenHeight;
@@ -144,23 +153,25 @@ export function LayoutPreviewScene({
               <rect x="8" width="4" height="10" rx="2" />
             </g>
             <foreignObject x={chatX - 28} y="46" width={chatWidth} height={screenHeight - 130}>
-              <div className="demo-chat-copy">
+              <div className="demo-chat-copy" ref={answer}>
                 <p className="demo-chat-question">{previewQuestion()}</p>
-                {previewSections()
-                  .slice(0, 3)
-                  .map((section) => (
-                    <section key={section.id}>
-                      <h4>{section.title}</h4>
-                      <p>{section.text}</p>
-                      {section.items && (
-                        <ol>
-                          {section.items.map((text) => (
-                            <li key={text}>{text}</li>
-                          ))}
-                        </ol>
-                      )}
-                    </section>
-                  ))}
+                {previewSections().map((section) => (
+                  <section
+                    key={section.id}
+                    data-section={section.id}
+                    data-selected={selected === section.id}
+                  >
+                    <h4>{section.title}</h4>
+                    <p>{section.text}</p>
+                    {section.items && (
+                      <ol>
+                        {section.items.map((text) => (
+                          <li key={text}>{text}</li>
+                        ))}
+                      </ol>
+                    )}
+                  </section>
+                ))}
               </div>
             </foreignObject>
           </g>
@@ -173,7 +184,7 @@ export function LayoutPreviewScene({
             aria-hidden={focusWorkspace || material >= 0.65}
           >
             <div className="demo-chat-composer" inert={focusWorkspace || material >= 0.65}>
-              <PreviewComposer value={draft} onValueChange={setDraft} />
+              {composer}
             </div>
           </foreignObject>
         </g>
@@ -251,7 +262,9 @@ export function LayoutPreviewScene({
             overflow: 'hidden',
           }}
         >
-          {children}
+          <PreviewChatContext.Provider value={{ insert, jump, answer }}>
+            {children}
+          </PreviewChatContext.Provider>
         </div>
       </foreignObject>
     </svg>

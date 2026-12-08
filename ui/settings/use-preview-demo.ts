@@ -7,7 +7,7 @@ import type { SettingsPage } from './settings-outline';
 const targets = {
   outline: '.csw-outline-row[data-outline-id]',
   next: '.csw-row[data-index="0"]',
-  terms: '.term-brick',
+  terms: '.term-brick,button[data-refresh="terms"]',
   prompts: '[data-quick-prompt="0"]',
   prompt: 'button',
   model: '[data-model][aria-pressed="false"],[data-chatgpt-model][aria-pressed="false"]',
@@ -99,7 +99,8 @@ export function usePreviewDemo(
         )
           return;
         visited.current.add(id);
-        button.click();
+        // Keep the actual model selected when demonstrating the settings matrix.
+        if (id !== 'model' || !button.closest('[data-preview-source="current"]')) button.click();
       };
     };
     const schedule = () => {

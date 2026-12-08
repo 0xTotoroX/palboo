@@ -108,6 +108,7 @@ export function TerminologySettings({
   active,
   detailsVisible = true,
   overviewActive,
+  onPreferences,
   enablementTarget,
   enablementActions,
 }: {
@@ -115,6 +116,7 @@ export function TerminologySettings({
   active: boolean;
   detailsVisible?: boolean;
   overviewActive?: boolean;
+  onPreferences?: (preferences: Library['preferences']) => void;
   enablementTarget?: HTMLElement | null;
   enablementActions?: import('react').ReactNode;
 }) {
@@ -231,6 +233,9 @@ export function TerminologySettings({
     }
   }
   const prefs = data?.preferences;
+  useEffect(() => {
+    if (prefs) onPreferences?.(prefs);
+  }, [prefs, onPreferences]);
   const { confirm, confirmation } = useConfirmation(
     `${prefs?.revision}:${data?.imports?.revision}`,
     busy,

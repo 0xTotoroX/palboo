@@ -4,6 +4,7 @@
  * [PROTOCOL]: Keep settings/AGENTS.md and website/AGENTS.md in sync. */
 import { useCallback, useRef, useState, type ComponentProps } from 'react';
 import { FeaturePreviewContent } from './feature-preview';
+import { PreviewChatContext, usePreviewChat } from './preview-composer';
 import { PreviewConversation, type PreviewSection } from './preview-conversation';
 import {
   previewHistoricalQuestion,
@@ -23,13 +24,14 @@ export function FeatureChatPreview({
   sections?: PreviewSection[];
 }) {
   useLocale();
-  const [draft, setDraft] = useState('');
+  const { insert, composer } = usePreviewChat();
   const [selected, setSelected] = useState('');
   const [outlineTurnId, setOutlineTurnId] = useState<'historical' | 'latest'>('latest');
   const answer = useRef<HTMLElement>(null);
   // Settings outline previews show historical reply actions; website example mode keeps the single-turn demo.
   const showReplyOutlines = props.id === 'outline' && props.mode === 'current';
-  const latestSections = sections ?? (props.id === 'terms' ? previewTermSections() : previewSections());
+  const latestSections =
+    sections ?? (props.id === 'terms' ? previewTermSections() : previewSections());
   const historicalSections = previewHistoricalSections();
   const turns = showReplyOutlines
     ? [
@@ -71,36 +73,33 @@ export function FeatureChatPreview({
           : undefined
       }
       answerRef={answer}
-      draft={draft}
-      onDraftChange={setDraft}
+      composer={composer}
     >
-      <FeaturePreviewContent
-        {...props}
-        draft={draft}
-        onDraftChange={setDraft}
-        composer={false}
-        onOutlineJump={jump}
-        termSource={props.id === 'terms' ? answer : undefined}
-        outlineOverride={
-          showReplyOutlines
-            ? {
-                items: activeSections.map((section) => ({
-                  id: section.id,
-                  text: section.title,
-                  labelText: section.title,
-                  displayLevel: 'level' in section && typeof section.level === 'number' ? section.level : 0,
-                  numberPrefix: '',
-                })),
-                historical: outlineTurnId === 'historical',
-                token: outlineTurnId,
-                onLatest: () => {
-                  setOutlineTurnId('latest');
-                  setSelected('');
-                },
-              }
-            : undefined
-        }
-      />
+      <PreviewChatContext.Provider value={{ insert, jump, answer }}>
+        <FeaturePreviewContent
+          {...props}
+          outlineOverride={
+            showReplyOutlines
+              ? {
+                  items: activeSections.map((section) => ({
+                    id: section.id,
+                    text: section.title,
+                    labelText: section.title,
+                    displayLevel:
+                      'level' in section && typeof section.level === 'number' ? section.level : 0,
+                    numberPrefix: '',
+                  })),
+                  historical: outlineTurnId === 'historical',
+                  token: outlineTurnId,
+                  onLatest: () => {
+                    setOutlineTurnId('latest');
+                    setSelected('');
+                  },
+                }
+              : undefined
+          }
+        />
+      </PreviewChatContext.Provider>
     </PreviewConversation>
   );
 }
