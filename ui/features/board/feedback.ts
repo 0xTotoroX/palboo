@@ -162,13 +162,16 @@ export function catalogEditObserved(
       typeof resultId === 'string' &&
       store.appleLists.some(({ id }) => id.toUpperCase() === resultId.toUpperCase())
     );
-  if (data.action === 'renameGroup')
-    return store.appleCatalogAccounts?.some(
-      ({ listIds, groups }) =>
-        typeof data.listId === 'string' &&
-        listIds.includes(data.listId) &&
-        groups.some(({ id, name }) => id === data.groupId && name === data.title),
+  if (['createGroup', 'renameGroup', 'deleteGroup'].includes(String(data.action))) {
+    const account = store.appleCatalogAccounts?.find(
+      ({ listIds }) => typeof data.listId === 'string' && listIds.includes(data.listId),
     );
+    if (!account) return false;
+    const target = data.action === 'createGroup' ? resultId : data.groupId;
+    if (typeof target !== 'string') return false;
+    const group = account.groups.find(({ id }) => id.toLowerCase() === target.toLowerCase());
+    return data.action === 'deleteGroup' ? !group : group?.name === data.title;
+  }
   if (data.action === 'renameList') return list?.title === data.title;
   if (!list?.sections) return false;
   const section = list.sections.find(({ id }) => {

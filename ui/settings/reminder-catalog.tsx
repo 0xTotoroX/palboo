@@ -16,7 +16,7 @@ import { useFeedbackTarget } from './settings-feedback';
 type Tasks = ReturnType<typeof useTasks>;
 type Group = { id: string; name: string };
 type CatalogAccount = { listIds: string[]; groups: Group[] };
-type Kind = 'List' | 'Section';
+type Kind = 'Group' | 'List' | 'Section';
 type Edit = {
   mode: 'create' | 'rename';
   kind: Kind;
@@ -89,6 +89,8 @@ function ListEditor({
   const writeDisabled = busy || !!notice?.review || !!state?.store.inflight;
   const writable = !!state?.hierarchyEditable && list.writable;
   const allLists = state?.store.bindings.allLists;
+  const groupEditable = writable && allLists && state?.groupEditable;
+  const groupManagement = groupEditable && state?.groupManagement;
   const creatingList = edit?.mode === 'create' && edit.kind === 'List';
   const start = (kind: Kind, id = '', original = '') =>
     setEdit({
@@ -105,18 +107,28 @@ function ListEditor({
     edit?.mode === 'rename' &&
     edit.kind === 'Section' &&
     !list.sections?.some((section) => section.id === edit.id);
+  const missingGroup =
+    edit?.mode === 'rename' &&
+    edit.kind === 'Group' &&
+    !groups.some((group) => group.id === edit.id);
+  const groupEdit = edit?.kind === 'Group';
+  const canEdit = groupEdit ? (edit.mode === 'create' ? groupManagement : groupEditable) : writable;
   const canDelete =
     !missingSection &&
+    !missingGroup &&
     edit?.mode === 'rename' &&
-    (edit.kind === 'Section' || list.id !== state?.store.bindings.calendarId);
+    (edit.kind === 'Group'
+      ? groupManagement
+      : edit.kind === 'Section' || list.id !== state?.store.bindings.calendarId);
   const canSave =
     !missingSection &&
+    !missingGroup &&
     edit &&
     !!edit.title.trim() &&
     edit.title.trim() !== edit.original &&
     (!creatingList || allLists);
   async function save(remove = false) {
-    if (!edit || writeDisabled || !writable || !(remove ? canDelete : canSave)) return;
+    if (!edit || writeDisabled || !canEdit || !(remove ? canDelete : canSave)) return;
     capture();
     const result = await command<{ id: string }>(
       {
@@ -127,6 +139,7 @@ function ListEditor({
           ? { targetGroupId: edit.targetGroup || null }
           : {}),
         ...(edit.kind === 'Section' && edit.id ? { sectionId: edit.id } : {}),
+        ...(groupEdit && edit.id ? { groupId: edit.id } : {}),
         ...(edit.mode === 'create'
           ? { requestId: edit.requestId }
           : { expectedTitle: edit.original }),
@@ -140,8 +153,8 @@ function ListEditor({
     }
   }
 
-  const name = tr(edit?.kind === 'List' ? '列表名称' : '分区名称');
-  const editor = writable && edit && (
+  const name = tr(groupEdit ? '群组名称' : edit?.kind === 'List' ? '列表名称' : '分区名称');
+  const editor = canEdit && edit && (
     <form
       className="flex min-w-0 flex-wrap items-center gap-2"
       data-settings-feedback-anchor
@@ -187,7 +200,12 @@ function ListEditor({
             variant="ghost"
             aria-label={tr('删除「{{value1}}」', { value1: edit.original })}
             title={tr('确认删除')}
-            description={tr('从 Apple 和 Palboo 删除「{{value1}}」？', { value1: edit.original })}
+            description={tr(
+              groupEdit
+                ? '从 Apple 和 Palboo 删除空群组「{{value1}}」？'
+                : '从 Apple 和 Palboo 删除「{{value1}}」？',
+              { value1: edit.original },
+            )}
             confirmLabel={tr('确认删除')}
             revision={state?.store.revision}
             disabled={writeDisabled}
@@ -221,9 +239,9 @@ function ListEditor({
             editor
           ) : (
             <div className="flex min-w-0 items-center gap-2">
-              {kind === 'List' && <Icon name="folder" />}
+              {kind !== 'Section' && <Icon name="folder" />}
               <span className="min-w-0 flex-1 wrap-anywhere">{title}</span>
-              {writable && !edit && (
+              {(kind === 'Group' ? groupEditable : writable) && !edit && (
                 <IconButton
                   aria-label={label}
                   title={label}
@@ -245,9 +263,16 @@ function ListEditor({
   return (
     <div className="space-y-3">
       <ControlGroup>
+        {allLists && groups.map((group) => row('Group', group.id, group.name))}
+        {editor && (missingGroup || (groupEdit && edit.mode === 'create')) && (
+          <div className="settings-row">
+            {missingGroup && <p role="alert">{tr('群组已移走或删除')}</p>}
+            {editor}
+          </div>
+        )}
         {row('List', list.id, list.title)}
         {list.sections?.map((section) => row('Section', section.id, section.title))}
-        {editor && (missingSection || (edit?.mode === 'create' && !creatingList)) && (
+        {editor && (missingSection || (edit.kind === 'Section' && edit.mode === 'create')) && (
           <div className="settings-row">
             <div className="min-w-0 flex-1 ps-12">
               {missingSection && (
@@ -263,6 +288,16 @@ function ListEditor({
       {creatingList && editor}
       {writable && !edit && (
         <div className="settings-actions">
+          {groupManagement && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={writeDisabled}
+              onClick={() => start('Group')}
+            >
+              {tr('新建群组')}
+            </Button>
+          )}
           {allLists && (
             <Button
               type="button"
@@ -331,7 +366,7 @@ export function ReminderCatalog({ tasks, active }: { tasks: Tasks; active: boole
       onPointerDownCapture={feedback.track}
     >
       <div className="settings-section-heading flex-wrap" data-settings-feedback-anchor>
-        <h2 id="reminders-catalog-title">{tr('管理 Apple 列表与分区')}</h2>
+        <h2 id="reminders-catalog-title">{tr('管理 Apple 群组、列表与分区')}</h2>
         <div className="ms-auto flex min-w-0 items-center gap-2" data-settings-search-ignore>
           <IconButton
             aria-label={tr('刷新目录')}

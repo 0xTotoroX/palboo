@@ -46,6 +46,7 @@ pub struct Inner {
     catalog_generation: u64,
     hierarchy_editable: bool,
     group_editable: bool,
+    group_management: bool,
     empty_sections: cleanup::Sections,
     empty_lists: cleanup::EmptyLists,
     empty_groups: cleanup::EmptyGroups,
@@ -110,6 +111,7 @@ impl Inner {
         json!({"store":self.store,"status":self.status,"error":self.error,
             "hierarchyEditable":self.store.sync_enabled && self.hierarchy_editable,
             "groupEditable":self.store.sync_enabled && self.store.bindings.all_lists && self.group_editable,
+            "groupManagement":self.store.sync_enabled && self.store.bindings.all_lists && self.group_management,
             "checkedDelete":self.store.sync_enabled && self.checked_delete})
     }
 
@@ -196,6 +198,7 @@ impl Service {
                 catalog_generation: 0,
                 hierarchy_editable: false,
                 group_editable: false,
+                group_management: false,
                 empty_sections: Default::default(),
                 empty_lists: Default::default(),
                 empty_groups: Default::default(),
@@ -938,6 +941,7 @@ impl Service {
             hierarchy::request(json!({"op":"snapshot","bindings":inner.store.bindings})).await?;
         inner.hierarchy_editable = data["hierarchyEditable"] == true;
         inner.group_editable = data["groupEditable"] == true;
+        inner.group_management = data["groupManagement"] == true;
         let maintenance = data["verifiedMaintenance"] == true;
         let group_maintenance = data["verifiedGroupCleanup"] == true;
         let completed_list_maintenance = data["verifiedCompletedListCleanup"] == true;

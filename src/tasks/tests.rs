@@ -769,6 +769,8 @@ async fn embedded_view_cannot_authorize_or_change_sync_configuration() {
         );
     }
     for action in [
+        "createGroup",
+        "deleteGroup",
         "deleteList",
         "deleteSection",
         "renameSection",

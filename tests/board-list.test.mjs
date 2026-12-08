@@ -1887,6 +1887,24 @@ test('group menu starts on Project and keeps search, history and both add drafts
   assert.deepEqual(await page.evaluate(() => state.store.bindings), bindings);
 });
 
+test('a saved ungrouped filter falls back to Project when all lists belong to a group', async (t) => {
+  const page = await appleFixture(t, { all: false });
+  await selectGroup(page, '未分组');
+  await page.evaluate(() => {
+    const store = state.store;
+    store.appleLists = store.appleLists.filter((list) => list.id === 'default');
+    store.appleCatalogAccounts[0].listIds = ['default'];
+    store.tasks = store.tasks.filter((task) => task.id === 'a');
+    ++store.revision;
+    window.remount({ appleGroup: 'ungrouped' });
+  });
+  const selector = page.getByRole('button', { name: '切换群组 · Project' });
+  await selector.waitFor();
+  await page.locator('[data-board-list=default] [data-list-task]').first().waitFor();
+  await selector.click();
+  assert.equal(await page.getByRole('menuitemradio', { name: '未分组', exact: true }).count(), 0);
+});
+
 test('native directory includes genuinely empty groups, distinguishes same-name accounts and follows group IDs on rename', async (t) => {
   const page = await appleFixture(t, { all: false });
   await page.evaluate(() => {

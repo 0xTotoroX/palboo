@@ -97,6 +97,7 @@ export type TaskState = {
   checkedDelete?: boolean;
   hierarchyEditable?: boolean;
   groupEditable?: boolean;
+  groupManagement?: boolean;
   error?: string | null;
 };
 export function taskCalendarId(task: Task) {

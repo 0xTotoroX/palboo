@@ -30,6 +30,12 @@ const state = { status:'已与 Apple 提醒事项核对', hierarchyEditable:true
     tasks:[task], appleLists:[main,other], inflight:null } };
 window.writes = [];
 window.mode = '';
+window.enableGroupManagement = () => {
+  state.groupEditable = state.groupManagement = true;
+  state.store.appleCatalogAccounts = [{ listIds:['base','other'], groups:[] }];
+  window.mode = 'ok';
+  window.dispatchEvent(new Event('focus'));
+};
 window.recovered = () => {
   task.remote = { id:'apple-a', fields:structuredClone(task.fields), calendarId:'base', recurring:false };
   window.readFails = false;
@@ -105,6 +111,15 @@ const request = async (path, data) => {
     return { id:'other', presentationError:'private APFS path' };
   if (data.op === 'editHierarchy' && window.mode === 'ok') {
     const list = state.store.appleLists.find(list => list.id === data.listId);
+    if (data.action.endsWith('Group')) {
+      const account = state.store.appleCatalogAccounts[0];
+      const id = data.groupId ?? 'created-group';
+      if (data.action === 'createGroup') account.groups.push({ id, name:data.title });
+      if (data.action === 'renameGroup') account.groups.find(group => group.id === id).name = data.title;
+      if (data.action === 'deleteGroup') account.groups = account.groups.filter(group => group.id !== id);
+      state.store.revision++;
+      return { id };
+    }
     if (data.action === 'createList')
       state.store.appleLists.push({...main, id:'NEW',title:data.title,sections:[]});
     if (data.action === 'createSection') list.sections.push({id:'sec',title:data.title});
@@ -208,7 +223,7 @@ async function inlineCatalog(page) {
 test('Apple catalog is inline and retains separate drafts across list changes and page visits', async (t) => {
   const page = await visit(t, true);
   const catalog = await inlineCatalog(page);
-  await page.getByRole('heading', { name: '管理 Apple 列表与分区' }).waitFor();
+  await page.getByRole('heading', { name: '管理 Apple 群组、列表与分区' }).waitFor();
   assert.equal(
     await page.locator('#settings-tasks [data-settings-detail], #settings-tasks details').count(),
     0,
@@ -247,6 +262,40 @@ test('Apple catalog is inline and retains separate drafts across list changes an
     'refreshHierarchy',
     'refreshHierarchy',
   ]);
+});
+
+test('settings create, display, rename and confirm deletion of an Apple group by ID', async (t) => {
+  const page = await visit(t, true);
+  const catalog = await inlineCatalog(page);
+  await page.evaluate(() => window.enableGroupManagement());
+  await catalog.getByRole('button', { name: '新建群组' }).click();
+  await catalog.getByRole('textbox', { name: '群组名称' }).fill('新群组');
+  await catalog.getByRole('button', { name: '保存', exact: true }).click();
+  await catalog.getByRole('button', { name: '重命名「新群组」' }).click();
+  await catalog.getByRole('textbox', { name: '群组名称' }).fill('改名群组');
+  await catalog.getByRole('button', { name: '保存', exact: true }).click();
+  await catalog.getByRole('button', { name: '重命名「改名群组」' }).click();
+  await catalog.getByRole('button', { name: '删除「改名群组」' }).click();
+  await page.getByRole('button', { name: '确认删除', exact: true }).click();
+  await catalog.getByRole('button', { name: '新建群组' }).waitFor();
+  assert.equal(await catalog.getByText('改名群组', { exact: true }).count(), 0);
+  assert.deepEqual(
+    await page.evaluate(() =>
+      writes
+        .filter(({ op }) => op === 'editHierarchy')
+        .map(({ action, listId, groupId, expectedTitle }) => [
+          action,
+          listId,
+          groupId,
+          expectedTitle,
+        ]),
+    ),
+    [
+      ['createGroup', 'base', undefined, undefined],
+      ['renameGroup', 'base', 'created-group', '新群组'],
+      ['deleteGroup', 'base', 'created-group', '改名群组'],
+    ],
+  );
 });
 
 test('long Apple list names stay on one line while the picker keeps the full name', async (t) => {

@@ -15,6 +15,7 @@ impl Service {
         )?;
         inner.hierarchy_editable = data["hierarchyEditable"] == true;
         inner.group_editable = data["groupEditable"] == true;
+        inner.group_management = data["groupManagement"] == true;
         let mut snapshot: Snapshot = serde_json::from_value(data)?;
         let mut next = inner.store.clone();
         next.bindings.validate_scope(&snapshot.calendars)?;
@@ -57,9 +58,9 @@ impl Service {
         }
         let mut payload = json!({"op":"editHierarchy","action":action,"listId":list_id});
         match action {
-            "createList" | "createSection" => {
+            "createGroup" | "createList" | "createSection" => {
                 ensure!(
-                    action != "createList" || store.bindings.all_lists,
+                    action == "createSection" || store.bindings.all_lists,
                     "请先选择全部提醒事项列表"
                 );
                 let id = command["requestId"].as_str().context("缺少创建请求编号")?;
@@ -74,7 +75,7 @@ impl Service {
                     payload["targetGroupId"] = group.clone();
                 }
             }
-            "renameGroup" => {
+            "renameGroup" | "deleteGroup" => {
                 ensure!(store.bindings.all_lists, "请先选择全部提醒事项列表");
                 let id = command["groupId"].as_str().context("请选择 Apple 群组")?;
                 uuid::Uuid::parse_str(id).context("群组编号无效")?;
@@ -125,7 +126,7 @@ impl Service {
         }
         let mut result = hierarchy::request(payload).await?;
         if !action.starts_with("create") {
-            let expected = if action == "renameGroup" {
+            let expected = if action.ends_with("Group") {
                 command["groupId"].as_str().context("缺少群组编号")?
             } else if action.ends_with("List") {
                 list_id

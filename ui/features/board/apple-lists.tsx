@@ -220,7 +220,8 @@ export function appleGroups(
       label: collides ? [group.title, ...suffix.filter(Boolean)].join(' · ') : group.title,
     };
   });
-  return [options[0], ...named, options[1]];
+  const hasUngrouped = Array.from(lists.values()).some((list) => inGroup(list, ungrouped));
+  return hasUngrouped ? [options[0], ...named, options[1]] : [options[0], ...named];
 }
 
 export function ListGroups<T extends { list: BoardList }>({

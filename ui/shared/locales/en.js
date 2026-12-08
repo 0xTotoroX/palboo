@@ -1733,7 +1733,12 @@ export default {
   全部提醒事项列表: 'All Reminders lists',
   默认列表: 'Default list',
   提醒事项列表只读: 'This Reminders list is read-only',
-  '管理 Apple 列表与分区': 'Manage Apple lists and sections',
+  '管理 Apple 群组、列表与分区': 'Manage Apple groups, lists and sections',
+  群组名称: 'Group name',
+  新建群组: 'New group',
+  群组已移走或删除: 'The group was moved or deleted',
+  '从 Apple 和 Palboo 删除空群组「{{value1}}」？':
+    'Delete the empty group “{{value1}}” from Apple and Palboo?',
   选择管理的列表: 'List to manage',
   新建列表: 'New list',
   所属群组: 'Group',

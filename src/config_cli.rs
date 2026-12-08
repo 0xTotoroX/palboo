@@ -479,7 +479,7 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
         || (op == "editHierarchy"
             && matches!(
                 patch["action"].as_str(),
-                Some("deleteList" | "deleteSection")
+                Some("deleteGroup" | "deleteList" | "deleteSection")
             ))
         || patch["pruneEmptySections"] == true
         || patch["pruneEmptyLists"] == true

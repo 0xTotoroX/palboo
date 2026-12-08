@@ -354,6 +354,13 @@ pub async fn request(payload: Value) -> Result<Value> {
     }
     if matches!(operation, Some("editHierarchy" | "pruneEmptyGroup")) {
         ensure!(
+            !matches!(
+                payload["action"].as_str(),
+                Some("createGroup" | "deleteGroup")
+            ) || health.connector_build >= 16,
+            "新建或删除 Apple 群组需要提醒事项连接器 1.3.0 或更新版本"
+        );
+        ensure!(
             payload["action"] != "pruneList" || health.connector_build >= 15,
             "清理只有完成事项的 Apple 列表需要升级提醒事项连接器至 1.2.0 或更新版本"
         );
@@ -413,6 +420,7 @@ pub async fn request(payload: Value) -> Result<Value> {
     if operation == Some("snapshot") {
         result["hierarchyEditable"] = json!(health.connector_build >= 11);
         result["groupEditable"] = json!(health.connector_build >= 12);
+        result["groupManagement"] = json!(health.connector_build >= 16);
         result["verifiedGroupCleanup"] = json!(health.connector_build >= 14);
         result["verifiedCompletedListCleanup"] = json!(health.connector_build >= 15);
         result["verifiedMaintenance"] = json!(health.connector_build >= 10);
