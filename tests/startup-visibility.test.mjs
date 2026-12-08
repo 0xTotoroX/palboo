@@ -25,7 +25,7 @@ function App(){
  Object.assign(window,{push,connect,capability});
  return <div className="settings-app"><main className="settings-content"><form className="settings-form-column" onChange={()=>window.outerChanges++}>
  <input aria-label="模型草稿" defaultValue="尚未保存的配置"/>
- <GeneralSettings live={live} view={{connection:{status:'connected',targets:[]},panelPreferences:appearance}} editor={{form:fixtureSettings,saved:{...fixtureSettings,popoutSupported:capable},dirty:true,saving:false,remoteChanged:false,change:()=>{}}}/>
+ <GeneralSettings advanced live={live} view={{connection:{status:'connected',targets:[]},panelPreferences:appearance}} editor={{form:fixtureSettings,saved:{...fixtureSettings,popoutSupported:capable},dirty:true,saving:false,remoteChanged:false,change:()=>{}}}/>
  </form></main></div>;
 }createRoot(document.getElementById('root')).render(<App/>);`,
       },
