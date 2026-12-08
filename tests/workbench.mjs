@@ -4761,7 +4761,12 @@ const cases = [
       assert.equal(retained.height, 900);
       const popout = await createPopout(page);
       await popout.page.setViewportSize({ width: 1224, height: 924 });
-      await settle(popout.page);
+      await popout.page.waitForFunction(() => {
+        const glass = document.querySelector('[data-companion-stepwise-root] .csw-glass');
+        if (!glass) return false;
+        const { width, height } = glass.getBoundingClientRect();
+        return Math.abs(width - 1200) <= 1 && Math.abs(height - 900) <= 1;
+      });
       const enlarged = await box(popout.page, '[data-companion-stepwise-root] .csw-glass');
       near(enlarged.width, 1200, 'native content expands past old width cap');
       near(enlarged.height, 900, 'native content expands past old height cap');
