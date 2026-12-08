@@ -54,6 +54,11 @@ export default {
   '未写入原主聊天，草稿已保留。可回到原侧聊重试。':
     'The original chat’s draft was kept. Return to the side chat to try the transfer again.',
   复制交接文本: 'Copy Transfer Text',
+  重试交接: 'Retry Transfer',
+  '当前聊天无法添加文本卡片。可复制交接文本。':
+    'This chat cannot add a text card. You can copy the transfer text.',
+  '未能创建侧聊记录卡片，原草稿已保留。':
+    'Could not create the side chat card. The original draft was kept.',
   '请回到原侧聊，从已完成的回答重新交接。':
     'Return to the original side chat and try the transfer from a completed reply.',
   '请确认原主聊天的输入框可用，再重试。':

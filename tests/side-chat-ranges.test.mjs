@@ -30,6 +30,8 @@ const result = (page) =>
     quote: window.quotes
       .get('new-cloud-id')
       ?.find((q) => q.id === 'palboo-side-transcript/new-cloud-id')?.text,
+    parentQuote: window.quotes.get('parent')?.find((q) => q.id.startsWith('palboo-side-handoff/'))
+      ?.text,
     cards: window.cards.map((card) => window.cardFiles[card.file.path]),
   }));
 const noSend = (r) =>
@@ -291,7 +293,6 @@ for (const { cloud, unifiedPanels } of [
       const page = await fixture({
         cloud,
         unifiedPanels,
-        pastedCards: !cloud && mode === 'independent',
         currentAttachment: true,
         draft: 'EXCLUDED SIDE DRAFT',
         destinationDraft: cloud ? 'new saved draft' : '',
@@ -357,16 +358,15 @@ for (const { cloud, unifiedPanels } of [
           assert.ok(!context.includes('Side conversation boundary.'));
           if (!cloud) assert.deepEqual(r.independent.turns, []);
         } else {
-          assert.ok(
-            r.text.startsWith(mode === 'parent' ? 'parent draft\n\n' : 'new saved draft\n\n'),
-          );
-          assert.ok(r.text.includes('opening question'));
-          assert.ok(r.text.includes('opening answer'));
-          assert.ok(r.text.includes('selected question'));
-          assert.equal((r.text.match(/Repeated answer/g) || []).length, 1);
-          assert.equal(r.text.includes('excluded question'), false);
-          assert.equal(r.text.includes('EXCLUDED SIDE DRAFT'), false);
-          assert.equal(r.text.includes('侧聊未发送草稿：'), false);
+          assert.equal(r.text, 'parent draft');
+          const context = cloud ? r.parentQuote : r.cards[0];
+          assert.ok(context.includes('opening question'));
+          assert.ok(context.includes('opening answer'));
+          assert.ok(context.includes('selected question'));
+          assert.equal((context.match(/Repeated answer/g) || []).length, 1);
+          assert.equal(context.includes('excluded question'), false);
+          assert.equal(context.includes('EXCLUDED SIDE DRAFT'), false);
+          assert.equal(context.includes('侧聊未发送草稿：'), false);
         }
         noSend(r);
       } finally {
@@ -437,8 +437,9 @@ test('cloud cutoff uses the current host model lookup and streaming order for ca
     await clickReply(page, 'parent');
     await settle(page);
     const r = await result(page);
-    assert.ok(r.text.includes('selected question'));
-    assert.ok(!r.text.includes('excluded question'));
+    assert.equal(r.text, 'parent draft');
+    assert.ok(r.parentQuote.includes('selected question'));
+    assert.ok(!r.parentQuote.includes('excluded question'));
     noSend(r);
   } finally {
     await page.close();
@@ -583,8 +584,9 @@ test('cloud plain-div turns and repeated markdown sub-keys resolve one answer; h
     await clickReply(page, 'parent');
     await settle(page);
     const r = await result(page);
-    assert.ok(r.text.includes('selected question'));
-    assert.equal(r.text.includes('file reference'), false);
+    assert.equal(r.text, 'parent draft');
+    assert.ok(r.parentQuote.includes('selected question'));
+    assert.equal(r.parentQuote.includes('file reference'), false);
     assert.equal(await page.locator('aside [data-mention]').count(), 1);
     assert.equal(r.recovery, false);
   } finally {

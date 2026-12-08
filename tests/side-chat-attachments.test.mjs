@@ -220,20 +220,25 @@ test('editing the retained source after a full-width reveal cancels the pending 
   }
 });
 
-test('cloud or unavailable local card capability falls back to readable text and keeps existing draft', async () => {
-  for (const mode of ['cloud', 'missing', 'cloud-composer']) {
-    const page = await fixture({ cloud: mode === 'cloud' });
+test('missing native card or quote capability preserves the draft and offers a recovery copy', async () => {
+  for (const mode of ['missing-cloud-quote', 'missing-local-card', 'cloud-composer']) {
+    const page = await fixture({ cloud: mode === 'missing-cloud-quote' });
     try {
       await page.evaluate((mode) => {
-        if (mode === 'missing') delete window.runtime.c.TSib;
+        if (mode === 'missing-cloud-quote') delete window.runtime.c.LVH0;
+        if (mode === 'missing-local-card') delete window.runtime.c.TSib;
         if (mode === 'cloud-composer') window.cardMode = 'cloud';
       }, mode);
       await click(page);
       await settled(page);
       const r = await result(page);
-      assert.ok(r.draft.startsWith('parent draft\n\n上下文交接'));
-      assert.ok(r.draft.includes('### 用户\n\nfirst'));
-      assert.ok(r.draft.endsWith(r.source));
+      assert.equal(r.draft, 'parent draft');
+      assert.match(r.status, /无法添加文本卡片/);
+      assert.equal(r.recovery, true);
+      assert.match(
+        await page.evaluate(() => window.__palbooSideChat.recovery().text),
+        /first.+question/,
+      );
       assert.deepEqual(r.cards, []);
       assert.deepEqual(r.files, {});
       noSend(r);
@@ -279,6 +284,70 @@ test('file and registration failures preserve all user content and clean only th
       assert.equal(await page.locator('aside').isVisible(), true);
       assert.ok(r.status.length > 0);
       noSend(r);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('a rejected card creation can retry the same snapshot once from the original side chat', async () => {
+  const page = await fixture();
+  try {
+    await showSideReply(page);
+    await page.evaluate(() => {
+      window.hooks.createAttachment = () => {
+        delete window.hooks.createAttachment;
+        throw Error('internal fixture path must not leak');
+      };
+    });
+    await page.getByRole('button', { name: '带回原主聊天（截至此处）' }).click();
+    await settled(page);
+    const failed = await result(page);
+    assert.equal(failed.draft, 'parent draft');
+    assert.deepEqual(failed.cards, []);
+    assert.match(failed.status, /未能创建侧聊记录卡片/);
+    assert.doesNotMatch(failed.status, /internal fixture path/);
+    const retry = page.getByRole('button', { name: '重试交接' });
+    await retry.click();
+    await settled(page);
+    const retried = await result(page);
+    assert.equal(retried.cards.length, 1);
+    assert.match(retried.cards[0].preview, /截至所选回答/);
+    assert.equal(retried.draft, failed.draft);
+    assert.equal(retried.source, failed.source);
+    assert.equal(retried.recovery, false);
+    noSend(retried);
+  } finally {
+    await page.close();
+  }
+});
+
+test('retry refuses changed side chat identity or history and keeps the original copy', async () => {
+  for (const change of ['tab', 'history']) {
+    const page = await fixture();
+    try {
+      await page.evaluate(() => {
+        window.hooks.createAttachment = () => {
+          delete window.hooks.createAttachment;
+          throw Error('fixture attachment failure');
+        };
+      });
+      await click(page);
+      await settled(page);
+      const original = await page.evaluate(() => window.__palbooSideChat.recovery().text);
+      await page.evaluate((change) => {
+        if (change === 'tab') window.tab.contentInstance = Symbol('different side chat');
+        else window.pages[0].data[0].items[1].text = 'edited local answer';
+      }, change);
+      await page.getByRole('button', { name: '重试交接' }).click();
+      await settled(page);
+      assert.equal(await page.evaluate(() => window.__palbooSideChat.recovery().text), original);
+      const failed = await result(page);
+      assert.equal(failed.draft, 'parent draft');
+      assert.deepEqual(failed.cards, []);
+      assert.match(failed.status, /原侧聊或草稿已变化/);
+      assert.equal(await page.getByRole('button', { name: '重试交接' }).count(), 0);
+      noSend(failed);
     } finally {
       await page.close();
     }
@@ -398,6 +467,7 @@ test('a file arriving after the operation deadline is removed without touching d
     assert.deepEqual(r.files, {});
     assert.equal(r.recovery, true);
     assert.equal(await page.locator('aside').isVisible(), true);
+    assert.equal(await page.getByRole('button', { name: '重试交接' }).count(), 0);
     noSend(r);
   } finally {
     await page.close();

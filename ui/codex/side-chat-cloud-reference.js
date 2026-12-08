@@ -1,8 +1,11 @@
 /* [INPUT]: Work 主聊天的原生账号、用户、聊天 ID 和已选择的文字参考资料。
- * [OUTPUT]: 绑定到新聊天的原生引用；首次发送、失败恢复由宿主负责。
- * [POS]: Side Chat 转独立 Work 聊天的账号隔离和首条消息接力。
+ * [OUTPUT]: 绑定目标聊天的原生引用；提交和失败恢复由宿主负责。
+ * [POS]: Side Chat 带回和转独立 Work 聊天的原生引用适配。
  * [PROTOCOL]: 变更时核对 ui/codex/AGENTS.md。 */
 import { tr } from '../shared/i18n.js';
+
+export const cloudReferenceField = (runtime) =>
+  runtime.c.LVH0?.exports?.BR ?? runtime.c.Ow2S?.exports?.Qc;
 
 export function cloudReferenceTarget(runtime, scope, id) {
   const account = runtime.c.SPnB?.exports;
@@ -10,7 +13,7 @@ export function cloudReferenceTarget(runtime, scope, id) {
     !id ||
     !account?.chatGptAuthenticatedAccountId$ ||
     !account.o8 ||
-    !runtime.c.Ow2S?.exports?.Qc ||
+    !cloudReferenceField(runtime) ||
     !runtime.c.aFoA?.exports?.CL ||
     !runtime.c.aFoA?.exports?.Dg ||
     !runtime.c.MrGp?.exports?.Jv ||
@@ -32,14 +35,23 @@ export function transcriptKey(target) {
 
 export const referenceId = (id) => 'palboo-side-transcript/' + id;
 
-export function registerCloudReference(runtime, scope, id, text) {
-  const key = runtime.c.Ow2S.exports.Qc;
+export function registerCloudReference(
+  runtime,
+  scope,
+  id,
+  text,
+  { reference = referenceId(id), onWrite = () => {} } = {},
+) {
+  const key = cloudReferenceField(runtime);
+  if (!key) throw Error(tr('当前宿主不支持此侧聊操作。'));
   const items = scope.get(key, id);
-  const owned = referenceId(id);
-  if (!Array.isArray(items) || items.some((item) => item.id === owned && item.text !== text))
+  if (!Array.isArray(items) || items.some((item) => item.id === reference && item.text !== text))
     throw Error(tr('当前宿主不支持此侧聊操作。'));
-  if (!items.some((item) => item.id === owned)) scope.set(key, id, [...items, { id: owned, text }]);
-  if (!scope.get(key, id)?.some((item) => item.id === owned && item.text === text))
+  if (!items.some((item) => item.id === reference)) {
+    onWrite();
+    scope.set(key, id, [...items, { id: reference, text }]);
+  }
+  if (!scope.get(key, id)?.some((item) => item.id === reference && item.text === text))
     throw Error(tr('当前宿主不支持此侧聊操作。'));
 }
 

@@ -4,10 +4,14 @@
  * [POS]: ChatGPT 私有接口兼容边界；未知结构拒绝，不修改 App 包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
-import { cloudReferenceTarget, registerCloudReference } from './side-chat-cloud-reference.js';
+import {
+  cloudReferenceField,
+  cloudReferenceTarget,
+  registerCloudReference,
+} from './side-chat-cloud-reference.js';
 import { tr } from '../shared/i18n.js';
 import { localSideHistory, cloudSideHistory } from './side-chat-history.js';
-import { attachLocalSideChatText } from './side-chat-attachment.js';
+import { attachLocalSideChatText, sideChatTextHash } from './side-chat-attachment.js';
 
 const unsupported = () => Error(tr('当前宿主不支持此侧聊操作。'));
 let loader;
@@ -249,7 +253,22 @@ export function sideChatAdapter(target, runtime) {
     mainUnchanged,
     independentPosition,
     async attachText(editor, text, preview, guard, onWrite) {
-      if (cloud) return false;
+      if (cloud) {
+        const destination = nativeScope(editor);
+        const destinationId = destination?.value.conversationId;
+        if (!destinationId || !cloudReferenceField(runtime) || !globalThis.crypto?.subtle)
+          return false;
+        const reference = `palboo-side-handoff/${await sideChatTextHash(text)}`;
+        guard();
+        if (
+          nativeScope(editor) !== destination ||
+          destination.value.conversationId !== destinationId ||
+          !sameParent(destination)
+        )
+          throw Error(tr('目标聊天或草稿已变化，已停止写入。'));
+        registerCloudReference(runtime, destination, destinationId, text, { reference, onWrite });
+        return true;
+      }
       const accepts = (value) => value.value?.kind === 'local';
       const composer = nativeScope(editor, accepts);
       return attachLocalSideChatText(
