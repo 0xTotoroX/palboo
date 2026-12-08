@@ -1,5 +1,5 @@
 /* [INPUT]: Actual settings components/CSS, controlled synthetic responses and isolated Chromium.
- * [OUTPUT]: Preview continuity, fixed button geometry, truthful outcomes and reduced-motion checks.
+ * [OUTPUT]: Preview continuity, fixed button geometry, host-accented progress, truthful outcomes and reduced-motion checks.
  * [POS]: No real credentials, generation, settings writes or host actions.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -189,11 +189,21 @@ return <div className="settings-app" ref={ref}>
         0,
       );
       const testButton = page.locator('.settings-connection-test');
+      await page.evaluate(() =>
+        document.documentElement.style.setProperty('--buddy-accent', '#1a87dc'),
+      );
       const width = (await testButton.boundingBox()).width;
       let release = holdResponse();
       await testButton.click();
       const pending = page.getByRole('button', { name: '正在测试…', exact: true });
       await pending.waitFor();
+      assert.deepEqual(
+        await pending.evaluate((el) => [
+          getComputedStyle(el.querySelector('.settings-action-wait')).color,
+          getComputedStyle(el, '::after').backgroundColor,
+        ]),
+        ['rgb(26, 135, 220)', 'rgb(26, 135, 220)'],
+      );
       assert.equal(
         (await pending.boundingBox()).width,
         width,

@@ -1,5 +1,5 @@
 /* [INPUT]: Settings markup, theme variables and pointer/keyboard modality.
- * [OUTPUT]: Standard menu and dialog motion, model/panel springs and instant keyboard/reduced-motion states. The compact folder draws its own outline.
+ * [OUTPUT]: Host-accented loading, menu and dialog motion, model/panel springs and instant keyboard/reduced-motion states. The compact folder draws its own outline.
  * [POS]: Visual feedback only; native actions and form mounting stay unchanged.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 html:root {
@@ -262,6 +262,7 @@ html[data-settings-input='keyboard'] [data-slot='switch']:active [data-slot='swi
   visibility: hidden;
 }
 .settings-action-wait {
+  color: var(--buddy-accent);
   animation: settings-action-spin 1200ms linear infinite;
 }
 @keyframes settings-action-spin {
@@ -309,6 +310,7 @@ html[data-settings-input='keyboard'] .settings-action-layer {
   transform-origin: left;
 }
 .settings-connection-test[data-connection-state='pending']::after {
+  background: var(--buddy-accent);
   opacity: 0.5;
   transform: none;
   animation: settings-connection-wait 1100ms var(--settings-ease) infinite;

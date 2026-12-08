@@ -4,7 +4,7 @@ import { SegmentedGroup } from './components/ui/segmented-group';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Saved feature/surface/typography snapshots, optional website renderer/stops/framing/material/display geometry and shared workspace controller.
- * [OUTPUT]: Isolated previews with light placeholders by default; only focused layout slots mount real feature trees.
+ * [OUTPUT]: Isolated main and edge layouts with the toolbar and active content following the rendered panes.
  * [POS]: Shared layout/appearance sample content; save callbacks stay in memory and never call an API.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import {
@@ -26,10 +26,9 @@ import {
   type Typography,
   type TypographyPreferences,
 } from '../shared/typography';
-import { titles, type FeatureLayout, type FeatureState } from '../shared/features';
+import { titles, type FeatureId, type FeatureLayout, type FeatureState } from '../shared/features';
 import type { SurfaceState } from './surface-settings';
 import { installFeatureLayout, resolveFeatureLayout } from '../surfaces/workspace/layout';
-import { layoutGroups } from '../surfaces/workspace/layout-tree.js';
 import { LayoutPreviewScene, demoFrames } from './layout-preview-scene';
 import { useDemoJourney } from './layout-preview-journey';
 import { createPortal } from 'react-dom';
@@ -48,13 +47,26 @@ function ExtraSample({ title }: { title: string }) {
   );
 }
 
-type Sample = { id: string; title: string };
+type Sample = { id: FeatureId } | { id: string; note: number };
+type PreviewDraft = { layout: FeatureLayout; entries: Sample[] };
 
-function extraNote(number: number): Sample {
+function placementSamples(features: FeatureState | null, placement: string): Sample[] {
+  const entries = (features?.features || [])
+    .filter((entry) => entry.open && entry.placement === placement)
+    .map(({ id }) => ({ id }));
+  return entries.length ? entries : [{ id: 'outline' }];
+}
+
+function extraNote(number: number, edge: boolean): Sample {
   return {
-    id: `demo-${number}`,
-    title: number === 1 ? tr('笔记') : `${tr('笔记')} ${number}`,
+    id: edge ? `demo-edge-${number}` : `demo-${number}`,
+    note: number,
   };
+}
+
+function sampleTitle(entry: Sample) {
+  if (!('note' in entry)) return titles[entry.id];
+  return entry.note === 1 ? tr('笔记') : `${tr('笔记')} ${entry.note}`;
 }
 
 export type LayoutDemoStop = {
@@ -96,6 +108,7 @@ function WorkspaceSample({
   material,
   variant,
   onLayout,
+  onArrangement,
   textStyle,
   examples,
   renderFeature,
@@ -106,11 +119,12 @@ function WorkspaceSample({
   material: string;
   variant?: string;
   onLayout: (next: FeatureLayout) => void;
+  onArrangement: (arrangement: string) => void;
   textStyle?: CSSProperties;
   examples?: Record<string, string[]>;
   renderFeature?: (id: string, headerActions: HTMLElement) => ReactNode;
 }) {
-  useLocale();
+  const locale = useLocale();
   const ref = useRef<HTMLDivElement>(null),
     controller = useRef<ReturnType<typeof installFeatureLayout> | null>(null);
   const mounts = useRef(
@@ -135,15 +149,17 @@ function WorkspaceSample({
     controller.current = installFeatureLayout(ref.current!, {
       save: async (_surface: string, next: FeatureLayout) => change.current(next),
       error: () => {},
+      onArrangement,
     });
     return () => {
       controller.current?.destroy();
       controller.current = null;
       mounts.current.clear();
     };
-  }, []);
+  }, [onArrangement]);
   useEffect(() => {
     for (const entry of entries) {
+      const title = sampleTitle(entry);
       if (!mounts.current.has(entry.id)) {
         const node = document.createElement('div');
         node.className = `layout-demo-content${customContent ? ' layout-demo-live' : ''}`;
@@ -151,14 +167,15 @@ function WorkspaceSample({
         if (!customContent)
           node.append(document.createElement('ol'), document.createElement('input'));
         mounts.current.set(entry.id, {
-          ...entry,
+          id: entry.id,
+          title,
           node,
           active: true,
           mount: { headerActions: document.createElement('span') },
         });
       }
       const item = mounts.current.get(entry.id)!;
-      item.title = entry.title;
+      item.title = title;
       if (customContent) continue;
       const labels =
         examples?.[entry.id] ||
@@ -184,13 +201,13 @@ function WorkspaceSample({
       while (list.children.length > labels.length) list.lastElementChild!.remove();
       const input = item.node.querySelector('input')!;
       input.placeholder = tr('试写一条草稿');
-      input.setAttribute('aria-label', tr('{{value1}}示例草稿', { value1: entry.title }));
+      input.setAttribute('aria-label', tr('{{value1}}示例草稿', { value1: title }));
     }
     const ids = new Set(entries.map((entry) => entry.id));
     for (const [id, item] of mounts.current) item.active = ids.has(id);
     controller.current?.update([...mounts.current.values()], placement, layout, null, null);
     if (customContent) setSlots([...mounts.current.values()]);
-  }, [entries, layout, placement, examples, customContent]);
+  }, [entries, layout, placement, examples, customContent, locale]);
   return (
     <>
       <div
@@ -205,25 +222,18 @@ function WorkspaceSample({
         data-variant={variant}
       />
       {renderFeature &&
-        (() => {
-          const focused = new Set(
-            layoutGroups(layout)
-              .map((group) => group.active)
-              .filter(Boolean),
-          );
-          return slots.map(({ id, title, node, mount }) =>
-            createPortal(
-              focused.has(id) ? (
-                (renderFeature(id, mount.headerActions) ??
-                  (id.startsWith('demo-') ? <ExtraSample title={title} /> : null))
-              ) : (
-                <ExtraSample title={title} />
-              ),
-              node,
-              id,
+        slots.map(({ id, title, node, mount }) =>
+          createPortal(
+            !node.hidden ? (
+              (renderFeature(id, mount.headerActions) ??
+                (id.startsWith('demo-') ? <ExtraSample title={title} /> : null))
+            ) : (
+              <ExtraSample title={title} />
             ),
-          );
-        })()}
+            node,
+            id,
+          ),
+        )}
     </>
   );
 }
@@ -276,61 +286,61 @@ export function LayoutPreview({
   display?: 'studio';
   standProgress?: number;
 }) {
-  const locale = useLocale();
-  const [mode, setMode] = useState<string | null>(null),
-    [extra, setExtra] = useState<Sample[]>([]),
-    [demoLayout, setDemoLayout] = useState<FeatureLayout | null>(null);
+  useLocale();
+  const [mode, setMode] = useState<string | null>(null);
+  const [arrangement, setArrangement] = useState('tabs');
+  const [drafts, setDrafts] = useState<Partial<Record<'main' | 'edge', PreviewDraft>>>({});
   const [editing, setEditing] = useState(false);
   const source = features?.mainPlacement || 'sidebar',
     location = (appearance && appearancePlacement) || mode || source;
   const selectPlacement = appearance && onAppearancePlacement ? onAppearancePlacement : setMode;
+  const scope = location === 'edge' ? 'edge' : 'main';
+  const demoLayout = drafts[scope]?.layout;
   useEffect(() => onPlacementChange?.(location), [location, onPlacementChange]);
-  const samples = useMemo(() => {
-    const entries = [
-      ...(features?.features || [])
-        .filter(
-          (entry) =>
-            entry.open &&
-            (location === 'edge' ? entry.placement === 'edge' : entry.placement === source),
-        )
-        .map(({ id }) => ({ id, title: titles[id] })),
-      ...extra,
-    ];
-    return appearance && !entries.length ? [{ id: 'outline', title: titles.outline }] : entries;
-  }, [features, location, source, extra, appearance, locale]);
+  const samples = useMemo(
+    () => drafts[scope]?.entries ?? placementSamples(features, scope === 'edge' ? 'edge' : source),
+    [features, scope, source, drafts],
+  );
+  const noteCount = samples.filter((item) => 'note' in item).length;
+  function updateLayout(layout: FeatureLayout, entries = samples) {
+    setDrafts((current) => ({ ...current, [scope]: { layout, entries } }));
+  }
   const signature = JSON.stringify([
     source,
     features?.features.map(({ id, open, placement }) => [id, open, placement]),
     features?.layouts,
     features?.legacyLayouts,
   ]);
+  const previousSignature = useRef<string | null>(null);
   useEffect(() => {
-    setMode(null);
-    setExtra([]);
-    setDemoLayout(null);
-  }, [signature]);
+    if (!features) return;
+    if (previousSignature.current && previousSignature.current !== signature) {
+      setMode(null);
+      setDrafts({});
+    }
+    previousSignature.current = signature;
+  }, [signature, features]);
   useEffect(() => {
     if (!demoStop || !features) return;
-    const entries = features.features
-      .filter(
-        (entry) =>
-          entry.open &&
-          (demoStop.placement === 'edge' ? entry.placement === 'edge' : entry.placement === source),
-      )
-      .map(({ id }) => ({ id, title: titles[id] }));
     setMode(demoStop.placement);
-    if (demoStop.arrangement)
-      setDemoLayout(sampleArrangement(entries, demoStop.arrangement, demoStop.active));
+    if (demoStop.arrangement) {
+      const entries = placementSamples(features, demoStop.placement === 'edge' ? 'edge' : source);
+      const layout = sampleArrangement(entries, demoStop.arrangement, demoStop.active);
+      const key = demoStop.placement === 'edge' ? 'edge' : 'main';
+      setDrafts((current) => ({ ...current, [key]: { layout, entries } }));
+    }
   }, [demoStop, features, source]);
-  const saved = useMemo(
-    () =>
-      resolveFeatureLayout(
-        features?.layouts?.[location] || features?.layouts?.[source],
-        features?.legacyLayouts?.[location],
-        samples.map((item) => item.id),
-      ),
-    [features, location, source, samples],
-  );
+  const saved = useMemo(() => {
+    const ids = samples.map((item) => item.id);
+    const layout = resolveFeatureLayout(
+      features?.layouts?.[location] ||
+        (location === 'edge' ? undefined : features?.layouts?.[source]),
+      features?.legacyLayouts?.[location],
+      ids,
+    );
+    if (layout.visible && !layout.visible.some((id) => ids.includes(id))) delete layout.visible;
+    return layout;
+  }, [features, location, source, samples]);
   const layout = demoLayout || saved;
   // 模式切换先于窗口快照刷新，直接用本次模式和已保存的材质。
   const theme = advanced
@@ -372,21 +382,20 @@ export function LayoutPreview({
   function arrange(axis: string) {
     // Show two readable panes even if the saved placement has only one feature.
     const additions = Array.from({ length: Math.max(0, 2 - samples.length) }, (_, index) =>
-      extraNote(extra.length + index + 1),
+      extraNote(noteCount + index + 1, scope === 'edge'),
     );
     const entries = [...samples, ...additions];
-    if (additions.length) setExtra([...extra, ...additions]);
-    setDemoLayout(sampleArrangement(entries, axis));
+    updateLayout(sampleArrangement(entries, axis), entries);
   }
-  const arrangement = layout.groups.length === 1 ? 'tabs' : layout.axis;
-  const sample = ready ? (
+  const sample = (
     <WorkspaceSample
       entries={samples}
       layout={layout}
       placement={location}
       material={theme?.theme || 'matte'}
       variant={theme?.liquidVariant}
-      onLayout={setDemoLayout}
+      onLayout={updateLayout}
+      onArrangement={setArrangement}
       textStyle={typographyStyle(
         typography,
         resolveSurfaceTypography(
@@ -398,14 +407,11 @@ export function LayoutPreview({
       examples={examples}
       renderFeature={renderFeature}
     />
-  ) : (
-    <p>{tr('正在读取布局…')}</p>
   );
   const reset = () => {
     setMode(null);
     if (appearance) onAppearancePlacement?.(source);
-    setExtra([]);
-    setDemoLayout(null);
+    setDrafts({});
     onReset?.();
   };
   const placementControls = (
@@ -498,16 +504,18 @@ export function LayoutPreview({
               aria-label={tr('添加示例功能')}
               className="layout-demo-reset"
               onClick={() => {
-                const item = extraNote(extra.length + 1);
-                setExtra([...extra, item]);
-                setDemoLayout({
-                  axis: 'vertical',
-                  groups: [...samples, item].map((entry) => ({
-                    ids: [entry.id],
-                    active: entry.id,
-                    weight: 1,
-                  })),
-                });
+                const entries = [...samples, extraNote(noteCount + 1, scope === 'edge')];
+                updateLayout(
+                  {
+                    axis: 'vertical',
+                    groups: entries.map((entry) => ({
+                      ids: [entry.id],
+                      active: entry.id,
+                      weight: 1,
+                    })),
+                  },
+                  entries,
+                );
               }}
             >
               <Icon name="plus" />

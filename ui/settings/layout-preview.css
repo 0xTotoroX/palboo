@@ -1,5 +1,5 @@
 /* [INPUT]: Frontal preview geometry, shared workspace classes and settings theme tokens.
- * [OUTPUT]: Centered, compact workspace frames, device finishes and brand backdrops; website scale stays intact.
+ * [OUTPUT]: Compact workspace frames, host accent, device finishes and brand backdrops.
  * [POS]: Settings illustration only; no styles applied to product workspaces.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 @import './layout-preview-scene.css';
@@ -49,7 +49,7 @@
 .layout-demo-workspace {
   --csw-text: var(--buddy-text);
   --csw-muted: var(--buddy-muted);
-  --csw-accent: var(--buddy-focus);
+  --csw-accent: var(--buddy-accent);
   --csw-chrome-font: 16px;
   color: var(--buddy-text);
   background: var(--buddy-surface);

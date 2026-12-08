@@ -1,5 +1,5 @@
 /* [INPUT]: Palboo 尺寸变量、语义颜色和现有设置控件/分组结构。
- * [OUTPUT]: 共用的分组标题、行标签、说明、导航和控件样式。
+ * [OUTPUT]: 共用的分组标题、行标签、说明、导航、分段选中态和控件样式。
  * [POS]: 设置页共用控件样式；不改变业务配置与品牌图标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 html[data-settings-style] {
@@ -311,7 +311,8 @@ html[data-settings-style] {
     border-radius: var(--settings-control-radius);
     --settings-segmented: var(--buddy-page);
   }
-  .settings-choice button {
+  .settings-choice button,
+  .layout-demo-toolbar .preview-selector button {
     border-radius: 7px;
     min-height: calc(var(--settings-control-height) - 6px);
     padding: 4px 10px;
@@ -340,7 +341,7 @@ html[data-settings-style] {
     button[aria-pressed='true'] {
     border-color: transparent;
     background: var(--settings-segmented);
-    color: var(--buddy-text);
+    color: var(--settings-accent-text);
     font-weight: inherit;
   }
   .settings-app

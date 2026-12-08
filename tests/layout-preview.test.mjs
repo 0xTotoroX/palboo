@@ -1,5 +1,5 @@
 /* [INPUT]: Actual integrated settings preview, shared workspace and synthetic saved snapshots.
- * [OUTPUT]: Zero-write demonstration, dynamic catalog, retained drafts and screen-motion checks.
+ * [OUTPUT]: Preview before data arrives, main and edge drafts, selected controls, motion and zero-write checks.
  * [POS]: Browser fixture only; never connects to a product service or real conversation.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -22,7 +22,9 @@ test(
  const features={mainPlacement:'sidebar',features:['outline','next','board','terms','model'].map(id=>({id,open:true,placement:id==='model'?'edge':'sidebar'})),layouts:{sidebar:{axis:'vertical',groups:['outline','next','board','terms'].map(id=>({ids:[id],active:id,weight:1}))}}};
  const surfaces={preferences:{themes:Object.fromEntries(['sidebar','overlay','desktop','edge'].map(id=>[id,{theme:'matte'}])),edge:{edge:'right',position:.5}}};
  window.requests=[];window.fetch=(...args)=>{window.requests.push(args);throw Error('Sample must never request a service')};
- createRoot(document.getElementById('root')).render(<div className="settings-app" data-settings-category="surfaces"><LayoutPreview features={features} surfaces={surfaces} live={true}/></div>);
+ const root=createRoot(document.getElementById('root'));
+ window.showPreview=loaded=>root.render(<div className="settings-app" data-settings-category="surfaces"><LayoutPreview features={loaded?features:null} surfaces={loaded?surfaces:null} live={true}/></div>);
+ window.showPreview(false);
  `,
         },
         bundle: true,
@@ -44,13 +46,33 @@ test(
         errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.setContent(document);
+      await page.evaluate(() => {
+        document.documentElement.dataset.settingsStyle = 'chatgpt';
+        document.documentElement.style.setProperty('--settings-accent-text', '#7849d1');
+      });
       const pane = page.locator('.csw-workbench-pane');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.getByRole('button', { name: '演示页面浮层', exact: true }).click();
+      await page
+        .locator('[data-ready="false"][data-demo-placement="overlay"] .csw-workbench-pane')
+        .waitFor();
+      await page.getByRole('button', { name: '上下', exact: true }).click();
+      await pane.nth(1).waitFor();
+      await page.evaluate(() => window.showPreview(true));
+      await page.locator('[data-ready="true"][data-demo-placement="overlay"]').waitFor();
+      assert.equal(await pane.count(), 2);
+      await page.getByRole('button', { name: '重置预览', exact: true }).click();
       await page.waitForFunction(
-        () => document.querySelectorAll('.csw-workbench-pane').length === 4,
+        () =>
+          document.querySelector('.layout-demo-window').x.baseVal.value === 516 &&
+          document.querySelectorAll('.csw-workbench-pane').length === 4 &&
+          Number(document.querySelector('.csw-feature-panes').dataset.compactHeader) > 0,
       );
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.getByLabel('下一步建议示例草稿', { exact: true }).fill('保留的示例草稿');
-      const separator = page.getByRole('separator').first(),
-        b = await separator.boundingBox();
+      const separator = page.getByRole('separator').first();
+      await separator.hover({ trial: true });
+      const b = await separator.boundingBox();
       const foldDistance = await separator.evaluate((handle) => {
         const stack = handle.parentElement;
         const scale = stack.getBoundingClientRect().height / stack.offsetHeight;
@@ -113,6 +135,20 @@ test(
       // A single feature must still demonstrate two axes rather than silently doing nothing.
       await page.getByRole('button', { name: '贴边 / 刘海', exact: true }).click();
       assert.equal(await pane.count(), 1);
+      const selectors = page.locator('.layout-demo-toolbar .preview-selector');
+      await page.getByRole('button', { name: '标签', pressed: true }).waitFor();
+      assert.deepEqual(
+        await selectors.evaluateAll((groups) =>
+          groups.map((group) => [
+            group.offsetHeight,
+            getComputedStyle(group.querySelector('[aria-pressed=true]')).color,
+          ]),
+        ),
+        [
+          [38, 'rgb(120, 73, 209)'],
+          [38, 'rgb(120, 73, 209)'],
+        ],
+      );
       await page.getByRole('button', { name: '左右', exact: true }).click();
       await page.waitForFunction(
         () => document.querySelector('.csw-feature-panes').dataset.axis === 'horizontal',
@@ -128,7 +164,14 @@ test(
       const horizontal = await positions();
       assert.ok(horizontal[1].x > horizontal[0].x + horizontal[0].w);
       assert.ok(Math.abs(horizontal[1].y - horizontal[0].y) < 1);
-      await page.getByLabel('笔记示例草稿', { exact: true }).fill('切换排列保留草稿');
+      await pane.getByLabel('笔记示例草稿', { exact: true }).fill('切换排列保留草稿');
+      await page.getByRole('button', { name: '演示侧栏', exact: true }).click();
+      await page.getByRole('button', { name: '上下', pressed: true }).waitFor();
+      assert.equal(await pane.count(), 4);
+      assert.equal(await pane.getByRole('tab', { name: '笔记', exact: true }).count(), 0);
+      await page.getByRole('button', { name: '贴边 / 刘海', exact: true }).click();
+      await page.getByRole('button', { name: '左右', pressed: true }).waitFor();
+      assert.equal(await pane.count(), 2);
       await page.getByRole('button', { name: '上下', exact: true }).click();
       await page.waitForFunction(
         () => document.querySelector('.csw-feature-panes').dataset.axis === 'vertical',
@@ -139,7 +182,7 @@ test(
       assert.equal(await pane.count(), 1);
       await page.getByRole('tab', { name: '笔记', exact: true }).click();
       assert.equal(
-        await page.getByLabel('笔记示例草稿', { exact: true }).inputValue(),
+        await pane.getByLabel('笔记示例草稿', { exact: true }).inputValue(),
         '切换排列保留草稿',
       );
       await page.getByRole('button', { name: '重置预览', exact: true }).click();
