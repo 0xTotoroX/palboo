@@ -366,6 +366,10 @@ test('floating feedback stays inside the panel without moving the matrix and reo
   const panel = page.locator('.feature-view');
   const heading = panel.locator('.model-matrix-head');
   const preset = panel.locator('.model-preset-choice');
+  await heading.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   const original = await heading.boundingBox();
   await preset.click();
   const card = panel.locator('.palboo-feedback');

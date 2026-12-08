@@ -865,6 +865,7 @@ test(
 
         const compactViewport = page.viewportSize();
         await page.setViewportSize({ width: 827, height: 914 });
+        await page.locator('.settings-category-links:not([inert])').waitFor();
         await links.first().waitFor();
         assert.deepEqual(await links.allTextContents(), directoryNames);
         const hierarchy = await links.evaluateAll((items) =>
@@ -887,7 +888,9 @@ test(
         for (const index of [1, directoryNames.indexOf('通用')]) {
           assert.ok(hierarchy[index].gap > hierarchy[2].gap);
         }
-        await directory.getByRole('link', { name: '提示词优化', exact: true }).press('Enter');
+        const optimizeLink = directory.getByRole('link', { name: '提示词优化', exact: true });
+        await optimizeLink.focus();
+        await page.keyboard.press('Enter');
         await page.locator('.settings-app[data-settings-category="prompt-enhancement"]').waitFor();
         assert.equal(await directory.locator('[aria-current="page"]').textContent(), '提示词优化');
         await category('overview');
