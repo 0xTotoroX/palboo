@@ -124,8 +124,8 @@ Grok Bot **Recent messages** opens a directory of previews. Select a preview to 
 | ------------------------------------------------------ | ------------------------------------------ |
 | Double-click the eyes or press `Alt+Enter`             | Move between the chat and desktop.         |
 | Drag a heading or tab to another panel's edge / center | Split the layout / group features as tabs. |
-| Click a stacked panel's active icon                    | Fold or reopen that panel.                 |
-| Double-click a heading or tab                          | Focus the panel; press `Esc` to restore.   |
+| Click a stacked panel's active icon                    | Fold the panel or restore its split size. |
+| Double-click a heading or tab, or press `Shift+Enter` on a tab | Toggle focus. `Esc` also restores the split. |
 | Drag an edge or divider                                | Resize the workspace or its panels.        |
 
 Hover over the left-rail eyes for chat, desktop, and settings actions. Single-click, double-click, and right-click actions are configurable in **Overview → Layout & position → More window options**.

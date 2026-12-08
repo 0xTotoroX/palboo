@@ -3,7 +3,7 @@
  * [POS]: Workspace presentation; does not store bodies or create owners.
  * [PROTOCOL]: Keep workspace/AGENTS.md in sync. */
 import { compactRows } from './compact-rows.js';
-import { layoutMinimum } from './layout-tree.js';
+import { layoutGroups, layoutMinimum } from './layout-tree.js';
 import { readWorkbenchScroll, writeWorkbenchScroll } from '../../shared/scroll.js';
 
 export const compactColumnWidth = 44;
@@ -16,6 +16,7 @@ export function installSidebarCompact(panes) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let animateNext = false;
   let keyboard = false;
+  let preferred;
   const pointerInput = () => {
     keyboard = false;
   };
@@ -97,6 +98,7 @@ export function installSidebarCompact(panes) {
     }
   }
   function stop(freeze = false) {
+    if (!freeze) preferred = undefined;
     for (const [container, animation] of animations) {
       const { property, tracks } = targets.get(container);
       const current = freeze ? getComputedStyle(container)[property] : tracks;
@@ -161,6 +163,7 @@ export function installSidebarCompact(panes) {
           group.groups ? layoutMinimum(group)[horizontal ? 'width' : 'height'] : 0,
         ),
         horizontal ? (dragging ? compactColumnWidth : 180) : 0,
+        node.groups.findIndex((group) => group.ids?.includes(preferred) && !group.collapsed),
       );
       const closing = rows.some(
         (row, i) =>
@@ -216,22 +219,15 @@ export function installSidebarCompact(panes) {
       if (!section?.hasAttribute('data-compact')) return;
       const closed = section.dataset.compact === 'true';
       if (!closed && !wasActive) return;
-      function visit(node) {
-        const index = node.groups.findIndex((group) => !group.groups && group.ids.includes(id));
-        if (index >= 0) {
-          if (!closed) {
-            node.groups[index].collapsed = true;
-            return;
-          }
-          delete node.groups[index].collapsed;
-          if (section.parentElement?.dataset.axis === 'horizontal') return;
-          const total = node.groups.reduce((sum, group) => sum + group.weight, 0);
-          node.groups.forEach((group, i) => {
-            group.weight = total * (i === index ? 0.9 : 0.1 / (node.groups.length - 1));
-          });
-        } else for (const group of node.groups) if (group.groups) visit(group);
+      const group = layoutGroups(layout).find((group) => group.ids.includes(id));
+      if (!group) return;
+      if (closed) {
+        delete group.collapsed;
+        preferred = id;
+      } else {
+        group.collapsed = true;
+        if (group.ids.includes(preferred)) preferred = undefined;
       }
-      visit(layout);
       animateNext = !keyboard;
     },
     destroy() {

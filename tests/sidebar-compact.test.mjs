@@ -35,7 +35,11 @@ test('compact rows never crush a title, including very short containers', () => 
               const donor = delta < 0 ? boundary - 1 : boundary;
               const recipient = 2 * boundary - 1 - donor;
               const floor = floors[donor] || 36;
-              const proposed = Math.max(floor, heights[donor] - Math.abs(delta));
+              const distance =
+                snap && delta && recipient !== branch
+                  ? Math.max(Math.abs(delta), 120 - heights[recipient])
+                  : Math.abs(delta);
+              const proposed = Math.max(floor, heights[donor] - distance);
               const target = snap && donor !== branch && proposed < 120 ? floor : proposed;
               const available = heights[donor] - target;
               const expected = [...heights];
@@ -55,6 +59,14 @@ test('compact rows never crush a title, including very short containers', () => 
     }
   }
   assert.deepEqual(transferRows([200, 160], 1, -100, 36, [180]), [180, 180]);
+  assert.deepEqual(compactRows([90, 10], 608), [
+    { height: 480, collapsed: false },
+    { height: 120, collapsed: false },
+  ]);
+  assert.deepEqual(compactRows([90, 10], 210, 36, 8, [], [], 0, 1), [
+    { height: 36, collapsed: true },
+    { height: 166, collapsed: false },
+  ]);
   assert.deepEqual(
     compactRows([1, 1, 1, 1, 1, 1], 900, 36, 8, Array(6).fill(true)),
     Array(6).fill({ height: 36, collapsed: true }),
@@ -234,10 +246,7 @@ test(
         '未保存草稿',
       );
       assert.equal(await page.evaluate(() => window.original.scrollTop), 240);
-      const transitions = await page.evaluate(() => window.transitions);
-      assert.ok(transitions.includes(200));
-      assert.ok(transitions.includes(42), 'closing text fades before the grid contracts');
-      assert.ok(transitions.includes(95), 'opening text fades in after the grid has expanded');
+      assert.ok(await page.evaluate(() => window.transitions.includes(95)));
       // Interrupt the real grid animation before it completes, then select another row.
       await page.evaluate(() => {
         document.querySelector('[data-pane-tab="outline"]').click();
@@ -257,6 +266,9 @@ test(
         () => document.querySelector('#workbench').getAnimations({ subtree: true }).length === 0,
       );
       assert.equal(await page.evaluate(() => window.original.scrollTop), 240);
+      const transitions = await page.evaluate(() => window.transitions);
+      assert.ok(transitions.includes(200));
+      assert.ok(transitions.includes(42), 'closing text fades before the grid contracts');
       const board = page.getByRole('tab', { name: '任务清单', exact: true });
       await board.focus();
       await board.press('Enter');
@@ -360,12 +372,88 @@ test(
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.evaluate(() => window.show('sidebar'));
       await page.getByRole('tab', { name: '回答大纲', exact: true }).click();
+      await page.waitForFunction(
+        () => document.querySelector('[data-pane="outline"]').dataset.compact === 'false',
+      );
       assert.equal(
         await page.evaluate(
           () => document.querySelector('#workbench').getAnimations({ subtree: true }).length,
         ),
         0,
       );
+      await page.evaluate(() => {
+        window.layout = {
+          axis: 'vertical',
+          visible: ['outline', 'next'],
+          groups: [
+            { ids: ['outline'], active: 'outline', weight: 3 },
+            { ids: ['next'], active: 'next', weight: 2 },
+          ],
+        };
+        window.remount('sidebar');
+        window.saves.length = 0;
+      });
+      const topTab = page.locator('[data-pane-tab="outline"]');
+      const lowerTab = page.locator('[data-pane-tab="next"]');
+      const topPane = page.locator('[data-pane="outline"]');
+      const lowerPane = page.locator('[data-pane="next"]');
+      const workbench = page.locator('#workbench');
+      const beforeClick = await heights();
+      await topTab.click();
+      await page.waitForFunction(
+        () => document.querySelector('[data-pane="outline"]').dataset.compact === 'true',
+      );
+      assert.ok((await heights())[1] > beforeClick[1], 'the lower pane uses the freed space');
+      const savedCount = await page.evaluate(() => window.saves.length);
+      await topTab.dblclick();
+      assert.equal(await workbench.getAttribute('data-composition'), 'focus');
+      assert.equal(await lowerPane.isVisible(), false);
+      assert.equal(await page.evaluate(() => window.saves.length), savedCount);
+      await page.keyboard.press('Escape');
+      assert.equal(await topPane.getAttribute('data-compact'), 'true');
+      await topTab.click();
+      await page.waitForFunction(
+        () => document.querySelector('[data-pane="outline"]').dataset.compact === 'false',
+      );
+      assert.deepEqual(await heights(), beforeClick, 'single click restores the exact split');
+      await topTab.click();
+      await page.waitForFunction(
+        () => document.querySelector('[data-pane="outline"]').dataset.compact === 'true',
+      );
+      await topTab.evaluate((tab) => {
+        tab.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+        tab.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
+      });
+      await page.waitForFunction(
+        () => document.querySelector('[data-pane="outline"]').dataset.compact === 'false',
+      );
+      assert.equal(await workbench.getAttribute('data-composition'), 'split');
+      assert.deepEqual(await heights(), beforeClick, 'a late second click restores the split');
+      await topTab.dblclick();
+      assert.equal(await workbench.getAttribute('data-composition'), 'focus');
+      await topTab.press('Shift+Enter');
+      assert.equal(await workbench.getAttribute('data-composition'), 'split');
+      assert.deepEqual(await heights(), beforeClick, 'leaving focus restores the split');
+
+      await topTab.press('Enter');
+      await lowerTab.press('Enter');
+      const folded = await heights();
+      assert.deepEqual(folded, [header, header]);
+      const bothFoldedHandle = await handle.boundingBox();
+      const foldedX = bothFoldedHandle.x + bothFoldedHandle.width / 2;
+      const foldedY = bothFoldedHandle.y + bothFoldedHandle.height / 2;
+      await page.mouse.move(foldedX, foldedY);
+      await page.mouse.down();
+      await page.mouse.move(foldedX, foldedY + 16);
+      assert.equal(await topPane.getAttribute('data-compact'), 'false');
+      assert.equal(await lowerPane.getAttribute('data-compact'), 'true');
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      assert.deepEqual(await heights(), folded, 'cancelling the drag restores both folded rows');
+      await handle.press('ArrowUp');
+      assert.equal(await lowerPane.getAttribute('data-compact'), 'false');
+      await topTab.press('Enter');
+      assert.deepEqual(await heights(), beforeClick, 'reopening keeps the saved ratio');
       await page.evaluate(() => window.controller.destroy());
       assert.equal(await page.locator('.csw-feature-panes').count(), 0);
       assert.deepEqual(errors, []);

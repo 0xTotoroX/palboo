@@ -269,8 +269,8 @@ export function installFeatureLayout(
       const section = panes.querySelector(`[data-pane-tab="${id}"]`)?.closest('[data-pane]');
       return (
         section instanceof HTMLElement &&
-        section.dataset.compact === 'false' &&
-        section.dataset.pane === id
+        (section.dataset.compact === 'true' ||
+          (section.dataset.compact === 'false' && section.dataset.pane === id))
       );
     },
     targetAt(event, id, { width, height }) {
@@ -368,6 +368,7 @@ export function installFeatureLayout(
       tab.type = 'button';
       tab.dataset.paneTab = id;
       tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-keyshortcuts', 'Shift+Enter');
       tab.innerHTML = iconSvg(featureIcons[id] || 'catalog');
       tabs.append(tab);
     }
@@ -414,6 +415,7 @@ export function installFeatureLayout(
           layout,
           before: structuredClone(layout),
           compact: container.dataset.sidebarCompact === 'true',
+          allFolded: groups.every((group) => group.original.collapsed === true),
           header: Number(container.dataset.compactHeader) || 36,
           groups: groups.map((group) => group.original),
           geometry: groups.map(({ original: { weight, collapsed } }) => ({ weight, collapsed })),
@@ -448,6 +450,16 @@ export function installFeatureLayout(
         )
           return;
         if (start.compact) {
+          if (start.allFolded && start.axis === 'vertical') {
+            // With every row folded there is no adjacent body to borrow height from.
+            const receiver = Math.abs(delta) < 8 ? -1 : delta > 0 ? index - 1 : index;
+            start.groups.forEach((group, i) => {
+              if (i === receiver) delete group.collapsed;
+              else group.collapsed = true;
+            });
+            render();
+            return;
+          }
           if (pointer) {
             const adjacent = delta < 0 ? index - 1 : index;
             const floor = start.branchMinimums[adjacent] || start.header;

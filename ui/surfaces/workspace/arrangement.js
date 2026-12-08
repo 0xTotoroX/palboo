@@ -39,6 +39,7 @@ export function installArrangement(
   let suppressClick = false;
   let suppressTimer;
   let activationTimer;
+  let activatedTab;
   const paneSize = () =>
     `${window.innerWidth}:${window.innerHeight}:${panes.clientWidth}:${panes.clientHeight}`;
   const bounds = () => {
@@ -99,11 +100,16 @@ export function installArrangement(
         return;
       }
       const tab = event.target.closest('[data-pane-tab]');
-      if (!tab || event.detail > 1) return;
+      if (!tab) return;
+      // The OS can still emit a double-click after the first click has already changed the split.
+      if (event.detail > 1 && !(event.detail === 2 && tab === activatedTab)) return;
+      if (event.detail <= 1) activatedTab = null;
       const id = tab.dataset.paneTab;
-      // Wait only for a pointer collapse, so double-click focus never folds/moves its target.
+      // Wait when activation would move the tab before the second click can focus it.
       if (event.detail && deferActivation(id))
-        activationTimer = setTimeout(() => command(id, 'activate'), 220);
+        activationTimer = setTimeout(() => {
+          if (command(id, 'activate')) activatedTab = tab;
+        }, 220);
       else command(id, 'activate');
     },
     { capture: true, signal: events.signal },
@@ -119,6 +125,7 @@ export function installArrangement(
       if (!title || suppressClick) return;
       event.preventDefault();
       event.stopPropagation();
+      if (title === activatedTab) return;
       command(title.dataset.paneFocus || title.dataset.paneTab, 'focus');
     },
     { signal: events.signal },
@@ -140,6 +147,11 @@ export function installArrangement(
     (event) => {
       const tab = event.target.closest('[data-pane-tab]');
       if (!tab) return;
+      if (targetAt && event.shiftKey && event.key === 'Enter') {
+        event.preventDefault();
+        if (!event.repeat) command(tab.dataset.paneTab, 'focus');
+        return;
+      }
       const list = tab.closest('[role="tablist"]');
       const vertical = list?.getAttribute('aria-orientation') === 'vertical';
       const previous = vertical ? 'ArrowUp' : 'ArrowLeft';
@@ -158,7 +170,7 @@ export function installArrangement(
         return;
       }
       event.preventDefault();
-      const tabs = [...(vertical ? list : panes).querySelectorAll('[data-pane-tab]')];
+      const tabs = [...(vertical || focused ? list : panes).querySelectorAll('[data-pane-tab]')];
       const index =
         event.key === 'Home'
           ? 0
