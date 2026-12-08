@@ -276,11 +276,15 @@ test('foreign document, scoped CSS, merge details and native keyboard navigation
   assert.equal(await node.locator('img').count(), 0);
   assert.equal(await node.locator('.drawing path').count(), 3);
   assert.equal(await frame.locator('[data-commit="other"] .drawing path').count(), 0);
-  assert.equal(await frame.locator('.drawing path[stroke-dasharray]').count(), 1);
   assert.equal(
-    await frame.locator('[data-commit="base"] .drawing path[stroke-dasharray]').count(),
-    1,
+    await frame
+      .locator('.drawing path')
+      .evaluateAll((paths) =>
+        paths.every((path) => getComputedStyle(path).strokeDasharray === 'none'),
+      ),
+    true,
   );
+  assert.equal(await frame.locator('[data-commit="base"] .drawing svg > path').count(), 3);
   assert.equal(await node.locator('.point.is-merge.is-head').count(), 1);
   assert.ok(await frame.getByTitle('Branch · feature/readability').count());
   assert.equal(await frame.locator('[data-commit=side] .ref').count(), 1);

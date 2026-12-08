@@ -244,7 +244,7 @@ function drawing(doc, row, head) {
   const through = doc.createElementNS(svgNS, 'g');
   if (passing.length) svg.append(through);
   let mask;
-  function edge(from, to, y1, y2, dotted) {
+  function edge(from, to, y1, y2) {
     const path = doc.createElementNS(svgNS, 'path');
     const x1 = laneX(from),
       x2 = laneX(to),
@@ -267,7 +267,6 @@ function drawing(doc, row, head) {
       gap.setAttribute('stroke-width', '4.5');
       mask.append(gap);
     }
-    if (dotted) path.setAttribute('stroke-dasharray', '2.5 3');
     return path;
   }
   for (const { lane } of passing) through.append(edge(lane, lane, 0, 40));
@@ -275,7 +274,7 @@ function drawing(doc, row, head) {
     if (!anchor) svg.append(edge(lane, row.lane, 0, 20));
   }
   for (const { lane, boundary } of row.outgoing) {
-    svg.append(edge(row.lane, lane, 20, boundary ? 36 : 40, boundary));
+    if (!boundary) svg.append(edge(row.lane, lane, 20, 40));
   }
   const point = element(doc, 'span', 'point');
   if (row.commit.id === head) point.classList.add('is-head');
