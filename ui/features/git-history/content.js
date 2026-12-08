@@ -231,6 +231,7 @@ function crossingMask(doc, width) {
 function drawing(doc, row, head) {
   const box = element(doc, 'span', 'drawing');
   box.setAttribute('aria-hidden', 'true');
+  box.style.setProperty('--node-x', laneX(row.lane) + 'px');
   const svg = doc.createElementNS(svgNS, 'svg');
   // SVG 使用本行的实际像素宽度，剩余图列留白由列表统一分配。
   const width = gutter(row.width);
@@ -280,7 +281,6 @@ function drawing(doc, row, head) {
   if (row.commit.id === head) point.classList.add('is-head');
   if (!row.outgoing.length) point.classList.add('is-root');
   if (row.outgoing.length > 1) point.classList.add('is-merge');
-  point.style.setProperty('--node-x', laneX(row.lane) + 'px');
   box.append(svg, point);
   return box;
 }
