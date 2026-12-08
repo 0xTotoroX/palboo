@@ -234,7 +234,7 @@ try {
   await settings.goto(`http://127.0.0.1:${runtime.port}/#token=${runtime.token}`);
   await openSettingsPage(settings, 'board');
   assert.equal(await settings.locator('#task-display-mode,#board-view-mode').count(), 0);
-  assert.equal(await settings.locator('#reminders-enabled').isVisible(), true);
+  await settings.locator('#reminders-enabled').waitFor();
   await settings.getByLabel('分组名称：待办', { exact: true }).fill('准备做');
   await settings.getByRole('button', { name: '保存分组：待办', exact: true }).click();
   await settings.getByLabel('分组名称：准备做', { exact: true }).waitFor();

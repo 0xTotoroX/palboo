@@ -75,7 +75,7 @@ export async function pinnedGitWorkbench({
     assert.ok(response.ok(), 'service accepted the Git switch');
     await page.bringToFront();
   }
-  await navigate('surfaces');
+  await navigate('overview');
 
   const placement = settings.locator('#feature-placements:visible #placement-git-history:enabled');
   await placement.waitFor();
@@ -179,7 +179,7 @@ export async function pinnedGitWorkbench({
     ['sidebar', '侧栏'],
   ]) {
     const start = requests.length;
-    await navigate('surfaces');
+    await navigate('overview');
     await settings
       .getByRole('group', { name: '主界面形式' })
       .getByRole('button', { name: label, exact: true })
@@ -331,7 +331,7 @@ export async function pinnedGitWorkbench({
     )
     .toEqual({ hostId: 'local', threadId: 'beta', limit: 50 });
 
-  await navigate('features');
+  await navigate('overview');
   await toggle(false);
   const tabNode = workbench.locator('[data-pane-tab="git-history"]');
   await tabNode.waitFor({ state: 'detached' });
@@ -339,6 +339,7 @@ export async function pinnedGitWorkbench({
   await toggle(true);
   await gitTab.waitFor();
   assert.deepEqual(await tabGroups(), groups);
+  await navigate('git-history');
   // Disabling and re-enabling Git gives it a new owner while this page is away.
   // Hold the re-entry read so the previous owner's controls cannot win a timing race.
   const pendingReads = [];
@@ -353,7 +354,7 @@ export async function pinnedGitWorkbench({
   };
   await settings.route('**/api/features', holdState);
   try {
-    await navigate('surfaces');
+    await navigate('overview');
 
     await expect.poll(() => pendingReads.length).toBeGreaterThan(0);
     assert.ok(
@@ -369,7 +370,7 @@ export async function pinnedGitWorkbench({
   await page.bringToFront();
   await tabNode.waitFor({ state: 'detached' });
   await choose('menuitemradio', '仅提示词');
-  await navigate('features');
+  await navigate('overview');
   await toggle(false);
   await toggle(true);
   const unpinned = saved();
