@@ -1,5 +1,5 @@
 /* [INPUT]: Saved, revision-checked lifecycle preview choices and local playback actions.
- * [OUTPUT]: Isolated startup/shutdown rehearsal, centered notification and the selected energy-meter animation.
+ * [OUTPUT]: Isolated startup/shutdown rehearsal, centered frosted-by-default notification and the selected energy-meter animation.
  * [POS]: Advanced feature page for App notifications; rehearsal actions never start or stop applications.
  * [PROTOCOL]: Update ui/settings/AGENTS.md when responsibilities change. */
 import { useEffect, useRef, useState } from 'react';
@@ -16,7 +16,7 @@ import { Card, ControlGroup } from './components/ui/card';
 
 const defaults: LifecyclePreviewPreferences = {
   display: 'popup',
-  material: 'auto',
+  material: 'frosted',
   progress: 'energy',
 };
 const startup = ['准备 Palboo', '打开 Codex', '连接兼容服务', '恢复工作台', '确认界面可用'];

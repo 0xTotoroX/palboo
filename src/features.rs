@@ -1,5 +1,5 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
-// [OUTPUT]: Lightweight ownership change tokens, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, checked window handoff, settings edits and manual term analysis.
+// [OUTPUT]: Lightweight ownership change tokens, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, checked window handoff, settings edits and manual term analysis.
 // [POS]: Presentation lifecycle and optional Git pin; Git data stays bound to the host chat in chat_git.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -406,13 +406,11 @@ impl App {
         let view = self.view();
         state["legacyLayouts"] = json!({"sidebar":view.panel_preferences.ui.dock_layout,"overlay":view.panel_preferences.ui.dock_layout,"desktop":view.panel_preferences.ui.popout_layout});
         let prefs = self.appearance().await;
-        let advanced = prefs.advanced();
-        let typography =
-            prefs.effective_typography(state["mainPlacement"].as_str().unwrap_or("sidebar"));
+        let typography = prefs.typography_for(state["mainPlacement"].as_str().unwrap_or("sidebar"));
         let surfaces = self.surfaces.lock().await;
         state["edgeTabs"] = json!(surfaces.preferences.edge_tabs);
         state["edgeTabsRevision"] = json!(surfaces.revision);
-        state["appearance"] = json!({"language":prefs.language,"systemLanguage":crate::i18n::system_locale(),"theme":view.panel_theme,"fontSize":view.panel_font_base,"typography":view.panel_typography,"typographyPreferences":typography,"edgeTypographyPreferences":prefs.effective_typography("edge"),"colors":view.panel_colors,"themes":surfaces.themes(advanced)});
+        state["appearance"] = json!({"language":prefs.language,"systemLanguage":crate::i18n::system_locale(),"theme":view.panel_theme,"fontSize":view.panel_font_base,"typography":view.panel_typography,"typographyPreferences":typography,"edgeTypographyPreferences":prefs.typography_for("edge"),"colors":view.panel_colors,"themes":surfaces.preferences.themes});
         state
     }
     async fn projected_panel_snapshot(&self) -> Value {

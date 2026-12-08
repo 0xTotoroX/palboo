@@ -3,7 +3,7 @@ import { settingsFeatureGroups } from './feature-groups';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有设置表单、认证 API、共用设置控件及 PALBOO 矢量字标。
- * [OUTPUT]: 普通模式通用页与高级系统分页面共用表单，窄屏标题即目录入口；分组表单保留草稿、保存与错误反馈。
+ * [OUTPUT]: 普通模式通用页与高级系统分页面共用语言偏好和表单，窄屏标题即目录入口；分组表单保留草稿、保存与错误反馈。
  * [POS]: 设置展示层，不执行后台业务或读取聊天正文。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
 import { setLocale, getLocale } from '../shared/i18n.js';
@@ -183,9 +183,7 @@ function App() {
   const systemPreferences = localPreferences ?? appearance;
   const language =
     systemPreferences &&
-    (advanced
-      ? systemPreferences.language || 'zh-CN'
-      : view?.settingsAppearance?.language || 'system');
+    (systemPreferences.language || view?.settingsAppearance?.language || 'zh-CN');
   useEffect(() => {
     if (language) setLocale(language, view?.systemLanguage);
   }, [language, view?.systemLanguage]);
@@ -537,7 +535,6 @@ function App() {
                 <Suspense fallback={null}>
                   <SettingsPreview
                     page={page}
-                    advanced={advanced}
                     form={editor.form}
                     dirty={editor.dirty}
                     features={features}

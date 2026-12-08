@@ -4,7 +4,7 @@ import { SegmentedGroup } from './components/ui/segmented-group';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Saved feature/surface/typography snapshots, optional website renderer/stops/framing/material/display geometry and shared workspace controller.
- * [OUTPUT]: Isolated main and edge layouts with the toolbar and active content following the rendered panes.
+ * [OUTPUT]: Main and edge layouts with saved materials, the toolbar and active content following the rendered panes.
  * [POS]: Shared layout/appearance sample content; save callbacks stay in memory and never call an API.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import {
@@ -242,7 +242,6 @@ export function LayoutPreview({
   surfaces,
   live,
   appearance = false,
-  advanced = true,
   typography,
   typographyPreferences,
   surfaceTypography,
@@ -266,7 +265,6 @@ export function LayoutPreview({
   surfaces: SurfaceState | null;
   live: boolean;
   appearance?: boolean;
-  advanced?: boolean;
   typography?: Typography | null;
   typographyPreferences?: TypographyPreferences;
   surfaceTypography?: SurfaceTypography;
@@ -342,10 +340,7 @@ export function LayoutPreview({
     return layout;
   }, [features, location, source, samples]);
   const layout = demoLayout || saved;
-  // 模式切换先于窗口快照刷新，直接用本次模式和已保存的材质。
-  const theme = advanced
-    ? surfaces?.preferences.themes[location]
-    : { theme: 'black', liquidVariant: 'regular' };
+  const theme = surfaces?.preferences.themes[location];
   const previousThemes = useRef(surfaces?.preferences.themes);
   useEffect(() => {
     const themes = surfaces?.preferences.themes;
@@ -392,7 +387,7 @@ export function LayoutPreview({
       entries={samples}
       layout={layout}
       placement={location}
-      material={theme?.theme || 'matte'}
+      material={theme?.theme || 'black'}
       variant={theme?.liquidVariant}
       onLayout={updateLayout}
       onArrangement={setArrangement}

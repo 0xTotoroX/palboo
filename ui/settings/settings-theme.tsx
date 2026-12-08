@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Authenticated host colors, shared icons and revision-checked theme preferences.
- * [OUTPUT]: ChatGPT colors in both modes, with a brightness selector in advanced mode.
+ * [OUTPUT]: Shared brightness preference and ChatGPT colors in both modes, with a brightness selector in advanced mode.
  * [POS]: Settings-only preference; revision-checked Palboo persistence, never writes Codex appearance.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -78,21 +78,20 @@ export function SettingsTheme({
     matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
   );
   const lastCodexTheme = useRef<Theme | null>(null);
-  const effectivePreference = advanced ? preference : 'codex';
   const theme =
-    effectivePreference === 'codex'
+    preference === 'codex'
       ? isTheme(codexTheme)
         ? codexTheme
         : lastCodexTheme.current || systemTheme
-      : effectivePreference;
+      : preference;
   useHostAppearance(hostAppearance, theme, 'settings');
   useSettingsTooltip(true);
 
   useLayoutEffect(() => {
     if (isTheme(codexTheme)) lastCodexTheme.current = codexTheme;
     document.documentElement.dataset.settingsTheme = theme;
-    document.documentElement.dataset.settingsThemeMode = effectivePreference;
-  }, [codexTheme, effectivePreference, theme]);
+    document.documentElement.dataset.settingsThemeMode = preference;
+  }, [codexTheme, preference, theme]);
   useEffect(() => {
     if (!advanced) setOpen(false);
   }, [advanced]);

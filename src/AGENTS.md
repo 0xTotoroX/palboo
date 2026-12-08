@@ -85,7 +85,7 @@ panel 的 hiddenSettingsPreviews 保存各页隐藏选择，认证 /settings/pre
 
 App 持有 Features、Surfaces 和业务操作门；/features 支持认证 HTTP 与 CDP 白名单，/surfaces 只管理呈现偏好/贴边租约。所有功能写入验 owner；旧模型窗口租约写入拒绝。
 
-- [surfaces.rs](surfaces.rs)：普通模式四种承载统一投影纯黑，高级模式读取独立主题、旧面板/模型视觉偏好一次迁移、宿主语义色及最新独立字号投影、版本保护与共享贴边窗口租约/监督。后台同时选择 --allow-fixture 和 PALBOO_PANEL_TEST=headless 时保留贴边业务归属，阻止创建贴边和主桌面窗口。
+- [surfaces.rs](surfaces.rs)：四种承载初始纯黑，按位置共用已保存的主题、旧面板/模型显式视觉偏好一次迁移、宿主语义色及最新独立字号投影、版本保护与共享贴边窗口租约/监督。后台同时选择 --allow-fixture 和 PALBOO_PANEL_TEST=headless 时保留贴边业务归属，阻止创建贴边和主桌面窗口。
 
 设置页通过 features 的 main-layout 更新各主形式布局，校验 expectedLayout 并拒绝过期写入，不改变功能开关；工作台 layout 也带同一快照校验。旧窗口缺少该字段时暂保留兼容，全部旧资源退出后才移除此分支。
 
@@ -170,7 +170,7 @@ DesktopStatus.pageKind 接收共享宿主分类；features、panel 与 surfaces/
 
 - `window_process.rs`：panel/features 共用的桌面进程句柄；经已登记完整 App 的 `--open-window`/LaunchServices 进入当前模式程序，在 AppKit 登记后回执真实 PID，以 kqueue 追踪退出并按应用实例回收。未安装 App 的源码窗口保持 accessory；旧入口缺少能力时明确要求更新，不回退 exec Dock 身份。
 
-设置模式由 panel::Preferences.settings_advanced 逐环境保存，缺省读取非默认老偏好。原值用于设置编辑、备份与回切；窗口、启停缓存和冷启动使用普通或高级的有效值，模型服务、连接和承载位置独立。
+设置模式由 panel::Preferences.settings_advanced 逐环境保存，缺省读取非默认老偏好。模式只控制设置页展示。窗口、启停缓存、冷启动和设置预览共用同一份运行偏好。
 
 设置页可选配色：cdp::desktop_status 读取无正文 settingsAppearance，state::View 保留末次有效快照，server 的认证 state/SSE 对设置页投影；panel::Preferences.settings_style（chatgpt/palboo，缺省时设置页采用 Palboo 配色）与 settings_theme 独立，appearance 修订保存不改布局或业务配置。
 

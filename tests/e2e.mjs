@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 独立 Chromium、设置页宿主标识、已绑定的调试端口、合成 fixture、release/debug 程序与模型 stub。
- * [OUTPUT]: target/reports/e2e 下的 CDP、设置与侧栏／正文排版刷新与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告；设置页 reload 失败时保留驱动侧阶段记录，导航挂载失败另核对三条应答。
+ * [OUTPUT]: target/reports/e2e 下的 CDP、设置模式切换与侧栏／正文排版刷新与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告；设置页 reload 失败时保留驱动侧阶段记录，导航挂载失败另核对三条应答。
  * [POS]: 端到端测试入口，委托 popout-checks 验证窗口协议；--native-popout 以真实 Wry 窗口验收大纲定位与往返，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -839,7 +839,11 @@ try {
       (await api('surfaces', { op: 'state' })).body.effectiveThemes,
       surfaces.preferences.themes,
     );
-    record('普通模式四种窗口均为纯黑，启停提示保持磨砂，打开高级设置恢复各窗口材质');
+    assert.deepEqual(
+      (await api('state')).body.effectiveLifecyclePreview,
+      ordinaryAppearance.effectiveLifecyclePreview,
+    );
+    record('首次使用四种窗口默认纯黑，启停提示默认磨砂，切换设置模式沿用同一份偏好');
     await checkSettingsNavigation(page, context, base, runtime);
     await checkSideChatSwitches(page, desktop, settings, api);
     const nav = page.getByRole('navigation', { name: '设置分类' });

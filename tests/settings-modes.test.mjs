@@ -1,5 +1,5 @@
 /* [INPUT]: Built settings page, synthetic authenticated services and isolated Chromium.
- * [OUTPUT]: External and embedded sizing, shared drafts/DOM, compact navigation, previews and failure evidence for Git preview unpin.
+ * [OUTPUT]: External and embedded sizing, shared drafts, language and materials, compact navigation, previews and failure evidence for Git preview unpin.
  * [POS]: No real user data, model requests or host restarts.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { openSettingsPage } from './settings-navigation.mjs';
@@ -332,17 +332,7 @@ test(
               },
             };
           }
-          value = appearance.settingsAdvanced
-            ? surfaces
-            : {
-                ...surfaces,
-                effectiveThemes: Object.fromEntries(
-                  ['sidebar', 'overlay', 'desktop', 'edge'].map((placement) => [
-                    placement,
-                    { theme: 'black', liquidVariant: 'regular' },
-                  ]),
-                ),
-              };
+          value = { ...surfaces, effectiveThemes: surfaces.preferences.themes };
         } else if (path === '/api/surfaces/displays')
           value = { screens: [], nativeGlassAvailable: true };
         else if (path === '/api/appearance') {
@@ -561,17 +551,6 @@ test(
       assert.equal(await page.locator('#app-mode').isVisible(), false);
       assert.equal(await page.locator('#app-mode-source').isVisible(), false);
       assert.equal(await page.locator('.settings-header-tools > a').count(), 2);
-      hostLanguage = 'en';
-      publishTheme(panelTheme);
-      await page.waitForFunction(() => document.documentElement.lang === 'en');
-      assert.equal(
-        appearance.language,
-        'zh-CN',
-        'host language does not write the saved preference',
-      );
-      hostLanguage = 'zh-CN';
-      publishTheme(panelTheme);
-      await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
       await page.evaluate(() => (location.hash = '#settings-general/interface-language'));
       await page.getByRole('link', { name: '此选项在高级设置中', exact: true }).waitFor();
       await category('general');
@@ -603,11 +582,18 @@ test(
         await page.locator('#settings-connection').getByRole('link', { name: '聊天归档' }).count(),
         0,
       );
+      hostLanguage = 'en';
       publishTheme(panelTheme, 'unresponsive');
       const connectionAlert = page
         .locator('#settings-feedback-center [role="alert"]')
         .filter({ hasText: '页面暂未响应' });
       await connectionAlert.waitFor();
+      assert.equal(
+        await page.locator('html').getAttribute('lang'),
+        'zh-CN',
+        'the saved language also applies in ordinary mode',
+      );
+      hostLanguage = 'zh-CN';
       assert.equal(await page.locator('#settings-connection').isVisible(), false);
       await connectionAlert.locator('../..').getByRole('button', { name: '关闭提示' }).click();
       await connectionAlert.waitFor({ state: 'hidden' });
@@ -797,10 +783,10 @@ test(
       if (await showOrdinaryPreview.count()) await showOrdinaryPreview.click();
       const ordinaryPreview = page.locator('[data-preview-kind="workspace"]');
       const materials = ordinaryPreview.getByRole('group', { name: '演示材质', exact: true });
-      const blackWorkspace = ordinaryPreview.locator(
-        '[data-preview-workspace][data-material="black"]',
+      const savedWorkspace = ordinaryPreview.locator(
+        '[data-preview-workspace][data-material="frosted"]',
       );
-      await blackWorkspace.waitFor();
+      await savedWorkspace.waitFor();
       assert.equal(await materials.count(), 0);
       const hideOrdinaryPreview = page.getByRole('button', { name: '收起工作台预览', exact: true });
       const openToggle = await hideOrdinaryPreview.boundingBox();
@@ -809,7 +795,7 @@ test(
       assert.ok(openToggle.y < previewBox.y, 'overview preview expands below its toggle');
       for (const name of ['演示页面浮层', '演示侧栏', '重置预览']) {
         await ordinaryPreview.getByRole('button', { name, exact: true }).click();
-        await blackWorkspace.waitFor();
+        await savedWorkspace.waitFor();
         assert.equal(await materials.count(), 0);
       }
       assert.equal(
@@ -821,6 +807,7 @@ test(
       await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
       assert.equal(await page.locator('#startup-mode').isVisible(), true);
       await category('overview');
+      await savedWorkspace.waitFor();
       assert.equal(await materials.count(), 0);
       await page.getByRole('button', { name: '收起工作台预览', exact: true }).click();
       await page.evaluate(() => {

@@ -1,5 +1,5 @@
 /* [INPUT]: 真实宿主外观采样器、设置主题菜单与控件、合成样式/修订 API。
- * [OUTPUT]: 新旧宿主设置角色与字形、双配色强制重采和缓存、导航/控件、旧主题兼容及草稿/保存回归。
+ * [OUTPUT]: 新旧宿主设置角色与字形、双配色强制重采和缓存、导航/控件、跨模式明暗偏好及草稿/保存回归。
  * [POS]: 隔离浏览器，不读取真实聊天或修改用户设置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -606,7 +606,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
     assert.equal(await page.locator('#settings-accent-source').count(), 0);
     const advancedThemeWrites = writes.length;
     await render(dark, false);
-    await waitColor('rgb(16, 16, 16)');
+    await waitColor('rgb(255, 255, 255)');
     assert.equal(await page.locator('.settings-theme-trigger').count(), 0);
     assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'chatgpt');
     assert.equal(
@@ -614,7 +614,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
       '#a67df2',
     );
     await render(null, false);
-    await waitColor('rgb(16, 16, 16)');
+    await waitColor('rgb(255, 255, 255)');
     await render(dark);
     await waitColor('rgb(255, 255, 255)');
     assert.equal(await page.locator('html').getAttribute('data-settings-style'), 'chatgpt');

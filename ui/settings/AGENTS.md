@@ -57,7 +57,7 @@
 - `prompt-preview.tsx`：设置与网站共用真实installPromptEnhancer及本地示例输入框，设置页以输入框本身作为唯一边界，确定性回复演示优化/取消/还原，不发现真实输入目标或访问模型；隐藏设置页释放控制器，手动草稿在导航和语言切换时保留。可选example为官网提供原文／优化结果，省略时沿用设置原有样本。
 - `model-preview.tsx`：current模式完整同步当前模型目录、常用项、顺序、分组、预设、选中模型/思考等级/Fast；缺数据保持等待，不补假模型。原生 Chat 沿用当前官方模型行及选中状态。只传入带独立 ID 的预览目标，所有操作在内存副本执行。独立example模式保留网站/合成演示，通用目录使用模型 A/B 等名称。当前配置变化更新内容，原阅读节点保持；网站显式preserveEdits只更新示例名称并保留手动选择和预设改名，设置页默认关闭。
 - 介绍页可以通过 `LayoutPreview.demoStop` 驱动示例位置/排列/激活功能，通过 `ModelPreview.demoSelection` 驱动合成模型选择；两者都只覆盖隔离演示内存，缺省不接管设置页交互，不写入正式配置。
-- `layout-preview.tsx`：布局与位置页的独立交互示例，消费已保存功能登记、布局和材质，复用真实工作台布局控制器；读取期间提供可操作的预览，主窗口与贴边各自保存内存草稿，排列选中态跟随实际可见分栏；普通模式固定纯黑，高级模式读取各位置的生效材质；实际组件模式下，额外示例保留正文与共享输入框，切换排列或承载不丢草稿；上下/左右演示采用两个可读分栏，功能不足补临时示例，横排扩大示意窗口至可用宽度；重置预览只清空演示覆盖；功能标签与主工作台共用图标、尺寸和间距，不另行覆盖文字标签样式。新登记功能自动参与排列；设置页正文链接当前配置快照，网站正文仍为隔离合成内容；均不连接保存接口；外观页沿用同一材质/Regular/Clear和统一字体解析。窗口先弹出再移向副屏，反向从当前几何接续，键盘/减少动态效果或聚焦输入时即时完成，隐藏或卸载停止动画；介绍页通过可选 hostName、examples、onPlacementChange、sceneZoom、entryRef、focusWorkspace、materialProgress、onReset 复用完整预览与可逆镜头；display/standProgress选择网站显示器外壳，demoStop只传placement时保留已有排列；renderFeature 可在稳定节点中挂载设置/网站的实际功能组件，并接收共享headerActions槽，未传时保留原演示正文；焦点识别包含 Shadow DOM。renderControls 可在场景后组合共享位置/排列控件与重置动作，不另建布局状态；默认设置行为和文案保留。语言切换原位更新示例标签和占位，保留输入节点与草稿。
+- `layout-preview.tsx`：布局与位置页的独立交互示例，消费已保存功能登记、布局和材质，复用真实工作台布局控制器；读取期间提供可操作的预览，主窗口与贴边各自保存内存草稿，排列选中态跟随实际可见分栏；两种模式直接读取各位置共用的材质；实际组件模式下，额外示例保留正文与共享输入框，切换排列或承载不丢草稿；上下/左右演示采用两个可读分栏，功能不足补临时示例，横排扩大示意窗口至可用宽度；重置预览只清空演示覆盖；功能标签与主工作台共用图标、尺寸和间距，不另行覆盖文字标签样式。新登记功能自动参与排列；设置页正文链接当前配置快照，网站正文仍为隔离合成内容；均不连接保存接口；外观页沿用同一材质/Regular/Clear和统一字体解析。窗口先弹出再移向副屏，反向从当前几何接续，键盘/减少动态效果或聚焦输入时即时完成，隐藏或卸载停止动画；介绍页通过可选 hostName、examples、onPlacementChange、sceneZoom、entryRef、focusWorkspace、materialProgress、onReset 复用完整预览与可逆镜头；display/standProgress选择网站显示器外壳，demoStop只传placement时保留已有排列；renderFeature 可在稳定节点中挂载设置/网站的实际功能组件，并接收共享headerActions槽，未传时保留原演示正文；焦点识别包含 Shadow DOM。renderControls 可在场景后组合共享位置/排列控件与重置动作，不另建布局状态；默认设置行为和文案保留。语言切换原位更新示例标签和占位，保留输入节点与草稿。
 - `layout-preview-journey.ts`：设置与介绍页共用的纯窗口移动动画，保持先弹出再移至副屏的轨迹，取消和减少动态效果行为一致，后台页直接使用目标尺寸计算分栏。
 - `preview-host.tsx`：设置与官网共用的两级宿主侧栏，图标轨道、项目与最近聊天均为合成作品集内容；静态上下文不新增宿主操作或读写。
 - `layout-preview-scene.tsx` / `layout-preview-scene.css`：原设备/副屏 SVG 及限定场景作用域的表面样式，供设置与介绍页共用，宿主名可由使用方提供；按 placement 区分侧栏让位与浮层/桌面/贴边的完整聊天宽度，缺省保留旧几何行为；可选 zoom 接续介绍页的滚动放大，entryRef 提供原双眼落点，focusWorkspace 在窄屏聚焦内容并直接完成窗口位置变化；materialProgress 将同一 foreignObject 工作台从设备位置接续到品牌背景中央，先淡出宿主再显现背景，不重挂载输入节点；缺省不启用材质衔接，设置页仍沿原布局与外观场景显示。display=studio启用16:9屏幕及可收起支架，工作台仍为同一节点；宿主输入区通过foreignObject复用PreviewComposer，草稿和发送回显仅留在本地，隐藏场景不接受输入。宿主左栏复用preview-host；副屏按Apple iPad Pro 13英寸281.6×215.5mm机身及4:3显示比例修正，圆角由官网正面图估算，屏幕与实时内容共用半径，HTML视口负责裁切以保留SVG foreignObject中的命中行为。
@@ -71,7 +71,7 @@
 - [settings-motion.ts](settings-motion.ts)：共享 240ms 展开／190ms 收起／220ms 切换节奏、减少动效与共享的键盘/指针输入方式（`../shared/use-input-modality.ts`）、统一 WAAPI 中断清理（`bindMotionInterrupt（仅导航类按键中断，打字不取消）`）、顶栏 ResizeObserver、分类切换 4px 入场（跳过首屏）、功能预览、服务字段与左上角 PALBOO 字标双眼轻眨（`useBrandEyeBlink`，仅作用于已有 `[data-brand-eyes]`，单次可取消不排队，键盘／减少动效／初载／URL 历史不触发）。
 - `settings-collapse.tsx`：共享可中断高度＋淡入＋3px 微位移展开组件（`SettingsCollapse`）、同步高度容器钩子（`useHeightTransition`，借由可见区 ResizeObserver 持续跟踪稳定高度，避免异步撑高或缩窗后跳帧）及同位切换微淡入（`useRevealTransition`）；支持 `keepMounted`（收起期间仍接收新 props 并保留表单草稿，落位后 `hidden`）与 `unmountOnExit`（退出期 `inert`/`aria-hidden`，结束卸载），`ready` 门控避免异步初载误播，卸载及键盘/减少动效即时清理。
 - [settings-motion.css](settings-motion.css)：普通设置菜单即时开合；模型候选入场约220ms，opacity＋translateY(-4px)＋scale(0.96)，无 blur；选中确认160ms，关闭即时；定义 `--settings-disclosure-ease` 与字标双眼 `transform-box: fill-box` 中心轴；控件不添加无依据的按压缩放。保留可中断关闭、焦点恢复及减少动态效果；普通确认/搜索弹窗不附加整窗缩放或淡入淡出，仅内容高度过渡；设置二级页直接切换，保留原确认和搜索交互。
-- [settings-theme.tsx](settings-theme.tsx)：两种模式统一使用 ChatGPT 配色。普通模式自动跟随明暗，高级模式在页头选择自动／浅色／深色。仅以 settingsTheme 的修订补丁保存明暗偏好，复用焦点恢复及失败反馈。
+- [settings-theme.tsx](settings-theme.tsx)：两种模式统一使用 ChatGPT 配色。两种模式共用明暗偏好，高级模式在页头选择自动／浅色／深色。仅以 settingsTheme 的修订补丁保存明暗偏好，复用焦点恢复及失败反馈。
 - [use-host-appearance.ts](use-host-appearance.ts)：映射宿主语义颜色并保留末次浅深配色，缺失模式回退中性色。宿主和系统减少动效偏好共同生效。
 - [use-host-fonts.ts](use-host-fonts.ts)：将宿主所选具体字形别名映射到 local() FontFace；使用 OpenAI Sans/Serif 时经认证 /host-fonts 按需读取本机 App 包内字节。异步加载失败保留回退链、晚到加载不注册，换字体/来源或销毁时中止请求并回收；不安装、不联网下载、不随包分发字体。
 - [use-settings-tooltip.ts](use-settings-tooltip.ts)：替换既有 title 提示，悬停等待150ms、连续提示300ms内跳过等待；支持键盘、Esc、二级页和原生title恢复，不添加文案。
@@ -141,7 +141,7 @@ settings-search.tsx在页头提供本地设置搜索：打开时合并内置页�
 
 设置导航：settings-outline.tsx 维护页面顺序、搜索分类和旧锚点映射，同名功能引用 shared/features.ts 的名称；改名遵循根 DESIGN.md 第6节的全入口核对；总览集中功能开关和布局。main.tsx 及各设置表单只隐藏原节点：下一步与常用提示词独立成页，高级模式的窗口材质和字体在总览中直接显示，表单与草稿均保持单份。搜索索引补充页面及按需加载的词库入口，字段按最近 data-settings-page 定位；手动保存遇到隐藏的无效字段会切到所属页/二级页并显示原生校验。预览按当前功能选取场景，术语使用本页卡片，开发来源不挂无关预览。
 
-设置模式：通用页保存 settingsAdvanced，App 将其传给现有页面，目录、旧页面和表单草稿共用。普通外观读取实际生效的材质，保留各功能位置；高级恢复已有自定义。搜索和深链接跳过隐藏的高级控件；开发来源仅在已注入来源组件的开发页面开启高级设置后出现。
+设置模式：通用页保存 settingsAdvanced，App 将其传给现有页面，目录、旧页面和表单草稿共用。两种模式共用功能位置、外观和启停偏好。搜索和深链接跳过隐藏的高级控件；开发来源仅在已注入来源组件的开发页面开启高级设置后出现。
 
 正文每页保留一个可见的页面标题，main 保留可访问名称。标题、分组、行标签和说明的排版约定见 DESIGN.md 第4节。预览只保留内容与必要状态，各设置组只保留有区分作用的短标题。下一步按显示与操作、建议生成排列，常用提示词位于独立常用提示词页；生成标题右侧进入方向库，已选方向名称与操作沿用控件列对齐，带搜索和分类的选择小面板只加入已有方向；方向库按目录进入单条编辑，Jev 服务在智能模式下直接显示。总览的功能与位置使用单列，开关和下拉同一行。主界面位置和当前预设同框，高级模式增加布局选择，管理入口在分组标题右侧。范围开关、尺寸/置顶及贴边偏好各为紧凑单行，标签和右侧控件边界一致。列数随实际空间和字号调整，窄屏归为单列；每格保留独立反馈槽，表单原节点、搜索锚点和保存协议不变。普通模式在通用直接列出模型服务和备份与恢复。高级模式在系统下分出连接、模型、备份及开发版的开发来源。旧系统页和搜索按模式定位原字段。完整阅读顺序与复用入口见根 DESIGN.md。
 
@@ -172,7 +172,7 @@ Bot 资料的置顶组仅在与后续分组之间显示一条分隔线，不显�
 
 性能开关、模型分组复用 settings-feedback 固定反馈区，不改变修订校验或外部环境。
 
-语言与全局高级设置位于「通用」。`language-settings.tsx` 与 `general-settings.tsx` 共用 appearance 修订分别保存 language 与 settingsAdvanced，失败保留原选择；main 接收成功回读或后台快照后同步语言和文档 lang/title。普通模式优先使用宿主界面语言，缺失时跟随系统，高级模式恢复已存语言。两项可通过搜索及原通用深链接定位并聚焦。`direction-copy.ts` 只翻译与内置原文完全一致的字段，用户修改保留原文。所有页面共享语言订阅，导航、二级页和表单不因语言切换重挂载；预览使用稳定ID，示例标题跟随语言但编辑内容和选择保留。Grok Bot 接入状态和操作跟随设置语言。Dev 来源脚本使用自身打包后的同一文案目录，并读取设置页语言。
+语言与全局高级设置位于「通用」。`language-settings.tsx` 与 `general-settings.tsx` 共用 appearance 修订分别保存 language 与 settingsAdvanced，失败保留原选择；main 接收成功回读或后台快照后同步语言和文档 lang/title。两种模式共用已存语言，默认跟随系统。两项可通过搜索及原通用深链接定位并聚焦。`direction-copy.ts` 只翻译与内置原文完全一致的字段，用户修改保留原文。所有页面共享语言订阅，导航、二级页和表单不因语言切换重挂载；预览使用稳定ID，示例标题跟随语言但编辑内容和选择保留。Grok Bot 接入状态和操作跟随设置语言。Dev 来源脚本使用自身打包后的同一文案目录，并读取设置页语言。
 
 launcher-settings 位于「更多窗口选项」披露内，将单击、双击、右键并列为同宽设置行，各次仅保存一个字段和 expectedRevision；旧偏好缺省不变，失败回读与提示沿用；深链接展开披露并定位。
 

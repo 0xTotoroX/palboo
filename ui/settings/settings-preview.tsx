@@ -4,7 +4,7 @@ import { GitHistoryPreview } from './git-history-preview';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Shared preview frame, existing form/website snapshots, saved surfaces and feature layout.
- * [OUTPUT]: Linked diagrams and actual interactive feature components; connection/sites settings own their inline state and preview without a duplicate overview.
+ * [OUTPUT]: Shared window materials and interactive feature components; connection/sites settings own their inline state and preview without a duplicate overview.
  * [POS]: Settings presentation only; receives current local snapshots, never requests credentials or sends host commands.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { LayoutPreview } from './layout-preview';
@@ -25,7 +25,6 @@ import { usePreviewTransition } from './settings-motion';
 
 type PreviewProps = {
   page: SettingsPage;
-  advanced: boolean;
   form: EditableSettings | null;
   dirty: boolean;
   features: FeatureState | null;
@@ -219,7 +218,6 @@ export function SettingsPreview(props: PreviewProps) {
           surfaces={props.surfaces}
           live={props.live}
           sceneZoom={1}
-          advanced={props.advanced}
           typography={props.view?.panelTypography}
           typographyPreferences={props.view?.panelPreferences.typography}
           surfaceTypography={props.view?.panelPreferences.surfaceTypography}
