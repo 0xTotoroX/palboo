@@ -695,12 +695,13 @@ integration: try {
     return settingsPage.getByLabel(`${label}主题`, { exact: true });
   };
   const surfaceState = async () => (await request('surfaces', { op: 'state' })).body;
-  // The embedded sidebar reports its normalized layout asynchronously after injection.
-  await waitFor(
-    async () => (await request('state')).body.panelPreferences.ui.layoutMode === 'workbench',
-    'sidebar layout normalization reaches the backend before comparing appearance',
-  );
-  const beforeAppearance = (await request('state')).body.panelPreferences;
+  // Wait for the projected advanced preference and sidebar normalization before comparing.
+  const beforeAppearance = await waitFor(async () => {
+    const { panelPreferences } = (await request('state')).body;
+    return panelPreferences.settingsAdvanced && panelPreferences.ui.layoutMode === 'workbench'
+      ? panelPreferences
+      : null;
+  }, 'appearance projection settles before comparing independent feature settings');
   const beforeModel = (await api('state')).preferences;
   const chosen = { sidebar: 'black', overlay: 'frosted', desktop: 'matte', edge: 'native-glass' };
   await openSettingsPage(settingsPage, 'overview');
@@ -761,6 +762,13 @@ integration: try {
   assert.deepEqual((await request('state')).body.panelPreferences, beforeAppearance);
   assert.deepEqual((await api('state')).preferences, beforeModel);
   await settingsPage.getByRole('link', { name: '总览', exact: true }).click();
+  for (const [id, name] of [
+    ['outline', '回答大纲'],
+    ['next', '下一步建议'],
+  ]) {
+    await settingsPage.getByRole('switch', { name: `启用${name}`, exact: true }).click();
+    await settingsPage.locator(`#placement-${id}:enabled`).waitFor();
+  }
   await settingsPage
     .getByRole('group', { name: '主界面形式', exact: true })
     .getByRole('button', { name: '页面浮层', exact: true })

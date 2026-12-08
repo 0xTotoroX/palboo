@@ -1623,7 +1623,10 @@ try {
     await page.getByRole('heading', { name: '模型服务', level: 1, exact: true }).waitFor();
     await page.getByText('密钥已配置', { exact: true }).waitFor();
     await page.getByRole('button', { name: '更换密钥', exact: true }).click();
-    assert.equal(await page.getByLabel('API 密钥', { exact: true }).inputValue(), '');
+    assert.equal(
+      await page.locator('#settings-model').getByLabel('API 密钥', { exact: true }).inputValue(),
+      '',
+    );
     await page.getByRole('button', { name: '取消更换', exact: true }).click();
     await selectSettingsCategory(page, 'next');
     await page.getByLabel('最多建议数量').fill('3');
@@ -1681,7 +1684,7 @@ try {
     });
     await page.screenshot({ path: join(output, 'settings-single-liquid.png') });
     await selectSettingsCategory(page, 'next');
-    await page.getByRole('combobox', { name: '指令执行模式', exact: true }).selectOption('hybrid');
+    await page.locator('#suggestion-click').selectOption('hybrid');
     await waitFor(
       async () => (await panelState()).clickMode === 'hybrid',
       'Web click mode did not reach embedded panel',
@@ -1741,10 +1744,10 @@ try {
       'Desktop mode did not persist',
     );
     await selectSettingsCategory(page, 'next');
-    await waitFor(
-      async () => (await page.getByLabel('生成方式', { exact: true }).inputValue()) === 'auto',
-      'Web did not sync desktop mode',
-    );
+    await page
+      .getByRole('group', { name: '生成方式', exact: true })
+      .getByRole('button', { name: '自动生成', exact: true, pressed: true })
+      .waitFor();
     await patch({ generationMode: 'manual' });
     await waitFor(
       async () => (await panelState()).mode === 'manual',

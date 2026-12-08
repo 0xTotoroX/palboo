@@ -10,6 +10,7 @@ import { mkdtemp, mkdir, writeFile, readFile, realpath, readdir, rm, stat } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareTestBinary } from '../scripts/verify.mjs';
+import { openSettingsPage } from './settings-navigation.mjs';
 const binary = prepareTestBinary().binary;
 const scratch = await realpath(await mkdtemp(join(tmpdir(), 'palboo-backup-')));
 const home = join(scratch, 'home');
@@ -109,17 +110,18 @@ async function verifyDailyBackup(service) {
     );
     await page.goto(`${origin}/#token=${service.runtime.token}`);
     await page.waitForFunction(() => !location.hash.includes('token='));
-    await page.evaluate(() => {
-      location.hash = 'settings-backup';
-    });
-    const toggle = page.locator('#backup-icloud [role=switch]');
+    await openSettingsPage(page, 'general');
+    const toggle = page.locator('#backup-icloud[role=switch]');
     await toggle.click({ timeout: 10000 });
     const saved = await until(async () => {
       const status = await service.api({ op: 'icloudStatus' });
       if (status.error) throw Error(status.error);
       return status.lastFile && status;
     });
-    await page.getByText(saved.lastFile, { exact: true }).waitFor();
+    await page
+      .locator('.settings-backup-cloud-status dd')
+      .filter({ hasText: /Palboo Backups/ })
+      .waitFor();
     assert.equal(await toggle.isChecked(), true);
     assert.equal(saved.folder, join(drive, 'Palboo Backups'));
     assert.equal((await cli('get', 'icloud-backup')).lastFile, saved.lastFile);
