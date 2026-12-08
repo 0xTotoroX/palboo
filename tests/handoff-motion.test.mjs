@@ -54,7 +54,7 @@ window.destroy=()=>{motion.destroy();items.forEach(item=>item.mount.dispose());l
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setContent(
-    '<div data-companion-stepwise-root="true" data-workbench="true" style="position:fixed;inset:12px;pointer-events:auto"><div id="workbench" class="csw-workbench"></div></div>',
+    '<div data-palboo-dock data-expanded="true"><div data-companion-stepwise-root="true" data-workbench="true" style="position:fixed;inset:12px;pointer-events:auto"><div id="workbench" class="csw-workbench"></div></div></div>',
   );
   await page.addScriptTag({ content: script });
   await page.getByRole('button', { name: '添加快捷指令', exact: true }).click();
@@ -94,7 +94,11 @@ window.destroy=()=>{motion.destroy();items.forEach(item=>item.mount.dispose());l
     await page.locator('#workbench').evaluate((node) => getComputedStyle(node).transform),
     'none',
   );
-  await page.getByText('未能切换位置，请重试。', { exact: true }).first().waitFor();
+  await page
+    .getByRole('alert')
+    .filter({ hasText: /^未能切换位置，请重试。$/ })
+    .first()
+    .waitFor();
   await page.evaluate(() => returnInside());
   assert.ok(await page.locator('#workbench').evaluate((node) => node.getAnimations().length > 0));
   await page.setViewportSize({ width: 340, height: 620 });

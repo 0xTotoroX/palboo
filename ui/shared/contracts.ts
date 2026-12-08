@@ -179,6 +179,8 @@ export interface EditableSettings {
 export interface Settings extends EditableSettings {
   /** Read-only host projection of the independent local delegation policy. */
   agentDelegationEnabled?: boolean;
+  /** Read-only master switch covering both local Agents and Grok Bot. */
+  agentDelegationMasterEnabled?: boolean;
   builtInDirections: Direction[];
   directionLibraryLimit: number;
   terminologyEnabled?: boolean;
@@ -409,6 +411,16 @@ declare global {
       destroy(): void;
     };
     __palbooSideChatRecovery?: { text: string };
+    __palbooDesktopDrag?: {
+      prepare(input: {
+        id: string;
+        owner: string;
+        ticket: string;
+        value: import('./composer-drag').ComposerDrag;
+      }): boolean;
+      end(ticket: string): void;
+      matches(token: string): boolean;
+    };
     __palbooBots?: {
       read(): import('../features/bots/view').BotState['snapshot'];
       fill(input: any): { ok: boolean; message?: string };

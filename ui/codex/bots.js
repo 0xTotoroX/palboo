@@ -38,7 +38,10 @@ export function installBots({
     (event) => {
       const editor = event.target;
       if (editor !== target?.composer) return;
-      savedCaret = editor.isContentEditable ? editableCaret(editor) : editor.selectionEnd;
+      if (editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement)
+        savedCaret = editor.selectionEnd;
+      else if (editor instanceof HTMLElement && editor.isContentEditable)
+        savedCaret = editableCaret(editor);
     },
     { capture: true, signal: caretListener.signal },
   );
