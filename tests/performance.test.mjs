@@ -386,6 +386,10 @@ function App(){const[active,setActive]=useState(true);const[advanced,setAdvanced
     assert.equal(state.preferences.monitoringEnabled, true);
     await page.clock.runFor(15000);
     assert.equal(samples, sampling, 'ordinary mode hides diagnostics and stops sampling');
+    const resumedSample = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/performance' && url.searchParams.has('sample');
+    });
     await page.evaluate(() => window.setAdvanced(true));
     await page.locator('#connection-diagnostics').waitFor({ state: 'visible' });
     await page.waitForFunction(
@@ -393,6 +397,7 @@ function App(){const[active,setActive]=useState(true);const[advanced,setAdvanced
         document.querySelector('#performance-monitoring').getAttribute('aria-checked') === 'true',
     );
     await page.clock.runFor(5100);
+    assert.equal((await resumedSample).ok(), true);
     assert.ok(samples > sampling, 're-enabling advanced mode resumes sampling');
     await page.evaluate(() => window.setActive(false));
     await page.waitForTimeout(10);
