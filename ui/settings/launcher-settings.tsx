@@ -55,7 +55,6 @@ export function LauncherSettings({
       data-settings-advanced-only
     >
       <h2 id="launcher-title">{tr('菜单栏眼睛')}</h2>
-      <p className="settings-help mb-3">{tr('控制菜单栏那双眼睛的单击、双击和右键会打开哪里。')}</p>
       <ControlGroup data-settings-focus-target>
         {(
           [
