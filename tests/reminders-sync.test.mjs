@@ -377,5 +377,15 @@ test(
       const { status } = await read();
       return /^已(?:核对|与 Apple 提醒事项核对)/.test(status) && !status.includes('1.1.0');
     });
+
+    await set({ op: 'modules', pruneCompletedLists: true });
+    await sync();
+    await until(async () => /1\.2\.0.*只有完成事项/.test((await read()).status));
+    build = 15;
+    await sync();
+    await until(async () => {
+      const { status } = await read();
+      return /^已(?:核对|与 Apple 提醒事项核对)/.test(status) && !status.includes('1.2.0');
+    });
   },
 );

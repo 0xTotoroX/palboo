@@ -314,22 +314,33 @@ test('board group save failures use the central region and retain the draft for 
   }
 });
 
-test('task settings show the required Reminders Connector version in both languages', async () => {
+test('task settings show the cleanup opt-in and required connector version in both languages', async () => {
   const { outputFiles } = await build({
     stdin: {
       loader: 'jsx',
       resolveDir: process.cwd(),
       contents: `
-import React from 'react';
+import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {TaskSettings} from './ui/settings/task-settings';
 import {setLocale} from './ui/shared/i18n.js';
-const state = {
-  status: '已核对待办；请升级提醒事项连接器至 1.1.0 或更新版本以自动清理空群组',
-  store: {columns: [], tasks: [], bindings: {allLists: true}, syncEnabled: true},
-};
+function App() {
+  const [store, setStore] = useState({
+    columns: [], tasks: [], bindings: {allLists: true}, syncEnabled: true, pruneEmptyLists: true,
+  });
+  const status = store.pruneCompletedLists
+    ? '已核对待办；请升级提醒事项连接器至 1.2.0 或更新版本以清理只有完成事项的列表'
+    : '已核对待办；请升级提醒事项连接器至 1.1.0 或更新版本以自动清理空群组';
+  const command = async ({op, ...patch}) => {
+    if (op !== 'modules') throw Error('Unexpected settings command');
+    window.saved = patch;
+    setStore(prior => ({...prior, ...patch}));
+    return true;
+  };
+  return <TaskSettings tasks={{state: {status, store}, command}} />;
+}
 window.setLocale = setLocale;
-createRoot(document.getElementById('root')).render(<TaskSettings tasks={{state}} />);`,
+createRoot(document.getElementById('root')).render(<App />);`,
     },
     bundle: true,
     write: false,
@@ -342,9 +353,20 @@ createRoot(document.getElementById('root')).render(<TaskSettings tasks={{state}}
     await page.addScriptTag({ content: outputFiles[0].text });
     const status = page.locator('#settings-tasks').getByRole('status');
     await status.filter({ hasText: '1.1.0 或更新版本以自动清理空群组' }).waitFor();
+    const optIn = page.getByRole('switch', { name: '也删除只有已完成事项的 Apple 列表' });
+    assert.equal(await optIn.isChecked(), false);
+    await optIn.focus();
+    await optIn.press('Space');
+    await status.filter({ hasText: '1.2.0 或更新版本以清理只有完成事项的列表' }).waitFor();
+    assert.equal(await optIn.isChecked(), true);
+    assert.deepEqual(await page.evaluate(() => window.saved), { pruneCompletedLists: true });
     await page.evaluate(() => window.setLocale('en'));
-    await status.filter({ hasText: 'Reminders Connector to 1.1.0 or later' }).waitFor();
-    assert.equal(await status.count(), 1);
+    await status.filter({ hasText: 'Reminders Connector to 1.2.0 or later' }).waitFor();
+    const english = page.getByRole('switch', {
+      name: 'Also delete Apple lists containing only completed reminders',
+    });
+    assert.equal(await english.isVisible(), true);
+    assert.equal(await status.filter({ hasText: 'Reminders Connector' }).count(), 1);
   } finally {
     await browser.close();
   }

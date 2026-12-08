@@ -479,6 +479,10 @@ impl Service {
                     inner.empty_lists = Default::default();
                     inner.empty_groups = Default::default();
                 }
+                if let Some(enabled) = command["pruneCompletedLists"].as_bool() {
+                    next.prune_completed_lists = enabled;
+                    inner.empty_lists = Default::default();
+                }
                 if command["syncEnabled"] == false {
                     inner.empty_sections.clear();
                     inner.empty_lists = Default::default();
@@ -936,15 +940,18 @@ impl Service {
         inner.group_editable = data["groupEditable"] == true;
         let maintenance = data["verifiedMaintenance"] == true;
         let group_maintenance = data["verifiedGroupCleanup"] == true;
+        let completed_list_maintenance = data["verifiedCompletedListCleanup"] == true;
         inner.checked_delete = data["checkedDelete"] == true;
         let mut snapshot: Snapshot = serde_json::from_value(data)?;
         inner.store.bindings.validate_scope(&snapshot.calendars)?;
         let mut maintenance_error = None;
+        let mut next = inner.store.clone();
         if inner.store.prune_empty_lists && inner.hierarchy_editable {
             let previous_count = snapshot.calendars.len();
+            let allow_completed = next.prune_completed_lists && completed_list_maintenance;
             maintenance_error = inner
                 .empty_lists
-                .prune(&inner.store, &mut snapshot, &self.desired)
+                .prune(&mut next, &mut snapshot, allow_completed, &self.desired)
                 .await;
             if snapshot.calendars.len() != previous_count {
                 inner.catalog_generation += 1;
@@ -971,7 +978,6 @@ impl Service {
         } else {
             inner.empty_groups = Default::default();
         }
-        let mut next = inner.store.clone();
         next.exclude_isolated(&mut snapshot);
         apple_lists::project(&mut next, &snapshot, hierarchy.as_ref());
         recover_inflight(&mut next, &snapshot);
@@ -1048,6 +1054,12 @@ impl Service {
             .count();
         inner.status = if let Some(error) = maintenance_error {
             format!("已核对待办；清理暂未完成：{error}")
+        } else if inner.store.prune_empty_lists
+            && inner.store.prune_completed_lists
+            && inner.store.bindings.all_lists
+            && !completed_list_maintenance
+        {
+            "已核对待办；请升级提醒事项连接器至 1.2.0 或更新版本以清理只有完成事项的列表".into()
         } else if inner.store.prune_empty_lists && !inner.hierarchy_editable {
             "已核对待办；请升级提醒事项连接器至 1.0.0 或更新版本以自动清理列表".into()
         } else if inner.store.prune_empty_sections && !maintenance {

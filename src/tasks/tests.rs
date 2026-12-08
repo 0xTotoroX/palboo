@@ -65,7 +65,7 @@ fn list_cleanup_waits_five_continuous_minutes_and_counts_all_reminders() {
     let mut clock = cleanup::EmptyLists::default();
     let mut tick = |snapshot: &Snapshot, t| {
         clock
-            .observe(&store, snapshot, now + Duration::from_secs(t))
+            .observe(&store, snapshot, false, now + Duration::from_secs(t))
             .iter()
             .map(|list| list.id.clone())
             .collect::<Vec<_>>()

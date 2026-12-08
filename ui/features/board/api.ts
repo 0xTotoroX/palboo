@@ -77,6 +77,7 @@ export type TaskState = {
     syncEnabled: boolean;
     pruneEmptySections?: boolean;
     pruneEmptyLists?: boolean;
+    pruneCompletedLists?: boolean;
     bindings: Bindings;
     appleLists?: Calendar[];
     appleCatalogAccounts?: {
