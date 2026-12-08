@@ -312,7 +312,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       assert.equal(bounds.background, 'rgba(0, 0, 0, 0)', 'workspace material stays visible');
       await longBots.getByRole('button', { name: '预览助手 11', exact: true }).click();
       assert.match(
-        await workspace.locator('.preview-composer textarea:visible').inputValue(),
+        await preview.locator('.layout-demo-host-composer textarea').inputValue(),
         /预览助手 11/,
       );
       await page.getByRole('button', { name: 'English', exact: true }).click();

@@ -10,6 +10,8 @@ import { setLocale, getLocale } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
 import { StrictMode, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BotCatalog } from './bot-settings';
+import type { ArchiveSource } from './chat-archive-sessions';
+import type { TermData } from '../features/terminology';
 import { createRoot } from 'react-dom/client';
 import { installSettingsScale } from './settings-scale';
 import '../shared/tokens.css';
@@ -211,11 +213,8 @@ function App() {
     destination?.focus({ preventScroll: true });
   }, [page]);
   const workspacePreview = page === 'overview';
-  const layoutSettings = useFeaturePlacementSettings(live, workspacePreview);
-  const features = layoutSettings.snapshot;
   const [surfaces, setSurfaces] = useState<SurfaceState | null>(null);
   const [selectedAppearance, selectAppearance] = useState<string | null>(null);
-  const appearancePlacement = selectedAppearance || features?.mainPlacement || 'sidebar';
   const hasSettingsPreview =
     workspacePreview ||
     [
@@ -244,6 +243,9 @@ function App() {
     return () => document.removeEventListener('buddy-settings-detail-reveal', reveal);
   }, []);
   const [model, setModel] = useState<ModelState | null>(null);
+  const [modelEnabled, setModelEnabled] = useState<boolean>();
+  const [termPreferences, setTermPreferences] = useState<TermData['preferences']>();
+  const [archiveSource, setArchiveSource] = useState<ArchiveSource>('local');
   const [bots, setBots] = useState<BotCatalog | null>(null);
   const [sites, setSites] = useState<WebLibrary | null>(null);
   const [modelEnablement, setModelEnablement] = useState<HTMLDivElement | null>(null);
@@ -271,13 +273,6 @@ function App() {
   const backupPage = advanced ? 'backup' : 'general';
   const agentMaster = useAgentDelegationMaster(live && common);
   const agentSkill = useAgentSkill(live && page === 'agent-delegation');
-  const progress = useProgressPreview(
-    live &&
-      !previewCollapsed &&
-      (page === 'task-progress' ||
-        (common &&
-          !!features?.features.some((entry) => entry.id === 'task-progress' && entry.open))),
-  );
   // Poll only on the board page; read once (and on focus) while the features overview is open.
   const tasks = useTasks(
     live && page === 'board',
@@ -285,6 +280,28 @@ function App() {
     undefined,
     undefined,
     live && (page === 'board' || common),
+  );
+  // Switches save through separate services. Re-read actual ownership after a change.
+  const layoutSettings = useFeaturePlacementSettings(live, workspacePreview, [
+    editor.saved?.quickPromptsEnabled,
+    editor.saved?.enabled,
+    editor.saved?.answerOutlineEnabled,
+    editor.saved?.taskProgressEnabled,
+    editor.saved?.gitHistoryEnabled,
+    editor.saved?.grokbotEnabled,
+    agentMaster.enabled,
+    tasks.state?.store.boardEnabled,
+    sites?.enabled,
+    termPreferences?.enabled,
+    modelEnabled,
+  ]);
+  const features = layoutSettings.snapshot;
+  const appearancePlacement = selectedAppearance || features?.mainPlacement || 'sidebar';
+  const inWorkspace = (id: FeatureId) =>
+    common && !!features?.features.some((entry) => entry.id === id && entry.open && !entry.closing);
+  const previewBots = !previewCollapsed && (page === 'agent-delegation' || inWorkspace('bots'));
+  const progress = useProgressPreview(
+    live && !previewCollapsed && (page === 'task-progress' || inWorkspace('task-progress')),
   );
   useEffect(() => {
     setNotice((current) => (current.failed ? current : { text: '', failed: false }));
@@ -540,16 +557,9 @@ function App() {
                     features={features}
                     surfaces={surfaces}
                     model={model}
-                    bots={
-                      page === 'agent-delegation' && bots && agentSkill.status?.agents
-                        ? {
-                            ...bots,
-                            localEnabled: agentSkill.status.enabled,
-                            localAgents: agentSkill.status.agents.filter((agent) => agent.enabled),
-                            botEnabled: editor.form?.grokbotEnabled ?? bots.botEnabled,
-                          }
-                        : bots
-                    }
+                    bots={bots}
+                    termPreferences={termPreferences}
+                    archiveSource={archiveSource}
                     sites={sites}
                     progress={progress}
                     tasks={tasks.state}
@@ -681,6 +691,7 @@ function App() {
                 <div data-settings-page="chat-archive" hidden={page !== 'chat-archive'}>
                   <Suspense fallback={null}>
                     <ChatArchiveSettings
+                      onSourceChange={setArchiveSource}
                       enabled={
                         editor.saved?.chatArchiveEnabled !== false &&
                         editor.form?.chatArchiveEnabled !== false
@@ -699,11 +710,8 @@ function App() {
                       live={live}
                       active={common || page === 'model-control'}
                       detailed={page === 'model-control'}
-                      switchOnly={
-                        common &&
-                        (previewCollapsed ||
-                          !features?.features.some((entry) => entry.id === 'model' && entry.open))
-                      }
+                      switchOnly={common && (previewCollapsed || !inWorkspace('model'))}
+                      onEnabledChange={setModelEnabled}
                       enablementTarget={modelEnablement}
                       enablementActions={common ? placement('model') : undefined}
                       onSnapshot={setModel}
@@ -711,7 +719,7 @@ function App() {
                   </Suspense>
                 </div>
               )}
-              {(kept('bots') || page === 'agent-delegation') && (
+              {(kept('bots') || previewBots) && (
                 <>
                   <div
                     id="settings-grokbot"
@@ -726,7 +734,10 @@ function App() {
                   <Suspense fallback={null}>
                     <BotSettings
                       active={page === 'bots'}
-                      previewActive={page === 'agent-delegation'}
+                      previewActive={previewBots}
+                      accessRevision={
+                        page === 'agent-delegation' ? agentSkill.status?.revision : undefined
+                      }
                       onSnapshot={setBots}
                       live={live}
                       editor={editor}
@@ -751,6 +762,7 @@ function App() {
                 <div data-settings-page="terminology" hidden={page !== 'terminology'}>
                   <Suspense fallback={null}>
                     <TerminologySettings
+                      onPreferences={setTermPreferences}
                       live={live}
                       active={page === 'terminology'}
                       detailsVisible={page === 'terminology'}

@@ -235,6 +235,10 @@ test(
               ...body,
               configurationRevision: settings.configurationRevision + 1,
             };
+            if (typeof body.enabled === 'boolean') {
+              const next = features.features.find((entry) => entry.id === 'next');
+              if (next) next.closing = !body.enabled;
+            }
           }
           value = settings;
         } else if (path === '/api/progress/state') {
@@ -1946,6 +1950,11 @@ test(
             .getAttribute('aria-checked') === 'true',
       );
       assert.equal(terminology.preferences.semantic, true);
+      const analyze = termSettings.locator('[data-refresh="terms"]');
+      await analyze.waitFor();
+      await termSettings.locator('.term-brick').first().waitFor({ state: 'hidden' });
+      await analyze.click();
+      await termSettings.locator('.term-brick').first().waitFor();
       await termSwitch.click();
       await page.waitForFunction(
         () =>
@@ -3500,6 +3509,25 @@ test(
       assert.equal(await promptBody.inputValue(), originalPromptBody);
       await verifyModelSearch(browser, origin);
       await verifyMenuEyeBlink(browser, origin);
+      settings = { ...structuredClone(fixtureSettings), quickPromptClickMode: 'direct' };
+      features.mainPlacement = 'sidebar';
+      features.layouts = {};
+      features.features = ['bots', 'next', 'outline'].map((id) => ({
+        id,
+        open: true,
+        placement: 'sidebar',
+        owner: id,
+        pending: null,
+      }));
+      for (const settingsAdvanced of [false, true]) {
+        appearance = {
+          ...appearance,
+          language: 'zh-CN',
+          settingsAdvanced,
+          hiddenSettingsPreviews: [],
+        };
+        await verifyPreviewParity(browser, origin, settingsAdvanced, writes);
+      }
       assert.deepEqual(errors, []);
     } catch (error) {
       await page
@@ -3516,6 +3544,45 @@ test(
     }
   },
 );
+
+async function verifyPreviewParity(browser, origin, advanced, writes) {
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  page.setDefaultTimeout(6000);
+  try {
+    await page.goto(origin + '/#token=fixture');
+    await page.locator(`.settings-app[data-settings-advanced="${advanced}"]`).waitFor();
+    const workspace = page.locator('[data-preview-workspace]');
+    const tab = workspace.getByRole('tab', { name: '下一步建议', exact: true });
+    const toggle = page.getByRole('switch', { name: '启用下一步建议', exact: true });
+    await tab.waitFor();
+    await toggle.click();
+    await tab.waitFor({ state: 'detached' });
+    await toggle.click();
+    await tab.waitFor();
+    const before = writes.length;
+    await workspace.getByRole('tab', { name: 'Agent 委派', exact: true }).click();
+    await workspace.getByRole('button', { name: '代码审查', exact: true }).waitFor();
+    await openSettingsPage(page, 'prompts');
+    const prompts = page.locator('[data-preview-scene=prompts]');
+    const editor = prompts.locator('.preview-composer textarea');
+    await prompts.locator('[data-quick-prompt="0"]').click();
+    await prompts.locator('.preview-sent-message').filter({ hasText: '继续' }).waitFor();
+    assert.equal(await editor.inputValue(), '');
+    await editor.fill('草稿');
+    await prompts.locator('[data-quick-prompt="1"]').click();
+    await page.waitForFunction((el) => el.value === '草稿\n执行', await editor.elementHandle());
+    assert.equal(await prompts.locator('.preview-sent-message').textContent(), '继续');
+    await openSettingsPage(page, 'chat-archive');
+    const archive = page.locator('.feature-archive-example');
+    await archive.getByText('核对作品集导航', { exact: true }).waitFor();
+    await page.locator('#chat-archive-host').selectOption('cloud');
+    await archive.getByText('比较项目卡片的布局', { exact: true }).waitFor();
+    assert.equal(await archive.locator('select').count(), 0);
+    assert.equal(writes.length, before, 'preview commands stay local');
+  } finally {
+    await page.close();
+  }
+}
 
 async function verifySettingsScale(browser, origin) {
   const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 2 });

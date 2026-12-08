@@ -16,7 +16,11 @@ import { layoutGroups } from '../surfaces/workspace/layout-tree';
 import { LayoutPresetSettings } from './layout-preset-settings';
 const emptyState: FeatureState = { features: [] };
 
-export function useFeaturePlacementSettings(live: boolean, active: boolean) {
+export function useFeaturePlacementSettings(
+  live: boolean,
+  active: boolean,
+  switches: (boolean | undefined | null)[] = [],
+) {
   const [snapshot, setState] = useState<FeatureState | null>(null);
   const state = snapshot || emptyState;
   const [ready, setReady] = useState(false),
@@ -28,6 +32,18 @@ export function useFeaturePlacementSettings(live: boolean, active: boolean) {
     generation = useRef(0);
   const placementPending =
     !!state.pendingPlacement || state.features.some((entry) => !!entry.pending);
+  const previous = useRef(switches);
+  const [switchRevision, setSwitchRevision] = useState(0);
+  useEffect(() => {
+    if (busy) return;
+    // Initial reads arrive independently. Only a confirmed toggle needs another snapshot.
+    const changed = switches.some(
+      (value, index) =>
+        value != null && previous.current[index] != null && value !== previous.current[index],
+    );
+    previous.current = switches;
+    if (active && changed) setSwitchRevision((revision) => revision + 1);
+  }, [switches, active, busy]);
   useEffect(() => {
     if (!live || !active) {
       setReady(false);
@@ -64,7 +80,7 @@ export function useFeaturePlacementSettings(live: boolean, active: boolean) {
       window.removeEventListener('focus', read);
       document.removeEventListener('visibilitychange', read);
     };
-  }, [live, active, placementPending]);
+  }, [live, active, placementPending, switchRevision]);
   const primary = state.mainPlacement || 'sidebar';
   async function change(input: object) {
     if (writing.current) return false;

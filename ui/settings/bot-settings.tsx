@@ -42,12 +42,14 @@ export function BotSettings({
   live,
   editor,
   previewActive = false,
+  accessRevision,
   onSnapshot,
 }: {
   active: boolean;
   live: boolean;
   editor: SettingsEditor;
   previewActive?: boolean;
+  accessRevision?: string;
   onSnapshot?: (catalog: BotCatalog | null) => void;
 }) {
   useLocale();
@@ -128,7 +130,14 @@ export function BotSettings({
       sequence.current++;
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [active, previewActive, live, editor.saved?.grokbotAutoSync, editor.saved?.grokbotEnabled]);
+  }, [
+    active,
+    previewActive,
+    live,
+    accessRevision,
+    editor.saved?.grokbotAutoSync,
+    editor.saved?.grokbotEnabled,
+  ]);
   const term = query.trim().toLocaleLowerCase();
   const groups = botGroups(catalog?.bots ?? [], catalog?.sidebar)
     .map((group) => ({

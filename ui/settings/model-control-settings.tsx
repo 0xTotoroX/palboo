@@ -57,6 +57,7 @@ export function ModelControlSettings({
   enablementTarget,
   enablementActions,
   onSnapshot,
+  onEnabledChange,
 }: {
   live: boolean;
   active?: boolean;
@@ -65,6 +66,7 @@ export function ModelControlSettings({
   enablementTarget?: HTMLElement | null;
   enablementActions?: import('react').ReactNode;
   onSnapshot?: (state: ModelState | null) => void;
+  onEnabledChange?: (enabled: boolean) => void;
 }) {
   useLocale();
   const [state, setState] = useState<ModelState | null>(null);
@@ -76,6 +78,9 @@ export function ModelControlSettings({
   const feedback = useFeedbackTarget();
   const generation = useRef(0);
   useEffect(() => onSnapshot?.(state), [state, onSnapshot]);
+  useEffect(() => {
+    if (enabled !== null) onEnabledChange?.(enabled);
+  }, [enabled, onEnabledChange]);
   useEffect(() => {
     if (!live || !active) return;
     let reading = false;

@@ -1,16 +1,58 @@
 /* [INPUT]: Local draft, optional editor refs and preview-only input callbacks.
- * [OUTPUT]: Shared editable chat composer with a local send result and keyboard access.
+ * [OUTPUT]: One local draft per preview chat, including prompt insertion and simulated sends.
  * [POS]: Settings/website presentation; never submits a host command or model request.
  * [PROTOCOL]: Keep settings/AGENTS.md and shared preview styles in sync. */
-import { useEffect, useRef, useState, type Ref, type FormEvent } from 'react';
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Ref,
+  type FormEvent,
+} from 'react';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
+import { normalizeText } from '../shared/text.js';
+
+export const PreviewChatContext = createContext<{
+  insert: (text: string, submit?: boolean) => void;
+  jump: (id: string) => void;
+  answer: React.RefObject<HTMLElement | null>;
+} | null>(null);
+
+export function usePreviewChat() {
+  const [{ draft, sent }, setChat] = useState({ draft: '', sent: '' });
+  const insert = useCallback((text: string, submit = false) => {
+    if (!text) return;
+    setChat((current) => {
+      const { draft } = current;
+      if (!draft && submit) return { draft: '', sent: text };
+      if (normalizeText(draft) === normalizeText(text)) return current;
+      const separator = draft && !/[\r\n]$/.test(draft) ? '\n' : '';
+      return { ...current, draft: draft + separator + text };
+    });
+  }, []);
+  return {
+    insert,
+    composer: (
+      <PreviewComposer
+        value={draft}
+        onValueChange={(draft) => setChat((current) => ({ ...current, draft }))}
+        sentMessage={sent}
+        onSend={(sent) => setChat({ draft: '', sent })}
+      />
+    ),
+  };
+}
 
 export function PreviewComposer({
   value,
   defaultValue,
   onValueChange,
+  sentMessage,
+  onSend,
   onInput,
   label = tr('聊天输入框'),
   editorRef,
@@ -20,6 +62,8 @@ export function PreviewComposer({
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string) => void;
+  sentMessage?: string;
+  onSend?: (text: string) => void;
   onInput?: (event: FormEvent<HTMLTextAreaElement>) => void;
   label?: string;
   editorRef?: Ref<HTMLTextAreaElement>;
@@ -29,16 +73,21 @@ export function PreviewComposer({
   useLocale();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [hasText, setHasText] = useState(!!(value ?? defaultValue)?.trim());
-  const [sent, setSent] = useState('');
+  const [localSent, setSent] = useState('');
+  const sent = sentMessage ?? localSent;
   useEffect(() => setHasText(!!editor.current?.value.trim()), [value, defaultValue]);
   function send() {
     const node = editor.current;
     if (!node?.value.trim()) return;
-    setSent(node.value);
-    if (onValueChange) onValueChange('');
-    else {
-      node.value = '';
-      node.dispatchEvent(new Event('input', { bubbles: true }));
+    if (onSend) {
+      onSend(node.value);
+    } else {
+      setSent(node.value);
+      if (onValueChange) onValueChange('');
+      else {
+        node.value = '';
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     }
     setHasText(false);
     node.focus({ preventScroll: true });

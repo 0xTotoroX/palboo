@@ -52,9 +52,9 @@ type PreviewDraft = { layout: FeatureLayout; entries: Sample[] };
 
 function placementSamples(features: FeatureState | null, placement: string): Sample[] {
   const entries = (features?.features || [])
-    .filter((entry) => entry.open && entry.placement === placement)
+    .filter((entry) => entry.open && !entry.closing && entry.placement === placement)
     .map(({ id }) => ({ id }));
-  return entries.length ? entries : [{ id: 'outline' }];
+  return !features ? [{ id: 'outline' }] : entries;
 }
 
 function extraNote(number: number, edge: boolean): Sample {
@@ -295,17 +295,19 @@ export function LayoutPreview({
   const scope = location === 'edge' ? 'edge' : 'main';
   const demoLayout = drafts[scope]?.layout;
   useEffect(() => onPlacementChange?.(location), [location, onPlacementChange]);
-  const samples = useMemo(
-    () => drafts[scope]?.entries ?? placementSamples(features, scope === 'edge' ? 'edge' : source),
-    [features, scope, source, drafts],
-  );
+  const samples = useMemo(() => {
+    const entries =
+      drafts[scope]?.entries ?? placementSamples(features, scope === 'edge' ? 'edge' : source);
+    // The dedicated material swatch needs a foreground even on an unused surface.
+    return appearance && !entries.length ? [{ id: 'outline' } as const] : entries;
+  }, [features, scope, source, drafts, appearance]);
   const noteCount = samples.filter((item) => 'note' in item).length;
   function updateLayout(layout: FeatureLayout, entries = samples) {
     setDrafts((current) => ({ ...current, [scope]: { layout, entries } }));
   }
   const signature = JSON.stringify([
     source,
-    features?.features.map(({ id, open, placement }) => [id, open, placement]),
+    features?.features.map(({ id, open, closing, placement }) => [id, open, closing, placement]),
     features?.layouts,
     features?.legacyLayouts,
   ]);
@@ -336,9 +338,10 @@ export function LayoutPreview({
       features?.legacyLayouts?.[location],
       ids,
     );
-    if (layout.visible && !layout.visible.some((id) => ids.includes(id))) delete layout.visible;
+    if (appearance && layout.visible && !layout.visible.some((id) => ids.includes(id)))
+      delete layout.visible;
     return layout;
-  }, [features, location, source, samples]);
+  }, [features, location, source, samples, appearance]);
   const layout = demoLayout || saved;
   const theme = surfaces?.preferences.themes[location];
   const previousThemes = useRef(surfaces?.preferences.themes);

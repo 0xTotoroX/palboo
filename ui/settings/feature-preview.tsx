@@ -5,6 +5,7 @@ import { previewSections } from '../shared/preview-conversation';
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -12,8 +13,6 @@ import {
   useState,
   type ReactNode,
   type RefObject,
-  type Dispatch,
-  type SetStateAction,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ProjectedContent } from '../features/projected';
@@ -26,7 +25,7 @@ import type { WebLibrary } from '../shared/web-library';
 import type { ReplyLoader } from '../features/bots/messages';
 import { TerminologyView, type Term, type TermData } from '../features/terminology';
 import { installTerminology } from '../terminology/host.js';
-import { PreviewComposer } from './preview-composer';
+import { PreviewChatContext } from './preview-composer';
 import type { OutlineItem, PanelSnapshot } from '../shared/contracts';
 import { sampleProjection, sampleTerms, createDemoTasks } from '../shared/demo-state';
 import { useLocale } from '../shared/use-locale';
@@ -185,7 +184,7 @@ function BotPreview({
               target: { threadId: 'settings-preview', token: 'example' },
               localEnabled: delegation && catalog.localEnabled,
               localAgents: catalog.localAgents,
-              botEnabled: !delegation || catalog.botEnabled,
+              botEnabled: catalog.botEnabled,
               catalog: {
                 revision: 'preview',
                 stale: catalog.stale,
@@ -304,15 +303,19 @@ function TermPreview({
   const reading = useRef<Reading>({});
   const [favorites, setFavorites] = useState<string[]>([]);
   const [mastered, setMastered] = useState<string[]>([]);
+  const [analyzed, setAnalyzed] = useState(false);
+  const waiting = !!preferences?.semantic && !analyzed;
+  useEffect(() => setAnalyzed(false), [preferences?.semantic, locale]);
   const entries = exampleEntries ?? sampleTerms();
   const host = useRef<ReturnType<typeof installTerminology> | null>(null);
   const state = {
-    entries,
+    entries: waiting ? [] : entries,
     preferences: {
       ...preferences,
       favorites,
       mastered,
       enabled: true,
+      // The isolated highlighter matches the local sample after the simulated analysis.
       semantic: false,
       cardMaterial: preferences?.cardMaterial ?? 'matte',
     },
@@ -320,6 +323,7 @@ function TermPreview({
   const latest = useRef(state);
   latest.current = state;
   const action = async (data: Record<string, unknown>) => {
+    if (data.action === 'analyze') setAnalyzed(true);
     const id = String(data.id);
     if (data.action === 'favorite') setFavorites((items) => [...new Set([...items, id])]);
     if (data.action === 'unfavorite') setFavorites((items) => items.filter((item) => item !== id));
@@ -362,10 +366,14 @@ function TermPreview({
       headerActions={header}
       state={{
         entries,
-        preferences: { ...state.preferences, jumpOnClick: !!source },
-        involved: entries.map((term) => term.id),
+        preferences: {
+          ...state.preferences,
+          semantic: preferences?.semantic,
+          jumpOnClick: !!source && (!preferences || !!preferences.jumpOnClick),
+        },
+        involved: state.entries.map((term) => term.id),
         context: 'preview',
-        phase: 'ready',
+        phase: waiting ? 'waiting' : 'ready',
         message: '',
       }}
       reading={reading.current}
@@ -390,11 +398,6 @@ export function FeaturePreviewContent({
   active = true,
   exampleBoardViewMode = 'merged',
   example,
-  draft: controlledDraft,
-  onDraftChange,
-  composer = true,
-  onOutlineJump,
-  termSource,
   termPreferences,
   outlineOverride,
 }: {
@@ -411,17 +414,12 @@ export function FeaturePreviewContent({
   active?: boolean;
   exampleBoardViewMode?: BoardViewMode;
   example?: FeaturePreviewExample;
-  draft?: string;
-  onDraftChange?: Dispatch<SetStateAction<string>>;
-  composer?: boolean;
-  onOutlineJump?: (id: string) => void;
-  termSource?: RefObject<HTMLElement | null>;
   termPreferences?: Partial<TermData['preferences']>;
   outlineOverride?: FeatureOutlineOverride;
 }) {
   useLocale();
   const reading = useRef<Reading>({});
-  const [localDraft, setLocalDraft] = useState('');
+  const chat = useContext(PreviewChatContext);
   const [openedSite, setOpenedSite] = useState('');
   const siteName =
     openedSite === 'obsidian'
@@ -429,10 +427,10 @@ export function FeaturePreviewContent({
       : openedSite.startsWith('folder:')
         ? sites?.folders?.find((folder) => 'folder:' + folder.id === openedSite)?.name
         : sites?.sites.find((site) => site.id === openedSite)?.name;
-  const draft = controlledDraft ?? localDraft;
-  const setDraft = onDraftChange ?? setLocalDraft;
   const [explore, setExplore] = useState(false);
   const [quick, setQuick] = useState<{ label: string; prompt: string }[] | null>(null);
+  const savedPrompts = JSON.stringify(form?.quickPrompts);
+  useEffect(() => setQuick(null), [savedPrompts]);
   const revision = useRef(0);
   const outlineOverrideRef = useRef(outlineOverride);
   outlineOverrideRef.current = outlineOverride;
@@ -501,18 +499,13 @@ export function FeaturePreviewContent({
               header={header}
               active={active}
               exampleEntries={sample?.terms}
-              source={termSource}
+              source={chat?.answer}
               preferences={termPreferences}
             />
           ) : id === 'bots' ? (
             <BotPreview
               header={header}
-              onInsert={(text) => {
-                if (text)
-                  setDraft((previous) =>
-                    previous.includes(text) ? previous : previous ? `${previous}\n${text}` : text,
-                  );
-              }}
+              onInsert={(text) => chat?.insert(text)}
               catalog={bots}
               delegation={delegation}
               mode={mode}
@@ -540,10 +533,7 @@ export function FeaturePreviewContent({
                 if (kind === 'fill' || kind === 'quick-fill') {
                   const items = kind === 'fill' ? snapshot.prompts : snapshot.settings.quickPrompts;
                   const text = items[data?.index ?? 0]?.prompt;
-                  if (text)
-                    setDraft((previous) =>
-                      previous.includes(text) ? previous : previous ? `${previous}\n${text}` : text,
-                    );
+                  if (text) chat?.insert(text, data?.submit);
                 }
                 if (kind === 'outline-latest') {
                   outlineOverrideRef.current?.onLatest?.();
@@ -556,23 +546,19 @@ export function FeaturePreviewContent({
                       : data?.anchor === 'end'
                         ? snapshot.outlineItems.at(-1)
                         : snapshot.outlineItems[0];
-                  const jump = onOutlineJump ?? sample?.onOutlineJump;
-                  if (jump && item) jump(item.id);
-                  else setDraft(item?.text || '');
+                  const jump = chat?.jump ?? sample?.onOutlineJump;
+                  if (item) jump?.(item.id);
                 }
               }}
             />
           )
         }
       </Surface>
-      {id === 'sites' && siteName && !headerActions && (
+      {id === 'sites' && siteName && (
         <article className="preview-site-result" role="status">
           <strong>{siteName}</strong>
           {mode === 'example' && <p>{previewSections()[openedSite === 'layout' ? 2 : 0].text}</p>}
         </article>
-      )}
-      {composer && (!headerActions || draft) && ['next', 'prompts', 'bots'].includes(id) && (
-        <PreviewComposer value={draft} onValueChange={setDraft} />
       )}
     </div>
   );

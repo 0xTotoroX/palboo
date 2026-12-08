@@ -7,6 +7,7 @@ import {
   ArchiveSessions,
   ArchiveSourceOptions,
   type ArchiveSession,
+  type ArchiveSource,
 } from './chat-archive-sessions';
 import { NativeSelect } from './components/ui/native-select';
 
@@ -32,23 +33,26 @@ function archiveExample(): ArchiveSession[] {
   }));
 }
 
-export function ArchiveExample() {
-  const [source, setSource] = useState('local');
+export function ArchiveExample({ source: scope }: { source?: ArchiveSource }) {
+  const [selection, setSource] = useState('local');
+  const source = scope ?? selection;
   const sessions = archiveExample().filter(
     (session) => source === 'all' || session.source === source,
   );
   return (
     <div className="feature-archive-example">
-      <div className="feature-archive-controls">
-        <h3>{tr('预览归档')}</h3>
-        <NativeSelect
-          aria-label={tr('聊天来源')}
-          value={source}
-          onChange={(e) => setSource(e.target.value)}
-        >
-          <ArchiveSourceOptions />
-        </NativeSelect>
-      </div>
+      {!scope && (
+        <div className="feature-archive-controls">
+          <h3>{tr('预览归档')}</h3>
+          <NativeSelect
+            aria-label={tr('聊天来源')}
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+          >
+            <ArchiveSourceOptions />
+          </NativeSelect>
+        </div>
+      )}
       <ArchiveSessions sessions={sessions} />
     </div>
   );
