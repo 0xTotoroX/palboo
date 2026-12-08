@@ -1,5 +1,5 @@
 /* [INPUT]: Local authenticated HTTP/font transport and reusable Board view.
- * [OUTPUT]: Standalone task window entry. [POS]: Board desktop/browser bootstrap.
+ * [OUTPUT]: Standalone task window with the shared desktop typography. [POS]: Board desktop/browser bootstrap.
  * [PROTOCOL]: Keep desktop/AGENTS.md in sync. */
 import { titles } from '../../shared/features';
 import { createRoot } from 'react-dom/client';
@@ -17,11 +17,10 @@ import '../../shared/select-picker.css';
 function DesktopBoard() {
   const { view } = useCompanion(false);
   const locale = useLocale();
-  const ordinary = view?.settingsAdvanced === false;
   const preferences = surfaceTypography(
     'desktop',
-    ordinary ? undefined : view?.panelPreferences.surfaceTypography,
-    ordinary ? undefined : view?.panelPreferences.typography,
+    view?.panelPreferences.surfaceTypography,
+    view?.panelPreferences.typography,
   );
   const typography = useTypography(view?.panelTypography, preferences);
   useHostFonts(resolveTypography(typography, preferences).fontFamily);

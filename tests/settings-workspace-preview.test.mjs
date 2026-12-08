@@ -1,5 +1,5 @@
 /* [INPUT]: Shared settings previews, saved website snapshots and built styles.
- * [OUTPUT]: Website snapshot forwarding, useful extra panes and continuous device/draft checks.
+ * [OUTPUT]: Website snapshot forwarding, per-placement materials and continuous device/draft checks.
  * [POS]: Synthetic browser fixture; preview interactions never write settings or navigate the host.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -25,11 +25,11 @@ import{SettingsPreview}from'./ui/settings/settings-preview';
 import{WebLibrarySettings}from'./ui/settings/web-library-settings';
 import{setLocale}from'./ui/shared/i18n.js';
 const features={mainPlacement:'sidebar',features:['outline','sites'].map(id=>({id,open:true,placement:'sidebar'})),layouts:{sidebar:{axis:'auto',groups:[{ids:['outline','sites'],active:'sites',weight:1}]}}};
-const surfaces={preferences:{themes:{sidebar:{theme:'native-glass',liquidVariant:'clear'}},edge:{}}};
+const surfaces={preferences:{themes:{sidebar:{theme:'native-glass',liquidVariant:'clear'},overlay:{theme:'matte'},desktop:{theme:'frosted'}},edge:{}}};
 window.requests=[];window.fetch=async(path,options)=>{window.requests.push({path,method:options.method});if(path!=='/api/web-library'||options.method!=='GET')throw Error('Unexpected preview write');return new Response(JSON.stringify({revision:1,enabled:true,vault:'/synthetic/vault',attachments:[],sites:[{id:'docs',name:'参考文档',url:'https://example.com/docs'},...Array.from({length:6},(_,i)=>({id:'site-'+i,name:'资料 '+i,url:'https://example.com/'+i}))]}),{headers:{'Content-Type':'application/json'}})};
-function App(){const[sites,setSites]=useState(null);const[dark,setDark]=useState(false);const[advanced,setAdvanced]=useState(false);return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,margin:'auto',padding:24}}>
-<nav><button onClick={()=>setDark(!dark)}>主题</button><button onClick={()=>setAdvanced(!advanced)}>高级设置</button><button onClick={()=>setLocale('en')}>English</button></nav>
-<SettingsPreview page="overview" advanced={advanced} sites={sites} form={null} view={null} tasks={null} model={null} bots={null} features={features} surfaces={surfaces} dirty={false} live/>
+function App(){const[sites,setSites]=useState(null);const[dark,setDark]=useState(false);return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,margin:'auto',padding:24}}>
+<nav><button onClick={()=>setDark(!dark)}>主题</button><button onClick={()=>setLocale('en')}>English</button></nav>
+<SettingsPreview page="overview" sites={sites} form={null} view={null} tasks={null} model={null} bots={null} features={features} surfaces={surfaces} dirty={false} live/>
 <WebLibrarySettings live active={false} previewActive onSnapshot={setSites} enablementTarget={null}/>
 </div>};createRoot(document.getElementById('root')).render(<App/>);`,
         },
@@ -103,11 +103,15 @@ function App(){const[sites,setSites]=useState(null);const[dark,setDark]=useState
       ]) {
         await search.fill(query);
         await chatDraft.fill(draft);
-        for (const name of ['演示页面浮层', '演示侧栏', '演示移到副屏']) {
+        for (const [name, material] of [
+          ['演示页面浮层', 'matte'],
+          ['演示侧栏', 'native-glass'],
+          ['演示移到副屏', 'frosted'],
+        ]) {
           const placement = preview.getByRole('button', { name, exact: true });
           await placement.click();
           assert.equal(await placement.getAttribute('aria-pressed'), 'true', name);
-          assert.equal(await workspace.getAttribute('data-material'), 'black', name);
+          assert.equal(await workspace.getAttribute('data-material'), material, name);
           assert.equal(await search.inputValue(), query, name);
           assert.equal(await chatDraft.inputValue(), draft, name);
           assert.deepEqual(
@@ -142,16 +146,8 @@ function App(){const[sites,setSites]=useState(null);const[dark,setDark]=useState
       assert.equal(await note.inputValue(), '临时笔记不能丢失');
       await preview.getByRole('button', { name: '重置预览', exact: true }).click();
       assert.equal(await preview.getByRole('group', { name: '演示材质' }).count(), 0);
-      const advanced = page.getByRole('button', { name: '高级设置', exact: true });
-      await advanced.click();
       assert.equal(await workspace.getAttribute('data-material'), 'native-glass');
       assert.equal(await workspace.getAttribute('data-variant'), 'clear');
-      await advanced.click();
-      assert.equal(await workspace.getAttribute('data-material'), 'black');
-      assert.equal(
-        await workspace.evaluate((n) => getComputedStyle(n).backgroundColor),
-        'rgb(0, 0, 0)',
-      );
       await sites.getByRole('button', { name: '参考文档', exact: true }).waitFor();
       await sites.getByRole('button', { name: '参考文档', exact: true }).click();
       await page.getByRole('button', { name: '主题', exact: true }).click();

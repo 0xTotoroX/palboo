@@ -1,5 +1,5 @@
 // [INPUT]: App、宿主投影、窗口租约与私有 panel 偏好（含下次启动显示/内外位置及独立启停预览选择、逐页预览显隐）。
-// [OUTPUT]: 设置页独立强调色、macOS 15+ arm64 弹出能力与入口校验、Panel、独立胶囊/工作台尺寸、分窗口字体族/跟随/字号偏好及旧统一偏好兼容、兼容分功能字号及分呈现方式的排列/比例偏好、带分栏阅读位置与新建任务草稿接续的弹出/收回/受限命令（含常用提示词填入），以及保留原实例的开发唤起目标。
+// [OUTPUT]: 设置页详略偏好、macOS 15+ arm64 弹出能力与入口校验、Panel、独立胶囊/工作台尺寸、分窗口字体族/跟随/字号偏好及旧统一偏好兼容、兼容分功能字号及分呈现方式的排列/比例偏好、带分栏阅读位置与新建任务草稿接续的弹出/收回/受限命令（含常用提示词填入），以及保留原实例的开发唤起目标。
 // [POS]: 后台系统浮窗管理层，从准备租约起保护窗口快照，原生呈现后隐藏内嵌胶囊；临时坐标不持久化，收回偏好按版本校验并保存。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -209,7 +209,7 @@ impl Default for LifecyclePreviewPreferences {
     fn default() -> Self {
         Self {
             display: "popup".into(),
-            material: "auto".into(),
+            material: "frosted".into(),
             progress: "energy".into(),
             placement: "host-center".into(),
             position: Position { x: 0.5, y: 0.5 },
@@ -348,8 +348,14 @@ impl Preferences {
     pub(crate) fn advanced(&self) -> bool {
         self.settings_advanced.unwrap_or_else(|| {
             let default_ui = Ui::default();
+            // Older versions persisted "auto" for the default startup notice.
+            let legacy_notice = LifecyclePreviewPreferences {
+                material: "auto".into(),
+                ..Default::default()
+            };
             self.startup != StartupPreferences::default()
-                || self.lifecycle_preview != LifecyclePreviewPreferences::default()
+                || (self.lifecycle_preview != LifecyclePreviewPreferences::default()
+                    && self.lifecycle_preview != legacy_notice)
                 || self.typography != TypographyPreferences::default()
                 || self.surface_typography.iter().any(|(surface, prefs)| {
                     surface != "settings" && *prefs != TypographyPreferences::default()
@@ -361,25 +367,6 @@ impl Preferences {
                 || self.ui.font_offset != 0.
                 || !self.ui.font_sizes.is_empty()
         })
-    }
-
-    pub(crate) fn effective_lifecycle(&self) -> LifecyclePreviewPreferences {
-        if self.advanced() {
-            self.lifecycle_preview.clone()
-        } else {
-            LifecyclePreviewPreferences {
-                material: "frosted".into(),
-                ..Default::default()
-            }
-        }
-    }
-
-    pub(crate) fn effective_typography(&self, surface: &str) -> TypographyPreferences {
-        if self.advanced() {
-            self.typography_for(surface)
-        } else {
-            TypographyPreferences::default()
-        }
     }
 
     pub fn typography_for(&self, surface: &str) -> TypographyPreferences {
@@ -394,14 +381,28 @@ impl Preferences {
                 }
             })
     }
+    fn stored(paths: &Paths) -> Option<Value> {
+        let bytes = std::fs::read(paths.root.join("panel.json")).ok()?;
+        let mut value = serde_json::from_slice(&bytes).ok()?;
+        normalize_backup(&mut value);
+        Some(value)
+    }
+
+    pub(crate) fn legacy_material(paths: &Paths) -> Option<crate::surfaces::Theme> {
+        let mut value = Self::stored(paths)?;
+        // A language-only file has no legacy finish to migrate.
+        value["ui"]["material"].as_str()?;
+        let ui: Ui = serde_json::from_value(value["ui"].take()).ok()?;
+        ui.validate().ok()?;
+        Some(crate::surfaces::Theme {
+            theme: ui.material,
+            liquid_variant: ui.liquid_variant,
+        })
+    }
+
     pub fn read(paths: &Paths) -> Self {
-        let mut prefs = std::fs::read(paths.root.join("panel.json"))
-            .ok()
-            .and_then(|bytes| {
-                let mut value: Value = serde_json::from_slice(&bytes).ok()?;
-                normalize_backup(&mut value);
-                serde_json::from_value::<Self>(value).ok()
-            })
+        let mut prefs = Self::stored(paths)
+            .and_then(|value| serde_json::from_value::<Self>(value).ok())
             .map(|mut prefs| {
                 if prefs.startup.validate().is_err() {
                     prefs.startup = StartupPreferences::default();

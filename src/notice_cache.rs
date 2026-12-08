@@ -1,5 +1,5 @@
 // [INPUT]: 已连接宿主的无正文外观、现有启停偏好与共享启动器目录。
-// [OUTPUT]: 0600 原子主题缓存；断开保留末次颜色，重复快照不写盘。
+// [OUTPUT]: 0600 原子主题及启停偏好缓存；断开保留末次颜色，重复快照不写盘。
 // [POS]: 启动前的原生提示与运行中后台共用，不包含聊天、令牌或模型配置。
 // [PROTOCOL]: 变更时更新 src/AGENTS.md。
 use crate::{config::write_private, state::App};
@@ -54,7 +54,7 @@ fn snapshot(previous: &Value, view: &crate::state::View, data: &Path) -> Option<
     let prefs = &view.panel_preferences;
     Some(
         json!({"schemaVersion":1,"dataDirectory":data,"revision":prefs.revision,
-        "language":prefs.language,"settingsAdvanced":prefs.advanced(),"lifecyclePreview":prefs.effective_lifecycle(),"settingsAppearance":appearance}),
+        "language":prefs.language,"settingsAdvanced":prefs.advanced(),"lifecyclePreview":prefs.lifecycle_preview,"settingsAppearance":appearance}),
     )
 }
 

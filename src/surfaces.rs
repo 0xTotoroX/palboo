@@ -1,5 +1,5 @@
 // [INPUT]: Presentation preferences, native window leases and existing host appearance.
-// [OUTPUT]: Independent per-surface themes, persisted edge tab order/selection, current feature fonts, optional host window bounds and one shared edge/notch container.
+// [OUTPUT]: Mode-independent saved themes, persisted edge tab order/selection, current feature fonts, optional host window bounds and one shared edge/notch container.
 // [POS]: Presentation only; owns no task, model or outline business state.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -64,7 +64,8 @@ pub(crate) fn has_custom_materials(paths: &Paths) -> bool {
     };
     PLACEMENTS.into_iter().any(|placement| {
         let theme = &prefs.themes[placement];
-        theme != &Theme::legacy_default(placement)
+        theme != &Theme::black()
+            && theme != &Theme::legacy_default(placement)
             && !(matches!(placement, "overlay" | "desktop")
                 && theme.theme == "frosted"
                 && theme.liquid_variant == "regular")
@@ -122,15 +123,7 @@ impl Default for Preferences {
         Self {
             themes: PLACEMENTS
                 .into_iter()
-                .map(|p| {
-                    (
-                        p.into(),
-                        Theme {
-                            theme: if p == "edge" { "black" } else { "matte" }.into(),
-                            ..Default::default()
-                        },
-                    )
-                })
+                .map(|p| (p.into(), Theme::black()))
                 .collect(),
             edge: Edge::default(),
             edge_tabs: EdgeTabs::default(),
@@ -187,18 +180,11 @@ impl Surfaces {
                 }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let mut p = Preferences::default();
-                let previous = crate::panel::Preferences::read(paths);
-                for placement in ["overlay", "desktop"] {
-                    p.themes.insert(
-                        placement.into(),
-                        Theme {
-                            theme: previous.ui.material.clone(),
-                            liquid_variant: previous.ui.liquid_variant.clone(),
-                        },
-                    );
+                if let Some(previous) = crate::panel::Preferences::legacy_material(paths) {
+                    for placement in ["overlay", "desktop"] {
+                        p.themes.insert(placement.into(), previous.clone());
+                    }
                 }
-                p.themes
-                    .insert("sidebar".into(), Theme::legacy_default("sidebar"));
                 // Import visual preferences once; the old model file remains untouched.
                 if let Ok(bytes) = std::fs::read(paths.root.join("model-control.json"))
                     && let Ok(old) = serde_json::from_slice::<Value>(&bytes)
@@ -246,8 +232,8 @@ impl Surfaces {
             last_start: None,
         }
     }
-    fn state(&self, advanced: bool) -> Value {
-        json!({"revision":self.revision,"preferences":self.preferences,"effectiveThemes":self.themes(advanced),"error":self.error})
+    fn state(&self) -> Value {
+        json!({"revision":self.revision,"preferences":self.preferences,"effectiveThemes":self.preferences.themes,"error":self.error})
     }
     pub fn theme(&self, placement: &str) -> Theme {
         self.preferences
@@ -255,19 +241,6 @@ impl Surfaces {
             .get(placement)
             .cloned()
             .unwrap_or_default()
-    }
-    fn effective_theme(&self, placement: &str, advanced: bool) -> Theme {
-        if advanced {
-            self.theme(placement)
-        } else {
-            Theme::black()
-        }
-    }
-    pub(crate) fn themes(&self, advanced: bool) -> BTreeMap<String, Theme> {
-        PLACEMENTS
-            .into_iter()
-            .map(|p| (p.into(), self.effective_theme(p, advanced)))
-            .collect()
     }
     pub fn stop(&mut self) {
         self.lease.clear();
@@ -334,15 +307,10 @@ impl App {
     pub async fn surface_appearance(&self, placement: &str) -> Value {
         let view = self.view();
         let prefs = self.appearance().await;
-        let advanced = prefs.advanced();
-        let theme = self
-            .surfaces
-            .lock()
-            .await
-            .effective_theme(placement, advanced);
-        let typography = prefs.effective_typography(placement);
+        let theme = self.surfaces.lock().await.theme(placement);
+        let typography = prefs.typography_for(placement);
         let ui = prefs.ui;
-        json!({"language":prefs.language,"systemLanguage":crate::i18n::system_locale(),"theme":view.panel_theme,"fontSize":view.panel_font_base,"typography":view.panel_typography,"typographyPreferences":typography,"fontSizes":advanced.then_some(ui.font_sizes),"legacyFontSize":(advanced && ui.font_offset != 0.).then_some(view.panel_font_base + ui.font_offset),"colors":view.panel_colors,"surface":theme})
+        json!({"language":prefs.language,"systemLanguage":crate::i18n::system_locale(),"theme":view.panel_theme,"fontSize":view.panel_font_base,"typography":view.panel_typography,"typographyPreferences":typography,"fontSizes":ui.font_sizes,"legacyFontSize":(ui.font_offset != 0.).then_some(view.panel_font_base + ui.font_offset),"colors":view.panel_colors,"surface":theme})
     }
     pub async fn surface_request(&self, input: Value) -> Result<Value> {
         let op = input["op"].as_str().unwrap_or("state");
@@ -369,10 +337,9 @@ impl App {
                 json!({"scopeAllowed":true,"valid":active && !s.lease.is_empty() && input["lease"]==s.lease,"preferences":preferences,"hostBounds":host_bounds,"reveal":s.reveal,"pid":s.child.as_ref().map(|c|c.id()),"appearance":{"hostTheme":{"theme":appearance["theme"],"colors":appearance["colors"]},"fontOffset":appearance["fontSize"].as_f64().unwrap_or(13.)-13.}}),
             );
         }
-        let advanced = self.appearance().await.advanced();
         let mut s = self.surfaces.lock().await;
         if op == "state" {
-            return Ok(s.state(advanced));
+            return Ok(s.state());
         }
         ensure!(op == "save", "未知呈现设置操作");
         ensure!(s.error.is_none(), "{}", s.error.as_deref().unwrap_or(""));
@@ -410,7 +377,7 @@ impl App {
         )?;
         s.preferences = next;
         s.revision += 1;
-        Ok(s.state(advanced))
+        Ok(s.state())
     }
 }
 
@@ -419,7 +386,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn ordinary_defaults_leave_legacy_materials_and_fonts_available_in_advanced_mode() {
+    async fn settings_detail_preserves_window_appearance_and_startup_across_restarts() {
         let temp = tempfile::tempdir().unwrap();
         let paths = Paths::new(Some(temp.path().into())).unwrap();
         let app = App::new(paths.clone(), Default::default(), None, false);
@@ -429,10 +396,7 @@ mod tests {
         for placement in PLACEMENTS {
             assert_eq!(before["effectiveThemes"][placement], black, "{placement}");
         }
-        assert_eq!(
-            app.appearance().await.effective_lifecycle().material,
-            "frosted"
-        );
+        assert_eq!(app.appearance().await.lifecycle_preview.material, "frosted");
 
         let custom = app
             .surface_request(json!({"op":"save","revision":before["revision"],
@@ -446,6 +410,8 @@ mod tests {
             .await
             .unwrap();
         assert!(old.advanced());
+        let desktop = app.surface_appearance("desktop").await;
+        let appearance = app.feature_state().await["appearance"].clone();
         assert_eq!(
             app.surface_appearance("desktop").await["surface"]["theme"],
             "native-glass"
@@ -458,13 +424,15 @@ mod tests {
         assert_eq!(ordinary.startup, old.startup);
         assert_eq!(ordinary.lifecycle_preview, old.lifecycle_preview);
         assert_eq!(ordinary.surface_typography, old.surface_typography);
-        assert_eq!(ordinary.effective_lifecycle().display, "popup");
+        assert_eq!(ordinary.lifecycle_preview.display, "menu");
+        assert_eq!(app.surface_appearance("desktop").await, desktop);
+        assert_eq!(app.feature_state().await["appearance"], appearance);
         let state = app.surface_request(json!({"op":"state"})).await.unwrap();
         assert_eq!(
             state["preferences"]["themes"],
             custom["preferences"]["themes"]
         );
-        assert_eq!(state["effectiveThemes"], before["effectiveThemes"]);
+        assert_eq!(state["effectiveThemes"], custom["preferences"]["themes"]);
         assert_eq!(
             app.feature_state().await["appearance"]["themes"],
             state["effectiveThemes"]
@@ -472,29 +440,23 @@ mod tests {
         for placement in PLACEMENTS {
             assert_eq!(
                 app.surface_appearance(placement).await["surface"],
-                black,
+                state["preferences"]["themes"][placement],
                 "{placement}"
             );
         }
-        assert_eq!(
-            app.surface_appearance("desktop").await["typographyPreferences"]["mode"],
-            "follow"
-        );
         let restarted = App::new(paths, Default::default(), None, false);
+        assert!(!restarted.appearance().await.advanced());
         assert!(
-            restarted.appearance().await.ui.open,
-            "ordinary startup restores the saved open state"
+            !restarted.appearance().await.ui.open,
+            "saved closed startup applies in ordinary mode"
         );
-        assert_eq!(
-            restarted.surface_appearance("desktop").await["surface"],
-            black
-        );
+        assert_eq!(restarted.surface_appearance("desktop").await, desktop);
         restarted
-            .save_appearance(json!({"expectedRevision":ordinary.revision,"settingsAdvanced":true}))
+            .save_appearance(json!({"expectedRevision":restarted.appearance().await.revision,"settingsAdvanced":true}))
             .await
             .unwrap();
         assert_eq!(
-            restarted.appearance().await.effective_lifecycle().display,
+            restarted.appearance().await.lifecycle_preview.display,
             "menu"
         );
         assert_eq!(
