@@ -10,6 +10,17 @@ import { visibleSurface } from '../../codex/page-context.js';
 import { createPluginTabLink } from '../../codex/plugin-tab.js';
 import { measureWork } from '../../shared/performance.js';
 const RAIL = 'nav[class~="group/sidebar-rail"]';
+const FOOTER = 'aside.app-shell-left-panel .h-toolbar';
+const MOUNTS = `${RAIL},${FOOTER}`;
+const ACCOUNT = ':scope > :has(.sidebar-item button[aria-haspopup="menu"])';
+function findLauncherMount() {
+  const rails = [...document.querySelectorAll(RAIL)].filter(visibleSurface);
+  if (rails.length) return rails.length === 1 ? rails[0] : null;
+  const footers = [...document.querySelectorAll(FOOTER)].filter(
+    (row) => row.querySelector(ACCOUNT) && visibleSurface(row),
+  );
+  return footers.length === 1 ? footers[0] : null;
+}
 let pluginLink = null;
 let pluginStatus = '';
 let entry = null;
@@ -18,8 +29,9 @@ let face = null;
 let official = null;
 let settingsLink = null;
 let observer = null;
-let rail = null;
-let railDirty = true;
+let mount = null;
+let accountBlock = null;
+let mountDirty = true;
 let railGap = 0;
 let frame = 0;
 let current = null;
@@ -147,8 +159,8 @@ function schedule() {
     });
 }
 
-function invalidateRail() {
-  railDirty = true;
+function invalidateMount() {
+  mountDirty = true;
   schedule();
 }
 
@@ -166,12 +178,13 @@ export function stopLauncher() {
   actionStatus = '';
   observer?.disconnect();
   observer = null;
-  rail = null;
-  railDirty = true;
+  mount = null;
+  accountBlock = null;
+  mountDirty = true;
   cancelAnimationFrame(frame);
   frame = 0;
   document.removeEventListener('contextmenu', newChatContext, true);
-  window.removeEventListener('resize', invalidateRail);
+  window.removeEventListener('resize', invalidateMount);
   entry?.remove();
   entry = null;
   if (current?.root) delete current.root.dataset.launcher;
@@ -206,31 +219,33 @@ function renderLauncher(options) {
   if (!observer) {
     observer = new MutationObserver((records) => {
       if (
-        (rail && (!rail.isConnected || (entry && entry.parentElement !== rail))) ||
+        (mount && (!mount.isConnected || (entry && entry.parentElement !== mount))) ||
         records.some((record) => {
           const target = record.target;
           if (!(target instanceof Element) || entry?.contains(target)) return false;
           if (record.type === 'attributes') {
             return (
-              (rail && target.contains(rail)) ||
-              target.matches(RAIL) ||
-              ((!rail || record.attributeName === 'data-app-shell-active-page') &&
-                !!target.querySelector(RAIL)) ||
-              (current?.reuseOfficial === true && !!rail?.contains(target))
+              (mount && target.contains(mount)) ||
+              target.matches(MOUNTS) ||
+              !!target.closest(FOOTER) ||
+              ((!mount || record.attributeName === 'data-app-shell-active-page') &&
+                !!target.querySelector(MOUNTS)) ||
+              (current?.reuseOfficial === true && !!mount?.contains(target))
             );
           }
           return [...record.addedNodes, ...record.removedNodes].some(
             (node) =>
               node instanceof Element &&
               node !== entry &&
-              (target === rail ||
-                node.matches(RAIL) ||
-                !!node.querySelector(RAIL) ||
-                (current?.reuseOfficial === true && !!rail?.contains(target))),
+              (target === mount ||
+                target.closest(FOOTER) ||
+                node.matches(MOUNTS) ||
+                !!node.querySelector(MOUNTS) ||
+                (current?.reuseOfficial === true && !!mount?.contains(target))),
           );
         })
       )
-        invalidateRail();
+        invalidateMount();
     });
     observer.observe(document.body, {
       childList: true,
@@ -243,22 +258,21 @@ function renderLauncher(options) {
         'style',
         'hidden',
         'aria-hidden',
+        'aria-haspopup',
         'inert',
         'data-app-shell-active-page',
       ],
     });
     document.addEventListener('contextmenu', newChatContext, true);
-    window.addEventListener('resize', invalidateRail);
+    window.addEventListener('resize', invalidateMount);
   }
-  if (railDirty || (rail && !rail.isConnected)) {
-    railDirty = false;
-    rail = measureWork('launcher-rail', () => {
-      const rails = [...document.querySelectorAll(RAIL)].filter(visibleSurface);
-      return rails.length === 1 ? rails[0] : null;
-    });
-    railGap = rail ? parseFloat(getComputedStyle(rail).rowGap) || 0 : 0;
+  if (mountDirty || (mount && !mount.isConnected)) {
+    mountDirty = false;
+    mount = measureWork('launcher-rail', findLauncherMount);
+    accountBlock = mount?.matches(FOOTER) ? mount.querySelector(ACCOUNT) : null;
+    railGap = mount && !accountBlock ? parseFloat(getComputedStyle(mount).rowGap) || 0 : 0;
   }
-  if (!rail) {
+  if (!mount) {
     face?.destroy();
     face = null;
     radial?.destroy();
@@ -268,7 +282,8 @@ function renderLauncher(options) {
     if (options.root) delete options.root.dataset.launcher;
     return;
   }
-  bindOfficial(options.reuseOfficial === true ? findOfficial(rail) : null);
+  const footer = Boolean(accountBlock);
+  bindOfficial(!footer && options.reuseOfficial === true ? findOfficial(mount) : null);
   if (official && !previewEnabled()) {
     face?.destroy();
     face = null;
@@ -282,10 +297,11 @@ function renderLauncher(options) {
   if (!entry) {
     entry = document.createElement('div');
     entry.setAttribute('data-palboo-launcher', 'true');
-    entry.style.cssText = 'flex:none;align-self:stretch;min-width:0;';
     const shadow = entry.attachShadow({ mode: 'open' });
     shadow.innerHTML = `<style>
-      :host { color:inherit; }
+      :host { color:inherit;flex:none;align-self:stretch;min-width:0; }
+      :host([data-footer]) {align-self:center;position:relative;}
+      :host([data-footer]) [data-palboo-launcher-menu] {position:absolute;bottom:100%;left:50%;transform:translateX(-50%);max-width:none;margin:0;background:var(--menu-bg,Canvas);border-radius:12px;}
       .entry { display:flex;flex-direction:column;align-items:center;gap:8px;padding:0; }
       button { appearance:none;display:grid;place-items:center;width:36px;height:28px;
         border:0;border-radius:10px;padding:0;background:transparent;color:inherit;cursor:pointer; }
@@ -333,8 +349,11 @@ function renderLauncher(options) {
       else current?.settings();
     });
   }
-  if (entry.parentElement !== rail) rail.insertBefore(entry, rail.lastElementChild);
-  const footerMargin = `${-railGap}px`;
+  entry.toggleAttribute('data-footer', footer);
+  if (accountBlock) {
+    if (accountBlock.nextElementSibling !== entry) accountBlock.after(entry);
+  } else if (entry.parentElement !== mount) mount.insertBefore(entry, mount.lastElementChild);
+  const footerMargin = footer ? '' : `${-railGap}px`;
   if (entry.style.marginBottom !== footerMargin) entry.style.marginBottom = footerMargin;
   if (!previewEnabled() && options.action && !radial)
     radial = createLauncherMenu(entry.shadowRoot.querySelector('button'), () => ({
@@ -384,5 +403,5 @@ function renderLauncher(options) {
     .setAttribute('aria-description', previewEnabled() ? pluginStatus : '');
   if (!radial)
     entry.shadowRoot.querySelector('button').setAttribute('aria-expanded', String(options.open));
-  if (options.root) options.root.dataset.launcher = 'rail';
+  if (options.root) options.root.dataset.launcher = footer ? 'footer' : 'rail';
 }

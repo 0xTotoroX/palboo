@@ -13,11 +13,10 @@ export function createLauncherMenu(anchor, options) {
   const host = document.createElement('div');
   host.setAttribute('data-palboo-launcher-menu', '');
   host.inert = true;
-  host.style.cssText =
-    'position:relative;display:block;flex:none;align-self:center;pointer-events:none;';
+  host.style.cssText = 'display:block;flex:none;align-self:center;pointer-events:none;';
   const shadow = host.attachShadow({ mode: 'open' });
   shadow.innerHTML = `<style>
-    :host {font-family:system-ui,sans-serif;color:var(--menu-fg,#292929);width:56px;max-width:100%;height:0;margin-bottom:-8px;overflow:hidden;transition:height 220ms cubic-bezier(.2,.8,.2,1),margin-bottom 220ms cubic-bezier(.2,.8,.2,1);}
+    :host {position:relative;font-family:system-ui,sans-serif;color:var(--menu-fg,#292929);width:56px;max-width:100%;height:0;margin-bottom:-8px;overflow:hidden;transition:height 220ms cubic-bezier(.2,.8,.2,1),margin-bottom 220ms cubic-bezier(.2,.8,.2,1);}
     :host([data-open]) {height:176px;margin-bottom:-4px;}
     .menu-shell {position:absolute;left:0;bottom:0;width:56px;max-width:100%;height:176px;pointer-events:none;}
     .hit {position:absolute;inset:0;border-radius:18px;pointer-events:none;}
@@ -51,6 +50,10 @@ export function createLauncherMenu(anchor, options) {
     const value = options();
     const { colors = {}, theme = 'light' } = value.appearance?.() || value;
     host.dataset.theme = theme;
+    host.style.setProperty(
+      '--menu-bg',
+      colors['surface-opaque'] || (theme === 'dark' ? '#252525' : '#fff'),
+    );
     host.style.setProperty('--menu-fg', colors.text || style.color);
     host.style.setProperty(
       '--menu-hover',

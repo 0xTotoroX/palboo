@@ -105,7 +105,7 @@ You can defer or edit a module’s next step in Palboo. The agent reads it back 
 
 ## Get started
 
-1. **Open the workbench:** click the eyes in Codex's left rail. Right-click for settings. Opening settings again in the same chat reuses its tab. Opening settings from another chat closes the previous settings tab once the new one is ready and discards unsaved edits in the old tab.
+1. **Open the workbench:** click the eyes next to your account at the bottom of the Codex sidebar. Older layouts show the eyes in the narrow left rail. Right-click for settings. Opening settings again in the same chat reuses its tab. Opening settings from another chat closes the previous settings tab once the new one is ready and discards unsaved edits in the old tab.
 2. **Choose your tools:** choose the workbench location and preset in **Overview**. Use the list below to enable features and choose their placement. Select a name for its preview and settings. Use **Window materials** in advanced mode to customize the finish, and choose the language under **General** with advanced settings enabled.
 3. **Set up suggestions:** in **Model service**, use your Codex CLI login or a model API, then test the connection. Choose manual or automatic generation in **Follow-up suggestions**.
 

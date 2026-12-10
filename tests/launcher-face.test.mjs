@@ -460,3 +460,62 @@ test('launcher reuses original expressions and source geometry while retaining i
     await browser.close();
   }
 });
+
+test('account footer keeps a single eyes button across navigation rebuilds and opens its menu above the list', async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const footer =
+    '<div class="h-toolbar"><div class="account"><div class="sidebar-item"><button aria-haspopup="menu">Account</button></div></div><div><button id="usage">Usage</button></div></div>';
+  await page.setContent(`<style>
+    aside {display:flex;flex-direction:column;width:240px;height:350px;overflow:hidden}
+    nav {flex:1;overflow:auto} .h-toolbar {display:flex;align-items:center;gap:8px;height:48px;position:relative}
+    .account {min-width:0;flex:1} .account button {width:100%}
+    [hidden] {display:none!important}
+  </style><aside class="app-shell-left-panel"><nav><div style="height:700px"></div></nav>${footer}</aside>`);
+  const eyes = page.getByRole('button', { name: 'Palboo', exact: true });
+  const account = page.getByRole('button', { name: 'Account' }),
+    usage = page.locator('#usage');
+  const list = page.locator('aside nav');
+  const geometry = () => Promise.all([eyes, account, usage, list].map((el) => el.boundingBox()));
+  await page.addScriptTag({ content: compiled.outputFiles[0].text });
+  const before = await geometry();
+  const [eyeBox, accountBox, usageBox] = before;
+  assert.ok(accountBox.x + accountBox.width <= eyeBox.x && eyeBox.x + eyeBox.width <= usageBox.x);
+  await eyes.click();
+  assert.equal(await page.evaluate(() => window.clicks), 1);
+  await eyes.press('ArrowUp');
+  const menu = page.locator('[data-palboo-launcher-menu]');
+  const menuBox = await menu.boundingBox();
+  assert.ok(menuBox.width >= 50 && menuBox.y + menuBox.height <= eyeBox.y + 1);
+  assert.deepEqual(await geometry(), before);
+  for (const item of await menu.getByRole('menuitem').all()) await item.click({ trial: true });
+  await menu.locator('[data-action=settings]').click();
+  assert.deepEqual(await page.evaluate(() => window.actions), ['settings']);
+  await account.click({ trial: true });
+  await usage.click({ trial: true });
+  await page.locator('aside').evaluate((n) => {
+    n.hidden = true;
+  });
+  await eyes.waitFor({ state: 'detached' });
+  await page.locator('aside').evaluate((n, html) => {
+    n.querySelector('.h-toolbar').remove();
+    n.insertAdjacentHTML('beforeend', html);
+    n.hidden = false;
+  }, footer);
+  await eyes.waitFor();
+  await page.evaluate(() => {
+    const rail = document.createElement('nav');
+    rail.className = 'group/sidebar-rail';
+    rail.innerHTML = '<button>Profile</button>';
+    document.body.append(rail);
+  });
+  const legacy = page.locator('nav [data-palboo-launcher]');
+  await legacy.waitFor();
+  assert.equal(await eyes.count(), 1);
+  await legacy.evaluate((n) => n.parentElement.remove());
+  await page.locator('.h-toolbar [data-palboo-launcher]').waitFor();
+  assert.equal(await eyes.count(), 1);
+  await page.evaluate(() => window.stopLauncher());
+  assert.equal(await eyes.count(), 0);
+});
