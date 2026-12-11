@@ -240,6 +240,8 @@ npm run install:dev
 
 Local installation preserves the installed signing identity, or uses the single available Apple development identity on first setup. Missing or ambiguous identities stop the update; without a certificate, first installation uses an ad hoc signature. Switching from ad hoc signing may require one new macOS file-access confirmation. Development startup reuses verified web assets and the existing program when sources, build tools and output are unchanged.
 
+For automated testing, use the headless suites by default. To check compatibility with the installed ChatGPT desktop app, run `node tests/isolated-chatgpt.mjs` in a separate checkout. It opens a hidden instance with a fresh profile and its own Palboo backend, checks background text input, then closes both. The focus behavior has been verified with ChatGPT 26.1204.51411 (36969). A different build requires a fresh focus check. For edit-and-test cycles on macOS, `node --watch-path=ui --watch-path=src tests/isolated-chatgpt.mjs` reruns the check after source changes.
+
 After opening Codex through Palboo:
 
 | Command                                                         | Purpose                                                  |

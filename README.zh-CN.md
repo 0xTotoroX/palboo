@@ -240,6 +240,8 @@ npm run install:dev
 
 本机安装优先保留原签名身份，首次使用本机唯一可用的 Apple 开发签名；原证书缺失或身份不明确时停止更新，首次没有证书时使用临时签名。从临时签名切换后，macOS 可能需要重新确认一次文件访问。开发版启动会核对源码、构建工具和已有产物，没有变化就复用网页和程序。
 
+自动化测试默认使用无头浏览器。需要核对实际安装的 ChatGPT 时，在独立工作树运行 `node tests/isolated-chatgpt.mjs`。它用空白配置启动隐藏的 ChatGPT 和独立 Palboo 后台，验证后台输入后关闭两者。已验证 ChatGPT 26.1204.51411（36969）的焦点行为，更换构建后需重新核验。在 macOS 上可用 `node --watch-path=ui --watch-path=src tests/isolated-chatgpt.mjs`，每次修改源码后自动复测。
+
 通过 Palboo 打开 Codex 后：
 
 | 命令                                                            | 用途                                      |
