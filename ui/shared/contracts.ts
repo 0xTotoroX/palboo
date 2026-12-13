@@ -254,6 +254,8 @@ export interface PanelSnapshot {
   outlineItems: OutlineItem[];
   outlineStatus: string;
   outlineHistorical?: boolean;
+  /** 显式固定的轮次，空串表示跟随阅读。旧快照可省略。 */
+  outlinePinnedTurnKey?: string;
   outlineSourceAvailable?: boolean;
   outlineError: string;
   bridgeStatus: string;

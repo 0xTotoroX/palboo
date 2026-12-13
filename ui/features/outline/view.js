@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Outline projection and guarded navigation callback.
- * [OUTPUT]: Borderless dotted outline rows and navigation; source availability updates controls in place without replacing cached rows.
+ * [OUTPUT]: Outline rows, navigation and a resume action for pinned replies. Availability updates keep cached rows.
  * [POS]: Content only; Codex parsing and scrolling stay in the adapter.
  * [PROTOCOL]: Keep features/outline/AGENTS.md in sync. */
 import { escapeAttr, escapeHtml } from '../../shared/text.js';
@@ -38,8 +38,9 @@ export function alignOutlineNestedText(root) {
 }
 
 export function outlineHtml(snapshot) {
-  const source = snapshot.outlineHistorical
-    ? `<div class="csw-outline-source"><button type="button" data-outline-latest>${tr('跟随最新回答')}</button></div>`
+  const manual = snapshot.outlinePinnedTurnKey ?? snapshot.outlineHistorical;
+  const source = manual
+    ? `<div class="csw-outline-source"><button type="button" data-outline-latest>${tr('恢复自动跟随')}</button></div>`
     : '';
   if (snapshot.outlineStatus === 'pending' && !snapshot.outlineItems.length) {
     return `${source}<div class="csw-progress" data-kind="outline" role="status" aria-label="${tr('正在刷新大纲…')}">

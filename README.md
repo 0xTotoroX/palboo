@@ -34,7 +34,9 @@ Desktop windows use native macOS traffic-light controls and reuse the existing P
 | **Git** | Browse commits, inspect changed files, and compare worktrees for the current local chat. |
 | **Agent delegation** | Send tasks to a local agent and follow up in the same Codex chat. Choose a local agent or Grok Bot in the Agent delegation panel. |
 
-In ordinary Chat mode, use the outline icon beside **Copy / Read aloud** under a completed reply. It opens a local outline for that reply; older replies remain selectable and scrolling keeps the cached outline visible. It leaves the draft unchanged and never sends a message. With model switching enabled, choose a ChatGPT model directly in the Palboo panel in the desktop app’s ordinary Chat or in the official Chat webview. Palboo confirms the selection against the active chat’s own model menu. Work and local Codex use their own model lists. The new-chat scope setting also applies to empty chats.
+With **Response outline** open, pause scrolling to see the outline of the reply that takes up the most space on screen. At the bottom of the chat, Palboo favors the latest reply. Click the outline icon beside **Copy** and **Read aloud** to pin a reply while you scroll or receive new answers. Choose **Resume auto-follow** or switch chats to release the pin. Palboo builds the outline locally and leaves your draft untouched.
+
+With model switching enabled, choose a ChatGPT model directly in the Palboo panel in the desktop app’s ordinary Chat or in the official Chat webview. Palboo confirms the selection against the active chat’s own model menu. Work and local Codex use their own model lists. The new-chat scope setting also applies to empty chats.
 
 A right-side Side Chat has two actions beside Outline under completed replies. Hover each icon for its name:
 

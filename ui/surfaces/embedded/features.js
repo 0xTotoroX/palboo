@@ -534,6 +534,8 @@ function projectionChanged() {
     contextState.pinnedPaneKey,
     outlineState.outlineFingerprint,
     outlineState.outlineHistorical,
+    outlineState.outlineSelectedTurnKey,
+    outlineState.outlinePinnedTurnKey,
     outlineState.outlineStatus,
     outlineState.outlineError,
     stepwiseState.prompts,

@@ -507,6 +507,7 @@ function readPanelState() {
     JSON.stringify([
       outlineState.outlineContext?.assistantMessageId,
       outlineState.outlineHistorical,
+      outlineState.outlinePinnedTurnKey,
       outline,
     ]),
   );
@@ -527,6 +528,7 @@ function readPanelState() {
     outlineItems: outline,
     outlineStatus: outlineState.outlineStatus,
     outlineHistorical: outlineState.outlineHistorical,
+    outlinePinnedTurnKey: outlineState.outlinePinnedTurnKey,
     // Presence only. The command verifies the current answer and its identity on click.
     outlineSourceAvailable:
       !!contextState.activeContext.paneRoot?.isConnected && source.association.available,
@@ -673,6 +675,7 @@ async function receivePanelState(result, initial) {
   outlineState.outlineItems = source.outlineItems;
   outlineState.outlineStatus = source.outlineStatus;
   outlineState.outlineHistorical = source.outlineHistorical === true;
+  outlineState.outlinePinnedTurnKey = source.outlinePinnedTurnKey ?? '';
   outlineState.outlineError = source.outlineError;
   stepwiseState.bridgeStatus = source.bridgeStatus;
   stepwiseState.bridgeError = source.bridgeError;

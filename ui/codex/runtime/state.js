@@ -2,7 +2,7 @@ import { normalizeText, clamp, escapeHtml, escapeAttr, hashText } from '../../sh
 /*
  * [INPUT]: 工作台纯布局模型的默认偏好及默认关闭的新聊天/Dots 侧栏开关；稳定常量、初始化偏好与页面桥接。
  * [OUTPUT]: 独立大纲状态工厂 createOutlineState；常用语独立运行开关、五组状态与宿主本地聊天锁定元数据（弹出初始化展开）、窗口交接动画与表情点击记录与单击计时状态、兼容调试投影、完整输入采集、自选位置数量和能力判断（字符预算仅在后台应用）。
- * [POS]: 无上层依赖的状态基础层，初始化由 lifecycle 显式调用。
+ * [POS]: 无上层依赖的状态基础层，初始化由 lifecycle 显式调用。大纲的阅读目标与手动固定按实例隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 
@@ -192,7 +192,9 @@ function createOutlineState(preferences) {
     outlineContext: null,
     outlineRefreshPromise: null,
     outlineMessage: null,
+    // 非末轮的阅读目标和手动固定的回答分开保存，手动也可以固定当前末轮。
     outlineSelectedTurnKey: '',
+    outlinePinnedTurnKey: '',
     outlineHistorical: false,
     outlineScrollCleanup: null,
     outlineEpoch: 0,

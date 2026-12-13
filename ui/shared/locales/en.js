@@ -2116,6 +2116,7 @@ export default {
   暂无大纲: 'No outline yet',
   查看此回复的大纲: 'View outline for this reply',
   跟随最新回答: 'Follow the latest reply',
+  恢复自动跟随: 'Resume auto-follow',
   复制: 'Copy',
   '作品集第一版要写哪些部分？': 'Which parts should the first portfolio draft cover?',
   先写简介: 'Start with a short intro',

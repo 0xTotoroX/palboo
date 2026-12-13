@@ -1458,7 +1458,8 @@ test(
               ?.getAttribute('aria-pressed') === 'true'
           );
         });
-        await outlineScene.getByRole('button', { name: '跟随最新回答', exact: true }).waitFor();
+        const resume = outlineScene.getByRole('button', { name: '恢复自动跟随', exact: true });
+        await resume.waitFor();
         const historicalItems = outlineScene.locator('.csw-outline-row[data-outline-id]');
         await historicalItems.first().waitFor();
         assert.equal(await historicalItems.first().getAttribute('aria-label'), '先写简介');
@@ -1467,7 +1468,14 @@ test(
           await outlineScene.locator('[data-section][data-selected=true] h3').innerText(),
           '先写简介',
         );
-        await outlineScene.getByRole('button', { name: '跟随最新回答', exact: true }).click();
+        const scrollToReply = (atEnd) =>
+          outlineScene.locator('.preview-chat-answer').evaluate((root, end) => {
+            root.scrollTop = end ? root.scrollHeight : 0;
+          }, atEnd);
+        await scrollToReply(true);
+        await page.waitForTimeout(260);
+        assert.equal(await historicalOutline.getAttribute('aria-pressed'), 'true');
+        await resume.click();
         await page.waitForFunction(() => {
           const root = document.querySelector('[data-preview-scene=outline][data-active=true]');
           return (
@@ -1481,9 +1489,14 @@ test(
         });
         assert.equal(await latestOutline.getAttribute('aria-pressed'), 'true');
         assert.equal(await historicalOutline.getAttribute('aria-pressed'), 'false');
-        // Host-like action bar can also select the latest reply directly.
+        await scrollToReply(false);
+        await outlineScene
+          .locator('[data-preview-outline-reply=historical][aria-pressed=true]')
+          .waitFor();
+        assert.equal(await resume.count(), 0);
+        // Host-like action bar can also pin the latest reply directly.
         await historicalOutline.click();
-        await outlineScene.getByRole('button', { name: '跟随最新回答', exact: true }).waitFor();
+        await resume.waitFor();
         await latestOutline.click();
         await page.waitForFunction(() => {
           const root = document.querySelector('[data-preview-scene=outline][data-active=true]');
@@ -1493,7 +1506,9 @@ test(
               ?.getAttribute('aria-pressed') === 'true'
           );
         });
-        assert.equal(await outlineScene.locator('[data-outline-latest]').count(), 0);
+        assert.equal(await resume.count(), 1);
+        await resume.click();
+        await resume.waitFor({ state: 'hidden' });
       }
       await category('overview');
       const historyLink = featureLinks.getByText('Git', { exact: true });

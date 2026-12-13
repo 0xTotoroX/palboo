@@ -309,7 +309,7 @@ function scanCurrent(generation, timerId) {
     // 生成期间只核对轮次身份，不为挂载按钮反复解析全部正文。
     if (!ready) updateMountedTurnAnchor(root, turns, false);
     const newest = message?.turnKey || contextState.latestTurnAnchor?.turnKey || '';
-    const rows = syncOutlineReplyControls(revealReplyOutline, newest, turns, busy);
+    const rows = syncOutlineReplyControls(revealReplyOutline, newest, turns, busy, null, root);
     if (busy) observeStreamingControls(root, rows, newest, session);
     if (outlineState.outlineHistorical) syncSelectedOutline();
   } else if (!outlineActive) clearOutlineReplyControls();

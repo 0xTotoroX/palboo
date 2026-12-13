@@ -14,6 +14,7 @@ import {
   wrappedSpeakerCase,
 } from './outline-speaker-fixture.mjs';
 import { outlineCacheCases } from './workbench-outline-cache.mjs';
+import { outlineReadingCases } from './workbench-outline-reading.mjs';
 
 const body = '这里使用合成材料说明当前段落，保留自然段边界与完整的原文定位。'.repeat(9);
 const paragraphs = (count = 12, english = false) =>
@@ -77,7 +78,11 @@ async function setReplyTimeline(
   );
 }
 
-async function expectReplySource(page, index, historical = false, mounted = true, cached = true) {
+async function expectReplySource(
+  page,
+  index,
+  { historical = false, mounted = true, cached = true, pinned = historical } = {},
+) {
   await page.waitForFunction(
     ({ key, historical, mounted }) => {
       const state = window.__companionFloatingPanel.state;
@@ -95,7 +100,7 @@ async function expectReplySource(page, index, historical = false, mounted = true
     await row.waitFor();
     assert.equal(await row.isDisabled(), !mounted);
   } else assert.equal(await outline.locator('[data-outline-id]').count(), 0);
-  assert.equal(await outline.locator('[data-outline-latest]').count(), historical ? 1 : 0);
+  assert.equal(await outline.locator('[data-outline-latest]').count(), pinned ? 1 : 0);
 }
 
 const items = (page) =>
@@ -130,6 +135,7 @@ async function checkTargets(page, result) {
 export function outlineCases({ mode, createPopout, project }) {
   return [
     ...outlineCacheCases({ mode, setAnswer }),
+    ...outlineReadingCases({ mode, setReplyTimeline, replyKeys }),
     [
       'Work 新回答完成后合并大纲和建议的重绘',
       async (page) => {
@@ -464,7 +470,7 @@ export function outlineCases({ mode, createPopout, project }) {
         }, replyKeys);
         assert.deepEqual(found, [[replyKeys[0]], [replyKeys[1]]]);
         await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
-        await expectReplySource(page, 0, true);
+        await expectReplySource(page, 0, { historical: true });
       },
       { advanceInitialOutline: true },
     ],
@@ -1011,10 +1017,10 @@ export function outlineCases({ mode, createPopout, project }) {
           true,
         );
         await page.locator(`[data-palboo-outline-reply="${replyKeys[1]}"]`).click();
-        await expectReplySource(page, 1, false);
+        await expectReplySource(page, 1, { pinned: true });
         assert.equal((await items(page)).length, 1);
         await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
-        await expectReplySource(page, 0, true);
+        await expectReplySource(page, 0, { historical: true });
         await page.evaluate((key) => {
           window.nativeCachedRow = document.querySelector(
             '[data-view-body="outline"] [data-outline-id]',
@@ -1025,7 +1031,7 @@ export function outlineCases({ mode, createPopout, project }) {
           window.nativeDetachedTurn.remove();
           window.__companionFloatingPanel.scan();
         }, replyKeys[0]);
-        await expectReplySource(page, 0, true, false);
+        await expectReplySource(page, 0, { historical: true, mounted: false });
         assert.equal(
           await page.evaluate(
             () =>
@@ -1038,7 +1044,7 @@ export function outlineCases({ mode, createPopout, project }) {
           document.querySelector('.thread-scroll-container').prepend(window.nativeDetachedTurn);
           window.__companionFloatingPanel.scan();
         });
-        await expectReplySource(page, 0, true);
+        await expectReplySource(page, 0, { historical: true });
         await page.locator('[data-view-body="outline"] [data-outline-id]').click();
         await page.waitForFunction(() =>
           document.querySelector('.chat-answer-block .companion-stepwise-outline-target-flash'),
@@ -1052,7 +1058,7 @@ export function outlineCases({ mode, createPopout, project }) {
           window.__companionFloatingPanel.scan();
         });
         await page.locator(`[data-palboo-outline-reply="${replyKeys[1]}"]`).click();
-        await expectReplySource(page, 1, false);
+        await expectReplySource(page, 1, { pinned: true });
         assert.equal(await page.locator('.ProseMirror').innerText(), 'preserved native Chat draft');
       },
       { advanceInitialOutline: true },
@@ -1118,7 +1124,7 @@ export function outlineCases({ mode, createPopout, project }) {
           }
           for (const index of history) {
             await page.locator(`[data-palboo-outline-reply="${replyKeys[index]}"]`).click();
-            await expectReplySource(page, index, true);
+            await expectReplySource(page, index, { historical: true });
             assert.equal(await pending.getByRole('status').count(), 0);
           }
           await page.evaluate(() => {
@@ -1167,7 +1173,7 @@ export function outlineCases({ mode, createPopout, project }) {
           true,
         );
         await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
-        await expectReplySource(page, 0, true);
+        await expectReplySource(page, 0, { historical: true });
         assert.equal(await page.locator('.ProseMirror').innerText(), 'preserved draft');
         await page.evaluate(() => {
           document.querySelectorAll('h4.sr-only').forEach((node) => node.remove());
@@ -1298,7 +1304,7 @@ export function outlineCases({ mode, createPopout, project }) {
       { advanceInitialOutline: true },
     ],
     [
-      '大纲：选择旧回复，定位原文，再恢复跟随最新回答',
+      '大纲：选择旧回复，定位原文，返回底部后恢复自动跟随',
       async (page) => {
         await mode(page, true);
         await setAnswer(
@@ -1361,9 +1367,12 @@ export function outlineCases({ mode, createPopout, project }) {
         );
         await page.evaluate(() => window.dispatchEvent(new Event('fixture-remount-old-reply')));
         await outline.getByRole('button', { name: '旧回复的正式标题' }).waitFor();
-        await outline.getByRole('button', { name: '跟随最新回答' }).click();
+        await page.locator('.thread-scroll-container').evaluate((root) => {
+          root.scrollTop = root.scrollHeight;
+        });
+        await outline.getByRole('button', { name: '恢复自动跟随' }).click();
         await outline.getByRole('button', { name: '更新后的最新回答' }).waitFor();
-        assert.equal(await outline.getByRole('button', { name: '跟随最新回答' }).count(), 0);
+        assert.equal(await outline.getByRole('button', { name: '恢复自动跟随' }).count(), 0);
       },
       { advanceInitialOutline: true },
     ],
@@ -1417,9 +1426,9 @@ export function outlineCases({ mode, createPopout, project }) {
         await setReplyTimeline(page, 2);
         await expectReplySource(page, 1);
         await page.locator(`[data-palboo-outline-reply="${replyKeys[1]}"]`).click();
-        await expectReplySource(page, 1);
+        await expectReplySource(page, 1, { pinned: true });
         await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
-        await expectReplySource(page, 0, true);
+        await expectReplySource(page, 0, { historical: true });
         await page.locator('[data-view-body="outline"] [data-outline-latest]').click();
         await expectReplySource(page, 1);
 
@@ -1446,7 +1455,7 @@ export function outlineCases({ mode, createPopout, project }) {
           const view = popout.page.locator('[data-view-body="outline"]');
           assert.equal(await view.locator('[data-outline-latest]').count(), 0);
           await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
-          await expectReplySource(page, 0, true);
+          await expectReplySource(page, 0, { historical: true });
           popout.projection.snapshot = await page.evaluate(() =>
             window.__companionFloatingPanel.exportPanelState(),
           );
@@ -1492,7 +1501,7 @@ export function outlineCases({ mode, createPopout, project }) {
           root.firstElementChild.replaceWith(old);
           window.__companionFloatingPanel.scan();
         });
-        await expectReplySource(page, 1, false, false);
+        await expectReplySource(page, 1, { mounted: false });
         const unavailableJump = await page.evaluate(() => {
           const panel = window.__companionFloatingPanel;
           const state = panel.exportPanelState();
@@ -1504,9 +1513,9 @@ export function outlineCases({ mode, createPopout, project }) {
         });
         assert.equal(unavailableJump.ok, false, '卸载的最新回复不能定位到旧回复');
         await page.locator(`[data-palboo-outline-reply="${replyKeys[0]}"]`).click();
-        await expectReplySource(page, 0, true);
+        await expectReplySource(page, 0, { historical: true });
         await page.locator('[data-view-body="outline"] [data-outline-latest]').click();
-        await expectReplySource(page, 1, false, false, false);
+        await expectReplySource(page, 1, { mounted: false, cached: false });
 
         await page.evaluate(() => {
           const root = document.querySelector('.thread-scroll-container');
@@ -1518,7 +1527,7 @@ export function outlineCases({ mode, createPopout, project }) {
         });
         await expectReplySource(page, 1);
         await page.locator(`[data-palboo-outline-reply="${replyKeys[1]}"]`).click();
-        await expectReplySource(page, 1);
+        await expectReplySource(page, 1, { pinned: true });
         await page.evaluate(() => {
           const turn = document.querySelector('.thread-scroll-container').lastElementChild;
           window.outlineUnmountedAnswer = turn.querySelector(
@@ -1527,7 +1536,7 @@ export function outlineCases({ mode, createPopout, project }) {
           window.outlineUnmountedAnswer.remove();
           window.__companionFloatingPanel.scan();
         });
-        await expectReplySource(page, 1, false, false);
+        await expectReplySource(page, 1, { mounted: false, pinned: true });
         await page.evaluate(() => {
           const reply = window.outlineUnmountedAnswer;
           reply.querySelector('[data-markdown-text-style]').replaceChildren();
@@ -1539,6 +1548,7 @@ export function outlineCases({ mode, createPopout, project }) {
           () => window.__companionFloatingPanel.state.scanStatus === 'no-assistant-message',
         );
         assert.equal(await page.locator('[data-view-body="outline"] [data-outline-id]').count(), 0);
+        await page.locator('[data-view-body="outline"] [data-outline-latest]').click();
         await setReplyTimeline(page, 3);
         await expectReplySource(page, 2);
       },
@@ -1566,7 +1576,7 @@ export function outlineCases({ mode, createPopout, project }) {
           root.scrollTop = 0;
           window.__companionFloatingPanel.scan();
         });
-        await expectReplySource(page, 1, false, false);
+        await expectReplySource(page, 1, { mounted: false });
         await page.evaluate((key) => {
           const root = document.querySelector('.thread-scroll-container');
           const latest = root.firstElementChild.cloneNode(true);

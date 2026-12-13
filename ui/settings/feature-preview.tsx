@@ -56,6 +56,7 @@ export type FeaturePreviewExample = {
 export type FeatureOutlineOverride = {
   items: OutlineItem[];
   historical: boolean;
+  pinned: boolean;
   token: string;
   onLatest?: () => void;
 };
@@ -454,6 +455,7 @@ export function FeaturePreviewContent({
   if (outlineOverride) {
     snapshot.outlineItems = outlineOverride.items;
     snapshot.outlineHistorical = outlineOverride.historical;
+    snapshot.outlinePinnedTurnKey = outlineOverride.pinned ? outlineOverride.token : '';
     snapshot.outlineToken = outlineOverride.token;
     snapshot.outlineStatus = 'ready';
     snapshot.outlineError = '';

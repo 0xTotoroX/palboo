@@ -155,6 +155,10 @@ export function localWorkCases({ mode }) {
           .locator('[data-action="outline-latest"],[data-outline-latest]')
           .first()
           .evaluate((b) => b.click());
+        // 恢复跟随时先读眼前的回答。屏外末轮重新挂载后，滚到底部才恢复其本机标题。
+        await page.waitForFunction(
+          () => !window.__companionFloatingPanel.state.outlinePinnedTurnKey,
+        );
         await page.evaluate(() => {
           const node = document.querySelector('[data-content-search-turn-key]');
           const latest = node.cloneNode(true);
@@ -163,6 +167,8 @@ export function localWorkCases({ mode }) {
             '<h2>Local title</h2><p><strong>1. Supplementary title</strong></p><h3>Second title</h3>';
           node.after(latest);
           window.__companionFloatingPanel.scan();
+          const root = node.closest('.thread-scroll-container');
+          root.scrollTop = root.scrollHeight;
         });
         await page.waitForFunction(() =>
           window.__companionFloatingPanel.state.outlineItems.some((i) =>
