@@ -1,8 +1,8 @@
 /* [INPUT]: Saved, revision-checked lifecycle preview choices and local playback actions.
- * [OUTPUT]: Isolated startup/shutdown rehearsal, centered frosted-by-default notification and the selected energy-meter animation.
+ * [OUTPUT]: Isolated rehearsal with startup-only matte bands, native material preview and energy meter.
  * [POS]: Advanced feature page for App notifications; rehearsal actions never start or stop applications.
  * [PROTOCOL]: Update ui/settings/AGENTS.md when responsibilities change. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 import { useLocale } from '../shared/use-locale';
@@ -22,6 +22,120 @@ const defaults: LifecyclePreviewPreferences = {
 const startup = ['准备 Palboo', '打开 Codex', '连接兼容服务', '恢复工作台', '确认界面可用'];
 const shutdown = ['保存当前状态', '结束关联任务', '关闭兼容服务', '确认后台已退出'];
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
+
+// 与 scripts/lifecycle-notice.swift 的 StartupBands 同步，按归一化坐标采样。
+function startupSpectrum(dark: boolean) {
+  const stops = dark
+    ? [
+        [128, 29, 35],
+        [138, 61, 26],
+        [112, 85, 25],
+        [39, 79, 32],
+        [20, 69, 77],
+        [31, 49, 99],
+        [85, 32, 85],
+      ]
+    : [
+        [229, 171, 174],
+        [239, 188, 142],
+        [236, 216, 146],
+        [170, 206, 158],
+        [149, 205, 203],
+        [149, 173, 218],
+        [198, 172, 219],
+      ];
+  return Array.from({ length: 512 }, (_, index) => {
+    const u = (index / 511) * 8 - 1;
+    const weights = stops.map((_, k) => Math.exp(-1.86 * (u - k) ** 2));
+    const sum = weights.reduce((a, b) => a + b);
+    return stops[0].map(
+      (_, channel) => stops.reduce((v, c, k) => v + weights[k] * c[channel], 0) / sum,
+    );
+  });
+}
+
+function paintBands(image: ImageData, base: number[], colors: number[][], elapsed: number) {
+  const { width, height } = image;
+  const t = ((elapsed % 10000) * Math.PI) / 5000;
+  const drift = 0.012 * Math.sin(t + 0.6);
+  let offset = 0;
+  for (let j = 0; j < height; j++) {
+    const y = (j + 0.5) / height;
+    for (let i = 0; i < width; i++) {
+      const x = (i + 0.5) / width;
+      const s = 0.56 * x + 0.44 * y,
+        v = 0.5 * (x - y);
+      const shift =
+        0.065 * Math.sin(7.2 * v - t - 0.9) +
+        0.025 * Math.sin(11 * v + 3.8 * s + t + 0.4) +
+        0.012 * Math.sin(5 * s - 7.8 * v - 2 * t);
+      const hue = s + 4 * s * (1 - s) * (shift + drift);
+      const color = colors[Math.round(511 * clamp(hue))];
+      const d = (x - 0.46) ** 2 + (y - 0.5) ** 2;
+      const light = 1 - 0.65 * d - 1.1 * d * d;
+      for (let k = 0; k < 3; k++) image.data[offset++] = base[k] + (color[k] - base[k]) * light;
+      image.data[offset++] = 255;
+    }
+  }
+}
+
+function StartupBands() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const canvas = ref.current!;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const { width, height } = canvas;
+    const image = ctx.createImageData(width, height);
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const root = document.documentElement;
+    let visible = false;
+    let timer: number | undefined;
+    let elapsed = 0;
+    const sync = () => {
+      clearInterval(timer);
+      if (document.hidden || !canvas.isConnected) return;
+      const dark = getComputedStyle(canvas).colorScheme === 'dark';
+      const base = dark ? [28, 28, 30] : [250, 249, 248];
+      const colors = startupSpectrum(dark);
+      const paint = () => {
+        paintBands(image, base, colors, elapsed);
+        ctx.putImageData(image, 0, 0);
+      };
+      paint();
+      if (!visible || reducedMotion(media)) return;
+      const start = performance.now() - elapsed;
+      timer = window.setInterval(() => {
+        elapsed = performance.now() - start;
+        paint();
+      }, 1000 / 30);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      sync();
+    });
+    const theme = new MutationObserver(sync);
+    theme.observe(root, {
+      attributes: true,
+      attributeFilter: ['data-settings-theme', 'data-settings-reduced-motion'],
+    });
+    observer.observe(canvas);
+    media.addEventListener('change', sync);
+    document.addEventListener('visibilitychange', sync);
+    sync();
+    return () => {
+      clearInterval(timer);
+      observer.disconnect();
+      theme.disconnect();
+      media.removeEventListener('change', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, []);
+  return (
+    <canvas className="lifecycle-bands" ref={ref} width={112} height={89} aria-hidden="true" />
+  );
+}
+
 function Eyes() {
   return (
     <svg viewBox="0 0 40 32" aria-hidden="true" focusable="false">
@@ -202,6 +316,7 @@ export function LifecyclePreviewSettings({
                 data-material={draft.material}
                 data-failed={failed}
               >
+                {flow === 'start' && active && preview.expanded && <StartupBands key={run} />}
                 <header>
                   <Eyes />
                   <strong>{title}</strong>

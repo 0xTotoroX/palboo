@@ -53,6 +53,24 @@
   background: color-mix(in srgb, var(--buddy-surface) 90%, transparent);
   backdrop-filter: blur(16px);
 }
+.lifecycle-notification:has(> .lifecycle-bands) {
+  position: relative;
+  isolation: isolate;
+  --buddy-muted: color-mix(in srgb, var(--buddy-text) 86%, var(--buddy-surface));
+}
+.lifecycle-bands {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.96;
+}
+[data-material='matte'] > .lifecycle-bands {
+  opacity: 1;
+}
 .lifecycle-notification header {
   display: flex;
   align-items: center;
@@ -159,6 +177,9 @@
   }
 }
 @media (prefers-reduced-transparency: reduce) {
+  .lifecycle-bands {
+    opacity: 1;
+  }
   .lifecycle-notification {
     background: var(--buddy-surface) !important;
     backdrop-filter: none !important;
