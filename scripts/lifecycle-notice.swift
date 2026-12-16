@@ -250,12 +250,12 @@ final class StepRow: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
-    func update(_ title: String, done: Bool, failed: Bool, reduce: Bool, palette: HostPalette, muted: NSColor) {
+    func update(_ title: String, done: Bool, failed: Bool, exiting: Bool, reduce: Bool, palette: HostPalette, muted: NSColor) {
         text.stringValue = L(title); text.toolTip = text.stringValue; active = !done && !failed
         text.textColor = done ? muted : palette.text; duration.textColor = muted
         let symbol = failed ? "exclamationmark.circle.fill" : done ? "checkmark" : "arrow.right"
         mark.image = NSImage(systemSymbolName: symbol, accessibilityDescription: failed ? "尚未完成" : done ? "已完成" : "进行中")
-        mark.contentTintColor = failed ? palette.danger : done ? muted : palette.accent
+        mark.contentTintColor = failed ? palette.danger : (done && exiting ? muted : palette.accent)
         mark.wantsLayer = true; mark.layer?.removeAnimation(forKey: "working")
         if active && !reduce {
             let pulse = CABasicAnimation(keyPath: "opacity"); pulse.fromValue = 1; pulse.toValue = 0.35
@@ -466,7 +466,8 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         progress.accent = colors.accent; progress.danger = colors.danger; progress.needsDisplay = true
         for (i, row) in rows.enumerated() where i < steps.count {
             let title = live && i == completed ? (liveStepText ?? steps[i]) : failed && i == completed ? "兼容服务仍在退出" : steps[i]
-            row.update(title, done: i < completed, failed: failed && i == completed, reduce: reduce, palette: colors, muted: muted)
+            row.update(title, done: i < completed, failed: failed && i == completed, exiting: exiting,
+                       reduce: reduce, palette: colors, muted: muted)
         }
         if CommandLine.arguments.contains("--report-theme") {
             func rgba(_ value: NSColor) -> [Double] {

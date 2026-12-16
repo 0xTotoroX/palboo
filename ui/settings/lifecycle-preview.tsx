@@ -313,6 +313,7 @@ export function LifecyclePreviewSettings({
             {shown && draft.display !== 'hidden' && (
               <div
                 className="lifecycle-notification"
+                data-flow={flow}
                 data-material={draft.material}
                 data-failed={failed}
               >

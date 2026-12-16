@@ -165,6 +165,10 @@ extension LifecycleNotice {
                             precondition(content.bounds.contains(progress.frame) && content.bounds.contains(count.frame), "material=\(materialName) step=\(step) shell=\(shell.bounds) surface=\(surface!.frame) content=\(content.bounds) progress=\(progress.frame) count=\(count.frame)")
                             for row in rows {
                                 precondition(content.bounds.contains(row.frame))
+                                if !row.active {
+                                    precondition(row.mark.contentTintColor == (exiting ? palette.muted : progress.accent))
+                                    precondition(row.text.textColor == row.duration.textColor)
+                                }
                                 precondition(row.text.attributedStringValue.size().width < row.text.frame.width)
                                 precondition(row.subviews.count == 3)
                                 precondition(row.text.frame.maxX < row.duration.frame.minX)

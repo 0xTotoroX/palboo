@@ -161,6 +161,24 @@ test(
       assert(Math.abs(dx) <= 1 && Math.abs(dy) <= 1, `center offset: ${dx}, ${dy}`);
     };
     await assertCentered();
+    const checkCompletionColors = async (starting) => {
+      const colors = await page.locator('.lifecycle-notification').evaluate((notice) => {
+        const color = (selector) => getComputedStyle(notice.querySelector(selector)).color;
+        return {
+          marks: [...notice.querySelectorAll('li[data-done="true"] .lifecycle-mark')].map(
+            (mark) => getComputedStyle(mark).color,
+          ),
+          label: color('li[data-done="true"] .lifecycle-step-label'),
+          duration: color('li[data-done="true"] time'),
+          accent: color('.lifecycle-bar'),
+        };
+      });
+      assert(colors.marks.length > 0);
+      assert.equal(colors.label, colors.duration);
+      assert.notEqual(colors.label, colors.accent);
+      for (const mark of colors.marks) assert.equal(mark, starting ? colors.accent : colors.label);
+    };
+    await checkCompletionColors(true);
     const bands = page.locator('.lifecycle-bands');
     const sampleBands = () =>
       bands.evaluate((canvas) => {
@@ -251,6 +269,7 @@ test(
         document.querySelector('.lifecycle-notification strong').textContent ===
         'Palboo 已完全退出';
       await drivePlayback(page, page.waitForFunction(finished), () => page.evaluate(finished));
+      await checkCompletionColors(false);
       assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '4');
       const notice = page.locator('.lifecycle-notification');
       await drivePlayback(page, notice.waitFor({ state: 'hidden' }), () => notice.isHidden());
@@ -291,6 +310,7 @@ test(
             .waitFor();
           await header.waitFor();
           const pixels = await sampleBands();
+          await checkCompletionColors(true);
           if (colorScheme === 'dark') {
             // 与原生 checkStartupBands 核对同一条对角线。
             assert.deepEqual(pixels, [

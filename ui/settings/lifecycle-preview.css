@@ -117,7 +117,7 @@
   color: var(--buddy-accent);
 }
 .lifecycle-notification li[data-done='true'],
-.lifecycle-notification li[data-done='true'] .lifecycle-mark {
+.lifecycle-notification[data-flow='exit'] li[data-done='true'] .lifecycle-mark {
   color: var(--buddy-muted);
 }
 .lifecycle-notification footer {
