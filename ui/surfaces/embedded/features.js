@@ -3,7 +3,7 @@ import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Owner-checked projections, bounded group handoffs, measured whole-workbench movement and visibility, and the shared live menu.
+ * [OUTPUT]: Owner-checked projections, bounded group handoffs, measured placement across single and split chats, and the shared live menu.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
@@ -532,12 +532,15 @@ export function syncFeatureDock() {
   syncingDock = true;
   try {
     dock.attachRoot(shellState.root);
-    dock.update({
-      width: shellState.dockWidth,
-      enabled: entries.length > 0,
-      open: entries.length > 0 && shellState.dockOpen,
-      detached: false,
-    });
+    dock.update(
+      {
+        width: shellState.dockWidth,
+        enabled: entries.length > 0,
+        open: entries.length > 0 && shellState.dockOpen,
+        detached: false,
+      },
+      !!from,
+    );
     // A narrow split has no room to reserve width. An explicit move of an open
     // workspace should still land visibly, without changing either chat's size.
     if (openDrawerOnArrival && shellState.dockOpen && dockValue.status === 'closed')

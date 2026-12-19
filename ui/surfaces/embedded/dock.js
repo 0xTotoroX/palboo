@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
  * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
- * [OUTPUT]: 任意并排标签的共用右栏、临时抽屉、CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、换位时的聊天占宽、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
+ * [OUTPUT]: 任意并排标签的共用右栏、临时抽屉、CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、换位时单聊天同步占宽与分屏单次排版、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
  * [POS]: 宿主布局适配；共用占位直属分栏行，独立于标签页的挂载周期。不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -346,8 +346,12 @@ export function createDock(onChange, beforeMove = () => {}) {
     chatReserve = CHAT_PREFERRED_WIDTH;
     hostResize = null;
   }
-  function update(next) {
+  function update(next, entering = false) {
     if (destroyed) return;
+    // A split host reports both chat panes and the spacer on every frame.
+    // Their intermediate sizes are not new dock preferences. The transfer
+    // releases with a fresh measurement, even after a resize or interruption.
+    if (!next && slot?.isConnected && slot.hasAttribute('data-dock-transfer')) return;
     if (
       next &&
       slot?.isConnected &&
@@ -356,9 +360,9 @@ export function createDock(onChange, beforeMove = () => {}) {
     )
       return;
     if (next) options = next;
-    return measureWork('dock-layout', updateLayout);
+    return measureWork('dock-layout', () => updateLayout(entering));
   }
-  function updateLayout() {
+  function updateLayout(entering) {
     const next = options;
     const found = findDockHost();
     if (!found) {
@@ -407,7 +411,7 @@ export function createDock(onChange, beforeMove = () => {}) {
         const chatSize = entries.find((entry) => entry.target === chat)?.contentRect;
         const slotSize = entries.find((entry) => entry.target === dockSlot)?.contentRect;
         const onlyMotion =
-          (motion || dockSlot.hasAttribute('data-dock-transfer')) &&
+          motion &&
           entries.length === 2 &&
           chatSize &&
           slotSize &&
@@ -475,6 +479,10 @@ export function createDock(onChange, beforeMove = () => {}) {
       attachedRoot &&
       Math.abs(from - width) > 1;
     if (animate && !drawer) restoreHistory = deferOffscreenHistory(host.content);
+    // Reserve the final rectangle before the first width write. When two
+    // chats share a row, both should rewrap only once, at the handoff.
+    const stagingSplit = entering && host.peer && expanded && !drawer;
+    if (stagingSplit) slot.dataset.dockTransfer = 'in';
     if (slot.style.width !== `${width}px`) slot.style.width = `${width}px`;
     if (animate) {
       motionWidth = requestedWidth;
@@ -528,7 +536,9 @@ export function createDock(onChange, beforeMove = () => {}) {
     slot.style.setProperty('--csw-dock-inset', `${Math.max(0, 48 - rect.top) / scaleY}px`);
     // 确认宿主真的让出了空间；失败时撤销，不用浮层冒充停靠。
     if (
-      (!drawer && (host.peer || host.content).getBoundingClientRect().right > rect.left + 1) ||
+      (!drawer &&
+        !stagingSplit &&
+        (host.peer || host.content).getBoundingClientRect().right > rect.left + 1) ||
       rect.right > bounds.right + 1
     ) {
       unavailable(!!host.dialog);
@@ -583,8 +593,12 @@ export function createDock(onChange, beforeMove = () => {}) {
     const element = slot;
     const scale = elementScale(host.row).x;
     const width = element.getBoundingClientRect().width / scale;
-    if (!width || !Number.isFinite(width)) return;
-    const restore = drawer ? null : deferOffscreenHistory(host.content);
+    if (!width || !Number.isFinite(width)) {
+      delete element.dataset.dockTransfer;
+      schedule();
+      return;
+    }
+    const restore = drawer || host.peer ? null : deferOffscreenHistory(host.content);
     element.dataset.dockTransfer = leaving ? 'out' : 'in';
     if (leaving) {
       dockExpanded = false;

@@ -1,11 +1,12 @@
 /* [INPUT]: Isolated host with a real backend, open floating workspace, and toolbar menu.
- * [OUTPUT]: Deterministic samples of placement, reservation, reversal and motion preference.
+ * [OUTPUT]: Deterministic samples of placement, reservation, stable split widths, reversal and motion preference.
  * [POS]: features-e2e only. Reads geometry on the synthetic page, never on a user's chat.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
+import { emulateMedia } from './browser-motion.mjs';
 
 export async function checkPlacementMotion(page, choose) {
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await emulateMedia(page, { reducedMotion: 'no-preference' });
   await page.evaluate(() => {
     const surface = document.querySelector('.csw-popover');
     const workspace = surface.querySelector('.csw-workbench');
@@ -137,7 +138,7 @@ export async function checkPlacementMotion(page, choose) {
     assert.equal(await page.locator('[data-window-menu]').isEnabled(), true);
     await choose('overlay');
     await page.locator('.csw-workbench[data-inline-menu="overlay"]').waitFor();
-    await checkSplitDrawer(page, choose);
+    await checkSplitPlacement(page, choose, { ready, sample, settled });
   } finally {
     await page.evaluate(() => {
       window.placementProbe.observer.disconnect();
@@ -147,9 +148,7 @@ export async function checkPlacementMotion(page, choose) {
   }
 }
 
-// If both host panes need their current widths, the user can still explicitly
-// land in a temporary sidebar. Ordinary window resizing must not open that drawer.
-async function checkSplitDrawer(page, choose) {
+async function checkSplitPlacement(page, choose, { ready, sample, settled }) {
   const sizes = () =>
     page.evaluate(() =>
       [
@@ -159,7 +158,7 @@ async function checkSplitDrawer(page, choose) {
       ].map((element) => element.getBoundingClientRect().width),
     );
   const original = page.viewportSize();
-  await page.setViewportSize({ width: 1150, height: original.height });
+  await page.setViewportSize({ width: 1900, height: original.height });
   await page.evaluate(() => {
     const main = document.querySelector('.workspace').firstElementChild.firstElementChild;
     main.dataset.appShellMainContentLayout = 'thread-edge-scroll';
@@ -170,6 +169,42 @@ async function checkSplitDrawer(page, choose) {
     main.after(peer);
   });
   try {
+    // A split host reflows two conversations. Neither should rewrap on
+    // intermediate frames, and both must receive their real width on landing.
+    await emulateMedia(page, { reducedMotion: 'no-preference' });
+    // Let the viewport resize arrive before it can cancel the new move.
+    await sample(null);
+    const wide = await sizes();
+    await choose('sidebar');
+    await ready('sidebar');
+    const start = await sample(0.2);
+    assert.deepEqual(await sizes(), wide);
+    const end = await sample(0.8);
+    assert.ok(end.reserved > start.reserved);
+    assert.deepEqual(await sizes(), wide);
+    await page.evaluate(() => window.placementProbe.frames.forEach((a) => a.finish()));
+    await settled();
+    const docked = await sizes();
+    assert.ok(docked.every((w, i) => w < wide[i]));
+    const reserved = (await sample(null)).reserved;
+    assert.ok(Math.abs(wide[0] + wide[1] - docked[0] - docked[1] - reserved) < 1);
+    await choose('overlay');
+    await ready('overlay');
+    await sample(0.4);
+    assert.deepEqual(await sizes(), wide);
+    assert.equal(
+      await page
+        .locator('[data-dock-transfer="out"]')
+        .evaluate((slot) => getComputedStyle(slot).pointerEvents),
+      'none',
+    );
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await settled();
+    assert.deepEqual(await sizes(), wide);
+    assert.equal(await page.locator('[data-palboo-dock]').count(), 0);
+
+    // On a narrow split an explicit move may open the temporary drawer.
+    await page.setViewportSize({ width: 1150, height: original.height });
     const before = await sizes();
     assert.equal(before.length, 2);
     await choose('sidebar');
