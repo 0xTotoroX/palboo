@@ -1,5 +1,5 @@
 /* [INPUT]: 开发版已启用的模型快切、官方高级菜单、已提交的模型行与选择器能力。
- * [OUTPUT]: 随菜单定位与缩放的临时子节点、滑选预览与单次经原适配器核验的选择；返回清理函数。
+ * [OUTPUT]: 随官方选择与菜单重建重新核验的临时子节点、滑选预览与单次经原适配器核验的选择；返回清理函数。
  * [POS]: Work/Codex 菜单交互，普通 Chat 及原生单击不接管。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { nativePath } from './side-chat-native.js';
 import { createMenuArc } from './model-menu-arc.js';
@@ -35,6 +35,25 @@ function pickerFor(trigger) {
       ),
   );
 }
+const advancedSelector = '[data-model-picker-view="advanced"]:not([aria-hidden=true]):not([inert])';
+function visibleRows(view) {
+  return [...view.querySelectorAll('[role=menuitemradio]')].filter(
+    (row) => row.getClientRects().length && !row.closest('[aria-hidden=true],[inert],[hidden]'),
+  );
+}
+function isDefaultRow(picker, radios, checked) {
+  if (typeof picker.onSelectDefault !== 'function' || checked.hasAttribute('data-model-selected'))
+    return false;
+  const option = nativePath(checked)?.find(
+    (fiber) => fiber.memoizedProps?.modelListConfig?.defaultOption,
+  )?.memoizedProps.modelListConfig.defaultOption;
+  const index = option?.index ?? picker.defaultOptionIndex;
+  return (
+    Number.isInteger(index) &&
+    radios[index] === checked &&
+    (!option || (option.selected === true && !option.disabled))
+  );
+}
 function readRows(view, trigger, snap, known) {
   if (
     snap.source === 'chatgpt' ||
@@ -55,15 +74,26 @@ function readRows(view, trigger, snap, known) {
   if (!Array.isArray(picker.models) || !Array.isArray(picker.serviceTierOptions)) return;
   const byId = new Map(snap.models.map((m) => [m.id, m]));
   const current = byId.get(picker.model);
-  if (!current) return;
+  if (!current || (snap.current && snap.current.model !== current.id)) return;
+  const radios = visibleRows(view);
+  const checked = one(radios.filter((row) => row.getAttribute('aria-checked') === 'true'));
+  if (!checked || blocked(checked)) return;
+  // 默认项表示推荐模型集，勾选行和实际模型行是两个节点。
+  const recommended = picker.selectionMode === 'default';
+  if (
+    recommended &&
+    (!isDefaultRow(picker, radios, checked) ||
+      picker.reasoningEffort !== trigger.dataset.selectedReasoningEffort ||
+      (snap.current && snap.current.reasoning !== picker.reasoningEffort))
+  )
+    return;
   const powers = picker.powerSelections
     .filter((p) => !p.isLocked && !p.isCurrentOnly && p.model === current.id)
     .map((p) => p.reasoningEffort);
   if (!powers.length) return;
-  // 部分目录比当前滑杆多报档位。只在同一选择器目录内复用已确认的限制。
+  // 只在同一目录内复用已确认的单模型滑杆限制。
   const cache = known.get(picker.models) ?? new Map();
   known.set(picker.models, cache);
-  cache.set(current.id, powers);
   const tiers = new Set(
     picker.serviceTierOptions
       ?.filter((o) => !o.disabled && !o.isLocked && !o.isDisabled)
@@ -71,15 +101,17 @@ function readRows(view, trigger, snap, known) {
   );
   const rows = new Map(),
     seen = new Set();
-  for (const row of view.querySelectorAll('[role=menuitemradio]')) {
-    if (!row.getClientRects().length) continue;
+  let anchor;
+  for (const row of radios) {
     const ids = new Set((nativePath(row) || []).map((f) => f.key).filter((id) => byId.has(id)));
+    if (ids.size > 1) return;
     const model = byId.get(one([...ids]));
     if (!model) continue;
+    if (recommended && row === checked) return;
     if (seen.has(model.id)) return;
     seen.add(model.id);
     if (blocked(row)) continue;
-    const confirmed = cache.get(model.id);
+    const confirmed = model.id === current.id ? powers : cache.get(model.id);
     const allowed = model.reasoning.filter((r) => !confirmed || confirmed.includes(r));
     const speeds = modelSpeeds.filter(
       (speed) =>
@@ -89,18 +121,21 @@ function readRows(view, trigger, snap, known) {
           model.id !== current.id ||
           tiers.has(speed === 'fast' ? 'priority' : 'ultrafast')),
     );
-    if (allowed.length) rows.set(row, { ...model, allowed, speeds });
+    if (!allowed.length) continue;
+    rows.set(row, { ...model, allowed, speeds });
+    if (model.id === current.id) anchor = row;
   }
-  const checked = one(
-    [...rows.keys()].filter((row) => row.getAttribute('aria-checked') === 'true'),
-  );
-  if (!checked || rows.get(checked).id !== current.id) return;
+  if (!anchor || (!recommended && checked !== anchor)) return;
+  // 推荐滑杆会跨模型，不能用它覆盖用户选中具体模型时确认过的能力。
+  if (!recommended) cache.set(current.id, powers);
   const models = [...rows.values()];
   const levels = reasoningLevels(models);
   if (models.some((m) => m.reasoning.includes('persistent'))) levels.push('persistent');
   return {
     rows,
+    radios,
     checked,
+    anchor,
     levels,
     current: {
       speed: snap.current?.model === current.id ? snap.current.speed : 'standard',
@@ -262,10 +297,18 @@ export function installModelMenuDial(isCurrent) {
     feedback,
     pending = false;
   let reveal = () => {};
+  let retryTimer = 0;
+  let transition;
+  function stopTransition() {
+    transition?.disconnect();
+    transition = null;
+  }
   function dismiss() {
     reveal();
     attempt++;
     cancelAnimationFrame(watch);
+    clearTimeout(retryTimer);
+    stopTransition();
     session?.abort();
     session = null;
   }
@@ -276,33 +319,49 @@ export function installModelMenuDial(isCurrent) {
     feedback.show();
   }
   function open(event) {
-    if (
-      !live() ||
-      pending ||
-      event.altKey ||
-      (event.type === 'pointerdown' && event.button !== 0) ||
-      !event.isTrusted ||
-      !event.target.closest?.(
+    if (!live() || !event.isTrusted || event.button > 0) return;
+    const targetNode = event.target;
+    const row = targetNode.closest?.('[role=menuitemradio]');
+    if (row) {
+      const select =
+        event.type === 'click' || (event.type === 'keydown' && ['Enter', ' '].includes(event.key));
+      if (!select || !row.closest(advancedSelector) || blocked(row)) return;
+    } else if (
+      event.type === 'click' ||
+      !targetNode.closest?.(
         'button[data-selected-reasoning-effort],[data-model-picker-view-toggle]',
       )
     )
       return;
-    dismiss();
+    if (event.altKey) return dismiss();
     const api = window.__palbooModelControl;
     const target = api?.inputTarget(),
       trigger = target?.trigger;
     if (
-      !trigger ||
-      trigger.matches(':disabled,[aria-disabled=true],[data-disabled]') ||
-      !trigger.matches('[data-selected-reasoning-effort]') ||
-      (!trigger.contains(event.target) && !menuFor(trigger)?.contains(event.target))
+      !trigger?.matches('[data-selected-reasoning-effort]') ||
+      trigger.matches(':disabled,[aria-disabled=true],[data-disabled]')
     )
       return;
-    const id = attempt,
-      deadline = performance.now() + 1200;
-    const direct = trigger.contains(event.target) && !!trigger.id && !menuFor(trigger);
+    const main = menuFor(trigger);
+    const fromTrigger = trigger.contains(targetNode);
+    if (!fromTrigger && !main?.contains(targetNode)) return;
+    // 原生行负责选择。只在同一菜单仍然打开时恢复展开视图。
+    watchMenu(api, target, Boolean(row || (fromTrigger && !main)), row ? main : null);
+  }
+
+  function watchMenu(api, target, direct, previousMenu = null) {
+    dismiss();
+    const { trigger } = target;
+    const stillTarget = () => {
+      if (!live() || !trigger.isConnected || window.__palbooModelControl !== api) return false;
+      const active = api.inputTarget();
+      return active?.trigger === trigger && active.token === target.token;
+    };
+    const id = attempt;
+    let deadline = performance.now() + 1200;
     let opened = false;
-    if (direct) {
+    let reading = false;
+    if (direct && trigger.id) {
       const rule = new CSSStyleSheet();
       const selector =
         '[role="menu"][aria-labelledby="' + CSS.escape(trigger.id) + '"][data-state="open"]';
@@ -315,30 +374,77 @@ export function installModelMenuDial(isCurrent) {
           ' * {transition:none !important; animation:none !important}',
       );
       document.adoptedStyleSheets.push(rule);
-      const timer = setTimeout(() => dismiss(), 1400);
+      const timer = setTimeout(() => reveal(), 240);
       reveal = () => {
         clearTimeout(timer);
         document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== rule);
         reveal = () => {};
       };
     }
-    let previous, stableSince;
+    let previous,
+      stableSince,
+      delay = 25;
+    let seenMenu = !!previousMenu;
+    function retry() {
+      reading = false;
+      // 等待官方异步提交、换行重绘或速度列表加载，使用原始截止时间。
+      reveal();
+      retryTimer = setTimeout(inspect, delay);
+      delay = Math.min(200, delay * 2);
+    }
+    function waitForChange(menu) {
+      // 长时间加载或空间不足时停止轮询，只等这个菜单出现可核验的新变化。
+      if (!menu || !stillTarget()) return dismiss();
+      reveal();
+      stopTransition();
+      const waiting = new AbortController();
+      session = waiting;
+      function wake() {
+        if (waiting.signal.aborted || id !== attempt) return;
+        if (!stillTarget() || !menuFor(trigger)) return dismiss();
+        waiting.abort();
+        stopTransition();
+        deadline = performance.now() + 1200;
+        delay = 25;
+        inspect();
+      }
+      transition = new MutationObserver(wake);
+      transition.observe(trigger, {
+        attributes: true,
+        attributeFilter: ['aria-controls', 'aria-expanded', 'data-selected-reasoning-effort'],
+      });
+      transition.observe(menu, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['aria-checked', 'data-model-picker-view', 'data-disabled'],
+      });
+      transition.observe(menu.parentNode, { childList: true });
+      for (const type of ['pointerover', 'focusin'])
+        menu.addEventListener(type, wake, { signal: waiting.signal });
+      window.addEventListener('resize', wake, { signal: waiting.signal });
+    }
     function inspect() {
+      if (id !== attempt || reading) return;
+      clearTimeout(retryTimer);
+      cancelAnimationFrame(watch);
       void lookForMenu().catch(() => {
         if (attempt === id) dismiss();
       });
     }
     async function lookForMenu() {
       if (id !== attempt) return;
-      if (!live() || !trigger.isConnected || performance.now() > deadline) return dismiss();
+      if (!live() || !trigger.isConnected) return dismiss();
       const menu = menuFor(trigger);
-      if (!menu || !menu.querySelector('[data-model-picker-view]')) {
+      if (performance.now() > deadline) return waitForChange(menu);
+      if (pending) return retry();
+      if (!menu) {
+        if (seenMenu && trigger.getAttribute('aria-expanded') === 'false') return dismiss();
         watch = requestAnimationFrame(inspect);
         return;
       }
-      const view = menu.querySelector(
-        '[data-model-picker-view=advanced]:not([aria-hidden=true]):not([inert])',
-      );
+      seenMenu = true;
+      const view = menu.querySelector(advancedSelector);
       if (!view?.getClientRects().length) {
         if (direct && !opened) {
           const toggle = one(
@@ -353,13 +459,8 @@ export function installModelMenuDial(isCurrent) {
             )
           ) {
             const picker = pickerFor(trigger);
-            if (
-              !picker ||
-              picker.disabled ||
-              picker.modelOptionsDisabled ||
-              api.inputTarget()?.token !== target.token
-            )
-              return dismiss();
+            if (!stillTarget()) return dismiss();
+            if (!picker || picker.disabled || picker.modelOptionsDisabled) return retry();
             opened = true;
             toggle.click();
           }
@@ -369,9 +470,10 @@ export function installModelMenuDial(isCurrent) {
       }
       const rect = menu.getBoundingClientRect();
       if (
-        !previous ||
         rect.height < 64 ||
-        ['x', 'y', 'width', 'height'].some((k) => Math.abs(rect[k] - previous[k]) > 0.25)
+        (menu !== previousMenu &&
+          (!previous ||
+            ['x', 'y', 'width', 'height'].some((k) => Math.abs(rect[k] - previous[k]) > 0.25)))
       ) {
         stableSince = performance.now();
         previous = rect;
@@ -379,23 +481,24 @@ export function installModelMenuDial(isCurrent) {
         return;
       }
       // 直达期间禁用展开动画。手动展开时等宿主高度动画结束。
-      if (!direct && performance.now() - stableSince < 52) {
+      if (!direct && menu !== previousMenu && performance.now() - stableSince < 52) {
         watch = requestAnimationFrame(inspect);
         return;
       }
+      reading = true;
       const snap = await api.snapshot(false);
-      const same = () =>
-        live() &&
-        window.__palbooModelControl === api &&
-        menuFor(trigger) === menu &&
-        menu.contains(view) &&
-        api.inputTarget()?.token === target.token;
+      const linked = () =>
+        menuFor(trigger) === menu && menu.contains(view) && view.matches(advancedSelector);
+      const same = () => stillTarget() && linked();
       if (id !== attempt) return;
-      if (!same()) return dismiss();
+      if (!stillTarget() || snap.source === 'chatgpt' || snap.status === 'conflict')
+        return dismiss();
+      if (!linked()) return retry();
       const data = readRows(view, trigger, snap, known);
-      if (!data) return dismiss();
+      if (!data) return retry();
+      stopTransition();
       const placed = place(menu, data.levels);
-      if (!placed) return dismiss();
+      if (!placed) return retry();
       session = new AbortController();
       const { signal } = session;
       const { host, surface } = placed;
@@ -413,15 +516,18 @@ export function installModelMenuDial(isCurrent) {
           dismiss();
           return;
         }
-        const fresh = readRows(view, trigger, snap, known)?.rows.get(row);
+        const updated = readRows(view, trigger, snap, known);
+        const fresh = updated?.rows.get(row);
         if (
           !fresh ||
+          updated.checked !== data.checked ||
+          updated.anchor !== data.anchor ||
           fresh.id !== selection.model ||
           !fresh.allowed.includes(selection.reasoning) ||
           !fresh.speeds.includes(selection.speed)
         ) {
-          dismiss();
-          warn('The model picker changed. Reopen it and try again.');
+          reconnect();
+          warn('The model picker changed. Try again.');
           return;
         }
         pending = true;
@@ -431,32 +537,85 @@ export function installModelMenuDial(isCurrent) {
         try {
           // 让本次 pointerup/click 退出宿主事件栈，避免合成的官方操作被当作用户再次接管。
           await new Promise((resolve) => setTimeout(resolve, 0));
-          if (generation !== attempt || !same()) return;
+          if (generation !== attempt || !stillTarget()) return;
+          if (
+            !linked() ||
+            !view.contains(row) ||
+            !view.contains(data.checked) ||
+            data.checked.getAttribute('aria-checked') !== 'true'
+          ) {
+            if (menuFor(trigger)) watchMenu(api, target, false, menu);
+            return;
+          }
           const result = await api.apply({
             target: snap.target,
             expectedRevision: snap.revision,
             selection,
           });
-          if (result.status !== 'success') warn();
+          if (result.status === 'success') return;
         } catch {
-          warn();
+          // 异常和宿主明确拒绝共用下方的反馈与恢复路径。
         } finally {
           pending = false;
         }
+        if (generation !== attempt || !stillTarget()) return;
+        warn();
+        if (linked()) watchMenu(api, target, false, menu);
       }
-      bind({ menu, view, trigger, ...placed, data, signal, commit, dismiss });
+      function reconnect() {
+        if (signal.aborted) return;
+        if (!stillTarget() || trigger.getAttribute('aria-expanded') === 'false') return dismiss();
+        watchMenu(api, target, false, menu);
+      }
+      bind({ menu, view, trigger, ...placed, data, signal, commit, reconnect });
       reveal();
+    }
+    if (previousMenu) {
+      // 行点击后原生列表可能在同一帧内替换两次。直接跟随这次局部提交，
+      // 避免先露出空白菜单再等新一帧测量。
+      transition = new MutationObserver(inspect);
+      transition.observe(previousMenu, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: [
+          'aria-checked',
+          'data-state',
+          'data-model-picker-view',
+          'inert',
+          'aria-hidden',
+        ],
+      });
     }
     watch = requestAnimationFrame(inspect);
   }
   window.addEventListener('pointerdown', open, opts);
+  window.addEventListener('click', open, opts);
   window.addEventListener(
     'keydown',
     (event) => {
-      if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) open(event);
+      if (event.key === 'Escape') dismiss();
+      else if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) open(event);
     },
     opts,
   );
+  function resumeOpenMenu() {
+    if (
+      !live() ||
+      pending ||
+      session ||
+      !document.querySelector('button[data-selected-reasoning-effort][aria-expanded=true]')
+    )
+      return;
+    const api = window.__palbooModelControl,
+      target = api?.inputTarget();
+    const menu = target?.trigger && menuFor(target.trigger);
+    if (menu?.querySelector(advancedSelector)?.getClientRects().length)
+      watchMenu(api, target, false, menu);
+  }
+  window.addEventListener('blur', dismiss, { signal: life.signal });
+  window.addEventListener('focus', resumeOpenMenu, { signal: life.signal });
+  resumeOpenMenu();
   return () => {
     life.abort();
     dismiss();
@@ -464,9 +623,21 @@ export function installModelMenuDial(isCurrent) {
   };
 }
 
-function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, commit, dismiss }) {
+function bind({
+  menu,
+  view,
+  trigger,
+  host,
+  arc,
+  bounds,
+  surface,
+  data,
+  signal,
+  commit,
+  reconnect,
+}) {
   const { rows, current } = data;
-  let source = data.checked,
+  let source = data.anchor,
     drag = null,
     frame = 0;
   const options = { capture: true, signal };
@@ -485,19 +656,36 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
   const valid = () =>
     menuFor(trigger) === menu &&
     menu.contains(view) &&
-    view.matches('[data-model-picker-view=advanced]') &&
+    view.matches(advancedSelector) &&
+    menu.contains(host) &&
     host.matches(':popover-open') &&
     trigger.dataset.selectedReasoningEffort === nativeEffort &&
     data.checked.getAttribute('aria-checked') === 'true' &&
-    [...rows.keys()].every((row) => view.contains(row));
+    data.radios.every((row) => view.contains(row));
   const observer = new MutationObserver(() => {
-    if (!valid()) dismiss();
+    if (!valid()) return reconnect();
+    const next = visibleRows(view);
+    if (
+      next.length !== data.radios.length ||
+      next.some(
+        (row, i) =>
+          row !== data.radios[i] ||
+          (row.getAttribute('aria-checked') === 'true') !== (row === data.checked),
+      )
+    )
+      reconnect();
   });
   observer.observe(menu, {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['data-state', 'data-model-picker-view', 'aria-checked'],
+    attributeFilter: [
+      'data-state',
+      'data-model-picker-view',
+      'aria-checked',
+      'inert',
+      'aria-hidden',
+    ],
   });
   observer.observe(menu.parentNode, { childList: true });
   observer.observe(trigger, {
@@ -506,9 +694,9 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
   });
   function align() {
     if (signal.aborted) return;
-    if (!valid()) return dismiss();
+    if (!valid()) return reconnect();
     const next = dialBounds(menu, data.levels.length);
-    if (!next) return dismiss();
+    if (!next) return reconnect();
     const redraw =
       next.left !== bounds.left ||
       next.width !== bounds.width ||
@@ -516,7 +704,7 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
       next.height !== bounds.height;
     if (!redraw && next.x === bounds.x && next.y === bounds.y && next.zoom === bounds.zoom) return;
     // 已开始的手势只使用按下时的坐标系，不能把旧落点提交给移动后的列表。
-    if (drag) return dismiss();
+    if (drag) return reconnect();
     bounds = next;
     position(host, bounds, surface);
     if (redraw) {
@@ -550,7 +738,6 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
   window.visualViewport?.addEventListener('resize', align, options);
   window.visualViewport?.addEventListener('scroll', align, options);
 
-  window.addEventListener('blur', dismiss, { signal });
   signal.addEventListener(
     'abort',
     () => {
@@ -571,7 +758,7 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
         return;
       if (!own(e) && (!rows.has(row) || blocked(row))) return;
       // 滚轮预览后直接抓住小球，从眼前的档位继续拖动。
-      if (row || source !== data.checked) show(row ?? data.checked);
+      if (row || source !== data.anchor) show(row ?? data.anchor);
       const inside = e.composedPath().includes(arc.board);
       if (own(e) && !inside) {
         stop(e);
@@ -624,7 +811,7 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
     const choice = e.type === 'pointerup' && valid() ? point(e) : null;
     arc.collapse();
     if (choice) void commit(source, choice);
-    else show(data.checked);
+    else show(data.anchor);
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     window.addEventListener(type, finish, options);
@@ -647,10 +834,6 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape') {
-        dismiss();
-        return;
-      }
       if (drag || !e.isTrusted || (!own(e) && !menu.contains(e.target))) return;
       const onDial = own(e);
       if (!onDial && e.key !== 'ArrowRight') return;

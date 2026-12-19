@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { installModelControlFixture, records } from './model-control-fixture.mjs';
 /* [INPUT]: 开发版原生菜单拨盘与合成的已提交模型选择器。
- * [OUTPUT]: 单弧位置、菜单扩展、缩放后的贴合与命中、共用外观、英文和速度图标、档位、速度、原生点击、滚动、目标过期和清理检查。
+ * [OUTPUT]: 默认推荐与反复点选、菜单重建、单弧位置、菜单扩展、缩放后的贴合与命中、共用外观、英文和速度图标、档位、速度、原生点击、滚动、目标过期和清理检查。
  * [POS]: Chromium 隔离验收，不访问真实聊天。 [PROTOCOL]: 见 tests/AGENTS.md。 */
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
@@ -46,7 +46,7 @@ async function fixture(
   t.after(() => p.close());
   p.setDefaultTimeout(2500);
   await p.setContent(`<!doctype html><html lang="${lang}"><style>
- #list {position:absolute;top:70px;left:${left ? 560 : 366}px;width:222px;height:320px;overflow:auto;border-radius:16px;box-shadow:0 0 0 1px gray;background:light-dark(rgba(250,250,250,.9),rgba(25,25,25,.9));backdrop-filter:blur(6px);color:light-dark(#202020,#ededed);color-scheme:${left ? 'dark' : 'light'};}
+ #list, #replacement {position:absolute;top:70px;left:${left ? 560 : 366}px;width:222px;height:320px;overflow:auto;border-radius:16px;box-shadow:0 0 0 1px gray;background:light-dark(rgba(250,250,250,.9),rgba(25,25,25,.9));backdrop-filter:blur(6px);color:light-dark(#202020,#ededed);color-scheme:${left ? 'dark' : 'light'};}
  [role=menuitemradio]{height:32px}
  </style><button id="trigger" data-selected-reasoning-effort="high" aria-controls="list">Open</button>
  <div role="menu" aria-labelledby="trigger" id="list" data-state="closed" hidden>
@@ -276,11 +276,15 @@ test('an open dial follows its zoomed portal and cancels an obsolete drag', asyn
   await assertAttached(dial, true);
   await menu.evaluate((el) => (el.style.transform = 'translate(-150px, -15px)'));
   await assertAttached(dial, false);
+  const original = await dial.elementHandle();
   await down(0);
   await point(6, 2);
   await menu.evaluate((el) => (el.parentElement.style.zoom = '1'));
-  await dial.waitFor({ state: 'detached' });
+  await p.waitForFunction((el) => !el.isConnected, original);
   await p.mouse.up();
+  await dial.waitFor();
+  await assertAttached(dial, false);
+  assert.equal(await dial.count(), 1);
   assert.deepEqual(await p.evaluate(() => calls), []);
 });
 
@@ -789,4 +793,252 @@ test('a wheel preview is the starting grade when the thumb is grabbed', async (t
   await p.mouse.up();
   await p.waitForFunction(() => calls.length);
   assert.equal(await p.evaluate(() => calls[0].selection.reasoning), 'xhigh');
+});
+
+async function installRecommendedPicker(p) {
+  await p.evaluate(() => {
+    const list = document.querySelector('#list');
+    const trigger = document.querySelector('#trigger');
+    const view = list.firstElementChild;
+    const modelRows = [...view.children];
+    const recommendation = document.createElement('div');
+    recommendation.role = 'menuitemradio';
+    recommendation.textContent = '默认 推荐模型集';
+    recommendation.tabIndex = -1;
+    view.prepend(recommendation);
+    const choices = [recommendation, ...modelRows];
+    let revision = 0;
+    picker.reasoningEffort = 'high';
+    picker.defaultOptionIndex = 0;
+    picker.onSelectDefault = () => {};
+    const api = window.__palbooModelControl;
+    const snapshot = api.snapshot;
+    api.snapshot = async () => {
+      const state = await snapshot();
+      state.current.model = picker.model;
+      state.revision = String(revision);
+      return state;
+    };
+    function select(row) {
+      const useDefault = row === recommendation;
+      picker.selectionMode = useDefault ? 'default' : 'model';
+      picker.model = useDefault ? 'id2' : row.__reactFiber$test.key;
+      picker.powerSelections = picker.models
+        .find((m) => m.id === picker.model)
+        .reasoning.map((reasoningEffort) => ({ model: picker.model, reasoningEffort }));
+      if (useDefault) picker.powerSelections.push({ model: 'id1', reasoningEffort: 'minimal' });
+      for (const item of choices) item.setAttribute('aria-checked', String(item === row));
+      revision++;
+    }
+    window.toggles = 0;
+    view.addEventListener('click', (event) => {
+      const row = event.target.closest('[role=menuitemradio]');
+      if (!row) return;
+      select(row);
+      const simple = document.createElement('div');
+      simple.dataset.modelPickerView = 'simple';
+      const toggle = document.createElement('button');
+      toggle.dataset.modelPickerViewToggle = '';
+      toggle.textContent = 'Choose model';
+      toggle.onclick = () => {
+        toggles++;
+        simple.replaceWith(view);
+      };
+      simple.append(toggle);
+      view.replaceWith(simple);
+    });
+    select(recommendation);
+    trigger.setAttribute('aria-expanded', 'true');
+  });
+}
+
+test('recommended mode tracks the effective model through repeated native row changes', async (t) => {
+  const { p, rows, dial, board, point } = await fixture(t);
+  await p.keyboard.press('Escape');
+  await installRecommendedPicker(p);
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  assert.equal(await dial.locator('output strong').innerText(), 'Model 2');
+  assert.equal(await rows.first().getAttribute('aria-checked'), 'true');
+  const seq = [2, 0, 3, 1, 0, 0, 2, 3, 0];
+  for (const index of seq) {
+    await rows.nth(index).click();
+    await dial.waitFor();
+    assert.equal(await dial.count(), 1);
+    assert.equal(
+      await dial.locator('output strong').innerText(),
+      index ? 'Model ' + (index - 1) : 'Model 2',
+    );
+    assert.equal(await rows.nth(index).getAttribute('aria-checked'), 'true');
+    await assertAttached(dial, false);
+  }
+  assert.equal(await p.evaluate(() => toggles), seq.length);
+  assert.deepEqual(await p.evaluate(() => calls), []);
+  const ball = await board.locator('.thumb circle').boundingBox();
+  await p.mouse.move(ball.x + ball.width / 2, ball.y + ball.height / 2);
+  await p.mouse.down();
+  await point(3, 0);
+  await p.mouse.up();
+  await p.waitForFunction(() => calls.length);
+  assert.deepEqual(
+    await p.evaluate(() => calls.map((c) => [c.selection.model, c.expectedRevision])),
+    [['id2', String(seq.length + 1)]],
+  );
+});
+
+test('new menu rows, portal replacements and an interrupted drag recover with one live dial', async (t) => {
+  const { p, dial, down, point } = await fixture(t);
+  const original = await dial.elementHandle();
+  await down(2);
+  await point(1, 1);
+  await p.evaluate(() => {
+    const oldView = document.querySelector('[data-model-picker-view]');
+    const fresh = oldView.cloneNode(false);
+    fresh.append(...oldView.children);
+    oldView.replaceWith(fresh);
+  });
+  await p.mouse.up();
+  await p.waitForFunction((el) => !el.isConnected, original);
+  await dial.waitFor();
+  assert.deepEqual(await p.evaluate(() => calls), []);
+  await p.evaluate(() => {
+    const oldMenu = document.querySelector('#list');
+    const menu = oldMenu.cloneNode(false);
+    menu.id = 'replacement';
+    menu.append(oldMenu.firstElementChild);
+    oldMenu.replaceWith(menu);
+    document.querySelector('#trigger').setAttribute('aria-controls', menu.id);
+  });
+  await p.locator('#replacement > [data-palboo-model-dial]').waitFor();
+  assert.equal(await dial.count(), 1);
+  await down(3);
+  await point(3, 0);
+  await p.mouse.up();
+  await p.waitForFunction(() => calls.length === 1);
+  assert.equal(await p.evaluate(() => calls[0].selection.model), 'id3');
+});
+
+test('late capabilities recover but conflicting checks and stale input targets fail closed', async (t) => {
+  const { p, dial, rows } = await fixture(t);
+  await p.keyboard.press('Escape');
+  await installRecommendedPicker(p);
+  await p.evaluate(() => {
+    picker.serviceTierOptionsLoading = true;
+  });
+  await p.locator('#trigger').click();
+  await p.waitForTimeout(130);
+  assert.equal(await dial.count(), 0);
+  await p.evaluate(() => {
+    picker.serviceTierOptionsLoading = false;
+  });
+  await dial.waitFor();
+  await rows.nth(1).evaluate((r) => r.setAttribute('aria-checked', 'true'));
+  await dial.waitFor({ state: 'detached' });
+  await p.waitForTimeout(150);
+  assert.equal(await dial.count(), 0);
+  await p.evaluate(() => {
+    window.token = 'new-input';
+  });
+  await rows.nth(1).evaluate((r) => r.setAttribute('aria-checked', 'false'));
+  await p.waitForTimeout(200);
+  assert.equal(await dial.count(), 0);
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    picker.defaultOptionIndex = 1;
+  });
+  await p.locator('#trigger').click();
+  await p.waitForTimeout(180);
+  assert.equal(await dial.count(), 0);
+  await p.evaluate(() => stopDial());
+  assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
+  assert.deepEqual(await p.evaluate(() => calls), []);
+});
+
+test('a delayed picker stops polling, wakes on a local change and cannot reattach after Escape', async (t) => {
+  const { p, dial, rows } = await fixture(t);
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    const api = window.__palbooModelControl;
+    const read = api.snapshot;
+    picker.serviceTierOptionsLoading = true;
+    window.reads = 0;
+    api.snapshot = () => {
+      reads++;
+      return read();
+    };
+  });
+  await p.locator('#trigger').click();
+  await p.waitForTimeout(1550);
+  const reads = await p.evaluate(() => window.reads);
+  assert.ok(reads > 0 && reads < 16);
+  await p.waitForTimeout(270);
+  assert.equal(await p.evaluate(() => window.reads), reads);
+  assert.equal(await dial.count(), 0);
+  await p.evaluate(() => {
+    picker.serviceTierOptionsLoading = false;
+  });
+  await rows.nth(1).hover();
+  await dial.waitFor();
+  assert.equal(await dial.count(), 1);
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    window.hold = true;
+    const api = window.__palbooModelControl;
+    const read = api.snapshot;
+    api.snapshot = async () => {
+      const snapshot = await read();
+      if (hold) await new Promise((resolve) => (window.resume = resolve));
+      return snapshot;
+    };
+  });
+  await p.locator('#trigger').click();
+  await p.waitForFunction(() => typeof window.resume === 'function');
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    hold = false;
+    resume();
+  });
+  await p.waitForTimeout(160);
+  assert.equal(await dial.count(), 0);
+  assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  assert.equal(await dial.count(), 1);
+});
+
+test('a failed gesture keeps a still-open menu usable and never replays the write', async (t) => {
+  const { p, dial, point, down } = await fixture(t);
+  await p.evaluate(() => {
+    window.__palbooModelControl.apply = async (command) => {
+      calls.push(command);
+      return { status: 'failed' };
+    };
+  });
+  const original = await dial.elementHandle();
+  await down(3);
+  await point(3, 0);
+  await p.mouse.up();
+  await p.waitForFunction((node) => !node.isConnected, original);
+  await dial.waitFor();
+  assert.equal(await p.evaluate(() => calls.length), 1);
+  assert.equal(await dial.count(), 1);
+  await p.keyboard.press('Escape');
+  assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
+});
+
+test('returning focus restores only an open advanced picker belonging to the same trigger', async (t) => {
+  const { p, dial } = await fixture(t);
+  await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.equal(await dial.count(), 0);
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await dial.waitFor();
+  assert.equal(await dial.count(), 1);
+  await p.evaluate(() => {
+    window.dispatchEvent(new Event('blur'));
+    document.querySelector('#list').setAttribute('aria-labelledby', 'someone-else');
+    window.dispatchEvent(new Event('focus'));
+  });
+  await p.waitForTimeout(95);
+  assert.equal(await dial.count(), 0);
+  assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
 });
