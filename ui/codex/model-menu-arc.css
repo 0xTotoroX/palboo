@@ -1,8 +1,8 @@
 /* [INPUT]: 宿主配色与拨盘位置。 [OUTPUT]: 开发版哑光拨盘，样式仅进入自身 ShadowRoot。
  * [POS]: model-menu-arc.js 的局部样式。 [PROTOCOL]: 与 ui/codex/AGENTS.md 同步。 */
 :host {
-  --paper: light-dark(#fcfcfd, #202022);
-  --ink: light-dark(#202026, #f1f1f4);
+  --paper: var(--palboo-dial-paper, light-dark(#fcfcfd, #202022));
+  --ink: var(--palboo-dial-ink, light-dark(#202026, #f1f1f4));
   --muted: light-dark(#5b5b64, #bbb9c4);
   --tick: light-dark(#a7a7b0, #65656d);
   --accent: light-dark(#7240c2, #bda0ff);
@@ -15,13 +15,15 @@
   font-variant-numeric: tabular-nums;
   color: var(--ink);
   background: var(--paper);
-  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-  border-radius: 16px;
-  box-shadow: 0 5px 22px #0002;
+  border: 0;
+  border-radius: 0 var(--palboo-dial-top) var(--palboo-dial-bottom) 0;
   overflow: hidden;
   user-select: none;
   touch-action: none;
   -webkit-app-region: no-drag;
+}
+:host([data-dial-side='left']) {
+  border-radius: var(--palboo-dial-top) 0 0 var(--palboo-dial-bottom);
 }
 header,
 output {
@@ -38,7 +40,7 @@ header {
   color: var(--muted);
   justify-content: space-between;
 }
-header span {
+header .speed-label {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -48,7 +50,6 @@ header svg {
   height: 14px;
 }
 output {
-  border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
   justify-content: center;
 }
 output strong {
@@ -56,12 +57,19 @@ output strong {
   text-overflow: ellipsis;
   font-weight: 550;
 }
-output span {
+output > span {
   flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
   color: var(--accent);
+}
+.speed-glyph {
+  display: inline-flex;
+  align-items: center;
+}
+.speed-glyph svg + svg {
+  margin-inline-start: -5px;
 }
 output svg {
   height: 16px;
@@ -139,14 +147,14 @@ header .active {
 :host([data-unavailable]) .thumb {
   opacity: 0.48;
 }
-:host([data-unavailable]) output span {
+:host([data-unavailable]) output > span {
   color: var(--muted);
 }
 @media (prefers-reduced-motion: no-preference) {
   .level {
     transition: color 80ms ease;
   }
-  header span {
+  header .speed-label {
     transition: opacity 90ms ease;
   }
 }

@@ -5,7 +5,6 @@ import { nativePath } from './side-chat-native.js';
 import { createMenuArc } from './model-menu-arc.js';
 import { reasoningLevels, modelSpeeds, supportsModelSpeed } from '../features/model/catalog';
 import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
-import { tr } from '../shared/i18n.js';
 import { layoutZoom } from '../shared/typography';
 import { clamp } from '../shared/text.js';
 
@@ -123,11 +122,9 @@ function dialBounds(menu, count) {
   const spaceLeft = (rect.left - x) / zoom - 8;
   const left = spaceRight < minWidth;
   const width = Math.min(282, Math.floor(left ? spaceLeft : spaceRight));
-  const height = Math.min(
-    Math.floor((bottom - y) / zoom) - 16,
-    Math.max(count * 29 + 66, 238, Math.min(420, Math.round(rect.height / zoom))),
-  );
-  if (width < minWidth || height < count * 22 + 66) return;
+  const minHeight = count * 22 + 64;
+  const height = Math.min((bottom - y) / zoom - 16, Math.max(minHeight, rect.height / zoom));
+  if (width < minWidth || height < minHeight) return;
   return {
     left,
     width,
@@ -137,8 +134,69 @@ function dialBounds(menu, count) {
     y: clamp(rect.bottom / zoom - height, y / zoom + 8, bottom / zoom - height - 8),
   };
 }
-function position(host, bounds) {
+// 只对包含打开拨盘的菜单生效，不覆盖宿主内联样式或修改滚动容器。
+const joinedMenu = '[role="menu"]:has(> [data-palboo-model-dial]:popover-open)';
+function joinSurface(menu, host) {
+  const sheet = new CSSStyleSheet();
+  const radii = {};
+  function read() {
+    sheet.disabled = true;
+    const base = getComputedStyle(menu);
+    const {
+      backgroundColor,
+      color,
+      colorScheme,
+      borderTopLeftRadius,
+      borderTopRightRadius,
+      borderBottomRightRadius,
+      borderBottomLeftRadius,
+    } = base;
+    const paper =
+      backgroundColor === 'rgba(0, 0, 0, 0)'
+        ? 'light-dark(#fcfcfd, #202022)'
+        : 'color(from ' + backgroundColor + ' srgb r g b / 1)';
+    radii.left = [borderTopLeftRadius, borderBottomLeftRadius];
+    radii.right = [borderTopRightRadius, borderBottomRightRadius];
+    host.style.setProperty('--palboo-dial-paper', paper);
+    host.style.setProperty('--palboo-dial-ink', color);
+    host.style.colorScheme = colorScheme;
+    sheet.replaceSync(`
+      ${joinedMenu} {
+        background: ${paper} !important;
+        border-color: transparent !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+      }
+      ${joinedMenu}:has(> [data-dial-side="right"]:popover-open) {
+        border-top-right-radius: 0 !important;
+        border-bottom-right-radius: 0 !important;
+      }
+      ${joinedMenu}:has(> [data-dial-side="left"]:popover-open) {
+        border-top-left-radius: 0 !important;
+        border-bottom-left-radius: 0 !important;
+      }
+    `);
+    sheet.disabled = false;
+  }
+  read();
+  document.adoptedStyleSheets.push(sheet);
+  return {
+    read,
+    radii,
+    dispose: () => {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (active) => active !== sheet,
+      );
+    },
+  };
+}
+function position(host, bounds, surface) {
   const { x, y, width, height } = bounds;
+  const side = bounds.left ? 'left' : 'right';
+  const [top, bottom] = surface.radii[side];
+  host.dataset.dialSide = side;
+  host.style.setProperty('--palboo-dial-top', top);
+  host.style.setProperty('--palboo-dial-bottom', bottom);
   Object.assign(host.style, {
     left: x + 'px',
     top: y + 'px',
@@ -152,6 +210,7 @@ function place(menu, levels) {
   if (!bounds) return;
 
   const host = document.createElement('div');
+  host.lang = 'en';
   host.dataset.palbooModelDial = '';
   host.dataset.palbooFeaturesRoot = 'model-dial';
   // 原生 popover 仍属于该菜单，长列表继续由宿主滚动，不改 overflow 或焦点。
@@ -163,15 +222,16 @@ function place(menu, levels) {
     padding: '0',
     boxSizing: 'border-box',
     pointerEvents: 'auto',
-    colorScheme: getComputedStyle(menu).colorScheme,
   });
-  position(host, bounds);
+  const surface = joinSurface(menu, host);
+  position(host, bounds, surface);
   menu.append(host);
   try {
     host.showPopover();
-    return { host, bounds, arc: createMenuArc(host, levels, bounds.left) };
+    return { host, bounds, surface, arc: createMenuArc(host, levels, bounds.left) };
   } catch {
     host.remove();
+    surface.dispose();
   }
 }
 
@@ -194,7 +254,7 @@ export function installModelMenuDial(isCurrent) {
   function warn(message) {
     if (!live()) return;
     feedback ??= createFloatingFeedback(document.body, { fixed: true });
-    feedback.content.textContent = message || tr('模型设置可能未完全生效。');
+    feedback.content.textContent = message || 'Some model settings may not have taken effect.';
     feedback.show();
   }
   function open(event) {
@@ -269,8 +329,15 @@ export function installModelMenuDial(isCurrent) {
       if (!placed) return;
       session = new AbortController();
       const { signal } = session;
-      const { host } = placed;
-      signal.addEventListener('abort', () => host.remove(), { once: true });
+      const { host, surface } = placed;
+      signal.addEventListener(
+        'abort',
+        () => {
+          host.remove();
+          surface.dispose();
+        },
+        { once: true },
+      );
       async function commit(row, selection) {
         if (pending || signal.aborted || !selection) return;
         if (!same()) {
@@ -285,7 +352,7 @@ export function installModelMenuDial(isCurrent) {
           !fresh.speeds.includes(selection.speed)
         ) {
           dismiss();
-          warn(tr('官方配置已变化，请刷新后重试'));
+          warn('The model picker changed. Reopen it and try again.');
           return;
         }
         pending = true;
@@ -301,7 +368,7 @@ export function installModelMenuDial(isCurrent) {
             expectedRevision: snap.revision,
             selection,
           });
-          if (result.status !== 'success') warn(result.message);
+          if (result.status !== 'success') warn();
         } catch {
           warn();
         } finally {
@@ -327,7 +394,7 @@ export function installModelMenuDial(isCurrent) {
   };
 }
 
-function bind({ menu, view, trigger, host, arc, bounds, data, signal, commit, dismiss }) {
+function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, commit, dismiss }) {
   const { rows, current } = data;
   let source = data.checked,
     drag = null,
@@ -375,7 +442,7 @@ function bind({ menu, view, trigger, host, arc, bounds, data, signal, commit, di
     // 已开始的手势只使用按下时的坐标系，不能把旧落点提交给移动后的列表。
     if (drag) return dismiss();
     bounds = next;
-    position(host, bounds);
+    position(host, bounds, surface);
     if (redraw) {
       const focused = arc.board.matches(':focus');
       const preview = arc.selection() ?? current;
@@ -387,7 +454,19 @@ function bind({ menu, view, trigger, host, arc, bounds, data, signal, commit, di
   const size = new ResizeObserver(align);
   size.observe(menu);
   // 宿主用外层 transform 移动菜单，单看尺寸无法发现。只观察已打开菜单的祖先属性。
-  const placement = new MutationObserver(align);
+  const placement = new MutationObserver((changes) => {
+    if (
+      valid() &&
+      changes.some(
+        ({ target }) =>
+          target === menu || target === document.documentElement || target === document.body,
+      )
+    ) {
+      surface.read();
+      position(host, bounds, surface);
+    }
+    align();
+  });
   for (let node = menu; node; node = node.parentElement) {
     placement.observe(node, { attributes: true, attributeFilter: ['style', 'class'] });
   }

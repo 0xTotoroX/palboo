@@ -1,5 +1,5 @@
 /* [INPUT]: 开发版原生菜单拨盘与合成的已提交模型选择器。
- * [OUTPUT]: 缩放后的贴合与命中、档位、速度、原生点击、滚动、目标过期和清理检查。
+ * [OUTPUT]: 缩放后的贴合与命中、共用外观、英文和速度图标、档位、速度、原生点击、滚动、目标过期和清理检查。
  * [POS]: Chromium 隔离验收，不访问真实聊天。 [PROTOCOL]: 见 tests/AGENTS.md。 */
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
@@ -42,7 +42,7 @@ async function fixture(
   t.after(() => p.close());
   p.setDefaultTimeout(2500);
   await p.setContent(`<!doctype html><html lang="${lang}"><style>
- #list {position:absolute;top:70px;left:${left ? 560 : 366}px;width:222px;height:320px;overflow:auto;color-scheme:${left ? 'dark' : 'light'};}
+ #list {position:absolute;top:70px;left:${left ? 560 : 366}px;width:222px;height:320px;overflow:auto;border-radius:16px;box-shadow:0 0 0 1px gray;background:light-dark(rgba(250,250,250,.9),rgba(25,25,25,.9));backdrop-filter:blur(6px);color:light-dark(#202020,#ededed);color-scheme:${left ? 'dark' : 'light'};}
  [role=menuitemradio]{height:32px}
  </style><button id="trigger" data-selected-reasoning-effort="high" aria-controls="list">Open</button>
  <div role="menu" aria-labelledby="trigger" id="list" data-state="closed" hidden>
@@ -160,7 +160,7 @@ for (const left of [false, true]) {
           .querySelector('[data-palboo-model-dial]')
           .shadowRoot.querySelector('section')
           .getAttribute('aria-valuetext')
-          .match(/Fast|快速/),
+          .match(/Fast/),
       );
       if (!left) await point(6, 2);
       await p.mouse.up();
@@ -279,3 +279,69 @@ test('an open dial follows its zoomed portal and cancels an obsolete drag', asyn
   await p.mouse.up();
   assert.deepEqual(await p.evaluate(() => calls), []);
 });
+
+for (const left of [false, true]) {
+  test(
+    'joined menu surface with English dial and speed icons ' + (left ? 'on left' : 'on right'),
+    async (t) => {
+      const { p, dial, point, down, board } = await fixture(t, { left, lang: 'zh-CN' });
+      const appearance = await dial.evaluate((host, leftSide) => {
+        const menu = host.parentElement,
+          d = getComputedStyle(host),
+          m = getComputedStyle(menu);
+        const out = getComputedStyle(host.shadowRoot.querySelector('output'));
+        return {
+          sameColors: d.backgroundColor === m.backgroundColor && d.color === m.color,
+          join: leftSide
+            ? [
+                m.borderTopLeftRadius,
+                m.borderBottomLeftRadius,
+                d.borderTopRightRadius,
+                d.borderBottomRightRadius,
+              ]
+            : [
+                m.borderTopRightRadius,
+                m.borderBottomRightRadius,
+                d.borderTopLeftRadius,
+                d.borderBottomLeftRadius,
+              ],
+          outer: leftSide ? d.borderTopLeftRadius : d.borderTopRightRadius,
+          shadows: [m.boxShadow, d.boxShadow],
+          footer: out.borderTopWidth,
+          top: host.getBoundingClientRect().top - menu.getBoundingClientRect().top,
+        };
+      }, left);
+      assert.deepEqual(appearance, {
+        sameColors: true,
+        join: Array(4).fill('0px'),
+        outer: '16px',
+        shadows: ['none', 'none'],
+        footer: '0px',
+        top: 0,
+      });
+      assert.equal(await dial.locator('header').innerText(), 'Standard');
+      assert.equal(await dial.locator('header [aria-label="Fast"] svg').count(), 1);
+      assert.equal(await dial.locator('header [aria-label="Ultra Fast"] svg').count(), 2);
+      assert.equal(await dial.locator('.level').nth(2).innerText(), 'High');
+      assert.equal(await board.getAttribute('aria-label'), 'Reasoning');
+      await down(0);
+      await point(2, 2);
+      await p.waitForFunction(() =>
+        document
+          .querySelector('[data-palboo-model-dial]')
+          .shadowRoot.querySelector('output [aria-label="Ultra Fast"]'),
+      );
+      assert.equal(await dial.locator('output [aria-label="Ultra Fast"] svg').count(), 2);
+      await p.keyboard.press('Escape');
+      await p.mouse.up();
+      assert.equal(await dial.count(), 0);
+      assert.deepEqual(
+        await p.locator('#list').evaluate((el) => {
+          const s = getComputedStyle(el);
+          return [s.borderRadius, s.backdropFilter];
+        }),
+        ['16px', 'blur(6px)'],
+      );
+    },
+  );
+}

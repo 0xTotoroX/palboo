@@ -1,27 +1,27 @@
 /* [INPUT]: 菜单可见空间、当前模型可用档位和速度、视口指针坐标。
  * [OUTPUT]: 哑光弧形拨盘与一次候选选择，预览不写入宿主。
  * [POS]: 仅开发版的原生菜单视图。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
-import { getLocale, tr } from '../shared/i18n.js';
 import { iconSvg } from '../shared/icons/index.js';
 import { clamp, escapeHtml } from '../shared/text.js';
-import { modelSpeedLabel } from '../features/model/catalog';
 import css from './model-menu-arc.css';
 
+const speedNames = { standard: 'Standard', fast: 'Fast', ultrafast: 'Ultra Fast' };
 function effort(key) {
-  const names = {
-    off: '关闭',
-    none: '无',
-    minimal: '最低',
-    low: '低',
-    medium: '中',
-    high: '高',
-    xhigh: '极高',
-    max: '最高',
-    ultra: '超高',
-    persistent: '持续',
-  };
-  if (getLocale() === 'zh-CN') return names[key] || key;
   return key === 'xhigh' ? 'Xhigh' : key[0].toUpperCase() + key.slice(1);
+}
+function speedMark(tier) {
+  if (tier === 'standard') return speedNames.standard;
+  const bolt = iconSvg('bolt-filled');
+  const glyph = tier === 'fast' ? bolt : bolt + bolt;
+  return (
+    '<span class="speed-glyph" role="img" aria-label="' +
+    speedNames[tier] +
+    '" title="' +
+    speedNames[tier] +
+    '">' +
+    glyph +
+    '</span>'
+  );
 }
 function mark(key) {
   return key === 'persistent' ? iconSvg('model-persistent') : escapeHtml(effort(key));
@@ -87,7 +87,7 @@ export function createMenuArc(host, levels, left) {
         '"/><path class="hot"/></g>',
     );
   }
-  const label = getLocale() === 'en' ? 'Reasoning' : '思考';
+  const label = 'Reasoning';
   shadow.innerHTML =
     '<header><b>' +
     label +
@@ -144,13 +144,13 @@ export function createMenuArc(host, levels, left) {
       tracks.forEach(({ el }, i) => el.classList.toggle('active', ok && speed === i));
       heads.forEach((el, i) => el.classList.toggle('active', i === speed));
       const name = effort(levels[index]),
-        tier = modelSpeedLabel(speeds[speed]);
+        tier = speedNames[speeds[speed]];
       $('output span').innerHTML =
-        '· ' + mark(levels[index]) + ' · ' + (ok ? tier : tr('暂不可用'));
+        '· ' + mark(levels[index]) + ' · ' + (ok ? speedMark(speeds[speed]) : 'Unavailable');
       board.setAttribute('aria-valuenow', index + 1);
       board.setAttribute(
         'aria-valuetext',
-        [model.label, name, tier, ok ? '' : tr('暂不可用')].join(' ').trim(),
+        [model.label, name, tier, ok ? '' : 'Unavailable'].join(' ').trim(),
       );
     }
     active.trail.style.strokeDasharray = clamp((y - margin) / span, 0.0001, 1) + ' 1.1';
@@ -182,16 +182,8 @@ export function createMenuArc(host, levels, left) {
     $('output strong').textContent = model.label;
     $('header').innerHTML =
       (speeds.length === 1 ? '<b>' + label + '</b>' : '') +
-      speeds
-        .map(
-          (tier, i) =>
-            '<span>' +
-            (i ? iconSvg(i === 1 ? 'bolt' : 'bolt-filled') : '') +
-            modelSpeedLabel(tier) +
-            '</span>',
-        )
-        .join('');
-    heads = [...shadow.querySelectorAll('header span')];
+      speeds.map((tier) => '<span class="speed-label">' + speedMark(tier) + '</span>').join('');
+    heads = [...shadow.querySelectorAll('.speed-label')];
     labels.forEach((el, i) => el.classList.toggle('off', !model.allowed.includes(levels[i])));
     const initial = model.allowed.includes(current?.reasoning)
       ? current.reasoning
