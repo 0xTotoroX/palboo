@@ -1,9 +1,98 @@
 /* [INPUT]: Isolated host with a real backend, open floating workspace, and toolbar menu.
- * [OUTPUT]: Deterministic samples of placement, reservation, stable split widths, reversal and motion preference.
- * [POS]: features-e2e only. Reads geometry on the synthetic page, never on a user's chat.
+ * [OUTPUT]: Placement, reservation, reversal, motion preferences and four real desktop trajectories.
+ * [POS]: features-e2e only. The native probe samples only the isolated background window's PID.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
 import { emulateMedia } from './browser-motion.mjs';
+
+// Use different inbound and outbound placements. A header cue or an in-place
+// fade would pass an owner-only test, but not these WindowServer samples.
+export async function checkDesktopMotion(page, { state, choose, wait, probe }) {
+  const viewport = page.viewportSize();
+  const [primary] = JSON.parse(execFileSync(probe, ['screens'], { encoding: 'utf8' }));
+  const metrics = [];
+  try {
+    await page.setViewportSize({
+      width: Math.min(viewport.width, primary.width - 32),
+      height: Math.min(viewport.height, primary.height - 32),
+    });
+    for (const to of ['overlay', 'sidebar']) {
+      const from = to === 'sidebar' ? 'overlay' : 'sidebar';
+      await page.locator(`.csw-workbench[data-inline-menu="${from}"]`).waitFor();
+      await choose('desktop');
+      const pid = await wait(async () => (await state()).mainWindow.pid, 'desktop PID');
+      const sampler = spawn(probe, ['motion', String(pid)], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      let data = '';
+      sampler.stdout.on('data', (bytes) => {
+        data += bytes;
+      });
+      const frames = () =>
+        data
+          .split('\n')
+          .slice(0, -1)
+          .map((line) => JSON.parse(line));
+      try {
+        await wait(async () => {
+          const f = await state();
+          const last = frames().at(-1);
+          return (
+            f.mainPlacement === 'desktop' &&
+            !f.pendingPlacement &&
+            f.mainWindow.visible &&
+            !f.mainWindow.busy &&
+            last?.alpha === 1 &&
+            Date.now() - last.at > 150
+          );
+        }, 'one stable desktop arrival');
+        const visible = JSON.parse(
+          execFileSync(probe, ['windows', String(pid), '--background-only'], { encoding: 'utf8' }),
+        );
+        assert.equal(visible.filter((w) => w.kCGWindowBounds.Width >= 320).length, 1);
+        const split = frames().length;
+        await choose(to);
+        await wait(async () => {
+          const f = await state();
+          return (
+            f.mainPlacement === to &&
+            !f.pendingPlacement &&
+            !f.mainWindow.pid &&
+            frames().at(-1)?.alpha === 0
+          );
+        }, 'native window hands back the workbench');
+        await page.locator(`.csw-workbench[data-inline-menu="${to}"]`).waitFor();
+        const rows = frames();
+        for (const [route, samples] of [
+          [from + '-desktop', rows.slice(0, split)],
+          ['desktop-' + to, rows.slice(split)],
+        ]) {
+          const path = samples.filter((v) => v.bounds.Width > 0);
+          const poses = new Set(
+            path.map((v) =>
+              JSON.stringify([v.bounds.X, v.bounds.Y, v.bounds.Width, v.bounds.Height]),
+            ),
+          );
+          const reduced = rows[0].reduceMotion;
+          if (!reduced) {
+            assert.ok(poses.size >= 3, route + ' needs intermediate positions');
+            assert.ok(
+              path.every((v) => v.alpha === 1),
+              route + ' must stay opaque',
+            );
+          }
+          metrics.push({ route, positions: poses.size, reduced });
+        }
+      } finally {
+        sampler.kill('SIGTERM');
+      }
+    }
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+  return metrics;
+}
 
 export async function checkPlacementMotion(page, choose) {
   await emulateMedia(page, { reducedMotion: 'no-preference' });

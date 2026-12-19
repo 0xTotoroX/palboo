@@ -3,7 +3,7 @@ import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Owner-checked projections, bounded group handoffs, measured placement across single and split chats, and the shared live menu.
+ * [OUTPUT]: Owner-checked projections, immediate placement from a committed receipt, measured single and split chat positions and the shared live menu.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
@@ -48,7 +48,7 @@ let lastHeartbeat = -Infinity;
 let handoffSettlesAt = -Infinity;
 let backendRevision = '';
 let ownershipDirty = false;
-let preparedReturnDue = false;
+let handoffDue = false;
 let stopSettingsWake = null;
 const HEARTBEAT_TIMEOUT_MS = 2500;
 const FALLBACK_MS = 2750;
@@ -139,6 +139,25 @@ function singleProjection(input, revision) {
   });
 }
 const featureRequest = (input, signal) => {
+  // The last ready acknowledgement already contains the committed owners.
+  // Paint it now rather than leaving a gap while the normal refresh catches up.
+  if (input.op === 'ready' && state?.pendingPlacement) {
+    const generation = epoch;
+    return request(input, signal).then((next) => {
+      if (
+        generation === epoch &&
+        state?.pendingPlacement &&
+        next.mainPlacement === state.pendingPlacement &&
+        !next.pendingPlacement &&
+        state.features.some((e) => e.id === input.id && e.pending?.owner === input.owner) &&
+        next.features?.some((e) => e.id === input.id && e.owner === input.owner && e.open)
+      ) {
+        stateVersion++;
+        render(next);
+      }
+      return next;
+    });
+  }
   if (input.id === 'bots' && input.op === 'setup-plugin')
     return openSettings({ section: 'agent-delegation' }).then((result) => {
       if (!result.ok && !result.cancelled) throw Error(result.message);
@@ -734,7 +753,7 @@ function projectionChanged() {
 }
 // Only an invalidation hint crosses the desktop status channel. Every read
 // still goes through the backend's normal owner/placement checks.
-export function syncFeatureRevision(revision, returnPrepared = false) {
+export function syncFeatureRevision(revision, handoffReady = false) {
   if (!timer) return;
   const now = performance.now();
   const resumed = now - lastHeartbeat > HEARTBEAT_TIMEOUT_MS;
@@ -745,7 +764,7 @@ export function syncFeatureRevision(revision, returnPrepared = false) {
   // After a heartbeat gap also refresh content that may have changed while offline.
   if (resumed) projectionRevision++;
   ownershipDirty = true;
-  if (returnPrepared) preparedReturnDue = true;
+  if (handoffReady) handoffDue = true;
   scheduleProjection();
 }
 function wakeOwnership() {
@@ -758,8 +777,8 @@ function wakeVisible() {
 }
 function scheduleProjection() {
   if (polling || !timer) return;
-  // All desktop drafts have arrived. Check ownership as soon as any previous read finishes.
-  if (preparedReturnDue) {
+  // The desktop has presented or handed back its drafts. Check ownership immediately.
+  if (handoffDue) {
     clearTimeout(wakeTimer);
     wakeTimer = 0;
     void poll('changed');
@@ -791,7 +810,7 @@ function poll(content = 'none') {
   const checkOwnership = ownershipDirty;
   if (checkOwnership && content !== 'all') content = 'periodic';
   ownershipDirty = false;
-  preparedReturnDue = false;
+  handoffDue = false;
   const generation = epoch;
   const version = stateVersion;
   const revision = projectionRevision;
@@ -905,7 +924,7 @@ export function stopFeatureHost() {
   backendRevision = '';
   batchSupported = true;
   ownershipDirty = false;
-  preparedReturnDue = false;
+  handoffDue = false;
   stopSettingsWake?.();
   stopSettingsWake = null;
   window.removeEventListener('online', wakeOwnership);

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Playwright Chromium、buildPanel、合成宿主与设置 fixture。
- * [OUTPUT]: 工作台真实布局、内外双向切换时的可见性和透明度、新聊天/Dots 范围、Dock 和状态栏统一入口、菜单收起、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
+ * [OUTPUT]: 工作台真实布局、独立窗口出发反馈和收回落点的可见性与透明度、新聊天/Dots 范围、Dock 和状态栏统一入口、菜单收起、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
  * [POS]: 独立浏览器验收；只模拟后台桥，不请求模型、不读取真实聊天。
  * [PROTOCOL]: 变更时核对 tests/AGENTS.md；入口与地图由主任务维护。
  */
@@ -960,9 +960,8 @@ const cases = [
           queueMicrotask(() => window.__companionDesktop.complete(id, structuredClone(reply)));
         };
         fixture.frames = [];
-        fixture.sampleHandoff = (sampleReturn = false) => {
+        fixture.sampleHandoff = () => {
           fixture.frames = [];
-          let sampledReturn = false;
           const sample = () => {
             const root = document.querySelector('.csw-workbench');
             if (root) {
@@ -971,23 +970,6 @@ const cases = [
                 root.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
                 rect.width > 0 &&
                 rect.height > 0;
-              // A slow runner can skip the short initial part of the easing.
-              // Sample its real animation on the visible shell at a known time.
-              const returning =
-                sampleReturn && !sampledReturn && visible && !root.dataset.handoff
-                  ? root.getAnimations().find((animation) => {
-                      const frames = animation.effect?.getKeyframes();
-                      return (
-                        frames?.[0]?.transform === 'scale(0.99)' &&
-                        frames.at(-1)?.transform === 'none'
-                      );
-                    })
-                  : null;
-              if (returning) {
-                sampledReturn = true;
-                returning.pause();
-                returning.currentTime = 32;
-              }
               const style = getComputedStyle(root);
               fixture.frames.push({
                 visible,
@@ -995,7 +977,6 @@ const cases = [
                 x: new DOMMatrixReadOnly(style.transform).m41,
                 scale: new DOMMatrixReadOnly(style.transform).m11,
               });
-              returning?.play();
             }
             fixture.sampleFrame = requestAnimationFrame(sample);
           };
@@ -1060,7 +1041,7 @@ const cases = [
         );
         await page.evaluate((inside) => {
           const fixture = window.workbenchFixture;
-          fixture.sampleHandoff(true);
+          fixture.sampleHandoff();
           const state = fixture.handoff;
           state.mainPlacement = state.features[0].placement = inside;
           state.features[0].owner = 'inside';
@@ -1074,24 +1055,13 @@ const cases = [
             root.getAttribute('aria-busy') === 'false'
           );
         });
-        await page.waitForFunction(() => {
-          const { frames } = window.workbenchFixture;
-          const last = frames.at(-1);
-          return (
-            last?.visible &&
-            last.opacity === 1 &&
-            last.x === 0 &&
-            last.scale === 1 &&
-            frames.some((frame) => frame.visible && frame.opacity === 1 && frame.scale < 1)
-          );
-        });
+        await page.waitForFunction(
+          () => window.workbenchFixture.frames.filter((f) => f.visible).length >= 3,
+        );
         const returning = await samples();
         assert.ok(
-          returning.some(
-            (frame) =>
-              frame.opacity === 1 && frame.x === 0 && frame.scale < 1 && frame.scale >= 0.989,
-          ),
-          `${inside}: visible return frames follow the departure path in reverse`,
+          returning.every((frame) => frame.opacity === 1 && frame.x === 0 && frame.scale === 1),
+          `${inside}: native landing is final, with no second bounce or fade`,
         );
         assert.equal(returning.at(-1).opacity, 1);
         assert.equal(returning.at(-1).x, 0);

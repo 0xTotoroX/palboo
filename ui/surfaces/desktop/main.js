@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop menu with placement and presets, native wake for hidden handoff, cancellable return and source-ready notification.
+ * [OUTPUT]: Desktop menu, read-only first frame, native wake for hidden handoff, cancellable return and two-way presentation notifications.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -57,6 +57,29 @@ export function startDesktop(request, lease, fontSource) {
     failures = 0;
   const native = (message) => window.ipc?.postMessage(JSON.stringify(message));
   const call = (op, data = {}) => request({ op: `main-${op}`, lease, ...data });
+  // The incoming window gets one presentation. Its first read must not
+  // expose an empty shell while the other panes are still loading.
+  let releasePreview;
+  const previewReady = new Promise((resolve) => {
+    releasePreview = resolve;
+  });
+  async function ready(item, owner) {
+    const arriving = state.pendingPlacement === 'desktop';
+    if (arriving && !shown) {
+      item.prepared = true;
+      const prepared = state.features.every(
+        (e) =>
+          e.pending?.placement !== 'desktop' || mounts.get(`${e.id}:${e.pending.owner}`)?.prepared,
+      );
+      if (prepared) releasePreview();
+      await previewReady;
+      if (stopped || mounts.get(`${item.id}:${owner}`) !== item) return;
+    }
+    await show();
+    const next = await request({ op: 'ready', id: item.id, owner });
+    if (arriving && next.mainPlacement === 'desktop' && !next.pendingPlacement)
+      void call('presented').catch(() => {});
+  }
   function error(e) {
     if (stopped) return;
     alertText.textContent = String(e);
@@ -73,7 +96,7 @@ export function startDesktop(request, lease, fontSource) {
           shown = true;
           resolve();
         };
-        native({ kind: 'show', anchor });
+        native({ kind: 'show', anchor, placement: state.mainPlacement });
         if (!window.ipc) presented();
       });
     })();
@@ -108,7 +131,7 @@ export function startDesktop(request, lease, fontSource) {
           else reject(Error(tr('窗口返回未完成，保留原位置')));
         },
       };
-      native({ kind: 'return', anchor });
+      native({ kind: 'return', anchor, placement: state.pendingPlacement });
       if (!window.ipc) returning.finish(true);
     });
   }
@@ -303,8 +326,12 @@ export function startDesktop(request, lease, fontSource) {
     const items = [...mounts.values()];
     for (const item of items)
       item.node.inert = !item.active || document.documentElement.dataset.buddyReloading === 'true';
+    // Give the incoming nodes their final layout before native presentation.
+    // The workspace and nodes stay inert until the group changes owners.
     composition.update(
-      items,
+      state.pendingPlacement === 'desktop'
+        ? items.map((item) => ({ ...item, active: true }))
+        : items,
       'desktop',
       state.layouts?.desktop,
       state.legacyLayouts?.desktop,
@@ -401,10 +428,7 @@ export function startDesktop(request, lease, fontSource) {
               featureRequest,
               () => void poll(),
               {
-                ready: async () => {
-                  await show();
-                  await request({ op: 'ready', id: entry.id, owner });
-                },
+                ready: () => ready(item, owner),
                 handoff,
                 failed: (pendingOwner) => recover(entry.id, owner, pendingOwner),
               },

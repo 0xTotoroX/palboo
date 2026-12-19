@@ -26,7 +26,7 @@ ui/codex 是宿主识别和写入的唯一实现，经受限请求桥请求模�
 
 桌面主窗口显式使用 NSWindowCollectionBehavior::Managed，参与调度中心并归属可移动的单个桌面；不使用 Transient、Stationary、CanJoinAllSpaces 或 MoveToActiveSpace。置顶只切换窗口层级，保留这一策略；window-state 回读原生 collectionBehavior 供免截图验收。贴边窗口仍沿用独立跨桌面策略。
 
-开发版 `window_warp` 动态解析 CGS 私有网格接口，不截屏；原生内容尺寸在动画中固定，合成后网格按临时坐标收束。入场在窗口显示前预置来源网格，再沿收回曲线反向展开，取消起步停顿与淡入遮挡；来源与目标按 NSScreen 全局逻辑坐标分别校验，可跨屏，不乘 backingScaleFactor；失效坐标仍回退。每 16ms 至多更新一次，完成、取消或接管后复位；失败停用，正式构建不加载。临时原生测试可在 debug 程序使用 `PALBOO_DEV_GENIE=1`。
+开发版 `window_warp` 动态解析 CGS 私有网格接口，不截屏；原生内容尺寸在动画中固定，合成后网格按临时坐标收束。入场在窗口显示前预置来源网格，再沿收回曲线反向展开，取消起步停顿与淡入遮挡；来源与目标按 NSScreen 全局逻辑坐标分别校验，可跨屏，不乘 backingScaleFactor；沿窗口中心间距离控制弯曲，落点变化时从当前帧转向新目标。工作台按屏幕范围核验，普通窗口在换位期间允许匹配窄侧栏，交互前恢复原生最小尺寸。失效坐标仍回退。每 16ms 至多更新一次，完成、取消或接管后复位；失败停用，正式构建不加载。临时原生测试可在 debug 程序使用 `PALBOO_DEV_GENIE=1`。
 
 模型快切由 model_control 管理能力、串行切换、实际回读、置顶模型、固定 CLI 与可绑定 CLI 的预设；各返回路径隐藏旧版 Agent 切换选项并拒绝旧页 CLI 切换，保留当前归属、模型与业务配置；与生成建议的 model.rs 分离。模型指令绑定宿主当前唯一输入目标和版本。原生普通 Chat 按官方行 ID 选择并回读该行的选中状态；Work/Codex 经官方菜单执行后核验完整配置；exitPersistent 只转发显式的退出持续模式请求，恢复档位由宿主确认。preserveSpeed 用于模型格在同一事务内保留实际可用速度档位，预设指定完整配置。私有 model-control.json 保存业务开关、置顶、分组、预设、列宽和隐藏的思考等级（hiddenReasoningLevels，缺省为空），不保存聊天正文；旧视觉偏好由 surfaces 一次迁移到 surfaces.json。model-control-diagnostic.json 只保留最近一次显式刷新/切换的阶段与失败计数，0600 写入，不含聊天身份、正文或凭据，被动轮询不覆盖。既有 handoff/ 历史快照保留原位。设置功能开关页通过认证的 `GET /api/model-control/state?scope=switch` 仅读本地启用偏好；详情与布局预览仍读取对应宿主状态。
 

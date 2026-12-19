@@ -1,10 +1,10 @@
 /* [INPUT]: Matching debug binary, private Chromium, legacy edge placement and explicit --native AppKit probe.
- * [OUTPUT]: Real HTTP/CDP ownership, animated placement, native wake from hidden, draft handoff and task independence.
+ * [OUTPUT]: Real HTTP/CDP ownership, all six placement directions, native wake from hidden, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { nativeGeometryProbe } from './native-app.mjs';
-import { checkPlacementMotion } from './placement-motion.mjs';
+import { checkDesktopMotion, checkPlacementMotion } from './placement-motion.mjs';
 import assert from 'node:assert/strict';
 // Independent fixture encoding checks the installed adapter contract.
 function cacheFile(key) {
@@ -1456,10 +1456,19 @@ try {
   );
   await wait(async () => (await state()).mainPlacement === 'sidebar', 'move via workspace menu');
   await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
+  if (native) {
+    report.desktopMotion = await checkDesktopMotion(page, {
+      state,
+      wait,
+      probe: helper,
+      choose: (position) => choose('placement', position),
+    });
+    record('native workbench moves between both embedded surfaces and the desktop without a fade');
+  }
   await controls({ op: 'hide' });
   await wait(async () => !(await menuState()).visible, 'hide sidebar');
   if (native) {
-    const probe = nativeGeometryProbe();
+    const probe = helper;
     await choose('placement', 'desktop');
     const hiddenPID = await wait(async () => {
       const f = await state();

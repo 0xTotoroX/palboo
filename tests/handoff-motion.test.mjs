@@ -1,5 +1,5 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: A fully opaque handoff preserves content/drafts/scroll, bounds long frames, blocks interaction, restores on cancellation, respects reduced motion and coalesces repeated window requests.
+ * [OUTPUT]: A fully opaque handoff preserves content/drafts/scroll, prepares a read-only first frame, bounds long frames, restores on cancellation and respects reduced motion.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -127,11 +127,11 @@ window.destroy=()=>{motion.destroy();items.forEach(item=>item.mount.dispose());l
   assert.equal(await page.evaluate(() => items[0].node === originalNode), true);
   const after = await page.getByLabel('快捷指令内容', { exact: true }).boundingBox();
   assert.ok(Math.abs(before.height - after.height) < 5, 'pending state adds no text row');
-  await page.waitForFunction(() => {
-    const style = getComputedStyle(document.querySelector('#workbench'));
-    return style.opacity === '1' && new DOMMatrixReadOnly(style.transform).m11 < 0.999;
-  });
-  await page.locator('#workbench').evaluate((node) => node.getAnimations()[0].finish());
+  await page.waitForFunction(() => !document.querySelector('#workbench').getAnimations().length);
+  assert.equal(
+    await page.locator('#workbench').evaluate((node) => getComputedStyle(node).transform),
+    'none',
+  );
   assert.equal(
     await page.locator('#workbench').evaluate((node) => getComputedStyle(node).opacity),
     '1',
@@ -157,11 +157,17 @@ window.destroy=()=>{motion.destroy();items.forEach(item=>item.mount.dispose());l
     .first()
     .waitFor();
   await page.evaluate(() => returnInside());
-  assert.ok(await page.locator('#workbench').evaluate((node) => node.getAnimations().length > 0));
+  assert.equal(
+    await page.locator('#workbench').evaluate((node) => node.getAnimations().length),
+    0,
+    'native landing does not start a second scale animation',
+  );
+  await page.evaluate(() => move());
   await page.setViewportSize({ width: 340, height: 620 });
   await page.waitForFunction(
     () => document.querySelector('#workbench').getAnimations().length === 0,
   );
+  await page.evaluate(() => cancel());
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => move());
   assert.equal(await page.locator('#workbench').evaluate((node) => node.getAnimations().length), 0);
@@ -325,6 +331,118 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
   assert.deepEqual(errors, []);
 });
 
+test('a slow second pane cannot expose a partial desktop or take ownership before presentation', async (t) => {
+  const bundle = await build({
+    entryPoints: ['ui/surfaces/desktop/main.js'],
+    globalName: 'desktop',
+    bundle: true,
+    write: false,
+    loader: { '.css': 'text' },
+    define: { PALBOO_DEVELOPMENT: 'true' },
+  });
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<div id="root"></div>');
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.evaluate(() => {
+    const ids = ['prompts', 'outline'];
+    const state = {
+      mainPlacement: 'sidebar',
+      pendingPlacement: 'desktop',
+      activeFeature: 'prompts',
+      layouts: {
+        desktop: {
+          axis: 'vertical',
+          groups: ids.map((id) => ({ ids: [id], active: id, weight: 1 })),
+        },
+      },
+      features: ids.map((id) => ({
+        id,
+        owner: 'old-' + id,
+        placement: 'sidebar',
+        open: true,
+        view: {},
+        reveal: 1,
+        pending: { placement: 'desktop', owner: 'new-' + id, ready: true },
+      })),
+    };
+    const slow = new Promise((resolve) => {
+      window.releaseRead = resolve;
+    });
+    window.signals = [];
+    window.ipc = {
+      postMessage(raw) {
+        window.signals.push(JSON.parse(raw).kind);
+      },
+    };
+    const request = async (p) => {
+      if (p.op === 'state') return structuredClone(state);
+      if (p.op === 'main-window') return { valid: true };
+      if (p.op === 'main-anchor') return { anchor: { x: 980, y: 48, width: 240, height: 1100 } };
+      if (p.op === 'read') {
+        window.signals.push('read-' + p.id);
+        if (p.id === 'outline') await slow;
+        return {
+          snapshot: {
+            viewToken: 'view',
+            quickPromptToken: 'prompts',
+            settings: {
+              answerOutlineEnabled: true,
+              quickPromptsEnabled: true,
+              quickPrompts: [],
+              configurationRevision: 1,
+            },
+            outlineItems: [],
+            outlineStatus: 'ready',
+            prompts: [],
+            bridgeStatus: 'ready',
+          },
+        };
+      }
+      if (p.op === 'ready') {
+        window.signals.push('ready-' + p.id);
+        if (ids.every((id) => window.signals.includes('ready-' + id))) {
+          for (const entry of state.features)
+            Object.assign(entry, {
+              owner: entry.pending.owner,
+              placement: 'desktop',
+              pending: null,
+            });
+          state.mainPlacement = 'desktop';
+          state.pendingPlacement = null;
+        }
+        return structuredClone(state);
+      }
+      if (p.op === 'main-presented') window.signals.push(p.op);
+      return {};
+    };
+    window.desktop.startDesktop(request, 'fixture');
+  });
+  await page.waitForFunction(
+    () => signals.includes('read-outline') && signals.includes('read-prompts'),
+  );
+  await page
+    .getByRole('button', { name: '添加快捷指令', exact: true, includeHidden: true })
+    .waitFor({ state: 'attached' });
+  assert.equal(await page.evaluate(() => signals.includes('show')), false);
+  await page.evaluate(() => releaseRead());
+  await page.waitForFunction(() => signals.includes('show'));
+  assert.equal(
+    await page.locator('.csw-feature-content [data-placement=desktop]:visible').count(),
+    2,
+  );
+  assert.equal(await page.evaluate(() => signals.some((s) => s.startsWith('ready-'))), false);
+  await page.evaluate(() => window.__companionPopout.presented());
+  await page.waitForFunction(() => signals.includes('main-presented'));
+  const delivery = await page.evaluate(() =>
+    signals.filter((s) => s === 'show' || s.startsWith('ready-') || s === 'main-presented'),
+  );
+  assert.equal(delivery[0], 'show');
+  assert.deepEqual(delivery.slice(1, 3).sort(), ['ready-outline', 'ready-prompts']);
+  assert.deepEqual(delivery.slice(3), ['main-presented']);
+});
+
 test('desktop handoff waits for presentation and restores the source model scroll within the new viewport', async (t) => {
   const script = (
     await build({
@@ -427,12 +545,27 @@ test('desktop handoff waits for presentation and restores the source model scrol
             window.ipc = {
               postMessage(raw) {
                 const m = JSON.parse(raw);
+                if (m.kind === 'show') {
+                  const node = document.querySelector('#root [data-placement=desktop]');
+                  window.firstFrame = {
+                    source: m.placement,
+                    shown: !!node?.shadowRoot?.querySelector('.model-scroll')?.clientWidth,
+                    locked: !!node?.closest('[inert]'),
+                    tabs: document.querySelectorAll('#root [data-pane-tab]').length,
+                  };
+                }
                 events.push([m.kind, m.anchor]);
               },
             };
             startDesktop(request, 'fixture-lease');
           });
           await page.waitForFunction(() => events.some(([op]) => op === 'show'));
+          assert.deepEqual(await page.evaluate(() => window.firstFrame), {
+            source,
+            shown: true,
+            locked: true,
+            tabs: 1,
+          });
           const pre = await page.evaluate(() => ({ saved: entry.view.modelLeft || 0, events }));
           assert.equal(pre.saved, saved);
           assert.deepEqual(

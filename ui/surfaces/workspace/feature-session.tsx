@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { setLocale, tr } from '../../shared/i18n.js';
 /* [INPUT]: Owner lease, business projection, cancellable request function, optional surface refresh clock and header slot.
- * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, last verified board read, context-scoped feedback and draft/reading handoff.
+ * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, last verified board read, context-scoped feedback and a committed first desktop frame before handoff.
  * [POS]: Shared by native windows and host Shadow DOM surfaces; no host parsing.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import {
@@ -13,6 +13,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { typographyStyle, layoutZoom } from '../../shared/typography';
 import { readWorkbenchScroll, writeWorkbenchScroll } from './reading.js';
 import { errorMessage } from '../../shared/text.js';
@@ -410,7 +411,13 @@ export function FeatureView({
           reading.current.token = token;
           if (body.current) writeWorkbenchScroll(body.current, 0);
         }
-        if (connected && !gitHandoff) update(value);
+        if (connected && !gitHandoff) {
+          // A hidden WebKit window may not get a frame until after native
+          // presentation. Commit only its incoming content before signalling ready.
+          if (!ready && entry.pending?.owner === owner && entry.pending.placement === 'desktop')
+            flushSync(() => update(value));
+          else update(value);
+        }
         await onReady?.();
         ready = true;
       } catch {

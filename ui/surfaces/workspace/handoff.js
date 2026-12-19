@@ -1,5 +1,5 @@
 /* [INPUT]: A live workbench, confirmed/pending main placement and native motion ownership.
- * [OUTPUT]: A fully opaque handoff cue and accessible status, without replacing content or delaying readiness.
+ * [OUTPUT]: A short press on departure, a stationary landing and accessible status without replacing content.
  * [POS]: Presentation only; leases, drafts and native window movement remain with their existing owners.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { tr } from '../../shared/i18n.js';
@@ -21,13 +21,11 @@ export function installHandoffMotion(root, { native = false } = {}) {
     animation?.cancel();
     animation = null;
   }
-  function animate(frames, hold = false) {
-    cancel();
+  function animate(frames) {
     if (native || keyboard || reduced.matches || document.hidden) return;
     animation = root.animate(frames, {
-      duration: 220,
+      duration: 180,
       easing: 'cubic-bezier(.32,0,.18,1)',
-      fill: hold ? 'forwards' : 'none',
     });
   }
   window.addEventListener('resize', cancel, { signal: events.signal });
@@ -55,13 +53,8 @@ export function installHandoffMotion(root, { native = false } = {}) {
       const message = next ? tr('正在切换位置…') : '';
       if (status.textContent !== message) status.textContent = message;
       if (next === phase && placement === current) return;
-      const arrived =
-        !next && (phase === 'in' || (placement === 'desktop' && current !== 'desktop'));
       const recovering = !next && phase === 'out' && current === placement;
-      const previous = {
-        transform: getComputedStyle(root).transform,
-        opacity: getComputedStyle(root).opacity,
-      };
+      const previous = recovering && animation ? getComputedStyle(root).transform : 'none';
       cancel();
       phase = next;
       placement = current;
@@ -69,16 +62,15 @@ export function installHandoffMotion(root, { native = false } = {}) {
       root.setAttribute('aria-busy', String(!!next));
       if (next) root.dataset.handoff = next;
       else delete root.dataset.handoff;
-      // An embedded move waits at full opacity for its target. The shell then
-      // moves continuously between the two real rectangles. Only a native
-      // handoff needs a small, stationary cue while its window starts.
+      // A cold window can take longer than the cue. Leave a full-sized source
+      // for it to pick up. The native return already ends at the exact bounds.
       if (next === 'out' && target === 'desktop')
-        animate([previous, { transform: 'scale(.99)', opacity: 1 }], true);
-      else if (arrived || recovering)
         animate([
-          recovering ? previous : { transform: 'scale(.99)', opacity: 1 },
-          { transform: 'none', opacity: 1 },
+          { transform: 'none' },
+          { transform: 'scale(.99)', offset: 0.5 },
+          { transform: 'none' },
         ]);
+      else if (previous !== 'none') animate([{ transform: previous }, { transform: 'none' }]);
     },
     destroy() {
       destroyed = true;

@@ -1,5 +1,5 @@
 // [INPUT]: Feature owners, enabled features, startup display preferences, main placement and saved flat/nested layouts.
-// [OUTPUT]: Cold-start main visibility/location, validated recursive layouts with optional visible features/collapsed rows, named preset storage, one main window and atomic group handoff with idempotent repeated placement requests and destination-aware geometry, a hidden-window wake and a source-ready notification on desktop return.
+// [OUTPUT]: Cold-start main visibility/location, validated recursive layouts, named presets, one main window and atomic group handoffs with explicit endpoints, a hidden-window wake and presentation notifications in both directions.
 // [POS]: Main-surface lifecycle within features; no task or model business logic.
 // [PROTOCOL]: Keep features/AGENTS.md in sync.
 use super::*;
@@ -315,7 +315,9 @@ impl Features {
         }
         self.main.target = Some(target.into());
         self.main.target_visible = visible;
-        if self.main.pref.placement == "desktop" && !self.main.display.visible {
+        // A menu outside the WebView should start a visible return promptly
+        // too, without waiting for the next 400 ms desktop poll.
+        if self.main.pref.placement == "desktop" {
             self.main.display.refresh_placement();
         }
         for (id, e) in &mut self.entries {
@@ -467,19 +469,23 @@ impl App {
             super::workbench::confirm_display(receipt).await?;
             return Ok(json!({"ok":true}));
         }
-        if op == "main-return-prepared" {
-            // The notice only wakes an owner-checked read. Target ready still commits the move.
-            if f.main.pref.placement == "desktop"
-                && matches!(f.main.target.as_deref(), Some("overlay" | "sidebar"))
-                && f.entries
-                    .values()
-                    .filter_map(|e| e.pending.as_ref())
-                    .all(|p| p.source_ready)
-            {
-                let revision = format!("return-{:x}", f.ownership_token());
+        if matches!(op, "main-return-prepared" | "main-presented") {
+            // A notification only wakes an owner-checked read. Do not hide
+            // the source until the whole group has committed to the desktop.
+            let notify = if op == "main-presented" {
+                f.main.target.is_none()
+            } else {
+                matches!(f.main.target.as_deref(), Some("overlay" | "sidebar"))
+                    && f.entries
+                        .values()
+                        .filter_map(|e| e.pending.as_ref())
+                        .all(|p| p.source_ready)
+            };
+            if f.main.pref.placement == "desktop" && notify {
+                let revision = format!("{op}-{:x}", f.ownership_token());
                 drop(f);
                 if let Some(client) = self.desktop_client().await {
-                    let command = json!({"kind":"main-return-prepared","revision":revision});
+                    let command = json!({"kind":op,"revision":revision});
                     client
                         .evaluate(format!(
                             "window.__companionFloatingPanel?.panelCommand({command})"
@@ -514,11 +520,13 @@ impl App {
             return self.open_settings_in_host(input["section"].as_str()).await;
         }
         ensure!(op == "main-anchor", "未知主窗口操作");
-        // On return the embedded view is still parked. Use the actual pending
-        // destination, even if the host has not received the new owners yet.
+        // The two directions share the same embedded endpoint. Never target
+        // the legacy launcher during a main-workspace transfer.
         let destination = match f.main.target.as_deref() {
             Some("sidebar") => Some("sidebar"),
             Some("overlay") => Some("overlay"),
+            Some("desktop") if f.main.pref.placement == "sidebar" => Some("sidebar"),
+            Some("desktop") if f.main.pref.placement == "overlay" => Some("overlay"),
             _ => None,
         };
         drop(f);
