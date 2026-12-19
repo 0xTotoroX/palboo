@@ -14,6 +14,8 @@
 
 ## 测试入口与职责
 
+- [model-menu-dial.test.mjs](model-menu-dial.test.mjs)：检查开发版构建边界，在隔离 Chromium 的原生菜单夹具中验收长列表、双向布局、档位与速度、目标失效、键盘和销毁。
+
 - `isolated-chatgpt.mjs` 与 `isolated-chatgpt.swift` 是已验证 macOS 桌面构建的真实宿主验收入口。`withIsolatedChatGPT(async (page, signal) => …)` 提供绑定的独立 Playwright 页面；退出、崩溃、导航离开宿主或进程失联时撤销测试。临时后台使用当前工作树的 debug 程序，独立配置与测试端口，禁止原生功能窗口。Swift 经 LaunchServices 启动隐藏实例，核验进程、数据目录和禁止激活策略，控制进程退出后按归属结束测试后台与宿主。
 
 - `task-progress.test.mjs` 核验随包市场、唯一聚合 Skill、Grok Bot MCP 握手和工具、委派目录、原生目标进度及 CLI 入参；指定本机 Codex 和 Palboo 程序时，在独立目录安装、查询技能与钩子，验证同一任务跨命令更新、回读用户暂缓与编辑、拒绝其他聊天读取及单任务同步的离线边界。

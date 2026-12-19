@@ -1,0 +1,152 @@
+/* [INPUT]: 宿主配色与拨盘位置。 [OUTPUT]: 开发版哑光拨盘，样式仅进入自身 ShadowRoot。
+ * [POS]: model-menu-arc.js 的局部样式。 [PROTOCOL]: 与 ui/codex/AGENTS.md 同步。 */
+:host {
+  --paper: light-dark(#fcfcfd, #202022);
+  --ink: light-dark(#202026, #f1f1f4);
+  --muted: light-dark(#5b5b64, #bbb9c4);
+  --tick: light-dark(#a7a7b0, #65656d);
+  --accent: light-dark(#7240c2, #bda0ff);
+  display: grid;
+  grid-template-rows: 32px 1fr 32px;
+  font:
+    13px/1.2 -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  border-radius: 16px;
+  box-shadow: 0 5px 22px #0002;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+header,
+output {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+  padding: 0 12px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+}
+header {
+  color: var(--muted);
+  justify-content: space-between;
+}
+header span {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+header svg {
+  width: 14px;
+  height: 14px;
+}
+output {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+  justify-content: center;
+}
+output strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 550;
+}
+output span {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+}
+output svg {
+  height: 16px;
+  width: 16px;
+}
+section {
+  position: relative;
+  min-height: 0;
+  outline: none;
+  cursor: pointer;
+}
+section:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+}
+section > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.rail {
+  stroke: color-mix(in srgb, var(--ink) 10%, var(--paper));
+  stroke-width: 7;
+}
+.ticks {
+  stroke: var(--tick);
+  stroke-width: 1.1;
+}
+.hot,
+.trail {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+.trail {
+  stroke-width: 2.6;
+}
+.track:not(.active) :is(.trail, .hot) {
+  visibility: hidden;
+}
+.thumb {
+  fill: var(--paper);
+  stroke: color-mix(in srgb, var(--ink) 42%, var(--paper));
+}
+.eyes {
+  fill: var(--ink);
+}
+.level {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 13px;
+  transform: translate(-50%, -50%) scale(var(--size, 1));
+  pointer-events: none;
+}
+.level svg {
+  width: 22px;
+  height: 22px;
+}
+.level.active,
+header .active {
+  color: var(--accent);
+  font-weight: 640;
+}
+.level.off {
+  color: color-mix(in srgb, var(--ink) 41%, var(--paper));
+}
+:host([data-unavailable]) .thumb {
+  opacity: 0.48;
+}
+:host([data-unavailable]) output span {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .level {
+    transition: color 80ms ease;
+  }
+  header span {
+    transition: opacity 90ms ease;
+  }
+}

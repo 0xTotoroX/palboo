@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 已加载 Rspack 模块、已提交 React 树、分区或统一标签控制器和 side-chat-attachment 适配。
- * [OUTPUT]: 已加载的宿主运行时、可按谓词寻找的 nativeScope 及独立主聊天接力接口。
+ * [OUTPUT]: 已加载的宿主运行时、已提交节点路径、可按谓词寻找的 nativeScope 及独立主聊天接力接口。
  * [POS]: ChatGPT 私有接口兼容边界；未知结构拒绝，不修改 App 包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -34,7 +34,7 @@ export async function loadedRuntime() {
 }
 
 // DOM 指针可能指向 alternate。沿当前发布树验证每条父子边，不使用过期 hook。
-export function nativeScope(element, accepts = (value) => !!value.value?.routeKind) {
+export function nativePath(element) {
   // ProseMirror 自己创建 editor DOM；从最近的 React 承载节点开始。
   let first;
   for (let node = element, depth = 0; node && depth < 30; node = node.parentElement, depth++) {
@@ -63,7 +63,11 @@ export function nativeScope(element, accepts = (value) => !!value.value?.routeKi
     path.push(child);
     current = child;
   }
-  for (const fiber of path.reverse()) {
+  return path.reverse();
+}
+
+export function nativeScope(element, accepts = (value) => !!value.value?.routeKind) {
+  for (const fiber of nativePath(element) || []) {
     const candidates = [fiber.memoizedProps?.value];
     let hook = fiber.memoizedState;
     for (let i = 0; hook && i < 150; i++, hook = hook.next)

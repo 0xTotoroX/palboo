@@ -1,0 +1,218 @@
+/* [INPUT]: 开发版原生菜单拨盘与合成的已提交模型选择器。
+ * [OUTPUT]: 档位、速度、原生点击、滚动、目标过期和清理检查。
+ * [POS]: Chromium 隔离验收，不访问真实聊天。 [PROTOCOL]: 见 tests/AGENTS.md。 */
+import assert from 'node:assert/strict';
+import { test, before, after } from 'node:test';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { buildPanel } from '../scripts/build-panel.mjs';
+
+let browser, script;
+before(async () => {
+  browser = await chromium.launch({
+    executablePath: process.env.PALBOO_CHROME_BIN || process.env.CHROME_PATH || undefined,
+  });
+  const result = await build({
+    stdin: {
+      contents: `
+  import {installModelMenuDial} from './ui/codex/model-menu-dial.js';
+  import {setLocale} from './ui/shared/i18n.js';
+  setLocale(document.documentElement.lang);
+  window.stopDial=installModelMenuDial(()=>true);`,
+      resolveDir: process.cwd(),
+    },
+    bundle: true,
+    write: false,
+    loader: { '.css': 'text' },
+    define: { PALBOO_DEVELOPMENT: 'true' },
+  });
+  script = result.outputFiles[0].text;
+});
+after(() => browser?.close());
+
+async function fixture(t, { left = false, lang = 'en', reducedMotion = 'no-preference' } = {}) {
+  const p = await browser.newPage({ viewport: { width: 806, height: 515 }, reducedMotion });
+  t.after(() => p.close());
+  p.setDefaultTimeout(2500);
+  await p.setContent(`<!doctype html><html lang="${lang}"><style>
+ #list {position:absolute;top:70px;left:${left ? 560 : 366}px;width:222px;height:320px;overflow:auto;color-scheme:${left ? 'dark' : 'light'};}
+ [role=menuitemradio]{height:32px}
+ </style><button id="trigger" data-selected-reasoning-effort="high" aria-controls="list">Open</button>
+ <div role="menu" aria-labelledby="trigger" id="list" data-state="closed" hidden>
+ <div data-model-picker-view="advanced"></div></div></html>`);
+  await p.evaluate(() => {
+    const button = document.querySelector('button'),
+      menu = document.querySelector('#list');
+    const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+    const models = Array.from({ length: 16 }, (_, i) => ({
+      id: 'id' + i,
+      label: 'Model ' + i,
+      reasoning: levels,
+      fast: true,
+      ultrafast: true,
+    }));
+    const picker = (window.picker = {
+      models,
+      model: 'id0',
+      powerSelections: levels
+        .filter((k) => k !== 'max')
+        .map((reasoningEffort) => ({ model: 'id0', reasoningEffort })),
+      serviceTierOptions: [{ value: null }, { value: 'priority' }, { value: 'ultrafast' }],
+      onSelectModel() {},
+      onCommitPower() {},
+    });
+    const mount = (node, key, memoizedProps) => {
+      const parent = { stateNode: {} };
+      parent.stateNode.current = parent;
+      node.__reactFiber$test = parent.child = { key, memoizedProps, return: parent };
+    };
+    mount(button, null, picker);
+    window.calls = [];
+    window.clicks = 0;
+    for (const model of models) {
+      const row = document.createElement('div');
+      row.role = 'menuitemradio';
+      row.tabIndex = -1;
+      row.setAttribute('aria-checked', String(model.id === picker.model));
+      row.textContent = model.label;
+      row.onclick = () => window.clicks++;
+      menu.firstElementChild.append(row);
+      mount(row, model.id, {});
+    }
+    button.onclick = () => {
+      menu.hidden = false;
+      menu.dataset.state = 'open';
+      button.setAttribute('aria-expanded', 'true');
+    };
+    window.token = 'first';
+    window.__palbooModelControl = {
+      inputTarget: () => ({ trigger: button, token: window.token }),
+      snapshot: async () => ({
+        target: { id: 'chat' },
+        revision: 'opened',
+        models,
+        status: 'ready',
+        current: { model: 'id0', reasoning: 'high', speed: 'standard' },
+      }),
+      apply: async (request) => {
+        window.calls.push(request);
+        return { status: 'success' };
+      },
+    };
+  });
+  await p.addScriptTag({ content: script });
+  const dial = p.locator('[data-palboo-model-dial]'),
+    rows = p.locator('[role=menuitemradio]');
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  const board = dial.locator('section');
+  const point = async (i, lane) => {
+    const label = await dial.locator('.level').nth(i).boundingBox();
+    const rect = await board.boundingBox();
+    const x = lane === 0 ? 40 : lane === 1 ? rect.width * 0.64 : rect.width - 12;
+    await p.mouse.move(rect.x + (left ? rect.width - x : x), label.y + label.height / 2, {
+      steps: 7,
+    });
+  };
+  const down = async (i) => {
+    await rows.nth(i).hover();
+    await p.mouse.down();
+  };
+  return { p, dial, board, rows, point, down };
+}
+test('only development bundles include the native dial', async () => {
+  for (const dev of [true, false])
+    assert.equal((await buildPanel(undefined, dev)).includes('palbooModelDial'), dev);
+});
+for (const left of [false, true]) {
+  test(
+    'native scroll and one gesture for model, effort and speed ' + (left ? 'on left' : 'on right'),
+    async (t) => {
+      const { p, dial, rows, board, point, down } = await fixture(t, {
+        left,
+        lang: left ? 'zh-CN' : 'en',
+        reducedMotion: left ? 'reduce' : 'no-preference',
+      });
+      assert.equal(await p.locator('#list > [data-palboo-model-dial]').count(), 1);
+      assert.equal(await dial.locator('.level').count(), 7);
+      const box = await dial.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= 806);
+      assert.ok(await dial.locator('header').evaluate((el) => el.scrollWidth <= el.clientWidth));
+      await rows.nth(1).click();
+      assert.equal(await p.evaluate(() => clicks), 1);
+      await rows.last().scrollIntoViewIfNeeded();
+      assert.deepEqual(await dial.boundingBox(), box);
+      await down(15);
+      await point(2, 1);
+      await p.waitForFunction(() =>
+        document
+          .querySelector('[data-palboo-model-dial]')
+          .shadowRoot.querySelector('section')
+          .getAttribute('aria-valuetext')
+          .match(/Fast|快速/),
+      );
+      if (!left) await point(6, 2);
+      await p.mouse.up();
+      await p.waitForFunction(() => window.calls.length);
+      assert.deepEqual(await p.evaluate(() => calls), [
+        {
+          target: { id: 'chat' },
+          expectedRevision: 'opened',
+          selection: {
+            model: 'id15',
+            reasoning: left ? 'high' : 'persistent',
+            speed: left ? 'fast' : 'ultrafast',
+          },
+        },
+      ]);
+      assert.equal(await dial.count(), 0);
+      assert.equal(await p.evaluate(() => clicks), 1);
+    },
+  );
+}
+test('unavailable grades, wheel to the end, Escape and stale target never write', async (t) => {
+  const { p, board, dial, point, down } = await fixture(t);
+  await down(0);
+  await point(4, 0);
+  await p.mouse.up();
+  await board.hover();
+  for (let i = 0; i < 6; i++) await p.mouse.wheel(0, 70);
+  await p.waitForFunction(
+    () =>
+      document
+        .querySelector('[data-palboo-model-dial]')
+        .shadowRoot.querySelector('section')
+        .getAttribute('aria-valuenow') === '7',
+  );
+  await down(1);
+  await point(2, 2);
+  await p.keyboard.press('Escape');
+  await p.mouse.up();
+  assert.equal(await dial.count(), 0);
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  await down(1);
+  await point(2, 2);
+  await p.evaluate(() => (window.token = 'replaced'));
+  await p.mouse.up();
+  await dial.waitFor({ state: 'detached' });
+  assert.deepEqual(await p.evaluate(() => calls), []);
+});
+test('keyboard commits once and teardown removes listeners and the menu child', async (t) => {
+  const { p, dial, rows } = await fixture(t);
+  await rows.nth(1).focus();
+  await p.keyboard.press('ArrowRight');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => window.calls.length);
+  assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
+    { model: 'id1', reasoning: 'xhigh', speed: 'standard' },
+  ]);
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  await p.evaluate(() => stopDial());
+  assert.equal(await dial.count(), 0);
+  await p.locator('#trigger').click();
+  await p.waitForTimeout(200);
+  assert.equal(await dial.count(), 0);
+});
