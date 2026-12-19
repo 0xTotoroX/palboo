@@ -12,10 +12,36 @@ struct DockFocus {
         if let pid, pid > 0, pid != launcher { previous = pid }
     }
 
-    func containsWorkspace(bundleID: String?, desktopPIDs: [pid_t]) -> Bool {
+    func containsWorkspace(bundleID: String?, desktopPIDs: [pid_t], hostPID: pid_t? = nil) -> Bool {
         guard let previous else { return false }
         if !desktopPIDs.isEmpty { return desktopPIDs.contains(previous) }
+        if let hostPID { return previous == hostPID }
         return bundleID == "com.openai.codex" || bundleID == "com.openai.chat"
+    }
+}
+
+// 日常版与隔离测试可以共用同一个 ChatGPT 应用标识。只读取监督进程保存的宿主身份。
+private struct DevelopmentBinding: Decodable {
+    struct Host: Decodable {
+        let pid: pid_t
+        let executable: String
+        let startedAt: String
+    }
+    let runtime: String
+    let supervisorPid: pid_t
+    let hostProcess: Host
+
+    func matches(_ app: NSRunningApplication, directory: URL, supervisor: pid_t?) -> Bool {
+        guard app.processIdentifier == hostProcess.pid, !app.isTerminated,
+              app.executableURL?.path == hostProcess.executable, let launched = app.launchDate,
+              directory.standardizedFileURL.path == URL(fileURLWithPath: runtime).standardizedFileURL.path,
+              supervisor == nil || supervisor == supervisorPid else { return false }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        let stamp = hostProcess.startedAt.split(separator: " ").joined(separator: " ")
+        guard let start = formatter.date(from: stamp) else { return false }
+        return abs(launched.timeIntervalSince(start)) < 2
     }
 }
 
@@ -73,6 +99,28 @@ final class WorkbenchMenu: NSObject {
 
     @objc private func activated(_ notification: Notification) {
         observeFront(notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+    }
+
+    func connectedHostPID() -> pid_t? {
+        let hosts = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex")
+        guard let directory = notice.dataDirectory, startupProgress?.mode == "development" else {
+            return hosts.count == 1 ? hosts.first?.processIdentifier : nil
+        }
+        var records = [directory.deletingLastPathComponent().appendingPathComponent("session.json")]
+        let mode = LifecycleNotice.cacheURL.deletingLastPathComponent().appendingPathComponent("app-mode.json")
+        if let bytes = try? Data(contentsOf: mode),
+           let prefs = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+           let source = prefs["source"] as? String, source.hasPrefix("/") {
+            records.append(URL(fileURLWithPath: source).appendingPathComponent("target/dev/session.json"))
+        }
+        for file in records {
+            guard let bytes = try? Data(contentsOf: file),
+                  let binding = try? JSONDecoder().decode(DevelopmentBinding.self, from: bytes) else { continue }
+            if let host = hosts.first(where: {
+                binding.matches($0, directory: directory, supervisor: startupProgress?.supervisorPID)
+            }) { return host.processIdentifier }
+        }
+        return hosts.count == 1 ? hosts.first?.processIdentifier : nil
     }
 
     // 菜单内容只在点击时读取。切换开发来源或更换后台后，旧菜单不能操作新实例。
@@ -246,7 +294,8 @@ final class WorkbenchMenu: NSObject {
         let desktopPIDs = NSRunningApplication.runningApplications(withBundleIdentifier: "local.palboo.launcher")
             .filter { $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
             .map(\.processIdentifier)
-        let foreground = focus.containsWorkspace(bundleID: front?.bundleIdentifier, desktopPIDs: desktopPIDs)
+        let foreground = focus.containsWorkspace(bundleID: front?.bundleIdentifier, desktopPIDs: desktopPIDs,
+                                                 hostPID: connectedHostPID())
         perform(["op": "dock", "foreground": foreground],
                 returnFocus: foreground && desktopPIDs.isEmpty ? focus.previous : nil)
         return true

@@ -469,7 +469,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let menu = WorkbenchMenu(notice: notice)
         menu.activate = { [weak self] pid in
             guard let self else { return }
-            developmentTarget = pid
+            developmentTarget = pid ?? self.workbench?.connectedHostPID()
             self.finishDevelopment(generation: self.notice.generation)
         }
         menu.quit = { [weak self] in self?.quitWorkbench() }
@@ -522,7 +522,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
                         #if LAUNCHER_UI_TEST
                         self.checkStartupCompletion()
                         #else
-                        if launchedDevelopment { self.finishDevelopment(generation: self.notice.generation) }
+                        if launchedDevelopment {
+                            developmentTarget = developmentTarget ?? self.workbench?.connectedHostPID()
+                            self.finishDevelopment(generation: self.notice.generation)
+                        }
                         #endif
                     }
                 }
@@ -597,6 +600,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
         focus.observe(1, excluding: 1)
         precondition(focus.previous == 2 && !focus.containsWorkspace(bundleID: "com.apple.finder", desktopPIDs: []))
         precondition(focus.containsWorkspace(bundleID: "com.openai.codex", desktopPIDs: []))
+        precondition(!focus.containsWorkspace(bundleID: "com.openai.codex", desktopPIDs: [], hostPID: 4))
+        precondition(focus.containsWorkspace(bundleID: "com.openai.codex", desktopPIDs: [], hostPID: 2))
         precondition(!focus.containsWorkspace(bundleID: "com.openai.codex", desktopPIDs: [3]))
         focus.observe(3, excluding: 1)
         precondition(focus.containsWorkspace(bundleID: "local.palboo.launcher", desktopPIDs: [3]))
