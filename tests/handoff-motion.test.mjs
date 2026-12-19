@@ -1,11 +1,65 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: A fully opaque handoff preserves content/drafts/scroll, blocks interaction, restores on cancellation, respects reduced motion and coalesces repeated window requests.
+ * [OUTPUT]: A fully opaque handoff preserves content/drafts/scroll, bounds long frames, blocks interaction, restores on cancellation, respects reduced motion and coalesces repeated window requests.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+
+test('long host frames cannot skip the move or separate the toolbar from chat space', async (t) => {
+  const script = await build({
+    entryPoints: ['ui/surfaces/embedded/shell/placement-motion.js'],
+    bundle: true,
+    globalName: 'placement',
+    write: false,
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'no-preference' });
+  await page.setContent(`
+    <div id="surface" data-open="true" style="width:640px;height:600px;border-radius:25px">
+      <div class="csw-workbench" style="padding-top:12px"></div>
+    </div>
+    <aside id="slot" style="width:500px"></aside>`);
+  await page.addScriptTag({ content: script.outputFiles[0].text });
+  const frames = await page.evaluate(async () => {
+    const surface = document.querySelector('#surface');
+    const workspace = surface.firstElementChild;
+    const slot = document.querySelector('#slot');
+    const motion = placement.installPlacementMotion({
+      popover: surface,
+      glass: surface,
+      panel: surface,
+    });
+    motion.capture('overlay');
+    const from = motion.capture('sidebar');
+    surface.style.width = '500px';
+    surface.style.borderRadius = '0';
+    workspace.style.paddingTop = '0';
+    let released = 0;
+    motion.play(from, { slot, width: 500, scale: 1, release: () => released++ });
+    const animations = [surface, workspace, slot].map((node) => node.getAnimations()[0]);
+    const times = [];
+    // Advance the browser timelines without blocking the test machine. Sample
+    // after the controller has run, at the point the next frame would paint.
+    for (const jump of [205, 320]) {
+      for (const animation of animations) animation.currentTime = jump;
+      await new Promise(requestAnimationFrame);
+      times.push(animations.map((a) => Math.round(a.currentTime)));
+    }
+    for (let i = 0; i < 90 && !released; ++i) await new Promise(requestAnimationFrame);
+    const result = { times, released, remaining: document.getAnimations().length };
+    motion.destroy();
+    return result;
+  });
+  assert.deepEqual(frames.times, [
+    [32, 32, 32],
+    [64, 64, 64],
+  ]);
+  assert.equal(frames.released, 1);
+  assert.equal(frames.remaining, 0);
+});
 
 test('workbench moves as one surface without repeated pending text or lost draft nodes', async (t) => {
   const script = (

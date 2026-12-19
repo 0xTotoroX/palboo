@@ -1,10 +1,13 @@
 /* [INPUT]: The mounted shell, its previous and committed rectangles, and the chat's reserved width.
- * [OUTPUT]: One reversible overlay/sidebar move. No copies of the content or the host page.
+ * [OUTPUT]: One reversible overlay/sidebar move with a bounded frame step. No copies of the content or the host page.
  * [POS]: Embedded geometry only. Feature ownership and native window motion have their own lifetimes.
  * [PROTOCOL]: Keep shell/AGENTS.md in sync. */
 const embedded = (value) => value === 'overlay' || value === 'sidebar';
 const duration = 240;
 const easing = 'cubic-bezier(.32,0,.18,1)';
+// Match the native window. A long chat layout can consume an entire animation
+// between paints. Only correct a missed frame, leaving normal playback alone.
+const maxFrameStep = 32;
 
 export function installPlacementMotion(shell) {
   const events = new AbortController();
@@ -16,6 +19,7 @@ export function installPlacementMotion(shell) {
   function stop() {
     if (!active) return;
     const { animations, surface, reservation } = active;
+    cancelAnimationFrame(active.frame);
     active = null;
     for (const animation of animations) animation.cancel();
     delete surface.dataset.placementMotion;
@@ -117,7 +121,7 @@ export function installPlacementMotion(shell) {
       const timing = { duration: Math.max(80, duration * distance), easing, fill: 'both' };
       surface.dataset.placementMotion = placement;
       const animations = [];
-      const flight = { surface, reservation, animations, start: from.docked };
+      const flight = { surface, reservation, animations, start: from.docked, frame: 0 };
       active = flight;
       const finish = () => {
         if (active === flight) stop();
@@ -158,7 +162,22 @@ export function installPlacementMotion(shell) {
             ),
           );
         }
-        Promise.all(animations.map((a) => a.finished)).then(finish, finish);
+        let last = 0;
+        const advance = () => {
+          if (active !== flight) return;
+          if (!surface.isConnected || animations.some((a) => a.playState === 'idle'))
+            return finish();
+          if (animations.some((a) => a.playState === 'paused')) {
+            Promise.all(animations.map((a) => a.finished)).then(finish, finish);
+            return;
+          }
+          const now = animations[0].currentTime ?? 0;
+          last = Math.min(now, last + maxFrameStep);
+          if (timing.duration - last < 0.01) return finish();
+          if (last < now) for (const animation of animations) animation.currentTime = last;
+          flight.frame = requestAnimationFrame(advance);
+        };
+        flight.frame = requestAnimationFrame(advance);
       } catch {
         // A host can unmount between measurement and animation. Never strand its spacer.
         finish();
