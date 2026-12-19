@@ -590,6 +590,16 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
     private func checkWorkbenchMenu() {
         precondition(notice.statusItem.button?.target === workbench)
+        var focus = DockFocus()
+        focus.observe(1, excluding: 1)
+        precondition(!focus.containsWorkspace(bundleID: nil, desktopPIDs: []))
+        focus.observe(2, excluding: 1)
+        focus.observe(1, excluding: 1)
+        precondition(focus.previous == 2 && !focus.containsWorkspace(bundleID: "com.apple.finder", desktopPIDs: []))
+        precondition(focus.containsWorkspace(bundleID: "com.openai.codex", desktopPIDs: []))
+        precondition(!focus.containsWorkspace(bundleID: "com.openai.codex", desktopPIDs: [3]))
+        focus.observe(3, excluding: 1)
+        precondition(focus.containsWorkspace(bundleID: "local.palboo.launcher", desktopPIDs: [3]))
         let sample = WorkbenchSnapshot(visible: true, busy: false, revision: "one", groups: [
             .init(kind: "placement", label: "Position", options: [
                 .init(id: "overlay", label: "Overlay", checked: false, disabled: false),

@@ -4,6 +4,21 @@
 // [PROTOCOL]: 变更时检查 scripts/AGENTS.md。
 import AppKit
 
+// macOS 可能先激活菜单栏启动器，再转发 Dock 的 reopen。保留启动器以外最近的前台进程。
+struct DockFocus {
+    private(set) var previous: pid_t?
+
+    mutating func observe(_ pid: pid_t?, excluding launcher: pid_t) {
+        if let pid, pid > 0, pid != launcher { previous = pid }
+    }
+
+    func containsWorkspace(bundleID: String?, desktopPIDs: [pid_t]) -> Bool {
+        guard let previous else { return false }
+        if !desktopPIDs.isEmpty { return desktopPIDs.contains(previous) }
+        return bundleID == "com.openai.codex" || bundleID == "com.openai.chat"
+    }
+}
+
 struct WorkbenchSnapshot: Decodable {
     struct Group: Decodable {
         struct Choice: Decodable {
@@ -30,6 +45,7 @@ final class WorkbenchMenu: NSObject {
     }
 
     private let notice: LifecycleNotice
+    private var focus = DockFocus()
     private var pending = false
     private var menuSession: Data?
     var quit: (() -> Void)?
@@ -40,8 +56,23 @@ final class WorkbenchMenu: NSObject {
     init(notice: LifecycleNotice) {
         self.notice = notice
         super.init()
+        observeFront(NSWorkspace.shared.frontmostApplication)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(activated(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil
+        )
         notice.statusItem.button?.target = self
         notice.statusItem.button?.action = #selector(open)
+    }
+
+    deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
+
+    private func observeFront(_ app: NSRunningApplication?) {
+        focus.observe(app?.processIdentifier, excluding: ProcessInfo.processInfo.processIdentifier)
+    }
+
+    @objc private func activated(_ notification: Notification) {
+        observeFront(notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
     }
 
     // 菜单内容只在点击时读取。切换开发来源或更换后台后，旧菜单不能操作新实例。
@@ -177,7 +208,7 @@ final class WorkbenchMenu: NSObject {
         }
     }
 
-    private func perform(_ body: [String:Any], path: String = "workbench") {
+    private func perform(_ body: [String:Any], path: String = "workbench", returnFocus: pid_t? = nil) {
         guard let current = menuSession else { return }
         post(body, path: path, session: current) { [weak self] result in
             guard let self else { return }
@@ -186,6 +217,10 @@ final class WorkbenchMenu: NSObject {
                 let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any]
                 if path == "settings/open" || reply?["show"] as? Bool == true {
                     self.activate?(reply?["pid"] as? Int32)
+                } else if let returnFocus, reply?["show"] as? Bool == false,
+                          reply?["placement"] as? String != "desktop",
+                          NSRunningApplication.current.isActive {
+                    self.activate?(returnFocus)
                 }
             } catch {
                 self.showError(error.localizedDescription)
@@ -206,9 +241,14 @@ final class WorkbenchMenu: NSObject {
         if pending { return true }
         guard let current = session() else { return false }
         menuSession = current
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-        let foreground = ["com.openai.codex", "com.openai.chat", "local.palboo.launcher"].contains(front)
-        perform(["op": "dock", "foreground": foreground])
+        observeFront(NSWorkspace.shared.frontmostApplication)
+        let front = focus.previous.flatMap { NSRunningApplication(processIdentifier: $0) }
+        let desktopPIDs = NSRunningApplication.runningApplications(withBundleIdentifier: "local.palboo.launcher")
+            .filter { $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+            .map(\.processIdentifier)
+        let foreground = focus.containsWorkspace(bundleID: front?.bundleIdentifier, desktopPIDs: desktopPIDs)
+        perform(["op": "dock", "foreground": foreground],
+                returnFocus: foreground && desktopPIDs.isEmpty ? focus.previous : nil)
         return true
     }
 }

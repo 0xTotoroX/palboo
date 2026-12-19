@@ -106,4 +106,4 @@ verify 的网页产物检查包含 reader.html，完整验收执行 tests/web-li
 
 - 完整 DMG 要求独立 Reminders Connector 的签名双架构 ZIP。开发及本机安装可从同级仓库 `reminders-connector/dist/RemindersConnector.zip` 读取，或用 `REMINDERS_CONNECTOR_ARCHIVE` 显式指定。发行构建先查询独立项目的 GitHub Latest 稳定版并写入本次版本锁，放入签名应用及打包报告。提交内的版本锁提供开发默认值和发行下限，构建保持标签源码不变。CI 在发布前复查候选的连接器版本，期间上游更新则要求重新打包。两个应用使用同一版本、构建号与 SHA-256 发布记录；Palboo 在签名前验签并内置，安装应用本身不启动或安装连接器。
 
-- [workbench-menu.swift](workbench-menu.swift) 接管运行中 App 的状态栏按钮。点击时读取当前实例的菜单状态，按修订和运行实例提交位置、预设与显隐选择。Dock 重新唤起时检查前台应用。设置留在当前 ChatGPT，退出只请求绑定的后台。启停提示按原偏好独立显示。完整 App 的 `PalbooWorkbenchMenuVersion` 供开发安装检查。
+- [workbench-menu.swift](workbench-menu.swift) 接管运行中 App 的状态栏按钮。点击时读取当前实例的菜单状态，按修订和运行实例提交位置、预设与显隐选择。Dock 重新唤起时检查点击前的前台进程，排除先收到激活事件的启动器。侧栏和浮层判断 ChatGPT，桌面模式判断独立窗口。设置留在当前 ChatGPT，退出只请求绑定的后台。启停提示按原偏好独立显示。完整 App 的 `PalbooWorkbenchMenuVersion` 供开发安装检查。
