@@ -564,12 +564,12 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
         x: e.clientX,
         y: e.clientY,
         held: inside,
-        rect: arc.board.getBoundingClientRect(),
+        point: arc.startDrag(e),
       };
       if (inside) {
         stop(e);
         host.setPointerCapture(e.pointerId);
-        arc.point(e, drag.rect);
+        drag.point(e);
       }
     },
     options,
@@ -593,21 +593,21 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
       if (!frame)
         frame = requestAnimationFrame(() => {
           frame = 0;
-          if (drag?.last) arc.point(drag.last, drag.rect);
+          if (drag?.last) drag.point(drag.last);
         });
     },
     options,
   );
   function finish(e) {
     if (e.pointerId !== drag?.id) return;
-    const { held, rect } = drag;
+    const { held, point } = drag;
     drag = null;
     if (!held) return;
     stop(e);
     cancelAnimationFrame(frame);
     frame = 0;
     if (host.hasPointerCapture(e.pointerId)) host.releasePointerCapture(e.pointerId);
-    const choice = e.type === 'pointerup' && valid() ? arc.point(e, rect) : null;
+    const choice = e.type === 'pointerup' && valid() ? point(e) : null;
     if (choice) void commit(source, choice);
     else show(source);
   }

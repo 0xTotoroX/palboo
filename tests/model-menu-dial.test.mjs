@@ -422,7 +422,17 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
   for (const speed of ['fast', 'ultrafast', 'fast', 'standard']) {
     await trigger.click();
     await dial.waitFor();
-    await dial.locator('[data-speed="' + speed + '"]').click();
+    if (speed === 'ultrafast') {
+      const ball = await dial.locator('.thumb circle').boundingBox();
+      const box = await dial.boundingBox();
+      const y = ball.y + ball.height / 2;
+      await p.mouse.move(ball.x + ball.width / 2, y);
+      await p.mouse.down();
+      await p.mouse.move(box.x + box.width + 8, y, { steps: 14 });
+      await p.mouse.up();
+    } else {
+      await dial.locator('[data-speed="' + speed + '"]').click();
+    }
     await p.waitForFunction(
       (speed) =>
         host.configs['chat-a'].speed === speed && !document.querySelector('[data-fixture-menu]'),
@@ -455,6 +465,63 @@ test('switching from Astra offers Sol Ultra Fast even if the open picker only of
   assert.equal(await dial.locator('[data-speed="ultrafast"]').count(), 0);
   await down(2);
   await point(2, 2);
+  await p.mouse.up();
+  await p.waitForFunction(() => calls.length);
+  assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
+    { model: 'id2', reasoning: 'high', speed: 'ultrafast' },
+  ]);
+});
+
+for (const left of [false, true]) {
+  test(
+    'ball follows small horizontal moves and holds the outer tier beyond the ' +
+      (left ? 'left' : 'right') +
+      ' edge',
+    async (t) => {
+      const { p, dial, board } = await fixture(t, left ? { left } : { zoom: 1.2 });
+      const ball = dial.locator('.thumb circle');
+      const box = await ball.boundingBox();
+      const rect = await board.boundingBox();
+      const sign = left ? -1 : 1;
+      const x = box.x + box.width / 2 - sign * 6,
+        y = box.y + box.height / 2 + 5;
+      await p.mouse.move(x, y);
+      await p.mouse.down();
+      await p.mouse.move(x + sign * 6, y);
+      await p.waitForFunction(
+        ({ start, sign }) => {
+          const thumb = document
+            .querySelector('[data-palboo-model-dial]')
+            .shadowRoot.querySelector('.thumb circle');
+          return (thumb.getBoundingClientRect().left - start) * sign > 4;
+        },
+        { start: box.x, sign },
+      );
+      const edge = left ? rect.x : rect.x + rect.width;
+      await p.mouse.move(edge + sign * 10, y, { steps: 12 });
+      await p.mouse.up();
+      await p.waitForFunction(() => calls.length);
+      assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
+        { model: 'id0', reasoning: 'high', speed: 'ultrafast' },
+      ]);
+    },
+  );
+}
+test('dropping on the double bolt keeps the starting effort; Escape cancels even past the edge', async (t) => {
+  const { p, dial, board, down } = await fixture(t);
+  const ball = await dial.locator('.thumb circle').boundingBox(),
+    rect = await board.boundingBox();
+  await p.mouse.move(ball.x + ball.width / 2, ball.y + ball.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(rect.x + rect.width + 20, ball.y + ball.height / 2, { steps: 8 });
+  await p.keyboard.press('Escape');
+  await p.mouse.up();
+  assert.deepEqual(await p.evaluate(() => calls), []);
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  await down(2);
+  const bolt = await dial.locator('[data-speed=ultrafast]').boundingBox();
+  await p.mouse.move(bolt.x + bolt.width / 2, bolt.y + bolt.height / 2, { steps: 12 });
   await p.mouse.up();
   await p.waitForFunction(() => calls.length);
   assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [

@@ -1,5 +1,5 @@
 /* [INPUT]: 菜单可见空间、当前模型可用档位和速度、视口指针坐标。
- * [OUTPUT]: 哑光弧形拨盘与一次候选选择，预览不写入宿主。
+ * [OUTPUT]: 哑光弧形拨盘、按下时捕获的拖动坐标与一次候选选择，预览不写入宿主。
  * [POS]: 仅开发版的原生菜单视图。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
 import { clamp, escapeHtml } from '../shared/text.js';
@@ -195,25 +195,55 @@ export function createMenuArc(host, levels, left) {
       : model.allowed[0];
     preview(levels.indexOf(initial), Math.max(0, speeds.indexOf(current?.speed)));
   }
-  // 垂直滑动只决定档位，速度分界线不随弧线弯曲。
-  function point(event, rect) {
-    // 用按下时的实际绘制尺寸换算，保留小数缩放，不在每一帧重新读取布局。
-    if (!rect.width || !rect.height) return null;
-    const x = ((event.clientX - rect.left) / rect.width) * w;
-    const y = clamp(((event.clientY - rect.top) / rect.height) * h, margin, h - margin);
+  // 从名单或空白区滑入时按轨道位置选速。横向分界不随弧线弯曲。
+  function laneAt(x) {
     const raw = (mirror(x) - inset - base - bow / 2) / step;
-    // 保留弧线自身的横向宽度，指针对准任一刻度时滑块都落在该条轨道上。
     const band = Math.floor(raw);
     const pad = (bow / 2 + 1) / step;
-    const depth = clamp(band + smooth((raw - band - pad) / (1 - 2 * pad)), 0, speeds.length - 1);
-    const index = levels.length === 1 ? 0 : Math.round((y - margin) / pitch);
-    const choice = preview(index, Math.round(depth), y, depth);
-    return event.clientX >= rect.left &&
-      event.clientX <= rect.right &&
-      event.clientY >= rect.top &&
-      event.clientY <= rect.bottom
-      ? choice
-      : null;
+    return band + smooth((raw - band - pad) / (1 - 2 * pad));
+  }
+
+  function startDrag(start) {
+    const rect = board.getBoundingClientRect();
+    const ball = thumb.getBoundingClientRect();
+    const targets = heads.map((head) => head.getBoundingClientRect());
+    const initialGrade = grade,
+      initialLane = lane;
+    const grabbed =
+      start.composedPath().includes(board) &&
+      start.clientX >= ball.left &&
+      start.clientX <= ball.right &&
+      start.clientY >= ball.top &&
+      start.clientY <= ball.bottom;
+    // 仅按下时读取布局。球跟随相对位移，抓在球边也不会跳档。
+    return ({ clientX, clientY }) => {
+      if (!rect.width || !rect.height) return null;
+      if (clientY < rect.top) {
+        const target = targets.findIndex(
+          (box) =>
+            clientX >= box.left &&
+            clientX <= box.right &&
+            clientY >= box.top &&
+            clientY <= box.bottom,
+        );
+        return target < 0 ? null : preview(initialGrade, target);
+      }
+      if (clientY > rect.bottom) return null;
+      const x = ((clientX - rect.left) / rect.width) * w;
+      const y = grabbed
+        ? yAt(initialGrade) + ((clientY - start.clientY) * h) / rect.height
+        : ((clientY - rect.top) * h) / rect.height;
+      const py = clamp(y, margin, h - margin);
+      const position = grabbed
+        ? initialLane + ((left ? -1 : 1) * (clientX - start.clientX) * w) / (rect.width * step)
+        : laneAt(x);
+      const depth = clamp(position, 0, speeds.length - 1);
+      const index = levels.length === 1 ? 0 : Math.round((py - margin) / pitch);
+      const choice = preview(index, Math.round(depth), py, depth);
+      // 拉住球越过外侧边缘，仍提交已经亮起的最外档。往名单方向退回可取消。
+      if (grabbed && speeds.length > 1 && mirror(x) > w) return choice;
+      return clientX >= rect.left && clientX <= rect.right ? choice : null;
+    };
   }
   function move(delta, horizontal = false) {
     if (horizontal)
@@ -224,5 +254,5 @@ export function createMenuArc(host, levels, left) {
     const next = delta > 0 ? enabled.find((i) => i > grade) : enabled.findLast((i) => i < grade);
     preview(next ?? grade, lane);
   }
-  return { board, show, point, move, selection: () => selected };
+  return { board, show, startDrag, move, selection: () => selected };
 }
