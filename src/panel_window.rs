@@ -1,5 +1,5 @@
 // [INPUT]: Tao/Wry、Runtime、Preferences、Palboo.app 身份、共享 native_backdrop 与 AppKit 手势。
-// [OUTPUT]: Dock 和状态栏显隐回执、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用可逆路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
+// [OUTPUT]: Dock 和状态栏显隐回执、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用可逆路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
 // [POS]: 窗口子进程实现；原生最小宽度包含 320pt 内容与 24pt 外框，系统管理最小化/放大/全屏，关闭沿用收回，普通几何独立于临时窗口状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -694,9 +694,16 @@ pub fn run_surface(
     crate::panel::require_popout(crate::panel::popout_supported())?;
     let runtime = Runtime::read(paths)?;
     let prefs = Preferences::read(paths);
+    // 只有无真实输入的功能验收使用后台窗口。正常工作台仍按用户操作取得焦点。
+    let background_probe = cfg!(debug_assertions)
+        && feature == Some("main")
+        && crate::brand::env("PALBOO_PANEL_TEST").as_deref() == Ok("1");
     let mut event_loop = EventLoopBuilder::<Value>::with_user_event().build();
     {
         use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        if background_probe {
+            event_loop.set_activate_ignoring_other_apps(false);
+        }
         event_loop.set_activation_policy(if macos::bundled_application() {
             ActivationPolicy::Regular
         } else {
@@ -722,7 +729,8 @@ pub fn run_surface(
         .with_transparent(true)
         .with_focused(false)
         .with_visible(false)
-        .with_always_on_top(prefs.always_on_top)
+        .with_focusable(!background_probe)
+        .with_always_on_top(prefs.always_on_top && !background_probe)
         .with_inner_size(LogicalSize::new(size.0, size.1))
         .with_min_inner_size(LogicalSize::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT))
         .build(&event_loop)?;
@@ -734,6 +742,9 @@ pub fn run_surface(
         // 置顶只改变层级；主窗口仍归属单个桌面，并可在调度中心拖到其他桌面。
         // 不沿用非普通层级默认的 Transient，也不使用贴边窗口的跨桌面策略。
         let native = macos::native_window(&window);
+        if background_probe {
+            native.setIgnoresMouseEvents(true);
+        }
         let behavior = native.collectionBehavior()
             & !(NSWindowCollectionBehavior::Transient
                 | NSWindowCollectionBehavior::Stationary
@@ -808,7 +819,7 @@ pub fn run_surface(
     let backdrop = macos::Backdrop::new(&window);
     let window_chrome = window_chrome::WindowChrome::install(
         macos::native_window(&window),
-        prefs.always_on_top,
+        prefs.always_on_top && !background_probe,
         event_loop.create_proxy(),
     );
     let mut reported_glass_style = None;
@@ -840,6 +851,17 @@ pub fn run_surface(
         feature.is_none(),
     );
     let mut display_ready = false;
+    let show_window = move |window: &Window, visible: bool, focus: bool| {
+        if background_probe && visible {
+            // Tao 的 set_visible(true) 同时让窗口成为键盘输入目标。
+            macos::native_window(window).orderBack(None);
+        } else {
+            window.set_visible(visible);
+            if focus && visible {
+                window.set_focus();
+            }
+        }
+    };
     let mut window_hidden = true;
     let mut scope_hidden = false;
     let mut focused_since = None::<std::time::Instant>;
@@ -875,7 +897,7 @@ pub fn run_surface(
                     let hidden = message["value"] == false;
                     if scope_hidden != hidden {
                         scope_hidden = hidden;
-                        window.set_visible(!scope_hidden && !window_hidden);
+                        show_window(&window, !scope_hidden && !window_hidden, false);
                     }
                 }
                 "window-state" => publish_window_controls(&webview, &window, &window_chrome, normal_window_pose, window_hidden),
@@ -956,8 +978,7 @@ pub fn run_surface(
                         macos::set_window_alpha(&window, 1.);
                     }
                     window.set_minimized(false);
-                    window.set_visible(!scope_hidden);
-                    if !scope_hidden { window.set_focus(); }
+                    show_window(&window, !scope_hidden, true);
                     window_hidden = false;
                     publish_window_controls(&webview, &window, &window_chrome, normal_window_pose, window_hidden);
                 }
@@ -1000,10 +1021,9 @@ pub fn run_surface(
                         }
                         macos::apply_pose(&window, from, &backdrop);
                     } else { macos::set_window_alpha(&window, from.alpha); }
-                    window.set_visible(!scope_hidden);
+                    show_window(&window, !scope_hidden, activate);
                     window_hidden = false;
                     publish_window_controls(&webview, &window, &window_chrome, normal_window_pose, window_hidden);
-                    if activate && !scope_hidden { window.set_focus(); }
                     if macos::reduce_motion() {
                         presentation_reported = true;
                         let _ = webview.evaluate_script("window.__companionPopout?.presented(); window.__companionPopout?.motionFinished();");
@@ -1097,7 +1117,7 @@ pub fn run_surface(
                         let _ = webview.evaluate_script("window.__companionFloatingPanel?.nativeGestureEnded();");
                     }
                 }
-                "pin" => window_chrome.set_pinned(message["value"] == true),
+                "pin" => window_chrome.set_pinned(message["value"] == true && !background_probe),
                 "position" if macos::maximized(&window) => {}
                 "position" => {
                     if let (Some(x), Some(y)) = (message["x"].as_f64(), message["y"].as_f64()) {

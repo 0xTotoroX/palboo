@@ -185,4 +185,4 @@ workbench 用例覆盖三材质、标签/分栏/专注、旧 capsule 偏好弹�
 
 [PROTOCOL]: 变更时更新本文，然后检查父级 AGENTS.md。
 
-工作台入口验收用 `workbench-actions.mjs` 调用 Dock 与状态栏命令。launcher-menu 验三个位置和预设选项，launcher-face 验退役控件不再可聚焦。features-e2e 验认证、跨入口回读、显隐与窗口身份，app-mode 验绑定进程退出。startup-progress 的原生夹具验证已就绪时显示菜单且不重播启动界面。
+工作台入口验收用 `workbench-actions.mjs` 调用 Dock 与状态栏命令。launcher-menu 验三个位置和预设选项，launcher-face 验退役控件不再可聚焦。features-e2e 验认证、跨入口回读、显隐与窗口身份，原生夹具置后并核对未占用键盘焦点，app-mode 验绑定进程退出。startup-progress 的原生夹具验证已就绪时显示菜单且不重播启动界面。

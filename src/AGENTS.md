@@ -186,4 +186,4 @@ web_library::choose_directory 使用单飞/超时的系统文件夹选择器，�
 
 - `directory_picker.rs`：复用 window_process 从完整 Palboo.app 启动主线程 NSOpenPanel，未安装时 accessory；单选现有目录、不新建或下载云文件，取消返回空值。私有临时回执只保存候选路径并及时清理，辅助进程超时退出；保存授权仍由 web_library 的独立修订控制。
 
-本机认证的 `POST /api/workbench` 由 [features/workbench.rs](features/workbench.rs) 接入当前工作台。启动器和 CLI 共享接口。窗口进程身份来自受管子进程。退出命令校验当前运行模式、后台 PID 与开发监督进程，只退出该 Palboo 会话。
+本机认证的 `POST /api/workbench` 由 [features/workbench.rs](features/workbench.rs) 接入当前工作台。启动器和 CLI 共享接口。窗口进程身份来自受管子进程。调试程序的合成工作台验收使用不可聚焦、鼠标穿透的后台窗口。退出命令校验当前运行模式、后台 PID 与开发监督进程，只退出该 Palboo 会话。

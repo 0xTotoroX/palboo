@@ -1,5 +1,5 @@
 /* [INPUT]: Matching debug binary, private Chromium, legacy edge placement and explicit --native AppKit probe.
- * [OUTPUT]: Real HTTP/CDP ownership, capability-gated recovery, draft handoff and task independence.
+ * [OUTPUT]: Real HTTP/CDP ownership, background native window visibility, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
@@ -372,7 +372,9 @@ try {
     assert.equal(outlineLease.pid, lease.pid, 'all main features share one native process');
     const windows = await wait(() => {
       const rows = JSON.parse(
-        execFileSync(helper, ['windows', String(lease.pid)], { encoding: 'utf8' }),
+        execFileSync(helper, ['windows', String(lease.pid), '--background-only'], {
+          encoding: 'utf8',
+        }),
       );
       return rows.some((w) => w.kCGWindowBounds.Width >= 320) && rows;
     }, 'native feature window visible');
@@ -385,9 +387,11 @@ try {
     assert.ok(windows.some((w) => w.kCGWindowBounds.Width >= 320));
     record('actual Wry window loaded the feature page and completed readiness');
     const windowVisible = () =>
-      JSON.parse(execFileSync(helper, ['windows', String(lease.pid)], { encoding: 'utf8' })).some(
-        (w) => w.kCGWindowBounds.Width >= 320,
-      );
+      JSON.parse(
+        execFileSync(helper, ['windows', String(lease.pid), '--background-only'], {
+          encoding: 'utf8',
+        }),
+      ).some((w) => w.kCGWindowBounds.Width >= 320);
     await wait(async () => {
       const menu = await menuState();
       return menu.visible && !menu.busy;
@@ -423,9 +427,11 @@ try {
       );
       assert.equal((await state()).scopeAllowed, true);
       assert.ok(
-        JSON.parse(execFileSync(helper, ['windows', String(lease.pid)], { encoding: 'utf8' })).some(
-          (w) => w.kCGWindowBounds.Width >= 320,
-        ),
+        JSON.parse(
+          execFileSync(helper, ['windows', String(lease.pid), '--background-only'], {
+            encoding: 'utf8',
+          }),
+        ).some((w) => w.kCGWindowBounds.Width >= 320),
         `desktop stays visible in ${kind}`,
       );
       assert.equal((await entry('board')).owner, moved.owner);
@@ -483,7 +489,9 @@ try {
       await wait(
         () =>
           JSON.parse(
-            execFileSync(helper, ['windows', String(lease.pid)], { encoding: 'utf8' }),
+            execFileSync(helper, ['windows', String(lease.pid), '--background-only'], {
+              encoding: 'utf8',
+            }),
           ).some((w) => w.kCGWindowBounds.Width >= 320),
         `${id} native visible`,
       );
@@ -1428,9 +1436,11 @@ try {
       return f.mainPlacement === 'desktop' && !f.pendingPlacement && f.mainWindow.pid;
     }, 'desktop receives a hidden workspace');
     const visibleWindows = () =>
-      JSON.parse(execFileSync(probe, ['windows', String(hiddenPID)], { encoding: 'utf8' })).filter(
-        (w) => w.kCGWindowBounds.Width >= 320,
-      );
+      JSON.parse(
+        execFileSync(probe, ['windows', String(hiddenPID), '--background-only'], {
+          encoding: 'utf8',
+        }),
+      ).filter((w) => w.kCGWindowBounds.Width >= 320);
     assert.equal((await menuState()).visible, false);
     assert.equal(visibleWindows().length, 0);
     await controls({ op: 'dock', foreground: false });
