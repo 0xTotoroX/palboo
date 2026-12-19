@@ -84,7 +84,10 @@ function readRows(view, trigger, snap, known) {
     const speeds = modelSpeeds.filter(
       (speed) =>
         supportsModelSpeed(model, speed) &&
-        (speed === 'standard' || tiers.has(speed === 'fast' ? 'priority' : 'ultrafast')),
+        // 速度控件只描述当前模型。跨模型预览以目标目录为准，写入由官方菜单再核对。
+        (speed === 'standard' ||
+          (model.id !== current.id && tiers.size > 0) ||
+          tiers.has(speed === 'fast' ? 'priority' : 'ultrafast')),
     );
     if (allowed.length) rows.set(row, { ...model, allowed, speeds });
   }
@@ -162,6 +165,9 @@ function joinSurface(menu, host) {
     host.style.colorScheme = colorScheme;
     sheet.replaceSync(`
       ${joinedMenu} {
+        opacity: 1 !important;
+        animation: none !important;
+        transition: none !important;
         background: ${paper} !important;
         border-color: transparent !important;
         box-shadow: none !important;
@@ -245,7 +251,9 @@ export function installModelMenuDial(isCurrent) {
     attempt = 0,
     feedback,
     pending = false;
+  let reveal = () => {};
   function dismiss() {
+    reveal();
     attempt++;
     cancelAnimationFrame(watch);
     session?.abort();
@@ -261,6 +269,8 @@ export function installModelMenuDial(isCurrent) {
     if (
       !live() ||
       pending ||
+      event.altKey ||
+      (event.type === 'pointerdown' && event.button !== 0) ||
       !event.isTrusted ||
       !event.target.closest?.(
         'button[data-selected-reasoning-effort],[data-model-picker-view-toggle]',
@@ -280,6 +290,28 @@ export function installModelMenuDial(isCurrent) {
       return;
     const id = attempt,
       deadline = performance.now() + 1200;
+    const direct = trigger.contains(event.target) && !!trigger.id && !menuFor(trigger);
+    let opened = false;
+    if (direct) {
+      const rule = new CSSStyleSheet();
+      const selector =
+        '[role="menu"][aria-labelledby="' + CSS.escape(trigger.id) + '"][data-state="open"]';
+      rule.replaceSync(
+        selector +
+          ' {opacity:0 !important; pointer-events:none !important} ' +
+          selector +
+          ', ' +
+          selector +
+          ' * {transition:none !important; animation:none !important}',
+      );
+      document.adoptedStyleSheets.push(rule);
+      const timer = setTimeout(() => dismiss(), 1400);
+      reveal = () => {
+        clearTimeout(timer);
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== rule);
+        reveal = () => {};
+      };
+    }
     let previous, stableSince;
     function inspect() {
       void lookForMenu().catch(() => {
@@ -287,16 +319,42 @@ export function installModelMenuDial(isCurrent) {
       });
     }
     async function lookForMenu() {
-      if (id !== attempt || !live() || !trigger.isConnected || performance.now() > deadline) return;
+      if (id !== attempt) return;
+      if (!live() || !trigger.isConnected || performance.now() > deadline) return dismiss();
       const menu = menuFor(trigger);
       if (!menu || !menu.querySelector('[data-model-picker-view]')) {
         watch = requestAnimationFrame(inspect);
         return;
       }
-      const view = menu.querySelector('[data-model-picker-view=advanced]');
+      const view = menu.querySelector(
+        '[data-model-picker-view=advanced]:not([aria-hidden=true]):not([inert])',
+      );
       if (!view?.getClientRects().length) {
-        if (event.target.closest?.('[data-model-picker-view-toggle]'))
-          watch = requestAnimationFrame(inspect);
+        if (direct && !opened) {
+          const toggle = one(
+            [...menu.querySelectorAll('[data-model-picker-view-toggle]')].filter(
+              (n) => n.getClientRects().length,
+            ),
+          );
+          if (
+            toggle &&
+            !toggle.matches(
+              ':disabled,[aria-disabled=true],[data-disabled],[data-interactive=false]',
+            )
+          ) {
+            const picker = pickerFor(trigger);
+            if (
+              !picker ||
+              picker.disabled ||
+              picker.modelOptionsDisabled ||
+              api.inputTarget()?.token !== target.token
+            )
+              return dismiss();
+            opened = true;
+            toggle.click();
+          }
+        }
+        watch = requestAnimationFrame(inspect);
         return;
       }
       const rect = menu.getBoundingClientRect();
@@ -310,8 +368,8 @@ export function installModelMenuDial(isCurrent) {
         watch = requestAnimationFrame(inspect);
         return;
       }
-      // 高级列表先装入较矮的简版菜单，等容器高度动画结束再挂载。
-      if (performance.now() - stableSince < 52) {
+      // 直达期间禁用展开动画。手动展开时等宿主高度动画结束。
+      if (!direct && performance.now() - stableSince < 52) {
         watch = requestAnimationFrame(inspect);
         return;
       }
@@ -322,11 +380,12 @@ export function installModelMenuDial(isCurrent) {
         menuFor(trigger) === menu &&
         menu.contains(view) &&
         api.inputTarget()?.token === target.token;
-      if (id !== attempt || !same()) return;
+      if (id !== attempt) return;
+      if (!same()) return dismiss();
       const data = readRows(view, trigger, snap, known);
-      if (!data) return;
+      if (!data) return dismiss();
       const placed = place(menu, data.levels);
-      if (!placed) return;
+      if (!placed) return dismiss();
       session = new AbortController();
       const { signal } = session;
       const { host, surface } = placed;
@@ -376,6 +435,7 @@ export function installModelMenuDial(isCurrent) {
         }
       }
       bind({ menu, view, trigger, ...placed, data, signal, commit, dismiss });
+      reveal();
     }
     watch = requestAnimationFrame(inspect);
   }
@@ -556,7 +616,11 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
   window.addEventListener(
     'click',
     (e) => {
-      if (own(e)) stop(e);
+      if (!own(e)) return;
+      stop(e);
+      const speed = e.composedPath().find((n) => n.dataset?.speed)?.dataset.speed;
+      const preview = arc.selection();
+      if (e.isTrusted && speed && preview) void commit(source, { ...preview, speed });
     },
     options,
   );

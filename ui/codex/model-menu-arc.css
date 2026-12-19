@@ -41,6 +41,10 @@ header {
   justify-content: space-between;
 }
 header .speed-label {
+  cursor: pointer;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   gap: 2px;

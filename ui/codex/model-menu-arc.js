@@ -182,7 +182,12 @@ export function createMenuArc(host, levels, left) {
     $('output strong').textContent = model.label;
     $('header').innerHTML =
       (speeds.length === 1 ? '<b>' + label + '</b>' : '') +
-      speeds.map((tier) => '<span class="speed-label">' + speedMark(tier) + '</span>').join('');
+      speeds
+        .map(
+          (tier) =>
+            '<span class="speed-label" data-speed="' + tier + '">' + speedMark(tier) + '</span>',
+        )
+        .join('');
     heads = [...shadow.querySelectorAll('.speed-label')];
     labels.forEach((el, i) => el.classList.toggle('off', !model.allowed.includes(levels[i])));
     const initial = model.allowed.includes(current?.reasoning)

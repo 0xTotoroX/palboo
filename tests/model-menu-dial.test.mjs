@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { installModelControlFixture, records } from './model-control-fixture.mjs';
 /* [INPUT]: 开发版原生菜单拨盘与合成的已提交模型选择器。
  * [OUTPUT]: 缩放后的贴合与命中、共用外观、英文和速度图标、档位、速度、原生点击、滚动、目标过期和清理检查。
  * [POS]: Chromium 隔离验收，不访问真实聊天。 [PROTOCOL]: 见 tests/AGENTS.md。 */
@@ -345,3 +347,117 @@ for (const left of [false, true]) {
     },
   );
 }
+
+test('one click opens the dial and 6.2 Sol round-trips all speeds via the official flyout', async (t) => {
+  const p = await browser.newPage();
+  t.after(() => p.close());
+  p.setDefaultTimeout(2200);
+  await p.route('http://dial.model-host.test/**', (route) =>
+    route.fulfill({ body: '<!doctype html><body></body>' }),
+  );
+  await p.goto('http://dial.model-host.test/c/chat-a');
+  await p.evaluate(installModelControlFixture, {
+    records,
+    options: { modern: true, ultraSpeed: true, speedFlyout: true },
+  });
+  await p.addStyleTag({
+    content: '[data-fixture-menu]{position:absolute;top:80px;width:240px;height:280px;left:40px}',
+  });
+  await p.evaluate(() => {
+    const cfg = host.configs['chat-a'];
+    const sol = host.records[0];
+    sol.model = cfg.model = 'gpt-6.2-sol';
+    sol.displayName = 'GPT-6.2-Sol';
+    sol.serviceTiers.push('ultrafast');
+    const trigger = document.querySelector('button');
+    trigger.textContent = 'GPT-6.2-Sol low';
+    trigger.id = 'model-trigger';
+    function bind(node, key, props) {
+      const root = { stateNode: {} };
+      root.stateNode.current = root;
+      node.__reactFiber$test = root.child = { return: root, key, memoizedProps: props };
+    }
+    bind(trigger, null, {
+      models: host.records,
+      model: cfg.model,
+      reasoningEffort: cfg.reasoning,
+      get selectedServiceTier() {
+        return { standard: null, fast: 'priority', ultrafast: 'ultrafast' }[cfg.speed];
+      },
+      serviceTierOptions: [
+        { value: null, iconKind: null },
+        { value: 'priority', iconKind: 'fast' },
+        { value: 'ultrafast', iconKind: 'ultrafast' },
+      ],
+      powerSelections: sol.supportedReasoningEfforts.map((reasoningEffort) => ({
+        model: cfg.model,
+        reasoningEffort,
+      })),
+      onSelectModel() {},
+      onCommitPower() {},
+    });
+    new MutationObserver(() => {
+      const menu = document.getElementById('main-chat-a');
+      if (!menu) return;
+      menu.setAttribute('aria-labelledby', trigger.id);
+      const advanced = menu.querySelector('[data-model-picker-view=advanced]:not([inert])');
+      if (!advanced) return;
+      for (const row of advanced.querySelectorAll('[role=menuitemradio]')) {
+        const model = host.records.find((m) => m.displayName === row.textContent);
+        if (model) bind(row, model.model, {});
+      }
+      // The native lightning indicator combines both accelerated tiers.
+      const marker = advanced.querySelector('[data-fast-mode-enabled]');
+      if (marker) marker.dataset.fastModeEnabled = String(cfg.speed !== 'standard');
+      if (marker) marker.setAttribute('aria-checked', marker.dataset.fastModeEnabled);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await p.addScriptTag({
+    content: readFileSync(new URL('../ui/codex/model.js', import.meta.url), 'utf8'),
+  });
+  await p.evaluate(() => capability());
+  await p.addScriptTag({ content: script });
+  const trigger = p.locator('#model-trigger'),
+    dial = p.locator('[data-palboo-model-dial]');
+  for (const speed of ['fast', 'ultrafast', 'fast', 'standard']) {
+    await trigger.click();
+    await dial.waitFor();
+    await dial.locator('[data-speed="' + speed + '"]').click();
+    await p.waitForFunction(
+      (speed) =>
+        host.configs['chat-a'].speed === speed && !document.querySelector('[data-fixture-menu]'),
+      speed,
+    );
+    const actual = await p.evaluate(() => window.__palbooModelControl.snapshot(false));
+    assert.equal(actual.current.speed, speed);
+    assert.equal(await p.locator('.palboo-feedback-content').count(), 0);
+  }
+  assert.deepEqual(await p.evaluate(() => host.changes.map((c) => c.speed)), [
+    'fast',
+    'ultrafast',
+    'fast',
+    'standard',
+  ]);
+  await trigger.click({ modifiers: ['Alt'] });
+  await p.locator('[data-model-picker-view=simple]').waitFor();
+  assert.equal(await dial.count(), 0);
+});
+
+test('switching from Astra offers Sol Ultra Fast even if the open picker only offers Fast', async (t) => {
+  const { p, rows, dial, down, point } = await fixture(t);
+  await p.evaluate(() => {
+    picker.models[0].ultrafast = false;
+    picker.serviceTierOptions.pop();
+  });
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  await rows.first().hover();
+  assert.equal(await dial.locator('[data-speed="ultrafast"]').count(), 0);
+  await down(2);
+  await point(2, 2);
+  await p.mouse.up();
+  await p.waitForFunction(() => calls.length);
+  assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
+    { model: 'id2', reasoning: 'high', speed: 'ultrafast' },
+  ]);
+});

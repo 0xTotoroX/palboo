@@ -1325,14 +1325,19 @@
     const speedRow = sectionRow(main, 'speed');
     const checked = readFastMode(main);
     const native = nativePickerSelection(op.target.trigger);
+    // 高级菜单中的闪电只表示已加速。三档模型需用同一模型与思考档的已提交值区分快速和超快。
+    const committedSpeed =
+      native?.model === model?.id && native?.reasoning === reasoning ? native.speed : null;
     const speed = speedRow
       ? speedValue(rowValue(speedRow, 'speed'))
       : checked === 'true'
-        ? 'fast'
+        ? committedSpeed === 'ultrafast'
+          ? 'ultrafast'
+          : 'fast'
         : checked === 'false'
           ? 'standard'
-          : native?.model === model?.id && native?.reasoning === reasoning
-            ? native.speed
+          : committedSpeed
+            ? committedSpeed
             : model && !model.fast && !model.ultrafast
               ? 'standard'
               : null;
