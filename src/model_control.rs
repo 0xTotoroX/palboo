@@ -1,5 +1,5 @@
 // [INPUT]: 已连接的 CDP Client、原生宿主模型适配器、退出持续模式的显式请求及独立业务偏好。
-// [OUTPUT]: 设置页共用的宿主可选模型目录、模型状态、可关闭的账号额度投影、当前聊天的串行模型切换、常用、隐藏档位、顺序、分类与预设保存与私有末次操作诊断；关闭功能回收目录/额度读取，呈现交给 features。
+// [OUTPUT]: 设置页共用的宿主可选模型目录、模型状态、可关闭的账号额度投影、当前聊天的串行模型切换、常用、隐藏档位、顺序、分类与预设保存与私有末次操作诊断，开发版在收藏或隐藏档位变化时通知输入区重读；关闭功能回收目录/额度读取，呈现交给 features。
 // [POS]: 宿主模型控制服务；不读写建议生成配置或工作台的来源/布局。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -540,6 +540,9 @@ impl App {
             bail!("保存预设必须提供当前版本");
         }
         let next = control.preferences.patched(&request["patch"])?;
+        #[cfg(debug_assertions)]
+        let composer_changed = next.presets != control.preferences.presets
+            || next.hidden_reasoning_levels != control.preferences.hidden_reasoning_levels;
         let enabled_changed = next.enabled != control.preferences.enabled;
         let enabled = next.enabled;
         write_private(
@@ -554,6 +557,17 @@ impl App {
             self.cancel_model_catalog().await;
         }
         drop(_guard);
+        // 只通知失效。输入区按当前目标重读，不发送预设内容或沿用已过期的快照。
+        #[cfg(debug_assertions)]
+        if enabled && composer_changed {
+            if let Some(client) = self.desktop_client().await {
+                let _ = client
+                    .evaluate(
+                        "window.dispatchEvent(new Event('palboo-model-preferences')); true".into(),
+                    )
+                    .await;
+            }
+        }
         if enabled_changed {
             let presentation = if enabled {
                 Box::pin(self.feature_request(json!({"op":"reveal","id":"model"})))

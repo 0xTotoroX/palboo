@@ -54,6 +54,16 @@ function isDefaultRow(picker, radios, checked) {
     (!option || (option.selected === true && !option.disabled))
   );
 }
+function visibleLevels(model, hidden, current) {
+  // 复用矩阵的顺序与隐藏偏好，保留原生当前档以及模型支持的持续档。
+  const visible = model.allowed.filter((level) => level === 'persistent' || !hidden.has(level));
+  const reasoning = visible.length ? visible : model.allowed;
+  const shown = new Set(reasoning);
+  if (current && model.reasoning.includes(current)) shown.add(current);
+  const levels = reasoningLevels([{ reasoning: [...shown] }]);
+  if (shown.has('persistent')) levels.push('persistent');
+  return levels;
+}
 function readRows(view, trigger, snap, known) {
   if (
     snap.source === 'chatgpt' ||
@@ -128,15 +138,11 @@ function readRows(view, trigger, snap, known) {
   if (!anchor || (!recommended && checked !== anchor)) return;
   // 推荐滑杆会跨模型，不能用它覆盖用户选中具体模型时确认过的能力。
   if (!recommended) cache.set(current.id, powers);
-  const models = [...rows.values()];
-  const levels = reasoningLevels(models);
-  if (models.some((m) => m.reasoning.includes('persistent'))) levels.push('persistent');
   return {
     rows,
     radios,
     checked,
     anchor,
-    levels,
     current: {
       speed: snap.current?.model === current.id ? snap.current.speed : 'standard',
       model: current.id,
@@ -167,7 +173,7 @@ function dialBounds(menu, count) {
   const available = Math.floor(left ? spaceLeft : spaceRight);
   const width = Math.min(186, available - 56);
   const extension = Math.min(92, available - width);
-  const minHeight = count * 22 + 52;
+  const minHeight = Math.min(count, 8) * 22 + 52;
   const height = Math.min((bottom - y) / zoom - 16, Math.max(minHeight, rect.height / zoom));
   if (available < minWidth || height < minHeight) return;
   return {
@@ -286,7 +292,7 @@ function place(menu, levels) {
   }
 }
 
-export function installModelMenuDial(isCurrent) {
+export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
   const life = new AbortController(),
     known = new WeakMap();
   const opts = { capture: true, signal: life.signal };
@@ -486,7 +492,7 @@ export function installModelMenuDial(isCurrent) {
         return;
       }
       reading = true;
-      const snap = await api.snapshot(false);
+      const [snap, hidden] = await Promise.all([api.snapshot(false), hiddenLevels()]);
       const linked = () =>
         menuFor(trigger) === menu && menu.contains(view) && view.matches(advancedSelector);
       const same = () => stillTarget() && linked();
@@ -497,7 +503,12 @@ export function installModelMenuDial(isCurrent) {
       const data = readRows(view, trigger, snap, known);
       if (!data) return retry();
       stopTransition();
-      const placed = place(menu, data.levels);
+      const excluded = new Set(hidden);
+      for (const model of data.rows.values()) {
+        const actual = model.id === data.current.model ? data.current.reasoning : null;
+        model.levels = visibleLevels(model, excluded, actual);
+      }
+      const placed = place(menu, data.rows.get(data.anchor).levels);
       if (!placed) return retry();
       session = new AbortController();
       const { signal } = session;
@@ -534,6 +545,14 @@ export function installModelMenuDial(isCurrent) {
         feedback?.hide();
         dismiss();
         const generation = attempt;
+        const writing = new AbortController();
+        window.addEventListener(
+          'pointerdown',
+          (event) => {
+            if (event.isTrusted && generation === attempt) dismiss();
+          },
+          { signal: writing.signal, capture: true },
+        );
         try {
           // 让本次 pointerup/click 退出宿主事件栈，避免合成的官方操作被当作用户再次接管。
           await new Promise((resolve) => setTimeout(resolve, 0));
@@ -547,15 +566,33 @@ export function installModelMenuDial(isCurrent) {
             if (menuFor(trigger)) watchMenu(api, target, false, menu);
             return;
           }
-          const result = await api.apply({
-            target: snap.target,
-            expectedRevision: snap.revision,
-            selection,
-          });
-          if (result.status === 'success') return;
+          const result = await api.apply(
+            {
+              target: snap.target,
+              expectedRevision: snap.revision,
+              selection,
+            },
+            menu,
+          );
+          if (result.status === 'success') {
+            const active = menuFor(trigger);
+            if (generation === attempt && stillTarget() && active) {
+              // 速度子菜单消失后焦点可能落到 body，Esc 应继续交给同一个原生菜单。
+              if (document.activeElement === document.body || document.activeElement === trigger)
+                active.focus({ preventScroll: true });
+              watchMenu(
+                api,
+                target,
+                true,
+                active.querySelector(advancedSelector)?.getClientRects().length ? active : null,
+              );
+            }
+            return;
+          }
         } catch {
           // 异常和宿主明确拒绝共用下方的反馈与恢复路径。
         } finally {
+          writing.abort();
           pending = false;
         }
         if (generation !== attempt || !stillTarget()) return;
@@ -594,7 +631,8 @@ export function installModelMenuDial(isCurrent) {
   window.addEventListener(
     'keydown',
     (event) => {
-      if (event.key === 'Escape') dismiss();
+      // 适配器会向子菜单发送 Escape，不应取消用户刚提交的连续选择。
+      if (event.key === 'Escape' && event.isTrusted) dismiss();
       else if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) open(event);
     },
     opts,
@@ -648,6 +686,12 @@ function bind({
     e.stopImmediatePropagation();
   };
   const show = (row) => {
+    const levels = rows.get(row).levels;
+    const previous = rows.get(source).levels;
+    if (levels.length !== previous.length || levels.some((level, i) => level !== previous[i])) {
+      arc.collapse();
+      arc = createMenuArc(host, levels, bounds);
+    }
     source = row;
     arc.show(rows.get(row), current);
   };
@@ -695,7 +739,7 @@ function bind({
   function align() {
     if (signal.aborted) return;
     if (!valid()) return reconnect();
-    const next = dialBounds(menu, data.levels.length);
+    const next = dialBounds(menu, rows.get(source).levels.length);
     if (!next) return reconnect();
     const redraw =
       next.left !== bounds.left ||
@@ -710,7 +754,7 @@ function bind({
     if (redraw) {
       const focused = arc.board.matches(':focus');
       const preview = arc.selection() ?? current;
-      arc = createMenuArc(host, data.levels, bounds);
+      arc = createMenuArc(host, rows.get(source).levels, bounds);
       arc.show(rows.get(source), preview);
       if (focused) arc.board.focus({ preventScroll: true });
     }

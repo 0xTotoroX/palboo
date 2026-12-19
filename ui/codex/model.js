@@ -5,6 +5,7 @@
  * [PROTOCOL]: 父任务维护集成和地图；本文件不写 React、持久存储或发送模型生成请求。
  * snapshot(false) 不操作 DOM；目录缺失时合并、按单调时间限频读取 model/list；宿主目录按请求编号与分页游标核对，保留完整列表，缺页时按需补读。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
  * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。exitPersistent 仅对已选中的持续模式生效，由官方菜单恢复实际档位。
+ * 拨盘可额外传入当前原生菜单节点，在成功回读后保留该菜单。
  * 显式 snapshot/apply 附有界阶段诊断，不含目标、聊天正文或 DOM；被动读取不产生诊断。
  * 最近交互只跟踪聊天归属；只需输入框的调用可省略官方模型按钮，默认仍同步读取。
  * 速度菜单在写入前消失时，复核同一配置后最多重开一次。
@@ -1274,15 +1275,24 @@
             : null;
     return speed && supportsSpeed(model, speed) ? { model: model.id, reasoning, speed } : null;
   }
-  // 新版把 max-power 标记移到外层；控件身份以同一菜单内的角色和可访问名称核验。
-  const fastControls = (main) =>
-    all(main, '[data-fast-mode-enabled],[role="menuitemcheckbox"]').filter(
-      (node) =>
-        node.hasAttribute('data-fast-mode-enabled') ||
-        /^(?:启用(?:快速|标准)模式|Enable (?:fast|standard) mode)$/iu.test(
+  // 两档菜单将速度标记放在闪电图标上，读写归属外层复选项。
+  // 三档速度菜单的图标只用于回读，不能当作可点击的开关。
+  function fastControls(main) {
+    const controls = new Set();
+    for (const node of all(main, '[data-fast-mode-enabled],[role="menuitemcheckbox"]')) {
+      if (node.hasAttribute('data-fast-mode-enabled')) {
+        const checkbox = node.closest('[role="menuitemcheckbox"]');
+        controls.add(checkbox && main.contains(checkbox) ? checkbox : node);
+      } else if (
+        /^(?:启用(?:快速|标准)模式|Enable (?:fast|standard) mode|快速|Fast)$/iu.test(
           node.getAttribute('aria-label') || '',
-        ),
-    );
+        )
+      ) {
+        controls.add(node);
+      }
+    }
+    return [...controls];
+  }
   const fastCheckbox = (main) =>
     one(
       fastControls(main).filter(
@@ -1855,12 +1865,13 @@
   }
   async function finish(op) {
     try {
-      await closeMenu(op);
+      if (!op.retainMenu) await closeMenu(op);
     } catch (cause) {
       op.cleanupError = cause.message;
     }
     clearTimeout(op.timer);
     if (
+      !op.retainMenu &&
       !op.aborted &&
       !op.controller.signal.aborted &&
       sameTarget(op.target, resolveTarget()) &&
@@ -1925,7 +1936,7 @@
     }
     return result;
   }
-  async function apply(request = {}) {
+  async function apply(request = {}, dialMenu = null) {
     const before = passive();
     let previous = null,
       op = null;
@@ -2031,6 +2042,12 @@
     )
       return result('invalid', tr('完整配置不受官方能力支持，未做任何修改'));
     op = begin();
+    // 只有当前输入区仍打开的拨盘能申请保留菜单。预设、矩阵和跨进程调用照常回收。
+    const retain =
+      dialMenu instanceof HTMLElement &&
+      menuOpen(dialMenu) &&
+      linkedMenu(op.target.trigger, dialMenu) &&
+      !!dialMenu.querySelector('[data-model-picker-view="advanced"]');
     let status = 'applied',
       message = '';
     try {
@@ -2052,10 +2069,14 @@
           actual = await choose(op, section, selection[section], actual);
         guard(op);
       }
-      actual = await readOfficial(op, true);
+      actual = await readOfficial(op, !retain);
       guard(op);
       if (['model', 'reasoning', 'speed'].some((key) => actual[key] !== selection[key]))
         throw new Error(tr('官方完整配置与请求不一致'));
+      if (retain) {
+        remember(op, actual);
+        op.retainMenu = true;
+      }
     } catch (cause) {
       status = op.mutated ? 'partial' : op.aborted ? 'conflict' : 'unavailable';
       message = failure(op, cause);

@@ -586,6 +586,39 @@ test('rename draft retains identity and captured selection; cancel and Escape cl
   }
 });
 
+test('replacing a favorite stages the current configuration until saved, retaining identity', async () => {
+  const context = await (await getBrowser()).newContext();
+  try {
+    const page = await fixture(context);
+    await page.evaluate(() => {
+      window.model.snapshot.current = window.beta;
+    });
+    await move(page);
+    await page.getByRole('button', { name: '编辑预设', exact: true }).click();
+    for (const save of [false, true]) {
+      await page.locator('.model-preset-choice').click();
+      await page.getByRole('button', { name: /使用当前配置/ }).click();
+      assert.equal(await page.locator('.model-preset-target').innerText(), 'Beta');
+      assert.equal(
+        await page.evaluate(() => model.preferences.presets[0].selection.model),
+        'alpha',
+      );
+      await page.getByRole('button', { name: save ? '保存' : '取消', exact: true }).click();
+      await page.locator('.model-preset-choice').waitFor();
+    }
+    assert.deepEqual(await page.evaluate(() => model.preferences.presets), [
+      {
+        id: 'existing',
+        name: '原名称',
+        agent: 'codex',
+        selection: { model: 'beta', reasoning: 'low', speed: 'standard' },
+      },
+    ]);
+  } finally {
+    await context.close();
+  }
+});
+
 test('add preset captures the current selection immediately and failed saves do not add a tag', async () => {
   const context = await (await getBrowser()).newContext();
   try {
@@ -958,7 +991,7 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
         return { decoration: style.textDecorationLine, shadow: style.boxShadow };
       });
       assert.equal(tag.decoration, 'none');
-      assert.match(tag.shadow, /inset/);
+      assert.equal(tag.shadow, 'none');
       const edit = view.getByRole('button', { name: '编辑预设', exact: true });
       for (const editing of [true, false]) {
         await edit.press('Space');

@@ -2023,6 +2023,7 @@ export default {
   保存模型预设: 'Save model preset',
   重命名模型预设: 'Rename model preset',
   预设名称: 'Preset name',
+  使用当前配置: 'Use current setup',
   所有模型: 'All models',
   关闭所有模型: 'Close all models',
   选择: 'Select',

@@ -811,7 +811,10 @@ function syncTools() {
   if (IS_POPOUT || !isCurrentInstance() || !runtimeState.settingsLoaded) return;
   if (PALBOO_DEVELOPMENT) {
     if (runtimeState.settings?.modelControlEnabled === true) {
-      stopModelDial ??= installModelMenuDial(isCurrentInstance);
+      stopModelDial ??= installModelMenuDial(
+        isCurrentInstance,
+        () => composerPresets?.hiddenLevels() ?? [],
+      );
     } else {
       stopModelDial?.();
       stopModelDial = null;

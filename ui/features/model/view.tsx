@@ -582,6 +582,18 @@ function CodexModelView({
         </div>
       </div>
     ));
+  const replaceWith =
+    presetDraft &&
+    !presetDraft.creating &&
+    allowed &&
+    s.current &&
+    s.status === 'ready' &&
+    valid(s.current) &&
+    (s.current.model !== presetDraft.selection.model ||
+      s.current.reasoning !== presetDraft.selection.reasoning ||
+      s.current.speed !== presetDraft.selection.speed)
+      ? s.current
+      : null;
   const presetEditor = presetDraft && (
     <form
       key={presetDraft.id}
@@ -606,7 +618,15 @@ function CodexModelView({
         const result = await save({
           presets: presetDraft.creating
             ? [...prefs.presets, preset]
-            : prefs.presets.map((item) => (item.id === preset.id ? { ...item, name } : item)),
+            : prefs.presets.map((item) =>
+                item.id === preset.id
+                  ? {
+                      ...item,
+                      name,
+                      selection: presetDraft.replaceSelection ? preset.selection : item.selection,
+                    }
+                  : item,
+              ),
         });
         if (result !== null) setPresetDraft(null);
       }}
@@ -619,6 +639,14 @@ function CodexModelView({
         }
       }}
     >
+      {prefs.presets.some(
+        (p) => p.id === presetDraft.id && p.selection.model !== presetDraft.selection.model,
+      ) && (
+        <span className="model-preset-target">
+          {s.models.find((m) => m.id === presetDraft.selection.model)?.label ||
+            presetDraft.selection.model}
+        </span>
+      )}
       {['fast', 'ultrafast'].includes(presetDraft.selection.speed) && (
         <ModelSpeedIcon speed={presetDraft.selection.speed} />
       )}
@@ -647,6 +675,26 @@ function CodexModelView({
       >
         {icon('close')}
       </button>
+      {replaceWith && (
+        <button
+          type="button"
+          className="model-preset-replace"
+          disabled={busy}
+          onClick={() => {
+            if (isSnapshotCurrent())
+              setPresetDraft({
+                ...presetDraft,
+                replaceSelection: true,
+                selection: { ...replaceWith },
+              });
+          }}
+        >
+          <span>
+            {tr('使用当前配置')} ·{' '}
+            {presetLabel(currentModel?.label || replaceWith.model, replaceWith)}
+          </span>
+        </button>
+      )}
     </form>
   );
   const allButton = (

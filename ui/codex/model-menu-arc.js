@@ -31,7 +31,7 @@ function smooth(value) {
   return s * s * (3 - 2 * s);
 }
 
-export function createMenuArc(host, levels, { left, width: w, extension }) {
+export function createMenuArc(host, allLevels, { left, width: w, extension }) {
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(css);
@@ -40,6 +40,14 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
   host.style.removeProperty('--pull-width');
   host.removeAttribute('data-speed-rails');
   const h = host.clientHeight - parseFloat(getComputedStyle(host).paddingTop) - 32;
+  // 每屏最多八档。扩展档位随滚轮或方向键移动，持续档始终在末尾。
+  const count = Math.min(8, Math.max(3, Math.floor(h / 22)), allLevels.length);
+  const persistent = allLevels.at(-1) === 'persistent';
+  const capacity = count - Number(persistent);
+  const normalCount = allLevels.length - Number(persistent);
+  let offset = 0;
+  const levels = allLevels.slice(0, count);
+  if (persistent) levels[count - 1] = 'persistent';
   const margin = clamp(h / (2 * levels.length), 13, 31);
   const span = h - 2 * margin;
   const pitch = span / Math.max(1, levels.length - 1);
@@ -69,7 +77,7 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
   );
   shadow.innerHTML =
     '<section role="slider" tabindex="0" aria-label="Reasoning" aria-orientation="vertical" aria-valuemin="1" aria-valuemax="' +
-    levels.length +
+    allLevels.length +
     '">' +
     '<svg aria-hidden="true"><g transform="' +
     (left ? 'translate(' + w + ' 0) scale(-1 1)' : '') +
@@ -182,7 +190,7 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
         '· ' +
         (ok ? mark(levels[index]) : 'Unavailable') +
         (ok && !activeRail && speed ? ' ' + speedMark(speeds[speed]) : '');
-      board.setAttribute('aria-valuenow', index + 1);
+      board.setAttribute('aria-valuenow', allLevels.indexOf(levels[index]) + 1);
       board.setAttribute(
         'aria-valuetext',
         [model.label, name, tier, ok ? '' : 'Unavailable'].join(' ').trim(),
@@ -204,20 +212,31 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
     }
     return selected;
   }
+  function reveal(index) {
+    const next =
+      index >= normalCount ? normalCount - capacity : clamp(offset, index - capacity + 1, index);
+    if (next !== offset) {
+      offset = next;
+      for (let i = 0; i < capacity; i++) {
+        levels[i] = allLevels[offset + i];
+        labels[i].innerHTML = mark(levels[i]);
+      }
+      grade = -1;
+    }
+    enabled = levels.map((_, i) => i).filter((i) => model.allowed.includes(levels[i]));
+    labels.forEach((el, i) => el.classList.toggle('off', !model.allowed.includes(levels[i])));
+    return levels.indexOf(allLevels[index]);
+  }
   function show(next, current) {
     model = next;
     speeds = model.speeds;
-    enabled = levels.map((_, i) => i).filter((i) => model.allowed.includes(levels[i]));
     collapse();
     grade = -1;
     $('output strong').textContent = model.label;
-    labels.forEach((el, i) => el.classList.toggle('off', !model.allowed.includes(levels[i])));
-    const initial =
-      (model.id === current?.model && levels.includes(current.reasoning)) ||
-      model.allowed.includes(current?.reasoning)
-        ? current.reasoning
-        : model.allowed[0];
-    preview(levels.indexOf(initial), Math.max(0, speeds.indexOf(current?.speed)));
+    const initial = allLevels.includes(current?.reasoning)
+      ? current.reasoning
+      : allLevels.find((level) => model.allowed.includes(level));
+    preview(reveal(allLevels.indexOf(initial)), Math.max(0, speeds.indexOf(current?.speed)));
   }
   function startDrag(start) {
     const rect = board.getBoundingClientRect();
@@ -322,8 +341,12 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
   function move(delta, horizontal = false) {
     if (horizontal)
       return preview(grade, clamp(lane + delta * (left ? -1 : 1), 0, speeds.length - 1));
-    const next = delta > 0 ? enabled.find((i) => i > grade) : enabled.findLast((i) => i < grade);
-    preview(next ?? grade, lane);
+    if (!delta) return;
+    let next = allLevels.indexOf(levels[grade]) + delta;
+    while (next >= 0 && next < allLevels.length) {
+      if (model.allowed.includes(allLevels[next])) return preview(reveal(next), lane);
+      next += delta;
+    }
   }
   return { board, show, startDrag, move, collapse, selection: () => selected };
 }

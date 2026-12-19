@@ -556,6 +556,11 @@ try {
   const modelWidth = await set('model-control', { patch: { modelColumnWidth: 220 } });
   assert.equal(modelWidth.current.preferences.showUsage, false);
   assert.deepEqual(modelWidth.current.preferences.presets, organization.presets);
+  const replaced = structuredClone(organization.presets);
+  replaced[1].selection = { model: 'replacement', reasoning: 'high', speed: 'fast' };
+  await set('model-control', { patch: { presets: replaced } });
+  assert.deepEqual((await cli('get', 'model-control')).preferences.presets, replaced);
+  await set('model-control', { patch: { presets: organization.presets } });
   await assert.rejects(() => set('model-control', { patch: { presets: [] } }), /明确确认/);
   const agentOrganizations = {
     claude: {

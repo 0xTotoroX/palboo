@@ -84,6 +84,7 @@ export type ModelPresetDraft = {
   name: string;
   selection: { model: string; reasoning: string; speed: string };
   creating: boolean;
+  replaceSelection?: boolean;
 };
 export type Reading = {
   git?: {

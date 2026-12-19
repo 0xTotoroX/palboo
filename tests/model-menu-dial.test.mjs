@@ -22,7 +22,7 @@ before(async () => {
   window.installComposerPresets = installComposerPresets;
   import {setLocale} from './ui/shared/i18n.js';
   setLocale(document.documentElement.lang);
-  window.stopDial=installModelMenuDial(()=>true);`,
+  window.stopDial=installModelMenuDial(()=>true,()=>window.hiddenLevels??[]);`,
       resolveDir: process.cwd(),
     },
     bundle: true,
@@ -65,9 +65,7 @@ async function fixture(
     const picker = (window.picker = {
       models,
       model: 'id0',
-      powerSelections: levels
-        .filter((k) => k !== 'max')
-        .map((reasoningEffort) => ({ model: 'id0', reasoningEffort })),
+      powerSelections: levels.map((reasoningEffort) => ({ model: 'id0', reasoningEffort })),
       serviceTierOptions: [{ value: null }, { value: 'priority' }, { value: 'ultrafast' }],
       onSelectModel() {},
       onCommitPower() {},
@@ -180,16 +178,25 @@ for (const left of [false, true]) {
           },
         },
       ]);
-      assert.equal(await dial.count(), 0);
+      await dial.waitFor();
+      assert.equal(await dial.count(), 1);
       assert.equal(await p.evaluate(() => clicks), 1);
     },
   );
 }
 test('unavailable grades, wheel to the end, Escape and stale target never write', async (t) => {
   const { p, board, dial, point, down } = await fixture(t);
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    picker.reasoningEffort = 'max';
+    picker.powerSelections.find((p) => p.reasoningEffort === 'max').isCurrentOnly = true;
+  });
+  await p.locator('#trigger').click();
+  await dial.waitFor();
   await down(0);
   await point(4, 0);
   await p.mouse.up();
+  assert.deepEqual(await p.evaluate(() => calls), []);
   await board.hover();
   for (let i = 0; i < 6; i++) await p.mouse.wheel(0, 70);
   await p.waitForFunction(
@@ -427,8 +434,8 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
   await p.addScriptTag({ content: script });
   const trigger = p.locator('#model-trigger'),
     dial = p.locator('[data-palboo-model-dial]');
+  await trigger.click();
   for (const speed of ['fast', 'ultrafast', 'fast', 'standard']) {
-    await trigger.click();
     await dial.waitFor();
     const ball = await dial.locator('.thumb circle').boundingBox();
     const box = await dial.boundingBox();
@@ -441,7 +448,8 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
     await p.mouse.up();
     await p.waitForFunction(
       (speed) =>
-        host.configs['chat-a'].speed === speed && !document.querySelector('[data-fixture-menu]'),
+        host.configs['chat-a'].speed === speed &&
+        document.querySelector('[data-palboo-model-dial]'),
       speed,
     );
     const actual = await p.evaluate(() => window.__palbooModelControl.snapshot(false));
@@ -454,6 +462,8 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
     'fast',
     'standard',
   ]);
+  await p.keyboard.press('Escape');
+  await dial.waitFor({ state: 'detached' });
   await trigger.click({ modifiers: ['Alt'] });
   await p.locator('[data-model-picker-view=simple]').waitFor();
   assert.equal(await dial.count(), 0);
@@ -591,7 +601,7 @@ test('the current host effort is highlighted even when it cannot be chosen again
   const { p, dial, board } = await fixture(t);
   await p.evaluate(() => {
     picker.reasoningEffort = 'max';
-    picker.powerSelections.push({ model: 'id0', reasoningEffort: 'max', isCurrentOnly: true });
+    picker.powerSelections.find((p) => p.reasoningEffort === 'max').isCurrentOnly = true;
   });
   await p.keyboard.press('Escape');
   await p.locator('#trigger').click();
@@ -602,10 +612,14 @@ test('the current host effort is highlighted even when it cannot be chosen again
   assert.deepEqual(await p.evaluate(() => calls), []);
 });
 
-test('composer favorites save the live setup, apply a stored preset and close when the target changes', async (t) => {
+test('composer favorites mirror edits from model controls, apply only and hide when empty', async (t) => {
   const p = await browser.newPage();
   t.after(() => p.close());
   p.setDefaultTimeout(3000);
+  await p.route('https://composer.test/', (route) =>
+    route.fulfill({ body: '<!doctype html><html><body></body></html>', contentType: 'text/html' }),
+  );
+  await p.goto('https://composer.test/');
   await p.setContent(
     '<form><textarea>Unsent draft</textarea><button type="button" data-selected-reasoning-effort="high">Sol</button></form>',
   );
@@ -635,12 +649,19 @@ test('composer favorites save the live setup, apply a stored preset and close wh
     };
     window.requests = [];
     window.applications = [];
+    window.prefs = preferences;
     window.replaceTarget = () => {
       token = 'b';
       window.dispatchEvent(new Event('palboo-chat-context'));
     };
     window.__palbooModelControl = {
-      inputTarget: () => ({ token, trigger, scope }),
+      inputTarget: () => ({
+        id: 'chat',
+        token,
+        trigger,
+        scope,
+        composer: scope.querySelector('textarea'),
+      }),
       snapshot: async () => snapshot,
       apply: async (command) => {
         applications.push(command);
@@ -651,35 +672,40 @@ test('composer favorites save the live setup, apply a stored preset and close wh
       isCurrent: () => true,
       request: async (path, data) => {
         requests.push([path, data]);
-        if (data.op === 'save')
-          preferences.presets.push({
-            id: 'new',
-            agent: 'codex',
-            name: data.name,
-            selection: current,
-          });
         return { revision: 8, snapshot, preferences };
       },
     });
     controller.refresh();
   });
-  const bookmark = p.getByRole('button', { name: 'Model presets' });
-  await bookmark.click();
-  const popup = p.getByRole('dialog', { name: 'Model presets' });
-  await popup.getByRole('button', { name: 'Save current setup' }).click();
-  await popup.getByRole('button', { name: 'Current setup saved' }).waitFor();
-  assert.equal(await popup.getByRole('button', { name: /Pinned|Other/ }).count(), 0);
-  assert.deepEqual(await p.evaluate(() => requests[1]), [
-    '/model-control/presets',
-    {
-      op: 'save',
-      revision: 8,
-      target: 'chat',
-      expectedRevision: 'native',
-      name: '6.2 Sol',
-    },
-  ]);
-  await popup.getByRole('button', { name: /Review/ }).click();
+  const strip = p.getByRole('group', { name: 'Model presets' });
+  const input = p.locator('textarea');
+  await strip.waitFor();
+  assert.ok(
+    (await strip.boundingBox()).y + (await strip.boundingBox()).height <=
+      (await input.boundingBox()).y,
+  );
+  assert.equal(await p.getByRole('dialog').count(), 0);
+  assert.equal(await strip.getByRole('button').count(), 1);
+  await p.evaluate(() => {
+    prefs.presets.push({
+      id: 'new',
+      agent: 'codex',
+      name: 'Daily',
+      selection: { model: 'sol', reasoning: 'high', speed: 'ultrafast' },
+    });
+    window.dispatchEvent(new Event('palboo-model-preferences'));
+  });
+  await strip.getByRole('button', { name: /Daily/ }).waitFor();
+  assert.equal(await strip.getByRole('button', { name: /Pinned|Other/ }).count(), 0);
+  assert.equal(await strip.locator('.entry[aria-pressed=true] .speed svg').count(), 2);
+  const chip = strip.getByRole('button', { name: /Review/ });
+  await chip.locator('[data-csw-optics]').waitFor({ state: 'attached' });
+  assert.match(
+    await chip.evaluate((node) => getComputedStyle(node).backdropFilter),
+    /buddy-bevel-.*blur\(0\.3px\)/,
+  );
+  const oldFilter = await chip.locator('[data-csw-optics]').elementHandle();
+  await chip.click();
   await p.waitForFunction(() => applications.length === 1);
   assert.deepEqual(await p.evaluate(() => applications[0]), {
     target: { id: 'chat' },
@@ -687,16 +713,23 @@ test('composer favorites save the live setup, apply a stored preset and close wh
     selection: { model: 'sol', reasoning: 'ultra', speed: 'standard' },
   });
   assert.equal(await p.locator('textarea').inputValue(), 'Unsent draft');
-  await bookmark.click();
-  await popup.waitFor();
+  assert.equal(await oldFilter.evaluate((el) => el.isConnected), true);
   await p.evaluate(() => replaceTarget());
-  await popup.waitFor({ state: 'hidden' });
-  await bookmark.click();
-  await popup.waitFor();
-  await p.keyboard.press('Escape');
-  await popup.waitFor({ state: 'hidden' });
+  await strip.waitFor();
+  assert.equal(await strip.count(), 1);
+  await p.evaluate(() => {
+    prefs.presets = [];
+    window.dispatchEvent(new Event('palboo-model-preferences'));
+  });
+  await strip.waitFor({ state: 'hidden' });
+  assert.equal(await oldFilter.evaluate((el) => el.isConnected), false);
+  assert.ok(
+    await p.evaluate(() =>
+      requests.every(([p, b]) => p === '/model-control/presets' && b.op === 'read'),
+    ),
+  );
   await p.evaluate(() => controller.destroy());
-  assert.equal(await bookmark.count(), 0);
+  assert.equal(await strip.count(), 0);
 });
 
 for (const left of [false, true]) {
@@ -735,8 +768,9 @@ for (const left of [false, true]) {
       const start = await ball.boundingBox(),
         x = start.x + start.width / 2,
         y = start.y + start.height / 2;
-      const disabled = await dial.locator('.level.off').first().boundingBox();
-      const drift = disabled.y + disabled.height / 2 + 4;
+      assert.equal(await dial.locator('.level.off').count(), 0);
+      const low = await dial.locator('.level').first().boundingBox();
+      const drift = (low.y + low.height / 2 + y) / 2 + 4;
       await p.mouse.move(x, y);
       await p.mouse.down();
       // Stop between the first two tracks, close to the disabled Medium mark.
@@ -752,7 +786,7 @@ for (const left of [false, true]) {
           },
           { x: x + index * gap, y },
         );
-        assert.equal(await board.getAttribute('aria-valuenow'), '3');
+        assert.equal(await board.getAttribute('aria-valuenow'), '2');
         assert.equal(await dial.getAttribute('data-unavailable'), null);
       };
       await settled(1);
@@ -1006,6 +1040,34 @@ test('a delayed picker stops polling, wakes on a local change and cannot reattac
   assert.equal(await dial.count(), 1);
 });
 
+test('only a user dismissal cancels a pending dial refresh', async (t) => {
+  const { p, dial, down, point } = await fixture(t);
+  await p.evaluate(() => {
+    window.__palbooModelControl.apply = async (command, menu) => {
+      calls.push(command);
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise((resolve) => (window.done = resolve));
+      return { status: 'success' };
+    };
+  });
+  for (const outside of [false, true]) {
+    await down(2);
+    await point(2, 1);
+    await p.mouse.up();
+    await p.waitForFunction(() => typeof window.done === 'function');
+    if (outside) await p.mouse.click(4, 4);
+    await p.evaluate(() => {
+      window.done();
+      delete window.done;
+    });
+    if (!outside) await dial.waitFor();
+  }
+  await p.waitForTimeout(150);
+  assert.equal(await dial.count(), 0);
+  assert.equal(await p.evaluate(() => window.calls.length), 2);
+  assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
+});
+
 test('a failed gesture keeps a still-open menu usable and never replays the write', async (t) => {
   const { p, dial, point, down } = await fixture(t);
   await p.evaluate(() => {
@@ -1041,4 +1103,70 @@ test('returning focus restores only an open advanced picker belonging to the sam
   await p.waitForTimeout(95);
   assert.equal(await dial.count(), 0);
   assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
+});
+
+test('saved effort layout is applied per model; a hidden current grade stays readable', async (t) => {
+  const { p, dial, rows, down } = await fixture(t);
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    window.hiddenLevels = ['none', 'low', 'medium'];
+    picker.models[0].reasoning.unshift('none');
+    picker.powerSelections.push({ model: 'id0', reasoningEffort: 'none' });
+    picker.models[1].reasoning = ['low', 'medium', 'high', 'max', 'persistent'];
+  });
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  const labels = () => dial.locator('.level').allTextContents();
+  assert.deepEqual(await labels(), ['High', 'Xhigh', 'Max', 'Ultra', '']);
+  const initial = await dial.boundingBox();
+  await down(1);
+  assert.deepEqual(await labels(), ['High', 'Max', '']);
+  assert.deepEqual(await dial.boundingBox(), initial);
+  await p.keyboard.press('Escape');
+  await p.mouse.up();
+  await p.evaluate(() => {
+    picker.reasoningEffort = 'medium';
+    document.querySelector('#trigger').dataset.selectedReasoningEffort = 'medium';
+  });
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  assert.equal(await dial.locator('.level.active').innerText(), 'Medium');
+  assert.deepEqual(await labels(), ['Medium', 'High', 'Xhigh', 'Max', 'Ultra', '']);
+  assert.deepEqual(await p.evaluate(() => calls), []);
+});
+
+test('twelve native efforts scroll in a window of eight with persistent pinned last', async (t) => {
+  const { p, dial, board, rows } = await fixture(t);
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    const efforts = [
+      'off',
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+      'ultra',
+      'extra1',
+      'extra2',
+      'persistent',
+    ];
+    picker.models[0].reasoning = efforts;
+    picker.powerSelections = efforts.map((reasoningEffort) => ({ model: 'id0', reasoningEffort }));
+  });
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  assert.equal(await dial.locator('.level').count(), 8);
+  assert.equal(await board.getAttribute('aria-valuemax'), '12');
+  await rows.first().focus();
+  await p.keyboard.press('ArrowRight');
+  for (let i = 0; i < 13; i++) await p.keyboard.press('ArrowDown');
+  assert.equal(await board.getAttribute('aria-valuenow'), '12');
+  assert.equal(await dial.locator('.level').last().locator('svg').count(), 1);
+  for (let i = 0; i < 13; i++) await p.keyboard.press('ArrowUp');
+  assert.equal(await board.getAttribute('aria-valuenow'), '1');
+  assert.equal(await dial.locator('.level').last().locator('svg').count(), 1);
+  assert.deepEqual(await p.evaluate(() => calls), []);
 });

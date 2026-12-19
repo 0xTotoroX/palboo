@@ -275,6 +275,12 @@ export function installModelControlFixture({ records, options = {} }) {
                 fast.setAttribute('aria-label', fastLabel);
               } else fast.dataset.fastModeEnabled = String(config.speed === 'fast');
               fast.textContent = 'Fast';
+              if (options.nestedFastMarker) {
+                const glyph = document.createElement('span');
+                glyph.textContent = '⚡';
+                glyph.dataset.fastModeEnabled = String(config.speed === 'fast');
+                fast.replaceChildren(glyph);
+              }
               if (options.remountFastOnPointerDown)
                 fast.addEventListener('pointerdown', () => draw());
               fast.addEventListener('click', () => {

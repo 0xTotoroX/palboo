@@ -765,6 +765,30 @@ try {
       { modern: true, semanticFastCheckbox: true, semanticFastWrapper: true },
     );
   }
+  for (const fastLabel of ['快速', 'Fast']) {
+    check(
+      'two-tier Astra uses the checkbox around its speed glyph (' + fastLabel + ')',
+      async (page) => {
+        for (const speed of ['fast', 'standard']) {
+          const desired = { model: 'alpha', reasoning: 'low', speed };
+          const result = await apply(page, desired);
+          assert.equal(result.status, 'success', result.message);
+          assert.deepEqual(result.snapshot.current, desired);
+        }
+        assert.deepEqual(await page.evaluate(() => host.changes.map((c) => c.speed)), [
+          'fast',
+          'standard',
+        ]);
+      },
+      {
+        modern: true,
+        semanticFastCheckbox: true,
+        nestedFastMarker: true,
+        fastLabel,
+        standardLabel: fastLabel,
+      },
+    );
+  }
   for (const fastLabel of ['启用快速模式', 'Enable fast mode']) {
     check(
       `Fast state remains readable when max-power metadata moves to its parent (${fastLabel})`,
