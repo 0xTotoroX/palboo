@@ -1,5 +1,5 @@
 /* [INPUT]: Real detail page, navigation, search and form blur handling in synthetic Chromium.
- * [OUTPUT]: Draft/DOM/scroll retention, no navigation saves, nested confirmation and direct links.
+ * [OUTPUT]: Draft/DOM/scroll retention, no navigation saves, nested confirmation, legacy launcher redirects and direct links.
  * [POS]: Isolated browser; no user configuration or credentials.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -192,8 +192,8 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
     'board',
     'task-progress',
     'agent-delegation',
-    'chat-archive',
     'git-history',
+    'chat-archive',
   ];
   const cases = [
     ['#settings-model/timeout', 'general'],
@@ -211,6 +211,8 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
     ['#settings-features', 'overview'],
     ['#settings-surfaces', 'overview'],
     ['#settings-appearance', 'overview'],
+    ['#settings-launcher', 'overview'],
+    ['#settings-appearance/launcher-click-action', 'overview'],
     ['#settings-overview', 'overview'],
     ['?open=sites', 'sites'],
     ['?open=layout-presets', 'overview'],

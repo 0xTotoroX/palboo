@@ -159,6 +159,9 @@ impl SavedFeatures {
 pub(super) struct MainSurface {
     pub pref: MainPreference,
     pub target: Option<String>,
+    pub target_visible: Option<bool>,
+    pub arrival: Option<Value>,
+    pub display: super::workbench::Display,
     pub child: Option<WindowProcess>,
     pub lease: String,
     pub active: String,
@@ -168,6 +171,9 @@ impl MainSurface {
         Self {
             pref,
             target: None,
+            target_visible: None,
+            arrival: None,
+            display: Default::default(),
             child: None,
             lease: String::new(),
             active: String::new(),
@@ -179,6 +185,7 @@ impl MainSurface {
             let _ = child.wait();
         }
         self.lease.clear();
+        self.display = Default::default();
     }
 }
 impl Features {
@@ -275,6 +282,7 @@ impl Features {
     }
     pub(super) fn cancel_group(&mut self) {
         self.main.target = None;
+        self.main.target_visible = None;
         self.cancel_pending(|_, p| p.grouped);
         self.retire_desktop();
     }
@@ -283,6 +291,7 @@ impl Features {
         paths: &Paths,
         target: &str,
         include: Option<(&str, &str, bool)>,
+        visible: Option<bool>,
     ) -> Result<()> {
         ensure!(
             ["sidebar", "overlay", "desktop"].contains(&target),
@@ -305,6 +314,7 @@ impl Features {
             return Ok(());
         }
         self.main.target = Some(target.into());
+        self.main.target_visible = visible;
         for (id, e) in &mut self.entries {
             let source = include.filter(|(selected, _, _)| *selected == id);
             if (e.pref.placement != "edge" && e.pref.open) || source.is_some() {
@@ -377,6 +387,9 @@ impl Features {
                 e.reveal += 1;
             }
         }
+        self.main.arrival = self.main.target_visible.take().map(|visible|
+            json!({"id":uuid::Uuid::new_v4().to_string(), "placement":target, "visible":visible})
+        );
         self.main.target = None;
         // Retire the lease before another move can reuse a window already leaving the desktop.
         self.retire_desktop();
@@ -386,16 +399,71 @@ impl Features {
 impl App {
     pub(super) async fn main_surface_request(&self, input: &Value) -> Result<Value> {
         let op = input["op"].as_str().unwrap_or("");
+        if op == "main-display" {
+            // 隐藏后 WebKit 可能暂停。按进程和租约核对原生窗口，等待时不占用窗口锁。
+            let mut wake = if input["legacy"] == true {
+                let mut panel = self.panel.lock().await;
+                let pid = panel.window_pid().context("旧工作台已关闭")?;
+                ensure!(
+                    input["pid"] == pid && input["lease"] == panel.lease,
+                    "旧工作台归属已变化"
+                );
+                if let Some(command) = panel.display.observe(input) {
+                    return Ok(command);
+                }
+                panel.display.wake.subscribe()
+            } else {
+                let mut f = self.features.lock().await;
+                let pid = f.main.child.as_ref().context("独立窗口尚未就绪")?.id();
+                ensure!(
+                    input["pid"] == pid
+                        && input["lease"] == f.main.lease
+                        && !f.main.lease.is_empty()
+                        && f.desktop_active(),
+                    "主窗口归属已变化"
+                );
+                if let Some(command) = f.main.display.observe(input) {
+                    return Ok(command);
+                }
+                f.main.display.wake.subscribe()
+            };
+            let mut closing = self.closing.subscribe();
+            tokio::select! {
+                _ = closing.wait_for(|v| *v) => {},
+                _ = tokio::time::sleep(Duration::from_secs(20)) => {},
+                _ = wake.changed() => {},
+            }
+            return Ok(json!({}));
+        }
         let mut f = self.features.lock().await;
         let valid =
             !f.main.lease.is_empty() && input["lease"] == f.main.lease && f.desktop_active();
         if op == "main-window" {
             let pid = f.main.child.as_ref().map(|c| c.id());
+            if valid {
+                f.main.display.set_busy(input["busy"] == true);
+            }
+            let start_hidden =
+                f.main.target.as_deref() == Some("desktop") && f.main.target_visible == Some(false);
             drop(f);
             let prefs = self.appearance().await;
-            return Ok(json!({"valid":valid,"pid":pid,"alwaysOnTop":prefs.always_on_top}));
+            return Ok(
+                json!({"valid":valid,"pid":pid,"alwaysOnTop":prefs.always_on_top,
+                "startHidden":start_hidden}),
+            );
         }
         ensure!(valid, "主窗口归属已变化");
+        if op == "main-visibility" {
+            ensure!(
+                f.main.target.is_none() && f.main.pref.placement == "desktop",
+                "工作台正在切换，请稍后重试。"
+            );
+            let visible = input["visible"].as_bool().context("缺少显隐状态")?;
+            let receipt = f.main.display.request(visible)?;
+            drop(f);
+            super::workbench::confirm_display(receipt).await?;
+            return Ok(json!({"ok":true}));
+        }
         if op == "main-return-prepared" {
             // The notice only wakes an owner-checked read. Target ready still commits the move.
             if f.main.pref.placement == "desktop"

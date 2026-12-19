@@ -87,19 +87,8 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     const fonts = page.locator('#settings-fonts');
     assert.equal(await page.locator('details').count(), 0);
     assert.equal(await windowOptions.locator('h2').textContent(), '窗口');
-    assert.equal(await launcher.locator('h2').textContent(), '菜单栏眼睛');
-    for (const [label, key, fallback, next] of [
-      ['单击', 'launcherAction', 'inside', 'outside'],
-      ['双击', 'launcherDoubleAction', 'toggle', 'settings'],
-      ['右键', 'launcherContextAction', 'settings', 'inside'],
-    ]) {
-      const control = page.getByLabel(label, { exact: true });
-      assert.equal(await control.inputValue(), fallback);
-      await control.selectOption(next);
-      await page.waitForFunction(() => !document.querySelector('#launcher-click-action').disabled);
-      assert.deepEqual(Object.keys(saves.at(-1)).sort(), ['expectedRevision', key].sort());
-      assert.equal(saves.at(-1)[key], next);
-    }
+    assert.equal(await launcher.count(), 0);
+    assert.equal(await page.locator('[id^="launcher-"]').count(), 0);
     await fonts.locator('#typography-surface').selectOption('sidebar');
     const mode = page.locator('#typography-sidebar-mode');
     const source = page.locator('#typography-sidebar-source');
@@ -191,6 +180,7 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     assert.equal(prefs.alwaysOnTop, true);
     assert.equal(await page.getByLabel('入口位置', { exact: true }).count(), 0);
     for (const save of saves) {
+      assert.ok(!Object.keys(save).some((key) => key.startsWith('launcher')));
       assert.equal('dockLayout' in (save.ui || {}), false);
       assert.equal('popoutLayout' in (save.ui || {}), false);
       assert.equal('material' in (save.ui || {}), false);
@@ -234,7 +224,7 @@ test('workbench settings save only their own preference fields', { timeout: 7500
     assert.equal(await width.isVisible(), false);
     await updateOptions(true, false);
     assert.equal(await fonts.isVisible(), true);
-    assert.equal(await launcher.isVisible(), true);
+    assert.equal(await launcher.count(), 0);
     assert.equal(await pinning.isVisible(), true);
     assert.equal(await width.isVisible(), true);
     assert.equal(await width.inputValue(), '640');

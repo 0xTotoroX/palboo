@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 
 const compiled = await build({
   stdin: {
-    contents: `import {syncLauncher,stopLauncher} from './ui/surfaces/embedded/launcher.js';window.stopBuddy=stopLauncher;window.setPreview=(pluginTabPreview)=>syncLauncher({pluginTabPreview,open:false,root:null,click:()=>window.legacyClicks++,pointerDown:()=>{},keyDown:()=>{},settings:()=>window.settingsClicks++,pluginOpened:()=>window.opened++});window.setPreview(window.previewEnabled);`,
+    contents: `import {syncLauncher,stopLauncher} from './ui/surfaces/embedded/launcher.js';window.stopBuddy=stopLauncher;const preview=document.createElement('div');preview.id='preview-button';preview.attachShadow({mode:'open'}).innerHTML='<button aria-label="Palboo"></button>';document.querySelector('nav').append(preview);window.setPreview=(pluginTabPreview)=>syncLauncher({previewButton:preview.shadowRoot.querySelector('button'),pluginTabPreview,open:false,root:null,click:()=>window.legacyClicks++,pointerDown:()=>{},keyDown:()=>{},settings:()=>window.settingsClicks++,pluginOpened:()=>window.opened++});window.setPreview(window.previewEnabled);`,
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -76,9 +76,7 @@ async function fixture(previewEnabled = true, { manualClock = false, sharedBrows
   return {
     browser,
     page,
-    button: page
-      .locator('[data-palboo-launcher]')
-      .getByRole('button', { name: 'Palboo', exact: true }),
+    button: page.locator('#preview-button').getByRole('button', { name: 'Palboo', exact: true }),
   };
 }
 test('manual launcher opens official plugin once and follows sessions without stealing same-session tabs', async () => {
@@ -148,7 +146,7 @@ test('unrelated menus and in-flight session changes are not adopted', async () =
     await button.click();
     await page.waitForFunction(() =>
       document
-        .querySelector('[data-palboo-launcher]')
+        .querySelector('#preview-button')
         .shadowRoot.querySelector('button')
         .getAttribute('aria-description')
         .includes('请先关闭当前菜单'),
@@ -163,7 +161,7 @@ test('unrelated menus and in-flight session changes are not adopted', async () =
     await page.evaluate(() => window.switchSession('B'));
     await page.waitForFunction(() =>
       document
-        .querySelector('[data-palboo-launcher]')
+        .querySelector('#preview-button')
         .shadowRoot.querySelector('button')
         .getAttribute('aria-description')
         .includes('聊天正在切换'),
@@ -224,7 +222,7 @@ test('current host conversation marker and New tab context menu open the plugin 
       await page.waitForFunction(
         (reason) =>
           document
-            .querySelector('[data-palboo-launcher]')
+            .querySelector('#preview-button')
             .shadowRoot.querySelector('button')
             .getAttribute('aria-description')
             ?.includes(reason),

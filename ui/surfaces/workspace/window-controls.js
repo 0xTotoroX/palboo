@@ -1,6 +1,6 @@
 import { tr, subscribeLocale } from '../../shared/i18n.js';
 /* [INPUT]: Existing desktop return callback and restricted native window messages.
- * [OUTPUT]: Native-confirmed geometry state and fallback controls for older window runtimes.
+ * [OUTPUT]: Native-confirmed visibility, geometry and fallback controls for older window runtimes.
  * [POS]: Shared desktop header adapter; never owns task data or window leases.
  * [PROTOCOL]: Keep workspace/AGENTS.md in sync. */
 import { iconSvg } from '../../shared/icons/index.js';
@@ -51,6 +51,7 @@ export function installWindowControls(
   const unsubscribe = subscribeLocale(refresh);
   const controller = {
     refresh,
+    visible: () => !state.hidden && !state.minimized && state.visible !== false,
     destroy() {
       unsubscribe();
       events.abort();

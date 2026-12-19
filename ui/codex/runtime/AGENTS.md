@@ -39,25 +39,13 @@ lifecycle 同时安装/销毁独立功能嵌入适配器；扫描忽略自有功
 
 独立功能保留同一 windowToggle/workbenchToggle 通知：lifecycle 按当前模式路由功能 owner 交接或旧工作台，避免绕过原表情手势。
 
-lifecycle 为 embedded/launcher 接入共用表情手势与设置操作，菜单或提示需要配色时才读取宿主颜色，停用时回收导航入口；presentation 统一使用左栏图标作为窗口往返锚点（无图标栏时沿用旧锚点）。不再读取旧 launcher 选择字段。
+lifecycle 通过 workbenchControl 向启动器提供菜单快照和操作，校验当前运行期和宿主范围。仅挂载新聊天右键设置监听，导航窄栏及账号行保持原样。
 
-Dev 官方插件页签联动仅在 launcher 成功确认选中后通过 lifecycle 收起旧注入侧栏，不关闭已有桌面/贴边窗口或迁移业务 owner。
-
-通过 canUseOfficial 将 chatRoot 的有效性供 launcher 校验，生成中仍可收放；非聊天页保留官方按钮默认导航。
-
-openSettings 信号来自内嵌工作台头部，lifecycle 请求后台按 settingsTarget 选择内置浏览器网页或插件侧边页签；不将该点击传递给表情收放。
-
-openSettings 信号可显式携带 web，用于 Option+右键；此时请求 inHostBrowser=true，不读取或修改保存的默认打开方式。
-
-产品设置统一由 settings-sync.openSettings 调用后台 inHostBrowser 路径，并在内置侧边浏览器打开；单飞合并并发操作，重复打开时复用当前聊天已核验的设置标签，跨聊天打开在提交后把选中的文档标识交给后台核验并收走旧页，runtime generation 变化后不继续导航。头部、眼睛右键和 Option+右键共用该入口，lifecycle 不再调用插件设置工具或按 settingsTarget 分流。
-
-lifecycle 统一执行 launcherAction：内在宿主显示/收放，外使用现有整组桌面交接或唤起，设置复用内置浏览器。presentation 接收 cdp 传来的默认动作并刷新入口，不重置业务数据；主功能 owner 与旧窗口分别走现有协议。强调点由已确认的主功能 placement 或旧 detached 状态生成，pending 目标不提前改变强调点；旧侧栏与页面浮层的 detached 变化均刷新入口，默认手势保持原配置。
-
-lifecycle 每次渲染使用原 resolveFabExpression/fabExpressionLabel 和 activePaneCue 更新独立入口；来源沿用原关联身份与几何判断，单聊天或来源无效时不显示小点，不为图标另行读取聊天。
+产品设置统一由 settings-sync.openSettings 调用后台 inHostBrowser 路径，并在内置侧边浏览器打开；单飞合并并发操作，重复打开时复用当前聊天已核验的设置标签，跨聊天打开在提交后把选中的文档标识交给后台核验并收走旧页，runtime generation 变化后不继续导航。工作台菜单和新聊天右键共用该入口，lifecycle 不再调用插件设置工具或按 settingsTarget 分流。
 
 lifecycle在宿主安装/销毁prompt-enhancement，独立于工作台业务启停，不在桌面投影安装。其验证接口仅回答指定在途优化请求是否仍对应原草稿；不对外返回草稿。
 
-独立主界面的入口收放按当前承载分流：sidebar更新dockOpen，overlay更新open，desktop仍走整组返回；避免浮层误用停靠状态而无法收起。
+主界面按当前位置显隐。sidebar 更新侧栏，overlay 更新浮层，desktop 等待原生窗口确认。位置变化独立于显隐。
 
 入口在整组功能视图已关闭时先恢复仍启用的主内容，再按 sidebar/overlay 打开；桌面返回及外部唤起复用同一恢复流程。普通收放保持原逻辑，业务停用和贴边功能不被入口重新开启。
 
@@ -73,12 +61,11 @@ lifecycle 暴露 syncTypography 与 typography 供原 CDP 状态轮询传入统�
 
 lifecycle 在当前宿主安装 next-drop，接收清单、Agent 与下一步的拖放，各功能按自身开关校验。桌面拖放经同一个宿主 binding 复核功能归属。销毁清除拖放、在途身份和落点反馈。填入不再走草稿确认协议，保留历史字段兼容读取。
 
-设置打开共享同一在途Promise；bridgeCall与底层/settings/open均10秒超时并支持取消，超时回收而不影响模型长请求。后台错误保留并返回，失败和处理中状态投影到眼睛入口旁可关闭反馈；成功清除反馈。停用/销毁立即取消，旧运行期与切换聊天后的结果不能继续导航。
+设置打开共享同一在途Promise；bridgeCall与底层/settings/open均10秒超时并支持取消，超时回收而不影响模型长请求。后台错误保留并返回，由发起入口呈现错误；成功清除反馈。停用/销毁立即取消，旧运行期与切换聊天后的结果不能继续导航。
 
 lifecycle 按当前工作台来源准备本机问答；换聊、忙碌、来源失联、功能停用或回答变化时唤醒旧生成请求的取消等待。模型阶段与交付的 verifyRequest 仅核对本次问答，不调用 scan。大纲把本机轮次和同 ID 页面节点配对，节点内部变化重算增补标题。
 
 lifecycle 的 220ms 防抖只接收当前聊天内容、宿主聊天结构和输入控件的 DOM 变动；排除自有操作栏按钮的挂载与卸载，混合批次保留宿主记录。同次扫描共用聊天根、轮次集合与忙碌状态，回答身份和正文同时变化只使大纲失效一次。1300ms 文本稳定等待仅进行本地读取。宿主回答中每1300ms检查本地忙碌状态，覆盖停止控件单独消失；结束后重新等待文本稳定，再按当前模式和缓存决定是否请求模型，不因轮询重复生成。
-
 
 运行时按委派总开关和各自的独立开关管理 __palbooBots；总开关开启时，两类目标任一启用即可保持宿主填入。/stepwise/settings 随原请求返回委派开关，grokbotEnabled 单独控制 Bot 调用监听、目录与对应动作。调用记录随宿主实例销毁，不持久化。
 
@@ -90,9 +77,9 @@ lifecycle 的 220ms 防抖只接收当前聊天内容、宿主聊天结构和输
 
 术语导入由 lifecycle 按只读 terminologyImportsPending 安装/回收主聊天发送衔接，settings-sync 沿既有设置通知更新；不受术语标注显示开关控制，不修改 Agent 或供应商配置。
 
-lifecycle 的现有公开运行接口增加只读 translate，用于独立 CDP 脚本文案。presentation 接收带 language/action 的外观投影并兼容旧动作字符串；桌面旧入口读取 language，内容身份加入语言以刷新产品文案，保持草稿和阅读状态。宿主 document.lang 不由 Palboo 修改。
+lifecycle 的现有公开运行接口增加只读 translate，用于独立 CDP 脚本文案。presentation 读取外观投影的 language，忽略历史手势偏好；桌面旧入口读取 language，内容身份加入语言以刷新产品文案，保持草稿和阅读状态。宿主 document.lang 不由 Palboo 修改。
 
-presentation 同步三种入口动作；按已解析正文根的连接状态和关联可用性导出 outlineSourceAvailable，点击时再校验完整命令身份；exportPanelState 的 viewToken 包含空聊天唯一输入目标 token，quick-fill 仅在有效临时输入目标下放行空上下文。lifecycle 暴露只读 hostPageAllowed 与 DesktopStatus.pageKind，入口遵守范围；runtimeEnabled 包含仅术语开启的情况。
+presentation 按已解析正文根的连接状态和关联可用性导出 outlineSourceAvailable，点击时再校验完整命令身份；exportPanelState 的 viewToken 包含空聊天唯一输入目标 token，quick-fill 仅在有效临时输入目标下放行空上下文。lifecycle 暴露只读 hostPageAllowed 与 DesktopStatus.pageKind，入口遵守范围；runtimeEnabled 包含仅术语开启的情况。
 
 常用语独立开关参与 runtimeEnabled 与 settings-sync 的即时启停；投影使用共享 quickPromptToken，预设动作不依赖 generationRevision。只开常用语时不为填入启动回答扫描，锁定聊天仍使用真实来源身份，旧建议命令校验不变。
 
@@ -100,7 +87,7 @@ presentation 同步三种入口动作；按已解析正文根的连接状态和�
 
 syncTypography 在旧偏好上携带 surfaces 映射，typography 返回三来源原始快照；旧桌面投影明确解析 desktop 偏好，避免沿用出发窗口字号。
 
-lifecycle 将主功能交接状态传给左栏菜单，交接期间内/外及往返动作不重复发起，设置入口保留；状态来自 embedded/features，不新增后台轮询或改变已确认位置指示。
+交接期间位置和布局选择暂不可用。重复的 Dock 激活不创建第二份工作台。
 
 公开运行接口导出 openSettings，供后台统一设置导航调用；宿主桥只返回本机目的地，不外跳系统浏览器。presentation 消费共享 systemLanguage，不修改宿主 document.lang。
 
@@ -110,4 +97,4 @@ lifecycle 停用与销毁时调用 disposePopoutFonts，取消旧浮窗字体读
 
 lifecycle 公开 openWebsite，网站与设置共用单飞、取消和运行期身份保护；网站点击由后台提供已校验的目的地，不调用模型。网站打开的反馈只回到发起操作的功能，不进入设置入口提示。webLibraryEnabled 独立参与入口启停，不启动回答扫描。
 
-lifecycle 只同步既有 Palboo 左栏入口，不再创建网站独立图标。网站功能的文件夹/网站列表及按 ID 打开仍走受限桥，设置目的地使用 section=sites；入口不加入模型上下文。
+网站功能的文件夹/网站列表及按 ID 打开仍走受限桥，设置目的地使用 section=sites；入口不加入模型上下文。

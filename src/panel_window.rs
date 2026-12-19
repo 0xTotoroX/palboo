@@ -1,5 +1,5 @@
 // [INPUT]: Tao/Wry、Runtime、Preferences、Palboo.app 身份、共享 native_backdrop 与 AppKit 手势。
-// [OUTPUT]: 原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用可逆路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
+// [OUTPUT]: Dock 和状态栏显隐回执、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用可逆路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
 // [POS]: 窗口子进程实现；原生最小宽度包含 320pt 内容与 24pt 外框，系统管理最小化/放大/全屏，关闭沿用收回，普通几何独立于临时窗口状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -609,6 +609,77 @@ fn publish_window_controls(
     let _ = webview.evaluate_script(&format!("window.__buddyWindowControls?.update({state});"));
 }
 
+// Dock 重新激活后台窗口时，AppKit 可能先发 Focused 再发 Reopen。
+// 只有在点击之前已经稳定处于前台的工作台才应收起。
+fn dock_should_hide(
+    visible: bool,
+    minimized: bool,
+    focused_for: Option<std::time::Duration>,
+) -> bool {
+    visible
+        && !minimized
+        && focused_for.is_some_and(|age| age >= std::time::Duration::from_millis(180))
+}
+
+#[derive(Clone, Default)]
+struct DisplayReceipt {
+    ready: bool,
+    visible: bool,
+    ack: Option<String>,
+}
+
+// 在窗口主线程之外等待显隐命令，窗口被隐藏或最小化后仍然可以响应。
+// 租约与进程号同时匹配才会收到命令，窗口确认实际状态后再提交回执。
+fn watch_display(
+    runtime: Runtime,
+    lease: String,
+    proxy: tao::event_loop::EventLoopProxy<Value>,
+    legacy: bool,
+) -> tokio::sync::watch::Sender<DisplayReceipt> {
+    use std::time::Duration;
+    let (tx, mut updates) = tokio::sync::watch::channel(DisplayReceipt::default());
+    tokio::spawn(async move {
+        let api = runtime.api(crate::config::local_client());
+        loop {
+            let receipt = updates.borrow_and_update().clone();
+            if !receipt.ready {
+                if updates.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            let body = json!({"op":"main-display","legacy":legacy,"pid":std::process::id(),"lease":lease,
+                "visible":receipt.visible,"visibilityAck":receipt.ack});
+            let result = tokio::select! {
+                change = updates.changed() => {
+                    if change.is_err() { return; }
+                    continue;
+                },
+                result = api.request_with_timeout("features", Some(body), Some(Duration::from_secs(24))) => result,
+            };
+            match result {
+                Ok(command) => {
+                    let (Some(id), Some(visible)) =
+                        (command["id"].as_str(), command["visible"].as_bool())
+                    else {
+                        continue;
+                    };
+                    let event =
+                        json!({"kind":if visible {"reveal"} else {"hide"}, "visibilityId":id});
+                    if proxy.send_event(event).is_err() {
+                        return;
+                    }
+                    if updates.changed().await.is_err() {
+                        return;
+                    }
+                }
+                Err(_) => tokio::time::sleep(Duration::from_millis(250)).await,
+            }
+        }
+    });
+    tx
+}
+
 // 独立子进程在主线程运行系统窗口；后台退出会回收它。
 pub fn run(paths: &Paths, lease: &str, activate: bool) -> Result<()> {
     run_surface(paths, lease, activate, None)
@@ -762,13 +833,30 @@ pub fn run_surface(
     let mut return_after_fullscreen = false;
     let mut deferred_return: Option<Value> = None;
     let event_loop_proxy = event_loop.create_proxy();
+    let display = watch_display(
+        runtime,
+        lease.to_owned(),
+        event_loop.create_proxy(),
+        feature.is_none(),
+    );
+    let mut display_ready = false;
     let mut window_hidden = true;
     let mut scope_hidden = false;
+    let mut focused_since = None::<std::time::Instant>;
     event_loop.run(move |event, _, control| {
         *control = ControlFlow::Wait;
+        let mut visibility_ack = None;
         match event {
-            Event::Reopen { .. } => {
-                let _ = event_loop_proxy.send_event(json!({"kind":"reveal"}));
+            Event::Reopen { has_visible_windows, .. } if controls_enabled && !scope_hidden => {
+                let hide = dock_should_hide(
+                    has_visible_windows && !window_hidden && window.is_visible(),
+                    window.is_minimized(),
+                    focused_since.filter(|_|window.is_focused()).map(|since|since.elapsed())
+                );
+                let _ = event_loop_proxy.send_event(json!({"kind":if hide {"hide"} else {"reveal"}}));
+            }
+            Event::WindowEvent { event:WindowEvent::Focused(focused), .. } => {
+                focused_since = focused.then(std::time::Instant::now);
             }
             Event::UserEvent(message) => match message["kind"].as_str().unwrap_or_default() {
                 "backdrop" => {
@@ -801,7 +889,9 @@ pub fn run_surface(
                     let untouched = window_chrome.probe_foreign_window();
                     let _ = webview.evaluate_script(&format!("window.__companionForeignWindowUntouched = {untouched};"));
                 }
+                "prepare-hidden" => display_ready = true,
                 "hide" => {
+                    visibility_ack = message["visibilityId"].as_str().map(str::to_owned);
                     if window_transition.is_none() && gesture.is_none() {
                         window.set_visible(false);
                         window_hidden = true;
@@ -861,6 +951,10 @@ pub fn run_surface(
                     }
                 }
                 "reveal" => {
+                    visibility_ack = message["visibilityId"].as_str().map(str::to_owned);
+                    if window_hidden && window_transition.is_none() {
+                        macos::set_window_alpha(&window, 1.);
+                    }
                     window.set_minimized(false);
                     window.set_visible(!scope_hidden);
                     if !scope_hidden { window.set_focus(); }
@@ -868,6 +962,7 @@ pub fn run_surface(
                     publish_window_controls(&webview, &window, &window_chrome, normal_window_pose, window_hidden);
                 }
                 "show" => {
+                    display_ready = true;
                     // 页面重载会替换 JS 回调；重新确认呈现，并退掉旧页面未完成的交接。
                     // 返回途中的 frame 可能已缩向入口，桌面终点仍取原来的普通窗口位置。
                     let mut target = return_origin.take()
@@ -1078,6 +1173,18 @@ pub fn run_surface(
             }
         }
         let windowed = !fullscreen_transitioning && !fullscreen;
+        if display_ready {
+            let visible = !window_hidden && !scope_hidden && !last_window_state.1 && window.is_visible();
+            display.send_if_modified(|state| {
+                if state.ready && state.visible == visible && visibility_ack.is_none() {
+                    return false;
+                }
+                state.ready = true;
+                state.visible = visible;
+                if visibility_ack.is_some() { state.ack = visibility_ack; }
+                true
+            });
+        }
         if return_after_fullscreen && windowed {
             return_after_fullscreen = false;
             let _ = webview.evaluate_script("window.__companionPopout?.dock();");
@@ -1203,6 +1310,20 @@ fn keep_on_screen(window: &Window) {
 #[cfg(test)]
 mod motion_tests {
     use super::*;
+
+    #[test]
+    fn dock_hides_only_a_visible_already_active_desktop_workspace() {
+        let active = Some(std::time::Duration::from_secs(2));
+        assert!(dock_should_hide(true, false, active));
+        assert!(!dock_should_hide(true, true, active));
+        assert!(!dock_should_hide(false, false, active));
+        assert!(!dock_should_hide(true, false, None));
+        assert!(!dock_should_hide(
+            true,
+            false,
+            Some(std::time::Duration::from_millis(12))
+        ));
+    }
 
     #[test]
     fn legacy_narrow_anchors_do_not_rely_on_native_frame_clamping() {

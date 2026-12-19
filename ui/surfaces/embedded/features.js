@@ -3,11 +3,13 @@ import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Change-driven, owner-checked host projections with immediate prepared-return checks and bounded reconciliation, business views, whole-workbench handoff motion, single-flight window switching with retry feedback cleanup, and reopening enabled main views after window closure.
+ * [OUTPUT]: Owner-checked projections, whole-workbench movement and visibility, and the live menu shared by the native launcher and the workspace.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
-import { installFeatureLayout } from '../workspace/layout';
+import { installFeatureLayout, resolveFeatureLayout } from '../workspace/layout';
+import { applyWorkbenchChoice, workbenchChoices } from '../workspace/workbench-actions.js';
+import { mainFeatureIds } from '../workspace/layout-presets.js';
 import { installHandoffMotion } from '../workspace/handoff.js';
 import { installWindowMenu } from '../workspace/window-menu.js';
 import { openSettings } from '../../codex/runtime/settings-sync.js';
@@ -26,7 +28,7 @@ import { INSTANCE_ID, IS_POPOUT } from '../../shared/constants.js';
 import { emitSignal, onSignal } from '../../codex/runtime/signals.js';
 import { stopWorkbench } from './legacy.js';
 import { resolveFabExpression } from './shell/shell.js';
-import { cancelMorphAnimations } from './shell/geometry.js';
+import { cancelMorphAnimations, setOpen } from './shell/geometry.js';
 import { workbenchHeadHtml } from '../workspace/chrome.js';
 let timer = 0,
   epoch = 0,
@@ -173,18 +175,6 @@ export async function reopenMainFeatures() {
     }
   }
 }
-export async function revealMainFeature() {
-  if (featureTransitioning()) return;
-  if (await reopenMainFeatures()) return;
-  const entries = group(primary).filter((entry) => entry.open);
-  const id = entries.find((entry) => entry.id === selected)?.id || entries[0]?.id;
-  if (!id) return;
-  try {
-    await revealFeature(id);
-  } catch (error) {
-    showError(error);
-  }
-}
 export function featureTheme() {
   return state?.appearance?.themes[primary];
 }
@@ -220,22 +210,32 @@ function clearError() {
   lastError = '';
 }
 export async function popoutSelectedFeature() {
+  return moveWorkspace(primary === 'desktop' ? state.returnPlacement || 'sidebar' : 'desktop');
+}
+
+async function moveWorkspace(placement, visible) {
   if (mainMove) return mainMove;
   if (featureTransitioning()) return;
   const id = selected || group(primary)[0]?.id;
   if (!id) return;
   const generation = epoch;
-  const placement = primary === 'desktop' ? state.returnPlacement || 'sidebar' : 'desktop';
   clearError();
   mainMove = (async () => {
     try {
-      const result = await request({ op: 'main-placement', placement });
+      const result = await request({
+        op: 'main-placement',
+        placement,
+        expectedPlacement: primary,
+        ...(typeof visible === 'boolean' && { visible }),
+      });
       if (generation !== epoch) return;
       stateVersion++;
       render(result);
-      await reopenMainFeatures();
+      if (visible !== false) await reopenMainFeatures();
     } catch (e) {
-      if (generation === epoch) showError(e);
+      if (generation !== epoch) return;
+      if (typeof visible === 'boolean') throw e;
+      showError(e);
     } finally {
       if (generation === epoch) {
         mainMove = null;
@@ -245,6 +245,112 @@ export async function popoutSelectedFeature() {
   })();
   emitSignal('render', undefined);
   return mainMove;
+}
+
+function editingLayout() {
+  return !!shellState.panel?.querySelector(
+    '[data-layout-saving="true"],[data-arranging="true"],[data-resizing="true"]',
+  );
+}
+
+// 状态栏只取菜单条目，不把正文、视图草稿和窗口租约交给启动器。
+export async function controlWorkbench(command, legacy) {
+  const generation = epoch;
+  const version = stateVersion;
+  const next = await request({ op: 'state' });
+  if (generation !== epoch || version !== stateVersion)
+    throw Error(tr('工作台状态已变化，请重新打开菜单。'));
+  stateVersion++;
+  render(next);
+  const managed = independentFeatures();
+  const placement = managed
+    ? primary
+    : shellState.detached
+      ? 'desktop'
+      : shellState.layoutMode === 'workbench'
+        ? 'sidebar'
+        : 'overlay';
+  const desktop = placement === 'desktop';
+  const visible = desktop
+    ? managed
+      ? !!next.mainWindow?.visible
+      : !!next.legacyWindowVisible
+    : placement === 'sidebar'
+      ? shellState.dockStatus === 'open'
+      : !!shellState.open;
+  const busy = !!(
+    featureTransitioning() ||
+    editingLayout() ||
+    shellState.morphAnimation ||
+    next.features.some((entry) => entry.closing) ||
+    (desktop && next.mainWindow?.busy)
+  );
+  const ids = mainFeatureIds(next);
+  const layout =
+    (!desktop && composition?.snapshot()) ||
+    resolveFeatureLayout(next.layouts?.[placement], next.legacyLayouts?.[placement], ids);
+  if (command.op === 'state') {
+    const choices = managed
+      ? workbenchChoices(next, layout)
+      : workbenchChoices(
+          {
+            mainPlacement: placement,
+            features: [{ desktopSupported: runtimeState.settings?.popoutSupported }],
+          },
+          null,
+        ).filter((group) => group.kind === 'placement');
+    return {
+      placement,
+      visible,
+      busy,
+      revision: next.workbenchRevision,
+      groups: choices,
+    };
+  }
+  if (busy && command.op === 'dock') return { placement, busy };
+  if (busy) throw Error(tr('工作台正在切换，请稍后重试。'));
+  if (command.expectedRevision && command.expectedRevision !== next.workbenchRevision)
+    throw Error(tr('工作台状态已变化，请重新打开菜单。'));
+  if (command.op === 'choose') {
+    if (!managed) {
+      if (command.kind !== 'placement' || !['overlay', 'sidebar', 'desktop'].includes(command.id))
+        throw Error(tr('工作台尚未就绪。'));
+      if (command.id !== placement) await legacy(command.id, visible);
+      return { placement };
+    }
+    await applyWorkbenchChoice(
+      {
+        state: next,
+        layout,
+        request,
+        lease: desktop ? next.mainWindow?.lease : null,
+        move: (target) => moveWorkspace(target, visible),
+      },
+      command.kind,
+      command.id,
+    );
+    if (command.kind !== 'placement') await refreshOwnership();
+    return { placement };
+  }
+  if (!['show', 'hide', 'dock'].includes(command.op))
+    throw Error(tr('工作台状态已变化，请重新打开菜单。'));
+  const show = command.op === 'dock' ? !visible || !command.foreground : command.op === 'show';
+  if (managed && show && !ids.length) {
+    if (!(await reopenMainFeatures())) throw Error(tr('请先在设置中启用工作台功能。'));
+    if (generation !== epoch || primary !== placement)
+      throw Error(tr('工作台状态已变化，请重新打开菜单。'));
+  }
+  if (desktop && managed) {
+    if (!state.mainWindow?.lease) {
+      if (show) throw Error(tr('工作台尚未就绪。'));
+    } else await request({ op: 'main-visibility', lease: state.mainWindow.lease, visible: show });
+  } else if (!desktop) {
+    setOpen(show);
+  } else {
+    // 兼容未完成迁移的旧原生窗口，租约与进程身份只在本机后台核对。
+    return { placement, show, legacy: true };
+  }
+  return { placement, show };
 }
 export function toggleFeatureDock(open = undefined) {
   if (dock?.setDrawerOpen(open)) {
@@ -289,16 +395,13 @@ function frame(container, faceClick) {
     layout: () => composition.snapshot(),
     canUndo: () => composition.canUndo(),
     undo: () => composition.undo(),
-    settings: async () => {
-      const result = await openSettings({ section: 'layout-presets' });
+    move: (placement) => moveWorkspace(placement, true),
+    settings: async (section) => {
+      const result = await openSettings({ section });
       if (!result.ok) throw Error(result.message || tr('设置打开已取消。'));
     },
     refresh: refreshOwnership,
-    isBusy: () =>
-      featureTransitioning() ||
-      !!root.querySelector(
-        '[data-layout-saving="true"],[data-arranging="true"],[data-resizing="true"]',
-      ),
+    isBusy: () => featureTransitioning() || editingLayout(),
   });
   // The menu uses the active placement for subsequent preset writes.
   const menuButton = root.querySelector('[data-window-menu]');
@@ -510,6 +613,17 @@ function renderState(next) {
       shellState.dockOpen = returnState.dockOpen;
     }
     returnState = null;
+  }
+  // 明确选择位置时沿用这次操作的显隐。只在交接成功的一刻消费，避免覆盖后续手动收起。
+  const arrival = next.workbenchArrival;
+  if (
+    previous &&
+    arrival &&
+    arrival.id !== previous.workbenchArrival?.id &&
+    arrival.placement === primary
+  ) {
+    if (primary === 'sidebar') shellState.dockOpen = arrival.visible;
+    if (primary === 'overlay') shellState.open = arrival.visible;
   }
   emitSignal('render', undefined);
 }

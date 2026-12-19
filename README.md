@@ -15,7 +15,7 @@
 
 The list shows the current local chat’s repository, branch, and commit graph. Select a commit to see changed files and line counts on a separate detail page. If the repository has multiple worktrees, select the repository and branch label to see how far each is ahead or behind, then open a comparison to see the commits unique to each side. Going back restores your place in the list.
 
-Keep Palboo in a sidebar, float it over the page, move it to the desktop, or tuck it into an edge/notch panel. Drag to arrange your workspace and choose matte, frosted, or liquid materials. The launcher menu marks the current location. Desktop windows can stay on top while appearing in Mission Control and moving between desktops.
+Move one workspace between the in-app overlay, chat sidebar, and desktop window. An edge or notch panel can stay open alongside it. Drag to arrange your workspace and choose matte, frosted, or liquid materials. Desktop windows can stay on top while appearing in Mission Control and moving between desktops.
 
 Desktop windows use native macOS traffic-light controls and reuse the existing Palboo App, Dock position, and icon. Close returns the workspace to the chat; yellow minimizes it while keeping its contents; green maximizes it on the current desktop and restores its previous size on the next click. All three controls stay available, and the selected material is preserved.
 
@@ -107,7 +107,7 @@ You can defer or edit a module’s next step in Palboo. The agent reads it back 
 
 ## Get started
 
-1. **Open the workbench:** click the eyes next to your account at the bottom of the Codex sidebar. Older layouts show the eyes in the narrow left rail. Right-click for settings. Opening settings again in the same chat reuses its tab. Opening settings from another chat closes the previous settings tab once the new one is ready and discards unsaved edits in the old tab.
+1. **Open the workspace** by clicking Palboo in the Dock. Click again with the workspace in front to hide it. Open Settings from the Palboo menu in the macOS menu bar or the **…** menu in the workspace. Opening settings again in the same chat reuses its tab. Opening settings from another chat closes the previous settings tab once the new one is ready and discards unsaved edits in the old tab.
 2. **Choose your tools:** choose the workbench location and preset in **Overview**. Use the list below to enable features and choose their placement. Select a name for its preview and settings. Use **Window materials** in advanced mode to customize the finish, and choose the language under **General** with advanced settings enabled.
 3. **Set up suggestions:** in **Model service**, use your Codex CLI login or a model API, then test the connection. Choose manual or automatic generation in **Follow-up suggestions**.
 
@@ -124,17 +124,17 @@ Grok Bot **Recent messages** opens a directory of previews. Select a preview to 
 
 | Action                                                 | Result                                     |
 | ------------------------------------------------------ | ------------------------------------------ |
-| Double-click the eyes or press `Alt+Enter`             | Move between the chat and desktop.         |
+| Press `Alt+Enter` in the workspace             | Move between the chat and desktop.         |
 | Drag a heading or tab to another panel's edge / center | Split the layout / group features as tabs. |
 | Click a stacked panel's active icon                    | Fold the panel or restore its split size. |
 | Double-click a heading or tab, or press `Shift+Enter` on a tab | Toggle focus. `Esc` also restores the split. |
 | Drag an edge or divider                                | Resize the workspace or its panels.        |
 
-Hover over the left-rail eyes for chat, desktop, and settings actions. Single-click, double-click, and right-click actions are configurable in **Overview → Layout & position → More window options**.
+Click Palboo in the macOS menu bar to show or hide the workspace. Under **Workspace position**, choose **In-app overlay**, **Chat sidebar**, or **Desktop window**. A checkmark shows the current position. Moving a hidden workspace keeps it hidden. Startup and shutdown notifications have their own preferences.
 
-The **…** menu in the sidebar, page overlay, and desktop window groups **System presets** and **Custom presets**; the desktop also offers **Always on top**. All settings open inside ChatGPT's built-in browser, and **Manage presets…** goes directly to preset management in the full settings page. Use **Top tabs** or **Left tabs** to group all open workspace features into one tab bar. The **Two columns** preset groups reading tools on the left and action tools on the right. Merging a tab into a group keeps its row or column. Dragging a divider to merge a group into a single tab also keeps the group’s original direction. Reorder tabs by dragging between them or using Alt with the direction keys. **Undo layout** restores the previous arrangement in the current workspace. Save and switch feature combinations, splits, tab position, tab order, and divider proportions; manage presets under **Layout & position → Layout presets**. Switching preserves drafts and reading position. Presets use features already open in the main workspace and leave pinning and appearance unchanged.
+The menu bar and the **…** menu in each location share the same positions, system presets, and applicable custom presets. Use **…** to save or manage layouts. The desktop window also offers **Always on top**. All settings open inside ChatGPT's built-in browser, and **Manage presets…** goes directly to preset management in the full settings page. Use **Top tabs** or **Left tabs** to group all open workspace features into one tab bar. The **Two columns** preset groups reading tools on the left and action tools on the right. Merging a tab into a group keeps its row or column. Dragging a divider to merge a group into a single tab also keeps the group’s original direction. Reorder tabs by dragging between them or using Alt with the direction keys. **Undo layout** restores the previous arrangement in the current workspace. Save and switch feature combinations, splits, tab position, tab order, and divider proportions; manage presets under **Layout & position → Layout presets**. Switching preserves drafts and reading position. Presets use features already open in the main workspace and leave pinning and appearance unchanged.
 
-Palboo docks at the far right of the entire tab pane. Switching tabs, including file previews and webpages, preserves the main chat’s line breaks and reading position. The outline follows the main chat when viewing a non-chat tab, or the selected chat when both panes show chats. In a narrow window, the eyes button opens the sidebar over the chat.
+Palboo docks at the far right of the entire tab pane. Switching tabs, including file previews and webpages, preserves the main chat’s line breaks and reading position. The outline follows the main chat when viewing a non-chat tab, or the selected chat when both panes show chats. In a narrow window, opening the workspace from the Dock or menu bar places the sidebar over the chat.
 
 The sidebar, page overlay, and desktop window each keep their layout; switching positions preserves drafts and reading position. Older embedded workspaces open in the shared workspace with their saved position and layout preferences. Saved prompts use their own feature tab. An edge/notch panel can coexist with the main workspace, follow Codex's display, or stay on a chosen display. Hover or press `Command+Shift+M` to expand it. Palboo is available in new chats and Dots and keeps the workspace’s open or closed state when switching chats. Actions that need a response become available after a reply.
 
@@ -310,6 +310,8 @@ Use `config schema <scope>` for nested fields, choices, and examples covering St
 Names and files (up to 8 MB) wait for the current chat's Agent on your next message. Exports contain only personal additions, favorites, and mastered terms. `config set terminology --json '{"action":"reset-library"}' --confirm` removes personal content and import jobs while keeping the base glossary and its favorites and mastery records.
 
 The current preset and management entry sit with the main workspace layout in **Layout & position**. Presets saved in the sidebar appear there. Page overlays and desktop windows share their saved presets. Each form keeps its own active layout. Legacy General presets appear in the sidebar.
+
+Run `palboo config workbench state` to inspect visibility, position, and available presets. Use `show` and `hide` to change visibility, `placement sidebar` to move to the chat sidebar, or `builtin tabs-left` to switch to left tabs.
 
 Agents can manage layout presets too: `config get layout` reads presets and the current layout; `config schema layout` lists fields and examples for `main-preset-save`, `main-preset-apply`, `main-preset-update`, `main-preset-rename`, and `main-preset-delete`. Execute them with `config set layout --json`. Overwriting and deleting require `--confirm`, with the same revision and layout checks as the UI.
 

@@ -136,7 +136,21 @@ export async function developmentAction(root, action, connection) {
     if (action === 'prepare') return { ready: true };
   }
   if (action === 'stop') {
-    await stopBackgroundDevelopment(root);
+    let expectedPid;
+    if (connection?.expectedBackendPid) {
+      const session = readJson(join(root, 'target/dev/session.json'));
+      expectedPid = session?.supervisorPid;
+      if (
+        !Number.isSafeInteger(expectedPid) ||
+        expectedPid <= 0 ||
+        !session.runtime ||
+        readJson(join(session.runtime, 'runtime.json'))?.pid !== connection.expectedBackendPid ||
+        readJson(join(root, 'target/dev/owner.json'))?.pid !== expectedPid
+      )
+        throw Error('开发会话已经变化，未退出其他实例。');
+    }
+    await stopBackgroundDevelopment(root, { expectedPid });
+    if (expectedPid && hasDevelopmentOwner(root)) throw Error('开发会话已经变化，请重试。');
     return { stopped: true };
   }
   if (action === 'status') {

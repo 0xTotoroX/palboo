@@ -2,6 +2,7 @@
  * [OUTPUT]: Independent sidebar/overlay views, cached outline availability without DOM replacement, drafts and owner handoff acceptance.
  * [POS]: Browser regression; no live tasks or Apple lists.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
+import { workspaceAction } from './workbench-actions.mjs';
 import assert from 'node:assert/strict';
 import { embeddedRefreshCases } from './embedded-refresh.mjs';
 import { checkOverlayDestinations, checkOverlayMotion } from './overlay-motion.mjs';
@@ -9,7 +10,7 @@ import { checkCachedOutlineProjection } from './workbench-outline-cache.mjs';
 export function independentFeatureCases({ mode, syncSettings }) {
   return [
     [
-      'overlay reversal follows the rendered launcher at every sampled position',
+      'overlay reverses in place independently of sidebar geometry',
       (page) => checkOverlayDestinations(page, mode),
     ],
     ...embeddedRefreshCases({ mode, syncSettings }),
@@ -293,7 +294,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.keyboard.press('Escape');
         assert.equal(await page.locator('.csw-workbench[data-composition="focus"]').count(), 0);
         assert.equal(await outline.locator('.feature-pane-head strong').count(), 0);
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page);
         await page.waitForFunction(() => !window.__companionFloatingPanel.state.dockOpen);
         const open = await page.evaluate(async () => {
           const panel = window.__companionFloatingPanel;
@@ -305,12 +306,8 @@ export function independentFeatureCases({ mode, syncSettings }) {
           };
           panel.samplePerformance();
           try {
-            document
-              .querySelector('[data-palboo-launcher]')
-              .shadowRoot.querySelector('button')
-              .click();
-            await Promise.resolve();
-            await Promise.resolve();
+            const result = await panel.workbenchControl({ op: 'show' });
+            if (!result.ok) throw Error(result.message);
             return {
               status: panel.state.dockStatus,
               renders: panel.samplePerformance().work.render?.count,
@@ -457,10 +454,10 @@ export function independentFeatureCases({ mode, syncSettings }) {
           'resizing to the minimum does not collapse the sidebar',
         );
         const clampedWidth = (await dock.boundingBox()).width;
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page);
         await page.waitForFunction(() => !window.__companionFloatingPanel.state.dockOpen);
         assert.equal((await dock.boundingBox()).width, 0, 'collapsed sidebar releases its slot');
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page);
         await board.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
         assert.equal(
           await board.getByRole('textbox', { name: '添加待办', exact: true }).inputValue(),
@@ -483,20 +480,14 @@ export function independentFeatureCases({ mode, syncSettings }) {
           if (i === 0) {
             await checkOverlayMotion(page, configureFeature);
             await page.emulateMedia({ reducedMotion: 'no-preference' });
-            const face = page.getByRole('button', { name: 'Palboo', exact: true });
-            await face.press('Enter');
+            await workspaceAction(page, 'hide');
             await page.waitForFunction(
               () =>
                 !window.__companionFloatingPanel.state.open &&
                 window.__companionFloatingPanel.state.popover.dataset.morphing === 'false',
             );
-            const rect = await page
-              .getByRole('button', { name: 'Palboo', exact: true })
-              .boundingBox();
-            assert.equal(await page.locator('.csw-fab:not(.csw-launcher-face)').isVisible(), false);
-            assert.equal(Math.round(rect.width), 36);
-            assert.equal(Math.round(rect.height), 28);
-            await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+            assert.equal(await page.locator('[data-palboo-launcher], .csw-fab:visible').count(), 0);
+            await workspaceAction(page);
             await page.waitForFunction(
               () =>
                 window.__companionFloatingPanel.state.open &&
@@ -552,9 +543,9 @@ export function independentFeatureCases({ mode, syncSettings }) {
         });
         await board.waitFor({ state: 'detached' });
         assert.equal(await outline.count(), 1);
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page);
         await page.waitForFunction(() => !window.__companionFloatingPanel.state.dockOpen);
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page);
         await outline.getByRole('navigation', { name: '回答大纲' }).waitFor();
         assert.equal(
           await board.count(),
@@ -781,7 +772,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.waitForFunction(
           () => document.querySelector('[data-palboo-dock]')?.dataset.reason === 'space',
         );
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page);
         await page.waitForTimeout(150);
         assert.equal(await page.locator('.csw-dock-menu,.csw-dock-warning').count(), 0);
         assert.equal(
@@ -790,7 +781,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         );
         assert.equal(await model.isVisible(), false);
         await page.setViewportSize({ width: 1500, height: 1000 });
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page, 'show');
         await model.locator('[data-model="a"][data-reasoning="low"]').waitFor();
         await page.evaluate(() => {
           window.workbenchFixture.modelState.preferences.enabled = false;
@@ -814,7 +805,7 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.waitForFunction(
           () => window.__companionFloatingPanel.state.dockStatus === 'unsupported',
         );
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page);
         await page.waitForTimeout(150);
         assert.equal(await page.locator('.csw-dock-menu,.csw-dock-warning').count(), 0);
         assert.equal(

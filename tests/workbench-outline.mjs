@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台真实浏览器夹具、合成回答与 outline-cache 的卸载缓存回归。
- * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、新回答完成时合并重绘、Work 正文替换时提前核验的正反例、容器先换身份后的正式读取、写入与恢复，相邻输入框先切换时旧正文的保留、克隆、重挂载、仅剩历史末行与恢复，历史缓存/定位/草稿保护；生成期间追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
+ * [OUTPUT]: App 普通 Chat 嵌套角色/正文外操作栏与 Work 切换、新回答完成时合并重绘、Work 正文替换时提前核验的正反例、容器先换身份后的正式读取、写入与恢复，相邻输入框先切换时旧正文的保留、克隆、重挂载、仅剩历史末行与恢复，历史缓存/定位/草稿保护；跟随生成中末轮时追加文字与行内格式均不重读历史角色，核验历史大纲入口的归属、克隆、隐藏恢复及锁定来源，云端轮次和侧聊双操作共存、操作栏同排/样式/键盘入口、乱序 UUID 的跟随/手选/缓存与浮窗命令、角色兼容、标题分级回退、去重与原文定位回归。
  * [POS]: 由 workbench.mjs 执行；不读取真实聊天，不调用模型或外部服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -240,6 +240,8 @@ export function outlineCases({ mode, createPopout, project }) {
           stop.setAttribute('aria-label', 'Stop generating');
           document.querySelector('form').append(stop);
           root.replaceChildren(...turns);
+          // 模拟跟随正在生成的末轮。停在顶部会触发阅读跟随，主动解析可见的历史回答。
+          root.scrollTop = root.scrollHeight;
           const text = turns.at(-1).querySelector('.markdown p').firstChild;
           let packet = 0;
           window.streamTimer = setInterval(() => {

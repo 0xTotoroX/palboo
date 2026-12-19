@@ -13,16 +13,20 @@ const compiled = await build({
 import {openSettings,cancelSettingsOpening} from './ui/codex/runtime/settings-sync.js';
 import {runtimeState,bridgeCall} from './ui/codex/runtime/state.js';
 import {INSTANCE_ID} from './ui/shared/constants.js';
-import {syncLauncher,stopLauncher} from './ui/surfaces/embedded/launcher.js';
-import {onSignal} from './ui/codex/runtime/signals.js';
+import {installWindowMenu} from './ui/surfaces/workspace/window-menu.js';
+
 window.__companionFloatingPanel={instanceId:INSTANCE_ID};
 Object.assign(runtimeState,{runtimeActive:true,runtimeGeneration:1,destroyed:false});
-Object.assign(window,{openSettings,cancelSettingsOpening,runtimeState,bridgeCall,stopLauncher});
+Object.assign(window,{openSettings,cancelSettingsOpening,runtimeState,bridgeCall});
 window.requests=[];
 window.__companionDesktopRequest=(path,payload,options)=>{window.requests.push({path,payload});return window.reply(options);};
 window.reply=async()=>({error:'fixture backend unavailable'});
-window.renderLauncher=()=>syncLauncher({open:false,root:null,click:()=>void openSettings(),pointerDown:()=>{},keyDown:()=>{},settings:()=>void openSettings(),settingsBrowser:()=>void openSettings(),settingsStatus:runtimeState.settingsOpenStatus,settingsBusy:runtimeState.settingsOpening,dismissSettingsStatus:()=>{runtimeState.settingsOpenStatus='';window.renderLauncher();},action:async()=>{const r=await openSettings();if(!r.ok&&!r.cancelled)throw Error(r.message);}});
-onSignal('render',window.renderLauncher);window.renderLauncher();
+const controls=document.createElement('div');
+document.body.append(controls);
+const menu=installWindowMenu(controls,{request:()=>{},layout:()=>null,settings:async section=>{
+ const reply=await openSettings({section}); if(!reply.ok)throw Error(reply.message);
+},refresh:async()=>{},isBusy:()=>false});
+menu.update({features:[],mainPlacement:'sidebar'});
 `,
   },
   bundle: true,
@@ -48,32 +52,21 @@ async function fixture(t) {
   await page.addScriptTag({ content: compiled.outputFiles[0].text });
   return page;
 }
-test('backend failure is returned and visible for right-click, default click and menu; retry succeeds as a new request', async (t) => {
+test('the workspace menu shows a settings failure in place and lets the user retry', async (t) => {
   const page = await fixture(t);
-  const eye = page.getByRole('button', { name: 'Palboo', exact: true });
-  await eye.click({ button: 'right' });
-  const feedback = page.locator('.settings-feedback');
-  await feedback.waitFor({ state: 'visible' });
-  assert.match(await feedback.textContent(), /fixture backend unavailable/);
-  const box = await feedback.boundingBox();
-  assert.ok(box.width > 100 && box.x >= 0 && box.x + box.width <= 900);
-  assert.equal(await eye.getAttribute('aria-busy'), 'false');
-  await page.getByRole('button', { name: '关闭设置提示' }).click();
+  await page.locator('[data-window-menu]').click();
+  const action = page.getByRole('menuitem', { name: '设置…', exact: true });
+  const feedback = page.getByRole('alert');
+  for (const count of [1, 2]) {
+    await action.click();
+    await feedback.waitFor({ state: 'visible' });
+    assert.match(await feedback.innerText(), /fixture backend unavailable/);
+    assert.equal(await page.evaluate(() => window.requests.length), count);
+    assert.equal(await action.isEnabled(), true);
+  }
+  await action.press('Escape');
   assert.equal(await feedback.isVisible(), false);
-  await eye.click();
-  await feedback.waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: '关闭设置提示' }).click();
-  await eye.focus();
-  await eye.press('ArrowRight');
-  await page.getByRole('menuitem', { name: '打开设置' }).click();
-  await feedback.waitFor({ state: 'visible' });
-  assert.match(await feedback.textContent(), /fixture backend unavailable/);
-  assert.equal(await page.evaluate(() => window.requests.length), 3);
-  assert.equal(await page.locator('[data-palboo-launcher-menu] [role="status"]').count(), 0);
-  assert.equal(await page.locator('[data-palboo-launcher-menu]').getAttribute('data-open'), '');
-  await page.getByRole('button', { name: '关闭设置提示' }).click();
-  assert.equal(await feedback.isVisible(), false);
-  assert.equal(await page.locator('[data-palboo-launcher] [title]').count(), 0);
+  assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
 });
 test('concurrent callers share the same pending promise and receive the same failure', async (t) => {
   const page = await fixture(t);
@@ -158,7 +151,7 @@ test('chat switch while backend responds cannot open browser on the new chat', a
 });
 
 for (const kind of ['new chat', 'Dots']) {
-  test(`launcher right-click opens settings from ${kind} before the first message`, async (t) => {
+  test(`workspace menu opens settings from ${kind} before the first message`, async (t) => {
     const page = await fixture(t);
     await page.evaluate((kind) => {
       const source = document.querySelector('[data-conversation-id]');
@@ -208,8 +201,8 @@ for (const kind of ['new chat', 'Dots']) {
         };
       window.sourceEditor = editor;
     }, kind);
-    const eye = page.getByRole('button', { name: 'Palboo', exact: true });
-    await eye.click({ button: 'right' });
+    await page.locator('[data-window-menu]').click();
+    await page.getByRole('menuitem', { name: '设置…', exact: true }).click();
     await page.waitForFunction(() => window.requests.length === 2);
     await page.waitForFunction(() => !runtimeState.settingsOpening);
     assert.equal(
@@ -224,7 +217,7 @@ for (const kind of ['new chat', 'Dots']) {
       await page.evaluate(() => sourceEditor.isConnected && sourceEditor.textContent),
       'Draft',
     );
-    assert.equal(await page.locator('.settings-feedback').isVisible(), false);
+    assert.equal(await page.getByRole('alert').isVisible(), false);
 
     await page.evaluate(() => {
       window.reply = () => new Promise((resolve) => (window.complete = resolve));

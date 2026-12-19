@@ -908,6 +908,7 @@
 .csw-window-menu-panel[role='menu'] button {
   letter-spacing: inherit;
 }
+.csw-window-menu-panel button:focus-visible,
 .csw-window-menu-panel button:hover {
   background: var(--csw-hover);
 }
@@ -940,7 +941,9 @@
   color: var(--csw-muted);
 }
 .csw-window-menu-panel [role='group'] + [role='group'] {
-  margin-top: 4px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--csw-divider);
 }
 .csw-preset-save {
   padding: 12px;

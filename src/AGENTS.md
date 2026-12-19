@@ -89,9 +89,9 @@ App 持有 Features、Surfaces 和业务操作门；/features 支持认证 HTTP 
 
 设置页通过 features 的 main-layout 更新各主形式布局，校验 expectedLayout 并拒绝过期写入，不改变功能开关；工作台 layout 也带同一快照校验。旧窗口缺少该字段时暂保留兼容，全部旧资源退出后才移除此分支。
 
-旧 panel::Ui.launcher 选择字段按未知字段兼容读取，不再写出；左栏入口不需要独立配置，其他偏好与数据保留。
+旧 panel::Ui.launcher 选择字段按未知字段兼容读取，不再写出；左栏手势不再用于运行时，其他偏好与数据保留。
 
-原生窗口交接接受左栏图标的 36×36 锚点，沿用已有坐标检查和空间动画，不因小于旧胶囊宽度而退回淡入。
+原生窗口交接沿用已有坐标检查和空间动画。工作台可见性由原生窗口确认，最小化、隐藏与位置变更分别处理。
 
 功能状态的 mainManaged 区分主界面接管与独立贴边：仅恢复模型贴边时保留旧大纲/下一步工作台及窗口往返；已登记的内容即使关闭或全部移到贴边，也不恢复重复旧界面。
 
@@ -99,7 +99,7 @@ panel::Preferences.settings_target 默认 plugin，兼容旧配置缺省；appea
 
 /settings/open 支持 inHostBrowser=true 强制返回本机设置 URL，绕过保存的插件默认且不调用外部浏览器；响应仅通过受限 CDP binding 返回。
 
-panel::Preferences.launcher_action 默认 inside，可选 outside/settings；旧配置缺省兼容，appearance 显式校验并保存。state/cdp 在现有只读宿主同步中传递该默认动作，不混入 Ui 全量回写；/panel/return 验证当前宿主后复用原 dock 流程，以展开态返回旧浮窗。
+panel::Preferences.launcher_action 保留历史默认值 inside 和旧选项 outside/settings；旧配置缺省兼容，appearance 显式校验并保存。state/cdp 在现有只读宿主同步中传递该默认动作，不混入 Ui 全量回写；/panel/return 验证当前宿主后复用原 dock 流程，以展开态返回旧浮窗。
 
 panel_window 使用透明原生标题栏与标准红黄绿按钮，由统一 Palboo.app 登记 Regular 应用身份，复用现有 Dock 位置和 App 图标；标题栏仅在左侧按钮区域接收点击，右上角网页菜单仍可达。私有 [window_chrome.rs](window_chrome.rs) 绑定原始 NSWindow，仅处理仍归属该窗口的 AppKit 几何通知，在无动画事务内定位系统按钮；原标题栏迁入系统全屏辅助窗口后的通知必须忽略，通知回调不调用 layoutSubtreeIfNeeded；不从 Tao/Wry drawRect 或普通事件轮询反向修改布局。桌面 WebView 与材质使用原生 autoresizing，在 AppKit 改变窗口 frame 时立即跟随，不等 Tao 事件或 JS/IPC 回报；启用后不再手动重复补宽高，材质重新挂载时先同步自有 carrier 再设网页尺寸；手势同一事务提交，相同视口不重复布局。贴边的稳定视口策略不变。Managed 与 FullScreenNone 使绿色按钮在当前桌面最大化/恢复：标准绿键经事件通道复用窗口命令，保存放大前矩形，以 AppKit 动画铺满 NSScreen.visibleFrame，再按原矩形恢复；减少动态效果时直接切换。保持原生三键可用与所选材质。AppKit 进出全屏时暂停标题栏重新定位与网页几何回报，仍同步原生内容视口。保留旧全屏恢复路径：全屏稳定后显示原生红黄绿，红色先退出再收回，黄色先退出再最小化，绿色退出全屏。进入全屏统一切至普通层级，退出恢复最新置顶选择；全屏切换材质后保持按钮位于内容上方。红色 CloseRequested 沿用 dock，最小化由 AppKit 管理；全屏先退出再收回。window-state 回读实际最小化/放大/全屏、普通 frame、按钮几何和应用图标，普通几何在稳定后更新；旧 hide/reveal/toggle-maximize 继续兼容。放大/全屏期间拒绝网页 position/size 及自定义拖动/缩放；debug 原生点击仅向本窗口的 AppKit 事件队列发送按下/松开；隐藏辅助窗口验证跨窗口标题栏通知不会改动其他窗口；其余测试动作仅操作本窗口，连续 frame 探针在 Tao 事件派发前和绘制事务提交后分别回读内容层，并核对按钮，不请求屏幕或鼠标权限。
 
@@ -144,7 +144,6 @@ surfaces.rs 的 Preferences.edgeTabs 保存贴边标签 order/selected，旧文�
 
 settings.Options/Update 保留旧 tokenMeterEnabled 字段以兼容已存配置与 CLI；前端不采集测速，该字段不参与生成修订。
 
-
 settings 的 grokbotEnabled 默认关闭，不影响 generationRevision。features 在 Grok Bot 或本机委派任一启用时登记共享的 bots，后端按各自开关校验操作；bot_view 在当前 CDP 客户端读取元数据投影，动作经过 feature owner 与宿主 composer token 双重校验；后台只读 BDK 名单；显式 latest-reply 动作经 owner 校验读取对应 Bot 的本机完整回答，不消费回复游标或持久化聊天内容。
 
 - `features/bots.rs`：本机 BDK 名单缓存、自动文件监听与手动刷新；手动模式释放 watcher 并停止健康请求，首次读取/显式刷新/操作前校验保留。关闭/断连释放缓存；错误清空名单并提示接入 Prompt。`settings.grokbotAutoSync` 独立保存，不改变生成版本。features 的 bots-catalog 提供设置只读资料，refresh 动作复用功能 owner 校验，不填入输入框。
@@ -186,3 +185,5 @@ panel_window::WindowPath 以0=聊天来源、1=桌面终点定义唯一空间路
 web_library::choose_directory 使用单飞/超时的系统文件夹选择器，只返回候选路径、不写授权；鉴权 API 的 choose-directory 和 vaults 供设置与CLI使用。settings_navigation 允许 sites 目的地。
 
 - `directory_picker.rs`：复用 window_process 从完整 Palboo.app 启动主线程 NSOpenPanel，未安装时 accessory；单选现有目录、不新建或下载云文件，取消返回空值。私有临时回执只保存候选路径并及时清理，辅助进程超时退出；保存授权仍由 web_library 的独立修订控制。
+
+本机认证的 `POST /api/workbench` 由 [features/workbench.rs](features/workbench.rs) 接入当前工作台。启动器和 CLI 共享接口。窗口进程身份来自受管子进程。退出命令校验当前运行模式、后台 PID 与开发监督进程，只退出该 Palboo 会话。

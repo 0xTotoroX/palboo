@@ -260,6 +260,7 @@ fn router(service: Service) -> Router {
             post(choose_reader_directory),
         )
         .route("/features", post(features))
+        .route("/workbench", post(workbench))
         .route("/grokbot/setup", post(grokbot_setup))
         .route("/terminology", get(terminology_state).post(terminology))
         .route(
@@ -1560,6 +1561,13 @@ async fn grokbot_setup(
     Ok(Json(
         crate::features::bot_setup::request(&service.app.paths, input).await?,
     ))
+}
+
+async fn workbench(
+    State(service): State<Service>,
+    Json(command): Json<crate::features::workbench::Command>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(service.app.workbench(command).await?))
 }
 
 async fn features(

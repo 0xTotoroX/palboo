@@ -32,7 +32,7 @@ const pageOrder = new Map<SettingsPage, number>(
 const pageAliases: Partial<Record<SettingsPage, string>> = {
   'model-control': '模型快切 快切 模型列表 deck model deck quick switch model switcher',
   overview:
-    '布局与位置 功能开关 外观与字体 主界面 预设 侧栏 页面浮层 桌面窗口 贴边 刘海 菜单栏眼睛 总开关 启用 停用 layout placement features switches appearance typography',
+    '布局与位置 功能开关 外观与字体 主界面 预设 侧栏 页面浮层 桌面窗口 贴边 刘海 工作台位置 总开关 启用 停用 layout placement features switches appearance typography',
   outline: '大纲 目录 outline toc',
   next: '下一步 建议 方向 stepwise jev suggestions directions',
   prompts: '提示词 快捷指令 常用语 quick prompts phrases',
@@ -72,8 +72,8 @@ const directAliases: Record<string, string> = {
   'settings-performance': '性能监测 CPU 内存 卡顿 排查 performance monitor cpu memory lag',
   'connection-pause': '连接到 Codex 暂停 恢复连接 pause resume connection',
   'cdp-endpoint': 'CDP 9229 调试端口 端口 地址 debug port endpoint',
-  'settings-launcher': '眼睛 菜单栏 小组件 菜单栏眼睛 单击 双击 右键 menu bar eyes launcher click',
-  'launcher-title': '眼睛 菜单栏 小组件 菜单栏眼睛 menu bar eyes launcher',
+  'main-placement':
+    '工作台位置 状态栏 菜单栏 内部悬浮 聊天侧栏 独立窗口 workspace position menu bar',
   'settings-window': '更多窗口选项 窗口大小 置顶 more window options',
   'feature-placements': '各功能位置 固定 取消固定 贴边 刘海 feature placements pin edge notch',
   'layout-presets': '布局预设 管理布局预设 预设 layout presets',
@@ -114,7 +114,6 @@ const advancedStaticIds = new Set([
   'settings-window',
   'dock-width',
   'window-pinning',
-  'settings-launcher',
   'settings-fonts',
   'interface-language',
   'startup-mode',
@@ -199,7 +198,6 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
       tr('窗口'),
       '置顶 总在最前 always on top' + ' always on top',
     ),
-    item('overview', 'settings-launcher', tr('菜单栏眼睛'), pageTitles.overview),
     item('overview', 'edge-position', tr('贴边 / 刘海位置'), tr('布局与位置')),
     // Appearance & fonts
     item(

@@ -657,6 +657,15 @@ export default {
   全部标签在顶部: 'All tabs at top',
   全部标签在左侧: 'All tabs on left',
   内置预设: 'Built-in presets',
+  工作台位置: 'Workspace position',
+  内部悬浮: 'In-app overlay',
+  独立窗口: 'Desktop window',
+  '设置…': 'Settings…',
+  '工作台状态已变化，请重新打开菜单。': 'The workspace changed. Reopen the menu.',
+  '工作台正在切换，请稍后重试。': 'The workspace is moving. Try again shortly.',
+  '工作台尚未就绪。': 'The workspace is not ready.',
+  '请先在设置中启用工作台功能。': 'Enable a workspace feature in Settings first.',
+  '请先打开聊天页面。': 'Open a chat first.',
   系统预设: 'System presets',
   自定义预设: 'Custom presets',
   顶部标签: 'Top tabs',
@@ -766,8 +775,8 @@ export default {
   '服务暂时没有响应，请检查 Palboo 是否正在运行。':
     'The service is not responding. Check that Palboo is running.',
   '文件上传失败，请检查文件大小和连接。': 'Upload failed. Check the file size and connection.',
-  '尚未连接 Palboo。请右键点击左栏的 Palboo 图标，重新打开设置。':
-    'Palboo is disconnected. Right-click the Palboo icon in the sidebar to reopen settings.',
+  '尚未连接 Palboo。请从 macOS 状态栏的 Palboo 菜单重新打开设置。':
+    'Palboo is disconnected. Reopen Settings from the Palboo menu in the macOS menu bar.',
   '请重新打开「布局与位置」。': 'Reopen Layout & position.',
   服务连接暂时中断: 'Service connection interrupted',
   本地服务已停止: 'The local service has stopped',
@@ -2482,8 +2491,8 @@ export default {
   功能归属已变化: "The feature's window assignment has changed.",
   无法打开设置: 'Could not open settings.',
   已有功能操作正在进行: 'Another feature action is in progress.',
-  '请先双击表情收回旧工作台，再选择独立功能位置；阅读状态会保留':
-    'Double-click the eyes to return the previous workbench, then choose the new feature position. Your reading position will be kept.',
+  '请先在旧工作台按 Alt+Enter 返回聊天，再选择位置。阅读状态会保留。':
+    'Press Alt+Enter in the previous workspace to return to the chat, then choose a position. Your reading position will be kept.',
   该功能不支持此位置: 'This feature does not support that position.',
   当前系统不支持桌面窗口: 'This system does not support desktop windows.',
   请先在设置页开启该功能: 'Enable this feature in settings first.',
@@ -3118,7 +3127,6 @@ export default {
   整理模型列表: 'Organize model list',
   仅配置: 'Configure only',
   '仅配置，无总开关': 'Configuration only — no master switch',
-  菜单栏眼睛: 'Menu bar eyes',
   单击: 'Click',
   双击: 'Double-click',
   右键: 'Right-click',

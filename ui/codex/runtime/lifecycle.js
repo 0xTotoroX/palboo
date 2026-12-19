@@ -24,14 +24,12 @@ import { installTerminology } from '../../terminology/host.js';
 import {
   startFeatureHost,
   stopFeatureHost,
+  controlWorkbench,
   independentFeatures,
   popoutSelectedFeature,
   toggleFeatureDock,
   featurePlacement,
-  featureTransitioning,
-  revealMainFeature,
   revealFeature,
-  reopenMainFeatures,
 } from '../../surfaces/embedded/features.js';
 import { syncLauncher, stopLauncher } from '../../surfaces/embedded/launcher.js';
 import {
@@ -57,7 +55,6 @@ import {
 import {
   replacementSessionHint,
   assistantMessageId,
-  activePaneCue,
   chatBusy,
   chatRoot,
   conversationTurnElements,
@@ -95,7 +92,6 @@ import {
 import {
   cancelViewAnimation,
   resolveFabExpression,
-  fabExpressionLabel,
   scheduleExpressionRefresh,
   triggerCompletionBeam,
 } from '../../surfaces/embedded/shell/shell.js';
@@ -151,13 +147,7 @@ import {
   syncSelectedOutline,
 } from '../outline.js';
 import { nativeGestureEnded, panelPreferences } from '../../surfaces/desktop/legacy/transport.js';
-import {
-  cancelFaceClick,
-  onResize,
-  onLauncherClick,
-  onLauncherPointerDown,
-  onLauncherKeyDown,
-} from '../../surfaces/embedded/shell/interaction.js';
+import { cancelFaceClick, onResize } from '../../surfaces/embedded/shell/interaction.js';
 import {
   stopWorkbench,
   setWorkbench,
@@ -706,6 +696,7 @@ function activateRuntime() {
     renderFloat();
     return true;
   }
+  syncLauncher({ settingsBrowser: () => emitSignal('openSettings', 'web') });
   startFeatureHost();
   installContextTracking();
   window.addEventListener('message', onWorkNotification);
@@ -793,42 +784,6 @@ function revealReplyOutline() {
   shellState.activeTab = 'outline';
   setOpen(true, 'panel');
   emitSignal('render', { preserveMorph: true });
-}
-
-async function launcherAction(action, toggle = false) {
-  if (!hostPageAllowed() && action !== 'settings') return;
-  if (!toggle) cancelFaceClick();
-  if (action !== 'settings' && independentFeatures() && featureTransitioning()) return;
-  if (action === 'toggle') {
-    if (runtimeState.settings?.popoutSupported === true) emitSignal('windowToggle', undefined);
-    return;
-  }
-  if (action === 'settings') {
-    const result = await openSettings();
-    if (!result.ok && !result.cancelled) throw Error(result.message);
-    return;
-  }
-  if (action === 'outside') {
-    if (runtimeState.settings?.popoutSupported !== true) return;
-    if (independentFeatures()) {
-      if (featurePlacement() === 'desktop') await revealMainFeature();
-      else await popoutSelectedFeature();
-    } else if (!shellState.detached) await togglePanelWindow({ expand: true });
-    return;
-  }
-  if (independentFeatures() && featurePlacement() === 'desktop') {
-    await popoutSelectedFeature();
-    toggleFeatureDock(true);
-  } else if (shellState.detached) {
-    const result = await bridgeCall('/panel/return', {});
-    if (result.error) throw Error(result.error);
-  } else if (independentFeatures() && featurePlacement() === 'sidebar') {
-    const reopened = await reopenMainFeatures();
-    toggleFeatureDock(reopened || !toggle ? true : undefined);
-  } else {
-    const reopened = independentFeatures() && (await reopenMainFeatures());
-    setOpen(reopened || (toggle ? !shellState.open : true));
-  }
 }
 
 let stopNextDrop = null;
@@ -923,6 +878,7 @@ function install() {
   document
     .querySelectorAll('[data-palboo-dock],[data-codex-buddy-dock]')
     .forEach((node) => node.remove());
+  document.querySelectorAll('[data-palboo-launcher]').forEach((node) => node.remove());
   document.getElementById(STYLE_ID)?.remove();
 
   initializeState({
@@ -948,70 +904,7 @@ function install() {
       archivedSidebar?.setEnabled(enabled);
     }),
     onSignal('tools', syncTools),
-    onSignal('render', (options) =>
-      measureWork('render', () => {
-        renderFloat(options);
-        if (IS_POPOUT || !runtimeState.runtimeActive) return;
-        const expression = resolveFabExpression();
-        syncLauncher({
-          open:
-            shellState.open ||
-            shellState.detached ||
-            (independentFeatures() && featurePlacement() === 'desktop'),
-          root: shellState.root,
-          canUseOfficial: () => Boolean(chatRoot()),
-          pluginOpened: () => {
-            cancelFaceClick();
-            if (independentFeatures()) toggleFeatureDock(false);
-            else if (!shellState.detached) setOpen(false);
-          },
-          expression,
-          expressionLabel: fabExpressionLabel(expression),
-          sourceCue: activePaneCue(),
-          currentLocation: (
-            independentFeatures() ? featurePlacement() === 'desktop' : shellState.detached
-          )
-            ? 'outside'
-            : 'inside',
-          settingsStatus: runtimeState.settingsOpenStatus,
-          settingsBusy: runtimeState.settingsOpening,
-          dismissSettingsStatus: () => {
-            runtimeState.settingsOpenStatus = '';
-            emitSignal('render', undefined);
-          },
-          appearance: panelAppearance,
-          outsideAvailable: runtimeState.settings?.popoutSupported === true,
-          switching: independentFeatures() && featureTransitioning(),
-          action: (action) => launcherAction(action),
-          click: (event) => {
-            const run = (action) => {
-              void launcherAction(action, true).catch((error) => {
-                if (action !== 'settings') {
-                  stepwiseState.bridgeError = String(error);
-                  runtimeState.settingsOpenStatus = String(error);
-                }
-                emitSignal('render', undefined);
-              });
-            };
-            onLauncherClick(
-              event,
-              () => run(shellState.launcherAction),
-              () => run(shellState.launcherDoubleAction),
-            );
-          },
-          pointerDown: onLauncherPointerDown,
-          keyDown: onLauncherKeyDown,
-          settingsBrowser: () => emitSignal('openSettings', 'web'),
-          settings: () => {
-            cancelFaceClick();
-            void launcherAction(shellState.launcherContextAction).catch((error) => {
-              runtimeState.settingsOpenStatus = String(error);
-              emitSignal('render', undefined);
-            });
-          },
-        });
-      }),
-    ),
+    onSignal('render', (options) => measureWork('render', () => renderFloat(options))),
     onSignal('scan', (delay) => scheduleScan(delay)),
     onSignal('runtime', (enabled) => (enabled ? activateRuntime() : stopRuntime())),
     onSignal('bindingUnavailable', () => {
@@ -1104,6 +997,30 @@ function install() {
         }
       : undefined,
     syncSettings,
+    async workbenchControl(command) {
+      if (IS_POPOUT || !isCurrentRuntime()) return { ok: false, message: tr('工作台尚未就绪。') };
+      try {
+        if (!hostPageAllowed() && command.op !== 'state' && featurePlacement() !== 'desktop')
+          throw Error(tr('请先打开聊天页面。'));
+        const result = await controlWorkbench(command, async (placement, visible) => {
+          // 旧版尚未迁移的工作台没有独立功能归属，沿用它的原窗口协议。
+          if (placement === 'desktop') {
+            if (runtimeState.settings?.popoutSupported !== true)
+              throw Error(tr('当前系统不支持桌面窗口'));
+            return togglePanelWindow({ reportError: true });
+          }
+          if (shellState.detached) {
+            const reply = await bridgeCall('/panel/return', {});
+            if (reply.error) throw Error(reply.error);
+          }
+          setWorkbench(placement === 'sidebar', { expanded: visible });
+          if (!visible && placement === 'sidebar') closeWorkbench();
+        });
+        return { ok: true, ...result };
+      } catch (error) {
+        return { ok: false, message: String(error.message || error) };
+      }
+    },
     setOpen,
     setWorkbench,
     setMaterial: writeMaterial,

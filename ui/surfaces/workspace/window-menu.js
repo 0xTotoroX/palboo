@@ -1,21 +1,13 @@
 /* [INPUT]: Current main window, checked layout snapshots and existing pin/settings callbacks.
- * [OUTPUT]: Accessible window menu with first-use delegation, pin, named layouts and draft-preserving save.
+ * [OUTPUT]: Shared placement and layout controls, settings, pinning and draft-preserving preset saves.
  * [POS]: Shared sidebar/overlay/desktop chrome; only desktop receives pin/lease capabilities.
  * [PROTOCOL]: Keep workspace/AGENTS.md in sync. */
 import { tr } from '../../shared/i18n.js';
 import { iconSvg } from '../../shared/icons/index.js';
 import { errorMessage } from '../../shared/text.js';
 import { layoutZoom, typographyStyle } from '../../shared/typography';
-import {
-  mainFeatureIds,
-  layoutSnapshot,
-  matchesLayoutPreset,
-  layoutPresetsForPlacement,
-  builtinLayout,
-  builtinLayoutAvailable,
-  builtinLayoutPresets,
-  matchingBuiltinLayout,
-} from './layout-presets.js';
+import { mainFeatureIds, layoutSnapshot } from './layout-presets.js';
+import { workbenchChoices, applyWorkbenchChoice, layoutContext } from './workbench-actions.js';
 
 export function installWindowMenu(
   container,
@@ -24,6 +16,7 @@ export function installWindowMenu(
     lease = null,
     layout,
     pin = null,
+    move,
     settings,
     refresh,
     isBusy,
@@ -31,7 +24,7 @@ export function installWindowMenu(
     undo,
   },
 ) {
-  container.innerHTML = `<div class="csw-window-menu"><button type="button" class="csw-icon" data-window-menu aria-haspopup="menu" aria-expanded="false">${iconSvg('more')}</button><div class="csw-window-menu-panel" role="menu" hidden><button type="button" role="menuitemcheckbox" data-menu-pin aria-checked="true">${iconSvg('pin')}<span data-copy="窗口置顶"></span><span class="csw-menu-check">${iconSvg('check')}</span></button><div class="csw-menu-divider"></div><div data-presets></div><div class="csw-menu-divider" role="separator"></div><button type="button" role="menuitem" data-open-delegation hidden>${iconSvg('feature-bots')}<span data-copy="Agent 委派"></span></button><button type="button" role="menuitem" data-undo-layout>${iconSvg('return')}<span data-copy="撤销布局"></span></button><button type="button" role="menuitem" data-save-preset>${iconSvg('plus')}<span data-copy="保存布局…"></span></button><button type="button" role="menuitem" data-manage-presets>${iconSvg('settings')}<span data-copy="管理预设…"></span></button></div><form class="csw-window-menu-panel csw-preset-save" hidden><label><span data-copy="预设名称"></span><input name="name" maxlength="40" autocomplete="off" required></label><div class="csw-preset-save-actions"><button type="button" data-cancel-save data-copy="取消"></button><button type="submit" data-copy="保存"></button></div></form><p class="csw-window-menu-error" role="alert" hidden></p></div>`;
+  container.innerHTML = `<div class="csw-window-menu"><button type="button" class="csw-icon" data-window-menu aria-haspopup="menu" aria-expanded="false">${iconSvg('more')}</button><div class="csw-window-menu-panel" role="menu" hidden><button type="button" role="menuitemcheckbox" data-menu-pin aria-checked="true">${iconSvg('pin')}<span data-copy="窗口置顶"></span><span class="csw-menu-check">${iconSvg('check')}</span></button><div class="csw-menu-divider"></div><div data-presets></div><div class="csw-menu-divider" role="separator"></div><button type="button" role="menuitem" data-open-delegation hidden>${iconSvg('feature-bots')}<span data-copy="Agent 委派"></span></button><button type="button" role="menuitem" data-undo-layout>${iconSvg('return')}<span data-copy="撤销布局"></span></button><button type="button" role="menuitem" data-save-preset>${iconSvg('plus')}<span data-copy="保存布局…"></span></button><button type="button" role="menuitem" data-manage-presets>${iconSvg('bookmark')}<span data-copy="管理预设…"></span></button><div class="csw-menu-divider" role="separator"></div><button type="button" role="menuitem" data-workbench-settings>${iconSvg('settings')}<span data-copy="设置…"></span></button></div><form class="csw-window-menu-panel csw-preset-save" hidden><label><span data-copy="预设名称"></span><input name="name" maxlength="40" autocomplete="off" required></label><div class="csw-preset-save-actions"><button type="button" data-cancel-save data-copy="取消"></button><button type="submit" data-copy="保存"></button></div></form><p class="csw-window-menu-error" role="alert" hidden></p></div>`;
   const root = container.firstElementChild;
   const trigger = root.querySelector('[data-window-menu]');
   const menu = root.querySelector('[role=menu]');
@@ -49,12 +42,15 @@ export function installWindowMenu(
     signature = '',
     saveContext;
   const busy = () => pending || isBusy();
-  const context = () => ({
-    placement: state.mainPlacement,
-    ...(lease ? { lease } : {}),
-    expectedRevision: state.layoutPresetsRevision || 0,
-    expectedLayout: structuredClone(state.layouts?.[state.mainPlacement] ?? null),
-  });
+  function fitMenu() {
+    // 页面浮层可小于聊天视口，按实际工作台的可用高度限制菜单。
+    const frame = root.closest('.csw-workbench');
+    if (!frame || menu.hidden) return;
+    const zoom = layoutZoom(menu);
+    const available =
+      (frame.getBoundingClientRect().bottom - menu.getBoundingClientRect().top) / zoom;
+    menu.style.maxHeight = Math.max(64, Math.floor(available) - 8) + 'px';
+  }
   function close(focus = false) {
     menu.hidden = form.hidden = true;
     message.hidden = true;
@@ -82,6 +78,7 @@ export function installWindowMenu(
     render();
     menu.hidden = false;
     applyTypography();
+    fitMenu();
     trigger.setAttribute('aria-expanded', 'true');
     container.dataset.menuOpen = 'true';
     menu.querySelector('button:not(:disabled):not([hidden])')?.focus();
@@ -112,35 +109,16 @@ export function installWindowMenu(
       node.textContent = tr(node.dataset.copy);
     });
     root.querySelector('[data-menu-pin]').setAttribute('aria-checked', String(pinned));
-    const entries = layoutPresetsForPlacement(
-      state?.layoutPresets || [],
-      state?.mainPlacement || 'sidebar',
+    const groups = state ? workbenchChoices(state, layout()) : [];
+    const next = JSON.stringify(
+      groups.map((group) => [group.label, group.options.map(({ id, label }) => [id, label])]),
     );
-    const groups = [
-      {
-        label: tr('系统预设'),
-        options: builtinLayoutPresets().map(({ id, menuLabel, icon }) => ({
-          id,
-          label: menuLabel,
-          icon,
-        })),
-      },
-      {
-        label: tr('自定义预设'),
-        options: entries.map(({ id, name }) => ({
-          id,
-          label: name,
-          icon: 'bookmark',
-        })),
-      },
-    ];
-    const next = JSON.stringify(groups);
     if (signature !== next) {
       signature = next;
       presets.replaceChildren(
         ...groups
           .filter(({ options }) => options.length)
-          .map(({ label, options }) => {
+          .map(({ kind, label, options }) => {
             const group = document.createElement('div');
             group.setAttribute('role', 'group');
             group.setAttribute('aria-label', label);
@@ -153,7 +131,9 @@ export function installWindowMenu(
               const button = document.createElement('button');
               button.type = 'button';
               button.setAttribute('role', 'menuitemradio');
-              button.dataset.preset = preset.id;
+              button.dataset.choice = kind;
+              if (kind === 'placement') button.dataset.windowPlacement = preset.id;
+              else button.dataset.preset = preset.id;
               button.innerHTML = iconSvg(preset.icon);
               const label = document.createElement('span');
               label.textContent = preset.label;
@@ -167,12 +147,6 @@ export function installWindowMenu(
           }),
       );
     }
-    const current = layout();
-    const ids = state ? mainFeatureIds(state) : [];
-    const selected =
-      current &&
-      (entries.find((preset) => matchesLayoutPreset(preset, current, ids))?.id ||
-        matchingBuiltinLayout(current, ids));
     root.querySelectorAll('button,input').forEach((node) => {
       node.disabled = busy() || !state;
     });
@@ -180,10 +154,11 @@ export function installWindowMenu(
       !state?.delegationSetupAvailable ||
       state.features.some((entry) => entry.id === 'bots' && (entry.open || entry.pending));
     undoButton.hidden = !canUndo();
-    for (const button of presets.querySelectorAll('button')) {
-      button.setAttribute('aria-checked', String(button.dataset.preset === selected));
-      button.disabled ||= !builtinLayoutAvailable(button.dataset.preset, ids);
-    }
+    const items = groups.flatMap((group) => group.options);
+    presets.querySelectorAll('button').forEach((button, index) => {
+      button.setAttribute('aria-checked', String(items[index].checked));
+      button.disabled ||= items[index].disabled;
+    });
   }
   trigger.addEventListener(
     'click',
@@ -210,29 +185,20 @@ export function installWindowMenu(
         void run(() => request({ op: 'reveal', id: 'bots' }));
       else if (button === undoButton && canUndo()) void run(undo);
       else if (button.hasAttribute('data-menu-pin')) void run(() => pin(!pinned));
-      else if (builtinLayoutPresets().some(({ id }) => id === button.dataset.preset)) {
-        const ids = mainFeatureIds(state);
-        const entry = state.features.find(({ id }) => ids.includes(id));
-        const current = layout();
-        if (entry && current)
-          void run(() =>
-            request({
-              op: 'layout',
-              id: entry.id,
-              owner: entry.owner,
-              placement: state.mainPlacement,
-              expectedLayout: context().expectedLayout,
-              layout: builtinLayout(button.dataset.preset, current, ids, state.activeFeature),
-            }),
-          );
-      } else if (button.dataset.preset)
+      else if (button.dataset.choice)
         void run(() =>
-          request({ op: 'main-preset-apply', ...context(), id: button.dataset.preset }),
+          applyWorkbenchChoice(
+            { state, layout: layout(), lease, request, move },
+            button.dataset.choice,
+            button.dataset.windowPlacement || button.dataset.preset,
+          ),
         );
-      else if (button.hasAttribute('data-manage-presets')) void run(settings);
+      else if (button.hasAttribute('data-manage-presets'))
+        void run(() => settings('layout-presets'));
+      else if (button.hasAttribute('data-workbench-settings')) void run(() => settings());
       else if (button.hasAttribute('data-save-preset')) {
         saveContext = {
-          ...context(),
+          ...layoutContext(state, lease),
           layout: layoutSnapshot(layout(), mainFeatureIds(state)),
         };
         menu.hidden = true;
@@ -305,14 +271,21 @@ export function installWindowMenu(
     },
     { signal: events.signal },
   );
+  const resize = new ResizeObserver(fitMenu);
+  const frame = root.closest('.csw-workbench');
+  if (frame) resize.observe(frame);
   return {
     update(next, alwaysOnTop) {
       state = next;
       pinned = alwaysOnTop;
       render();
-      if (!menu.hidden) applyTypography();
+      if (!menu.hidden) {
+        applyTypography();
+        fitMenu();
+      }
     },
     destroy() {
+      resize.disconnect();
       events.abort();
       root.remove();
     },

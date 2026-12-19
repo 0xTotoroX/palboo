@@ -57,6 +57,7 @@ export function nativeApp(directory, binary) {
   execFileSync('xcrun', [
     'swiftc',
     resolve(import.meta.dirname, '../scripts/lifecycle-notice.swift'),
+    resolve(import.meta.dirname, '../scripts/workbench-menu.swift'),
     resolve(import.meta.dirname, '../scripts/app-launcher.swift'),
     '-o',
     join(app, 'Contents/MacOS/PalbooLauncher'),
@@ -70,6 +71,7 @@ export function nativeApp(directory, binary) {
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>palboo.icns</string>
 <key>PalbooWindowHostVersion</key><integer>1</integer>
+<key>PalbooWorkbenchMenuVersion</key><integer>1</integer>
 <key>LSUIElement</key><true/></dict></plist>`,
   );
   installIcon(app, directory);

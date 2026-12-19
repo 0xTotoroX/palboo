@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop chrome with a pin/layout menu, existing material, cancellable native return and source-ready notification.
+ * [OUTPUT]: Desktop menu with placement and presets, native visibility handoff, cancellable return and source-ready notification.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -80,6 +80,7 @@ export function startDesktop(request, lease, fontSource) {
   }
   async function handoff() {
     if (!state.pendingPlacement || state.pendingPlacement === 'desktop') return;
+    if (!windowControls.visible()) return;
     const owner = state.features.find((entry) => entry.pending)?.pending.owner;
     if (!owner) return;
     if (returnMotion?.owner !== owner) {
@@ -133,7 +134,7 @@ export function startDesktop(request, lease, fontSource) {
     }
     return result;
   }
-  async function dock() {
+  async function dock(placement = state?.returnPlacement || 'sidebar') {
     if (returnMotion && state?.pendingPlacement && state.pendingPlacement !== 'desktop') {
       const source = state.features.find((entry) => entry.placement === 'desktop' && entry.pending);
       if (source) recover(source.id, source.owner, source.pending.owner);
@@ -144,7 +145,10 @@ export function startDesktop(request, lease, fontSource) {
     try {
       const next = await request({
         op: 'main-placement',
-        placement: state.returnPlacement || 'sidebar',
+        placement,
+        expectedPlacement: 'desktop',
+        lease,
+        visible: true,
       });
       if (stopped || next.mainPlacement !== 'desktop' || !next.pendingPlacement) return;
       // The receipt already contains the pending owners. Let each source flush its
@@ -184,7 +188,8 @@ export function startDesktop(request, lease, fontSource) {
       await call('pin', { value });
       native({ kind: 'pin', value });
     },
-    settings: () => call('settings', { section: 'layout-presets' }),
+    move: dock,
+    settings: (section) => call('settings', { section }),
     refresh: poll,
     isBusy: () =>
       moving ||
@@ -307,7 +312,17 @@ export function startDesktop(request, lease, fontSource) {
     polling = true;
     const previous = state;
     try {
-      const [next, windowState] = await Promise.all([request({ op: 'state' }), call('window')]);
+      const [next, windowState] = await Promise.all([
+        request({ op: 'state' }),
+        call('window', {
+          busy:
+            moving ||
+            requestingDock ||
+            !!root.querySelector(
+              '[data-layout-saving="true"],[data-arranging="true"],[data-resizing="true"]',
+            ),
+        }),
+      ]);
       if (previous !== state) return; // A newer placement receipt has already updated the sources.
       const groupCommitted = !!state?.pendingPlacement && !next.pendingPlacement;
       if (next.activeFeature && next.activeFeature !== state?.activeFeature)
@@ -333,6 +348,11 @@ export function startDesktop(request, lease, fontSource) {
         for (const item of mounts.values()) item.mount.dispose();
         native({ kind: 'close' });
         return;
+      }
+      // 隐藏的工作台换到桌面时仍装载内容并完成交接，但不把窗口带到前台。
+      if (!shown && windowState.startHidden) {
+        shown = true;
+        native({ kind: 'prepare-hidden' });
       }
       if (!state.pendingPlacement && returnMotion) {
         if (!returnMotion.cancelled) native({ kind: 'cancel-return' });

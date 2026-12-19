@@ -1,5 +1,5 @@
 /* [INPUT]: Built settings page, synthetic authenticated services and isolated Chromium.
- * [OUTPUT]: External and embedded sizing, shared drafts, language and materials, compact navigation, previews and failure evidence for Git preview unpin.
+ * [OUTPUT]: External and embedded sizing, shared drafts, language and materials, compact navigation, retired launcher routes, previews and failure evidence for Git preview unpin.
  * [POS]: No real user data, model requests or host restarts.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { openSettingsPage } from './settings-navigation.mjs';
@@ -980,6 +980,7 @@ test(
         await landing.reload();
         await landing.getByRole('button', { name: '显示工作台预览', exact: true }).waitFor();
         assert.equal(await landing.locator('.settings-preview:visible').count(), 0);
+        await landing.locator('#main-placement').waitFor();
         const shortFirst = await landing.locator('#main-placement').boundingBox();
         assert.ok(
           shortFirst.y >= 0 && shortFirst.y + shortFirst.height <= 568,
@@ -1102,10 +1103,7 @@ test(
         await page.locator('#settings-surfaces summary, #settings-fonts summary').count(),
         0,
       );
-      const eyes = page.locator('#settings-launcher');
-      await eyes.getByRole('heading', { name: '菜单栏眼睛', exact: true }).waitFor();
-      const eyeNode = await page.locator('#launcher-double-action').elementHandle();
-      assert.equal(await eyes.locator('select:visible').count(), 3);
+      assert.equal(await page.locator('#settings-launcher, #launcher-double-action').count(), 0);
       await page.locator('#typography-surface').waitFor();
       assert.equal(await page.locator('#typography-surface option[value=settings]').count(), 0);
       const hierarchy = await page.evaluate(() => {
@@ -1134,11 +1132,8 @@ test(
       await page.waitForFunction(
         () => document.querySelector('.settings-app').dataset.settingsCategory === 'overview',
       );
-      assert.equal(
-        await eyeNode.evaluate((n) => n === document.querySelector('#launcher-double-action')),
-        true,
-      );
-      assert.equal(await page.locator('#launcher-double-action').isVisible(), true);
+      await page.locator('#main-placement').waitFor();
+      assert.equal(await page.locator('#launcher-double-action').count(), 0);
       await category('overview');
       assert.equal(
         await page

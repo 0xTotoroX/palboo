@@ -183,7 +183,16 @@ export type FeatureState = {
   mainPlacement?: Placement;
   returnPlacement?: Placement;
   pendingPlacement?: Placement | null;
-  mainWindow?: { lease: string; pid?: number | null; size: [number, number] };
+  workbenchRevision?: string;
+  legacyWindowVisible?: boolean;
+  workbenchArrival?: { id: string; placement: Placement; visible: boolean } | null;
+  mainWindow?: {
+    lease: string;
+    pid?: number | null;
+    size: [number, number];
+    visible?: boolean;
+    busy?: boolean;
+  };
   features: Entry[];
   appearance?: {
     language?: 'system' | 'zh-CN' | 'en';

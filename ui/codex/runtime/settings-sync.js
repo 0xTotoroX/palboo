@@ -304,12 +304,16 @@ function openWebsite(url) {
 }
 /** @param {{ section?: string, website?: string }} [options] */
 function openSettings({ section, website } = {}) {
-  if (!isCurrentRuntime()) return Promise.resolve({ ok: false, cancelled: true });
+  // 工作台功能可全部关闭，状态栏仍需能打开设置以重新启用。网站操作继续要求活动工作台。
+  const available = () =>
+    isCurrentRuntime() || (!website && isCurrentInstance() && runtimeState.settingsLoaded);
+  if (!available()) return Promise.resolve({ ok: false, cancelled: true });
   if (settingsOpening) return settingsOpening.promise;
   const generation = runtimeState.runtimeGeneration;
   const operation = { controller: new AbortController(), promise: null };
   const expectedSource = website ? mainChatSessionId() : settingsBrowserSource();
-  const current = () => settingsOpening === operation && isCurrentRuntime(generation);
+  const current = () =>
+    settingsOpening === operation && runtimeState.runtimeGeneration === generation && available();
   settingsOpening = operation;
   if (!website) {
     runtimeState.settingsOpening = true;

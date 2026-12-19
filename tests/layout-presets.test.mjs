@@ -43,7 +43,7 @@ const request=async input=>{
  }
  return state;
 };
-const menu=installWindowMenu(root.querySelector('.csw-workbench-controls'),{request,...(placement==='desktop'?{lease:'test',pin:async value=>{pinned=value;pins.push(value)}}:{}),layout:()=>composition.snapshot(),canUndo:()=>composition.canUndo(),undo:()=>composition.undo(),settings:async()=>{window.settingsOpened=true},refresh,isBusy:()=>false});
+const menu=installWindowMenu(root.querySelector('.csw-workbench-controls'),{request,...(placement==='desktop'?{lease:'test',pin:async value=>{pinned=value;pins.push(value)}}:{}),layout:()=>composition.snapshot(),canUndo:()=>composition.canUndo(),undo:()=>composition.undo(),move:target=>window.moved=target,settings:async section=>{window.settingsOpened=true;window.section=section??'general'},refresh,isBusy:()=>false});
 window.refresh=refresh;window.switchSurface=surface=>composition.update(items,surface,state.layouts[placement],null,'next',1);refresh();
 `,
         loader: 'js',
@@ -62,6 +62,55 @@ window.refresh=refresh;window.switchSurface=surface=>composition.update(items,su
     .getByRole('button', { name: placement === 'desktop' ? '窗口操作' : '工作台菜单', exact: true })
     .waitFor();
 }
+
+test('one workspace menu exposes all three destinations separately from layout and settings', async (t) => {
+  const browser = await getBrowser();
+  for (const placement of ['sidebar', 'overlay', 'desktop']) {
+    const page = await browser.newPage({
+      viewport: { width: 360, height: 420 },
+      reducedMotion: 'reduce',
+    });
+    t.after(() => page.close());
+    await fixture(page, placement);
+    const trigger = page.locator('[data-window-menu]');
+    await trigger.click();
+    const positions = page.getByRole('group', { name: '工作台位置' });
+    const current = positions.locator('[aria-checked="true"]');
+    assert.equal(await current.getAttribute('data-window-placement'), placement);
+    assert.equal(await positions.getByRole('menuitemradio').count(), 3);
+    assert.equal(
+      await positions.locator('[data-window-placement=desktop]').isDisabled(),
+      placement !== 'desktop',
+    );
+    await current.click();
+    assert.equal(await page.evaluate(() => window.moved), undefined);
+    await trigger.click();
+    const target = placement === 'overlay' ? 'sidebar' : 'overlay';
+    await positions.locator('[data-window-placement=' + target + ']').click();
+    assert.equal(await page.evaluate(() => window.moved), target);
+    await trigger.click();
+    await page.getByRole('menuitem', { name: '设置…', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.section), 'general');
+    await trigger.click();
+    await page.getByRole('menuitem', { name: '管理预设…', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.section), 'layout-presets');
+    await page.evaluate(() => {
+      changeLocale('en');
+      return refresh();
+    });
+    await trigger.click();
+    assert.equal(
+      await page
+        .getByRole('group', { name: 'Workspace position' })
+        .getByRole('menuitemradio')
+        .count(),
+      3,
+    );
+    await page.keyboard.press('Escape');
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(await page.evaluate(() => window.requests), []);
+  }
+});
 
 test('desktop presets preserve mounted drafts and reading through hide, restore and surface changes', async () => {
   const browser = await getBrowser();
@@ -607,6 +656,8 @@ test('standalone rows still fold when their vertical stack includes a split', as
       (await page.locator('.csw-feature-panes > .csw-feature-split').boundingBox()).height >= 180,
     );
     await page.locator('[data-pane-tab="prompts"]').click();
+    // Single-click activation waits for the double-click window even with reduced motion.
+    await page.locator('section[data-pane="prompts"][data-compact="false"]').waitFor();
     assert.equal(await pane.getAttribute('data-compact'), 'false');
     await page.locator('[data-layout-saving="true"]').waitFor({ state: 'detached' });
     await page.evaluate(() => {

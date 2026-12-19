@@ -1,5 +1,5 @@
 /* [INPUT]: Source-verified debug CLI in a temporary App, synthetic Dev adapter and isolated mode/data directories.
- * [OUTPUT]: Handover acknowledgment, active supervisor/controller/orphan-backend protection, conservative unknown-record handling, revision and data-preservation regression.
+ * [OUTPUT]: Handover acknowledgment, active supervisor/controller/orphan-backend protection, conservative unknown-record handling, revision, PID-bound quit and data-preservation regression.
  * [POS]: No real host, developer source, user preferences or native windows are touched.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -444,6 +444,22 @@ test('failed Dev startup restores release using release data despite an inherite
   assert.ok(existsSync(join(f.data, 'runtime.json')));
   assert.equal(existsSync(join(f.source, 'target/dev/real/runtime.json')), false);
   assert.match(result.url, /#token=/);
+  const runtime = join(f.data, 'runtime.json');
+  const { pid } = JSON.parse(readFileSync(runtime));
+  const quit = (expected) =>
+    execFileSync(f.executable, ['app-mode', 'quit', '--expected-pid', String(expected)], {
+      env: f.env,
+      stdio: 'pipe',
+      timeout: 10000,
+    });
+  assert.throws(
+    () => quit(pid + 1),
+    (error) => /未退出其他实例/.test(error.stderr),
+  );
+  assert.equal(JSON.parse(readFileSync(runtime)).pid, pid);
+  quit(pid);
+  assert.equal(existsSync(runtime), false);
+  assert.equal(readFileSync(f.prefsFile, 'utf8'), original);
 });
 
 test('an active release can correct a leftover development preference without losing data', async (t) => {

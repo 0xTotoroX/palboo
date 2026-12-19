@@ -13,7 +13,7 @@ import {
 } from './e2e-failure.mjs';
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { openSettingsPage } from './settings-navigation.mjs';
-import { showWorkbenchView } from './workbench-actions.mjs';
+import { workspaceAction, showWorkbenchView } from './workbench-actions.mjs';
 
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
@@ -973,7 +973,7 @@ try {
     for (const [href, target] of [
       ['#settings-fonts', 'typography-surface'],
       ['#settings-appearance', 'appearance-placement'],
-      ['#settings-launcher', 'launcher-click-action'],
+      ['#settings-launcher', 'main-placement'],
       ['#settings-surfaces/main-layout', 'main-layout'],
       ['#settings-surfaces/theme-edge', 'theme-edge'],
       ['#settings-surfaces/edge-keep-open', 'edge-keep-open'],
@@ -1143,29 +1143,8 @@ try {
     );
     record('模块重新注入销毁旧实例，后台只复用胶囊的回答识别与计数');
 
-    const clickTiming = await desktop.evaluate(async () => {
-      const p = window.__companionFloatingPanel;
-      document
-        .querySelector('[data-palboo-launcher]')
-        .shadowRoot.querySelector('button')
-        .dispatchEvent(new MouseEvent('click', { detail: 1 }));
-      const immediate = p.state.open;
-      await new Promise((resolve) => setTimeout(resolve, 60));
-      const beforeDelay = p.state.open;
-      await new Promise((resolve) => setTimeout(resolve, 80));
-      return {
-        immediate,
-        beforeDelay,
-        afterDelay: p.state.open,
-        supported: p.state.settings.popoutSupported,
-      };
-    });
-    assert.deepEqual(
-      clickTiming,
-      clickTiming.supported
-        ? { immediate: false, beforeDelay: false, afterDelay: true, supported: true }
-        : { immediate: true, beforeDelay: true, afterDelay: true, supported: false },
-    );
+    assert.equal(await desktop.locator('[data-palboo-launcher]').count(), 0);
+    await workspaceAction(desktop, 'show');
     await settle();
     assert.equal((await panelState()).open, true);
     assert.equal(await desktop.locator('.csw-panel').getAttribute('aria-hidden'), 'false');
@@ -1578,29 +1557,27 @@ try {
     );
     record('表情拖动不误收起或弹出');
 
-    await desktop.getByRole('button', { name: 'Palboo', exact: true }).click();
+    await workspaceAction(desktop);
     await settle();
     assert.equal((await panelState()).open, false);
-    await desktop.getByRole('button', { name: 'Palboo', exact: true }).click();
+    await workspaceAction(desktop);
     await delay(100);
     await desktop.keyboard.press('Escape');
     await settle();
     assert.equal((await panelState()).open, false);
-    await desktop.getByRole('button', { name: 'Palboo', exact: true }).click();
+    await workspaceAction(desktop);
     await settle();
-    await desktop.getByRole('button', { name: 'Palboo', exact: true }).focus();
-    await desktop.keyboard.press('Enter');
+    await workspaceAction(desktop);
     assert.equal(
       (await panelState()).open,
       false,
       'Keyboard collapse must not wait for double click',
     );
     await settle();
-    await desktop.getByRole('button', { name: 'Palboo', exact: true }).focus();
-    await desktop.keyboard.press('Enter');
+    await workspaceAction(desktop);
     assert.equal((await panelState()).open, true, 'Keyboard expand must respond immediately');
     await settle();
-    record('鼠标单击等待 100ms，键盘立即收放，Escape 中断动画');
+    record('工作台通过外部入口收放，Escape 中断动画');
 
     page = await context.newPage();
     page.on('pageerror', (error) => errors.push(`settings: ${error.message}`));

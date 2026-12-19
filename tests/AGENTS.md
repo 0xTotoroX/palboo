@@ -56,7 +56,7 @@
 
 - `install-archive.test.mjs`：隔离编译原生进程，验证归档后 inode 与 proc_pidpath 仍有效、失败不删除原件；不操作真实 App。
 - `startup-visibility.test.mjs`：真实启动设置与构建 CSS，验证默认兼容、仅保存外观、打开位置记忆、冲突/离线/桌面能力、中英文320px及键盘；Rust startup 用例覆盖下一次 App 初始化、新旧主界面、业务开关及贴边隔离。
-- `handoff-motion.test.mjs`：真实多功能工作台与草稿，验证统一切换动效、无重复提示行、节点/草稿保留、交互锁及取消恢复、缩窗清理、键盘和减少动态效果；launcher-menu 另验3000ms离开缓冲与重新进入取消。从侧栏和浮层移交模型时，按源阅读位置和桌面宽度核对实际滚动上限、操作／缩放光标及 presented 先于 ready。
+- `handoff-motion.test.mjs`：真实多功能工作台与草稿，验证统一切换动效、无重复提示行、节点/草稿保留、交互锁及取消恢复、缩窗清理、键盘和减少动态效果。从侧栏和浮层移交模型时，按源阅读位置和桌面宽度核对实际滚动上限、操作／缩放光标及 presented 先于 ready。
 
 settings-theme 覆盖两种模式固定使用 ChatGPT 配色、旧配色偏好兼容、明暗切换、固定控件几何、键盘、提示及保存失败。typography-surfaces 验证设置页字体与宿主字体和旧偏好解耦，四种业务窗口仍可独立保存并保留草稿。settings-modes 验证切页的标题与版心一致、预览默认展开、逐页显隐持久化、跨断点保留及独立设置表单的旧入口。
 
@@ -184,3 +184,5 @@ workbench 用例覆盖三材质、标签/分栏/专注、旧 capsule 偏好弹�
 设置专项 E2E 在独立 Chromium 中通过真实后台验证设置页交接，覆盖有离页提醒的旧页、连续请求和其他网页保留。
 
 [PROTOCOL]: 变更时更新本文，然后检查父级 AGENTS.md。
+
+工作台入口验收用 `workbench-actions.mjs` 调用 Dock 与状态栏命令。launcher-menu 验三个位置和预设选项，launcher-face 验退役控件不再可聚焦。features-e2e 验认证、跨入口回读、显隐与窗口身份，app-mode 验绑定进程退出。startup-progress 的原生夹具验证已就绪时显示菜单且不重播启动界面。

@@ -133,6 +133,7 @@ export function buildApplication({
     '-file-prefix-map',
     `${root}=/build/palboo`,
     join(root, 'scripts/lifecycle-notice.swift'),
+    join(root, 'scripts/workbench-menu.swift'),
     join(root, 'scripts/app-launcher.swift'),
     '-o',
     launcher,
@@ -154,6 +155,7 @@ export function buildApplication({
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>PalbooWindowHostVersion</key><integer>1</integer>
+<key>PalbooWorkbenchMenuVersion</key><integer>1</integer>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 `,

@@ -72,6 +72,7 @@ test(
       '-target',
       'arm64-apple-macosx14.0',
       resolve('scripts/lifecycle-notice.swift'),
+      resolve('scripts/workbench-menu.swift'),
       resolve('scripts/app-launcher.swift'),
       '-o',
       join(bin, 'Launcher'),
@@ -131,6 +132,7 @@ if [ "$1" = "app-mode" ]; then echo '{"mode":"release"}'; fi
       assert.match(result.stdout, /geometry and reopen verified/);
       assert.match(result.stdout, /request cleanup and retry verified/);
       assert.match(result.stdout, /native startup completion held and dismissed before handoff/);
+      assert.match(result.stdout, /native workbench controls verified without replaying startup/);
       assert.match(result.stdout, /native ready reopen and duplicate clicks remained silent/);
       assert.match(result.stdout, /native reopen needing restart showed progress/);
       assert.match(result.stdout, /native exit waited for the owned process to stop/);

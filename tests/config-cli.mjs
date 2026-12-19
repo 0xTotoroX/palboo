@@ -100,6 +100,8 @@ try {
     'ultrafast',
   ]);
   assert.ok(schemaFor('layout').operations.includes('edge-tabs'));
+  assert.ok(schemaFor('layout').workbench.includes('config workbench show'));
+  assert.ok(schemaFor('layout').workbench.includes('config workbench builtin two-column'));
   assert.ok(schemaFor('terminology').operations.includes('reset-library'));
   assert.ok(schemaFor('tasks').fields.includes('target'));
   assert.ok(schemaFor('tasks').fields.includes('collapsed'));

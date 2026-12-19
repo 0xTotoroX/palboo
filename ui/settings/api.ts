@@ -169,7 +169,7 @@ export function useCompanion(followSettingsUrl = true) {
   useEffect(() => {
     setLive(false);
     if (!credential) {
-      setError(tr('尚未连接 Palboo。请右键点击左栏的 Palboo 图标，重新打开设置。'));
+      setError(tr('尚未连接 Palboo。请从 macOS 状态栏的 Palboo 菜单重新打开设置。'));
       return;
     }
     const controller = new AbortController();
@@ -202,7 +202,7 @@ export function useCompanion(followSettingsUrl = true) {
           });
           if (response.status === 401) {
             setLive(false);
-            setError(tr('尚未连接 Palboo。请右键点击左栏的 Palboo 图标，重新打开设置。'));
+            setError(tr('尚未连接 Palboo。请从 macOS 状态栏的 Palboo 菜单重新打开设置。'));
             return;
           }
           if (!response.ok || !response.body) throw new Error(tr('服务连接暂时中断'));

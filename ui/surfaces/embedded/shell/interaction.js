@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 胶囊 DOM、几何、外观与指针/键盘事件。
- * [OUTPUT]: 内嵌表情单击收放、双击切换窗口，按指针输入时间识别双击，左栏只为可执行的双击动作延迟单击，聊天内动作按原始点击时间计时；浮层标题空白处拖动与取消、缩放和键盘操作。
+ * [OUTPUT]: 内嵌表情单击收放、双击切换窗口，按指针输入时间识别双击；浮层标题空白处拖动与取消、缩放和键盘操作。
  * [POS]: 外壳交互层；效果在 effects，原生手势经 desktop/legacy/transport 转发。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -108,7 +108,9 @@ function beginDrag(event, source, handle = event.currentTarget) {
   if (source === 'fab' && shellState.open) return;
   if (source === 'panel' && (!shellState.open || dragTargetBlocked(event.target))) return;
 
-  const face = event.target instanceof Element && event.target.closest('.csw-fab,.csw-head-face');
+  const face =
+    event.target instanceof Element &&
+    event.target.closest('.csw-fab,.csw-head-face,.csw-workbench-face,[data-window-menu]');
   if (face instanceof HTMLElement) {
     // 鼠标接管表情时结束旧键盘焦点，不在点击/拖动后残留焦点环。
     face.blur();
@@ -529,22 +531,21 @@ function consumeFaceDoubleClick(event) {
       (event.isTrusted &&
         event.detail === 2 &&
         previous.secondPress &&
-        previous.launcher === event.currentTarget)) &&
+        previous.target === event.currentTarget)) &&
     Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 6;
   cancelFaceClick();
-  if (!matched || (!previous.doubleActivate && !canSwitchWindow)) return false;
+  if (!matched || !canSwitchWindow) return false;
   if (!IS_POPOUT) {
     if (previous.docked) {
       shellState.dockOpen = previous.dockOpen;
       emitSignal('render', undefined);
     } else settleMorph(previous.open ? 1 : 0);
   }
-  if (previous.doubleActivate) previous.doubleActivate();
-  else emitSignal('windowToggle', undefined);
+  emitSignal('windowToggle', undefined);
   return true;
 }
 
-function onFaceClick(event, source, activate = null, doubleActivate = null, singleDelay = 100) {
+function onFaceClick(event, source) {
   const suppressed = source === 'fab' ? 'suppressFabClick' : 'suppressHeadFaceClick';
   if (shellState[suppressed] || shellState.drag?.moved) {
     cancelFaceClick();
@@ -556,8 +557,7 @@ function onFaceClick(event, source, activate = null, doubleActivate = null, sing
   if (event.detail > 2) return;
   if (event.detail !== 0) {
     shellState.lastFaceClick = {
-      doubleActivate,
-      launcher: source === 'launcher' ? event.currentTarget : null,
+      target: event.currentTarget,
       time: performance.now(),
       inputTime: event.isTrusted ? event.timeStamp : undefined,
       x: event.clientX,
@@ -566,20 +566,13 @@ function onFaceClick(event, source, activate = null, doubleActivate = null, sing
       docked: shellState.layoutMode === 'workbench',
       dockOpen: shellState.dockOpen,
     };
-    // 左栏首击可能唤起桌面窗口；焦点交接不能吃掉随后的第二击。
-    if (source !== 'launcher') window.addEventListener('blur', cancelFaceClick, { once: true });
+    window.addEventListener('blur', cancelFaceClick, { once: true });
   }
 
-  const expanded = source === 'fab' || source === 'launcher' ? !shellState.open : false;
+  const expanded = source === 'fab' ? !shellState.open : false;
   const singleClick = () => {
     shellState.faceClickTimer = 0;
-    if (activate && isCurrentRuntime() && !shellState.detachPending) activate(expanded);
-    else if (
-      !IS_POPOUT &&
-      isCurrentRuntime() &&
-      !shellState.detached &&
-      !shellState.detachPending
-    ) {
+    if (!IS_POPOUT && isCurrentRuntime() && !shellState.detached && !shellState.detachPending) {
       if (source === 'workbench' && shellState.layoutMode === 'workbench') {
         shellState.dockOpen = false;
         emitSignal('render', undefined);
@@ -589,9 +582,8 @@ function onFaceClick(event, source, activate = null, doubleActivate = null, sing
       } else setOpen(expanded, expanded ? (event.detail === 0 ? 'panel' : '') : 'chip');
     }
   };
-  if (event.detail === 0 || (!doubleActivate && runtimeState.settings?.popoutSupported !== true))
-    singleClick();
-  else if (!IS_POPOUT) shellState.faceClickTimer = window.setTimeout(singleClick, singleDelay);
+  if (event.detail === 0 || runtimeState.settings?.popoutSupported !== true) singleClick();
+  else if (!IS_POPOUT) shellState.faceClickTimer = window.setTimeout(singleClick, 100);
 }
 
 function onDockFaceSecondClick(event) {
@@ -612,8 +604,10 @@ function onFaceSecondPress(event) {
   )
     return;
   // A timely second press can be released after the window. Chromium still reports
-  // click detail 2 on the same launcher; keep the first click's return position.
-  previous.secondPress = previous.launcher === event.currentTarget;
+  // click detail 2 on the same control; keep the first click's return position.
+  // pointerdown is captured on the popover, while click belongs to its child control.
+  previous.secondPress =
+    previous.target === event.currentTarget || previous.target?.contains?.(event.target);
   // 第二击已按下时，不让单击计时器在按下与松开之间改变命中区域。
   window.clearTimeout(shellState.faceClickTimer);
   shellState.faceClickTimer = 0;
@@ -627,37 +621,6 @@ function onFaceDoubleClick(event) {
 
 function onFabClick(event) {
   onFaceClick(event, 'fab');
-}
-
-export function onLauncherClick(event, activate, doubleActivate) {
-  const needsWindow = ['outside', 'toggle'].includes(shellState.launcherDoubleAction);
-  const doubleAvailable = !needsWindow || runtimeState.settings?.popoutSupported === true;
-  // 打开设置/桌面会产生不可撤销的外部副作用，等待完整双击窗口再提交。
-  // A busy host can deliver the click late. Count that time toward the reversible action.
-  const inputAge = event.isTrusted ? Math.max(0, performance.now() - event.timeStamp) : 0;
-  const singleDelay = shellState.launcherAction === 'inside' ? Math.max(0, 100 - inputAge) : 500;
-  onFaceClick(event, 'launcher', activate, doubleAvailable ? doubleActivate : null, singleDelay);
-}
-
-export function onLauncherPointerDown(event) {
-  if (event.button !== 0) return;
-  shellState.suppressFabClick = shellState.suppressHeadFaceClick = false;
-  event.currentTarget.blur();
-  event.preventDefault();
-  onFaceSecondPress(event);
-}
-
-export function onLauncherKeyDown(event) {
-  if (
-    event.altKey &&
-    event.key === 'Enter' &&
-    (IS_POPOUT || runtimeState.settings?.popoutSupported === true)
-  ) {
-    event.preventDefault();
-    event.stopPropagation();
-    cancelFaceClick();
-    emitSignal('windowToggle', undefined);
-  }
 }
 
 function onWorkbenchFaceClick(event) {
@@ -702,7 +665,8 @@ function onKeyDown(event) {
     event.altKey &&
     event.key === 'Enter' &&
     event.target instanceof Element &&
-    (IS_POPOUT || event.target.closest('.csw-fab,.csw-head-face')) &&
+    (IS_POPOUT ||
+      event.target.closest('.csw-fab,.csw-head-face,.csw-workbench-face,[data-window-menu]')) &&
     (IS_POPOUT || runtimeState.settings?.popoutSupported === true)
   ) {
     event.preventDefault();

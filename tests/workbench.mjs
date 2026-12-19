@@ -1,12 +1,12 @@
 /*
  * [INPUT]: Playwright Chromium、buildPanel、合成宿主与设置 fixture。
- * [OUTPUT]: 工作台真实布局、内外双向可见动画、新聊天/Dots 范围、入口按能力处理双击等待、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
+ * [OUTPUT]: 工作台真实布局、内外双向可见动画、新聊天/Dots 范围、Dock 和状态栏统一入口、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
  * [POS]: 独立浏览器验收；只模拟后台桥，不请求模型、不读取真实聊天。
  * [PROTOCOL]: 变更时核对 tests/AGENTS.md；入口与地图由主任务维护。
  */
 import assert from 'node:assert/strict';
 import { pausePageClock } from './browser-motion.mjs';
-import { showRetainedSettings } from './workbench-actions.mjs';
+import { showRetainedSettings, workspaceAction } from './workbench-actions.mjs';
 import { independentFeatureCases } from './independent-features.mjs';
 import { featureSurfaceCases } from './feature-surfaces.mjs';
 import { chatBindingCases } from './workbench-binding.mjs';
@@ -1143,7 +1143,10 @@ const cases = [
         taskBoardEnabled: false,
         modelControlEnabled: true,
       });
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      const disabled = await page.evaluate(() =>
+        window.__companionFloatingPanel.workbenchControl({ op: 'show' }),
+      );
+      assert.equal(disabled.ok, false);
       await settle(page);
       assert.equal(await page.locator('[data-palboo-features-root]').count(), 0);
       assert.ok(
@@ -1156,12 +1159,12 @@ const cases = [
       );
       assert.deepEqual(await page.evaluate(() => window.workbenchFixture.reopened), []);
       await syncSettings(page, { enabled: true, answerOutlineEnabled: true });
-      const launcher = page.getByRole('button', { name: 'Palboo', exact: true });
-      await launcher.press('Enter');
+
+      await workspaceAction(page);
       await page.waitForFunction(() => window.workbenchFixture.reopened.length >= 2);
       for (const id of ['outline', 'next']) await page.locator(`[data-pane-tab="${id}"]`).waitFor();
       // Once the group is open, the same gesture just toggles its visibility.
-      await launcher.press('Enter');
+      await workspaceAction(page);
       await settle(page);
       assert.deepEqual(await page.evaluate(() => window.workbenchFixture.reopened), [
         'outline',
@@ -1460,34 +1463,20 @@ const cases = [
     { advanceInitialOutline: true },
   ],
   [
-    'launcher location follows committed surfaces instead of the default click action',
+    'status menu location follows the committed surface during moves and cancellations',
     async (page) => {
-      const menu = page.locator('[data-palboo-launcher-menu]');
-      const assertLocation = async (location) => {
-        await page.waitForFunction((location) => {
-          const launcher = document.querySelector('[data-palboo-launcher]')?.shadowRoot;
-          const menu = launcher?.querySelector('[data-palboo-launcher-menu]')?.shadowRoot;
-          return menu?.querySelector('[aria-current="true"]')?.dataset.action === location;
-        }, location);
-        assert.equal(await menu.locator('[aria-current="true"]').count(), 1);
-        assert.equal(
-          await menu.locator('[data-action=settings]').getAttribute('aria-current'),
-          'false',
+      const assertLocation = async (location, busy = false) => {
+        const menu = await workspaceAction(page, 'state');
+        assert.equal(menu.placement, location);
+        assert.equal(menu.busy, busy);
+        const choices = menu.groups.find((group) => group.kind === 'placement').options;
+        assert.deepEqual(
+          choices.filter((item) => item.checked).map((item) => item.id),
+          [location],
         );
       };
-      await page.evaluate(() => {
-        const api = window.__companionFloatingPanel;
-        api.syncPanelPreferences(api.panelPreferences(), 81, false, { action: 'settings' });
-      });
-      await assertLocation('inside');
-      // Legacy window round trips must also update the mark without rewriting the gesture.
-      for (const detached of [true, false]) {
-        await page.evaluate(
-          (detached) => window.__companionFloatingPanel.setDetached(detached),
-          detached,
-        );
-        await assertLocation(detached ? 'outside' : 'inside');
-      }
+      await mode(page, true);
+      await assertLocation('sidebar');
       await pausePageClock(page);
       await page.evaluate(() => {
         const original = window.__companionHostRequest;
@@ -1535,109 +1524,64 @@ const cases = [
           await page.evaluate(() => window.workbenchFixture.polledLocation),
           location,
         );
-        await assertLocation(mainPlacement === 'desktop' ? 'outside' : 'inside');
+        await assertLocation(mainPlacement, !!pendingPlacement);
       }
-      assert.equal(
-        await page.evaluate(() => window.__companionFloatingPanel.state.launcherAction),
-        'settings',
-      );
+      assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
     },
     { advanceInitialOutline: true },
   ],
   [
-    'rail launcher waits only for available double-click actions',
-    async (page) => {
-      await mode(page, false);
-      await pausePageClock(page);
-      let revision = 50;
-      for (const supported of [false, null, true]) {
-        for (const doubleAction of ['toggle', 'outside', 'settings', 'inside']) {
-          await page.evaluate(
-            ({ supported, doubleAction, revision }) => {
-              const p = window.__companionFloatingPanel;
-              if (supported === null) delete p.state.settings.popoutSupported;
-              else p.state.settings.popoutSupported = supported;
-              p.syncPanelPreferences(p.panelPreferences(), revision, false, {
-                action: 'inside',
-                doubleAction,
-              });
-              p.setOpen(false);
-            },
-            { supported, doubleAction, revision: revision++ },
-          );
-          await page.clock.runFor(600);
-          const immediate = await page.evaluate(() => {
-            document
-              .querySelector('[data-palboo-launcher]')
-              .shadowRoot.querySelector('button')
-              .dispatchEvent(new MouseEvent('click', { detail: 1 }));
-            return window.__companionFloatingPanel.state.open;
-          });
-          const delayed = supported === true || ['settings', 'inside'].includes(doubleAction);
-          const label = `${supported}/${doubleAction}`;
-          assert.equal(immediate, !delayed, `first click: ${label}`);
-          await page.clock.runFor(99);
-          assert.equal(
-            await page.evaluate(() => window.__companionFloatingPanel.state.open),
-            !delayed,
-            `before double-click delay: ${label}`,
-          );
-          await page.clock.runFor(1);
-          assert.equal(await page.evaluate(() => window.__companionFloatingPanel.state.open), true);
-        }
-      }
-      await page.evaluate(() => {
-        const p = window.__companionFloatingPanel;
-        p.state.settings.popoutSupported = false;
-        p.syncPanelPreferences(p.panelPreferences(), 100, false, {
-          action: 'inside',
-          doubleAction: 'settings',
-        });
-        p.setOpen(false);
-      });
-      await page.clock.runFor(600);
-      const click = (detail) =>
-        page.evaluate((detail) => {
-          document
-            .querySelector('[data-palboo-launcher]')
-            .shadowRoot.querySelector('button')
-            .dispatchEvent(new MouseEvent('click', { detail }));
-        }, detail);
-      await click(1);
-      await page.clock.runFor(40);
-      await click(2);
-      await page.clock.runFor(600);
-      assert.equal(await page.evaluate(() => window.__companionFloatingPanel.state.open), false);
-      assert.equal(
-        await page.evaluate(
-          () => window.workbenchFixture.requests.filter((r) => r.path === '/settings/open').length,
-        ),
-        1,
-        'custom double click remains available without native window support',
-      );
-    },
-    { virtualClock: true },
-  ],
-  [
-    'rail launcher replaces capsule and survives navigation without duplicating the workspace',
+    'Dock controls ignore retired gestures and foreground state selects hide or reveal',
     async (page) => {
       await mode(page, true);
-      const icon = page.getByRole('button', { name: 'Palboo', exact: true });
-      await icon.waitFor();
-      assert.equal(await page.evaluate(() => window.__companionFloatingPanel.state.open), true);
-      assert.equal(await icon.getAttribute('aria-pressed'), null);
-      await page.mouse.move(200, 0);
+      for (const action of ['inside', 'outside', 'settings']) {
+        await page.evaluate((action) => {
+          const api = window.__companionFloatingPanel;
+          api.syncPanelPreferences(api.panelPreferences(), 70, false, {
+            action,
+            doubleAction: 'outside',
+            contextAction: 'toggle',
+          });
+        }, action);
+        const show = await page.evaluate(() =>
+          window.__companionFloatingPanel.workbenchControl({ op: 'dock', foreground: false }),
+        );
+        assert.equal(show.show, true);
+        assert.equal((await workspaceAction(page, 'state')).visible, true);
+        await workspaceAction(page);
+        assert.equal((await workspaceAction(page, 'state')).visible, false);
+        await workspaceAction(page);
+        assert.equal((await workspaceAction(page, 'state')).visible, true);
+        assert.equal(
+          await page.locator('[data-palboo-launcher], [data-palboo-launcher-menu]').count(),
+          0,
+        );
+      }
       assert.equal(
-        await icon.evaluate((node) => getComputedStyle(node).backgroundColor),
-        'rgba(0, 0, 0, 0)',
+        await page.evaluate(() =>
+          window.workbenchFixture.requests.some((r) =>
+            ['/panel/detach', '/settings/open'].includes(r.path),
+          ),
+        ),
+        false,
       );
-      await icon.press('Enter');
+    },
+  ],
+  [
+    'workspace survives navigation without writing to the account row or narrow rail',
+    async (page) => {
+      await mode(page, true);
+      const locations = page.locator('[data-palboo-launcher], [data-palboo-launcher-menu]');
+      assert.equal(await locations.count(), 0);
+      await workspaceAction(page, 'hide');
       await page.waitForFunction(() => !window.__companionFloatingPanel.state.open);
-      assert.equal(await page.locator('.csw-fab:not(.csw-launcher-face)').isVisible(), false);
-      assert.equal(await page.evaluate(() => window.__companionFloatingPanel.state.open), false);
-      await icon.press('Enter');
+      assert.equal(await page.locator('.csw-fab').isVisible(), false);
+      await workspaceAction(page, 'show');
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
-      assert.equal(await page.locator('[data-companion-stepwise-root]').count(), 1);
+      await page.waitForFunction(() => {
+        const slot = document.querySelector('[data-palboo-dock]');
+        return slot?.dataset.expanded === 'true' && !slot.dataset.dockMotion;
+      });
       await settle(page);
       const work = await page.evaluate(async () => {
         const panel = window.__companionFloatingPanel;
@@ -1654,181 +1598,24 @@ const cases = [
         0,
         'changing reply nodes does not move the dock',
       );
-      assert.equal(
-        work['launcher-rail']?.count ?? 0,
-        0,
-        'changing reply nodes does not rescan the rail',
-      );
+      assert.equal(work['launcher-rail']?.count ?? 0, 0);
       await page.evaluate(() => {
         const rail = document.querySelector('nav');
-        rail.querySelector('[data-palboo-launcher]').remove();
         rail.replaceWith(rail.cloneNode(true));
+        const aside = document.createElement('aside');
+        aside.className = 'app-shell-left-panel';
+        aside.innerHTML =
+          '<div class="h-toolbar"><div><div class="sidebar-item"><button aria-haspopup="menu">Account</button></div></div><button>Usage</button></div>';
+        document.body.append(aside);
       });
-      await icon.waitFor();
-      assert.equal(await icon.count(), 1);
-      await mode(page, false);
-      await icon.press('Enter');
-      await page.waitForFunction(() => window.__companionFloatingPanel.state.open);
-      assert.equal(await page.locator(slotSelector).count(), 0);
-      await icon.press('Space');
-      await page.locator('.csw-workbench-face').waitFor({ state: 'hidden' });
-      await page.evaluate(() => {
-        const original = window.__companionHostRequest;
-        window.workbenchFixture.detaches = [];
-        window.__companionHostRequest = (raw) => {
-          const input = JSON.parse(raw);
-          if (input.path !== '/panel/detach') return original(raw);
-          window.workbenchFixture.detaches.push(input.payload.ui);
-          queueMicrotask(() => window.__companionDesktop.complete(input.id, { ok: true }));
-        };
-      });
-      await mode(page, true);
-      // Replay trusted Chromium input with its original timestamps. Scheduling the
-      // driver late must not turn a timely second press into two separate clicks.
-      const input = await page.context().newCDPSession(page);
-      let gestureStart = Date.now() / 1000 - 2;
-      for (const expanded of [false, true]) {
-        await page.evaluate((open) => window.__companionFloatingPanel.setOpen(open), expanded);
-        const count = await page.evaluate(() => window.workbenchFixture.detaches.length);
-        await icon.hover();
-        const rect = await icon.boundingBox();
-        const click = (type, offsetMs, clickCount) =>
-          input.send('Input.dispatchMouseEvent', {
-            type,
-            x: rect.x + rect.width / 2,
-            y: rect.y + rect.height / 2,
-            button: 'left',
-            buttons: type === 'mousePressed' ? 1 : 0,
-            clickCount,
-            timestamp: gestureStart + offsetMs / 1000,
-          });
-        // Check the actual open state on the next timer turn after this late release.
-        await icon.evaluate((button) => {
-          window.workbenchFixture.afterQueuedClick = new Promise((resolve) => {
-            button.addEventListener(
-              'click',
-              (event) => {
-                const age = performance.now() - event.timeStamp;
-                setTimeout(
-                  () => resolve({ age, open: window.__companionFloatingPanel.state.dockOpen }),
-                  0,
-                );
-              },
-              { once: true },
-            );
-          });
-        });
-        await click('mousePressed', 0, 1);
-        await click('mouseReleased', 10, 1);
-        const delivered = await page.evaluate(() => window.workbenchFixture.afterQueuedClick);
-        assert.ok(
-          delivered.age >= 100,
-          'release was already queued for a full single-click window',
-        );
-        assert.equal(delivered.open, !expanded, 'late delivery must not start another 100ms wait');
-        await click('mousePressed', 190, 2);
-        await click('mouseReleased', expanded ? 580 : 370, 2);
-        await page.waitForFunction(
-          (previous) => window.workbenchFixture.detaches.length === previous + 1,
-          count,
-        );
-        assert.equal(await page.evaluate(() => window.workbenchFixture.detaches.length), count + 1);
-        assert.equal(
-          await page.evaluate(() => window.workbenchFixture.detaches.at(-1).dockOpen),
-          expanded,
-        );
-        gestureStart += 1;
-      }
-      await input.detach();
-      await icon.press('Alt+Enter');
-      await page.waitForFunction(() => window.workbenchFixture.detaches.length === 3);
-      assert.equal(await page.evaluate(() => window.workbenchFixture.detaches.length), 3);
-      const settingsCount = await page.evaluate(
-        () => window.workbenchFixture.requests.filter((r) => r.path === '/settings/open').length,
-      );
-      await icon.click({ button: 'right' });
-      await page.waitForFunction(
-        (count) =>
-          window.workbenchFixture.requests.filter((r) => r.path === '/settings/open').length ===
-          count + 1,
-        settingsCount,
-      );
-      await page.evaluate(() => {
-        const api = window.__companionFloatingPanel;
-        api.syncPanelPreferences(api.panelPreferences(), 42, false, {
-          action: 'inside',
-          doubleAction: 'settings',
-          contextAction: 'inside',
-          language: 'zh-CN',
-        });
-      });
-      await icon.dblclick({ delay: 40 });
-      await page.waitForFunction(
-        (count) =>
-          window.workbenchFixture.requests.filter((r) => r.path === '/settings/open').length ===
-          count + 2,
-        settingsCount,
-      );
-      assert.equal(
-        await page.evaluate(() => window.workbenchFixture.detaches.length),
-        3,
-        'custom double click does not also detach',
-      );
-      await icon.click({ button: 'right' });
-      assert.equal(
-        await page.evaluate(
-          () => window.workbenchFixture.requests.filter((r) => r.path === '/settings/open').length,
-        ),
-        settingsCount + 2,
-        'custom right click does not open settings',
-      );
-      for (const action of ['settings', 'outside']) {
-        await page.evaluate((action) => {
-          const api = window.__companionFloatingPanel;
-          api.syncPanelPreferences(api.panelPreferences(), 43, false, {
-            action,
-            doubleAction: 'inside',
-            contextAction: 'settings',
-            language: 'zh-CN',
-          });
-        }, action);
-        await icon.dblclick({ delay: 180 });
-        await page.waitForTimeout(550);
-        assert.equal(
-          await page.evaluate(() => window.workbenchFixture.detaches.length),
-          3,
-          'slow custom double does not commit single outside',
-        );
-        assert.equal(
-          await page.evaluate(
-            () =>
-              window.workbenchFixture.requests.filter((r) => r.path === '/settings/open').length,
-          ),
-          settingsCount + 2,
-          'slow custom double does not commit single settings',
-        );
-      }
-      await page.evaluate(() => {
-        const api = window.__companionFloatingPanel;
-        api.syncPanelPreferences(api.panelPreferences(), 44, false, { action: 'inside' });
-      });
-      await page.evaluate(() => window.__companionFloatingPanel.setOpen(false));
-      await page.evaluate(() => {
-        window.workbenchFixture.rail = document.querySelector('nav');
-        window.workbenchFixture.rail.remove();
-      });
-      await icon.waitFor({ state: 'hidden' });
-      assert.equal(
-        await page.locator('.csw-fab:not(.csw-launcher-face)').isVisible(),
-        false,
-        'missing navigation never restores capsule',
-      );
-      assert.equal(await page.locator('.csw-popover').isVisible(), false);
-      await page.evaluate(() => document.body.append(window.workbenchFixture.rail));
-      await icon.press('Enter');
-      await page.waitForFunction(() => window.__companionFloatingPanel.state.open);
+      await settle(page);
+      await workspaceAction(page, 'hide');
+      await workspaceAction(page, 'show');
+      assert.equal(await locations.count(), 0);
+      assert.equal(await page.locator('.h-toolbar button').count(), 2);
+      assert.equal(await page.locator('[data-companion-stepwise-root]').count(), 1);
       await page.evaluate(() => window.__companionFloatingPanel.destroy());
-      assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
+      assert.equal(await locations.count(), 0);
     },
   ],
   [
@@ -2183,7 +1970,7 @@ const cases = [
     { advanceInitialOutline: true },
   ]),
   [
-    'sidebar launcher belongs only to the active native rail when both windows keep their DOM',
+    'neither active nor retained native rails gain a workspace button',
     async (page) => {
       await page.evaluate(() => {
         const old = document.querySelector('nav[class~="group/sidebar-rail"]');
@@ -2192,7 +1979,8 @@ const cases = [
         old.before(next);
         old.dataset.appShellActivePage = 'false';
       });
-      await page.waitForSelector('#next-rail > [data-palboo-launcher]');
+      await settle(page);
+      assert.equal(await page.locator('#next-rail > [data-palboo-launcher]').count(), 0);
       await page.evaluate(() =>
         document
           .querySelector('nav[data-app-shell-active-page]')
@@ -2202,8 +1990,8 @@ const cases = [
         () => document.querySelectorAll('[data-palboo-launcher]').length === 0,
       );
       await page.evaluate(() => document.querySelector('#next-rail').setAttribute('inert', ''));
-      await page.waitForSelector('nav:not(#next-rail) > [data-palboo-launcher]');
-      assert.equal(await page.locator('[data-palboo-launcher]').count(), 1);
+      await settle(page);
+      assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
     },
     { advanceInitialOutline: true },
   ],
@@ -2248,9 +2036,9 @@ const cases = [
       const content = await box(page, '#fixture-host-content');
       const slot = await box(page, slotSelector);
       assert.ok(content.x + content.width <= slot.x + 1);
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
-      await page.getByRole('button', { name: 'Palboo', exact: true }).waitFor({ state: 'visible' });
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await workspaceAction(page);
+      assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
+      await workspaceAction(page);
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       assert.equal(await page.locator(slotSelector).count(), 1);
       await checkHostOwnership(page, layout);
@@ -2302,7 +2090,7 @@ const cases = [
       });
       const tab = page.locator('[data-app-shell-tab-panel-controller="right"]');
       const editor = tab.locator('.ProseMirror');
-      const icon = page.getByRole('button', { name: 'Palboo', exact: true });
+
       const slot = page.locator('#fixture-dock-row > [data-palboo-dock]');
       const main = page.locator('#fixture-main-chat-clip');
       const tabs = page.locator('#fixture-chat-tabs');
@@ -2384,7 +2172,7 @@ const cases = [
       const narrowLeft = await main.boundingBox(),
         narrowRight = await tabs.boundingBox();
       for (const expanded of [true, false]) {
-        await icon.press('Enter');
+        await workspaceAction(page);
         await page.waitForFunction(
           (v) => document.querySelector('[data-split-drawer]')?.dataset.expanded === String(v),
           expanded,
@@ -2404,13 +2192,13 @@ const cases = [
       assert.equal(await editor.innerText(), '合成草稿');
       assert.equal(await page.locator(slotSelector).count(), 1);
 
-      await icon.press('Enter');
+      await workspaceAction(page);
       await page.waitForFunction(
         () => !window.__companionFloatingPanel.panelPreferences().dockOpen,
       );
       await page.setViewportSize({ width: 1150, height: 960 });
       await page.locator('[data-palboo-dock][data-split-drawer]').waitFor({ state: 'attached' });
-      await icon.press('Enter');
+      await workspaceAction(page);
       await page.waitForSelector('[data-split-drawer][data-expanded="true"]');
       await page.setViewportSize({ width: 1800, height: 960 });
       await page.waitForSelector(
@@ -2421,7 +2209,7 @@ const cases = [
         await page.evaluate(() => window.__companionFloatingPanel.panelPreferences().dockOpen),
         false,
       );
-      await icon.press('Enter');
+      await workspaceAction(page);
       await page.waitForSelector('[data-palboo-dock][data-expanded="true"]');
 
       // 新侧聊标签只给 sidechat 标识，退出时仍占有几何尺寸。
@@ -2660,7 +2448,7 @@ const cases = [
     'plugin management temporarily hides the open workbench and restores it in chat',
     async (page) => {
       const root = page.locator('[data-companion-stepwise-root]');
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await workspaceAction(page);
       await page.locator('[data-companion-stepwise-root] .csw-popover[data-open="true"]').waitFor();
       const composer = page.locator('#composer-form .ProseMirror');
       await composer.fill('未发送的草稿');
@@ -2693,10 +2481,10 @@ const cases = [
     `sidebar is available in ${kind} with one official composer marker and preserves the closed state`,
     async (page, baseline) => {
       await mode(page, true);
-      const entry = page.getByRole('button', { name: 'Palboo', exact: true });
+
       const composer = page.locator('#composer-form .ProseMirror');
       await composer.fill('尚未发送的合成草稿');
-      await entry.press('Enter');
+      await workspaceAction(page);
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',
       );
@@ -2723,7 +2511,7 @@ const cases = [
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',
       );
-      await entry.press('Enter');
+      await workspaceAction(page);
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       const content = await box(page, '#fixture-host-content');
       const slot = await box(page, slotSelector);
@@ -2795,7 +2583,7 @@ const cases = [
         'open',
         'legacy flags do not close the workbench',
       );
-      await entry.press('Enter');
+      await workspaceAction(page);
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',
       );
@@ -2813,7 +2601,7 @@ const cases = [
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',
       );
       assert.equal(await composer.innerText(), '尚未发送的合成草稿');
-      await entry.press('Enter');
+      await workspaceAction(page);
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       await hostUnchanged(page);
     },
@@ -2844,7 +2632,7 @@ const cases = [
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'unsupported',
       );
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await workspaceAction(page);
       assert.equal(await page.locator(slotSelector).count(), 0);
       assert.equal(await page.locator('.csw-workbench').count(), 0);
     },
@@ -2860,9 +2648,9 @@ const cases = [
       await page.waitForFunction(() =>
         document.querySelector('#fixture-dock-row > [data-palboo-dock]'),
       );
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
-      await page.getByRole('button', { name: 'Palboo', exact: true }).waitFor({ state: 'visible' });
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await workspaceAction(page);
+      assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
+      await workspaceAction(page);
       await page.waitForFunction(() =>
         document.querySelector('#fixture-dock-row > [data-palboo-dock][data-expanded="true"]'),
       );
@@ -2877,7 +2665,7 @@ const cases = [
   ...featureSurfaceCases({ mode, createPopout, settle, output, bundle }),
   ...independentFeatureCases({ mode, syncSettings }),
   [
-    'rail entry restores either saved in-chat placement with neutral keyboard focus',
+    'external controls restore both in-chat placements without a focusable launcher',
     async (page) => {
       for (const [index, placement] of ['capsule', 'workbench'].entries()) {
         await page.evaluate(
@@ -2898,10 +2686,8 @@ const cases = [
           { placement, revision: 100 + index },
         );
         await settle(page);
-        const chip = await page.getByRole('button', { name: 'Palboo', exact: true }).boundingBox();
-        near(chip.width, 36, 'rail button width');
-        near(chip.height, 28, 'rail button height');
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
+        await workspaceAction(page, 'show');
         await page.locator('.csw-workbench').waitFor({ state: 'visible' });
         await page.waitForFunction(() => !window.__companionFloatingPanel.state.morphAnimation);
         assert.equal(await page.locator(slotSelector).count(), placement === 'workbench' ? 1 : 0);
@@ -2910,30 +2696,16 @@ const cases = [
           false,
         );
         assert.equal(await page.locator('.csw-workbench-face').isVisible(), false);
-        const face = page.getByRole('button', { name: 'Palboo', exact: true });
-        near((await face.boundingBox()).height, 28, 'expanded expression shares slim geometry');
-        await face.hover();
-        await page.mouse.down();
-        assert.equal(await face.evaluate((n) => getComputedStyle(n).outlineStyle), 'none');
-        await page.mouse.up();
+        await workspaceAction(page, 'hide');
         await page.waitForFunction(
           () =>
             !window.__companionFloatingPanel.state.open &&
             !window.__companionFloatingPanel.state.morphAnimation,
         );
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page, 'show');
         await page.locator('.csw-workbench').waitFor({ state: 'visible' });
         await page.waitForFunction(() => !window.__companionFloatingPanel.state.morphAnimation);
-        await face.focus();
-        const focus = await face.evaluate((n) => ({
-          keyboard: n.matches(':focus-visible'),
-          decoration: getComputedStyle(n, '::after').content,
-          eyes: getComputedStyle(n.querySelector('.csw-status-stage')).transform,
-          background: getComputedStyle(n).backgroundColor,
-          outline: getComputedStyle(n).outlineStyle,
-        }));
-        assert.equal(focus.keyboard, true);
-        assert.notEqual(focus.outline, 'none');
+        assert.equal(await page.locator('.csw-fab:visible,[data-palboo-launcher]').count(), 0);
         if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
           await page.screenshot({ path: resolve(output, `slim-${placement}.png`) });
       }
@@ -3003,7 +2775,7 @@ const cases = [
   ],
 
   [
-    'capsule stays hidden in both morph directions and slow dock double click restores origin',
+    'capsule stays hidden in both morph directions and moving preserves the dock',
     async (page) => {
       await mode(page, false);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -3023,7 +2795,7 @@ const cases = [
         });
       });
       for (const open of [true, false]) {
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page);
         await page.waitForFunction(
           (open) =>
             window.workbenchFixture.morphSamples.some((sample) => sample.open === open) &&
@@ -3049,7 +2821,7 @@ const cases = [
           queueMicrotask(() => window.__companionDesktop.complete(input.id, { ok: true }));
         };
       });
-      await page.getByRole('button', { name: 'Palboo', exact: true }).dblclick({ delay: 180 });
+      await workspaceAction(page, 'desktop');
       await page.waitForFunction(() => window.workbenchFixture.detaches.length === 1);
       assert.equal(await page.evaluate(() => window.workbenchFixture.detaches.length), 1);
       assert.equal(await page.evaluate(() => window.workbenchFixture.detaches[0].dockOpen), true);
@@ -3135,22 +2907,22 @@ const cases = [
       await page.locator('.csw-layout-menu summary').evaluate((node) => node.click());
       await page.locator('[data-placement=floating]').evaluate((node) => node.click());
       assert.equal(await page.locator(slotSelector).count(), 0);
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await workspaceAction(page);
       await page.waitForFunction(
         () =>
           !window.__companionFloatingPanel.state.open &&
           !window.__companionFloatingPanel.state.morphAnimation,
       );
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
-      await page.getByRole('button', { name: 'Palboo', exact: true }).waitFor({ state: 'visible' });
+      await workspaceAction(page);
+      assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
       assert.equal(await page.locator('.csw-workbench-face').isVisible(), false);
       await page.locator('.csw-layout-menu summary').evaluate((node) => node.click());
       await page.locator('[data-placement=dock]').evaluate((node) => node.click());
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await workspaceAction(page);
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',
       );
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await workspaceAction(page);
       assert.equal(await requestCount(), before, 'UI changes must not generate suggestions');
       if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
         await page.screenshot({ path: resolve(output, 'unified-icons-dock.png') });
@@ -3172,7 +2944,7 @@ const cases = [
           queueMicrotask(() => window.__companionDesktop.complete(input.id, { ok: true }));
         };
       });
-      await host.getByRole('button', { name: 'Palboo', exact: true }).dblclick();
+      await workspaceAction(host, 'desktop');
       assert.equal(await host.evaluate(() => window.workbenchFixture.detaches.length), 1);
       assert.equal(
         await host.evaluate(() => window.__companionFloatingPanel.panelPreferences().dockOpen),
@@ -3180,13 +2952,13 @@ const cases = [
       );
       await host.locator('.csw-layout-menu summary').evaluate((node) => node.click());
       await host.locator('[data-placement=floating]').evaluate((node) => node.click());
-      await host.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
-      await host.getByRole('button', { name: 'Palboo', exact: true }).waitFor({ state: 'visible' });
+      await workspaceAction(host);
+      assert.equal(await host.locator('[data-palboo-launcher]').count(), 0);
       await host.waitForFunction(() => !window.__companionFloatingPanel.state.open);
-      await host.getByRole('button', { name: 'Palboo', exact: true }).dblclick();
+      await workspaceAction(host, 'desktop');
       assert.equal(await host.evaluate(() => window.workbenchFixture.detaches.at(-1).open), false);
       await host.evaluate(() => window.__companionFloatingPanel.setOpen(true));
-      await host.getByRole('button', { name: 'Palboo', exact: true }).waitFor({ state: 'visible' });
+      assert.equal(await host.locator('[data-palboo-launcher]').count(), 0);
       assert.equal(await host.locator('.csw-view-tabs').count(), 0);
       const { page, projection, errors } = await createPopout(host);
       projection.preferences.ui.layoutMode = 'capsule';
@@ -3780,8 +3552,8 @@ const cases = [
         node.scrollTop = 120;
         window.workbenchFixture.outlineBody = node;
       });
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await workspaceAction(page);
+      await workspaceAction(page);
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       await settle(page);
       near((await reading(page)).panes.outline.scrollTop, 120, 'capsule reopen retains reading');
@@ -3966,7 +3738,7 @@ const cases = [
       );
       assert.deepEqual(errors, []);
       await page.locator('.csw-layout-menu summary').evaluate((node) => node.click());
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await workspaceAction(page);
       const closed = await page.evaluate(() => window.__companionFloatingPanel.panelPreferences());
       assert.equal(closed.dockOpen, false, 'explicit close updates intent');
       await page.setViewportSize({ width: 1500, height: 960 });
@@ -4508,15 +4280,15 @@ const cases = [
     'collapsed capsule frees the sidebar without prompts when space is insufficient',
     async (page, baseline) => {
       await mode(page, true);
-      await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+      await workspaceAction(page);
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',
       );
       const rail = page.locator(slotSelector);
-      const entry = page.getByRole('button', { name: 'Palboo', exact: true });
+
       assert.equal(await rail.locator(':scope > button:visible').count(), 0);
       near((await rail.boundingBox()).width, 0, 'no empty sidebar');
-      assert.equal(await entry.isVisible(), true);
+      assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
       assert.equal(
         await page
           .locator('[data-companion-stepwise-root]')
@@ -4526,7 +4298,7 @@ const cases = [
       assert.equal(await rail.locator('summary:visible').count(), 0);
       if (process.env.PALBOO_TEST_SCREENSHOTS === '1')
         await page.screenshot({ path: resolve(output, 'collapsed-capsule.png') });
-      await entry.press('Enter');
+      await workspaceAction(page);
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       await page.setViewportSize({ width: 880, height: 960 });
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
@@ -4534,9 +4306,9 @@ const cases = [
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'space',
       );
-      await entry.press('Enter');
+      await workspaceAction(page);
       for (let i = 0; i < 3; i++) {
-        await entry.press('Enter');
+        await workspaceAction(page);
         assert.equal(await page.locator('.csw-dock-menu,.csw-dock-warning').count(), 0);
         assert.equal(await page.locator('.csw-workbench').isVisible(), false);
         assert.equal(
@@ -4553,7 +4325,7 @@ const cases = [
       await page.setViewportSize(wide);
       await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
       assert.equal(await page.locator('.csw-workbench').isVisible(), true);
-      await entry.press('Enter');
+      await workspaceAction(page);
       await page.waitForFunction(
         () => window.__companionFloatingPanel.state.dockStatus === 'closed',
       );
@@ -4638,13 +4410,11 @@ const cases = [
       await settle(page);
       assert.equal(await page.locator(slotSelector).count(), 0);
       assert.equal(await page.locator('.csw-workbench').count(), 0);
-      const launcher = page.getByRole('button', { name: 'Palboo', exact: true });
-      for (const first of ['pointer', 'keyboard']) {
-        for (const gesture of [first, first === 'pointer' ? 'keyboard' : 'pointer']) {
-          if (gesture === 'pointer') await launcher.click();
-          else await launcher.press('Enter');
+      for (const first of ['show', 'hide']) {
+        for (const action of [first, first === 'show' ? 'hide' : 'show']) {
+          await workspaceAction(page, action);
           await page.clock.runFor(450);
-          assert.equal(await launcher.isVisible(), true);
+          assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
           assert.equal(
             await page.locator('.csw-dock-menu,.csw-dock-warning,.csw-workbench').count(),
             0,
@@ -4674,7 +4444,7 @@ const cases = [
         () => window.__companionFloatingPanel.state.dockStatus === 'unsupported',
       );
       for (let i = 0; i < 3; i++) {
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        await workspaceAction(page);
         assert.equal(await page.locator('.csw-workbench').count(), 0);
         assert.equal(
           await page.evaluate(() => window.__companionFloatingPanel.state.layoutMode),
@@ -4729,7 +4499,7 @@ const cases = [
         'unsupported',
       );
       assert.equal(await page.locator(slotSelector).count(), 0);
-      await page.getByRole('button', { name: 'Palboo', exact: true }).boundingBox();
+      assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
       const mounts = await page.evaluate(() => window.workbenchFixture.mounts);
       for (let i = 0; i < 10; i += 1) await settle(page);
       assert.equal(await page.evaluate(() => window.workbenchFixture.mounts), mounts);
@@ -5155,14 +4925,15 @@ const cases = [
           0,
           'collapsed slot has zero width',
         );
-        const entry = page.getByRole('button', { name: 'Palboo', exact: true });
-        assert.equal(await entry.getAttribute('title'), null);
+
+        assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
         const anchor = await page.evaluate(() =>
           window.__companionFloatingPanel.panelWindowAnchor(),
         );
-        assert.ok(anchor, 'collapsed rail has a window anchor');
-        near(anchor.width, 36, 'space collapse returns to the rail');
-        near(anchor.height, 28, 'rail button height');
+        assert.ok(
+          !anchor || (anchor.width > 0 && anchor.height > 0),
+          'use valid workspace bounds or fall back to a short fade',
+        );
         await page.evaluate(() => window.__companionFloatingPanel.setDetached(true));
         const detachedAnchor = await page.evaluate(() =>
           window.__companionFloatingPanel.panelWindowAnchor(),
@@ -5170,7 +4941,7 @@ const cases = [
         assert.deepEqual(
           detachedAnchor,
           anchor,
-          'detached return still targets the collapsed entry',
+          'detached return preserves the workspace geometry',
         );
         await page.evaluate(() => window.__companionFloatingPanel.setDetached(false));
         await page.setViewportSize(wide);
@@ -5183,7 +4954,7 @@ const cases = [
           true,
           'restored space honors the existing open intent',
         );
-        assert.equal(await entry.isVisible(), true);
+        assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
         const after = await page.evaluate(() => window.__companionFloatingPanel.panelPreferences());
         for (const key of ['dockOpen', 'dockWidth', 'splitRatio'])
           assert.equal(after[key], preferences[key], `${key} survives space collapse`);
@@ -5247,13 +5018,13 @@ const cases = [
       });
       for (const desired of ['open', 'closed', 'detached']) {
         if (desired === 'closed') {
-          await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+          await workspaceAction(page);
           await page.waitForFunction(
             () => window.__companionFloatingPanel.state.dockOpen === false,
           );
         }
         if (desired === 'detached') {
-          await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+          await workspaceAction(page);
           await page.evaluate(() => window.__companionFloatingPanel.setDetached(true));
         }
         const before = await page.evaluate(() => ({
@@ -5292,7 +5063,7 @@ const cases = [
           before,
         );
         assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
-        assert.equal(await page.locator('[data-palboo-launcher]').count(), 1);
+        assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
       }
     },
     { advanceInitialOutline: true },

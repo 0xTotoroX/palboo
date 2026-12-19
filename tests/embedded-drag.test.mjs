@@ -1,5 +1,5 @@
 /* [INPUT]: Shipped embedded pointer handlers, synthetic events and a virtual clock.
- * [OUTPUT]: Interrupted drag recovery and single/double-click actions at the rail's timing boundary.
+ * [OUTPUT]: Interrupted drag recovery and single/double-click actions on the remaining shared controls.
  * [POS]: Headless companion to the rendered workbench pointer checks. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -30,26 +30,24 @@ class Header extends EventTarget {
   }
 }
 
-test('rail launcher counts a timely second press even when its release or delivery is late', (t) => {
+test('shared control counts a timely second press even when its release or delivery is late', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const first = source.indexOf('let dockFaceTimer = 0;');
-  const last = source.indexOf('export function onLauncherKeyDown(', first);
+  const last = source.indexOf('function onWorkbenchFaceClick(', first);
   assert.ok(first >= 0 && last > first);
   const handlers = new vm.Script(
-    source.slice(first, last).replace(/^export /gm, '') +
-      '\n({ onLauncherClick, onLauncherPointerDown })',
+    source.slice(first, last).replace(/^export /gm, '') + '\n({ onFabClick, onFaceSecondPress })',
   );
 
   // Times are relative to the first click. A busy host can dispatch both second events late.
   function replay(initiallyOpen, second, lag) {
     const shellState = {
       open: initiallyOpen,
-      dockOpen: initiallyOpen,
-      layoutMode: 'workbench',
-      launcherAction: 'inside',
-      launcherDoubleAction: 'toggle',
+      layoutMode: 'capsule',
+      popover: {},
     };
-    const { onLauncherClick, onLauncherPointerDown } = handlers.runInNewContext({
+    const actions = [];
+    const { onFabClick, onFaceSecondPress } = handlers.runInNewContext({
       shellState,
       window: Object.assign(new EventTarget(), { setTimeout, clearTimeout }),
       document: new EventTarget(),
@@ -57,14 +55,23 @@ test('rail launcher counts a timely second press even when its release or delive
       IS_POPOUT: false,
       runtimeState: { settings: { popoutSupported: true } },
       isCurrentRuntime: () => true,
+      setOpen: (open) => {
+        shellState.open = open;
+        actions.push(['single', open]);
+      },
+      settleMorph: (progress) => {
+        shellState.open = progress === 1;
+      },
       emitSignal: (signal) => {
-        assert.equal(signal, 'render');
-        shellState.open = shellState.dockOpen;
+        assert.equal(signal, 'windowToggle');
+        actions.push(['double', shellState.open]);
       },
     });
-    const launcher = { blur() {} };
+    const icon = {};
+    const control = { contains: (node) => node === icon };
     const event = (timeStamp, detail) => ({
-      currentTarget: launcher,
+      currentTarget: detail ? control : shellState.popover,
+      target: icon,
       timeStamp,
       detail,
       button: 0,
@@ -73,23 +80,16 @@ test('rail launcher counts a timely second press even when its release or delive
       isTrusted: true,
       preventDefault() {},
     });
-    const actions = [];
-    const single = () => {
-      shellState.dockOpen = !shellState.dockOpen;
-      shellState.open = shellState.dockOpen;
-      actions.push(['single', shellState.dockOpen]);
-    };
-    const double = () => actions.push(['double', shellState.dockOpen]);
-    onLauncherPointerDown(event(Date.now(), 0));
+    onFaceSecondPress(event(Date.now(), 0));
     t.mock.timers.tick(10);
     const origin = Date.now();
-    onLauncherClick(event(origin, 1), single, double);
+    onFabClick(event(origin, 1));
     if (second) {
       const [down, up] = second;
       t.mock.timers.tick(down + lag);
-      onLauncherPointerDown(event(origin + down, 0));
+      onFaceSecondPress(event(origin + down, 0));
       t.mock.timers.tick(up - down);
-      onLauncherClick(event(origin + up, 2), single, double);
+      onFabClick(event(origin + up, 2));
     }
     t.mock.timers.tick(1000);
     return actions;
@@ -119,7 +119,7 @@ test('rail launcher counts a timely second press even when its release or delive
       }
     }
   }
-  assert.deepEqual(observed, expected, 'rail click action sequences');
+  assert.deepEqual(observed, expected, 'shared control click sequences');
 });
 
 test('interrupted overlay drags restore the anchor and never persist a late release', () => {

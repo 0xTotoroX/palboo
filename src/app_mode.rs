@@ -65,6 +65,12 @@ struct Handover {
 #[derive(Subcommand)]
 pub enum Command {
     Launch,
+    /// 只退出启动器所绑定的 Palboo，不操作 ChatGPT 或修改运行模式
+    #[command(hide = true)]
+    Quit {
+        #[arg(long)]
+        expected_pid: u32,
+    },
     Status,
     Bind,
     Recover,
@@ -805,6 +811,37 @@ pub async fn run(data_paths: &Paths, command: Command) -> Result<()> {
                     "quit" => break,
                     _ => bail!("未知安装操作"),
                 }
+            }
+            Ok(())
+        }
+        Command::Quit { expected_pid } => {
+            let _guard = mode_lock(paths)?;
+            let mut prefs = read(paths)?;
+            let data = match prefs.mode {
+                Mode::Release => release_paths(&prefs)?,
+                Mode::Development => {
+                    validate_development(&mut prefs)?;
+                    let source = prefs.source.as_ref().context("未登记开发来源")?;
+                    Paths::new(Some(
+                        active_development_data(source)?.context("开发会话已结束")?,
+                    ))?
+                }
+            };
+            let runtime = Runtime::read(&data)?;
+            ensure!(
+                expected_pid > 0 && runtime.pid == expected_pid && runtime.alive().await,
+                "Palboo 后台已变化，未退出其他实例"
+            );
+            if prefs.mode == Mode::Development {
+                dev(
+                    paths,
+                    &prefs,
+                    "stop",
+                    Some(&json!({"expectedBackendPid":expected_pid})),
+                )
+                .await?;
+            } else {
+                lifecycle::stop_runtime(&data, &runtime).await?;
             }
             Ok(())
         }

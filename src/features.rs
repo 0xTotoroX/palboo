@@ -33,6 +33,7 @@ mod git_history_tests;
 mod layout_presets;
 #[path = "features/main_surface.rs"]
 mod main_surface;
+pub(crate) mod workbench;
 use main_surface::{FeatureLayout, MainSurface, SavedFeatures};
 
 pub(crate) const GIT_HISTORY: &str = "git-history";
@@ -311,7 +312,7 @@ impl Features {
         })
     }
     fn snapshot(&self) -> Value {
-        json!({"delegationSetupAvailable":self.local_access.setup().is_some(),"mainManaged":self.main_managed(),"layouts":self.main.pref.layouts,"layoutPresets":self.main.pref.layout_presets,"layoutPresetsRevision":self.main.pref.layout_presets_revision,"activeFeature":self.main.active,"mainPlacement":self.main.pref.placement,"returnPlacement":self.main.pref.return_placement,"pendingPlacement":self.main.target,"mainWindow":{"lease":self.main.lease,"pid":self.main.child.as_ref().map(|c|c.id()),"size":self.main.pref.size},"features":self.entries.iter().map(|(id,e)|json!({"id":id,"desktopSupported":crate::panel::popout_supported(),"placement":e.pref.placement,"returnPlacement":e.pref.return_placement,"open":e.pref.open,"closing":e.closing.is_some(),"size":e.pref.size,"owner":e.owner,"view":e.view,"reveal":e.reveal,"pending":e.pending.as_ref().map(|p|json!({"placement":p.placement,"owner":p.owner,"ready":p.source_ready}))})).collect::<Vec<_>>()})
+        json!({"workbenchRevision":format!("{:x}",self.ownership_token()),"workbenchArrival":self.main.arrival,"delegationSetupAvailable":self.local_access.setup().is_some(),"mainManaged":self.main_managed(),"layouts":self.main.pref.layouts,"layoutPresets":self.main.pref.layout_presets,"layoutPresetsRevision":self.main.pref.layout_presets_revision,"activeFeature":self.main.active,"mainPlacement":self.main.pref.placement,"returnPlacement":self.main.pref.return_placement,"pendingPlacement":self.main.target,"mainWindow":{"visible":self.main.display.visible,"busy":self.main.display.busy(),"lease":self.main.lease,"pid":self.main.child.as_ref().map(|c|c.id()),"size":self.main.pref.size},"features":self.entries.iter().map(|(id,e)|json!({"id":id,"desktopSupported":crate::panel::popout_supported(),"placement":e.pref.placement,"returnPlacement":e.pref.return_placement,"open":e.pref.open,"closing":e.closing.is_some(),"size":e.pref.size,"owner":e.owner,"view":e.view,"reveal":e.reveal,"pending":e.pending.as_ref().map(|p|json!({"placement":p.placement,"owner":p.owner,"ready":p.source_ready}))})).collect::<Vec<_>>()})
     }
     fn validate(&self, id: &str, owner: &str) -> Result<()> {
         let e = self.entries.get(id).context("功能尚未打开")?;
@@ -406,6 +407,9 @@ impl App {
         let view = self.view();
         state["legacyLayouts"] = json!({"sidebar":view.panel_preferences.ui.dock_layout,"overlay":view.panel_preferences.ui.dock_layout,"desktop":view.panel_preferences.ui.popout_layout});
         let prefs = self.appearance().await;
+        if prefs.detached {
+            state["legacyWindowVisible"] = json!(self.panel.lock().await.display.visible);
+        }
         let typography = prefs.typography_for(state["mainPlacement"].as_str().unwrap_or("sidebar"));
         let surfaces = self.surfaces.lock().await;
         state["edgeTabs"] = json!(surfaces.preferences.edge_tabs);
@@ -613,7 +617,25 @@ impl App {
             let _operation = self.feature_operation.lock().await;
             let mut f = self.features.lock().await;
             let placement = input["placement"].as_str().context("缺少主界面位置")?;
-            f.begin_main(&self.paths, placement, None)?;
+            if let Some(expected) = input.get("expectedPlacement") {
+                ensure!(
+                    expected == &f.main.pref.placement,
+                    "主界面位置已变化，请刷新后重试"
+                );
+            }
+            if let Some(lease) = input.get("lease") {
+                ensure!(
+                    f.main.pref.placement == "desktop"
+                        && !f.main.lease.is_empty()
+                        && lease == &f.main.lease,
+                    "主窗口归属已变化"
+                );
+            }
+            let visible = input
+                .get("visible")
+                .map(|v| v.as_bool().context("显隐状态无效"))
+                .transpose()?;
+            f.begin_main(&self.paths, placement, None, visible)?;
             return Ok(f.snapshot());
         }
         if op == "main-layout" {
@@ -805,7 +827,7 @@ impl App {
         if ["move", "reveal"].contains(&op) {
             ensure!(
                 !self.appearance().await.detached,
-                "请先双击表情收回旧工作台，再选择独立功能位置；阅读状态会保留"
+                "请先在旧工作台按 Alt+Enter 返回聊天，再选择位置。阅读状态会保留。"
             );
             let (saved, primary) = {
                 let f = self.features.lock().await;
@@ -901,7 +923,7 @@ impl App {
                     e.view = view.clone();
                 }
                 if let Err(error) =
-                    f.begin_main(&self.paths, placement, Some((id, owner, first_pin)))
+                    f.begin_main(&self.paths, placement, Some((id, owner, first_pin)), None)
                 {
                     if first_pin {
                         f.entries.remove(id);

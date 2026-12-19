@@ -142,7 +142,6 @@ const aliases: Record<string, SettingsPage> = {
   'settings-limits': 'model',
   'settings-capsule': 'overview',
   'settings-fonts': 'overview',
-  'settings-launcher': 'overview',
   'settings-startup': 'general',
   'settings-lifecycle-preview': 'lifecycle',
   'settings-lifecycle-more': 'lifecycle',
@@ -165,7 +164,6 @@ export function targetPage(field: string): SettingsPage | undefined {
   )
     return 'model';
   if (/^(font-|theme-|appearance-placement$)/.test(field)) return 'overview';
-  if (/^launcher-(click|double|context)-action$/.test(field)) return 'overview';
   if (field === 'model-levels') return 'model-control';
   if (
     /^(edge-|placement-|main-|dock-width|sidebar-|window-pinning|settings-window|settings-sidebar|settings-surfaces-more|feature-placements|layout-presets)/.test(
@@ -222,6 +220,13 @@ function savedPage(): SettingsPage {
   return value in pageTitles ? (value as SettingsPage) : aliases['settings-' + value] || 'overview';
 }
 function settingsHash() {
+  // 历史眼睛设置链接落到仍可操作的主界面位置，不恢复废弃控件。
+  if (
+    /^#settings-launcher(?:\/|$)|^#settings-[^/]+\/launcher-(?:click|double|context)-action$/.test(
+      location.hash,
+    )
+  )
+    return '#settings-overview/main-placement';
   if (location.hash.startsWith('#settings-')) return location.hash;
   switch (new URLSearchParams(location.search).get('open')) {
     case 'sites':

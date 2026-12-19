@@ -46,3 +46,5 @@ sites 是默认关闭的第八个固定功能，开关与目录/网站配置由 
 `git-history` 默认未固定。显式 `move` 沿用工作台的归属交接，首次固定在目标 `ready` 后写入 features.json。已固定的 `reveal` 唤起原位置，`unpin` 校验当前 owner 后移除登记，保留各形式布局及命名预设。关停 `gitHistoryEnabled` 保留已有登记，启用时仅恢复已固定的 Git。旧预设缺少 visible 时从自己的分栏和标签取成员。
 
 [git_history_tests.rs](git_history_tests.rs) 覆盖旧预设、固定与取消、开关恢复、失败回滚及带 owner 的只读查询。
+
+- [workbench.rs](workbench.rs) 校验状态栏请求并对接已连接的工作台。窗口显隐与切换状态不写入业务数据。桌面显隐按当前租约派发，原生窗口回读后确认。主工作台交接通过 [main_surface.rs](main_surface.rs) 保留原显隐并与贴边分开。

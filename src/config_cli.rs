@@ -70,6 +70,16 @@ pub enum Command {
     },
     /// 在 ChatGPT 内打开已保存的网站；obsidian 表示本地阅读器
     OpenWebsite { id: String },
+    /// 读取工作台菜单、显隐，或选择位置和预设
+    Workbench {
+        #[arg(value_parser = ["state", "show", "hide", "placement", "builtin", "custom"], default_value = "state")]
+        action: String,
+        /// 位置或预设编号，取自 state 返回的菜单
+        id: Option<String>,
+        /// 限定菜单修订号，过期时拒绝操作
+        #[arg(long)]
+        expected_revision: Option<String>,
+    },
     /// 查询、预览或确认本地 Codex、云端 Codex、普通 ChatGPT 及 ChatGPT Work 对话归档（默认跟随 Palboo 运行模式）
     ArchiveLocalChats {
         #[arg(long, conflicts_with_all = ["cli", "confirm"])]
@@ -696,6 +706,40 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                         }
                         all
                     }
+                }
+                Command::Workbench {
+                    action,
+                    id,
+                    expected_revision,
+                } => {
+                    let body = match action.as_str() {
+                        "state" | "show" | "hide" => {
+                            ensure!(
+                                id.is_none() && expected_revision.is_none(),
+                                "此操作不接受菜单项"
+                            );
+                            json!({"op":action})
+                        }
+                        _ => {
+                            let id = id.context("请指定位置或预设编号")?;
+                            let menu = runtime
+                                .request("workbench", Some(json!({"op":"state"})))
+                                .await?;
+                            let revision = menu["revision"].as_str().context("工作台尚未就绪")?;
+                            ensure!(
+                                expected_revision.as_deref().is_none_or(|v| v == revision),
+                                "工作台菜单已变化，请重新读取"
+                            );
+                            json!({"op":"choose","kind":action,"id":id,"expectedRevision":revision})
+                        }
+                    };
+                    runtime
+                        .request_with_timeout(
+                            "workbench",
+                            Some(body),
+                            Some(std::time::Duration::from_secs(9)),
+                        )
+                        .await?
                 }
                 Command::OpenWebsite { id } => {
                     runtime

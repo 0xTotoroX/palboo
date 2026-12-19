@@ -355,7 +355,10 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         retryButton = button("继续预览", .zero, #selector(retryRequested)); content.addSubview(retryButton)
         statusItem = NSStatusBar.system.statusItem(withLength: 28)
         statusItem.button?.image = BrandEyes.menuImage(); statusItem.button?.toolTip = "Palboo · 启停预览"
-        statusItem.button?.target = self; statusItem.button?.action = #selector(toggle)
+        if !live {
+            statusItem.button?.target = self
+            statusItem.button?.action = #selector(toggle)
+        }
         controls.title = "Palboo · 菜单栏提示预览"; controls.isReleasedWhenClosed = false; controls.delegate = self
         let c = Canvas(); controls.contentView = c
         c.addSubview(label("在 ChatGPT 所在屏幕看见进展", NSRect(x: 24, y: 18, width: 520, height: 28), size: 19, weight: .semibold))
@@ -544,7 +547,8 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         count.frame = NSRect(x: 244, y: progress.frame.maxY + 7, width: 88, height: 18); count.stringValue = "\(completed) / \(steps.count) " + (previewEnglish ? "steps" : "步")
         retryButton.isHidden = !failed; retryButton.frame = NSRect(x: 240, y: height - 38, width: 92, height: 26)
-        statusItem.button?.toolTip = "Palboo · \(heading.stringValue)" + (live ? "" : (previewEnglish ? " (Preview)" : "（预览）"))
+        statusItem.button?.toolTip = live && displayPicker.indexOfSelectedItem == 2 ? "Palboo" :
+            "Palboo · \(heading.stringValue)" + (live ? "" : (previewEnglish ? " (Preview)" : "（预览）"))
         updateTimes()
     }
     func updateTimes() {
@@ -800,14 +804,14 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         syncing = true
         material.selectItem(at: ["auto", "glass", "frosted", "matte"].firstIndex(of: prefs["material"] as? String ?? "") ?? 0)
         displayPicker.selectItem(at: ["popup", "menu", "hidden"].firstIndex(of: prefs["display"] as? String ?? "") ?? 0)
-        statusItem.isVisible = displayPicker.indexOfSelectedItem != 2
+        statusItem.isVisible = live || displayPicker.indexOfSelectedItem != 2
         if displayPicker.indexOfSelectedItem != 0 { hide() }
         if !steps.isEmpty { changeAppearance() }
         saveStatus.stringValue = L("已同步启停提示设置")
         syncing = false
     }
     @objc func changeSavedChoice() {
-        statusItem.isVisible = displayPicker.indexOfSelectedItem != 2
+        statusItem.isVisible = live || displayPicker.indexOfSelectedItem != 2
         if displayPicker.indexOfSelectedItem != 0 { hide() }
         changeAppearance(); savePreferences()
     }
