@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop menu with placement and presets, native visibility handoff, cancellable return and source-ready notification.
+ * [OUTPUT]: Desktop menu with placement and presets, native wake for hidden handoff, cancellable return and source-ready notification.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -47,7 +47,8 @@ export function startDesktop(request, lease, fontSource) {
     returnMotion = null;
   let shown = false,
     stopped = false,
-    moving = false;
+    moving = false,
+    placementReadDue = false;
   let returning = null,
     presented = null,
     resizeTimer = 0,
@@ -80,7 +81,7 @@ export function startDesktop(request, lease, fontSource) {
   }
   async function handoff() {
     if (!state.pendingPlacement || state.pendingPlacement === 'desktop') return;
-    if (!windowControls.visible()) return;
+    if (state.mainWindow?.visible === false || !windowControls.visible()) return;
     const owner = state.features.find((entry) => entry.pending)?.pending.owner;
     if (!owner) return;
     if (returnMotion?.owner !== owner) {
@@ -166,6 +167,10 @@ export function startDesktop(request, lease, fontSource) {
   }
   Object.assign(window, {
     __companionPopout: {
+      refreshPlacement() {
+        if (polling) placementReadDue = true;
+        else void poll();
+      },
       presented: () => presented?.(),
       returned: (ok) => returning?.finish(ok),
       motionFinished: () => {
@@ -441,6 +446,10 @@ export function startDesktop(request, lease, fontSource) {
       }
     } finally {
       polling = false;
+      if (placementReadDue && !stopped) {
+        placementReadDue = false;
+        void poll();
+      }
     }
   }
   function scheduleResize() {

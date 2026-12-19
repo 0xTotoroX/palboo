@@ -47,4 +47,4 @@ sites 是默认关闭的第八个固定功能，开关与目录/网站配置由 
 
 [git_history_tests.rs](git_history_tests.rs) 覆盖旧预设、固定与取消、开关恢复、失败回滚及带 owner 的只读查询。
 
-- [workbench.rs](workbench.rs) 校验状态栏请求并对接已连接的工作台。窗口显隐与切换状态不写入业务数据。桌面显隐按当前租约派发，原生窗口回读后确认。主工作台交接通过 [main_surface.rs](main_surface.rs) 保留原显隐并与贴边分开。
+- [workbench.rs](workbench.rs) 校验状态栏请求并对接已连接的工作台。窗口显隐与切换状态不写入业务数据。桌面显隐按当前租约派发，原生窗口回读后确认。隐藏窗口收到换位请求时通过同一通道通知 WebKit 刷新，按修订号去重，保留实际内容交接。主工作台交接通过 [main_surface.rs](main_surface.rs) 保留原显隐并与贴边分开。

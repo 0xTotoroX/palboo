@@ -1,5 +1,5 @@
 /* [INPUT]: Matching debug binary, private Chromium, legacy edge placement and explicit --native AppKit probe.
- * [OUTPUT]: Real HTTP/CDP ownership, animated placement, background native window visibility, draft handoff and task independence.
+ * [OUTPUT]: Real HTTP/CDP ownership, animated placement, native wake from hidden, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
@@ -1478,6 +1478,10 @@ try {
     await controls({ op: 'dock', foreground: true });
     await wait(() => !visibleWindows().length, 'Dock hides only the desktop workbench');
     assert.equal((await state()).mainWindow.pid, hiddenPID);
+    // Exercise the path where WebKit has gone idle in the hidden window.
+    // No desktop poll or focus from the test should bring it forward.
+    await delay(1200);
+    assert.equal(visibleWindows().length, 0);
   }
   await choose('placement', 'overlay');
   await wait(async () => (await state()).mainPlacement === 'overlay', 'change hidden location');

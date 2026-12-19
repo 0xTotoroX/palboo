@@ -1,5 +1,5 @@
 // [INPUT]: Tao/Wry、Runtime、Preferences、Palboo.app 身份、共享 native_backdrop 与 AppKit 手势。
-// [OUTPUT]: Dock 和状态栏显隐回执、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用两端减速路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
+// [OUTPUT]: Dock 和状态栏显隐回执、隐藏时唤醒换位、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用两端减速路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
 // [POS]: 窗口子进程实现；原生最小宽度包含 320pt 内容与 24pt 外框，系统管理最小化/放大/全屏，关闭沿用收回，普通几何独立于临时窗口状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -641,6 +641,7 @@ fn watch_display(
     let (tx, mut updates) = tokio::sync::watch::channel(DisplayReceipt::default());
     tokio::spawn(async move {
         let api = runtime.api(crate::config::local_client());
+        let mut placement_revision = 0_u64;
         loop {
             let receipt = updates.borrow_and_update().clone();
             if !receipt.ready {
@@ -650,7 +651,7 @@ fn watch_display(
                 continue;
             }
             let body = json!({"op":"main-display","legacy":legacy,"pid":std::process::id(),"lease":lease,
-                "visible":receipt.visible,"visibilityAck":receipt.ack});
+                "visible":receipt.visible,"visibilityAck":receipt.ack,"placementRevision":placement_revision});
             let result = tokio::select! {
                 change = updates.changed() => {
                     if change.is_err() { return; }
@@ -660,6 +661,16 @@ fn watch_display(
             };
             match result {
                 Ok(command) => {
+                    if let Some(revision) = command["refreshPlacement"].as_u64() {
+                        if proxy
+                            .send_event(json!({"kind":"refresh-placement"}))
+                            .is_err()
+                        {
+                            return;
+                        }
+                        placement_revision = revision;
+                        continue;
+                    }
                     let (Some(id), Some(visible)) =
                         (command["id"].as_str(), command["visible"].as_bool())
                     else {
@@ -913,6 +924,9 @@ pub fn run_surface(
                     let _ = webview.evaluate_script(&format!("window.__companionForeignWindowUntouched = {untouched};"));
                 }
                 "prepare-hidden" => display_ready = true,
+                "refresh-placement" => {
+                    let _ = webview.evaluate_script("window.__companionPopout?.refreshPlacement?.()");
+                }
                 "hide" => {
                     visibility_ack = message["visibilityId"].as_str().map(str::to_owned);
                     if window_transition.is_none() && gesture.is_none() {

@@ -1,5 +1,5 @@
 // [INPUT]: 认证的启动器命令、绑定的宿主页和持有当前租约的桌面窗口回执。
-// [OUTPUT]: 状态栏菜单与显隐操作。仅转交明确的选择，不向启动器传送视图内容。
+// [OUTPUT]: 状态栏菜单、显隐操作与隐藏窗口的换位通知。仅转交明确的选择，不向启动器传送视图内容。
 // [POS]: 工作台入口，复用窗口菜单、功能归属和已有的布局校验。
 // [PROTOCOL]: 变更时检查 features/AGENTS.md。
 use super::*;
@@ -116,11 +116,16 @@ pub(super) async fn confirm_display(receipt: oneshot::Receiver<bool>) -> Result<
 pub(crate) struct Display {
     pub visible: bool,
     pub wake: tokio::sync::watch::Sender<()>,
+    placement_revision: u64,
     moving: bool,
     pending: Option<(String, bool, oneshot::Sender<bool>)>,
 }
 
 impl Display {
+    pub(super) fn refresh_placement(&mut self) {
+        self.placement_revision = self.placement_revision.wrapping_add(1);
+        self.wake.send_replace(());
+    }
     pub(super) fn set_busy(&mut self, busy: bool) {
         self.moving = busy;
     }
@@ -154,7 +159,11 @@ impl Display {
                 return Some(command);
             }
         }
-        None
+        // A hidden WebKit view cannot rely on its normal interval to notice a
+        // move. Resend a missed wake until the native receiver echoes its revision.
+        let seen = input["placementRevision"].as_u64()?;
+        (seen != self.placement_revision)
+            .then(|| json!({"refreshPlacement":self.placement_revision}))
     }
 }
 
@@ -182,6 +191,25 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<Command>(body).is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn placement_wake_survives_a_cancelled_read_without_changing_visibility() {
+        let mut display = Display::default();
+        let mut wake = display.wake.subscribe();
+        let before = json!({"visible":false, "placementRevision":0});
+        assert!(display.observe(&before).is_none());
+        display.refresh_placement();
+        wake.changed().await.unwrap();
+        let command = display.observe(&before).unwrap();
+        assert_eq!(command, json!({"refreshPlacement":1}));
+        assert_eq!(display.observe(&before).unwrap(), command);
+        assert!(
+            display
+                .observe(&json!({"visible":false,"placementRevision":1}))
+                .is_none()
+        );
+        assert!(!display.visible && !display.busy());
     }
 
     #[tokio::test]
