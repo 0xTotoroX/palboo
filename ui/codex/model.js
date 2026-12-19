@@ -5,7 +5,7 @@
  * [PROTOCOL]: 父任务维护集成和地图；本文件不写 React、持久存储或发送模型生成请求。
  * snapshot(false) 不操作 DOM；目录缺失时合并、按单调时间限频读取 model/list；宿主目录按请求编号与分页游标核对，保留完整列表，缺页时按需补读。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
  * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。exitPersistent 仅对已选中的持续模式生效，由官方菜单恢复实际档位。
- * 拨盘可额外传入当前原生菜单节点，在成功回读后保留该菜单。
+ * 拨盘可额外传入当前原生菜单节点和本次手势的取消信号，在成功回读后保留该菜单。
  * 显式 snapshot/apply 附有界阶段诊断，不含目标、聊天正文或 DOM；被动读取不产生诊断。
  * 最近交互只跟踪聊天归属；只需输入框的调用可省略官方模型按钮，默认仍同步读取。
  * 速度菜单在写入前消失时，复核同一配置后最多重开一次。
@@ -907,7 +907,27 @@
           node = current;
         }
         guard(op, node);
-        node.dispatchEvent(new EventType(name, { ...options, buttons, detail: 1 }));
+        const event = new EventType(name, { ...options, buttons, detail: 1 });
+        if (
+          name !== 'pointerup' ||
+          !node.matches('[role="menuitemradio"],[role="menuitemcheckbox"],[role="menuitem"]')
+        ) {
+          node.dispatchEvent(event);
+          continue;
+        }
+        // 部分菜单在 pointerup 内已经发出 click 或切出该视图。交由后续原生回读确认，
+        // 避免再点一次造成反向切换，也不把已移除的旧控件当作失败。
+        let clicked = false;
+        const note = () => {
+          clicked = true;
+        };
+        node.addEventListener('click', note, true);
+        try {
+          node.dispatchEvent(event);
+        } finally {
+          node.removeEventListener('click', note, true);
+        }
+        if (clicked || !visible(node) || disabled(node)) break;
       }
     } finally {
       dispatching = false;
@@ -1936,7 +1956,7 @@
     }
     return result;
   }
-  async function apply(request = {}, dialMenu = null) {
+  async function apply(request = {}, dialMenu = null, signal = null) {
     const before = passive();
     let previous = null,
       op = null;
@@ -2048,6 +2068,18 @@
       menuOpen(dialMenu) &&
       linkedMenu(op.target.trigger, dialMenu) &&
       !!dialMenu.querySelector('[data-model-picker-view="advanced"]');
+    // 只打断当前手势的请求，不取消别的快切、预设或目录读取。
+    const stopDial = () => {
+      if (operation === op) {
+        op.aborted ||= tr('操作已取消');
+        op.controller.abort(op.aborted);
+      }
+    };
+    const cancellable = retain && signal instanceof AbortSignal;
+    if (cancellable) {
+      if (signal.aborted) stopDial();
+      else signal.addEventListener('abort', stopDial, { once: true });
+    }
     let status = 'applied',
       message = '';
     try {
@@ -2093,6 +2125,7 @@
       }
     }
     const cleanupError = await finish(op);
+    if (cancellable) signal.removeEventListener('abort', stopDial);
     if (cleanupError && status === 'applied') {
       status = op.mutated ? 'partial' : 'unavailable';
       message = cleanupError;

@@ -889,7 +889,10 @@ function CodexModelView({
                           const result = await save({
                             presets: prefs.presets.filter((item) => item.id !== p.id),
                           });
-                          if (result !== null && presetDraft?.id === p.id) setPresetDraft(null);
+                          if (result !== null) {
+                            if (presetDraft?.id === p.id) setPresetDraft(null);
+                            if (scopedPresets.length === 1) closeTools();
+                          }
                         }}
                       >
                         {icon('close')}

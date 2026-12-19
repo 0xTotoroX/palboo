@@ -363,7 +363,7 @@ for (const left of [false, true]) {
   );
 }
 
-test('one click opens the dial and 6.2 Sol round-trips all speeds via the official flyout', async (t) => {
+async function openSpeedDial(t, astra = false) {
   const p = await browser.newPage();
   t.after(() => p.close());
   p.setDefaultTimeout(2200);
@@ -373,19 +373,32 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
   await p.goto('http://dial.model-host.test/c/chat-a');
   await p.evaluate(installModelControlFixture, {
     records,
-    options: { modern: true, ultraSpeed: true, speedFlyout: true },
+    options: astra
+      ? {
+          modern: true,
+          semanticFastCheckbox: true,
+          nestedFastMarker: true,
+          fastLabel: '快速',
+          standardLabel: '快速',
+        }
+      : { modern: true, ultraSpeed: true, speedFlyout: true },
   });
   await p.addStyleTag({
     content: '[data-fixture-menu]{position:absolute;top:80px;width:240px;height:280px;left:40px}',
   });
-  await p.evaluate(() => {
+  await p.evaluate((astra) => {
     const cfg = host.configs['chat-a'];
-    const sol = host.records[0];
-    sol.model = cfg.model = 'gpt-6.2-sol';
-    sol.displayName = 'GPT-6.2-Sol';
-    sol.serviceTiers.push('ultrafast');
+    const record = host.records[0];
+    record.model = cfg.model = astra ? 'gpt-6.3-astra' : 'gpt-6.2-sol';
+    record.displayName = astra ? 'GPT-6.3-Astra' : 'GPT-6.2-Sol';
+    if (astra) {
+      record.supportedReasoningEfforts = ['high', 'xhigh', 'max', 'ultra', 'persistent'];
+      cfg.speed = 'fast';
+      cfg.reasoning = 'max';
+    } else record.serviceTiers.push('ultrafast');
     const trigger = document.querySelector('button');
-    trigger.textContent = 'GPT-6.2-Sol low';
+    trigger.textContent = record.displayName + ' ' + cfg.reasoning;
+    trigger.dataset.selectedReasoningEffort = cfg.reasoning;
     trigger.id = 'model-trigger';
     function bind(node, key, props) {
       const root = { stateNode: {} };
@@ -395,16 +408,18 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
     bind(trigger, null, {
       models: host.records,
       model: cfg.model,
-      reasoningEffort: cfg.reasoning,
+      get reasoningEffort() {
+        return cfg.reasoning;
+      },
       get selectedServiceTier() {
         return { standard: null, fast: 'priority', ultrafast: 'ultrafast' }[cfg.speed];
       },
       serviceTierOptions: [
         { value: null, iconKind: null },
         { value: 'priority', iconKind: 'fast' },
-        { value: 'ultrafast', iconKind: 'ultrafast' },
+        ...(astra ? [] : [{ value: 'ultrafast', iconKind: 'ultrafast' }]),
       ],
-      powerSelections: sol.supportedReasoningEfforts.map((reasoningEffort) => ({
+      powerSelections: record.supportedReasoningEfforts.map((reasoningEffort) => ({
         model: cfg.model,
         reasoningEffort,
       })),
@@ -426,7 +441,7 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
       if (marker) marker.dataset.fastModeEnabled = String(cfg.speed !== 'standard');
       if (marker) marker.setAttribute('aria-checked', marker.dataset.fastModeEnabled);
     }).observe(document.body, { childList: true, subtree: true });
-  });
+  }, astra);
   await p.addScriptTag({
     content: readFileSync(new URL('../ui/codex/model.js', import.meta.url), 'utf8'),
   });
@@ -435,6 +450,20 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
   const trigger = p.locator('#model-trigger'),
     dial = p.locator('[data-palboo-model-dial]');
   await trigger.click();
+  await dial.waitFor();
+  const grab = async (offset = 0) => {
+    const r = await dial.locator('.thumb circle').boundingBox();
+    const x = r.x + r.width / 2 + offset,
+      y = r.y + r.height / 2;
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    return (dx, dy = 0) => p.mouse.move(x + dx, y + dy, { steps: 8 });
+  };
+  return { p, dial, trigger, grab };
+}
+
+test('one click opens the dial and 6.2 Sol round-trips all speeds via the official flyout', async (t) => {
+  const { p, dial, trigger } = await openSpeedDial(t);
   for (const speed of ['fast', 'ultrafast', 'fast', 'standard']) {
     await dial.waitFor();
     const ball = await dial.locator('.thumb circle').boundingBox();
@@ -467,6 +496,224 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
   await trigger.click({ modifiers: ['Alt'] });
   await p.locator('[data-model-picker-view=simple]').waitFor();
   assert.equal(await dial.count(), 0);
+});
+
+for (const [description, dx, generation, offset, dy] of [
+  ['short inward pull', -20, false],
+  ['grab beside the thumb', -35, false, 14],
+  ['release at the bottom of the model list', -189, false, 0, 128],
+  ['release over the model list', -189, false],
+  ['generation ends while open', -65, true],
+]) {
+  test('Astra Max Fast to Standard: ' + description, async (t) => {
+    const { p, dial, trigger, grab } = await openSpeedDial(t, true);
+    const board = dial.locator('section');
+    assert.equal(await board.getAttribute('aria-valuetext'), 'GPT-6.3-Astra Max Fast');
+    if (generation) {
+      await trigger.evaluate((n) => n.setAttribute('data-streaming', 'true'));
+      assert.equal(
+        await p.evaluate(async () => (await __palbooModelControl.snapshot(false)).generating),
+        true,
+      );
+    }
+    const move = await grab(offset);
+    if (generation) await trigger.evaluate((n) => n.removeAttribute('data-streaming'));
+    await move(dx, dy);
+    await p.waitForFunction(() =>
+      document
+        .querySelector('[data-palboo-model-dial]')
+        .shadowRoot.querySelector('section')
+        .getAttribute('aria-valuetext')
+        .endsWith('Standard'),
+    );
+    await p.mouse.up();
+    await p.waitForFunction(
+      () => host.changes.length > 0 || document.querySelector('.palboo-feedback-content'),
+    );
+    await dial.waitFor();
+    assert.equal(await p.locator('.palboo-feedback-content').count(), 0);
+    assert.equal(await board.getAttribute('aria-valuetext'), 'GPT-6.3-Astra Max Standard');
+    assert.deepEqual(await p.evaluate(() => host.changes), [
+      { id: 'chat-a', model: 'gpt-6.3-astra', reasoning: 'max', speed: 'standard' },
+    ]);
+    assert.deepEqual(
+      await p.evaluate(async () => (await __palbooModelControl.snapshot(false)).current),
+      { model: 'gpt-6.3-astra', reasoning: 'max', speed: 'standard' },
+    );
+  });
+}
+
+test('Astra ignores a small wobble, cancels beyond the menu and never applies to a different selection', async (t) => {
+  const { p, dial, grab } = await openSpeedDial(t, true);
+  const move = await grab();
+  await move(-6);
+  assert.equal(
+    await dial.locator('section').getAttribute('aria-valuetext'),
+    'GPT-6.3-Astra Max Fast',
+  );
+  await move(-64);
+  const r = await dial.locator('section').boundingBox();
+  await p.mouse.move(2, r.y + r.height / 2);
+  await p.mouse.up();
+  assert.equal(
+    await dial.locator('section').getAttribute('aria-valuetext'),
+    'GPT-6.3-Astra Max Fast',
+  );
+  assert.deepEqual(await p.evaluate(() => host.changes), []);
+  const pull = await grab();
+  await pull(-65);
+  await p.evaluate(() => {
+    host.configs['chat-a'].speed = 'standard';
+  });
+  await p.mouse.up();
+  await p.waitForTimeout(150);
+  assert.deepEqual(await p.evaluate(() => host.changes), []);
+  assert.equal(await p.locator('.palboo-feedback-content').count(), 0);
+});
+
+test('external effort change during release never applies a stale gesture', async (t) => {
+  const { p, dial, grab } = await openSpeedDial(t, true);
+  const move = await grab();
+  await move(-65);
+  await p.evaluate(() => {
+    host.configs['chat-a'].reasoning = 'ultra';
+  });
+  await p.mouse.up();
+  await p.locator('.palboo-feedback-content').waitFor();
+  await dial.waitFor();
+  assert.match(await dial.locator('section').getAttribute('aria-valuetext'), /Ultra Fast/);
+  assert.deepEqual(await p.evaluate(() => host.changes), []);
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('.palboo-feedback-content').count(), 0);
+});
+
+test('one visible effort stays selectable even below the only tick', async (t) => {
+  const { p, dial, rows } = await fixture(t);
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => (picker.models[1].reasoning = ['persistent']));
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  await rows.nth(1).hover();
+  await p.mouse.down();
+  const r = await dial.locator('section').boundingBox();
+  await p.mouse.move(r.x + 50, r.y + r.height - 12, { steps: 6 });
+  await p.mouse.up();
+  await p.waitForTimeout(150);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
+    { model: 'id1', reasoning: 'persistent', speed: 'standard' },
+  ]);
+});
+
+test('unknown speed waits; locked current Fast can be left but never silently reset', async (t) => {
+  const { p, dial, board } = await fixture(t);
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    picker.serviceTierOptions[1].isLocked = true;
+    window.waiting = true;
+    const api = window.__palbooModelControl,
+      read = api.snapshot;
+    api.snapshot = async () => {
+      const s = await read();
+      if (waiting) {
+        s.current = null;
+        s.status = 'waiting';
+      } else {
+        s.current.speed = 'fast';
+      }
+      return s;
+    };
+  });
+  await p.locator('#trigger').click();
+  await p.waitForTimeout(220);
+  assert.equal(await dial.count(), 0);
+  await p.evaluate(() => (window.waiting = false));
+  await dial.waitFor();
+  assert.match(await board.getAttribute('aria-valuetext'), /High Fast/);
+  const b = await dial.locator('.thumb circle').boundingBox();
+  await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(b.x - 25, b.y + b.height / 2, { steps: 5 });
+  await p.mouse.up();
+  await p.waitForFunction(() => calls.length);
+  assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
+    { model: 'id0', reasoning: 'high', speed: 'standard' },
+  ]);
+});
+
+test('return to source row after a drag never leaks a native model click', async (t) => {
+  const { p, dial, rows, down, point } = await fixture(t);
+  await down(2);
+  await point(2, 1);
+  const r = await rows.nth(2).boundingBox();
+  await p.mouse.move(r.x + 20, r.y + 10, { steps: 10 });
+  await p.mouse.up();
+  await p.waitForTimeout(100);
+  assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
+  await rows.nth(2).click();
+  assert.equal(await p.evaluate(() => clicks), 1);
+  await dial.waitFor();
+});
+
+for (const kind of ['radio', 'checkbox'])
+  test('native ' + kind + ' committing on pointerup receives no duplicate click', async (t) => {
+    const { p, dial, grab } = await openSpeedDial(t, true);
+    await p.evaluate((kind) => {
+      window.fastClicks = 0;
+      document.addEventListener(
+        'click',
+        (event) => {
+          if (event.target.matches('[role=menuitemcheckbox]')) fastClicks++;
+        },
+        true,
+      );
+      document.addEventListener(
+        'pointerup',
+        (event) => {
+          if (event.target.matches('[role=menuitem' + kind + ']')) event.target.click();
+        },
+        true,
+      );
+    }, kind);
+    const move = await grab();
+    await move(-65);
+    await p.mouse.up();
+    await p.waitForFunction(
+      () => host.changes.length > 0 || document.querySelector('.palboo-feedback-content'),
+    );
+    assert.equal(await p.locator('.palboo-feedback-content').count(), 0);
+    await dial.waitFor();
+    assert.deepEqual(await p.evaluate(() => [fastClicks, host.changes.map((c) => c.speed)]), [
+      1,
+      ['standard'],
+    ]);
+  });
+
+test('inward pull over the list also commits on the mirrored side', async (t) => {
+  const { p, dial } = await fixture(t, { left: true });
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    const api = window.__palbooModelControl,
+      read = api.snapshot;
+    api.snapshot = async () => {
+      const s = await read();
+      s.current.speed = 'fast';
+      return s;
+    };
+  });
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  const b = await dial.locator('.thumb circle').boundingBox();
+  await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(600, b.y + b.height / 2, { steps: 8 });
+  await p.mouse.up();
+  await p.waitForFunction(() => calls.length);
+  assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
+    { model: 'id0', reasoning: 'high', speed: 'standard' },
+  ]);
 });
 
 test('passing over other models holds the current model and a reversed pull collapses the menu', async (t) => {
@@ -612,6 +859,28 @@ test('the current host effort is highlighted even when it cannot be chosen again
   assert.deepEqual(await p.evaluate(() => calls), []);
 });
 
+test('dial preferences remain readable without a composer placement', async (t) => {
+  const p = await browser.newPage();
+  t.after(() => p.close());
+  await p.setContent('<button>Model</button>');
+  await p.addScriptTag({ content: script });
+  assert.deepEqual(
+    await p.evaluate(async () => {
+      const c = installComposerPresets({
+        isCurrent: () => true,
+        request: async () => ({ preferences: { hiddenReasoningLevels: ['low'] } }),
+      });
+      c.refresh();
+      try {
+        return await c.hiddenLevels();
+      } finally {
+        c.destroy();
+      }
+    }),
+    ['low'],
+  );
+});
+
 test('composer favorites mirror edits from model controls, apply only and hide when empty', async (t) => {
   const p = await browser.newPage();
   t.after(() => p.close());
@@ -705,15 +974,27 @@ test('composer favorites mirror edits from model controls, apply only and hide w
     /buddy-bevel-.*blur\(0\.3px\)/,
   );
   const oldFilter = await chip.locator('[data-csw-optics]').elementHandle();
+  await p.evaluate(() => {
+    const read = window.__palbooModelControl.snapshot;
+    window.__palbooModelControl.snapshot = async () => ({ ...(await read()), revision: 'latest' });
+  });
   await chip.click();
   await p.waitForFunction(() => applications.length === 1);
   assert.deepEqual(await p.evaluate(() => applications[0]), {
     target: { id: 'chat' },
-    expectedRevision: 'native',
+    expectedRevision: 'latest',
     selection: { model: 'sol', reasoning: 'ultra', speed: 'standard' },
   });
   assert.equal(await p.locator('textarea').inputValue(), 'Unsent draft');
   assert.equal(await oldFilter.evaluate((el) => el.isConnected), true);
+  await p.evaluate(() => {
+    const api = window.__palbooModelControl,
+      target = api.inputTarget();
+    const other = { ...target, scope: document.body };
+    api.inputTarget = () => other;
+  });
+  await chip.click();
+  assert.equal(await p.evaluate(() => applications.length), 1);
   await p.evaluate(() => replaceTarget());
   await strip.waitFor();
   assert.equal(await strip.count(), 1);
@@ -1043,7 +1324,8 @@ test('a delayed picker stops polling, wakes on a local change and cannot reattac
 test('only a user dismissal cancels a pending dial refresh', async (t) => {
   const { p, dial, down, point } = await fixture(t);
   await p.evaluate(() => {
-    window.__palbooModelControl.apply = async (command, menu) => {
+    window.__palbooModelControl.apply = async (command, menu, signal) => {
+      window.dialSignal = signal;
       calls.push(command);
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       await new Promise((resolve) => (window.done = resolve));
@@ -1056,6 +1338,7 @@ test('only a user dismissal cancels a pending dial refresh', async (t) => {
     await p.mouse.up();
     await p.waitForFunction(() => typeof window.done === 'function');
     if (outside) await p.mouse.click(4, 4);
+    assert.equal(await p.evaluate(() => window.dialSignal.aborted), outside);
     await p.evaluate(() => {
       window.done();
       delete window.done;
@@ -1084,7 +1367,9 @@ test('a failed gesture keeps a still-open menu usable and never replays the writ
   await dial.waitFor();
   assert.equal(await p.evaluate(() => calls.length), 1);
   assert.equal(await dial.count(), 1);
+  assert.equal(await p.locator('.palboo-feedback-content').count(), 1);
   await p.keyboard.press('Escape');
+  assert.equal(await p.locator('.palboo-feedback-content').count(), 0);
   assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
 });
 
@@ -1160,10 +1445,12 @@ test('twelve native efforts scroll in a window of eight with persistent pinned l
   await dial.waitFor();
   assert.equal(await dial.locator('.level').count(), 8);
   assert.equal(await board.getAttribute('aria-valuemax'), '12');
+  assert.equal(await dial.locator('.level').first().innerText(), 'Off');
   await rows.first().focus();
   await p.keyboard.press('ArrowRight');
   for (let i = 0; i < 13; i++) await p.keyboard.press('ArrowDown');
   assert.equal(await board.getAttribute('aria-valuenow'), '12');
+  assert.equal(await dial.locator('.level').nth(6).innerText(), 'Extra2');
   assert.equal(await dial.locator('.level').last().locator('svg').count(), 1);
   for (let i = 0; i < 13; i++) await p.keyboard.press('ArrowUp');
   assert.equal(await board.getAttribute('aria-valuenow'), '1');

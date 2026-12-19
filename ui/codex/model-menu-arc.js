@@ -1,7 +1,8 @@
 /* [INPUT]: 菜单可见空间、当前模型可用档位和速度、视口指针坐标。
- * [OUTPUT]: 等距同弧度的思考与速度轨道、拖动吸附和释放判定，预览不写入宿主。
+ * [OUTPUT]: 等距同弧度的思考与速度轨道、拖动吸附、向模型列表回拉降速和释放判定，预览不写入宿主。
  * [POS]: 仅开发版的原生菜单视图。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
+import { modelSpeeds } from '../features/model/catalog';
 import { clamp, escapeHtml } from '../shared/text.js';
 import css from './model-menu-arc.css';
 
@@ -182,7 +183,10 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
       grade = index;
       lane = speed;
       host.toggleAttribute('data-unavailable', !ok);
-      selected = ok ? { model: model.id, reasoning: levels[index], speed: speeds[speed] } : null;
+      selected =
+        ok && model.speeds.includes(speeds[speed])
+          ? { model: model.id, reasoning: levels[index], speed: speeds[speed] }
+          : null;
       labels.forEach((el, i) => el.classList.toggle('active', i === index));
       const name = effort(levels[index]),
         tier = speedNames[speeds[speed]];
@@ -229,7 +233,11 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
   }
   function show(next, current) {
     model = next;
-    speeds = model.speeds;
+    // 保留只能显示的当前速度，不能因该档已锁定而把实际速度降成 Standard。
+    speeds =
+      model.id === current?.model && !model.speeds.includes(current.speed)
+        ? modelSpeeds.filter((speed) => model.speeds.includes(speed) || speed === current.speed)
+        : model.speeds;
     collapse();
     grade = -1;
     $('output strong').textContent = model.label;
@@ -242,13 +250,18 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
     const rect = board.getBoundingClientRect();
     const ball = thumb.getBoundingClientRect();
     const initialGrade = grade;
+    const onBoard = start.composedPath().includes(board);
+    const radius = (16 * rect.width) / w;
     const grabbed =
-      start.composedPath().includes(board) &&
-      start.clientX >= ball.left &&
-      start.clientX <= ball.right &&
-      start.clientY >= ball.top &&
-      start.clientY <= ball.bottom;
+      onBoard &&
+      Math.abs(start.clientX - ball.left - ball.width / 2) <= radius &&
+      Math.abs(start.clientY - ball.top - ball.height / 2) <=
+        Math.min(radius, (pitch * rect.height) / h / 2);
     const startSpeed = lane;
+    // 已加速时主弧仍在原位。从球心回拉约一个球的距离即可降一档。
+    const inward = onBoard && startSpeed > 0 ? host.parentElement.getBoundingClientRect() : null;
+    const firstStep = Math.min(16, spacing / 3);
+    let stepsBack = 0;
     const last = speeds.length - 1;
     const initialAllowed = enabled.includes(initialGrade);
     let renderedY = yAt(grade);
@@ -302,40 +315,63 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
     // 仅按下时读取布局。球沿弧线跟随纵向位移，横向拖动只改变速度。
     return ({ clientX, clientY }) => {
       if (!rect.width || !rect.height) return null;
-      if (clientY < rect.top || clientY > rect.bottom) {
-        hideSpeeds();
-        preview(grade, lane, renderedY);
+      const x = ((clientX - rect.left) / rect.width) * w;
+      const outward = mirror(x);
+      const overList =
+        inward &&
+        clientX >= inward.left &&
+        clientX <= inward.right &&
+        clientY >= inward.top &&
+        clientY <= inward.bottom;
+      // 回拉越过主弧后以整张列表为落点，越界时撤销预览和未完成的吸附。
+      if (
+        !overList &&
+        (outward < 0 ||
+          clientY < rect.top ||
+          clientY > rect.bottom ||
+          (!grabbed && outward > w + (last * extension) / 2))
+      ) {
+        collapse();
+        stepsBack = 0;
+        velocity = 0;
+        renderedY = previousY = yAt(initialGrade);
+        preview(initialGrade, startSpeed);
         return null;
       }
-      const x = ((clientX - rect.left) / rect.width) * w;
       const y = grabbed
         ? yAt(initialGrade) + ((clientY - start.clientY) * h) / rect.height
         : ((clientY - rect.top) * h) / rect.height;
-      const py = clamp(y, margin, h - margin);
+      const py = overList ? yAt(initialGrade) : clamp(y, margin, h - margin);
       const distance = ((left ? -1 : 1) * (clientX - start.clientX) * w) / rect.width;
-      const outward = mirror(x);
       if (grabbed && !initialAllowed && Math.abs(py - yAt(initialGrade)) < pitch / 2) return null;
       const pulling =
         last > 0 && (grabbed ? distance > (exposed ? 3 : 6) : outward > center + spacing * 0.15);
       let speed = startSpeed;
       if (pulling) {
+        stepsBack = 0;
         const nextRail = snapLane(outward, activeRail);
         // 从已加速的主弧起手，在真正进入外轨前保留原配置，避免轻微横移就跳档。
-        speed = grabbed && nextRail === 0 ? startSpeed : nextRail;
+        speed = nextRail === 0 ? startSpeed : nextRail;
         const showUltra =
           last === 2 &&
           (nextRail === 2 || outward > center + spacing * (exposed === 2 ? 1.12 : 1.34));
         expand(nextRail, showUltra ? 2 : 1);
       } else {
         hideSpeeds();
-        if (grabbed && distance < 0)
-          speed = clamp(startSpeed + Math.round(distance / spacing), 0, last);
+        if (inward) {
+          // 延用轨道间距与回差，UF 先退到 Fast，继续拉到标准。竖向微动不改速度。
+          while (stepsBack < startSpeed && -distance >= firstStep + stepsBack * spacing)
+            stepsBack++;
+          while (stepsBack && -distance < firstStep + (stepsBack - 1) * spacing - separation)
+            stepsBack--;
+          speed = startSpeed - stepsBack;
+        }
       }
-      const index = grabbed || pulling ? snapGrade(py, grade) : Math.round((py - margin) / pitch);
-      const choice = follow(index, speed, py);
-      if (outward < 0) return null;
-      if (grabbed && last) return choice;
-      return outward <= w + (last * extension) / 2 ? choice : null;
+      const index =
+        grabbed || pulling
+          ? snapGrade(py, grade)
+          : clamp(Math.round((py - margin) / pitch), 0, levels.length - 1);
+      return follow(index, speed, py);
     };
   }
   function move(delta, horizontal = false) {

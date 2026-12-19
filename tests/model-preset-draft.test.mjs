@@ -619,6 +619,21 @@ test('replacing a favorite stages the current configuration until saved, retaini
   }
 });
 
+test('deleting the last saved model preset leaves editing mode', async () => {
+  const context = await (await getBrowser()).newContext();
+  try {
+    const page = await fixture(context);
+    const edit = page.locator('.model-preset-edit');
+    await edit.click();
+    await page.locator('.model-preset-delete').click();
+    await page.locator('.model-preset-choice').waitFor({ state: 'detached' });
+    assert.equal(await edit.getAttribute('aria-pressed'), 'false');
+    assert.equal((await move(page)).modelTools, false);
+  } finally {
+    await context.close();
+  }
+});
+
 test('add preset captures the current selection immediately and failed saves do not add a tag', async () => {
   const context = await (await getBrowser()).newContext();
   try {

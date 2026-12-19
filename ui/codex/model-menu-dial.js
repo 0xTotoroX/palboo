@@ -1,9 +1,15 @@
 /* [INPUT]: 开发版已启用的模型快切、官方高级菜单、已提交的模型行与选择器能力。
- * [OUTPUT]: 随官方选择与菜单重建重新核验的临时子节点、滑选预览与单次经原适配器核验的选择；返回清理函数。
+ * [OUTPUT]: 随官方选择与菜单重建重新核验的临时子节点、滑选预览、松手复核和单次提交；返回清理函数。
  * [POS]: Work/Codex 菜单交互，普通 Chat 及原生单击不接管。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { nativePath } from './side-chat-native.js';
+import { pickerFor, pickerPowers, pickerSpeedAvailable } from './model-picker-options.js';
 import { createMenuArc } from './model-menu-arc.js';
-import { reasoningLevels, modelSpeeds, supportsModelSpeed } from '../features/model/catalog';
+import {
+  reasoningLevels,
+  modelSpeeds,
+  sameModelSelection,
+  supportsModelSpeed,
+} from '../features/model/catalog';
 import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
 import { layoutZoom } from '../shared/typography';
 import { clamp } from '../shared/text.js';
@@ -22,18 +28,6 @@ function menuFor(trigger) {
     menu.getAttribute('aria-labelledby') === trigger.id
     ? menu
     : null;
-}
-function pickerFor(trigger) {
-  return one(
-    (nativePath(trigger) || [])
-      .map((f) => f.memoizedProps)
-      .filter(
-        (p) =>
-          typeof p?.onSelectModel === 'function' &&
-          typeof p.onCommitPower === 'function' &&
-          Array.isArray(p.powerSelections),
-      ),
-  );
 }
 const advancedSelector = '[data-model-picker-view="advanced"]:not([aria-hidden=true]):not([inert])';
 function visibleRows(view) {
@@ -85,6 +79,7 @@ function readRows(view, trigger, snap, known) {
   const byId = new Map(snap.models.map((m) => [m.id, m]));
   const current = byId.get(picker.model);
   if (!current || (snap.current && snap.current.model !== current.id)) return;
+  if (!snap.current && (current.fast || current.ultrafast)) return;
   const radios = visibleRows(view);
   const checked = one(radios.filter((row) => row.getAttribute('aria-checked') === 'true'));
   if (!checked || blocked(checked)) return;
@@ -97,18 +92,11 @@ function readRows(view, trigger, snap, known) {
       (snap.current && snap.current.reasoning !== picker.reasoningEffort))
   )
     return;
-  const powers = picker.powerSelections
-    .filter((p) => !p.isLocked && !p.isCurrentOnly && p.model === current.id)
-    .map((p) => p.reasoningEffort);
+  const powers = pickerPowers(picker);
   if (!powers.length) return;
   // 只在同一目录内复用已确认的单模型滑杆限制。
   const cache = known.get(picker.models) ?? new Map();
   known.set(picker.models, cache);
-  const tiers = new Set(
-    picker.serviceTierOptions
-      ?.filter((o) => !o.disabled && !o.isLocked && !o.isDisabled)
-      .map((o) => o.value),
-  );
   const rows = new Map(),
     seen = new Set();
   let anchor;
@@ -127,11 +115,9 @@ function readRows(view, trigger, snap, known) {
       (speed) =>
         supportsModelSpeed(model, speed) &&
         // 非当前模型按目录预览，切换后仍由官方菜单核验。当前模型遵守原生速度能力。
-        (speed === 'standard' ||
-          model.id !== current.id ||
-          tiers.has(speed === 'fast' ? 'priority' : 'ultrafast')),
+        (model.id !== current.id || pickerSpeedAvailable(picker, speed)),
     );
-    if (!allowed.length) continue;
+    if (!allowed.length || !speeds.includes('standard')) continue;
     rows.set(row, { ...model, allowed, speeds });
     if (model.id === current.id) anchor = row;
   }
@@ -301,7 +287,8 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
     watch = 0,
     attempt = 0,
     feedback,
-    pending = false;
+    pending = false,
+    resumePending;
   let reveal = () => {};
   let retryTimer = 0;
   let transition;
@@ -310,6 +297,8 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
     transition = null;
   }
   function dismiss() {
+    feedback?.hide();
+    resumePending = null;
     reveal();
     attempt++;
     cancelAnimationFrame(watch);
@@ -326,6 +315,7 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
   }
   function open(event) {
     if (!live() || !event.isTrusted || event.button > 0) return;
+    if (event.type === 'pointerdown' && feedback?.content.isConnected) feedback.hide();
     const targetNode = event.target;
     const row = targetNode.closest?.('[role=menuitemradio]');
     if (row) {
@@ -361,7 +351,11 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
     const stillTarget = () => {
       if (!live() || !trigger.isConnected || window.__palbooModelControl !== api) return false;
       const active = api.inputTarget();
-      return active?.trigger === trigger && active.token === target.token;
+      return (
+        active?.trigger === trigger &&
+        active.token === target.token &&
+        active.scope === target.scope
+      );
     };
     const id = attempt;
     let deadline = performance.now() + 1200;
@@ -442,8 +436,14 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
       if (id !== attempt) return;
       if (!live() || !trigger.isConnected) return dismiss();
       const menu = menuFor(trigger);
+      if (pending) {
+        resumePending = () => {
+          deadline = performance.now() + 1200;
+          inspect();
+        };
+        return;
+      }
       if (performance.now() > deadline) return waitForChange(menu);
-      if (pending) return retry();
       if (!menu) {
         if (seenMenu && trigger.getAttribute('aria-expanded') === 'false') return dismiss();
         watch = requestAnimationFrame(inspect);
@@ -492,7 +492,10 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
         return;
       }
       reading = true;
-      const [snap, hidden] = await Promise.all([api.snapshot(false), hiddenLevels()]);
+      const hidden = await hiddenLevels();
+      if (id !== attempt) return;
+      if (!stillTarget()) return dismiss();
+      const snap = await api.snapshot(false);
       const linked = () =>
         menuFor(trigger) === menu && menu.contains(view) && view.matches(advancedSelector);
       const same = () => stillTarget() && linked();
@@ -527,25 +530,12 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
           dismiss();
           return;
         }
-        const updated = readRows(view, trigger, snap, known);
-        const fresh = updated?.rows.get(row);
-        if (
-          !fresh ||
-          updated.checked !== data.checked ||
-          updated.anchor !== data.anchor ||
-          fresh.id !== selection.model ||
-          !fresh.allowed.includes(selection.reasoning) ||
-          !fresh.speeds.includes(selection.speed)
-        ) {
-          reconnect();
-          warn('The model picker changed. Try again.');
-          return;
-        }
         pending = true;
-        feedback?.hide();
         dismiss();
         const generation = attempt;
         const writing = new AbortController();
+        session = writing;
+        let failure;
         window.addEventListener(
           'pointerdown',
           (event) => {
@@ -557,22 +547,45 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
           // 让本次 pointerup/click 退出宿主事件栈，避免合成的官方操作被当作用户再次接管。
           await new Promise((resolve) => setTimeout(resolve, 0));
           if (generation !== attempt || !stillTarget()) return;
+          // 等待期间生成状态或触发器样式可能改变修订号。以松手时的同一输入目标复核，
+          // 不把过期的选择重放到已经切换过的模型或档位上。
+          const latest = await api.snapshot(false);
+          if (generation !== attempt || !stillTarget()) return;
+          const updated =
+            linked() && latest.target?.id === snap.target.id
+              ? readRows(view, trigger, latest, known)
+              : null;
+          const fresh = updated?.rows.get(row);
+          const matched = sameModelSelection(latest.current, selection);
           if (
-            !linked() ||
-            !view.contains(row) ||
-            !view.contains(data.checked) ||
-            data.checked.getAttribute('aria-checked') !== 'true'
+            !fresh ||
+            updated.checked !== data.checked ||
+            updated.anchor !== data.anchor ||
+            fresh.id !== selection.model ||
+            !fresh.allowed.includes(selection.reasoning) ||
+            !fresh.speeds.includes(selection.speed) ||
+            !sameModelSelection(data.current, updated.current) ||
+            (latest.revision !== snap.revision && !sameModelSelection(snap.current, latest.current))
           ) {
-            if (menuFor(trigger)) watchMenu(api, target, false, menu);
+            const active = menuFor(trigger);
+            if (active) {
+              watchMenu(api, target, false, active);
+              if (!matched) warn('The model picker changed. Try again.');
+            }
+            return;
+          }
+          if (matched) {
+            watchMenu(api, target, false, menu);
             return;
           }
           const result = await api.apply(
             {
-              target: snap.target,
-              expectedRevision: snap.revision,
+              target: latest.target,
+              expectedRevision: latest.revision,
               selection,
             },
             menu,
+            writing.signal,
           );
           if (result.status === 'success') {
             const active = menuFor(trigger);
@@ -589,15 +602,24 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
             }
             return;
           }
+          if (result.status === 'failed')
+            failure =
+              result.snapshot?.status === 'busy'
+                ? 'The model picker is busy. Try again.'
+                : 'The model switch failed. Try again.';
         } catch {
           // 异常和宿主明确拒绝共用下方的反馈与恢复路径。
         } finally {
+          if (session === writing) session = null;
           writing.abort();
           pending = false;
+          const resume = resumePending;
+          resumePending = null;
+          resume?.();
         }
         if (generation !== attempt || !stillTarget()) return;
-        warn();
         if (linked()) watchMenu(api, target, false, menu);
+        warn(failure);
       }
       function reconnect() {
         if (signal.aborted) return;

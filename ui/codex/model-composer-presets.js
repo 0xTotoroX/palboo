@@ -2,14 +2,13 @@
  * [OUTPUT]: 输入框上方的只读同步收藏条、一键应用、供拨盘读取的档位偏好。
  * [POS]: 开发版 Work/Codex 输入框。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
-import { supportsModelSpeed } from '../features/model/catalog';
+import { sameModelSelection, supportsModelSpeed } from '../features/model/catalog';
 import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
 import { createSvgGlass } from '../surfaces/theme/glass/svg.js';
+import { pickerFor, pickerPowers, pickerSpeedAvailable } from './model-picker-options.js';
 import css from './model-composer-presets.css';
 
 const route = '/model-control/presets';
-const sameSelection = (a, b) =>
-  a && b && a.model === b.model && a.reasoning === b.reasoning && a.speed === b.speed;
 const usable = (s) =>
   s && s.source !== 'chatgpt' && !!s.target?.id && ['ready', 'waiting'].includes(s.status);
 function placement({ composer, trigger }) {
@@ -22,6 +21,27 @@ function placement({ composer, trigger }) {
   if (!before || before === root || !root.contains(before)) return;
   while (before.parentElement !== root) before = before.parentElement;
   return before;
+}
+function selectable(snapshot, picker, selection) {
+  const model = snapshot.models.find((m) => m.id === selection.model);
+  if (
+    !model ||
+    !supportsModelSpeed(model, selection.speed) ||
+    !(
+      model.reasoning.includes(selection.reasoning) ||
+      (!model.reasoning.length && !selection.reasoning)
+    )
+  )
+    return false;
+  if (!picker || picker.model !== model.id) return true;
+  return (
+    !picker.disabled &&
+    !picker.modelOptionsDisabled &&
+    !picker.reasoningEffortDisabled &&
+    !picker.isSelectionPreview &&
+    pickerPowers(picker).includes(selection.reasoning) &&
+    pickerSpeedAvailable(picker, selection.speed)
+  );
 }
 function presetButton(preset, model) {
   const { selection } = preset;
@@ -49,13 +69,6 @@ function presetButton(preset, model) {
   const tier = { standard: 'Standard', fast: 'Fast', ultrafast: 'Ultra Fast' }[selection.speed];
   button.title = [...new Set([preset.name, title, effort, tier].filter(Boolean))].join(' · ');
   button.setAttribute('aria-label', button.title);
-  button.disabled =
-    !model ||
-    !(
-      model.reasoning.includes(selection.reasoning) ||
-      (!model.reasoning.length && !selection.reasoning)
-    ) ||
-    !supportsModelSpeed(model, selection.speed);
   return button;
 }
 export function installComposerPresets({ isCurrent, request }) {
@@ -125,13 +138,19 @@ export function installComposerPresets({ isCurrent, request }) {
   );
   const api = () => window.__palbooModelControl;
   const target = () => (isCurrent() && !life.signal.aborted ? api()?.inputTarget() : null);
-  let current,
+  let hiddenLevels,
+    current,
     feedback,
     frame = 0;
   function valid(session) {
     if (current !== session || session.abort.signal.aborted || !host.isConnected) return false;
     const now = target();
-    return now?.trigger === session.trigger && now.token === session.token && session.api === api();
+    return (
+      now?.trigger === session.trigger &&
+      now.token === session.token &&
+      now.scope === session.scope &&
+      session.api === api()
+    );
   }
   function detach() {
     current?.abort.abort();
@@ -164,8 +183,10 @@ export function installComposerPresets({ isCurrent, request }) {
       session.signature = signature;
     }
 
+    const picker = pickerFor(session.trigger);
     presets.forEach((preset, index) => {
-      const active = !!sameSelection(snapshot.current, preset.selection);
+      const active = sameModelSelection(snapshot.current, preset.selection);
+      entries.children[index].disabled = !selectable(snapshot, picker, preset.selection);
       entries.children[index].setAttribute('aria-pressed', String(active));
     });
     host.hidden = !presets.length;
@@ -177,6 +198,7 @@ export function installComposerPresets({ isCurrent, request }) {
       detach();
       return;
     }
+    if (state?.preferences) hiddenLevels = state.preferences.hiddenReasoningLevels ?? [];
     if (state?.snapshot?.status === 'busy' && (session.retries ?? 0) < 4) {
       session.retries = (session.retries ?? 0) + 1;
       session.queueUpdate(120 * session.retries);
@@ -192,7 +214,6 @@ export function installComposerPresets({ isCurrent, request }) {
         if (!state || session.busy || !valid(session)) return;
         session.retries = 0;
         session.state = state;
-        session.readAt = performance.now();
         paint(session, state);
       })
       .catch(() => {
@@ -212,13 +233,30 @@ export function installComposerPresets({ isCurrent, request }) {
       await session.loading;
       if (!valid(session)) return;
       const state = await read(session);
-      if (!state) throw Error();
-      const { snapshot, preferences } = state;
+      if (!valid(session)) return;
+      if (!state)
+        return warn(
+          session.retries
+            ? 'The model picker is busy. Try again.'
+            : 'Model settings could not be confirmed.',
+        );
+      const { preferences } = state;
       const live = preferences.presets.find(
         (p) => p.id === preset.id && p.agent === 'codex' && !p.catalogPin,
       );
-      if (!sameSelection(live?.selection, preset.selection)) throw Error();
-      if (!sameSelection(snapshot.current, live.selection)) {
+      if (!sameModelSelection(live?.selection, preset.selection)) throw Error();
+      // 跨进程只确认预设身份，页面操作前重新验证选择器及其最新修订。
+      const snapshot = await session.api.snapshot(false);
+      if (!valid(session)) return;
+      if (snapshot.status === 'busy') return warn('The model picker is busy. Try again.');
+      if (!usable(snapshot) || snapshot.target.id !== session.id) throw Error();
+      if (!sameModelSelection(snapshot.current, live.selection)) {
+        if (
+          !selectable(snapshot, pickerFor(session.trigger), live.selection) ||
+          (snapshot.revision !== state.snapshot.revision &&
+            !sameModelSelection(snapshot.current, state.snapshot.current))
+        )
+          return warn('The model picker changed. Try again.');
         const result = await session.api.apply({
           target: snapshot.target,
           expectedRevision: snapshot.revision,
@@ -248,7 +286,12 @@ export function installComposerPresets({ isCurrent, request }) {
       detach();
       return;
     }
-    if (current?.trigger === now.trigger && current.token === now.token && current.api === api()) {
+    if (
+      current?.trigger === now.trigger &&
+      current.token === now.token &&
+      current.scope === now.scope &&
+      current.api === api()
+    ) {
       if (host.nextElementSibling !== before) before.before(host);
       return;
     }
@@ -256,6 +299,7 @@ export function installComposerPresets({ isCurrent, request }) {
     const session = {
       id: now.id,
       token: now.token,
+      scope: now.scope,
       trigger: now.trigger,
       api: api(),
       abort: new AbortController(),
@@ -300,6 +344,7 @@ export function installComposerPresets({ isCurrent, request }) {
   window.addEventListener(
     'palboo-model-preferences',
     async () => {
+      hiddenLevels = undefined;
       const session = current;
       if (!session) return;
       await session.loading;
@@ -321,10 +366,17 @@ export function installComposerPresets({ isCurrent, request }) {
   return {
     refresh,
     hiddenLevels: async () => {
+      // 隐藏档位是共享偏好，不依赖输入框上方是否有位置挂载收藏条。
+      if (hiddenLevels) return hiddenLevels;
       const session = current;
-      if (session && (!session.state || performance.now() - session.readAt > 500))
-        await update(session);
-      return current?.state?.preferences.hiddenReasoningLevels ?? [];
+      if (session) await update(session);
+      if (!hiddenLevels && !life.signal.aborted) {
+        const state = await request(route, { op: 'read' }, { signal: life.signal }).catch(
+          () => null,
+        );
+        hiddenLevels ??= state?.preferences?.hiddenReasoningLevels;
+      }
+      return hiddenLevels ?? [];
     },
     destroy() {
       life.abort();

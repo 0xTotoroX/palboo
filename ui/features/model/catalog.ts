@@ -1,9 +1,11 @@
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: 原生模型目录和偏好。
- * [OUTPUT]: 模型能力、排除持续模式的思考列、预设、顺序与厂家分组。
+ * [OUTPUT]: 模型能力、完整选择比对、排除持续模式的思考列、预设、顺序与厂家分组。
  * [POS]: 快切与设置共用的纯分类逻辑，不执行切换或保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 export type Selection = { model: string; reasoning: string; speed: string };
+export const sameModelSelection = (a?: Selection | null, b?: Selection | null) =>
+  !!a && !!b && a.model === b.model && a.reasoning === b.reasoning && a.speed === b.speed;
 export type Model = {
   id: string;
   label: string;
@@ -16,7 +18,11 @@ export function reasoningLevels(models: Model[]) {
   const levels = models.flatMap((model) => (model.reasoning.length ? model.reasoning : ['']));
   const columns = new Set(levels);
   columns.delete('persistent');
-  return [...columns].sort((a, b) => reasoningOrder.indexOf(a) - reasoningOrder.indexOf(b));
+  const rank = (level: string) => {
+    const i = reasoningOrder.indexOf(level);
+    return i < 0 ? reasoningOrder.length : i;
+  };
+  return [...columns].sort((a, b) => rank(a) - rank(b));
 }
 export const modelLabel = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 export const modelSpeeds = ['standard', 'fast', 'ultrafast'] as const;
