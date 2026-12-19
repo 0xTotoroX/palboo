@@ -1,6 +1,6 @@
 import { tr, subscribeLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: The independent eyes anchor, confirmed main location and action/capability callbacks.
- * [OUTPUT]: An inline sidebar menu with the current location indicator, cancellable three-second close delay, handoff-aware actions, keyboard access and shared launcher feedback.
+ * [OUTPUT]: An inline sidebar menu with staggered drops, current location, cancellable three-second close delay, handoff-aware actions and keyboard access.
  * [POS]: Launcher presentation only; actions remain in the runtime coordinator.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { iconSvg } from '../../shared/icons/index.js';
@@ -16,24 +16,77 @@ export function createLauncherMenu(anchor, options) {
   host.style.cssText = 'display:block;flex:none;align-self:center;pointer-events:none;';
   const shadow = host.attachShadow({ mode: 'open' });
   shadow.innerHTML = `<style>
-    :host {position:relative;font-family:system-ui,sans-serif;color:var(--menu-fg,#292929);width:56px;max-width:100%;height:0;margin-bottom:-8px;overflow:hidden;transition:height 220ms cubic-bezier(.2,.8,.2,1),margin-bottom 220ms cubic-bezier(.2,.8,.2,1);}
+    :host,*,*::before,*::after {transition:none;}
+    :host {position:relative;font-family:system-ui,sans-serif;color:var(--menu-fg,#292929);width:56px;max-width:100%;height:0;margin-bottom:-8px;overflow:hidden;}
     :host([data-open]) {height:176px;margin-bottom:-4px;}
     .menu-shell {position:absolute;left:0;bottom:0;width:56px;max-width:100%;height:176px;pointer-events:none;}
+    .menu-shell::before {content:'';position:absolute;inset:0;border-radius:12px;background:var(--menu-panel,transparent);}
     .hit {position:absolute;inset:0;border-radius:18px;pointer-events:none;}
+    .slot {display:contents;}
+    .drop {display:none;}
     button {position:absolute;left:6px;top:var(--top);display:flex;flex-direction:column;align-items:center;justify-content:center;
       width:44px;height:50px;box-sizing:border-box;padding:4px;border:0;border-radius:12px;background:transparent;color:inherit;
-      font:500 11px/1.3 system-ui;gap:4px;cursor:pointer;opacity:0;pointer-events:none;
-      transform:translateY(var(--enter-y,10px));transition:opacity 100ms ease-out,transform 180ms cubic-bezier(.2,.85,.2,1),background-color 120ms ease-out;}
+      font:500 11px/1.3 system-ui;gap:4px;cursor:pointer;opacity:0;pointer-events:none;visibility:hidden;}
     button>svg {width:18px;height:18px;flex:none;}
     button:hover {background:var(--menu-hover,#00000009);}button:active {background:var(--menu-hover,#00000012);}
     button:focus-visible {outline:2px solid currentColor;outline-offset:1px;}
     button[aria-current='true']::after {content:'';position:absolute;right:4px;top:5px;width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.5;}
-    button:disabled {opacity:.3!important;cursor:default;}
+    button:disabled {--action-opacity:.3;cursor:default;}
     :host([data-open]) .hit {pointer-events:auto;}
-    :host([data-open]) button {opacity:1;pointer-events:auto;transform:translateY(0);transition-delay:var(--delay,0ms);}
-    :host([data-keyboard]),:host([data-keyboard]) * {transition:none!important;}
-    @media(prefers-reduced-motion:reduce) {:host,*{transition:none!important;}}
-  </style><div class="menu-shell"><div class="hit"></div><div role="menu" aria-label="${tr('Palboo 快捷菜单')}">${actions.map(([id, label, title, icon], i) => `<button type="button" role="menuitem" data-action="${id}" aria-label="${tr(title)}" style="--top:${6 + i * 57}px;--delay:${(2 - i) * 20}ms" tabindex="-1">${iconSvg(icon)}<span>${tr(label)}</span></button>`).join('')}</div></div>`;
+    :host([data-open]) button {opacity:var(--action-opacity,1);pointer-events:auto;visibility:visible;}
+
+    /* 远端先弹出，近端先收回。墨滴不参与命中，按钮在落位时才可见。 */
+    @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+      :host {
+        transition:height 240ms cubic-bezier(.56,0,.64,.82) 90ms,margin-bottom 240ms ease 90ms;
+        & .menu-shell::before {opacity:0;transition:opacity 120ms ease-out 120ms;}
+        & .drop {
+          display:block;position:absolute;left:6px;top:calc(var(--top) + 3px);width:44px;height:44px;
+          pointer-events:none;border-radius:50%;background:linear-gradient(#343438,#0c0c0d);
+          box-shadow:inset 0 0 0 1px #ffffff38;
+          /* 菜单高 176px，入口半高 14px，按钮中心距顶边 25px。 */
+          translate:0 calc(176px + 14px - 25px - var(--top));scale:.36 .54;opacity:1;
+          transition:translate 230ms cubic-bezier(.56,0,.64,.82) var(--return),
+            scale 155ms ease-in var(--return),opacity 65ms ease-in calc(var(--return) + 35ms);
+        }
+        & .drop::after {
+          content:'';position:absolute;inset:62% 28% -25%;border-radius:50%;transform-origin:center top;
+          background:linear-gradient(#1b1b1d,#0c0c0d);transition:scale 90ms ease-in calc(var(--return) + 90ms);
+        }
+        & button {
+          scale:.72;transition:opacity 75ms ease-out var(--return),scale 100ms ease-in var(--return),
+            visibility 0s calc(var(--return) + 90ms),background-color 120ms ease-out;
+        }
+      }
+      :host([data-open]) {
+        transition:height 220ms cubic-bezier(.2,.8,.2,1),margin-bottom 220ms cubic-bezier(.2,.8,.2,1);
+        & .menu-shell::before {opacity:1;transition:opacity 115ms ease-out 110ms;}
+        & .drop {
+          translate:0 0;scale:1;opacity:0;
+          transition:translate 285ms cubic-bezier(.32,0,.22,1.09) var(--launch),
+            scale 170ms cubic-bezier(.18,.85,.3,1.2) calc(var(--launch) + 90ms),
+            opacity 95ms ease-out calc(var(--launch) + 170ms);
+        }
+        & .drop::after {scale:0;transition:scale 65ms ease-out calc(var(--launch) + 100ms);}
+        & button {
+          scale:1;transition:opacity 100ms ease-out calc(var(--launch) + 190ms),
+            scale 150ms cubic-bezier(.22,1.6,.45,1) calc(var(--launch) + 190ms),
+            visibility 0s calc(var(--launch) + 190ms),background-color 120ms ease-out;
+        }
+      }
+      :host([data-keyboard]) .drop {visibility:hidden;}
+      :host([data-keyboard]),:host([data-keyboard]) button,:host([data-keyboard]) .drop,
+      :host([data-keyboard]) .drop::after,:host([data-keyboard]) .menu-shell::before {transition:none;}
+    }
+  </style><div class="menu-shell"><div class="hit"></div><div role="menu" aria-label="${tr('Palboo 快捷菜单')}">${actions
+    .map(
+      ([id, label, title, icon], i) => `
+    <div class="slot" role="none" style="--top:${6 + i * 57}px;--launch:${i * 50}ms;--return:${(actions.length - 1 - i) * 45}ms">
+      <div class="drop" aria-hidden="true"></div>
+      <button type="button" role="menuitem" data-action="${id}" aria-label="${tr(title)}" tabindex="-1">${iconSvg(icon)}<span>${tr(label)}</span></button>
+    </div>`,
+    )
+    .join('')}</div></div>`;
   anchor.before(host);
   let open = false,
     enterTimer = 0,
@@ -83,7 +136,7 @@ export function createLauncherMenu(anchor, options) {
   function show(keyboard = false) {
     clearTimeout(enterTimer);
     clearTimeout(leaveTimer);
-    if (destroyed || !anchor.isConnected) return;
+    if (destroyed || !anchor.isConnected || (open && !keyboard)) return;
     place();
     update();
     open = true;
@@ -99,6 +152,7 @@ export function createLauncherMenu(anchor, options) {
     clearTimeout(enterTimer);
     clearTimeout(leaveTimer);
     open = false;
+    if (returnFocus) host.setAttribute('data-keyboard', '');
     host.removeAttribute('data-open');
     if (!returnFocus && shadow.activeElement instanceof HTMLElement) shadow.activeElement.blur();
     host.inert = true;
@@ -129,7 +183,7 @@ export function createLauncherMenu(anchor, options) {
     if (['ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
       e.preventDefault();
       show(true);
-    } else if (e.key === 'Escape') close();
+    } else if (e.key === 'Escape' && open) close(true);
   });
   listen(shadow, 'keydown', (e) => {
     if (e.key === 'Escape') {

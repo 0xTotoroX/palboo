@@ -74,15 +74,9 @@ official-launcher 定向检查额外覆盖 Option+右键仅调用内置浏览器
 
 默认入口回归覆盖官方插件按钮存在或缺失时，自有眼睛均独立工作；原官方按钮适配回归显式传入 reuseOfficial=true。浏览器用例覆盖初始标签栏隐藏，显示后进入设置地址。
 
-`launcher-menu.test.mjs` 在合成浏览器核对扇形 hover 移动容错、眼睛自身仍能点击、精确动作、键盘/Esc、禁用外、屏幕上缘翻转及销毁；截图仅合成页面。Rust appearance 用例增加默认动作的缺省、持久化、非法值拒绝。
+[launcher-menu.test.mjs](launcher-menu.test.mjs) 在合成浏览器逐帧检查三枚墨滴的出发顺序、回收顺序、中途反向和焦点切换。装饰层不响应点击，收起立即禁用操作。键盘打开、Esc 和中途启用减少动态效果直接落位。旧窄栏保留透明底与布局让位，悬停离开 3 秒才收起，移回取消。深浅主题仅截图合成页面。默认动作的缺省、持久化与非法值拒绝由 Rust appearance 用例覆盖。
 
-launcher-menu 合成渲染额外检查 SVG 后景实际生效、彩色实时背景像素变化、深浅主题截图及扩大内圈后鼠标/键盘行为；不截取真实宿主。共享渲染器调整沿用 embedded-glass 检查原矩形曲线、双变体和生命周期。
-
-当前 launcher-menu 用例验证栏内竖排菜单、眼睛位置稳定、悬停/键盘/禁用与清理；强调点随 currentLocation 切换，不随默认动作或设置动作改变。workbench 的 launcher 用例覆盖新旧主界面位置、待交接/取消时保留来源，以及默认手势不被改写。
-
-栏内菜单回归使用带 flex 让位的模拟导航，核对菜单为入口子节点、非 fixed、展开后眼睛位置不变；同时覆盖 Clear 折射、悬停间隙、键盘与缩短侧栏后的交互。
-
-当前栏内菜单用例改为核对透明背景及没有 glass/rim/optics 节点，继续验证展开占位、入口定位和交互；液态材质测试仍由其他容器保留。
+[launcher-face.test.mjs](launcher-face.test.mjs) 核对新账号行的眼睛、账号、用量按钮和列表不因菜单移动。launcher-menu 检查位置标记随 currentLocation 切换，默认单击动作和设置入口不会改变标记。workbench 的 launcher 用例覆盖新旧主界面位置、待交接和取消时保留来源，以及默认手势不被改写。
 
 settings-entry 用例现核对工作台头部无重复设置齿轮且眼睛保持居中；菜单设置入口另由 launcher-menu 用例覆盖。
 

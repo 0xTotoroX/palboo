@@ -1,11 +1,12 @@
 /* [INPUT]: Vertical launcher UI in a synthetic browser with no host or native window.
- * [OUTPUT]: Current-location indicator independent of default actions, three-second leave delay/cancellation, action identity, focus and cleanup checks.
+ * [OUTPUT]: Staggered drop travel, reversal and keyboard fallback, current-location indicator, three-second leave delay, action identity, focus and cleanup checks.
  * [POS]: Isolated interaction/render verification; only synthetic screenshots.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { useFileBrowser } from './file-browser.mjs';
+import { emulateMedia } from './browser-motion.mjs';
 import { mkdir } from 'node:fs/promises';
 const getBrowser = useFileBrowser();
 const compiled = await build({
@@ -16,6 +17,72 @@ const compiled = await build({
   bundle: true,
   write: false,
 });
+test('drops depart farthest first, return nearest first and never move or intercept the eyes', async (t) => {
+  const page = await (await getBrowser()).newPage({ reducedMotion: 'no-preference' });
+  t.after(() => page.close());
+  await page.setContent(`<div style="display:flex;flex-direction:column;align-items:center;height:300px;width:56px;gap:8px">
+    <div style="flex:1"></div><button id="eyes" style="width:36px;height:28px"></button>
+  </div>`);
+  await page.addScriptTag({ content: compiled.outputFiles[0].text });
+  const eyes = page.locator('#eyes');
+  const menu = page.locator('[data-palboo-launcher-menu]');
+  const initial = await eyes.boundingBox();
+  // 逐帧取样浏览器实际合成的过渡，避免依赖机器负载下的定时器精度。
+  const session = await page.context().newCDPSession(page);
+  await session.send('Animation.enable');
+  await session.send('Animation.setPlaybackRate', { playbackRate: 0 });
+  const sample = (time) =>
+    menu.evaluate((host, time) => {
+      const root = host.shadowRoot;
+      for (const a of [...host.getAnimations(), ...root.getAnimations()]) a.currentTime = time;
+      const drops = [...root.querySelectorAll('.drop')];
+      const buttons = [...root.querySelectorAll('button')];
+      return {
+        distance: drops.map((drop, i) => {
+          const box = drop.getBoundingClientRect();
+          const target = buttons[i].getBoundingClientRect();
+          return Math.round(box.y + box.height / 2 - target.y - target.height / 2);
+        }),
+        visible: buttons.map((b) => getComputedStyle(b).visibility === 'visible'),
+        inert: host.inert,
+        intercepted: drops.some((drop) => getComputedStyle(drop).pointerEvents !== 'none'),
+      };
+    }, time);
+  await eyes.hover();
+  await page.waitForFunction(() => document.querySelector('#eyes').ariaExpanded === 'true');
+  const first = await sample(90);
+  assert.ok(first.distance[0] < 105 && first.distance[1] > 85 && first.distance[2] === 45);
+  assert.deepEqual(first.visible, [false, false, false]);
+  assert.equal(first.intercepted, false);
+  assert.deepEqual(await eyes.boundingBox(), initial);
+  assert.deepEqual((await sample(220)).visible, [true, false, false]);
+  assert.deepEqual((await sample(480)).visible, [true, true, true]);
+  assert.deepEqual(await eyes.boundingBox(), initial);
+  await page.evaluate(() => window.menu.close());
+  const returning = await sample(80);
+  assert.equal(returning.inert, true);
+  assert.equal(returning.distance[0], 0);
+  assert.ok(returning.distance[2] > returning.distance[1]);
+  await page.mouse.move(200, 120);
+  await eyes.hover();
+  await page.waitForFunction(() => document.querySelector('#eyes').ariaExpanded === 'true');
+  assert.deepEqual((await sample(0)).distance, returning.distance);
+  await eyes.press('ArrowUp');
+  assert.deepEqual((await sample(0)).visible, [true, true, true]);
+  assert.equal(await menu.locator('.drop').first().isVisible(), false);
+  await page.keyboard.press('Escape');
+  assert.equal(await menu.evaluate((host) => host.offsetHeight), 0);
+  assert.deepEqual(await eyes.boundingBox(), initial);
+  await page.mouse.move(200, 120);
+  await eyes.hover();
+  await page.waitForFunction(() => document.querySelector('#eyes').ariaExpanded === 'true');
+  assert.deepEqual((await sample(90)).distance, first.distance);
+  await emulateMedia(page, { reducedMotion: 'reduce' });
+  assert.deepEqual((await sample(0)).visible, [true, true, true]);
+  assert.equal(await menu.locator('.drop').first().isVisible(), false);
+  assert.deepEqual(await page.evaluate(() => window.actions), []);
+});
+
 test('inline expanding menu preserves eyes hit target and has stable hover, keyboard and cleanup', async () => {
   const browser = await getBrowser();
   const page = await browser.newPage({

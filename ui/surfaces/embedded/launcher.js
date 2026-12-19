@@ -301,7 +301,15 @@ function renderLauncher(options) {
     shadow.innerHTML = `<style>
       :host { color:inherit;flex:none;align-self:stretch;min-width:0; }
       :host([data-footer]) {align-self:center;position:relative;}
-      :host([data-footer]) [data-palboo-launcher-menu] {position:absolute;bottom:100%;left:50%;transform:translateX(-50%);max-width:none;margin:0;background:var(--menu-bg,Canvas);border-radius:12px;}
+      :host([data-footer]) [data-palboo-launcher-menu] {position:absolute;bottom:100%;left:50%;transform:translateX(-50%);max-width:none;margin:0;--menu-panel:var(--menu-bg,Canvas);}
+      @media (prefers-reduced-motion:no-preference) {
+        [data-palboo-launcher-menu][data-open]:not([data-keyboard]) + button:not([data-composer-editing]) .csw-status-stage {
+          animation:launcher-pop 370ms ease-out;
+        }
+        @keyframes launcher-pop {
+          22% {scale:1.08 .92} 54% {scale:.94 1.09} 78% {scale:1.03 .98}
+        }
+      }
       .entry { display:flex;flex-direction:column;align-items:center;gap:8px;padding:0; }
       button { appearance:none;display:grid;place-items:center;width:36px;height:28px;
         border:0;border-radius:10px;padding:0;background:transparent;color:inherit;cursor:pointer; }
