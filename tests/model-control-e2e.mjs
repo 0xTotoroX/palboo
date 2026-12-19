@@ -63,7 +63,7 @@ const fixture = createServer((request, response) => {
       ? `(${prepareModelPanel})(${JSON.stringify(kind)});`
       : '';
     response.end(
-      `<!doctype html><title>Model control synthetic host</title><body><script>(${installModelControlFixture.toString()})(${JSON.stringify({ records, options: { modern: new URL(request.url, 'http://127.0.0.1').searchParams.has('modern'), bridge: new URL(request.url, 'http://127.0.0.1').searchParams.has('bridge'), manualCatalog: true, openPlaceholder: true, speedFlyout: true } })});${prepare}</script></body>`,
+      `<!doctype html><title>Model control synthetic host</title><body><script>(${installModelControlFixture.toString()})(${JSON.stringify({ records, options: { persistent: kind === 'Work', modern: new URL(request.url, 'http://127.0.0.1').searchParams.has('modern'), bridge: new URL(request.url, 'http://127.0.0.1').searchParams.has('bridge'), manualCatalog: true, openPlaceholder: true, speedFlyout: true } })});${prepare}</script></body>`,
     );
   } else if (path === '/favicon.ico') {
     response.writeHead(204);

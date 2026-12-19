@@ -149,6 +149,20 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       await duplicate.evaluate((node) => node.remove());
       await duplicate.dispose();
       await dock.waitFor({ state: 'visible' });
+      const persistent = dock.locator(
+        '[data-feature="model"] [data-model="beta"][data-reasoning="persistent"]',
+      );
+      await persistent.click();
+      await waitFor(
+        async () => (await persistent.getAttribute('aria-pressed')) === 'true',
+        'sidebar confirms Persistent after switching models',
+      );
+      assert.deepEqual((await api('state')).snapshot.current, {
+        model: 'beta',
+        reasoning: 'persistent',
+        speed: 'standard',
+      });
+      record('sidebar switches model and activates the separate Persistent tick');
     }
     await button.click();
     await waitFor(

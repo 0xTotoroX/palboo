@@ -684,6 +684,47 @@ try {
     },
     { modern: true, defaultRecommendation: true, openPlaceholder: true, speedFlyout: true },
   );
+  for (const persistent of ['redraw', 'close', 'delayed']) {
+    check(
+      `Persistent beside a regular track switches both ways through menu ${persistent}`,
+      async (page) => {
+        const mode = { ...targetBeta, reasoning: 'persistent' };
+        for (const selection of [
+          mode,
+          mode,
+          targetBeta,
+          { ...targetBeta, reasoning: 'max' },
+          mode,
+        ]) {
+          const result = await apply(page, selection);
+          assert.equal(result.status, 'success', JSON.stringify(result.diagnostic));
+          assert.deepEqual(result.snapshot.current, selection);
+          assert.equal(await page.locator('[role="menu"]').count(), 0);
+        }
+        assert.equal(
+          await page.evaluate(() => host.clicks.filter((e) => e.action === 'persistent').length),
+          3,
+        );
+      },
+      { modern: true, persistent, persistentLabel: persistent === 'close' ? '持续' : 'Persistent' },
+    );
+  }
+  for (const persistent of ['disabled', 'duplicate', 'mixed', 'ignored']) {
+    check(
+      `Persistent ${persistent} never silently succeeds or retries a toggle`,
+      async (page) => {
+        const result = await apply(page, { ...targetBeta, reasoning: 'persistent' });
+        assert.equal(result.status, 'partial');
+        assert.deepEqual(result.snapshot.current, { ...targetBeta, reasoning: 'max' });
+        assert.equal(
+          await page.evaluate(() => host.clicks.filter((e) => e.action === 'persistent').length),
+          persistent === 'ignored' ? 1 : 0,
+        );
+        assert.equal(await page.locator('[role="menu"]').count(), 0);
+      },
+      { modern: true, persistent },
+    );
+  }
   for (const evidence of ['unrelated', 'duplicate', 'invalid']) {
     check(
       `nested Fast control preserves semantic identity checks (${evidence})`,

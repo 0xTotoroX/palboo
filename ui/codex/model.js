@@ -1595,25 +1595,67 @@
     guard(op);
     return event.defaultPrevented;
   }
+  // 同一简洁视图里，普通轨道和 Persistent 独立刻度都带 data-reasoning-slider。
+  const reasoningTrack = (main) =>
+    one(all(main, '[data-reasoning-slider]:not([role="menuitemcheckbox"])').filter(visible));
+  const persistentControls = (main) =>
+    all(main, '[data-reasoning-slider][role="menuitemcheckbox"]').filter(
+      (node) => visible(node) && canonical(node.getAttribute('aria-label')) === 'persistent',
+    );
+  async function togglePersistent(op, main, previous) {
+    // 切换模型后刻度可能晚于主菜单挂载。仅等待控件，不重放切换。
+    const controls = await waitFor(
+      op,
+      () => {
+        guard(op, main);
+        const candidates = persistentControls(main);
+        return candidates.length && candidates;
+      },
+      600,
+      tr('官方简洁滑块不提供持续强度，请在官方菜单选择'),
+    );
+    const current = readMain(op, main);
+    const selected = current.reasoning === 'persistent';
+    const control = one(controls);
+    const tick = control?.closest('[data-single-tick]');
+    if (
+      !tick ||
+      !main.contains(tick) ||
+      control.getAttribute('aria-checked') !== String(selected) ||
+      current.model !== previous.model ||
+      current.reasoning !== previous.reasoning ||
+      current.speed !== previous.speed
+    )
+      throw new Error(tr('官方推理滑块不可用'));
+    guard(op, control);
+    guard(op, tick);
+    phase(op, tr('调整推理滑块'));
+    // 官方刻度支持一次独立点击。指针按下会开始拖动，重复点击则会恢复先前档位。
+    op.mutated = true;
+    cache = null;
+    op.triggerModel = null;
+    dispatching = true;
+    try {
+      tick.click();
+    } finally {
+      dispatching = false;
+    }
+    await waitFor(op, () => {
+      const effort = canonical(op.target.trigger.getAttribute('data-selected-reasoning-effort'));
+      return effort && (effort === 'persistent') !== selected;
+    });
+    const actual = await readOfficial(op);
+    if (actual.model !== current.model || (actual.reasoning === 'persistent') === selected)
+      throw new Error(tr('官方完整配置与请求不一致'));
+    return actual;
+  }
   async function chooseReasoningSlider(op, main, wanted) {
-    const order = [
-      'none',
-      'minimal',
-      'low',
-      'medium',
-      'high',
-      'xhigh',
-      'max',
-      'ultra',
-      'persistent',
-    ];
+    const order = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
     const initial = readMain(op, main);
     const model = models.find((m) => m.id === initial.model);
-    if (wanted === 'persistent')
-      throw new Error(tr('官方简洁滑块不提供持续强度，请在官方菜单选择'));
     let actual = initial;
     for (let i = 0; i < model.reasoning.length + 1 && actual.reasoning !== wanted; i++) {
-      const slider = one(all(main, '[data-reasoning-slider]').filter(visible));
+      const slider = reasoningTrack(main);
       if (!slider || !order.includes(actual.reasoning) || !order.includes(wanted))
         throw new Error(tr('官方推理滑块不可用'));
       const key =
@@ -1662,9 +1704,20 @@
     let main = await openMain(op);
     if (section !== 'model') main = await showSimpleView(op, main);
     guard(op, main);
+    if (
+      section === 'reasoning' &&
+      (wanted === 'persistent' || previous.reasoning === 'persistent') &&
+      (reasoningTrack(main) || persistentControls(main).length)
+    ) {
+      const actual = await togglePersistent(op, main, previous);
+      if (actual.reasoning === wanted) return actual;
+      // 退出持续模式会恢复上一次普通档位，未达到请求档位时再操作普通轨道。
+      main = await showSimpleView(op, op.main);
+      guard(op, main);
+    }
     const speedRow = section === 'speed' && sectionRow(main, 'speed');
     const checkbox = section === 'speed' && !speedRow && fastCheckbox(main);
-    if (section === 'reasoning' && one(all(main, '[data-reasoning-slider]').filter(visible))) {
+    if (section === 'reasoning' && reasoningTrack(main)) {
       // Default recommendation mode can couple slider steps to model changes.
       // Explicitly select this same model first, then use its supported effort range.
       if (!op.explicitModel && one(all(main, '[data-model-picker-view-toggle]').filter(visible))) {

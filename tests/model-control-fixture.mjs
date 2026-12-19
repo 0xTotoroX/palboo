@@ -19,6 +19,13 @@ export const records = [
   },
 ];
 export function installModelControlFixture({ records, options = {} }) {
+  if (options.persistent) {
+    records.find((entry) => entry.model === 'beta').supportedReasoningEfforts = [
+      'max',
+      'high',
+      'persistent',
+    ];
+  }
   const state = (window.host = {
     records,
     clicks: [],
@@ -220,6 +227,9 @@ export function installModelControlFixture({ records, options = {} }) {
                 .supportedReasoningEfforts.map((effort) =>
                   typeof effort === 'string' ? effort : effort.reasoningEffort,
                 );
+              if (options.persistent && config.model === 'beta') {
+                efforts.splice(0, efforts.length, 'high', 'max');
+              }
               const current = efforts.indexOf(config.reasoning);
               const next = current + (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0);
               if (next >= 0 && next < efforts.length && next !== current) {
@@ -230,6 +240,32 @@ export function installModelControlFixture({ records, options = {} }) {
               }
             });
             root.append(slider);
+            if (options.persistent && config.model === 'beta') {
+              // 官方菜单的普通轨道与独立档都标记为 slider。独立档由外层刻度接收 click。
+              const tick = document.createElement('div');
+              tick.dataset.singleTick = '2';
+              const control = document.createElement('div');
+              control.dataset.reasoningSlider = 'true';
+              control.setAttribute('role', 'menuitemcheckbox');
+              control.setAttribute('aria-label', options.persistentLabel || 'Persistent');
+              control.setAttribute('aria-checked', String(config.reasoning === 'persistent'));
+              control.textContent = '◯';
+              tick.append(control);
+              tick.addEventListener('click', () => {
+                state.clicks.push({ id, action: 'persistent' });
+                if (options.persistent === 'ignored') return;
+                config.reasoning = config.reasoning === 'persistent' ? 'max' : 'persistent';
+                state.changes.push({ id, ...config });
+                render();
+                if (options.persistent === 'close') clearMenus();
+                else draw();
+              });
+              if (options.persistent === 'delayed') setTimeout(() => root.append(tick), 75);
+              else root.append(tick);
+              if (options.persistent === 'disabled') control.setAttribute('aria-disabled', 'true');
+              if (options.persistent === 'duplicate') root.append(tick.cloneNode(true));
+              if (options.persistent === 'mixed') control.setAttribute('aria-checked', 'mixed');
+            }
             if (config.model !== 'beta') {
               const fast = document.createElement('div');
               fast.setAttribute('role', 'menuitemcheckbox');
