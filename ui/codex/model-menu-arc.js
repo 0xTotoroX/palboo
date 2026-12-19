@@ -1,5 +1,5 @@
 /* [INPUT]: 菜单可见空间、当前模型可用档位和速度、视口指针坐标。
- * [OUTPUT]: 固定思考拨盘与按需展开的速度弧线，预览不写入宿主。
+ * [OUTPUT]: 等距同弧度的思考与速度轨道、拖动吸附和释放判定，预览不写入宿主。
  * [POS]: 仅开发版的原生菜单视图。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
 import { clamp, escapeHtml } from '../shared/text.js';
@@ -45,58 +45,28 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
   const pitch = span / Math.max(1, levels.length - 1);
   const yAt = (i) => (levels.length === 1 ? h / 2 : margin + i * pitch);
   const mirror = (x) => (left ? w - x : x);
-  const slot = extension / 2;
-  function railAt(base, bow, tickScale = 1) {
-    const at = (y) => base + bow * (1 - ((y - h / 2) / (span / 2)) ** 2);
-    const d =
-      'M' +
-      base +
-      ' ' +
-      margin +
-      ' Q' +
-      (base + 2 * bow) +
-      ' ' +
-      h / 2 +
-      ' ' +
-      base +
-      ' ' +
-      (h - margin);
-    let marks = '';
-    const lines = [];
-    for (let i = 0; i <= (levels.length - 1) * 6; i++) {
-      const y = yAt(i / 6);
-      const angle = Math.atan((8 * bow * (y - h / 2)) / (span * span));
-      const u = Math.cos(angle),
-        v = Math.sin(angle);
-      const length = (i % 6 === 0 ? 9 : i % 3 === 0 ? 6 : 3) * tickScale;
-      const start = at(y) + 7 * tickScale * u,
-        top = y + 7 * tickScale * v;
-      const line =
-        'M' +
-        start.toFixed(1) +
-        ' ' +
-        top.toFixed(1) +
-        'l' +
-        (length * u).toFixed(1) +
-        ' ' +
-        (length * v).toFixed(1);
-      lines.push({ line, u, v });
-      marks += line;
-    }
-    const html =
-      '<g class="track"><path class="rail" d="' +
-      d +
-      '"/><path class="ticks" d="' +
-      marks +
-      '"/><path class="trail" pathLength="1" d="' +
-      d +
-      '"/><path class="hot"/></g>';
-    return { at, lines, html };
+  // 同一条贝塞尔曲线平移两次。最外侧预留刻度与小球的绘制空间。
+  const base = w * 0.54;
+  const bow = w * 0.16;
+  const spacing = (w + extension - 24 - base - bow) / 2;
+  const curveX = (y) => base + bow * (1 - ((y - h / 2) / (span / 2)) ** 2);
+  const d = `M${base} ${margin}Q${base + 2 * bow} ${h / 2} ${base} ${h - margin}`;
+  const ticks = [];
+  for (let i = 0; i <= (levels.length - 1) * 6; i++) {
+    const y = yAt(i / 6);
+    const angle = Math.atan((8 * bow * (y - h / 2)) / (span * span));
+    const u = Math.cos(angle),
+      v = Math.sin(angle);
+    const length = i % 6 === 0 ? 9 : i % 3 === 0 ? 6 : 3;
+    const line = `M${(curveX(y) + 7 * u).toFixed(1)} ${(y + 7 * v).toFixed(1)}l${(length * u).toFixed(1)} ${(length * v).toFixed(1)}`;
+    ticks.push({ line, u, v });
   }
-  const rails = [
-    railAt(w * 0.54, w * 0.16),
-    ...[0, 1].map((i) => railAt(w + i * slot + slot * 0.3, slot * 0.2, Math.min(1, slot / 38))),
-  ];
+  const marks = ticks.map((t) => t.line).join('');
+  const rails = [0, 1, 2].map(
+    (i) => `<g class="track" transform="translate(${i * spacing} 0)">
+    <path class="rail" d="${d}"/><path class="ticks" d="${marks}"/>
+    <path class="trail" pathLength="1" d="${d}"/><path class="hot"/></g>`,
+  );
   shadow.innerHTML =
     '<section role="slider" tabindex="0" aria-label="Reasoning" aria-orientation="vertical" aria-valuemin="1" aria-valuemax="' +
     levels.length +
@@ -104,7 +74,7 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
     '<svg aria-hidden="true"><g transform="' +
     (left ? 'translate(' + w + ' 0) scale(-1 1)' : '') +
     '">' +
-    rails.map((r) => r.html).join('') +
+    rails.join('') +
     '<g class="thumb"><circle r="10.5"/><g class="eyes" stroke="none"><rect x="-4.7" y="-4" width="3.1" height="8" rx="1.55"/><rect x="1.6" y="-4" width="3.1" height="8" rx="1.55"/></g></g></g></svg>' +
     levels
       .map(
@@ -112,7 +82,7 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
           '<span class="level" style="top:' +
           yAt(i) +
           'px;left:' +
-          mirror(rails[0].at(yAt(i)) - 44) +
+          mirror(curveX(yAt(i)) - 44) +
           'px">' +
           mark(key) +
           '</span>',
@@ -123,17 +93,49 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
   const board = $('section'),
     thumb = $('.thumb'),
     labels = [...shadow.querySelectorAll('.level')];
-  const tracks = [...shadow.querySelectorAll('.track')].map((el, i) => ({
-    ...rails[i],
+  const tracks = [...shadow.querySelectorAll('.track')].map((el) => ({
     el,
     trail: el.querySelector('.trail'),
     hot: el.querySelector('.hot'),
   }));
   const pull = $('.pull');
-  let model, speeds, grade, lane, selected;
-  let exposed = 0,
-    oldExposed = 0;
+  let model, speeds, grade, lane, selected, enabled;
+  let exposed = 0;
+  let activeRail = 0;
+  let oldExposed = 0,
+    oldRail = 0;
+  let settleFrame = 0;
+  // 速度分界使用弧线的横向中心，竖直拖动不会随曲率切到另一条轨道。
+  const center = base + bow / 2;
+  const separation = Math.min(4, spacing * 0.1);
+  function snapLane(x, previous) {
+    const offset = x - center;
+    const crossing = offset - previous * spacing;
+    if (Math.abs(crossing) <= spacing / 2 + separation) return previous;
+    return clamp(Math.round(offset / spacing), 0, speeds.length - 1);
+  }
+  function snapGrade(y, previous) {
+    // 只对可用档位求最近点。两档中间优先保留上次选中项，避免轻微偏移来回跳。
+    let nearest = previous;
+    let distance = model.allowed.includes(levels[previous])
+      ? Math.abs(y - yAt(previous)) - Math.min(5, pitch * 0.16)
+      : Infinity;
+    for (const index of enabled) {
+      const next = Math.abs(y - yAt(index));
+      if (next < distance) {
+        nearest = index;
+        distance = next;
+      }
+    }
+    return nearest;
+  }
   function collapse() {
+    cancelAnimationFrame(settleFrame);
+    settleFrame = 0;
+    hideSpeeds();
+  }
+  function hideSpeeds() {
+    activeRail = 0;
     if (!exposed) return;
     exposed = 0;
     host.style.removeProperty('--pull-width');
@@ -141,28 +143,33 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
     pull.hidden = true;
   }
   function expand(speed, count) {
+    activeRail = speed;
     if (count !== exposed) {
       exposed = count;
       host.dataset.speedRails = String(count);
-      host.style.setProperty('--pull-width', count * slot + 'px');
+      host.style.setProperty('--pull-width', (count * extension) / 2 + 'px');
       pull.innerHTML = speeds
         .slice(1, count + 1)
-        .map((tier) => '<span class="stop">' + speedMark(tier) + '</span>')
+        .map((tier, i) => {
+          const x = mirror(base + (i + 1) * spacing);
+          return '<span class="stop" style="left:' + x + 'px">' + speedMark(tier) + '</span>';
+        })
         .join('');
-      pull.style.width = count * slot + 'px';
       pull.hidden = false;
     }
     for (let i = 0; i < count; i++) {
       pull.children[i].classList.toggle('active', i + 1 === speed);
     }
   }
-  function preview(index, speed, y = yAt(index), x) {
+  function preview(index, speed, y = yAt(index)) {
     const ok = model.allowed.includes(levels[index]);
     const q = levels.length === 1 ? 0 : (y - margin) / pitch;
-    const track = tracks[Math.min(exposed, speed)];
-    thumb.setAttribute('transform', 'translate(' + (x ?? track.at(y)) + ' ' + y + ')');
+    const track = tracks[activeRail];
+    thumb.setAttribute('transform', `translate(${curveX(y)} ${y})`);
+    thumb.style.translate = `${activeRail * spacing}px 0`;
     for (const item of tracks) item.el.classList.toggle('active', ok && item === track);
-    if (index !== grade || speed !== lane || exposed !== oldExposed) {
+    if (index !== grade || speed !== lane || exposed !== oldExposed || oldRail !== activeRail) {
+      oldRail = activeRail;
       oldExposed = exposed;
       grade = index;
       lane = speed;
@@ -174,7 +181,7 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
       $('output span').innerHTML =
         '· ' +
         (ok ? mark(levels[index]) : 'Unavailable') +
-        (ok && !exposed && speed ? ' ' + speedMark(speeds[speed]) : '');
+        (ok && !activeRail && speed ? ' ' + speedMark(speeds[speed]) : '');
       board.setAttribute('aria-valuenow', index + 1);
       board.setAttribute(
         'aria-valuetext',
@@ -187,7 +194,7 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
         el.style.setProperty('--size', (1 + 0.2 * smooth(1 - Math.abs(i - q))).toFixed(3)),
       );
       let path = '';
-      track.lines.forEach(({ line, u, v }, i) => {
+      ticks.forEach(({ line, u, v }, i) => {
         const distance = q - i / 6,
           amount = 4 * smooth(1 - Math.abs(distance) * 2);
         if (i <= q * 6 || amount)
@@ -200,6 +207,7 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
   function show(next, current) {
     model = next;
     speeds = model.speeds;
+    enabled = levels.map((_, i) => i).filter((i) => model.allowed.includes(levels[i]));
     collapse();
     grade = -1;
     $('output strong').textContent = model.label;
@@ -223,11 +231,61 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
       start.clientY <= ball.bottom;
     const startSpeed = lane;
     const last = speeds.length - 1;
+    const initialAllowed = enabled.includes(initialGrade);
+    let renderedY = yAt(grade);
+    let previousY = renderedY;
+    let lastMove = 0,
+      lastFrame = 0,
+      velocity = 0;
+    // 同一手势只有一个纵向跟随动画。吸附目标由当前可用档决定，横拖不会重启它。
+    function settle(now) {
+      settleFrame = 0;
+      if (!host.isConnected) return;
+      const target = yAt(grade);
+      const delta = previousY - target;
+      // 在连续可选档间保留跟手感，停下来时收回偏移。灰色档没有吸引力。
+      const adjacent = enabled.includes(grade + Math.sign(delta));
+      const bias = adjacent
+        ? delta *
+          smooth((Math.abs(delta) / pitch - 0.1) / 0.44) *
+          (1 - smooth((now - lastMove - 20) / 50))
+        : 0;
+      const goal = target + bias;
+      const dt = clamp(now - lastFrame, 0, 40) / 1000;
+      lastFrame = now;
+      // 临界阻尼的解析解，按经过时间追随目标，快速反向时继承速度。
+      const frequency = 48;
+      const offset = renderedY - goal;
+      const change = velocity + frequency * offset;
+      const decay = Math.exp(-frequency * dt);
+      renderedY = goal + (offset + change * dt) * decay;
+      velocity = (velocity - frequency * change * dt) * decay;
+      if (Math.abs(renderedY - target) < 0.15 && Math.abs(velocity) < 8 && !bias) {
+        velocity = 0;
+        renderedY = target;
+      } else settleFrame = requestAnimationFrame(settle);
+      preview(grade, lane, renderedY);
+    }
+    function follow(index, speed, y) {
+      if (reduced.matches) return preview(index, speed);
+      if (Math.abs(previousY - y) > 0.5 || index !== grade) {
+        previousY = y;
+        lastMove = performance.now();
+        if (!settleFrame) {
+          lastFrame = lastMove;
+          settleFrame = requestAnimationFrame(settle);
+        }
+      }
+      if (index === grade && speed === lane && oldExposed === exposed && oldRail === activeRail)
+        return selected;
+      return preview(index, speed, renderedY);
+    }
     // 仅按下时读取布局。球沿弧线跟随纵向位移，横向拖动只改变速度。
     return ({ clientX, clientY }) => {
       if (!rect.width || !rect.height) return null;
       if (clientY < rect.top || clientY > rect.bottom) {
-        collapse();
+        hideSpeeds();
+        preview(grade, lane, renderedY);
         return null;
       }
       const x = ((clientX - rect.left) / rect.width) * w;
@@ -235,37 +293,35 @@ export function createMenuArc(host, levels, { left, width: w, extension }) {
         ? yAt(initialGrade) + ((clientY - start.clientY) * h) / rect.height
         : ((clientY - rect.top) * h) / rect.height;
       const py = clamp(y, margin, h - margin);
-      // 横向只控制菜单外侧的速度选区。边界相对按下时的固定拨盘计算，
-      // 不随鼠标高度、菜单展开宽度或当前模型的可选档数漂移。
       const distance = ((left ? -1 : 1) * (clientX - start.clientX) * w) / rect.width;
       const outward = mirror(x);
-      const beyond = outward - w;
-      const pulling = grabbed ? distance > 6 : beyond > -slot;
+      if (grabbed && !initialAllowed && Math.abs(py - yAt(initialGrade)) < pitch / 2) return null;
+      const pulling =
+        last > 0 && (grabbed ? distance > (exposed ? 3 : 6) : outward > center + spacing * 0.15);
       let speed = startSpeed;
-      if (last && pulling && beyond >= 0) {
-        speed = Math.min(last, 1 + Math.floor(beyond / slot));
-      } else if (grabbed && distance < 0) {
-        speed = Math.max(0, startSpeed + Math.round(distance / slot));
+      if (pulling) {
+        const nextRail = snapLane(outward, activeRail);
+        // 从已加速的主弧起手，在真正进入外轨前保留原配置，避免轻微横移就跳档。
+        speed = grabbed && nextRail === 0 ? startSpeed : nextRail;
+        const showUltra =
+          last === 2 &&
+          (nextRail === 2 || outward > center + spacing * (exposed === 2 ? 1.12 : 1.34));
+        expand(nextRail, showUltra ? 2 : 1);
+      } else {
+        hideSpeeds();
+        if (grabbed && distance < 0)
+          speed = clamp(startSpeed + Math.round(distance / spacing), 0, last);
       }
-      if (last && pulling) {
-        const visibleRails = Math.min(last, beyond > slot * 0.45 ? 2 : 1);
-        expand(speed, visibleRails);
-      } else collapse();
-      const index = levels.length === 1 ? 0 : Math.round((py - margin) / pitch);
-      // 横拖时滑块连续跟随指针，移动范围由已露出的最外侧弧线限定。
-      const thumbX = exposed ? clamp(outward, tracks[0].at(py), tracks[exposed].at(py)) : undefined;
-      const choice = preview(index, speed, py, thumbX);
+      const index = grabbed || pulling ? snapGrade(py, grade) : Math.round((py - margin) / pitch);
+      const choice = follow(index, speed, py);
       if (outward < 0) return null;
       if (grabbed && last) return choice;
-      return beyond <= last * slot ? choice : null;
+      return outward <= w + (last * extension) / 2 ? choice : null;
     };
   }
   function move(delta, horizontal = false) {
     if (horizontal)
       return preview(grade, clamp(lane + delta * (left ? -1 : 1), 0, speeds.length - 1));
-    const enabled = levels
-      .map((level, i) => (model.allowed.includes(level) ? i : -1))
-      .filter((i) => i >= 0);
     const next = delta > 0 ? enabled.find((i) => i > grade) : enabled.findLast((i) => i < grade);
     preview(next ?? grade, lane);
   }

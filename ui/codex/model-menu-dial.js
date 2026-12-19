@@ -554,6 +554,7 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
   signal.addEventListener(
     'abort',
     () => {
+      arc.collapse();
       observer.disconnect();
       size.disconnect();
       placement.disconnect();
@@ -569,7 +570,8 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
       if (!e.isTrusted || e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || drag)
         return;
       if (!own(e) && (!rows.has(row) || blocked(row))) return;
-      show(row ?? data.checked);
+      // 滚轮预览后直接抓住小球，从眼前的档位继续拖动。
+      if (row || source !== data.checked) show(row ?? data.checked);
       const inside = e.composedPath().includes(arc.board);
       if (own(e) && !inside) {
         stop(e);

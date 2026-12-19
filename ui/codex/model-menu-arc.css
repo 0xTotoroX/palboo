@@ -146,24 +146,14 @@ section > svg {
 }
 .pull {
   position: absolute;
-  left: 100%;
-  top: -16px;
-  box-sizing: border-box;
-  padding: 0 4px;
+  inset: -16px 0 auto;
   pointer-events: none;
   color: var(--muted);
 }
-.pull:not([hidden]) {
-  display: flex;
-}
-:host([data-dial-side='left']) .pull {
-  left: auto;
-  right: 100%;
-  flex-direction: row-reverse;
-}
 .stop {
-  flex: 1;
-  min-width: 0;
+  position: absolute;
+  transform: translateX(-50%);
+  width: 30px;
   height: 22px;
   display: grid;
   place-items: center;
@@ -183,8 +173,11 @@ section > svg {
   :host {
     transition: width 105ms ease-out;
   }
+  .thumb {
+    transition: translate 78ms cubic-bezier(0.2, 0.72, 0.24, 1);
+  }
   .track {
-    transition: opacity 125ms ease;
+    transition: opacity 90ms ease;
   }
   .stop {
     transition:

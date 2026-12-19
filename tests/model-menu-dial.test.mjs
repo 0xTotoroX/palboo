@@ -694,3 +694,99 @@ test('composer favorites save the live setup, apply a stored preset and close wh
   await p.evaluate(() => controller.destroy());
   assert.equal(await bookmark.count(), 0);
 });
+
+for (const left of [false, true]) {
+  test(
+    'equal arcs hold a valid grade through a diagonal speed drag and boundary jitter ' +
+      (left ? 'left' : 'right'),
+    async (t) => {
+      const { p, dial, board } = await fixture(
+        t,
+        left ? { left, reducedMotion: 'reduce' } : { zoom: 1.2 },
+      );
+      await p.keyboard.press('Escape');
+      await p.evaluate(() => {
+        picker.powerSelections = picker.powerSelections.filter(
+          (entry) => entry.reasoningEffort !== 'medium',
+        );
+      });
+      await p.locator('#trigger').click();
+      await dial.waitFor();
+      const rails = await dial.locator('.rail').evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { x, width, height, y } = node.getBoundingClientRect();
+          return { x, width, height, y, shape: node.getAttribute('d') };
+        }),
+      );
+      const [base, fast, ultra] = rails;
+      assert.equal(rails.length, 3);
+      for (const rail of [fast, ultra]) {
+        assert.equal(rail.shape, base.shape);
+        assert.equal(rail.y, base.y);
+        assert.ok(Math.abs(rail.width - base.width) < 0.1);
+      }
+      const gap = fast.x - base.x;
+      assert.ok(Math.abs(ultra.x - fast.x - gap) < 0.1);
+      const ball = dial.locator('.thumb circle');
+      const start = await ball.boundingBox(),
+        x = start.x + start.width / 2,
+        y = start.y + start.height / 2;
+      const disabled = await dial.locator('.level.off').first().boundingBox();
+      const drift = disabled.y + disabled.height / 2 + 4;
+      await p.mouse.move(x, y);
+      await p.mouse.down();
+      // Stop between the first two tracks, close to the disabled Medium mark.
+      await p.mouse.move(x + gap * 0.72, drift, { steps: 10 });
+      const settled = async (index) => {
+        await p.waitForFunction(
+          ({ x, y }) => {
+            const r = document
+              .querySelector('[data-palboo-model-dial]')
+              .shadowRoot.querySelector('.thumb circle')
+              .getBoundingClientRect();
+            return Math.abs(r.x + r.width / 2 - x) < 0.6 && Math.abs(r.y + r.height / 2 - y) < 0.6;
+          },
+          { x: x + index * gap, y },
+        );
+        assert.equal(await board.getAttribute('aria-valuenow'), '3');
+        assert.equal(await dial.getAttribute('data-unavailable'), null);
+      };
+      await settled(1);
+      const boundary = fast.x + fast.width / 2 + gap / 2;
+      for (const delta of [-1, 1, -1, 1]) {
+        await p.mouse.move(boundary + delta, drift);
+        await p.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        assert.equal(await board.getAttribute('aria-valuetext'), 'Model 0 High Fast');
+      }
+      await p.mouse.move(x + gap * 1.84, drift, { steps: 7 });
+      await settled(2);
+      await p.mouse.up();
+      await p.waitForFunction(() => calls.length);
+      assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
+        { model: 'id0', reasoning: 'high', speed: 'ultrafast' },
+      ]);
+    },
+  );
+}
+test('a wheel preview is the starting grade when the thumb is grabbed', async (t) => {
+  const { p, board, dial } = await fixture(t);
+  await board.hover();
+  await p.mouse.wheel(0, 90);
+  await p.waitForFunction(
+    () =>
+      document
+        .querySelector('[data-palboo-model-dial]')
+        .shadowRoot.querySelector('section')
+        .getAttribute('aria-valuenow') === '4',
+  );
+  const rect = await dial.locator('.thumb circle').boundingBox();
+  await p.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(rect.x + rect.width / 2 + 85, rect.y + rect.height / 2, { steps: 8 });
+  await p.mouse.up();
+  await p.waitForFunction(() => calls.length);
+  assert.equal(await p.evaluate(() => calls[0].selection.reasoning), 'xhigh');
+});
