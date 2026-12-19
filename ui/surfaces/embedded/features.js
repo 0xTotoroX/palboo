@@ -3,7 +3,7 @@ import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Owner-checked projections, measured whole-workbench movement and visibility, and the live menu shared by the native launcher and the workspace.
+ * [OUTPUT]: Owner-checked projections, bounded group handoffs, measured whole-workbench movement and visibility, and the shared live menu.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
@@ -82,12 +82,47 @@ let returnState = null;
 let stateFingerprint = '';
 let appearanceFingerprint = '';
 const mounts = new Map();
+const movingInside = () =>
+  (primary === 'sidebar' && state?.pendingPlacement === 'overlay') ||
+  (primary === 'overlay' && state?.pendingPlacement === 'sidebar');
+
+// A group move may start a read, a draft handoff and a ready receipt for
+// every tab. Keep half the eight bridge slots free for status and user input.
+const transfers = [];
+let transfersInFlight = 0;
 /** @type {import('../../shared/features').Request} */
 const request = async (input, signal) => {
-  const result = await bridgeCall('/features', input, { signal });
-  signal?.throwIfAborted();
-  if (result.error) throw new Error(result.error);
-  return result;
+  const limited = movingInside() && ['handoff', 'read', 'ready'].includes(String(input.op));
+  const generation = epoch;
+  if (limited) {
+    if (transfersInFlight < 4) transfersInFlight++;
+    else await new Promise((resolve) => transfers.push(resolve));
+  }
+  try {
+    for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted();
+      if (generation !== epoch) throw Error(tr('工作台状态已变化，请重新打开菜单。'));
+      const result = await bridgeCall('/features', input, { signal });
+      signal?.throwIfAborted();
+      if (!result.error) return result;
+      // Only retry a refused dispatch. A timeout or a stale owner must never
+      // replay a write, even if the destination is still pending.
+      if (
+        !limited ||
+        attempt >= 2 ||
+        !movingInside() ||
+        !/^(请求较多，请稍后再试|请求不可用，请稍后重试)$/.test(result.error)
+      )
+        throw new Error(result.error);
+      await new Promise((resolve) => setTimeout(resolve, 16 * (attempt + 1)));
+    }
+  } finally {
+    if (limited) {
+      const next = transfers.shift();
+      if (next) next();
+      else transfersInFlight--;
+    }
+  }
 };
 function singleProjection(input, revision) {
   const view = refreshers.get(`${input.id}:${input.owner}`);
@@ -242,11 +277,11 @@ async function moveWorkspace(placement, visible) {
     } finally {
       if (generation === epoch) {
         mainMove = null;
-        emitSignal('render', undefined);
+        layoutMenu?.update(state);
       }
     }
   })();
-  emitSignal('render', undefined);
+  layoutMenu?.update(state);
   return mainMove;
 }
 
@@ -645,6 +680,9 @@ function renderState(next) {
     if (primary === 'sidebar') shellState.dockOpen = arrival.visible;
     if (primary === 'overlay') shellState.open = arrival.visible;
   }
+  // Partial draft and ready receipts can arrive one tab at a time. New owners
+  // are mounted above, but the visible layout stays put until the group commits.
+  if (movingInside() && previous?.pendingPlacement === state.pendingPlacement) return;
   emitSignal('render', undefined);
 }
 // Host renders also cover shell-only changes. Compare cheap source fields without
@@ -736,8 +774,13 @@ async function refreshOwnership() {
   const generation = epoch;
   if (polling) await polling;
   if (generation === epoch && timer) {
-    projectionRevision++;
-    await poll('all');
+    // Each destination does its own first read. Group acknowledgements only
+    // need ownership. The 750 ms watchdog still retries failed first reads.
+    if (movingInside()) await poll();
+    else {
+      projectionRevision++;
+      await poll('all');
+    }
   }
 }
 function poll(content = 'none') {

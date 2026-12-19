@@ -11,7 +11,7 @@ import {
 } from '../../workspace/legacy-content.js';
 /*
  * [INPUT]: 独立功能视图、外壳状态、交互和设置视图。
- * [OUTPUT]: 同步停靠位置后渲染唯一工作台并交接前后位置，业务内容委托 workspace/legacy-content；侧栏收起复用胶囊并清理编排，宿主暂时让位保留节点。
+ * [OUTPUT]: 同步停靠位置后渲染唯一工作台，先标记换位再同步材质，业务内容委托 workspace/legacy-content；侧栏收起复用胶囊并清理编排，宿主暂时让位保留节点。
  * [POS]: 视图组合层，设置请求由 codex/runtime/settings-sync 负责。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -277,11 +277,14 @@ function renderFloat(options = {}) {
       shellState.root.style.display = 'none';
       return;
     }
-    applyMaterial({ animate: false });
+    if (!playPlacement) applyMaterial({ animate: false });
     applyPosition(dockLayout);
     installPanelDrag();
     if (!options.preserveMorph && !shellState.morphAnimation) settleMorph(shellState.open ? 1 : 0);
-    playPlacement?.();
+    if (playPlacement) {
+      playPlacement();
+      applyMaterial({ animate: false });
+    }
     syncEyeTracking();
     return;
   }

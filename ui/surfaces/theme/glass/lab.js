@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 内嵌胶囊 appearance/stop 事件、SVG 渲染器。
- * [OUTPUT]: 内嵌液态安装/清理、Regular/Clear 同步、焦点状态与探针。
+ * [OUTPUT]: 内嵌液态安装/清理、换位落定后更新折射图、Regular/Clear 同步、焦点状态与探针。
  * [POS]: 正式与开发构建共用的内嵌液态入口；弹出仍由 AppKit 渲染。
  * [PROTOCOL]: 变更时核对 AGENTS.md。
  */
@@ -40,7 +40,7 @@ function refresh() {
     frame = requestAnimationFrame(() => {
       frame = 0;
       try {
-        glass?.refresh(variant());
+        if (!surface?.closest('[data-placement-motion]')) glass?.refresh(variant());
       } catch {
         stop();
         phase = 'error';
@@ -65,7 +65,7 @@ function sync() {
   if (!surface) return;
   try {
     glass = createSvgGlass(surface);
-    glass.refresh(variant());
+    if (!surface.closest('[data-placement-motion]')) glass.refresh(variant());
     root.setAttribute('data-glass-backend', 'svg');
     focusChanged();
     phase = 'ready';
@@ -78,7 +78,12 @@ function sync() {
     observer.observe(root, {
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-open', 'data-detached', 'data-liquid-variant'],
+      attributeFilter: [
+        'data-open',
+        'data-detached',
+        'data-liquid-variant',
+        'data-placement-motion',
+      ],
     });
   } catch {
     stop();

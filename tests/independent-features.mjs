@@ -1,5 +1,5 @@
 /* [INPUT]: Synthetic host runtime and feature transport fixture.
- * [OUTPUT]: Independent sidebar/overlay views, cached outline availability without DOM replacement, drafts and owner handoff acceptance.
+ * [OUTPUT]: Independent sidebar/overlay views, cached outline availability, drafts and owner handoffs including a busy destination.
  * [POS]: Browser regression; no live tasks or Apple lists.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { workspaceAction } from './workbench-actions.mjs';
@@ -114,7 +114,10 @@ export function independentFeatureCases({ mode, syncSettings }) {
               activeFeature: fixture.activeFeature,
             });
             const entry = entries.get(p.id);
-            if (p.id === 'board' && fixture.busyOnce.delete(p.op)) {
+            const busyDestination =
+              p.op === 'ready' && entry?.pending?.grouped && fixture.busyReady > 0;
+            if (p.id === 'board' && (busyDestination || fixture.busyOnce.delete(p.op))) {
+              if (busyDestination) fixture.busyReady--;
               queueMicrotask(() =>
                 window.__companionDesktop.complete(id, {
                   error: p.op === 'ready' ? '请求较多，请稍后再试' : '请求不可用，请稍后重试',
@@ -469,6 +472,12 @@ export function independentFeatureCases({ mode, syncSettings }) {
         );
 
         for (let i = 0; i < 3; i++) {
+          if (i === 1)
+            await page.evaluate(() => {
+              // Keep the bridge busy beyond the immediate retries. The ordinary
+              // ownership watchdog must retry the target read and finish the move.
+              window.workbenchFixture.busyReady = 3;
+            });
           await configureFeature('board', 'overlay');
           await page.waitForFunction(
             () =>
@@ -477,6 +486,8 @@ export function independentFeatureCases({ mode, syncSettings }) {
           );
           await board.getByRole('textbox', { name: '添加待办', exact: true }).waitFor();
           assert.equal(await outline.count(), 1);
+          if (i === 1)
+            assert.equal(await page.evaluate(() => window.workbenchFixture.busyReady), 0);
           if (i === 0) {
             await checkOverlayMotion(page, configureFeature);
             await page.emulateMedia({ reducedMotion: 'no-preference' });
