@@ -1,5 +1,5 @@
 /* [INPUT]: Real window menu, layout controller and isolated synthetic feature nodes.
- * [OUTPUT]: Preset switching preserves DOM/drafts/scroll, overlay header geometry, menu keyboard, save failure and pin interactions.
+ * [OUTPUT]: Preset switching preserves DOM/drafts/scroll, overlay header geometry, clipped and zoomed menu hits, keyboard, save failure and pin interactions.
  * [POS]: Browser regression without host data, screenshots or native permissions.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -117,6 +117,76 @@ test('one workspace menu exposes all three destinations separately from layout a
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
     assert.deepEqual(await page.evaluate(() => window.requests), []);
   }
+});
+
+test('the menu and preset form can be clicked beyond a clipped 240px sidebar', async (t) => {
+  const page = await (await getBrowser()).newPage({ viewport: { width: 900, height: 620 } });
+  t.after(() => page.close());
+  await fixture(page, 'sidebar');
+  await page.locator('#root').evaluate((root) => {
+    root.style.cssText +=
+      ';inset:16px 0 auto auto;width:240px;height:450px;overflow:hidden;contain:paint;zoom:1.2';
+  });
+  const trigger = page.locator('[data-window-menu]');
+  const panel = page.locator('.csw-window-menu-panel:popover-open');
+  const check = async () => {
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    );
+    assert.equal(await panel.count(), 1);
+    return panel.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const frame = node.closest('.csw-workbench').getBoundingClientRect();
+      const button = node
+        .closest('.csw-window-menu')
+        .querySelector('[data-window-menu]')
+        .getBoundingClientRect();
+      return {
+        outside: frame.left - box.left,
+        width: box.width,
+        alignment: box.right - button.right,
+        visible:
+          box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
+        hit: node.contains(document.elementFromPoint(box.left + 4, box.top + 40)),
+        scroll: [node.scrollWidth - node.clientWidth, node.scrollHeight - node.clientHeight],
+      };
+    });
+  };
+  await trigger.click();
+  const opened = await check();
+  assert.ok(opened.visible && opened.hit && opened.outside > 15);
+  assert.ok(Math.abs(opened.width - 288) < 1 && Math.abs(opened.alignment) < 1);
+  await page.setViewportSize({ width: 650, height: 350 });
+  const short = await check();
+  assert.ok(short.visible && short.hit && short.scroll[1] > 0 && short.scroll[0] === 0);
+  await page.keyboard.press('End');
+  assert.ok(
+    await panel
+      .locator('[data-workbench-settings]')
+      .evaluate((el) => el === document.activeElement),
+  );
+  await panel.locator('[data-save-preset]').click();
+  const saving = await check();
+  assert.ok(saving.visible && saving.hit && saving.outside > 15 && Math.abs(saving.alignment) < 1);
+  const input = page.getByLabel('预设名称', { exact: true });
+  await input.fill('窄栏草稿');
+  await page.setViewportSize({ width: 262, height: 350 });
+  const narrow = await check();
+  assert.ok(narrow.visible && narrow.hit && narrow.scroll[0] === 0);
+  assert.equal(await input.inputValue(), '窄栏草稿');
+  await page.keyboard.press('Escape');
+  assert.equal(await panel.count(), 0);
+  assert.ok(await trigger.evaluate((el) => el === document.activeElement));
+  await page.setViewportSize({ width: 900, height: 620 });
+  await trigger.click();
+  const option = panel.locator('[data-window-placement="overlay"]');
+  assert.ok((await option.boundingBox()).x + 3 < (await page.locator('#root').boundingBox()).x);
+  await option.click({ position: { x: 3, y: 16 } });
+  await page.waitForFunction(() => window.moved === 'overlay');
+  await trigger.click();
+  await page.mouse.click(50, 50);
+  assert.equal(await panel.count(), 0);
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
 });
 
 test('only the overlay insets the whole toolbar and reuses the top content gap', async (t) => {

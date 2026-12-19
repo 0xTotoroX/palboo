@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Playwright Chromium、buildPanel、合成宿主与设置 fixture。
- * [OUTPUT]: 工作台真实布局、内外双向切换时的可见性和透明度、新聊天/Dots 范围、Dock 和状态栏统一入口、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
+ * [OUTPUT]: 工作台真实布局、内外双向切换时的可见性和透明度、新聊天/Dots 范围、Dock 和状态栏统一入口、菜单收起、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
  * [POS]: 独立浏览器验收；只模拟后台桥，不请求模型、不读取真实聊天。
  * [PROTOCOL]: 变更时核对 tests/AGENTS.md；入口与地图由主任务维护。
  */
@@ -842,6 +842,19 @@ const cases = [
         }
         const menuBox = await page.getByRole('menu', { name: '工作台菜单' }).boundingBox();
         assert.ok(menuBox.x >= 0 && menuBox.x + menuBox.width <= wide.width);
+        if (placement === 'overlay') {
+          await page.keyboard.press('Escape');
+          assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+          assert.equal((await workspaceAction(page, 'state')).visible, true);
+          await trigger.click();
+          await page.getByRole('menuitem', { name: '保存布局…', exact: true }).click();
+          await workspaceAction(page, 'hide');
+          await page.locator('.csw-window-menu-panel:popover-open').waitFor({ state: 'detached' });
+          await workspaceAction(page, 'show');
+          await trigger.waitFor();
+          assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+          await trigger.click();
+        }
         await page.getByRole('menuitemradio', { name: '阅读', exact: true }).click();
         await page.waitForFunction(
           () =>

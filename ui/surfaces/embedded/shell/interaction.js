@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 胶囊 DOM、几何、外观与指针/键盘事件。
- * [OUTPUT]: 内嵌表情单击收放、双击切换窗口，按指针输入时间识别双击；浮层标题空白处拖动与取消、缩放和键盘操作。
+ * [OUTPUT]: 内嵌表情单击收放、双击切换窗口，按指针输入时间识别双击；浮层标题空白处拖动与取消、缩放和键盘操作，Esc 优先关闭已展开的菜单。
  * [POS]: 外壳交互层；效果在 effects，原生手势经 desktop/legacy/transport 转发。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -645,6 +645,9 @@ function onGlassClick(event) {
 }
 
 function onKeyDown(event) {
+  // Escape belongs to the open menu or its save form before the floating workbench.
+  if (event.key === 'Escape' && event.target?.closest?.('.csw-workbench-controls[data-menu-open]'))
+    return;
   if (event.key === 'Escape' && shellState.drag?.moved) {
     event.preventDefault();
     event.stopImmediatePropagation();

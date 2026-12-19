@@ -1,5 +1,5 @@
 /* [INPUT]: Current main window, checked layout snapshots and existing pin/settings callbacks.
- * [OUTPUT]: Shared placement and layout controls, settings, pinning and draft-preserving preset saves.
+ * [OUTPUT]: Viewport-bound embedded menus and preset forms, shared placement, settings and desktop pinning.
  * [POS]: Shared sidebar/overlay/desktop chrome; only desktop receives pin/lease capabilities.
  * [PROTOCOL]: Keep workspace/AGENTS.md in sync. */
 import { tr } from '../../shared/i18n.js';
@@ -36,6 +36,16 @@ export function installWindowMenu(
   root.querySelector('[data-menu-pin]').hidden = !pin;
   root.querySelector('[data-menu-pin] + .csw-menu-divider').hidden = !pin;
   const events = new AbortController();
+  const frame = root.closest('.csw-workbench');
+  // A manual popover keeps the existing DOM, theme and focus handlers but
+  // paints outside the clipped dock, even when the host has two chat panes.
+  const floating = !!container.closest('[data-window="embedded"]') && !!menu.showPopover;
+  if (floating) menu.popover = form.popover = 'manual';
+  // The top layer can outlive a collapsed shell. Its inert state changes
+  // even when its box stays the same size and no resize is delivered.
+  const collapse = new MutationObserver(() => {
+    if (trigger.closest('[inert]')) close();
+  });
   let state,
     pinned = true,
     pending = false,
@@ -43,20 +53,65 @@ export function installWindowMenu(
     saveContext;
   const busy = () => pending || isBusy();
   function fitMenu() {
-    // 页面浮层可小于聊天视口，按实际工作台的可用高度限制菜单。
-    const frame = root.closest('.csw-workbench');
-    if (!frame || menu.hidden) return;
-    const zoom = layoutZoom(menu);
-    const available =
-      (frame.getBoundingClientRect().bottom - menu.getBoundingClientRect().top) / zoom;
-    menu.style.maxHeight = Math.max(64, Math.floor(available) - 8) + 'px';
+    const panel = menu.hidden ? form : menu;
+    if (!frame || panel.hidden) return;
+    const zoom = panel.currentCSSZoom || layoutZoom(panel);
+    if (!floating) {
+      const available =
+        (frame.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) / zoom;
+      panel.style.maxHeight = Math.max(64, Math.floor(available) - 8) + 'px';
+      return;
+    }
+    const anchor = trigger.getBoundingClientRect();
+    if (!anchor.width || !anchor.height || trigger.closest('[inert]')) return close();
+    // Opening the menu refreshes ownership. A newly discovered placement can
+    // reparent the visible shell and remove its popover from the top layer.
+    if (!panel.matches(':popover-open')) {
+      if (panel === form || pending) return close();
+      panel.showPopover();
+      if (document.activeElement === document.body) focusFirst();
+    }
+    const viewport = window.visualViewport;
+    const edge = 8 * zoom;
+    const gap = 4 * zoom;
+    const left = (viewport?.offsetLeft ?? 0) + edge;
+    const top = (viewport?.offsetTop ?? 0) + edge;
+    const right = left + (viewport?.width ?? window.innerWidth) - 2 * edge;
+    const bottom = top + (viewport?.height ?? window.innerHeight) - 2 * edge;
+    const below = bottom - anchor.bottom - gap;
+    const above = anchor.top - gap - top;
+    panel.style.maxWidth = Math.max(0, (right - left) / zoom) + 'px';
+    panel.style.maxHeight = Math.max(0, Math.max(above, below) / zoom) + 'px';
+    const box = panel.getBoundingClientRect();
+    const x = Math.max(left, Math.min(anchor.right, right) - box.width);
+    const y =
+      box.height > below && above > below ? anchor.top - gap - box.height : anchor.bottom + gap;
+    panel.style.left = x / zoom + 'px';
+    panel.style.top = Math.max(top, Math.min(y, bottom - box.height)) / zoom + 'px';
+  }
+  function hide(panel) {
+    if (floating && panel.matches(':popover-open')) panel.hidePopover();
+    panel.hidden = true;
+  }
+  function show(panel) {
+    hide(panel === form ? menu : form);
+    panel.hidden = false;
+    if (floating && !panel.matches(':popover-open')) panel.showPopover();
+    if (panel === menu) applyTypography();
+    fitMenu();
+  }
+  function focusFirst() {
+    menu.querySelector('button:not(:disabled):not([hidden])')?.focus({ preventScroll: true });
   }
   function close(focus = false) {
-    menu.hidden = form.hidden = true;
+    if (menu.hidden && form.hidden) return;
+    collapse.disconnect();
+    hide(menu);
+    hide(form);
     message.hidden = true;
     trigger.setAttribute('aria-expanded', 'false');
     delete container.dataset.menuOpen;
-    if (focus) trigger.focus();
+    if (focus) trigger.focus({ preventScroll: true });
   }
   function applyTypography() {
     const { typography, typographyPreferences } = state?.appearance || {};
@@ -74,14 +129,15 @@ export function installWindowMenu(
   function open() {
     if (!state || busy()) return;
     message.hidden = true;
-    form.hidden = true;
     render();
-    menu.hidden = false;
-    applyTypography();
-    fitMenu();
     trigger.setAttribute('aria-expanded', 'true');
     container.dataset.menuOpen = 'true';
-    menu.querySelector('button:not(:disabled):not([hidden])')?.focus();
+    const panel = trigger.closest('.csw-panel');
+    if (floating && panel)
+      collapse.observe(panel, { attributes: true, attributeFilter: ['inert'] });
+    show(menu);
+    menu.scrollTop = 0;
+    focusFirst();
   }
   async function run(action, onSuccess = () => close(true)) {
     if (busy()) return;
@@ -201,8 +257,7 @@ export function installWindowMenu(
           ...layoutContext(state, lease),
           layout: layoutSnapshot(layout(), mainFeatureIds(state)),
         };
-        menu.hidden = true;
-        form.hidden = false;
+        show(form);
         name.focus();
       }
     },
@@ -262,7 +317,7 @@ export function installWindowMenu(
     (event) => {
       if (!root.contains(event.target)) close();
     },
-    { signal: events.signal },
+    { capture: true, signal: events.signal },
   );
   root.addEventListener(
     'focusout',
@@ -272,21 +327,34 @@ export function installWindowMenu(
     { signal: events.signal },
   );
   const resize = new ResizeObserver(fitMenu);
-  const frame = root.closest('.csw-workbench');
   if (frame) resize.observe(frame);
+  if (floating) {
+    resize.observe(menu);
+    resize.observe(form);
+    const options = { signal: events.signal };
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) close();
+      },
+      options,
+    );
+    window.addEventListener('resize', fitMenu, options);
+    window.visualViewport?.addEventListener('resize', fitMenu, options);
+    window.visualViewport?.addEventListener('scroll', fitMenu, options);
+  }
   return {
     update(next, alwaysOnTop) {
       state = next;
       pinned = alwaysOnTop;
       render();
-      if (!menu.hidden) {
-        applyTypography();
-        fitMenu();
-      }
+      if (!menu.hidden) applyTypography();
+      fitMenu();
     },
     destroy() {
       resize.disconnect();
       events.abort();
+      close();
       root.remove();
     },
   };
