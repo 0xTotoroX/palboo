@@ -1,5 +1,5 @@
 /* [INPUT]: 开发版原生菜单拨盘与合成的已提交模型选择器。
- * [OUTPUT]: 档位、速度、原生点击、滚动、目标过期和清理检查。
+ * [OUTPUT]: 缩放后的贴合与命中、档位、速度、原生点击、滚动、目标过期和清理检查。
  * [POS]: Chromium 隔离验收，不访问真实聊天。 [PROTOCOL]: 见 tests/AGENTS.md。 */
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
@@ -30,8 +30,15 @@ before(async () => {
 });
 after(() => browser?.close());
 
-async function fixture(t, { left = false, lang = 'en', reducedMotion = 'no-preference' } = {}) {
-  const p = await browser.newPage({ viewport: { width: 806, height: 515 }, reducedMotion });
+async function fixture(
+  t,
+  { left = false, lang = 'en', reducedMotion = 'no-preference', zoom = 1 } = {},
+) {
+  const p = await browser.newPage({
+    viewport: zoom === 1 ? { width: 806, height: 515 } : { width: 2110, height: 740 },
+    deviceScaleFactor: zoom === 1 ? 1 : 2,
+    reducedMotion,
+  });
   t.after(() => p.close());
   p.setDefaultTimeout(2500);
   await p.setContent(`<!doctype html><html lang="${lang}"><style>
@@ -100,6 +107,10 @@ async function fixture(t, { left = false, lang = 'en', reducedMotion = 'no-prefe
       },
     };
   });
+  if (zoom !== 1)
+    await p.locator('#list').evaluate((menu, z) => {
+      Object.assign(menu.style, { zoom: String(z), left: '950px', top: '180px', width: '254px' });
+    }, zoom);
   await p.addScriptTag({ content: script });
   const dial = p.locator('[data-palboo-model-dial]'),
     rows = p.locator('[role=menuitemradio]');
@@ -215,4 +226,56 @@ test('keyboard commits once and teardown removes listeners and the menu child', 
   await p.locator('#trigger').click();
   await p.waitForTimeout(200);
   assert.equal(await dial.count(), 0);
+});
+
+async function assertAttached(dial, left) {
+  const { gap, base, inside, reachable } = await dial.evaluate((el, onLeft) => {
+    const m = el.parentElement.getBoundingClientRect(),
+      b = el.getBoundingClientRect();
+    const last = el.shadowRoot.querySelector('.level:last-of-type').getBoundingClientRect();
+    return {
+      gap: onLeft ? m.left - b.right : b.left - m.right,
+      base: b.bottom - m.bottom,
+      inside: b.top >= 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight,
+      reachable:
+        document.elementFromPoint(last.x + last.width / 2, last.y + last.height / 2) === el,
+    };
+  }, left);
+  assert.ok(gap >= -2 && gap <= 0, 'unexpected seam ' + gap);
+  assert.ok(Math.abs(base) < 1, 'bottom drift ' + base);
+  assert.ok(inside && reachable, 'the last level must be visible and hit-testable');
+}
+
+for (const zoom of [0.8, 1.2, 1.3]) {
+  test(
+    'zoomed native menu stays attached and hits the displayed grade and speed at ' + zoom,
+    async (t) => {
+      const { p, dial, down, point } = await fixture(t, { zoom });
+      await assertAttached(dial, false);
+      await down(2);
+      await point(3, 1);
+      await p.mouse.up();
+      await p.waitForFunction(() => calls.length);
+      assert.deepEqual(await p.evaluate(() => calls.map((entry) => entry.selection)), [
+        { model: 'id2', reasoning: 'xhigh', speed: 'fast' },
+      ]);
+    },
+  );
+}
+test('an open dial follows its zoomed portal and cancels an obsolete drag', async (t) => {
+  const { p, dial, down, point } = await fixture(t);
+  const menu = p.locator('#list');
+  await menu.evaluate((el) => {
+    el.parentElement.style.zoom = '1.2';
+    el.style.transform = 'translate(-4px, 3px)';
+  });
+  await assertAttached(dial, true);
+  await menu.evaluate((el) => (el.style.transform = 'translate(-150px, -15px)'));
+  await assertAttached(dial, false);
+  await down(0);
+  await point(6, 2);
+  await menu.evaluate((el) => (el.parentElement.style.zoom = '1'));
+  await dial.waitFor({ state: 'detached' });
+  await p.mouse.up();
+  assert.deepEqual(await p.evaluate(() => calls), []);
 });

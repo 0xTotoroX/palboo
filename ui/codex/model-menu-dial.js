@@ -1,11 +1,12 @@
 /* [INPUT]: 开发版已启用的模型快切、官方高级菜单、已提交的模型行与选择器能力。
- * [OUTPUT]: 临时菜单子节点、滑选预览与单次经原适配器核验的选择；返回清理函数。
+ * [OUTPUT]: 随菜单定位与缩放的临时子节点、滑选预览与单次经原适配器核验的选择；返回清理函数。
  * [POS]: Work/Codex 菜单交互，普通 Chat 及原生单击不接管。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { nativePath } from './side-chat-native.js';
 import { createMenuArc } from './model-menu-arc.js';
 import { reasoningLevels, modelSpeeds, supportsModelSpeed } from '../features/model/catalog';
 import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
 import { tr } from '../shared/i18n.js';
+import { layoutZoom } from '../shared/typography';
 import { clamp } from '../shared/text.js';
 
 const one = (items) => (items.length === 1 ? items[0] : null);
@@ -107,17 +108,49 @@ function readRows(view, trigger, snap, known) {
   };
 }
 
-function place(menu, levels) {
-  const count = levels.length;
-  const r = menu.getBoundingClientRect();
+// Rect 和鼠标坐标属于视口。顶层 popover 仍继承菜单的 CSS 缩放，
+// 在比较两侧空间、限高和写入 fixed 坐标前，统一换回菜单的布局单位。
+function dialBounds(menu, count) {
+  const rect = menu.getBoundingClientRect();
+  const zoom = menu.currentCSSZoom || layoutZoom(menu);
+  const viewport = window.visualViewport;
+  const x = viewport?.offsetLeft ?? 0;
+  const y = viewport?.offsetTop ?? 0;
+  const right = x + (viewport?.width ?? innerWidth);
+  const bottom = y + (viewport?.height ?? innerHeight);
   const minWidth = 196;
-  const left = innerWidth - r.right - 8 < minWidth;
-  const width = Math.min(282, Math.floor((left ? r.left : innerWidth - r.right) - 8));
+  const spaceRight = (right - rect.right) / zoom - 8;
+  const spaceLeft = (rect.left - x) / zoom - 8;
+  const left = spaceRight < minWidth;
+  const width = Math.min(282, Math.floor(left ? spaceLeft : spaceRight));
   const height = Math.min(
-    innerHeight - 16,
-    Math.max(count * 29 + 66, 238, Math.min(420, r.height)),
+    Math.floor((bottom - y) / zoom) - 16,
+    Math.max(count * 29 + 66, 238, Math.min(420, Math.round(rect.height / zoom))),
   );
   if (width < minWidth || height < count * 22 + 66) return;
+  return {
+    left,
+    width,
+    height,
+    zoom,
+    x: left ? rect.left / zoom - width + 1 : rect.right / zoom - 1,
+    y: clamp(rect.bottom / zoom - height, y / zoom + 8, bottom / zoom - height - 8),
+  };
+}
+function position(host, bounds) {
+  const { x, y, width, height } = bounds;
+  Object.assign(host.style, {
+    left: x + 'px',
+    top: y + 'px',
+    width: width + 'px',
+    height: height + 'px',
+  });
+}
+
+function place(menu, levels) {
+  const bounds = dialBounds(menu, levels.length);
+  if (!bounds) return;
+
   const host = document.createElement('div');
   host.dataset.palbooModelDial = '';
   host.dataset.palbooFeaturesRoot = 'model-dial';
@@ -131,15 +164,12 @@ function place(menu, levels) {
     boxSizing: 'border-box',
     pointerEvents: 'auto',
     colorScheme: getComputedStyle(menu).colorScheme,
-    left: (left ? r.left - width + 1 : r.right - 1) + 'px',
-    top: clamp(r.bottom - height, 8, innerHeight - height - 8) + 'px',
-    width: width + 'px',
-    height: height + 'px',
   });
+  position(host, bounds);
   menu.append(host);
   try {
     host.showPopover();
-    return { host, arc: createMenuArc(host, levels, left) };
+    return { host, bounds, arc: createMenuArc(host, levels, bounds.left) };
   } catch {
     host.remove();
   }
@@ -239,7 +269,7 @@ export function installModelMenuDial(isCurrent) {
       if (!placed) return;
       session = new AbortController();
       const { signal } = session;
-      const { host, arc } = placed;
+      const { host } = placed;
       signal.addEventListener('abort', () => host.remove(), { once: true });
       async function commit(row, selection) {
         if (pending || signal.aborted || !selection) return;
@@ -278,7 +308,7 @@ export function installModelMenuDial(isCurrent) {
           pending = false;
         }
       }
-      bind({ menu, view, trigger, host, arc, data, signal, commit, dismiss });
+      bind({ menu, view, trigger, ...placed, data, signal, commit, dismiss });
     }
     watch = requestAnimationFrame(inspect);
   }
@@ -297,7 +327,7 @@ export function installModelMenuDial(isCurrent) {
   };
 }
 
-function bind({ menu, view, trigger, host, arc, data, signal, commit, dismiss }) {
+function bind({ menu, view, trigger, host, arc, bounds, data, signal, commit, dismiss }) {
   const { rows, current } = data;
   let source = data.checked,
     drag = null,
@@ -334,20 +364,44 @@ function bind({ menu, view, trigger, host, arc, data, signal, commit, dismiss })
     attributes: true,
     attributeFilter: ['aria-controls', 'aria-expanded'],
   });
-  const size = new ResizeObserver(() => {
-    if (!valid() || menu.offsetWidth !== initialWidth || menu.offsetHeight !== initialHeight)
-      dismiss();
-  });
-  const initialWidth = menu.offsetWidth,
-    initialHeight = menu.offsetHeight;
+  function align() {
+    if (signal.aborted) return;
+    if (!valid()) return dismiss();
+    const next = dialBounds(menu, data.levels.length);
+    if (!next) return dismiss();
+    const redraw =
+      next.left !== bounds.left || next.width !== bounds.width || next.height !== bounds.height;
+    if (!redraw && next.x === bounds.x && next.y === bounds.y && next.zoom === bounds.zoom) return;
+    // 已开始的手势只使用按下时的坐标系，不能把旧落点提交给移动后的列表。
+    if (drag) return dismiss();
+    bounds = next;
+    position(host, bounds);
+    if (redraw) {
+      const focused = arc.board.matches(':focus');
+      const preview = arc.selection() ?? current;
+      arc = createMenuArc(host, data.levels, bounds.left);
+      arc.show(rows.get(source), preview);
+      if (focused) arc.board.focus({ preventScroll: true });
+    }
+  }
+  const size = new ResizeObserver(align);
   size.observe(menu);
-  window.addEventListener('resize', dismiss, options);
+  // 宿主用外层 transform 移动菜单，单看尺寸无法发现。只观察已打开菜单的祖先属性。
+  const placement = new MutationObserver(align);
+  for (let node = menu; node; node = node.parentElement) {
+    placement.observe(node, { attributes: true, attributeFilter: ['style', 'class'] });
+  }
+  window.addEventListener('resize', align, options);
+  window.visualViewport?.addEventListener('resize', align, options);
+  window.visualViewport?.addEventListener('scroll', align, options);
+
   window.addEventListener('blur', dismiss, { signal });
   signal.addEventListener(
     'abort',
     () => {
       observer.disconnect();
       size.disconnect();
+      placement.disconnect();
       cancelAnimationFrame(frame);
       if (drag && host.hasPointerCapture(drag.id)) host.releasePointerCapture(drag.id);
     },

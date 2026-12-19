@@ -1,4 +1,4 @@
-/* [INPUT]: 菜单可见空间、当前模型可用档位和速度、指针坐标。
+/* [INPUT]: 菜单可见空间、当前模型可用档位和速度、视口指针坐标。
  * [OUTPUT]: 哑光弧形拨盘与一次候选选择，预览不写入宿主。
  * [POS]: 仅开发版的原生菜单视图。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { getLocale, tr } from '../shared/i18n.js';
@@ -32,7 +32,7 @@ function smooth(value) {
 }
 
 export function createMenuArc(host, levels, left) {
-  const shadow = host.attachShadow({ mode: 'open' });
+  const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(css);
   shadow.adoptedStyleSheets = [sheet];
@@ -200,8 +200,11 @@ export function createMenuArc(host, levels, left) {
   }
   // 垂直滑动只决定档位，速度分界线不随弧线弯曲。
   function point(event, rect) {
-    const y = clamp(event.clientY - rect.top, margin, h - margin);
-    const raw = (mirror(event.clientX - rect.left) - inset - base - bow / 2) / step;
+    // 用按下时的实际绘制尺寸换算，保留小数缩放，不在每一帧重新读取布局。
+    if (!rect.width || !rect.height) return null;
+    const x = ((event.clientX - rect.left) / rect.width) * w;
+    const y = clamp(((event.clientY - rect.top) / rect.height) * h, margin, h - margin);
+    const raw = (mirror(x) - inset - base - bow / 2) / step;
     // 保留弧线自身的横向宽度，指针对准任一刻度时滑块都落在该条轨道上。
     const band = Math.floor(raw);
     const pad = (bow / 2 + 1) / step;
