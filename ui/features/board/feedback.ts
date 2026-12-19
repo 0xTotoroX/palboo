@@ -1,5 +1,6 @@
-/* [INPUT]: Task command receipts and task projections. [OUTPUT]: User-facing task feedback.
+/* [INPUT]: Task command receipts and task projections. [OUTPUT]: User-facing task feedback. Includes local read recovery.
  * [POS]: Board and Reminders settings presentation. See board/AGENTS.md. */
+import { tr } from '../../shared/i18n.js';
 import type { TaskState } from './api';
 
 export type TaskNotice = {
@@ -67,9 +68,22 @@ function rawMessage(error: unknown) {
   }
 }
 
-export function taskReadNotice(state: TaskState | null, readFailed: boolean) {
+export function taskReadNotice(state: TaskState | null, readFailed: boolean, confirmedAt?: number) {
   if (state?.error) return state.error === storageError ? knownTaskErrors[storageError] : readLocal;
-  return readFailed && !state ? readLocal : '';
+  if (!readFailed) return '';
+  if (!state) return readLocal;
+  if (!confirmedAt) return '';
+  const time = new Date(confirmedAt).toLocaleString(undefined, {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  return state.store.syncEnabled
+    ? tr('本机清单未能刷新。上次确认于 {{time}}，Apple 同步状态待核对。', { time })
+    : tr('本机清单未能刷新。上次确认于 {{time}}。', { time });
 }
 
 export function syncSettingsNotice(state: TaskState) {

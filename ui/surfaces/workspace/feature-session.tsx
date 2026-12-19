@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { setLocale, tr } from '../../shared/i18n.js';
 /* [INPUT]: Owner lease, business projection, cancellable request function, optional surface refresh clock and header slot.
- * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, context-scoped feedback and draft/reading handoff.
+ * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, last verified board read, context-scoped feedback and draft/reading handoff.
  * [POS]: Shared by native windows and host Shadow DOM surfaces; no host parsing.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import {
@@ -129,6 +129,7 @@ export function FeatureView({
   );
   const viewActivation = useRef(0);
   const [readActivation, setReadActivation] = useState<number | null>(0);
+  const lastBoardRead = useRef<number | undefined>(undefined);
   const [connection, setConnection] = useState<'connected' | 'failed' | 'retrying'>('connected');
   const connected = connection === 'connected';
   const awaitingRead = readActivation !== viewActivation.current;
@@ -384,6 +385,8 @@ export function FeatureView({
         if (requireVisibleRead && nowVisible && connected)
           setReadActivation(viewActivation.current);
         // 写入后的首次回读即使与上次轮询相同，也要接续命令结果或清除读取错误。
+        // 清单内容相同也算成功读回。只记时间，不为轮询重绘列表。
+        if (entry.id === 'board' && value.store && !value.error) lastBoardRead.current = Date.now();
         const nextFingerprint = version + ':' + JSON.stringify(value);
         if (nextFingerprint === fingerprint) {
           if (!ready) {
@@ -740,7 +743,7 @@ export function FeatureView({
         )}
       <div
         className="feature-body"
-        aria-busy={!connected}
+        aria-busy={!connected && !(entry.id === 'board' && connection === 'failed')}
         data-reading-key={reading.current.token || entry.id}
         ref={body}
         inert={!active}
@@ -750,6 +753,7 @@ export function FeatureView({
           headerActions={headerActions}
           inlinePluginSetup={entry.placement === 'desktop' || entry.placement === 'edge'}
           refreshIdentity={refreshIdentity}
+          lastBoardRead={lastBoardRead.current}
           gitSession={gitSession}
           hasNotice={!!error || !connected}
           id={entry.id}

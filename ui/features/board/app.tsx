@@ -1,7 +1,7 @@
 import { titles } from '../../shared/features';
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
-/* [INPUT]: Task API, optional surface-supplied state, header slot and polling policy.
+/* [INPUT]: Task API, optional surface-supplied state and read recovery, header slot and polling policy.
  * [OUTPUT]: A group-selectable task list with original write targets, retained disclosure and drafts.
  * [POS]: Task-only application entry; no Codex/model dependencies.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
@@ -27,13 +27,7 @@ import { TaskSearch } from './search';
 import { EditableTitle } from './editable-title';
 import { GroupMenu } from './group-menu';
 import { TaskFeedback } from './notice';
-import {
-  createPending,
-  inflightSyncNotice,
-  readLocal,
-  reviewSync,
-  type TaskNotice,
-} from './feedback';
+import { createPending, inflightSyncNotice, reviewSync, type TaskNotice } from './feedback';
 import { activeTask, dragTasks } from './chat-task';
 import { useComposerDrag } from '../../shared/composer-drag';
 import {
@@ -88,10 +82,14 @@ export function Board({
   poll = true,
   suppliedState,
   connectionError,
+  lastReadAt,
+  refreshSource,
 }: {
   poll?: boolean;
   suppliedState?: TaskState | null;
   connectionError?: string;
+  lastReadAt?: number;
+  refreshSource?: () => Promise<void>;
   headerActions?: HTMLElement;
   request: TaskRequest;
   embedded?: boolean;
@@ -107,15 +105,19 @@ export function Board({
     busy: taskBusy,
     command,
     review,
-  } = useTasks(poll, request, suppliedState, view?.pendingReview);
-  const readIssue = readError || (!state && connectionError ? readLocal : '');
-  const readNotice: TaskNotice | null = readIssue ? { text: readIssue, failed: true } : null;
+    reload,
+  } = useTasks(poll, request, suppliedState, view?.pendingReview, true, {
+    disconnected: !!connectionError,
+    lastReadAt,
+  });
+  const readNotice: TaskNotice | null = readError ? { text: readError, failed: true } : null;
+  const retryRead = connectionError && refreshSource ? refreshSource : reload;
   const [dismissedOccurrence, setDismissedOccurrence] = useState<number>();
   const operationNotice =
     commandNotice?.occurrence !== undefined && commandNotice.occurrence === dismissedOccurrence
       ? null
       : commandNotice;
-  const writeBlocked = !!commandNotice?.review;
+  const writeBlocked = !!commandNotice?.review || !!readError;
   useLayoutEffect(() => {
     if (view) view.pendingReview = commandNotice?.review ? commandNotice : undefined;
   }, [view, commandNotice]);
@@ -414,12 +416,19 @@ export function Board({
     window.addEventListener('board-size', resize);
     return () => window.removeEventListener('board-size', resize);
   }, [request]);
+  const readAction = readNotice && (
+    <button type="button" disabled={busy} onClick={() => void retryRead()}>
+      {tr('重新读取')}
+    </button>
+  );
   if (!state || !store)
     return (
       <main className="loading">
         <h1>{titles.board}</h1>
         {readNotice ? (
-          <TaskFeedback notice={readNotice} required />
+          <TaskFeedback notice={readNotice} required>
+            {readAction}
+          </TaskFeedback>
         ) : (
           <p role="status">{tr('正在读取本地任务…')}</p>
         )}
@@ -531,22 +540,25 @@ export function Board({
       (notice && !notice.at))
       ? notice
       : null;
-  const noticeAction = notice?.review ? (
-    <button type="button" disabled={busy} onClick={() => void review()}>
-      {tr('已核对，关闭提示')}
-    </button>
-  ) : notice?.text === createPending && inflight?.action === 'create' ? (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={() => {
-        if (confirm(tr('确认已核对 Apple 提醒事项？此操作会归档本地记录。')))
-          void command({ op: 'uncertain', confirmChecked: true });
-      }}
-    >
-      {tr('已核对，归档本地记录')}
-    </button>
-  ) : null;
+  const noticeAction =
+    notice === readNotice ? (
+      readAction
+    ) : notice?.review ? (
+      <button type="button" disabled={busy} onClick={() => void review()}>
+        {tr('已核对，关闭提示')}
+      </button>
+    ) : notice?.text === createPending && inflight?.action === 'create' ? (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          if (confirm(tr('确认已核对 Apple 提醒事项？此操作会归档本地记录。')))
+            void command({ op: 'uncertain', confirmChecked: true });
+        }}
+      >
+        {tr('已核对，归档本地记录')}
+      </button>
+    ) : null;
   const isTaskCollapsed = (id: string) =>
     store.collapsedTasks?.includes(id) ?? !!localCollapsedTasks[id];
   async function setCollapsed(id: string, collapsed: boolean, passive = false) {

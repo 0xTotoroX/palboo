@@ -1,5 +1,5 @@
 /* [INPUT]: Board and task settings with a synthetic task transport.
- * [OUTPUT]: Confirmed local writes, Apple readback, and no replay after an unknown result.
+ * [OUTPUT]: Local writes, read interruptions across hosts, Apple readback and no replay.
  * [POS]: Isolated browser regression. No daily data, EventKit or external network. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -139,6 +139,11 @@ function Settings() {
   return <div className="settings-app"><main className="settings-content"><div data-settings-page="board" hidden={!active}><TaskSettings active={active} tasks={tasks}/></div></main></div>;
 }
 const root = createRoot(document.querySelector('#root'));
+window.supply = disconnected => root.render(
+  <Board request={request} suppliedState={state} connectionError={disconnected ? 'private host error' : undefined}
+    refreshSource={async () => { window.hostReads++; window.supply(false); }} />
+);
+window.hostReads = 0;
 if (window.showSettings) root.render(<Settings/>);
 else root.render(<Board request={request} poll={false}/>);
 `,
@@ -212,6 +217,88 @@ test('the saved local edit stays visible while Apple sync and passive read recov
   await row.getByRole('button', { name: '合成本机新标题' }).waitFor();
   assert.equal(await page.locator('.palboo-feedback').count(), 0);
   assert.equal(await page.evaluate(() => writes.length), 1);
+});
+
+test('a persistent read failure keeps the confirmed edit and offers only a read retry', async (t) => {
+  const page = await visit(t);
+  await page.getByRole('button', { name: '合成旧任务', exact: true }).click();
+  const input = page.getByRole('textbox', { name: '重命名' });
+  await input.fill('合成保留内容');
+  await page.evaluate(() => (window.mode = 'readback'));
+  await input.press('Enter');
+  const title = page.getByRole('button', { name: '合成保留内容', exact: true });
+  await title.waitFor();
+  assert.equal(await page.getByRole('alert').count(), 0);
+  const alert = page.getByRole('alert').filter({ hasText: '本机清单未能刷新' });
+  await alert.waitFor();
+  assert.match(await alert.innerText(), /上次确认于 .*\d{2}:\d{2}:\d{2}.*Apple 同步状态待核对/);
+  assert.equal(await page.getByText(/private path/).count(), 0);
+  const retry = page.getByRole('button', { name: '重新读取', exact: true });
+  await retry.click();
+  assert(await alert.isVisible());
+  await page.evaluate(() => (window.readFails = false));
+  await retry.click();
+  await alert.waitFor({ state: 'detached' });
+  assert(await title.isVisible());
+  assert.equal(await page.evaluate(() => writes.length), 1);
+});
+
+test('a write attempted during a brief read failure waits for a fresh list without replay', async (t) => {
+  const page = await visit(t);
+  const toggle = page.getByRole('checkbox', { name: '完成任务：合成旧任务' });
+  await toggle.waitFor();
+  await page.evaluate(() => {
+    window.readFails = true;
+    window.dispatchEvent(new Event('focus'));
+  });
+  assert.equal(await page.getByRole('alert').count(), 0);
+  await toggle.click();
+  const alert = page.getByRole('alert').filter({ hasText: '本机清单未能刷新' });
+  await alert.waitFor({ timeout: 1500 });
+  await page.evaluate(() => window.recovered());
+  await alert.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => writes), []);
+  assert(!(await toggle.isChecked()));
+});
+
+test('host recovery uses the owner read and keeps an unchanged projection and draft', async (t) => {
+  const page = await visit(t);
+  await page.evaluate(() => window.supply(false));
+  await page.getByRole('button', { name: '合成旧任务', exact: true }).click();
+  const input = page.getByRole('textbox', { name: '重命名' });
+  await input.fill('未提交的修改');
+  await page.evaluate(() => window.supply(true));
+  const alert = page.getByRole('alert').filter({ hasText: '本机清单未能刷新' });
+  await alert.waitFor();
+  assert.equal(await page.getByText('private host error').count(), 0);
+  assert.equal(await input.inputValue(), '未提交的修改');
+  await page.getByRole('button', { name: '重新读取', exact: true }).click();
+  await alert.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => window.hostReads), 1);
+  assert.deepEqual(await page.evaluate(() => writes), []);
+  assert.equal(await input.inputValue(), '未提交的修改');
+});
+
+test('settings recovery preserves the sync switch, retries reads and never toggles it', async (t) => {
+  const page = await visit(t, true);
+  const sync = page.getByRole('switch', { name: 'Apple 提醒事项同步', exact: true });
+  await page.waitForFunction(
+    () => document.querySelector('#reminders-enabled')?.getAttribute('aria-checked') === 'true',
+  );
+  const before = await page.evaluate(() => writes.length);
+  await page.evaluate(() => {
+    window.readFails = true;
+    window.dispatchEvent(new Event('focus'));
+  });
+  const alert = page.getByRole('alert').filter({ hasText: '本机清单未能刷新' });
+  await alert.waitFor();
+  assert(await sync.isDisabled());
+  assert.equal(await sync.getAttribute('aria-checked'), 'true');
+  await page.evaluate(() => (window.readFails = false));
+  await page.getByRole('button', { name: '重新读取', exact: true }).click();
+  await alert.waitFor({ state: 'detached' });
+  assert(await sync.isEnabled());
+  assert.equal(await page.evaluate(() => writes.length), before);
 });
 
 async function inlineCatalog(page) {

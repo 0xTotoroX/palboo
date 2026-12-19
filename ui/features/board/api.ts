@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Authenticated local task API. [OUTPUT]: Task/group/display DTOs and a refreshable state hook with optional surface-owned passive reads.
- * [POS]: Shared board/settings task client. [PROTOCOL]: Keep board/AGENTS.md in sync. */
+ * [POS]: Shared board/settings task client with guarded writes during read failures. [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   appleSaved,
@@ -172,11 +172,29 @@ export function useTasks(
   suppliedState?: TaskState | null,
   initialReview?: TaskNotice,
   active = true,
+  source?: { disconnected: boolean; lastReadAt?: number },
 ) {
   const managed = suppliedState !== undefined;
   const [state, setState] = useState<TaskState | null>(null);
   const [commandNotice, setCommandNotice] = useState<CommandNotice | null>(initialReview ?? null);
   const [readFailed, setReadFailed] = useState(false);
+  const [showStale, setShowStale] = useState(false);
+  const confirmedAt = useRef(0);
+  const interrupted = readFailed || !!source?.disconnected;
+  // 行内编辑器保留打开时的提交回调，失焦时也必须按此刻的连接状态判断。
+  const interruptedNow = useRef(interrupted);
+  useLayoutEffect(() => {
+    interruptedNow.current = interrupted;
+  }, [interrupted]);
+  useEffect(() => {
+    if (!active || !interrupted) {
+      setShowStale(false);
+      return;
+    }
+    // 与功能容器的短暂断线提示保持一致。用户要写入时立即提示。
+    const timer = setTimeout(() => setShowStale(true), 2500);
+    return () => clearTimeout(timer);
+  }, [active, interrupted]);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const generation = useRef(0);
@@ -186,6 +204,7 @@ export function useTasks(
   const accept = useCallback((next: TaskState) => {
     if (writing.current && latest.current && next.store.revision < latest.current.store.revision)
       return false;
+    if (!next.error) confirmedAt.current = Date.now();
     latest.current = next;
     setState(next);
     setReadFailed(false);
@@ -263,6 +282,10 @@ export function useTasks(
   ): Promise<T | null> {
     const readOnly = ['authorize', 'calendars', 'refreshHierarchy'].includes(String(data.op));
     if (writing.current || (awaitingReview.current && !readOnly)) return null;
+    if (!readOnly && (interruptedNow.current || latest.current?.error)) {
+      if (!target.passive) setShowStale(true);
+      return null;
+    }
     const before = latest.current;
     writing.current = true;
     generation.current++;
@@ -308,7 +331,11 @@ export function useTasks(
       setBusy(false);
     }
   }
-  const readError = taskReadNotice(state, readFailed);
+  const readError = taskReadNotice(
+    state,
+    interrupted,
+    showStale ? Math.max(confirmedAt.current, source?.lastReadAt ?? 0) : undefined,
+  );
   return {
     state,
     readError,

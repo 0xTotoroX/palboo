@@ -3,7 +3,7 @@ import { settingsFeatureGroups } from './feature-groups';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有设置表单、认证 API、共用设置控件及 PALBOO 矢量字标。
- * [OUTPUT]: 普通模式通用页与高级系统分页面共用语言偏好和表单，窄屏标题即目录入口；分组表单保留草稿、保存与错误反馈。
+ * [OUTPUT]: 普通模式通用页与高级系统分页面共用语言偏好和表单，窄屏标题即目录入口；分组表单保留草稿、保存与错误反馈，清单开关可重新读取。
  * [POS]: 设置展示层，不执行后台业务或读取聊天正文。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
 import { setLocale, getLocale } from '../shared/i18n.js';
@@ -50,6 +50,7 @@ import { NextSettings } from './next-settings';
 import { QuickPromptSettings } from './quick-prompt-settings';
 import { ModelSettings } from './model-settings';
 import { useTasks } from '../features/board/api';
+import { TaskReadFeedback, TaskSettingsFeedback } from './task-settings-feedback';
 import { ConnectionSettings } from './connection-settings';
 import { useAgentDelegationMaster, useAgentSkill } from './agent-skill-settings';
 import { LifecyclePreviewSettings } from './lifecycle-preview';
@@ -375,9 +376,16 @@ function App() {
           featurePage="board"
           actions={placement('board')}
           checked={tasks.state?.store.boardEnabled ?? false}
-          disabled={tasks.busy || !tasks.state || !!tasks.state.error}
-          onChange={(boardEnabled) => void tasks.command({ op: 'modules', boardEnabled })}
+          disabled={tasks.busy || !tasks.state || !!tasks.readError || !!tasks.notice?.review}
+          onChange={(boardEnabled) =>
+            void tasks.command({ op: 'modules', boardEnabled }, { at: 'switch' })
+          }
         />
+        {tasks.notice?.review || (tasks.notice?.at === 'switch' && !tasks.readError) ? (
+          <TaskSettingsFeedback notice={tasks.notice} busy={tasks.busy} review={tasks.review} />
+        ) : (
+          <TaskReadFeedback tasks={tasks} />
+        )}
       </div>
     ),
     'task-progress': (

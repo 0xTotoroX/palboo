@@ -1,5 +1,5 @@
 /* [INPUT]: Current Apple lists and sections, scoped revision-checked task commands.
- * [OUTPUT]: Inline list and section management with per-list drafts in task settings. */
+ * [OUTPUT]: Inline list and section management with per-list drafts and read-failure protection. */
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { tr } from '../shared/i18n.js';
 import { Icon } from '../shared/icons/react';
@@ -86,7 +86,7 @@ function ListEditor({
   capture: () => void;
 }) {
   const { state, command, busy, notice } = tasks;
-  const writeDisabled = busy || !!notice?.review || !!state?.store.inflight;
+  const writeDisabled = busy || !!tasks.readError || !!notice?.review || !!state?.store.inflight;
   const writable = !!state?.hierarchyEditable && list.writable;
   const allLists = state?.store.bindings.allLists;
   const groupEditable = writable && allLists && state?.groupEditable;

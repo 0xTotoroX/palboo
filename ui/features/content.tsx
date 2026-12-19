@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Feature identity, business envelope, guarded transport, reading state and optional header slot.
- * [OUTPUT]: Shared feature views, delegation setup, guarded business actions and scoped model recovery.
+ * [OUTPUT]: Shared feature views, delegation setup, guarded actions and scoped model and board recovery.
  * [POS]: Fixed feature composition; persistence and validation remain in existing services.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useCallback, useRef } from 'react';
@@ -68,6 +68,7 @@ export function FeatureContent({
   update,
   headerActions,
   refreshIdentity,
+  lastBoardRead,
   gitSession,
   inlinePluginSetup,
   hasNotice = false,
@@ -76,6 +77,7 @@ export function FeatureContent({
   inlinePluginSetup?: boolean;
   headerActions?: HTMLElement;
   refreshIdentity?: () => Promise<void>;
+  lastBoardRead?: number;
   gitSession?: GitSession;
   id: FeatureId;
   reading: Reading;
@@ -204,6 +206,8 @@ export function FeatureContent({
         headerActions={headerActions}
         locked={locked}
         suppliedState={value as TaskState | null}
+        lastReadAt={lastBoardRead}
+        refreshSource={refreshIdentity}
         connectionError={
           connected ? undefined : tr('服务暂时没有响应，请检查 Palboo 是否正在运行。')
         }

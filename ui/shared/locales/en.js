@@ -1,4 +1,4 @@
-/* [INPUT]: Chinese interface keys, including side-chat snapshot/card labels.
+/* [INPUT]: Chinese interface keys, including board freshness and side-chat snapshot/card labels.
  * [OUTPUT]: English product copy; user-authored content is not translated.
  * [POS]: Shared interface dictionary consumed by shared/i18n.js.
  * [PROTOCOL]: Keep ui/shared/AGENTS.md in sync. */
@@ -140,6 +140,10 @@ export default {
     'This list is read-only. Check its permissions in Apple Reminders.',
   '无法读取本机待办。请确认 Palboo 正在运行，再打开清单。':
     'Could not load local tasks. Make sure Palboo is running, then reopen the task list.',
+  '本机清单未能刷新。上次确认于 {{time}}，Apple 同步状态待核对。':
+    'Could not refresh local tasks. Last verified at {{time}}. Apple sync is unverified.',
+  '本机清单未能刷新。上次确认于 {{time}}。':
+    'Could not refresh local tasks. Last verified at {{time}}.',
   '无法打开本机待办。请到备份与恢复检查可用备份。':
     'Could not open local tasks. Check for a backup in Backup & restore.',
   '有待办的 Apple 列表不可用，请在清单中核对。':
