@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop menu, read-only first frame, native wake for hidden handoff, cancellable return and two-way presentation notifications.
+ * [OUTPUT]: Desktop menu, read-only first frame, control refresh at landing, native wake for hidden handoff, cancellable return and two-way presentation notifications.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -188,16 +188,23 @@ export function startDesktop(request, lease, fontSource) {
       requestingDock = false;
     }
   }
+  function refreshPlacement() {
+    if (polling) placementReadDue = true;
+    else void poll();
+  }
   Object.assign(window, {
     __companionPopout: {
-      refreshPlacement() {
-        if (polling) placementReadDue = true;
-        else void poll();
-      },
+      refreshPlacement,
       presented: () => presented?.(),
       returned: (ok) => returning?.finish(ok),
       motionFinished: () => {
         moving = false;
+        if (stopped || !state) return;
+        // Re-evaluate the normal owner and editing locks on the landing frame.
+        // A status-menu choice must also see the end of the native move.
+        windowMenu.update(state, pinned);
+        windowControls.refresh();
+        refreshPlacement();
       },
       resized: () => {},
       moved: () => {},

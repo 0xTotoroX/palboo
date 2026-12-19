@@ -1,5 +1,5 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: A fully opaque handoff preserves content/drafts/scroll, prepares a read-only first frame, bounds long frames, restores on cancellation and respects reduced motion.
+ * [OUTPUT]: A fully opaque handoff preserves drafts and scroll, prepares a read-only first frame, unlocks at landing, bounds long frames and respects reduced motion.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -24,6 +24,9 @@ test('long host frames cannot skip the move or separate the toolbar from chat sp
     <aside id="slot" style="width:500px"></aside>`);
   await page.addScriptTag({ content: script.outputFiles[0].text });
   const frames = await page.evaluate(async () => {
+    // Deliver the new page's initial viewport resize before installing
+    // the real resize-to-cancel handler that the motion test exercises.
+    await new Promise(requestAnimationFrame);
     const surface = document.querySelector('#surface');
     const workspace = surface.firstElementChild;
     const slot = document.querySelector('#slot');
@@ -441,6 +444,14 @@ test('a slow second pane cannot expose a partial desktop or take ownership befor
   assert.equal(delivery[0], 'show');
   assert.deepEqual(delivery.slice(1, 3).sort(), ['ready-outline', 'ready-prompts']);
   assert.deepEqual(delivery.slice(3), ['main-presented']);
+  await page.waitForFunction(() => !document.querySelector('.csw-workbench').inert);
+  const enabled = await page.evaluate(() => {
+    const trigger = document.querySelector('[data-window-menu]');
+    const during = !trigger.disabled;
+    window.__companionPopout.motionFinished();
+    return [during, !trigger.disabled];
+  });
+  assert.deepEqual(enabled, [false, true], 'unlock on the landing frame, without a polling delay');
 });
 
 test('desktop handoff waits for presentation and restores the source model scroll within the new viewport', async (t) => {
