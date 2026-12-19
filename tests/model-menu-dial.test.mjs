@@ -152,7 +152,7 @@ for (const left of [false, true]) {
       assert.equal(await dial.locator('.level').count(), 7);
       const box = await dial.boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= 806);
-      assert.ok(await dial.locator('header').evaluate((el) => el.scrollWidth <= el.clientWidth));
+      assert.equal(await dial.locator('header').count(), 0);
       await rows.nth(1).click();
       assert.equal(await p.evaluate(() => clicks), 1);
       await rows.last().scrollIntoViewIfNeeded();
@@ -323,9 +323,8 @@ for (const left of [false, true]) {
         footer: '0px',
         top: 0,
       });
-      assert.equal(await dial.locator('header').innerText(), 'Standard');
-      assert.equal(await dial.locator('header [aria-label="Fast"] svg').count(), 1);
-      assert.equal(await dial.locator('header [aria-label="Ultra Fast"] svg').count(), 2);
+      assert.equal(await dial.locator('header').count(), 0);
+      assert.equal(await dial.getAttribute('data-speed-rails'), null);
       assert.equal(await dial.locator('.level').nth(2).innerText(), 'High');
       assert.equal(await board.getAttribute('aria-label'), 'Reasoning');
       await down(0);
@@ -427,17 +426,15 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
   for (const speed of ['fast', 'ultrafast', 'fast', 'standard']) {
     await trigger.click();
     await dial.waitFor();
-    if (speed === 'ultrafast') {
-      const ball = await dial.locator('.thumb circle').boundingBox();
-      const box = await dial.boundingBox();
-      const y = ball.y + ball.height / 2;
-      await p.mouse.move(ball.x + ball.width / 2, y);
-      await p.mouse.down();
-      await p.mouse.move(box.x + box.width + 8, y, { steps: 14 });
-      await p.mouse.up();
-    } else {
-      await dial.locator('[data-speed="' + speed + '"]').click();
-    }
+    const ball = await dial.locator('.thumb circle').boundingBox();
+    const box = await dial.boundingBox();
+    const x = ball.x + ball.width / 2,
+      y = ball.y + ball.height / 2;
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    const end = speed === 'standard' ? x - 65 : box.x + box.width + (speed === 'fast' ? 10 : 70);
+    await p.mouse.move(end, y, { steps: 16 });
+    await p.mouse.up();
     await p.waitForFunction(
       (speed) =>
         host.configs['chat-a'].speed === speed && !document.querySelector('[data-fixture-menu]'),
@@ -458,7 +455,7 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
   assert.equal(await dial.count(), 0);
 });
 
-test('hovering models and reversing a horizontal pull keep one stationary dial', async (t) => {
+test('passing over other models holds the current model and a reversed pull collapses the menu', async (t) => {
   const { p, dial, board, rows, down, point } = await fixture(t, { zoom: 1.2 });
   await p.keyboard.press('Escape');
   await p.evaluate(() => {
@@ -479,7 +476,7 @@ test('hovering models and reversing a horizontal pull keep one stationary dial',
   const initial = await geometry();
   for (const i of [1, 2, 0]) {
     await rows.nth(i).hover();
-    assert.equal(await dial.locator('[data-speed]').count(), i || 3);
+    assert.equal(await dial.locator('output strong').innerText(), 'Model 0');
     assert.deepEqual(await geometry(), initial);
     assert.deepEqual(await dial.boundingBox(), bounds);
   }
@@ -509,7 +506,7 @@ test('switching from Astra offers Sol Ultra Fast even if the open picker only of
   await p.locator('#trigger').click();
   await dial.waitFor();
   await rows.first().hover();
-  assert.equal(await dial.locator('[data-speed="ultrafast"]').count(), 0);
+  assert.equal(await dial.locator('.pull:visible').count(), 0);
   await down(2);
   await point(2, 2);
   await p.mouse.up();
@@ -538,8 +535,7 @@ for (const left of [false, true]) {
       const edge = left ? rect.x : rect.x + rect.width;
       await p.mouse.move(edge + sign * 10, y, { steps: 12 });
       await dial.locator('.pull .stop.active [aria-label="Fast"]').waitFor();
-      const outer = dial.locator('.pull [aria-label="Ultra Fast"]');
-      await outer.waitFor();
+      assert.equal(await dial.locator('.pull [aria-label="Ultra Fast"]:visible').count(), 0);
       await p.waitForFunction(() => {
         const host = document.querySelector('[data-palboo-model-dial]');
         return !host.getAnimations().some((animation) => animation.playState === 'running');
@@ -547,11 +543,16 @@ for (const left of [false, true]) {
       const expanded = await dial.boundingBox();
       assert.ok(expanded.width > rect.width + 40);
       assert.ok(expanded.x >= 0 && expanded.x + expanded.width <= p.viewportSize().width);
-      assert.equal(await board.locator('.rail').count(), 1);
+      assert.equal(await dial.getAttribute('data-speed-rails'), '1');
       assert.deepEqual(await board.boundingBox(), rect);
-      assert.deepEqual(await ball.boundingBox(), box);
+      assert.equal((await ball.boundingBox()).y, box.y);
+      assert.ok(((await ball.boundingBox()).x - box.x) * sign > 10);
       await assertAttached(dial, left);
-      await p.mouse.move(left ? expanded.x - 8 : expanded.x + expanded.width + 8, y, { steps: 8 });
+      const glyph = await dial.locator('.pull .stop.active').boundingBox();
+      assert.ok(glyph.y >= expanded.y);
+      await p.mouse.move(edge + sign * (expanded.width - rect.width + 8), y, { steps: 8 });
+      await dial.locator('.pull .stop.active [aria-label="Ultra Fast"]').waitFor();
+      assert.equal(await dial.getAttribute('data-speed-rails'), '2');
       await p.mouse.up();
       await p.waitForFunction(() => calls.length);
       assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
@@ -560,7 +561,7 @@ for (const left of [false, true]) {
     },
   );
 }
-test('dropping on the double bolt keeps the starting effort; Escape cancels even past the edge', async (t) => {
+test('Esc cancels inside the expansion and a new pull selects Ultra Fast along the same effort', async (t) => {
   const { p, dial, board, down } = await fixture(t);
   const ball = await dial.locator('.thumb circle').boundingBox(),
     rect = await board.boundingBox();
@@ -573,8 +574,8 @@ test('dropping on the double bolt keeps the starting effort; Escape cancels even
   await p.locator('#trigger').click();
   await dial.waitFor();
   await down(2);
-  const bolt = await dial.locator('[data-speed=ultrafast]').boundingBox();
-  await p.mouse.move(bolt.x + bolt.width / 2, bolt.y + bolt.height / 2, { steps: 12 });
+  const grade = await dial.locator('.level.active').boundingBox();
+  await p.mouse.move(rect.x + rect.width + 55, grade.y + grade.height / 2, { steps: 12 });
   await p.mouse.up();
   await p.waitForFunction(() => calls.length);
   assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [

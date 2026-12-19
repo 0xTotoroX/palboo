@@ -7,7 +7,7 @@
   --tick: light-dark(#a7a7b0, #65656d);
   --accent: light-dark(#7240c2, #bda0ff);
   display: grid;
-  grid-template-rows: 32px 1fr 32px;
+  grid-template-rows: 1fr 32px;
   grid-template-columns: var(--dial-width);
   justify-content: start;
   font:
@@ -28,43 +28,16 @@
   justify-content: end;
   border-radius: var(--palboo-dial-top) 0 0 var(--palboo-dial-bottom);
 }
-header,
 output {
   display: flex;
   gap: 4px;
   align-items: center;
+  justify-content: center;
   min-width: 0;
   padding: 0 8px;
   white-space: nowrap;
   font-size: 12px;
   font-weight: 500;
-}
-header {
-  color: var(--muted);
-  display: grid;
-  grid-template-columns: 1fr 28px 28px;
-}
-:host([data-dial-side='left']) header {
-  direction: rtl;
-}
-header .speed-label {
-  cursor: pointer;
-  justify-content: center;
-  min-width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-header .speed-label:first-child {
-  justify-self: start;
-}
-header svg {
-  width: 14px;
-  height: 14px;
-}
-output {
-  justify-content: center;
 }
 output strong {
   overflow: hidden;
@@ -150,8 +123,7 @@ section > svg {
   width: 22px;
   height: 22px;
 }
-.level.active,
-header .active {
+.level.active {
   color: var(--accent);
   font-weight: 640;
 }
@@ -164,12 +136,20 @@ header .active {
 :host([data-unavailable]) output > span {
   color: var(--muted);
 }
+.track:nth-child(2),
+.track:nth-child(3) {
+  opacity: 0;
+}
+:host([data-speed-rails]) .track:nth-child(2),
+:host([data-speed-rails='2']) .track:nth-child(3) {
+  opacity: 1;
+}
 .pull {
   position: absolute;
   left: 100%;
+  top: -16px;
   box-sizing: border-box;
   padding: 0 4px;
-  transform: translateY(-50%);
   pointer-events: none;
   color: var(--muted);
 }
@@ -184,7 +164,7 @@ header .active {
 .stop {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: 22px;
   display: grid;
   place-items: center;
   opacity: 0.65;
@@ -203,6 +183,9 @@ header .active {
   :host {
     transition: width 105ms ease-out;
   }
+  .track {
+    transition: opacity 125ms ease;
+  }
   .stop {
     transition:
       color 90ms ease,
@@ -210,8 +193,5 @@ header .active {
   }
   .level {
     transition: color 80ms ease;
-  }
-  header .speed-label {
-    transition: color 90ms ease;
   }
 }

@@ -84,9 +84,9 @@ function readRows(view, trigger, snap, known) {
     const speeds = modelSpeeds.filter(
       (speed) =>
         supportsModelSpeed(model, speed) &&
-        // 速度控件只描述当前模型。跨模型预览以目标目录为准，写入由官方菜单再核对。
+        // 非当前模型按目录预览，切换后仍由官方菜单核验。当前模型遵守原生速度能力。
         (speed === 'standard' ||
-          (model.id !== current.id && tiers.size > 0) ||
+          model.id !== current.id ||
           tiers.has(speed === 'fast' ? 'priority' : 'ultrafast')),
     );
     if (allowed.length) rows.set(row, { ...model, allowed, speeds });
@@ -132,7 +132,7 @@ function dialBounds(menu, count) {
   const available = Math.floor(left ? spaceLeft : spaceRight);
   const width = Math.min(186, available - 56);
   const extension = Math.min(92, available - width);
-  const minHeight = count * 22 + 64;
+  const minHeight = count * 22 + 52;
   const height = Math.min((bottom - y) / zoom - 16, Math.max(minHeight, rect.height / zoom));
   if (available < minWidth || height < minHeight) return;
   return {
@@ -235,7 +235,7 @@ function place(menu, levels) {
     position: 'fixed',
     inset: 'auto',
     margin: '0',
-    padding: '0',
+    padding: '20px 0 0',
     boxSizing: 'border-box',
     pointerEvents: 'auto',
   });
@@ -569,7 +569,7 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
       if (!e.isTrusted || e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || drag)
         return;
       if (!own(e) && (!rows.has(row) || blocked(row))) return;
-      if (row) show(row);
+      show(row ?? data.checked);
       const inside = e.composedPath().includes(arc.board);
       if (own(e) && !inside) {
         stop(e);
@@ -593,11 +593,7 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
   window.addEventListener(
     'pointermove',
     (e) => {
-      if (!drag) {
-        const row = rowOf(e);
-        if (rows.has(row) && row !== source && !blocked(row)) show(row);
-        return;
-      }
+      if (!drag) return;
       if (drag.id !== e.pointerId) return;
       if (!drag.held) {
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
@@ -626,18 +622,14 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
     const choice = e.type === 'pointerup' && valid() ? point(e) : null;
     arc.collapse();
     if (choice) void commit(source, choice);
-    else show(source);
+    else show(data.checked);
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     window.addEventListener(type, finish, options);
   window.addEventListener(
     'click',
     (e) => {
-      if (!own(e)) return;
-      stop(e);
-      const speed = e.composedPath().find((n) => n.dataset?.speed)?.dataset.speed;
-      const preview = arc.selection();
-      if (e.isTrusted && speed && preview) void commit(source, { ...preview, speed });
+      if (own(e)) stop(e);
     },
     options,
   );
