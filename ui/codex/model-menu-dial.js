@@ -128,13 +128,17 @@ function dialBounds(menu, count) {
   const spaceRight = (right - rect.right) / zoom - 8;
   const spaceLeft = (rect.left - x) / zoom - 8;
   const left = spaceRight < minWidth;
-  const width = Math.min(282, Math.floor(left ? spaceLeft : spaceRight));
+  // 首次打开就按视口留出横向拖选空间，模型变化只影响可选速度。
+  const available = Math.floor(left ? spaceLeft : spaceRight);
+  const width = Math.min(186, available - 56);
+  const extension = Math.min(92, available - width);
   const minHeight = count * 22 + 64;
   const height = Math.min((bottom - y) / zoom - 16, Math.max(minHeight, rect.height / zoom));
-  if (width < minWidth || height < minHeight) return;
+  if (available < minWidth || height < minHeight) return;
   return {
     left,
     width,
+    extension,
     height,
     zoom,
     x: left ? rect.left / zoom - width + 1 : rect.right / zoom - 1,
@@ -205,12 +209,14 @@ function position(host, bounds, surface) {
   const side = bounds.left ? 'left' : 'right';
   const [top, bottom] = surface.radii[side];
   host.dataset.dialSide = side;
+  host.style.setProperty('--dial-width', width + 'px');
   host.style.setProperty('--palboo-dial-top', top);
   host.style.setProperty('--palboo-dial-bottom', bottom);
   Object.assign(host.style, {
-    left: x + 'px',
+    left: bounds.left ? 'auto' : x + 'px',
+    right: bounds.left ? 'calc(100% - ' + (x + width) + 'px)' : 'auto',
     top: y + 'px',
-    width: width + 'px',
+    width: 'calc(var(--dial-width) + var(--pull-width, 0px))',
     height: height + 'px',
   });
 }
@@ -238,7 +244,7 @@ function place(menu, levels) {
   menu.append(host);
   try {
     host.showPopover();
-    return { host, bounds, surface, arc: createMenuArc(host, levels, bounds.left) };
+    return { host, bounds, surface, arc: createMenuArc(host, levels, bounds) };
   } catch {
     host.remove();
     surface.dispose();
@@ -504,7 +510,10 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
     const next = dialBounds(menu, data.levels.length);
     if (!next) return dismiss();
     const redraw =
-      next.left !== bounds.left || next.width !== bounds.width || next.height !== bounds.height;
+      next.left !== bounds.left ||
+      next.width !== bounds.width ||
+      next.extension !== bounds.extension ||
+      next.height !== bounds.height;
     if (!redraw && next.x === bounds.x && next.y === bounds.y && next.zoom === bounds.zoom) return;
     // 已开始的手势只使用按下时的坐标系，不能把旧落点提交给移动后的列表。
     if (drag) return dismiss();
@@ -513,7 +522,7 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
     if (redraw) {
       const focused = arc.board.matches(':focus');
       const preview = arc.selection() ?? current;
-      arc = createMenuArc(host, data.levels, bounds.left);
+      arc = createMenuArc(host, data.levels, bounds);
       arc.show(rows.get(source), preview);
       if (focused) arc.board.focus({ preventScroll: true });
     }
@@ -615,6 +624,7 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
     frame = 0;
     if (host.hasPointerCapture(e.pointerId)) host.releasePointerCapture(e.pointerId);
     const choice = e.type === 'pointerup' && valid() ? point(e) : null;
+    arc.collapse();
     if (choice) void commit(source, choice);
     else show(source);
   }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { installModelControlFixture, records } from './model-control-fixture.mjs';
 /* [INPUT]: 开发版原生菜单拨盘与合成的已提交模型选择器。
- * [OUTPUT]: 缩放后的贴合与命中、共用外观、英文和速度图标、档位、速度、原生点击、滚动、目标过期和清理检查。
+ * [OUTPUT]: 单弧位置、菜单扩展、缩放后的贴合与命中、共用外观、英文和速度图标、档位、速度、原生点击、滚动、目标过期和清理检查。
  * [POS]: Chromium 隔离验收，不访问真实聊天。 [PROTOCOL]: 见 tests/AGENTS.md。 */
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
@@ -124,7 +124,7 @@ async function fixture(
   const point = async (i, lane) => {
     const label = await dial.locator('.level').nth(i).boundingBox();
     const rect = await board.boundingBox();
-    const x = lane === 0 ? 40 : lane === 1 ? rect.width * 0.64 : rect.width - 12;
+    const x = lane === 0 ? 40 : rect.width + (lane === 1 ? 12 : 52) * zoom;
     await p.mouse.move(rect.x + (left ? rect.width - x : x), label.y + label.height / 2, {
       steps: 7,
     });
@@ -333,9 +333,12 @@ for (const left of [false, true]) {
       await p.waitForFunction(() =>
         document
           .querySelector('[data-palboo-model-dial]')
-          .shadowRoot.querySelector('output [aria-label="Ultra Fast"]'),
+          .shadowRoot.querySelector('.pull .stop.active [aria-label="Ultra Fast"]'),
       );
-      assert.equal(await dial.locator('output [aria-label="Ultra Fast"] svg').count(), 2);
+      assert.equal(
+        await dial.locator('.pull .stop.active [aria-label="Ultra Fast"] svg').count(),
+        2,
+      );
       await p.keyboard.press('Escape');
       await p.mouse.up();
       assert.equal(await dial.count(), 0);
@@ -455,6 +458,48 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
   assert.equal(await dial.count(), 0);
 });
 
+test('hovering models and reversing a horizontal pull keep one stationary dial', async (t) => {
+  const { p, dial, board, rows, down, point } = await fixture(t, { zoom: 1.2 });
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    picker.models[1].fast = false;
+    picker.models[1].ultrafast = false;
+    picker.models[2].ultrafast = false;
+  });
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  const bounds = await dial.boundingBox();
+  const geometry = () =>
+    board.evaluate((el) =>
+      [...el.querySelectorAll('.rail,.thumb circle,.level')].map((node) => {
+        const r = node.getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height];
+      }),
+    );
+  const initial = await geometry();
+  for (const i of [1, 2, 0]) {
+    await rows.nth(i).hover();
+    assert.equal(await dial.locator('[data-speed]').count(), i || 3);
+    assert.deepEqual(await geometry(), initial);
+    assert.deepEqual(await dial.boundingBox(), bounds);
+  }
+  await down(2);
+  await point(2, 1);
+  await dial.locator('.pull .stop.active').waitFor();
+  assert.equal(await dial.locator('.pull .stop').count(), 1);
+  await point(2, 0);
+  await dial.locator('.pull').waitFor({ state: 'hidden' });
+  await p.waitForFunction(
+    (width) =>
+      document.querySelector('[data-palboo-model-dial]').getBoundingClientRect().width === width,
+    bounds.width,
+  );
+  assert.deepEqual(await dial.boundingBox(), bounds);
+  await p.mouse.up();
+  await p.waitForFunction(() => calls.length === 1);
+  assert.equal(await p.evaluate(() => calls[0].selection.speed), 'standard');
+});
+
 test('switching from Astra offers Sol Ultra Fast even if the open picker only offers Fast', async (t) => {
   const { p, rows, dial, down, point } = await fixture(t);
   await p.evaluate(() => {
@@ -476,7 +521,7 @@ test('switching from Astra offers Sol Ultra Fast even if the open picker only of
 
 for (const left of [false, true]) {
   test(
-    'ball follows small horizontal moves and holds the outer tier beyond the ' +
+    'the single arc stays fixed while the menu expands and commits beyond the ' +
       (left ? 'left' : 'right') +
       ' edge',
     async (t) => {
@@ -490,17 +535,23 @@ for (const left of [false, true]) {
       await p.mouse.move(x, y);
       await p.mouse.down();
       await p.mouse.move(x + sign * 6, y);
-      await p.waitForFunction(
-        ({ start, sign }) => {
-          const thumb = document
-            .querySelector('[data-palboo-model-dial]')
-            .shadowRoot.querySelector('.thumb circle');
-          return (thumb.getBoundingClientRect().left - start) * sign > 4;
-        },
-        { start: box.x, sign },
-      );
       const edge = left ? rect.x : rect.x + rect.width;
       await p.mouse.move(edge + sign * 10, y, { steps: 12 });
+      await dial.locator('.pull .stop.active [aria-label="Fast"]').waitFor();
+      const outer = dial.locator('.pull [aria-label="Ultra Fast"]');
+      await outer.waitFor();
+      await p.waitForFunction(() => {
+        const host = document.querySelector('[data-palboo-model-dial]');
+        return !host.getAnimations().some((animation) => animation.playState === 'running');
+      });
+      const expanded = await dial.boundingBox();
+      assert.ok(expanded.width > rect.width + 40);
+      assert.ok(expanded.x >= 0 && expanded.x + expanded.width <= p.viewportSize().width);
+      assert.equal(await board.locator('.rail').count(), 1);
+      assert.deepEqual(await board.boundingBox(), rect);
+      assert.deepEqual(await ball.boundingBox(), box);
+      await assertAttached(dial, left);
+      await p.mouse.move(left ? expanded.x - 8 : expanded.x + expanded.width + 8, y, { steps: 8 });
       await p.mouse.up();
       await p.waitForFunction(() => calls.length);
       assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
