@@ -102,10 +102,14 @@ function readRows(view, trigger, snap, known) {
     rows,
     checked,
     levels,
-    current: snap.current ?? {
+    current: {
+      speed: snap.current?.model === current.id ? snap.current.speed : 'standard',
       model: current.id,
-      reasoning: trigger.dataset.selectedReasoningEffort,
-      speed: 'standard',
+      reasoning: [
+        picker.reasoningEffort,
+        trigger.dataset.selectedReasoningEffort,
+        snap.current?.reasoning,
+      ].find((effort) => current.reasoning.includes(effort)),
     },
   };
 }
@@ -471,11 +475,14 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
     arc.show(rows.get(row), current);
   };
   show(source);
+  const nativeEffort = trigger.dataset.selectedReasoningEffort;
   const valid = () =>
     menuFor(trigger) === menu &&
     menu.contains(view) &&
     view.matches('[data-model-picker-view=advanced]') &&
     host.matches(':popover-open') &&
+    trigger.dataset.selectedReasoningEffort === nativeEffort &&
+    data.checked.getAttribute('aria-checked') === 'true' &&
     [...rows.keys()].every((row) => view.contains(row));
   const observer = new MutationObserver(() => {
     if (!valid()) dismiss();
@@ -489,7 +496,7 @@ function bind({ menu, view, trigger, host, arc, bounds, surface, data, signal, c
   observer.observe(menu.parentNode, { childList: true });
   observer.observe(trigger, {
     attributes: true,
-    attributeFilter: ['aria-controls', 'aria-expanded'],
+    attributeFilter: ['aria-controls', 'aria-expanded', 'data-selected-reasoning-effort'],
   });
   function align() {
     if (signal.aborted) return;

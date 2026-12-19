@@ -140,7 +140,7 @@ export function createMenuArc(host, levels, left) {
       lane = speed;
       host.toggleAttribute('data-unavailable', !ok);
       selected = ok ? { model: model.id, reasoning: levels[index], speed: speeds[speed] } : null;
-      labels.forEach((el, i) => el.classList.toggle('active', ok && i === index));
+      labels.forEach((el, i) => el.classList.toggle('active', i === index));
       tracks.forEach(({ el }, i) => el.classList.toggle('active', ok && speed === i));
       heads.forEach((el, i) => el.classList.toggle('active', i === speed));
       const name = effort(levels[index]),
@@ -190,9 +190,11 @@ export function createMenuArc(host, levels, left) {
         .join('');
     heads = [...shadow.querySelectorAll('.speed-label')];
     labels.forEach((el, i) => el.classList.toggle('off', !model.allowed.includes(levels[i])));
-    const initial = model.allowed.includes(current?.reasoning)
-      ? current.reasoning
-      : model.allowed[0];
+    const initial =
+      (model.id === current?.model && levels.includes(current.reasoning)) ||
+      model.allowed.includes(current?.reasoning)
+        ? current.reasoning
+        : model.allowed[0];
     preview(levels.indexOf(initial), Math.max(0, speeds.indexOf(current?.speed)));
   }
   // 从名单或空白区滑入时按轨道位置选速。横向分界不随弧线弯曲。

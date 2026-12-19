@@ -472,6 +472,62 @@ impl App {
         Ok(envelope)
     }
 
+    #[cfg(debug_assertions)]
+    pub(crate) async fn composer_model_presets(
+        &self,
+        client: &std::sync::Arc<crate::cdp::Client>,
+        input: &Value,
+    ) -> Result<Value> {
+        let op = input["op"].as_str().unwrap_or("");
+        anyhow::ensure!(matches!(op, "read" | "save"), "不支持此收藏操作");
+        let state = self.model_control_state(false).await?;
+        anyhow::ensure!(
+            self.desktop_client()
+                .await
+                .is_some_and(|active| std::sync::Arc::ptr_eq(client, &active)),
+            "宿主连接已变化"
+        );
+        if op == "read" {
+            return Ok(state);
+        }
+        let snapshot = &state["snapshot"];
+        anyhow::ensure!(
+            state["preferences"]["enabled"] == true
+                && state["revision"] == input["revision"]
+                && snapshot["source"] != "chatgpt"
+                && snapshot["status"] == "ready"
+                && snapshot["target"]["id"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty())
+                && snapshot["target"]["id"] == input["target"]
+                && snapshot["revision"] == input["expectedRevision"],
+            "收藏来源或修订已变化，请重新打开"
+        );
+        let selection: Selection =
+            serde_json::from_value(snapshot["current"].clone()).context("当前模型配置尚未确认")?;
+        let mut presets: Vec<Preset> =
+            serde_json::from_value(state["preferences"]["presets"].clone())?;
+        if presets.iter().any(|preset| {
+            !preset.catalog_pin
+                && preset.agent.as_deref() == Some("codex")
+                && preset.selection == selection
+        }) {
+            return Ok(state);
+        }
+        presets.push(Preset {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: input["name"].as_str().context("缺少预设名称")?.to_owned(),
+            selection,
+            agent: Some("codex".to_owned()),
+            catalog_pin: false,
+        });
+        self.model_control_preferences(json!({
+            "revision": state["revision"],
+            "patch": {"presets": presets}
+        }))
+        .await
+    }
+
     pub async fn model_control_preferences(&self, request: Value) -> Result<Value> {
         let operation = self.model_control.lock().await.operation.clone();
         let _guard = operation.lock().await;

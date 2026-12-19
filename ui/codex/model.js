@@ -1254,7 +1254,16 @@
         (option) => option?.value === props.selectedServiceTier,
       ),
     );
-    if (!option) return null;
+    if (!option) {
+      // 自定义提供方只支持标准档时，原生选择器可能没有速度控件。
+      return props.selectedServiceTier === null &&
+        props.serviceTierOptions?.length === 0 &&
+        !props.serviceTierOptionsLoading &&
+        !model.fast &&
+        !model.ultrafast
+        ? { model: model.id, reasoning, speed: 'standard' }
+        : null;
+    }
     const speed =
       props.selectedServiceTier === null && option.iconKind === null
         ? 'standard'

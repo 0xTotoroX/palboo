@@ -91,6 +91,13 @@ pub(crate) async fn dispatch(
             };
             Ok(crate::chat_git::read(app, Some(client), input).await)
         }
+        #[cfg(debug_assertions)]
+        "/model-control/presets" => {
+            let client = client.context("只能从关联宿主使用模型收藏")?;
+            let current = app.desktop_client().await.context("Codex 已断开")?;
+            anyhow::ensure!(Arc::ptr_eq(client, &current), "宿主连接已变化");
+            app.composer_model_presets(client, &request.payload).await
+        }
         "/features" | "/tasks/state" | "/tasks/command" | "/web-library/launcher" => {
             let client = client.context("只能从关联的 Codex 使用内嵌看板")?;
             let current = app.desktop_client().await.context("Codex 已断开")?;

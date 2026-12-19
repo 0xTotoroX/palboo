@@ -4,6 +4,7 @@ import { measureWork, samplePerformance, stopPerformance } from '../../shared/pe
 import { bridgeCall, grokbotEnabled } from './state.js';
 import { localWork } from '../local-work.js';
 import { gitChatTarget } from '../git-chat-target.js';
+import { installComposerPresets } from '../model-composer-presets.js';
 import { installModelMenuDial } from '../model-menu-dial.js';
 import { installNextDrop } from '../next-drop.js';
 import { installPromptEnhancer } from '../prompt-enhancement.js';
@@ -246,6 +247,7 @@ function scanCurrent(generation, timerId) {
   runtimeState.scans += 1;
   installStyle();
   installFloat();
+  composerPresets?.refresh();
   const stepwiseActive = stepwiseEnabled();
   const outlineActive = outlineEnabled();
   if (!stepwiseActive && !outlineActive) {
@@ -578,6 +580,8 @@ function onWorkNotification(event) {
 }
 
 function stopRuntime() {
+  composerPresets?.destroy();
+  composerPresets = null;
   releaseStreamingControls();
   window.removeEventListener('message', onWorkNotification);
   cancelStepwiseRequest();
@@ -698,6 +702,7 @@ function activateRuntime() {
   }
   syncLauncher({ settingsBrowser: () => emitSignal('openSettings', 'web') });
   startFeatureHost();
+  if (PALBOO_DEVELOPMENT) syncComposerPresets();
   installContextTracking();
   window.addEventListener('message', onWorkNotification);
   if (!runtimeState.observer && !installObserver()) {
@@ -788,7 +793,20 @@ function revealReplyOutline() {
 
 let stopNextDrop = null;
 let stopModelDial = null;
+let composerPresets = null;
 let archivedSidebar = null;
+function syncComposerPresets() {
+  if (runtimeState.settings?.modelControlEnabled === true) {
+    composerPresets ??= installComposerPresets({
+      isCurrent: () => isCurrentInstance() && runtimeState.runtimeActive,
+      request: bridgeCall,
+    });
+    composerPresets.refresh();
+  } else {
+    composerPresets?.destroy();
+    composerPresets = null;
+  }
+}
 function syncTools() {
   if (IS_POPOUT || !isCurrentInstance() || !runtimeState.settingsLoaded) return;
   if (PALBOO_DEVELOPMENT) {
@@ -798,6 +816,7 @@ function syncTools() {
       stopModelDial?.();
       stopModelDial = null;
     }
+    syncComposerPresets();
   }
   if (!window.__palbooSideChat) installSideChatSwitcher({ isEnabled: isCurrentInstance });
   else window.__palbooSideChat.refresh();

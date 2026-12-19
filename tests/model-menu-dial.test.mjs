@@ -18,6 +18,8 @@ before(async () => {
     stdin: {
       contents: `
   import {installModelMenuDial} from './ui/codex/model-menu-dial.js';
+  import {installComposerPresets} from './ui/codex/model-composer-presets.js';
+  window.installComposerPresets = installComposerPresets;
   import {setLocale} from './ui/shared/i18n.js';
   setLocale(document.documentElement.lang);
   window.stopDial=installModelMenuDial(()=>true);`,
@@ -527,4 +529,116 @@ test('dropping on the double bolt keeps the starting effort; Escape cancels even
   assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
     { model: 'id2', reasoning: 'high', speed: 'ultrafast' },
   ]);
+});
+
+test('the current host effort is highlighted even when it cannot be chosen again', async (t) => {
+  const { p, dial, board } = await fixture(t);
+  await p.evaluate(() => {
+    picker.reasoningEffort = 'max';
+    picker.powerSelections.push({ model: 'id0', reasoningEffort: 'max', isCurrentOnly: true });
+  });
+  await p.keyboard.press('Escape');
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  assert.equal(await dial.locator('.level.active').innerText(), 'Max');
+  assert.match(await board.getAttribute('aria-valuetext'), /Max/);
+  await p.keyboard.press('ArrowRight');
+  assert.deepEqual(await p.evaluate(() => calls), []);
+});
+
+test('composer favorites save the live setup, apply a stored preset and close when the target changes', async (t) => {
+  const p = await browser.newPage();
+  t.after(() => p.close());
+  p.setDefaultTimeout(3000);
+  await p.setContent(
+    '<form><textarea>Unsent draft</textarea><button type="button" data-selected-reasoning-effort="high">Sol</button></form>',
+  );
+  await p.addScriptTag({ content: script });
+  await p.evaluate(() => {
+    const scope = document.querySelector('form'),
+      trigger = scope.querySelector('button');
+    let token = 'a';
+    const current = { model: 'sol', reasoning: 'high', speed: 'ultrafast' };
+    const alternative = { model: 'sol', reasoning: 'ultra', speed: 'standard' };
+    const snapshot = {
+      target: { id: 'chat' },
+      revision: 'native',
+      status: 'ready',
+      current,
+      models: [
+        { id: 'sol', label: '6.2 Sol', reasoning: ['high', 'ultra'], fast: true, ultrafast: true },
+      ],
+    };
+    const preferences = {
+      enabled: true,
+      presets: [
+        { id: 'old', agent: 'codex', name: 'Review', selection: alternative },
+        { id: 'pin', agent: 'codex', name: 'Pinned', catalogPin: true, selection: current },
+        { id: 'elsewhere', agent: 'other', name: 'Other', selection: alternative },
+      ],
+    };
+    window.requests = [];
+    window.applications = [];
+    window.replaceTarget = () => {
+      token = 'b';
+      window.dispatchEvent(new Event('palboo-chat-context'));
+    };
+    window.__palbooModelControl = {
+      inputTarget: () => ({ token, trigger, scope }),
+      snapshot: async () => snapshot,
+      apply: async (command) => {
+        applications.push(command);
+        return { status: 'success' };
+      },
+    };
+    window.controller = installComposerPresets({
+      isCurrent: () => true,
+      request: async (path, data) => {
+        requests.push([path, data]);
+        if (data.op === 'save')
+          preferences.presets.push({
+            id: 'new',
+            agent: 'codex',
+            name: data.name,
+            selection: current,
+          });
+        return { revision: 8, snapshot, preferences };
+      },
+    });
+    controller.refresh();
+  });
+  const bookmark = p.getByRole('button', { name: 'Model presets' });
+  await bookmark.click();
+  const popup = p.getByRole('dialog', { name: 'Model presets' });
+  await popup.getByRole('button', { name: 'Save current setup' }).click();
+  await popup.getByRole('button', { name: 'Current setup saved' }).waitFor();
+  assert.equal(await popup.getByRole('button', { name: /Pinned|Other/ }).count(), 0);
+  assert.deepEqual(await p.evaluate(() => requests[1]), [
+    '/model-control/presets',
+    {
+      op: 'save',
+      revision: 8,
+      target: 'chat',
+      expectedRevision: 'native',
+      name: '6.2 Sol',
+    },
+  ]);
+  await popup.getByRole('button', { name: /Review/ }).click();
+  await p.waitForFunction(() => applications.length === 1);
+  assert.deepEqual(await p.evaluate(() => applications[0]), {
+    target: { id: 'chat' },
+    expectedRevision: 'native',
+    selection: { model: 'sol', reasoning: 'ultra', speed: 'standard' },
+  });
+  assert.equal(await p.locator('textarea').inputValue(), 'Unsent draft');
+  await bookmark.click();
+  await popup.waitFor();
+  await p.evaluate(() => replaceTarget());
+  await popup.waitFor({ state: 'hidden' });
+  await bookmark.click();
+  await popup.waitFor();
+  await p.keyboard.press('Escape');
+  await popup.waitFor({ state: 'hidden' });
+  await p.evaluate(() => controller.destroy());
+  assert.equal(await bookmark.count(), 0);
 });
