@@ -1,5 +1,5 @@
 /* [INPUT]: Vertical launcher UI in a synthetic browser with no host or native window.
- * [OUTPUT]: Staggered drop travel, reversal and keyboard fallback, current-location indicator, three-second leave delay, action identity, focus and cleanup checks.
+ * [OUTPUT]: Staggered drops, round icon targets and hover/focus labels, keyboard fallback, current-location indicator, delayed close, actions and cleanup.
  * [POS]: Isolated interaction/render verification; only synthetic screenshots.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -111,6 +111,19 @@ test('inline expanding menu preserves eyes hit target and has stable hover, keyb
     assert.equal(await host.evaluate((node) => node.parentElement.id), 'entry');
     assert.notEqual(await host.evaluate((node) => getComputedStyle(node).position), 'fixed');
     const menuBox = await host.locator('.menu-shell').boundingBox();
+    const circles = await host.getByRole('menuitem').evaluateAll((items) =>
+      items.map((item) => {
+        const { width, height } = item.getBoundingClientRect();
+        return [
+          width,
+          height,
+          getComputedStyle(item).borderRadius,
+          item.textContent.trim(),
+          item.querySelector('svg').getBoundingClientRect().width,
+        ];
+      }),
+    );
+    assert.deepEqual(circles, Array(3).fill([48, 48, '50%', '', 24]));
     assert.equal(Math.round(rect.y - menuBox.y - menuBox.height), 4);
     assert.equal(Math.round(menuBox.x + menuBox.width / 2), Math.round(rect.x + rect.width / 2));
     assert.equal(
@@ -120,11 +133,19 @@ test('inline expanding menu preserves eyes hit target and has stable hover, keyb
       }),
       'eyes',
     );
-    await host.getByRole('menuitem', { name: '在桌面打开' }).hover();
+    const outside = host.getByRole('menuitem', { name: '在桌面打开' });
+    const hint = host.locator('.hint');
+    await outside.hover();
     await page.clock.fastForward(220);
+    assert.equal(await hint.textContent(), '在桌面打开');
+    const tipBox = await hint.boundingBox();
+    const outsideBox = await outside.boundingBox();
+    assert.ok(tipBox.x > outsideBox.x + outsideBox.width);
+    assert.ok(Math.abs(tipBox.y + tipBox.height / 2 - outsideBox.y - outsideBox.height / 2) < 1);
     assert.equal(await host.getAttribute('data-open'), '');
     for (const away of [650, 1800, 2600]) {
       await page.mouse.move(300, 100);
+      assert.equal(await hint.isVisible(), false);
       await page.clock.fastForward(away);
       assert.equal(
         await host.getAttribute('data-open'),
@@ -171,6 +192,8 @@ test('inline expanding menu preserves eyes hit target and has stable hover, keyb
     });
     await eye.focus();
     await page.keyboard.press('ArrowRight');
+    assert.equal(await hint.isVisible(), true);
+    assert.equal(await hint.textContent(), '在聊天内打开');
     await page.evaluate(() => {
       window.options.appearance = () => ({
         theme: 'dark',
@@ -196,6 +219,7 @@ test('inline expanding menu preserves eyes hit target and has stable hover, keyb
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Escape');
     assert.equal(await eye.getAttribute('aria-expanded'), 'false');
+    assert.equal(await hint.isVisible(), false);
     await page.evaluate(() => {
       window.options.outsideAvailable = false;
       window.options.defaultAction = 'settings';

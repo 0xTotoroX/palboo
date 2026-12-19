@@ -488,6 +488,16 @@ test('account footer keeps a single eyes button across navigation rebuilds and o
   const menu = page.locator('[data-palboo-launcher-menu]');
   const menuBox = await menu.boundingBox();
   assert.ok(menuBox.width >= 50 && menuBox.y + menuBox.height <= eyeBox.y + 1);
+  const surface = await menu
+    .locator('.menu-shell')
+    .evaluate((node) => [
+      getComputedStyle(node).backgroundColor,
+      getComputedStyle(node, '::before').content,
+      getComputedStyle(node.querySelector('button')).backgroundColor,
+    ]);
+  assert.deepEqual(surface.slice(0, 2), ['rgba(0, 0, 0, 0)', 'none']);
+  assert.notEqual(surface[2], 'rgba(0, 0, 0, 0)');
+  assert.equal(await menu.locator('.hint').textContent(), '在聊天内打开');
   assert.deepEqual(await geometry(), before);
   for (const item of await menu.getByRole('menuitem').all()) await item.click({ trial: true });
   await menu.locator('[data-action=settings]').click();

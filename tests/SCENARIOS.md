@@ -74,7 +74,7 @@ official-launcher 定向检查额外覆盖 Option+右键仅调用内置浏览器
 
 默认入口回归覆盖官方插件按钮存在或缺失时，自有眼睛均独立工作；原官方按钮适配回归显式传入 reuseOfficial=true。浏览器用例覆盖初始标签栏隐藏，显示后进入设置地址。
 
-[launcher-menu.test.mjs](launcher-menu.test.mjs) 在合成浏览器逐帧检查三枚墨滴的出发顺序、回收顺序、中途反向和焦点切换。装饰层不响应点击，收起立即禁用操作。键盘打开、Esc 和中途启用减少动态效果直接落位。旧窄栏保留透明底与布局让位，悬停离开 3 秒才收起，移回取消。深浅主题仅截图合成页面。默认动作的缺省、持久化与非法值拒绝由 Rust appearance 用例覆盖。
+[launcher-menu.test.mjs](launcher-menu.test.mjs) 在合成浏览器逐帧检查三枚墨滴的出发顺序、回收顺序、中途反向和焦点切换。装饰层不响应点击，收起立即禁用操作。键盘打开、Esc 和中途启用减少动态效果直接落位。核对三个独立圆钮的直径、图标尺寸、悬停和键盘提示。旧窄栏保留透明底与布局让位，悬停离开 3 秒才收起，移回取消。深浅主题仅截图合成页面。默认动作的缺省、持久化与非法值拒绝由 Rust appearance 用例覆盖。
 
 [launcher-face.test.mjs](launcher-face.test.mjs) 核对新账号行的眼睛、账号、用量按钮和列表不因菜单移动。launcher-menu 检查位置标记随 currentLocation 切换，默认单击动作和设置入口不会改变标记。workbench 的 launcher 用例覆盖新旧主界面位置、待交接和取消时保留来源，以及默认手势不被改写。
 

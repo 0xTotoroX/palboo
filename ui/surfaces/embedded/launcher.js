@@ -301,7 +301,7 @@ function renderLauncher(options) {
     shadow.innerHTML = `<style>
       :host { color:inherit;flex:none;align-self:stretch;min-width:0; }
       :host([data-footer]) {align-self:center;position:relative;}
-      :host([data-footer]) [data-palboo-launcher-menu] {position:absolute;bottom:100%;left:50%;transform:translateX(-50%);max-width:none;margin:0;--menu-panel:var(--menu-bg,Canvas);}
+      :host([data-footer]) [data-palboo-launcher-menu] {position:absolute;bottom:100%;left:50%;transform:translateX(-50%);max-width:none;margin:0;}
       @media (prefers-reduced-motion:no-preference) {
         [data-palboo-launcher-menu][data-open]:not([data-keyboard]) + button:not([data-composer-editing]) .csw-status-stage {
           animation:launcher-pop 370ms ease-out;

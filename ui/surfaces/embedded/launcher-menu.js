@@ -1,13 +1,13 @@
 import { tr, subscribeLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: The independent eyes anchor, confirmed main location and action/capability callbacks.
- * [OUTPUT]: An inline sidebar menu with staggered drops, current location, cancellable three-second close delay, handoff-aware actions and keyboard access.
+ * [OUTPUT]: Three round shortcuts with staggered drops, focus/hover labels, current location, cancellable close delay and keyboard access.
  * [POS]: Launcher presentation only; actions remain in the runtime coordinator.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { iconSvg } from '../../shared/icons/index.js';
 const actions = [
-  ['inside', '内', '在聊天内打开', 'dock'],
-  ['outside', '外', '在桌面打开', 'detach'],
-  ['settings', '设置', '打开设置', 'settings'],
+  ['inside', '在聊天内打开', 'dock'],
+  ['outside', '在桌面打开', 'detach'],
+  ['settings', '打开设置', 'settings'],
 ];
 export function createLauncherMenu(anchor, options) {
   const host = document.createElement('div');
@@ -20,32 +20,42 @@ export function createLauncherMenu(anchor, options) {
     :host {position:relative;font-family:system-ui,sans-serif;color:var(--menu-fg,#292929);width:56px;max-width:100%;height:0;margin-bottom:-8px;overflow:hidden;}
     :host([data-open]) {height:176px;margin-bottom:-4px;}
     .menu-shell {position:absolute;left:0;bottom:0;width:56px;max-width:100%;height:176px;pointer-events:none;}
-    .menu-shell::before {content:'';position:absolute;inset:0;border-radius:12px;background:var(--menu-panel,transparent);}
+    :host {--menu-shadow:#12171e1c;}
+    :host([data-theme="dark"]) {--menu-shadow:#0006;}
     .hit {position:absolute;inset:0;border-radius:18px;pointer-events:none;}
     .slot {display:contents;}
+    .drop,button {position:absolute;inset-inline:0;margin-inline:auto;top:var(--top);
+      width:min(48px,100%);aspect-ratio:1;box-sizing:border-box;border-radius:50%;}
     .drop {display:none;}
-    button {position:absolute;left:6px;top:var(--top);display:flex;flex-direction:column;align-items:center;justify-content:center;
-      width:44px;height:50px;box-sizing:border-box;padding:4px;border:0;border-radius:12px;background:transparent;color:inherit;
-      font:500 11px/1.3 system-ui;gap:4px;cursor:pointer;opacity:0;pointer-events:none;visibility:hidden;}
-    button>svg {width:18px;height:18px;flex:none;}
-    button:hover {background:var(--menu-hover,#00000009);}button:active {background:var(--menu-hover,#00000012);}
+    button {display:grid;place-items:center;padding:0;border:1px solid var(--menu-border);
+      background:var(--menu-bg);box-shadow:0 2px 5px var(--menu-shadow);color:inherit;
+      cursor:pointer;opacity:0;pointer-events:none;visibility:hidden;}
+    button>svg {width:24px;height:24px;pointer-events:none;}
+    button:enabled:hover {background:linear-gradient(var(--menu-hover),var(--menu-hover)),var(--menu-bg);}
+    button:enabled:active {transform:scale(.96);}
     button:focus-visible {outline:2px solid currentColor;outline-offset:1px;}
-    button[aria-current='true']::after {content:'';position:absolute;right:4px;top:5px;width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.5;}
-    button:disabled {--action-opacity:.3;cursor:default;}
+    button[aria-current='true']::after {content:'';position:absolute;right:8px;top:8px;width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.72;}
+    button:disabled {cursor:default;}
+    button:disabled>svg {opacity:.35;}
+    button[data-hint] {anchor-name:--launcher-action;}
+    .hint {position:fixed;position-anchor:--launcher-action;position-area:right center;position-try-fallbacks:flip-inline;
+      inset:auto;margin:0 9px;width:max-content;max-width:calc(100vw - 24px);padding:6px 11px;border:0;border-radius:16px;
+      font:500 13px/1.4 system-ui,sans-serif;pointer-events:none;color:#fafaf8;background:#222321;
+      box-shadow:inset 0 0 0 1px var(--menu-border),0 2px 5px var(--menu-shadow);}
     :host([data-open]) .hit {pointer-events:auto;}
-    :host([data-open]) button {opacity:var(--action-opacity,1);pointer-events:auto;visibility:visible;}
+    :host([data-open]) button {opacity:1;pointer-events:auto;visibility:visible;}
 
     /* 远端先弹出，近端先收回。墨滴不参与命中，按钮在落位时才可见。 */
     @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+      :host(:not([data-keyboard])) .hint:popover-open {animation:reveal-hint 90ms 170ms backwards;}
+      @keyframes reveal-hint {from {opacity:0;}}
       :host {
         transition:height 240ms cubic-bezier(.56,0,.64,.82) 90ms,margin-bottom 240ms ease 90ms;
-        & .menu-shell::before {opacity:0;transition:opacity 120ms ease-out 120ms;}
         & .drop {
-          display:block;position:absolute;left:6px;top:calc(var(--top) + 3px);width:44px;height:44px;
-          pointer-events:none;border-radius:50%;background:linear-gradient(#343438,#0c0c0d);
+          display:block;pointer-events:none;background:linear-gradient(#343438,#0c0c0d);
           box-shadow:inset 0 0 0 1px #ffffff38;
-          /* 菜单高 176px，入口半高 14px，按钮中心距顶边 25px。 */
-          translate:0 calc(176px + 14px - 25px - var(--top));scale:.36 .54;opacity:1;
+          /* 菜单高 176px，入口半高 14px，扣掉墨滴自身半高。 */
+          translate:0 calc(176px + 14px - 50% - var(--top));scale:.36 .54;opacity:1;
           transition:translate 230ms cubic-bezier(.56,0,.64,.82) var(--return),
             scale 155ms ease-in var(--return),opacity 65ms ease-in calc(var(--return) + 35ms);
         }
@@ -54,39 +64,38 @@ export function createLauncherMenu(anchor, options) {
           background:linear-gradient(#1b1b1d,#0c0c0d);transition:scale 90ms ease-in calc(var(--return) + 90ms);
         }
         & button {
-          scale:.72;transition:opacity 75ms ease-out var(--return),scale 100ms ease-in var(--return),
-            visibility 0s calc(var(--return) + 90ms),background-color 120ms ease-out;
+          transition:opacity 75ms ease-out var(--return),visibility 0s calc(var(--return) + 90ms);
         }
+        & button>svg {scale:.65;transition:scale 90ms ease-in var(--return);}
       }
       :host([data-open]) {
         transition:height 220ms cubic-bezier(.2,.8,.2,1),margin-bottom 220ms cubic-bezier(.2,.8,.2,1);
-        & .menu-shell::before {opacity:1;transition:opacity 115ms ease-out 110ms;}
         & .drop {
           translate:0 0;scale:1;opacity:0;
           transition:translate 285ms cubic-bezier(.32,0,.22,1.09) var(--launch),
             scale 170ms cubic-bezier(.18,.85,.3,1.2) calc(var(--launch) + 90ms),
-            opacity 95ms ease-out calc(var(--launch) + 170ms);
+            opacity 95ms ease-in calc(var(--launch) + 190ms);
         }
         & .drop::after {scale:0;transition:scale 65ms ease-out calc(var(--launch) + 100ms);}
         & button {
-          scale:1;transition:opacity 100ms ease-out calc(var(--launch) + 190ms),
-            scale 150ms cubic-bezier(.22,1.6,.45,1) calc(var(--launch) + 190ms),
-            visibility 0s calc(var(--launch) + 190ms),background-color 120ms ease-out;
+          transition:opacity 95ms ease-out calc(var(--launch) + 190ms),visibility 0s calc(var(--launch) + 190ms);
         }
+        & button>svg {scale:1;transition:scale 150ms cubic-bezier(.22,1.6,.45,1) calc(var(--launch) + 190ms);}
       }
       :host([data-keyboard]) .drop {visibility:hidden;}
       :host([data-keyboard]),:host([data-keyboard]) button,:host([data-keyboard]) .drop,
-      :host([data-keyboard]) .drop::after,:host([data-keyboard]) .menu-shell::before {transition:none;}
+      :host([data-keyboard]) .drop::after,:host([data-keyboard]) button>svg {transition:none;}
     }
   </style><div class="menu-shell"><div class="hit"></div><div role="menu" aria-label="${tr('Palboo 快捷菜单')}">${actions
     .map(
-      ([id, label, title, icon], i) => `
-    <div class="slot" role="none" style="--top:${6 + i * 57}px;--launch:${i * 50}ms;--return:${(actions.length - 1 - i) * 45}ms">
+      ([id, title, icon], i) => `
+    <div class="slot" role="none" style="--top:${7 + i * 57}px;--launch:${i * 50}ms;--return:${(actions.length - 1 - i) * 45}ms">
       <div class="drop" aria-hidden="true"></div>
-      <button type="button" role="menuitem" data-action="${id}" aria-label="${tr(title)}" tabindex="-1">${iconSvg(icon)}<span>${tr(label)}</span></button>
+      <button type="button" role="menuitem" data-action="${id}" aria-label="${tr(title)}" tabindex="-1">${iconSvg(icon)}</button>
     </div>`,
     )
-    .join('')}</div></div>`;
+    .join('')}</div></div><span class="hint" popover="manual" aria-hidden="true"></span>`;
+  const hint = shadow.querySelector('.hint');
   anchor.before(host);
   let open = false,
     enterTimer = 0,
@@ -96,6 +105,17 @@ export function createLauncherMenu(anchor, options) {
   const events = new AbortController();
   const listen = (node, event, handler) =>
     node.addEventListener(event, handler, { signal: events.signal });
+  // 只有提示进入顶层，避免被窄栏裁切。圆钮和点击区域留在原侧栏。
+  function showHint(button) {
+    shadow.querySelector('[data-hint]')?.removeAttribute('data-hint');
+    if (!button || !open || !host.isConnected) {
+      if (hint.matches(':popover-open')) hint.hidePopover();
+      return;
+    }
+    button.setAttribute('data-hint', '');
+    hint.textContent = button.getAttribute('aria-label');
+    if (!hint.matches(':popover-open')) hint.showPopover();
+  }
   function place() {
     const root = anchor.getRootNode();
     const rail = root instanceof ShadowRoot ? root.host.parentElement || anchor : anchor;
@@ -123,8 +143,9 @@ export function createLauncherMenu(anchor, options) {
     shadow.querySelector('[role=menu]').setAttribute('aria-label', tr('Palboo 快捷菜单'));
     for (const button of shadow.querySelectorAll('button')) {
       const item = actions.find(([id]) => id === button.dataset.action);
-      button.setAttribute('aria-label', tr(item[2]));
-      button.querySelector('span').textContent = tr(item[1]);
+      const label = tr(item[1]);
+      button.setAttribute('aria-label', label);
+      if (button.hasAttribute('data-hint') && hint.textContent !== label) hint.textContent = label;
       button.disabled =
         busy ||
         (value.switching && button.dataset.action !== 'settings') ||
@@ -152,6 +173,7 @@ export function createLauncherMenu(anchor, options) {
     clearTimeout(enterTimer);
     clearTimeout(leaveTimer);
     open = false;
+    showHint(null);
     if (returnFocus) host.setAttribute('data-keyboard', '');
     host.removeAttribute('data-open');
     if (!returnFocus && shadow.activeElement instanceof HTMLElement) shadow.activeElement.blur();
@@ -214,7 +236,13 @@ export function createLauncherMenu(anchor, options) {
   listen(document, 'scroll', () => {
     if (open) place();
   });
-  for (const button of shadow.querySelectorAll('button'))
+  for (const button of shadow.querySelectorAll('button')) {
+    listen(button, 'pointerenter', () => showHint(button));
+    listen(button, 'pointerleave', () => showHint(null));
+    listen(button, 'focus', () => {
+      if (button.matches(':focus-visible')) showHint(button);
+    });
+    listen(button, 'blur', () => showHint(null));
     listen(button, 'click', async (e) => {
       e.stopPropagation();
       if (busy) return;
@@ -230,6 +258,7 @@ export function createLauncherMenu(anchor, options) {
         if (!destroyed) update();
       }
     });
+  }
   const unsubscribe = subscribeLocale(update);
   update();
   anchor.setAttribute('aria-haspopup', 'menu');
