@@ -1,4 +1,4 @@
-// [INPUT]: 已连接的 CDP Client、原生宿主模型适配器及独立业务偏好。
+// [INPUT]: 已连接的 CDP Client、原生宿主模型适配器、退出持续模式的显式请求及独立业务偏好。
 // [OUTPUT]: 设置页共用的宿主可选模型目录、模型状态、可关闭的账号额度投影、当前聊天的串行模型切换、常用、隐藏档位、顺序、分类与预设保存与私有末次操作诊断；关闭功能回收目录/额度读取，呈现交给 features。
 // [POS]: 宿主模型控制服务；不读写建议生成配置或工作台的来源/布局。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -425,7 +425,14 @@ impl App {
             bail!("聊天来源已过期，请刷新后重试");
         }
         let client = self.desktop_client().await.context("尚未连接 Codex")?;
-        let payload = json!({"source":command["source"],"target":command["target"],"expectedRevision":command["expectedRevision"],"selection":selection,"preserveSpeed":command["preserveSpeed"] == true});
+        let payload = json!({
+            "source": command["source"],
+            "target": command["target"],
+            "expectedRevision": command["expectedRevision"],
+            "selection": selection,
+            "preserveSpeed": command["preserveSpeed"] == true,
+            "exitPersistent": command["exitPersistent"] == true,
+        });
         let response = client
             .evaluate_with_timeout(
                 format!("window.__palbooModelControl.apply({payload})"),

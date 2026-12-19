@@ -1376,6 +1376,18 @@ test('shared model choices and Bot messages remain interactive', async () => {
     await select(page, 'model');
     const model = panel(page, 'model');
     assert.equal(await model.locator('.model-row').count(), 4);
+    const persistent = model.locator(
+      '.model-name [data-model="example-a"][data-reasoning="persistent"]',
+    );
+    await persistent.click();
+    assert.equal(await persistent.getAttribute('aria-pressed'), 'true');
+    await persistent.click();
+    assert.equal(
+      await model
+        .locator('[data-model="example-a"][data-reasoning="medium"]')
+        .getAttribute('aria-pressed'),
+      'true',
+    );
     for (const level of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
       assert.ok(await model.locator(`[data-reasoning="${level}"]`).count(), level);
     assert.doesNotMatch(await model.innerText(), /示例模型|均为示例|上次测速/);

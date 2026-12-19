@@ -133,7 +133,7 @@ export function modelExample(): ModelState {
           index === 10
             ? []
             : index % 3 === 0
-              ? ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+              ? ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
               : index % 3 === 1
                 ? ['low', 'medium', 'high', 'xhigh']
                 : ['none', 'low', 'medium', 'high', 'max'],

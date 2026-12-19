@@ -149,8 +149,14 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       await duplicate.evaluate((node) => node.remove());
       await duplicate.dispose();
       await dock.waitFor({ state: 'visible' });
-      const persistent = dock.locator(
-        '[data-feature="model"] [data-model="beta"][data-reasoning="persistent"]',
+      const matrix = dock.locator('[data-feature="model"]');
+      const persistent = matrix.locator(
+        '.model-name [data-model="beta"][data-reasoning="persistent"]',
+      );
+      assert.equal(await matrix.locator('.model-choices [data-reasoning="persistent"]').count(), 0);
+      assert.equal(
+        await matrix.locator('[data-reasoning-label]').filter({ hasText: 'Persistent' }).count(),
+        0,
       );
       await persistent.click();
       await waitFor(
@@ -162,7 +168,21 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
         reasoning: 'persistent',
         speed: 'standard',
       });
-      record('sidebar switches model and activates the separate Persistent tick');
+      await persistent.press('Enter');
+      await waitFor(
+        async () =>
+          (await matrix
+            .locator('[data-model="beta"][data-reasoning="max"]')
+            .getAttribute('aria-pressed')) === 'true',
+        'second activation restores the ordinary level from the host',
+      );
+      assert.equal((await api('state')).snapshot.current.reasoning, 'max');
+      await persistent.click();
+      await waitFor(
+        async () => (await persistent.getAttribute('aria-pressed')) === 'true',
+        're-enter Persistent',
+      );
+      record('sidebar switches model and toggles Persistent at the name, restoring the host level');
     }
     await button.click();
     await waitFor(

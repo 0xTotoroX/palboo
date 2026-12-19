@@ -4,7 +4,7 @@
  * [POS]: include_str / Page.addScriptToEvaluateOnNewDocument 可独立安装的宿主边界。
  * [PROTOCOL]: 父任务维护集成和地图；本文件不写 React、持久存储或发送模型生成请求。
  * snapshot(false) 不操作 DOM；目录缺失时合并、按单调时间限频读取 model/list；宿主目录按请求编号与分页游标核对，保留完整列表，缺页时按需补读。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
- * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。切换后回读确认。
+ * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。exitPersistent 仅对已选中的持续模式生效，由官方菜单恢复实际档位。
  * 显式 snapshot/apply 附有界阶段诊断，不含目标、聊天正文或 DOM；被动读取不产生诊断。
  * 最近交互只跟踪聊天归属；只需输入框的调用可省略官方模型按钮，默认仍同步读取。
  * 速度菜单在写入前消失时，复核同一配置后最多重开一次。
@@ -1931,6 +1931,16 @@
       return result(before.status, before.message);
     if (request?.target?.id !== before.target.id || request?.expectedRevision !== before.revision)
       return result('conflict', tr('目标或修订号已过期，请刷新后重试'));
+    const exitPersistent = request.exitPersistent === true;
+    if (
+      exitPersistent &&
+      (before.source === 'chatgpt' ||
+        request.source === 'chatgpt' ||
+        request.selection?.reasoning !== 'persistent' ||
+        before.current?.reasoning !== 'persistent' ||
+        before.current.model !== request.selection.model)
+    )
+      return result('conflict', tr('官方配置已变化，请刷新后重试'));
     if (before.source === 'chatgpt' || request.source === 'chatgpt') {
       if (
         before.source !== 'chatgpt' ||
@@ -2014,9 +2024,14 @@
       guard(op);
       if (before.current && JSON.stringify(previous) !== JSON.stringify(before.current))
         throw new Error(tr('官方配置已变化，请刷新后重试'));
-      if (request.preserveSpeed === true)
+      if (exitPersistent || request.preserveSpeed === true)
         selection.speed = supportsSpeed(model, previous.speed) ? previous.speed : 'standard';
       let actual = previous;
+      if (exitPersistent) {
+        const main = await showSimpleView(op, await openMain(op));
+        actual = await togglePersistent(op, main, previous);
+        selection.reasoning = actual.reasoning;
+      }
       for (const section of ['model', 'reasoning', 'speed']) {
         guard(op);
         if (actual[section] !== selection[section])

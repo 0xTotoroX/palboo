@@ -756,6 +756,111 @@ test('presets show and apply saved reasoning independently of the current model 
   }
 });
 
+test('Persistent stays beside supported names and presets at narrow and wide sizes', async (t) => {
+  const context = await (await getBrowser()).newContext({ reducedMotion: 'reduce' });
+  t.after(() => context.close());
+  const page = await fixture(context);
+  for (const path of ['ui/surfaces/workspace/content.css', 'ui/features/model/styles.css'])
+    await page.addStyleTag({ path });
+  await page.evaluate(() => {
+    window.root.unmount();
+    const { snapshot, preferences } = window.model;
+    snapshot.models[0].label = 'DeepSeek V4.1 Flash · WorkBuddy';
+    snapshot.models[0].reasoning.push('persistent');
+    snapshot.models.push({
+      id: 'gamma',
+      label: 'GPT-6.3-Astra',
+      reasoning: ['high', 'persistent'],
+      fast: true,
+    });
+    preferences.pinned.push('gamma');
+    preferences.hiddenReasoningLevels = ['persistent'];
+    snapshot.current = { ...window.alpha, reasoning: 'persistent' };
+    preferences.presets[0].selection = { ...snapshot.current };
+    window.mount();
+  });
+  const view = page.locator('.feature-model');
+  const toggle = view.locator('.model-name [data-model=alpha]');
+  await toggle.waitFor();
+  assert.equal(await toggle.getAttribute('title'), '持续模式 · Persistent');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(await view.locator('.model-name button').count(), 2);
+  assert.equal(
+    await view
+      .locator('.model-choices [data-reasoning=persistent], .model-choices [aria-pressed=true]')
+      .count(),
+    0,
+  );
+  assert.doesNotMatch(await view.innerText(), /Persistent/i);
+  const preset = view.locator('.model-preset-choice');
+  assert.equal(await preset.locator('svg').count(), 2);
+  assert.match(await preset.getAttribute('aria-label'), /Persistent · Fast/);
+  for (const [width, paper, ink] of [
+    [240, '#000', '#fff'],
+    [480, '#fafafa', '#222'],
+  ]) {
+    await view.evaluate(
+      async (node, { width, paper, ink }) => {
+        document.getElementById('root').style.width = width + 'px';
+        node.style.setProperty('--paper', paper);
+        node.style.setProperty('--ink', ink);
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      },
+      { width, paper, ink },
+    );
+    const rows = await view.locator('.model-row').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const name = node.querySelector('strong').getBoundingClientRect();
+        const rect = node.querySelector('.model-persistent')?.getBoundingClientRect();
+        const choice = node.querySelector('.model-choices button').getBoundingClientRect();
+        return {
+          end: name.right,
+          x: rect?.left,
+          w: rect?.width,
+          h: rect?.height,
+          first: choice.left,
+        };
+      }),
+    );
+    assert.equal(rows[0].x, rows[2].x);
+    assert.equal(rows[1].x, undefined);
+    for (const row of rows) {
+      assert.equal(row.end, rows[0].end);
+      assert.equal(row.first, rows[0].first);
+      if (row.x !== undefined) {
+        assert.ok(
+          row.w >= 28 && row.h >= 28 && row.end <= row.x && row.x + row.w <= row.first,
+          JSON.stringify(row),
+        );
+      }
+    }
+    assert.ok(
+      await toggle.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return (
+          style.color !== style.backgroundColor &&
+          style.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+          node.matches(':enabled')
+        );
+      }),
+    );
+  }
+  await page.evaluate(() => window.setModelLocale('en'));
+  await view.locator('[title="Persistent mode"]').first().waitFor();
+  await preset.click();
+  const lastApply = () =>
+    page.evaluate(() => window.calls.findLast((c) => c.action === 'apply').data);
+  assert.equal((await lastApply()).exitPersistent, undefined);
+  await toggle.press('Space');
+  assert.equal((await lastApply()).exitPersistent, true);
+  await view.locator('.model-name [data-model=gamma]').click();
+  const change = await lastApply();
+  assert.equal(change.preserveSpeed, true);
+  assert.equal(change.selection.model, 'gamma');
+  assert.equal(change.selection.reasoning, 'persistent');
+  assert.equal(change.exitPersistent, undefined);
+});
+
 test('selected presets and pins have clear contrast in each theme and reasoning uses solid or hollow dots', async () => {
   const context = await (await getBrowser()).newContext();
   try {

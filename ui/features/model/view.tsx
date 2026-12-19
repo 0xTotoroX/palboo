@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Existing model control envelope and serialized actions.
- * [OUTPUT]: Filtered reasoning columns, current level, speed controls, catalog, pinned models and editable presets.
+ * [OUTPUT]: Per-model Persistent toggle, ordinary reasoning columns, speed, catalog, pinned models and editable presets.
  * [POS]: Reusable business view; surfaces own placement and theme; saved column widths override estimated defaults.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
@@ -45,6 +45,16 @@ const presetLabel = (name: string, selection: Selection) =>
     .filter(Boolean)
     .join(' · ');
 const icon = (name: string) => <span dangerouslySetInnerHTML={{ __html: iconSvg(name) }} />;
+function presetReasoning(reasoning: string, separator = false) {
+  if (!reasoning) return null;
+  if (reasoning === 'persistent') return icon('model-persistent');
+  return (
+    <span className="model-preset-reasoning">
+      {separator && ' · '}
+      {label(reasoning)}
+    </span>
+  );
+}
 type ModelViewProps = {
   hasNotice?: boolean;
   active?: boolean;
@@ -230,10 +240,19 @@ function CodexModelView({
   const snapshotReady = isSnapshotCurrent();
   const allowed =
     snapshotReady && !!targetId && ['ready', 'waiting'].includes(s.status) && prefs.enabled;
-  const apply = async (selection: Selection, preserveSpeed = false) => {
+  const apply = async (
+    selection: Selection,
+    options: { preserveSpeed?: boolean; exitPersistent?: boolean } = {},
+  ) => {
     if (!isSnapshotCurrent()) return null;
     return action(
-      { target: s.target, expectedRevision: s.revision, selection, preserveSpeed },
+      {
+        target: s.target,
+        expectedRevision: s.revision,
+        selection,
+        preserveSpeed: options.preserveSpeed ?? false,
+        ...(options.exitPersistent && { exitPersistent: true }),
+      },
       'apply',
     );
   };
@@ -315,15 +334,18 @@ function CodexModelView({
       ),
   );
   const hiddenLevels = prefs.hiddenReasoningLevels ?? [];
-  const hiddenCurrent = s.current && hiddenLevels.includes(s.current.reasoning) ? s.current : null;
+  const persistent = s.current?.reasoning === 'persistent';
+  const hiddenCurrent =
+    !persistent && s.current && hiddenLevels.includes(s.current.reasoning) ? s.current : null;
   const visible = fixedModels.length
     ? [...fixedModels]
     : s.current
       ? models.filter((m) => m.id === s.current?.model)
       : models;
   // A preset can activate an unpinned model. Show its hidden level without changing favorites.
-  if (hiddenCurrent && currentModel && !visible.includes(currentModel))
+  if ((hiddenCurrent || persistent) && currentModel && !visible.includes(currentModel))
     visible.unshift(currentModel);
+  const hasPersistent = visible.some((m) => m.reasoning.includes('persistent'));
   const boundPreset = (model: ModelState['snapshot']['models'][number]) =>
     prefs.presets.find(
       (p) => p.catalogPin && p.agent === 'codex' && p.selection.model === model.id,
@@ -391,8 +413,9 @@ function CodexModelView({
       );
     }),
   );
-  const defaultNameWidth = Math.min(224, naturalNameWidth);
-  const intrinsicNameWidth = Math.max(196, Math.min(340, naturalNameWidth + 36));
+  const modeWidth = hasPersistent ? 32 : 0;
+  const defaultNameWidth = Math.min(224, naturalNameWidth) + modeWidth;
+  const intrinsicNameWidth = Math.max(196, Math.min(340, naturalNameWidth + 36)) + modeWidth;
   const maxNameWidth = metrics.available
     ? Math.max(100, Math.min(560, Math.floor(metrics.available - 16 - reasoningWidth)))
     : 560;
@@ -422,6 +445,36 @@ function CodexModelView({
         node.removeEventListener(event, takeOver);
     };
   }, [reading, others]);
+  const persistentButton = (model: ModelState['snapshot']['models'][number]) => {
+    if (!model.reasoning.includes('persistent')) return null;
+    const selected = persistent && s.current?.model === model.id;
+    const title = tr('持续模式 · Persistent');
+    const resetsSpeed = s.current && !supportsModelSpeed(model, s.current.speed);
+    return (
+      <button
+        type="button"
+        className="model-persistent"
+        data-model={model.id}
+        data-reasoning="persistent"
+        aria-label={`${model.label} · ${title}`}
+        aria-pressed={selected}
+        aria-description={resetsSpeed ? tr('切换后使用标准速度') : undefined}
+        title={title}
+        disabled={busy || !allowed || !active}
+        onClick={async (event) => {
+          const button = event.currentTarget;
+          const pointer = event.detail > 0;
+          const result = await apply(
+            { model: model.id, reasoning: 'persistent', speed: 'standard' },
+            { preserveSpeed: true, exitPersistent: selected },
+          );
+          feedback.confirm(result, button, pointer);
+        }}
+      >
+        {icon('model-persistent')}
+      </button>
+    );
+  };
   const rows = (items: typeof models) =>
     items.map((m) => (
       <div
@@ -489,6 +542,7 @@ function CodexModelView({
               <small className="model-route">{m.id}</small>
             )}
           </strong>
+          {persistentButton(m)}
         </div>
         <div className="model-choices">
           {columns.map((reasoning) => {
@@ -514,7 +568,10 @@ function CodexModelView({
                 onClick={async (event) => {
                   const button = event.currentTarget;
                   const pointer = event.detail > 0;
-                  const result = await apply({ model: m.id, reasoning, speed: 'standard' }, true);
+                  const result = await apply(
+                    { model: m.id, reasoning, speed: 'standard' },
+                    { preserveSpeed: true },
+                  );
                   feedback.confirm(result, button, pointer);
                 }}
               >
@@ -574,9 +631,7 @@ function CodexModelView({
         disabled={busy || !prefs.enabled}
         onChange={(event) => setPresetDraft({ ...presetDraft, name: event.target.value })}
       />
-      {presetDraft.selection.reasoning && (
-        <span className="model-preset-reasoning">{label(presetDraft.selection.reasoning)}</span>
-      )}
+      {presetReasoning(presetDraft.selection.reasoning)}
       <button
         type="submit"
         aria-label={tr('保存')}
@@ -688,6 +743,7 @@ function CodexModelView({
       ref={root}
       className="feature-model"
       data-source="codex"
+      data-has-persistent={hasPersistent || undefined}
       aria-busy={busy || s.status === 'busy'}
       onPointerDownCapture={feedback.pointer}
       onKeyDown={(event) => {
@@ -768,15 +824,12 @@ function CodexModelView({
                         {['fast', 'ultrafast'].includes(p.selection.speed) && (
                           <ModelSpeedIcon speed={p.selection.speed} />
                         )}
-                        <span>
+                        <span className="model-preset-name">
                           {p.name}
-                          {p.selection.reasoning && (
-                            <span className="model-preset-reasoning">
-                              {' · '}
-                              {label(p.selection.reasoning)}
-                            </span>
-                          )}
+                          {p.selection.reasoning !== 'persistent' &&
+                            presetReasoning(p.selection.reasoning, true)}
                         </span>
+                        {p.selection.reasoning === 'persistent' && icon('model-persistent')}
                       </button>
                     )}
                     {tools && (
@@ -934,11 +987,15 @@ function CodexModelView({
                 <SpeedDischarge motion={motion} />
 
                 {rows(visible)}
-                {!hasNotice && !statusNotice && visible.length > 0 && !columns.length && (
-                  <p className="model-empty-favorites" role="status">
-                    {tr('请在「模型切换」设置中勾选这些模型支持的思考等级。')}
-                  </p>
-                )}
+                {!hasNotice &&
+                  !statusNotice &&
+                  visible.length > 0 &&
+                  !columns.length &&
+                  visible.some((m) => m.reasoning.some((level) => level !== 'persistent')) && (
+                    <p className="model-empty-favorites" role="status">
+                      {tr('请在「模型切换」设置中勾选这些模型支持的思考等级。')}
+                    </p>
+                  )}
                 {!hasNotice && !statusNotice && !!models.length && !visible.length && (
                   <p className="model-empty-favorites">{tr('在目录中固定常用模型')}</p>
                 )}

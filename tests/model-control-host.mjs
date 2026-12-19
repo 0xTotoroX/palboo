@@ -709,6 +709,25 @@ try {
       { modern: true, persistent, persistentLabel: persistent === 'close' ? '持续' : 'Persistent' },
     );
   }
+  check(
+    'only a matching active Persistent selection can restore the official level',
+    async (page) => {
+      const mode = { ...targetBeta, reasoning: 'persistent' };
+      const exit = { exitPersistent: true };
+      assert.equal((await apply(page, mode, exit)).status, 'failed');
+      assert.equal(await page.evaluate(() => host.triggerEvents), 0);
+      assert.equal((await apply(page, mode)).status, 'success');
+      const restored = await apply(page, mode, exit);
+      assert.equal(restored.status, 'success');
+      assert.deepEqual(restored.snapshot.current, { ...targetBeta, reasoning: 'max' });
+      assert.equal((await apply(page, mode, exit)).status, 'failed');
+      assert.equal(
+        await page.evaluate(() => host.clicks.filter((e) => e.action === 'persistent').length),
+        2,
+      );
+    },
+    { modern: true, persistent: 'close' },
+  );
   for (const persistent of ['disabled', 'duplicate', 'mixed', 'ignored']) {
     check(
       `Persistent ${persistent} never silently succeeds or retries a toggle`,
