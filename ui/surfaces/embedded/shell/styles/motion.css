@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 胶囊 DOM、状态属性与共享变量。
- * [OUTPUT]: CSS 过渡、一次性完成反馈、关键帧与减少动态效果规则；几何手势仍由 geometry.js 控制。
+ * [OUTPUT]: 换位外框裁切、CSS 过渡、一次性完成反馈、关键帧与减少动态效果规则；几何手势仍由 geometry.js 控制。
  * [POS]: 样式分层，由 install-styles 按顺序安装。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -42,6 +42,18 @@
 
 .csw-popover[data-morphing='true'] .csw-glass {
   transition: none;
+}
+
+/* Clip only the outer surface, so glyphs retain their scale throughout a move. */
+.csw-popover[data-placement-motion] {
+  background: var(--csw-surface-opaque);
+  overflow: hidden;
+}
+.csw-popover[data-placement-motion] :is(.csw-panel, .csw-rim, .csw-glass) {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  clip-path: none !important;
 }
 
 .csw-popover[data-resizing='true'],

@@ -1,4 +1,4 @@
-/* [INPUT]: Shared semantic tokens. [OUTPUT]: Inline list groups, scoped task rows, completion motion, hover/keyboard-focus secondary actions, details drawer and inline recovery.
+/* [INPUT]: Shared semantic tokens. [OUTPUT]: Embedded workspace insets, inline list groups, scoped task rows, completion motion, hover/keyboard-focus secondary actions, details drawer and inline recovery.
  * [POS]: Standalone scoped page styling. [PROTOCOL]: Keep board/AGENTS.md in sync. */
 :root {
   font:
@@ -482,7 +482,7 @@ h1 {
   }
 }
 .embedded .board-main {
-  padding: 12px;
+  padding: var(--csw-feature-body-top, 12px) 12px 12px;
 }
 .embedded button.primary {
   color: var(--paper, var(--surface));

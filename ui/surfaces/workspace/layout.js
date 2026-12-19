@@ -1,6 +1,6 @@
 import { tr, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared feature icons, live mounts with header actions, per-surface layout and authenticated save callback.
- * [OUTPUT]: Flat/nested layouts, rendered arrangement, icon tabs, split/merge, focus, title folding and resizing with checked saves.
+ * [OUTPUT]: Flat/nested layouts, rendered arrangement, placement-aware inline headers, icon tabs, split/merge, focus, title folding and resizing with checked saves.
  * [POS]: Presentation-only composition; reuses the workbench gestures and styles.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { featureIcons, titles } from '../../shared/features';
@@ -121,8 +121,12 @@ export function installFeatureLayout(
       menuAnchor = header;
       menuAnchor?.setAttribute('data-menu-anchor', '');
     }
-    root.toggleAttribute('data-inline-menu', !!header);
-    if (!header) return;
+    if (!header) {
+      root.removeAttribute('data-inline-menu');
+      return;
+    }
+    // The overlay has a rounded top edge. Apply its inset before measuring the menu anchor.
+    if (root.dataset.inlineMenu !== placement) root.dataset.inlineMenu = placement;
     const box = root.getBoundingClientRect();
     const scale = elementScale(root);
     const pane = topRight.getBoundingClientRect();

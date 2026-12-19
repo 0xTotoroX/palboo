@@ -3,7 +3,7 @@ import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Owner-checked projections, whole-workbench movement and visibility, and the live menu shared by the native launcher and the workspace.
+ * [OUTPUT]: Owner-checked projections, measured whole-workbench movement and visibility, and the live menu shared by the native launcher and the workspace.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
@@ -11,6 +11,7 @@ import { installFeatureLayout, resolveFeatureLayout } from '../workspace/layout'
 import { applyWorkbenchChoice, workbenchChoices } from '../workspace/workbench-actions.js';
 import { mainFeatureIds } from '../workspace/layout-presets.js';
 import { installHandoffMotion } from '../workspace/handoff.js';
+import { installPlacementMotion } from './shell/placement-motion.js';
 import { installWindowMenu } from '../workspace/window-menu.js';
 import { openSettings } from '../../codex/runtime/settings-sync.js';
 import { bindDockResize, DOCK_MIN_WIDTH } from './width.js';
@@ -66,6 +67,8 @@ let state = null,
   dock = null;
 let composition = null;
 let handoffMotion = null;
+let placementMotion = null;
+let openDrawerOnArrival = false;
 let layoutMenu = null;
 let syncingDock = false;
 let dockValue = { status: '', rect: null };
@@ -345,6 +348,7 @@ export async function controlWorkbench(command, legacy) {
       if (show) throw Error(tr('工作台尚未就绪。'));
     } else await request({ op: 'main-visibility', lease: state.mainWindow.lease, visible: show });
   } else if (!desktop) {
+    placementMotion?.stop();
     setOpen(show);
   } else {
     // 兼容未完成迁移的旧原生窗口，租约与进程身份只在本机后台核对。
@@ -464,10 +468,12 @@ export function renderFeatureShell(faceClick) {
 }
 export function syncFeatureDock() {
   if (!state || !shellState.root) return;
+  const from = placementMotion?.capture(primary);
+  let reservation;
   const entries =
     primary === 'sidebar' ? group('sidebar').filter((entry) => entry.open || entry.pending) : [];
   if (primary !== 'sidebar' && dock) {
-    dock.destroy();
+    reservation = dock.destroy(!!from);
     dock = null;
     dockValue = { status: '', rect: null };
   }
@@ -482,7 +488,7 @@ export function syncFeatureDock() {
         if (!syncingDock) emitSignal('render', undefined);
       }
     });
-  if (!dock) return;
+  if (!dock) return from ? () => placementMotion.play(from, reservation) : undefined;
   if (primary !== 'sidebar') {
     delete shellState.root.dataset.dockMounted;
     shellState.dockRect = null;
@@ -497,9 +503,15 @@ export function syncFeatureDock() {
       open: entries.length > 0 && shellState.dockOpen,
       detached: false,
     });
+    // A narrow split has no room to reserve width. An explicit move of an open
+    // workspace should still land visibly, without changing either chat's size.
+    if (openDrawerOnArrival && shellState.dockOpen && dockValue.status === 'closed')
+      dock.setDrawerOpen(true, true);
   } finally {
+    openDrawerOnArrival = false;
     syncingDock = false;
   }
+  if (from) return () => placementMotion.play(from, dock?.reserve());
 }
 /** @param {import('../../shared/features').FeatureState} next */
 function render(next) {
@@ -544,7 +556,15 @@ function renderState(next) {
   }
   const nextPrimary =
     next.mainPlacement || next.features.find((e) => e.placement !== 'edge')?.placement || 'sidebar';
-  if (nextPrimary !== primary) shellState.dragCleanup?.();
+  if (nextPrimary !== primary) {
+    shellState.dragCleanup?.();
+    openDrawerOnArrival =
+      !!previous &&
+      nextPrimary === 'sidebar' &&
+      (next.workbenchArrival?.placement === 'sidebar'
+        ? next.workbenchArrival.visible
+        : primary === 'overlay' && shellState.open);
+  }
   if (nextPrimary !== primary && shellState.morphAnimation) {
     cancelMorphAnimations();
     shellState.popover.dataset.morphing = 'false';
@@ -805,6 +825,7 @@ function poll(content = 'none') {
 }
 export function startFeatureHost() {
   if (IS_POPOUT || timer) return;
+  placementMotion = installPlacementMotion(shellState);
   stopSettingsWake = onSignal('tools', wakeOwnership);
   document.addEventListener('visibilitychange', wakeVisible);
   window.addEventListener('focus', wakeVisible);
@@ -846,6 +867,9 @@ export function stopFeatureHost() {
   document.removeEventListener('visibilitychange', wakeVisible);
   clearInterval(timer);
   timer = 0;
+  placementMotion?.destroy();
+  placementMotion = null;
+  openDrawerOnArrival = false;
   composition?.destroy();
   composition = null;
   handoffMotion?.destroy();

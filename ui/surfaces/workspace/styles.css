@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台状态与共享材质/控件变量。
- * [OUTPUT]: 顶部留白、右侧统一窗口操作、透明工具按钮、图标明暗的标签选中反馈、分隔线和各级菜单样式。
+ * [OUTPUT]: 悬浮顶距、换位占宽、右侧统一窗口操作、透明工具按钮、图标明暗的标签选中反馈、分隔线和各级菜单样式。
  * [POS]: 工作台布局覆盖，包含停靠时宿主聊天和右侧标签区的宽度约束；主题配方由 theme 提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -59,6 +59,17 @@
   left: auto;
   right: 0;
   width: var(--csw-dock-motion-width);
+}
+[data-palboo-dock][data-dock-transfer='in'] > [data-companion-stepwise-root] {
+  left: auto;
+  right: 0;
+  width: var(--csw-dock-transfer-width);
+  overflow: visible;
+  z-index: 2147483000;
+  background: transparent;
+}
+[data-palboo-dock][data-dock-transfer]::after {
+  display: none;
 }
 [data-palboo-dock][data-expanded='true']::after {
   content: '';
@@ -773,8 +784,24 @@
   height: 44px;
   padding: 8px 12px;
 }
+@property --palboo-overlay-inset {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
 .csw-workbench[data-inline-menu] {
   position: relative;
+  padding-top: var(--palboo-overlay-inset, 0px);
+}
+/* The floating header clears the rounded corners. Its first icon is 30px from both edges. */
+.csw-workbench[data-inline-menu='overlay'] {
+  --palboo-overlay-inset: 12px;
+}
+/* Exchange the usual top inset for header space only in the single top tab group. */
+.csw-workbench[data-inline-menu][data-composition='tabs']:has(
+    > .csw-feature-panes[data-tab-position='top']
+  ) {
+  --csw-feature-body-top: calc(12px - var(--palboo-overlay-inset, 0px));
 }
 .csw-workbench[data-inline-menu] > .csw-workbench-resize {
   top: 0;

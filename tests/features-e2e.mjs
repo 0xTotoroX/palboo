@@ -1,9 +1,10 @@
 /* [INPUT]: Matching debug binary, private Chromium, legacy edge placement and explicit --native AppKit probe.
- * [OUTPUT]: Real HTTP/CDP ownership, background native window visibility, draft handoff and task independence.
+ * [OUTPUT]: Real HTTP/CDP ownership, animated placement, background native window visibility, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { nativeGeometryProbe } from './native-app.mjs';
+import { checkPlacementMotion } from './placement-motion.mjs';
 import assert from 'node:assert/strict';
 // Independent fixture encoding checks the installed adapter contract.
 function cacheFile(key) {
@@ -443,7 +444,32 @@ try {
       });
     }
     record('new-chat and Dots keep the same native workspace visible');
+    // Capture only geometry from the synthetic host, including the destination
+    // that the real backend passes before it retires the native lease.
+    await page.evaluate(() => {
+      const panel = window.__companionFloatingPanel;
+      const read = panel.panelWindowAnchor;
+      panel.panelWindowAnchor = (destination) => {
+        const rect = read(destination);
+        if (destination) window.returnAnchor = { destination, rect };
+        return rect;
+      };
+    });
   }
+  const checkLanding = async (destination) => {
+    await page.locator(`.csw-workbench[data-inline-menu="${destination}"]`).waitFor();
+    const { expected, actual } = await page.evaluate(() => ({
+      expected: window.returnAnchor,
+      actual: window.__companionFloatingPanel.panelWindowAnchor(),
+    }));
+    assert.equal(expected?.destination, destination);
+    assert.ok(expected.rect && actual, 'the returning window has a visible host destination');
+    for (const key of ['x', 'y', 'width', 'height'])
+      assert.ok(
+        Math.abs(expected.rect[key] - actual[key]) < 1,
+        JSON.stringify({ destination, expected, actual }),
+      );
+  };
   await api('features', { op: 'move', id: 'board', placement: 'overlay' });
   await wait(async () => {
     const e = await entry('board');
@@ -463,6 +489,7 @@ try {
 
   record('round trip restores the original unsaved task snapshot and draft');
   if (native) {
+    await checkLanding('overlay');
     for (const id of ['outline', 'next', 'model']) {
       if (id === 'next') {
         const settings = await api('settings');
@@ -500,6 +527,7 @@ try {
         const e = await entry(id);
         return e.placement === 'sidebar' && !e.pending;
       }, `${id} returned`);
+      await checkLanding('sidebar');
       assert.equal(
         (await state()).mainWindow.pid,
         null,
@@ -1422,8 +1450,10 @@ try {
     async () => (await menuState()).groups[1].options.find((o) => o.checked)?.id === 'tabs-top',
     'window layout reflected in status',
   );
-  await dots.click();
-  await page.locator('[data-window-placement="sidebar"]').click();
+  await checkPlacementMotion(page, (position) => choose('placement', position));
+  record(
+    'one live surface resizes with the chat, reverses from its current frame, and honors reduced motion',
+  );
   await wait(async () => (await state()).mainPlacement === 'sidebar', 'move via workspace menu');
   await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
   await controls({ op: 'hide' });

@@ -1,5 +1,5 @@
 // [INPUT]: Feature owners, enabled features, startup display preferences, main placement and saved flat/nested layouts.
-// [OUTPUT]: Cold-start main visibility/location, validated recursive layouts with optional visible features/collapsed rows, named preset storage, one main window and atomic group handoff with idempotent repeated placement requests and a source-ready notification on desktop return.
+// [OUTPUT]: Cold-start main visibility/location, validated recursive layouts with optional visible features/collapsed rows, named preset storage, one main window and atomic group handoff with idempotent repeated placement requests and destination-aware geometry and a source-ready notification on desktop return.
 // [POS]: Main-surface lifecycle within features; no task or model business logic.
 // [PROTOCOL]: Keep features/AGENTS.md in sync.
 use super::*;
@@ -511,10 +511,20 @@ impl App {
             return self.open_settings_in_host(input["section"].as_str()).await;
         }
         ensure!(op == "main-anchor", "未知主窗口操作");
+        // On return the embedded view is still parked. Use the actual pending
+        // destination, even if the host has not received the new owners yet.
+        let destination = match f.main.target.as_deref() {
+            Some("sidebar") => Some("sidebar"),
+            Some("overlay") => Some("overlay"),
+            _ => None,
+        };
         drop(f);
         let anchor = if let Some(client) = self.desktop_client().await {
             client
-                .evaluate("window.__companionFloatingPanel?.panelWindowAnchor() ?? null".into())
+                .evaluate(format!(
+                    "window.__companionFloatingPanel?.panelWindowAnchor({}) ?? null",
+                    json!(destination)
+                ))
                 .await
                 .unwrap_or(Value::Null)
         } else {

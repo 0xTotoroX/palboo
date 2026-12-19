@@ -1,5 +1,5 @@
 /* [INPUT]: A live workbench, confirmed/pending main placement and native motion ownership.
- * [OUTPUT]: A reversible spatial handoff cue and accessible status, without replacing content or delaying readiness.
+ * [OUTPUT]: A fully opaque handoff cue and accessible status, without replacing content or delaying readiness.
  * [POS]: Presentation only; leases, drafts and native window movement remain with their existing owners.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { tr } from '../../shared/i18n.js';
@@ -25,8 +25,8 @@ export function installHandoffMotion(root, { native = false } = {}) {
     cancel();
     if (native || keyboard || reduced.matches || document.hidden) return;
     animation = root.animate(frames, {
-      duration: hold ? 180 : 220,
-      easing: 'cubic-bezier(.2,.8,.2,1)',
+      duration: 220,
+      easing: 'cubic-bezier(.32,0,.18,1)',
       fill: hold ? 'forwards' : 'none',
     });
   }
@@ -69,11 +69,14 @@ export function installHandoffMotion(root, { native = false } = {}) {
       root.setAttribute('aria-busy', String(!!next));
       if (next) root.dataset.handoff = next;
       else delete root.dataset.handoff;
-      if (next === 'out')
-        animate([previous, { transform: 'translateX(12px) scale(.975)', opacity: 0.55 }], true);
+      // An embedded move waits at full opacity for its target. The shell then
+      // moves continuously between the two real rectangles. Only a native
+      // handoff needs a small, stationary cue while its window starts.
+      if (next === 'out' && target === 'desktop')
+        animate([previous, { transform: 'scale(.99)', opacity: 1 }], true);
       else if (arrived || recovering)
         animate([
-          recovering ? previous : { transform: 'translateX(12px) scale(.975)', opacity: 0.55 },
+          recovering ? previous : { transform: 'scale(.99)', opacity: 1 },
           { transform: 'none', opacity: 1 },
         ]);
     },

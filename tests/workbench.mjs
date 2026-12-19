@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Playwright Chromium、buildPanel、合成宿主与设置 fixture。
- * [OUTPUT]: 工作台真实布局、内外双向可见动画、新聊天/Dots 范围、Dock 和状态栏统一入口、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
+ * [OUTPUT]: 工作台真实布局、内外双向切换时的可见性和透明度、新聊天/Dots 范围、Dock 和状态栏统一入口、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
  * [POS]: 独立浏览器验收；只模拟后台桥，不请求模型、不读取真实聊天。
  * [PROTOCOL]: 变更时核对 tests/AGENTS.md；入口与地图由主任务维护。
  */
@@ -964,7 +964,10 @@ const cases = [
                 sampleReturn && !sampledReturn && visible && !root.dataset.handoff
                   ? root.getAnimations().find((animation) => {
                       const frames = animation.effect?.getKeyframes();
-                      return frames?.[0]?.opacity === '0.55' && frames.at(-1)?.opacity === '1';
+                      return (
+                        frames?.[0]?.transform === 'scale(0.99)' &&
+                        frames.at(-1)?.transform === 'none'
+                      );
                     })
                   : null;
               if (returning) {
@@ -1021,7 +1024,7 @@ const cases = [
         assert.ok(
           leaving.some(
             (frame) =>
-              frame.opacity < 0.95 && frame.opacity > 0.55 && frame.x > 0 && frame.scale < 1,
+              frame.opacity === 1 && frame.x === 0 && frame.scale < 1 && frame.scale >= 0.989,
           ),
           `${inside}: visible departure frames`,
         );
@@ -1065,14 +1068,15 @@ const cases = [
             last?.visible &&
             last.opacity === 1 &&
             last.x === 0 &&
-            frames.some((frame) => frame.visible && frame.opacity < 0.95 && frame.x > 0)
+            last.scale === 1 &&
+            frames.some((frame) => frame.visible && frame.opacity === 1 && frame.scale < 1)
           );
         });
         const returning = await samples();
         assert.ok(
           returning.some(
             (frame) =>
-              frame.opacity < 0.95 && frame.opacity > 0.55 && frame.x > 0 && frame.scale < 1,
+              frame.opacity === 1 && frame.x === 0 && frame.scale < 1 && frame.scale >= 0.989,
           ),
           `${inside}: visible return frames follow the departure path in reverse`,
         );

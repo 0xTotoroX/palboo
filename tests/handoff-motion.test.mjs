@@ -1,5 +1,5 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: A single spatial cue preserves content/drafts/scroll, blocks interaction, restores on cancellation, respects reduced motion and coalesces repeated window requests.
+ * [OUTPUT]: A fully opaque handoff preserves content/drafts/scroll, blocks interaction, restores on cancellation, respects reduced motion and coalesces repeated window requests.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -73,12 +73,15 @@ window.destroy=()=>{motion.destroy();items.forEach(item=>item.mount.dispose());l
   assert.equal(await page.evaluate(() => items[0].node === originalNode), true);
   const after = await page.getByLabel('快捷指令内容', { exact: true }).boundingBox();
   assert.ok(Math.abs(before.height - after.height) < 5, 'pending state adds no text row');
-  await page.waitForFunction(
-    () => Number(getComputedStyle(document.querySelector('#workbench')).opacity) < 0.7,
-  );
-  assert.ok(
-    Number(await page.locator('#workbench').evaluate((node) => getComputedStyle(node).opacity)) <
-      0.7,
+  await page.waitForFunction(() => {
+    const style = getComputedStyle(document.querySelector('#workbench'));
+    return style.opacity === '1' && new DOMMatrixReadOnly(style.transform).m11 < 0.999;
+  });
+  await page.locator('#workbench').evaluate((node) => node.getAnimations()[0].finish());
+  assert.equal(
+    await page.locator('#workbench').evaluate((node) => getComputedStyle(node).opacity),
+    '1',
+    'waiting for the native window must not park content in a dimmed state',
   );
   await page.evaluate(() => cancel());
   await page.waitForFunction(() => {

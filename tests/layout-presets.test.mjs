@@ -1,5 +1,5 @@
 /* [INPUT]: Real window menu, layout controller and isolated synthetic feature nodes.
- * [OUTPUT]: Preset switching preserves DOM/drafts/scroll; aligned settings fields, menu keyboard, save failure and pin interactions remain usable.
+ * [OUTPUT]: Preset switching preserves DOM/drafts/scroll, overlay header geometry, menu keyboard, save failure and pin interactions.
  * [POS]: Browser regression without host data, screenshots or native permissions.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -31,6 +31,13 @@ window.state={mainPlacement:placement,layoutPresetsRevision:1,layouts:{[placemen
 window.requests=[];window.pins=[];window.pinned=true;window.rejectSave=false;
 const items=state.features.map(entry=>{const node=document.createElement('div');node.style.cssText='height:100%;min-height:0';const shadow=node.attachShadow({mode:'open'});shadow.innerHTML='<div data-scroll style="height:100%;overflow:auto"><input aria-label="'+entry.id+'草稿" value="未保存内容"><div style="height:900px">Synthetic content</div></div>';return {...entry,node,active:true}});
 window.originalNodes=items.map(item=>item.node);
+window.installToolbarActions=()=>{
+  for(const item of items){
+    const headerActions=document.createElement('span');
+    headerActions.innerHTML='<button data-refresh></button><button data-search></button>';
+    item.mount={headerActions};
+  }
+};
 const composition=installFeatureLayout(root,{inlineMenu:placement!=='desktop',save:async(surface,next)=>{state.layouts[surface]=next},error:e=>{throw e}});
 const refresh=async()=>{composition.update(items,placement,state.layouts[placement],null,'next',1);menu.update(state,pinned)};
 const request=async input=>{
@@ -110,6 +117,58 @@ test('one workspace menu exposes all three destinations separately from layout a
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
     assert.deepEqual(await page.evaluate(() => window.requests), []);
   }
+});
+
+test('only the overlay insets the whole toolbar and reuses the top content gap', async (t) => {
+  const page = await (await getBrowser()).newPage({ viewport: { width: 664, height: 744 } });
+  t.after(() => page.close());
+  const ids = ['sites', 'outline', 'model', 'bots', 'next', 'board', 'git-history'];
+  await fixture(page, 'overlay', ids);
+  await page.evaluate(async (ids) => {
+    installToolbarActions();
+    state.layouts.overlay = { axis: 'vertical', groups: [{ ids, active: 'board', weight: 1 }] };
+    await refresh();
+  }, ids);
+  const geometry = (placement) =>
+    page.evaluate(async (placement) => {
+      switchSurface(placement);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const root = document.querySelector('.csw-workbench');
+      const frame = root.getBoundingClientRect();
+      function box(selector) {
+        const b = root.querySelector(selector).getBoundingClientRect();
+        return [b.left - frame.left, b.top - frame.top, b.width, b.height];
+      }
+      // An ordinary content area uses this inset across a shadow boundary.
+      const inner = originalNodes[0].shadowRoot.firstElementChild;
+      inner.style.paddingTop = 'var(--csw-feature-body-top,12px)';
+      const contentTop =
+        box('.csw-feature-content')[1] + parseFloat(getComputedStyle(inner).paddingTop);
+      return {
+        hit: box('[data-pane-tab]'),
+        icon: box('[data-pane-tab] svg'),
+        menu: box('[data-window-menu]'),
+        refresh: box('.csw-feature-header-actions > span:not([hidden]) [data-refresh]'),
+        header: box('.csw-feature-pane-head'),
+        contentTop,
+      };
+    }, placement);
+  const overlay = await geometry('overlay');
+  assert.deepEqual(overlay.hit, [16, 16, 28, 28]);
+  assert.deepEqual(overlay.icon, [21, 21, 18, 18]);
+  assert.deepEqual(overlay.menu, [596, 16, 28, 28]);
+  assert.equal(overlay.refresh[1], overlay.menu[1]);
+  const side = await geometry('sidebar');
+  assert.deepEqual(side.hit, [16, 4, 28, 28]);
+  assert.equal(side.menu[1], 4);
+  assert.equal(overlay.contentTop, side.contentTop);
+  assert.equal(overlay.contentTop, 48);
+  await page.setViewportSize({ width: 344, height: 444 });
+  const narrow = await geometry('overlay');
+  assert.ok(narrow.header[3] > 36, 'tabs wrap on a narrow overlay');
+  assert.equal(narrow.menu[1] + 14, narrow.header[1] + narrow.header[3] / 2);
+  assert.equal(narrow.refresh[1], narrow.menu[1]);
+  assert.equal(narrow.hit[1], (await geometry('sidebar')).hit[1] + 12);
 });
 
 test('desktop presets preserve mounted drafts and reading through hide, restore and surface changes', async () => {

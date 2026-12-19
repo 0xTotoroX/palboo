@@ -11,6 +11,7 @@ views 组合功能视图，settings-view 负责设置控件；几何、交互、
 - [styles/AGENTS.md](styles/AGENTS.md)：外壳布局、控件与动画；材质和业务内容分别在 theme 与 features。
 - [effects.js](effects.js)：高光和视线跟踪；不读取业务正文。
 - [geometry.js](geometry.js)：位置、内嵌收放、吸边、尺寸与滚动位置；页面浮层保持展开几何，由 overlay-motion（默认仅 transform/opacity；data-overlay-warp / __palbooOverlayWarp 才开位移滤镜，结束即卸） 管理完整表面曲面缩放，复用取消、超时与延后渲染生命周期，尺寸变化时结束当前形变；弹出强制保持展开，停靠开合通过 workbenchToggle 通知布局层，不改写位置偏好。
+- [placement-motion.js](placement-motion.js) 在归属确认后按原位置和实际目标位置同步工作台、标题、圆角与聊天占位。中途反向从当前帧继续。隐藏、缩放窗口、减少动态效果及销毁时清理动画和临时占位。
 - [overlay-motion.js](overlay-motion.js) 保留完整内容节点，浮层在当前位置轻缩放并淡入淡出。反向从当前帧接续，取消时清理滤镜和回调。
 - [shell.js](shell.js)：表情派生、完成光效与视图过渡；不负责识别宿主。
 - [interaction.js](interaction.js)：表情鼠标接管时清除旧键盘焦点，单击等待 100ms 收放、稳定外层识别双击窗口切换、Alt+Enter 提供键盘替代，记录首击前 open 并取消首击触发的收放后直接弹出，页面浮层从功能标题区域的空白处拖动，释放保存，取消恢复原位；固定对角 1:1 缩放、排序和快捷键；原生手势交给 desktop/legacy/transport；连续缩放仅更新几何，结束时保存尺寸；窗口交接缩放不保存中间尺寸。

@@ -1,0 +1,190 @@
+/* [INPUT]: Isolated host with a real backend, open floating workspace, and toolbar menu.
+ * [OUTPUT]: Deterministic samples of placement, reservation, reversal and motion preference.
+ * [POS]: features-e2e only. Reads geometry on the synthetic page, never on a user's chat.
+ * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
+import assert from 'node:assert/strict';
+
+export async function checkPlacementMotion(page, choose) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => {
+    const surface = document.querySelector('.csw-popover');
+    const workspace = surface.querySelector('.csw-workbench');
+    // Pause only our three animations. The transport and all React mounts run normally.
+    const probe = { surface, workspace, frames: [], observer: null };
+    probe.observer = new MutationObserver(() => {
+      if (!surface.dataset.placementMotion) return;
+      const slot = document.querySelector('[data-dock-transfer]');
+      probe.frames = [surface, workspace, slot].map((node) =>
+        node?.getAnimations().find((a) => a.effect.getTiming().fill === 'both'),
+      );
+      for (const animation of probe.frames)
+        if (animation) {
+          animation.pause();
+          animation.currentTime = 0;
+        }
+    });
+    probe.observer.observe(surface, {
+      attributes: true,
+      attributeFilter: ['data-placement-motion'],
+    });
+    window.placementProbe = probe;
+  });
+  const sample = async (fraction) =>
+    page.evaluate(async (t) => {
+      const { frames, workspace, surface } = window.placementProbe;
+      if (t !== null)
+        for (const animation of frames) {
+          animation.currentTime = t * animation.effect.getTiming().duration;
+        }
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const bounds = surface.getBoundingClientRect();
+      const slot = document.querySelector('[data-palboo-dock]');
+      const button = workspace.querySelector('[data-window-menu]').getBoundingClientRect();
+      const icon = workspace.querySelector('[data-pane-tab] svg').getBoundingClientRect();
+      return {
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+        radius: parseFloat(
+          getComputedStyle(
+            surface.dataset.placementMotion ? surface : surface.querySelector('.csw-glass'),
+          ).borderTopLeftRadius,
+        ),
+        reserved: slot?.getBoundingClientRect().width ?? 0,
+        chat: slot?.previousElementSibling?.getBoundingClientRect().width,
+        opacity: getComputedStyle(workspace).opacity,
+        icon: [icon.width, icon.height],
+        right: bounds.right - button.right,
+        roots: document.querySelectorAll('[data-companion-stepwise-root]').length,
+        single: workspace.isConnected && document.querySelectorAll('.csw-workbench').length === 1,
+        durations: t === null ? [] : frames.map((a) => a.effect.getTiming().duration),
+      };
+    }, fraction);
+  const near = (a, b, field) => assert.ok(Math.abs(a - b) < 1, `${field}: ${a} vs ${b}`);
+  const continuity = (a, b) => {
+    for (const field of ['x', 'y', 'width', 'height', 'radius', 'reserved'])
+      near(a[field], b[field], field);
+  };
+  const ready = async (placement) => {
+    await page.waitForFunction((placement) => {
+      const p = window.placementProbe;
+      return (
+        p.surface.dataset.placementMotion === placement &&
+        p.frames.length === 3 &&
+        p.frames.every((a) => a?.playState === 'paused')
+      );
+    }, placement);
+  };
+  const settled = async () =>
+    page.waitForFunction(
+      () => !document.querySelector('[data-placement-motion],[data-dock-transfer]'),
+    );
+  try {
+    const origin = await sample(null);
+    await page.locator('[data-window-menu]').click();
+    await page.locator('[data-window-placement="sidebar"]').click();
+    await ready('sidebar');
+    const start = await sample(0);
+    continuity(start, origin);
+    assert.deepEqual(start.durations, [240, 240, 240]);
+    const middle = await sample(0.33);
+    const end = await sample(0.99);
+    for (const s of [start, middle, end]) {
+      assert.equal(s.roots, 1);
+      assert.equal(s.single, true);
+      assert.equal(s.opacity, '1');
+      near(s.right, 16, 'menu right inset');
+      for (const size of s.icon) near(size, 18, 'unscaled icon');
+      near(s.chat + s.reserved, start.chat, 'reserved width and host width');
+    }
+    assert.ok(middle.reserved > 0 && middle.reserved < end.reserved);
+    assert.ok(middle.radius > 0 && middle.radius < origin.radius);
+    assert.ok(
+      Math.abs(middle.height - end.height) > 1 && Math.abs(middle.height - start.height) > 1,
+    );
+    await sample(0.33);
+    await choose('overlay');
+    await ready('overlay');
+    const reverse = await sample(0);
+    continuity(reverse, middle);
+    assert.ok(reverse.durations.every((ms) => ms > 0 && ms < 240));
+    const returnFrame = await sample(0.2);
+    await choose('sidebar');
+    await ready('sidebar');
+    const again = await sample(0);
+    continuity(again, returnFrame);
+    near(
+      again.durations[0],
+      240 * (1 - returnFrame.reserved / end.reserved),
+      'second reversal distance',
+    );
+    await page.evaluate(() => window.placementProbe.frames.forEach((a) => a.finish()));
+    await settled();
+    await choose('overlay');
+    await ready('overlay');
+    await sample(0.4);
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+    await settled();
+    continuity(await sample(null), origin);
+    assert.equal(await page.locator('[data-palboo-dock]').count(), 0);
+    await choose('sidebar');
+    await ready('sidebar');
+    await sample(0.25);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await settled();
+    assert.equal(await page.locator('[data-palboo-dock]').count(), 1);
+    assert.equal(await page.locator('[data-window-menu]').isEnabled(), true);
+    await choose('overlay');
+    await page.locator('.csw-workbench[data-inline-menu="overlay"]').waitFor();
+    await checkSplitDrawer(page, choose);
+  } finally {
+    await page.evaluate(() => {
+      window.placementProbe.observer.disconnect();
+      delete window.placementProbe;
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  }
+}
+
+// If both host panes need their current widths, the user can still explicitly
+// land in a temporary sidebar. Ordinary window resizing must not open that drawer.
+async function checkSplitDrawer(page, choose) {
+  const sizes = () =>
+    page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          '.workspace > div > [data-app-shell-main-content-layout], #motion-peer',
+        ),
+      ].map((element) => element.getBoundingClientRect().width),
+    );
+  const original = page.viewportSize();
+  await page.setViewportSize({ width: 1150, height: original.height });
+  await page.evaluate(() => {
+    const main = document.querySelector('.workspace').firstElementChild.firstElementChild;
+    main.dataset.appShellMainContentLayout = 'thread-edge-scroll';
+    const peer = document.createElement('div');
+    peer.id = 'motion-peer';
+    peer.dataset.appShellFocusArea = 'right-panel';
+    peer.style.cssText = 'width:500px;flex:0 0 auto';
+    main.after(peer);
+  });
+  try {
+    const before = await sizes();
+    assert.equal(before.length, 2);
+    await choose('sidebar');
+    await page
+      .locator('[data-palboo-dock][data-split-drawer][data-expanded="true"] .csw-workbench')
+      .waitFor();
+    assert.deepEqual(await sizes(), before);
+    assert.equal(await page.locator('[data-placement-motion],[data-dock-transfer]').count(), 0);
+  } finally {
+    await page.evaluate(() => {
+      const peer = document.querySelector('#motion-peer');
+      delete peer.previousElementSibling.dataset.appShellMainContentLayout;
+      peer.remove();
+    });
+    await page.setViewportSize(original);
+  }
+  await page.locator('[data-palboo-dock][data-expanded="true"]:not([data-split-drawer])').waitFor();
+}

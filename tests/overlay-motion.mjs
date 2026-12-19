@@ -1,5 +1,5 @@
 /* [INPUT]: 已挂载真实功能视图的合成浮层与 Playwright 页面。
- * [OUTPUT]: 默认 transform/opacity 中间帧、反向、草稿、减少动态效果和销毁回归；可选位移滤镜门控。
+ * [OUTPUT]: 悬浮台开合时长、transform/opacity 中间帧、反向、草稿、减少动态效果和销毁回归；可选位移滤镜门控。
  * [POS]: independent-features 的浮层动效验收；不读取真实聊天。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { workspaceAction } from './workbench-actions.mjs';
@@ -127,7 +127,7 @@ export async function checkOverlayMotion(page, configureFeature) {
     halfway.transform !== 'none' && halfway.transform.includes('matrix'),
     'default path still scales/translates via transform',
   );
-  assert.ok(halfway.duration > 0, 'transform-only path keeps a real duration');
+  assert.equal(halfway.duration, 220, 'closing is shorter than opening');
   await page.screenshot({ path: 'target/reports/workbench/overlay-genie-midpoint.png' });
   await page.evaluate(() => {
     document.querySelector('nav').style.transform = 'translateY(-80px)';
@@ -144,7 +144,10 @@ export async function checkOverlayMotion(page, configureFeature) {
     'changing host navigation does not jump a reversed flight',
   );
   assert.equal(reverse.filter, 'none', 'interruptible reverse also stays filter-free by default');
-  assert.ok(reverse.duration > 0, 'interrupted flight keeps its duration without filter');
+  assert.ok(
+    reverse.duration > 0 && reverse.duration < 240,
+    'a reversal travels only the remaining distance',
+  );
   await page.evaluate(() => document.querySelector('nav').style.removeProperty('transform'));
   await page.evaluate(() => window.__companionFloatingPanel.state.morphAnimation.finish());
   await page.waitForFunction(

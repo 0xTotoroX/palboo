@@ -81,7 +81,7 @@ panel 的 hiddenSettingsPreviews 保存各页隐藏选择，认证 /settings/pre
 独立功能呈现：
 - [features.rs](features.rs)：state 给已打开的贴边快切附带 modelColumns（偏好修订与隐藏档位），供收起时预量宽度。ownership_token 只汇总持久偏好写入代数与在途/已生效的归属字段；state.rs 在既有桌面状态同步中附上此标记及外观修订，宿主按变化回读，不传阅读草稿或展开完整投影。与 config CLI 共用布局快照的类型语义。固定功能的位置偏好、命名布局预设、来源快照/目标 ready 交接、owner 校验、返回位置、只读锚点、内存阅读状态与主窗口监督；业务开关变更复用关闭/按原位置唤起，关闭先等待当前 owner 回传草稿再回收窗口，5 秒无响应时保留最近快照退出；快速重新启用会取消关闭并恢复持久化状态；仅当前 owner 可补存关闭视图，不复制业务服务。
 - [features/AGENTS.md](features/AGENTS.md)：唯一主界面的偏好迁移、共享桌面窗口租约与整组原子交接。
-- [feature_window.rs](feature_window.rs)：共享 main lease 的轻量入口，复用 panel_window::run_surface 的原生材质、几何与往返动效；唤起复用窗口而不重播入场。
+- [feature_window.rs](feature_window.rs)：共享 main lease 的轻量入口，复用 panel_window::run_surface 的原生材质、几何与首尾减速的可逆动效；唤起复用窗口而不重播入场。
 
 App 持有 Features、Surfaces 和业务操作门；/features 支持认证 HTTP 与 CDP 白名单，/surfaces 只管理呈现偏好/贴边租约。所有功能写入验 owner；旧模型窗口租约写入拒绝。
 

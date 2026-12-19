@@ -1,5 +1,5 @@
 // [INPUT]: Tao/Wry、Runtime、Preferences、Palboo.app 身份、共享 native_backdrop 与 AppKit 手势。
-// [OUTPUT]: Dock 和状态栏显隐回执、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用可逆路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
+// [OUTPUT]: Dock 和状态栏显隐回执、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用两端减速路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
 // [POS]: 窗口子进程实现；原生最小宽度包含 320pt 内容与 24pt 外框，系统管理最小化/放大/全屏，关闭沿用收回，普通几何独立于临时窗口状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -58,10 +58,11 @@ impl WindowPath {
     // q=0 是聊天内，q=1 是桌面。普通窗口和开发网格只负责绘制，同一 q 始终对应同一帧。
     fn sample(self, q: f64) -> (Pose, [f64; 2]) {
         let q = q.clamp(0., 1.);
-        let eased = q.powi(3);
+        // Both ends come to rest. Preserve the shared path when reversing mid-flight.
+        let eased = q * q * (3. - 2. * q);
         let mix = |a, b| a + (b - a) * eased;
         let arc = if self.spatial {
-            (std::f64::consts::PI * q).sin()
+            (std::f64::consts::PI * eased).sin()
         } else {
             0.
         };
@@ -159,8 +160,8 @@ impl WindowTransition {
     }
     fn new(from: Pose, to: Pose, motion: Motion, spatial: bool) -> Self {
         let ms = match (motion, spatial) {
-            (Motion::Enter, true) => 320,
-            (Motion::Return, true) => 160,
+            (Motion::Enter, true) => 260,
+            (Motion::Return, true) => 220,
             (Motion::Return, false) => 90,
             (Motion::Recover, true) => 260,
             (Motion::Close, _) => 90,
@@ -1416,6 +1417,19 @@ mod motion_tests {
                 Motion::Enter,
                 true,
             );
+            assert_eq!(entering.duration.as_millis(), 260);
+            assert_eq!(returning.duration.as_millis(), 220);
+            let x = |t| {
+                entering
+                    .value(entering.started + entering.duration.mul_f64(t))
+                    .0
+                    .x
+            };
+            assert!((x(0.5) - (source.x + destination.x) / 2.).abs() < 1e-8);
+            // No jump on departure or abrupt high-speed stop at the desktop.
+            let middle = x(0.55) - x(0.45);
+            assert!(x(0.1) - x(0.) < middle / 4.);
+            assert!(x(1.) - x(0.9) < middle / 4.);
             for step in 0..=16 {
                 let t = f64::from(step) / 16.;
                 let enter_time = entering.started + entering.duration.mul_f64(t);
@@ -1537,7 +1551,7 @@ mod motion_tests {
                         );
                         assert_eq!(reversed.bend(reversed.started), bend);
                         if spatial && kind == Motion::Enter && progress == 0.4 {
-                            assert_eq!(reversed.duration.as_millis(), 64);
+                            assert_eq!(reversed.duration.as_millis(), 88);
                         }
                         let end = reversed.started + reversed.duration;
                         reversed.last_frame = end;
