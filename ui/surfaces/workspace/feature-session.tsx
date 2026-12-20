@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { setLocale, tr } from '../../shared/i18n.js';
 /* [INPUT]: Owner lease, business projection, cancellable request function, optional surface refresh clock and header slot.
- * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, last verified board read, context-scoped feedback, surface-owned move failures and a committed first desktop frame before handoff.
+ * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, last verified board read, context-scoped feedback, deferred live agent reads, surface-owned move failures and a committed first desktop frame before handoff.
  * [POS]: Shared by native windows and host Shadow DOM surfaces; no host parsing.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import {
@@ -166,7 +166,13 @@ export function FeatureView({
     };
   }, [hasTypography]);
   const active = entry.owner === owner && entry.open && !entry.pending;
-  const locked = !active || !!entry.closing || busy;
+  const agentTransfer =
+    entry.id === 'bots' &&
+    !!entry.pending &&
+    entry.placement !== 'edge' &&
+    entry.pending.placement !== 'edge';
+  const locked =
+    !active || !!entry.closing || busy || (entry.id === 'bots' && value?.previewOnly === true);
   const progress = entry.id === 'task-progress';
   const git = entry.id === 'git-history';
   const handlesDisconnect = git || entry.id === 'board';
@@ -290,7 +296,8 @@ export function FeatureView({
     }
   }, [entry.pending, entry.owner, owner, call, capture, onState, busy]);
   useEffect(() => {
-    if (pauseGit) return;
+    // 来源停止查目录。整组提交或回退时重建读取，只有真实名单回来才能操作。
+    if (pauseGit || (agentTransfer && entry.owner === owner)) return;
     const host = (body.current?.getRootNode() as ShadowRoot | undefined)?.host;
     const placement = host?.getAttribute('data-placement');
     const edgeModel = entry.id === 'model' && placement === 'edge';
@@ -532,6 +539,7 @@ export function FeatureView({
     subscribeRefresh,
     git,
     gitHandoff,
+    agentTransfer,
     pauseGit,
     progress,
     gitSession,

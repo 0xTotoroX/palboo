@@ -211,7 +211,7 @@ workbench-binding 检查单击建议从空输入框首行填入且光标在正�
 
 - `bots.test.mjs`：合成 MCP 事件的 host/thread/turn/item 隔离、去重、断连、未知状态、有界缓存、不缓存正文；浏览器验证无第二输入框、保留草稿、重复点击、聊天切换/输入框替换拒绝与停用回收；同名置顶组和普通组的标题由组类型决定。
 
-- `bots-followup.test.mjs`：真实 mountFeature/FeatureContent/BotsView 到宿主适配器的追问回归，传输使用合成适配器；验证本聊天续接文案、重开后凭已同步回复追问且不伪造聊天关联、textarea/富文本/insertText回退的草稿与附件保留、空草稿、键盘接续及重复点击光标、忙碌/未知/异常禁用、过期 key/输入框/目录/账号与其他聊天拒绝、聚焦时重建保护和真实错误呈现。无必需 sessionId、无服务调用或自动发送；features-e2e 另用真实 Rust HTTP/CDP 验证追问 owner/key 拒绝、按钮填入、重复点击与输入焦点，不替代原生前台焦点验收。
+- `bots-followup.test.mjs`：真实 mountFeature/FeatureContent/BotsView 到宿主适配器的换位与追问回归。验证名单预览过滤不可见目标、回复和输入令牌，三个位置只在交接提交且重新读到名单后解锁。传输使用合成适配器；验证本聊天续接文案、重开后凭已同步回复追问且不伪造聊天关联、textarea/富文本/insertText回退的草稿与附件保留、空草稿、键盘接续及重复点击光标、忙碌/未知/异常禁用、过期 key/输入框/目录/账号与其他聊天拒绝、聚焦时重建保护和真实错误呈现。无必需 sessionId、无服务调用或自动发送；features-e2e 另用真实 Rust HTTP/CDP 验证追问 owner/key 拒绝、按钮填入、重复点击与输入焦点，不替代原生前台焦点验收。
 
 - `features-e2e.mjs` 另覆盖真实隔离 Rust/HTTP/CDP 的独立 Agent 委派／Bot 开关、仅本机目标时重新打开、动作前重新发现、owner与composer校验、四Bot投影、无正文回传、主聊天填入不发送及关闭清理；测试不连接真实 BDK。
 

@@ -1,5 +1,5 @@
 // [INPUT]: Feature owners, enabled features, startup display preferences, main placement and saved flat/nested layouts.
-// [OUTPUT]: Cold-start main visibility/location, geometry-only saves that preserve open menus, validated recursive layouts, named presets, one desktop host promoted from standby and atomic group handoffs with explicit endpoints, a hidden-window wake and presentation notifications in both directions.
+// [OUTPUT]: Cold-start main visibility/location, geometry-only saves that preserve open menus, validated recursive layouts, named presets, one desktop host promoted from standby and atomic group handoffs with explicit endpoints, stage-only rollback diagnostics, a hidden-window wake and presentation notifications in both directions.
 // [POS]: Main-surface lifecycle within features; no task or model business logic.
 // [PROTOCOL]: Keep features/AGENTS.md in sync.
 use super::*;
@@ -159,8 +159,17 @@ impl SavedFeatures {
 #[path = "standby.rs"]
 mod standby;
 use standby::Standby;
+
+#[derive(Clone, Copy, PartialEq)]
+enum DesktopStartup {
+    Window,
+    Preview,
+    Presentation,
+}
+
 pub(super) struct MainSurface {
     standby: Option<Standby>,
+    startup: DesktopStartup,
     pub pref: MainPreference,
     pub target: Option<String>,
     pub target_visible: Option<bool>,
@@ -179,6 +188,7 @@ impl MainSurface {
             arrival: None,
             display: Default::default(),
             standby: None,
+            startup: DesktopStartup::Window,
             child: None,
             lease: String::new(),
             active: String::new(),
@@ -290,7 +300,50 @@ impl Features {
             self.main.stop_active();
         }
     }
+    // 仅输出内置功能标识与阶段，绝不记录请求、响应、租约或用户内容。
+    fn desktop_wait(&self) -> (&'static str, Vec<&'static str>) {
+        let missing = |ready: fn(&Pending) -> bool| -> Vec<_> {
+            IDS.into_iter()
+                .filter(|id| {
+                    self.entries
+                        .get(*id)
+                        .and_then(|entry| entry.pending.as_ref())
+                        .is_some_and(|p| p.grouped && !ready(p))
+                })
+                .collect()
+        };
+        if self.main.child.is_none() {
+            return ("window", vec![]);
+        }
+        let sources = missing(|p| p.source_ready);
+        if !sources.is_empty() {
+            return ("drafts", sources);
+        }
+        if self.main.startup == DesktopStartup::Window {
+            return ("window", vec![]);
+        }
+        if self.main.startup == DesktopStartup::Preview && self.main.target_visible != Some(false) {
+            return ("preview", missing(|p| p.preview_read));
+        }
+        if !self.main.display.visible && self.main.target_visible != Some(false) {
+            return ("presentation", vec![]);
+        }
+        ("commit", missing(|p| p.target_ready))
+    }
+
     pub(super) fn cancel_group(&mut self) {
+        if self.main.target.as_deref() == Some("desktop") {
+            let (stage, waiting) = self.desktop_wait();
+            let elapsed_ms = self
+                .entries
+                .values()
+                .filter_map(|e| e.pending.as_ref())
+                .filter(|p| p.grouped)
+                .map(|p| p.started.elapsed().as_millis())
+                .max()
+                .unwrap_or(0);
+            tracing::warn!(stage, ?waiting, elapsed_ms, "工作台弹出已撤回");
+        }
         self.main.target = None;
         self.main.target_visible = None;
         self.cancel_pending(|_, p| p.grouped);
@@ -323,6 +376,7 @@ impl Features {
         if target == self.main.pref.placement {
             return Ok(());
         }
+        self.main.startup = DesktopStartup::Window;
         self.main.target = Some(target.into());
         self.main.target_visible = visible;
         // A menu outside the WebView should start a visible return promptly
@@ -339,6 +393,7 @@ impl Features {
                     started: Instant::now(),
                     source_ready: !e.pref.open
                         || source.is_some_and(|(_, owner, _)| owner == e.owner),
+                    preview_read: false,
                     target_ready: false,
                     grouped: true,
                     first_pin: source.is_some_and(|(_, _, first_pin)| first_pin),
@@ -466,6 +521,12 @@ impl App {
         if op == "main-window" {
             let pid = f.main.child.as_ref().map(|c| c.id());
             if valid {
+                // 收到当前网页的首次握手，才开始判断是哪个窗格仍未返回。
+                if f.main.target.as_deref() == Some("desktop")
+                    && f.main.startup == DesktopStartup::Window
+                {
+                    f.main.startup = DesktopStartup::Preview;
+                }
                 f.main.display.set_busy(input["busy"] == true);
             }
             let start_hidden =
@@ -546,6 +607,9 @@ impl App {
             return self.open_settings_in_host(input["section"].as_str()).await;
         }
         ensure!(op == "main-anchor", "未知主窗口操作");
+        if f.main.target.as_deref() == Some("desktop") {
+            f.main.startup = DesktopStartup::Presentation;
+        }
         // The two directions share the same embedded endpoint. Never target
         // the legacy launcher during a main-workspace transfer.
         let destination = match f.main.target.as_deref() {
@@ -574,6 +638,64 @@ impl App {
 #[cfg(test)]
 mod startup_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn desktop_wait_tracks_phases_without_exposing_owners_or_drafts() {
+        let (_dir, app) = crate::features::tests::app().await;
+        let owner = crate::features::tests::open(&app, "outline").await;
+        let incoming = {
+            let mut f = app.features.lock().await;
+            assert_eq!(f.desktop_wait().0, "window");
+            f.main.child = Some(WindowProcess::Standalone(
+                Command::new("/bin/sleep").arg("30").spawn().unwrap(),
+            ));
+            f.main.lease = "diagnostic-fixture".into();
+            f.begin_main(&app.paths, "desktop", None, Some(true))
+                .unwrap();
+            assert_eq!(f.desktop_wait(), ("drafts", vec!["outline"]));
+            f.entries["outline"].pending.as_ref().unwrap().owner.clone()
+        };
+        app.feature_request(json!({
+            "op":"handoff","id":"outline","owner":owner,
+            "pendingOwner":incoming,"view":{"draft":"private"}
+        }))
+        .await
+        .unwrap();
+        let window = |lease: &str| json!({"op":"main-window","lease":lease});
+        assert_eq!(
+            app.feature_request(window("stale")).await.unwrap()["valid"],
+            false
+        );
+        assert_eq!(app.features.lock().await.desktop_wait().0, "window");
+        assert_eq!(
+            app.feature_request(window("diagnostic-fixture"))
+                .await
+                .unwrap()["valid"],
+            true
+        );
+        let read =
+            |who: &str| json!({"op":"read","id":"outline","owner":who,"desktopPreview":true});
+        app.feature_request(read(&owner)).await.unwrap();
+        assert_eq!(
+            app.features.lock().await.desktop_wait(),
+            ("preview", vec!["outline"])
+        );
+        let before = app.feature_state().await;
+        app.feature_request(read(&incoming)).await.unwrap();
+        assert_eq!(before, app.feature_state().await);
+        assert_eq!(
+            app.features.lock().await.desktop_wait(),
+            ("preview", vec![])
+        );
+        app.feature_request(json!({"op":"main-anchor","lease":"diagnostic-fixture"}))
+            .await
+            .unwrap();
+        let mut f = app.features.lock().await;
+        assert_eq!(f.desktop_wait().0, "presentation");
+        f.main.display.visible = true;
+        assert_eq!(f.desktop_wait(), ("commit", vec!["outline"]));
+        f.cancel_group();
+    }
 
     #[tokio::test]
     async fn stalled_desktop_releases_every_pane_and_preserves_the_source_draft() {

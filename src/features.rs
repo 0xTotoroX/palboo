@@ -1,5 +1,5 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
-// [OUTPUT]: Ownership change tokens independent of desktop geometry, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, event-driven desktop startup and checked window handoff, settings edits and manual term analysis.
+// [OUTPUT]: Ownership change tokens independent of desktop geometry, display-only agent handoff and bounded rollback diagnostics, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, event-driven desktop startup and checked window handoff, settings edits and manual term analysis.
 // [POS]: Presentation lifecycle and optional Git pin; Git data stays bound to the host chat in chat_git.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -103,6 +103,8 @@ struct Pending {
     owner: String,
     started: Instant,
     source_ready: bool,
+    // 只用于失败诊断，不参与归属提交、持久化或菜单版本计算。
+    preview_read: bool,
     target_ready: bool,
     grouped: bool,
     // 首次固定在目标 ready 后才成为持久登记；取消或超时须恢复未固定。
@@ -567,6 +569,23 @@ impl App {
         self.features.lock().await.entries.contains_key(id)
     }
     pub async fn feature_request(&self, input: Value) -> Result<Value> {
+        if input["op"] == "read" && input["desktopPreview"] == true {
+            let id = input["id"].as_str().unwrap_or_default().to_owned();
+            let owner = input["owner"].as_str().unwrap_or_default().to_owned();
+            let result = self.feature_request_from(input, None).await?;
+            let mut features = self.features.lock().await;
+            if let Some(pending) = features
+                .entries
+                .get_mut(&id)
+                .and_then(|e| e.pending.as_mut())
+                && pending.grouped
+                && pending.placement == "desktop"
+                && pending.owner == owner
+            {
+                pending.preview_read = true;
+            }
+            return Ok(result);
+        }
         self.feature_request_from(input, None).await
     }
     pub(crate) async fn feature_request_from(
@@ -770,15 +789,23 @@ impl App {
         }
         if matches!(id, GIT_HISTORY | TASK_PROGRESS | "bots") && op == "read" {
             let data = input.get("data");
-            let placement = self
-                .features
-                .lock()
-                .await
-                .read_placement(id, owner, data.is_some())?
-                .to_owned();
+            let (placement, preview) = {
+                let f = self.features.lock().await;
+                let placement = f.read_placement(id, owner, data.is_some())?.to_owned();
+                let preview = f.entries[id]
+                    .pending
+                    .as_ref()
+                    .filter(|p| p.grouped && p.owner == owner)
+                    .map(|_| f.local_access);
+                (placement, preview)
+            };
             let mut result = if id == "bots" {
                 ensure!(data.is_none(), "该操作不属于此功能");
-                self.bot_view(None).await?
+                if let Some(access) = preview {
+                    self.bot_preview(access).await
+                } else {
+                    self.bot_view(None).await?
+                }
             } else if id == TASK_PROGRESS {
                 ensure!(data.is_none(), "该操作不属于此功能");
                 ensure!(
@@ -958,6 +985,7 @@ impl App {
                 owner: lease,
                 started: Instant::now(),
                 source_ready: !e.pref.open || owner == e.owner,
+                preview_read: false,
                 target_ready: false,
                 grouped: false,
                 first_pin,
@@ -1500,6 +1528,7 @@ mod tests {
             owner: "target".into(),
             started: Instant::now(),
             source_ready: true,
+            preview_read: false,
             target_ready: false,
             grouped: false,
             first_pin: false,

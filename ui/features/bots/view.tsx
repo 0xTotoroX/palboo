@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: First-use plugin state, host metadata, guarded composer actions and an explicit read-only reply loader.
- * [OUTPUT]: Follow-up actions, message navigation, header controls and a direct app opener for stale profiles.
+ * [OUTPUT]: Display-only roster during placement changes, follow-up actions, message navigation, header controls and a direct app opener for stale profiles.
  * [POS]: Palboo feature content, shared by existing surfaces; no second chat input.
  * [PROTOCOL]: Keep ui/features/AGENTS.md in sync. */
 import { useEffect, useId, useState } from 'react';
@@ -14,6 +14,7 @@ import { BotAvatar, type BotBadge } from './avatar';
 import { useComposerDrag } from '../../shared/composer-drag';
 import { botGroups, type BotSidebar } from '../../shared/bot-catalog';
 export type BotState = {
+  previewOnly?: boolean;
   pluginSetup?: 'install' | 'enable' | null;
   autoSync?: boolean;
   snapshot: {
@@ -168,7 +169,13 @@ export function BotsView({
     if (!botEnabled) setExpanded(false);
   }, [botEnabled]);
   const showProfileOpener =
-    botEnabled && !expanded && openApp && catalog?.stale && !catalog.disconnected && !catalog.error;
+    !state.previewOnly &&
+    botEnabled &&
+    !expanded &&
+    openApp &&
+    catalog?.stale &&
+    !catalog.disconnected &&
+    !catalog.error;
   const opener =
     openApp && botEnabled && !showProfileOpener ? (
       <button
@@ -182,7 +189,7 @@ export function BotsView({
         <Icon name="detach" />
       </button>
     ) : null;
-  const setup = state.pluginSetup;
+  const setup = state.previewOnly ? null : state.pluginSetup;
   const setupLabel = inlineSetup
     ? setup === 'enable'
       ? '启用插件'
@@ -212,6 +219,12 @@ export function BotsView({
     return (
       <section className="palboo-bots" aria-label={tr('Agent 委派')}>
         {setupButton}
+      </section>
+    );
+  if (!snapshot && state.previewOnly)
+    return (
+      <section className="palboo-bots" aria-label={tr('Agent 委派')} aria-busy="true">
+        <BotStatus label="正在读取…" icon="connection" />
       </section>
     );
   if (!snapshot)
@@ -245,8 +258,10 @@ export function BotsView({
   const showHistory = expanded && botEnabled;
   const showLocal = snapshot.localEnabled === true && !showHistory;
   const hasBots = groups.some((group) => group.bots.length);
-  const notice = botEnabled ? catalogNotice(snapshot, showHistory, hasBots) : null;
+  const notice =
+    botEnabled && !state.previewOnly ? catalogNotice(snapshot, showHistory, hasBots) : null;
   const needsComposer =
+    !state.previewOnly &&
     !showHistory &&
     !snapshot.target &&
     !(catalog?.disconnected && !catalog.error) &&
@@ -272,7 +287,7 @@ export function BotsView({
   const controls = (
     <>
       {refresh}
-      {(hasBots || showHistory) && (
+      {!state.previewOnly && (hasBots || showHistory) && (
         <button
           type="button"
           className="palboo-bot-history"
@@ -289,7 +304,7 @@ export function BotsView({
     </>
   );
   return (
-    <section className="palboo-bots" aria-label={tr('Agent 委派')}>
+    <section className="palboo-bots" aria-label={tr('Agent 委派')} aria-busy={state.previewOnly}>
       {headerActions
         ? createPortal(controls, headerActions)
         : (hasBots || showHistory || opener || refresh) && (
@@ -338,7 +353,7 @@ export function BotsView({
               </button>
             );
           })}
-          {!snapshot.localAgents?.length && (
+          {!state.previewOnly && !snapshot.localAgents?.length && (
             <BotStatus label="暂无可用的本机 Agent" icon="connection" />
           )}
         </section>

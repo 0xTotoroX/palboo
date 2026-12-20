@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop menu, deadline-driven first read without repeated layout while waiting, control refresh at landing, native wake for hidden handoff, cancellable return and two-way presentation notifications.
+ * [OUTPUT]: Desktop menu, deadline-driven first read with a diagnostic marker and no repeated layout while waiting, control refresh at landing, native wake for hidden handoff, cancellable return and two-way presentation notifications.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -147,8 +147,9 @@ export function startDesktop(request, lease, fontSource) {
     if (!returnMotion || !window.ipc) moving = false;
     void request({ op: 'cancel-move', id, owner, pendingOwner }).catch(() => {});
   }
-  // 只重试新窗口首次只读请求。任何一个窗格没读到内容，整组都不能交出归属。
+  // 只重试新窗口首次只读请求。委派名单是可选预览，草稿和其余窗格仍须全部就绪。
   function readPreview(input, signal, retry = false) {
+    const roster = input.id === 'bots' && !retry;
     const timeout = new AbortController();
     const guard = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
     return new Promise((resolve, reject) => {
@@ -158,7 +159,7 @@ export function startDesktop(request, lease, fontSource) {
           timeout.abort();
           failed(timeout.signal.reason);
         },
-        retry ? 2200 : 1200,
+        roster ? 350 : retry ? 2200 : 1200,
       );
       function failed(error) {
         clearTimeout(timer);
@@ -171,11 +172,14 @@ export function startDesktop(request, lease, fontSource) {
           state?.pendingPlacement !== 'desktop'
         )
           return reject(error);
+        // 仅对已收到来源快照的名单超时使用只读等待态。明确拒绝仍走正常恢复路径。
+        if (roster && timeout.signal.aborted && entry.pending.ready)
+          return resolve({ previewOnly: true, snapshot: null });
         if (!retry) return resolve(readPreview(input, signal, true));
         recover(input.id, input.owner, input.owner);
         reject(error);
       }
-      request(input, guard).then(
+      request({ ...input, desktopPreview: true }, guard).then(
         (value) => {
           clearTimeout(timer);
           if (!timeout.signal.aborted) resolve(value);

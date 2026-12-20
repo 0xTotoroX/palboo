@@ -1,5 +1,5 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: Bounded first reads, one rollback notice, standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, unlock at landing and reduced motion.
+ * [OUTPUT]: Bounded first reads, optional agent preview, one rollback notice, standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, unlock at landing and reduced motion.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -723,6 +723,92 @@ test('desktop retries only an interrupted preview and cancels one group on persi
     const cancels = log.filter((e) => e.startsWith('cancel-move/'));
     assert.equal(cancels.length, persistent ? 1 : 0);
     if (persistent) assert.match(cancels[0], /^cancel-move\/(next|outline)\/to-\1\/to-\1$/);
+    await page.close();
+  }
+});
+
+test('a lost roster preview cannot block desktop pickup or replace the live list after commit', async (t) => {
+  const script = await build({
+    entryPoints: ['ui/surfaces/desktop/main.js'],
+    globalName: 'desktop',
+    bundle: true,
+    write: false,
+    loader: { '.css': 'text' },
+    define: { PALBOO_DEVELOPMENT: 'true' },
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const denied of [false, true]) {
+    const page = await browser.newPage();
+    await page.setContent('<div id="root"></div>');
+    await page.addScriptTag({ content: script.outputFiles[0].text });
+    await page.evaluate((denied) => {
+      const entry = {
+        id: 'bots',
+        open: true,
+        owner: 'old',
+        placement: 'sidebar',
+        view: {},
+        reveal: 1,
+        pending: { owner: 'new', placement: 'desktop', ready: true },
+      };
+      const state = { features: [entry], mainPlacement: 'sidebar', pendingPlacement: 'desktop' };
+      window.events = [];
+      window.ipc = { postMessage: (raw) => events.push(JSON.parse(raw).kind) };
+      window.desktop.startDesktop(async (p, signal) => {
+        if (p.op === 'state') return structuredClone(state);
+        if (p.op === 'main-window') return { valid: true };
+        if (p.op === 'read' && p.desktopPreview) {
+          events.push('preview');
+          if (denied) throw Error('功能归属已变化');
+          signal.addEventListener('abort', () => events.push('abort'), { once: true });
+          return new Promise((resolve) => {
+            window.late = () => resolve({ previewOnly: true, snapshot: null });
+          });
+        }
+        if (p.op === 'read') {
+          events.push(entry.pending ? 'early' : 'live');
+          return {
+            snapshot: {
+              target: { threadId: 'fixture', token: 'fixture' },
+              localEnabled: true,
+              botEnabled: false,
+              localAgents: [{ id: 'antigravity', name: 'Antigravity', available: true }],
+              bots: [],
+            },
+          };
+        }
+        events.push(p.op);
+        if (p.op === 'ready') {
+          Object.assign(entry, { owner: p.owner, placement: 'desktop', pending: null });
+          Object.assign(state, { mainPlacement: 'desktop', pendingPlacement: null });
+          return structuredClone(state);
+        }
+        return {};
+      }, 'fixture');
+    }, denied);
+    await page.waitForFunction(() => events.includes('show') || events.includes('cancel-move'));
+    const log = await page.evaluate(() => events);
+    assert.equal(log.includes('ready'), false);
+    assert.equal(log.includes('show'), !denied);
+    assert.equal(log.includes('cancel-move'), denied);
+    assert.equal(log.filter((e) => e === 'preview').length, denied ? 2 : 1);
+    if (!denied) {
+      assert.ok(log.includes('abort'));
+      assert.equal(await page.locator('.palboo-bots[aria-busy=true]').count(), 1);
+      await page.evaluate(() => window.__companionPopout.presented());
+      const agent = page.getByRole('button', { name: 'Antigravity' });
+      await agent.waitFor({ state: 'visible' });
+      await page.evaluate(() => late());
+      assert.equal(await agent.isEnabled(), true);
+      assert.equal(await page.locator('.palboo-bots[aria-busy=true]').count(), 0);
+      assert.deepEqual(
+        await page.evaluate(() =>
+          events.filter((e) => ['early', 'ready', 'live', 'cancel-move'].includes(e)).slice(0, 2),
+        ),
+        ['ready', 'live'],
+      );
+    }
     await page.close();
   }
 });

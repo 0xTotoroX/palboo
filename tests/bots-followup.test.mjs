@@ -1,5 +1,5 @@
 /* [INPUT]: Real Bot feature shell/host adapter, synthetic MCP events and isolated composers.
- * [OUTPUT]: Continuation routing, focus/caret, append-only drafts and stale/busy rejection.
+ * [OUTPUT]: Read-only roster handoff, continuation routing, focus/caret, append-only drafts and stale/busy rejection.
  * [POS]: Offline browser regression; transport is synthetic, no Rust server or Grok Bot calls.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test, { before, after } from 'node:test';
@@ -21,6 +21,7 @@ before(async () => {
 import {installBots} from './ui/codex/bots.js';
 import {rawComposerText} from './ui/codex/composer.js';
 import {mountFeature} from './ui/surfaces/workspace/mount';
+window.mountFeature=mountFeature;
 window.session='a';window.enabled=true;window.submits=0;window.calls=[];
 window.catalog={version:1,account:'fixture',revision:'r1',stale:false,
   bots:[{id:'bot-a',name:'通用',available:true},{id:'bot-b',name:'写作助手',available:true}]};
@@ -122,6 +123,138 @@ async function observe(page, value = {}) {
     window.refresh();
   }, value);
 }
+
+test('handoff projects only enabled roster metadata without granting a composer or a reply', async (t) => {
+  const page = await setup(t);
+  const states = await page.evaluate(() => {
+    window.api.setCatalog({
+      ...catalog,
+      sidebar: {
+        version: 1,
+        groups: [
+          {
+            id: 'a',
+            kind: 'section',
+            name: '常用',
+            botIds: ['bot-a', 'bot-b'],
+            extra: 'PRIVATE_TAG',
+          },
+          { id: 'b', kind: 'section', name: 'PRIVATE_GROUP', botIds: ['bot-b'] },
+        ],
+      },
+      bots: [
+        {
+          ...catalog.bots[0],
+          preview: 'PRIVATE_REPLY',
+          description: 'PRIVATE_DETAIL',
+          avatar: { shape: 'cloud', color: 'red', url: 'PRIVATE_PHOTO' },
+        },
+        { ...catalog.bots[1], hidden: true },
+      ],
+    });
+    window.observe();
+    const before = api.read();
+    const preview = api.preview(true, true);
+    const local = api.preview(true, false);
+    const remote = api.preview(false, true);
+    const none = api.preview(false, false);
+    const after = api.read();
+    window.enabled = false;
+    return {
+      preview,
+      local,
+      remote,
+      none,
+      same: before.target.token === after.target.token,
+      disabled: api.preview(true, true),
+    };
+  });
+  assert.equal(states.preview.target, null);
+  assert.equal(states.preview.bots[0].current, null);
+  assert.deepEqual(
+    states.preview.bots.map((row) => row.name),
+    ['通用'],
+  );
+  assert.deepEqual(states.preview.catalog.sidebar.groups, [
+    { id: 'a', kind: 'section', name: '常用', botIds: ['bot-a'] },
+  ]);
+  assert.doesNotMatch(JSON.stringify(states.preview), /PRIVATE_|call-a|threadId|token|bot-b/);
+  assert.equal(states.same, true);
+  assert.equal(states.local.localAgents[0].id, 'antigravity');
+  assert.deepEqual(states.local.bots, []);
+  assert.deepEqual(states.remote.localAgents, []);
+  assert.equal(states.none, null);
+  assert.equal(states.disabled, null);
+});
+
+test('pending agents show the last roster read-only and refresh only after group commit', async (t) => {
+  for (const destination of ['desktop', 'sidebar', 'overlay']) {
+    const page = await setup(t);
+    await page.evaluate((placement) => {
+      mounted.dispose();
+      const node = document.createElement('div');
+      node.id = 'mount';
+      document.body.append(node);
+      document.querySelector('header').replaceChildren();
+      const incoming = {
+        id: 'bots',
+        owner: 'old',
+        placement: placement === 'desktop' ? 'sidebar' : 'desktop',
+        open: true,
+        reveal: 1,
+        view: {},
+        pending: { owner: 'incoming', placement, ready: true },
+      };
+      window.trace = [];
+      window.live = new Promise((resolve) => {
+        window.finishRead = () => resolve({ snapshot: api.read() });
+      });
+      const mount = window.mountFeature(
+        document.querySelector('#mount'),
+        incoming,
+        'incoming',
+        placement,
+        async (req) => {
+          if (req.op === 'read') {
+            trace.push('read');
+            if (trace.length === 1)
+              return {
+                snapshot: api.preview(true, true),
+                pluginSetup: 'install',
+                previewOnly: true,
+              };
+            return live;
+          }
+          trace.push(req.op);
+          return {};
+        },
+        () => {},
+      );
+      document.querySelector('header').append(mount.headerActions);
+      window.commit = () =>
+        mount.update({ ...incoming, placement, owner: 'incoming', pending: null });
+    }, destination);
+    await page.waitForFunction(() => trace.includes('ready'));
+    const agent = page.getByRole('button', { name: '通用', exact: true, includeHidden: true });
+    assert.equal(await agent.isDisabled(), true);
+    assert.equal(await page.locator('.palboo-bot-setup').count(), 0);
+    assert.equal(await page.getByText('请先打开可输入的聊天').count(), 0);
+    assert.equal(await page.getByText('请打开 Grok Bot 更新资料。').count(), 0);
+    assert.deepEqual(await page.evaluate(() => trace), ['read', 'ready']);
+    await page.evaluate(() => commit());
+    await page.waitForFunction(() => trace.length === 3);
+    assert.equal(await agent.isDisabled(), true);
+    await page.evaluate(() => finishRead());
+    await page.waitForFunction(
+      () =>
+        !document.querySelector('#mount').shadowRoot.querySelector('button[aria-label="通用"]')
+          .disabled,
+    );
+    assert.deepEqual(await page.evaluate(() => trace), ['read', 'ready', 'read']);
+    assert.equal(await page.evaluate(() => submits), 0);
+    await page.close();
+  }
+});
 
 test('selecting a delegation target starts on the first line of a blank rich draft', async (t) => {
   const page = await setup(t, true);
