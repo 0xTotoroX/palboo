@@ -1,4 +1,4 @@
-/* [INPUT]: Authenticated native page, font source and lease. [OUTPUT]: One feature window with authenticated delegation setup.
+/* [INPUT]: Authenticated native page, font source and lease. [OUTPUT]: One feature window after standby promotion, with authenticated delegation setup.
  * [POS]: Native entry, no business runtime. [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { request as http, hostFontSource } from '../settings/api';
 import { startEdge } from './edge/main';
@@ -18,4 +18,12 @@ if (
   new URLSearchParams(location.search).get('surface') === 'edge'
 )
   startEdge(request, hostFontSource);
-else if (id === 'main') startDesktop(request, owner, hostFontSource);
+else if (id === 'main') {
+  // 预加载只到静态资源。后台接管这个进程并收到草稿后才允许挂载工作台。
+  if (owner.startsWith('warm-'))
+    void request({ op: 'main-await', lease: owner }).then(
+      () => startDesktop(request, owner, hostFontSource),
+      () => window.ipc?.postMessage(JSON.stringify({ kind: 'close' })),
+    );
+  else startDesktop(request, owner, hostFontSource);
+}

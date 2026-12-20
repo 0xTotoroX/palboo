@@ -1,5 +1,5 @@
 /* [INPUT]: Isolated host with a real backend, open floating workspace, and toolbar menu.
- * [OUTPUT]: Placement, reservation, reversal, motion preferences and four real desktop trajectories.
+ * [OUTPUT]: Placement, reservation, reversal, motion preferences and immediate departure, warm reuse and four real desktop trajectories.
  * [POS]: features-e2e only. The native probe samples only the isolated background window's PID.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
@@ -17,11 +17,52 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe }) {
       width: Math.min(viewport.width, primary.width - 32),
       height: Math.min(viewport.height, primary.height - 32),
     });
+    await emulateMedia(page, { reducedMotion: 'no-preference' });
     for (const to of ['overlay', 'sidebar']) {
       const from = to === 'sidebar' ? 'overlay' : 'sidebar';
       await page.locator(`.csw-workbench[data-inline-menu="${from}"]`).waitFor();
-      await choose('desktop');
-      const pid = await wait(async () => (await state()).mainWindow.pid, 'desktop PID');
+      const before = await state();
+      await page.locator('[data-window-menu]').click();
+      // 普通选择和刚打开就选。计时从菜单项收到 click 开始，不含停留时间。
+      if (from === 'sidebar') await page.waitForTimeout(800);
+      const prepared = await state();
+      assert.equal(prepared.mainWindow.pid, null);
+      assert.equal(prepared.workbenchRevision, before.workbenchRevision);
+      assert.equal(prepared.pendingPlacement, null);
+      const action = page.locator('[data-window-placement=desktop]');
+      await action.evaluate((button) => {
+        button.addEventListener(
+          'click',
+          () => {
+            const surface = button.closest('.csw-popover');
+            const width = surface.getBoundingClientRect().width;
+            const start = performance.now();
+            const sample = (window.departureSample = {
+              at: performance.timeOrigin + start,
+              first: null,
+              pickup: null,
+            });
+            function frame() {
+              const rect = surface.getBoundingClientRect();
+              if (!surface.querySelector('.csw-workbench[data-handoff=out]')) return;
+              if (rect.width < width - 0.1 && sample.first === null)
+                sample.first = performance.now() - start;
+              if (surface.getAnimations().some((a) => a.playState === 'paused'))
+                sample.pickup = rect.width;
+              requestAnimationFrame(frame);
+            }
+            requestAnimationFrame(frame);
+          },
+          { capture: true, once: true },
+        );
+      });
+      await action.click();
+      const active = await wait(async () => {
+        const f = await state();
+        return f.mainWindow.pid && f.mainWindow;
+      }, 'desktop promotion');
+      assert.ok(active.lease.startsWith('warm-'), 'reuse the single preloaded window');
+      const pid = active.pid;
       const sampler = spawn(probe, ['motion', String(pid)], {
         stdio: ['ignore', 'pipe', 'inherit'],
       });
@@ -51,6 +92,8 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe }) {
           execFileSync(probe, ['windows', String(pid), '--background-only'], { encoding: 'utf8' }),
         );
         assert.equal(visible.filter((w) => w.kCGWindowBounds.Width >= 320).length, 1);
+        const sample = await page.evaluate(() => window.departureSample);
+        assert.ok(sample.first !== null, 'the embedded surface starts moving before presentation');
         const split = frames().length;
         await choose(to);
         await wait(async () => {
@@ -82,13 +125,21 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe }) {
               route + ' must stay opaque',
             );
           }
-          metrics.push({ route, positions: poses.size, reduced });
+          const timing = route.endsWith('-desktop')
+            ? {
+                firstEmbeddedMs: Math.round(sample.first),
+                firstNativeSampleMs: Math.round(path[0].at - sample.at),
+                pickupWidth: sample.pickup,
+              }
+            : {};
+          metrics.push({ route, positions: poses.size, reduced, ...timing });
         }
       } finally {
         sampler.kill('SIGTERM');
       }
     }
   } finally {
+    await emulateMedia(page, { reducedMotion: 'reduce' });
     await page.setViewportSize(viewport);
   }
   return metrics;

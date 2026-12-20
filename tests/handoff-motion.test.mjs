@@ -1,5 +1,5 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: A fully opaque handoff preserves drafts and scroll, prepares a read-only first frame, unlocks at landing, bounds long frames and respects reduced motion.
+ * [OUTPUT]: Immediate whole-surface pickup preserves drafts and scroll, prepares a read-only first frame, unlocks at landing, bounds long frames and respects reduced motion.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -191,7 +191,7 @@ test('embedded switching coalesces repeated clicks and clears only its previous 
       stdin: {
         resolveDir: process.cwd(),
         contents: `
-import {startFeatureHost,stopFeatureHost,renderFeatureShell,popoutSelectedFeature,featureTransitioning,featurePlacement,independentFeatures} from './ui/surfaces/embedded/features';
+import {startFeatureHost,stopFeatureHost,renderFeatureShell,popoutSelectedFeature,featureTransitioning,featurePlacement,independentFeatures,desktopPickup} from './ui/surfaces/embedded/features';
 import {shellState,runtimeState} from './ui/codex/runtime/state';
 import {onSignal} from './ui/codex/runtime/signals';
 import {installStyle} from './ui/surfaces/embedded/shell/install-styles';
@@ -236,7 +236,7 @@ window.__companionDesktopRequest=async(path,input)=>{
  return {};
 };
 window.finishMove=()=>{fixture.mainPlacement=fixture.pendingPlacement;fixture.pendingPlacement=null;for(const entry of fixture.features)Object.assign(entry,{owner:entry.pending.owner,placement:entry.pending.placement,pending:null})};
-Object.assign(window,{move:popoutSelectedFeature,moving:featureTransitioning,placement:featurePlacement,independent:independentFeatures,stop:stopFeatureHost,runtime:runtimeState});
+Object.assign(window,{desktopPickup,move:popoutSelectedFeature,moving:featureTransitioning,placement:featurePlacement,independent:independentFeatures,stop:stopFeatureHost,runtime:runtimeState});
 onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
 `,
       },
@@ -253,7 +253,7 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.setContent(
-    '<div data-companion-stepwise-root="true"><section id="panel" style="position:fixed;inset:12px"></section></div>',
+    '<div data-companion-stepwise-root="true"><div class="csw-popover" style="position:fixed;inset:12px;width:auto;height:auto"><section id="panel" style="position:absolute;inset:0"></section></div></div>',
   );
   await page.addScriptTag({ content: script });
   await page.waitForFunction(() => independent());
@@ -304,6 +304,21 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
     await page.waitForFunction(() => !!window.moveReply);
     assert.equal(await page.evaluate(() => moves.length), before + 1);
     assert.equal(await page.evaluate(() => moving()), true);
+    if (target === 'desktop') {
+      const lift = await page.evaluate(() => {
+        const surface = document.querySelector('.csw-popover');
+        const animation = surface.getAnimations()[0];
+        animation.pause();
+        return [0, 48, 180, 480].map((ms) => {
+          animation.currentTime = ms;
+          return surface.getBoundingClientRect().width;
+        });
+      });
+      assert.ok(
+        lift.every((w, i) => !i || w < lift[i - 1]),
+        'lift begins before the placement reply and never rebounds',
+      );
+    }
     assert.equal(await feedback.count(), 0);
     assert.equal(await feedback.isHidden(), true);
     await page.evaluate(async () => {
@@ -314,7 +329,19 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
     assert.equal(await page.evaluate(() => moves.length), before + 1);
     assert.equal(await page.evaluate(() => moving()), true);
     assert.equal(await page.getByText('功能正在交接，请稍后重试', { exact: true }).count(), 0);
-    if (target === 'desktop') await page.waitForFunction(() => handoffs === 2);
+    if (target === 'desktop') {
+      await page.waitForFunction(() => handoffs === 2);
+      const widths = await page.evaluate(async () => {
+        const surface = document.querySelector('.csw-popover');
+        const animation = surface.getAnimations()[0];
+        animation.play();
+        const width = desktopPickup('overlay').width;
+        await new Promise(requestAnimationFrame);
+        return [width, surface.getBoundingClientRect().width, animation.playState];
+      });
+      assert.equal(widths[0], widths[1]);
+      assert.equal(widths[2], 'paused');
+    }
     await page.evaluate(() => finishMove());
     await page.waitForFunction((target) => placement() === target && !moving(), target);
   }

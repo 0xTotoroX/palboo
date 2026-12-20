@@ -1,5 +1,5 @@
 /* [INPUT]: Desktop resize listener, native minimum dimensions and the host handoff anchor.
- * [OUTPUT]: The resize listener persists the last ordinary viewport and the host validates explicit and legacy handoff destinations.
+ * [OUTPUT]: The resize listener persists the last ordinary viewport and the host validates lifted, explicit and legacy handoff destinations.
  * [POS]: Pure synthetic resize events, paired with the Rust main-size persistence regression; no native window.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -150,12 +150,19 @@ test('window handoff uses the requested surface on return and keeps the legacy r
     shellLayout: () => ({ ...layout, anchor: { x: chip.left, y: chip.top }, chip }),
     launcherButton: () => launcher && { getBoundingClientRect: () => launcher },
     dockReturnRect: () => dock,
+    desktopPickup: () => undefined,
   };
   const anchor = vm.runInNewContext(entry + '\npanelWindowAnchor', environment);
   Object.assign(shellState, { layoutMode: 'capsule', open: false });
   Object.assign(environment.window, { outerWidth: 1024, outerHeight: 768 });
   assert.deepEqual(structuredClone(anchor('overlay')), { x: 100, y: 70, width: 450, height: 500 });
   assert.deepEqual(structuredClone(anchor('sidebar')), { x: 640, y: 50, width: 320, height: 600 });
+  environment.desktopPickup = () => rect(649, 62, 302, 576);
+  assert.deepEqual(structuredClone(anchor('sidebar')), { x: 649, y: 62, width: 302, height: 576 });
+  environment.document.hidden = true;
+  assert.deepEqual(structuredClone(anchor('sidebar')), { x: 640, y: 50, width: 320, height: 600 });
+  environment.document.hidden = false;
+  environment.desktopPickup = () => undefined;
   environment.dockReturnRect = () => null;
   assert.equal(anchor('sidebar'), null, 'a missing target uses the safe short transition');
 

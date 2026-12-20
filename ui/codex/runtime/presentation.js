@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台纯布局模型的旧比例迁移及新聊天/Dots 侧栏许可；后台 popoutSupported 能力、共享胶囊状态、宿主上下文与弹出页通信对象。
- * [OUTPUT]: 本地工作台共用来源摘要，跨窗口请求才补齐完整投影； 宿主明暗/语义色投影及原生外观同步；既有桌面心跳的功能归属变更通知； 共享关联及双面板阅读投影、关联/快捷词填入或发送命令及独立 quickPromptToken/聊天身份校验，大纲成功回执不携带失败文案；阅读状态与自定义任务分组按实际渲染外壳接续，从独立窗口收回时按实际目标位置计算完整工作台边界，桌面置顶按钮串行保存目标值；桌面呈现或草稿就绪时立即请求归属核验，收回确认同步解除交互锁。
+ * [OUTPUT]: 本地工作台共用来源摘要，跨窗口请求才补齐完整投影； 宿主明暗/语义色投影及原生外观同步；既有桌面心跳的功能归属变更通知； 共享关联及双面板阅读投影、关联/快捷词填入或发送命令及独立 quickPromptToken/聊天身份校验，大纲成功回执不携带失败文案；阅读状态与自定义任务分组按实际渲染外壳接续，弹出时读取抬起帧，收回时按实际目标位置计算完整工作台边界，桌面置顶按钮串行保存目标值；桌面呈现或草稿就绪时立即请求归属核验，收回确认同步解除交互锁。
  * [POS]: 内嵌与系统窗口的显示边界，宿主保留业务权威状态，在不可见宿主中仍提供临时屏幕区域与交接眨眼，配合原生窗口位置接续。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -9,7 +9,7 @@ import { quickPromptToken } from '../../shared/quick-prompts.js';
 import { measureWork } from '../../shared/performance.js';
 import { DOCK_MIN_WIDTH } from '../../surfaces/embedded/width.js';
 import { panelAppearance, syncTheme } from '../../surfaces/embedded/shell/panel-appearance.js';
-import { syncFeatureRevision } from '../../surfaces/embedded/features.js';
+import { desktopPickup, syncFeatureRevision } from '../../surfaces/embedded/features.js';
 import { dockReturnRect } from '../../surfaces/embedded/dock.js';
 import { launcherButton } from '../../surfaces/embedded/launcher.js';
 
@@ -90,8 +90,10 @@ function panelWindowAnchor(destination = null) {
       : null;
   // An independent workspace returns to the full surface requested in the menu.
   // Only legacy calls without a destination can target the old collapsed geometry.
+  const lifted = destination && !document.hidden && desktopPickup(destination);
   let rect;
-  if (destination === 'sidebar') rect = dock || dockReturnRect(shellState.dockWidth);
+  if (lifted) rect = lifted;
+  else if (destination === 'sidebar') rect = dock || dockReturnRect(shellState.dockWidth);
   else if (destination === 'overlay') rect = layout;
   else if (rail || dock) rect = rail || dock;
   else if (!shellState.open) {

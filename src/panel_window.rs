@@ -1,5 +1,5 @@
 // [INPUT]: Tao/Wry、Runtime、Preferences、Palboo.app 身份、共享 native_backdrop 与 AppKit 手势。
-// [OUTPUT]: Dock 和状态栏显隐回执、隐藏时唤醒换位、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、按实际工作台边界跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
+// [OUTPUT]: Dock 和状态栏显隐回执、空壳等待时不激活也不响应 Dock、隐藏时唤醒换位、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、按实际工作台边界跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
 // [POS]: 窗口子进程实现；原生最小宽度包含 320pt 内容与 24pt 外框，系统管理最小化/放大/全屏，关闭沿用收回，普通几何独立于临时窗口状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -800,7 +800,7 @@ pub fn run_surface(
     let mut event_loop = EventLoopBuilder::<Value>::with_user_event().build();
     {
         use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-        if background_probe {
+        if background_probe || lease.starts_with("warm-") {
             event_loop.set_activate_ignoring_other_apps(false);
         }
         event_loop.set_activation_policy(if macos::bundled_application() {
@@ -972,7 +972,7 @@ pub fn run_surface(
         *control = ControlFlow::Wait;
         let mut visibility_ack = None;
         match event {
-            Event::Reopen { has_visible_windows, .. } if controls_enabled && !scope_hidden => {
+            Event::Reopen { has_visible_windows, .. } if controls_enabled && !scope_hidden && (!main_window || display_ready) => {
                 let hide = dock_should_hide(
                     has_visible_windows && !window_hidden && window.is_visible(),
                     window.is_minimized(),

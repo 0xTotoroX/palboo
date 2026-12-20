@@ -1,7 +1,7 @@
 /*
  * [INPUT]: Playwright Chromium、buildPanel、合成宿主与设置 fixture。
  * [OUTPUT]: 工作台真实布局、独立窗口出发反馈和收回落点的可见性与透明度、新聊天/Dots 范围、Dock 和状态栏统一入口、菜单收起、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
- * [POS]: 独立浏览器验收；只模拟后台桥，不请求模型、不读取真实聊天。
+ * [POS]: 独立浏览器验收，原生接续前采样整块浮层；只模拟后台桥，不请求模型、不读取真实聊天。
  * [PROTOCOL]: 变更时核对 tests/AGENTS.md；入口与地图由主任务维护。
  */
 import assert from 'node:assert/strict';
@@ -971,11 +971,14 @@ const cases = [
                 rect.width > 0 &&
                 rect.height > 0;
               const style = getComputedStyle(root);
+              const surface = getComputedStyle(root.closest('.csw-popover'));
+              const matrix = new DOMMatrixReadOnly(surface.transform);
               fixture.frames.push({
                 visible,
-                opacity: Number(style.opacity),
-                x: new DOMMatrixReadOnly(style.transform).m41,
-                scale: new DOMMatrixReadOnly(style.transform).m11,
+                opacity: Number(style.opacity) * Number(surface.opacity),
+                x: matrix.m41,
+                scale: matrix.m11,
+                contentScale: new DOMMatrixReadOnly(style.transform).m11,
               });
             }
             fixture.sampleFrame = requestAnimationFrame(sample);
@@ -1016,10 +1019,15 @@ const cases = [
         await page.waitForTimeout(240);
         const leaving = await samples();
         assert.ok(
-          leaving.some(
-            (frame) =>
-              frame.opacity === 1 && frame.x === 0 && frame.scale < 1 && frame.scale >= 0.989,
-          ),
+          leaving.some((frame) => frame.scale < 0.98) &&
+            leaving.every(
+              (frame, i) =>
+                frame.opacity === 1 &&
+                frame.x === 0 &&
+                frame.contentScale === 1 &&
+                frame.scale >= 0.95 &&
+                (!i || frame.scale <= leaving[i - 1].scale),
+            ),
           `${inside}: visible departure frames`,
         );
         await page.evaluate(() => {
@@ -1060,7 +1068,10 @@ const cases = [
         );
         const returning = await samples();
         assert.ok(
-          returning.every((frame) => frame.opacity === 1 && frame.x === 0 && frame.scale === 1),
+          returning.every(
+            (frame) =>
+              frame.opacity === 1 && frame.x === 0 && frame.scale === 1 && frame.contentScale === 1,
+          ),
           `${inside}: native landing is final, with no second bounce or fade`,
         );
         assert.equal(returning.at(-1).opacity, 1);

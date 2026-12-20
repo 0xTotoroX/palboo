@@ -1,5 +1,5 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
-// [OUTPUT]: Lightweight ownership change tokens, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, checked window handoff, settings edits and manual term analysis.
+// [OUTPUT]: Lightweight ownership change tokens, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, event-driven desktop startup and checked window handoff, settings edits and manual term analysis.
 // [POS]: Presentation lifecycle and optional Git pin; Git data stays bound to the host chat in chat_git.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -1001,6 +1001,9 @@ impl App {
             ensure!(view.to_string().len() < 128 * 1024, "阅读状态过大");
             e.view = view.clone();
             p.source_ready = true;
+            if p.placement == "desktop" {
+                f.main.display.wake.send_replace(());
+            }
             let result = f.snapshot();
             drop(f);
             return Ok(result);
@@ -1406,7 +1409,7 @@ impl App {
         if f.desktop_active() {
             let _ = f.ensure_desktop(&self.paths);
         } else {
-            f.main.stop();
+            f.main.stop_active();
         }
         let bots_open = f
             .entries

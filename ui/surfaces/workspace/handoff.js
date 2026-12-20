@@ -1,5 +1,5 @@
 /* [INPUT]: A live workbench, confirmed/pending main placement and native motion ownership.
- * [OUTPUT]: A short press on departure, a stationary landing and accessible status without replacing content.
+ * [OUTPUT]: A continuous lift from the live embedded surface to the native pickup frame, a stationary landing and accessible status without replacing content.
  * [POS]: Presentation only; leases, drafts and native window movement remain with their existing owners.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { tr } from '../../shared/i18n.js';
@@ -17,16 +17,15 @@ export function installHandoffMotion(root, { native = false } = {}) {
   status.style.cssText =
     'position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none;';
   root.append(status);
+  const surface = !native && root.closest('.csw-popover');
   function cancel() {
     animation?.cancel();
     animation = null;
   }
-  function animate(frames) {
-    if (native || keyboard || reduced.matches || document.hidden) return;
-    animation = root.animate(frames, {
-      duration: 180,
-      easing: 'cubic-bezier(.32,0,.18,1)',
-    });
+  function animate(frames, duration, easing) {
+    if (!surface || keyboard || reduced.matches || document.hidden) return;
+    animation = surface.animate(frames, { duration, easing, fill: 'both' });
+    if (document.timeline.currentTime !== null) animation.startTime = document.timeline.currentTime;
   }
   window.addEventListener('resize', cancel, { signal: events.signal });
   document.addEventListener(
@@ -46,6 +45,14 @@ export function installHandoffMotion(root, { native = false } = {}) {
   document.addEventListener('visibilitychange', cancel, { signal: events.signal });
   reduced.addEventListener('change', cancel, { signal: events.signal });
   return {
+    pickup() {
+      if (!animation || phase !== 'out' || !surface.isConnected) return;
+      // 固定本帧后再交给原生窗口，避免两端按不同尺寸起落。
+      const time = animation.currentTime;
+      animation.pause();
+      animation.currentTime = time;
+      return surface.getBoundingClientRect();
+    },
     update(current, target) {
       if (destroyed) return;
       const next = target ? (target === current ? 'in' : 'out') : '';
@@ -54,7 +61,7 @@ export function installHandoffMotion(root, { native = false } = {}) {
       if (status.textContent !== message) status.textContent = message;
       if (next === phase && placement === current) return;
       const recovering = !next && phase === 'out' && current === placement;
-      const previous = recovering && animation ? getComputedStyle(root).transform : 'none';
+      const previous = recovering && animation ? getComputedStyle(surface).transform : 'none';
       cancel();
       phase = next;
       placement = current;
@@ -62,15 +69,20 @@ export function installHandoffMotion(root, { native = false } = {}) {
       root.setAttribute('aria-busy', String(!!next));
       if (next) root.dataset.handoff = next;
       else delete root.dataset.handoff;
-      // A cold window can take longer than the cue. Leave a full-sized source
-      // for it to pick up. The native return already ends at the exact bounds.
+      // 整块内容先从边缘抬起。目标就绪即接续，无需等完这段，也不回弹。
       if (next === 'out' && target === 'desktop')
-        animate([
-          { transform: 'none' },
-          { transform: 'scale(.99)', offset: 0.5 },
-          { transform: 'none' },
-        ]);
-      else if (previous !== 'none') animate([{ transform: previous }, { transform: 'none' }]);
+        animate(
+          [{ transform: 'none' }, { transform: 'scale(.95)' }],
+          900,
+          'cubic-bezier(.12,.52,.42,1)',
+        );
+      else if (previous !== 'none') {
+        animate([{ transform: previous }, { transform: 'none' }], 140, 'ease-out');
+        if (animation)
+          animation.onfinish = (event) => {
+            if (event.target === animation) cancel();
+          };
+      }
     },
     destroy() {
       destroyed = true;

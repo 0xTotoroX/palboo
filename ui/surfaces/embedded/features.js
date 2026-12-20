@@ -3,7 +3,7 @@ import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Owner-checked projections, immediate placement from a committed receipt, measured single and split chat positions and the shared live menu.
+ * [OUTPUT]: Immediate desktop departure, owner-checked projections, immediate placement from a committed receipt, measured single and split chat positions and the shared live menu.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
@@ -76,6 +76,8 @@ let primary = 'overlay';
 let selected = '';
 let mainReopen = null;
 let mainMove = null;
+let departing = false;
+
 let lastError = '';
 let workbenchError;
 let returnState = null;
@@ -179,6 +181,10 @@ export async function revealFeature(id, placement) {
   stateVersion++;
   render(result);
 }
+export function desktopPickup(placement) {
+  if (placement === primary && state?.pendingPlacement === 'desktop')
+    return handoffMotion?.pickup();
+}
 export function featurePlacement() {
   return primary;
 }
@@ -277,6 +283,11 @@ async function moveWorkspace(placement, visible) {
   if (!id) return;
   const generation = epoch;
   clearError();
+  departing = placement === 'desktop' && visible !== false && primary !== 'desktop';
+  if (departing) {
+    placementMotion?.stop();
+    handoffMotion?.update(primary, placement);
+  }
   mainMove = (async () => {
     try {
       const result = await request({
@@ -296,6 +307,10 @@ async function moveWorkspace(placement, visible) {
     } finally {
       if (generation === epoch) {
         mainMove = null;
+        if (departing) {
+          departing = false;
+          handoffMotion?.update(primary, state?.pendingPlacement);
+        }
         layoutMenu?.update(state);
       }
     }
@@ -430,7 +445,6 @@ function frame(container, faceClick) {
   root.querySelector('.csw-workbench-face').addEventListener('click', faceClick);
   composition?.destroy();
   handoffMotion?.destroy();
-  handoffMotion = installHandoffMotion(root);
   composition = installFeatureLayout(root, {
     inlineMenu: true,
     save: async (placement, layout, expectedLayout) => {
@@ -463,9 +477,34 @@ function frame(container, faceClick) {
   });
   // The menu uses the active placement for subsequent preset writes.
   const menuButton = root.querySelector('[data-window-menu]');
-  menuButton.addEventListener('click', refreshOwnership);
+  let intentTimer = 0;
+  const cancelIntent = () => clearTimeout(intentTimer);
+  const prepareDesktop = () => {
+    cancelIntent();
+    if (
+      menuButton.isConnected &&
+      !menuButton.disabled &&
+      !document.hidden &&
+      primary !== 'desktop' &&
+      state?.features.some(
+        (entry) => entry.desktopSupported && entry.open && entry.placement === primary,
+      )
+    )
+      void request({ op: 'main-prepare' }).catch(() => {});
+  };
+  // 掠过按钮不启动进程。停留后提前准备，直接点击和键盘打开仍可复用同一空壳。
+  menuButton.addEventListener('pointerenter', () => {
+    cancelIntent();
+    intentTimer = window.setTimeout(prepareDesktop, 90);
+  });
+  menuButton.addEventListener('pointerleave', cancelIntent);
+  const opened = () => {
+    void refreshOwnership();
+    if (menuButton.getAttribute('aria-expanded') === 'true') prepareDesktop();
+  };
+  menuButton.addEventListener('click', opened);
   menuButton.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') void refreshOwnership();
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') opened();
   });
   const handle = root.querySelector('.csw-workbench-resize');
   bindDockResize(
@@ -484,10 +523,14 @@ function frame(container, faceClick) {
     },
   );
   container.replaceChildren(root);
+  handoffMotion = installHandoffMotion(root);
   return root;
 }
 function content(root, placement) {
-  handoffMotion?.update(placement, state.pendingPlacement);
+  handoffMotion?.update(
+    placement,
+    state.pendingPlacement || (departing && placement !== 'desktop' ? 'desktop' : null),
+  );
   const entries = group(placement).filter((entry) => entry.open || entry.pending);
   if (!entries.some((e) => e.id === selected)) selected = entries[0]?.id || '';
   root.querySelector('.csw-workbench-face').dataset.expression = resolveFabExpression();
@@ -916,6 +959,7 @@ export function stopFeatureHost() {
   polling = null;
   mainReopen = null;
   mainMove = null;
+  departing = false;
   clearError();
   clearTimeout(wakeTimer);
   wakeTimer = 0;

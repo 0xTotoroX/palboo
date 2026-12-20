@@ -1,5 +1,5 @@
 // [INPUT]: Feature owners, enabled features, startup display preferences, main placement and saved flat/nested layouts.
-// [OUTPUT]: Cold-start main visibility/location, validated recursive layouts, named presets, one main window and atomic group handoffs with explicit endpoints, a hidden-window wake and presentation notifications in both directions.
+// [OUTPUT]: Cold-start main visibility/location, validated recursive layouts, named presets, one demand-warmed desktop host and atomic group handoffs with explicit endpoints, a hidden-window wake and presentation notifications in both directions.
 // [POS]: Main-surface lifecycle within features; no task or model business logic.
 // [PROTOCOL]: Keep features/AGENTS.md in sync.
 use super::*;
@@ -156,7 +156,20 @@ impl SavedFeatures {
         }
     }
 }
+// 菜单打开后只加载窗口程序和静态资源。预备进程没有面板、业务归属或可见窗口。
+struct Standby {
+    child: WindowProcess,
+    lease: String,
+    started: Instant,
+    wake: tokio::sync::watch::Sender<()>,
+}
+impl Standby {
+    fn usable(&mut self) -> bool {
+        self.started.elapsed() < Duration::from_secs(6) && matches!(self.child.try_wait(), Ok(None))
+    }
+}
 pub(super) struct MainSurface {
+    standby: Option<Standby>,
     pub pref: MainPreference,
     pub target: Option<String>,
     pub target_visible: Option<bool>,
@@ -174,12 +187,20 @@ impl MainSurface {
             target_visible: None,
             arrival: None,
             display: Default::default(),
+            standby: None,
             child: None,
             lease: String::new(),
             active: String::new(),
         }
     }
     pub fn stop(&mut self) {
+        self.standby = None;
+        self.stop_active();
+    }
+    pub(super) fn stop_active(&mut self) {
+        if self.standby.as_mut().is_some_and(|s| !s.usable()) {
+            self.standby = None;
+        }
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -266,9 +287,40 @@ impl Features {
                 || e.pending.as_ref().is_some_and(|p| p.placement == "desktop")
         })
     }
+    fn prepare_desktop(&mut self, paths: &Paths) -> Result<()> {
+        if self.headless_fixture
+            || !crate::panel::popout_supported()
+            || self.main.child.is_some()
+            || self.main.target.is_some()
+            || !self
+                .entries
+                .values()
+                .any(|e| e.pref.open && matches!(e.pref.placement.as_str(), "sidebar" | "overlay"))
+            || self.main.standby.as_mut().is_some_and(Standby::usable)
+        {
+            return Ok(());
+        }
+        self.main.standby = None;
+        let lease = format!("warm-{}", uuid::Uuid::new_v4());
+        self.main.standby = Some(Standby {
+            child: spawn(paths, "main", &lease)?,
+            lease,
+            started: Instant::now(),
+            wake: Default::default(),
+        });
+        Ok(())
+    }
     pub(super) fn ensure_desktop(&mut self, paths: &Paths) -> Result<()> {
         ensure!(!self.headless_fixture, "无头验收不能启动桌面窗口");
         if self.main.child.is_none() {
+            if let Some(mut host) = self.main.standby.take()
+                && host.usable()
+            {
+                self.main.child = Some(host.child);
+                self.main.lease = host.lease;
+                // 释放 wake 后等待方重新核验租约和草稿。冷启动仍走原路径。
+                return Ok(());
+            }
             let lease = uuid::Uuid::new_v4().to_string();
             self.main.child = Some(spawn(paths, "main", &lease)?);
             self.main.lease = lease;
@@ -277,7 +329,7 @@ impl Features {
     }
     pub(super) fn retire_desktop(&mut self) {
         if !self.desktop_active() {
-            self.main.stop();
+            self.main.stop_active();
         }
     }
     pub(super) fn cancel_group(&mut self) {
@@ -404,6 +456,46 @@ impl Features {
 impl App {
     pub(super) async fn main_surface_request(&self, input: &Value) -> Result<Value> {
         let op = input["op"].as_str().unwrap_or("");
+        if op == "main-prepare" {
+            if !self.appearance().await.detached {
+                self.features.lock().await.prepare_desktop(&self.paths)?;
+            }
+            return Ok(json!({}));
+        }
+        if op == "main-await" {
+            // 退出时先结束长请求，避免服务等待空壳、空壳又等待服务回收进程。
+            let mut closing = self.closing.subscribe();
+            loop {
+                let mut wake = {
+                    let f = self.features.lock().await;
+                    if let Some(host) = &f.main.standby
+                        && input["lease"] == host.lease
+                    {
+                        host.wake.subscribe()
+                    } else {
+                        ensure!(
+                            input["lease"] == f.main.lease
+                                && !f.main.lease.is_empty()
+                                && f.desktop_active(),
+                            "主窗口归属已变化"
+                        );
+                        if !f.entries.values().any(|entry| {
+                            entry
+                                .pending
+                                .as_ref()
+                                .is_some_and(|p| p.placement == "desktop" && !p.source_ready)
+                        }) {
+                            return Ok(json!({}));
+                        }
+                        f.main.display.wake.subscribe()
+                    }
+                };
+                tokio::select! {
+                    _ = closing.wait_for(|closing| *closing) => bail!("工作台正在退出"),
+                    _ = wake.changed() => {},
+                }
+            }
+        }
         if op == "main-display" {
             // 隐藏后 WebKit 可能暂停。按进程和租约核对原生窗口，等待时不占用窗口锁。
             let mut wake = if input["legacy"] == true {
@@ -548,6 +640,73 @@ impl App {
 #[cfg(test)]
 mod startup_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn standby_is_invisible_until_promotion_and_waits_for_the_current_draft() {
+        use crate::features::tests::{app, open};
+        let (_dir, app) = app().await;
+        let owner = open(&app, "outline").await;
+        let standby = || Standby {
+            child: WindowProcess::Standalone(Command::new("/bin/sleep").arg("60").spawn().unwrap()),
+            lease: "warm-fixture".into(),
+            started: Instant::now(),
+            wake: Default::default(),
+        };
+        let wait = json!({"op":"main-await","lease":"warm-fixture"});
+        let mut f = app.features.lock().await;
+        let before = f.snapshot();
+        let mut expired = standby();
+        expired.started -= Duration::from_secs(7);
+        f.main.standby = Some(expired);
+        f.retire_desktop();
+        assert!(f.main.standby.is_none());
+        let host = standby();
+        let pid = host.child.id();
+        f.main.standby = Some(host);
+        f.prepare_desktop(&app.paths).unwrap();
+        assert_eq!(before, f.snapshot());
+        drop(f);
+        let ready = app.main_surface_request(&wait);
+        tokio::pin!(ready);
+        let tick = Duration::from_millis(10);
+        assert!(tokio::time::timeout(tick, &mut ready).await.is_err());
+        let moving = app
+            .feature_request(json!({"op":"main-placement","placement":"desktop"}))
+            .await
+            .unwrap();
+        assert_eq!(moving["mainWindow"]["pid"], pid);
+        assert_eq!(moving["features"][0]["owner"], owner);
+        assert!(tokio::time::timeout(tick, &mut ready).await.is_err());
+        let pending = &moving["features"][0]["pending"]["owner"];
+        app.feature_request(json!({"op":"handoff","id":"outline","owner":owner,"pendingOwner":pending,"view":{"top":48}})).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), ready)
+            .await
+            .unwrap()
+            .unwrap();
+        let state = app
+            .feature_request(
+                json!({"op":"cancel-move","id":"outline","owner":owner,"pendingOwner":pending}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(state["features"][0]["owner"], owner);
+        assert_eq!(state["features"][0]["view"]["top"], 48);
+        assert!(state["mainWindow"]["pid"].is_null());
+        assert!(app.main_surface_request(&wait).await.is_err());
+
+        app.features.lock().await.main.standby = Some(standby());
+        let shutdown = app.main_surface_request(&wait);
+        tokio::pin!(shutdown);
+        assert!(tokio::time::timeout(tick, &mut shutdown).await.is_err());
+        app.closing.send_replace(true);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), shutdown)
+                .await
+                .unwrap()
+                .is_err()
+        );
+        app.features.lock().await.main.stop();
+    }
 
     #[tokio::test]
     async fn desktop_content_sizes_persist_at_the_native_minimum_and_large_sizes() {
