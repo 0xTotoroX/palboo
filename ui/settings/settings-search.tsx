@@ -52,6 +52,7 @@ const pageAliases: Partial<Record<SettingsPage, string>> = {
 };
 // Direct aliases bound only to an element's own ID (never propagated to unrelated descendants).
 const directAliases: Record<string, string> = {
+  'model-show-persistent': '持续模式 ∞ persistent mode',
   'model-levels':
     '思考深度 思考等级 思考档 推理深度 推理等级 推理 快切 reasoning depth level effort thinking',
   'model-organization':
@@ -158,6 +159,12 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
   const entries: Entry[] = [
     // Model switcher (async catalog & keep-alive)
     item('model-control', 'model-levels', tr('快切里显示的思考档'), pageTitles['model-control']),
+    item(
+      'model-control',
+      'model-show-persistent',
+      tr('显示持续模式入口 ∞'),
+      pageTitles['model-control'],
+    ),
     item('model-control', 'model-organization', tr('整理模型列表'), pageTitles['model-control']),
     // Overview sections
     item(

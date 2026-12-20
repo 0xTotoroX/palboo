@@ -584,6 +584,7 @@ impl App {
                 entry["modelColumns"] = json!({
                     "revision": model.revision,
                     "hiddenReasoningLevels": model.preferences.hidden_reasoning_levels,
+                    "showPersistent": model.preferences.show_persistent,
                 });
             }
             if let Some(reads) = input["projections"].as_array() {
@@ -2273,7 +2274,7 @@ mod tests {
         let app = App::new(paths, Default::default(), None, false);
         let saved = app
             .model_control_preferences(
-                json!({"revision":1,"patch":{"hiddenReasoningLevels":["low"]}}),
+                json!({"revision":1,"patch":{"hiddenReasoningLevels":["low"],"showPersistent":false}}),
             )
             .await
             .unwrap();
@@ -2286,7 +2287,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             entry["modelColumns"],
-            json!({"revision":saved["revision"],"hiddenReasoningLevels":["low"]})
+            json!({"revision":saved["revision"],"hiddenReasoningLevels":["low"],"showPersistent":false})
         );
     }
     #[tokio::test]

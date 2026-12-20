@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Existing model control envelope and serialized actions.
- * [OUTPUT]: Per-model Persistent toggle, ordinary reasoning columns, speed, catalog, pinned models and editable presets.
+ * [OUTPUT]: Reasoning matrix with optional trailing Persistent column, speed, catalog, pinned models and editable presets.
  * [POS]: Reusable business view; surfaces own placement and theme; saved column widths override estimated defaults.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
@@ -334,9 +334,12 @@ function CodexModelView({
       ),
   );
   const hiddenLevels = prefs.hiddenReasoningLevels ?? [];
+  const showPersistent = prefs.showPersistent !== false;
   const persistent = s.current?.reasoning === 'persistent';
   const hiddenCurrent =
-    !persistent && s.current && hiddenLevels.includes(s.current.reasoning) ? s.current : null;
+    s.current && (persistent ? !showPersistent : hiddenLevels.includes(s.current.reasoning))
+      ? s.current
+      : null;
   const visible = fixedModels.length
     ? [...fixedModels]
     : s.current
@@ -345,7 +348,6 @@ function CodexModelView({
   // A preset can activate an unpinned model. Show its hidden level without changing favorites.
   if ((hiddenCurrent || persistent) && currentModel && !visible.includes(currentModel))
     visible.unshift(currentModel);
-  const hasPersistent = visible.some((m) => m.reasoning.includes('persistent'));
   const boundPreset = (model: ModelState['snapshot']['models'][number]) =>
     prefs.presets.find(
       (p) => p.catalogPin && p.agent === 'codex' && p.selection.model === model.id,
@@ -369,7 +371,9 @@ function CodexModelView({
   };
   const groups = groupedModels(models, prefs);
   const dragType = 'application/x-palboo-model';
-  const columns = reasoningLevels(visible).filter((level) => !hiddenLevels.includes(level));
+  const columns = reasoningLevels(visible, showPersistent).filter(
+    (level) => level === 'persistent' || !hiddenLevels.includes(level),
+  );
   // 按实际表头文字保留思考列的可读宽度，不用最长标题把每一列都撑宽。
   useLayoutEffect(() => {
     const node = matrix.current;
@@ -413,9 +417,8 @@ function CodexModelView({
       );
     }),
   );
-  const modeWidth = hasPersistent ? 32 : 0;
-  const defaultNameWidth = Math.min(224, naturalNameWidth) + modeWidth;
-  const intrinsicNameWidth = Math.max(196, Math.min(340, naturalNameWidth + 36)) + modeWidth;
+  const defaultNameWidth = Math.min(224, naturalNameWidth);
+  const intrinsicNameWidth = Math.max(196, Math.min(340, naturalNameWidth + 36));
   const maxNameWidth = metrics.available
     ? Math.max(100, Math.min(560, Math.floor(metrics.available - 16 - reasoningWidth)))
     : 560;
@@ -445,36 +448,6 @@ function CodexModelView({
         node.removeEventListener(event, takeOver);
     };
   }, [reading, others]);
-  const persistentButton = (model: ModelState['snapshot']['models'][number]) => {
-    if (!model.reasoning.includes('persistent')) return null;
-    const selected = persistent && s.current?.model === model.id;
-    const title = tr('持续模式 · Persistent');
-    const resetsSpeed = s.current && !supportsModelSpeed(model, s.current.speed);
-    return (
-      <button
-        type="button"
-        className="model-persistent"
-        data-model={model.id}
-        data-reasoning="persistent"
-        aria-label={`${model.label} · ${title}`}
-        aria-pressed={selected}
-        aria-description={resetsSpeed ? tr('切换后使用标准速度') : undefined}
-        title={title}
-        disabled={busy || !allowed || !active}
-        onClick={async (event) => {
-          const button = event.currentTarget;
-          const pointer = event.detail > 0;
-          const result = await apply(
-            { model: model.id, reasoning: 'persistent', speed: 'standard' },
-            { preserveSpeed: true, exitPersistent: selected },
-          );
-          feedback.confirm(result, button, pointer);
-        }}
-      >
-        {icon('model-persistent')}
-      </button>
-    );
-  };
   const rows = (items: typeof models) =>
     items.map((m) => (
       <div
@@ -533,7 +506,13 @@ function CodexModelView({
           >
             <span>{label(m.label).split(' · ')[0]}</span>
             {hiddenCurrent?.model === m.id && (
-              <small className="model-current-level"> · {label(hiddenCurrent.reasoning)}</small>
+              <small className="model-current-level">
+                {' '}
+                ·{' '}
+                {hiddenCurrent.reasoning === 'persistent'
+                  ? tr('持续模式')
+                  : label(hiddenCurrent.reasoning)}
+              </small>
             )}
             {m.label.includes(' · ') && (
               <span className="model-route">{m.label.split(' · ').slice(1).join(' · ')}</span>
@@ -542,10 +521,11 @@ function CodexModelView({
               <small className="model-route">{m.id}</small>
             )}
           </strong>
-          {persistentButton(m)}
         </div>
         <div className="model-choices">
           {columns.map((reasoning) => {
+            const isPersistent = reasoning === 'persistent';
+            const choice = isPersistent ? tr('持续模式') : label(reasoning) || tr('选择');
             const supported =
               m.reasoning.includes(reasoning) || (!m.reasoning.length && !reasoning);
             const selected =
@@ -554,23 +534,24 @@ function CodexModelView({
             return (
               <button
                 key={reasoning}
-                disabled={busy || !allowed || !supported}
+                type="button"
+                disabled={busy || !allowed || !active || !supported}
                 aria-label={tr('{{value1}} · {{value2}}', {
                   value1: label(m.label),
-                  value2: label(reasoning) || tr('选择'),
+                  value2: choice,
                 })}
                 data-model={m.id}
                 data-reasoning={reasoning}
-                data-choice-label={label(reasoning) || tr('选择')}
+                data-choice-label={choice}
                 aria-pressed={selected}
                 aria-description={resetsSpeed ? tr('切换后使用标准速度') : undefined}
-                title={resetsSpeed ? tr('切换后使用标准速度') : undefined}
+                title={isPersistent ? choice : resetsSpeed ? tr('切换后使用标准速度') : undefined}
                 onClick={async (event) => {
                   const button = event.currentTarget;
                   const pointer = event.detail > 0;
                   const result = await apply(
                     { model: m.id, reasoning, speed: 'standard' },
-                    { preserveSpeed: true },
+                    { preserveSpeed: true, exitPersistent: isPersistent && selected },
                   );
                   feedback.confirm(result, button, pointer);
                 }}
@@ -791,7 +772,6 @@ function CodexModelView({
       ref={root}
       className="feature-model"
       data-source="codex"
-      data-has-persistent={hasPersistent || undefined}
       aria-busy={busy || s.status === 'busy'}
       onPointerDownCapture={feedback.pointer}
       onKeyDown={(event) => {
@@ -944,6 +924,12 @@ function CodexModelView({
                   {columns.map((c) =>
                     c === 'ultra' ? (
                       <UltraHeading key={c} active={active && !others} />
+                    ) : c === 'persistent' ? (
+                      <span key={c} title={tr('持续模式')} aria-label={tr('持续模式')} role="img">
+                        <span data-reasoning-label className="model-persistent-heading">
+                          {icon('model-persistent')}
+                        </span>
+                      </span>
                     ) : (
                       <span key={c}>
                         <span data-reasoning-label>{label(c) || tr('选择')}</span>

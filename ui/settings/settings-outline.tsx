@@ -164,7 +164,7 @@ export function targetPage(field: string): SettingsPage | undefined {
   )
     return 'model';
   if (/^(font-|theme-|appearance-placement$)/.test(field)) return 'overview';
-  if (field === 'model-levels') return 'model-control';
+  if (field === 'model-levels' || field === 'model-show-persistent') return 'model-control';
   if (
     /^(edge-|placement-|main-|dock-width|sidebar-|window-pinning|settings-window|settings-sidebar|settings-surfaces-more|feature-placements|layout-presets)/.test(
       field,

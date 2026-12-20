@@ -1,5 +1,5 @@
 // [INPUT]: 已连接的 CDP Client、原生宿主模型适配器、退出持续模式的显式请求及独立业务偏好。
-// [OUTPUT]: 设置页共用的宿主可选模型目录、模型状态、可关闭的账号额度投影、当前聊天的串行模型切换、常用、隐藏档位、顺序、分类与预设保存与私有末次操作诊断，开发版在收藏或隐藏档位变化时通知输入区重读；关闭功能回收目录/额度读取，呈现交给 features。
+// [OUTPUT]: 设置页共用的宿主可选模型目录、模型状态、可关闭的账号额度投影、当前聊天的串行模型切换、常用、隐藏档位、顺序、分类与预设保存与私有末次操作诊断，开发版在收藏、持续入口或隐藏档位变化时通知输入区重读；关闭功能回收目录/额度读取，呈现交给 features。
 // [POS]: 宿主模型控制服务；不读写建议生成配置或工作台的来源/布局。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -83,6 +83,7 @@ pub struct Preferences {
     pub show_usage: bool,
     pub model_column_width: f64,
     pub hidden_reasoning_levels: Vec<String>,
+    pub show_persistent: bool,
     pub pinned: Vec<String>,
     pub pinned_agents: Vec<String>,
     pub agent_organizations: BTreeMap<String, AgentOrganization>,
@@ -101,6 +102,7 @@ impl Default for Preferences {
             show_usage: true,
             model_column_width: 140.,
             hidden_reasoning_levels: vec![],
+            show_persistent: true,
             pinned: vec![],
             pinned_agents: vec![],
             agent_organizations: BTreeMap::new(),
@@ -542,6 +544,7 @@ impl App {
         let next = control.preferences.patched(&request["patch"])?;
         #[cfg(debug_assertions)]
         let composer_changed = next.presets != control.preferences.presets
+            || next.show_persistent != control.preferences.show_persistent
             || next.hidden_reasoning_levels != control.preferences.hidden_reasoning_levels;
         let enabled_changed = next.enabled != control.preferences.enabled;
         let enabled = next.enabled;
@@ -695,6 +698,9 @@ mod tests {
             ..Default::default()
         };
         assert!(Preferences::default().show_usage);
+        let legacy: Preferences = serde_json::from_value(json!({"enabled":true})).unwrap();
+        assert!(legacy.show_persistent);
+        assert!(legacy.patched(&json!({"showPersistent":"false"})).is_err());
         assert!(
             serde_json::from_value::<Preferences>(json!({"enabled":true}))
                 .unwrap()
@@ -808,10 +814,12 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(initial["preferences"]["hiddenReasoningLevels"], json!([]));
+        assert_eq!(initial["preferences"]["showPersistent"], true);
         let result = app
             .model_control_preferences(json!({"revision":1,"patch":{
                 "modelOrder":["b","a"],
                 "hiddenReasoningLevels":["low","high"],
+                "showPersistent":false,
                 "presets":[{"id":"p","name":"日常","selection":{"model":"a","reasoning":"high","speed":"standard"}}]
             }}))
             .await
@@ -825,6 +833,7 @@ mod tests {
         let loaded = Control::load(&paths);
         assert_eq!(loaded.preferences.presets.len(), 1);
         assert_eq!(loaded.preferences.hidden_reasoning_levels, ["low", "high"]);
+        assert!(!loaded.preferences.show_persistent);
         assert_eq!(loaded.preferences.presets[0].selection.reasoning, "high");
         assert_eq!(
             loaded.preferences.model_order,

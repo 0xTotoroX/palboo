@@ -129,7 +129,7 @@ test(
         message: '',
         current: { model: 'gpt-test', reasoning: 'high', speed: 'standard' },
         models: [
-          model('gpt-test', 'GPT test'),
+          { ...model('gpt-test', 'GPT test'), reasoning: ['low', 'high', 'persistent'] },
           model('route-a/claude-test', 'Claude test'),
           model('route-b/claude-test', 'Claude test'),
           model('custom', '私有别名'),
@@ -210,6 +210,15 @@ test(
           .evaluate((node) =>
             parseFloat(getComputedStyle(node).getPropertyValue('--reasoning-min-width')),
           );
+      const persistent = settings.getByRole('switch', { name: '显示持续模式入口 ∞' });
+      const lastColumn = view.locator('[data-reasoning=persistent]');
+      await lastColumn.waitFor();
+      assert.ok(await persistent.isChecked());
+      await persistent.click();
+      await settings.locator('#model-show-persistent[aria-checked=false]').waitFor();
+      assert.equal(state.preferences.showPersistent, false);
+      await page.evaluate((data) => window.render(data), state);
+      await lastColumn.waitFor({ state: 'detached' });
       const originalWidth = await columnsWidth();
       assert.equal(await high.getAttribute('aria-pressed'), 'true');
       await high.click();
@@ -234,7 +243,13 @@ test(
       await restore.click();
       await levels.getByRole('button', { name: 'High', exact: true, pressed: true }).waitFor();
       assert.deepEqual(state.preferences.hiddenReasoningLevels, []);
+      assert.equal(state.preferences.showPersistent, false);
+      await persistent.click();
+      await settings.locator('#model-show-persistent[aria-checked=true]').waitFor();
+      assert.equal(state.preferences.showPersistent, true);
+      assert.deepEqual(state.preferences.presets, originalPresets);
       await page.evaluate((data) => window.render(data), state);
+      await lastColumn.waitFor();
       await view.locator('[data-reasoning="high"][aria-pressed="true"]').waitFor();
       assert.equal(await view.locator('.model-current-level').count(), 0);
       await view.getByRole('button', { name: '所有模型', exact: true }).click();

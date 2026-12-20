@@ -1,11 +1,11 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
-/* [INPUT]: Model state, revision-checked API. [OUTPUT]: Feature switch, visible reasoning levels, serialized organization settings and read-only preview snapshot.
+/* [INPUT]: Model state, revision-checked API. [OUTPUT]: Feature switch, Persistent visibility, visible reasoning levels, serialized organization settings and read-only preview snapshot.
  * [POS]: Business enablement only; all placement and themes belong to shared settings.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useEffect, useRef, useState } from 'react';
 import { pageTitles } from './settings-outline';
-import { FeatureSwitch, Feedback } from './settings-controls';
+import { FeatureSwitch, Feedback, Toggle } from './settings-controls';
 import { Card } from './components/ui/card';
 import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
@@ -248,6 +248,17 @@ export function ModelControlSettings({
                 );
               })}
             </div>
+          </Card>
+        )}
+        {state && (
+          <Card data-settings-feedback-anchor>
+            <Toggle
+              id="model-show-persistent"
+              label={tr('显示持续模式入口 ∞')}
+              checked={state.preferences.showPersistent !== false}
+              disabled={busy || !live}
+              onChange={(showPersistent) => void operate({ showPersistent })}
+            />
           </Card>
         )}
         {state?.snapshot?.models && (

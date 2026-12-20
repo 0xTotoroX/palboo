@@ -624,6 +624,28 @@ integration: try {
     const modelSettings = settingsPage.locator('#settings-model-control');
     await modelSettings.getByRole('region', { name: '整理模型列表', exact: true }).waitFor();
     const preserved = (await api('state')).preferences;
+    const toggle = modelSettings.getByRole('switch', { name: '显示持续模式入口 ∞' });
+    assert.ok(await toggle.isChecked());
+    await settingsPage.getByRole('button', { name: '搜索设置', exact: true }).click();
+    const search = settingsPage.getByRole('searchbox', { name: '搜索设置' });
+    await search.fill('persistent');
+    await settingsPage
+      .locator('#settings-search-results button')
+      .filter({ hasText: '显示持续模式入口' })
+      .click();
+    await modelSettings.locator('#model-show-persistent:focus').waitFor();
+    for (const visible of [false, true]) {
+      await toggle.click();
+      await waitFor(
+        async () => (await api('state')).preferences.showPersistent === visible,
+        'Persistent visibility saved',
+      );
+      await modelSettings
+        .locator('#model-show-persistent[aria-checked="' + visible + '"]:enabled')
+        .waitFor();
+      assert.deepEqual((await api('state')).preferences, { ...preserved, showPersistent: visible });
+    }
+    record('search opens the Persistent switch and visibility changes preserve model preferences');
     await modelSettings.getByLabel('新模型分组名称').fill('合成分组');
     await modelSettings.getByRole('button', { name: '新增分组', exact: true }).click();
     const created = await waitFor(

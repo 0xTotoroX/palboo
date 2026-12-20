@@ -92,6 +92,8 @@ try {
   assert.ok(schemaFor('appearance').nestedFields.ui.includes('promptClickMode'));
   assert.ok(schemaFor('model-control').nestedFields.patch.includes('showUsage'));
   assert.ok(schemaFor('model-control').nestedFields.patch.includes('agentOrganizations'));
+  assert.ok(schemaFor('model-control').nestedFields.patch.includes('showPersistent'));
+  assert.ok(schemaFor('model-control').examples.some((e) => e.patch?.showPersistent === false));
   assert.ok(schemaFor('model-control').nestedFields['patch.presets[]'].includes('agent'));
   assert.ok(schemaFor('model-control').nestedFields['patch.presets[]'].includes('catalogPin'));
   assert.deepEqual(schemaFor('model-control').choices['patch.presets[].selection.speed'], [
@@ -531,7 +533,13 @@ try {
   const edgePosition = await set('surfaces', { edge: { position: 0.4 } });
   assert.equal(edgePosition.current.preferences.edge.screen, 'codex');
   assert.equal(edgePosition.current.preferences.edge.keepOpen, true);
+  assert.equal((await cli('get', 'model-control')).preferences.showPersistent, true);
+  await set('model-control', { patch: { showPersistent: false } });
+  await assert.rejects(() => set('model-control', { patch: { showPersistent: 'true' } }));
   await set('model-control', { patch: { modelColumnWidth: 240 } });
+  assert.equal((await cli('get', 'model-control')).preferences.showPersistent, false);
+  await set('model-control', { patch: { showPersistent: true } });
+  assert.equal((await cli('get', 'model-control')).preferences.showPersistent, true);
   assert.equal((await cli('get', 'model-control')).preferences.modelColumnWidth, 240);
   const organization = {
     showUsage: false,

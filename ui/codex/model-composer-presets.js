@@ -1,10 +1,9 @@
-/* [INPUT]: 共享 Clear 透镜、唯一原生输入区、当前模型与模型快切共享的预设及隐藏档位。
- * [OUTPUT]: 输入框上方的只读同步收藏条、一键应用、供拨盘读取的档位偏好。
+/* [INPUT]: 当前聊天滚动区、唯一原生输入区、当前模型与模型快切共享的预设及隐藏档位。
+ * [OUTPUT]: 仅在聊天底部显示的哑光收藏条、一键应用、供拨盘读取的档位偏好。
  * [POS]: 开发版 Work/Codex 输入框。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
 import { sameModelSelection, supportsModelSpeed } from '../features/model/catalog';
 import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
-import { createSvgGlass } from '../surfaces/theme/glass/svg.js';
 import { pickerFor, pickerPowers, pickerSpeedAvailable } from './model-picker-options.js';
 import css from './model-composer-presets.css';
 
@@ -71,6 +70,41 @@ function presetButton(preset, model) {
   button.setAttribute('aria-label', button.title);
   return button;
 }
+// 输入框会盖在滚动区上方。滚动时只切换可见性，避免改变可视高度让底部判断来回跳变。
+function followTranscriptEnd(host, root, signal) {
+  if (!root?.matches('.thread-scroll-container')) {
+    host.inert = false;
+    return () => {};
+  }
+  function sync() {
+    if (signal.aborted) return;
+    const away = root.scrollHeight - root.clientHeight - root.scrollTop > 2;
+    if (host.inert !== away) host.inert = away;
+  }
+  // 流式回复、图片加载和窗口缩放都可能改变剩余距离，不一定触发 scroll。
+  const size = new ResizeObserver(sync);
+  function watchContent() {
+    size.disconnect();
+    size.observe(root);
+    if (root.firstElementChild) size.observe(root.firstElementChild);
+    if (root.lastElementChild && root.lastElementChild !== root.firstElementChild)
+      size.observe(root.lastElementChild);
+    sync();
+  }
+  const content = new MutationObserver(watchContent);
+  content.observe(root, { childList: true });
+  root.addEventListener('scroll', sync, { passive: true, signal });
+  signal.addEventListener(
+    'abort',
+    () => {
+      content.disconnect();
+      size.disconnect();
+    },
+    { once: true },
+  );
+  watchContent();
+  return sync;
+}
 export function installComposerPresets({ isCurrent, request }) {
   const life = new AbortController();
   const host = document.createElement('div');
@@ -84,61 +118,10 @@ export function installComposerPresets({ isCurrent, request }) {
   entries.setAttribute('role', 'group');
   entries.setAttribute('aria-label', 'Model presets');
   shadow.append(entries);
-  // 一颗标签一张透镜。只对滚动区内的可见预设建图，标签尺寸稳定时复用。
-  const reduce = matchMedia('(prefers-reduced-transparency: reduce)');
-  const lenses = new Map();
-  const resize = new ResizeObserver((items) => {
-    for (const { target: button } of items) lenses.get(button)?.refresh('clear');
-  });
-  function release(button) {
-    resize.unobserve(button);
-    lenses.get(button)?.destroy();
-    lenses.delete(button);
-  }
-  const visibility = new IntersectionObserver(
-    (items) => {
-      for (const { target: button, isIntersecting } of items) {
-        if (
-          !isIntersecting ||
-          reduce.matches ||
-          !button.isConnected ||
-          button.parentElement !== entries
-        ) {
-          release(button);
-          continue;
-        }
-        if (lenses.has(button)) continue;
-        try {
-          const lens = createSvgGlass(button);
-          lenses.set(button, lens);
-          lens.refresh('clear');
-          resize.observe(button);
-        } catch {
-          release(button);
-        }
-      }
-    },
-    { root: entries },
-  );
-  function clearGlass() {
-    visibility.disconnect();
-    resize.disconnect();
-    for (const button of lenses.keys()) release(button);
-  }
-  function observeGlass() {
-    if (!reduce.matches) for (const button of entries.children) visibility.observe(button);
-  }
-  reduce.addEventListener(
-    'change',
-    () => {
-      clearGlass();
-      observeGlass();
-    },
-    { signal: life.signal },
-  );
   const api = () => window.__palbooModelControl;
   const target = () => (isCurrent() && !life.signal.aborted ? api()?.inputTarget() : null);
-  let hiddenLevels,
+  let displayPreferences,
+    preferenceEpoch = 0,
     current,
     feedback,
     frame = 0;
@@ -155,7 +138,6 @@ export function installComposerPresets({ isCurrent, request }) {
   function detach() {
     current?.abort.abort();
     current = null;
-    clearGlass();
     host.remove();
     entries.replaceChildren();
     feedback?.hide();
@@ -177,9 +159,7 @@ export function installComposerPresets({ isCurrent, request }) {
         button.addEventListener('click', () => void act(session, preset));
         fragment.append(button);
       }
-      clearGlass();
       entries.replaceChildren(fragment);
-      observeGlass();
       session.signature = signature;
     }
 
@@ -189,16 +169,25 @@ export function installComposerPresets({ isCurrent, request }) {
       entries.children[index].disabled = !selectable(snapshot, picker, preset.selection);
       entries.children[index].setAttribute('aria-pressed', String(active));
     });
+    session.syncEnd();
     host.hidden = !presets.length;
   }
+  function cacheDisplay(preferences, epoch) {
+    if (!preferences || epoch !== preferenceEpoch) return;
+    displayPreferences = {
+      hiddenReasoningLevels: preferences.hiddenReasoningLevels ?? [],
+      showPersistent: preferences.showPersistent !== false,
+    };
+  }
   async function read(session) {
+    const epoch = preferenceEpoch;
     const state = await request(route, { op: 'read' }, { signal: session.abort.signal });
     if (!valid(session)) return;
     if (state?.preferences?.enabled === false || state?.snapshot?.source === 'chatgpt') {
       detach();
       return;
     }
-    if (state?.preferences) hiddenLevels = state.preferences.hiddenReasoningLevels ?? [];
+    cacheDisplay(state?.preferences, epoch);
     if (state?.snapshot?.status === 'busy' && (session.retries ?? 0) < 4) {
       session.retries = (session.retries ?? 0) + 1;
       session.queueUpdate(120 * session.retries);
@@ -225,7 +214,7 @@ export function installComposerPresets({ isCurrent, request }) {
     return session.loading;
   }
   async function act(session, preset) {
-    if (!session || session.busy || !valid(session)) return;
+    if (!session || session.busy || host.inert || host.hidden || !valid(session)) return;
     session.busy = true;
     feedback?.hide();
     host.setAttribute('aria-busy', 'true');
@@ -293,6 +282,7 @@ export function installComposerPresets({ isCurrent, request }) {
       current.api === api()
     ) {
       if (host.nextElementSibling !== before) before.before(host);
+      current.syncEnd();
       return;
     }
     detach();
@@ -308,6 +298,7 @@ export function installComposerPresets({ isCurrent, request }) {
     host.hidden = true;
     host.removeAttribute('aria-busy');
     before.before(host);
+    session.syncEnd = followTranscriptEnd(host, now.root, session.abort.signal);
     let timer;
     session.queueUpdate = (delay = 90) => {
       clearTimeout(timer);
@@ -344,7 +335,8 @@ export function installComposerPresets({ isCurrent, request }) {
   window.addEventListener(
     'palboo-model-preferences',
     async () => {
-      hiddenLevels = undefined;
+      preferenceEpoch++;
+      displayPreferences = undefined;
       const session = current;
       if (!session) return;
       await session.loading;
@@ -365,18 +357,19 @@ export function installComposerPresets({ isCurrent, request }) {
   host.addEventListener('pointerenter', () => void update(current), { signal: life.signal });
   return {
     refresh,
-    hiddenLevels: async () => {
-      // 隐藏档位是共享偏好，不依赖输入框上方是否有位置挂载收藏条。
-      if (hiddenLevels) return hiddenLevels;
+    dialPreferences: async () => {
+      // 没有收藏、上翻阅读或输入框无法挂载标签时，拨盘仍要遵守显示偏好。
+      if (displayPreferences) return displayPreferences;
       const session = current;
       if (session) await update(session);
-      if (!hiddenLevels && !life.signal.aborted) {
+      if (!displayPreferences && !life.signal.aborted) {
+        const epoch = preferenceEpoch;
         const state = await request(route, { op: 'read' }, { signal: life.signal }).catch(
           () => null,
         );
-        hiddenLevels ??= state?.preferences?.hiddenReasoningLevels;
+        cacheDisplay(state?.preferences, epoch);
       }
-      return hiddenLevels ?? [];
+      return displayPreferences;
     },
     destroy() {
       life.abort();

@@ -246,7 +246,16 @@ test('edge Chat model buttons wait for the current revision when reopened or res
 test('a collapsed model panel resizes for saved columns without reading the chat', async (t) => {
   const page = await fixture(t);
   await page.evaluate(() => {
-    model.snapshot.models[0].reasoning = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+    model.snapshot.models[0].reasoning = [
+      'none',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+      'ultra',
+      'persistent',
+    ];
     const transport = window.request;
     window.hiddenReads = 0;
     window.request = (input, signal) => {
@@ -266,19 +275,24 @@ test('a collapsed model panel resizes for saved columns without reading the chat
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
   const fullWidth = (await panel.boundingBox()).width;
+  const persistent = page.locator('[data-model="a"][data-reasoning="persistent"]');
+  assert.equal(await persistent.count(), 1);
   await page.evaluate(() => {
     const hiddenReasoningLevels = ['none', 'low', 'medium', 'max'];
     model.preferences.hiddenReasoningLevels = hiddenReasoningLevels;
+    model.preferences.showPersistent = false;
     model.revision++;
     features.find((entry) => entry.id === 'model').modelColumns = {
       revision: model.revision,
       hiddenReasoningLevels,
+      showPersistent: false,
     };
   });
   await page.waitForFunction(
     (width) => document.querySelector('#edge-panel').offsetWidth < width - 50,
     fullWidth,
   );
+  await persistent.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => hiddenReads), 0);
   await page.evaluate(() => {
     window.expanded = true;

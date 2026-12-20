@@ -1541,7 +1541,7 @@ export default {
     'Double-click for Ultra Fast. Right-click or press Down to choose a speed.',
   右键或向下键选择速度: 'Right-click or press Down to choose a speed.',
   切换后使用标准速度: 'This choice will switch to Standard speed.',
-  '持续模式 · Persistent': 'Persistent mode',
+  持续模式: 'Persistent mode',
   '请打开带有模型菜单的聊天。': 'Open a chat with a model menu.',
   '无法连接 Codex。请在「设置 → 系统 → Codex 连接」查看状态。':
     'Check the connection in Settings → System → Codex Connection.',
@@ -3123,6 +3123,7 @@ export default {
   筛选与保护: 'Filters and protection',
   对话操作: 'Conversation actions',
   快切里显示的思考档: 'Reasoning levels in quick switch',
+  '显示持续模式入口 ∞': 'Show Persistent mode ∞',
   '已显示 {{count}} / {{total}}': 'Showing {{count}} / {{total}}',
   至少保留一档: 'Keep at least one level',
   整理模型列表: 'Organize model list',

@@ -179,7 +179,7 @@ pub(super) fn project(file: &str, v: &Value) -> Result<Value> {
             dimensions(v, &mut out, "windowSize");
             out
         }
-        "model-control.json" => fields(v, "enabled showUsage modelColumnWidth", &[]),
+        "model-control.json" => fields(v, "enabled showUsage modelColumnWidth showPersistent", &[]),
         "web-library.json" => fields(v, "enabled", &[]),
         "reader-preferences.json" => fields(v, "sidebarWidth infoWidth sidebarPinned", &[]),
         "terminology-settings.json" => fields(

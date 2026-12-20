@@ -129,7 +129,7 @@ export type Reading = {
 };
 export type Entry = {
   id: FeatureId;
-  modelColumns?: { revision: number; hiddenReasoningLevels: string[] };
+  modelColumns?: { revision: number; hiddenReasoningLevels: string[]; showPersistent?: boolean };
   desktopSupported?: boolean;
   placement: Placement;
   returnPlacement?: Placement;

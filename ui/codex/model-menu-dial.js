@@ -1,4 +1,4 @@
-/* [INPUT]: 开发版已启用的模型快切、官方高级菜单、已提交的模型行与选择器能力。
+/* [INPUT]: 开发版已启用的模型快切、官方高级菜单、共享档位偏好、已提交的模型行与选择器能力。
  * [OUTPUT]: 悬停预览模型，拨盘单次提交，点选模型行交回官方简版；返回清理函数。
  * [POS]: Work/Codex 菜单交互，普通 Chat 及原生单击不接管。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { nativePath } from './side-chat-native.js';
@@ -49,15 +49,14 @@ function isDefaultRow(picker, radios, checked) {
     (!option || (option.selected === true && !option.disabled))
   );
 }
-function visibleLevels(model, hidden, current) {
-  // 复用矩阵的顺序与隐藏偏好，保留原生当前档以及模型支持的持续档。
-  const visible = model.allowed.filter((level) => level === 'persistent' || !hidden.has(level));
-  const reasoning = visible.length ? visible : model.allowed;
-  const shown = new Set(reasoning);
-  if (current && model.reasoning.includes(current)) shown.add(current);
-  const levels = reasoningLevels([{ reasoning: [...shown] }]);
-  if (shown.has('persistent')) levels.push('persistent');
-  return levels;
+function visibleLevels(model, hidden, current, showPersistent) {
+  // 如果普通档位都被隐藏，则回退到该模型可选的普通档，不能借此重新打开持续入口。
+  const allowed = model.allowed.filter((level) => showPersistent || level !== 'persistent');
+  if (!allowed.length) return [];
+  const visible = allowed.filter((level) => level === 'persistent' || !hidden.has(level));
+  const reasoning = visible.length ? visible : allowed;
+  if (current && model.reasoning.includes(current)) reasoning.push(current);
+  return reasoningLevels([{ reasoning }], showPersistent);
 }
 function readRows(view, target, snap, known) {
   const { trigger } = target;
@@ -284,7 +283,7 @@ function place(menu, levels) {
   }
 }
 
-export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
+export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
   const life = new AbortController(),
     known = new WeakMap();
   const opts = { capture: true, signal: life.signal };
@@ -445,6 +444,7 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
       for (const type of ['pointerover', 'focusin'])
         menu.addEventListener(type, wake, { signal: waiting.signal });
       window.addEventListener('resize', wake, { signal: waiting.signal });
+      window.addEventListener('palboo-model-preferences', wake, { signal: waiting.signal });
     }
     function inspect() {
       if (id !== attempt || reading) return;
@@ -514,7 +514,7 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
         return;
       }
       reading = true;
-      const hidden = await hiddenLevels();
+      const preferences = await getPreferences();
       if (id !== attempt) return;
       if (!stillTarget()) return dismiss();
       const snap = await api.snapshot(false);
@@ -528,11 +528,14 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
       const data = readRows(view, target, snap, known);
       if (!data) return retry();
       stopTransition();
-      const excluded = new Set(hidden);
-      for (const model of data.rows.values()) {
+      if (!preferences) return retry();
+      const excluded = new Set(preferences.hiddenReasoningLevels);
+      for (const [row, model] of data.rows) {
         const actual = model.id === data.current.model ? data.current.reasoning : null;
-        model.levels = visibleLevels(model, excluded, actual);
+        model.levels = visibleLevels(model, excluded, actual, preferences.showPersistent !== false);
+        if (!model.levels.length) data.rows.delete(row);
       }
+      if (!data.rows.has(data.anchor)) return waitForChange(menu);
       const placed = place(menu, data.rows.get(data.anchor).levels);
       if (!placed) return retry();
       session = new AbortController();
@@ -658,6 +661,7 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
         if (!stillTarget() || trigger.getAttribute('aria-expanded') === 'false') return dismiss();
         watchMenu(api, target, false, menu);
       }
+      window.addEventListener('palboo-model-preferences', reconnect, { signal });
       bind({ menu, view, trigger, ...placed, data, signal, commit, reconnect });
       reveal();
     }

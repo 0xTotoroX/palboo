@@ -22,7 +22,7 @@ before(async () => {
   window.installComposerPresets = installComposerPresets;
   import {setLocale} from './ui/shared/i18n.js';
   setLocale(document.documentElement.lang);
-  window.stopDial=installModelMenuDial(()=>true,()=>window.hiddenLevels??[]);`,
+  window.stopDial=installModelMenuDial(()=>true,()=>({hiddenReasoningLevels: window.hiddenLevels, showPersistent: window.showPersistent}));`,
       resolveDir: process.cwd(),
     },
     bundle: true,
@@ -939,20 +939,22 @@ test('dial preferences remain readable without a composer placement', async (t) 
     await p.evaluate(async () => {
       const c = installComposerPresets({
         isCurrent: () => true,
-        request: async () => ({ preferences: { hiddenReasoningLevels: ['low'] } }),
+        request: async () => ({
+          preferences: { hiddenReasoningLevels: ['low'], showPersistent: false },
+        }),
       });
       c.refresh();
       try {
-        return await c.hiddenLevels();
+        return await c.dialPreferences();
       } finally {
         c.destroy();
       }
     }),
-    ['low'],
+    { hiddenReasoningLevels: ['low'], showPersistent: false },
   );
 });
 
-test('composer favorites mirror edits from model controls, apply only and hide when empty', async (t) => {
+async function composerFixture(t) {
   const p = await browser.newPage();
   t.after(() => p.close());
   p.setDefaultTimeout(3000);
@@ -1000,6 +1002,7 @@ test('composer favorites mirror edits from model controls, apply only and hide w
         token,
         trigger,
         scope,
+        root: document.querySelector('.thread-scroll-container') ?? scope,
         composer: scope.querySelector('textarea'),
       }),
       snapshot: async () => snapshot,
@@ -1017,7 +1020,10 @@ test('composer favorites mirror edits from model controls, apply only and hide w
     });
     controller.refresh();
   });
-  const strip = p.getByRole('group', { name: 'Model presets' });
+  return { p, strip: p.getByRole('group', { name: 'Model presets' }) };
+}
+test('composer favorites mirror edits from model controls, apply only and hide when empty', async (t) => {
+  const { p, strip } = await composerFixture(t);
   const input = p.locator('textarea');
   await strip.waitFor();
   assert.ok(
@@ -1039,12 +1045,27 @@ test('composer favorites mirror edits from model controls, apply only and hide w
   assert.equal(await strip.getByRole('button', { name: /Pinned|Other/ }).count(), 0);
   assert.equal(await strip.locator('.entry[aria-pressed=true] .speed svg').count(), 2);
   const chip = strip.getByRole('button', { name: /Review/ });
-  await chip.locator('[data-csw-optics]').waitFor({ state: 'attached' });
-  assert.match(
-    await chip.evaluate((node) => getComputedStyle(node).backdropFilter),
-    /buddy-bevel-.*blur\(0\.3px\)/,
-  );
-  const oldFilter = await chip.locator('[data-csw-optics]').elementHandle();
+  assert.equal(await strip.locator('[data-csw-optics]').count(), 0);
+  for (const colorScheme of ['light', 'dark']) {
+    await p.evaluate(
+      (scheme) => (document.documentElement.style.colorScheme = scheme),
+      colorScheme,
+    );
+    const colors = await strip.locator('.entry').evaluateAll((buttons) =>
+      buttons.map((b) => {
+        const style = getComputedStyle(b);
+        return [style.backgroundColor, style.color, style.backdropFilter, style.boxShadow];
+      }),
+    );
+    assert.notEqual(colors[0][0], colors[1][0]);
+    for (const [bg, fg, filter, shadow] of colors) {
+      assert.doesNotMatch(bg, /rgba\(|transparent/);
+      assert.notEqual(bg, fg);
+      assert.equal(filter, 'none');
+      assert.equal(shadow, 'none');
+    }
+  }
+  const originalChip = await chip.elementHandle();
   await p.evaluate(() => {
     const read = window.__palbooModelControl.snapshot;
     window.__palbooModelControl.snapshot = async () => ({ ...(await read()), revision: 'latest' });
@@ -1057,7 +1078,7 @@ test('composer favorites mirror edits from model controls, apply only and hide w
     selection: { model: 'sol', reasoning: 'ultra', speed: 'standard' },
   });
   assert.equal(await p.locator('textarea').inputValue(), 'Unsent draft');
-  assert.equal(await oldFilter.evaluate((el) => el.isConnected), true);
+  assert.equal(await originalChip.evaluate((el) => el.isConnected), true);
   await p.evaluate(() => {
     const api = window.__palbooModelControl,
       target = api.inputTarget();
@@ -1074,7 +1095,7 @@ test('composer favorites mirror edits from model controls, apply only and hide w
     window.dispatchEvent(new Event('palboo-model-preferences'));
   });
   await strip.waitFor({ state: 'hidden' });
-  assert.equal(await oldFilter.evaluate((el) => el.isConnected), false);
+  assert.equal(await originalChip.evaluate((el) => el.isConnected), false);
   assert.ok(
     await p.evaluate(() =>
       requests.every(([p, b]) => p === '/model-control/presets' && b.op === 'read'),
@@ -1082,6 +1103,78 @@ test('composer favorites mirror edits from model controls, apply only and hide w
   );
   await p.evaluate(() => controller.destroy());
   assert.equal(await strip.count(), 0);
+});
+
+test('presets enter only at the bottom of the active thread and never shift the composer', async (t) => {
+  const { p, strip } = await composerFixture(t);
+  await strip.waitFor();
+  await p.evaluate(() => {
+    const root = document.createElement('div');
+    root.className = 'thread-scroll-container';
+    root.style.cssText = 'height:180px;overflow:auto;overflow-anchor:none;';
+    root.innerHTML = '<article style="height:700px">Chat</article>';
+    document.querySelector('form').before(root);
+    window.scroller = root;
+    replaceTarget();
+  });
+  const host = p.locator('[data-palboo-features-root="composer-model-presets"]');
+  await p
+    .locator('[data-palboo-features-root="composer-model-presets"][inert]')
+    .waitFor({ state: 'attached' });
+  await strip.waitFor({ state: 'hidden' });
+  assert.equal(await host.evaluate((node) => getComputedStyle(node).pointerEvents), 'none');
+  const inputY = async () => (await p.locator('textarea').boundingBox()).y;
+  const before = await inputY();
+  const reads = await p.evaluate(() => requests.length);
+  const end = async () => p.evaluate(() => (scroller.scrollTop = scroller.scrollHeight));
+  await end();
+  await strip.waitFor();
+  assert.equal(
+    await strip
+      .locator('button')
+      .first()
+      .evaluate((node) => getComputedStyle(node).animationName),
+    'preset-enter',
+  );
+  assert.equal(await inputY(), before);
+  // 外层窗口和别的滚动区不能替这个聊天判断到底。
+  await p.evaluate(() => {
+    window.dispatchEvent(new Event('scroll'));
+    scroller.scrollTop -= 45;
+  });
+  await strip.waitFor({ state: 'hidden' });
+  assert.equal(await inputY(), before);
+  await p.evaluate(() => {
+    controller.refresh();
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await strip.waitFor();
+  await p.evaluate(() => {
+    scroller.firstChild.style.height = '920px';
+  });
+  await strip.waitFor({ state: 'hidden' });
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await end();
+  await strip.waitFor();
+  assert.equal(
+    await strip
+      .locator('button')
+      .first()
+      .evaluate((node) => getComputedStyle(node).animationName),
+    'none',
+  );
+  assert.equal(await p.evaluate(() => requests.length), reads);
+  await p.evaluate(() => {
+    scroller.firstChild.style.height = '50px';
+    scroller.scrollTop = 0;
+  });
+  await strip.waitFor();
+  assert.deepEqual(await p.evaluate(() => applications), []);
+  await p.evaluate(() => {
+    controller.destroy();
+    scroller.scrollTop = 15;
+  });
+  assert.equal(await host.count(), 0);
 });
 
 for (const left of [false, true]) {
@@ -1565,6 +1658,35 @@ test('saved effort layout is applied per model; a hidden current grade stays rea
   assert.equal(await dial.locator('.level.active').innerText(), 'Medium');
   assert.deepEqual(await labels(), ['Medium', 'High', 'Xhigh', 'Max', 'Ultra', '']);
   assert.deepEqual(await p.evaluate(() => calls), []);
+});
+
+test('the Persistent switch updates the open dial and stays off across models and fallback levels', async (t) => {
+  const { p, dial, rows } = await fixture(t);
+  const labels = () => dial.locator('.level').allTextContents();
+  assert.equal((await labels()).at(-1), '');
+  await p.evaluate(() => {
+    window.showPersistent = false;
+    window.hiddenLevels = ['low', 'medium'];
+    picker.models[1].reasoning = ['low', 'persistent'];
+    picker.models[2].reasoning = ['high', 'max'];
+    picker.reasoningEffort = 'persistent';
+    window.dispatchEvent(new Event('palboo-model-preferences'));
+  });
+  await dial.waitFor();
+  assert.deepEqual(await labels(), ['High', 'Xhigh', 'Max', 'Ultra']);
+  await rows.nth(1).hover();
+  assert.deepEqual(await labels(), ['Low']);
+  await rows.nth(2).hover();
+  assert.deepEqual(await labels(), ['High', 'Max']);
+  await p.evaluate(() => {
+    window.showPersistent = true;
+    window.dispatchEvent(new Event('palboo-model-preferences'));
+  });
+  await dial.waitFor();
+  assert.deepEqual(await labels(), ['High', 'Xhigh', 'Max', 'Ultra', '']);
+  await rows.nth(2).hover();
+  assert.deepEqual(await labels(), ['High', 'Max']);
+  assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
 });
 
 test('twelve native efforts scroll in a window of eight with persistent pinned last', async (t) => {

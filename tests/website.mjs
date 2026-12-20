@@ -1377,7 +1377,7 @@ test('shared model choices and Bot messages remain interactive', async () => {
     const model = panel(page, 'model');
     assert.equal(await model.locator('.model-row').count(), 4);
     const persistent = model.locator(
-      '.model-name [data-model="example-a"][data-reasoning="persistent"]',
+      '.model-choices [data-model="example-a"][data-reasoning="persistent"]',
     );
     await persistent.click();
     assert.equal(await persistent.getAttribute('aria-pressed'), 'true');

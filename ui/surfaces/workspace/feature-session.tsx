@@ -661,6 +661,7 @@ export function FeatureView({
         preferences: {
           ...model.preferences,
           hiddenReasoningLevels: entry.modelColumns.hiddenReasoningLevels,
+          showPersistent: entry.modelColumns.showPersistent,
         },
       };
     }

@@ -804,7 +804,7 @@ test('presets show and apply saved reasoning independently of the current model 
   }
 });
 
-test('Persistent stays beside supported names and presets at narrow and wide sizes', async (t) => {
+test('Persistent follows Ultra in aligned columns at narrow and wide sizes without changing presets', async (t) => {
   const context = await (await getBrowser()).newContext({ reducedMotion: 'reduce' });
   t.after(() => context.close());
   const page = await fixture(context);
@@ -814,7 +814,7 @@ test('Persistent stays beside supported names and presets at narrow and wide siz
     window.root.unmount();
     const { snapshot, preferences } = window.model;
     snapshot.models[0].label = 'DeepSeek V4.1 Flash · WorkBuddy';
-    snapshot.models[0].reasoning.push('persistent');
+    snapshot.models[0].reasoning.push('persistent', 'ultra');
     snapshot.models.push({
       id: 'gamma',
       label: 'GPT-6.3-Astra',
@@ -828,16 +828,20 @@ test('Persistent stays beside supported names and presets at narrow and wide siz
     window.mount();
   });
   const view = page.locator('.feature-model');
-  const toggle = view.locator('.model-name [data-model=alpha]');
+  const toggle = view.locator('.model-choices [data-model=alpha][data-reasoning=persistent]');
   await toggle.waitFor();
-  assert.equal(await toggle.getAttribute('title'), '持续模式 · Persistent');
+  assert.equal(await toggle.getAttribute('title'), '持续模式');
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-  assert.equal(await view.locator('.model-name button').count(), 2);
+  assert.equal(await view.locator('.model-name button').count(), 0);
+  assert.equal(await view.locator('.model-choices [data-reasoning=persistent]').count(), 3);
+  assert.equal(await view.locator('.model-choices [aria-pressed=true]').count(), 1);
+  assert.equal(await toggle.innerText(), '●');
+  assert.equal(await view.locator('[data-model=beta][data-reasoning=persistent]').innerText(), '—');
+  assert.ok(await view.locator('[data-model=beta][data-reasoning=persistent]').isDisabled());
+  assert.equal(await view.locator('.model-persistent-heading svg').count(), 1);
   assert.equal(
-    await view
-      .locator('.model-choices [data-reasoning=persistent], .model-choices [aria-pressed=true]')
-      .count(),
-    0,
+    await view.locator('[data-reasoning=ultra] + [data-reasoning=persistent]:last-child').count(),
+    3,
   );
   assert.doesNotMatch(await view.innerText(), /Persistent/i);
   const preset = view.locator('.model-preset-choice');
@@ -856,42 +860,30 @@ test('Persistent stays beside supported names and presets at narrow and wide siz
       },
       { width, paper, ink },
     );
-    const rows = await view.locator('.model-row').evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const name = node.querySelector('strong').getBoundingClientRect();
-        const rect = node.querySelector('.model-persistent')?.getBoundingClientRect();
-        const choice = node.querySelector('.model-choices button').getBoundingClientRect();
-        return {
-          end: name.right,
-          x: rect?.left,
-          w: rect?.width,
-          h: rect?.height,
-          first: choice.left,
-        };
-      }),
-    );
-    assert.equal(rows[0].x, rows[2].x);
-    assert.equal(rows[1].x, undefined);
-    for (const row of rows) {
-      assert.equal(row.end, rows[0].end);
-      assert.equal(row.first, rows[0].first);
-      if (row.x !== undefined) {
-        assert.ok(
-          row.w >= 28 && row.h >= 28 && row.end <= row.x && row.x + row.w <= row.first,
-          JSON.stringify(row),
-        );
-      }
+    const centers = await view.evaluate((node) => {
+      const center = (item) => {
+        const rect = item.getBoundingClientRect();
+        return rect.x + rect.width / 2;
+      };
+      return {
+        heading: center(node.querySelector('.model-persistent-heading')),
+        rows: [...node.querySelectorAll('.model-row')].map((row) => {
+          const choice = row.querySelector('[data-reasoning=persistent]');
+          const rect = choice.getBoundingClientRect();
+          const ultra = row.querySelector('[data-reasoning=ultra]').getBoundingClientRect();
+          return {
+            x: center(choice),
+            width: rect.width,
+            height: rect.height,
+            gap: rect.left - ultra.right,
+          };
+        }),
+      };
+    });
+    for (const row of centers.rows) {
+      assert.ok(row.width >= 28 && row.height >= 28 && row.gap >= 0, JSON.stringify(row));
+      assert.ok(Math.abs(row.x - centers.heading) < 1, JSON.stringify(centers));
     }
-    assert.ok(
-      await toggle.evaluate((node) => {
-        const style = getComputedStyle(node);
-        return (
-          style.color !== style.backgroundColor &&
-          style.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
-          node.matches(':enabled')
-        );
-      }),
-    );
   }
   await page.evaluate(() => window.setModelLocale('en'));
   await view.locator('[title="Persistent mode"]').first().waitFor();
@@ -901,12 +893,29 @@ test('Persistent stays beside supported names and presets at narrow and wide siz
   assert.equal((await lastApply()).exitPersistent, undefined);
   await toggle.press('Space');
   assert.equal((await lastApply()).exitPersistent, true);
-  await view.locator('.model-name [data-model=gamma]').click();
+  await view.locator('.model-choices [data-model=gamma][data-reasoning=persistent]').click();
   const change = await lastApply();
   assert.equal(change.preserveSpeed, true);
   assert.equal(change.selection.model, 'gamma');
   assert.equal(change.selection.reasoning, 'persistent');
   assert.equal(change.exitPersistent, undefined);
+  const writes = await page.evaluate(() => {
+    window.root.unmount();
+    window.model.preferences.showPersistent = false;
+    window.mount();
+    return window.calls.filter((c) => c.action === 'apply').length;
+  });
+  await view.locator('.model-current-level').waitFor();
+  assert.equal(
+    await view.locator('[data-reasoning=persistent], .model-persistent-heading').count(),
+    0,
+  );
+  assert.equal(await view.locator('.model-choices [aria-pressed=true]').count(), 0);
+  assert.equal(await preset.locator('svg').count(), 2);
+  assert.equal(
+    await page.evaluate(() => window.calls.filter((c) => c.action === 'apply').length),
+    writes,
+  );
 });
 
 test('selected presets and pins have clear contrast in each theme and reasoning uses solid or hollow dots', async () => {

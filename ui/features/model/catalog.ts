@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: 原生模型目录和偏好。
- * [OUTPUT]: 模型能力、完整选择比对、排除持续模式的思考列、预设、顺序与厂家分组。
+ * [OUTPUT]: 模型能力、完整选择比对、可选末列持续模式的思考档排序、预设、顺序与厂家分组。
  * [POS]: 快切与设置共用的纯分类逻辑，不执行切换或保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 export type Selection = { model: string; reasoning: string; speed: string };
@@ -14,15 +14,17 @@ export type Model = {
   ultrafast?: boolean;
 };
 const reasoningOrder = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-export function reasoningLevels(models: Model[]) {
+export function reasoningLevels(models: Model[], showPersistent = false) {
   const levels = models.flatMap((model) => (model.reasoning.length ? model.reasoning : ['']));
   const columns = new Set(levels);
-  columns.delete('persistent');
+  const persistent = columns.delete('persistent');
   const rank = (level: string) => {
     const i = reasoningOrder.indexOf(level);
     return i < 0 ? reasoningOrder.length : i;
   };
-  return [...columns].sort((a, b) => rank(a) - rank(b));
+  const sorted = [...columns].sort((a, b) => rank(a) - rank(b));
+  if (showPersistent && persistent) sorted.push('persistent');
+  return sorted;
 }
 export const modelLabel = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 export const modelSpeeds = ['standard', 'fast', 'ultrafast'] as const;
@@ -51,6 +53,7 @@ export type AgentOrganization = {
 export type ModelPreferences = AgentOrganization & {
   enabled: boolean;
   hiddenReasoningLevels?: string[];
+  showPersistent?: boolean;
   pinnedAgents?: string[];
   agentOrganizations?: Record<string, AgentOrganization>;
   presets: {
