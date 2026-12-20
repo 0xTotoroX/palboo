@@ -1,5 +1,5 @@
 /* [INPUT]: Isolated host with a real backend, open floating workspace, and toolbar menu.
- * [OUTPUT]: Bounded click latency, exact embedded/native pickup, idle WebView wake, warm identity, six trajectories and a single continuing return rim.
+ * [OUTPUT]: Bounded click latency, exact embedded/native pickup, idle WebView wake, warm identity, six trajectories and one continuing return rim with time left for a visible fade.
  * [POS]: features-e2e only. The native probe samples only the isolated background window's PID.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
@@ -193,8 +193,12 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe, dir
             'live return must carry its start time',
           );
           assert.equal(landings.length, 1, 'one continued pulse for the whole returned workbench');
-          assert.equal(landings[0].duration, 220);
-          assert.ok(landings[0].offset > 0 && landings[0].offset < 220);
+          const { duration, offset } = landings[0];
+          assert.equal(duration, 560);
+          assert.ok(
+            offset > 0 && duration - offset >= 200,
+            'return must leave a visible fade after handoff',
+          );
         }
         for (const [route, samples] of [
           [from + '-desktop', rows.slice(0, split)],

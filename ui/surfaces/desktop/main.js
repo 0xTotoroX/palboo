@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop menu, deadline-driven first read with a diagnostic marker and no repeated layout while waiting, one landing pulse timed to the native frame, control refresh at landing, native wake for hidden handoff, cancellable return and two-way presentation notifications.
+ * [OUTPUT]: Desktop menu, deadline-driven first read with a diagnostic marker and no repeated layout while waiting, one landing pulse timed to the native frame, control refresh at landing, native wake for hidden handoff, hidden-state preservation on reload, cancellable return and two-way presentation notifications.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -483,8 +483,16 @@ export function startDesktop(request, lease, fontSource) {
         native({ kind: 'close' });
         return;
       }
-      // 隐藏的工作台换到桌面时仍装载内容并完成交接，但不把窗口带到前台。
-      if (!shown && windowState.startHidden) {
+      // A cold window also starts invisible. Only a reload of the same settled
+      // desktop lease can inherit a previous hide without replaying native show.
+      const resumeHidden =
+        !previous &&
+        state.mainPlacement === 'desktop' &&
+        !state.pendingPlacement &&
+        state.mainWindow?.lease === lease &&
+        state.mainWindow.visible === false &&
+        performance.getEntriesByType('navigation')[0]?.type === 'reload';
+      if (!shown && (windowState.startHidden || resumeHidden)) {
         shown = true;
         native({ kind: 'prepare-hidden' });
       }

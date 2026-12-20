@@ -1,5 +1,5 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: Bounded first reads, optional agent preview, one rollback notice, native standby wake and standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, one continuing rim distinct from Stepwise, unlock at landing and reduced motion.
+ * [OUTPUT]: Bounded first reads, optional agent preview, one rollback notice, native standby wake and standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, cold presentation versus hidden reload, visible landing pixels independent from Stepwise, unlock at landing and reduced motion.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -270,7 +270,7 @@ test('a standby WebView only mounts after adoption and closes on expiry', async 
   assert.equal(await page.locator('.csw-workbench').count(), 1);
 });
 
-test('one quiet landing rim follows the panel while the Stepwise result keeps its own sweep', async (t) => {
+test('the landing rim stays visible after handoff while Stepwise keeps its own sweep', async (t) => {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(),
@@ -324,7 +324,7 @@ window.motion = installHandoffMotion(document.querySelector('.csw-workbench'));
       const anim = line.getAnimations()[0];
       const timing = anim.effect.getTiming();
       anim.pause();
-      const opacity = [0, 70, 150, 220].map((ms) => {
+      const opacity = [0, 70, 150, 245, 345, 490, 560].map((ms) => {
         anim.currentTime = ms - timing.delay;
         return Number(style.opacity);
       });
@@ -332,7 +332,6 @@ window.motion = installHandoffMotion(document.querySelector('.csw-workbench'));
       samples.push({
         duration: timing.duration,
         opacity,
-        color: style.borderTopColor,
         radius: style.borderRadius,
         border: style.borderTopWidth,
         pointer: style.pointerEvents,
@@ -348,51 +347,94 @@ window.motion = installHandoffMotion(document.querySelector('.csw-workbench'));
       if (rim()) throw Error('new placement did not cancel the old pulse');
     }
     motion.update('overlay', null);
-    motion.land(Date.now() - 220);
+    motion.land(Date.now() - 560);
     motion.land(Date.now() + 500);
     surface.dataset.open = 'false';
     motion.land();
     const skipped = !rim();
     surface.dataset.open = 'true';
-    motion.land(Date.now() - 120);
+    motion.land(Date.now() - 150);
     const continued = rim().getAnimations()[0];
     const delay = continued.effect.getTiming().delay;
     continued.pause();
     continued.currentTime = 0;
-    const faded = Number(getComputedStyle(rim()).opacity);
+    const continuedOpacity = Number(getComputedStyle(rim()).opacity);
     return {
       empty,
       samples,
       skipped,
       delay,
-      faded,
+      continuedOpacity,
       original: original === sweep(),
       sweepMs: original.effect.getTiming().duration,
     };
   });
   assert.ok(results.empty && results.original && results.skipped);
   assert.equal(results.sweepMs, 900);
-  assert.ok(
-    results.delay <= -120 && results.delay > -220 && results.faded > 0 && results.faded < 0.18,
-  );
+  assert.ok(results.delay <= -150 && results.continuedOpacity >= 0.8);
   for (const [index, { opacity, ...properties }] of results.samples.entries()) {
     assert.deepEqual(properties, {
-      duration: 220,
-      color: index ? 'rgb(238, 238, 238)' : 'rgb(36, 36, 36)',
+      duration: 560,
       radius: index ? '25px' : '0px',
-      border: '1px',
+      border: '2px',
       pointer: 'none',
       inset: true,
       transforms: ['none', 'none', 'none'],
       interactive: true,
     });
-    assert.ok(
-      opacity[0] === 0 &&
-        Math.abs(opacity[1] - 0.18) < 0.001 &&
-        opacity[2] < opacity[1] &&
-        opacity[2] > 0 &&
-        opacity[3] === 0,
-    );
+    const [start, moving, arrival, hold, visible, fade, end] = opacity;
+    assert.equal(start, 0);
+    assert.ok(moving > 0 && moving < arrival && arrival >= 0.85);
+    assert.ok(arrival >= hold && hold >= 0.8 && visible >= 0.5);
+    assert.ok(hold > visible && visible > fade && fade > 0);
+    assert.equal(end, 0);
+  }
+  // Read the composited pixels, including clipping and stacking. Computed opacity
+  // alone can't tell whether the returning workbench has a visible rim.
+  for (const dark of [false, true]) {
+    const clip = await page.evaluate((dark) => {
+      beam(0);
+      motion.cancelLanding();
+      const panel = document.querySelector('.csw-panel');
+      const root = panel.closest('[data-companion-stepwise-root]');
+      root.dataset.dockMounted = String(!dark);
+      root.style.setProperty('--csw-text', dark ? '#eee' : '#1a1c1f');
+      root.style.setProperty('--csw-accent', dark ? '#b89cfb' : '#a67df2');
+      panel.style.background = dark ? '#28292f' : '#fff';
+      motion.land();
+      const pulse = panel.querySelector('.csw-workbench-landing').getAnimations()[0];
+      pulse.pause();
+      window.seekLanding = (ms) => {
+        pulse.currentTime = ms - pulse.effect.getTiming().delay;
+      };
+      const { x, y, height } = panel.getBoundingClientRect();
+      return { x, y: y + height / 2, width: 32, height: 1 };
+    }, dark);
+    const pixels = async (ms) => {
+      await page.evaluate((ms) => window.seekLanding(ms), ms);
+      const bytes = await page.screenshot({ clip, scale: 'css' });
+      return page.evaluate(
+        async (bytes) => {
+          const bitmap = await createImageBitmap(
+            new Blob([new Uint8Array(bytes)], { type: 'image/png' }),
+          );
+          const ctx = document.createElement('canvas').getContext('2d');
+          ctx.drawImage(bitmap, 0, 0);
+          bitmap.close();
+          return [...ctx.getImageData(0, 0, 32, 1).data];
+        },
+        [...bytes],
+      );
+    };
+    const plain = await pixels(0);
+    for (const ms of [150, 345]) {
+      const lit = await pixels(ms);
+      const delta = (x) =>
+        Math.max(...[0, 1, 2].map((c) => Math.abs(lit[4 * x + c] - plain[4 * x + c])));
+      assert.ok(delta(0) > 60 && delta(1) > 60, 'both edge pixels stay visible after the handoff');
+      assert.ok(delta(5) > 9 && delta(24) < 4, 'soft inner light stays outside the reading area');
+    }
+    assert.deepEqual(await pixels(560), plain);
   }
   const rim = page.locator('.csw-workbench-landing');
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -708,6 +750,61 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
   assert.equal(await page.evaluate(() => runtime.settingsOpenStatus), '其他设置提示');
   assert.equal(await feedback.count(), 0);
   assert.deepEqual(errors, []);
+});
+
+test('an invisible cold window presents once but a hidden desktop stays hidden on reload', async (t) => {
+  const bundle = await build({
+    entryPoints: ['ui/surfaces/desktop/main.js'],
+    globalName: 'desktop',
+    bundle: true,
+    write: false,
+    loader: { '.css': 'text' },
+    define: { PALBOO_DEVELOPMENT: 'true' },
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.route('http://127.0.0.1:47990/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }),
+  );
+  await page.goto('http://127.0.0.1:47990/');
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await page.evaluate(() => {
+      window.signals = [];
+      window.ipc = { postMessage: (raw) => signals.push(JSON.parse(raw).kind) };
+      window.desktop.startDesktop(async ({ op }) => {
+        if (op === 'main-window') return { valid: true, startHidden: false };
+        if (op === 'state')
+          return {
+            mainPlacement: 'desktop',
+            mainWindow: { lease: 'same', visible: false },
+            features: [
+              {
+                id: 'prompts',
+                owner: 'source',
+                placement: 'desktop',
+                open: true,
+                view: {},
+                reveal: 1,
+              },
+            ],
+          };
+        if (op === 'read') return new Promise(() => {});
+        return {};
+      }, 'same');
+    });
+    await page.waitForFunction(() =>
+      signals.some((op) => op === 'prepare-hidden' || op === 'show'),
+    );
+    const calls = await page.evaluate(() =>
+      signals.filter((op) => ['prepare-hidden', 'show', 'reveal'].includes(op)),
+    );
+    assert.deepEqual(calls, [reload ? 'prepare-hidden' : 'show']);
+    assert.equal(await page.locator('.csw-workbench-landing').count(), 0);
+  }
 });
 
 test('a slow second pane cannot expose a partial desktop or take ownership before presentation', async (t) => {

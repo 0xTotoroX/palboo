@@ -1,10 +1,12 @@
 /* [INPUT]: A live workbench, confirmed/pending main placement and native motion ownership.
- * [OUTPUT]: A continuous lift from an open, measurable embedded surface to the native pickup frame, one shared border pulse across native and embedded landing, and accessible status without replacing content.
+ * [OUTPUT]: A continuous lift from an open, measurable embedded surface to the native pickup frame, one continuous rim pulse peaking after native and embedded arrival, and accessible status without replacing content.
  * [POS]: Presentation only; leases, drafts and native window movement remain with their existing owners.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { tr } from '../../shared/i18n.js';
 
-const LANDING_MS = 220;
+// The native cue leads the last frame by up to 70ms. A returned panel can first
+// paint around 150ms, so keep the bright part visible across that handoff.
+const LANDING_MS = 560;
 
 export function installHandoffMotion(root, { native = false } = {}) {
   let phase = '',
@@ -73,7 +75,8 @@ export function installHandoffMotion(root, { native = false } = {}) {
     const pulse = rim.animate(
       [
         { opacity: 0, easing: 'ease-out' },
-        { opacity: 0.18, offset: 0.32, easing: 'ease-in-out' },
+        { opacity: 0.88, offset: 0.28, easing: 'ease-in' },
+        { opacity: 0.8, offset: 0.44, easing: 'ease-in-out' },
         { opacity: 0 },
       ],
       { duration: LANDING_MS, delay: -elapsed },
