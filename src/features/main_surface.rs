@@ -1,5 +1,5 @@
 // [INPUT]: Feature owners, enabled features, startup display preferences, main placement and saved flat/nested layouts.
-// [OUTPUT]: Cold-start main visibility/location, geometry-only saves that preserve open menus, validated recursive layouts, named presets, one desktop host promoted from standby and atomic group handoffs with explicit endpoints, stage-only rollback diagnostics, a hidden-window wake and presentation notifications in both directions.
+// [OUTPUT]: Cold-start main visibility/location, geometry-only saves that preserve open menus, validated recursive layouts, named presets, one desktop host promoted from standby and atomic group handoffs with explicit endpoints, stage-only rollback diagnostics, a PID-checked native standby handshake and presentation notifications in both directions.
 // [POS]: Main-surface lifecycle within features; no task or model business logic.
 // [PROTOCOL]: Keep features/AGENTS.md in sync.
 use super::*;
@@ -475,9 +475,18 @@ impl App {
             return Ok(json!({}));
         }
         if op == "main-await" {
-            return self
-                .await_desktop(input["lease"].as_str().context("缺少租约")?)
-                .await;
+            let lease = input["lease"].as_str().context("缺少租约")?;
+            let ready = self.await_desktop(lease).await?;
+            if let Some(pid) = input.get("pid") {
+                let f = self.features.lock().await;
+                ensure!(
+                    f.main.lease == lease
+                        && f.desktop_active()
+                        && f.main.child.as_ref().is_some_and(|child| pid == child.id()),
+                    "主窗口归属已变化"
+                );
+            }
+            return Ok(ready);
         }
         if op == "main-display" {
             // 隐藏后 WebKit 可能暂停。按进程和租约核对原生窗口，等待时不占用窗口锁。

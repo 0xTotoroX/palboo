@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 启动令牌、React 与本机认证 API/SSE。
- * [OUTPUT]: 公开数据类型、可取消 request、认证宿主字体读取与 useCompanion 状态订阅。首次连接及重新显示设置页按需读取宿主外观，由同一事件流交付。
+ * [OUTPUT]: 入口凭据接收、公开数据类型、可取消 request、认证宿主字体读取与 useCompanion 状态订阅。首次连接及重新显示设置页按需读取宿主外观，由同一事件流交付。
  * [POS]: 网页通信层，令牌在同源标签页共享并自动恢复认证连接；认证状态中的 Dev 地址将普通设置入口导向监督进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -73,6 +73,11 @@ function readToken() {
     );
   }
   return token;
+}
+
+// 预加载窗口在发起第一条网页请求前就可能长时间处于隐藏状态。
+export function consumeEntryToken(): void {
+  readToken();
 }
 
 export class ApiError extends Error {

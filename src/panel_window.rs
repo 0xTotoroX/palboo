@@ -1,5 +1,5 @@
 // [INPUT]: Tao/Wry、Runtime、Preferences、Palboo.app 身份、共享 native_backdrop 与 AppKit 手势。
-// [OUTPUT]: Dock 和状态栏显隐回执、预加载隐藏应用身份，呈现后才接入 Dock，隔离测试读回首帧、隐藏时唤醒换位、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、按实际工作台边界跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
+// [OUTPUT]: Dock 和状态栏显隐回执、预加载时由原生等待租约和草稿并唤醒当前文档，呈现后才接入 Dock，隔离测试读回首帧、隐藏时唤醒换位、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、按实际工作台边界跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
 // [POS]: 窗口子进程实现；原生最小宽度包含 320pt 内容与 24pt 外框，系统管理最小化/放大/全屏，关闭沿用收回，普通几何独立于临时窗口状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -723,6 +723,7 @@ fn accepts_reopen(main: bool, ready: bool) -> bool {
 
 #[derive(Clone, Default)]
 struct DisplayReceipt {
+    standby_page: u64,
     ready: bool,
     visible: bool,
     ack: Option<String>,
@@ -741,8 +742,35 @@ fn watch_display(
     tokio::spawn(async move {
         let api = runtime.api(crate::config::local_client());
         let mut placement_revision = 0_u64;
+        let mut approved_page = 0;
         loop {
             let receipt = updates.borrow_and_update().clone();
+            if receipt.standby_page != approved_page {
+                // 接管不依赖隐藏网页的网络回调。只有后台确认当前进程和全部草稿才唤醒页面。
+                let body = json!({"op":"main-await","lease":lease,"pid":std::process::id()});
+                let result = api
+                    .request_with_timeout("features", Some(body), Some(Duration::from_secs(24)))
+                    .await;
+                if let Err(error) = result {
+                    // 菜单反复续期可超过单次 HTTP 等待，租约有效期仍由后台决定。
+                    if error
+                        .downcast_ref::<reqwest::Error>()
+                        .is_some_and(|e| e.is_timeout())
+                    {
+                        continue;
+                    }
+                    let _ = proxy.send_event(json!({"kind":"close"}));
+                    return;
+                }
+                approved_page = receipt.standby_page;
+                if proxy
+                    .send_event(json!({"kind":"standby-approved","page":approved_page}))
+                    .is_err()
+                {
+                    return;
+                }
+                continue;
+            }
             if !receipt.ready {
                 if updates.changed().await.is_err() {
                     return;
@@ -911,6 +939,7 @@ pub fn run_surface(
         .with_ipc_handler(move |request| {
             if request.body().len() <= 8192
                 && let Ok(value) = serde_json::from_str::<Value>(request.body())
+                && value["kind"] != "standby-approved"
             {
                 let _ = proxy.send_event(value);
             }
@@ -922,6 +951,11 @@ pub fn run_surface(
             "window.__buddyNativeSurface = true; window.__buddyNativeChrome = true; window.__companionNativeMotion = true; window.__companionNativeBackdrop = true; window.__companionNativeGlass = {};",
             macos::glass_available()
         ));
+    let builder = if warming {
+        builder.with_initialization_script("window.__palbooNativeStandby = true;")
+    } else {
+        builder
+    };
     let webview = builder.build(&window)?;
 
     let mut gesture: Option<macos::Gesture> = None;
@@ -1041,6 +1075,19 @@ pub fn run_surface(
                 "native-foreign-window-probe" => {
                     let untouched = window_chrome.probe_foreign_window();
                     let _ = webview.evaluate_script(&format!("window.__companionForeignWindowUntouched = {untouched};"));
+                }
+                "standby-loaded" if warming => {
+                    if let Some(page) = message["page"].as_u64().filter(|page| *page > 0) {
+                        display.send_modify(|state| state.standby_page = page);
+                    }
+                }
+                "standby-approved" if warming => {
+                    let page = display.borrow().standby_page;
+                    if page != 0 && message["page"] == page {
+                        let _ = webview.evaluate_script(&format!(
+                            "window.dispatchEvent(new Event('palboo-standby-approved-{page}'))"
+                        ));
+                    }
                 }
                 "prepare-hidden" => {},
                 "refresh-placement" => {

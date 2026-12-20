@@ -1,5 +1,5 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: Bounded first reads, optional agent preview, one rollback notice, standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, unlock at landing and reduced motion.
+ * [OUTPUT]: Bounded first reads, optional agent preview, one rollback notice, native standby wake and standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, unlock at landing and reduced motion.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -228,6 +228,46 @@ test('a standby WebView only mounts after adoption and closes on expiry', async 
     assert.deepEqual(errors, []);
     await page.close();
   }
+  // A hidden WebView may never run a fetch continuation. Native approval must be sufficient.
+  const page = await browser.newPage();
+  await page.route('http://127.0.0.1:47990/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }),
+  );
+  await page.goto('http://127.0.0.1:47990/#feature=main&lease=warm-fixture&token=fixture');
+  await page.evaluate(() => {
+    window.__palbooNativeStandby = true;
+    window.ops = [];
+    window.ipc = {
+      postMessage(raw) {
+        const { kind, page } = JSON.parse(raw);
+        ops.push(kind);
+        if (kind === 'standby-loaded') window.documentId = page;
+      },
+    };
+    window.fetch = (path, options) => {
+      if (path === '/api/features') ops.push(JSON.parse(options.body).op);
+      return new Promise(() => {});
+    };
+  });
+  await page.addScriptTag({ content: outputFiles[0].text });
+  assert.deepEqual(await page.evaluate(() => ops), ['standby-loaded']);
+  assert.equal(await page.evaluate(() => location.hash), '#feature=main&lease=warm-fixture');
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('companion-token')), 'fixture');
+  assert.equal(await page.locator('.csw-workbench').count(), 0);
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event(`palboo-standby-approved-${window.documentId + 1}`)),
+  );
+  assert.equal(await page.locator('.csw-workbench').count(), 0);
+  const after = await page.evaluate(() => {
+    const current = `palboo-standby-approved-${window.documentId}`;
+    window.dispatchEvent(new Event(current));
+    window.dispatchEvent(new Event(current));
+    return ops;
+  });
+  assert.equal(after.includes('main-await'), false);
+  assert.equal(after.filter((op) => op === 'main-window').length, 1);
+  assert.equal(after.includes('ready'), false);
+  assert.equal(await page.locator('.csw-workbench').count(), 1);
 });
 
 test('a closed, hidden or empty surface cannot supply the desktop pickup frame', async (t) => {

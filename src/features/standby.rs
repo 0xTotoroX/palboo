@@ -231,7 +231,7 @@ mod tests {
         assert_eq!(f.reserve_standby(), None);
         assert_eq!(before, f.snapshot());
         drop(f);
-        let wait = json!({"op":"main-await","lease":lease});
+        let wait = json!({"op":"main-await","lease":lease,"pid":pid});
         let ready = app.main_surface_request(&wait);
         tokio::pin!(ready);
         assert!(futures_util::poll!(&mut ready).is_pending());
@@ -253,6 +253,12 @@ mod tests {
             .unwrap();
         }
         timeout(LIMIT, ready).await.unwrap().unwrap();
+        // A reloaded page may recheck the same process. A different process is never admitted.
+        assert!(app.main_surface_request(&wait).await.is_ok());
+        let wrong = json!({"op":"main-await","lease":lease,"pid":pid+1});
+        assert!(app.main_surface_request(&wrong).await.is_err());
+        let legacy = json!({"op":"main-await","lease":lease});
+        assert!(app.main_surface_request(&legacy).await.is_ok());
         let e = &entries[0];
         let state = app
             .feature_request(json!({

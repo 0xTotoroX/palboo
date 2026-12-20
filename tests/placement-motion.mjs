@@ -1,5 +1,5 @@
 /* [INPUT]: Isolated host with a real backend, open floating workspace, and toolbar menu.
- * [OUTPUT]: Bounded click latency, exact embedded/native pickup, warm identity and six trajectories.
+ * [OUTPUT]: Bounded click latency, exact embedded/native pickup, idle WebView wake, warm identity and six trajectories.
  * [POS]: features-e2e only. The native probe samples only the isolated background window's PID.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
@@ -51,8 +51,9 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe, dir
       });
       await host.dispose();
       await page.locator('[data-window-menu]').click();
-      // 普通选择和刚打开就选。计时从菜单项收到 click 开始，不含停留时间。
-      if (from === 'sidebar') await page.waitForTimeout(800);
+      // 让隐藏窗口进入空闲，再与打开菜单即选择对照。计时从菜单项收到 click 开始。
+      const dwellMs = from === 'sidebar' ? 4100 : 0;
+      if (dwellMs) await page.waitForTimeout(dwellMs);
       const prepared = await state();
       assert.equal(prepared.mainWindow.pid, null);
       assert.equal(prepared.workbenchRevision, before.workbenchRevision);
@@ -182,6 +183,7 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe, dir
           }
           const timing = route.endsWith('-desktop')
             ? {
+                dwellMs,
                 firstEmbeddedMs: Math.round(sample.first),
                 firstNativeSampleMs: Math.round(path[0].at - sample.at),
                 pickupWidth: sample.pickup.width,
