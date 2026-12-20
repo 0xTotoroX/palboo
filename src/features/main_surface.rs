@@ -1,5 +1,5 @@
 // [INPUT]: Feature owners, enabled features, startup display preferences, main placement and saved flat/nested layouts.
-// [OUTPUT]: Cold-start main visibility/location, geometry-only saves that preserve open menus, validated recursive layouts, named presets, one desktop host promoted from standby and atomic group handoffs with explicit endpoints, stage-only rollback diagnostics, a PID-checked native standby handshake and presentation notifications in both directions.
+// [OUTPUT]: Cold-start main visibility/location, geometry-only saves that preserve open menus, validated recursive layouts, named presets, one desktop host promoted from standby and atomic group handoffs with explicit endpoints and a shared landing clock, stage-only rollback diagnostics, a PID-checked native standby handshake and presentation notifications in both directions.
 // [POS]: Main-surface lifecycle within features; no task or model business logic.
 // [PROTOCOL]: Keep features/AGENTS.md in sync.
 use super::*;
@@ -173,6 +173,7 @@ pub(super) struct MainSurface {
     pub pref: MainPreference,
     pub target: Option<String>,
     pub target_visible: Option<bool>,
+    pub(super) landing_at: Option<u64>,
     pub arrival: Option<Value>,
     pub display: super::workbench::Display,
     pub child: Option<WindowProcess>,
@@ -185,6 +186,7 @@ impl MainSurface {
             pref,
             target: None,
             target_visible: None,
+            landing_at: None,
             arrival: None,
             display: Default::default(),
             standby: None,
@@ -346,6 +348,7 @@ impl Features {
         }
         self.main.target = None;
         self.main.target_visible = None;
+        self.main.landing_at = None;
         self.cancel_pending(|_, p| p.grouped);
         self.retire_desktop();
     }
@@ -457,9 +460,22 @@ impl Features {
                 e.reveal += 1;
             }
         }
-        self.main.arrival = self.main.target_visible.take().map(|visible|
-            json!({"id":uuid::Uuid::new_v4().to_string(), "placement":target, "visible":visible})
-        );
+        let visible = self.main.target_visible.take();
+        let landing = self
+            .main
+            .landing_at
+            .take()
+            .filter(|_| visible != Some(false));
+        self.main.arrival = (visible.is_some() || landing.is_some()).then(|| {
+            let mut receipt = json!({"id":uuid::Uuid::new_v4().to_string(), "placement":target});
+            if let Some(visible) = visible {
+                receipt["visible"] = json!(visible);
+            }
+            if let Some(start) = landing {
+                receipt["landingAt"] = json!(start);
+            }
+            receipt
+        });
         self.main.target = None;
         // Retire the lease before another move can reuse a window already leaving the desktop.
         self.retire_desktop();
@@ -704,6 +720,62 @@ mod startup_tests {
         f.main.display.visible = true;
         assert_eq!(f.desktop_wait(), ("commit", vec!["outline"]));
         f.cancel_group();
+    }
+
+    #[tokio::test]
+    async fn desktop_landing_is_shared_by_the_committed_group_only_and_never_saved() {
+        for visible in [Some(true), Some(false), None] {
+            let (_dir, app) = crate::features::tests::app().await;
+            let first = crate::features::tests::open(&app, "outline").await;
+            let second = crate::features::tests::open(&app, "next").await;
+            let start = |owner: &str, target: &str, id: &str, stamp: u64| {
+                json!({"op":"handoff","id":id,"owner":owner,"pendingOwner":target,
+                    "landingAt":stamp,"view":{"top":24}})
+            };
+            let old_target = {
+                let mut f = app.features.lock().await;
+                f.main.pref.placement = "desktop".into();
+                for e in f.entries.values_mut() {
+                    e.pref.placement = "desktop".into();
+                }
+                f.begin_main(&app.paths, "overlay", None, visible).unwrap();
+                f.entries["outline"].pending.as_ref().unwrap().owner.clone()
+            };
+            app.feature_request(start(&first, &old_target, "outline", 111))
+                .await
+                .unwrap();
+            let (a, b) = {
+                let mut f = app.features.lock().await;
+                f.cancel_group();
+                assert_eq!(f.main.landing_at, None);
+                f.begin_main(&app.paths, "sidebar", None, visible).unwrap();
+                let target = |id: &str| f.entries[id].pending.as_ref().unwrap().owner.clone();
+                (target("outline"), target("next"))
+            };
+            assert!(
+                app.feature_request(start(&first, &old_target, "outline", 222))
+                    .await
+                    .is_err()
+            );
+            app.feature_request(start(&first, &a, "outline", 333))
+                .await
+                .unwrap();
+            let partial = app.finish_feature("outline", &a).await.unwrap();
+            assert!(partial["workbenchArrival"].is_null());
+            app.feature_request(start(&second, &b, "next", 444))
+                .await
+                .unwrap();
+            let done = app.finish_feature("next", &b).await.unwrap();
+            let arrival = &done["workbenchArrival"];
+            assert_eq!(arrival["visible"], json!(visible));
+            assert_eq!(
+                arrival["landingAt"].as_u64(),
+                (visible != Some(false)).then_some(333)
+            );
+            assert_eq!(app.features.lock().await.main.landing_at, None);
+            let saved = std::fs::read_to_string(app.paths.root.join("features.json")).unwrap();
+            assert!(!saved.contains("landingAt"));
+        }
     }
 
     #[tokio::test]

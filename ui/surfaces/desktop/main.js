@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop menu, deadline-driven first read with a diagnostic marker and no repeated layout while waiting, control refresh at landing, native wake for hidden handoff, cancellable return and two-way presentation notifications.
+ * [OUTPUT]: Desktop menu, deadline-driven first read with a diagnostic marker and no repeated layout while waiting, one landing pulse timed to the native frame, control refresh at landing, native wake for hidden handoff, cancellable return and two-way presentation notifications.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -128,7 +128,10 @@ export function startDesktop(request, lease, fontSource) {
           clearTimeout(timeout);
           returning = null;
           if (ok) resolve();
-          else reject(Error(tr('窗口返回未完成，保留原位置')));
+          else {
+            handoffMotion.cancelLanding();
+            reject(Error(tr('窗口返回未完成，保留原位置')));
+          }
         },
       };
       native({ kind: 'return', anchor, placement: state.pendingPlacement });
@@ -140,6 +143,7 @@ export function startDesktop(request, lease, fontSource) {
     const current = state?.features.find((e) => e.id === id)?.pending;
     if (!current || current.owner !== pendingOwner || cancelling) return;
     cancelling = true;
+    handoffMotion.cancelLanding();
     if (!silent && state?.mainPlacement === 'desktop') error(tr('未能切换位置，请重试。'));
     if (returnMotion) returnMotion.cancelled = true;
     if (moving || returnMotion) native({ kind: 'cancel-return' });
@@ -199,6 +203,8 @@ export function startDesktop(request, lease, fontSource) {
       state.features.some((entry) => entry.id === input.id && entry.pending?.owner === input.owner)
     )
       return readPreview(input, signal);
+    if (input.op === 'handoff' && returnMotion?.landingAt && !returnMotion.cancelled)
+      input = { ...input, landingAt: returnMotion.landingAt };
     const result = await request(input, signal);
     if (
       input.op === 'handoff' &&
@@ -249,7 +255,23 @@ export function startDesktop(request, lease, fontSource) {
     __companionPopout: {
       refreshPlacement,
       presented: () => presented?.(),
-      returned: (ok) => returning?.finish(ok),
+      landing(direction) {
+        if (
+          !moving ||
+          stopped ||
+          cancelling ||
+          !windowControls.visible() ||
+          state?.scopeAllowed === false
+        )
+          return;
+        if (direction === 'enter' && !returnMotion) handoffMotion.land();
+        if (direction === 'return' && returning && returnMotion && !returnMotion.cancelled)
+          returnMotion.landingAt = handoffMotion.land();
+      },
+      returned(ok) {
+        if (!ok) handoffMotion.cancelLanding();
+        returning?.finish(ok);
+      },
       motionFinished: () => {
         moving = false;
         if (stopped || !state) return;
@@ -467,6 +489,7 @@ export function startDesktop(request, lease, fontSource) {
         native({ kind: 'prepare-hidden' });
       }
       if (!state.pendingPlacement && returnMotion) {
+        handoffMotion.cancelLanding();
         if (!returnMotion.cancelled) native({ kind: 'cancel-return' });
         returnMotion.cancelled = true;
         returning?.finish(false);

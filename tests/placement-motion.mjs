@@ -1,5 +1,5 @@
 /* [INPUT]: Isolated host with a real backend, open floating workspace, and toolbar menu.
- * [OUTPUT]: Bounded click latency, exact embedded/native pickup, idle WebView wake, warm identity and six trajectories.
+ * [OUTPUT]: Bounded click latency, exact embedded/native pickup, idle WebView wake, warm identity, six trajectories and a single continuing return rim.
  * [POS]: features-e2e only. The native probe samples only the isolated background window's PID.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
@@ -151,6 +151,24 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe, dir
           }
         }
         const split = frames().length;
+        await page.evaluate(() => {
+          const panel = document.querySelector('.csw-panel');
+          const landings = [];
+          const observer = new MutationObserver((records) => {
+            for (const record of records)
+              for (const node of record.addedNodes) {
+                if (!node.classList?.contains('csw-workbench-landing')) continue;
+                const timing = node.getAnimations()[0]?.effect.getTiming();
+                landings.push({ duration: timing?.duration, offset: -timing?.delay });
+              }
+          });
+          observer.observe(panel, { childList: true });
+          window.returnLandings = () => {
+            observer.disconnect();
+            delete window.returnLandings;
+            return landings;
+          };
+        });
         await choose(to);
         await wait(async () => {
           const f = await state();
@@ -163,6 +181,21 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe, dir
         }, 'native window hands back the workbench');
         await page.locator(`.csw-workbench[data-inline-menu="${to}"]`).waitFor();
         const rows = frames();
+        const landings = await page.evaluate(() => window.returnLandings());
+        const arrival = (await state()).workbenchArrival;
+        if (rows[0].reduceMotion) {
+          assert.equal(arrival?.landingAt, undefined);
+          assert.equal(landings.length, 0);
+        } else {
+          assert.equal(arrival?.placement, to);
+          assert.ok(
+            Number.isSafeInteger(arrival?.landingAt),
+            'live return must carry its start time',
+          );
+          assert.equal(landings.length, 1, 'one continued pulse for the whole returned workbench');
+          assert.equal(landings[0].duration, 220);
+          assert.ok(landings[0].offset > 0 && landings[0].offset < 220);
+        }
         for (const [route, samples] of [
           [from + '-desktop', rows.slice(0, split)],
           ['desktop-' + to, rows.slice(split)],
@@ -190,7 +223,7 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe, dir
                 firstWidth: first.width,
                 warp: first.warp,
               }
-            : {};
+            : { landingElapsedMs: landings[0]?.offset };
           metrics.push({ route, positions: poses.size, reduced, ...timing });
         }
       } finally {
@@ -201,6 +234,7 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe, dir
     await page.evaluate(() => {
       window.restorePickup?.();
       delete window.departureSample;
+      window.returnLandings?.();
     });
     await emulateMedia(page, { reducedMotion: 'reduce' });
     await page.setViewportSize(viewport);
@@ -236,6 +270,8 @@ export async function checkPlacementMotion(page, choose) {
   const sample = async (fraction) =>
     page.evaluate(async (t) => {
       const { frames, workspace, surface } = window.placementProbe;
+      if (surface.querySelector('.csw-workbench-landing'))
+        throw Error('Embedded moves must not play the desktop landing pulse');
       if (t !== null)
         for (const animation of frames) {
           animation.currentTime = t * animation.effect.getTiming().duration;

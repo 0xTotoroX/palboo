@@ -1,5 +1,5 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: Bounded first reads, optional agent preview, one rollback notice, native standby wake and standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, unlock at landing and reduced motion.
+ * [OUTPUT]: Bounded first reads, optional agent preview, one rollback notice, native standby wake and standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, one continuing rim distinct from Stepwise, unlock at landing and reduced motion.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -268,6 +268,150 @@ test('a standby WebView only mounts after adoption and closes on expiry', async 
   assert.equal(after.filter((op) => op === 'main-window').length, 1);
   assert.equal(after.includes('ready'), false);
   assert.equal(await page.locator('.csw-workbench').count(), 1);
+});
+
+test('one quiet landing rim follows the panel while the Stepwise result keeps its own sweep', async (t) => {
+  const bundle = await build({
+    stdin: {
+      resolveDir: process.cwd(),
+      contents: `
+import { installStyle } from './ui/surfaces/embedded/shell/install-styles';
+import { triggerCompletionBeam } from './ui/surfaces/embedded/shell/shell';
+import { shellState } from './ui/codex/runtime/state';
+import { installHandoffMotion } from './ui/surfaces/workspace/handoff';
+installStyle();
+shellState.popover = document.querySelector('.csw-popover');
+window.beam = triggerCompletionBeam;
+window.motion = installHandoffMotion(document.querySelector('.csw-workbench'));
+`,
+    },
+    write: false,
+    loader: { '.css': 'text' },
+    bundle: true,
+    define: { PALBOO_DEVELOPMENT: 'true' },
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'no-preference' });
+  await page.setContent(`
+    <div data-companion-stepwise-root="true" data-workbench="true">
+      <div class="csw-popover" data-morphing="false" data-open="true" style="width:320px;height:540px">
+        <div class="csw-material-layer"><div class="csw-completion-beam"></div></div>
+        <section class="csw-panel"><div class="csw-workbench"><button>Test</button></div></section>
+      </div>
+    </div>`);
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const results = await page.evaluate(() => {
+    const surface = document.querySelector('.csw-popover');
+    const panel = surface.querySelector('.csw-panel');
+    const root = surface.parentElement;
+    const rim = () => panel.querySelector('.csw-workbench-landing');
+    const sweep = () =>
+      document.getAnimations().find((a) => a.animationName === 'csw-completion-beam-sweep');
+    beam(0);
+    const empty = !sweep();
+    beam(2);
+    const original = sweep();
+    original.pause();
+    const samples = [];
+    for (const placement of ['sidebar', 'overlay']) {
+      root.dataset.dockMounted = String(placement === 'sidebar');
+      root.style.setProperty('--csw-text', placement === 'sidebar' ? '#242424' : '#eeeeee');
+      motion.update(placement, null);
+      motion.land();
+      const line = rim();
+      const style = getComputedStyle(line);
+      const anim = line.getAnimations()[0];
+      const timing = anim.effect.getTiming();
+      anim.pause();
+      const opacity = [0, 70, 150, 220].map((ms) => {
+        anim.currentTime = ms - timing.delay;
+        return Number(style.opacity);
+      });
+      const bounds = (node) => JSON.stringify(node.getBoundingClientRect());
+      samples.push({
+        duration: timing.duration,
+        opacity,
+        color: style.borderTopColor,
+        radius: style.borderRadius,
+        border: style.borderTopWidth,
+        pointer: style.pointerEvents,
+        inset: bounds(panel) === bounds(line),
+        transforms: [
+          style.transform,
+          getComputedStyle(panel).transform,
+          getComputedStyle(surface).transform,
+        ],
+        interactive: !panel.querySelector('.csw-workbench').inert,
+      });
+      motion.update(placement, placement === 'overlay' ? 'sidebar' : 'overlay');
+      if (rim()) throw Error('new placement did not cancel the old pulse');
+    }
+    motion.update('overlay', null);
+    motion.land(Date.now() - 220);
+    motion.land(Date.now() + 500);
+    surface.dataset.open = 'false';
+    motion.land();
+    const skipped = !rim();
+    surface.dataset.open = 'true';
+    motion.land(Date.now() - 120);
+    const continued = rim().getAnimations()[0];
+    const delay = continued.effect.getTiming().delay;
+    continued.pause();
+    continued.currentTime = 0;
+    const faded = Number(getComputedStyle(rim()).opacity);
+    return {
+      empty,
+      samples,
+      skipped,
+      delay,
+      faded,
+      original: original === sweep(),
+      sweepMs: original.effect.getTiming().duration,
+    };
+  });
+  assert.ok(results.empty && results.original && results.skipped);
+  assert.equal(results.sweepMs, 900);
+  assert.ok(
+    results.delay <= -120 && results.delay > -220 && results.faded > 0 && results.faded < 0.18,
+  );
+  for (const [index, { opacity, ...properties }] of results.samples.entries()) {
+    assert.deepEqual(properties, {
+      duration: 220,
+      color: index ? 'rgb(238, 238, 238)' : 'rgb(36, 36, 36)',
+      radius: index ? '25px' : '0px',
+      border: '1px',
+      pointer: 'none',
+      inset: true,
+      transforms: ['none', 'none', 'none'],
+      interactive: true,
+    });
+    assert.ok(
+      opacity[0] === 0 &&
+        Math.abs(opacity[1] - 0.18) < 0.001 &&
+        opacity[2] < opacity[1] &&
+        opacity[2] > 0 &&
+        opacity[3] === 0,
+    );
+  }
+  const rim = page.locator('.csw-workbench-landing');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await rim.waitFor({ state: 'detached' });
+  await page.evaluate(() => {
+    beam(2);
+    motion.land();
+  });
+  assert.equal(await rim.count(), 0);
+  assert.equal(await page.locator('[data-completion-beam=true]').count(), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.ok(await page.evaluate(() => motion.land()));
+  await rim.waitFor({ state: 'detached' });
+  await page.evaluate(() => {
+    motion.land();
+    motion.destroy();
+    motion.land();
+  });
+  assert.equal(await rim.count(), 0);
 });
 
 test('a closed, hidden or empty surface cannot supply the desktop pickup frame', async (t) => {
@@ -649,6 +793,17 @@ test('a slow second pane cannot expose a partial desktop or take ownership befor
         }
         return structuredClone(state);
       }
+      if (p.op === 'main-placement') {
+        state.pendingPlacement = p.placement;
+        for (const entry of state.features)
+          entry.pending = { owner: 'return-' + entry.id, placement: p.placement, ready: false };
+        return structuredClone(state);
+      }
+      if (p.op === 'handoff') {
+        (window.stamps ??= []).push(p.landingAt);
+        state.features.find((entry) => entry.id === p.id).pending.ready = true;
+        return structuredClone(state);
+      }
       if (p.op === 'main-presented') window.signals.push(p.op);
       return {};
     };
@@ -679,11 +834,44 @@ test('a slow second pane cannot expose a partial desktop or take ownership befor
   await page.waitForFunction(() => !document.querySelector('.csw-workbench').inert);
   const enabled = await page.evaluate(() => {
     const trigger = document.querySelector('[data-window-menu]');
+    const count = () => document.querySelectorAll('.csw-workbench-landing').length;
     const during = !trigger.disabled;
+    const before = count();
+    window.__companionPopout.landing('enter');
+    // Native fallback can resize at each frame. The rim is independent of that geometry.
+    window.dispatchEvent(new Event('resize'));
+    const rim = document.querySelector('.csw-workbench-landing');
     window.__companionPopout.motionFinished();
-    return [during, !trigger.disabled];
+    window.__companionPopout.landing('enter');
+    return {
+      during,
+      after: !trigger.disabled,
+      before,
+      count: count(),
+      same: rim.isConnected,
+      radius: getComputedStyle(rim).borderRadius,
+    };
   });
-  assert.deepEqual(enabled, [false, true], 'unlock on the landing frame, without a polling delay');
+  assert.deepEqual(
+    enabled,
+    { during: false, after: true, before: 0, count: 1, same: true, radius: '24px' },
+    'one rim, no replay after landing and no delay unlocking the menu',
+  );
+  await page.evaluate(() => window.__companionPopout.dock('overlay'));
+  await page.waitForFunction(() => signals.includes('return'));
+  const range = await page.evaluate(() => {
+    const before = Date.now();
+    window.__companionPopout.landing('return');
+    const after = Date.now();
+    window.__companionPopout.returned(true);
+    return [before, after, document.querySelectorAll('.csw-workbench-landing').length];
+  });
+  assert.equal(range[2], 1);
+  await page.waitForFunction(() => window.stamps?.length === 2);
+  const stamps = await page.evaluate(() => window.stamps);
+  assert.equal(stamps[0], stamps[1]);
+  assert.ok(stamps[0] >= range[0] && stamps[0] <= range[1]);
+  assert.equal(await page.evaluate(() => signals.filter((s) => s === 'return').length), 1);
 });
 
 test('desktop retries only an interrupted preview and cancels one group on persistent failure', async (t) => {

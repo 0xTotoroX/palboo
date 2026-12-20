@@ -1,5 +1,5 @@
 // [INPUT]: Tao/Wry、Runtime、Preferences、Palboo.app 身份、共享 native_backdrop 与 AppKit 手势。
-// [OUTPUT]: Dock 和状态栏显隐回执、预加载时由原生等待租约和草稿并唤醒当前文档，呈现后才接入 Dock，隔离测试读回首帧、隐藏时唤醒换位、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、按实际工作台边界跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
+// [OUTPUT]: Dock 和状态栏显隐回执、预加载时由原生等待租约和草稿并唤醒当前文档，呈现后才接入 Dock，隔离测试读回首帧、隐藏时唤醒换位、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、按实际工作台边界跨屏往返/中断恢复、随末段帧触发一次工作台落位、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
 // [POS]: 窗口子进程实现；原生最小宽度包含 320pt 内容与 24pt 外框，系统管理最小化/放大/全屏，关闭沿用收回，普通几何独立于临时窗口状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -130,6 +130,7 @@ struct WindowTransition {
     start_q: f64,
     end_q: f64,
     last_q: f64,
+    landing_pending: bool,
 }
 
 impl WindowTransition {
@@ -173,6 +174,24 @@ impl WindowTransition {
         self.last_q = self.q(now);
         let (pose, finished) = self.value(now);
         (pose, finished, self.bend(now))
+    }
+    fn with_landing(mut self, enabled: bool) -> Self {
+        self.landing_pending = enabled;
+        self
+    }
+    // 跟随实际画出的帧，慢帧、短路径或中途折返都不按点击时间猜落点。
+    fn take_landing(&mut self) -> bool {
+        if !self.landing_pending {
+            return false;
+        }
+        let remaining = self
+            .duration
+            .saturating_sub(self.last_frame.duration_since(self.started));
+        if remaining > (self.duration / 3).min(std::time::Duration::from_millis(70)) {
+            return false;
+        }
+        self.landing_pending = false;
+        matches!(self.motion, Motion::Enter | Motion::Return)
     }
     fn reverse(self, motion: Motion) -> Self {
         let mut next = Self::new(self.from, self.to, motion, self.spatial);
@@ -250,6 +269,7 @@ impl WindowTransition {
             start_q: if returning { 1. } else { 0. },
             end_q: if returning { 0. } else { 1. },
             last_q: if returning { 1. } else { 0. },
+            landing_pending: false,
         }
     }
 }
@@ -1222,7 +1242,7 @@ pub fn run_surface(
                         presentation_reported = true;
                         let _ = webview.evaluate_script("window.__companionPopout?.presented(); window.__companionPopout?.motionFinished();");
                     } else {
-                        window_transition = Some(WindowTransition::new(from, target, Motion::Enter, anchor.is_some()));
+                        window_transition = Some(WindowTransition::new(from, target, Motion::Enter, anchor.is_some()).with_landing(workbench_move));
                     }
                 }
                 "return" => {
@@ -1248,7 +1268,7 @@ pub fn run_surface(
                             .filter(|p| workbench_move || p.meets_window_minimum() || warp.as_ref().is_some_and(|w| w.available()));
                         // 小入口、无效坐标或私有曲面不可用时，沿入场的短缩放/淡入反向收回。
                         // 动画完成后才交还内容；取消或交接失败仍可从当前帧恢复原窗口。
-                        window_transition = Some(WindowTransition::returning(active, from, target));
+                        window_transition = Some(WindowTransition::returning(active, from, target).with_landing(workbench_move));
                     }
                 }
                 "cancel-return" => {
@@ -1445,6 +1465,14 @@ pub fn run_surface(
                 presentation_reported = true;
                 let _ = webview.evaluate_script("window.__companionPopout?.presented();");
             }
+            if transition.take_landing() && !scope_hidden && !window_hidden && !window.is_minimized() && !macos::reduce_motion() {
+                let script = if motion == Motion::Return {
+                    "window.__companionPopout?.landing?.('return');"
+                } else {
+                    "window.__companionPopout?.landing?.('enter');"
+                };
+                let _ = webview.evaluate_script(script);
+            }
             if finished {
                 if motion != Motion::Return || !use_warp {
                     if let Some(warp) = &mut warp { warp.reset(); }
@@ -1561,6 +1589,53 @@ mod motion_tests {
             json!({"x":0,"y":0,"width":900,"height":0}),
         ] {
             assert!(macos::anchor_rect(&value, 1440.).is_none());
+        }
+    }
+
+    #[test]
+    fn only_workbench_transfers_signal_landing_once_on_a_displayed_final_frame() {
+        use std::time::Duration;
+        let pose = Pose {
+            x: 0.,
+            y: 0.,
+            scale: 1.,
+            width: 640.,
+            height: 480.,
+            alpha: 1.,
+        };
+        for (motion, spatial, workbench, expected) in [
+            (Motion::Enter, true, true, true),
+            (Motion::Return, true, true, true),
+            (Motion::Enter, false, true, true),
+            (Motion::Return, false, true, true),
+            (Motion::Enter, true, false, false),
+            (Motion::Recover, true, true, false),
+            (Motion::Close, false, true, false),
+        ] {
+            let mut path =
+                WindowTransition::new(pose, pose, motion, spatial).with_landing(workbench);
+            // A blocked first draw must not start the cue from wall time alone.
+            path.frame(path.started + Duration::from_millis(650));
+            assert!(!path.take_landing());
+            let mut leads = vec![];
+            loop {
+                let now = path.last_frame + Duration::from_millis(16);
+                let (_, finished, _) = path.frame(now);
+                if path.take_landing() {
+                    leads.push(
+                        path.duration
+                            .saturating_sub(now.duration_since(path.started)),
+                    );
+                }
+                if finished {
+                    break;
+                }
+            }
+            assert_eq!(leads.len(), usize::from(expected));
+            if let Some(&lead) = leads.first() {
+                let threshold = (path.duration / 3).min(Duration::from_millis(70));
+                assert!(lead <= threshold && lead + Duration::from_millis(16) >= threshold);
+            }
         }
     }
 

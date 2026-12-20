@@ -3,7 +3,7 @@ import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Bounded transfers, one failure notice per group, immediate desktop departure, owner-checked projections, immediate placement from a committed receipt, measured single and split chat positions and the shared live menu.
+ * [OUTPUT]: Bounded transfers, one failure notice per group, immediate desktop departure, owner-checked projections, immediate placement and continuation of a committed desktop landing, measured single and split chat positions and the shared live menu.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
@@ -677,7 +677,8 @@ function renderState(next) {
     openDrawerOnArrival =
       !!previous &&
       nextPrimary === 'sidebar' &&
-      (next.workbenchArrival?.placement === 'sidebar'
+      (next.workbenchArrival?.placement === 'sidebar' &&
+      typeof next.workbenchArrival.visible === 'boolean'
         ? next.workbenchArrival.visible
         : primary === 'overlay' && shellState.open);
   }
@@ -752,12 +753,12 @@ function renderState(next) {
   }
   // 明确选择位置时沿用这次操作的显隐。只在交接成功的一刻消费，避免覆盖后续手动收起。
   const arrival = next.workbenchArrival;
-  if (
+  const arrived =
     previous &&
     arrival &&
     arrival.id !== previous.workbenchArrival?.id &&
-    arrival.placement === primary
-  ) {
+    arrival.placement === primary;
+  if (arrived && typeof arrival.visible === 'boolean') {
     if (primary === 'sidebar') shellState.dockOpen = arrival.visible;
     if (primary === 'overlay') shellState.open = arrival.visible;
   }
@@ -765,6 +766,8 @@ function renderState(next) {
   // are mounted above, but the visible layout stays put until the group commits.
   if (movingInside() && previous?.pendingPlacement === state.pendingPlacement) return;
   emitSignal('render', undefined);
+  if (returning && arrived && arrival.landingAt && !next.pendingPlacement)
+    handoffMotion?.land(arrival.landingAt);
   if (rolledBack) showError(tr('未能切换位置，请重试。'));
 }
 // Host renders also cover shell-only changes. Compare cheap source fields without

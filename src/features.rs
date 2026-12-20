@@ -1,5 +1,5 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
-// [OUTPUT]: Ownership change tokens independent of desktop geometry, display-only agent handoff and bounded rollback diagnostics, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, event-driven desktop startup and checked window handoff, settings edits and manual term analysis.
+// [OUTPUT]: Ownership change tokens independent of desktop geometry, display-only agent handoff and bounded rollback diagnostics, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, event-driven desktop startup and checked window handoff with a transient landing timestamp, settings edits and manual term analysis.
 // [POS]: Presentation lifecycle and optional Git pin; Git data stays bound to the host chat in chat_git.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -1033,8 +1033,12 @@ impl App {
             ensure!(view.to_string().len() < 128 * 1024, "阅读状态过大");
             e.view = view.clone();
             p.source_ready = true;
+            let returning = p.grouped && e.pref.placement == "desktop";
             if p.placement == "desktop" {
                 f.main.display.wake.send_replace(());
+            } else if returning && f.main.landing_at.is_none() {
+                // 各面板共用同一次落位。只接受已通过来源和目标归属校验的收回快照。
+                f.main.landing_at = input["landingAt"].as_u64();
             }
             let result = f.snapshot();
             drop(f);

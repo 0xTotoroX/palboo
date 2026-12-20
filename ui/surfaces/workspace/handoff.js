@@ -1,13 +1,16 @@
 /* [INPUT]: A live workbench, confirmed/pending main placement and native motion ownership.
- * [OUTPUT]: A continuous lift from an open, measurable embedded surface to the native pickup frame, a stationary landing and accessible status without replacing content.
+ * [OUTPUT]: A continuous lift from an open, measurable embedded surface to the native pickup frame, one shared border pulse across native and embedded landing, and accessible status without replacing content.
  * [POS]: Presentation only; leases, drafts and native window movement remain with their existing owners.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { tr } from '../../shared/i18n.js';
+
+const LANDING_MS = 220;
 
 export function installHandoffMotion(root, { native = false } = {}) {
   let phase = '',
     placement = '',
     animation = null,
+    landing = null,
     destroyed = false,
     keyboard = false;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -17,7 +20,7 @@ export function installHandoffMotion(root, { native = false } = {}) {
   status.style.cssText =
     'position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none;';
   root.append(status);
-  const surface = !native && root.closest('.csw-popover');
+  const surface = root.closest('.csw-popover');
   function cancel() {
     animation?.cancel();
     animation = null;
@@ -34,11 +37,56 @@ export function installHandoffMotion(root, { native = false } = {}) {
     if (rect.width > 0 && rect.height > 0) return rect;
   }
   function animate(frames, duration, easing) {
-    if (keyboard || reduced.matches || !visibleRect()) return;
+    if (native || keyboard || reduced.matches || !visibleRect()) return;
     animation = surface.animate(frames, { duration, easing, fill: 'both' });
     if (document.timeline.currentTime !== null) animation.startTime = document.timeline.currentTime;
   }
-  window.addEventListener('resize', cancel, { signal: events.signal });
+  function cancelLanding() {
+    if (!landing) return;
+    landing.animation.cancel();
+    landing.rim.remove();
+    landing = null;
+  }
+  function cancelAll() {
+    cancel();
+    cancelLanding();
+  }
+  // Both WebViews use the same epoch. A late handoff only gets the time left on the first pulse.
+  function land(startedAt = Date.now()) {
+    const elapsed = Date.now() - startedAt;
+    if (
+      destroyed ||
+      reduced.matches ||
+      !Number.isFinite(startedAt) ||
+      elapsed < 0 ||
+      elapsed >= LANDING_MS ||
+      !visibleRect()
+    )
+      return;
+    const panel = root.closest('.csw-panel');
+    if (!panel) return;
+    cancelLanding();
+    const rim = document.createElement('div');
+    rim.className = 'csw-workbench-landing';
+    rim.setAttribute('aria-hidden', 'true');
+    panel.append(rim);
+    const pulse = rim.animate(
+      [
+        { opacity: 0, easing: 'ease-out' },
+        { opacity: 0.18, offset: 0.32, easing: 'ease-in-out' },
+        { opacity: 0 },
+      ],
+      { duration: LANDING_MS, delay: -elapsed },
+    );
+    landing = { rim, animation: pulse };
+    pulse.onfinish = pulse.oncancel = () => {
+      rim.remove();
+      if (landing?.animation === pulse) landing = null;
+    };
+    return startedAt;
+  }
+  // The native fallback resizes its WebView on the way to the destination.
+  window.addEventListener('resize', native ? cancel : cancelAll, { signal: events.signal });
   document.addEventListener(
     'keydown',
     () => {
@@ -53,9 +101,11 @@ export function installHandoffMotion(root, { native = false } = {}) {
     },
     { capture: true, signal: events.signal },
   );
-  document.addEventListener('visibilitychange', cancel, { signal: events.signal });
-  reduced.addEventListener('change', cancel, { signal: events.signal });
+  document.addEventListener('visibilitychange', cancelAll, { signal: events.signal });
+  reduced.addEventListener('change', cancelAll, { signal: events.signal });
   return {
+    land,
+    cancelLanding,
     pickup() {
       if (!animation || phase !== 'out' || !visibleRect()) return;
       // 固定本帧后再交给原生窗口，避免两端按不同尺寸起落。
@@ -71,6 +121,7 @@ export function installHandoffMotion(root, { native = false } = {}) {
       const message = next ? tr('正在切换位置…') : '';
       if (status.textContent !== message) status.textContent = message;
       if (next === phase && placement === current) return;
+      if (next || current !== placement) cancelLanding();
       const recovering = !next && phase === 'out' && current === placement;
       const previous = recovering && animation ? getComputedStyle(surface).transform : 'none';
       cancel();
@@ -97,7 +148,7 @@ export function installHandoffMotion(root, { native = false } = {}) {
     },
     destroy() {
       destroyed = true;
-      cancel();
+      cancelAll();
       events.abort();
       root.inert = false;
       root.removeAttribute('aria-busy');

@@ -100,4 +100,4 @@ LayoutPreset.scope 为可选，缺省及旧 all 归入侧栏，overlay 与 deskt
 
 - `web-library.ts`：网站条目、多个文件夹摘要/授权与独立修订 DTO，保留旧单目录字段兼容，不含访问凭证和笔记正文。features 的 sites 显示名为“阅读与网页 / Notes & Web”，设置导航、功能开关及预览共用；保留 feature-sites 图标和临时 siteSearch；contracts 的 webLibraryEnabled 允许独立启停。
 
-`features.ts` 描述工作台位置交接、窗口显隐与菜单状态的临时回执。模型预设草稿用 replaceSelection 区分主动替换与单独改名。位置和预设选项使用共享语言，启动器读取同一份标题和勾选状态。
+`features.ts` 描述工作台位置交接、窗口显隐与菜单状态的临时回执。workbenchArrival 中 visible 缺省时保留开合意愿，landingAt 是独立窗口收回时可选的动效起始时间（Unix 毫秒）。模型预设草稿用 replaceSelection 区分主动替换与单独改名。位置和预设选项使用共享语言，启动器读取同一份标题和勾选状态。

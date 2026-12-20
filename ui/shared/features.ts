@@ -1,6 +1,6 @@
 import { tr } from './i18n.js';
 /* [INPUT]: Authenticated feature transport and shared business DTOs.
- * [OUTPUT]: Persisted edge navigation, workspace icon mapping and placement, main ownership, default fonts, recursive split geometry with optional visible membership/row collapse flags and revisioned named layout presets and transient view, preset and quick-prompt draft/disclosure contracts.
+ * [OUTPUT]: Persisted edge navigation, workspace icon mapping and placement, temporary landing time, main ownership, default fonts, recursive split geometry with optional visible membership/row collapse flags and revisioned named layout presets and transient view, preset and quick-prompt draft/disclosure contracts.
  * [POS]: Presentation boundary. [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import type { BoardView } from '../features/board/app';
 export const titles = {
@@ -186,7 +186,12 @@ export type FeatureState = {
   pendingPlacement?: Placement | null;
   workbenchRevision?: string;
   legacyWindowVisible?: boolean;
-  workbenchArrival?: { id: string; placement: Placement; visible: boolean } | null;
+  workbenchArrival?: {
+    id: string;
+    placement: Placement;
+    visible?: boolean;
+    landingAt?: number;
+  } | null;
   mainWindow?: {
     lease: string;
     pid?: number | null;

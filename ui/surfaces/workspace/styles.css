@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 工作台状态与共享材质/控件变量。
+ * [INPUT]: 工作台状态、跨窗口落位边框与共享材质/控件变量。
  * [OUTPUT]: 悬浮顶距、换位占宽与分屏延后排版、视口内弹出的工作台菜单、右侧统一窗口操作、透明工具按钮、图标明暗的标签选中反馈、分隔线和各级菜单样式。
  * [POS]: 工作台布局覆盖，包含停靠时宿主聊天和右侧标签区的宽度约束；主题配方由 theme 提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -112,6 +112,15 @@
 }
 [data-companion-stepwise-root][data-workbench='true'][data-dock-visible='false'] {
   display: none;
+}
+.csw-panel > .csw-workbench-landing {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 1px solid var(--csw-text);
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
 }
 .csw-workbench {
   display: flex;
