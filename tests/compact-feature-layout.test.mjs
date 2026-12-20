@@ -1,5 +1,5 @@
 /* [INPUT]: Actual feature mounts, shared shell styles and synthetic state.
- * [OUTPUT]: Compact header controls, readable preset reasoning and scrollable model content across short/narrow panes.
+ * [OUTPUT]: Compact header controls, custom names and automatic preset details across short/narrow panes.
  * [POS]: Isolated Chromium; no host, model calls or persisted settings.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -29,7 +29,7 @@ window.show=async(width,height,language,font=16,theme='dark',presetNames)=>{
   pane.style.setProperty('--csw-muted',theme==='light'?'#6f6f6f':'#aaa');
   pane.innerHTML='<header class="csw-feature-pane-head"><nav class="csw-workbench-tabs" data-icon-tabs><button aria-label="'+id+'">'+iconSvg('feature-'+id)+'</button></nav><div class="csw-feature-header-actions"></div></header><div class="csw-feature-content"><div class="feature-mount" style="height:100%"></div></div>';document.querySelector('main').append(pane);
   const selection={model:'model-0',reasoning:'high',speed:'standard'};
-  const state=id==='terms'?{entries:[{id:'a',name:'布局',english:'Layout',definition:'合成词义',category:[]},{id:'b',name:'Viewport',english:'Viewport',definition:'合成词义',category:[]}],preferences:{enabled:true,semantic:true,favorites:['b'],mastered:['a']},involved:['a','b'],context:'synthetic',phase:'ready',message:''}:{revision:1,preferences:{enabled:true,pinned:Array.from({length:8},(_,i)=>'model-'+i),presets:Array.from({length:5},(_,i)=>({id:'p'+i,agent:'codex',name:i===0?'用于复杂任务的长预设名称 VeryLongModelPresetNameWithoutSpaces':'Preset '+i,selection:{...selection,reasoning:['high','ultra','low','medium','xhigh'][i],speed:i===0?'fast':'standard'}}))},snapshot:{target:{id:'synthetic'},revision:'one',status:'ready',current:selection,models:Array.from({length:8},(_,i)=>({id:'model-'+i,label:'Model '+i,reasoning:['low','medium','high','xhigh','max','ultra'],fast:true}))}};
+  const state=id==='terms'?{entries:[{id:'a',name:'布局',english:'Layout',definition:'合成词义',category:[]},{id:'b',name:'Viewport',english:'Viewport',definition:'合成词义',category:[]}],preferences:{enabled:true,semantic:true,favorites:['b'],mastered:['a']},involved:['a','b'],context:'synthetic',phase:'ready',message:''}:{revision:1,preferences:{enabled:true,pinned:Array.from({length:8},(_,i)=>'model-'+i),presets:Array.from({length:5},(_,i)=>({id:'p'+i,agent:'codex',name:i===0?'用于复杂任务的长预设名称 VeryLongModelPresetNameWithoutSpaces':'Model '+i,selection:{...selection,model:'model-'+i,reasoning:['high','ultra','low','medium','xhigh'][i],speed:i===0?'fast':'standard'}}))},snapshot:{target:{id:'synthetic'},revision:'one',status:'ready',current:selection,models:Array.from({length:8},(_,i)=>({id:'model-'+i,label:'Model '+i,reasoning:['low','medium','high','xhigh','max','ultra'],fast:true}))}};
   if (id==='model' && presetNames) {
     state.preferences.presets = presetNames.map(([name, reasoning, speed], index) => ({
       id: 'compact-' + index,
@@ -37,6 +37,7 @@ window.show=async(width,height,language,font=16,theme='dark',presetNames)=>{
       name,
       selection: {model: 'model-' + index, reasoning, speed},
     }));
+    presetNames.forEach(([name], index) => {state.snapshot.models[index].label = name;});
   }
   state.appearance={theme,fontSizes:{terms:font,model:font},...(theme==='black'?{surface:{theme:'black'}}:{})};
   const m=mountFeature(pane.querySelector('.feature-mount'),{id,owner:'test',open:true,placement:'sidebar',view:{},size:[width,height],reveal:1,pending:null},'test','sidebar',async()=>state,()=>{});mounts.push(m);pane.querySelector('.csw-feature-header-actions').append(m.headerActions);
@@ -163,6 +164,13 @@ window.show=async(width,height,language,font=16,theme='dark',presetNames)=>{
         Math.abs(before.top - after.top) < 1,
         'scrolling models keeps the toolbar at the top',
       );
+      const custom = model.locator('.model-preset-choice').first();
+      assert.equal(
+        await custom.textContent(),
+        '用于复杂任务的长预设名称 VeryLongModelPresetNameWithoutSpaces',
+      );
+      assert.equal(await custom.locator('svg, .model-preset-reasoning').count(), 0);
+      assert.ok(await custom.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
       const presetGeometry = await model
         .locator('.model-preset-choice:has(.model-preset-reasoning)')
         .evaluateAll((buttons) =>
@@ -187,7 +195,7 @@ window.show=async(width,height,language,font=16,theme='dark',presetNames)=>{
       );
       assert.deepEqual(
         presetGeometry.map((p) => p.label),
-        ['· High', '· Ultra', '· Low', '· Medium', '· Xhigh'],
+        ['· Ultra', '· Low', '· Medium', '· Xhigh'],
       );
       await model
         .getByRole('button', { name: language === 'en' ? 'Edit preset' : '编辑预设', exact: true })

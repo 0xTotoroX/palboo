@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Existing model control envelope and serialized actions.
- * [OUTPUT]: Reasoning matrix with optional trailing Persistent column, speed, catalog, pinned models and editable presets.
+ * [OUTPUT]: Reasoning matrix, speed, catalog, pinned models and editable presets with name-only custom labels.
  * [POS]: Reusable business view; surfaces own placement and theme; saved column widths override estimated defaults.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
@@ -17,6 +17,7 @@ import type { ModelPresetDraft, Reading } from '../../shared/features';
 import {
   groupedModels,
   modelLabel as label,
+  modelPresetTag,
   reasoningLevels,
   orderedModelIds,
   uniquePresetName,
@@ -237,6 +238,7 @@ function CodexModelView({
   const scopedPresets = prefs.presets.filter(
     (preset) => preset.agent === 'codex' && !preset.catalogPin,
   );
+  const presetTags = scopedPresets.map((preset) => modelPresetTag(preset, s.models));
   const currentModel = s.models.find((model) => model.id === s.current?.model);
   const snapshotReady = isSnapshotCurrent();
   const allowed =
@@ -820,7 +822,7 @@ function CodexModelView({
           <div className="model-toolbar">
             <section className="model-collections" aria-label={tr('收藏')}>
               <div className="model-presets" data-editing={tools}>
-                {scopedPresets.map((p) => (
+                {presetTags.map(({ preset: p, modelName, showDetails }) => (
                   <div className="model-preset-tag" key={p.id}>
                     {presetDraft?.id === p.id && !presetDraft.creating ? (
                       presetEditor
@@ -831,11 +833,7 @@ function CodexModelView({
                         aria-disabled={!tools && (!allowed || !valid(p.selection))}
                         aria-label={presetLabel(p.name, p.selection)}
                         aria-description={tools ? tr('点击重命名') : undefined}
-                        title={presetLabel(
-                          s.models.find((m) => m.id === p.selection.model)?.label ||
-                            p.selection.model,
-                          p.selection,
-                        )}
+                        title={presetLabel(modelName, p.selection)}
                         aria-pressed={
                           s.current?.model === p.selection.model &&
                           s.current.reasoning === p.selection.reasoning &&
@@ -851,15 +849,18 @@ function CodexModelView({
                           }
                         }}
                       >
-                        {['fast', 'ultrafast'].includes(p.selection.speed) && (
+                        {showDetails && ['fast', 'ultrafast'].includes(p.selection.speed) && (
                           <ModelSpeedIcon speed={p.selection.speed} />
                         )}
                         <span className="model-preset-name">
                           {p.name}
-                          {p.selection.reasoning !== 'persistent' &&
+                          {showDetails &&
+                            p.selection.reasoning !== 'persistent' &&
                             presetReasoning(p.selection.reasoning, true)}
                         </span>
-                        {p.selection.reasoning === 'persistent' && icon('model-persistent')}
+                        {showDetails &&
+                          p.selection.reasoning === 'persistent' &&
+                          icon('model-persistent')}
                       </button>
                     )}
                     {tools && (

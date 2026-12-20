@@ -1,5 +1,5 @@
 /* [INPUT]: Real FeatureView/ModelView with synthetic owner handoff and model preferences.
- * [OUTPUT]: Catalog pins stay in the matrix until the user explicitly bookmarks a configuration; saved reasoning/Fast remain visible and apply together; immediate preset creation and legacy creation/rename drafts survive remount, failed saves and current-model changes; clearing is synchronous.
+ * [OUTPUT]: Presets show custom names or automatic names with details, apply saved configurations, and preserve drafts across remounts, failures and model changes.
  * [POS]: Isolated browser regression; no native windows, real host or model requests.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -683,22 +683,32 @@ test('preset rename and add distinguish the Fast marker from a standard preset',
     );
     await page.getByRole('button', { name: '编辑预设', exact: true }).click();
     await page.getByRole('button', { name: '添加预设', exact: true }).click();
-    await page.getByRole('button', { name: 'Alpha 2 · High · Fast', exact: true }).waitFor();
+    const numbered = page.getByRole('button', { name: 'Alpha 2 · High · Fast', exact: true });
+    assert.equal(await numbered.innerText(), 'Alpha 2 · High');
+    assert.equal(await numbered.locator('[data-icon="bolt-filled"]').count(), 1);
     assert.equal(
       await page.evaluate(() => window.model.preferences.presets.at(-1).selection.speed),
       'fast',
     );
+    await page.getByRole('button', { name: '编辑预设', exact: true }).click();
+    await numbered.click();
+    await page.getByRole('textbox', { name: '预设名称' }).fill('工程');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    const renamed = page.getByRole('button', { name: '工程 · High · Fast', exact: true });
+    assert.equal(await renamed.innerText(), '工程');
+    assert.equal(await renamed.locator('svg').count(), 0);
+    assert.equal(await renamed.getAttribute('title'), 'Alpha · High · Fast');
   } finally {
     await context.close();
   }
 });
 
-test('presets show and apply saved reasoning independently of the current model and keep unavailable choices readable', async () => {
+test('custom presets apply their saved effort and speed with a name-only label', async () => {
   const context = await (await getBrowser()).newContext();
   try {
     const page = await fixture(context);
     const initial = await page.evaluate(() => {
-      window.model.snapshot.models[0].reasoning.push('low', 'none');
+      window.model.snapshot.models[0].reasoning.push('low', 'none', 'persistent');
       window.model.snapshot.models.push({
         id: 'basic',
         agent: 'codex',
@@ -732,6 +742,12 @@ test('presets show and apply saved reasoning independently of the current model 
           selection: { model: 'basic', reasoning: '', speed: 'standard' },
         },
         {
+          id: 'persistent',
+          agent: 'codex',
+          name: '持续',
+          selection: { ...window.alpha, reasoning: 'persistent' },
+        },
+        {
           id: 'missing',
           agent: 'codex',
           name: '旧模型',
@@ -749,8 +765,17 @@ test('presets show and apply saved reasoning independently of the current model 
     await low.waitFor();
     assert.equal(await low.innerText(), 'Alpha · Low');
     assert.equal(await high.innerText(), 'Alpha · High');
-    assert.equal(await fast.innerText(), '原名称 · High');
+    assert.equal(await fast.innerText(), '原名称');
+    assert.equal(await fast.locator('svg').count(), 0);
     assert.equal(await fast.getAttribute('title'), 'Alpha · High · Fast');
+    const persistent = presets.getByRole('button', {
+      name: '持续 · Persistent · Fast',
+      exact: true,
+    });
+    assert.equal(await persistent.innerText(), '持续');
+    assert.equal(await persistent.locator('svg').count(), 0);
+    assert.equal(await persistent.getAttribute('title'), 'Alpha · Persistent · Fast');
+    assert.equal(await unavailable.innerText(), '旧模型');
     assert.equal(
       await presets.getByRole('button', { name: 'Alpha · None', exact: true }).innerText(),
       'Alpha · None',
@@ -798,6 +823,13 @@ test('presets show and apply saved reasoning independently of the current model 
     );
     assert.equal(await fast.getAttribute('aria-pressed'), 'true');
     assert.equal(await low.getAttribute('aria-pressed'), 'false');
+    await persistent.click();
+    await page.waitForFunction(() => window.model.snapshot.current.reasoning === 'persistent');
+    assert.deepEqual(await page.evaluate(() => window.model.snapshot.current), {
+      model: 'alpha',
+      reasoning: 'persistent',
+      speed: 'fast',
+    });
     assert.deepEqual(await page.evaluate(() => window.model.preferences.presets), initial);
   } finally {
     await context.close();
@@ -824,6 +856,7 @@ test('Persistent follows Ultra in aligned columns at narrow and wide sizes witho
     preferences.pinned.push('gamma');
     preferences.hiddenReasoningLevels = ['persistent'];
     snapshot.current = { ...window.alpha, reasoning: 'persistent' };
+    preferences.presets[0].name = snapshot.models[0].label;
     preferences.presets[0].selection = { ...snapshot.current };
     window.mount();
   });

@@ -979,6 +979,7 @@ async function composerFixture(t) {
       current,
       models: [
         { id: 'sol', label: '6.2 Sol', reasoning: ['high', 'ultra'], fast: true, ultrafast: true },
+        { id: 'astra', label: 'GPT-6.3-Astra', reasoning: ['xhigh', 'persistent'], fast: true },
       ],
     };
     const preferences = {
@@ -1048,8 +1049,14 @@ test('composer favorites mirror edits from model controls, apply only and hide w
   });
   await strip.getByRole('button', { name: /Daily/ }).waitFor();
   assert.equal(await strip.getByRole('button', { name: /Pinned|Other/ }).count(), 0);
-  assert.equal(await strip.locator('.entry[aria-pressed=true] .speed svg').count(), 2);
+  assert.equal(await strip.locator('.entry[aria-pressed=true]').innerText(), 'Daily');
+  assert.equal(await strip.locator('svg').count(), 0);
+  assert.equal(
+    await strip.locator('.entry[aria-pressed=true]').getAttribute('title'),
+    'Daily · 6.2 Sol · High · Ultra Fast',
+  );
   const chip = strip.getByRole('button', { name: /Review/ });
+  assert.equal(await chip.innerText(), 'Review');
   assert.equal(await strip.locator('[data-csw-optics]').count(), 0);
   for (const [scheme, surface, expected] of [
     ['light', '#efeff1', 'rgb(255, 255, 255)'],
@@ -1125,6 +1132,59 @@ test('composer favorites mirror edits from model controls, apply only and hide w
   );
   await p.evaluate(() => controller.destroy());
   assert.equal(await strip.count(), 0);
+});
+
+test('composer shows names alone after renaming while default labels retain their effort and speed', async (t) => {
+  const { p, strip } = await composerFixture(t);
+  await strip.waitFor();
+  await p.evaluate(() => {
+    prefs.presets = [
+      {
+        id: 'engineering',
+        agent: 'codex',
+        name: 'GPT-6.3-Astra',
+        selection: { model: 'astra', reasoning: 'xhigh', speed: 'standard' },
+      },
+      {
+        id: 'ongoing',
+        agent: 'codex',
+        name: 'GPT-6.3-Astra 2',
+        selection: { model: 'astra', reasoning: 'persistent', speed: 'standard' },
+      },
+      {
+        id: 'fast',
+        agent: 'codex',
+        name: '6.2 Sol',
+        selection: { model: 'sol', reasoning: 'high', speed: 'ultrafast' },
+      },
+    ];
+    window.dispatchEvent(new Event('palboo-model-preferences'));
+  });
+  const chips = strip.locator('.entry');
+  await chips.nth(2).waitFor();
+  assert.deepEqual(await chips.allTextContents(), [
+    '6.3 Astra · Xhigh',
+    'GPT-6.3-Astra 2 · ∞',
+    '6.2 Sol · High',
+  ]);
+  assert.equal(await chips.nth(2).locator('.speed svg').count(), 2);
+  await p.evaluate(() => {
+    prefs.presets[0].name = '工程';
+    prefs.presets[1].name = '持续';
+    window.dispatchEvent(new Event('palboo-model-preferences'));
+  });
+  await strip.getByRole('button', { name: /工程/ }).waitFor();
+  assert.deepEqual(await chips.allTextContents(), ['工程', '持续', '6.2 Sol · High']);
+  assert.match(await chips.first().getAttribute('title'), /GPT-6.3-Astra · Xhigh/);
+  assert.deepEqual(await p.evaluate(() => applications), []);
+  await chips.nth(1).click();
+  await p.waitForFunction(() => applications.length === 1);
+  assert.deepEqual(await p.evaluate(() => applications[0].selection), {
+    model: 'astra',
+    reasoning: 'persistent',
+    speed: 'standard',
+  });
+  assert.equal(await p.locator('textarea').inputValue(), 'Unsent draft');
 });
 
 test('presets enter only at the bottom of the active thread and never shift the composer', async (t) => {

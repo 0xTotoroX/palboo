@@ -1,8 +1,8 @@
 /* [INPUT]: 当前聊天滚动区、原生输入区、宿主主题以及模型快切共享的预设与档位偏好。
- * [OUTPUT]: 仅在聊天底部显示的哑光收藏条、一键应用、供拨盘读取的档位偏好。
+ * [OUTPUT]: 仅在聊天底部显示的哑光收藏条、自定义名标签、一键应用、供拨盘读取的档位偏好。
  * [POS]: 开发版 Work/Codex 输入框。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
-import { sameModelSelection, supportsModelSpeed } from '../features/model/catalog';
+import { modelPresetTag, sameModelSelection, supportsModelSpeed } from '../features/model/catalog';
 import { presetMaterial } from '../features/model/preset-material.js';
 import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
 import { pickerFor, pickerPowers, pickerSpeedAvailable } from './model-picker-options.js';
@@ -43,31 +43,30 @@ function selectable(snapshot, picker, selection) {
     pickerSpeedAvailable(picker, selection.speed)
   );
 }
-function presetButton(preset, model) {
+function presetButton({ preset, modelName, showDetails }) {
   const { selection } = preset;
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'entry model-preset-matte';
   const name = document.createElement('span');
-  const title = model?.label ?? selection.model;
   name.textContent =
-    preset.name === title
-      ? title.replace(/^GPT[- ]/i, '').replace(/-(Astra|Sol|Terra|Luna)$/i, ' $1')
+    preset.name === modelName
+      ? modelName.replace(/^GPT[- ]/i, '').replace(/-(Astra|Sol|Terra|Luna)$/i, ' $1')
       : preset.name;
   const effort =
     selection.reasoning === 'persistent'
       ? '∞'
       : selection.reasoning.replace(/^./, (c) => c.toUpperCase());
   button.append(name);
-  if (effort) button.append(document.createTextNode(' · ' + effort));
-  if (selection.speed !== 'standard') {
+  if (showDetails && effort) button.append(document.createTextNode(' · ' + effort));
+  if (showDetails && selection.speed !== 'standard') {
     const icon = document.createElement('span');
     icon.className = 'speed';
     icon.innerHTML = iconSvg('bolt-filled').repeat(selection.speed === 'ultrafast' ? 2 : 1);
     button.append(icon);
   }
   const tier = { standard: 'Standard', fast: 'Fast', ultrafast: 'Ultra Fast' }[selection.speed];
-  button.title = [...new Set([preset.name, title, effort, tier].filter(Boolean))].join(' · ');
+  button.title = [...new Set([preset.name, modelName, effort, tier].filter(Boolean))].join(' · ');
   button.setAttribute('aria-label', button.title);
   return button;
 }
@@ -165,8 +164,7 @@ export function installComposerPresets({ isCurrent, request, themeRoot = null })
     if (session.signature !== signature) {
       const fragment = document.createDocumentFragment();
       for (const preset of presets) {
-        const model = snapshot.models.find((m) => m.id === preset.selection.model);
-        const button = presetButton(preset, model);
+        const button = presetButton(modelPresetTag(preset, snapshot.models));
         button.addEventListener('click', () => void act(session, preset));
         fragment.append(button);
       }

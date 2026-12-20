@@ -1,5 +1,5 @@
 /* [INPUT]: Real model classification/settings/view components and isolated synthetic model API.
- * [OUTPUT]: Conservative classification, persisted groups and level visibility, failure/conflict retention and matrix compatibility.
+ * [OUTPUT]: Classification, persisted groups, level visibility, failure/conflict retention, matrix compatibility and preset speed handling.
  * [POS]: No real model switches, chats or preferences. [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -1074,13 +1074,10 @@ test(
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
       const fast = page.getByRole('button', { name: 'Fast', exact: true });
       const line = page.getByRole('button', { name: '调整模型名称宽度' });
-      assert.equal(
-        await page
-          .getByRole('button', { name: '快速预设 · High · Fast', exact: true })
-          .locator('[data-icon="bolt-filled"]')
-          .count(),
-        1,
-      );
+      const savedFast = page.getByRole('button', { name: '快速预设 · High · Fast', exact: true });
+      assert.equal(await savedFast.innerText(), '快速预设');
+      assert.equal(await savedFast.locator('svg').count(), 0);
+      assert.equal(await savedFast.getAttribute('title'), 'GPT test · High · Fast');
       await fast.waitFor();
       const fillClip = () =>
         fast.locator('.model-fast-fill').evaluate((n) => getComputedStyle(n).clipPath);
