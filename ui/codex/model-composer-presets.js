@@ -11,9 +11,14 @@ import css from './model-composer-presets.css';
 const route = '/model-control/presets';
 const usable = (s) =>
   s && s.source !== 'chatgpt' && !!s.target?.id && ['ready', 'waiting'].includes(s.status);
-function placement({ composer, trigger }) {
+function placement({ composer, trigger, root: targetRoot }) {
   const root = composer?.closest('[data-codex-composer-root],form') ?? trigger.closest('form');
   if (!root?.contains(trigger)) return;
+  // 新聊天的目标是输入区本身，项目栏可能在内层 form 外。整组之前放置预设。
+  if (targetRoot?.contains(composer) && !targetRoot.matches('.thread-scroll-container')) {
+    const group = composer.closest('[data-codex-composer-root]') ?? root;
+    return group.querySelector(':scope > :not([data-palboo-features-root])');
+  }
   let before =
     composer?.closest('[data-codex-composer-reference-drop-target]') ??
     composer ??

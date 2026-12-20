@@ -1187,6 +1187,51 @@ test('composer shows names alone after renaming while default labels retain thei
   assert.equal(await p.locator('textarea').inputValue(), 'Unsent draft');
 });
 
+test('new chat presets precede the computer and project row until the thread opens', async (t) => {
+  const { p, strip } = await composerFixture(t);
+  await strip.waitFor();
+  await p.setViewportSize({ width: 320, height: 400 });
+  await p.evaluate(() => {
+    const form = document.querySelector('form');
+    const group = document.createElement('div');
+    group.dataset.codexComposerRoot = '';
+    group.dataset.composerPlacement = 'home';
+    form.before(group);
+    group.innerHTML =
+      '<div data-above-composer-portal></div><div id="project">此计算机　palboo</div>';
+    group.append(form);
+    controller.refresh();
+    controller.refresh();
+  });
+  const project = p.locator('#project');
+  const input = p.locator('textarea');
+  const above = async (a, b) => {
+    const [first, second] = await Promise.all([a.boundingBox(), b.boundingBox()]);
+    assert.ok(first.y + first.height <= second.y);
+  };
+  await above(strip, project);
+  await above(project, input);
+  await p.evaluate(() => {
+    const form = document.querySelector('form');
+    form.prepend(document.querySelector('#project'));
+    form.setAttribute('data-codex-composer-root', '');
+    controller.refresh();
+  });
+  await above(strip, project);
+  await p.evaluate(() => {
+    const thread = document.createElement('div');
+    thread.className = 'thread-scroll-container';
+    document.body.prepend(thread);
+    replaceTarget();
+    controller.refresh();
+  });
+  await strip.waitFor();
+  await above(project, strip);
+  await above(strip, input);
+  assert.equal(await input.inputValue(), 'Unsent draft');
+  assert.equal(await p.evaluate(() => applications.length), 0);
+});
+
 test('presets enter only at the bottom of the active thread and never shift the composer', async (t) => {
   const { p, strip } = await composerFixture(t);
   await strip.waitFor();

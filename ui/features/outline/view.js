@@ -23,17 +23,18 @@ export function alignOutlineNestedText(root) {
       const prefix = row.querySelector('.csw-outline-prefix');
       numberedAncestors.push({
         level,
-        width: Math.max(
-          0,
-          (prefix ? parseFloat(getComputedStyle(prefix).width) || 0 : 0) +
-            (parseFloat(getComputedStyle(row).columnGap) || 0) -
-            OUTLINE_INDENT_STEP,
-        ),
+        width: parseFloat(getComputedStyle(prefix).width) || 0,
       });
       return;
     }
 
-    row.style.setProperty('--csw-outline-hanging-indent', ancestor ? `${ancestor.width}px` : '0px');
+    // 编号与圆点共用首列，子项只需补齐两者的宽度差。
+    if (ancestor)
+      row.style.setProperty(
+        '--csw-outline-hanging-indent',
+        `calc(${ancestor.width - OUTLINE_INDENT_STEP}px - var(--csw-outline-marker-width))`,
+      );
+    else row.style.removeProperty('--csw-outline-hanging-indent');
   });
 }
 
@@ -68,8 +69,11 @@ export function outlineHtml(snapshot) {
           const labelText = item.labelText || item.text;
           return `
         <div role="listitem"><button class="csw-outline-row" type="button" data-outline-id="${escapeAttr(item.id)}" data-level="${displayLevel}" data-numbered="${numberPrefix ? 'true' : 'false'}" aria-label="${escapeAttr(item.text)}" style="--csw-outline-indent:${Math.min(3, Math.max(0, displayLevel)) * OUTLINE_INDENT_STEP}px">
-          <span class="csw-outline-heading-marker" aria-hidden="true"></span>
-          <span class="csw-outline-prefix" aria-hidden="true">${escapeHtml(numberPrefix)}</span>
+          ${
+            numberPrefix
+              ? `<span class="csw-outline-prefix" aria-hidden="true">${escapeHtml(numberPrefix)}</span>`
+              : '<span class="csw-outline-heading-marker" aria-hidden="true"></span>'
+          }
           <span class="csw-outline-label">${escapeHtml(labelText)}</span>
         </button></div>
       `;
