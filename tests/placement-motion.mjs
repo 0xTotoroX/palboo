@@ -1,14 +1,16 @@
 /* [INPUT]: Isolated host with a real backend, open floating workspace, and toolbar menu.
- * [OUTPUT]: Placement, reservation, reversal, motion preferences and immediate departure, warm reuse and four real desktop trajectories.
+ * [OUTPUT]: Bounded click latency, exact embedded/native pickup, warm identity and six trajectories.
  * [POS]: features-e2e only. The native probe samples only the isolated background window's PID.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { emulateMedia } from './browser-motion.mjs';
 
 // Use different inbound and outbound placements. A header cue or an in-place
 // fade would pass an owner-only test, but not these WindowServer samples.
-export async function checkDesktopMotion(page, { state, choose, wait, probe }) {
+export async function checkDesktopMotion(page, { state, choose, wait, probe, directory }) {
   const viewport = page.viewportSize();
   const [primary] = JSON.parse(execFileSync(probe, ['screens'], { encoding: 'utf8' }));
   const metrics = [];
@@ -22,6 +24,32 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe }) {
       const from = to === 'sidebar' ? 'overlay' : 'sidebar';
       await page.locator(`.csw-workbench[data-inline-menu="${from}"]`).waitFor();
       const before = await state();
+      const host = await page.evaluateHandle(() => window.__companionFloatingPanel);
+      await host.evaluate((panel) => {
+        // 在宿主交接的同一个调用栈取值，不能依赖下一帧时工作台仍在页面内。
+        const original = panel.panelWindowAnchor;
+        window.restorePickup = () => {
+          panel.panelWindowAnchor = original;
+          delete window.restorePickup;
+        };
+        panel.panelWindowAnchor = function (...args) {
+          const anchor = original.apply(this, args);
+          const surface = document.querySelector('.csw-popover');
+          const sample = window.departureSample;
+          if (sample && surface?.querySelector('[data-handoff="out"]')) {
+            const rect = surface.getBoundingClientRect();
+            sample.pickup = {
+              width: rect.width,
+              height: rect.height,
+              x: rect.left + screenX + (outerWidth - innerWidth) / 2,
+              y: rect.top + screenY + outerHeight - innerHeight - (outerWidth - innerWidth) / 2,
+              paused: surface.getAnimations().some((a) => a.playState === 'paused'),
+            };
+          }
+          return anchor;
+        };
+      });
+      await host.dispose();
       await page.locator('[data-window-menu]').click();
       // 普通选择和刚打开就选。计时从菜单项收到 click 开始，不含停留时间。
       if (from === 'sidebar') await page.waitForTimeout(800);
@@ -47,8 +75,6 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe }) {
               if (!surface.querySelector('.csw-workbench[data-handoff=out]')) return;
               if (rect.width < width - 0.1 && sample.first === null)
                 sample.first = performance.now() - start;
-              if (surface.getAnimations().some((a) => a.playState === 'paused'))
-                sample.pickup = rect.width;
               requestAnimationFrame(frame);
             }
             requestAnimationFrame(frame);
@@ -92,8 +118,37 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe }) {
           execFileSync(probe, ['windows', String(pid), '--background-only'], { encoding: 'utf8' }),
         );
         assert.equal(visible.filter((w) => w.kCGWindowBounds.Width >= 320).length, 1);
-        const sample = await page.evaluate(() => window.departureSample);
-        assert.ok(sample.first !== null, 'the embedded surface starts moving before presentation');
+        const sample = await page.evaluate(() => {
+          window.restorePickup();
+          return window.departureSample;
+        });
+        const first = JSON.parse(readFileSync(join(directory, 'pickup-' + pid + '.json'), 'utf8'));
+        assert.equal(first.before, 1, 'idle host must have Accessory identity');
+        assert.equal(
+          first.after,
+          first.bundled ? 0 : 1,
+          'only packaged windows promote to Regular',
+        );
+        assert.ok(
+          sample.first !== null && sample.first <= 100,
+          'click to first visible change exceeded 100 ms: ' + sample.first,
+        );
+        assert.ok(sample.pickup?.paused, 'source must be frozen at pickup');
+        if (!frames()[0].reduceMotion) {
+          const rect = sample.pickup;
+          // WebView 内容外每边 12 pt。系统窗口坐标从屏幕左下角开始。
+          for (const [key, expected] of Object.entries({
+            width: rect.width + 24,
+            height: rect.height + 24,
+            x: rect.x - 12,
+            y: primary.height - rect.y - rect.height - 12,
+          })) {
+            assert.ok(
+              Math.abs(first[key] - expected) <= 1,
+              from + ' first ' + key + ': ' + first[key] + ' vs ' + expected,
+            );
+          }
+        }
         const split = frames().length;
         await choose(to);
         await wait(async () => {
@@ -129,7 +184,9 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe }) {
             ? {
                 firstEmbeddedMs: Math.round(sample.first),
                 firstNativeSampleMs: Math.round(path[0].at - sample.at),
-                pickupWidth: sample.pickup,
+                pickupWidth: sample.pickup.width,
+                firstWidth: first.width,
+                warp: first.warp,
               }
             : {};
           metrics.push({ route, positions: poses.size, reduced, ...timing });
@@ -139,6 +196,10 @@ export async function checkDesktopMotion(page, { state, choose, wait, probe }) {
       }
     }
   } finally {
+    await page.evaluate(() => {
+      window.restorePickup?.();
+      delete window.departureSample;
+    });
     await emulateMedia(page, { reducedMotion: 'reduce' });
     await page.setViewportSize(viewport);
   }

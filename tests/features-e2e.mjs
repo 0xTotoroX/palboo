@@ -1,5 +1,5 @@
 /* [INPUT]: Matching debug binary, private Chromium, legacy edge placement and explicit --native AppKit probe.
- * [OUTPUT]: Real HTTP/CDP ownership, all six placement directions, native wake from hidden, draft handoff and task independence.
+ * [OUTPUT]: Real HTTP/CDP ownership, native pickup geometry and all six placement directions, native wake from hidden, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
@@ -1461,6 +1461,7 @@ try {
       state,
       wait,
       probe: helper,
+      directory,
       choose: (position) => choose('placement', position),
     });
     record('native workbench moves between both embedded surfaces and the desktop without a fade');

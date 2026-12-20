@@ -1,5 +1,5 @@
 /* [INPUT]: A live workbench, confirmed/pending main placement and native motion ownership.
- * [OUTPUT]: A continuous lift from the live embedded surface to the native pickup frame, a stationary landing and accessible status without replacing content.
+ * [OUTPUT]: A continuous lift from an open, measurable embedded surface to the native pickup frame, a stationary landing and accessible status without replacing content.
  * [POS]: Presentation only; leases, drafts and native window movement remain with their existing owners.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { tr } from '../../shared/i18n.js';
@@ -22,8 +22,19 @@ export function installHandoffMotion(root, { native = false } = {}) {
     animation?.cancel();
     animation = null;
   }
+  function visibleRect() {
+    if (
+      !surface?.isConnected ||
+      surface.dataset.open !== 'true' ||
+      document.hidden ||
+      !surface.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    )
+      return;
+    const rect = surface.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) return rect;
+  }
   function animate(frames, duration, easing) {
-    if (!surface || keyboard || reduced.matches || document.hidden) return;
+    if (keyboard || reduced.matches || !visibleRect()) return;
     animation = surface.animate(frames, { duration, easing, fill: 'both' });
     if (document.timeline.currentTime !== null) animation.startTime = document.timeline.currentTime;
   }
@@ -46,12 +57,12 @@ export function installHandoffMotion(root, { native = false } = {}) {
   reduced.addEventListener('change', cancel, { signal: events.signal });
   return {
     pickup() {
-      if (!animation || phase !== 'out' || !surface.isConnected) return;
+      if (!animation || phase !== 'out' || !visibleRect()) return;
       // 固定本帧后再交给原生窗口，避免两端按不同尺寸起落。
       const time = animation.currentTime;
       animation.pause();
-      animation.currentTime = time;
-      return surface.getBoundingClientRect();
+      if (time !== null) animation.currentTime = time;
+      return visibleRect();
     },
     update(current, target) {
       if (destroyed) return;

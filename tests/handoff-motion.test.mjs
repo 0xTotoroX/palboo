@@ -1,5 +1,5 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: Immediate whole-surface pickup preserves drafts and scroll, prepares a read-only first frame, unlocks at landing, bounds long frames and respects reduced motion.
+ * [OUTPUT]: Standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, unlock at landing and reduced motion.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -185,6 +185,98 @@ window.destroy=()=>{motion.destroy();items.forEach(item=>item.mount.dispose());l
   assert.deepEqual(errors, []);
 });
 
+test('a standby WebView only mounts after adoption and closes on expiry', async (t) => {
+  const { outputFiles } = await build({
+    entryPoints: ['ui/surfaces/main.ts'],
+    bundle: true,
+    write: false,
+    loader: { '.css': 'text' },
+    define: { 'process.env.NODE_ENV': '"production"', PALBOO_DEVELOPMENT: 'true' },
+    jsx: 'automatic',
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const adopt of [false, true]) {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setContent('<div id="root"></div>');
+    await page.evaluate(() => {
+      location.hash = 'feature=main&lease=warm-fixture';
+      window.ops = [];
+      window.ipc = { postMessage: (raw) => ops.push(JSON.parse(raw).kind) };
+      window.fetch = async (path, options) => {
+        if (path !== '/api/features') return new Promise(() => {});
+        const { op, lease } = JSON.parse(options.body);
+        ops.push(op);
+        if (op !== 'main-await') return new Promise(() => {});
+        if (lease !== 'warm-fixture') throw Error('wrong lease');
+        return await new Promise((resolve) => {
+          window.finish = (ok) =>
+            resolve(new Response(JSON.stringify({ ok }), { status: ok ? 200 : 409 }));
+        });
+      };
+    });
+    await page.addScriptTag({ content: outputFiles[0].text });
+    assert.deepEqual(await page.evaluate(() => ops), ['main-await']);
+    assert.equal(await page.locator('.csw-workbench').count(), 0);
+    await page.evaluate((ok) => finish(ok), adopt);
+    await page.waitForFunction((ok) => ops.includes(ok ? 'main-window' : 'close'), adopt);
+    assert.equal(await page.locator('.csw-workbench').count(), adopt ? 1 : 0);
+    if (!adopt) assert.deepEqual(await page.evaluate(() => ops), ['main-await', 'close']);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test('a closed, hidden or empty surface cannot supply the desktop pickup frame', async (t) => {
+  const { outputFiles } = await build({
+    entryPoints: ['ui/surfaces/workspace/handoff.js'],
+    bundle: true,
+    write: false,
+    globalName: 'handoff',
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'no-preference' });
+  await page.setContent(
+    '<div class="csw-popover" style="width:320px;height:540px"><div id="surface"></div></div>',
+  );
+  await page.addScriptTag({ content: outputFiles[0].text });
+  const results = await page.evaluate(() => {
+    const root = document.querySelector('#surface'),
+      outer = root.parentElement;
+    const motion = handoff.installHandoffMotion(root);
+    const frames = [];
+    for (const [open, css] of [
+      ['false', ''],
+      ['true', 'display:none'],
+      ['true', 'visibility:hidden'],
+      ['true', 'width:0'],
+    ]) {
+      outer.dataset.open = open;
+      outer.style.cssText = 'width:320px;height:540px;' + css;
+      motion.update('sidebar', 'desktop');
+      frames.push([outer.getAnimations().length, !!motion.pickup()]);
+      motion.update('sidebar', null);
+    }
+    outer.style.width = '320px';
+    motion.update('sidebar', 'desktop');
+    outer.dataset.open = 'false';
+    frames.push([outer.getAnimations().length, !!motion.pickup()]);
+    motion.destroy();
+    return frames;
+  });
+  assert.deepEqual(results, [
+    [0, false],
+    [0, false],
+    [0, false],
+    [0, false],
+    [1, false],
+  ]);
+});
+
 test('embedded switching coalesces repeated clicks and clears only its previous error', async (t) => {
   const script = (
     await build({
@@ -196,15 +288,17 @@ import {shellState,runtimeState} from './ui/codex/runtime/state';
 import {onSignal} from './ui/codex/runtime/signals';
 import {installStyle} from './ui/surfaces/embedded/shell/install-styles';
 installStyle();shellState.panel=document.querySelector('#panel');
-window.fixture={mainManaged:true,mainPlacement:'overlay',returnPlacement:'overlay',pendingPlacement:null,features:[{id:'prompts',owner:'source',placement:'overlay',open:true,size:[840,620],view:{},reveal:1,pending:null}],appearance:{themes:{}}};
+window.fixture={mainManaged:true,mainPlacement:'overlay',returnPlacement:'overlay',pendingPlacement:null,features:[{id:'prompts',desktopSupported:true,owner:'source',placement:'overlay',open:true,size:[840,620],view:{},reveal:1,pending:null}],appearance:{themes:{}}};
 fixture.features.push({...fixture.features[0],id:'outline',owner:'source-outline'});
 fixture.layouts = {overlay:{axis:'vertical',groups:fixture.features.map(e=>({ids:[e.id],active:e.id,weight:1}))}};
 window.snapshot={viewToken:'synthetic',quickPromptToken:'phrases',settings:{answerOutlineEnabled:true, quickPromptsEnabled:true,quickPrompts:[],configurationRevision:1},display:{promptClickMode:'fill'},outlineItems:[],bridgeStatus:'ready',prompts:[]};
 window.readCalls=[];window.batches=[];window.moves=[];window.failNext=false;window.handoffs=0;
+window.prepares=0;
 window.__companionDesktopRequest=async(path,input)=>{
+ if(input.op==='main-prepare'){prepares++;return {};}
  if(input.op==='main-placement'){
   moves.push(input.placement);
-  if(failNext){failNext=false;return {error:'测试：窗口启动失败'}};
+  if(failNext){failNext=false;return new Promise(resolve=>{window.failMove=()=>resolve({error:'测试：窗口启动失败'})})};
   if(window.moveReply)return {error:'功能正在交接，请稍后重试'};
   return new Promise(resolve=>{window.moveReply=()=>{
    fixture.pendingPlacement=input.placement;
@@ -253,7 +347,7 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.setContent(
-    '<div data-companion-stepwise-root="true"><div class="csw-popover" style="position:fixed;inset:12px;width:auto;height:auto"><section id="panel" style="position:absolute;inset:0"></section></div></div>',
+    '<div data-companion-stepwise-root="true"><div class="csw-popover" data-open="true" style="position:fixed;inset:12px;width:auto;height:auto"><section id="panel" style="position:absolute;inset:0"></section></div></div>',
   );
   await page.addScriptTag({ content: script });
   await page.waitForFunction(() => independent());
@@ -291,10 +385,49 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
     ['outline', 'prompts'],
   );
   const feedback = page.locator('[data-feature-error]');
+  const counts = await page.evaluate(async () => {
+    const dots = document.querySelector('[data-window-menu]');
+    const enter = () => dots.dispatchEvent(new PointerEvent('pointerenter'));
+    const leave = () => dots.dispatchEvent(new PointerEvent('pointerleave'));
+    const delay = () => new Promise((r) => setTimeout(r, 130));
+    enter();
+    leave();
+    await delay();
+    const counts = [prepares];
+    enter();
+    await delay();
+    leave();
+    counts.push(prepares);
+    dots.click();
+    await Promise.resolve(); // bridgeCall 在微任务中投递
+    counts.push(prepares);
+    dots.click();
+    await Promise.resolve();
+    counts.push(prepares);
+    return counts;
+  });
+  assert.deepEqual(counts, [0, 1, 2, 2]);
   await page.evaluate(async () => {
     failNext = true;
-    await move();
+    window.rejectedMove = move();
   });
+  await page.waitForFunction(() => !!window.failMove);
+  const recovery = await page.evaluate(async () => {
+    const surface = document.querySelector('.csw-popover');
+    const workbench = surface.querySelector('.csw-workbench');
+    const lift = surface.getAnimations()[0];
+    lift.pause();
+    lift.currentTime = 160;
+    const width = surface.getBoundingClientRect().width;
+    failMove();
+    await rejectedMove;
+    const back = surface.getAnimations()[0];
+    const start = surface.getBoundingClientRect().width;
+    await back.finished;
+    return { width, start, end: surface.getBoundingClientRect().width, inert: workbench.inert };
+  });
+  assert.ok(Math.abs(recovery.width - recovery.start) < 1 && recovery.end > recovery.width);
+  assert.equal(recovery.inert, false);
   assert.equal(await feedback.textContent(), '测试：窗口启动失败');
   for (const target of ['desktop', 'overlay']) {
     const before = await page.evaluate(() => moves.length);

@@ -1,5 +1,5 @@
 // [INPUT]: Tao/Wry、Runtime、Preferences、Palboo.app 身份、共享 native_backdrop 与 AppKit 手势。
-// [OUTPUT]: Dock 和状态栏显隐回执、空壳等待时不激活也不响应 Dock、隐藏时唤醒换位、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、按实际工作台边界跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
+// [OUTPUT]: Dock 和状态栏显隐回执、预加载隐藏应用身份，呈现后才接入 Dock，隔离测试读回首帧、隐藏时唤醒换位、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、按实际工作台边界跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
 // [POS]: 窗口子进程实现；原生最小宽度包含 320pt 内容与 24pt 外框，系统管理最小化/放大/全屏，关闭沿用收回，普通几何独立于临时窗口状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -15,7 +15,7 @@ use tao::{
     dpi::{LogicalSize, PhysicalPosition},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    platform::macos::WindowBuilderExtMacOS,
+    platform::macos::{ActivationPolicy, EventLoopWindowTargetExtMacOS, WindowBuilderExtMacOS},
     window::{Window, WindowBuilder},
 };
 use wry::WebViewBuilder;
@@ -709,6 +709,18 @@ fn dock_should_hide(
         && focused_for.is_some_and(|age| age >= std::time::Duration::from_millis(180))
 }
 
+// 空壳不出现在 Dock 或应用切换器。源码直接启动的窗口始终保持辅助应用身份。
+fn activation_policy(bundled: bool, warming: bool) -> ActivationPolicy {
+    if bundled && !warming {
+        ActivationPolicy::Regular
+    } else {
+        ActivationPolicy::Accessory
+    }
+}
+fn accepts_reopen(main: bool, ready: bool) -> bool {
+    !main || ready
+}
+
 #[derive(Clone, Default)]
 struct DisplayReceipt {
     ready: bool,
@@ -797,17 +809,15 @@ pub fn run_surface(
     let background_probe = cfg!(debug_assertions)
         && feature == Some("main")
         && crate::brand::env("PALBOO_PANEL_TEST").as_deref() == Ok("1");
+    let bundled = macos::bundled_application();
+    let warming = feature == Some("main") && lease.starts_with("warm-");
     let mut event_loop = EventLoopBuilder::<Value>::with_user_event().build();
     {
-        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-        if background_probe || lease.starts_with("warm-") {
+        use tao::platform::macos::EventLoopExtMacOS;
+        if background_probe || warming {
             event_loop.set_activate_ignoring_other_apps(false);
         }
-        event_loop.set_activation_policy(if macos::bundled_application() {
-            ActivationPolicy::Regular
-        } else {
-            ActivationPolicy::Accessory
-        });
+        event_loop.set_activation_policy(activation_policy(bundled, warming));
     }
     crate::window_process::ready()?;
     let size = (
@@ -968,11 +978,17 @@ pub fn run_surface(
     let workspace_move = move |message: &Value| {
         main_window && matches!(message["placement"].as_str(), Some("overlay" | "sidebar"))
     };
-    event_loop.run(move |event, _, control| {
+    #[cfg(debug_assertions)]
+    let probe_path = background_probe.then(|| {
+        paths
+            .root
+            .join(format!("pickup-{}.json", std::process::id()))
+    });
+    event_loop.run(move |event, event_target, control| {
         *control = ControlFlow::Wait;
         let mut visibility_ack = None;
         match event {
-            Event::Reopen { has_visible_windows, .. } if controls_enabled && !scope_hidden && (!main_window || display_ready) => {
+            Event::Reopen { has_visible_windows, .. } if controls_enabled && !scope_hidden && accepts_reopen(main_window, display_ready) => {
                 let hide = dock_should_hide(
                     has_visible_windows && !window_hidden && window.is_visible(),
                     window.is_minimized(),
@@ -983,7 +999,19 @@ pub fn run_surface(
             Event::WindowEvent { event:WindowEvent::Focused(focused), .. } => {
                 focused_since = focused.then(std::time::Instant::now);
             }
-            Event::UserEvent(message) => match message["kind"].as_str().unwrap_or_default() {
+            Event::UserEvent(message) => {
+                let kind = message["kind"].as_str().unwrap_or_default();
+                #[cfg(debug_assertions)]
+                let before = if background_probe && kind == "show" {
+                    Some(macos::native_controls(&window,&window_chrome)["activationPolicy"].clone())
+                } else { None };
+                if !display_ready && matches!(kind, "show" | "prepare-hidden") {
+                    if warming && bundled {
+                        event_target.set_activation_policy_at_runtime(activation_policy(bundled,false));
+                    }
+                    display_ready = true;
+                }
+                match kind {
                 "backdrop" => {
                     backdrop.update(&window, &message);
                     window_chrome.keep_fullscreen_buttons_above_content();
@@ -1014,7 +1042,7 @@ pub fn run_surface(
                     let untouched = window_chrome.probe_foreign_window();
                     let _ = webview.evaluate_script(&format!("window.__companionForeignWindowUntouched = {untouched};"));
                 }
-                "prepare-hidden" => display_ready = true,
+                "prepare-hidden" => {},
                 "refresh-placement" => {
                     let _ = webview.evaluate_script("window.__companionPopout?.refreshPlacement?.()");
                 }
@@ -1090,7 +1118,6 @@ pub fn run_surface(
                 }
                 "show" => {
                     let workbench_move = workspace_move(&message);
-                    display_ready = true;
                     // 页面重载会替换 JS 回调；重新确认呈现，并退掉旧页面未完成的交接。
                     // 返回途中的 frame 可能已缩向入口，桌面终点仍取原来的普通窗口位置。
                     let mut target = return_origin.take()
@@ -1131,6 +1158,16 @@ pub fn run_surface(
                         }
                         macos::apply_pose(&window, from, &backdrop);
                     } else { macos::set_window_alpha(&window, from.alpha); }
+                    #[cfg(debug_assertions)]
+                    if let Some(path) = &probe_path {
+                        // 系统采样器可能错过第一帧。普通窗口回读实际边界，曲面模式记录已提交的网格起点。
+                        let first = if genie_entry { from } else { macos::pose(&window) };
+                        let sample = json!({"before":before,"bundled":bundled,
+                            "after":macos::native_controls(&window,&window_chrome)["activationPolicy"],
+                            "width":first.width,"height":first.height,"x":first.x,"y":first.y,"warp":genie_entry});
+                        let path = path.clone();
+                        tokio::task::spawn_blocking(move || crate::config::write_private(&path, sample.to_string().as_bytes()));
+                    }
                     show_window(&window, !scope_hidden, activate);
                     window_hidden = false;
                     publish_window_controls(&webview, &window, &window_chrome, normal_window_pose, window_hidden);
@@ -1257,6 +1294,7 @@ pub fn run_surface(
                     ));
                 }
                 _ => {}
+                }
             },
             Event::WindowEvent {
                 event: WindowEvent::Resized(_),
@@ -1439,6 +1477,18 @@ fn keep_on_screen(window: &Window) {
 #[cfg(test)]
 mod motion_tests {
     use super::*;
+
+    #[test]
+    fn only_a_presented_bundled_workspace_can_acquire_a_dock_identity() {
+        assert_eq!(activation_policy(true, true), ActivationPolicy::Accessory);
+        assert_eq!(activation_policy(true, false), ActivationPolicy::Regular);
+        for warm in [false, true] {
+            assert_eq!(activation_policy(false, warm), ActivationPolicy::Accessory);
+        }
+        assert!(!accepts_reopen(true, false));
+        assert!(accepts_reopen(true, true));
+        assert!(accepts_reopen(false, false));
+    }
 
     #[test]
     fn workbench_anchors_follow_the_screen_instead_of_the_old_panel_limits() {

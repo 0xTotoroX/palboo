@@ -1,4 +1,4 @@
-// [INPUT]: CDP Client、Config、Model、功能归属变更标记、跨设置模式共用的启动偏好与胶囊状态摘要。
+// [INPUT]: CDP Client、Config、Model、功能归属变更标记与窗口预热的弱引用、跨设置模式共用的启动偏好与胶囊状态摘要。
 // [OUTPUT]: 当前后台待确认的归档预览、独立 Chat 大纲连接/清理及只读来源偏好；App、View、连接与无正文胶囊状态、共享字体与设置界面外观快照；临时响应超时保留会话，确认页面消失后按原选择策略重连；退出信号取消模型请求，开发模式锁定启动窗口、面板就绪前保留现有状态；暂停清理或配置保存失败时恢复完整注入，恢复失败则重建连接。
 // [POS]: 持有独立 tasks 服务； 后台业务状态层，为 server、requests 与 panel 提供一致状态；独立维护模型控制条服务及窗口监督。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -73,7 +73,7 @@ pub struct App {
     pub(crate) chat_projects: Arc<std::sync::Mutex<crate::chat_project::Index>>,
     pub(crate) chat_outline: Mutex<crate::chat_outline::Connections>,
     pub(crate) chat_archive_access: std::sync::Mutex<crate::chat_archive::Access>,
-    pub(crate) features: Mutex<crate::features::Features>,
+    pub(crate) features: Arc<Mutex<crate::features::Features>>,
     pub(crate) delegation_refresh: Mutex<()>,
     pub(crate) feature_operation: crate::features::FeatureOperation,
     pub(crate) settings_opening: Mutex<Option<crate::settings_navigation::Opening>>,
@@ -190,7 +190,7 @@ impl App {
             web_library,
             performance: Mutex::new(crate::performance::Monitor::default()),
             surfaces: Mutex::new(surfaces),
-            features: Mutex::new(features),
+            features: Arc::new(Mutex::new(features)),
             chat_archive_access: std::sync::Mutex::new(crate::chat_archive::Access::new(
                 config.stepwise.chat_archive_enabled,
             )),
