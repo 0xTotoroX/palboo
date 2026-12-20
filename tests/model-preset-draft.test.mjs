@@ -959,6 +959,7 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
     const contrast = (a, b) => {
       const luminance = (rgb) =>
         rgb
+          .slice(0, 3)
           .map((v) => v / 255)
           .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
           .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
@@ -974,7 +975,7 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
           context.clearRect(0, 0, 1, 1);
           context.fillStyle = value;
           context.fillRect(0, 0, 1, 1);
-          return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+          return [...context.getImageData(0, 0, 1, 1).data];
         };
         return ['true', 'false'].map((pressed) => {
           const button = node.querySelector(kind + '[aria-pressed="' + pressed + '"]');
@@ -982,17 +983,15 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
           return {
             bg: rgb(style.backgroundColor),
             fg: rgb(style.color),
+            outline: rgb(style.outlineColor),
+            shadow: style.boxShadow,
             reason: button.querySelector('.model-preset-reasoning')
               ? rgb(getComputedStyle(button.querySelector('.model-preset-reasoning')).color)
               : null,
           };
         });
       }, kind);
-    const assertDistinct = (pair) => {
-      assert.ok(
-        contrast(pair[0].bg, pair[1].bg) >= 3,
-        'selected and unselected backgrounds differ: ' + JSON.stringify(pair),
-      );
+    const assertReadable = (pair) => {
       assert.ok(contrast(pair[0].fg, pair[0].bg) >= 4.5, 'selected text remains readable');
       if (pair[0].reason)
         assert.ok(
@@ -1000,22 +999,47 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
           'selected reasoning remains readable',
         );
     };
-    for (const palette of [
-      { paper: '#fafafa', ink: '#222222', muted: '#666666', hover: '#eeeeee' },
-      { paper: '#181818', ink: '#eeeeee', muted: '#aaaaaa', hover: '#333333' },
-      { paper: '#000000', ink: '#ffffff', muted: '#999999', hover: '#222222' },
+    const assertDistinct = (pair) => {
+      assert.ok(contrast(pair[0].bg, pair[1].bg) >= 3, 'fixed models use contrasting fills');
+      assertReadable(pair);
+    };
+    for (const [scheme, palette, fill] of [
+      [
+        'light',
+        { paper: '#fafafa', ink: '#222222', muted: '#666666', hover: '#eeeeee' },
+        [255, 255, 255],
+      ],
+      [
+        'dark',
+        { paper: '#181818', ink: '#eeeeee', muted: '#aaaaaa', hover: '#333333' },
+        [24, 24, 24],
+      ],
+      ['dark', { paper: '#000000', ink: '#ffffff', muted: '#999999', hover: '#222222' }, [0, 0, 0]],
     ]) {
-      await view.evaluate((node, palette) => {
-        for (const [name, value] of Object.entries(palette))
-          node.style.setProperty('--' + name, value);
-      }, palette);
+      await view.evaluate(
+        (node, { palette, scheme }) => {
+          node.style.colorScheme = scheme;
+          for (const [name, value] of Object.entries(palette))
+            node.style.setProperty('--' + name, value);
+        },
+        { palette, scheme },
+      );
+      const assertMattePresets = async () => {
+        const pair = await colors('.model-preset-choice');
+        for (const chip of pair) {
+          assert.deepEqual(chip.bg, [...fill, 255], 'presets keep an opaque matte fill');
+          assert.match(chip.shadow, /0px 1px 3px/);
+          assert.doesNotMatch(chip.shadow, /inset/);
+        }
+        assert.ok(contrast(pair[0].outline, pair[0].bg) >= 3, 'selection outline is legible');
+        assert.notDeepEqual(pair[0].outline, pair[1].outline);
+        assertReadable(pair);
+      };
       const unselected = view.locator('.model-preset-choice[aria-pressed="false"]');
-      const tag = await unselected.evaluate((node) => {
-        const style = getComputedStyle(node);
-        return { decoration: style.textDecorationLine, shadow: style.boxShadow };
-      });
-      assert.equal(tag.decoration, 'none');
-      assert.equal(tag.shadow, 'none');
+      assert.equal(
+        await unselected.evaluate((node) => getComputedStyle(node).textDecorationLine),
+        'none',
+      );
       const edit = view.getByRole('button', { name: '编辑预设', exact: true });
       for (const editing of [true, false]) {
         await edit.press('Space');
@@ -1032,7 +1056,7 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
         assert.deepEqual(tones, Array(3).fill([`rgb(${rgb.join(', ')})`, '1']));
       }
       const current = view.locator('.model-preset-choice[aria-pressed="true"]');
-      assertDistinct(await colors('.model-preset-choice'));
+      await assertMattePresets();
       await current.evaluate((node) => {
         node.disabled = true;
         node.setAttribute('aria-disabled', 'true');
@@ -1043,7 +1067,9 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
         node.setAttribute('aria-disabled', 'false');
       });
       await current.hover();
-      assertDistinct(await colors('.model-preset-choice'));
+      await assertMattePresets();
+      await unselected.hover();
+      await assertMattePresets();
       assert.equal(
         await view.locator('.model-choices button[aria-pressed="true"]').innerText(),
         '●',

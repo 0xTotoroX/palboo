@@ -11,6 +11,7 @@ import { ModelFeedback, modelNotice, type ModelAction } from './feedback';
 import { SpeedDischarge, useSpeedMotion } from './speed-motion';
 import { ModelSpeedControl, ModelSpeedIcon } from './speed-control';
 import { useModelMotion } from './interaction-motion';
+import { presetMaterial } from './preset-material.js';
 import { iconSvg } from '../../shared/icons/index.js';
 import type { ModelPresetDraft, Reading } from '../../shared/features';
 import {
@@ -578,7 +579,7 @@ function CodexModelView({
   const presetEditor = presetDraft && (
     <form
       key={presetDraft.id}
-      className="model-preset-editor"
+      className="model-preset-editor model-preset-matte"
       aria-label={presetDraft.creating ? tr('保存模型预设') : tr('重命名模型预设')}
       onSubmit={async (event) => {
         event.preventDefault();
@@ -792,6 +793,7 @@ function CodexModelView({
         } as CSSProperties
       }
     >
+      <style>{presetMaterial}</style>
       {statusNotice && (
         <ModelFeedback
           notice={statusNotice}
@@ -824,7 +826,7 @@ function CodexModelView({
                       presetEditor
                     ) : (
                       <button
-                        className="model-preset-choice"
+                        className="model-preset-choice model-preset-matte"
                         disabled={busy}
                         aria-disabled={!tools && (!allowed || !valid(p.selection))}
                         aria-label={presetLabel(p.name, p.selection)}

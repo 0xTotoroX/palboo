@@ -3,7 +3,7 @@
 :host {
   --paper: var(
     --color-background-elevated-primary-opaque,
-    var(--main-surface-primary, light-dark(#fff, #212121))
+    var(--color-token-dropdown-background, light-dark(#fff, #212121))
   );
   --ink: var(
     --color-token-text-primary,
@@ -67,27 +67,14 @@ button {
 }
 .entry {
   padding: 0 10px;
-  background: color-mix(in srgb, var(--paper) 92%, var(--ink));
   max-width: min(210px, 100cqi);
 }
 .entry > span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.entry[aria-pressed='true'] {
-  background: var(--ink);
-  color: var(--paper);
-}
 button:disabled {
-  color: color-mix(in srgb, var(--ink) 48%, var(--paper));
   cursor: default;
-}
-button:enabled:hover:not([aria-pressed='true']) {
-  background: color-mix(in srgb, var(--paper) 86%, var(--ink));
-}
-.entry:focus-visible {
-  outline: 1px solid currentColor;
-  outline-offset: -3px;
 }
 .speed {
   margin-left: 4px;

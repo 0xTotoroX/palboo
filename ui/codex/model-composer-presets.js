@@ -1,8 +1,9 @@
-/* [INPUT]: 当前聊天滚动区、唯一原生输入区、当前模型与模型快切共享的预设及隐藏档位。
+/* [INPUT]: 当前聊天滚动区、原生输入区、宿主主题以及模型快切共享的预设与档位偏好。
  * [OUTPUT]: 仅在聊天底部显示的哑光收藏条、一键应用、供拨盘读取的档位偏好。
  * [POS]: 开发版 Work/Codex 输入框。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
 import { sameModelSelection, supportsModelSpeed } from '../features/model/catalog';
+import { presetMaterial } from '../features/model/preset-material.js';
 import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
 import { pickerFor, pickerPowers, pickerSpeedAvailable } from './model-picker-options.js';
 import css from './model-composer-presets.css';
@@ -46,7 +47,7 @@ function presetButton(preset, model) {
   const { selection } = preset;
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'entry';
+  button.className = 'entry model-preset-matte';
   const name = document.createElement('span');
   const title = model?.label ?? selection.model;
   name.textContent =
@@ -105,15 +106,25 @@ function followTranscriptEnd(host, root, signal) {
   watchContent();
   return sync;
 }
-export function installComposerPresets({ isCurrent, request }) {
+export function installComposerPresets({ isCurrent, request, themeRoot = null }) {
   const life = new AbortController();
   const host = document.createElement('div');
   host.dataset.palbooFeaturesRoot = 'composer-model-presets';
   host.lang = 'en';
   const shadow = host.attachShadow({ mode: 'open' });
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(css);
+  sheet.replaceSync(css + presetMaterial);
   shadow.adoptedStyleSheets = [sheet];
+  if (themeRoot) {
+    const syncTheme = () => {
+      const theme = themeRoot.getAttribute('data-theme');
+      host.style.colorScheme = theme === 'dark' || theme === 'light' ? theme : '';
+    };
+    const themeObserver = new MutationObserver(syncTheme);
+    themeObserver.observe(themeRoot, { attributes: true, attributeFilter: ['data-theme'] });
+    life.signal.addEventListener('abort', () => themeObserver.disconnect(), { once: true });
+    syncTheme();
+  }
   const entries = document.createElement('div');
   entries.setAttribute('role', 'group');
   entries.setAttribute('aria-label', 'Model presets');

@@ -1011,8 +1011,13 @@ async function composerFixture(t) {
         return { status: 'success' };
       },
     };
+    const themeRoot = document.createElement('div');
+    themeRoot.id = 'host-theme';
+    themeRoot.dataset.theme = 'light';
+    document.body.append(themeRoot);
     window.controller = installComposerPresets({
       isCurrent: () => true,
+      themeRoot,
       request: async (path, data) => {
         requests.push([path, data]);
         return { revision: 8, snapshot, preferences };
@@ -1046,23 +1051,40 @@ test('composer favorites mirror edits from model controls, apply only and hide w
   assert.equal(await strip.locator('.entry[aria-pressed=true] .speed svg').count(), 2);
   const chip = strip.getByRole('button', { name: /Review/ });
   assert.equal(await strip.locator('[data-csw-optics]').count(), 0);
-  for (const colorScheme of ['light', 'dark']) {
+  for (const [scheme, surface, expected] of [
+    ['light', '#efeff1', 'rgb(255, 255, 255)'],
+    ['dark', '#28272c', 'rgb(40, 39, 44)'],
+    ['light', '#fafafa', 'rgb(255, 255, 255)'],
+  ]) {
     await p.evaluate(
-      (scheme) => (document.documentElement.style.colorScheme = scheme),
-      colorScheme,
+      ({ scheme, surface }) => {
+        const style = document.documentElement.style;
+        style.colorScheme = scheme === 'light' ? 'dark' : 'light';
+        style.setProperty('--color-background-elevated-primary-opaque', surface);
+        style.setProperty('--color-token-text-primary', scheme === 'light' ? '#202020' : '#e5e4e6');
+        document.querySelector('#host-theme').dataset.theme = scheme;
+      },
+      { scheme, surface },
     );
     const colors = await strip.locator('.entry').evaluateAll((buttons) =>
       buttons.map((b) => {
         const style = getComputedStyle(b);
-        return [style.backgroundColor, style.color, style.backdropFilter, style.boxShadow];
+        return {
+          background: style.backgroundColor,
+          foreground: style.color,
+          filter: style.backdropFilter,
+          shadow: style.boxShadow,
+          outline: style.outlineColor,
+        };
       }),
     );
-    assert.notEqual(colors[0][0], colors[1][0]);
-    for (const [bg, fg, filter, shadow] of colors) {
-      assert.doesNotMatch(bg, /rgba\(|transparent/);
-      assert.notEqual(bg, fg);
+    assert.notEqual(colors[0].outline, colors[1].outline);
+    for (const { background, foreground, filter, shadow } of colors) {
+      assert.equal(background, expected);
+      assert.notEqual(background, foreground);
       assert.equal(filter, 'none');
-      assert.equal(shadow, 'none');
+      assert.match(shadow, /0px 1px 3px/);
+      assert.doesNotMatch(shadow, /inset/);
     }
   }
   const originalChip = await chip.elementHandle();

@@ -800,6 +800,7 @@ function syncComposerPresets() {
     composerPresets ??= installComposerPresets({
       isCurrent: () => isCurrentInstance() && runtimeState.runtimeActive,
       request: bridgeCall,
+      themeRoot: shellState.root,
     });
     composerPresets.refresh();
   } else {

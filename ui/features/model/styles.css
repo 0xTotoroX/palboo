@@ -22,7 +22,7 @@
   border-radius: 6px;
   background: transparent;
 }
-.feature-model button:hover:not(:disabled) {
+.feature-model button:hover:not(:disabled, .model-preset-matte) {
   background: var(--hover);
 }
 .feature-model svg {
@@ -357,7 +357,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   margin-left: -6px;
-  padding: 2px 0 2px 6px;
+  padding: 3px 4px 4px 6px;
 }
 .model-collections:has(.model-presets:empty) {
   display: none;
@@ -386,18 +386,6 @@
   padding: 3px 5px;
   border-radius: 14px;
   font: inherit;
-  color: var(--ink);
-  background: color-mix(in srgb, var(--paper) 92%, var(--ink));
-  box-shadow: none;
-}
-.feature-model .model-preset-choice[aria-pressed='true'] {
-  background: var(--model-tile-on);
-  color: var(--paper);
-  box-shadow: none;
-  opacity: 1;
-}
-.feature-model .model-preset-choice[aria-pressed='true']:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
 }
 .model-preset-choice[aria-pressed='true'] .model-preset-reasoning {
   color: inherit;
@@ -415,9 +403,6 @@
   color: var(--muted);
   font-size: 0.78em;
   white-space: nowrap;
-}
-.feature-model .model-preset-choice[aria-disabled='true']:not([aria-pressed='true']) {
-  opacity: 0.45;
 }
 .model-presets[data-editing='true'] .model-preset-tag {
   padding-top: 8px;
