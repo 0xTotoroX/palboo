@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop menu, read-only first frame, control refresh at landing, native wake for hidden handoff, cancellable return and two-way presentation notifications.
+ * [OUTPUT]: Desktop menu, bounded retry for the first read-only frame, control refresh at landing, native wake for hidden handoff, cancellable return and two-way presentation notifications.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -73,7 +73,7 @@ export function startDesktop(request, lease, fontSource) {
       );
       if (prepared) releasePreview();
       await previewReady;
-      if (stopped || mounts.get(`${item.id}:${owner}`) !== item) return;
+      if (stopped || cancelling || mounts.get(`${item.id}:${owner}`) !== item) return;
     }
     await show();
     const next = await request({ op: 'ready', id: item.id, owner });
@@ -135,17 +135,51 @@ export function startDesktop(request, lease, fontSource) {
       if (!window.ipc) returning.finish(true);
     });
   }
-  function recover(id, owner, pendingOwner) {
+  let cancelling = false;
+  function recover(id, owner, pendingOwner, silent = false) {
     const current = state?.features.find((e) => e.id === id)?.pending;
-    if (current && current.owner !== pendingOwner) return;
-    if (returnMotion?.cancelled) return;
+    if (!current || current.owner !== pendingOwner || cancelling) return;
+    cancelling = true;
+    if (!silent && state?.mainPlacement === 'desktop') error(tr('未能切换位置，请重试。'));
     if (returnMotion) returnMotion.cancelled = true;
     if (moving || returnMotion) native({ kind: 'cancel-return' });
     returning?.finish(false);
     if (!returnMotion || !window.ipc) moving = false;
     void request({ op: 'cancel-move', id, owner, pendingOwner }).catch(() => {});
   }
+  // 只重试新窗口首次只读请求。任何一个窗格没读到内容，整组都不能交出归属。
+  async function readPreview(input, signal) {
+    for (let attempt = 0; ; attempt++) {
+      const timeout = new AbortController();
+      const timer = setTimeout(() => timeout.abort(), attempt ? 2200 : 1200);
+      try {
+        const guard = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+        guard.throwIfAborted();
+        const value = await request(input, guard);
+        guard.throwIfAborted();
+        return value;
+      } catch (e) {
+        if (stopped || cancelling || signal?.aborted) throw e;
+        const entry = state?.features.find((item) => item.id === input.id);
+        if (entry?.pending?.owner !== input.owner || state?.pendingPlacement !== 'desktop') throw e;
+        if (attempt) {
+          recover(input.id, input.owner, input.owner);
+          throw e;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
   async function featureRequest(input, signal) {
+    if (
+      input.op === 'read' &&
+      !input.data &&
+      !shown &&
+      state?.pendingPlacement === 'desktop' &&
+      state.features.some((entry) => entry.id === input.id && entry.pending?.owner === input.owner)
+    )
+      return readPreview(input, signal);
     const result = await request(input, signal);
     if (
       input.op === 'handoff' &&
@@ -161,7 +195,7 @@ export function startDesktop(request, lease, fontSource) {
   async function dock(placement = state?.returnPlacement || 'sidebar') {
     if (returnMotion && state?.pendingPlacement && state.pendingPlacement !== 'desktop') {
       const source = state.features.find((entry) => entry.placement === 'desktop' && entry.pending);
-      if (source) recover(source.id, source.owner, source.pending.owner);
+      if (source) recover(source.id, source.owner, source.pending.owner, true);
       return;
     }
     if (!state || state.pendingPlacement || moving || requestingDock) return;
@@ -364,6 +398,14 @@ export function startDesktop(request, lease, fontSource) {
       ]);
       if (previous !== state) return; // A newer placement receipt has already updated the sources.
       const groupCommitted = !!state?.pendingPlacement && !next.pendingPlacement;
+      if (
+        groupCommitted &&
+        state.mainPlacement === 'desktop' &&
+        next.mainPlacement === 'desktop' &&
+        !cancelling
+      )
+        error(tr('未能切换位置，请重试。'));
+      if (!next.pendingPlacement) cancelling = false;
       if (next.activeFeature && next.activeFeature !== state?.activeFeature)
         selected = next.activeFeature;
       state = next;

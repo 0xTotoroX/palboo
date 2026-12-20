@@ -1,5 +1,5 @@
 // [INPUT]: Feature owners, enabled features, startup display preferences, main placement and saved flat/nested layouts.
-// [OUTPUT]: Cold-start main visibility/location, validated recursive layouts, named presets, one desktop host promoted from standby and atomic group handoffs with explicit endpoints, a hidden-window wake and presentation notifications in both directions.
+// [OUTPUT]: Cold-start main visibility/location, geometry-only saves that preserve open menus, validated recursive layouts, named presets, one desktop host promoted from standby and atomic group handoffs with explicit endpoints, a hidden-window wake and presentation notifications in both directions.
 // [POS]: Main-surface lifecycle within features; no task or model business logic.
 // [PROTOCOL]: Keep features/AGENTS.md in sync.
 use super::*;
@@ -531,8 +531,14 @@ impl App {
                 size.iter().all(|v| (280..=20000).contains(v)) && size[0] >= 320,
                 "窗口尺寸无效"
             );
-            f.main.pref.size = size;
-            f.save(&self.paths)?;
+            // 落位后的 resize 回执可能晚于用户打开菜单。尺寸不改变归属或可选布局。
+            if f.main.pref.size != size {
+                let previous = std::mem::replace(&mut f.main.pref.size, size);
+                if let Err(error) = f.persist(&self.paths) {
+                    f.main.pref.size = previous;
+                    return Err(error);
+                }
+            }
             return Ok(f.snapshot());
         }
         if op == "main-settings" {
@@ -570,6 +576,37 @@ mod startup_tests {
     use super::*;
 
     #[tokio::test]
+    async fn stalled_desktop_releases_every_pane_and_preserves_the_source_draft() {
+        let (_dir, app) = crate::features::tests::app().await;
+        let owner = crate::features::tests::open(&app, "outline").await;
+        crate::features::tests::open(&app, "next").await;
+        {
+            let mut f = app.features.lock().await;
+            f.main.child = Some(WindowProcess::Standalone(
+                Command::new("/bin/sleep").arg("30").spawn().unwrap(),
+            ));
+            f.main.lease = "fixture".into();
+            f.begin_main(&app.paths, "desktop", None, Some(true))
+                .unwrap();
+            for entry in f.entries.values_mut() {
+                let p = entry.pending.as_mut().unwrap();
+                p.started -= Duration::from_secs(7);
+                p.source_ready = true;
+            }
+            let e = f.entries.get_mut("outline").unwrap();
+            e.view = json!({"top":321});
+            e.pending.as_mut().unwrap().target_ready = true;
+        }
+        app.supervise_features().await;
+        let f = app.features.lock().await;
+        assert!(f.main.child.is_none() && f.main.target.is_none());
+        assert_eq!(f.main.pref.placement, "sidebar");
+        assert!(f.entries.values().all(|e| e.pending.is_none()));
+        assert_eq!(f.entries["outline"].owner, owner);
+        assert_eq!(f.entries["outline"].view["top"], 321);
+    }
+
+    #[tokio::test]
     async fn desktop_content_sizes_persist_at_the_native_minimum_and_large_sizes() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::new(Some(dir.path().into())).unwrap();
@@ -584,6 +621,7 @@ mod startup_tests {
         .unwrap();
         let app = App::new(paths, Default::default(), None, false);
         app.features.lock().await.main.lease = "size-fixture".into();
+        let menu = app.feature_state().await["workbenchRevision"].clone();
         // 原生 344x364 扣除 24pt 留白后为 320x340；大尺寸仍沿用原上限。
         for size in [[320, 340], [321, 340], [1896, 1176], [20000, 20000]] {
             let saved = app
@@ -593,6 +631,7 @@ mod startup_tests {
                 .await
                 .unwrap();
             assert_eq!(saved["mainWindow"]["size"], json!(size));
+            assert_eq!(saved["workbenchRevision"], menu);
             assert_eq!(Features::load(&app.paths).main.pref.size, size);
         }
         for size in [[300, 340], [319, 340], [320, 279], [20001, 340]] {

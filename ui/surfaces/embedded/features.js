@@ -3,7 +3,7 @@ import { measureWork } from '../../shared/performance.js';
 import { errorMessage } from '../../shared/text.js';
 import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
- * [OUTPUT]: Immediate desktop departure, owner-checked projections, immediate placement from a committed receipt, measured single and split chat positions and the shared live menu.
+ * [OUTPUT]: Bounded transfers, one failure notice per group, immediate desktop departure, owner-checked projections, immediate placement from a committed receipt, measured single and split chat positions and the shared live menu.
  * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
@@ -94,7 +94,8 @@ const transfers = [];
 let transfersInFlight = 0;
 /** @type {import('../../shared/features').Request} */
 const request = async (input, signal) => {
-  const limited = movingInside() && ['handoff', 'read', 'ready'].includes(String(input.op));
+  const limited =
+    !!state?.pendingPlacement && ['handoff', 'read', 'ready'].includes(String(input.op));
   const generation = epoch;
   if (limited) {
     if (transfersInFlight < 4) transfersInFlight++;
@@ -112,7 +113,7 @@ const request = async (input, signal) => {
       if (
         !limited ||
         attempt >= 2 ||
-        !movingInside() ||
+        !state?.pendingPlacement ||
         !/^(请求较多，请稍后再试|请求不可用，请稍后重试)$/.test(result.error)
       )
         throw new Error(result.error);
@@ -328,8 +329,13 @@ function editingLayout() {
 // 状态栏只取菜单条目，不把正文、视图草稿和窗口租约交给启动器。
 export async function controlWorkbench(command, legacy) {
   const generation = epoch;
-  const version = stateVersion;
-  const next = await request({ op: 'state' });
+  let version = stateVersion;
+  let next = await request({ op: 'state' });
+  // 并行菜单读取可能先返回。只复查一次状态，命令和版本校验仍各执行一次。
+  if (generation === epoch && version !== stateVersion && !featureTransitioning()) {
+    version = stateVersion;
+    next = await request({ op: 'state' });
+  }
   if (generation !== epoch || version !== stateVersion)
     throw Error(tr('工作台状态已变化，请重新打开菜单。'));
   stateVersion++;
@@ -645,6 +651,16 @@ function renderState(next) {
     (next.pendingPlacement === 'desktop' || next.mainPlacement === 'desktop')
   )
     returnState = { placement: primary, open: shellState.open, dockOpen: shellState.dockOpen };
+  const rolledBack =
+    previous?.pendingPlacement &&
+    primary !== 'desktop' &&
+    next.mainPlacement === primary &&
+    !next.pendingPlacement &&
+    next.features.some((entry) =>
+      previous.features.some(
+        (old) => old.pending && old.id === entry.id && old.owner === entry.owner && entry.open,
+      ),
+    );
   const returning = primary === 'desktop' && next.mainPlacement !== 'desktop';
   state = { ...previous, ...next };
   appearanceFingerprint = JSON.stringify(state.appearance || {});
@@ -749,6 +765,7 @@ function renderState(next) {
   // are mounted above, but the visible layout stays put until the group commits.
   if (movingInside() && previous?.pendingPlacement === state.pendingPlacement) return;
   emitSignal('render', undefined);
+  if (rolledBack) showError(tr('未能切换位置，请重试。'));
 }
 // Host renders also cover shell-only changes. Compare cheap source fields without
 // exporting the panel, walking the DOM or serializing lists on every render.
@@ -841,7 +858,7 @@ async function refreshOwnership() {
   if (generation === epoch && timer) {
     // Each destination does its own first read. Group acknowledgements only
     // need ownership. The 750 ms watchdog still retries failed first reads.
-    if (movingInside()) await poll();
+    if (state?.pendingPlacement) await poll();
     else {
       projectionRevision++;
       await poll('all');

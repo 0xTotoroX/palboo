@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { setLocale, tr } from '../../shared/i18n.js';
 /* [INPUT]: Owner lease, business projection, cancellable request function, optional surface refresh clock and header slot.
- * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, last verified board read, context-scoped feedback and a committed first desktop frame before handoff.
+ * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, last verified board read, context-scoped feedback, surface-owned move failures and a committed first desktop frame before handoff.
  * [POS]: Shared by native windows and host Shadow DOM surfaces; no host parsing.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import {
@@ -88,7 +88,7 @@ export function FeatureView({
   const body = useRef<HTMLDivElement>(null);
   const gate = useRef(false);
   const restored = useRef(false);
-  const wasMoving = useRef('');
+  const edgeMove = useRef(false);
   const handoffOwner = useRef('');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | ModelNotice>('');
@@ -255,12 +255,14 @@ export function FeatureView({
     });
   }, [registerReload, active, entry.pending, saveView]);
   useEffect(() => {
-    if (wasMoving.current && !entry.pending && entry.owner === owner) {
-      onHandoffError?.(wasMoving.current);
+    // 贴边单项移动不经过工作台整组通知，仍由原功能报告回退。
+    if (edgeMove.current && !entry.pending && entry.owner === owner)
       setError(tr('未能切换位置，请重试。'));
-    }
-    wasMoving.current = entry.owner === owner ? entry.pending?.owner || '' : '';
-  }, [entry.pending, entry.owner, owner]);
+    edgeMove.current =
+      !!entry.pending &&
+      entry.owner === owner &&
+      (entry.placement === 'edge' || entry.pending.placement === 'edge');
+  }, [entry.pending, entry.owner, entry.placement, owner]);
   useEffect(() => {
     if (!entry.pending) handoffOwner.current = '';
     if (
@@ -281,10 +283,12 @@ export function FeatureView({
             return;
           }
           onHandoffError?.(entry.pending!.owner);
-          setError(errorMessage(e));
+          // 整组失败由工作台统一提示，面板保留各自的业务错误。
+          if (entry.pending!.placement === 'edge' || entry.placement === 'edge')
+            setError(errorMessage(e));
         });
     }
-  }, [entry.pending, entry.owner, owner, call, capture, onState]);
+  }, [entry.pending, entry.owner, owner, call, capture, onState, busy]);
   useEffect(() => {
     if (pauseGit) return;
     const host = (body.current?.getRootNode() as ShadowRoot | undefined)?.host;

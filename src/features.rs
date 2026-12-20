@@ -1,5 +1,5 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
-// [OUTPUT]: Lightweight ownership change tokens, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, event-driven desktop startup and checked window handoff, settings edits and manual term analysis.
+// [OUTPUT]: Ownership change tokens independent of desktop geometry, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, event-driven desktop startup and checked window handoff, settings edits and manual term analysis.
 // [POS]: Presentation lifecycle and optional Git pin; Git data stays bound to the host chat in chat_git.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -232,6 +232,11 @@ impl Features {
     }
 
     fn save(&mut self, paths: &Paths) -> Result<()> {
+        self.persist(paths)?;
+        self.saved_revision = self.saved_revision.wrapping_add(1);
+        Ok(())
+    }
+    fn persist(&self, paths: &Paths) -> Result<()> {
         let prefs: BTreeMap<_, _> = self
             .entries
             .iter()
@@ -249,9 +254,7 @@ impl Features {
         write_private(
             &paths.root.join("features.json"),
             &serde_json::to_vec_pretty(&json!({"main":self.main.pref,"features":prefs}))?,
-        )?;
-        self.saved_revision = self.saved_revision.wrapping_add(1);
-        Ok(())
+        )
     }
     fn cancel_pending(&mut self, discard: impl Fn(&str, &Pending) -> bool) {
         self.entries.retain(
@@ -1376,10 +1379,16 @@ impl App {
             tracing::warn!(%error, "无法接续已启用的主界面功能");
         }
         let mut f = self.features.lock().await;
+        // 隐藏的 WebView 也可能完全停止响应。弹出不依赖它的 JS 定时器解锁来源。
+        let group_limit = if f.main.target.as_deref() == Some("desktop") {
+            Duration::from_secs(6)
+        } else {
+            Duration::from_secs(15)
+        };
         if f.entries.values().any(|e| {
             e.pending
                 .as_ref()
-                .is_some_and(|p| p.grouped && p.started.elapsed() > Duration::from_secs(15))
+                .is_some_and(|p| p.grouped && p.started.elapsed() > group_limit)
         }) {
             f.cancel_group();
         }

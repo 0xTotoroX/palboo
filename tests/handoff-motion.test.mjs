@@ -1,5 +1,5 @@
 /* [INPUT]: Real workbench layout/mounts, synthetic feature snapshots and handoff owners.
- * [OUTPUT]: Standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, unlock at landing and reduced motion.
+ * [OUTPUT]: Bounded first reads, one rollback notice, standby isolation, hover cancellation and immediate whole-surface pickup preserve drafts and scroll, with a read-only first frame, unlock at landing and reduced motion.
  * [POS]: Browser-only acceptance; no host data or native capture.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -154,11 +154,11 @@ window.destroy=()=>{motion.destroy();items.forEach(item=>item.mount.dispose());l
     await page.locator('#workbench').evaluate((node) => getComputedStyle(node).transform),
     'none',
   );
-  await page
-    .getByRole('alert')
-    .filter({ hasText: /^未能切换位置，请重试。$/ })
-    .first()
-    .waitFor();
+  assert.equal(
+    await page.getByText('未能切换位置，请重试。', { exact: true }).count(),
+    0,
+    'individual panes must not report a workspace rollback',
+  );
   await page.evaluate(() => returnInside());
   assert.equal(
     await page.locator('#workbench').evaluate((node) => node.getAnimations().length),
@@ -283,7 +283,7 @@ test('embedded switching coalesces repeated clicks and clears only its previous 
       stdin: {
         resolveDir: process.cwd(),
         contents: `
-import {startFeatureHost,stopFeatureHost,renderFeatureShell,popoutSelectedFeature,featureTransitioning,featurePlacement,independentFeatures,desktopPickup} from './ui/surfaces/embedded/features';
+import {startFeatureHost,stopFeatureHost,renderFeatureShell,popoutSelectedFeature,featureTransitioning,featurePlacement,independentFeatures,desktopPickup,controlWorkbench} from './ui/surfaces/embedded/features';
 import {shellState,runtimeState} from './ui/codex/runtime/state';
 import {onSignal} from './ui/codex/runtime/signals';
 import {installStyle} from './ui/surfaces/embedded/shell/install-styles';
@@ -330,7 +330,7 @@ window.__companionDesktopRequest=async(path,input)=>{
  return {};
 };
 window.finishMove=()=>{fixture.mainPlacement=fixture.pendingPlacement;fixture.pendingPlacement=null;for(const entry of fixture.features)Object.assign(entry,{owner:entry.pending.owner,placement:entry.pending.placement,pending:null})};
-Object.assign(window,{desktopPickup,move:popoutSelectedFeature,moving:featureTransitioning,placement:featurePlacement,independent:independentFeatures,stop:stopFeatureHost,runtime:runtimeState});
+Object.assign(window,{desktopPickup,controlWorkbench,move:popoutSelectedFeature,moving:featureTransitioning,placement:featurePlacement,independent:independentFeatures,stop:stopFeatureHost,runtime:runtimeState});
 onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
 `,
       },
@@ -478,6 +478,38 @@ onSignal('render',()=>renderFeatureShell(()=>{}));startFeatureHost();
     await page.evaluate(() => finishMove());
     await page.waitForFunction((target) => placement() === target && !moving(), target);
   }
+  const parallel = await page.evaluate(async () => {
+    fixture.workbenchRevision = 'same';
+    const menu = () => controlWorkbench({ op: 'state' });
+    const [a, b] = await Promise.all([menu(), menu()]);
+    try {
+      await controlWorkbench({
+        op: 'choose',
+        kind: 'placement',
+        id: 'desktop',
+        expectedRevision: 'old',
+      });
+    } catch (e) {
+      return [a.revision, b.revision, e.message];
+    }
+  });
+  assert.deepEqual(parallel, ['same', 'same', '工作台状态已变化，请重新打开菜单。']);
+  await page.evaluate(() => {
+    window.inFlight = move();
+  });
+  await page.waitForFunction(() => !!window.moveReply);
+  await page.evaluate(async () => {
+    moveReply();
+    await inFlight;
+    fixture.pendingPlacement = null;
+    for (const entry of fixture.features) entry.pending = null;
+    await controlWorkbench({ op: 'state' });
+    await controlWorkbench({ op: 'state' });
+  });
+  const notice = page.getByText('未能切换位置，请重试。', { exact: true });
+  await notice.first().waitFor();
+  assert.equal(await notice.count(), 1, 'one rollback for two source panes');
+  assert.equal(await page.evaluate(() => moving()), false);
   await page.evaluate(() => {
     runtime.settingsOpenStatus = '其他设置提示';
     window.inFlight = move();
@@ -612,6 +644,82 @@ test('a slow second pane cannot expose a partial desktop or take ownership befor
     return [during, !trigger.disabled];
   });
   assert.deepEqual(enabled, [false, true], 'unlock on the landing frame, without a polling delay');
+});
+
+test('desktop retries only an interrupted preview and cancels one group on persistent failure', async (t) => {
+  const script = await build({
+    entryPoints: ['ui/surfaces/desktop/main.js'],
+    globalName: 'desktop',
+    bundle: true,
+    write: false,
+    loader: { '.css': 'text' },
+    define: { PALBOO_DEVELOPMENT: 'true' },
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const persistent of [false, true]) {
+    const page = await browser.newPage();
+    await page.setContent('<div id="root"></div>');
+    await page.addScriptTag({ content: script.outputFiles[0].text });
+    await page.evaluate((persistent) => {
+      const features = ['next', 'outline'].map((id) => ({
+        id,
+        open: true,
+        owner: 'from-' + id,
+        view: {},
+        placement: 'sidebar',
+        reveal: 1,
+        pending: { owner: 'to-' + id, placement: 'desktop', ready: true },
+      }));
+      const state = { features, mainPlacement: 'sidebar', pendingPlacement: 'desktop' };
+      window.events = [];
+      window.ipc = {
+        postMessage(raw) {
+          events.push(JSON.parse(raw).kind);
+        },
+      };
+      window.desktop.startDesktop(async (p, signal) => {
+        if (p.op === 'state') return structuredClone(state);
+        if (p.op === 'main-window') return { valid: true };
+        if (p.op === 'main-anchor') return {};
+        if (p.op === 'read') {
+          events.push('read-' + p.id);
+          if (persistent || (p.id === 'next' && !events.includes('abort-next')))
+            return new Promise((_, reject) =>
+              signal.addEventListener(
+                'abort',
+                () => {
+                  events.push('abort-' + p.id);
+                  reject(signal.reason);
+                },
+                { once: true },
+              ),
+            );
+          return {
+            snapshot: { settings: {}, outlineItems: [], prompts: [], bridgeStatus: 'ready' },
+          };
+        }
+        if (p.op === 'cancel-move') events.push([p.op, p.id, p.owner, p.pendingOwner].join('/'));
+        if (p.op === 'ready') events.push('ready');
+        return {};
+      }, 'lease');
+    }, persistent);
+    await page.waitForFunction(
+      (failed) => events.some((e) => (failed ? e.startsWith('cancel-move/') : e === 'show')),
+      persistent,
+      { timeout: 7000 },
+    );
+    await page.waitForTimeout(100);
+    const log = await page.evaluate(() => events);
+    assert.equal(log.filter((e) => e === 'read-next').length, 2);
+    assert.equal(log.filter((e) => e === 'read-outline').length, persistent ? 2 : 1);
+    assert.equal(log.includes('ready'), false);
+    assert.equal(log.includes('show'), !persistent);
+    const cancels = log.filter((e) => e.startsWith('cancel-move/'));
+    assert.equal(cancels.length, persistent ? 1 : 0);
+    if (persistent) assert.match(cancels[0], /^cancel-move\/(next|outline)\/to-\1\/to-\1$/);
+    await page.close();
+  }
 });
 
 test('desktop handoff waits for presentation and restores the source model scroll within the new viewport', async (t) => {
