@@ -1253,18 +1253,21 @@
     await waitFor(op, () => read().chat.power?.id === match.id);
     return match.id;
   }
+  function codexPickerProps(path) {
+    if (!path) return null;
+    return one(
+      path
+        .map((fiber) => fiber.memoizedProps)
+        .filter(
+          (props) =>
+            typeof props?.onSelectModel === 'function' &&
+            typeof props.onCommitPower === 'function' &&
+            Array.isArray(props.powerSelections),
+        ),
+    );
+  }
   function nativePickerSelection(trigger, path = committedPath(trigger)) {
-    if (!path) return path;
-    const candidates = path
-      .map((fiber) => fiber.memoizedProps)
-      .filter(
-        (props) =>
-          typeof props?.onSelectModel === 'function' &&
-          typeof props.onCommitPower === 'function' &&
-          Array.isArray(props.powerSelections),
-      );
-    if (!candidates.length) return undefined;
-    const props = one(candidates);
+    const props = codexPickerProps(path);
     if (!props) return null;
     const model = one(models.filter((model) => model.id === props.model));
     const reasoning = canonical(props.reasoningEffort);
@@ -1697,13 +1700,31 @@
     const order = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
     const initial = readMain(op, main);
     const model = models.find((m) => m.id === initial.model);
+    // 目录可能有 Max，而该模型的官方滑杆会从 Xhigh 直接跳到 Ultra。
+    // 先核实刚选中模型的实际档位，再发方向键。旧版没有选择器时仍走原轨道。
+    const picker = codexPickerProps(committedPath(op.target.trigger));
+    if (picker && initial.reasoning !== wanted) {
+      const selectable = picker.powerSelections.some(
+        (p) =>
+          p.model === initial.model &&
+          p.reasoningEffort === wanted &&
+          !p.disabled &&
+          !p.isDisabled &&
+          !p.isLocked &&
+          !p.isCurrentOnly,
+      );
+      if (picker.model !== initial.model || !selectable) throw new Error(tr('官方推理档位不可达'));
+    }
+    const forward = order.indexOf(wanted) > order.indexOf(initial.reasoning);
     let actual = initial;
     for (let i = 0; i < model.reasoning.length + 1 && actual.reasoning !== wanted; i++) {
       const slider = reasoningTrack(main);
       if (!slider || !order.includes(actual.reasoning) || !order.includes(wanted))
         throw new Error(tr('官方推理滑块不可用'));
-      const key =
-        order.indexOf(wanted) > order.indexOf(actual.reasoning) ? 'ArrowRight' : 'ArrowLeft';
+      // 老版滑杆如果越过目标，不能反向来回试档。
+      const needsForward = order.indexOf(wanted) > order.indexOf(actual.reasoning);
+      if (forward !== needsForward) throw new Error(tr('官方推理档位不可达'));
+      const key = forward ? 'ArrowRight' : 'ArrowLeft';
       const before = actual.reasoning;
       phase(op, tr('调整推理滑块'));
       pressKey(op, slider, key, true);

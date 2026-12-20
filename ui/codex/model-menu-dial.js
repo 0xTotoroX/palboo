@@ -1,10 +1,11 @@
 /* [INPUT]: 开发版已启用的模型快切、官方高级菜单、已提交的模型行与选择器能力。
- * [OUTPUT]: 随官方选择与菜单重建重新核验的临时子节点、滑选预览、松手复核和单次提交；返回清理函数。
+ * [OUTPUT]: 悬停预览模型，拨盘单次提交，点选模型行交回官方简版；返回清理函数。
  * [POS]: Work/Codex 菜单交互，普通 Chat 及原生单击不接管。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { nativePath } from './side-chat-native.js';
 import { pickerFor, pickerPowers, pickerSpeedAvailable } from './model-picker-options.js';
 import { createMenuArc } from './model-menu-arc.js';
 import {
+  modelLabel,
   reasoningLevels,
   modelSpeeds,
   sameModelSelection,
@@ -58,7 +59,8 @@ function visibleLevels(model, hidden, current) {
   if (shown.has('persistent')) levels.push('persistent');
   return levels;
 }
-function readRows(view, trigger, snap, known) {
+function readRows(view, target, snap, known) {
+  const { trigger } = target;
   if (
     snap.source === 'chatgpt' ||
     !['ready', 'waiting'].includes(snap.status) ||
@@ -94,9 +96,12 @@ function readRows(view, trigger, snap, known) {
     return;
   const powers = pickerPowers(picker);
   if (!powers.length) return;
-  // 只在同一目录内复用已确认的单模型滑杆限制。
-  const cache = known.get(picker.models) ?? new Map();
-  known.set(picker.models, cache);
+  // 宿主切换模型时可能重建整个数组。同一输入区和同一份目录内按模型复用
+  // 已核实的滑杆限制，换聊或能力变化时失效。
+  const scope = target.scope ?? trigger;
+  const catalog = JSON.stringify([target.token, snap.models]);
+  const saved = known.get(scope);
+  const cache = saved?.catalog === catalog ? saved.levels : new Map();
   const rows = new Map(),
     seen = new Set();
   let anchor;
@@ -124,6 +129,7 @@ function readRows(view, trigger, snap, known) {
   if (!anchor || (!recommended && checked !== anchor)) return;
   // 推荐滑杆会跨模型，不能用它覆盖用户选中具体模型时确认过的能力。
   if (!recommended) cache.set(current.id, powers);
+  known.set(scope, { catalog, levels: cache });
   return {
     rows,
     radios,
@@ -307,11 +313,26 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
     session?.abort();
     session = null;
   }
-  function warn(message) {
+  function warn(message, { trigger, composer }) {
     if (!live()) return;
     feedback ??= createFloatingFeedback(document.body, { fixed: true });
     feedback.content.textContent = message || 'Some model settings may not have taken effect.';
     feedback.show();
+    // 窄窗的右下角可能正是模型入口。只抬高本条提示，保留关闭按钮及输入区命中。
+    const card = feedback.content.parentElement;
+    card.style.removeProperty('margin-bottom');
+    const rect = card.getBoundingClientRect();
+    const button = trigger.getBoundingClientRect();
+    if (
+      rect.left < button.right &&
+      rect.right > button.left &&
+      rect.top < button.bottom &&
+      rect.bottom > button.top
+    ) {
+      const top = Math.min(button.top, composer?.getBoundingClientRect().top ?? button.top);
+      card.style.marginBottom =
+        (rect.bottom - top) / (card.currentCSSZoom || layoutZoom(card)) + 8 + 'px';
+    }
   }
   function open(event) {
     if (!live() || !event.isTrusted || event.button > 0) return;
@@ -341,8 +362,9 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
     const main = menuFor(trigger);
     const fromTrigger = trigger.contains(targetNode);
     if (!fromTrigger && !main?.contains(targetNode)) return;
-    // 原生行负责选择。只在同一菜单仍然打开时恢复展开视图。
-    watchMenu(api, target, Boolean(row || (fromTrigger && !main)), row ? main : null);
+    // 点模型行由宿主选中并返回简版。只有主动打开列表或拨盘提交才允许再次展开。
+    if (row) return dismiss();
+    watchMenu(api, target, fromTrigger && !main);
   }
 
   function watchMenu(api, target, direct, previousMenu = null) {
@@ -503,7 +525,7 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
       if (!stillTarget() || snap.source === 'chatgpt' || snap.status === 'conflict')
         return dismiss();
       if (!linked()) return retry();
-      const data = readRows(view, trigger, snap, known);
+      const data = readRows(view, target, snap, known);
       if (!data) return retry();
       stopTransition();
       const excluded = new Set(hidden);
@@ -553,7 +575,7 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
           if (generation !== attempt || !stillTarget()) return;
           const updated =
             linked() && latest.target?.id === snap.target.id
-              ? readRows(view, trigger, latest, known)
+              ? readRows(view, target, latest, known)
               : null;
           const fresh = updated?.rows.get(row);
           const matched = sameModelSelection(latest.current, selection);
@@ -570,7 +592,7 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
             const active = menuFor(trigger);
             if (active) {
               watchMenu(api, target, false, active);
-              if (!matched) warn('The model picker changed. Try again.');
+              if (!matched) warn('The model picker changed. Try again.', target);
             }
             return;
           }
@@ -602,6 +624,16 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
             }
             return;
           }
+          const actual = result.snapshot?.current;
+          if (
+            result.status === 'partial' &&
+            result.snapshot?.target?.id === snap.target.id &&
+            actual?.model === selection.model &&
+            actual.reasoning &&
+            actual.reasoning !== selection.reasoning &&
+            actual.speed === selection.speed
+          )
+            failure = `${modelLabel(selection.reasoning)} wasn’t applied. ${fresh.label} is set to ${modelLabel(actual.reasoning)}.`;
           if (result.status === 'failed')
             failure =
               result.snapshot?.status === 'busy'
@@ -619,7 +651,7 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
         }
         if (generation !== attempt || !stillTarget()) return;
         if (linked()) watchMenu(api, target, false, menu);
-        warn(failure);
+        warn(failure, target);
       }
       function reconnect() {
         if (signal.aborted) return;
@@ -630,7 +662,7 @@ export function installModelMenuDial(isCurrent, hiddenLevels = () => []) {
       reveal();
     }
     if (previousMenu) {
-      // 行点击后原生列表可能在同一帧内替换两次。直接跟随这次局部提交，
+      // 拨盘提交后原生列表可能在同一帧内替换两次。直接跟随这次局部提交，
       // 避免先露出空白菜单再等新一帧测量。
       transition = new MutationObserver(inspect);
       transition.observe(previousMenu, {
@@ -718,6 +750,47 @@ function bind({
     arc.show(rows.get(row), current);
   };
   show(source);
+  // 从已预览的行斜移到拨盘时，途中经过的行只有停留才接管预览。
+  // 轨迹与拨盘均换算到视口坐标，镜像布局同样适用。
+  let origin = null,
+    previewTimer = 0;
+  function clearHover() {
+    clearTimeout(previewTimer);
+    origin = null;
+  }
+  function movingToDial(x, y) {
+    if (!origin) return false;
+    const edge = (bounds.x + (bounds.left ? bounds.width : 0)) * bounds.zoom;
+    if (edge === origin.x) return false;
+    const progress = (x - origin.x) / (edge - origin.x);
+    if (progress <= 0 || progress > 1) return false;
+    // 在当前横坐标上，指针应位于通向拨盘近侧两个角的连线之间。
+    const top = origin.y + (bounds.y * bounds.zoom - origin.y) * progress;
+    return y >= top && y <= top + bounds.height * bounds.zoom * progress;
+  }
+  function hover(e) {
+    if (drag || !e.isTrusted || e.pointerType !== 'mouse' || e.buttons) return;
+    clearTimeout(previewTimer);
+    const row = rowOf(e);
+    if (!row) return;
+    const next = row === data.checked ? data.anchor : row;
+    const x = e.clientX,
+      y = e.clientY;
+    if (next === source) {
+      origin = { x, y };
+      return;
+    }
+    const preview = () => {
+      if (!rows.has(next) || blocked(row) || !view.contains(row)) return;
+      origin = { x, y };
+      show(next);
+    };
+    if (movingToDial(x, y)) previewTimer = setTimeout(preview, 140);
+    else preview();
+  }
+  view.addEventListener('pointerover', hover, options);
+  view.addEventListener('pointermove', hover, options);
+  view.addEventListener('pointerleave', clearHover, { signal });
   const nativeEffort = trigger.dataset.selectedReasoningEffort;
   const valid = () =>
     menuFor(trigger) === menu &&
@@ -807,6 +880,7 @@ function bind({
   signal.addEventListener(
     'abort',
     () => {
+      clearHover();
       arc.collapse();
       observer.disconnect();
       size.disconnect();
@@ -823,8 +897,9 @@ function bind({
       if (!e.isTrusted || e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || drag)
         return;
       if (!own(e) && (!rows.has(row) || blocked(row))) return;
-      // 滚轮预览后直接抓住小球，从眼前的档位继续拖动。
-      if (row || source !== data.anchor) show(row ?? data.anchor);
+      clearHover();
+      // 点拨盘锁定眼前预览的模型和档位。只有从模型行起拖才由按下的行决定。
+      if (row) show(row);
       const inside = e.composedPath().includes(arc.board);
       if (own(e) && !inside) {
         stop(e);
@@ -906,6 +981,7 @@ function bind({
       if (!onDial) {
         const row = rowOf(e);
         if (!rows.has(row) || blocked(row)) return;
+        clearHover();
         show(row);
         stop(e);
         arc.board.focus({ preventScroll: true });

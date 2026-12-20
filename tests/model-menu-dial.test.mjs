@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { installModelControlFixture, records } from './model-control-fixture.mjs';
 /* [INPUT]: 开发版原生菜单拨盘与合成的已提交模型选择器。
- * [OUTPUT]: 默认推荐与反复点选、菜单重建、单弧位置、菜单扩展、缩放后的贴合与命中、共用外观、英文和速度图标、档位、速度、原生点击、滚动、目标过期和清理检查。
+ * [OUTPUT]: 悬停预览与单击拨盘、原生简版交接、默认推荐、菜单重建、缩放与命中、档位、速度、滚动、目标过期和清理检查。
  * [POS]: Chromium 隔离验收，不访问真实聊天。 [PROTOCOL]: 见 tests/AGENTS.md。 */
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
@@ -153,6 +153,9 @@ for (const left of [false, true]) {
       assert.equal(await dial.locator('header').count(), 0);
       await rows.nth(1).click();
       assert.equal(await p.evaluate(() => clicks), 1);
+      await dial.waitFor({ state: 'detached' });
+      await p.locator('#trigger').click();
+      await dial.waitFor();
       await rows.last().scrollIntoViewIfNeeded();
       assert.deepEqual(await dial.boundingBox(), box);
       await down(15);
@@ -607,6 +610,35 @@ test('one visible effort stays selectable even below the only tick', async (t) =
   ]);
 });
 
+test('a missing live step never sends slider keys even when the catalog lists it', async (t) => {
+  const { p, trigger } = await openSpeedDial(t, true);
+  await p.keyboard.press('Escape');
+  await trigger.evaluate((el) => {
+    const picker = el.__reactFiber$test.memoizedProps;
+    picker.powerSelections = picker.powerSelections.filter((p) => p.reasoningEffort !== 'xhigh');
+    window.sliderKeys = 0;
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.target.closest('[data-reasoning-slider]')) sliderKeys++;
+      },
+      true,
+    );
+  });
+  const res = await p.evaluate(async () => {
+    const api = window.__palbooModelControl;
+    const s = await api.snapshot(false);
+    return api.apply({
+      target: s.target,
+      expectedRevision: s.revision,
+      selection: { ...s.current, reasoning: 'xhigh' },
+    });
+  });
+  assert.notEqual(res.status, 'success');
+  assert.match(res.message, /官方推理档位不可达|requested reasoning level/i);
+  assert.deepEqual(await p.evaluate(() => [sliderKeys, host.changes]), [0, []]);
+});
+
 test('unknown speed waits; locked current Fast can be left but never silently reset', async (t) => {
   const { p, dial, board } = await fixture(t);
   await p.keyboard.press('Escape');
@@ -654,7 +686,7 @@ test('return to source row after a drag never leaks a native model click', async
   assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
   await rows.nth(2).click();
   assert.equal(await p.evaluate(() => clicks), 1);
-  await dial.waitFor();
+  await dial.waitFor({ state: 'detached' });
 });
 
 for (const kind of ['radio', 'checkbox'])
@@ -716,7 +748,7 @@ test('inward pull over the list also commits on the mirrored side', async (t) =>
   ]);
 });
 
-test('passing over other models holds the current model and a reversed pull collapses the menu', async (t) => {
+test('hover changes only the preview, preserving matching geometry and the current checkmark', async (t) => {
   const { p, dial, board, rows, down, point } = await fixture(t, { zoom: 1.2 });
   await p.keyboard.press('Escape');
   await p.evaluate(() => {
@@ -737,10 +769,12 @@ test('passing over other models holds the current model and a reversed pull coll
   const initial = await geometry();
   for (const i of [1, 2, 0]) {
     await rows.nth(i).hover();
-    assert.equal(await dial.locator('output strong').innerText(), 'Model 0');
+    assert.equal(await dial.locator('output strong').innerText(), 'Model ' + i);
+    assert.equal(await rows.first().getAttribute('aria-checked'), 'true');
     assert.deepEqual(await geometry(), initial);
     assert.deepEqual(await dial.boundingBox(), bounds);
   }
+  assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
   await down(2);
   await point(2, 1);
   await dial.locator('.pull .stop.active').waitFor();
@@ -758,8 +792,42 @@ test('passing over other models holds the current model and a reversed pull coll
   assert.equal(await p.evaluate(() => calls[0].selection.speed), 'standard');
 });
 
+for (const left of [false, true]) {
+  test(
+    'hover, cross neighboring rows diagonally, click one grade on the ' + (left ? 'left' : 'right'),
+    async (t) => {
+      const { p, rows, dial } = await fixture(t, { left });
+      await rows.nth(1).hover();
+      const label = dial.locator('.level').nth(5);
+      const rect = await label.boundingBox();
+      await p.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2, { steps: 18 });
+      await p.waitForTimeout(190);
+      assert.equal(await dial.locator('output strong').innerText(), 'Model 1');
+      assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
+      await p.mouse.down();
+      await p.mouse.up();
+      await p.waitForFunction(() => calls.length);
+      await dial.waitFor();
+      assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
+        { model: 'id1', reasoning: 'ultra', speed: 'standard' },
+      ]);
+      assert.equal(await p.evaluate(() => clicks), 0);
+    },
+  );
+}
+test('pausing on a crossed row previews it, while a disabled row cannot take over', async (t) => {
+  const { p, rows, dial } = await fixture(t);
+  await rows.nth(1).hover();
+  const r = await rows.nth(2).boundingBox();
+  await p.mouse.move(r.x + r.width - 30, r.y + 7);
+  await dial.locator('output strong').filter({ hasText: 'Model 2' }).waitFor();
+  await rows.nth(3).evaluate((el) => el.setAttribute('aria-disabled', 'true'));
+  await rows.nth(3).hover();
+  assert.equal(await dial.locator('output strong').innerText(), 'Model 2');
+  assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
+});
 test('switching from Astra offers Sol Ultra Fast even if the open picker only offers Fast', async (t) => {
-  const { p, rows, dial, down, point } = await fixture(t);
+  const { p, rows, dial, point } = await fixture(t);
   await p.evaluate(() => {
     picker.models[0].ultrafast = false;
     picker.serviceTierOptions.pop();
@@ -768,7 +836,10 @@ test('switching from Astra offers Sol Ultra Fast even if the open picker only of
   await dial.waitFor();
   await rows.first().hover();
   assert.equal(await dial.locator('.pull:visible').count(), 0);
-  await down(2);
+  await rows.nth(2).hover();
+  const ball = await dial.locator('.thumb circle').boundingBox();
+  await p.mouse.move(ball.x + ball.width / 2, ball.y + ball.height / 2);
+  await p.mouse.down();
   await point(2, 2);
   await p.mouse.up();
   await p.waitForFunction(() => calls.length);
@@ -1167,7 +1238,7 @@ async function installRecommendedPicker(p) {
   });
 }
 
-test('recommended mode tracks the effective model through repeated native row changes', async (t) => {
+test('native row clicks stay in the official simple view until the user explicitly expands it again', async (t) => {
   const { p, rows, dial, board, point } = await fixture(t);
   await p.keyboard.press('Escape');
   await installRecommendedPicker(p);
@@ -1176,8 +1247,20 @@ test('recommended mode tracks the effective model through repeated native row ch
   assert.equal(await dial.locator('output strong').innerText(), 'Model 2');
   assert.equal(await rows.first().getAttribute('aria-checked'), 'true');
   const seq = [2, 0, 3, 1, 0, 0, 2, 3, 0];
-  for (const index of seq) {
+  for (const [i, index] of seq.entries()) {
     await rows.nth(index).click();
+    const toggle = p.locator('[data-model-picker-view=simple] [data-model-picker-view-toggle]');
+    await toggle.waitFor();
+    await p.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    assert.equal(await dial.count(), 0);
+    assert.equal(await p.evaluate(() => toggles), i);
+    assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
+    await toggle.click();
     await dial.waitFor();
     assert.equal(await dial.count(), 1);
     assert.equal(
@@ -1199,6 +1282,42 @@ test('recommended mode tracks the effective model through repeated native row ch
     await p.evaluate(() => calls.map((c) => [c.selection.model, c.expectedRevision])),
     [['id2', String(seq.length + 1)]],
   );
+});
+
+test('hover uses verified slider steps across equivalent catalog copies, scoped to the input', async (t) => {
+  const { p, rows, dial } = await fixture(t);
+  await p.keyboard.press('Escape');
+  await installRecommendedPicker(p);
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  const reopen = p.locator('[data-model-picker-view-toggle]');
+  await rows.nth(1).click();
+  await p.evaluate(() => {
+    picker.powerSelections = picker.powerSelections.filter((p) => p.reasoningEffort !== 'max');
+  });
+  await reopen.click();
+  await dial.waitFor();
+  const labels = () => dial.locator('.level').allTextContents();
+  assert.ok(!(await labels()).includes('Max'));
+  await rows.nth(2).click();
+  await p.evaluate(() => {
+    picker.models = structuredClone(picker.models);
+  });
+  await reopen.click();
+  await dial.waitFor();
+  assert.ok((await labels()).includes('Max'));
+  await rows.nth(1).hover();
+  assert.equal(await dial.locator('output strong').innerText(), 'Model 0');
+  assert.ok(!(await labels()).includes('Max'));
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => {
+    window.token = 'second-composer';
+  });
+  await p.locator('#trigger').click();
+  await dial.waitFor();
+  await rows.nth(1).hover();
+  assert.ok((await labels()).includes('Max'));
+  assert.deepEqual(await p.evaluate(() => calls), []);
 });
 
 test('new menu rows, portal replacements and an interrupted drag recover with one live dial', async (t) => {
@@ -1351,6 +1470,32 @@ test('only a user dismissal cancels a pending dial refresh', async (t) => {
   assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
 });
 
+test('a partial effort change reports the verified selection, not the preview', async (t) => {
+  const { p, rows, dial } = await fixture(t);
+  await p.addStyleTag({ content: '#trigger{position:fixed;right:50px;bottom:24px}' });
+  await p.evaluate(() => {
+    window.__palbooModelControl.apply = async (command) => {
+      calls.push(command);
+      return {
+        status: 'partial',
+        snapshot: { target: command.target, current: { ...command.selection, reasoning: 'high' } },
+      };
+    };
+  });
+  await rows.nth(2).hover();
+  const r = await dial.locator('.level').nth(4).boundingBox();
+  await p.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+  assert.equal(
+    await p.locator('.palboo-feedback-content').innerText(),
+    'Max wasn’t applied. Model 2 is set to High.',
+  );
+  const popup = await p.locator('.palboo-feedback').boundingBox();
+  const trigger = await p.locator('#trigger').boundingBox();
+  assert.ok(popup.y + popup.height <= trigger.y);
+  await p.locator('#trigger').click({ trial: true });
+  assert.equal(await p.evaluate(() => calls.length), 1);
+});
+
 test('a failed gesture keeps a still-open menu usable and never replays the write', async (t) => {
   const { p, dial, point, down } = await fixture(t);
   await p.evaluate(() => {
@@ -1404,9 +1549,11 @@ test('saved effort layout is applied per model; a hidden current grade stays rea
   const labels = () => dial.locator('.level').allTextContents();
   assert.deepEqual(await labels(), ['High', 'Xhigh', 'Max', 'Ultra', '']);
   const initial = await dial.boundingBox();
-  await down(1);
+  await rows.nth(1).hover();
   assert.deepEqual(await labels(), ['High', 'Max', '']);
   assert.deepEqual(await dial.boundingBox(), initial);
+  assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
+  await down(1);
   await p.keyboard.press('Escape');
   await p.mouse.up();
   await p.evaluate(() => {
