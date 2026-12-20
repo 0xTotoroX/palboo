@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runBot } from './rpc.mjs';
 import { readCatalog, hash } from './catalog.mjs';
 
 const sdk = (path) =>
@@ -37,7 +38,6 @@ export function authorize(name, catalog, binding, fingerprint) {
 
 export async function guardedTool(action) {
   const original = (await sdk('extensions/cursor-grokbot-agents/tools/' + action + '.js')).default;
-  const list = (await sdk('extensions/cursor-grokbot-agents/tools/list.js')).default;
   const { defineTool } = await sdk('tools.js');
   return defineTool({
     description: original.description,
@@ -55,16 +55,19 @@ export async function guardedTool(action) {
           catalog,
           configured: catalog.bots.map(({ name, description }) => ({ name, description })),
         };
-      const bot = authorize(input.agent, catalog, binding, fingerprint);
-      if (action !== 'ask') {
-        const { contacted } = await list.execute({}, ctx);
-        const matches = contacted.filter((c) => c.name.toLowerCase() === bot.name.toLowerCase());
-        if (matches.length !== 1 || matches[0].sessionId !== bot.id)
-          throw Error('The Bot contact has changed.');
-        const current = authorize(input.agent, readCatalog(), binding, await credentialHash());
-        if (current.id !== bot.id) throw Error('The Bot identity has changed.');
-      }
-      return original.execute(input, ctx);
+      const verify = async () => {
+        const current = JSON.parse(readFileSync(join(process.cwd(), 'binding.json'), 'utf8'));
+        if (
+          current.installationId !== binding.installationId ||
+          current.account !== binding.account ||
+          current.fingerprint !== binding.fingerprint
+        )
+          throw Error('BDK binding changed.');
+        const bot = authorize(input.agent, readCatalog(), current, await credentialHash());
+        if (bot.hidden) throw Error('Select a visible Bot.');
+        return bot;
+      };
+      return runBot(sdk, binding, verify, action, input, ctx);
     },
   });
 }

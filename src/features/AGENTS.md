@@ -21,6 +21,7 @@ bots 使用现有主界面与 owner，本机委派与 grokbotEnabled 共用 bots
 - `local_agents.rs` 区分缺插件、插件停用和已就绪的委派策略，旧独立 Skill 继续返回可用本机目标，同时标记可安装完整插件；缓存适配器名单，展示与点选时按各 Agent 的开关过滤。整组换位的目标接到草稿后，只向现有宿主读取只读名单，限 200 毫秒，超时或无缓存时返回空预览。归属提交后再发现本机目标和同步远端目录。仅在已打开或接手中的面板读取委派状态，关闭后拒绝旧 owner；显式打开未接入的面板只返回 pluginSetup，不读取目标或调用宿主；原生安装前核对当前 owner、承载和安装状态。工作台 snapshot 与设置的 bots-catalog 均提供 localEnabled、botEnabled 和 localAgents（id、name、available）。select-local 带 agentId、可选 agent 名称及原输入目标，操作时重新枚举；仅开启委派时跳过 BDK 名单、同步和全部 Bot 专属操作。
 
 - `bot_setup.rs` 与 `grokbot-provider/`：设置专用 `POST /api/grokbot/setup` 接受 `status/install/login/connect`。先核验已有回环服务，再按需暂存安装锁定官方 npm 依赖，官方登录使用独立目录。身份、名单和启动回读通过后，保存本地启用记录；自管进程随 Palboo 退出，下次启动按原绑定恢复。内嵌文件逐项许可，不含 SDK、账号或消息。
+- `grokbot-provider/rpc.mjs` 通过 BDK 校验云端账号和已有 Bot UUID，沿用数字会话 ID、读游标和串行锁。启动自管实例时只替换匹配原版指纹的旧适配文件，外部实例独立维护。
 - `bots.rs`：本机 BDK 名单传输与 OS 文件监听；过滤账号槽/roster/侧栏分组/ui-agent-refs 事件，以原有可见读取节奏消费变化，60秒健康兜底；手动模式回收 watcher，首次/显式刷新/动作时读取；停止时回收缓存；校验账号、修订、stale布尔值及 Bot 身份字段，保留有效的过期目录供展示，过期资料仍禁止填入操作，异常目录显示同步失败；可选 sidebar 校验版本、组 ID、置顶位置与可见身份的唯一完整覆盖，兼容旧目录；不消费回复游标。
 
 Bot 的 open-app 动作沿用功能 owner 和开关校验，通过 LaunchServices 按固定 bundle ID 打开 Grok Bot，不接受任意路径或 URL；不依赖 Codex 连接或有效目录，不调用咨询、不改变 stale 状态、不消费回复。

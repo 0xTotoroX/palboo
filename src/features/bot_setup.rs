@@ -139,6 +139,7 @@ fn stage_assets(dir: &Path) -> Result<()> {
     asset!("package-lock.json");
     asset!("catalog.mjs");
     asset!("guard.mjs");
+    asset!("rpc.mjs");
     asset!("manage.mjs");
     asset!("serve.mjs");
     asset!("bot/agent.ts");
@@ -151,6 +152,29 @@ fn stage_assets(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+// Repair only the exact v1 provider we shipped. Never update an external listener,
+// a customized provider, node_modules, login files or the per-account state.
+fn refresh_transport(dir: &Path) -> Result<()> {
+    use sha2::{Digest, Sha256};
+    const V1: &str = "fe7c1342bcfb9e7a5c872c655de46be91be6b9b870b1784fd25bf4dc4dc93d39";
+    let guard = dir.join("guard.mjs");
+    if !fs::symlink_metadata(&guard)?.is_file()
+        || format!("{:x}", Sha256::digest(fs::read(&guard)?)) != V1
+    {
+        return Ok(());
+    }
+    let rpc = dir.join("rpc.mjs");
+    let data = include_bytes!("grokbot-provider/rpc.mjs");
+    match fs::symlink_metadata(&rpc) {
+        Ok(meta) if meta.is_file() && fs::read(&rpc)? == data => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            crate::config::write_private(&rpc, data)?;
+        }
+        _ => anyhow::bail!("Grok Bot transport has local changes"),
+    }
+    crate::config::write_private(&guard, include_bytes!("grokbot-provider/guard.mjs"))
+}
+
 async fn start(dir: &Path, node: &Path, base: &str, cache: &Path, id: &str) -> Result<Value> {
     if let Some((status, _)) = probe(base, cache).await {
         return Ok(status);
@@ -161,6 +185,7 @@ async fn start(dir: &Path, node: &Path, base: &str, cache: &Path, id: &str) -> R
     {
         return Ok(json!({"state":"starting"}));
     }
+    refresh_transport(dir)?;
     let port = reqwest::Url::parse(base)?
         .port()
         .context("Missing BDK port")?;
@@ -304,6 +329,22 @@ mod tests {
     use super::*;
     use axum::{Json, Router, routing::post};
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn packaged_transport_ignores_local_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        stage_assets(dir).unwrap();
+        assert_eq!(
+            fs::read(dir.join("rpc.mjs")).unwrap(),
+            include_bytes!("grokbot-provider/rpc.mjs")
+        );
+        fs::write(dir.join("guard.mjs"), "custom").unwrap();
+        fs::remove_file(dir.join("rpc.mjs")).unwrap();
+        refresh_transport(dir).unwrap();
+        assert_eq!(fs::read(dir.join("guard.mjs")).unwrap(), b"custom");
+        assert!(!dir.join("rpc.mjs").exists());
+    }
 
     #[tokio::test]
     async fn probe_refused_compatible_and_occupied_ports() {

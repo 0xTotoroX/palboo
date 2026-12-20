@@ -102,12 +102,34 @@ test(
     symlinkSync(resolve(modules), join(runtime, 'node_modules'), 'dir');
     let identity = 'wrong',
       writes = 0;
-    const backend = createServer((req, res) => {
+    const agentId = '10000000-0000-4000-8000-000000000000';
+    let remoteId = agentId,
+      busy = false;
+    const entries = [];
+    const backend = createServer(async (req, res) => {
       res.setHeader('content-type', 'application/json');
       if (req.url === '/auth/exchange_user_api_key')
         res.end(JSON.stringify({ accessToken: 'fixture-session' }));
       else if (req.url.endsWith('/GetMe')) res.end(JSON.stringify({ authId: identity }));
-      else {
+      else if (req.url.endsWith('/ListGrokBotAgents'))
+        res.end(
+          JSON.stringify({
+            agents: [
+              { name: 'Example', kind: 'GROK_BOT_AGENT_KIND_AGENT', id: '123', agentId: remoteId },
+            ],
+          }),
+        );
+      else if (req.url.endsWith('/ListGrokBotAgentStatuses'))
+        res.end(JSON.stringify({ statuses: [{ agentId, isRunning: busy }] }));
+      else if (req.url.endsWith('/ListGrokBotTranscriptEntries'))
+        res.end(JSON.stringify({ entries }));
+      else if (req.url.endsWith('/SendGrokBotUserMessage')) {
+        const request = JSON.parse(await new Response(req).text());
+        assert.equal(request.agentId, agentId);
+        assert.equal(request.text, 'fixture');
+        writes++;
+        res.end(JSON.stringify({ dispatched: true }));
+      } else {
         writes++;
         res.writeHead(403);
         res.end('{}');
@@ -188,6 +210,29 @@ test(
     assert.equal(result?.result?.catalog?.installationId, id, JSON.stringify(result));
     assert.equal(result.result.catalog.callUnavailable, false);
     assert.equal(result.result.catalog.bots.length, 1);
+    const ask = () => call('ask', { agent: 'Example', message: 'fixture', wait_seconds: 0 });
+    remoteId = randomUUID();
+    assert.ok((await ask()).isError);
+    remoteId = agentId;
+    busy = true;
+    assert.ok((await ask()).isError);
+    busy = false;
+    assert.equal(writes, 0);
+    const accepted = await ask();
+    assert.equal(accepted.result?.status, 'running', JSON.stringify(accepted));
+    assert.equal(accepted.result.sessionId, '123');
+    assert.equal(writes, 1);
+    const reply = { kind: 'send-message', message: { type: 'text', content: 'original reply' } };
+    entries.push({
+      seq: '401',
+      updatedSeq: '402',
+      entryKind: 'send-message',
+      body: Buffer.from(JSON.stringify(reply)).toString('base64'),
+    });
+    const check = () => call('check', { agent: 'Example', wait_seconds: 0 });
+    assert.equal((await check()).result.reply, 'original reply');
+    assert.equal((await check()).result.reply, undefined);
+    writes = 0;
     roster(cache, 'other');
     assert.equal((await call('list')).result.catalog.callUnavailable, true);
     const denied = await call('ask', { agent: 'Example', message: 'fixture' });
