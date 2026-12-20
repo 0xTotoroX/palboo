@@ -679,7 +679,10 @@ test('desktop retries only an interrupted preview and cancels one group on persi
         },
       };
       window.desktop.startDesktop(async (p, signal) => {
-        if (p.op === 'state') return structuredClone(state);
+        if (p.op === 'state') {
+          events.push('state');
+          return structuredClone(state);
+        }
         if (p.op === 'main-window') return { valid: true };
         if (p.op === 'main-anchor') return {};
         if (p.op === 'read') {
@@ -690,7 +693,8 @@ test('desktop retries only an interrupted preview and cancels one group on persi
                 'abort',
                 () => {
                   events.push('abort-' + p.id);
-                  reject(signal.reason);
+                  // 首次读取永远不回调，重试不能等它拒绝。
+                  if (p.id === 'outline') reject(signal.reason);
                 },
                 { once: true },
               ),
@@ -711,6 +715,7 @@ test('desktop retries only an interrupted preview and cancels one group on persi
     );
     await page.waitForTimeout(100);
     const log = await page.evaluate(() => events);
+    assert.equal(log.filter((e) => e === 'state').length, 1);
     assert.equal(log.filter((e) => e === 'read-next').length, 2);
     assert.equal(log.filter((e) => e === 'read-outline').length, persistent ? 2 : 1);
     assert.equal(log.includes('ready'), false);

@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop menu, bounded retry for the first read-only frame, control refresh at landing, native wake for hidden handoff, cancellable return and two-way presentation notifications.
+ * [OUTPUT]: Desktop menu, deadline-driven first read without repeated layout while waiting, control refresh at landing, native wake for hidden handoff, cancellable return and two-way presentation notifications.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -148,28 +148,43 @@ export function startDesktop(request, lease, fontSource) {
     void request({ op: 'cancel-move', id, owner, pendingOwner }).catch(() => {});
   }
   // 只重试新窗口首次只读请求。任何一个窗格没读到内容，整组都不能交出归属。
-  async function readPreview(input, signal) {
-    for (let attempt = 0; ; attempt++) {
-      const timeout = new AbortController();
-      const timer = setTimeout(() => timeout.abort(), attempt ? 2200 : 1200);
-      try {
-        const guard = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
-        guard.throwIfAborted();
-        const value = await request(input, guard);
-        guard.throwIfAborted();
-        return value;
-      } catch (e) {
-        if (stopped || cancelling || signal?.aborted) throw e;
-        const entry = state?.features.find((item) => item.id === input.id);
-        if (entry?.pending?.owner !== input.owner || state?.pendingPlacement !== 'desktop') throw e;
-        if (attempt) {
-          recover(input.id, input.owner, input.owner);
-          throw e;
-        }
-      } finally {
+  function readPreview(input, signal, retry = false) {
+    const timeout = new AbortController();
+    const guard = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+    return new Promise((resolve, reject) => {
+      // 隐藏 WebView 可能迟迟不交付 fetch 的取消回调。计时到点直接接管，忽略旧结果。
+      const timer = setTimeout(
+        () => {
+          timeout.abort();
+          failed(timeout.signal.reason);
+        },
+        retry ? 2200 : 1200,
+      );
+      function failed(error) {
         clearTimeout(timer);
+        const entry = state?.features.find((item) => item.id === input.id);
+        if (
+          stopped ||
+          cancelling ||
+          signal?.aborted ||
+          entry?.pending?.owner !== input.owner ||
+          state?.pendingPlacement !== 'desktop'
+        )
+          return reject(error);
+        if (!retry) return resolve(readPreview(input, signal, true));
+        recover(input.id, input.owner, input.owner);
+        reject(error);
       }
-    }
+      request(input, guard).then(
+        (value) => {
+          clearTimeout(timer);
+          if (!timeout.signal.aborted) resolve(value);
+        },
+        (error) => {
+          if (!timeout.signal.aborted) failed(error);
+        },
+      );
+    });
   }
   async function featureRequest(input, signal) {
     if (
@@ -382,6 +397,18 @@ export function startDesktop(request, lease, fontSource) {
   }
   async function poll() {
     if (polling || stopped) return;
+    // 来源快照全部就绪后，首屏依靠各面板的读取结果推进。隐藏期间无需每 400ms 重排整组。
+    if (
+      !shown &&
+      state?.pendingPlacement === 'desktop' &&
+      mounts.size &&
+      state.features.every(
+        (entry) =>
+          !entry.pending ||
+          (entry.pending.ready && mounts.has(`${entry.id}:${entry.pending.owner}`)),
+      )
+    )
+      return;
     polling = true;
     const previous = state;
     try {
