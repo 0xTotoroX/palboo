@@ -1,9 +1,10 @@
 /* [INPUT]: 当前聊天滚动区、原生输入区、宿主主题以及模型快切共享的预设与档位偏好。
- * [OUTPUT]: 仅在聊天底部显示的随宿主配色的收藏条、自定义名标签、串行应用最后一次点选、供拨盘读取的档位偏好。
+ * [OUTPUT]: 聊天底部的液态 Clear 收藏条、自定义名标签、串行应用最后一次点选、供拨盘读取的档位偏好。
  * [POS]: 开发版 Work/Codex 输入框。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
 import { modelPresetTag, sameModelSelection, supportsModelSpeed } from '../features/model/catalog';
 import { presetMaterial } from '../features/model/preset-material.js';
+import { createSvgGlass } from '../surfaces/theme/glass/svg.js';
 import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
 import { pickerFor, pickerPowers, pickerSpeedAvailable } from './model-picker-options.js';
 import css from './model-composer-presets.css';
@@ -75,6 +76,37 @@ function presetButton({ preset, modelName, showDetails }) {
   button.setAttribute('aria-label', button.title);
   return button;
 }
+// 每个标签独立折射背景，共用尺寸监听。仅在标签或透明度偏好变化时重新挂载。
+function presetGlass(entries, signal) {
+  const reduced = matchMedia('(prefers-reduced-transparency: reduce)');
+  const lenses = new Map();
+  const size = new ResizeObserver((changes) => {
+    for (const { target, contentRect } of changes) {
+      if (!contentRect.height || !entries.contains(target)) continue;
+      try {
+        if (!lenses.has(target)) lenses.set(target, createSvgGlass(target));
+        lenses.get(target).refresh('clear');
+      } catch {
+        lenses.get(target)?.destroy();
+        lenses.delete(target);
+        size.unobserve(target);
+      }
+    }
+  });
+  function clear() {
+    size.disconnect();
+    for (const lens of lenses.values()) lens.destroy();
+    lenses.clear();
+  }
+  function sync() {
+    clear();
+    if (!reduced.matches)
+      for (const button of entries.children) size.observe(button, { box: 'border-box' });
+  }
+  reduced.addEventListener('change', sync, { signal });
+  signal.addEventListener('abort', clear, { once: true });
+  return sync;
+}
 // 输入框会盖在滚动区上方。滚动时只切换可见性，避免改变可视高度让底部判断来回跳变。
 function followTranscriptEnd(host, root, signal) {
   if (!root?.matches('.thread-scroll-container')) {
@@ -133,6 +165,7 @@ export function installComposerPresets({ isCurrent, request, themeRoot = null })
   entries.setAttribute('role', 'group');
   entries.setAttribute('aria-label', 'Model presets');
   shadow.append(entries);
+  const syncGlass = presetGlass(entries, life.signal);
   const api = () => window.__palbooModelControl;
   const target = () => (isCurrent() && !life.signal.aborted ? api()?.inputTarget() : null);
   let displayPreferences,
@@ -155,6 +188,7 @@ export function installComposerPresets({ isCurrent, request, themeRoot = null })
     current = null;
     host.remove();
     entries.replaceChildren();
+    syncGlass();
     feedback?.hide();
   }
   function warn(message) {
@@ -174,6 +208,7 @@ export function installComposerPresets({ isCurrent, request, themeRoot = null })
         fragment.append(button);
       }
       entries.replaceChildren(fragment);
+      syncGlass();
       session.signature = signature;
     }
 

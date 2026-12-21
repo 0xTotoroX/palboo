@@ -1567,14 +1567,15 @@ test('composer favorites mirror edits from model controls, apply only and hide w
   await strip.getByRole('button', { name: /Daily/ }).waitFor();
   assert.equal(await strip.getByRole('button', { name: /Pinned|Other/ }).count(), 0);
   assert.equal(await strip.locator('.entry[aria-pressed=true]').innerText(), 'Daily');
-  assert.equal(await strip.locator('svg').count(), 0);
+  assert.equal(await strip.locator('svg:not([data-csw-optics])').count(), 0);
   assert.equal(
     await strip.locator('.entry[aria-pressed=true]').getAttribute('title'),
     'Daily · 6.2 Sol · High · Ultra Fast',
   );
   const chip = strip.getByRole('button', { name: /Review/ });
   assert.equal(await chip.innerText(), 'Review');
-  assert.equal(await strip.locator('[data-csw-optics]').count(), 0);
+  await strip.locator('[data-csw-optics] feImage[href]').nth(1).waitFor({ state: 'attached' });
+  assert.equal(await strip.locator('[data-csw-optics]').count(), 2);
   for (const [scheme, surface, expected] of [
     ['light', '#efeff1', 'rgb(32, 32, 32)'],
     ['dark', '#28272c', 'rgb(229, 228, 230)'],
@@ -1605,9 +1606,12 @@ test('composer favorites mirror edits from model controls, apply only and hide w
     assert.notEqual(colors[0].outline, colors[1].outline);
     for (const { background, foreground, filter, shadow } of colors) {
       assert.equal(foreground, expected);
-      assert.match(background, / \/ 0\.0[1-9]\)$/, 'only a light tint over the composer');
-      assert.equal(filter, 'none');
-      assert.equal(shadow, 'none');
+      assert.equal(
+        background,
+        scheme === 'light' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(18, 18, 18, 0.06)',
+      );
+      assert.match(filter, /buddy-bevel-.*blur\(0\.3px\)/);
+      assert.match(shadow, /inset/);
     }
   }
   const originalChip = await chip.elementHandle();
@@ -1650,6 +1654,52 @@ test('composer favorites mirror edits from model controls, apply only and hide w
   assert.equal(await strip.count(), 0);
 });
 
+test('composer Clear lenses resize with the label and release on reduced transparency or teardown', async (t) => {
+  const { p, strip } = await composerFixture(t);
+  const button = strip.locator('.entry').first();
+  const map = button.locator('[data-csw-optics] feImage[href]');
+  await map.waitFor({ state: 'attached' });
+  const lens = await button.locator('filter').getAttribute('id');
+  await button.evaluate((node) => (node.style.width = '130px'));
+  await button.locator('feImage[width="130"]').waitFor({ state: 'attached' });
+  assert.equal(await button.locator('filter').getAttribute('id'), lens);
+  assert.equal(await map.getAttribute('height'), '28');
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await strip.evaluate(
+    (node) =>
+      (node.style.background = 'repeating-linear-gradient(105deg,#fff 0 6px,#628eb8 6px 12px)'),
+  );
+  const refracted = await button.screenshot();
+  const original = await button.evaluate((node) => {
+    const filter = node.style.backdropFilter;
+    node.style.backdropFilter = 'blur(0.3px) saturate(1)';
+    return filter;
+  });
+  assert.ok(
+    !refracted.equals(await button.screenshot()),
+    'the SVG lens changes the backdrop beyond the Clear blur alone',
+  );
+  await button.evaluate((node, filter) => (node.style.backdropFilter = filter), original);
+  const session = await p.context().newCDPSession(p);
+  const transparency = (value) =>
+    session.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value }],
+    });
+  await transparency('reduce');
+  await map.waitFor({ state: 'detached' });
+  assert.match(await button.evaluate((el) => getComputedStyle(el).backdropFilter), /^blur\(24px\)/);
+  await transparency('no-preference');
+  await map.waitFor({ state: 'attached' });
+  const old = await button.elementHandle();
+  await p.evaluate(() => controller.destroy());
+  assert.equal(
+    await old.evaluate(
+      (node) => node.querySelector('[data-csw-optics]') === null && !node.style.backdropFilter,
+    ),
+    true,
+  );
+});
+
 test('composer shows names alone after renaming while default labels retain their effort and speed', async (t) => {
   const { p, strip } = await composerFixture(t);
   await strip.waitFor();
@@ -1678,11 +1728,9 @@ test('composer shows names alone after renaming while default labels retain thei
   });
   const chips = strip.locator('.entry');
   await chips.nth(2).waitFor();
-  assert.deepEqual(await chips.allTextContents(), [
-    '6.3 Astra · Xhigh',
-    'GPT-6.3-Astra 2 · ∞',
-    '6.2 Sol · High',
-  ]);
+  // SVG 滤镜定义在标签末尾含有不可见的缩进。
+  const labels = async () => (await chips.allTextContents()).map((text) => text.trimEnd());
+  assert.deepEqual(await labels(), ['6.3 Astra · Xhigh', 'GPT-6.3-Astra 2 · ∞', '6.2 Sol · High']);
   assert.equal(await chips.nth(2).locator('.speed svg').count(), 2);
   await p.evaluate(() => {
     prefs.presets[0].name = '工程';
@@ -1690,7 +1738,7 @@ test('composer shows names alone after renaming while default labels retain thei
     window.dispatchEvent(new Event('palboo-model-preferences'));
   });
   await strip.getByRole('button', { name: /工程/ }).waitFor();
-  assert.deepEqual(await chips.allTextContents(), ['工程', '持续', '6.2 Sol · High']);
+  assert.deepEqual(await labels(), ['工程', '持续', '6.2 Sol · High']);
   assert.match(await chips.first().getAttribute('title'), /GPT-6.3-Astra · Xhigh/);
   assert.deepEqual(await p.evaluate(() => applications), []);
   await chips.nth(1).click();
