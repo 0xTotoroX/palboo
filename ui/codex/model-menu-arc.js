@@ -114,11 +114,10 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
   let oldExposed = 0,
     oldRail = 0;
   let settleFrame = 0;
-  // 速度分界使用弧线的横向中心，竖直拖动不会随曲率切到另一条轨道。
+  // 从模型行起拖时按整条弧线的横向中心划分速度。
   const center = base + bow / 2;
   const separation = Math.min(4, spacing * 0.1);
-  function snapLane(x, previous) {
-    const offset = x - center;
+  function snapLane(offset, previous) {
     const crossing = offset - previous * spacing;
     if (Math.abs(crossing) <= spacing / 2 + separation) return previous;
     return clamp(Math.round(offset / spacing), 0, speeds.length - 1);
@@ -258,6 +257,10 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
       Math.abs(start.clientY - ball.top - ball.height / 2) <=
         Math.min(radius, (pitch * rect.height) / h / 2);
     const startSpeed = lane;
+    const startY = grabbed
+      ? yAt(initialGrade)
+      : clamp(((start.clientY - rect.top) * h) / rect.height, margin, h - margin);
+    const startX = curveX(startY);
     // 已加速时主弧仍在原位。从球心回拉约一个球的距离即可降一档。
     const inward = onBoard && startSpeed > 0 ? host.parentElement.getBoundingClientRect() : null;
     const firstStep = Math.min(16, spacing / 3);
@@ -344,25 +347,33 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
       const py = overList ? yAt(initialGrade) : clamp(y, margin, h - margin);
       const distance = ((left ? -1 : 1) * (clientX - start.clientX) * w) / rect.width;
       if (grabbed && !initialAllowed && Math.abs(py - yAt(initialGrade)) < pitch / 2) return null;
+      // 从按下点竖直拖和顺着主弧拖都只调思考档。超出两条路径的部分才算横拖。
+      const bend = overList ? 0 : curveX(py) - startX;
+      const sideways = distance - clamp(distance, Math.min(0, bend), Math.max(0, bend));
+      // 抓球时以实际按下点为准，分界取直拖和沿弧拖的中点，避免球边缘偏移一档。
+      const travel = grabbed ? distance - bend / 2 : outward - center;
       const pulling =
-        last > 0 && (grabbed ? distance > (exposed ? 3 : 6) : outward > center + spacing * 0.15);
+        last > 0 &&
+        (grabbed
+          ? sideways > (exposed ? 3 : 6)
+          : (!onBoard || sideways >= firstStep) && travel > spacing * 0.15);
       let speed = startSpeed;
       if (pulling) {
         stepsBack = 0;
-        const nextRail = snapLane(outward, activeRail);
+        const nextRail = snapLane(travel, activeRail);
         // 从已加速的主弧起手，在真正进入外轨前保留原配置，避免轻微横移就跳档。
         speed = nextRail === 0 ? startSpeed : nextRail;
         const showUltra =
-          last === 2 &&
-          (nextRail === 2 || outward > center + spacing * (exposed === 2 ? 1.12 : 1.34));
+          last === 2 && (nextRail === 2 || travel > spacing * (exposed === 2 ? 1.12 : 1.34));
         expand(nextRail, showUltra ? 2 : 1);
       } else {
         hideSpeeds();
         if (inward) {
-          // 延用轨道间距与回差，UF 先退到 Fast，继续拉到标准。竖向微动不改速度。
-          while (stepsBack < startSpeed && -distance >= firstStep + stepsBack * spacing)
-            stepsBack++;
-          while (stepsBack && -distance < firstStep + (stepsBack - 1) * spacing - separation)
+          // 以竖向为主的斜拖允许落在刻度内侧。拉进列表仍按完整的回拉距离降速。
+          const vertical = Math.abs(py - startY) > 2 * Math.abs(distance);
+          const back = vertical && !overList ? 0 : -sideways;
+          while (stepsBack < startSpeed && back >= firstStep + stepsBack * spacing) stepsBack++;
+          while (stepsBack && back < firstStep + (stepsBack - 1) * spacing - separation)
             stepsBack--;
           speed = startSpeed - stepsBack;
         }

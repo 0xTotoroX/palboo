@@ -366,7 +366,16 @@ for (const left of [false, true]) {
   );
 }
 
-async function openSpeedDial(t, astra = false) {
+const astra62 = { name: 'GPT-6.2-Astra', levels: ['high', 'xhigh', 'max', 'ultra'] };
+const astra63 = {
+  name: 'GPT-6.3-Astra',
+  levels: [...astra62.levels, 'persistent'],
+  reasoning: 'max',
+  speed: 'fast',
+  checkbox: true,
+};
+
+async function openSpeedDial(t, preset = {}) {
   const p = await browser.newPage();
   t.after(() => p.close());
   p.setDefaultTimeout(2200);
@@ -376,7 +385,7 @@ async function openSpeedDial(t, astra = false) {
   await p.goto('http://dial.model-host.test/c/chat-a');
   await p.evaluate(installModelControlFixture, {
     records,
-    options: astra
+    options: preset.checkbox
       ? {
           modern: true,
           semanticFastCheckbox: true,
@@ -387,18 +396,27 @@ async function openSpeedDial(t, astra = false) {
       : { modern: true, ultraSpeed: true, speedFlyout: true },
   });
   await p.addStyleTag({
-    content: '[data-fixture-menu]{position:absolute;top:80px;width:240px;height:280px;left:40px}',
+    content:
+      '[data-fixture-menu]{position:absolute;top:80px;width:240px;height:280px;' +
+      (preset.left ? 'right:40px;zoom:1.2' : 'left:40px') +
+      '}',
   });
-  await p.evaluate((astra) => {
+  await p.evaluate((preset) => {
+    const {
+      name = 'GPT-6.2-Sol',
+      levels,
+      speed = 'standard',
+      reasoning = 'low',
+      checkbox,
+    } = preset;
     const cfg = host.configs['chat-a'];
     const record = host.records[0];
-    record.model = cfg.model = astra ? 'gpt-6.3-astra' : 'gpt-6.2-sol';
-    record.displayName = astra ? 'GPT-6.3-Astra' : 'GPT-6.2-Sol';
-    if (astra) {
-      record.supportedReasoningEfforts = ['high', 'xhigh', 'max', 'ultra', 'persistent'];
-      cfg.speed = 'fast';
-      cfg.reasoning = 'max';
-    } else record.serviceTiers.push('ultrafast');
+    record.model = cfg.model = name.toLowerCase();
+    record.displayName = name;
+    if (levels) record.supportedReasoningEfforts = levels;
+    cfg.speed = speed;
+    cfg.reasoning = reasoning;
+    if (!checkbox) record.serviceTiers.push('ultrafast');
     const trigger = document.querySelector('button');
     trigger.textContent = record.displayName + ' ' + cfg.reasoning;
     trigger.dataset.selectedReasoningEffort = cfg.reasoning;
@@ -420,7 +438,7 @@ async function openSpeedDial(t, astra = false) {
       serviceTierOptions: [
         { value: null, iconKind: null },
         { value: 'priority', iconKind: 'fast' },
-        ...(astra ? [] : [{ value: 'ultrafast', iconKind: 'ultrafast' }]),
+        ...(checkbox ? [] : [{ value: 'ultrafast', iconKind: 'ultrafast' }]),
       ],
       powerSelections: record.supportedReasoningEfforts.map((reasoningEffort) => ({
         model: cfg.model,
@@ -444,7 +462,7 @@ async function openSpeedDial(t, astra = false) {
       if (marker) marker.dataset.fastModeEnabled = String(cfg.speed !== 'standard');
       if (marker) marker.setAttribute('aria-checked', marker.dataset.fastModeEnabled);
     }).observe(document.body, { childList: true, subtree: true });
-  }, astra);
+  }, preset);
   await p.addScriptTag({
     content: readFileSync(new URL('../ui/codex/model.js', import.meta.url), 'utf8'),
   });
@@ -476,7 +494,7 @@ async function openSpeedDial(t, astra = false) {
 }
 
 test('Astra effort clicks keep the list and dial visible through the native slider round trip', async (t) => {
-  const { p, dial, trigger } = await openSpeedDial(t, true);
+  const { p, dial, trigger } = await openSpeedDial(t, astra63);
   const menu = p.locator('#main-chat-a');
   const baseline = [await menu.boundingBox(), await dial.boundingBox()];
   for (const effort of ['Max', 'High', 'Xhigh', 'Ultra']) {
@@ -565,6 +583,102 @@ test('a pending effort keeps the scrolled list in place and shields the underlyi
   assert.equal(await held.count(), 0);
 });
 
+const speedLabels = { standard: 'Standard', fast: 'Fast', ultrafast: 'Ultra Fast' };
+
+async function releaseAstra(p, dial, effort, speed) {
+  const label = 'GPT-6.2-Astra ' + effort + ' ' + speedLabels[speed];
+  const board = dial.locator('section');
+  await dial.locator('section[aria-valuetext="' + label + '"]').waitFor();
+  await p.mouse.up();
+  await dial.waitFor();
+  assert.equal(await board.getAttribute('aria-valuetext'), label, 'reopened dial');
+  assert.equal(
+    await dial.locator('output .speed-glyph svg').count(),
+    { standard: 0, fast: 1, ultrafast: 2 }[speed],
+  );
+  assert.deepEqual(
+    await p.evaluate(async () => (await __palbooModelControl.snapshot(false)).current),
+    {
+      model: 'gpt-6.2-astra',
+      reasoning: effort.toLowerCase(),
+      speed,
+    },
+  );
+}
+
+for (const speed of Object.keys(speedLabels)) {
+  test(
+    '6.2 Astra keeps ' + speed + ' on edge clicks, vertical and curved effort drags',
+    async (t) => {
+      const { p, dial, grab } = await openSpeedDial(t, { ...astra62, speed, reasoning: 'max' });
+      const box = await dial.locator('section').boundingBox();
+      const high = await dial.getByText('High', { exact: true }).boundingBox();
+      const max = await dial.getByText('Max', { exact: true }).boundingBox();
+      const y = high.y + high.height / 2;
+      await p.mouse.move(box.x + box.width - 8, y);
+      await p.mouse.down();
+      assert.equal(await dial.getAttribute('data-speed-rails'), null);
+      await releaseAstra(p, dial, 'High', speed);
+
+      const down = await grab();
+      await down(0, max.y + max.height / 2 - y);
+      await releaseAstra(p, dial, 'Max', speed);
+
+      // Stay a little inside the High tick, then follow the actual arc back down.
+      await grab();
+      const rail = dial.locator('.rail').first();
+      const path = await rail.evaluate((node) =>
+        Array.from({ length: 9 }, (_, i) => {
+          const point = node
+            .getPointAtLength((node.getTotalLength() * i) / 12)
+            .matrixTransform(node.getScreenCTM());
+          return [point.x, point.y];
+        }),
+      );
+      await p.mouse.move(path[0][0] - 14, y, { steps: 8 });
+      await releaseAstra(p, dial, 'High', speed);
+      await grab();
+      for (const [x, y] of path) await p.mouse.move(x, y);
+      assert.equal(await dial.getAttribute('data-speed-rails'), null);
+      await releaseAstra(p, dial, 'Max', speed);
+      assert.deepEqual(await p.evaluate(() => [...new Set(host.changes.map((c) => c.speed))]), [
+        speed,
+      ]);
+    },
+  );
+}
+
+for (const left of [false, true]) {
+  test(
+    '6.2 Astra High switches in all six directions in one menu ' +
+      (left ? 'on the left at 120%' : 'on the right'),
+    async (t) => {
+      const { p, dial, grab } = await openSpeedDial(t, { ...astra62, reasoning: 'high', left });
+      const rails = dial.locator('.rail');
+      const gap = (await rails.nth(1).boundingBox()).x - (await rails.first().boundingBox()).x;
+      const scale = left ? -1.2 : 1;
+      assert.equal(Math.sign(gap), Math.sign(scale));
+      const steps = [
+        [gap, 'fast'],
+        [2 * gap, 'ultrafast'],
+        [-2 * gap, 'standard'],
+        [2 * gap, 'ultrafast'],
+        [-20 * scale, 'fast'],
+        [-20 * scale, 'standard'],
+      ];
+      for (const [dx, speed] of steps) {
+        const move = await grab(-15 * scale);
+        await move(dx);
+        await releaseAstra(p, dial, 'High', speed);
+      }
+      assert.deepEqual(
+        await p.evaluate(() => host.changes.map((c) => c.speed)),
+        steps.map(([, speed]) => speed),
+      );
+    },
+  );
+}
+
 test('one click opens the dial and 6.2 Sol round-trips all speeds via the official flyout', async (t) => {
   const { p, dial, trigger } = await openSpeedDial(t);
   for (const speed of ['fast', 'ultrafast', 'fast', 'standard']) {
@@ -609,7 +723,7 @@ for (const [description, dx, generation, offset, dy] of [
   ['generation ends while open', -65, true],
 ]) {
   test('Astra Max Fast to Standard: ' + description, async (t) => {
-    const { p, dial, trigger, grab } = await openSpeedDial(t, true);
+    const { p, dial, trigger, grab } = await openSpeedDial(t, astra63);
     const board = dial.locator('section');
     assert.equal(await board.getAttribute('aria-valuetext'), 'GPT-6.3-Astra Max Fast');
     if (generation) {
@@ -647,7 +761,7 @@ for (const [description, dx, generation, offset, dy] of [
 }
 
 test('Astra ignores a small wobble, cancels beyond the menu and never applies to a different selection', async (t) => {
-  const { p, dial, grab } = await openSpeedDial(t, true);
+  const { p, dial, grab } = await openSpeedDial(t, astra63);
   const move = await grab();
   await move(-6);
   assert.equal(
@@ -675,7 +789,7 @@ test('Astra ignores a small wobble, cancels beyond the menu and never applies to
 });
 
 test('external effort change during release never applies a stale gesture', async (t) => {
-  const { p, dial, grab } = await openSpeedDial(t, true);
+  const { p, dial, grab } = await openSpeedDial(t, astra63);
   const move = await grab();
   await move(-65);
   await p.evaluate(() => {
@@ -711,7 +825,7 @@ test('one visible effort stays selectable even below the only tick', async (t) =
 });
 
 test('a missing live step never sends slider keys even when the catalog lists it', async (t) => {
-  const { p, trigger } = await openSpeedDial(t, true);
+  const { p, trigger } = await openSpeedDial(t, astra63);
   await p.keyboard.press('Escape');
   await trigger.evaluate((el) => {
     const picker = el.__reactFiber$test.memoizedProps;
@@ -791,7 +905,7 @@ test('return to source row after a drag never leaks a native model click', async
 
 for (const kind of ['radio', 'checkbox'])
   test('native ' + kind + ' committing on pointerup receives no duplicate click', async (t) => {
-    const { p, dial, grab } = await openSpeedDial(t, true);
+    const { p, dial, grab } = await openSpeedDial(t, astra63);
     await p.evaluate((kind) => {
       window.fastClicks = 0;
       document.addEventListener(
