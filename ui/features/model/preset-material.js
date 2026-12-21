@@ -1,8 +1,21 @@
 /* [INPUT]: Workbench control tint and edge, with composer foreground fallback.
- * [OUTPUT]: Translucent preset tint and interaction states for both preset rows.
+ * [OUTPUT]: Shared preset label typography, spacing, tint and interaction states.
  * [POS]: Shared by the model quick switch and developer composer preset strip.
  * [PROTOCOL]: Keep model/AGENTS.md in sync. */
 export const presetMaterial = `
+:host([data-palboo-features-root='composer-model-presets']) [role='group'],
+.feature-model .model-presets {
+  gap: 6px;
+}
+:host button.model-preset-surface,
+.feature-model button.model-preset-choice {
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  font: 400 12px/1.25 -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: normal;
+}
 :host .model-preset-surface,
 .feature-model .model-preset-surface {
   color: var(--ink);

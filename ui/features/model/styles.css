@@ -366,7 +366,6 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 4px;
   min-width: 0;
   font-size: max(11px, 0.83em);
   line-height: 1.3;
@@ -382,10 +381,6 @@
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  min-height: var(--model-preset-height);
-  padding: 3px 5px;
-  border-radius: 14px;
-  font: inherit;
 }
 .model-preset-choice[aria-pressed='true'] .model-preset-reasoning {
   color: inherit;
@@ -446,6 +441,8 @@
 }
 .model-preset-editor {
   width: 300px;
+  min-height: var(--model-preset-height);
+  border-radius: 14px;
   min-width: 0;
   flex-wrap: wrap;
   gap: 2px;

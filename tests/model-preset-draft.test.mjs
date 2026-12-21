@@ -1002,6 +1002,59 @@ test('Persistent follows Ultra in aligned columns at narrow and wide sizes witho
   );
 });
 
+test('workbench preset labels keep composer spacing under large panel type and wrap in a narrow slot', async (t) => {
+  const context = await (await getBrowser()).newContext();
+  t.after(() => context.close());
+  const page = await fixture(context);
+  await page.addStyleTag({
+    content:
+      readFileSync('ui/surfaces/workspace/content.css', 'utf8') +
+      readFileSync('ui/features/model/styles.css', 'utf8'),
+  });
+  await page.evaluate(() => {
+    window.root.unmount();
+    window.model.preferences.presets[0].name = '工程';
+    window.model.preferences.presets.unshift({
+      id: 'ongoing',
+      name: '持续',
+      agent: 'codex',
+      selection: window.beta,
+    });
+    window.mount();
+  });
+  const presets = page.locator('.model-presets');
+  await presets.locator('button').nth(1).waitFor();
+  const measure = (width) =>
+    presets.evaluate((row, width) => {
+      row.style.cssText = 'width:' + width + 'px;font:600 16px/1.5 sans-serif;letter-spacing:1px';
+      return [...row.querySelectorAll('button')].map((button) => {
+        const style = getComputedStyle(button),
+          rect = button.getBoundingClientRect();
+        const name = button.querySelector('.model-preset-name').getBoundingClientRect();
+        return {
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          height: rect.height,
+          space: [name.left - rect.left, rect.right - name.right],
+          size: style.fontSize,
+          weight: style.fontWeight,
+        };
+      });
+    }, width);
+  for (const width of [160, 80]) {
+    const pair = await measure(width);
+    for (const chip of pair) {
+      assert.equal(chip.size, '12px');
+      assert.equal(chip.weight, '400');
+      assert.equal(chip.height, 28);
+      assert.deepEqual(chip.space, [12, 12]);
+    }
+    assert.equal(width === 160 ? pair[1].left - pair[0].right : pair[1].top - pair[0].bottom, 6);
+  }
+});
+
 test('selected presets and pins have clear contrast in each theme and reasoning uses solid or hollow dots', async () => {
   const context = await (await getBrowser()).newContext();
   try {

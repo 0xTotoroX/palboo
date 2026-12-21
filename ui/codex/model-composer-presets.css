@@ -8,10 +8,6 @@
   display: block;
   min-width: 0;
   max-width: 100%;
-  font:
-    12px/1.25 -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
   color: var(--ink);
   -webkit-app-region: no-drag;
 }
@@ -42,7 +38,6 @@
 [role='group'] {
   container-type: inline-size;
   padding: 3px 4px 7px;
-  gap: 6px;
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -51,20 +46,16 @@
 button {
   appearance: none;
   flex: none;
-  font: inherit;
   color: inherit;
   border: none;
   background: none;
   cursor: pointer;
   white-space: pre;
-  height: 28px;
-  border-radius: 14px;
 }
 .entry {
   --control-fill: light-dark(#edededb8, #252525b8);
   --control-edge: color-mix(in srgb, var(--ink) 12%, transparent);
   backdrop-filter: blur(24px) saturate(110%);
-  padding: 0 12px;
   max-width: min(210px, 100cqi);
 }
 .entry > [data-csw-optics] {
