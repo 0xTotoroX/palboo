@@ -1,10 +1,6 @@
-/* [INPUT]: 宿主哑光底色与聊天触底状态。 [OUTPUT]: 触底淡入、可横向滚动的哑光预设。
+/* [INPUT]: 宿主前景色与聊天触底状态。 [OUTPUT]: 触底淡入、可横向滚动的半透明预设。
  * [POS]: 仅用于收藏条的 ShadowRoot。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 :host {
-  --paper: var(
-    --color-background-elevated-primary-opaque,
-    var(--color-token-dropdown-background, light-dark(#fff, #212121))
-  );
   --ink: var(
     --color-token-text-primary,
     var(--color-token-foreground, light-dark(#1c1c1f, #ececec))

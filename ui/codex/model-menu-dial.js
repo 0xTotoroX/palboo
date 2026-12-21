@@ -1,5 +1,5 @@
 /* [INPUT]: 开发版已启用的模型快切、官方高级菜单、共享档位偏好、已提交的模型行与选择器能力。
- * [OUTPUT]: 悬停预览模型，拨盘单次提交，点选模型行交回官方简版；返回清理函数。
+ * [OUTPUT]: 悬停预览模型，滚动时校准引导线，拨盘单次提交，点选模型行交回官方简版；返回清理函数。
  * [POS]: Work/Codex 菜单交互，普通 Chat 及原生单击不接管。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { nativePath } from './side-chat-native.js';
 import { pickerFor, pickerPowers, pickerSpeedAvailable } from './model-picker-options.js';
@@ -779,6 +779,7 @@ function bind({
     e.preventDefault();
     e.stopImmediatePropagation();
   };
+  const alignGuide = () => arc.anchor(source, menu);
   const show = (row) => {
     const levels = rows.get(row).levels;
     const previous = rows.get(source).levels;
@@ -788,8 +789,10 @@ function bind({
     }
     source = row;
     arc.show(rows.get(row), current);
+    alignGuide();
   };
   show(source);
+  menu.addEventListener('scroll', alignGuide, options);
   // 上下扫过列表时保留已预览的模型。斜向拨盘时沿用稍长的保护时间。
   // 轨迹与拨盘均换算到视口坐标，镜像布局同样适用。
   let origin = null,
@@ -889,7 +892,8 @@ function bind({
       next.width !== bounds.width ||
       next.extension !== bounds.extension ||
       next.height !== bounds.height;
-    if (!redraw && next.x === bounds.x && next.y === bounds.y && next.zoom === bounds.zoom) return;
+    if (!redraw && next.x === bounds.x && next.y === bounds.y && next.zoom === bounds.zoom)
+      return alignGuide();
     // 已开始的手势只使用按下时的坐标系，不能把旧落点提交给移动后的列表。
     if (drag) return reconnect();
     bounds = next;
@@ -901,9 +905,11 @@ function bind({
       arc.show(rows.get(source), preview);
       if (focused) arc.board.focus({ preventScroll: true });
     }
+    alignGuide();
   }
   const size = new ResizeObserver(align);
   size.observe(menu);
+  size.observe(view);
   // 宿主用外层 transform 移动菜单，单看尺寸无法发现。只观察已打开菜单的祖先属性。
   const placement = new MutationObserver((changes) => {
     if (

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { installModelControlFixture, records } from './model-control-fixture.mjs';
 /* [INPUT]: 开发版原生菜单拨盘与合成的已提交模型选择器。
- * [OUTPUT]: 悬停预览与单击拨盘、原生简版交接、默认推荐、菜单重建、缩放与命中、档位、速度、滚动、目标过期和清理检查。
+ * [OUTPUT]: 悬停预览、引导线和感应刻度、单击拨盘、原生简版交接、默认推荐、菜单重建、缩放与命中、档位、速度、滚动、目标过期和清理检查。
  * [POS]: Chromium 隔离验收，不访问真实聊天。 [PROTOCOL]: 见 tests/AGENTS.md。 */
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
@@ -1121,6 +1121,58 @@ async function previewRow(rows, dial, index, model = index) {
   await dial.getByText('Model ' + model, { exact: true }).waitFor();
 }
 
+for (const left of [false, true]) {
+  test(
+    'guide follows only the preview row and the moving thumb ' + (left ? 'left' : 'right'),
+    async (t) => {
+      const { p, dial, board, rows } = await fixture(t, left ? { left } : { zoom: 1.2 });
+      const inspect = () =>
+        dial.evaluate((host) => {
+          const root = host.shadowRoot;
+          const path = root.querySelector('.guide path');
+          const tip = path
+            .getPointAtLength(path.getTotalLength())
+            .matrixTransform(path.getScreenCTM());
+          const start = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
+          const ball = root.querySelector('.thumb circle').getBoundingClientRect();
+          const label = root.querySelector('.level.active').getBoundingClientRect();
+          return {
+            start: start.y,
+            connected: Math.abs(tip.y - ball.top - ball.height / 2) < 1,
+            clear: host.dataset.dialSide === 'left' ? tip.x > label.right : tip.x < label.left,
+            inert: getComputedStyle(path).pointerEvents === 'none',
+            hot: root.querySelector('.track.active .hot').getAttribute('d'),
+          };
+        });
+      await previewRow(rows, dial, 3);
+      const r = await rows.nth(3).boundingBox();
+      const first = await inspect();
+      assert.ok(Math.abs(first.start - r.y - r.height / 2) < 1);
+      assert.ok(first.connected && first.clear && first.inert);
+      await board.focus();
+      await p.keyboard.press(left ? 'ArrowLeft' : 'ArrowRight');
+      await p.keyboard.press('ArrowDown');
+      const second = await inspect();
+      assert.ok(second.connected && second.clear && second.inert);
+      assert.notEqual(second.hot, first.hot);
+      assert.equal(second.start, first.start);
+      await p.locator('#list').evaluate((node) => (node.scrollTop = 120));
+      await p.waitForFunction(
+        () =>
+          !document
+            .querySelector('[data-palboo-model-dial]')
+            .shadowRoot.querySelector('.guide path')
+            .hasAttribute('d'),
+      );
+      await p.locator('#list').evaluate((node) => (node.scrollTop = 32));
+      await dial.locator('.guide path[d]').waitFor({ state: 'attached' });
+      const moved = await rows.nth(3).boundingBox();
+      assert.ok(Math.abs((await inspect()).start - moved.y - moved.height / 2) < 1);
+      assert.deepEqual(await p.evaluate(() => calls), []);
+    },
+  );
+}
+
 async function pauseHoverClock(p) {
   const start = new Date();
   await p.clock.install({ time: start });
@@ -1479,9 +1531,9 @@ test('composer favorites mirror edits from model controls, apply only and hide w
   assert.equal(await chip.innerText(), 'Review');
   assert.equal(await strip.locator('[data-csw-optics]').count(), 0);
   for (const [scheme, surface, expected] of [
-    ['light', '#efeff1', 'rgb(255, 255, 255)'],
-    ['dark', '#28272c', 'rgb(40, 39, 44)'],
-    ['light', '#fafafa', 'rgb(255, 255, 255)'],
+    ['light', '#efeff1', 'rgb(32, 32, 32)'],
+    ['dark', '#28272c', 'rgb(229, 228, 230)'],
+    ['light', '#fafafa', 'rgb(32, 32, 32)'],
   ]) {
     await p.evaluate(
       ({ scheme, surface }) => {
@@ -1507,11 +1559,10 @@ test('composer favorites mirror edits from model controls, apply only and hide w
     );
     assert.notEqual(colors[0].outline, colors[1].outline);
     for (const { background, foreground, filter, shadow } of colors) {
-      assert.equal(background, expected);
-      assert.notEqual(background, foreground);
+      assert.equal(foreground, expected);
+      assert.match(background, / \/ 0\.0[1-9]\)$/, 'only a light tint over the composer');
       assert.equal(filter, 'none');
-      assert.match(shadow, /0px 1px 3px/);
-      assert.doesNotMatch(shadow, /inset/);
+      assert.equal(shadow, 'none');
     }
   }
   const originalChip = await chip.elementHandle();

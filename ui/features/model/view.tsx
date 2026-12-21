@@ -581,7 +581,7 @@ function CodexModelView({
   const presetEditor = presetDraft && (
     <form
       key={presetDraft.id}
-      className="model-preset-editor model-preset-matte"
+      className="model-preset-editor model-preset-surface"
       aria-label={presetDraft.creating ? tr('保存模型预设') : tr('重命名模型预设')}
       onSubmit={async (event) => {
         event.preventDefault();
@@ -828,7 +828,7 @@ function CodexModelView({
                       presetEditor
                     ) : (
                       <button
-                        className="model-preset-choice model-preset-matte"
+                        className="model-preset-choice model-preset-surface"
                         disabled={busy}
                         aria-disabled={!tools && (!allowed || !valid(p.selection))}
                         aria-label={presetLabel(p.name, p.selection)}

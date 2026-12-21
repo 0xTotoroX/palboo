@@ -1,5 +1,5 @@
-/* [INPUT]: 菜单可见空间、当前模型可用档位和速度、视口指针坐标。
- * [OUTPUT]: 随当前速度展开等距弧线，按可见轨道点选、拖动吸附和回拉降速，预览不写入宿主。
+/* [INPUT]: 菜单可见空间、模型行位置、当前模型可用档位和速度、视口指针坐标。
+ * [OUTPUT]: 模型行到档位的引导线、跟随小球的刻度和速度弧线，预览不写入宿主。
  * [POS]: 仅开发版的原生菜单视图。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
 import { modelSpeeds } from '../features/model/catalog';
@@ -59,16 +59,19 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
   const bow = w * 0.16;
   const spacing = (w + extension - 24 - base - bow) / 2;
   const curveX = (y) => base + bow * (1 - ((y - h / 2) / (span / 2)) ** 2);
+  const labelX = (y) => curveX(y) - 44;
   const d = `M${base} ${margin}Q${base + 2 * bow} ${h / 2} ${base} ${h - margin}`;
   const ticks = [];
-  for (let i = 0; i <= (levels.length - 1) * 6; i++) {
-    const y = yAt(i / 6);
+  const divisions = clamp(Math.round(pitch / 10) * 2, 4, 12);
+  for (let i = 0; i <= (levels.length - 1) * divisions; i++) {
+    const y = yAt(i / divisions);
     const angle = Math.atan((8 * bow * (y - h / 2)) / (span * span));
     const u = Math.cos(angle),
       v = Math.sin(angle);
-    const length = i % 6 === 0 ? 9 : i % 3 === 0 ? 6 : 3;
+    const major = i % divisions === 0;
+    const length = major ? 9 : i % (divisions / 2) === 0 ? 6 : 3;
     const line = `M${(curveX(y) + 7 * u).toFixed(1)} ${(y + 7 * v).toFixed(1)}l${(length * u).toFixed(1)} ${(length * v).toFixed(1)}`;
-    ticks.push({ line, u, v });
+    ticks.push({ line, u, v, lift: major ? 7 : 5 });
   }
   const marks = ticks.map((t) => t.line).join('');
   const rails = [0, 1, 2].map(
@@ -84,6 +87,7 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
     (left ? 'translate(' + w + ' 0) scale(-1 1)' : '') +
     '">' +
     rails.join('') +
+    '<g class="guide"><path/><circle cx="4" r="2.2"/></g>' +
     '<g class="thumb"><circle r="10.5"/><g class="eyes" stroke="none"><rect x="-4.7" y="-4" width="3.1" height="8" rx="1.55"/><rect x="1.6" y="-4" width="3.1" height="8" rx="1.55"/></g></g></g></svg>' +
     levels
       .map(
@@ -91,7 +95,7 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
           '<span class="level" style="top:' +
           yAt(i) +
           'px;left:' +
-          mirror(curveX(yAt(i)) - 44) +
+          mirror(labelX(yAt(i))) +
           'px">' +
           mark(key) +
           '</span>',
@@ -108,6 +112,32 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
     hot: el.querySelector('.hot'),
   }));
   const pull = $('.pull');
+  const guide = $('.guide path'),
+    pin = $('.guide circle');
+  let rowY = null,
+    focusY;
+  function drawGuide(y) {
+    focusY = y;
+    if (rowY === null) return;
+    // 终点留在文字前，不穿过文字或内侧速度弧。整个 SVG 共用镜像坐标。
+    const end = Math.max(7, labelX(y) - 28);
+    const reach = (end - 4) * 0.62;
+    guide.setAttribute('d', `M4 ${rowY} C${4 + reach} ${rowY} ${end - reach} ${y} ${end} ${y}`);
+  }
+  function anchor(row, menu) {
+    const source = row.getBoundingClientRect();
+    const viewport = menu.getBoundingClientRect();
+    const area = board.getBoundingClientRect();
+    const mid = source.top + source.height / 2;
+    if (!area.height || !source.height || mid < viewport.top || mid > viewport.bottom) {
+      rowY = null;
+      guide.removeAttribute('d');
+      return;
+    }
+    rowY = ((mid - area.top) * h) / area.height;
+    pin.setAttribute('cy', rowY);
+    drawGuide(focusY);
+  }
   let model, speeds, grade, lane, selected, enabled;
   let exposed = 0;
   let settleFrame = 0;
@@ -164,6 +194,7 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
     const ok = model.allowed.includes(levels[index]);
     const q = levels.length === 1 ? 0 : (y - margin) / pitch;
     const track = tracks[speed];
+    drawGuide(y);
     thumb.setAttribute('transform', `translate(${curveX(y)} ${y})`);
     thumb.style.translate = `${speed * spacing}px 0`;
     if (visible !== exposed || grade === -1) setRails(visible);
@@ -197,10 +228,10 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
         el.style.setProperty('--size', (1 + 0.2 * smooth(1 - Math.abs(i - q))).toFixed(3)),
       );
       let path = '';
-      ticks.forEach(({ line, u, v }, i) => {
-        const distance = q - i / 6,
-          amount = 4 * smooth(1 - Math.abs(distance) * 2);
-        if (i <= q * 6 || amount)
+      ticks.forEach(({ line, u, v, lift }, i) => {
+        const distance = q - i / divisions,
+          amount = lift * smooth(1 - Math.abs(distance) / 0.58);
+        if (distance >= 0 || amount)
           path += line + 'l' + (u * amount).toFixed(1) + ' ' + (v * amount).toFixed(1);
       });
       track.hot.setAttribute('d', path);
@@ -412,5 +443,5 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
       next += delta;
     }
   }
-  return { board, show, startDrag, move, cancelDrag, selection: () => selected };
+  return { board, show, anchor, startDrag, move, cancelDrag, selection: () => selected };
 }

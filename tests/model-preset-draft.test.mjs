@@ -1,5 +1,5 @@
 /* [INPUT]: Real FeatureView/ModelView with synthetic owner handoff and model preferences.
- * [OUTPUT]: Presets show custom names or automatic names with details, apply saved configurations, and preserve drafts across remounts, failures and model changes.
+ * [OUTPUT]: Presets inherit surface colors, show custom names or automatic names with details, apply saved configurations, and preserve drafts across remounts, failures and model changes.
  * [POS]: Isolated browser regression; no native windows, real host or model requests.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -17,6 +17,8 @@ const bundle = (
       loader: 'tsx',
       contents: `
 import React from 'react';
+import {surfaceStyle} from './ui/surfaces/theme/appearance';
+window.surfaceStyle=surfaceStyle;
 import {createRoot} from 'react-dom/client';
 import {FeatureView} from './ui/surfaces/workspace/feature-session';
 import {modelNotice} from './ui/features/model/feedback';
@@ -1036,33 +1038,45 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
       assert.ok(contrast(pair[0].bg, pair[1].bg) >= 3, 'fixed models use contrasting fills');
       assertReadable(pair);
     };
-    for (const [scheme, palette, fill] of [
-      [
-        'light',
-        { paper: '#fafafa', ink: '#222222', muted: '#666666', hover: '#eeeeee' },
-        [255, 255, 255],
-      ],
-      [
-        'dark',
-        { paper: '#181818', ink: '#eeeeee', muted: '#aaaaaa', hover: '#333333' },
-        [24, 24, 24],
-      ],
-      ['dark', { paper: '#000000', ink: '#ffffff', muted: '#999999', hover: '#222222' }, [0, 0, 0]],
+    for (const [theme, scheme, fill, native] of [
+      ['matte', 'light', [250, 250, 250], false],
+      ['frosted', 'dark', [45, 45, 45], false],
+      ['native-glass', 'light', [185, 174, 162], true],
+      ['native-glass', 'dark', [50, 50, 50], false],
+      ['black', 'light', [0, 0, 0], true],
     ]) {
-      await view.evaluate(
-        (node, { palette, scheme }) => {
-          node.style.colorScheme = scheme;
-          for (const [name, value] of Object.entries(palette))
-            node.style.setProperty('--' + name, value);
+      const muted = await view.evaluate(
+        (node, { theme, scheme, native }) => {
+          window.__buddyNativeGlass = native;
+          const style = window.surfaceStyle(
+            { theme: scheme, surface: { theme, liquidVariant: 'clear' } },
+            native,
+          );
+          for (const [key, value] of Object.entries(style)) {
+            if (key.startsWith('--')) node.style.setProperty(key, value);
+            else node.style[key] = value;
+          }
+          const swatch = document.createElement('span');
+          swatch.style.color = 'var(--muted)';
+          node.appendChild(swatch);
+          const color = getComputedStyle(swatch).color;
+          swatch.remove();
+          return color;
         },
-        { palette, scheme },
+        { theme, scheme, native },
       );
-      const assertMattePresets = async () => {
+      const assertSurfacePresets = async () => {
         const pair = await colors('.model-preset-choice');
+        const over = (fg, bg) =>
+          fg.slice(0, 3).map((channel, i) => Math.round(bg[i] + ((channel - bg[i]) * fg[3]) / 255));
         for (const chip of pair) {
-          assert.deepEqual(chip.bg, [...fill, 255], 'presets keep an opaque matte fill');
-          assert.match(chip.shadow, /0px 1px 3px/);
-          assert.doesNotMatch(chip.shadow, /inset/);
+          assert.ok(
+            chip.bg[3] > 0 && chip.bg[3] < 40,
+            'preset lets the workbench material show through',
+          );
+          assert.equal(chip.shadow, 'none');
+          chip.bg = over(chip.bg, fill);
+          chip.outline = over(chip.outline, chip.bg);
         }
         assert.ok(contrast(pair[0].outline, pair[0].bg) >= 3, 'selection outline is legible');
         assert.notDeepEqual(pair[0].outline, pair[1].outline);
@@ -1085,11 +1099,10 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
           }),
         );
         assert.equal(tones.length, 3);
-        const rgb = [1, 3, 5].map((i) => parseInt(palette.muted.slice(i, i + 2), 16));
-        assert.deepEqual(tones, Array(3).fill([`rgb(${rgb.join(', ')})`, '1']));
+        assert.deepEqual(tones, Array(3).fill([muted, '1']));
       }
       const current = view.locator('.model-preset-choice[aria-pressed="true"]');
-      await assertMattePresets();
+      await assertSurfacePresets();
       await current.evaluate((node) => {
         node.disabled = true;
         node.setAttribute('aria-disabled', 'true');
@@ -1100,9 +1113,9 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
         node.setAttribute('aria-disabled', 'false');
       });
       await current.hover();
-      await assertMattePresets();
+      await assertSurfacePresets();
       await unselected.hover();
-      await assertMattePresets();
+      await assertSurfacePresets();
       assert.equal(
         await view.locator('.model-choices button[aria-pressed="true"]').innerText(),
         '●',

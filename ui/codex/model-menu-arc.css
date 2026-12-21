@@ -1,4 +1,4 @@
-/* [INPUT]: 宿主配色与拨盘位置。 [OUTPUT]: 开发版哑光拨盘，样式仅进入自身 ShadowRoot。
+/* [INPUT]: 宿主配色与拨盘位置。 [OUTPUT]: 开发版拨盘、引导线和感应刻度，样式仅进入自身 ShadowRoot。
  * [POS]: model-menu-arc.js 的局部样式。 [PROTOCOL]: 与 ui/codex/AGENTS.md 同步。 */
 :host {
   --paper: var(--palboo-dial-paper, light-dark(#fcfcfd, #202022));
@@ -94,6 +94,21 @@ section > svg {
 .rail {
   stroke: color-mix(in srgb, var(--ink) 10%, var(--paper));
   stroke-width: 7;
+}
+.guide {
+  color: var(--accent);
+  opacity: 0.65;
+}
+.guide path {
+  stroke: currentColor;
+  stroke-width: 1.3;
+}
+.guide circle {
+  fill: currentColor;
+}
+.guide path:not([d]) + circle,
+:host([data-unavailable]) .guide {
+  visibility: hidden;
 }
 .ticks {
   stroke: var(--tick);

@@ -22,7 +22,7 @@
   border-radius: 6px;
   background: transparent;
 }
-.feature-model button:hover:not(:disabled, .model-preset-matte) {
+.feature-model button:hover:not(:disabled, .model-preset-surface) {
   background: var(--hover);
 }
 .feature-model svg {
@@ -421,7 +421,6 @@
   height: 28px;
   padding: 5px;
   border-radius: 50%;
-  background: var(--paper);
   color: var(--muted);
 }
 .model-preset-actions {
