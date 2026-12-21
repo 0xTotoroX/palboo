@@ -684,6 +684,78 @@ try {
     },
     { modern: true, defaultRecommendation: true, openPlaceholder: true, speedFlyout: true },
   );
+  check(
+    'Persistent and High presets chain the returned revision across delayed picker and label updates',
+    async (page) => {
+      await page.evaluate(() => {
+        const trigger = document.querySelector('form button');
+        const config = host.configs['chat-a'];
+        config.model = host.records[1].model;
+        config.reasoning = 'high';
+        trigger.textContent = host.records[1].displayName + ' high';
+        trigger.dataset.selectedReasoningEffort = 'high';
+        const root = { stateNode: {} };
+        root.stateNode.current = root;
+        const props = {
+          models: host.records,
+          model: config.model,
+          reasoningEffort: 'high',
+          selectedServiceTier: null,
+          serviceTierOptions: [{ value: null, iconKind: null }],
+          powerSelections: ['high', 'max', 'persistent'].map((reasoningEffort) => ({
+            model: config.model,
+            reasoningEffort,
+          })),
+          onSelectModel() {},
+          onCommitPower() {},
+        };
+        trigger.__reactFiber$test = root.child = { return: root, memoizedProps: props };
+        let timer;
+        new MutationObserver(() => {
+          // 模拟进入持续时短暂缺档，退出时先读到上一档。
+          if (config.reasoning === 'persistent' && !host.holdPicker)
+            props.reasoningEffort = undefined;
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            if (!host.holdPicker) props.reasoningEffort = config.reasoning;
+            trigger.title = host.records[1].displayName + ' · ' + config.reasoning;
+          }, 20);
+        }).observe(trigger, {
+          attributes: true,
+          attributeFilter: ['data-selected-reasoning-effort'],
+        });
+      });
+      let state = await snapshot(page);
+      for (let i = 0; i < 16; i++) {
+        const selection = { ...targetBeta, reasoning: i % 2 ? 'high' : 'persistent' };
+        const result = await page.evaluate(
+          async ({ state, selection }) => {
+            const trigger = document.querySelector('form button');
+            trigger.title = 'Model ' + host.configs['chat-a'].reasoning;
+            return window.__palbooModelControl.apply({
+              target: state.target,
+              expectedRevision: state.revision,
+              selection,
+            });
+          },
+          { state, selection },
+        );
+        assert.equal(result.status, 'success', JSON.stringify(result.diagnostic));
+        assert.deepEqual(result.snapshot.current, selection);
+        state = result.snapshot;
+      }
+      const toggles = () =>
+        page.evaluate(() => host.clicks.filter((c) => c.action === 'persistent').length);
+      assert.equal(await toggles(), 16);
+      await page.evaluate(() => {
+        host.holdPicker = true;
+      });
+      const unconfirmed = await apply(page, { ...targetBeta, reasoning: 'persistent' });
+      assert.equal(unconfirmed.status, 'partial');
+      assert.equal(await toggles(), 17, 'no replay when the committed picker never catches up');
+    },
+    { modern: true, persistent: 'redraw' },
+  );
   for (const persistent of ['redraw', 'close', 'delayed']) {
     check(
       `Persistent beside a regular track switches both ways through menu ${persistent}`,

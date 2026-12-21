@@ -640,8 +640,10 @@
   const triggerStamp = (target, native) =>
     target?.trigger
       ? JSON.stringify([
-          text(target.trigger),
-          target.trigger.querySelector(PICKER_PART.mode)?.outerHTML || '',
+          // 有完整的已提交配置时，标题、图标和动画可能晚一帧更新，不参与修订。
+          // 旧选择器缺少配置时仍需这些线索使菜单缓存失效。
+          native ? null : text(target.trigger),
+          native ? null : target.trigger.querySelector(PICKER_PART.mode)?.outerHTML || '',
           native ?? null,
           ...[...target.trigger.attributes]
             .map((a) => [a.name, a.value])
@@ -2104,6 +2106,8 @@
     let status = 'applied',
       message = '';
     try {
+      const committed = () => nativePickerSelection(op.target.trigger);
+      const hadPicker = !!committed();
       previous = await readOfficial(op);
       guard(op);
       if (before.current && JSON.stringify(previous) !== JSON.stringify(before.current))
@@ -2124,12 +2128,18 @@
       }
       actual = await readOfficial(op, !retain);
       guard(op);
-      if (['model', 'reasoning', 'speed'].some((key) => actual[key] !== selection[key]))
-        throw new Error(tr('官方完整配置与请求不一致'));
-      if (retain) {
-        remember(op, actual);
-        op.retainMenu = true;
-      }
+      const matches = (value) =>
+        value && ['model', 'reasoning', 'speed'].every((key) => value[key] === selection[key]);
+      if (!matches(actual)) throw new Error(tr('官方完整配置与请求不一致'));
+      // 菜单可先于输入框选择器完成切换。仅等待读取，不重复点击持续模式开关。
+      const picker = committed();
+      // 先前能完整读取的同一模型，在重绘时短暂缺档也不能视为已确认。
+      const pending =
+        (picker || (hadPicker && previous.model === actual.model)) && !matches(picker);
+      if (pending)
+        await waitFor(op, () => matches(committed()), 800, tr('官方完整配置与请求不一致'));
+      if (pending || retain) remember(op, actual);
+      if (retain) op.retainMenu = true;
     } catch (cause) {
       status = op.mutated ? 'partial' : op.aborted ? 'conflict' : 'unavailable';
       message = failure(op, cause);
