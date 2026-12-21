@@ -4,6 +4,7 @@
 import { nativePath } from './side-chat-native.js';
 import { pickerFor, pickerPowers, pickerSpeedAvailable } from './model-picker-options.js';
 import { createMenuArc } from './model-menu-arc.js';
+import { holdDialMenu } from './model-menu-hold.js';
 import {
   modelLabel,
   reasoningLevels,
@@ -295,6 +296,12 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
     pending = false,
     resumePending;
   let reveal = () => {};
+  let hold, holdTimeout;
+  function releaseHold() {
+    clearTimeout(holdTimeout);
+    hold?.dispose();
+    hold = null;
+  }
   let retryTimer = 0;
   let transition;
   function stopTransition() {
@@ -302,6 +309,10 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
     transition = null;
   }
   function dismiss() {
+    releaseHold();
+    resetSession();
+  }
+  function resetSession() {
     feedback?.hide();
     resumePending = null;
     reveal();
@@ -366,8 +377,9 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
     watchMenu(api, target, fromTrigger && !main);
   }
 
-  function watchMenu(api, target, direct, previousMenu = null) {
-    dismiss();
+  function watchMenu(api, target, direct, previousMenu = null, continueCommit = false) {
+    if (continueCommit) resetSession();
+    else dismiss();
     const { trigger } = target;
     const stillTarget = () => {
       if (!live() || !trigger.isConnected || window.__palbooModelControl !== api) return false;
@@ -382,7 +394,7 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
     let deadline = performance.now() + 1200;
     let opened = false;
     let reading = false;
-    if (direct && trigger.id) {
+    if (direct && trigger.id && !hold) {
       const rule = new CSSStyleSheet();
       const selector =
         '[role="menu"][aria-labelledby="' + CSS.escape(trigger.id) + '"][data-state="open"]';
@@ -416,6 +428,7 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
     function waitForChange(menu) {
       // 长时间加载或空间不足时停止轮询，只等这个菜单出现可核验的新变化。
       if (!menu || !stillTarget()) return dismiss();
+      releaseHold();
       reveal();
       stopTransition();
       const waiting = new AbortController();
@@ -536,6 +549,7 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
         if (!model.levels.length) data.rows.delete(row);
       }
       if (!data.rows.has(data.anchor)) return waitForChange(menu);
+      hold?.restore(menu, view);
       const placed = place(menu, data.rows.get(data.anchor).levels);
       if (!placed) return retry();
       session = new AbortController();
@@ -555,8 +569,27 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
           dismiss();
           return;
         }
+        // 重复点击当前档位也回读当前输入区，读数一致时保留原菜单和焦点。
+        if (
+          sameModelSelection(snap.current, selection) &&
+          sameModelSelection(data.current, selection)
+        ) {
+          const actual = await api.snapshot(false).catch(() => null);
+          if (signal.aborted) return;
+          if (!same()) return dismiss();
+          if (
+            !actual ||
+            actual.target?.id !== snap.target.id ||
+            actual.revision !== snap.revision ||
+            !sameModelSelection(actual.current, selection)
+          )
+            reconnect();
+          return;
+        }
+        hold = holdDialMenu(menu, host, trigger, dismiss);
         pending = true;
-        dismiss();
+        // 异常慢的宿主仍须允许用户接管。
+        if (hold) holdTimeout = setTimeout(releaseHold, 1200);
         const generation = attempt;
         const writing = new AbortController();
         session = writing;
@@ -594,13 +627,13 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
           ) {
             const active = menuFor(trigger);
             if (active) {
-              watchMenu(api, target, false, active);
+              watchMenu(api, target, false, active, true);
               if (!matched) warn('The model picker changed. Try again.', target);
             }
             return;
           }
           if (matched) {
-            watchMenu(api, target, false, menu);
+            watchMenu(api, target, false, menu, true);
             return;
           }
           const result = await api.apply(
@@ -623,6 +656,7 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
                 target,
                 true,
                 active.querySelector(advancedSelector)?.getClientRects().length ? active : null,
+                true,
               );
             }
             return;
@@ -647,6 +681,7 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
         } finally {
           if (session === writing) session = null;
           writing.abort();
+          if (generation === attempt) releaseHold();
           pending = false;
           const resume = resumePending;
           resumePending = null;
@@ -663,6 +698,7 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
       }
       window.addEventListener('palboo-model-preferences', reconnect, { signal });
       bind({ menu, view, trigger, ...placed, data, signal, commit, reconnect });
+      releaseHold();
       reveal();
     }
     if (previousMenu) {
@@ -962,9 +998,11 @@ function bind({
     frame = 0;
     if (host.hasPointerCapture(e.pointerId)) host.releasePointerCapture(e.pointerId);
     const choice = e.type === 'pointerup' && valid() ? point(e) : null;
-    arc.collapse();
-    if (choice) void commit(source, choice);
-    else show(data.anchor);
+    if (choice) {
+      // 快速点按可能在吸附动画首帧之前松手，交接时小球须已对齐选中的刻度。
+      arc.show(rows.get(source), choice);
+      void commit(source, choice);
+    } else show(data.anchor);
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     window.addEventListener(type, finish, options);

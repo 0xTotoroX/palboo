@@ -449,6 +449,16 @@ async function openSpeedDial(t, astra = false) {
     content: readFileSync(new URL('../ui/codex/model.js', import.meta.url), 'utf8'),
   });
   await p.evaluate(() => capability());
+  // 先于拨盘的捕获监听注册，只从真实松手后的第一帧开始记录。
+  await p.evaluate(() => {
+    window.addEventListener(
+      'pointerup',
+      (event) => {
+        if (event.isTrusted) window.sampleDialRelease?.();
+      },
+      true,
+    );
+  });
   await p.addScriptTag({ content: script });
   const trigger = p.locator('#model-trigger'),
     dial = p.locator('[data-palboo-model-dial]');
@@ -464,6 +474,96 @@ async function openSpeedDial(t, astra = false) {
   };
   return { p, dial, trigger, grab };
 }
+
+test('Astra effort clicks keep the list and dial visible through the native slider round trip', async (t) => {
+  const { p, dial, trigger } = await openSpeedDial(t, true);
+  const menu = p.locator('#main-chat-a');
+  const baseline = [await menu.boundingBox(), await dial.boundingBox()];
+  for (const effort of ['Max', 'High', 'Xhigh', 'Ultra']) {
+    const tick = await dial.getByText(effort, { exact: true }).boundingBox();
+    await p.mouse.move(tick.x + tick.width / 2, tick.y + tick.height / 2);
+    await p.mouse.down();
+    await p.evaluate(() => {
+      window.dialFrames = [];
+      function sample() {
+        const held = document.querySelector('[data-palboo-features-root="model-dial-hold"]');
+        const list = held?.firstElementChild ?? document.querySelector('#main-chat-a');
+        const arc =
+          held?.lastElementChild ?? document.querySelector('[data-palboo-model-dial]:popover-open');
+        const geometry = (node) => {
+          if (!node || !node.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+            return null;
+          const { x, y, width, height } = node.getBoundingClientRect();
+          return { x, y, width, height };
+        };
+        const tick = arc?.shadowRoot.querySelector('.level.active');
+        const ball = arc?.shadowRoot.querySelector('.thumb circle');
+        const center = (node) => {
+          const rect = node?.getBoundingClientRect();
+          return rect && rect.y + rect.height / 2;
+        };
+        window.dialFrames.push({
+          boxes: [geometry(list), geometry(arc)],
+          advanced: !!list?.querySelector('[data-model-picker-view="advanced"]:not([inert])'),
+          grade: tick?.textContent,
+          aligned: Math.abs(center(tick) - center(ball)) < 1,
+        });
+        window.sampleFrame = requestAnimationFrame(sample);
+      }
+      window.sampleDialRelease = () => (window.sampleFrame = requestAnimationFrame(sample));
+    });
+    await p.mouse.up();
+    await p.waitForFunction(
+      (effort) =>
+        window.dialFrames.length >= 2 &&
+        host.configs['chat-a'].reasoning === effort &&
+        document.querySelector('[data-palboo-model-dial]:popover-open'),
+      effort.toLowerCase(),
+    );
+    const frames = await p.evaluate(() => {
+      cancelAnimationFrame(window.sampleFrame);
+      delete window.sampleDialRelease;
+      return window.dialFrames;
+    });
+    for (const frame of frames)
+      assert.deepEqual(frame, { boxes: baseline, advanced: true, grade: effort, aligned: true });
+    assert.equal(
+      await trigger.getAttribute('data-selected-reasoning-effort'),
+      effort.toLowerCase(),
+    );
+    assert.equal(await p.locator('[data-palboo-features-root="model-dial-hold"]').count(), 0);
+    assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 1);
+  }
+});
+
+test('a pending effort keeps the scrolled list in place and shields the underlying controls', async (t) => {
+  const { p, rows, dial } = await fixture(t, { zoom: 1.2 });
+  const menu = p.locator('#list');
+  await rows.last().scrollIntoViewIfNeeded();
+  const scroll = await menu.evaluate((node) => node.scrollTop);
+  assert.ok(scroll > 0);
+  await p.evaluate(() => {
+    window.__palbooModelControl.apply = async (request, menu, signal) => {
+      calls.push(request);
+      window.signal = signal;
+      menu.scrollTop = 0;
+      await new Promise((resolve) => (window.complete = resolve));
+      return { status: 'success' };
+    };
+  });
+  const tick = await dial.getByText('Max', { exact: true }).boundingBox();
+  const click = () => p.mouse.click(tick.x + tick.width / 2, tick.y + tick.height / 2);
+  await click();
+  await p.waitForFunction(() => !!window.complete);
+  const held = p.locator('[data-palboo-features-root="model-dial-hold"]');
+  assert.equal(await held.evaluate((node) => node.firstElementChild.scrollTop), scroll);
+  await click();
+  assert.deepEqual(await p.evaluate(() => [signal.aborted, calls.length, clicks]), [false, 1, 0]);
+  await p.evaluate(() => window.complete());
+  await dial.waitFor();
+  assert.equal(await menu.evaluate((node) => node.scrollTop), scroll);
+  assert.equal(await held.count(), 0);
+});
 
 test('one click opens the dial and 6.2 Sol round-trips all speeds via the official flyout', async (t) => {
   const { p, dial, trigger } = await openSpeedDial(t);
@@ -1730,6 +1830,10 @@ test('only a user dismissal cancels a pending dial refresh', async (t) => {
     await p.waitForFunction(() => typeof window.done === 'function');
     if (outside) await p.mouse.click(4, 4);
     assert.equal(await p.evaluate(() => window.dialSignal.aborted), outside);
+    if (outside) {
+      assert.equal(await p.locator('[data-palboo-features-root="model-dial-hold"]').count(), 0);
+      assert.equal(await p.evaluate(() => document.adoptedStyleSheets.length), 0);
+    }
     await p.evaluate(() => {
       window.done();
       delete window.done;
