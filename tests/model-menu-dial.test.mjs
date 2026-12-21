@@ -36,7 +36,7 @@ after(() => browser?.close());
 
 async function fixture(
   t,
-  { left = false, lang = 'en', reducedMotion = 'no-preference', zoom = 1 } = {},
+  { left = false, lang = 'en', reducedMotion = 'no-preference', zoom = 1, speed = 'standard' } = {},
 ) {
   const p = await browser.newPage({
     viewport: zoom === 1 ? { width: 806, height: 515 } : { width: 2110, height: 740 },
@@ -51,7 +51,7 @@ async function fixture(
  </style><button id="trigger" data-selected-reasoning-effort="high" aria-controls="list">Open</button>
  <div role="menu" aria-labelledby="trigger" id="list" data-state="closed" hidden>
  <div data-model-picker-view="advanced"></div></div></html>`);
-  await p.evaluate(() => {
+  await p.evaluate((speed) => {
     const button = document.querySelector('button'),
       menu = document.querySelector('#list');
     const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
@@ -101,14 +101,14 @@ async function fixture(
         revision: 'opened',
         models,
         status: 'ready',
-        current: { model: 'id0', reasoning: 'high', speed: 'standard' },
+        current: { model: 'id0', reasoning: 'high', speed },
       }),
       apply: async (request) => {
         window.calls.push(request);
         return { status: 'success' };
       },
     };
-  });
+  }, speed);
   if (zoom !== 1)
     await p.locator('#list').evaluate((menu, z) => {
       Object.assign(menu.style, { zoom: String(z), left: '950px', top: '180px', width: '254px' });
@@ -524,6 +524,9 @@ test('Astra effort clicks keep the list and dial visible through the native slid
           boxes: [geometry(list), geometry(arc)],
           advanced: !!list?.querySelector('[data-model-picker-view="advanced"]:not([inert])'),
           grade: tick?.textContent,
+          fast:
+            arc?.dataset.speedRails === '1' &&
+            !!arc.shadowRoot.querySelector('.track:nth-child(2).active'),
           aligned: Math.abs(center(tick) - center(ball)) < 1,
         });
         window.sampleFrame = requestAnimationFrame(sample);
@@ -544,7 +547,13 @@ test('Astra effort clicks keep the list and dial visible through the native slid
       return window.dialFrames;
     });
     for (const frame of frames)
-      assert.deepEqual(frame, { boxes: baseline, advanced: true, grade: effort, aligned: true });
+      assert.deepEqual(frame, {
+        boxes: baseline,
+        advanced: true,
+        grade: effort,
+        fast: true,
+        aligned: true,
+      });
     assert.equal(
       await trigger.getAttribute('data-selected-reasoning-effort'),
       effort.toLowerCase(),
@@ -585,6 +594,46 @@ test('a pending effort keeps the scrolled list in place and shields the underlyi
 
 const speedLabels = { standard: 'Standard', fast: 'Fast', ultrafast: 'Ultra Fast' };
 
+async function railPoint(dial, speed, fraction = 0) {
+  const rail = dial.locator('.rail').nth(Object.keys(speedLabels).indexOf(speed));
+  return rail.evaluate((el, fraction) => {
+    const point = el
+      .getPointAtLength(el.getTotalLength() * fraction)
+      .matrixTransform(el.getScreenCTM());
+    return [point.x, point.y];
+  }, fraction);
+}
+
+async function checkRails(dial, speed) {
+  const active = Object.keys(speedLabels).indexOf(speed);
+  const geometry = await dial.evaluate((host) => {
+    const root = host.shadowRoot;
+    const tracks = [...root.querySelectorAll('.track')];
+    const box = host.getBoundingClientRect();
+    const ball = root.querySelector('.thumb circle').getBoundingClientRect();
+    const center = new DOMPoint(ball.x + ball.width / 2, ball.y + ball.height / 2);
+    const target = root.querySelector('.track.active .rail');
+    const point = center.matrixTransform(target.getScreenCTM().inverse());
+    return {
+      shown: tracks.map((node) => getComputedStyle(node).opacity === '1'),
+      lane: tracks.findIndex((node) => node.classList.contains('active')),
+      aligned: target.isPointInStroke(point),
+      inside: ball.left >= box.left && ball.right <= box.right,
+      clickable:
+        document.elementFromPoint(center.x, center.y) === host &&
+        root.elementFromPoint(center.x, center.y) === root.querySelector('section'),
+    };
+  });
+  assert.deepEqual(geometry, {
+    shown: [true, active >= 1, active === 2],
+    lane: active,
+    aligned: true,
+    inside: true,
+    clickable: true,
+  });
+  assert.equal(await dial.locator('output .speed-glyph svg').count(), active);
+}
+
 async function releaseAstra(p, dial, effort, speed) {
   const label = 'GPT-6.2-Astra ' + effort + ' ' + speedLabels[speed];
   const board = dial.locator('section');
@@ -592,10 +641,7 @@ async function releaseAstra(p, dial, effort, speed) {
   await p.mouse.up();
   await dial.waitFor();
   assert.equal(await board.getAttribute('aria-valuetext'), label, 'reopened dial');
-  assert.equal(
-    await dial.locator('output .speed-glyph svg').count(),
-    { standard: 0, fast: 1, ultrafast: 2 }[speed],
-  );
+  await checkRails(dial, speed);
   assert.deepEqual(
     await p.evaluate(async () => (await __palbooModelControl.snapshot(false)).current),
     {
@@ -611,13 +657,14 @@ for (const speed of Object.keys(speedLabels)) {
     '6.2 Astra keeps ' + speed + ' on edge clicks, vertical and curved effort drags',
     async (t) => {
       const { p, dial, grab } = await openSpeedDial(t, { ...astra62, speed, reasoning: 'max' });
-      const box = await dial.locator('section').boundingBox();
+      const box = await dial.boundingBox();
+      const before = await dial.getAttribute('data-speed-rails');
       const high = await dial.getByText('High', { exact: true }).boundingBox();
       const max = await dial.getByText('Max', { exact: true }).boundingBox();
       const y = high.y + high.height / 2;
       await p.mouse.move(box.x + box.width - 8, y);
       await p.mouse.down();
-      assert.equal(await dial.getAttribute('data-speed-rails'), null);
+      assert.equal(await dial.getAttribute('data-speed-rails'), before);
       await releaseAstra(p, dial, 'High', speed);
 
       const down = await grab();
@@ -626,7 +673,7 @@ for (const speed of Object.keys(speedLabels)) {
 
       // Stay a little inside the High tick, then follow the actual arc back down.
       await grab();
-      const rail = dial.locator('.rail').first();
+      const rail = dial.locator('.track.active .rail');
       const path = await rail.evaluate((node) =>
         Array.from({ length: 9 }, (_, i) => {
           const point = node
@@ -639,7 +686,7 @@ for (const speed of Object.keys(speedLabels)) {
       await releaseAstra(p, dial, 'High', speed);
       await grab();
       for (const [x, y] of path) await p.mouse.move(x, y);
-      assert.equal(await dial.getAttribute('data-speed-rails'), null);
+      assert.equal(await dial.getAttribute('data-speed-rails'), before);
       await releaseAstra(p, dial, 'Max', speed);
       assert.deepEqual(await p.evaluate(() => [...new Set(host.changes.map((c) => c.speed))]), [
         speed,
@@ -660,7 +707,7 @@ for (const left of [false, true]) {
       assert.equal(Math.sign(gap), Math.sign(scale));
       const steps = [
         [gap, 'fast'],
-        [2 * gap, 'ultrafast'],
+        [gap, 'ultrafast'],
         [-2 * gap, 'standard'],
         [2 * gap, 'ultrafast'],
         [-20 * scale, 'fast'],
@@ -679,6 +726,124 @@ for (const left of [false, true]) {
   );
 }
 
+for (const left of [false, true]) {
+  test(
+    'clicking a visible arc switches speed without a drag ' + (left ? 'left' : 'right'),
+    async (t) => {
+      const { p, dial, grab, trigger } = await openSpeedDial(t, {
+        ...astra62,
+        left,
+        reasoning: 'high',
+      });
+      const base = await dial.locator('section').boundingBox();
+      const rails = dial.locator('.rail');
+      const gap = (await rails.nth(1).boundingBox()).x - (await rails.first().boundingBox()).x;
+      const tap = async (speed) => {
+        const [x, y] = await railPoint(dial, speed);
+        await p.mouse.move(x, y);
+        await p.mouse.down();
+        await releaseAstra(p, dial, 'High', speed);
+        assert.deepEqual(await dial.locator('section').boundingBox(), base);
+      };
+      await checkRails(dial, 'standard');
+      const accelerate = async (speed) => {
+        const move = await grab();
+        await move(speed === 'fast' ? gap : 2 * gap);
+        await releaseAstra(p, dial, 'High', speed);
+      };
+      await accelerate('fast');
+      await tap('standard');
+      await accelerate('ultrafast');
+      await tap('standard');
+      await accelerate('ultrafast');
+      await p.keyboard.press('Escape');
+      await trigger.click();
+      await dial.waitFor();
+      await checkRails(dial, 'ultrafast');
+      await tap('fast');
+      await tap('standard');
+      assert.deepEqual(await p.evaluate(() => host.changes.map((c) => c.speed)), [
+        'fast',
+        'standard',
+        'ultrafast',
+        'standard',
+        'ultrafast',
+        'fast',
+        'standard',
+      ]);
+    },
+  );
+}
+
+test('dragging from a model row to the Standard arc overrides the current Fast speed', async (t) => {
+  const { p, dial, down } = await fixture(t, { speed: 'fast' });
+  await down(1);
+  const [x, y] = await railPoint(dial, 'standard');
+  await p.mouse.move(x, y, { steps: 8 });
+  await p.mouse.up();
+  await p.waitForFunction(() => calls.length);
+  assert.deepEqual(await p.evaluate(() => calls[0].selection), {
+    model: 'id1',
+    reasoning: 'low',
+    speed: 'standard',
+  });
+});
+
+test('keyboard previews keep the thumb on the visible speed in a mirrored reduced-motion menu', async (t) => {
+  const { p, dial, board } = await fixture(t, { left: true, reducedMotion: 'reduce' });
+  await board.focus();
+  for (const [key, speed] of [
+    ['ArrowLeft', 'fast'],
+    ['ArrowLeft', 'ultrafast'],
+    ['ArrowRight', 'fast'],
+    ['ArrowRight', 'standard'],
+  ]) {
+    await p.keyboard.press(key);
+    await checkRails(dial, speed);
+  }
+  assert.deepEqual(await p.evaluate(() => calls), []);
+});
+
+test('a diagonal drag ending on the Standard arc changes both speed and effort', async (t) => {
+  const { p, dial, grab } = await openSpeedDial(t, {
+    ...astra62,
+    reasoning: 'high',
+    speed: 'fast',
+  });
+  await grab();
+  const [x, y] = await railPoint(dial, 'standard', 2 / 3);
+  await p.mouse.move(x, y, { steps: 8 });
+  await releaseAstra(p, dial, 'Max', 'standard');
+});
+
+test('speed headers keep Max and a grade label keeps the current speed', async (t) => {
+  const { p, dial } = await openSpeedDial(t, { ...astra62, reasoning: 'high', speed: 'ultrafast' });
+  const max = await dial.getByText('Max', { exact: true }).boundingBox();
+  await p.mouse.move(max.x + max.width / 2, max.y + max.height / 2);
+  await p.mouse.down();
+  await releaseAstra(p, dial, 'Max', 'ultrafast');
+  for (const speed of ['fast', 'standard']) {
+    await dial
+      .locator('.stop')
+      .nth(speed === 'fast' ? 1 : 0)
+      .hover();
+    await p.mouse.down();
+    await releaseAstra(p, dial, 'Max', speed);
+  }
+});
+
+test('two-tier Fast checkbox switches back on a direct Standard arc click', async (t) => {
+  const { p, dial } = await openSpeedDial(t, astra63);
+  await checkRails(dial, 'fast');
+  const [x, y] = await railPoint(dial, 'standard', 0.5);
+  await p.mouse.click(x, y);
+  await dial.waitFor();
+  await checkRails(dial, 'standard');
+  assert.deepEqual(await p.evaluate(() => host.changes), [
+    { id: 'chat-a', model: 'gpt-6.3-astra', reasoning: 'max', speed: 'standard' },
+  ]);
+});
+
 test('one click opens the dial and 6.2 Sol round-trips all speeds via the official flyout', async (t) => {
   const { p, dial, trigger } = await openSpeedDial(t);
   for (const speed of ['fast', 'ultrafast', 'fast', 'standard']) {
@@ -689,7 +854,8 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
       y = ball.y + ball.height / 2;
     await p.mouse.move(x, y);
     await p.mouse.down();
-    const end = speed === 'standard' ? x - 65 : box.x + box.width + (speed === 'fast' ? 10 : 70);
+    const returning = (await dial.getAttribute('data-speed-rails')) === '2' || speed === 'standard';
+    const end = returning ? x - 65 : box.x + box.width + (speed === 'fast' ? 10 : 70);
     await p.mouse.move(end, y, { steps: 16 });
     await p.mouse.up();
     await p.waitForFunction(
@@ -718,8 +884,8 @@ test('one click opens the dial and 6.2 Sol round-trips all speeds via the offici
 for (const [description, dx, generation, offset, dy] of [
   ['short inward pull', -20, false],
   ['grab beside the thumb', -35, false, 14],
-  ['release at the bottom of the model list', -189, false, 0, 128],
-  ['release over the model list', -189, false],
+  ['release at the bottom of the model list', -245, false, 0, 128],
+  ['release over the model list', -245, false],
   ['generation ends while open', -65, true],
 ]) {
   test('Astra Max Fast to Standard: ' + description, async (t) => {
@@ -938,19 +1104,7 @@ for (const kind of ['radio', 'checkbox'])
   });
 
 test('inward pull over the list also commits on the mirrored side', async (t) => {
-  const { p, dial } = await fixture(t, { left: true });
-  await p.keyboard.press('Escape');
-  await p.evaluate(() => {
-    const api = window.__palbooModelControl,
-      read = api.snapshot;
-    api.snapshot = async () => {
-      const s = await read();
-      s.current.speed = 'fast';
-      return s;
-    };
-  });
-  await p.locator('#trigger').click();
-  await dial.waitFor();
+  const { p, dial } = await fixture(t, { left: true, speed: 'fast' });
   const b = await dial.locator('.thumb circle').boundingBox();
   await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await p.mouse.down();
@@ -1044,7 +1198,7 @@ test('hover changes only the preview, preserving matching geometry and the curre
   await down(2);
   await point(2, 1);
   await dial.locator('.pull .stop.active').waitFor();
-  assert.equal(await dial.locator('.pull .stop').count(), 1);
+  assert.equal(await dial.locator('.pull .stop').count(), 2);
   await point(2, 0);
   await dial.locator('.pull').waitFor({ state: 'hidden' });
   await p.waitForFunction(

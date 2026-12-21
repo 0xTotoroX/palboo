@@ -1,5 +1,5 @@
 /* [INPUT]: 菜单可见空间、当前模型可用档位和速度、视口指针坐标。
- * [OUTPUT]: 等距同弧度的思考与速度轨道、拖动吸附、向模型列表回拉降速和释放判定，预览不写入宿主。
+ * [OUTPUT]: 随当前速度展开等距弧线，按可见轨道点选、拖动吸附和回拉降速，预览不写入宿主。
  * [POS]: 仅开发版的原生菜单视图。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
 import { modelSpeeds } from '../features/model/catalog';
@@ -110,9 +110,6 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
   const pull = $('.pull');
   let model, speeds, grade, lane, selected, enabled;
   let exposed = 0;
-  let activeRail = 0;
-  let oldExposed = 0,
-    oldRail = 0;
   let settleFrame = 0;
   // 从模型行起拖时按整条弧线的横向中心划分速度。
   const center = base + bow / 2;
@@ -137,48 +134,43 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
     }
     return nearest;
   }
-  function collapse() {
+  function cancelDrag() {
     cancelAnimationFrame(settleFrame);
     settleFrame = 0;
-    hideSpeeds();
+    // 提交时原节点交给只读过渡层，保留目标速度的宽度和轨道。
+    host.removeAttribute('data-dragging');
   }
-  function hideSpeeds() {
-    activeRail = 0;
-    if (!exposed) return;
-    exposed = 0;
-    host.style.removeProperty('--pull-width');
-    host.removeAttribute('data-speed-rails');
-    pull.hidden = true;
-  }
-  function expand(speed, count) {
-    activeRail = speed;
-    if (count !== exposed) {
-      exposed = count;
-      host.dataset.speedRails = String(count);
-      host.style.setProperty('--pull-width', (count * extension) / 2 + 'px');
-      pull.innerHTML = speeds
-        .slice(1, count + 1)
-        .map((tier, i) => {
-          const x = mirror(base + (i + 1) * spacing);
-          return '<span class="stop" style="left:' + x + 'px">' + speedMark(tier) + '</span>';
-        })
-        .join('');
-      pull.hidden = false;
+  function setRails(count) {
+    exposed = count;
+    pull.hidden = !count;
+    if (!count) {
+      host.style.removeProperty('--pull-width');
+      host.removeAttribute('data-speed-rails');
+      pull.replaceChildren();
+      return;
     }
-    for (let i = 0; i < count; i++) {
-      pull.children[i].classList.toggle('active', i + 1 === speed);
-    }
+    host.dataset.speedRails = String(count);
+    host.style.setProperty('--pull-width', (count * extension) / 2 + 'px');
+    pull.innerHTML = speeds
+      .slice(0, count + 1)
+      .map((tier, i) => {
+        const x = mirror(base + i * spacing);
+        return '<span class="stop" style="left:' + x + 'px">' + speedMark(tier) + '</span>';
+      })
+      .join('');
   }
-  function preview(index, speed, y = yAt(index)) {
+  // 小球、读数与提交共用同一速度。拖动期间可提前展示下一条弧，松手后只保留到当前档。
+  function preview(index, speed, y = yAt(index), visible = speed) {
     const ok = model.allowed.includes(levels[index]);
     const q = levels.length === 1 ? 0 : (y - margin) / pitch;
-    const track = tracks[activeRail];
+    const track = tracks[speed];
     thumb.setAttribute('transform', `translate(${curveX(y)} ${y})`);
-    thumb.style.translate = `${activeRail * spacing}px 0`;
-    for (const item of tracks) item.el.classList.toggle('active', ok && item === track);
-    if (index !== grade || speed !== lane || exposed !== oldExposed || oldRail !== activeRail) {
-      oldRail = activeRail;
-      oldExposed = exposed;
+    thumb.style.translate = `${speed * spacing}px 0`;
+    if (visible !== exposed || grade === -1) setRails(visible);
+    for (let i = 0; i < pull.children.length; i++)
+      pull.children[i].classList.toggle('active', i === speed);
+    if (index !== grade || speed !== lane) {
+      for (const item of tracks) item.el.classList.toggle('active', ok && item === track);
       grade = index;
       lane = speed;
       host.toggleAttribute('data-unavailable', !ok);
@@ -192,7 +184,7 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
       $('output span').innerHTML =
         '· ' +
         (ok ? mark(levels[index]) : 'Unavailable') +
-        (ok && !activeRail && speed ? ' ' + speedMark(speeds[speed]) : '');
+        (ok && speed ? ' ' + speedMark(speeds[speed]) : '');
       board.setAttribute('aria-valuenow', allLevels.indexOf(levels[index]) + 1);
       board.setAttribute(
         'aria-valuetext',
@@ -237,7 +229,7 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
       model.id === current?.model && !model.speeds.includes(current.speed)
         ? modelSpeeds.filter((speed) => model.speeds.includes(speed) || speed === current.speed)
         : model.speeds;
-    collapse();
+    cancelDrag();
     grade = -1;
     $('output strong').textContent = model.label;
     const initial = allLevels.includes(current?.reasoning)
@@ -249,20 +241,39 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
     const rect = board.getBoundingClientRect();
     const ball = thumb.getBoundingClientRect();
     const initialGrade = grade;
-    const onBoard = start.composedPath().includes(board);
+    const startSpeed = lane;
+    const path = start.composedPath();
+    const onBoard = path.includes(board);
+    // 点顶部速度标记只切速度。标记位于刻度区上方，不能把它当成第一档。
+    if (path.includes(pull)) {
+      const stops = Array.from(pull.children, (node) => node.getBoundingClientRect());
+      return ({ clientX, clientY }) => {
+        const speed = stops.findIndex(
+          (r) => clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom,
+        );
+        return speed < 0 ? null : preview(initialGrade, speed, yAt(initialGrade), startSpeed);
+      };
+    }
+    host.setAttribute('data-dragging', '');
     const radius = (16 * rect.width) / w;
     const grabbed =
       onBoard &&
       Math.abs(start.clientX - ball.left - ball.width / 2) <= radius &&
       Math.abs(start.clientY - ball.top - ball.height / 2) <=
         Math.min(radius, (pitch * rect.height) / h / 2);
-    const startSpeed = lane;
     const startY = grabbed
       ? yAt(initialGrade)
       : clamp(((start.clientY - rect.top) * h) / rect.height, margin, h - margin);
     const startX = curveX(startY);
-    // 已加速时主弧仍在原位。从球心回拉约一个球的距离即可降一档。
-    const inward = onBoard && startSpeed > 0 ? host.parentElement.getBoundingClientRect() : null;
+    // 只命中按下时已经显示的弧线，按实际曲线而非整列判断。文字和留白保留原速度。
+    function hitRail(offset) {
+      const i = Math.round(offset / spacing);
+      return i >= 0 && i <= startSpeed && Math.abs(offset - i * spacing) <= 16 ? i : null;
+    }
+    const startOffset = mirror(((start.clientX - rect.left) / rect.width) * w) - startX;
+    const pressedRail = grabbed ? startSpeed : onBoard ? hitRail(startOffset) : null;
+    const origin = pressedRail ?? startSpeed;
+    const inward = onBoard && origin > 0 ? host.parentElement.getBoundingClientRect() : null;
     const firstStep = Math.min(16, spacing / 3);
     let stepsBack = 0;
     const last = speeds.length - 1;
@@ -299,10 +310,10 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
         velocity = 0;
         renderedY = target;
       } else settleFrame = requestAnimationFrame(settle);
-      preview(grade, lane, renderedY);
+      preview(grade, lane, renderedY, exposed);
     }
-    function follow(index, speed, y) {
-      if (reduced.matches) return preview(index, speed);
+    function follow(index, speed, y, visible) {
+      if (reduced.matches) return preview(index, speed, yAt(index), visible);
       if (Math.abs(previousY - y) > 0.5 || index !== grade) {
         previousY = y;
         lastMove = performance.now();
@@ -311,9 +322,8 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
           settleFrame = requestAnimationFrame(settle);
         }
       }
-      if (index === grade && speed === lane && oldExposed === exposed && oldRail === activeRail)
-        return selected;
-      return preview(index, speed, renderedY);
+      if (index === grade && speed === lane && visible === exposed) return selected;
+      return preview(index, speed, renderedY, visible);
     }
     // 仅按下时读取布局。球沿弧线跟随纵向位移，横向拖动只改变速度。
     return ({ clientX, clientY }) => {
@@ -334,7 +344,7 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
           clientY > rect.bottom ||
           (!grabbed && outward > w + (last * extension) / 2))
       ) {
-        collapse();
+        cancelDrag();
         stepsBack = 0;
         velocity = 0;
         renderedY = previousY = yAt(initialGrade);
@@ -348,41 +358,48 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
       const distance = ((left ? -1 : 1) * (clientX - start.clientX) * w) / rect.width;
       if (grabbed && !initialAllowed && Math.abs(py - yAt(initialGrade)) < pitch / 2) return null;
       // 从按下点竖直拖和顺着主弧拖都只调思考档。超出两条路径的部分才算横拖。
-      const bend = overList ? 0 : curveX(py) - startX;
+      const axis = curveX(py);
+      const target = hitRail(outward - axis);
+      const bend = overList ? 0 : axis - startX;
       const sideways = distance - clamp(distance, Math.min(0, bend), Math.max(0, bend));
       // 抓球时以实际按下点为准，分界取直拖和沿弧拖的中点，避免球边缘偏移一档。
-      const travel = grabbed ? distance - bend / 2 : outward - center;
+      const travel =
+        pressedRail !== null ? origin * spacing + distance - bend / 2 : outward - center;
       const pulling =
         last > 0 &&
-        (grabbed
-          ? sideways > (exposed ? 3 : 6)
+        (pressedRail !== null
+          ? sideways > (exposed > startSpeed ? 3 : 6)
           : (!onBoard || sideways >= firstStep) && travel > spacing * 0.15);
-      let speed = startSpeed;
-      if (pulling) {
+      let speed = origin;
+      let visible = startSpeed;
+      if (pressedRail === null && target !== null && (!onBoard || sideways >= firstStep)) {
+        // 从模型行或档位文字起拖也能明确选中普通弧，不能沿用先前的加速档。
         stepsBack = 0;
-        const nextRail = snapLane(travel, activeRail);
-        // 从已加速的主弧起手，在真正进入外轨前保留原配置，避免轻微横移就跳档。
-        speed = nextRail === 0 ? startSpeed : nextRail;
+        speed = target;
+      } else if (pulling) {
+        stepsBack = 0;
+        speed = snapLane(travel, lane);
         const showUltra =
-          last === 2 && (nextRail === 2 || travel > spacing * (exposed === 2 ? 1.12 : 1.34));
-        expand(nextRail, showUltra ? 2 : 1);
-      } else {
-        hideSpeeds();
-        if (inward) {
-          // 以竖向为主的斜拖允许落在刻度内侧。拉进列表仍按完整的回拉距离降速。
+          last === 2 && (speed === 2 || travel > spacing * (exposed === 2 ? 1.12 : 1.34));
+        visible = Math.max(startSpeed, showUltra ? 2 : 1);
+      } else if (inward) {
+        // 斜拖落在内轨时以落点为准。沿当前弧上滑、竖直拖动和轻微抖动均不降速。
+        if (target !== null && target < origin && -sideways >= firstStep - separation) {
+          stepsBack = origin - target;
+        } else {
           const vertical = Math.abs(py - startY) > 2 * Math.abs(distance);
           const back = vertical && !overList ? 0 : -sideways;
-          while (stepsBack < startSpeed && back >= firstStep + stepsBack * spacing) stepsBack++;
+          while (stepsBack < origin && back >= firstStep + stepsBack * spacing) stepsBack++;
           while (stepsBack && back < firstStep + (stepsBack - 1) * spacing - separation)
             stepsBack--;
-          speed = startSpeed - stepsBack;
         }
+        speed = origin - stepsBack;
       }
       const index =
         grabbed || pulling
           ? snapGrade(py, grade)
           : clamp(Math.round((py - margin) / pitch), 0, levels.length - 1);
-      return follow(index, speed, py);
+      return follow(index, speed, py, visible);
     };
   }
   function move(delta, horizontal = false) {
@@ -395,5 +412,5 @@ export function createMenuArc(host, allLevels, { left, width: w, extension }) {
       next += delta;
     }
   }
-  return { board, show, startDrag, move, collapse, selection: () => selected };
+  return { board, show, startDrag, move, cancelDrag, selection: () => selected };
 }

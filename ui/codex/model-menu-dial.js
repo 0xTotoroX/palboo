@@ -783,7 +783,7 @@ function bind({
     const levels = rows.get(row).levels;
     const previous = rows.get(source).levels;
     if (levels.length !== previous.length || levels.some((level, i) => level !== previous[i])) {
-      arc.collapse();
+      arc.cancelDrag();
       arc = createMenuArc(host, levels, bounds);
     }
     source = row;
@@ -929,7 +929,7 @@ function bind({
     'abort',
     () => {
       clearHover();
-      arc.collapse();
+      arc.cancelDrag();
       observer.disconnect();
       size.disconnect();
       placement.disconnect();
