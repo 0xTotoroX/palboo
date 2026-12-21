@@ -2157,6 +2157,49 @@ try {
     },
   );
   check(
+    'back-to-back model writes survive generation changes but reject changed controls',
+    async (page) => {
+      const results = await page.evaluate(async () => {
+        const api = window.__palbooModelControl;
+        let state = await api.snapshot(true);
+        const results = [];
+        for (let i = 0; i < 32; i++) {
+          document.querySelector('header').dataset.streaming = String(i % 2 === 0);
+          const selection = {
+            model: i % 2 ? 'alpha' : 'beta',
+            reasoning: i % 2 ? 'low' : 'high',
+            speed: 'standard',
+          };
+          const result = await api.apply({
+            target: state.target,
+            expectedRevision: state.revision,
+            selection,
+          });
+          state = result.snapshot;
+          results.push([result.status, state.generating, state.current]);
+        }
+        return results;
+      });
+      for (const [i, [status, generating, current]] of results.entries()) {
+        assert.equal(status, 'success');
+        assert.equal(generating, i % 2 === 0);
+        assert.deepEqual(
+          current,
+          i % 2 ? { model: 'alpha', reasoning: 'low', speed: 'standard' } : targetBeta,
+        );
+      }
+      const before = await snapshot(page);
+      const clicks = await page.evaluate(() => {
+        document.querySelector('form button').dataset.selectedReasoningEffort = 'high';
+        return host.triggerEvents;
+      });
+      const refused = await apply(page, targetBeta, { expectedRevision: before.revision });
+      assert.equal(refused.status, 'failed');
+      assert.equal(await page.evaluate(() => host.triggerEvents), clicks);
+    },
+    { modern: true },
+  );
+  check(
     'generation alone permits next-configuration changes; disabled official controls still refuse',
     async (page) => {
       await page.evaluate(() => {

@@ -749,7 +749,7 @@
       stamp,
       chat ? [chat.signature, chat.selectionStamp, chat.power?.id] : capabilityVersion,
       current,
-      busy,
+      // 生成状态只用于回显。开始或停止回答不改变输入目标、模型配置和官方控件权限。
       Boolean(window.__codexPlusQuickModelPresets),
       disposed,
     ]);

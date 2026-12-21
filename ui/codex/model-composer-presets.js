@@ -1,5 +1,5 @@
 /* [INPUT]: 当前聊天滚动区、原生输入区、宿主主题以及模型快切共享的预设与档位偏好。
- * [OUTPUT]: 仅在聊天底部显示的随宿主配色的收藏条、自定义名标签、一键应用、供拨盘读取的档位偏好。
+ * [OUTPUT]: 仅在聊天底部显示的随宿主配色的收藏条、自定义名标签、串行应用最后一次点选、供拨盘读取的档位偏好。
  * [POS]: 开发版 Work/Codex 输入框。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
 import { modelPresetTag, sameModelSelection, supportsModelSpeed } from '../features/model/catalog';
@@ -228,7 +228,12 @@ export function installComposerPresets({ isCurrent, request, themeRoot = null })
     return session.loading;
   }
   async function act(session, preset) {
-    if (!session || session.busy || host.inert || host.hidden || !valid(session)) return;
+    if (!session || host.inert || host.hidden || !valid(session)) return;
+    if (session.busy) {
+      session.pendingPreset = preset;
+      return;
+    }
+    let confirmed = false;
     session.busy = true;
     feedback?.hide();
     host.setAttribute('aria-busy', 'true');
@@ -267,11 +272,15 @@ export function installComposerPresets({ isCurrent, request, themeRoot = null })
         });
         if (result.status !== 'success') throw Error();
       }
+      confirmed = true;
     } catch {
       if (valid(session)) warn('Model settings could not be confirmed.');
     } finally {
       session.busy = false;
+      const next = session.pendingPreset;
+      session.pendingPreset = null;
       if (valid(session)) {
+        if (confirmed && next && !host.inert && !host.hidden) return act(session, next);
         host.removeAttribute('aria-busy');
         void update(session);
       }

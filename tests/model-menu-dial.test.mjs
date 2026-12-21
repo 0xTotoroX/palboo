@@ -1500,6 +1500,51 @@ async function composerFixture(t) {
   });
   return { p, strip: p.getByRole('group', { name: 'Model presets' }) };
 }
+test('rapid composer clicks follow the last preset after confirmation and stop on a target change', async (t) => {
+  const { p, strip } = await composerFixture(t);
+  await strip.waitFor();
+  await p.evaluate(() => {
+    prefs.presets.push({
+      id: 'daily',
+      agent: 'codex',
+      name: 'Daily',
+      selection: { model: 'sol', reasoning: 'high', speed: 'ultrafast' },
+    });
+    window.dispatchEvent(new Event('palboo-model-preferences'));
+    const api = window.__palbooModelControl;
+    api.apply = async (command) => {
+      applications.push(command);
+      if (command.selection.reasoning === 'ultra')
+        await new Promise((resolve) => (window.finishFirst = resolve));
+      const snapshot = await api.snapshot();
+      snapshot.current = command.selection;
+      snapshot.revision += '1';
+      return { status: 'success', snapshot };
+    };
+  });
+  const daily = strip.getByRole('button', { name: /Daily/ });
+  await daily.waitFor();
+  for (const replace of [false, true]) {
+    await strip.getByRole('button', { name: /Review/ }).click();
+    await p.waitForFunction(() => !!window.finishFirst);
+    await strip.evaluate((el) => {
+      const buttons = el.querySelectorAll('button');
+      for (let i = 0; i < 50; i++) buttons[i % 2].click();
+    });
+    await p.evaluate((replace) => {
+      if (replace) replaceTarget();
+      finishFirst();
+      window.finishFirst = null;
+    }, replace);
+    if (!replace) await p.waitForFunction(() => applications.length === 2);
+    await p.evaluate(() => new Promise(requestAnimationFrame));
+    assert.deepEqual(
+      await p.evaluate(() => applications.map((a) => a.selection.reasoning)),
+      replace ? ['ultra', 'high', 'ultra'] : ['ultra', 'high'],
+    );
+  }
+});
+
 test('composer favorites mirror edits from model controls, apply only and hide when empty', async (t) => {
   const { p, strip } = await composerFixture(t);
   const input = p.locator('textarea');

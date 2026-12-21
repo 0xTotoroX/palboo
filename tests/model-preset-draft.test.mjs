@@ -60,6 +60,11 @@ const request=async(input)=>{
       return structuredClone(window.model);
     }
     if(input.action==='apply') {
+      if(window.holdApply) {
+        window.holdApply=false;
+        await new Promise(resolve=>window.releaseApply=resolve);
+      }
+      if(input.data.expectedRevision!==window.model.snapshot.revision) throw Error('stale model revision');
       if(window.failApply) {
         window.model.snapshot.message=window.failApply;
         if(!window.keepList) window.model.snapshot.models=[];
@@ -466,6 +471,50 @@ for (const fails of [false, true]) {
     }
   });
 }
+
+test('rapid matrix and preset clicks retain only the latest pending choice and use confirmed revisions', async (t) => {
+  const context = await (await getBrowser()).newContext();
+  t.after(() => context.close());
+  const page = await fixture(context);
+  const burst = (changeTarget = false) =>
+    page.evaluate(async (changeTarget) => {
+      window.holdApply = true;
+      document.querySelector('[data-model=beta][data-reasoning=low]').click();
+      await new Promise(requestAnimationFrame);
+      for (let i = 0; i < 49; i++) {
+        document
+          .querySelector(i % 2 ? '[data-model=alpha][data-reasoning=high]' : '.model-preset-choice')
+          .click();
+      }
+      if (changeTarget) window.model.snapshot.target = { id: 'other' };
+      window.releaseApply();
+    }, changeTarget);
+  const writes = () =>
+    page.evaluate(() =>
+      window.calls
+        .filter((c) => c.action === 'apply')
+        .map((c) => [c.data.expectedRevision, c.data.selection.model]),
+    );
+  await burst();
+  await page.locator('.feature-model[aria-busy=false]').waitFor();
+  assert.deepEqual(await writes(), [
+    ['r1', 'beta'],
+    ['r1-applied', 'alpha'],
+  ]);
+  await page.evaluate(() => {
+    window.failApply = '目标或修订号已过期，请刷新后重试';
+    window.keepList = true;
+  });
+  await burst();
+  await page.getByText('请刷新列表后重新选择。').waitFor();
+  assert.equal((await writes()).length, 3, 'never replay after an unconfirmed change');
+  await page.evaluate(() => {
+    window.failApply = '';
+  });
+  await burst(true);
+  await page.locator('.feature-model[aria-busy=false]').waitFor();
+  assert.equal((await writes()).length, 4, 'never replay on a different input target');
+});
 
 test('busy model operations use busy state and initial loading stays a single neutral notice', async () => {
   const context = await (await getBrowser()).newContext();
@@ -1038,18 +1087,19 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
       assert.ok(contrast(pair[0].bg, pair[1].bg) >= 3, 'fixed models use contrasting fills');
       assertReadable(pair);
     };
-    for (const [theme, scheme, fill, native] of [
+    for (const [theme, scheme, fill, native, liquidVariant = 'clear'] of [
       ['matte', 'light', [250, 250, 250], false],
       ['frosted', 'dark', [45, 45, 45], false],
       ['native-glass', 'light', [185, 174, 162], true],
       ['native-glass', 'dark', [50, 50, 50], false],
+      ['native-glass', 'light', [185, 174, 162], false, 'regular'],
       ['black', 'light', [0, 0, 0], true],
     ]) {
       const muted = await view.evaluate(
-        (node, { theme, scheme, native }) => {
+        (node, { theme, scheme, native, liquidVariant }) => {
           window.__buddyNativeGlass = native;
           const style = window.surfaceStyle(
-            { theme: scheme, surface: { theme, liquidVariant: 'clear' } },
+            { theme: scheme, surface: { theme, liquidVariant } },
             native,
           );
           for (const [key, value] of Object.entries(style)) {
@@ -1063,7 +1113,7 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
           swatch.remove();
           return color;
         },
-        { theme, scheme, native },
+        { theme, scheme, native, liquidVariant },
       );
       const assertSurfacePresets = async () => {
         const pair = await colors('.model-preset-choice');
@@ -1071,9 +1121,13 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
           fg.slice(0, 3).map((channel, i) => Math.round(bg[i] + ((channel - bg[i]) * fg[3]) / 255));
         for (const chip of pair) {
           assert.ok(
-            chip.bg[3] > 0 && chip.bg[3] < 40,
+            chip.bg[3] > 0 && chip.bg[3] < 100,
             'preset lets the workbench material show through',
           );
+          if (theme === 'frosted' || (theme === 'native-glass' && liquidVariant === 'regular'))
+            assert.ok(chip.bg[3] > 60, 'frosted and regular retain a translucent wash');
+          if (theme === 'native-glass' && liquidVariant === 'clear')
+            assert.ok(chip.bg[3] < 36, 'Clear keeps the surface visible');
           assert.equal(chip.shadow, 'none');
           chip.bg = over(chip.bg, fill);
           chip.outline = over(chip.outline, chip.bg);

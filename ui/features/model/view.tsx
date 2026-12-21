@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
-/* [INPUT]: Existing model control envelope and serialized actions.
- * [OUTPUT]: Reasoning matrix, speed, catalog, pinned models and editable presets with name-only custom labels.
+/* [INPUT]: Model snapshots and confirmed results of serialized actions.
+ * [OUTPUT]: Reasoning matrix, speed, catalog, pinned models and editable presets and the latest pending model choice.
  * [POS]: Reusable business view; surfaces own placement and theme; saved column widths override estimated defaults.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
@@ -18,6 +18,7 @@ import {
   groupedModels,
   modelLabel as label,
   modelPresetTag,
+  sameModelSelection,
   reasoningLevels,
   orderedModelIds,
   uniquePresetName,
@@ -121,6 +122,9 @@ function ChatModelView(props: ModelViewProps) {
     </div>
   );
 }
+function modelTarget({ target }: ModelState['snapshot']) {
+  return target && typeof target === 'object' && 'id' in target ? target.id : null;
+}
 function CodexModelView({
   state,
   action,
@@ -171,8 +175,7 @@ function CodexModelView({
   }, [others]);
   const headings = useRef<HTMLDivElement>(null);
   const s = state.snapshot;
-  const targetId =
-    s.target && typeof s.target === 'object' && 'id' in s.target ? s.target.id : null;
+  const targetId = modelTarget(s);
   const motion = useSpeedMotion(
     JSON.stringify([
       targetId,
@@ -246,18 +249,89 @@ function CodexModelView({
   const apply = async (
     selection: Selection,
     options: { preserveSpeed?: boolean; exitPersistent?: boolean } = {},
+    snapshot = s,
   ) => {
     if (!isSnapshotCurrent()) return null;
     return action(
       {
-        target: s.target,
-        expectedRevision: s.revision,
+        target: snapshot.target,
+        expectedRevision: snapshot.revision,
         selection,
         preserveSpeed: options.preserveSpeed ?? false,
         ...(options.exitPersistent && { exitPersistent: true }),
       },
       'apply',
     );
+  };
+  // 一次只发一笔写入。忙时把最后一次点选留在当前视图，成功回读后才可接续。
+  type Choice = {
+    selection: Selection;
+    preserveSpeed?: boolean;
+    exitPersistent?: boolean;
+    button: HTMLButtonElement;
+    pointer: boolean;
+  };
+  const switching = useRef<{ next?: Choice } | null>(null);
+  useLayoutEffect(
+    () => () => {
+      switching.current = null;
+    },
+    [targetId, active, snapshotReady, prefs.enabled],
+  );
+  const choiceLocked = busy && !switching.current;
+  const choose = async (first: Choice) => {
+    if (!allowed || !active || !isSnapshotCurrent()) return;
+    if (switching.current) {
+      switching.current.next = first;
+      return;
+    }
+    const run: { next?: Choice } = {};
+    switching.current = run;
+    try {
+      let choice = first;
+      let snapshot = s;
+      while (true) {
+        const { selection, preserveSpeed, exitPersistent, button, pointer } = choice;
+        const result = (await apply(
+          selection,
+          { preserveSpeed, exitPersistent },
+          snapshot,
+        )) as ModelState | null;
+        if (!result || switching.current !== run || !isSnapshotCurrent()) break;
+        snapshot = result.snapshot;
+        const next = run.next;
+        if (!next) {
+          feedback.confirm(result, button, pointer);
+          break;
+        }
+        run.next = undefined;
+        const current = snapshot.current;
+        if (
+          !current ||
+          snapshot.status !== 'ready' ||
+          snapshot.source !== s.source ||
+          modelTarget(snapshot) !== targetId ||
+          !snapshot.revision ||
+          result.revision !== state.revision ||
+          !result.preferences.enabled ||
+          !next.button.isConnected ||
+          next.button.closest('[inert]')
+        )
+          break;
+        // 重复点击不重放，尤其不能把持续模式的选择反转成退出。
+        const sameGrade =
+          current.model === next.selection.model && current.reasoning === next.selection.reasoning;
+        if (next.exitPersistent && !sameGrade) break;
+        if (
+          !next.exitPersistent &&
+          (next.preserveSpeed ? sameGrade : sameModelSelection(current, next.selection))
+        )
+          break;
+        choice = next;
+      }
+    } finally {
+      if (switching.current === run) switching.current = null;
+    }
   };
   const selectSpeed = async (speed: ModelSpeed, doubleClick = false) => {
     if (
@@ -538,7 +612,7 @@ function CodexModelView({
               <button
                 key={reasoning}
                 type="button"
-                disabled={busy || !allowed || !active || !supported}
+                disabled={choiceLocked || !allowed || !active || !supported}
                 aria-label={tr('{{value1}} · {{value2}}', {
                   value1: label(m.label),
                   value2: choice,
@@ -552,11 +626,13 @@ function CodexModelView({
                 onClick={async (event) => {
                   const button = event.currentTarget;
                   const pointer = event.detail > 0;
-                  const result = await apply(
-                    { model: m.id, reasoning, speed: 'standard' },
-                    { preserveSpeed: true, exitPersistent: isPersistent && selected },
-                  );
-                  feedback.confirm(result, button, pointer);
+                  await choose({
+                    selection: { model: m.id, reasoning, speed: 'standard' },
+                    preserveSpeed: true,
+                    exitPersistent: isPersistent && selected,
+                    button,
+                    pointer,
+                  });
                 }}
               >
                 {supported ? (selected ? '●' : '○') : '—'}
@@ -829,7 +905,7 @@ function CodexModelView({
                     ) : (
                       <button
                         className="model-preset-choice model-preset-surface"
-                        disabled={busy}
+                        disabled={tools ? busy : choiceLocked}
                         aria-disabled={!tools && (!allowed || !valid(p.selection))}
                         aria-label={presetLabel(p.name, p.selection)}
                         aria-description={tools ? tr('点击重命名') : undefined}
@@ -844,8 +920,7 @@ function CodexModelView({
                           else if (allowed && valid(p.selection)) {
                             const button = event.currentTarget;
                             const pointer = event.detail > 0;
-                            const result = await apply(p.selection);
-                            feedback.confirm(result, button, pointer);
+                            await choose({ selection: p.selection, button, pointer });
                           }
                         }}
                       >
