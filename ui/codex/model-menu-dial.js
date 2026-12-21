@@ -754,12 +754,16 @@ function bind({
     arc.show(rows.get(row), current);
   };
   show(source);
-  // 从已预览的行斜移到拨盘时，途中经过的行只有停留才接管预览。
+  // 上下扫过列表时保留已预览的模型。斜向拨盘时沿用稍长的保护时间。
   // 轨迹与拨盘均换算到视口坐标，镜像布局同样适用。
   let origin = null,
-    previewTimer = 0;
+    pending = null;
+  function cancelPreview() {
+    if (pending) clearTimeout(pending.timer);
+    pending = null;
+  }
   function clearHover() {
-    clearTimeout(previewTimer);
+    cancelPreview();
     origin = null;
   }
   function movingToDial(x, y) {
@@ -774,23 +778,27 @@ function bind({
   }
   function hover(e) {
     if (drag || !e.isTrusted || e.pointerType !== 'mouse' || e.buttons) return;
-    clearTimeout(previewTimer);
     const row = rowOf(e);
-    if (!row) return;
+    if (!row) return cancelPreview();
     const next = row === data.checked ? data.anchor : row;
     const x = e.clientX,
       y = e.clientY;
     if (next === source) {
+      cancelPreview();
       origin = { x, y };
       return;
     }
-    const preview = () => {
+    // 同行的手部微动不重置计时，继续滑动或换行则重新等待。
+    if (pending?.row === row && Math.hypot(x - pending.x, y - pending.y) <= 4) return;
+    cancelPreview();
+    const delay = movingToDial(x, y) ? 140 : 120;
+    const timer = setTimeout(() => {
+      pending = null;
       if (!rows.has(next) || blocked(row) || !view.contains(row)) return;
       origin = { x, y };
       show(next);
-    };
-    if (movingToDial(x, y)) previewTimer = setTimeout(preview, 140);
-    else preview();
+    }, delay);
+    pending = { row, x, y, timer };
   }
   view.addEventListener('pointerover', hover, options);
   view.addEventListener('pointermove', hover, options);

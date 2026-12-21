@@ -748,6 +748,58 @@ test('inward pull over the list also commits on the mirrored side', async (t) =>
   ]);
 });
 
+async function previewRow(rows, dial, index, model = index) {
+  await rows.nth(index).hover();
+  await dial.getByText('Model ' + model, { exact: true }).waitFor();
+}
+
+async function pauseHoverClock(p) {
+  const start = new Date();
+  await p.clock.install({ time: start });
+  await p.clock.pauseAt(new Date(start.getTime() + 1000));
+}
+
+test('a steady hover previews after 120 ms even with small mouse movements', async (t) => {
+  const { p, rows, dial } = await fixture(t);
+  const r = await rows.nth(3).boundingBox();
+  const output = dial.locator('output strong');
+  await pauseHoverClock(p);
+  await p.mouse.move(r.x + 35, r.y + 14);
+  await p.clock.runFor(80);
+  await p.mouse.move(r.x + 36, r.y + 16);
+  await p.clock.runFor(39);
+  assert.equal(await output.innerText(), 'Model 0');
+  await p.clock.runFor(1);
+  assert.equal(await output.innerText(), 'Model 3');
+  assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
+});
+
+test('moving up through model rows into High keeps the last settled preview', async (t) => {
+  const { p, rows, dial } = await fixture(t);
+  await previewRow(rows, dial, 1);
+  const r = await rows.nth(3).boundingBox();
+  const high = await dial.locator('.level').nth(2).boundingBox();
+  const output = dial.locator('output strong');
+  await p.mouse.move(r.x + r.width - 12, r.y - 1.5 * r.height);
+  await pauseHoverClock(p);
+  for (const offset of [2, 1, 0]) {
+    await p.mouse.move(r.x + r.width - 12, r.y + r.height * (offset + 0.5));
+    await p.clock.runFor(55);
+    assert.equal(await output.innerText(), 'Model 1');
+  }
+  await p.mouse.move(high.x + high.width / 2, high.y + high.height / 2);
+  await p.clock.runFor(200);
+  assert.equal(await output.innerText(), 'Model 1');
+  assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
+  await p.clock.resume();
+  await p.mouse.down();
+  await p.mouse.up();
+  await p.waitForFunction(() => calls.length);
+  assert.deepEqual(await p.evaluate(() => calls.map((c) => c.selection)), [
+    { model: 'id1', reasoning: 'high', speed: 'standard' },
+  ]);
+});
+
 test('hover changes only the preview, preserving matching geometry and the current checkmark', async (t) => {
   const { p, dial, board, rows, down, point } = await fixture(t, { zoom: 1.2 });
   await p.keyboard.press('Escape');
@@ -768,7 +820,7 @@ test('hover changes only the preview, preserving matching geometry and the curre
     );
   const initial = await geometry();
   for (const i of [1, 2, 0]) {
-    await rows.nth(i).hover();
+    await previewRow(rows, dial, i);
     assert.equal(await dial.locator('output strong').innerText(), 'Model ' + i);
     assert.equal(await rows.first().getAttribute('aria-checked'), 'true');
     assert.deepEqual(await geometry(), initial);
@@ -797,7 +849,7 @@ for (const left of [false, true]) {
     'hover, cross neighboring rows diagonally, click one grade on the ' + (left ? 'left' : 'right'),
     async (t) => {
       const { p, rows, dial } = await fixture(t, { left });
-      await rows.nth(1).hover();
+      await previewRow(rows, dial, 1);
       const label = dial.locator('.level').nth(5);
       const rect = await label.boundingBox();
       await p.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2, { steps: 18 });
@@ -817,7 +869,7 @@ for (const left of [false, true]) {
 }
 test('pausing on a crossed row previews it, while a disabled row cannot take over', async (t) => {
   const { p, rows, dial } = await fixture(t);
-  await rows.nth(1).hover();
+  await previewRow(rows, dial, 1);
   const r = await rows.nth(2).boundingBox();
   await p.mouse.move(r.x + r.width - 30, r.y + 7);
   await dial.locator('output strong').filter({ hasText: 'Model 2' }).waitFor();
@@ -836,7 +888,7 @@ test('switching from Astra offers Sol Ultra Fast even if the open picker only of
   await dial.waitFor();
   await rows.first().hover();
   assert.equal(await dial.locator('.pull:visible').count(), 0);
-  await rows.nth(2).hover();
+  await previewRow(rows, dial, 2);
   const ball = await dial.locator('.thumb circle').boundingBox();
   await p.mouse.move(ball.x + ball.width / 2, ball.y + ball.height / 2);
   await p.mouse.down();
@@ -1526,7 +1578,7 @@ test('hover uses verified slider steps across equivalent catalog copies, scoped 
   await reopen.click();
   await dial.waitFor();
   assert.ok((await labels()).includes('Max'));
-  await rows.nth(1).hover();
+  await previewRow(rows, dial, 1, 0);
   assert.equal(await dial.locator('output strong').innerText(), 'Model 0');
   assert.ok(!(await labels()).includes('Max'));
   await p.keyboard.press('Escape');
@@ -1535,7 +1587,7 @@ test('hover uses verified slider steps across equivalent catalog copies, scoped 
   });
   await p.locator('#trigger').click();
   await dial.waitFor();
-  await rows.nth(1).hover();
+  await previewRow(rows, dial, 1, 0);
   assert.ok((await labels()).includes('Max'));
   assert.deepEqual(await p.evaluate(() => calls), []);
 });
@@ -1702,7 +1754,7 @@ test('a partial effort change reports the verified selection, not the preview', 
       };
     };
   });
-  await rows.nth(2).hover();
+  await previewRow(rows, dial, 2);
   const r = await dial.locator('.level').nth(4).boundingBox();
   await p.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
   assert.equal(
@@ -1769,7 +1821,7 @@ test('saved effort layout is applied per model; a hidden current grade stays rea
   const labels = () => dial.locator('.level').allTextContents();
   assert.deepEqual(await labels(), ['High', 'Xhigh', 'Max', 'Ultra', '']);
   const initial = await dial.boundingBox();
-  await rows.nth(1).hover();
+  await previewRow(rows, dial, 1);
   assert.deepEqual(await labels(), ['High', 'Max', '']);
   assert.deepEqual(await dial.boundingBox(), initial);
   assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
@@ -1801,9 +1853,9 @@ test('the Persistent switch updates the open dial and stays off across models an
   });
   await dial.waitFor();
   assert.deepEqual(await labels(), ['High', 'Xhigh', 'Max', 'Ultra']);
-  await rows.nth(1).hover();
+  await previewRow(rows, dial, 1);
   assert.deepEqual(await labels(), ['Low']);
-  await rows.nth(2).hover();
+  await previewRow(rows, dial, 2);
   assert.deepEqual(await labels(), ['High', 'Max']);
   await p.evaluate(() => {
     window.showPersistent = true;
@@ -1811,7 +1863,7 @@ test('the Persistent switch updates the open dial and stays off across models an
   });
   await dial.waitFor();
   assert.deepEqual(await labels(), ['High', 'Xhigh', 'Max', 'Ultra', '']);
-  await rows.nth(2).hover();
+  await previewRow(rows, dial, 2);
   assert.deepEqual(await labels(), ['High', 'Max']);
   assert.deepEqual(await p.evaluate(() => [calls, clicks]), [[], 0]);
 });
