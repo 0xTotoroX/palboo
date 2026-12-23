@@ -154,8 +154,9 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       await clear();
       await page.getByRole('button', { name: '删除常用提示词 1', exact: true }).click();
       const confirmation = page.locator('dialog[open]');
-      const beforeDelete = writes;
       await confirmation.waitFor();
+      const beforeDelete = writes;
+      await page.waitForTimeout(220); // Ensure an earlier blur debounce cannot invalidate the open confirmation.
       await confirmation.getByRole('button', { name: '确认删除', exact: true }).click();
       await page.waitForFunction(
         () =>

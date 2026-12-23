@@ -2315,6 +2315,13 @@ test('returning focus restores only an open advanced picker belonging to the sam
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
   await dial.waitFor();
   assert.equal(await dial.count(), 1);
+  await p.keyboard.press('Escape');
+  assert.equal(await dial.count(), 0);
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForTimeout(95);
+  assert.equal(await dial.count(), 0);
+  await p.locator('#trigger').click();
+  await dial.waitFor();
   await p.evaluate(() => {
     window.dispatchEvent(new Event('blur'));
     document.querySelector('#list').setAttribute('aria-labelledby', 'someone-else');

@@ -297,7 +297,8 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
     attempt = 0,
     feedback,
     pending = false,
-    resumePending;
+    resumePending,
+    suspendedByBlur = false;
   let reveal = () => {};
   let hold, holdTimeout;
   function releaseHold() {
@@ -312,6 +313,7 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
     transition = null;
   }
   function dismiss() {
+    suspendedByBlur = false;
     releaseHold();
     resetSession();
   }
@@ -381,6 +383,7 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
   }
 
   function watchMenu(api, target, direct, previousMenu = null, continueCommit = false) {
+    suspendedByBlur = false;
     if (continueCommit) resetSession();
     else dismiss();
     const { trigger } = target;
@@ -748,8 +751,24 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
     if (menu?.querySelector(advancedSelector)?.getClientRects().length)
       watchMenu(api, target, false, menu);
   }
-  window.addEventListener('blur', dismiss, { signal: life.signal });
-  window.addEventListener('focus', resumeOpenMenu, { signal: life.signal });
+  window.addEventListener(
+    'blur',
+    () => {
+      const active = Boolean(session || watch || retryTimer || transition);
+      dismiss();
+      suspendedByBlur = active;
+    },
+    { signal: life.signal },
+  );
+  window.addEventListener(
+    'focus',
+    () => {
+      if (!suspendedByBlur) return;
+      suspendedByBlur = false;
+      resumeOpenMenu();
+    },
+    { signal: life.signal },
+  );
   resumeOpenMenu();
   return () => {
     life.abort();

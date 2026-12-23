@@ -390,6 +390,11 @@ export function SettingsForm({
         );
         if (event.target === first) revealSettingsField(event.target as HTMLElement);
       }}
+      onFocusCapture={(e) => {
+        if (e.target instanceof Element && e.target.closest('dialog[open]')) {
+          editor.cancelSchedule?.();
+        }
+      }}
       onBlurCapture={(e) => {
         // Action buttons and navigation can lose focus without leaving an edited field.
         // In particular, leaving Save must not queue its old snapshot a second time.
@@ -399,11 +404,14 @@ export function SettingsForm({
           e.target.closest('[data-settings-navigation]')
         )
           return;
-        if (!(
+        if (
           e.relatedTarget instanceof Element &&
           e.relatedTarget.closest('button[type="submit"], [data-settings-navigation]')
-        ))
-          schedule(e.currentTarget);
+        ) {
+          editor.cancelSchedule?.();
+          return;
+        }
+        schedule(e.currentTarget);
       }}
       onChange={(e) => {
         if (e.target instanceof HTMLSelectElement) schedule(e.currentTarget);

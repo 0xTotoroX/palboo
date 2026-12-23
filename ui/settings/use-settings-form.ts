@@ -236,10 +236,14 @@ export function useSettingsForm(
   }
   const saveRef = useRef(save);
   saveRef.current = save;
+  function cancelSchedule() {
+    clearTimeout(timer.current);
+  }
   function schedule(formElement?: HTMLFormElement) {
     clearTimeout(timer.current);
     const snapshot = current.current;
     timer.current = setTimeout(() => {
+      if (formElement?.querySelector('dialog[open]')) return;
       if (formElement && !formElement.checkValidity()) {
         setSaveError(tr('有未完成或无效的输入，请修正后保存。'));
         setFeedbackAt(feedbackTarget(formElement.querySelector(':invalid')));
@@ -316,6 +320,7 @@ export function useSettingsForm(
     change,
     save,
     schedule,
+    cancelSchedule,
     removeEntry,
   };
 }
