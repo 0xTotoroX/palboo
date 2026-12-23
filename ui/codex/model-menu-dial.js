@@ -225,6 +225,10 @@ function joinSurface(menu, host) {
         border-top-left-radius: 0 !important;
         border-bottom-left-radius: 0 !important;
       }
+      ${joinedMenu} [role="menuitemradio"] {
+        user-select: none !important;
+        -webkit-user-select: none !important;
+      }
     `);
     sheet.disabled = false;
   }
@@ -1034,6 +1038,14 @@ function bind({
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     window.addEventListener(type, finish, options);
+  for (const type of ['selectstart', 'dragstart'])
+    window.addEventListener(
+      type,
+      (e) => {
+        if (drag) stop(e);
+      },
+      options,
+    );
   window.addEventListener(
     'click',
     (e) => {

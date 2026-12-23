@@ -201,6 +201,7 @@ test('unavailable grades, wheel to the end, Escape and stale target never write'
   await point(4, 0);
   await p.mouse.up();
   assert.deepEqual(await p.evaluate(() => calls), []);
+  assert.equal(await p.evaluate(() => window.getSelection().toString()), '');
   await board.hover();
   for (let i = 0; i < 6; i++) await p.mouse.wheel(0, 70);
   await p.waitForFunction(
