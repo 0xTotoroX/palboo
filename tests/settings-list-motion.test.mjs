@@ -155,8 +155,8 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       await page.getByRole('button', { name: '删除常用提示词 1', exact: true }).click();
       const confirmation = page.locator('dialog[open]');
       const beforeDelete = writes;
-      if (await confirmation.count())
-        await confirmation.getByRole('button', { name: '确认删除', exact: true }).click();
+      await confirmation.waitFor();
+      await confirmation.getByRole('button', { name: '确认删除', exact: true }).click();
       await page.waitForFunction(
         () =>
           document.querySelectorAll('[data-settings-list="quick-prompts"] > .settings-prompt-entry')

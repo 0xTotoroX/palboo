@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
-use tokio::sync::Mutex;
+use tokio::sync::RwLock;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -246,7 +246,7 @@ impl Preferences {
 pub struct Control {
     pub preferences: Preferences,
     pub revision: u64,
-    pub operation: std::sync::Arc<Mutex<()>>,
+    pub operation: std::sync::Arc<RwLock<()>>,
     snapshot: Value,
 }
 
@@ -286,7 +286,7 @@ impl Control {
         Self {
             preferences,
             revision: 1,
-            operation: std::sync::Arc::new(Mutex::new(())),
+            operation: std::sync::Arc::new(RwLock::new(())),
             snapshot: unavailable("尚未连接可操作的聊天"),
         }
     }
@@ -315,9 +315,25 @@ impl App {
     // 与快切共用已核验的宿主能力目录；不更改当前模型或快切开关。
     pub async fn codex_model_catalog(&self, allow_menu_refresh: bool) -> Result<Vec<String>> {
         let operation = self.model_control.lock().await.operation.clone();
-        let _guard = operation
-            .try_lock()
-            .map_err(|_| anyhow::anyhow!("正在切换模型，请稍后重试"))?;
+        let (_read_guard, _write_guard) = if allow_menu_refresh {
+            (
+                None,
+                Some(
+                    operation
+                        .try_write()
+                        .map_err(|_| anyhow::anyhow!("正在切换模型，请稍后重试"))?,
+                ),
+            )
+        } else {
+            (
+                Some(
+                    operation
+                        .try_read()
+                        .map_err(|_| anyhow::anyhow!("正在切换模型，请稍后重试"))?,
+                ),
+                None,
+            )
+        };
         let client = self
             .desktop_client()
             .await
@@ -359,7 +375,7 @@ impl App {
         let id = model.run_request(async {
             if selection.is_empty() {
                 let operation = self.model_control.lock().await.operation.clone();
-                let _guard = operation.try_lock().context("正在切换模型，请稍后重试")?;
+                let _guard = operation.try_read().context("正在切换模型，请稍后重试")?;
                 let resolved = client.evaluate_with_timeout(
                     format!("window.__palbooModelControl?.currentCodexModel({}) ?? null", json!(session_id)),
                     Duration::from_secs(5),
@@ -400,12 +416,24 @@ impl App {
             }
         }
         let operation = self.model_control.lock().await.operation.clone();
-        let Ok(_guard) = operation.try_lock() else {
-            let control = self.model_control.lock().await;
-            let mut snapshot = control.snapshot.clone();
-            snapshot["status"] = json!("busy");
-            snapshot["message"] = json!("");
-            return Ok(control.envelope(snapshot));
+        let (_read_guard, _write_guard) = if refresh {
+            let Ok(guard) = operation.try_write() else {
+                let control = self.model_control.lock().await;
+                let mut snapshot = control.snapshot.clone();
+                snapshot["status"] = json!("busy");
+                snapshot["message"] = json!("");
+                return Ok(control.envelope(snapshot));
+            };
+            (None, Some(guard))
+        } else {
+            let Ok(guard) = operation.try_read() else {
+                let control = self.model_control.lock().await;
+                let mut snapshot = control.snapshot.clone();
+                snapshot["status"] = json!("busy");
+                snapshot["message"] = json!("");
+                return Ok(control.envelope(snapshot));
+            };
+            (Some(guard), None)
         };
         let snapshot = match self.desktop_client().await {
             Some(client) => {
@@ -444,7 +472,7 @@ impl App {
     pub async fn model_control_apply(&self, command: Value) -> Result<Value> {
         let operation = self.model_control.lock().await.operation.clone();
         // 用户点击可以排在短暂的被动回读之后，不能被正常轮询误判为重复操作。
-        let _guard = tokio::time::timeout(Duration::from_millis(400), operation.lock())
+        let _guard = tokio::time::timeout(Duration::from_millis(400), operation.write())
             .await
             .context("已有模型操作正在进行，请稍后重试")?;
         anyhow::ensure!(
@@ -576,7 +604,7 @@ impl App {
 
     pub async fn model_control_preferences(&self, request: Value) -> Result<Value> {
         let operation = self.model_control.lock().await.operation.clone();
-        let _guard = operation.lock().await;
+        let _guard = operation.write().await;
         let mut control = self.model_control.lock().await;
         if let Some(revision) = request.get("revision") {
             if revision.as_u64() != Some(control.revision) {
@@ -656,7 +684,7 @@ impl App {
 
     pub async fn close_model_control(&self) -> Result<Value> {
         let operation = self.model_control.lock().await.operation.clone();
-        let _guard = operation.lock().await;
+        let _guard = operation.write().await;
         {
             let mut control = self.model_control.lock().await;
             let previous = control.preferences.enabled;
@@ -793,7 +821,7 @@ mod tests {
             control.snapshot = snapshot.clone();
             control.operation.clone()
         };
-        let busy = operation.lock().await;
+        let busy = operation.write().await;
         let hidden = app.model_control_state(false).await.unwrap();
         assert_eq!(hidden["snapshot"]["status"], "busy");
         assert_eq!(hidden["snapshot"]["agent"]["options"], json!([]));
@@ -815,6 +843,10 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.to_string().contains("仅支持当前 Codex 聊天"));
+        let reading = operation.read().await;
+        let concurrent = app.model_control_state(false).await.unwrap();
+        assert_ne!(concurrent["snapshot"]["status"], "busy");
+        drop(reading);
     }
 
     #[tokio::test]
@@ -824,7 +856,7 @@ mod tests {
         let app = App::new(paths, Default::default(), None, false);
         app.model_control.lock().await.preferences.enabled = true;
         let operation = app.model_control.lock().await.operation.clone();
-        let reading = operation.lock().await;
+        let reading = operation.read().await;
         let mut apply = Box::pin(app.model_control_apply(json!({
             "selection": {"model":"alpha", "reasoning":"high", "speed":"standard"}
         })));

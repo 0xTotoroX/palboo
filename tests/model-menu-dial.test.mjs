@@ -1145,6 +1145,7 @@ for (const left of [false, true]) {
           };
         });
       await previewRow(rows, dial, 3);
+      await p.mouse.move(10, 10);
       const r = await rows.nth(3).boundingBox();
       const first = await inspect();
       assert.ok(Math.abs(first.start - r.y - r.height / 2) < 1);
@@ -1430,6 +1431,10 @@ async function composerFixture(t) {
   const p = await browser.newPage();
   t.after(() => p.close());
   p.setDefaultTimeout(3000);
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-transparency', value: 'no-preference' }],
+  });
   await p.route('https://composer.test/', (route) =>
     route.fulfill({ body: '<!doctype html><html><body></body></html>', contentType: 'text/html' }),
   );

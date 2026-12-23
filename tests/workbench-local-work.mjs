@@ -324,9 +324,10 @@ export function localWorkCases({ mode }) {
           .first()
           .evaluate((b) => b.click());
         // 恢复跟随时先读眼前的回答。屏外末轮重新挂载后，滚到底部才恢复其本机标题。
-        await page.waitForFunction(
-          () => !window.__companionFloatingPanel.state.outlinePinnedTurnKey,
-        );
+        await page.waitForFunction(() => {
+          const state = window.__companionFloatingPanel.state;
+          return !state.outlinePinnedTurnKey && state.outlineStatus === 'ready';
+        });
         await page.evaluate(() => {
           const node = document.querySelector('[data-content-search-turn-key]');
           const latest = node.cloneNode(true);
@@ -337,6 +338,7 @@ export function localWorkCases({ mode }) {
           window.__companionFloatingPanel.scan();
           const root = node.closest('.thread-scroll-container');
           root.scrollTop = root.scrollHeight;
+          root.dispatchEvent(new Event('scroll'));
         });
         await page.waitForFunction(() =>
           window.__companionFloatingPanel.state.outlineItems.some((i) =>

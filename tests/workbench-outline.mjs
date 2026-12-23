@@ -1368,6 +1368,13 @@ export function outlineCases({ mode, createPopout, project }) {
           true,
         );
         await page.evaluate(() => window.dispatchEvent(new Event('fixture-remount-old-reply')));
+        await page.waitForFunction(
+          () => window.__companionFloatingPanel.state.outlineStatus === 'ready',
+        );
+        await page.waitForFunction(() => {
+          const button = document.querySelector('[data-view-body="outline"] button');
+          return Boolean(button && !button.disabled);
+        });
         await outline.getByRole('button', { name: '旧回复的正式标题' }).waitFor();
         await page.locator('.thread-scroll-container').evaluate((root) => {
           root.scrollTop = root.scrollHeight;

@@ -1154,7 +1154,7 @@ mod tests {
                 }
                 for busy in [false, true] {
                     let _active = if busy {
-                        Some(operation.lock().await)
+                        Some(operation.write().await)
                     } else {
                         None
                     };
