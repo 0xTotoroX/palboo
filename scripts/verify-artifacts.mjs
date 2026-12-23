@@ -181,7 +181,8 @@ export function prepareWebBuild({ checkTypes = false } = {}) {
   }
   if (build.record) return build.record;
   try {
-    run('npm', ['run', checkTypes ? 'build:web:assets' : 'build:web']);
+    const skipTypecheck = !checkTypes && process.env.PALBOO_SKIP_WEB_TYPECHECK === '1';
+    run('npm', ['run', checkTypes || skipTypecheck ? 'build:web:assets' : 'build:web']);
     return build.publish();
   } finally {
     build.release();

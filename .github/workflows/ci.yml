@@ -33,6 +33,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v7
         with:
           node-version: '22.16.0'
@@ -61,6 +62,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v7
         with:
           node-version: '22.16.0'
@@ -86,15 +88,26 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Cache browser
-        uses: actions/cache@v6
+      - name: Restore browser cache
+        id: browser-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             playwright-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install browser dependencies
+        if: steps.browser-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - name: Install browser
+        if: steps.browser-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+      - name: Save browser cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.browser-cache.outputs.cache-hit != 'true' && steps.browser-cache.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.browser-cache.outputs.cache-primary-key }}
       - name: Verify web and static
         run: npm run verify -- --scope=linux-static
       - name: Save verification reports
@@ -121,16 +134,29 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Cache browser
-        uses: actions/cache@v6
+      - name: Restore browser cache
+        id: browser-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             playwright-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install browser dependencies
+        if: steps.browser-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - name: Install browser
+        if: steps.browser-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+      - name: Save browser cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.browser-cache.outputs.cache-hit != 'true' && steps.browser-cache.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.browser-cache.outputs.cache-primary-key }}
       - name: Check workbench
+        env:
+          PALBOO_SKIP_WEB_TYPECHECK: '1'
         run: node tests/workbench.mjs
       - name: Save workbench reports
         if: always()
@@ -160,16 +186,29 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Cache browser
-        uses: actions/cache@v6
+      - name: Restore browser cache
+        id: browser-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             playwright-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install browser dependencies
+        if: steps.browser-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - name: Install browser
+        if: steps.browser-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+      - name: Save browser cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.browser-cache.outputs.cache-hit != 'true' && steps.browser-cache.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.browser-cache.outputs.cache-primary-key }}
       - name: Check browser node tests
+        env:
+          PALBOO_SKIP_WEB_TYPECHECK: '1'
         run: node scripts/test-node.mjs --browser-tests --shard=${{ matrix.shard }}
 
   build:
@@ -206,15 +245,23 @@ jobs:
             cargo-${{ runner.os }}-${{ runner.arch }}-1.88-
       - name: Install dependencies
         run: npm ci
-      - name: Cache browser
-        uses: actions/cache@v6
+      - name: Restore browser cache
+        id: browser-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             playwright-${{ runner.os }}-${{ runner.arch }}-
       - name: Install browser
+        if: steps.browser-cache.outputs.cache-hit != 'true'
         run: npx playwright install chromium
+      - name: Save browser cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.browser-cache.outputs.cache-hit != 'true' && steps.browser-cache.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: ${{ steps.browser-cache.outputs.cache-primary-key }}
       - name: Verify
         run: npm run verify -- --scope=macos
       - name: Check embedded glass
@@ -238,7 +285,7 @@ jobs:
           compression-level: 0
           retention-days: 30
       - name: Save Cargo cache
-        if: ${{ always() && steps.cargo-cache.outputs.cache-hit != 'true' && steps.cargo-cache.outputs.cache-primary-key != '' }}
+        if: ${{ always() && github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true' && steps.cargo-cache.outputs.cache-primary-key != '' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -271,6 +318,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v7
         with:
           node-version: '22.16.0'

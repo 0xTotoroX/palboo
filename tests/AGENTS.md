@@ -14,7 +14,16 @@
 
 [browser-motion.mjs](browser-motion.mjs) 集中提供浏览器动画/时钟与媒体归一化辅助：`normalizeTestMedia(page, { reducedTransparency = 'no-preference', reducedMotion })` 通过 CDP `Emulation.setEmulatedMedia` 固定隔离页媒体偏好并返回 CDP 会话（不改动系统偏好，也不替显式断言 `reduce` 回退的用例强行覆盖），供依赖透明效果的合成用例消除 macOS 宿主默认值干扰；`emulateMedia`、`finishAnimations`、`pausePageClock` 负责等待媒体事件、有限动画完成与确定性时钟推进。
 
+### Agent 测试纪律
+
+- 新增测试时写清它捕获的具体回归场景。
+- 避免重复或强耦合内部实现的断言，优先校验行为与外部契约。
+- 不稳定测试从根因修复，不靠加长 `sleep` 或盲目重试掩盖。
+
 ## 测试入口与职责
+
+- [browser-test-timings.json](browser-test-timings.json)：85 个 `--browser-tests` 文件的实测耗时快照（按文件名排序、`0.1s` 精度），由 `node scripts/test-node.mjs --browser-tests --write-timings` 生成，供 `--shard=<i>/<n>` 执行 LPT 分片均衡。
+- [ci-timings.test.mjs](ci-timings.test.mjs)：纯 CPU 离线单元测试，覆盖 `scripts/ci-timings.mjs` 的 `isSetupStep`、`analyzeRun`（含依赖与无依赖）、`summarizeHistory`、`buildPerfettoTrace`，以及 `scripts/verify.mjs` 的软预算报告辅助函数。
 
 - [settings-suggestions.test.mjs](settings-suggestions.test.mjs)：辅助功能自动读取 Codex 目录、测试修订和失败反馈。
 - [model-menu-dial.test.mjs](model-menu-dial.test.mjs)：检查开发版构建边界，在隔离 Chromium 的原生菜单夹具中验收悬停预览、拨盘单击、原生简版交接、跨模型档位核对、默认推荐、更新后重新挂载、长列表、双向布局、档位过滤与连续切速、引导线和感应刻度、输入框收藏的连续点选、触底显示、持续入口联动、目标失效、键盘和销毁。

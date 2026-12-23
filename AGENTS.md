@@ -71,7 +71,7 @@ Map 系统用项目地图、模块地图和文件契约说明职责与依赖；�
 - 写入宿主前重新核对目标及上下文；默认仅填入，已有草稿直接保留并追加，不弹确认、不自动发送（与建议相同的草稿也不发送）。推荐可复制拖到关联输入框，释放时重新校验聊天、回答及建议身份；错误落点、取消和过期推荐不写入。
 - 术语新增名称立即进入待处理列表，任意格式文件保留原件（8 MB 上限）；下一次用户主动发送主聊天时，将有身份的本机任务附到原消息，由该聊天当前 Agent 处理，不另开后台模型或更改外部环境。写入前后核对聊天、输入框与草稿，重试不重复附加；结果按任务身份和词条格式校验。基础、个人添加/新导入、自动补词分开保存；旧普通词库无来源记录，保守作为基础保留。导出只包含个人添加、收藏及已掌握；确认重置删除个人内容、导入文件和任务，保留基础及其收藏/掌握，拒收已重置任务的晚到结果。
 - 只在本机监听。日志、截图和测试产物不得包含真实聊天全文或凭据。
-- 变更行为后运行有关测试；`npm run verify` 统一执行格式、类型/边界、工作台浏览器行为、Rust、端到端与生命周期检查，常规端到端、生命周期与打包共用 release，Bot 隔离夹具使用 debug，分项耗时写入验证报告；官网独立由 `test:site` / Website workflow 验证，原生窗口验收单独选择。
+- 变更行为后运行有关测试；本地 CI 统一验证入口为 `npm run verify`（可选 `--scope=linux-static`、`--scope=macos`）与 `npm run ci:timings`（CI 耗时分析）；统一执行格式、类型/边界、工作台浏览器行为、Rust、端到端与生命周期检查，常规端到端、生命周期与打包共用 release，Bot 隔离夹具使用 debug，分项耗时写入验证报告；官网独立由 `test:site` / Website workflow 验证，原生窗口验收单独选择。
 - `npm run verify:web` 是可在 Linux 执行的前端与合成浏览器试点，保存分项日志、源码身份和明确的原生排除范围；不能替代 `verify` 或发布门禁，Node 许可集成测试缺少 Cargo 时仍报告失败。
 - Web 设置模型表单使用失焦/选项切换自动保存，保留手动保存；共用串行队列及 configurationRevision，保留在途新编辑、失败草稿和外部冲突提示。Web 设置按功能与承载形式分开组织，Dev 来源位于同页“开发”分类；新布局只通过 features/main-layout 保存，旧两功能布局保留读取兼容，保留已有面板编排。面板不绘制额外设置齿轮，由三点菜单或状态栏打开设置网页；外观偏好逐项保存并双向同步；开发内嵌和弹出在“外观”选项框内的液态旁独立星星切换 Clear，点亮为 Clear；Web 设置同步该偏好，安装版内嵌回退时隐藏星星。Web 保留现有布局、图标和视觉样式；常用设置直接显示，独立管理统一使用设置二级页，保留未保存输入和父页阅读位置；用留白代替重复说明，只保留影响操作判断的小字提示。长名单提供本地搜索/分类，批量操作按选择出现；方向和模型排序共用拖动/键盘控件，词库管理按新增与导入导出切换，导航不保存草稿。
 - 界面语言为共享外观偏好 language（system/zh-CN/en），默认跟随系统；Web 设置、工作台、桌面、贴边／刘海共用，网站独立保存访客语言。仅翻译产品文案与未修改的内置名称，不改用户草稿、术语、分组标识、模型ID、聊天、外部 Agent 配置或已有数据。保存语言不改变生成修订。
@@ -145,7 +145,7 @@ Rust + Tokio/Axum + Tao/Wry + JavaScript 共享胶囊 + React/TypeScript/Vite + 
 - `tsconfig.json`：网页、共享类型与 Vite 配置的 TypeScript 检查范围。
 - `.prettierrc.json`：JS/TS/CSS 与验收脚本的统一格式配置。
 - `.cargo/config.toml`：macOS 14.0 最低部署目标。
-- `.github/workflows/ci.yml`：main/PR/手动运行的唯一 App 工作流；Linux 先验证发布/恢复契约与只读远端条件，再并行运行 Linux 静态/网页检查（`--scope=linux-static`）、工作台回归与分片（`1/3..3/3`）浏览器 Node 测试；macOS Apple Silicon 机器完成 `--scope=macos` 验证、液态检查，并仅在需要发布或 `prepare_only` 时打包 DMG。Cargo 缓存通过 `actions/cache/restore` 与 `save`（`if: always()`）在失败时仍保留，Playwright Chromium 按 `package-lock.json` 缓存。Linux 发布 job 校验全部并行验证与构建通过后回读并自动公开新版本。手动 `prepare_only` 可构建和验证候选供发布前检查；再用 `reuse_run_id` 发布同一份通过门禁的官方候选。产品、构建、版本说明或 workflow 已变则拒绝复用。已发布内容保持；PR 无发布权限。产物与回执保留30天。
+- `.github/workflows/ci.yml`：main/PR/手动运行的唯一 App 工作流；Linux 先验证发布/恢复契约与只读远端条件，再并行运行 Linux 静态/网页检查（`--scope=linux-static`）、工作台回归与分片（`1/3..3/3`）浏览器 Node 测试；macOS Apple Silicon 机器完成 `--scope=macos` 验证、液态检查，并仅在需要发布或 `prepare_only` 时打包 DMG。Cargo 与 Playwright Chromium 缓存（按 `package-lock.json` 键控）均拆分为 `actions/cache/restore` 与仅在 `main` 写入的 `save`（Cargo 在 `always()` 下保留失败进度）。Linux 发布 job 校验全部并行验证与构建通过后回读并自动公开新版本。手动 `prepare_only` 可构建和验证候选供发布前检查；再用 `reuse_run_id` 发布同一份通过门禁的官方候选。产品、构建、版本说明或 workflow 已变则拒绝复用。已发布内容保持；PR 无发布权限。产物与回执保留30天。
 - `.github/workflows/site-check.yml`：在官网源码、测试或依赖变更的 PR/push (`main`) 上自动于 Linux 运行来源审计、`test:site` 与 `build:site`，不触发部署。
 - `.github/workflows/site.yml`：手动选择已审核修订，验证交互后只上传 `target/site/`；默认仅构建，明确选择 publish 才部署 GitHub Pages，不绑定自定义域名，不随 push 自动上线。
 - `.github/release-notes/v*.md`：对应标签的公开发行说明；CD 要求版本、标签和说明文件一致。

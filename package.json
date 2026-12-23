@@ -32,6 +32,7 @@
     "format:check": "prettier --check \"ui/**/*.{js,ts,tsx,css}\" \"scripts/**/*.mjs\" \"tests/*.mjs\"",
     "verify": "node scripts/verify.mjs",
     "verify:web": "node scripts/verify-web.mjs",
+    "ci:timings": "node scripts/ci-timings.mjs",
     "test:glass": "node tests/embedded-glass.mjs",
     "test:site": "node --test tests/website.mjs",
     "test:workbench": "node tests/workbench.mjs",

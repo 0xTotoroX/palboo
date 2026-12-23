@@ -31,6 +31,131 @@ export { isolatedEnvironment, prepareTestBinary } from './verify-artifacts.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const reports = join(root, 'target/reports');
+
+// Soft per-gate time budgets in seconds. Exceeding a budget prints a warning only; it never fails verification.
+export const gateBudgetsSeconds = Object.freeze({
+  web: 90,
+  workbench: 240,
+  release: 300,
+  debug: 240,
+  clippy: 180,
+  'rust-tests': 300,
+  'model-host': 180,
+  'node-cpu': 90,
+  node: 480,
+  'node-debug': 120,
+  native: 300,
+  e2e: 180,
+  features: 180,
+  lifecycle: 180,
+  format: 30,
+  rustfmt: 30,
+  audit: 30,
+  python: 60,
+  'feature-views': 180,
+  model: 180,
+  board: 180,
+  config: 90,
+  backup: 90,
+  git: 90,
+  library: 90,
+});
+
+export function summarizeGateTimings(steps, budgets = gateBudgetsSeconds) {
+  const list = Array.isArray(steps) ? steps : [];
+  let slowestGate = null;
+  let totalStepDurationMs = 0;
+  const budgetExceeded = [];
+  const rows = list.map((step) => {
+    const durationMs =
+      typeof step?.durationMs === 'number' && Number.isFinite(step.durationMs)
+        ? Math.max(0, step.durationMs)
+        : null;
+    const budgetSeconds =
+      step?.id &&
+      budgets &&
+      typeof budgets[step.id] === 'number' &&
+      Number.isFinite(budgets[step.id])
+        ? budgets[step.id]
+        : null;
+    const seconds = durationMs === null ? null : durationMs / 1000;
+    const exceeded =
+      durationMs !== null && budgetSeconds !== null && durationMs > budgetSeconds * 1000;
+    const overSeconds = exceeded ? seconds - budgetSeconds : 0;
+    if (durationMs !== null) {
+      totalStepDurationMs += durationMs;
+      if (!slowestGate || durationMs > slowestGate.durationMs) {
+        slowestGate = {
+          id: step.id,
+          name: step.name,
+          durationMs,
+          seconds,
+          budgetSeconds,
+          exceeded,
+        };
+      }
+    }
+    if (exceeded) {
+      budgetExceeded.push({
+        id: step.id,
+        name: step.name,
+        durationMs,
+        seconds,
+        budgetSeconds,
+        overSeconds,
+      });
+    }
+    return {
+      id: step?.id ?? null,
+      name: step?.name ?? '',
+      durationMs,
+      seconds,
+      budgetSeconds,
+      exceeded,
+      overSeconds,
+      status: step?.status ?? 'pending',
+    };
+  });
+  return { slowestGate, budgetExceeded, totalStepDurationMs, rows };
+}
+
+export function formatStepSummary(steps, budgets = gateBudgetsSeconds, totalWallMs) {
+  const { slowestGate, budgetExceeded, rows } = summarizeGateTimings(steps, budgets);
+  const lines = ['### Verification timings', ''];
+  if (typeof totalWallMs === 'number' && Number.isFinite(totalWallMs)) {
+    lines.push(`**Total wall time:** ${(Math.max(0, totalWallMs) / 1000).toFixed(1)}s`);
+  }
+  if (slowestGate) {
+    lines.push(
+      `**Critical path (slowest gate):** \`${slowestGate.id}\` (${slowestGate.seconds.toFixed(1)}s)`,
+    );
+  }
+  if (budgetExceeded.length) {
+    const details = budgetExceeded
+      .map((item) => `\`${item.id}\` (${item.seconds.toFixed(1)}s > ${item.budgetSeconds}s)`)
+      .join(', ');
+    lines.push(
+      `> **Warning:** ${budgetExceeded.length} gate${budgetExceeded.length === 1 ? '' : 's'} exceeded soft time budget: ${details}`,
+    );
+  }
+  lines.push(
+    '',
+    '| Check | Seconds | Budget | Result |',
+    '| --- | ---: | ---: | --- |',
+    ...rows.map((row) => {
+      const secondsText = row.seconds === null ? '—' : row.seconds.toFixed(1);
+      const budgetText =
+        row.budgetSeconds === null
+          ? '—'
+          : row.exceeded
+            ? `${row.budgetSeconds}s ⚠️ (+${row.overSeconds.toFixed(1)}s)`
+            : `${row.budgetSeconds}s`;
+      return `| ${row.name} | ${secondsText} | ${budgetText} | ${row.status} |`;
+    }),
+  );
+  return lines.join('\n') + '\n';
+}
+
 function save(file, obj) {
   const path = join(reports, file);
   writeFileSync(path + '.next', JSON.stringify(obj, null, 2) + '\n');
@@ -143,6 +268,8 @@ async function verify() {
   } finally {
     if (!passed) process.exitCode = 1;
     try {
+      const durationMs = Date.now() - startedAt;
+      const { slowestGate, budgetExceeded } = summarizeGateTimings(steps, gateBudgetsSeconds);
       const report = {
         runId,
         startedAt,
@@ -150,7 +277,9 @@ async function verify() {
         limit: budget.limit,
         budget,
         passed,
-        durationMs: Date.now() - startedAt,
+        durationMs,
+        slowestGate,
+        budgetExceeded,
         steps: steps.map((s) => (s.startedAt ? { ...s, log: join(logs, s.id + '.log') } : s)),
         artifact,
         native: steps.some((s) => s.id === 'native' && s.passed) ? native : 'not-run',
@@ -163,14 +292,7 @@ async function verify() {
       if (process.env.GITHUB_STEP_SUMMARY)
         appendFileSync(
           process.env.GITHUB_STEP_SUMMARY,
-          '### Verification timings\n\n| Check | Seconds | Result |\n| --- | ---: | --- |\n' +
-            steps
-              .map(
-                (s) =>
-                  `| ${s.name} | ${s.durationMs === undefined ? '—' : (s.durationMs / 1000).toFixed(1)} | ${s.status} |`,
-              )
-              .join('\n') +
-            '\n',
+          formatStepSummary(steps, gateBudgetsSeconds, durationMs),
         );
     } finally {
       process.removeListener('SIGTERM', cancel);

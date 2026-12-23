@@ -33,6 +33,7 @@ import {
   verificationBudget,
   verificationPlan,
 } from '../scripts/verify-schedule.mjs';
+import { selectShardFiles } from '../scripts/test-node.mjs';
 
 function buildFixture(t) {
   const root = resolve(import.meta.dirname, '..');
@@ -1021,6 +1022,246 @@ test('test-node --shard partitions sorted --browser-tests files into disjoint ex
     const { result } = runShard(invalid);
     assert.notEqual(result.status, 0, JSON.stringify(invalid));
   }
+});
+
+test('selectShardFiles balances shards with deterministic LPT, includes unknown files, and handles missing timings', () => {
+  // Heavy files sort to indices 0, 3, 6 where round-robin would stack all 3 into shard 1/3.
+  const files = [
+    'a-heavy.test.mjs',
+    'b-small.test.mjs',
+    'c-small.test.mjs',
+    'd-heavy.test.mjs',
+    'e-small.test.mjs',
+    'f-small.test.mjs',
+    'g-heavy.test.mjs',
+    'h-small.test.mjs',
+    'i-small.test.mjs',
+  ];
+  const timings = {
+    'a-heavy.test.mjs': 30,
+    'd-heavy.test.mjs': 30,
+    'g-heavy.test.mjs': 30,
+    'b-small.test.mjs': 2,
+    'c-small.test.mjs': 2,
+    'e-small.test.mjs': 2,
+    'f-small.test.mjs': 2,
+    'h-small.test.mjs': 2,
+    'i-small.test.mjs': 2,
+  };
+  const shardLoad = (list, map) => list.reduce((sum, f) => sum + (map[f] ?? 0), 0);
+  const rrMax = Math.max(
+    ...[1, 2, 3].map((i) =>
+      shardLoad(
+        [...files].sort().filter((_, idx) => idx % 3 === i - 1),
+        timings,
+      ),
+    ),
+  );
+  const lptShards = [1, 2, 3].map((index) => selectShardFiles(files, { index, total: 3 }, timings));
+  const lptMax = Math.max(...lptShards.map((list) => shardLoad(list, timings)));
+  assert.equal(rrMax, 90, 'round-robin should be heavily skewed on this fixture');
+  assert.equal(lptMax, 34, 'LPT should spread the three 30s files across distinct shards');
+  assert.deepEqual(lptShards.flat().sort(), [...files].sort());
+  assert.equal(lptShards.flat().length, new Set(lptShards.flat()).size);
+
+  // Determinism & tie-breaking: descending weight, ascending name, lowest load, lowest shard index.
+  assert.deepEqual(
+    [1, 2].map((index) =>
+      selectShardFiles(
+        ['c.test.mjs', 'a.test.mjs', 'b.test.mjs', 'd.test.mjs'],
+        { index, total: 2 },
+        {
+          'd.test.mjs': 10,
+          'c.test.mjs': 5,
+          'b.test.mjs': 5,
+          'a.test.mjs': 5,
+        },
+      ),
+    ),
+    [
+      ['c.test.mjs', 'd.test.mjs'],
+      ['a.test.mjs', 'b.test.mjs'],
+    ],
+  );
+
+  // Unknown files get median weight (odd: 8; even: (2 + 10) / 2 = 6) and stay in exactly one shard.
+  const oddTimings = { 'a.test.mjs': 2, 'b.test.mjs': 8, 'c.test.mjs': 20 };
+  const oddShards = [1, 2].map((index) =>
+    selectShardFiles(
+      ['a.test.mjs', 'b.test.mjs', 'c.test.mjs', 'new.test.mjs'],
+      { index, total: 2 },
+      oddTimings,
+    ),
+  );
+  assert.deepEqual(oddShards, [['c.test.mjs'], ['a.test.mjs', 'b.test.mjs', 'new.test.mjs']]);
+  const evenTimings = {
+    'a.test.mjs': 2,
+    'b.test.mjs': 10,
+    'c.test.mjs': -5,
+    'd.test.mjs': Number.NaN,
+  };
+  const evenShards = [1, 2].map((index) =>
+    selectShardFiles(
+      ['a.test.mjs', 'b.test.mjs', 'c.test.mjs', 'd.test.mjs', 'new.test.mjs'],
+      { index, total: 2 },
+      evenTimings,
+    ),
+  );
+  assert.deepEqual(evenShards.flat().sort(), [
+    'a.test.mjs',
+    'b.test.mjs',
+    'c.test.mjs',
+    'd.test.mjs',
+    'new.test.mjs',
+  ]);
+  assert.equal(evenShards.flat().length, 5);
+  // With median 6 for c/d/new and weights 10 (b), 6 (c), 6 (d), 6 (new), 2 (a):
+  // b(10)->0, c(6)->1, d(6)->1(12), new(6)->0(16), a(2)->1(14).
+  assert.deepEqual(evenShards, [
+    ['b.test.mjs', 'new.test.mjs'],
+    ['a.test.mjs', 'c.test.mjs', 'd.test.mjs'],
+  ]);
+
+  // Missing or empty timings fall back to uniform 10.0s weight (identical to sorted round-robin).
+  for (const fallback of [null, undefined, {}]) {
+    for (const total of [1, 2, 3, 4]) {
+      const shards = Array.from({ length: total }, (_, i) =>
+        selectShardFiles(files, { index: i + 1, total }, fallback),
+      );
+      const expected = Array.from({ length: total }, (_, i) =>
+        [...files].sort().filter((_, idx) => idx % total === i),
+      );
+      assert.deepEqual(shards, expected);
+    }
+  }
+
+  assert.throws(() => selectShardFiles(files, { index: 0, total: 2 }, null), /Invalid shard/);
+  assert.throws(() => selectShardFiles(files, { index: 3, total: 2 }, null), /Invalid shard/);
+});
+
+test('test-node --shard reads browser-test-timings.json and --write-timings records rounded sorted durations', (t) => {
+  const { dir } = buildFixture(t);
+  writeFileSync(
+    join(dir, 'tests', 'z-fast.test.mjs'),
+    "import test from 'node:test'; test('fast', () => {});\n",
+  );
+  writeFileSync(
+    join(dir, 'tests', 'a-slow.test.mjs'),
+    "import test from 'node:test'; import { setTimeout } from 'node:timers/promises'; test('slow', () => setTimeout(250));\n",
+  );
+  writeFileSync(
+    join(dir, 'tests', 'ci-timings.test.mjs'),
+    "import fs from 'node:fs'; fs.mkdirSync('target', { recursive: true }); fs.appendFileSync('target/cpu-ran', 'ci-timings\\n');\n",
+  );
+  const env = { ...process.env, PATH: join(dir, 'bin') + ':' + process.env.PATH };
+  const runCli = (args) =>
+    spawnSync(process.execPath, ['scripts/test-node.mjs', ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env,
+    });
+
+  // ci-timings.test.mjs belongs to --cpu-tests, not --browser-tests.
+  const cpu = runCli(['--cpu-tests']);
+  assert.equal(cpu.status, 0, cpu.stderr);
+  assert.equal(readFileSync(join(dir, 'target/cpu-ran'), 'utf8'), 'ci-timings\n');
+
+  // Invalid combinations rejected.
+  assert.notEqual(runCli(['--write-timings']).status, 0);
+  assert.notEqual(runCli(['--cpu-tests', '--write-timings']).status, 0);
+  assert.notEqual(runCli(['--browser-tests', '--shard=1/2', '--write-timings']).status, 0);
+
+  // --write-timings writes sorted rounded durations for --browser-tests only.
+  const written = runCli(['--browser-tests', '--write-timings']);
+  assert.equal(written.status, 0, written.stderr);
+  const snapshotPath = join(dir, 'tests', 'browser-test-timings.json');
+  const snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8'));
+  assert.deepEqual(Object.keys(snapshot), ['a-slow.test.mjs', 'z-fast.test.mjs']);
+  for (const value of Object.values(snapshot)) {
+    assert.equal(typeof value, 'number');
+    assert.equal(value, Math.round(value * 10) / 10);
+  }
+  assert.ok(snapshot['a-slow.test.mjs'] >= 0.2, JSON.stringify(snapshot));
+
+  // Verify CLI consumes tests/browser-test-timings.json using LPT.
+  const skewed = {
+    'h1.test.mjs': 40,
+    'h2.test.mjs': 40,
+    'h3.test.mjs': 40,
+    's1.test.mjs': 1,
+    's2.test.mjs': 1,
+    's3.test.mjs': 1,
+  };
+  for (const name of Object.keys(skewed)) {
+    writeFileSync(
+      join(dir, 'tests', name),
+      `import fs from 'node:fs'; fs.appendFileSync('target/lpt-run', ${JSON.stringify(name + '\n')});`,
+    );
+  }
+  writeFileSync(
+    join(dir, 'tests', 'unknown-new.test.mjs'),
+    "import fs from 'node:fs'; fs.appendFileSync('target/lpt-run', 'unknown-new.test.mjs\\n');",
+  );
+  writeFileSync(snapshotPath, JSON.stringify(skewed, null, 2) + '\n');
+  rmSync(join(dir, 'tests', 'a-slow.test.mjs'));
+  rmSync(join(dir, 'tests', 'z-fast.test.mjs'));
+  const allBrowser = [...Object.keys(skewed), 'unknown-new.test.mjs'].sort();
+  const seen = [];
+  for (const index of [1, 2, 3]) {
+    const log = join(dir, 'target/lpt-run');
+    rmSync(log, { force: true });
+    const res = runCli(['--browser-tests', `--shard=${index}/3`]);
+    assert.equal(res.status, 0, res.stderr);
+    const ran = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).sort();
+    assert.deepEqual(ran, selectShardFiles(allBrowser, { index, total: 3 }, skewed));
+    seen.push(...ran);
+  }
+  assert.equal(seen.length, new Set(seen).size);
+  assert.deepEqual(seen.sort(), allBrowser);
+});
+
+test('prepareWebBuild skips typecheck only when PALBOO_SKIP_WEB_TYPECHECK=1 and checkTypes is false', (t) => {
+  const { dir, builds } = buildFixture(t);
+  const runPrepare = (optionsLiteral, extraEnv = {}) =>
+    spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { prepareWebBuild } from './scripts/verify-artifacts.mjs'; prepareWebBuild(${optionsLiteral});`,
+      ],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, ...extraEnv },
+      },
+    );
+  const reset = () => {
+    rmSync(join(dir, 'target'), { recursive: true, force: true });
+  };
+
+  // Default run stays strict (build:web includes tsc --noEmit).
+  let res = runPrepare('');
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepEqual(builds(), ['npm run build:web']);
+
+  // PALBOO_SKIP_WEB_TYPECHECK=0 also stays strict.
+  reset();
+  res = runPrepare('', { PALBOO_SKIP_WEB_TYPECHECK: '0' });
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepEqual(builds(), ['npm run build:web']);
+
+  // PALBOO_SKIP_WEB_TYPECHECK=1 with checkTypes: false runs build:web:assets only.
+  reset();
+  res = runPrepare('', { PALBOO_SKIP_WEB_TYPECHECK: '1' });
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepEqual(builds(), ['npm run build:web:assets']);
+
+  // checkTypes: true always runs typecheck even when PALBOO_SKIP_WEB_TYPECHECK=1.
+  reset();
+  res = runPrepare('{ checkTypes: true }', { PALBOO_SKIP_WEB_TYPECHECK: '1' });
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepEqual(builds(), ['npm run typecheck', 'npm run build:web:assets']);
 });
 
 test('standard headless acceptance can overlap lifecycle while native window owners stay serialized', async () => {
