@@ -14,7 +14,7 @@ export function verificationBudget(cpus = availableParallelism(), bytes = totalm
   return {
     limit: Math.min(4, browserSlots),
     browserSlots,
-    compilerJobs: Math.min(4, browserSlots),
+    compilerJobs: Math.max(1, Math.min(4, cpus)),
   };
 }
 
@@ -35,8 +35,38 @@ export function gateEnvironment(gate, budget, env) {
   return base;
 }
 
+export const verificationScopes = ['all', 'linux-static', 'macos'];
+const linuxStaticGates = new Set([
+  'format',
+  'audit',
+  'python',
+  'web',
+  'feature-views',
+  'model-host',
+]);
+const macosGates = new Set([
+  'rustfmt',
+  'web',
+  'release',
+  'debug',
+  'clippy',
+  'rust-tests',
+  'node-cpu',
+  'node-debug',
+  'e2e',
+  'features',
+  'lifecycle',
+  'model',
+  'board',
+  'config',
+  'backup',
+  'git',
+  'library',
+]);
+
 // These names are stable report keys. Dependencies describe the files a command consumes.
-export function verificationPlan(native, { browserSlots } = verificationBudget()) {
+export function verificationPlan(native, { browserSlots } = verificationBudget(), scope = 'all') {
+  if (!verificationScopes.includes(scope)) throw Error('Invalid verification scope: ' + scope);
   const gates = [];
   const add = (id, command, args, needs = [], resource, slots = 0, timeoutMs) =>
     gates.push({ id, command, args, needs, resource, browserSlots: slots, timeoutMs });
@@ -114,6 +144,9 @@ export function verificationPlan(native, { browserSlots } = verificationBudget()
   node('backup', 'backup-e2e', ['release'], undefined, 0);
   node('git', 'chat-git-route', ['release']);
   node('library', 'web-library', ['release']);
+  if (scope === 'linux-static') return gates.filter((gate) => linuxStaticGates.has(gate.id));
+  if (scope === 'macos')
+    return gates.filter((gate) => macosGates.has(gate.id) || gate.id === 'native');
   return gates;
 }
 

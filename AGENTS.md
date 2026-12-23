@@ -145,7 +145,8 @@ Rust + Tokio/Axum + Tao/Wry + JavaScript 共享胶囊 + React/TypeScript/Vite + 
 - `tsconfig.json`：网页、共享类型与 Vite 配置的 TypeScript 检查范围。
 - `.prettierrc.json`：JS/TS/CSS 与验收脚本的统一格式配置。
 - `.cargo/config.toml`：macOS 14.0 最低部署目标。
-- `.github/workflows/ci.yml`：main/PR/手动运行的唯一 App 工作流；Linux 先验证发布/恢复契约与只读远端条件，同一 macOS Apple Silicon 机器完成完整验证和打包，Linux 发布 job 回读并自动公开新版本。手动 `prepare_only` 可构建和验证候选供发布前检查；再用 `reuse_run_id` 发布同一份通过门禁的官方候选。产品、构建、版本说明或 workflow 已变则拒绝复用。已发布内容保持；PR 无发布权限。产物与回执保留30天。
+- `.github/workflows/ci.yml`：main/PR/手动运行的唯一 App 工作流；Linux 先验证发布/恢复契约与只读远端条件，再并行运行 Linux 静态/网页检查（`--scope=linux-static`）、工作台回归与分片（`1/3..3/3`）浏览器 Node 测试；macOS Apple Silicon 机器完成 `--scope=macos` 验证、液态检查，并仅在需要发布或 `prepare_only` 时打包 DMG。Cargo 缓存通过 `actions/cache/restore` 与 `save`（`if: always()`）在失败时仍保留，Playwright Chromium 按 `package-lock.json` 缓存。Linux 发布 job 校验全部并行验证与构建通过后回读并自动公开新版本。手动 `prepare_only` 可构建和验证候选供发布前检查；再用 `reuse_run_id` 发布同一份通过门禁的官方候选。产品、构建、版本说明或 workflow 已变则拒绝复用。已发布内容保持；PR 无发布权限。产物与回执保留30天。
+- `.github/workflows/site-check.yml`：在官网源码、测试或依赖变更的 PR/push (`main`) 上自动于 Linux 运行来源审计、`test:site` 与 `build:site`，不触发部署。
 - `.github/workflows/site.yml`：手动选择已审核修订，验证交互后只上传 `target/site/`；默认仅构建，明确选择 publish 才部署 GitHub Pages，不绑定自定义域名，不随 push 自动上线。
 - `.github/release-notes/v*.md`：对应标签的公开发行说明；CD 要求版本、标签和说明文件一致。
 - `.gitignore`：隔离构建产物、测试证据和私有运行数据。

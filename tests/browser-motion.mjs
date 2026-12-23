@@ -1,5 +1,5 @@
 /* [INPUT]: Isolated Playwright pages and actual browser animation/media events.
- * [OUTPUT]: Bounded waits for delivered media changes and completed finite animations, and deterministic control of an installed page clock.
+ * [OUTPUT]: Bounded waits for delivered media changes and completed finite animations, CDP test-media normalization, and deterministic control of an installed page clock.
  * [POS]: Synthetic browser test support; never changes system preferences.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 // Fix the wall clock before pausing timers. A slow driver can take arbitrarily long
@@ -10,6 +10,24 @@ export async function pausePageClock(page) {
   await page.clock.pauseAt(wallTime);
   // Date.now() must track every subsequent runFor/fastForward again.
   await page.clock.setSystemTime(wallTime);
+}
+
+export async function normalizeTestMedia(
+  page,
+  { reducedTransparency = 'no-preference', reducedMotion } = {},
+) {
+  const features = [];
+  if (reducedTransparency) {
+    features.push({ name: 'prefers-reduced-transparency', value: reducedTransparency });
+  }
+  if (reducedMotion) {
+    features.push({ name: 'prefers-reduced-motion', value: reducedMotion });
+  }
+  const cdp = await page.context().newCDPSession(page);
+  if (features.length > 0) {
+    await cdp.send('Emulation.setEmulatedMedia', { features });
+  }
+  return cdp;
 }
 
 export async function emulateMedia(page, options) {

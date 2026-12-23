@@ -8,6 +8,7 @@ import { test, before, after } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { buildPanel } from '../scripts/build-panel.mjs';
+import { normalizeTestMedia } from './browser-motion.mjs';
 
 let browser, script;
 before(async () => {
@@ -1431,10 +1432,7 @@ async function composerFixture(t) {
   const p = await browser.newPage();
   t.after(() => p.close());
   p.setDefaultTimeout(3000);
-  const cdp = await p.context().newCDPSession(p);
-  await cdp.send('Emulation.setEmulatedMedia', {
-    features: [{ name: 'prefers-reduced-transparency', value: 'no-preference' }],
-  });
+  const cdp = await normalizeTestMedia(p);
   await p.route('https://composer.test/', (route) =>
     route.fulfill({ body: '<!doctype html><html><body></body></html>', contentType: 'text/html' }),
   );
@@ -1503,7 +1501,7 @@ async function composerFixture(t) {
     });
     controller.refresh();
   });
-  return { p, strip: p.getByRole('group', { name: 'Model presets' }) };
+  return { p, cdp, strip: p.getByRole('group', { name: 'Model presets' }) };
 }
 test('rapid composer clicks follow the last preset after confirmation and stop on a target change', async (t) => {
   const { p, strip } = await composerFixture(t);
@@ -1660,7 +1658,7 @@ test('composer favorites mirror edits from model controls, apply only and hide w
 });
 
 test('composer Clear lenses resize with the label and release on reduced transparency or teardown', async (t) => {
-  const { p, strip } = await composerFixture(t);
+  const { p, cdp, strip } = await composerFixture(t);
   const button = strip.locator('.entry').first();
   const map = button.locator('[data-csw-optics] feImage[href]');
   await map.waitFor({ state: 'attached' });
@@ -1685,9 +1683,8 @@ test('composer Clear lenses resize with the label and release on reduced transpa
     'the SVG lens changes the backdrop beyond the Clear blur alone',
   );
   await button.evaluate((node, filter) => (node.style.backdropFilter = filter), original);
-  const session = await p.context().newCDPSession(p);
   const transparency = (value) =>
-    session.send('Emulation.setEmulatedMedia', {
+    cdp.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-transparency', value }],
     });
   await transparency('reduce');

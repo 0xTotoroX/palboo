@@ -887,6 +887,140 @@ test('browser admission limits nested suite fan-out and releases every reservati
     browserSlots: 4,
     compilerJobs: 4,
   });
+  assert.deepEqual(verificationBudget(3, 7 * 1024 ** 3), {
+    limit: 1,
+    browserSlots: 1,
+    compilerJobs: 3,
+  });
+  assert.deepEqual(verificationBudget(1, 2 * 1024 ** 3), {
+    limit: 1,
+    browserSlots: 1,
+    compilerJobs: 1,
+  });
+  assert.deepEqual(verificationBudget(8, 7 * 1024 ** 3), {
+    limit: 1,
+    browserSlots: 1,
+    compilerJobs: 4,
+  });
+});
+
+test('scoped verification plans partition all 24 gates with zero gaps and self-contained dependencies', (t) => {
+  const budget = verificationBudget(3, 7 * 1024 ** 3);
+  const all = verificationPlan('not-run', budget, 'all');
+  const linux = verificationPlan('not-run', budget, 'linux-static');
+  const macos = verificationPlan('not-run', budget, 'macos');
+  const ids = (plan) => plan.map((gate) => gate.id).sort();
+  assert.equal(all.length, 24);
+  assert.deepEqual(ids(linux), ['audit', 'feature-views', 'format', 'model-host', 'python', 'web']);
+  assert.deepEqual(ids(macos), [
+    'backup',
+    'board',
+    'clippy',
+    'config',
+    'debug',
+    'e2e',
+    'features',
+    'git',
+    'library',
+    'lifecycle',
+    'model',
+    'node-cpu',
+    'node-debug',
+    'release',
+    'rust-tests',
+    'rustfmt',
+    'web',
+  ]);
+  for (const plan of [linux, macos]) {
+    const present = new Set(ids(plan));
+    for (const gate of plan)
+      for (const dep of gate.needs || [])
+        assert.ok(present.has(dep), `${gate.id} requires ${dep} within its scope`);
+  }
+  const union = [...new Set([...ids(linux), 'workbench', 'node', ...ids(macos)])].sort();
+  assert.deepEqual(union, ids(all));
+  assert.ok(verificationPlan('full', budget, 'macos').some((gate) => gate.id === 'native'));
+  assert.throws(() => verificationPlan('not-run', budget, 'invalid'), /Invalid verification scope/);
+
+  const { dir } = buildFixture(t);
+  for (const name of ['feature-views', 'model-control-host'])
+    writeFileSync(join(dir, 'tests', name + '.mjs'), 'export {};\n');
+  const invoke = (args) =>
+    spawnSync(process.execPath, ['scripts/verify.mjs', ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: join(dir, 'bin') + ':' + process.env.PATH },
+    });
+  const ok = invoke(['--scope=linux-static']);
+  assert.equal(ok.status, 0, ok.stderr);
+  const report = JSON.parse(readFileSync(join(dir, 'target/reports/verify.json'), 'utf8'));
+  assert.equal(report.passed, true);
+  assert.equal(report.scope, 'linux-static');
+  assert.equal(report.steps.length, 6);
+  assert.deepEqual(ids(report.steps), ids(linux));
+  for (const bad of [
+    ['--scope=nope'],
+    ['--scope=linux-static', '--native'],
+    ['--scope=linux-static', '--scope=macos'],
+    ['--unknown'],
+  ]) {
+    const result = invoke(bad);
+    assert.notEqual(result.status, 0, JSON.stringify(bad));
+  }
+});
+
+test('test-node --shard partitions sorted --browser-tests files into disjoint exhaustive shards', (t) => {
+  const { dir } = buildFixture(t);
+  const browserFiles = Array.from({ length: 7 }, (_, i) => `b-${i}.test.mjs`).sort();
+  for (const name of [
+    ...browserFiles,
+    'brand.test.mjs',
+    'app-mode.test.mjs',
+    'reminders-sync.test.mjs',
+  ]) {
+    writeFileSync(
+      join(dir, 'tests', name),
+      `import fs from 'node:fs'; fs.appendFileSync('target/shard-run', ${JSON.stringify(name + '\n')});`,
+    );
+  }
+  const runShard = (args) => {
+    const log = join(dir, 'target/shard-run');
+    rmSync(log, { force: true });
+    const result = spawnSync(process.execPath, ['scripts/test-node.mjs', ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: join(dir, 'bin') + ':' + process.env.PATH },
+    });
+    const ran = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [];
+    return { result, ran };
+  };
+  const shards = ['1/3', '2/3', '3/3'].map((spec) => {
+    const { result, ran } = runShard(['--browser-tests', `--shard=${spec}`]);
+    assert.equal(result.status, 0, result.stderr);
+    const index = Number(spec.split('/')[0]);
+    const expected = browserFiles.filter((_, i) => i % 3 === index - 1);
+    assert.deepEqual(ran.sort(), expected, spec);
+    return ran;
+  });
+  const combined = shards.flat();
+  assert.equal(combined.length, new Set(combined).size, 'shards must be disjoint');
+  assert.deepEqual(combined.sort(), browserFiles, 'union must equal full browser-tests list');
+  const reversed = runShard(['--shard=1/3', '--browser-tests']);
+  assert.equal(reversed.result.status, 0, reversed.result.stderr);
+  assert.deepEqual(reversed.ran.sort(), shards[0].slice().sort());
+  for (const invalid of [
+    ['--browser-tests', '--shard=0/3'],
+    ['--browser-tests', '--shard=4/3'],
+    ['--browser-tests', '--shard=1/0'],
+    ['--browser-tests', '--shard=-1/3'],
+    ['--browser-tests', '--shard=1.5/3'],
+    ['--browser-tests', '--shard=abc'],
+    ['--browser-tests', '--shard=1/2', '--shard=2/2'],
+    ['--browser-tests', '--shard=10/10'],
+  ]) {
+    const { result } = runShard(invalid);
+    assert.notEqual(result.status, 0, JSON.stringify(invalid));
+  }
 });
 
 test('standard headless acceptance can overlap lifecycle while native window owners stay serialized', async () => {

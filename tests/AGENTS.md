@@ -12,6 +12,8 @@
 
 全部合成浏览器验收默认使用锁文件对应的 Playwright Chromium，不自动选择运行器预装 Chrome；保留 PALBOO_CHROME_BIN 与已有 CHROME_PATH 显式覆盖入口，避免系统浏览器更新或启动异常改变发布门禁环境。
 
+[browser-motion.mjs](browser-motion.mjs) 集中提供浏览器动画/时钟与媒体归一化辅助：`normalizeTestMedia(page, { reducedTransparency = 'no-preference', reducedMotion })` 通过 CDP `Emulation.setEmulatedMedia` 固定隔离页媒体偏好并返回 CDP 会话（不改动系统偏好，也不替显式断言 `reduce` 回退的用例强行覆盖），供依赖透明效果的合成用例消除 macOS 宿主默认值干扰；`emulateMedia`、`finishAnimations`、`pausePageClock` 负责等待媒体事件、有限动画完成与确定性时钟推进。
+
 ## 测试入口与职责
 
 - [settings-suggestions.test.mjs](settings-suggestions.test.mjs)：辅助功能自动读取 Codex 目录、测试修订和失败反馈。

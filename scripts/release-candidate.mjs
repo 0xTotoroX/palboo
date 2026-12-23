@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 官方 main 事件、版本计划、Git 历史、已完成构建 job 与不可变 Actions artifact。
+ * [INPUT]: 官方 main 事件、版本计划、Git 历史、已完成检查与构建 job 及不可变 Actions artifact。
  * [OUTPUT]: 经来源校验的候选提交/run/artifact 身份及本地 DMG 摘要。
  * [POS]: 自动发布与手动恢复共用的门禁；发布工具修订与产品修订分别记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -74,13 +74,24 @@ export async function checkedBuild(api, context) {
     'Package verified App',
     'Save App and build identity',
   ];
+  const requiredChecks = [
+    'Check web and static',
+    'Check workbench',
+    'Check browser node tests (1/3)',
+    'Check browser node tests (2/3)',
+    'Check browser node tests (3/3)',
+  ];
   if (
     build.length !== 1 ||
     build[0].conclusion !== 'success' ||
     required.some(
       (name) =>
         !build[0].steps?.some((step) => step.name === name && step.conclusion === 'success'),
-    )
+    ) ||
+    requiredChecks.some((name) => {
+      const matches = jobs.filter((job) => job.name === name);
+      return matches.length !== 1 || matches[0].conclusion !== 'success';
+    })
   )
     throw new Error('候选没有通过完整验证、液态检查和打包，拒绝复用');
   const artifacts = (await api.list(`actions/runs/${context.runId}/artifacts`, 'artifacts')).filter(

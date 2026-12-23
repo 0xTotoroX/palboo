@@ -1,0 +1,54 @@
+name: Website Check
+
+on:
+  pull_request:
+    paths:
+      - 'ui/website/**'
+      - 'tests/website.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+  push:
+    branches: [main]
+    paths:
+      - 'ui/website/**'
+      - 'tests/website.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+
+concurrency:
+  group: site-check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check website
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Cache browser
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+      - name: Audit source
+        run: npm run audit:source
+      - name: Check website interactions
+        run: npm run test:site
+      - name: Build static website
+        run: npm run build:site

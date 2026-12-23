@@ -36,6 +36,27 @@ const candidate = {
 };
 candidate.sha256 = digest(candidate.bytes);
 
+const requiredCheckJobs = [
+  'Check web and static',
+  'Check workbench',
+  'Check browser node tests (1/3)',
+  'Check browser node tests (2/3)',
+  'Check browser node tests (3/3)',
+];
+const validJobs = () => [
+  ...requiredCheckJobs.map((name) => ({ name, conclusion: 'success', steps: [] })),
+  {
+    name: 'Build and check App',
+    conclusion: 'success',
+    steps: [
+      'Verify',
+      'Check embedded glass',
+      'Package verified App',
+      'Save App and build identity',
+    ].map((name) => ({ name, conclusion: 'success' })),
+  },
+];
+
 function service(options = {}) {
   const tag = options.tagName || plan.tag;
   const state = {
@@ -97,18 +118,7 @@ function service(options = {}) {
         );
       if (path === 'actions/runs/11/jobs')
         return response({
-          jobs: state.jobs || [
-            {
-              name: 'Build and check App',
-              conclusion: 'success',
-              steps: [
-                'Verify',
-                'Check embedded glass',
-                'Package verified App',
-                'Save App and build identity',
-              ].map((name) => ({ name, conclusion: 'success' })),
-            },
-          ],
+          jobs: state.jobs || validJobs(),
         });
       if (path === 'actions/runs/11/artifacts')
         return response({
@@ -522,8 +532,12 @@ test('recovery requires an official main build, every release gate, and one unex
     await assert.rejects(checkedBuild(service({ run }).api, { ...candidate, currentRun: '12' }));
   for (const jobs of [
     [],
-    [{ name: 'Build and check App', conclusion: 'failure', steps: [] }],
     [
+      ...requiredCheckJobs.map((name) => ({ name, conclusion: 'success', steps: [] })),
+      { name: 'Build and check App', conclusion: 'failure', steps: [] },
+    ],
+    [
+      ...requiredCheckJobs.map((name) => ({ name, conclusion: 'success', steps: [] })),
       {
         name: 'Build and check App',
         conclusion: 'success',
@@ -543,6 +557,43 @@ test('recovery requires an official main build, every release gate, and one unex
     [{ ...artifact, expired: undefined }],
   ])
     await assert.rejects(checkedBuild(service({ artifacts }).api, candidate));
+});
+
+test('candidate verification rejects any missing, duplicated, or non-passing Linux check job', async () => {
+  const base = validJobs();
+  for (const name of requiredCheckJobs) {
+    await assert.rejects(
+      checkedBuild(service({ jobs: base.filter((job) => job.name !== name) }).api, candidate),
+      /拒绝复用/,
+      `missing ${name}`,
+    );
+    await assert.rejects(
+      checkedBuild(
+        service({ jobs: [...base, { name, conclusion: 'success', steps: [] }] }).api,
+        candidate,
+      ),
+      /拒绝复用/,
+      `duplicated ${name}`,
+    );
+    for (const conclusion of ['failure', 'cancelled', 'skipped', null]) {
+      await assert.rejects(
+        checkedBuild(
+          service({
+            jobs: base.map((job) => (job.name === name ? { ...job, conclusion } : job)),
+          }).api,
+          candidate,
+        ),
+        /拒绝复用/,
+        `${name} ${conclusion}`,
+      );
+    }
+  }
+  const buildJob = base.find((job) => job.name === 'Build and check App');
+  await assert.rejects(
+    checkedBuild(service({ jobs: [...base, buildJob] }).api, candidate),
+    /拒绝复用/,
+    'duplicated Build and check App',
+  );
 });
 
 test('a recovery artifact belongs to the selected build even when two runs build the same commit', async () => {

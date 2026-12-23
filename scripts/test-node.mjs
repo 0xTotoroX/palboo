@@ -8,7 +8,28 @@ import { join, resolve } from 'node:path';
 import { isolatedEnvironment, prepareWebBuild } from './verify-artifacts.mjs';
 
 const root = resolve(import.meta.dirname, '..');
-const args = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+let shardSpec = null;
+const args = [];
+for (const arg of rawArgs) {
+  if (arg.startsWith('--shard=')) {
+    if (shardSpec !== null) throw Error('Duplicate --shard option');
+    shardSpec = arg.slice('--shard='.length);
+  } else {
+    args.push(arg);
+  }
+}
+let shard = null;
+if (shardSpec !== null) {
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardSpec);
+  if (!match)
+    throw Error(`Invalid --shard value: ${shardSpec} (expected <i>/<n> with 1 <= i <= n)`);
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(total) || index < 1 || index > total)
+    throw Error(`Invalid --shard value: ${shardSpec} (expected 1 <= i <= n)`);
+  shard = { index, total };
+}
 // Only audited files can run without the browser budget or real web output. Unknown files
 // stay in the browser group until their imports, subprocesses and fixture paths are checked.
 const cpuFiles = new Set(
@@ -44,7 +65,7 @@ const cpuFiles = new Set(
 );
 const groups = ['--web-tests', '--browser-tests', '--cpu-tests', '--debug-tests'];
 const group = groups.includes(args[0]) ? args.shift() : null;
-const files = readdirSync(join(root, 'tests'))
+const allFiles = readdirSync(join(root, 'tests'))
   .filter((name) => {
     if (!name.endsWith('.test.mjs')) return false;
     const owner = ['app-mode.test.mjs', 'reminders-sync.test.mjs'].includes(name)
@@ -55,7 +76,10 @@ const files = readdirSync(join(root, 'tests'))
     return !group || owner === group || (group === '--web-tests' && owner !== '--debug-tests');
   })
   .sort();
-if (!files.length) throw Error('No matching Node test files');
+const files = shard
+  ? allFiles.filter((_, index) => index % shard.total === shard.index - 1)
+  : allFiles;
+if (!files.length) throw Error(shard ? `Empty shard ${shardSpec}` : 'No matching Node test files');
 const workers = Number(process.env.PALBOO_NODE_WORKERS ?? Math.min(4, availableParallelism()));
 if (!Number.isInteger(workers) || workers < 1 || workers > 4)
   throw Error('PALBOO_NODE_WORKERS must be an integer from 1 to 4');

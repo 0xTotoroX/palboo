@@ -11,6 +11,7 @@ import {
   gateEnvironment,
   verificationBudget,
   verificationPlan,
+  verificationScopes,
 } from './verify-schedule.mjs';
 import { claimLease } from './dev-sources.mjs';
 import {
@@ -36,15 +37,24 @@ function save(file, obj) {
   renameSync(path + '.next', path);
 }
 async function verify() {
-  if (process.argv.slice(2).some((arg) => !['--native', '--native-appearance'].includes(arg)))
-    throw Error('Unknown verification option');
-  const native = process.argv.includes('--native')
-    ? 'full'
-    : process.argv.includes('--native-appearance')
-      ? 'appearance'
-      : 'not-run';
+  let native = 'not-run';
+  let scope = 'all';
+  let hasScope = false;
+  for (const arg of process.argv.slice(2)) {
+    if (arg === '--native') native = 'full';
+    else if (arg === '--native-appearance') {
+      if (native !== 'full') native = 'appearance';
+    } else if (arg.startsWith('--scope=')) {
+      if (hasScope) throw Error('Duplicate verification scope option');
+      hasScope = true;
+      scope = arg.slice('--scope='.length);
+      if (!verificationScopes.includes(scope)) throw Error('Unknown verification scope: ' + scope);
+    } else throw Error('Unknown verification option');
+  }
+  if (scope === 'linux-static' && native !== 'not-run')
+    throw Error('Native verification cannot run in linux-static scope');
   const budget = verificationBudget();
-  const plan = verificationPlan(native, budget);
+  const plan = verificationPlan(native, budget, scope);
   const runId = randomUUID();
   const logs = join('verify', runId);
   const release = claimLease(join(reports, 'verify.lock'));
@@ -79,7 +89,7 @@ async function verify() {
       signal: stop.signal,
       changed: (current) => {
         steps = current;
-        save('verify-progress.json', { runId, startedAt, budget, steps });
+        save('verify-progress.json', { runId, startedAt, scope, budget, steps });
       },
       execute: async (gate) => {
         const log = join(logs, gate.id + '.log');
@@ -136,6 +146,7 @@ async function verify() {
       const report = {
         runId,
         startedAt,
+        scope,
         limit: budget.limit,
         budget,
         passed,
