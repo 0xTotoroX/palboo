@@ -309,6 +309,7 @@ test(
             .locator('button[aria-controls="lifecycle-demo"][aria-expanded="true"]')
             .waitFor();
           await header.waitFor();
+          await page.clock.runFor(16);
           const pixels = await sampleBands();
           await checkCompletionColors(true);
           if (colorScheme === 'dark') {

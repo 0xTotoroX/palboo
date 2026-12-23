@@ -64,7 +64,7 @@ export function outlineReadingCases({ mode, setReplyTimeline, replyKeys }) {
           await page.clock.runFor(90);
           assert.equal((await read(page)).title, title(2));
         }
-        await page.clock.runFor(140);
+        await page.clock.runFor(200);
         const stopped = await read(page);
         assert.equal(stopped.title, title(1));
         assert.equal(stopped.epoch, before.epoch + 1);

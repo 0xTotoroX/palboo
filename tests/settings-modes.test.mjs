@@ -1827,6 +1827,11 @@ test(
       const modelViewport = page.viewportSize();
       for (const width of [360, 982]) {
         await page.setViewportSize({ width, height: modelViewport.height });
+        await page.waitForFunction((expected) => window.innerWidth === expected, width);
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
         const modelBox = await page.locator('#next-codex-model').boundingBox();
         const testButton = await page.locator('.settings-connection-test:visible').boundingBox();
         assert.ok(modelBox.x >= 0 && modelBox.x + modelBox.width <= width + 1);
